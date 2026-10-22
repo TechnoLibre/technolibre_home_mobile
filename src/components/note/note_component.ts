@@ -13,15 +13,36 @@ import { ErrorMessages } from "../../constants/errorMessages";
 import { NoNoteEntryMatchError, NoNoteMatchError, NoteKeyNotFoundError, UndefinedNoteListError } from "../../js/errors";
 import { Events } from "../../constants/events";
 import { NoteEntry, NoteEntryAudioParams, NoteEntryDateParams, NoteEntryPhotoParams, NoteEntryTextParams, NoteEntryVideoParams } from "../../models/note";
-import { SyncCredentials } from "../../services/syncService";
+import { RemoteRecordDeletedError, SyncCredentials, TASK_CREATE } from "../../services/syncService";
+import {
+	applyTaskTargets,
+	buildTaskTargetRow,
+	filteredOptions,
+	loadingRow,
+	needsTaskTarget,
+	ProjectOption,
+	TaskTargetRow,
+} from "../../services/taskTargetPicker";
+import { OutboxBlockedError } from "../../services/outboxService";
+import { networkService } from "../../services/networkService";
 import type { SyncConfig } from "../../models/syncConfig";
-import { loadSyncConfigs } from "../../models/syncConfig";
+import { loadSyncConfigs, syncConfigIdFor } from "../../models/syncConfig";
 
 import { DatePickerComponent } from "./date_picker/date_picker_component";
 import { NoteBottomControlsComponent } from "./bottom_controls/note_bottom_controls_component";
 import { NoteContentComponent } from "./content/note_content_component";
 import { NoteTopControlsComponent } from "./top_controls/note_top_controls_component";
 import { TagManagerComponent } from "./tag_manager/tag_manager_component";
+
+/** One remote record of the note, offered by "Ouvrir dans l'app". */
+interface OpenInAppItem {
+	label: string;
+	appUrl: string;
+	username: string;
+	password: string;
+	model: string;
+	resId: number;
+}
 
 export class NoteComponent extends EnhancedComponent {
 	static template = xml`
@@ -74,19 +95,52 @@ export class NoteComponent extends EnhancedComponent {
 						>
 							<p id="config-picker-title" class="breadcrumb__config-picker-label"><t t-esc="t('label.sync_with')"/></p>
 							<t t-foreach="state.syncConfigs" t-as="cfg" t-key="cfg.id">
-								<label class="breadcrumb__config-option">
+								<t t-set="row" t-value="state.taskTargets[cfg.id]"/>
+								<label t-att-class="'breadcrumb__config-option' + (row and row.unusable ? ' breadcrumb__config-option--unusable' : '')">
 									<input
 										type="checkbox"
 										t-att-checked="state.selectedConfigIds.includes(cfg.id)"
+										t-att-disabled="row and row.unusable"
 										t-on-change="(ev) => this.toggleConfigSelection(cfg.id, ev.target.checked)"
 									/>
 									<span t-esc="cfg.name or cfg.appUrl"/>
 								</label>
+								<p t-if="row and row.loading" class="breadcrumb__config-note"><t t-esc="t('label.sync_target_loading')"/></p>
+								<p t-elif="row and row.error and !row.needsChoice" class="breadcrumb__config-note breadcrumb__config-note--warn" t-esc="row.error"/>
+								<p t-elif="row and row.unusable" class="breadcrumb__config-note breadcrumb__config-note--warn" t-esc="t('label.sync_target_unusable_' + row.unusable)"/>
+								<p t-elif="row and row.linkedResId" class="breadcrumb__config-note" t-esc="t('label.sync_target_linked', { id: row.linkedResId })"/>
+								<div t-elif="row and row.needsChoice and state.selectedConfigIds.includes(cfg.id)" class="breadcrumb__config-project">
+									<p t-if="row.reason and row.reason !== 'incomplete'" class="breadcrumb__config-note breadcrumb__config-note--warn" t-esc="t('label.sync_target_reason_' + row.reason, { id: row.deletedResId or '' })"/>
+									<label class="breadcrumb__config-note" t-att-for="'sync-project-' + cfg_index"><t t-esc="t('label.sync_target_project')"/></label>
+									<input
+										t-if="row.options.length > 10"
+										type="search"
+										class="breadcrumb__config-filter"
+										t-att-placeholder="t('label.sync_target_filter')"
+										t-att-aria-label="t('label.sync_target_filter')"
+										t-att-value="row.filter"
+										t-on-input="(ev) => this.setProjectFilter(cfg.id, ev.target.value)"
+									/>
+									<select
+										class="breadcrumb__config-select"
+										t-att-id="'sync-project-' + cfg_index"
+										t-on-change="(ev) => this.setProjectSelection(cfg.id, ev.target.value)"
+									>
+										<option value="none" t-att-selected="row.selection === 'none'"><t t-esc="t('label.sync_target_no_project')"/></option>
+										<option t-if="row.canDefer" value="later" t-att-selected="row.selection === 'later'"><t t-esc="t('label.sync_target_later')"/></option>
+										<t t-foreach="projectOptions(row)" t-as="opt" t-key="opt.value">
+											<option t-att-value="opt.value" t-att-selected="row.selection === opt.value" t-esc="opt.name"/>
+										</t>
+									</select>
+									<p t-if="row.offline and row.options.length === 0" class="breadcrumb__config-note"><t t-esc="t('label.sync_target_no_cache')"/></p>
+									<p t-elif="row.fromCache and !row.offline" class="breadcrumb__config-note"><t t-esc="t('label.sync_target_from_cache')"/></p>
+									<p t-if="row.truncated" class="breadcrumb__config-note"><t t-esc="t('label.sync_target_truncated')"/></p>
+								</div>
 							</t>
 							<button
 								type="button"
 								class="breadcrumb__config-confirm"
-								t-att-disabled="state.selectedConfigIds.length === 0"
+								t-att-disabled="state.selectedConfigIds.length === 0 or pickerLoading"
 								t-on-click="() => this.confirmConfigSelection()"
 							><t t-esc="t('button.synchronise')"/></button>
 							<button
@@ -296,10 +350,12 @@ export class NoteComponent extends EnhancedComponent {
 			syncConfigs: [] as SyncConfig[],
 			selectedConfigIds: [] as string[],
 			showConfigPicker: false,
+			/** Per sync config id: what the picker shows for the note's task there. */
+			taskTargets: {} as Record<string, TaskTargetRow>,
 			showOptionsMenu: false,
 			debugDialog: { visible: false, message: "" },
 			errorDialog: { visible: false, message: "" },
-			openInApp: { visible: false, apps: [] as Array<{ label: string; appUrl: string; username: string; password: string; odooId: number }> },
+			openInApp: { visible: false, apps: [] as OpenInAppItem[] },
 			priorityPicker: { visible: false },
 			syncAnnouncement: "",
 		});
@@ -409,6 +465,7 @@ export class NoteComponent extends EnhancedComponent {
 	}
 
 	async openSyncPicker() {
+		if (this.state.showConfigPicker) return;
 		const configs = await loadSyncConfigs(this.appService);
 		this.state.syncConfigs = configs;
 		if (configs.length === 0) {
@@ -418,7 +475,75 @@ export class NoteComponent extends EnhancedComponent {
 		if (this.state.selectedConfigIds.length === 0) {
 			this.state.selectedConfigIds = configs.map((c) => c.id);
 		}
+		await this.showPicker(configs);
+	}
+
+	/**
+	 * Opens the picker and fills, per server, the task's state and
+	 * projects. The rows are reset to "loading" before the picker shows, so
+	 * Synchronise stays disabled until every selected server is known.
+	 */
+	private async showPicker(configs: SyncConfig[]) {
+		const rows: Record<string, TaskTargetRow> = {};
+		for (const cfg of configs) rows[cfg.id] = loadingRow();
+		this.state.taskTargets = rows;
 		this.state.showConfigPicker = true;
+		await this.loadTaskTargets(configs);
+	}
+
+	/** Bumped by each loadTaskTargets: an older load's rows are dropped. */
+	private _targetsLoad = 0;
+
+	/** Whether the picker still waits for a server's task state or projects. */
+	get pickerLoading(): boolean {
+		return this.state.selectedConfigIds.some((id: string) => this.state.taskTargets[id]?.loading);
+	}
+
+	projectOptions(row: TaskTargetRow): ProjectOption[] {
+		return filteredOptions(row);
+	}
+
+	setProjectSelection(configId: string, value: string) {
+		const row = this.state.taskTargets[configId];
+		if (row) row.selection = value;
+	}
+
+	setProjectFilter(configId: string, value: string) {
+		const row = this.state.taskTargets[configId];
+		if (row) row.filter = value;
+	}
+
+	/**
+	 * Fills state.taskTargets for configs (see buildTaskTargetRow). A
+	 * server that cannot receive a task, or whose state could not be read,
+	 * is unselected. Rows of a load superseded by a newer one, or of a note
+	 * left meanwhile, are dropped.
+	 */
+	private async loadTaskTargets(configs: SyncConfig[]) {
+		const load = ++this._targetsLoad;
+		const noteId = this.state.noteId;
+		const online = await networkService.isOnline();
+		await Promise.all(configs.map(async (cfg) => {
+			const row = await buildTaskTargetRow(this.syncService, noteId, cfg.id, () => this.credsFor(cfg), online);
+			if (load !== this._targetsLoad || this.state.noteId !== noteId) return;
+			this.state.taskTargets[cfg.id] = row;
+			if (row.unusable || (row.error && !row.needsChoice)) {
+				this.state.selectedConfigIds = this.state.selectedConfigIds.filter((id: string) => id !== cfg.id);
+			}
+		}));
+	}
+
+	/** Credentials of a sync target, from its application. */
+	private async credsFor(cfg: SyncConfig): Promise<SyncCredentials> {
+		const apps = await this.appService.getApps();
+		const app = apps.find((a) => a.url === cfg.appUrl && a.username === cfg.appUsername);
+		if (!app) throw new Error("Application Odoo introuvable.");
+		return {
+			odooUrl: cfg.appUrl,
+			username: app.username,
+			password: app.password,
+			database: cfg.database,
+		};
 	}
 
 	/** Close whichever overlay is open when the user presses Escape. */
@@ -432,11 +557,13 @@ export class NoteComponent extends EnhancedComponent {
 		else if (this.state.debugDialog.visible) { ev.preventDefault(); this.closeDebugDialog(); }
 	}
 
-	private announceSyncStatus(status: string) {
+	private announceSyncStatus(status: string, offline = false) {
 		const messages: Record<string, string> = {
 			synced:  "Note synchronisée.",
 			error:   "Erreur de synchronisation.",
-			pending: "Synchronisation en attente — hors ligne.",
+			pending: offline
+				? "Synchronisation en attente — hors ligne."
+				: "Synchronisation en attente.",
 		};
 		this.state.syncAnnouncement = messages[status] ?? "";
 		// Clear after screen reader has time to read it
@@ -444,15 +571,9 @@ export class NoteComponent extends EnhancedComponent {
 	}
 
 	async pushToOdoo() {
-		if (this.state.isSyncing || this.state.newNote) return;
+		if (this.state.isSyncing || this.state.newNote || this.state.showConfigPicker) return;
 
-		if (!navigator.onLine) {
-			await this.databaseService.setNoteSyncInfo(this.state.noteId, { syncStatus: "pending" });
-			this.state.syncStatus = "pending";
-			this.announceSyncStatus("pending");
-			return;
-		}
-
+		// Configs are local: the server choice is made, and kept, even offline
 		const configs = await loadSyncConfigs(this.appService);
 		this.state.syncConfigs = configs;
 
@@ -461,24 +582,25 @@ export class NoteComponent extends EnhancedComponent {
 			return;
 		}
 
-		// Use remembered selection if still valid
-		const selected = configs.filter((c) => this.state.selectedConfigIds.includes(c.id));
+		// Use remembered selection if still valid, else the single config
+		let selected = configs.filter((c) => this.state.selectedConfigIds.includes(c.id));
+		if (selected.length === 0 && configs.length === 1) selected = [configs[0]];
 		if (selected.length > 0) {
+			this.state.selectedConfigIds = selected.map((c) => c.id);
+			// A server where the note has no task yet: its project is chosen first
+			if (await needsTaskTarget(this.syncService, this.state.noteId, selected.map((c) => c.id))) {
+				await this.showPicker(configs);
+				return;
+			}
 			await this.doPushSelected(selected);
-			return;
-		}
-
-		// Single config → auto-push
-		if (configs.length === 1) {
-			this.state.selectedConfigIds = [configs[0].id];
-			await this.doPushSelected([configs[0]]);
 			return;
 		}
 
 		// Multiple configs, no selection yet → show picker (pre-select all)
 		this.state.selectedConfigIds = configs.map((c) => c.id);
-		this.state.showConfigPicker = true;
+		await this.showPicker(configs);
 	}
+
 
 	toggleConfigSelection(id: string, checked: boolean) {
 		if (checked) {
@@ -491,9 +613,16 @@ export class NoteComponent extends EnhancedComponent {
 	}
 
 	async confirmConfigSelection() {
-		this.state.showConfigPicker = false;
+		if (this.pickerLoading) return;
 		const selected = this.state.syncConfigs.filter((c) => this.state.selectedConfigIds.includes(c.id));
 		if (selected.length === 0) return;
+		try {
+			await applyTaskTargets(this.syncService, this.state.noteId, selected.map((c) => c.id), this.state.taskTargets);
+		} catch (e: unknown) {
+			this.showErrorDialog(e instanceof Error ? e.message : String(e));
+			return;
+		}
+		this.state.showConfigPicker = false;
 		await this.saveSyncSelection(this.state.selectedConfigIds);
 		await this.doPushSelected(selected);
 	}
@@ -502,25 +631,120 @@ export class NoteComponent extends EnhancedComponent {
 		this.state.showConfigPicker = false;
 	}
 
+	/**
+	 * Set by doPushCore when the user agreed to recreate a task deleted on
+	 * the server: the picker opens once the push is over, to choose the
+	 * project it is recreated in.
+	 */
+	private _pickAfterSync = false;
+
 	private async doPushSelected(configs: SyncConfig[]) {
+		if (!(await networkService.isOnline())) {
+			await this.queueForReconnect(configs);
+			return;
+		}
 		if (configs.length === 1) {
 			await this.doPush(configs[0]);
 		} else {
 			await this.doPushAll(configs);
 		}
+		if (this._pickAfterSync) {
+			this._pickAfterSync = false;
+			await this.showPicker(this.state.syncConfigs);
+		}
+	}
+
+	/** Offline: the note waits, per server, for syncAll on reconnect. */
+	private async queueForReconnect(configs: SyncConfig[]) {
+		// A server whose task was deleted, and no recreation chosen in the
+		// picker, needs the online recreate prompt, and one whose creation is
+		// blocked (ambiguous) needs the user's choice online:
+		// queued, either would only wait again on reconnect. A creation left
+		// "incomplete" (project to choose later) is pending: the next online
+		// tap opens the picker for it
+		const queued: SyncConfig[] = [];
+		const deleted: SyncConfig[] = [];
+		const blocked: SyncConfig[] = [];
+		for (const cfg of configs) {
+			const link = await this.databaseService.findNoteLink(this.state.noteId, cfg.id, "project.task", "create", true);
+			const op = link?.remoteState === "ok"
+				? null
+				: await this.syncService.outbox.find(this.state.noteId, cfg.id, TASK_CREATE);
+			if (op?.status === "blocked") blocked.push(cfg);
+			else if (link?.remoteState === "deleted" && !op) deleted.push(cfg);
+			else queued.push(cfg);
+		}
+		if (deleted.length > 0) {
+			await Dialog.alert({
+				title: "Tâche supprimée sur le serveur",
+				message: "La tâche liée a été supprimée sur : "
+					+ deleted.map((c) => c.name || c.appUrl).join(", ")
+					+ ".\nSynchronisez en ligne pour la recréer.",
+			});
+		}
+		if (blocked.length > 0) {
+			await Dialog.alert({
+				title: "Création en attente d'un choix",
+				message: "La création de la tâche attend votre décision sur : "
+					+ blocked.map((c) => c.name || c.appUrl).join(", ")
+					+ ".\nSynchronisez en ligne pour la terminer.",
+			});
+		}
+		if (queued.length === 0) return;
+		await this.databaseService.markNotePendingForConfigs(this.state.noteId, queued.map((c) => c.id));
+		this.state.syncStatus = "pending";
+		this.announceSyncStatus("pending", true);
+	}
+
+	/** Reflects the global status pushNote derived from every server. */
+	private async refreshSyncStatusFromDb(): Promise<string> {
+		const { syncStatus } = await this.databaseService.getNoteSyncInfo(this.state.noteId);
+		this.state.syncStatus = syncStatus;
+		return syncStatus;
 	}
 
 	private async doPushCore(cfg: SyncConfig): Promise<void> {
-		const apps = await this.appService.getApps();
-		const app = apps.find((a) => a.url === cfg.appUrl && a.username === cfg.appUsername);
-		if (!app) throw new Error("Application Odoo introuvable.");
-		const creds: SyncCredentials = {
-			odooUrl: cfg.appUrl,
-			username: app.username,
-			password: app.password,
-			database: cfg.database,
-		};
-		await this.syncService.pushNote(creds, this.state.noteId);
+		const creds = await this.credsFor(cfg);
+		try {
+			await this.syncService.pushNote(creds, this.state.noteId, { userInitiated: true });
+		} catch (e: unknown) {
+			// Left to choose later: the creation waits, it has not failed;
+			// pending, as the same choice made offline (queueForReconnect)
+			if (e instanceof OutboxBlockedError && e.reason === "incomplete") {
+				await this.databaseService.markNotePendingForConfigs(this.state.noteId, [cfg.id]);
+				return;
+			}
+			if (e instanceof OutboxBlockedError && e.reason === "ambiguous" && e.candidates.length > 0) {
+				await this.resolveAmbiguousCreation(creds, e);
+				return;
+			}
+			if (!(e instanceof RemoteRecordDeletedError)) throw e;
+			// Deleted on the server: recreated only on the user's say-so, in
+			// the project the picker then asks for
+			const { value } = await Dialog.confirm({
+				title: "Tâche supprimée sur le serveur",
+				message: `${e.message}\nLa recréer à partir de cette note ? Vous choisirez son projet.`,
+			});
+			if (value) this._pickAfterSync = true;
+		}
+	}
+
+	/**
+	 * Several tasks carry this note's reference on the server: the user
+	 * picks the one to link, by number, or leaves the creation blocked.
+	 */
+	private async resolveAmbiguousCreation(creds: SyncCredentials, e: OutboxBlockedError): Promise<void> {
+		const ids = e.candidates;
+		const { value, cancelled } = await Dialog.prompt({
+			title: "Plusieurs tâches correspondent",
+			message: `${e.message}\nNuméro de la tâche à lier à cette note (${ids.map((id) => `#${id}`).join(", ")}) :`,
+			inputText: String(ids[0]),
+		});
+		const picked = Number(String(value ?? "").replace(/^#/, "").trim());
+		if (cancelled || !ids.includes(picked)) {
+			throw new Error(`Création bloquée : aucune tâche choisie parmi ${ids.map((id) => `#${id}`).join(", ")}.`);
+		}
+		await this.syncService.pushNote(creds, this.state.noteId, { userInitiated: true, adoptTaskId: picked });
 	}
 
 	private async doPush(cfg: SyncConfig) {
@@ -529,12 +753,12 @@ export class NoteComponent extends EnhancedComponent {
 			await this.doPushCore(cfg);
 			await this.databaseService.setNoteSyncInfo(this.state.noteId, { syncConfigId: cfg.id });
 			this.state.syncConfigId = cfg.id;
-			this.state.syncStatus = "synced";
-			this.announceSyncStatus("synced");
+			this.announceSyncStatus(await this.refreshSyncStatusFromDb());
 		} catch (e: unknown) {
+			await this.databaseService.setNotePerServerStatus(this.state.noteId, cfg.id, "error").catch(() => {});
+			await this.databaseService.refreshNoteSyncStatus(this.state.noteId).catch(() => {});
 			this.state.syncStatus = "error";
 			this.announceSyncStatus("error");
-			await this.databaseService.setNotePerServerStatus(this.state.noteId, cfg.id, "error").catch(() => {});
 			const msg = e instanceof Error ? e.message : String(e);
 			this.showErrorDialog(`Erreur sync :\n${msg}`);
 		} finally {
@@ -550,6 +774,7 @@ export class NoteComponent extends EnhancedComponent {
 				await this.doPushCore(cfg);
 			} catch (e: unknown) {
 				await this.databaseService.setNotePerServerStatus(this.state.noteId, cfg.id, "error").catch(() => {});
+				await this.databaseService.refreshNoteSyncStatus(this.state.noteId).catch(() => {});
 				errors.push(`${cfg.name || cfg.appUrl}: ${e instanceof Error ? e.message : String(e)}`);
 			}
 		}
@@ -560,8 +785,7 @@ export class NoteComponent extends EnhancedComponent {
 			const msg = errors.join("\n");
 			this.showErrorDialog(`Erreurs sync :\n${msg}`);
 		} else {
-			this.state.syncStatus = "synced";
-			this.announceSyncStatus("synced");
+			this.announceSyncStatus(await this.refreshSyncStatusFromDb());
 		}
 	}
 
@@ -657,6 +881,10 @@ export class NoteComponent extends EnhancedComponent {
 				`sync_config_id:          ${fmt(row.sync_config_id)}`,
 				`selected_sync_config_ids:${fmt(row.selected_sync_config_ids)}`,
 				`sync_per_server_status:  ${fmt(row.sync_per_server_status)}`,
+				"",
+				"── Liens distants (note_links) ──",
+				...(await this.databaseService.getNoteLinks(this.state.noteId).catch(() => []))
+					.map((l) => `${l.configId} → ${l.model} #${l.resId} (${l.kind}, ${l.lastSyncedAt ?? "jamais"})`),
 			];
 			const message = lines.join("\n");
 			try { await navigator.clipboard.writeText(message); } catch { /* clipboard unavailable */ }
@@ -689,37 +917,21 @@ export class NoteComponent extends EnhancedComponent {
 	}
 
 	async onOpenInAppClick() {
-		const row = await this.databaseService.getNoteRawData(this.state.noteId);
-		if (!row || !row.odoo_id) {
+		const links = (await this.databaseService.getNoteLinks(this.state.noteId))
+			.filter((l) => l.kind === "create" && l.remoteState === "ok");
+		if (links.length === 0) {
 			await Dialog.alert({ message: "Cette note n'a pas encore été synchronisée avec une application." });
 			return;
 		}
 
-		let perServerStatus: Record<string, string> = {};
-		try {
-			if (row.sync_per_server_status) {
-				perServerStatus = JSON.parse(row.sync_per_server_status);
-			}
-		} catch { /* ignore */ }
-
-		const syncedConfigIds = Object.entries(perServerStatus)
-			.filter(([, status]) => status === "synced")
-			.map(([id]) => id);
-
-		if (syncedConfigIds.length === 0) {
-			await Dialog.alert({ message: "Aucune application n'a synchronisé cette note avec succès." });
-			return;
-		}
-
 		const apps = await this.appService.getApps();
-		const appItems = syncedConfigIds.flatMap((configId) => {
-			const sepIdx = configId.lastIndexOf("|");
-			if (sepIdx === -1) return [];
-			const url = configId.slice(0, sepIdx);
-			const username = configId.slice(sepIdx + 1);
-			const app = apps.find((a) => a.url === url && a.username === username);
+		const appItems = links.flatMap((link) => {
+			const app = apps.find((a) => syncConfigIdFor(a.url, a.username, a.database) === link.configId);
 			if (!app) return [];
-			return [{ label: app.url, appUrl: app.url, username: app.username, password: app.password, odooId: row.odoo_id as number }];
+			return [{
+				label: app.url, appUrl: app.url, username: app.username, password: app.password,
+				model: link.model, resId: link.resId,
+			}];
 		});
 
 		if (appItems.length === 0) {
@@ -736,10 +948,10 @@ export class NoteComponent extends EnhancedComponent {
 		this.state.openInApp.visible = true;
 	}
 
-	async openInAppForConfig(app: { label: string; appUrl: string; username: string; password: string; odooId: number }) {
+	async openInAppForConfig(app: OpenInAppItem) {
 		this.state.openInApp.visible = false;
 		const baseUrl = /^https?:\/\//i.test(app.appUrl) ? app.appUrl : "https://" + app.appUrl;
-		const taskUrl = `${baseUrl}/web#id=${app.odooId}&model=project.task&view_type=form`;
+		const taskUrl = `${baseUrl}/web#id=${app.resId}&model=${encodeURIComponent(app.model)}&view_type=form`;
 
 		const username = app.username.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 		const password = app.password.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
@@ -1062,6 +1274,17 @@ export class NoteComponent extends EnhancedComponent {
 		}
 	}
 
+	/** Copies the fields a pull writes (see SyncService.pullTasks) into state. */
+	private async reloadPulledFields() {
+		const stored = await this.databaseService.getNoteById(this.state.noteId);
+		if (!stored) return;
+		this.state.note.title = stored.title;
+		this.state.note.pinned = stored.pinned;
+		this.state.note.archived = stored.archived;
+		this.state.note.done = stored.done;
+		await this.loadSyncStatus();
+	}
+
 	private listenForEvents() {
 		const onAudio          = this.setAudioRecording.bind(this);
 		const onVideo          = this.setVideoRecording.bind(this);
@@ -1077,6 +1300,11 @@ export class NoteComponent extends EnhancedComponent {
 		// Stream Deck remote-add: keys 1-3 fire while a note page is
 		// mounted. Reuse the same handlers the bottom-controls bar
 		// uses so the deck and the on-screen buttons stay equivalent.
+		// A pull changed this note: take the server's fields, so the next
+		// save does not write the older copy held here back over them
+		const onNotePulled      = (e: any) => {
+			if (e?.detail?.noteId === this.state.noteId) void this.reloadPulledFields();
+		};
 		const onDeckAddVideo    = () => { void this.addVideo(); };
 		const onDeckAddAudio    = () => { void this.addAudio(); };
 		const onDeckAddLocation = () => { void this.addLocation(); };
@@ -1088,6 +1316,7 @@ export class NoteComponent extends EnhancedComponent {
 		this.eventBus.addEventListener(Events.SET_ENTRY_TRANSCRIPTION, onSetTranscript);
 		this.eventBus.addEventListener(Events.SET_ENTRY_TRANSLATION,   onSetTranslation);
 		this.eventBus.addEventListener(Events.NOTE_TAGS_UPDATED,       onTagsUpdated);
+		this.eventBus.addEventListener(Events.NOTE_PULLED,             onNotePulled);
 		this.eventBus.addEventListener(Events.STREAMDECK_ADD_VIDEO,    onDeckAddVideo);
 		this.eventBus.addEventListener(Events.STREAMDECK_ADD_AUDIO,    onDeckAddAudio);
 		this.eventBus.addEventListener(Events.STREAMDECK_ADD_LOCATION, onDeckAddLocation);
@@ -1104,6 +1333,7 @@ export class NoteComponent extends EnhancedComponent {
 			this.eventBus.removeEventListener(Events.SET_ENTRY_TRANSCRIPTION, onSetTranscript);
 			this.eventBus.removeEventListener(Events.SET_ENTRY_TRANSLATION,   onSetTranslation);
 			this.eventBus.removeEventListener(Events.NOTE_TAGS_UPDATED,       onTagsUpdated);
+			this.eventBus.removeEventListener(Events.NOTE_PULLED,             onNotePulled);
 			this.eventBus.removeEventListener(Events.STREAMDECK_ADD_VIDEO,    onDeckAddVideo);
 			this.eventBus.removeEventListener(Events.STREAMDECK_ADD_AUDIO,    onDeckAddAudio);
 			this.eventBus.removeEventListener(Events.STREAMDECK_ADD_LOCATION, onDeckAddLocation);

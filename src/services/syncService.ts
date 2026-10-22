@@ -1,24 +1,34 @@
-import { Capacitor, CapacitorCookies } from "@capacitor/core";
-import { RawHttp } from "../plugins/rawHttpPlugin";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
-import { DatabaseService } from "./databaseService";
+import { DatabaseService, NoteLink, OutboxOp } from "./databaseService";
+import { OutboxBlockedError, OutboxRetryLaterError, OutboxService } from "./outboxService";
+import { CapabilityService } from "./odoo/capabilityService";
+import { PROJECT_MODEL, ProjectService } from "./odoo/projectService";
 import { Application } from "../models/application";
 import {
+  Note,
   NoteEntry,
   NoteEntryGeolocationParams,
   NoteEntryTextParams,
   NoteEntryDateParams,
 } from "../models/note";
-import { StorageConstants } from "../constants/storage";
+import { syncConfigIdFor } from "../models/syncConfig";
+import {
+  OdooRpcClient,
+  OdooRpcError,
+  RemoteRecordDeletedError,
+  StoredSession,
+  SyncCredentials,
+} from "./odoo/odooRpcClient";
+import { v4 as uuidv4 } from "uuid";
+
+export {
+  OdooRpcError,
+  RemoteRecordDeletedError,
+  SessionExpiredError,
+  syncSessionKey,
+} from "./odoo/odooRpcClient";
+export type { SyncCredentials } from "./odoo/odooRpcClient";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-
-export interface SyncCredentials {
-  odooUrl: string;
-  username: string;
-  password: string;
-  database: string;
-}
 
 export interface SyncResult {
   pushed: number;
@@ -26,221 +36,179 @@ export interface SyncResult {
   errors: string[];
 }
 
-interface StoredSession {
-  sessionId: string;
-  odooMajorVersion: number;
-  /** ISO timestamp when the session was created — for local expiry enforcement. */
-  createdAt?: string;
+/** Remote model a note is mirrored to by pushNote / pullNotes. */
+const TASK_MODEL = "project.task";
+
+/**
+ * Minimum time between sending a task create and a retry that searches
+ * its marker: longer than the HTTP read timeout plus Odoo's
+ * default limit_time_real (120 s), so a create still running on the server
+ * has committed — or been killed — before the search.
+ */
+const CREATE_QUIET_WINDOW_MS = 3 * 60 * 1000;
+
+/** Tasks an ambiguous marker search lists for the user to pick from. */
+const AMBIGUOUS_CANDIDATES_SHOWN = 5;
+
+/** Outbox kind of the creation of a note's task on one server. */
+export const TASK_CREATE = "task.create";
+
+/**
+ * Where a note's task is created on one server: in projectId, or, when
+ * null, as a personal task (no project). Chosen once, at creation; later
+ * writes leave the task's project alone.
+ */
+export interface TaskTarget {
+  projectId: number | null;
+  projectName?: string | null;
 }
 
-/** Maximum session age in milliseconds (default: 24 hours). */
-const SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/**
+ * Why a task.create operation waits for the user to choose its project
+ * again: the project is gone or hidden from the user (project_missing), or
+ * the server refused the creation (refused: rights, a constraint).
+ */
+const CHOOSE_AGAIN_REASONS = new Set(["project_missing", "refused"]);
+
+/** Server exceptions a create retry cannot get past: the operation blocks. */
+const REFUSED_ERRORS = new Set([
+  "odoo.exceptions.AccessError",
+  "odoo.exceptions.ValidationError",
+  "odoo.exceptions.UserError",
+  "odoo.exceptions.MissingError",
+]);
+
+/**
+ * What a note needs before its task can reach one server:
+ * - linked: the task exists; a push writes it;
+ * - queued: its creation is in the outbox, due, retrying or blocked for a
+ *   reason the user settles on the next tap (ambiguous);
+ * - choose: the project must be chosen first. op is the creation waiting
+ *   for that choice (incomplete, or blocked for a reason in
+ *   CHOOSE_AGAIN_REASONS), or null when nothing was ever chosen; reason
+ *   "deleted" (with deletedResId) when the linked task was deleted on the
+ *   server and choosing recreates it; target is the choice to offer
+ *   first: the operation's, else the server's last.
+ */
+export type TaskTargetState =
+  | { state: "linked"; resId: number }
+  | { state: "queued"; op: OutboxOp }
+  | {
+      state: "choose";
+      op: OutboxOp | null;
+      reason: string | null;
+      target: TaskTarget | null;
+      deletedResId?: number;
+    };
+
+/**
+ * Text the app writes in a record it creates, searched to find that record
+ * again when the answer to create() was lost.
+ */
+export function clientMarker(clientUuid: string): string {
+  return `erplibre-mobile:${clientUuid}`;
+}
+
+/** project.task.state of a closed task (Odoo 17+). */
+const TASK_STATE_DONE = "1_done";
+
+/** Tasks per pull page, and pages per pull (bounds one pull to 5000 tasks). */
+const PULL_PAGE_SIZE = 100;
+const PULL_MAX_PAGES = 50;
+
+/**
+ * search_read context of pull and poll: archived tasks are returned too,
+ * otherwise archiving a task on the server never reaches the note.
+ */
+const WITH_ARCHIVED = { active_test: false };
+
+/**
+ * First pull of a config (no cursor yet) starts this long before the
+ * oldest link's last sync: that time comes from the device clock, task
+ * write_dates from the server clock. Re-reading a task is harmless.
+ */
+const FIRST_PULL_CLOCK_MARGIN_MS = 24 * 60 * 60 * 1000;
+
+/** task.create params of a target (none: a personal task). */
+function targetParams(target: TaskTarget | null): Record<string, any> {
+  return { projectId: target?.projectId ?? null, projectName: target?.projectName ?? null };
+}
+
+/** Fields of a note a push sends: a change here during a push re-queues it. */
+function pushedFingerprint(note: Note): string {
+  return JSON.stringify([note.title, note.done, note.archived, note.pinned, note.tags, note.entries]);
+}
+
+/** Sync config id of a set of credentials, as built by appToSyncConfig. */
+export function syncConfigIdOf(creds: SyncCredentials): string {
+  return syncConfigIdFor(creds.odooUrl, creds.username, creds.database);
+}
 
 // ─── SyncService ──────────────────────────────────────────────────────────────
 
 export class SyncService {
   private db: DatabaseService;
-  /** Diagnostic trail of the last authenticate() call — shown in retry errors. */
-  private _lastAuthDiag: string = "";
+  /** JSON-RPC transport and session store, shared with the other Odoo services. */
+  readonly rpc: OdooRpcClient;
+  /** Pending creations and one-shot operations, per note and server. */
+  readonly outbox: OutboxService;
+  /** Cached probes of what each server allows per model. */
+  readonly capabilities: CapabilityService;
+  /** Projects a new task can go to, per server, cached for offline. */
+  readonly projects: ProjectService;
+  /**
+   * Whether project.task has geo_task_point, per "url|database". The field
+   * comes from an optional server module; sending it where it is missing
+   * makes create/write fail. Probed once per server for the app's lifetime.
+   */
+  private _taskGeoField = new Map<string, boolean>();
+  /**
+   * In-flight pushNote per "note|config id". A second push of the
+   * same note to the same server waits for the first, so a note never yet
+   * linked is created once, not once per concurrent caller (reconnect
+   * syncAll racing a tap on the sync button).
+   */
+  private _pushInFlight = new Map<string, Promise<void>>();
+  /**
+   * Tail of the syncAll runs per config id: a reconnect and a return to
+   * the foreground firing together run one after the other.
+   */
+  private _syncAllChain = new Map<string, Promise<unknown>>();
+  /**
+   * Called with the id of each note a pull changed, so a screen showing
+   * that note reloads it instead of saving its older copy over it.
+   */
+  onNotePulled: ((noteId: string) => void) | null = null;
 
-  constructor(db: DatabaseService) {
+  constructor(
+    db: DatabaseService,
+    rpc: OdooRpcClient = new OdooRpcClient(),
+    outbox: OutboxService = new OutboxService(db)
+  ) {
     this.db = db;
+    this.rpc = rpc;
+    this.outbox = outbox;
+    this.capabilities = new CapabilityService(db, rpc);
+    this.projects = new ProjectService(db, rpc);
+    this.outbox.onRetryScheduled = (at) => this.onRetryScheduled?.(at);
+    this.outbox.registerHandler(TASK_CREATE, (creds, op) => this.pushNote(creds, op.noteId));
   }
 
-  // ─── Authentication ───────────────────────────────────────────────────────
+  // ─── Transport (OdooRpcClient) ────────────────────────────────────────────
 
-  /**
-   * Authenticates with an Odoo instance and stores the session ID in
-   * SecureStorage. Returns the session ID.
-   */
-  async authenticate(creds: SyncCredentials): Promise<StoredSession> {
-    const baseUrl = this.normalizeUrl(creds.odooUrl);
-    const endpoint = `${baseUrl}/web/session/authenticate`;
-    const diag: string[] = [`→ POST ${endpoint}`];
-
-    const resp = await this.rawPost(endpoint, { "Content-Type": "application/json" }, {
-      jsonrpc: "2.0", method: "call", id: 1,
-      params: { db: creds.database, login: creds.username, password: creds.password },
-    });
-
-    diag.push(`← HTTP ${resp.status}`);
-    const headerKeys = Object.keys(resp.headers as object);
-    diag.push(`  En-têtes: [${headerKeys.join(", ") || "aucun"}]`);
-
-    const json = this.parseNativeResponse(resp, endpoint);
-    if (json.error) throw new Error(`Odoo auth error: ${json.error.data?.message ?? json.error.message}`);
-
-    const uid = json.result?.uid;
-    if (!uid) throw new Error("Authentication failed — invalid credentials");
-    diag.push(`  uid: ${uid}`);
-
-    // Try 1: Set-Cookie header — Odoo 17+ rotates the session after login and
-    // sends TWO Set-Cookie directives: first the old session with Max-Age=0
-    // (deletion), then the new session. We must process each directive
-    // separately and skip any that are being deleted (Max-Age=0 or past Expires).
-    // Joining all directives with "; " and taking the first match would give the
-    // OLD (already deleted) session_id.
-    let sessionId: string = "";
-    const headers = resp.headers as Record<string, string | string[]>;
-    for (const [key, val] of Object.entries(headers)) {
-      if (key.toLowerCase() === "set-cookie") {
-        const directives = Array.isArray(val) ? val : [String(val)];
-        diag.push(`  [1] Set-Cookie directives (${directives.length}):`);
-        for (const directive of directives) {
-          const match = directive.match(/session_id=([^;,\s]+)/i);
-          if (!match) continue;
-          const candidate = match[1];
-          const isDeleting =
-            /Max-Age\s*=\s*0/i.test(directive) ||
-            /Expires\s*=\s*Thu,\s*01\s*Jan\s*1970/i.test(directive);
-          if (isDeleting) {
-            diag.push(`    - ${candidate.slice(0, 8)}… (Max-Age=0, ignoré)`);
-          } else {
-            sessionId = candidate;
-            diag.push(`    - ${candidate.slice(0, 8)}… ✓ (valide)`);
-          }
-        }
-        break;
-      }
-    }
-    if (!sessionId) diag.push(`  [1] Set-Cookie: absent ou aucun session_id valide`);
-
-    // Try 2: Android CookieManager store — for plain HTTP requests Android may
-    // consume the Set-Cookie header internally, making it invisible in resp.headers.
-    // CapacitorCookies.getCookies() reads directly from the WebView cookie store.
-    if (!sessionId) {
-      try {
-        const cookies = await CapacitorCookies.getCookies({ url: baseUrl });
-        const cookieKeys = Object.keys(cookies as object);
-        diag.push(`  [2] CapacitorCookies: [${cookieKeys.join(", ") || "aucun"}]`);
-        const fromCookies = (cookies as Record<string, string>)["session_id"] || "";
-        if (fromCookies) {
-          sessionId = fromCookies;
-          diag.push(`  [2] session_id via CookieStore: ${sessionId.slice(0, 8)}…`);
-        }
-      } catch (e) {
-        diag.push(`  [2] CapacitorCookies erreur: ${e}`);
-      }
-    }
-
-    // Try 3: session_id in JSON body (Odoo 16, or when neither header path worked)
-    if (!sessionId) {
-      const fromJson = json.result?.session_id || "";
-      diag.push(`  [3] JSON result.session_id: ${fromJson ? fromJson.slice(0, 8) + "…" : "absent"}`);
-      sessionId = fromJson;
-    }
-
-    if (!sessionId) {
-      const resultKeys = Object.keys(json.result || {}).slice(0, 20).join(", ");
-      diag.push(`  Champs result: [${resultKeys}]`);
-      const msg = diag.join("\n");
-      console.warn("[sync] authenticate failed:\n" + msg);
-      throw new Error(`session_id introuvable\n${msg}`);
-    }
-
-    // Persist in WebKit store (port-stripped URL — WebKit ignores port for cookies).
-    const cookieUrl = this.cookieUrl(baseUrl);
-    try {
-      await CapacitorCookies.setCookie({ url: cookieUrl, key: "session_id", value: sessionId });
-      const verify = await CapacitorCookies.getCookies({ url: cookieUrl });
-      const stored2 = (verify as Record<string, string>)["session_id"] || "";
-      diag.push(`  [cookie-store] cookieUrl=${cookieUrl} stored=${stored2 ? stored2.slice(0, 8) + "…" : "(vide)"}`);
-    } catch (e) {
-      diag.push(`  [cookie-store] err: ${e}`);
-    }
-
-    // Verify the session is immediately usable by Odoo via a lightweight call.
-    // This tells us whether the Cookie header we send reaches Odoo correctly.
-    try {
-      const infoResp = await this.rawPost(
-        `${baseUrl}/web/session/get_session_info`,
-        { "Content-Type": "application/json", Cookie: `session_id=${sessionId}` },
-        { jsonrpc: "2.0", method: "call", id: 99, params: {} }
-      );
-      const infoJson = this.parseNativeResponse(infoResp, "/web/session/get_session_info");
-      if (infoJson.error) {
-        diag.push(`  [verify] get_session_info ÉCHEC: code=${infoJson.error.code} msg=${infoJson.error.data?.message ?? infoJson.error.message}`);
-      } else {
-        diag.push(`  [verify] get_session_info OK: uid=${infoJson.result?.uid} session=${String(infoJson.result?.session_id ?? "").slice(0, 8)}…`);
-      }
-    } catch (e) {
-      diag.push(`  [verify] get_session_info ERREUR: ${e}`);
-    }
-
-    this._lastAuthDiag = diag.join("\n");
-    const odooMajorVersion: number = json.result?.server_version_info?.[0] ?? 18;
-    const stored: StoredSession = { sessionId, odooMajorVersion, createdAt: new Date().toISOString() };
-    await SecureStoragePlugin.set({ key: this.sessionKey(creds), value: JSON.stringify(stored) });
-    return stored;
+  /** Logs in and stores the session; see OdooRpcClient.authenticate. */
+  authenticate(creds: SyncCredentials): Promise<StoredSession> {
+    return this.rpc.authenticate(creds);
   }
 
-  /**
-   * Returns the stored session. If missing or in the old plain-string format,
-   * re-authenticates so the Odoo version is also captured.
-   */
-  private async getSession(creds: SyncCredentials): Promise<StoredSession> {
-    try {
-      const result = await SecureStoragePlugin.get({ key: this.sessionKey(creds) });
-      const parsed = JSON.parse(result.value);
-      if (!parsed?.sessionId || !parsed?.odooMajorVersion) throw new Error("stale format");
-
-      // Enforce local session expiry
-      if (parsed.createdAt) {
-        const age = Date.now() - new Date(parsed.createdAt).getTime();
-        if (age > SESSION_MAX_AGE_MS) {
-          await SecureStoragePlugin.remove({ key: this.sessionKey(creds) }).catch(() => {});
-          throw new Error("session expired locally");
-        }
-      }
-
-      return parsed as StoredSession;
-    } catch {
-      return this.authenticate(creds);
-    }
-  }
-
-  /**
-   * Wraps a JSON-RPC call with automatic re-auth on session expiry.
-   * Passes both the session ID and the detected Odoo major version to fn.
-   * Retries once after re-authenticating.
-   */
-  private async callWithAuth<T>(
+  private callWithAuth<T>(
     creds: SyncCredentials,
     fn: (sessionId: string, odooVersion: number) => Promise<T>
   ): Promise<T> {
-    const session = await this.getSession(creds);
-    const sid = session.sessionId.slice(0, 8);
-    try {
-      return await fn(session.sessionId, session.odooMajorVersion);
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
-      if (msg.includes("session") || msg.includes("100") || msg.includes("401")) {
-        // Invalidate stale cached session before re-authenticating
-        await SecureStoragePlugin.remove({ key: this.sessionKey(creds) }).catch(() => {});
-        let renewed: StoredSession;
-        try {
-          renewed = await this.authenticate(creds);
-        } catch (authErr: unknown) {
-          const authMsg = authErr instanceof Error ? authErr.message : String(authErr);
-          throw new Error(`session expirée (${sid}…) puis re-auth échouée:\n${authMsg}`);
-        }
-        try {
-          return await fn(renewed.sessionId, renewed.odooMajorVersion);
-        } catch (retryErr: unknown) {
-          const retryMsg = retryErr instanceof Error ? retryErr.message : String(retryErr);
-          throw new Error(
-            `re-auth OK (${renewed.sessionId.slice(0, 8)}…) mais appel échoué:\n${retryMsg}\n\n` +
-            `Diag auth:\n${this._lastAuthDiag}`
-          );
-        }
-      }
-      throw new Error(`erreur (session ${sid}…): ${msg}`);
-    }
+    return this.rpc.callWithAuth(creds, fn);
   }
 
-  // ─── JSON-RPC helper ──────────────────────────────────────────────────────
-
-  private async jsonRpc(
+  private jsonRpc(
     odooUrl: string,
     sessionId: string,
     model: string,
@@ -248,24 +216,7 @@ export class SyncService {
     args: any[],
     kwargs: Record<string, any> = {}
   ): Promise<any> {
-    const baseUrl = this.normalizeUrl(odooUrl);
-    const endpoint = `${baseUrl}/web/dataset/call_kw`;
-
-    // RawHttp bypasses Android's CookieHandler so the Cookie header reaches Odoo.
-    const resp = await this.rawPost(
-      endpoint,
-      { "Content-Type": "application/json", Cookie: `session_id=${sessionId}` },
-      { jsonrpc: "2.0", method: "call", id: Date.now(), params: { model, method, args, kwargs } }
-    );
-
-    const json = this.parseNativeResponse(resp, endpoint);
-    if (json.error) {
-      const errMsg = json.error.data?.message ?? json.error.message ?? "Unknown RPC error";
-      const errCode = json.error.code ?? "?";
-      if (json.error.code === 100) throw new Error(`session_expired (code ${errCode}): ${errMsg}`);
-      throw new Error(`RPC ${model}.${method} (HTTP ${resp.status}, code ${errCode}): ${errMsg}`);
-    }
-    return json.result;
+    return this.rpc.jsonRpc(odooUrl, sessionId, model, method, args, kwargs);
   }
 
   // ─── Tag resolution ───────────────────────────────────────────────────────
@@ -372,62 +323,399 @@ export class SyncService {
   // ─── Push ─────────────────────────────────────────────────────────────────
 
   /**
-   * Pushes a single note to Odoo (create or update).
-   * Stores the returned odoo_id on first push.
+   * Pushes a single note to one server as a project.task: write() on the
+   * task this note is linked to on that target; without one, the creation
+   * runs as the note's "task.create" outbox operation (see createTask).
+   * The server is then "synced" — or "pending" again when the note changed
+   * while the push ran, since the server got the older content — and the
+   * global status is re-derived.
+   *
+   * A link whose task was deleted on the server is never recreated
+   * silently: write() answering MissingError marks the link deleted, drops
+   * the server from the note's queue and raises RemoteRecordDeletedError;
+   * so does a later push while only that deleted link exists, unless
+   * options.recreateDeleted asks for a new task or a task.create operation
+   * for it is already queued (a recreate the user confirmed).
+   *
+   * A creation the outbox holds "blocked" or "incomplete" waits for the
+   * user: pushNote raises OutboxBlockedError without contacting the
+   * server, unless options.userInitiated (a tap on sync) runs it again.
+   * options.adoptTaskId settles an "ambiguous" creation with the task the
+   * user picked among the error's candidates. An "incomplete" creation
+   * never runs, tap or not: its project is chosen first (setTaskTarget).
+   * A creation queued here, with no choice made, goes to the server's last
+   * chosen project (see setTaskTarget), else is a personal task.
    */
-  async pushNote(creds: SyncCredentials, noteId: string): Promise<void> {
+  async pushNote(
+    creds: SyncCredentials,
+    noteId: string,
+    options: { recreateDeleted?: boolean; userInitiated?: boolean; adoptTaskId?: number } = {}
+  ): Promise<void> {
+    const key = `${noteId}|${syncConfigIdOf(creds)}`;
+    const previous = this._pushInFlight.get(key) ?? Promise.resolve();
+    const current = previous.catch(() => {}).then(() => this.pushNoteNow(creds, noteId, options));
+    this._pushInFlight.set(key, current);
+    try {
+      await current;
+    } finally {
+      if (this._pushInFlight.get(key) === current) this._pushInFlight.delete(key);
+    }
+  }
+
+  private async pushNoteNow(
+    creds: SyncCredentials,
+    noteId: string,
+    options: { recreateDeleted?: boolean; userInitiated?: boolean; adoptTaskId?: number }
+  ): Promise<void> {
     const note = await this.db.getNoteById(noteId);
     if (!note) throw new Error(`Note ${noteId} not found`);
+    const fingerprint = pushedFingerprint(note);
 
-    const syncInfo = await this.db.getNoteSyncInfo(noteId);
+    const configId = syncConfigIdOf(creds);
+    const known = await this.db.findNoteLink(noteId, configId, TASK_MODEL, "create", true);
+    const link = known?.remoteState === "ok" ? known : null;
+
+    if (!link) {
+      const queued = await this.outbox.find(noteId, configId, TASK_CREATE);
+      if (known && !options.recreateDeleted && !queued) {
+        await this.db.clearNotePerServerStatus(noteId, configId);
+        await this.db.refreshNoteSyncStatus(noteId);
+        throw new RemoteRecordDeletedError(`La tâche #${known.resId} a été supprimée sur ${creds.odooUrl}.`);
+      }
+      if (queued?.status === "incomplete") {
+        throw new OutboxBlockedError(`La tâche attend le choix de son projet sur ${creds.odooUrl}.`, "incomplete");
+      }
+      if (queued?.status === "blocked" && !options.userInitiated) {
+        throw new OutboxBlockedError(
+          queued.lastError ?? queued.status,
+          queued.params.blockedReason ?? queued.status,
+          queued.params.candidates ?? []
+        );
+      }
+      const op = queued ?? await this.outbox.enqueue({
+        noteId, configId, kind: TASK_CREATE, params: targetParams(await this.lastTaskTarget(configId)),
+      });
+      await this.outbox.attempt(op.id, (running) => this.createTask(creds, running, options.adoptTaskId ?? null));
+      return;
+    }
+    // A creation that linked its task but was cut short before its row
+    // was deleted: the link is the outcome, the row is obsolete.
+    const stale = await this.outbox.find(noteId, configId, TASK_CREATE);
+    if (stale) await this.outbox.cancel(stale.id);
 
     await this.callWithAuth(creds, async (sessionId, odooVersion) => {
-      const tagIds = await this.resolveTags(creds, sessionId, note.tags);
-      const payload = this.buildTaskPayload(note, tagIds, odooVersion);
-
-      if (syncInfo.odooId) {
-        await this.jsonRpc(creds.odooUrl, sessionId, "project.task", "write", [
-          [syncInfo.odooId],
+      const payload = await this.taskPayloadFor(creds, sessionId, note, odooVersion, link.clientUuid ?? null);
+      try {
+        await this.jsonRpc(creds.odooUrl, sessionId, TASK_MODEL, "write", [
+          [link.resId],
           payload,
         ]);
-      } else {
-        const newId: number = await this.jsonRpc(
-          creds.odooUrl, sessionId, "project.task", "create",
-          [payload]
+      } catch (e: unknown) {
+        if (!(e instanceof OdooRpcError) || e.odooName !== "odoo.exceptions.MissingError") throw e;
+        await this.db.setNoteLinkRemoteDeleted(link.id);
+        await this.db.clearNotePerServerStatus(noteId, configId);
+        await this.db.refreshNoteSyncStatus(noteId);
+        throw new RemoteRecordDeletedError(`La tâche #${link.resId} a été supprimée sur ${creds.odooUrl}.`);
+      }
+      const now = new Date().toISOString();
+      await this.db.setNoteLinkSyncedAt(link.id, now);
+      await this.settlePush(noteId, configId, fingerprint, now, null);
+    });
+  }
+
+  /**
+   * The "task.create" operation of a note on one server: creates the
+   * project.task carrying the operation's client_uuid marker and links it.
+   *
+   * On a retry (attempts > 1) an earlier run may have created the task and
+   * lost the answer, so the marker is searched first, archived tasks
+   * included: one match is adopted (written with the current content),
+   * none means create, and several block the operation as "ambiguous"
+   * with the matching ids as candidates — which task is the note's is the
+   * user's call, answered through adoptTaskId. A copy of the task made on
+   * the server (duplicate, project copy) carries the marker too, and
+   * archiving it does not end the ambiguity.
+   *
+   * The search cannot see a create the server is still running (its
+   * transaction is not committed). params.createSentAt, stored just before
+   * each create() is sent, dates the last one: a retry within
+   * CREATE_QUIET_WINDOW_MS of it raises OutboxRetryLaterError instead,
+   * whatever triggered it (tap, reconnect, restart). A createSentAt later
+   * than now (the clock was set back) is reset to now, so the window ends
+   * three minutes after the correction, not after the clock's offset.
+   *
+   * The task goes to params.projectId (null: no project). Before a create,
+   * the project is looked up among the active ones, as the picker lists
+   * them: gone, archived or hidden from the user, the operation blocks as
+   * "project_missing", and the server stops offering it as its last
+   * choice. A create the server refuses (REFUSED_ERRORS) blocks as
+   * "refused", its createSentAt cleared since the server answered: a retry
+   * would fail the same way. Either waits for the user to choose the
+   * project again.
+   */
+  private async createTask(creds: SyncCredentials, op: OutboxOp, adoptTaskId: number | null): Promise<void> {
+    const note = await this.db.getNoteById(op.noteId);
+    if (!note) return;
+    let createSentAt: string | undefined = op.params.createSentAt;
+    if (createSentAt && new Date(createSentAt).getTime() > Date.now()) {
+      // Stored under a clock that ran fast: the window restarts once, now
+      createSentAt = new Date().toISOString();
+      await this.outbox.setParams(op.id, { createSentAt });
+    }
+    if (adoptTaskId === null && createSentAt) {
+      const quietUntil = new Date(new Date(createSentAt).getTime() + CREATE_QUIET_WINDOW_MS);
+      if (quietUntil.getTime() > Date.now()) {
+        throw new OutboxRetryLaterError(
+          `La création précédente peut encore être en cours sur ${creds.odooUrl} ; `
+            + `nouvel essai après ${quietUntil.toLocaleTimeString()}.`,
+          quietUntil.toISOString()
         );
-        await this.db.setNoteSyncInfo(noteId, {
-          odooId: newId,
-          odooUrl: creds.odooUrl,
+      }
+    }
+    const fingerprint = pushedFingerprint(note);
+    await this.callWithAuth(creds, async (sessionId, odooVersion) => {
+      const payload = await this.taskPayloadFor(creds, sessionId, note, odooVersion, op.clientUuid);
+      let taskId: number | null = adoptTaskId;
+      if (taskId === null && op.attempts > 1) {
+        const found: Array<{ id: number }> = await this.jsonRpc(
+          creds.odooUrl, sessionId, TASK_MODEL, "search_read",
+          [],
+          {
+            domain: [["description", "ilike", clientMarker(op.clientUuid)]],
+            fields: ["id"],
+            limit: AMBIGUOUS_CANDIDATES_SHOWN,
+            order: "id asc",
+            context: WITH_ARCHIVED,
+          }
+        );
+        if (found.length > 1) {
+          throw new OutboxBlockedError(
+            `Plusieurs tâches (${found.map((t) => `#${t.id}`).join(", ")}) portent la référence `
+              + `${clientMarker(op.clientUuid)} sur ${creds.odooUrl}.`,
+            "ambiguous",
+            found.map((t) => t.id)
+          );
+        }
+        if (found.length === 1) taskId = found[0].id;
+      }
+      if (taskId !== null) {
+        await this.jsonRpc(creds.odooUrl, sessionId, TASK_MODEL, "write", [[taskId], payload]);
+      } else {
+        const projectId: number | null = op.params.projectId ?? null;
+        if (projectId !== null) await this.checkProject(creds, op.configId, sessionId, projectId);
+        await this.outbox.setParams(op.id, { createSentAt: new Date().toISOString() });
+        try {
+          taskId = await this.jsonRpc(creds.odooUrl, sessionId, TASK_MODEL, "create", [
+            { ...payload, project_id: projectId ?? false },
+          ]);
+        } catch (e: unknown) {
+          if (e instanceof OdooRpcError && e.odooName && REFUSED_ERRORS.has(e.odooName)) {
+            // The server answered and rolled back: no create is in flight
+            await this.outbox.setParams(op.id, { createSentAt: null });
+            throw new OutboxBlockedError(`Création refusée par ${creds.odooUrl} : ${e.message}`, "refused");
+          }
+          throw e;
+        }
+      }
+      const now = new Date().toISOString();
+      await this.settlePush(op.noteId, op.configId, fingerprint, now, {
+        id: uuidv4(),
+        noteId: op.noteId,
+        configId: op.configId,
+        model: TASK_MODEL,
+        resId: taskId!,
+        kind: "create",
+        remoteState: "ok",
+        createdAt: now,
+        lastSyncedAt: now,
+        clientUuid: op.clientUuid,
+      });
+    });
+  }
+
+  /**
+   * Raises OutboxBlockedError "project_missing" when projectId is not an
+   * active project the user can see on this server, and then drops it as
+   * the server's last choice so the picker no longer preselects it.
+   */
+  private async checkProject(
+    creds: SyncCredentials,
+    configId: string,
+    sessionId: string,
+    projectId: number
+  ): Promise<void> {
+    let found: Array<{ id: number }> = [];
+    try {
+      found = await this.jsonRpc(
+        creds.odooUrl, sessionId, PROJECT_MODEL, "search_read",
+        [],
+        { domain: [["id", "=", projectId]], fields: ["id"], limit: 1 }
+      );
+    } catch (e: unknown) {
+      // No right to read projects at all: the project is hidden as well
+      if (!(e instanceof OdooRpcError) || e.odooName !== "odoo.exceptions.AccessError") throw e;
+    }
+    if (found.length === 0) {
+      if ((await this.lastTaskTarget(configId))?.projectId === projectId) {
+        await this.db.setSyncTargetPref({
+          configId, kind: TASK_CREATE, params: targetParams(null), updatedAt: new Date().toISOString(),
         });
       }
+      throw new OutboxBlockedError(
+        `Le projet #${projectId} est introuvable, archivé ou inaccessible sur ${creds.odooUrl}.`,
+        "project_missing"
+      );
+    }
+  }
 
-      await this.db.setNoteSyncInfo(noteId, {
-        syncStatus: "synced",
-        lastSyncedAt: new Date().toISOString(),
+  // ─── Task target ──────────────────────────────────────────────────────────
+
+  /** The project last chosen for new tasks on this server, if any. */
+  async lastTaskTarget(configId: string): Promise<TaskTarget | null> {
+    const pref = await this.db.getSyncTargetPref(configId, TASK_CREATE);
+    if (!pref) return null;
+    return { projectId: pref.params.projectId ?? null, projectName: pref.params.projectName ?? null };
+  }
+
+  /** See TaskTargetState. */
+  async taskTargetState(noteId: string, configId: string): Promise<TaskTargetState> {
+    const known = await this.db.findNoteLink(noteId, configId, TASK_MODEL, "create", true);
+    if (known?.remoteState === "ok") return { state: "linked", resId: known.resId };
+    const op = await this.outbox.find(noteId, configId, TASK_CREATE);
+    if (op) {
+      const reason = op.status === "incomplete" ? "incomplete" : op.params.blockedReason ?? null;
+      if (op.status === "incomplete"
+        || (op.status === "blocked" && reason !== null && CHOOSE_AGAIN_REASONS.has(reason))) {
+        const target = "projectId" in op.params
+          ? { projectId: op.params.projectId ?? null, projectName: op.params.projectName ?? null }
+          : await this.lastTaskTarget(configId);
+        return { state: "choose", op, reason, target };
+      }
+      return { state: "queued", op };
+    }
+    const target = await this.lastTaskTarget(configId);
+    if (known) return { state: "choose", op: null, reason: "deleted", target, deletedResId: known.resId };
+    return { state: "choose", op: null, reason: null, target };
+  }
+
+  /**
+   * Records where the note's task goes on this server, before it is
+   * pushed: queues its task.create operation with target, or puts the
+   * waiting one (state "choose") back in the queue with it, and remembers
+   * target as the server's last choice. For a task deleted on the
+   * server, queuing it is the user's confirmation to recreate it (see
+   * pushNote). "later" (projects unknown) queues the creation as
+   * "incomplete", or parks the waiting one so, its former block reason
+   * and error cleared (and its project, when that project was missing):
+   * nothing is sent until a project is chosen. Does nothing for a note
+   * already linked there or whose creation is queued for another reason.
+   * Returns the operation.
+   */
+  async setTaskTarget(noteId: string, configId: string, target: TaskTarget | "later"): Promise<OutboxOp | null> {
+    const current = await this.taskTargetState(noteId, configId);
+    if (current.state === "linked" || current.state === "queued") return null;
+    const now = new Date().toISOString();
+    if (target !== "later") {
+      await this.db.setSyncTargetPref({
+        configId, kind: TASK_CREATE, params: targetParams(target), updatedAt: now,
       });
-      const configId = creds.odooUrl + "|" + creds.username;
-      await this.db.setNotePerServerStatus(noteId, configId, "synced");
+    }
+    const op = current.state === "choose" ? current.op : null;
+    if (!op) {
+      return this.outbox.enqueue({
+        noteId, configId, kind: TASK_CREATE,
+        params: target === "later" ? {} : targetParams(target),
+        status: target === "later" ? "incomplete" : "queued",
+      });
+    }
+    if (target === "later") {
+      await this.outbox.markIncomplete(op.id, {
+        blockedReason: null,
+        candidates: [],
+        ...(current.reason === "project_missing" ? targetParams(null) : {}),
+      });
+    } else {
+      await this.outbox.complete(op.id, { ...targetParams(target), blockedReason: null, candidates: [] });
+    }
+    return this.db.getOutboxOp(op.id);
+  }
+
+  /** The project.task values of a note, tags resolved, geo probed. */
+  private async taskPayloadFor(
+    creds: SyncCredentials,
+    sessionId: string,
+    note: Note,
+    odooVersion: number,
+    clientUuid: string | null
+  ): Promise<Record<string, any>> {
+    const tagIds = await this.resolveTags(creds, sessionId, note.tags);
+    const geoPoint = this.buildGeoMultiPoint(note.entries);
+    const withGeo = geoPoint !== null && await this.hasTaskGeoField(creds, sessionId);
+    return this.buildTaskPayload(note, tagIds, odooVersion, withGeo ? geoPoint : null, clientUuid);
+  }
+
+  /**
+   * Records a successful push under the note's lock: writes newLink when
+   * given, then marks the server "synced", or "pending" when the note
+   * changed since fingerprint was taken. A note deleted meanwhile gets no
+   * link.
+   */
+  private async settlePush(
+    noteId: string,
+    configId: string,
+    fingerprint: string,
+    now: string,
+    newLink: NoteLink | null
+  ): Promise<void> {
+    let noteGone = false;
+    await this.db.updateNotePerServerStatus(noteId, async (perServer) => {
+      const current = await this.db.getNoteById(noteId);
+      if (!current) { noteGone = true; return; }
+      if (newLink) await this.db.addNoteLink(newLink);
+      perServer[configId] = pushedFingerprint(current) === fingerprint ? "synced" : "pending";
     });
+    if (noteGone) return;
+    await this.db.setNoteSyncInfo(noteId, { lastSyncedAt: now });
+    await this.db.refreshNoteSyncStatus(noteId);
+  }
+
+  /** Whether project.task has geo_task_point on this server (cached). */
+  private async hasTaskGeoField(creds: SyncCredentials, sessionId: string): Promise<boolean> {
+    const key = `${creds.odooUrl}|${creds.database}`;
+    const known = this._taskGeoField.get(key);
+    if (known !== undefined) return known;
+    const fields = await this.jsonRpc(
+      creds.odooUrl, sessionId, TASK_MODEL, "fields_get",
+      [["geo_task_point"]],
+      { attributes: ["type"] }
+    );
+    const present = !!fields && typeof fields === "object" && "geo_task_point" in fields;
+    this._taskGeoField.set(key, present);
+    return present;
   }
 
   // ─── Poll ────────────────────────────────────────────────────────────────
 
   /**
-   * Lightweight poll — fetches only IDs and write_date modified since lastSync.
-   * Returns Odoo IDs of changed tasks.
+   * Lightweight poll — fetches only the ids of the tasks linked on this
+   * server (any project) written since lastSync. Returns those ids; no
+   * linked task means no request.
    */
   async pollForChanges(creds: SyncCredentials, lastSync: Date): Promise<number[]> {
+    const linkedIds = [...(await this.linkedTaskIds(syncConfigIdOf(creds))).keys()];
+    if (linkedIds.length === 0) return [];
     return this.callWithAuth(creds, async (sessionId, _odooVersion) => {
       const results: { id: number; write_date: string }[] = await this.jsonRpc(
         creds.odooUrl, sessionId, "project.task", "search_read",
         [],
         {
           domain: [
-            ["project_id", "=", false],
+            ["id", "in", linkedIds],
             ["write_date", ">", lastSync.toISOString()],
           ],
           fields: ["id", "write_date"],
           limit: 200,
+          context: WITH_ARCHIVED,
         }
       );
       return results.map((r) => r.id);
@@ -438,13 +726,35 @@ export class SyncService {
 
   /**
    * Pulls tasks modified since lastSync from Odoo.
-   * Updates metadata for notes already known locally (matched by odoo_id).
+   * Updates metadata for the notes linked to those tasks on this server.
    * Returns the count of updated notes.
    *
    * Note: text entries are not re-parsed from HTML in v1 —
    * mobile is the primary author of content.
    */
   async pullNotes(creds: SyncCredentials, lastSync: Date): Promise<number> {
+    return (await this.pullTasks(creds, lastSync.toISOString())).updated;
+  }
+
+  /**
+   * Reads, page by page, the tasks linked on this target, whatever their
+   * project, with write_date >= since (archived ones included) and copies title, pinned, archived and — on
+   * Odoo 17+ — done onto the notes linked to them on this target. A note
+   * still "pending" or in "error" for this server is left
+   * untouched: its local edits have not reached the server yet, and
+   * overwriting them would lose them. A note the pull changes becomes
+   * pending for its other servers. Returns the notes changed and the
+   * highest write_date read (null when no task came back, or none is
+   * linked: then nothing is requested).
+   */
+  private async pullTasks(
+    creds: SyncCredentials,
+    since: string
+  ): Promise<{ updated: number; maxWriteDate: string | null }> {
+    const configId = syncConfigIdOf(creds);
+    const linkByResId = await this.linkedTaskIds(configId);
+    if (linkByResId.size === 0) return { updated: 0, maxWriteDate: null };
+    const linkedIds = [...linkByResId.keys()];
     return this.callWithAuth(creds, async (sessionId, odooVersion) => {
       const fields = [
         "id", "name", "priority", "active",
@@ -452,88 +762,208 @@ export class SyncService {
         ...(odooVersion >= 17 ? ["state"] : []),
       ];
 
-      const tasks: any[] = await this.jsonRpc(
-        creds.odooUrl, sessionId, "project.task", "search_read",
-        [],
-        {
-          domain: [
-            ["project_id", "=", false],
-            ["write_date", ">", lastSync.toISOString()],
-          ],
-          fields,
-          limit: 100,
-          order: "write_date asc",
-        }
-      );
-
-      const localNotes = await this.db.getNotesByOdooUrl(creds.odooUrl);
-      const localByOdooId = new Map(
-        localNotes
-          .filter((n) => n.syncInfo.odooId !== null)
-          .map((n) => [n.syncInfo.odooId!, n])
-      );
-
       let updated = 0;
-      for (const task of tasks) {
-        const local = localByOdooId.get(task.id);
-        if (!local) continue;
+      let maxWriteDate: string | null = null;
+      // Keyset paging. search_read returns write_date truncated to the
+      // second while the server compares the stored value with its
+      // microseconds, so "= T" matches nothing: the next page asks for
+      // ">= T" minus the ids already read at T. A task rewritten during the
+      // pull moves to the end without shifting the rows not read yet.
+      let lastWriteDate = since;
+      let seenAtLast: number[] = [];
+      for (let page = 0; page < PULL_MAX_PAGES; page++) {
+        const domain: any[] = [
+          ["id", "in", linkedIds],
+          ["write_date", ">=", lastWriteDate],
+          ...(seenAtLast.length > 0 ? [["id", "not in", seenAtLast]] : []),
+        ];
+        const tasks: any[] = await this.jsonRpc(
+          creds.odooUrl, sessionId, TASK_MODEL, "search_read",
+          [],
+          {
+            domain,
+            fields,
+            limit: PULL_PAGE_SIZE,
+            order: "write_date asc, id asc",
+            context: WITH_ARCHIVED,
+          }
+        );
 
-        const updatedNote = {
-          ...local,
-          title: task.name,
-          pinned: task.priority === "1",
-          archived: !task.active,
-          ...(odooVersion >= 17 ? { done: task.state === "done" } : {}),
-        };
-
-        await this.db.updateNote(local.id, updatedNote);
-        await this.db.setNoteSyncInfo(local.id, {
-          syncStatus: "synced",
-          lastSyncedAt: new Date().toISOString(),
-        });
-        const configId = creds.odooUrl + "|" + creds.username;
-        await this.db.setNotePerServerStatus(local.id, configId, "synced");
-        updated++;
+        for (const task of tasks) {
+          if (task.write_date && (!maxWriteDate || task.write_date > maxWriteDate)) {
+            maxWriteDate = task.write_date;
+          }
+          const link = linkByResId.get(task.id);
+          if (!link) continue;
+          if (await this.applyPulledTask(link.noteId, configId, task, odooVersion)) updated++;
+        }
+        if (tasks.length < PULL_PAGE_SIZE) break;
+        const pageLast = tasks[tasks.length - 1].write_date;
+        const atPageLast = tasks.filter((t) => t.write_date === pageLast).map((t) => t.id);
+        seenAtLast = pageLast === lastWriteDate ? [...seenAtLast, ...atPageLast] : atPageLast;
+        lastWriteDate = pageLast;
       }
-      return updated;
+      return { updated, maxWriteDate };
     });
+  }
+
+  /** Live task links of one config, by task id. */
+  private async linkedTaskIds(configId: string): Promise<Map<number, NoteLink>> {
+    return new Map(
+      (await this.db.getNoteLinksForConfig(configId))
+        .filter((l) => l.model === TASK_MODEL && l.kind === "create" && l.remoteState === "ok")
+        .map((l) => [l.resId, l])
+    );
+  }
+
+  /**
+   * Copies one pulled task onto its note, under the note's sync lock so a
+   * concurrent edit is either seen (the note is then pending and left
+   * alone) or applied after. Returns whether the note changed; a changed
+   * note becomes pending for its other servers.
+   */
+  private async applyPulledTask(
+    noteId: string,
+    configId: string,
+    task: any,
+    odooVersion: number
+  ): Promise<boolean> {
+    let changed = false;
+    let applied = false;
+    await this.db.updateNotePerServerStatus(noteId, async (perServer) => {
+      const status = perServer[configId];
+      if (status === "pending" || status === "error") return;
+      const local = await this.db.getNoteById(noteId);
+      if (!local) return;
+      const updatedNote = {
+        ...local,
+        title: task.name,
+        pinned: task.priority === "1",
+        archived: !task.active,
+        ...(odooVersion >= 17 ? { done: task.state === TASK_STATE_DONE } : {}),
+      };
+      changed = updatedNote.title !== local.title || updatedNote.pinned !== local.pinned
+        || updatedNote.archived !== local.archived || updatedNote.done !== local.done;
+      if (changed) await this.db.updateNote(noteId, updatedNote);
+      perServer[configId] = "synced";
+      applied = true;
+    });
+    if (!applied) return false;
+    const now = new Date().toISOString();
+    const link = await this.db.findNoteLink(noteId, configId, TASK_MODEL, "create");
+    if (link) await this.db.setNoteLinkSyncedAt(link.id, now);
+    if (changed) {
+      await this.db.setNoteSyncInfo(noteId, { lastSyncedAt: now });
+      // The note's other servers still hold the previous values
+      await this.db.markNotePendingForConfigs(noteId, await this.db.getLiveLinkConfigIds(noteId, configId));
+      this.onNotePulled?.(noteId);
+    }
+    await this.db.refreshNoteSyncStatus(noteId);
+    return changed;
   }
 
   // ─── Sync all ────────────────────────────────────────────────────────────
 
+  /** Notes syncAll would push to this config: pending or in error. */
+  async pendingNoteIds(configId: string): Promise<string[]> {
+    return this.db.getNoteIdsPendingForConfig(configId);
+  }
+
+  /** Called with next_attempt_at each time an outbox row turns failed. */
+  onRetryScheduled: ((nextAttemptAt: string) => void) | null = null;
+
+  /** See OutboxService.nextRetryAt. */
+  async nextRetryAt(configId: string): Promise<string | null> {
+    return this.outbox.nextRetryAt(configId);
+  }
+
   /**
-   * Full bidirectional sync for a given config:
-   * 1. Push all notes marked as 'pending' for this syncConfigId (or odooUrl fallback)
-   * 2. Pull all tasks modified since the oldest local sync
+   * Whether a syncAll without force would send anything to this config: a
+   * note pending or in error whose creation is not waiting, or a due
+   * outbox operation.
    */
-  async syncAll(creds: SyncCredentials, syncConfigId?: string): Promise<SyncResult> {
+  async hasDueWork(configId: string): Promise<boolean> {
+    const ops = await this.db.getOutboxOpsForConfig(configId);
+    if (ops.some((op) => this.outbox.isDue(op))) return true;
+    const waiting = new Set(ops.filter((op) => op.kind === TASK_CREATE).map((op) => op.noteId));
+    return (await this.db.getNoteIdsPendingForConfig(configId)).some((id) => !waiting.has(id));
+  }
+
+  /**
+   * Full bidirectional sync for one server:
+   * 1. Push every note pending (or in error) for this config — syncConfigId,
+   *    or the id derived from creds — then run the server's other due
+   *    outbox operations
+   * 2. Pull the tasks written since the pull cursor of this config (first
+   *    pull: a day before the oldest link synced, else everything), then
+   *    move the cursor to the highest write_date read
+   *
+   * Without options.force, a note whose task creation is waiting out its
+   * retry delay, or waits for the user (blocked, incomplete), is skipped;
+   * force (the network just came back) ignores the delay only.
+   */
+  async syncAll(
+    creds: SyncCredentials,
+    syncConfigId?: string,
+    options: { force?: boolean } = {}
+  ): Promise<SyncResult> {
+    const configId = syncConfigId ?? syncConfigIdOf(creds);
+    const previous = this._syncAllChain.get(configId) ?? Promise.resolve();
+    const current = previous.catch(() => {}).then(() => this.syncAllNow(creds, configId, options));
+    this._syncAllChain.set(configId, current);
+    try {
+      return await current;
+    } finally {
+      if (this._syncAllChain.get(configId) === current) this._syncAllChain.delete(configId);
+    }
+  }
+
+  private async syncAllNow(
+    creds: SyncCredentials,
+    configId: string,
+    options: { force?: boolean }
+  ): Promise<SyncResult> {
     const result: SyncResult = { pushed: 0, pulled: 0, errors: [] };
+    const notDue = new Set(
+      (await this.db.getOutboxOpsForConfig(configId))
+        .filter((op) => op.kind === TASK_CREATE && !this.outbox.isDue(op, options.force))
+        .map((op) => op.noteId)
+    );
 
-    const localNotes = syncConfigId
-      ? await this.db.getNotesBySyncConfigId(syncConfigId)
-      : await this.db.getNotesByOdooUrl(creds.odooUrl);
-    const pending = localNotes.filter((n) => n.syncInfo.syncStatus === "pending");
-
-    for (const note of pending) {
+    const pushed = new Set<string>();
+    for (const noteId of await this.db.getNoteIdsPendingForConfig(configId)) {
+      if (notDue.has(noteId)) continue;
+      pushed.add(noteId);
       try {
-        await this.pushNote(creds, note.id);
+        await this.pushNote(creds, noteId);
         result.pushed++;
       } catch (e: unknown) {
-        result.errors.push(`Push ${note.id}: ${e instanceof Error ? e.message : String(e)}`);
-        const configId = syncConfigId ?? (creds.odooUrl + "|" + creds.username);
-        await this.db.setNotePerServerStatus(note.id, configId, "error").catch(() => {});
+        result.errors.push(`Push ${noteId}: ${e instanceof Error ? e.message : String(e)}`);
+        // Deleted remote task: already dropped from the queue by pushNote
+        if (e instanceof RemoteRecordDeletedError) continue;
+        await this.db.setNotePerServerStatus(noteId, configId, "error").catch(() => {});
+        await this.db.refreshNoteSyncStatus(noteId).catch(() => {});
       }
     }
 
-    const lastSynced = localNotes
-      .map((n) => n.syncInfo.lastSyncedAt)
+    const drained = await this.outbox.drain(creds, configId, { force: options.force, skipNoteIds: pushed });
+    result.pushed += drained.done;
+    result.errors.push(...drained.errors);
+
+    const cursorScope = configId;
+    const oldestLink = (await this.db.getNoteLinksForConfig(configId))
+      .map((l) => l.lastSyncedAt)
       .filter(Boolean)
       .sort()
       .at(0);
-
-    const since = lastSynced ? new Date(lastSynced) : new Date(0);
+    const since = (await this.db.getSyncPullCursor(cursorScope))
+      ?? (oldestLink
+        ? new Date(new Date(oldestLink).getTime() - FIRST_PULL_CLOCK_MARGIN_MS).toISOString()
+        : new Date(0).toISOString());
     try {
-      result.pulled = await this.pullNotes(creds, since);
+      const pulled = await this.pullTasks(creds, since);
+      result.pulled = pulled.updated;
+      if (pulled.maxWriteDate) await this.db.setSyncPullCursor(cursorScope, pulled.maxWriteDate);
     } catch (e: unknown) {
       result.errors.push(`Pull: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -543,19 +973,14 @@ export class SyncService {
 
   // ─── Database discovery ───────────────────────────────────────────────────
 
-  /**
-   * Fetches the list of available databases from a public Odoo endpoint.
-   * Returns an empty array if the server does not expose the list.
-   */
-  async listDatabases(url: string): Promise<string[]> {
-    const baseUrl = this.normalizeUrl(url);
-    const endpoint = `${baseUrl}/web/database/list`;
-    const resp = await this.rawPost(endpoint, { "Content-Type": "application/json" },
-      { jsonrpc: "2.0", method: "call", id: 1, params: {} });
-    const json = this.parseNativeResponse(resp, endpoint);
-    if (json.error) throw new Error(json.error.data?.message ?? json.error.message ?? "Unknown error");
-    if (!Array.isArray(json.result)) return [];
-    return json.result as string[];
+  /** Databases the server lists publicly; see OdooRpcClient.listDatabases. */
+  listDatabases(url: string): Promise<string[]> {
+    return this.rpc.listDatabases(url);
+  }
+
+  /** Public server version string; see OdooRpcClient.getServerVersion. */
+  getServerVersion(url: string): Promise<string | null> {
+    return this.rpc.getServerVersion(url);
   }
 
   // ─── Odoo explorer ───────────────────────────────────────────────────────
@@ -611,124 +1036,29 @@ export class SyncService {
     });
   }
 
-  /**
-   * Returns the Odoo server version string (e.g. "17.0+e") from the public
-   * /web/webclient/version_info endpoint. Returns null if unavailable.
-   */
-  async getServerVersion(url: string): Promise<string | null> {
-    const baseUrl = this.normalizeUrl(url);
-    const endpoint = `${baseUrl}/web/webclient/version_info`;
-    try {
-      const resp = await this.rawPost(endpoint, { "Content-Type": "application/json" },
-        { jsonrpc: "2.0", method: "call", id: 1, params: {} });
-      const json = this.parseNativeResponse(resp, endpoint);
-      if (json.error || !json.result) return null;
-      return (json.result.server_version as string) ?? null;
-    } catch {
-      return null;
-    }
-  }
-
   // ─── Helpers ─────────────────────────────────────────────────────────────
 
   /**
-   * Makes a POST request.
-   *
-   * On Android native: uses the RawHttp plugin, which bypasses Android's
-   * CookieHandler so manually-set Cookie headers are preserved on plain HTTP
-   * connections to IP addresses. If the plugin is absent (old APK), throws a
-   * clear error — fetch() cannot be used as a fallback on Android because the
-   * WebView blocks cross-origin requests (CORS) to Odoo servers.
-   *
-   * On web (dev mode): uses fetch() directly.
-   */
-  private async rawPost(
-    url: string,
-    headers: Record<string, string>,
-    body: object
-  ): Promise<{ status: number; headers: Record<string, string | string[]>; data: any }> {
-    if (Capacitor.isNativePlatform()) {
-      try {
-        const resp = await RawHttp.post({ url, headers, body: JSON.stringify(body) });
-        return { status: resp.status, headers: resp.headers, data: resp.data };
-      } catch (e: unknown) {
-        const msg = e instanceof Error ? e.message : String(e);
-        if (msg.toLowerCase().includes("not implement")) {
-          throw new Error(
-            "Le plugin HTTP natif (RawHttp) n'est pas disponible. " +
-            "Reconstruisez l'APK pour activer la synchronisation."
-          );
-        }
-        throw e;
-      }
-    }
-    // Web/dev path — fetch() works here (no Android WebView CORS restriction)
-    const resp = await fetch(url, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(body),
-    });
-    const text = await resp.text();
-    const respHeaders: Record<string, string> = {};
-    // Optional chaining: test mocks may omit headers; real fetch() always has it.
-    resp.headers?.forEach?.((val: string, key: string) => { respHeaders[key] = val; });
-    return { status: resp.status, headers: respHeaders, data: text };
-  }
-
-  /** Ensures the URL has an http(s) scheme; defaults to https. */
-  private normalizeUrl(url: string): string {
-    const trimmed = url.trim().replace(/\/+$/, "");
-    if (/^https?:\/\//i.test(trimmed)) return trimmed;
-    return `https://${trimmed}`;
-  }
-
-  /**
-   * Returns the URL without a port suffix, for use with Android's WebKit
-   * CookieManager. WebKit stores cookies by domain (ignoring port), so
-   * setCookie/getCookies for http://host:8069 must use http://host to work.
-   */
-  private cookieUrl(url: string): string {
-    return this.normalizeUrl(url).replace(/:\d+$/, "");
-  }
-
-  /**
-   * Validates a CapacitorHttp response and returns its parsed JSON data.
-   * Throws a descriptive error for non-2xx status or non-object data.
-   */
-  private parseNativeResponse(resp: { status: number; data: any }, url: string): any {
-    const ok = resp.status >= 200 && resp.status < 300;
-    if (!ok) {
-      const preview = (typeof resp.data === "string" ? resp.data : JSON.stringify(resp.data))
-        .slice(0, 200).replace(/\s+/g, " ");
-      throw new Error(`HTTP ${resp.status} depuis ${url} — ${preview}`);
-    }
-    // CapacitorHttp may return data as a string even with responseType:'json' in some
-    // Android configurations. Attempt to parse if so.
-    let data = resp.data;
-    if (typeof data === "string") {
-      try { data = JSON.parse(data); } catch {
-        throw new Error(`Réponse non-JSON (HTTP ${resp.status}) de ${url} : ${data.slice(0, 200)}`);
-      }
-    }
-    if (typeof data !== "object" || data === null) {
-      throw new Error(`Réponse non-JSON (HTTP ${resp.status}) de ${url} : ${String(data).slice(0, 200)}`);
-    }
-    return data;
-  }
-
-  /**
    * Builds the project.task payload for create/write.
-   * Excludes fields not available in older Odoo versions.
+   * Excludes fields not available in older Odoo versions, and project_id,
+   * which only a create sets (see createTask): a task moved to another
+   * project on the server stays there. With clientUuid,
+   * the description ends with its marker (see clientMarker), kept on every
+   * write so the task stays findable.
    */
   private buildTaskPayload(
     note: Note,
     tagIds: number[],
-    odooVersion: number
+    odooVersion: number,
+    geoPoint: string | null,
+    clientUuid: string | null = null
   ): Record<string, any> {
+    const html = this.buildHtml(note.entries);
     const payload: Record<string, any> = {
       name: note.title,
-      description: this.buildHtml(note.entries),
-      project_id: false,
+      description: clientUuid
+        ? [html, `<p><small>${clientMarker(clientUuid)}</small></p>`].filter(Boolean).join("\n")
+        : html,
       priority: note.pinned ? "1" : "0",
       active: !note.archived,
       tag_ids: [[6, 0, tagIds]],
@@ -737,11 +1067,10 @@ export class SyncService {
 
     // state field introduced in Odoo 17
     if (odooVersion >= 17) {
-      payload.state = note.done ? "done" : "01_in_progress";
+      payload.state = note.done ? TASK_STATE_DONE : "01_in_progress";
     }
 
-    // geo_task_point is ERPLibre-specific; only send when there is data
-    const geoPoint = this.buildGeoMultiPoint(note.entries);
+    // geo_task_point: only when the note has positions AND the server has the field
     if (geoPoint !== null) {
       payload.geo_task_point = geoPoint;
     }
@@ -749,10 +1078,6 @@ export class SyncService {
     return payload;
   }
 
-  /** Derives a stable SecureStorage key from the credentials. */
-  private sessionKey(creds: SyncCredentials): string {
-    return StorageConstants.SYNC_SESSION_PREFIX + btoa(`${creds.odooUrl}|${creds.username}`);
-  }
 
 
   /** Minimal HTML escaping for user-generated text. */

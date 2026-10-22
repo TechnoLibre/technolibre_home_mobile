@@ -29,6 +29,9 @@ import { addTagsTable } from "../services/migrations/addTagsTable";
 import { addNtfyTokenColumn } from "../services/migrations/addNtfyTokenColumn";
 import { encryptExistingCredentials } from "../services/migrations/encryptExistingCredentials";
 import { addEditableReposTable } from "../services/migrations/addEditableReposTable";
+import { addNoteLinksTable } from "../services/migrations/addNoteLinksTable";
+import { addSyncOutboxTable } from "../services/migrations/addSyncOutboxTable";
+import { addSyncTargetTables } from "../services/migrations/addSyncTargetTables";
 import { RepoExtractorService } from "../services/repoExtractorService";
 import { RepoEditService } from "../services/repoEditService";
 import { CodeStyleService } from "../services/codeStyleService";
@@ -221,6 +224,21 @@ async function startApp() {
 			description: "Table editable_repos pour les repos promus en mode édition",
 			run: addEditableReposTable,
 		},
+		{
+			version: 2026102201,
+			description: "Table note_links : un record distant par note et par serveur",
+			run: addNoteLinksTable,
+		},
+		{
+			version: 2026102202,
+			description: "Tables sync_outbox et server_capabilities : file d'opérations et sondes par serveur",
+			run: addSyncOutboxTable,
+		},
+		{
+			version: 2026102203,
+			description: "Tables remote_records_cache et sync_target_prefs : records en cache et cibles retenues par serveur",
+			run: addSyncTargetTables,
+		},
 	], setBootNote);
 
 	setBootStep(t("boot.loading_graphic_prefs"));
@@ -245,6 +263,11 @@ async function startApp() {
 	const noteService = new NoteService(eventBus, db);
 	const intentService = new IntentService(eventBus);
 	const syncService = new SyncService(db);
+	syncService.onNotePulled = (noteId) => eventBus.trigger(Events.NOTE_PULLED, { noteId });
+	if (isNative) {
+		await syncService.outbox.recoverInterrupted().catch((e) =>
+			console.warn("[boot] outbox recovery failed:", e));
+	}
 	const reminderService = new ReminderService(db);
 	const notificationService = new NotificationService(syncService, appService, eventBus);
 	const serverService = new ServerService(db);
