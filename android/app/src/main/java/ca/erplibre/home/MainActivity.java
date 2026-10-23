@@ -49,6 +49,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(FaceDetectionPlugin.class);
         registerPlugin(KeepAwakePlugin.class);
         registerPlugin(SmsGatewayPlugin.class);
+        registerPlugin(NoteSyncPlugin.class);
         super.onCreate(savedInstanceState);
         // android.loggingBehavior is "none", which also stops Capacitor
         // forwarding the web console to logcat; on a debuggable build this

@@ -10,6 +10,7 @@ import { NtfyService } from "./ntfyService";
 import { Application } from "../models/application";
 import { NetworkService, networkService } from "./networkService";
 import { RETRY_MAX_MS } from "./outboxService";
+import { publishPending } from "./pendingSyncNotice";
 
 /** Margin past a row's retry time before the timer fires, so it is due. */
 const RETRY_TIMER_SLACK_MS = 1000;
@@ -28,6 +29,9 @@ const RETRY_TIMER_SLACK_MS = 1000;
  *   time the app returns to the foreground (retry delays respected).
  * - Subscribes to a NTFY topic (SSE) for real-time push from Odoo
  *   (uses the first app with ntfyUrl/ntfyTopic configured).
+ * - Publishes, going to the background, what still waits for the sync to
+ *   the native NoteSyncJob, which notifies it while the app is closed
+ *   (see pendingSyncNotice); coming back clears that notice.
  */
 export class NotificationService {
   private syncService: SyncService;
@@ -66,6 +70,8 @@ export class NotificationService {
     if (Capacitor.isNativePlatform()) {
       App.addListener("appStateChange", ({ isActive }) => {
         this.active = isActive;
+        // App closed, the native NoteSyncJob tells what still waits; open, it stays quiet
+        void publishPending(this.syncService.db, isActive);
         if (isActive) {
           this.startPolling();
           this.startNtfy();
@@ -76,11 +82,16 @@ export class NotificationService {
           this.clearRetryTimer();
         }
       });
+      void publishPending(this.syncService.db, true);
     }
 
     void this.network.onReconnect(() => this.onNetworkRestore());
     // A row that fails on a tap, or anywhere else, moves the next retry
     this.syncService.onRetryScheduled = () => { void this.scheduleRetry(); };
+    // A sync ending in the background (one begun in front) changes what the closed app's notice says
+    this.syncService.onAfterSync = () => {
+      if (!this.active) void publishPending(this.syncService.db, false);
+    };
 
     // Start immediately (app is active at boot)
     this.startPolling();

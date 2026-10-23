@@ -1860,6 +1860,141 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "sync.two-way",
+                label: { en: "Two-way sync and conflicts", fr: "Sync dans les deux sens et conflits" },
+                description: {
+                    en: "Server changes come back into the note, field by field; a field changed on both sides is a conflict the user settles.",
+                    fr: "Les changements du serveur reviennent dans la note, champ par champ ; un champ changé des deux côtés est un conflit que l'utilisateur règle.",
+                },
+                status: "experimental",
+                permissions: ["internet"],
+                tests: ["src/__tests__/noteMirror.test.ts", "src/__tests__/syncService.test.ts"],
+                howItWorks: {
+                    en: "Each link keeps a base: the note's and the record's mirrored values "
+                        + "(title, text, tags, date, done, archived, pinned, as each kind has "
+                        + "them) at their last exchange. A pull of tasks, opportunities, invoices "
+                        + "and activities (one cursor per model), and every push before writing, "
+                        + "read the record and merge three ways: a field changed on the server "
+                        + "only goes into the note (the text replacing its text entries), one "
+                        + "changed in the app only is written alone, tags as added and removed "
+                        + "(commands 4 and 3) and a task's state only when done changed. A field "
+                        + "changed on both sides puts the server in conflict: nothing is written "
+                        + "until the note's conflict dialog keeps, per field, the app's or the "
+                        + "server's version.",
+                    fr: "Chaque lien garde une base : les valeurs miroirs de la note et du "
+                        + "record (titre, texte, étiquettes, date, fait, archivée, épinglée, selon "
+                        + "le type) au dernier échange. Le pull des tâches, opportunités, factures "
+                        + "et activités (un curseur par modèle), et chaque envoi avant d'écrire, "
+                        + "lisent le record et fusionnent à trois voies : un champ changé sur le "
+                        + "serveur seulement entre dans la note (le texte remplaçant ses entrées "
+                        + "texte), un champ changé dans l'app seulement est écrit seul, les "
+                        + "étiquettes en ajouts et retraits (commandes 4 et 3) et l'état d'une "
+                        + "tâche seulement si fait change. Un champ changé des deux côtés met le "
+                        + "serveur en conflit : rien n'est écrit avant que l'écran de conflit de "
+                        + "la note garde, champ par champ, la version de l'app ou du serveur.",
+                },
+                dependsOn: ["sync.task-project", "sync.lead", "sync.invoice", "sync.activity"],
+                demo: NONE_BG,
+                files: ["src/services/noteMirror.ts"],
+            },
+            {
+                id: "sync.background-notice",
+                label: { en: "Pending sync notice", fr: "Avis de synchronisation en attente" },
+                description: {
+                    en: "App closed, a notification tells the notes still waiting for Odoo and opens the app.",
+                    fr: "App fermée, une notification signale les notes en attente pour Odoo et ouvre l'app.",
+                },
+                status: "experimental",
+                permissions: ["notifications"],
+                tests: ["src/__tests__/pendingSyncNotice.test.ts", "src/__tests__/notificationService.test.ts"],
+                howItWorks: {
+                    en: "The sync runs only in the app, its logic and encrypted data being in the "
+                        + "web view. Going to the background, the app publishes to the native "
+                        + "NoteSyncPlugin how many notes wait (pending or in error, plus the "
+                        + "calendar's changes) and how many are in conflict, with the texts in its "
+                        + "language. NoteSyncJob, a persisted periodic job (15 minutes, network "
+                        + "required, apart from the SMS gateway's), shows them while the app is "
+                        + "closed; a tap opens the app, whose resume syncs what is due. Coming back "
+                        + "to the foreground clears the notice.",
+                    fr: "La synchronisation ne tourne que dans l'app, sa logique et ses données "
+                        + "chiffrées étant dans la vue web. En passant en arrière-plan, l'app publie "
+                        + "au NoteSyncPlugin natif le nombre de notes en attente (à envoyer ou en "
+                        + "erreur, plus les changements du calendrier) et en conflit, avec les "
+                        + "textes dans sa langue. NoteSyncJob, un travail périodique persistant "
+                        + "(15 minutes, réseau requis, distinct de celui de la passerelle SMS), les "
+                        + "affiche app fermée ; un appui ouvre l'app, dont la reprise synchronise ce "
+                        + "qui est dû. Le retour au premier plan retire l'avis.",
+                },
+                dependsOn: ["sync.outbox"],
+                demo: NONE_BG,
+                files: [
+                    "src/services/pendingSyncNotice.ts",
+                    "src/plugins/noteSyncPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/NoteSyncJob.java",
+                    "android/app/src/main/java/ca/erplibre/home/NoteSyncPlugin.java",
+                ],
+            },
+            {
+                id: "sync.companies",
+                label: { en: "Several companies", fr: "Plusieurs sociétés" },
+                description: {
+                    en: "For a user of several companies, each send chooses the company of the new records.",
+                    fr: "Pour un utilisateur de plusieurs sociétés, chaque envoi choisit la société des nouveaux enregistrements.",
+                },
+                status: "experimental",
+                permissions: ["internet"],
+                tests: ["src/__tests__/syncService.test.ts"],
+                howItWorks: {
+                    en: "The picker reads the user's companies from get_session_info "
+                        + "(user_companies), kept per server for offline, and shows a choice only "
+                        + "when there are several, the last one chosen first. Every call to that "
+                        + "server is then made in all of them (allowed_company_ids), so records of "
+                        + "each are seen and written; a creation puts the chosen company first, "
+                        + "where the server creates the record.",
+                    fr: "Le sélecteur lit les sociétés de l'utilisateur dans get_session_info "
+                        + "(user_companies), gardées par serveur hors ligne, et ne propose un "
+                        + "choix que s'il y en a plusieurs, la dernière choisie d'abord. Chaque "
+                        + "appel à ce serveur se fait alors dans toutes (allowed_company_ids), pour "
+                        + "voir et écrire les records de chacune ; une création met la société "
+                        + "choisie en tête, celle où le serveur crée le record.",
+                },
+                dependsOn: ["sync.odoo-rpc"],
+                demo: NONE_BG,
+                files: ["src/services/odoo/odooRpcClient.ts"],
+            },
+            {
+                id: "sync.attachments",
+                label: { en: "Note files as attachments", fr: "Fichiers de la note en pièces jointes" },
+                description: {
+                    en: "A note's photos, recordings and videos go to its records and messages, within a size and network limit.",
+                    fr: "Les photos, enregistrements et vidéos d'une note vont à ses records et messages, dans une limite de taille et de réseau.",
+                },
+                status: "experimental",
+                permissions: ["internet"],
+                tests: ["src/__tests__/attachmentService.test.ts", "src/__tests__/syncService.test.ts"],
+                howItWorks: {
+                    en: "After each create or write of a note's task, opportunity or invoice, and "
+                        + "of each message it posted, its media files not sent yet to that record "
+                        + "become ir.attachment of it (a message then lists them beside its own). "
+                        + "Options › Odoo sync set Wi-Fi only (a file held back goes on the next "
+                        + "push) and a largest size (a larger file is left out). Each file goes "
+                        + "once per record; a removed one stays on the server; a refusal is kept "
+                        + "and never fails the push. Activities take none.",
+                    fr: "Après chaque création ou écriture de la tâche, de l'opportunité ou de la "
+                        + "facture d'une note, et de chaque message qu'elle a posté, ses fichiers "
+                        + "pas encore envoyés à ce record en deviennent des ir.attachment (un "
+                        + "message les ajoute alors aux siens). Options › Synchronisation Odoo "
+                        + "règle le Wi-Fi seulement (un fichier retenu part à l'envoi suivant) et "
+                        + "la plus grosse taille (au-delà, le fichier est laissé de côté). Chaque "
+                        + "fichier part une fois par record ; un fichier retiré reste sur le "
+                        + "serveur ; un refus est noté sans faire échouer l'envoi. Les activités "
+                        + "n'en prennent pas.",
+                },
+                dependsOn: ["sync.task-project", "sync.message"],
+                demo: { kind: "options", sectionId: "sync" },
+                files: ["src/services/attachmentService.ts"],
+            },
+            {
                 id: "sync.http-policy",
                 label: { en: "Unencrypted http", fr: "http non chiffré" },
                 description: {
