@@ -21,11 +21,13 @@ import {
 	PushOptions,
 	RemoteRecordDeletedError,
 	SyncConflictError,
+	type SkippedFile,
 	SyncCredentials,
 	TargetKind,
 	TARGET_KINDS,
 	USER_MODEL,
 } from "../../services/syncService";
+import { getCurrentLocale } from "../../i18n";
 import {
 	ActivityRow,
 	ActivitySection,
@@ -218,7 +220,7 @@ export class NoteComponent extends EnhancedComponent {
 													</select>
 												</t>
 												<t t-else="">
-													<label class="breadcrumb__config-note" t-att-for="'sync-partner-search-' + row.kind + '-' + cfg_index"><t t-esc="t('label.sync_target_partner')"/></label>
+													<label class="breadcrumb__config-note" t-att-for="'sync-partner-search-' + row.kind + '-' + cfg_index"><t t-esc="t(partnerLabel(row))"/></label>
 													<input
 														type="search"
 														class="breadcrumb__config-filter"
@@ -229,7 +231,7 @@ export class NoteComponent extends EnhancedComponent {
 													/>
 													<select
 														class="breadcrumb__config-select"
-														t-att-aria-label="t('label.sync_target_partner')"
+														t-att-aria-label="t(partnerLabel(row))"
 														t-on-change="(ev) => this.setRowSelection(cfg.id, row.kind, ev.target.value)"
 													>
 														<option value="none" t-att-selected="row.selection === 'none'"><t t-esc="t('label.sync_target_no_partner')"/></option>
@@ -597,6 +599,7 @@ export class NoteComponent extends EnhancedComponent {
 			onOpenInAppClick.bind="onOpenInAppClick"
 			onPriorityClick.bind="onPriorityClick"
 			/>
+			<p t-if="state.skippedFiles.length" class="note__sync-warning" role="status" t-esc="skippedFilesText"/>
 			<NoteContentComponent
 				note="state.note"
 				editMode="state.editMode"
@@ -795,6 +798,8 @@ export class NoteComponent extends EnhancedComponent {
 			openInApp: { visible: false, apps: [] as OpenInAppItem[] },
 			priorityPicker: { visible: false },
 			syncAnnouncement: "",
+			/** The note's files some servers did not get (too big, missing, refused). */
+			skippedFiles: [] as SkippedFile[],
 		});
 		this.setParams();
 		this.getNote();
@@ -958,6 +963,11 @@ export class NoteComponent extends EnhancedComponent {
 		const section = this.state.activities[configId];
 		if (!rows || PICKER_KINDS.some((k) => rows[k].loading) || section?.loading) return true;
 		return serverUsable(rows, sectionHasWork(section) || canAddActivity(section));
+	}
+
+	/** The i18n key naming a row's partner: an opportunity's client, an invoice's customer or vendor. */
+	partnerLabel(row: TargetRow): string {
+		return row.kind === "invoice" ? "label.sync_invoice_partner" : "label.sync_target_partner";
 	}
 
 	projectOptions(row: TargetRow): ProjectOption[] {
@@ -1244,6 +1254,10 @@ export class NoteComponent extends EnhancedComponent {
 		await this.openSyncPicker();
 		const cfg = this.state.syncConfigs.find((c: SyncConfig) => this.state.selectedConfigIds.includes(c.id));
 		if (!cfg || !this.state.showConfigPicker) return;
+		// The note is for this activity: the kinds the picker checks by default
+		// (those of the last note) and the other servers are left to the user
+		for (const row of this.kindRows(cfg.id)) if (row.linkedResId === null) row.checked = false;
+		this.state.selectedConfigIds = [cfg.id];
 		this.addActivity(cfg, "activity");
 		const rows = this.state.activities[cfg.id]?.rows ?? [];
 		const draft = rows[rows.length - 1];
@@ -1555,6 +1569,23 @@ export class NoteComponent extends EnhancedComponent {
 		this.announceSyncStatus("pending", true);
 	}
 
+	/** Reads which of the note's files some servers did not get. */
+	private async loadSkippedFiles() {
+		this.state.skippedFiles = await this.syncService.skippedFiles(this.state.noteId).catch(() => []);
+	}
+
+	/** The note's files left out, each with why: one line for the note screen. */
+	get skippedFilesText(): string {
+		const megabytes = new Intl.NumberFormat(getCurrentLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+		const files = (this.state.skippedFiles as SkippedFile[]).map((f) => {
+			const why = typeof f.reason === "number"
+				? this.t("label.sync_file_too_big", { mb: megabytes.format(f.reason / (1024 * 1024)) })
+				: this.t(`label.sync_file_${f.reason}`);
+			return `${f.name} (${why})`;
+		});
+		return this.t("label.sync_files_skipped", { files: files.join(", ") });
+	}
+
 	/** Reflects the global status pushNote derived from every server. */
 	private async refreshSyncStatusFromDb(): Promise<string> {
 		const { syncStatus } = await this.databaseService.getNoteSyncInfo(this.state.noteId);
@@ -1642,6 +1673,7 @@ export class NoteComponent extends EnhancedComponent {
 			await this.databaseService.setNoteSyncInfo(this.state.noteId, { syncConfigId: cfg.id });
 			this.state.syncConfigId = cfg.id;
 			this.announceSyncStatus(await this.refreshSyncStatusFromDb());
+			await this.loadSkippedFiles();
 		} catch (e: unknown) {
 			await this.databaseService.setNotePerServerStatus(this.state.noteId, cfg.id, "error").catch(() => {});
 			await this.databaseService.refreshNoteSyncStatus(this.state.noteId).catch(() => {});
@@ -1669,6 +1701,7 @@ export class NoteComponent extends EnhancedComponent {
 			}
 		});
 		this.state.isSyncing = false;
+		await this.loadSkippedFiles();
 		if (errors.length > 0) {
 			this.state.syncStatus = "error";
 			this.announceSyncStatus("error");
@@ -2099,8 +2132,9 @@ export class NoteComponent extends EnhancedComponent {
 				await this.noteService.crud.add(this.state.note);
 				this.state.newNote = false;
 			} else {
-
+				// An edit marks the note pending on its servers: the indicator reads it back
 				await this.noteService.crud.edit(this.state.noteId, this.state.note);
+				await this.refreshSyncStatusFromDb();
 			}
 		} catch (error: unknown) {
 			if (error instanceof Error) {
@@ -2119,6 +2153,7 @@ export class NoteComponent extends EnhancedComponent {
 		const info = await this.databaseService.getNoteSyncInfo(this.state.noteId);
 		this.state.syncStatus = info.syncStatus;
 		this.state.syncConfigId = info.syncConfigId;
+		await this.loadSkippedFiles();
 		this.state.syncConfigs = await loadSyncConfigs(this.appService);
 		if (info.selectedSyncConfigIds && info.selectedSyncConfigIds.length > 0) {
 			const validIds = info.selectedSyncConfigIds.filter((id) => this.state.syncConfigs.some((c) => c.id === id));
@@ -2175,6 +2210,8 @@ export class NoteComponent extends EnhancedComponent {
 		const onTagsUpdated    = (e: any) => {
 			if (e?.detail?.noteId === this.state.noteId) {
 				this.state.note.tags = e?.detail?.tagIds ?? [];
+				// The tag manager saved them, marking the note pending
+				void this.refreshSyncStatusFromDb();
 			}
 		};
 		// Stream Deck remote-add: keys 1-3 fire while a note page is
