@@ -13,18 +13,60 @@ import { ErrorMessages } from "../../constants/errorMessages";
 import { NoNoteEntryMatchError, NoNoteMatchError, NoteKeyNotFoundError, UndefinedNoteListError } from "../../js/errors";
 import { Events } from "../../constants/events";
 import { NoteEntry, NoteEntryAudioParams, NoteEntryDateParams, NoteEntryPhotoParams, NoteEntryTextParams, NoteEntryVideoParams } from "../../models/note";
-import { RemoteRecordDeletedError, SyncCredentials, TASK_CREATE } from "../../services/syncService";
+import {
+	ACTIVITY_CREATE,
+	AttachedKind,
+	KINDS,
+	localDay,
+	MESSAGE_POST,
+	PushOptions,
+	RemoteRecordDeletedError,
+	SyncCredentials,
+	TargetKind,
+	TARGET_KINDS,
+	USER_MODEL,
+} from "../../services/syncService";
+import {
+	ActivityRow,
+	ActivitySection,
+	planActivities,
+	buildActivitySection,
+	canAddActivity,
+	canDeferRecord,
+	isEditable,
+	loadingSection,
+	ModelOption,
+	newDraftRow,
+	rowModel,
+	rowTypes,
+	sectionHasWork,
+	withModel,
+	withRecords,
+	withType,
+	withUsers,
+} from "../../services/activityPicker";
+import type { ActivityTypeChoice } from "../../services/odoo/activityTypeService";
 import {
 	applyTaskTargets,
-	buildTaskTargetRow,
+	buildTargetRows,
 	filteredOptions,
 	loadingRow,
 	needsTaskTarget,
+	PICKER_KINDS,
 	ProjectOption,
-	TaskTargetRow,
-} from "../../services/taskTargetPicker";
+	serverUsable,
+	TargetRow,
+	InvoiceDraft,
+	newInvoiceLine,
+	withPartners,
+} from "../../services/targetPicker";
+import type { FormField } from "../../services/odoo/invoiceForm";
+
+/** Model of the products an invoice line can name. */
+const INVOICE_PRODUCT_MODEL = "product.product";
 import { OutboxBlockedError } from "../../services/outboxService";
 import { networkService } from "../../services/networkService";
+import { assertUrlAllowed } from "../../services/odoo/httpPolicy";
 import type { SyncConfig } from "../../models/syncConfig";
 import { loadSyncConfigs, syncConfigIdFor } from "../../models/syncConfig";
 
@@ -95,52 +137,379 @@ export class NoteComponent extends EnhancedComponent {
 						>
 							<p id="config-picker-title" class="breadcrumb__config-picker-label"><t t-esc="t('label.sync_with')"/></p>
 							<t t-foreach="state.syncConfigs" t-as="cfg" t-key="cfg.id">
-								<t t-set="row" t-value="state.taskTargets[cfg.id]"/>
-								<label t-att-class="'breadcrumb__config-option' + (row and row.unusable ? ' breadcrumb__config-option--unusable' : '')">
+								<label t-att-class="'breadcrumb__config-option' + (isServerUsable(cfg.id) ? '' : ' breadcrumb__config-option--unusable')">
 									<input
 										type="checkbox"
 										t-att-checked="state.selectedConfigIds.includes(cfg.id)"
-										t-att-disabled="row and row.unusable"
+										t-att-disabled="!isServerUsable(cfg.id)"
 										t-on-change="(ev) => this.toggleConfigSelection(cfg.id, ev.target.checked)"
 									/>
 									<span t-esc="cfg.name or cfg.appUrl"/>
 								</label>
-								<p t-if="row and row.loading" class="breadcrumb__config-note"><t t-esc="t('label.sync_target_loading')"/></p>
-								<p t-elif="row and row.error and !row.needsChoice" class="breadcrumb__config-note breadcrumb__config-note--warn" t-esc="row.error"/>
-								<p t-elif="row and row.unusable" class="breadcrumb__config-note breadcrumb__config-note--warn" t-esc="t('label.sync_target_unusable_' + row.unusable)"/>
-								<p t-elif="row and row.linkedResId" class="breadcrumb__config-note" t-esc="t('label.sync_target_linked', { id: row.linkedResId })"/>
-								<div t-elif="row and row.needsChoice and state.selectedConfigIds.includes(cfg.id)" class="breadcrumb__config-project">
-									<p t-if="row.reason and row.reason !== 'incomplete'" class="breadcrumb__config-note breadcrumb__config-note--warn" t-esc="t('label.sync_target_reason_' + row.reason, { id: row.deletedResId or '' })"/>
-									<label class="breadcrumb__config-note" t-att-for="'sync-project-' + cfg_index"><t t-esc="t('label.sync_target_project')"/></label>
-									<input
-										t-if="row.options.length > 10"
-										type="search"
-										class="breadcrumb__config-filter"
-										t-att-placeholder="t('label.sync_target_filter')"
-										t-att-aria-label="t('label.sync_target_filter')"
-										t-att-value="row.filter"
-										t-on-input="(ev) => this.setProjectFilter(cfg.id, ev.target.value)"
-									/>
-									<select
-										class="breadcrumb__config-select"
-										t-att-id="'sync-project-' + cfg_index"
-										t-on-change="(ev) => this.setProjectSelection(cfg.id, ev.target.value)"
-									>
-										<option value="none" t-att-selected="row.selection === 'none'"><t t-esc="t('label.sync_target_no_project')"/></option>
-										<option t-if="row.canDefer" value="later" t-att-selected="row.selection === 'later'"><t t-esc="t('label.sync_target_later')"/></option>
-										<t t-foreach="projectOptions(row)" t-as="opt" t-key="opt.value">
-											<option t-att-value="opt.value" t-att-selected="row.selection === opt.value" t-esc="opt.name"/>
+								<t t-if="state.targets[cfg.id] and state.selectedConfigIds.includes(cfg.id)">
+									<t t-foreach="kindRows(cfg.id)" t-as="row" t-key="row.kind">
+										<div class="breadcrumb__config-kind">
+											<label class="breadcrumb__config-kind-label">
+												<input
+													type="checkbox"
+													t-att-checked="row.checked"
+													t-att-disabled="row.loading or row.linkedResId or (row.queued and !row.droppable) or row.unusable or row.failed"
+													t-on-change="(ev) => this.setKindChecked(cfg.id, row.kind, ev.target.checked)"
+												/>
+												<t t-esc="t('label.sync_kind_' + row.kind)"/>
+											</label>
+											<p t-if="row.loading" class="breadcrumb__config-note"><t t-esc="t('label.sync_target_loading')"/></p>
+											<p t-elif="row.failed" class="breadcrumb__config-note breadcrumb__config-note--warn" t-esc="row.failed"/>
+											<p t-elif="row.unusable" class="breadcrumb__config-note breadcrumb__config-note--warn" t-esc="t('label.sync_target_unusable_' + row.unusable)"/>
+											<p t-elif="row.linkedResId" class="breadcrumb__config-note" t-esc="t('label.sync_target_linked', { id: row.linkedResId })"/>
+											<p t-elif="row.droppable" class="breadcrumb__config-note breadcrumb__config-note--warn"><t t-esc="t('label.sync_target_stuck')"/></p>
+											<p t-elif="row.queued" class="breadcrumb__config-note"><t t-esc="t('label.sync_target_queued')"/></p>
+											<div t-elif="row.needsChoice and row.checked" class="breadcrumb__config-project">
+												<p t-if="row.reason and row.reason !== 'incomplete'" class="breadcrumb__config-note breadcrumb__config-note--warn" t-esc="t('label.sync_target_reason_' + row.reason, { id: row.deletedResId or '' })"/>
+												<t t-if="row.kind === 'task'">
+													<label class="breadcrumb__config-note" t-att-for="'sync-project-' + cfg_index"><t t-esc="t('label.sync_target_project')"/></label>
+													<input
+														t-if="row.options.length > 10"
+														type="search"
+														class="breadcrumb__config-filter"
+														t-att-placeholder="t('label.sync_target_filter')"
+														t-att-aria-label="t('label.sync_target_filter')"
+														t-att-value="row.filter"
+														t-on-input="(ev) => this.setRowFilter(cfg.id, row.kind, ev.target.value)"
+													/>
+													<select
+														class="breadcrumb__config-select"
+														t-att-id="'sync-project-' + cfg_index"
+														t-on-change="(ev) => this.setRowSelection(cfg.id, row.kind, ev.target.value)"
+													>
+														<option value="none" t-att-selected="row.selection === 'none'"><t t-esc="t('label.sync_target_no_project')"/></option>
+														<option t-if="row.canDefer" value="later" t-att-selected="row.selection === 'later'"><t t-esc="t('label.sync_target_later')"/></option>
+														<t t-foreach="projectOptions(row)" t-as="opt" t-key="opt.value">
+															<option t-att-value="opt.value" t-att-selected="row.selection === opt.value" t-esc="opt.name"/>
+														</t>
+													</select>
+												</t>
+												<t t-else="">
+													<label class="breadcrumb__config-note" t-att-for="'sync-partner-search-' + row.kind + '-' + cfg_index"><t t-esc="t('label.sync_target_partner')"/></label>
+													<input
+														type="search"
+														class="breadcrumb__config-filter"
+														t-att-id="'sync-partner-search-' + row.kind + '-' + cfg_index"
+														t-att-placeholder="t('label.sync_target_partner_search')"
+														t-att-value="row.query"
+														t-on-input="(ev) => this.searchPartners(cfg, ev.target.value, row.kind)"
+													/>
+													<select
+														class="breadcrumb__config-select"
+														t-att-aria-label="t('label.sync_target_partner')"
+														t-on-change="(ev) => this.setRowSelection(cfg.id, row.kind, ev.target.value)"
+													>
+														<option value="none" t-att-selected="row.selection === 'none'"><t t-esc="t('label.sync_target_no_partner')"/></option>
+														<option t-if="row.canDefer" value="later" t-att-selected="row.selection === 'later'"><t t-esc="t('label.sync_target_later')"/></option>
+														<t t-foreach="row.options" t-as="opt" t-key="opt.value">
+															<option t-att-value="opt.value" t-att-selected="row.selection === opt.value" t-esc="opt.name"/>
+														</t>
+													</select>
+													<t t-if="row.kind === 'lead'">
+													<label class="breadcrumb__config-note" t-att-for="'sync-revenue-' + cfg_index"><t t-esc="t('label.sync_target_revenue')"/></label>
+													<input
+														type="text"
+														inputmode="decimal"
+														class="breadcrumb__config-filter"
+														t-att-id="'sync-revenue-' + cfg_index"
+														t-att-value="row.revenue"
+														t-on-input="(ev) => this.setRevenue(cfg.id, ev.target.value)"
+													/>
+													</t>
+													<t t-if="row.kind === 'invoice' and row.invoice">
+														<t t-set="inv" t-value="row.invoice"/>
+														<label class="breadcrumb__config-note" t-att-for="'sync-inv-type-' + cfg_index"><t t-esc="t('label.sync_invoice_type')"/></label>
+														<select
+															class="breadcrumb__config-select"
+															t-att-id="'sync-inv-type-' + cfg_index"
+															t-on-change="(ev) => this.setInvoiceMoveType(cfg, ev.target.value)"
+														>
+															<option value="out_invoice" t-att-selected="inv.moveType === 'out_invoice'"><t t-esc="t('label.sync_invoice_out')"/></option>
+															<option value="in_invoice" t-att-selected="inv.moveType === 'in_invoice'"><t t-esc="t('label.sync_invoice_in')"/></option>
+														</select>
+														<label class="breadcrumb__config-note" t-att-for="'sync-inv-date-' + cfg_index"><t t-esc="t('label.sync_invoice_date')"/></label>
+														<input
+															type="date"
+															class="breadcrumb__config-filter"
+															t-att-id="'sync-inv-date-' + cfg_index"
+															t-att-value="inv.invoiceDate"
+															t-on-change="(ev) => this.setInvoiceField(cfg.id, 'invoiceDate', ev.target.value)"
+														/>
+														<label class="breadcrumb__config-note" t-att-for="'sync-inv-ref-' + cfg_index"><t t-esc="t('label.sync_invoice_ref')"/></label>
+														<input
+															type="text"
+															class="breadcrumb__config-filter"
+															t-att-id="'sync-inv-ref-' + cfg_index"
+															t-att-value="inv.ref"
+															t-on-input="(ev) => this.setInvoiceField(cfg.id, 'ref', ev.target.value)"
+														/>
+														<p class="breadcrumb__config-note"><t t-esc="t('label.sync_invoice_lines')"/></p>
+														<t t-foreach="inv.lines" t-as="line" t-key="line.key">
+															<div class="breadcrumb__config-project">
+																<input
+																	type="text"
+																	class="breadcrumb__config-filter"
+																	t-att-placeholder="t('label.sync_invoice_line_name')"
+																	t-att-aria-label="t('label.sync_invoice_line_name')"
+																	t-att-value="line.name"
+																	t-on-input="(ev) => this.setInvoiceLine(cfg.id, line.key, 'name', ev.target.value)"
+																/>
+																<input
+																	type="text"
+																	inputmode="decimal"
+																	class="breadcrumb__config-filter"
+																	t-att-placeholder="t('label.sync_invoice_line_quantity')"
+																	t-att-aria-label="t('label.sync_invoice_line_quantity')"
+																	t-att-value="line.quantity"
+																	t-on-input="(ev) => this.setInvoiceLine(cfg.id, line.key, 'quantity', ev.target.value)"
+																/>
+																<input
+																	type="text"
+																	inputmode="decimal"
+																	class="breadcrumb__config-filter"
+																	t-att-placeholder="t('label.sync_invoice_line_price')"
+																	t-att-aria-label="t('label.sync_invoice_line_price')"
+																	t-att-value="line.price"
+																	t-on-input="(ev) => this.setInvoiceLine(cfg.id, line.key, 'price', ev.target.value)"
+																/>
+																<input
+																	type="search"
+																	class="breadcrumb__config-filter"
+																	t-att-placeholder="t('label.sync_invoice_product_search')"
+																	t-att-aria-label="t('label.sync_invoice_product_search')"
+																	t-att-value="line.productQuery"
+																	t-on-input="(ev) => this.searchInvoiceProducts(cfg, line.key, ev.target.value)"
+																/>
+																<select
+																	class="breadcrumb__config-select"
+																	t-att-aria-label="t('label.sync_invoice_product')"
+																	t-on-change="(ev) => this.setInvoiceLine(cfg.id, line.key, 'productSelection', ev.target.value)"
+																>
+																	<option value="" t-att-selected="line.productSelection === ''"><t t-esc="t('label.sync_invoice_no_product')"/></option>
+																	<t t-foreach="line.products" t-as="opt" t-key="opt.value">
+																		<option t-att-value="opt.value" t-att-selected="line.productSelection === opt.value" t-esc="opt.name"/>
+																	</t>
+																</select>
+																<button
+																	type="button"
+																	class="breadcrumb__config-cancel"
+																	t-on-click="() => this.removeInvoiceLine(cfg.id, line.key)"
+																><t t-esc="t('label.sync_invoice_line_remove')"/></button>
+															</div>
+														</t>
+														<button
+															type="button"
+															class="breadcrumb__config-cancel"
+															t-on-click="() => this.addInvoiceLine(cfg.id)"
+														><t t-esc="t('label.sync_invoice_line_add')"/></button>
+														<p t-if="!inv.form" class="breadcrumb__config-note"><t t-esc="t('label.sync_target_loading')"/></p>
+														<t t-else="">
+															<t t-foreach="inv.form.fields" t-as="field" t-key="field.name">
+																<label class="breadcrumb__config-note" t-att-for="'sync-inv-x-' + cfg_index + '-' + field.name" t-esc="field.label"/>
+																<t t-if="field.type === 'many2one'">
+																	<input
+																		type="search"
+																		class="breadcrumb__config-filter"
+																		t-att-placeholder="t('label.sync_activity_record_search')"
+																		t-att-aria-label="field.label"
+																		t-att-value="inv.extraQueries[field.name] or ''"
+																		t-on-input="(ev) => this.searchInvoiceExtra(cfg, field, ev.target.value)"
+																	/>
+																	<select
+																		class="breadcrumb__config-select"
+																		t-att-id="'sync-inv-x-' + cfg_index + '-' + field.name"
+																		t-on-change="(ev) => this.setInvoiceExtra(cfg.id, field.name, ev.target.value)"
+																	>
+																		<option value="" t-att-selected="!inv.extraValues[field.name]"><t t-esc="t('label.sync_activity_record_choose')"/></option>
+																		<t t-foreach="inv.extraOptions[field.name] or []" t-as="opt" t-key="opt.value">
+																			<option t-att-value="opt.value" t-att-selected="inv.extraValues[field.name] === opt.value" t-esc="opt.name"/>
+																		</t>
+																	</select>
+																</t>
+																<select
+																	t-elif="field.type === 'selection'"
+																	class="breadcrumb__config-select"
+																	t-att-id="'sync-inv-x-' + cfg_index + '-' + field.name"
+																	t-on-change="(ev) => this.setInvoiceExtra(cfg.id, field.name, ev.target.value)"
+																>
+																	<option value="" t-att-selected="!inv.extraValues[field.name]"/>
+																	<t t-foreach="field.selection or []" t-as="choice" t-key="choice[0]">
+																		<option t-att-value="choice[0]" t-att-selected="inv.extraValues[field.name] === choice[0]" t-esc="choice[1]"/>
+																	</t>
+																</select>
+																<input
+																	t-elif="field.type === 'boolean'"
+																	type="checkbox"
+																	t-att-id="'sync-inv-x-' + cfg_index + '-' + field.name"
+																	t-att-checked="inv.extraValues[field.name] === '1'"
+																	t-on-change="(ev) => this.setInvoiceExtra(cfg.id, field.name, ev.target.checked ? '1' : '')"
+																/>
+																<input
+																	t-else=""
+																	t-att-type="field.type === 'date' ? 'date' : field.type === 'datetime' ? 'datetime-local' : 'text'"
+																	class="breadcrumb__config-filter"
+																	t-att-id="'sync-inv-x-' + cfg_index + '-' + field.name"
+																	t-att-value="inv.extraValues[field.name] or ''"
+																	t-on-input="(ev) => this.setInvoiceExtra(cfg.id, field.name, ev.target.value)"
+																/>
+															</t>
+															<p t-if="inv.form.unsupported.length > 0" class="breadcrumb__config-note breadcrumb__config-note--warn" t-esc="t('label.sync_invoice_unsupported', { fields: inv.form.unsupported.join(', ') })"/>
+															<p t-if="inv.form.fromCache and !row.offline and inv.form.error" class="breadcrumb__config-note breadcrumb__config-note--warn" t-esc="inv.form.error"/>
+														</t>
+														<label class="breadcrumb__config-note" t-att-for="'sync-inv-tie-' + cfg_index"><t t-esc="t('label.sync_invoice_tie')"/></label>
+														<select
+															class="breadcrumb__config-select"
+															t-att-id="'sync-inv-tie-' + cfg_index"
+															t-on-change="(ev) => this.setInvoiceField(cfg.id, 'tie', ev.target.value)"
+														>
+															<option value="none" t-att-selected="inv.tie === 'none'"><t t-esc="t('label.sync_invoice_tie_none')"/></option>
+															<t t-foreach="invoiceTies(cfg.id)" t-as="tieKind" t-key="tieKind">
+																<option t-att-value="tieKind" t-att-selected="inv.tie === tieKind" t-esc="t('label.sync_invoice_tie_' + tieKind)"/>
+															</t>
+														</select>
+													</t>
+												</t>
+												<p t-if="row.offline and row.options.length === 0" class="breadcrumb__config-note"><t t-esc="t('label.sync_target_no_cache')"/></p>
+												<p t-elif="row.fromCache and !row.offline" class="breadcrumb__config-note"><t t-esc="t('label.sync_target_from_cache')"/></p>
+												<p t-elif="row.error" class="breadcrumb__config-note breadcrumb__config-note--warn" t-esc="row.error"/>
+												<p t-if="row.truncated" class="breadcrumb__config-note"><t t-esc="t('label.sync_target_truncated')"/></p>
+											</div>
+										</div>
+									</t>
+								</t>
+								<t t-set="act" t-value="state.activities[cfg.id]"/>
+								<div t-if="act and state.selectedConfigIds.includes(cfg.id)" class="breadcrumb__config-kind breadcrumb__config-activities">
+									<p class="breadcrumb__config-kind-label"><t t-esc="t('label.sync_kind_attached')"/></p>
+									<p t-if="act.loading" class="breadcrumb__config-note"><t t-esc="t('label.sync_target_loading')"/></p>
+									<p t-elif="act.failed" class="breadcrumb__config-note breadcrumb__config-note--warn" t-esc="act.failed"/>
+									<t t-else="">
+										<t t-foreach="act.rows" t-as="arow" t-key="arow.key">
+											<div t-if="!(arow.removed and arow.status === 'draft')" t-att-class="'breadcrumb__config-activity' + (arow.removed ? ' breadcrumb__config-activity--removed' : '')">
+												<p class="breadcrumb__config-note"><t t-esc="t('label.sync_attached_' + arow.kind)"/></p>
+												<t t-if="isActivityEditable(arow)">
+													<p t-if="arow.reason and arow.reason !== 'incomplete'" class="breadcrumb__config-note breadcrumb__config-note--warn" t-esc="t((arow.reason === 'model_unusable' ? 'label.sync_' + arow.kind + '_reason_' : 'label.sync_target_reason_') + arow.reason, { id: '' })"/>
+													<label class="breadcrumb__config-note" t-att-for="'sync-act-model-' + cfg_index + '-' + arow_index"><t t-esc="t('label.sync_activity_model')"/></label>
+													<select
+														class="breadcrumb__config-select"
+														t-att-id="'sync-act-model-' + cfg_index + '-' + arow_index"
+														t-on-change="(ev) => this.setActivityModel(cfg, arow.key, ev.target.value)"
+													>
+														<t t-foreach="act.models" t-as="m" t-key="m.model">
+															<option t-att-value="m.model" t-att-selected="arow.model === m.model" t-att-disabled="m.unusable[arow.kind]" t-esc="activityModelLabel(m, arow.kind)"/>
+														</t>
+														<option value="__advanced" t-att-selected="arow.model === '__advanced'"><t t-esc="t('label.sync_activity_model_advanced')"/></option>
+													</select>
+													<input
+														t-if="arow.model === '__advanced'"
+														type="text"
+														class="breadcrumb__config-filter"
+														autocapitalize="off"
+														t-att-placeholder="t('label.sync_activity_model_technical')"
+														t-att-aria-label="t('label.sync_activity_model_technical')"
+														t-att-value="arow.advancedModel"
+														t-on-input="(ev) => this.setActivityAdvancedModel(cfg, arow.key, ev.target.value)"
+													/>
+													<label class="breadcrumb__config-note" t-att-for="'sync-act-record-' + cfg_index + '-' + arow_index"><t t-esc="t('label.sync_activity_record')"/></label>
+													<input
+														type="search"
+														class="breadcrumb__config-filter"
+														t-att-placeholder="t('label.sync_activity_record_search')"
+														t-att-aria-label="t('label.sync_activity_record_search')"
+														t-att-value="arow.recordQuery"
+														t-on-input="(ev) => this.searchActivityRecords(cfg, arow.key, ev.target.value)"
+													/>
+													<select
+														class="breadcrumb__config-select"
+														t-att-id="'sync-act-record-' + cfg_index + '-' + arow_index"
+														t-on-change="(ev) => this.setActivityField(cfg.id, arow.key, 'recordSelection', ev.target.value)"
+													>
+														<option value="" t-att-selected="arow.recordSelection === ''"><t t-esc="t('label.sync_activity_record_choose')"/></option>
+														<option t-if="canDeferActivityRecord(act, arow)" value="later" t-att-selected="arow.recordSelection === 'later'"><t t-esc="t('label.sync_target_later')"/></option>
+														<t t-foreach="arow.records" t-as="opt" t-key="opt.value">
+															<option t-att-value="opt.value" t-att-selected="arow.recordSelection === opt.value" t-esc="activityRecordLabel(act, arow, opt)"/>
+														</t>
+													</select>
+													<p t-if="arow.recordsError" class="breadcrumb__config-note breadcrumb__config-note--warn" t-esc="arow.recordsError"/>
+													<p t-elif="arow.recordsFromCache and !act.offline" class="breadcrumb__config-note"><t t-esc="t('label.sync_target_from_cache')"/></p>
+													<t t-if="arow.kind === 'activity'">
+													<label class="breadcrumb__config-note" t-att-for="'sync-act-type-' + cfg_index + '-' + arow_index"><t t-esc="t('label.sync_activity_type')"/></label>
+													<select
+														class="breadcrumb__config-select"
+														t-att-id="'sync-act-type-' + cfg_index + '-' + arow_index"
+														t-on-change="(ev) => this.setActivityType(cfg.id, arow.key, ev.target.value)"
+													>
+														<option value="" t-att-selected="arow.typeSelection === ''"><t t-esc="t('label.sync_activity_type_default')"/></option>
+														<t t-foreach="activityTypeOptions(act, arow)" t-as="ty" t-key="ty.id">
+															<option t-att-value="'' + ty.id" t-att-selected="arow.typeSelection === '' + ty.id" t-esc="ty.name"/>
+														</t>
+													</select>
+													<label class="breadcrumb__config-note" t-att-for="'sync-act-deadline-' + cfg_index + '-' + arow_index"><t t-esc="t('label.sync_activity_deadline')"/></label>
+													<input
+														type="date"
+														class="breadcrumb__config-filter"
+														t-att-id="'sync-act-deadline-' + cfg_index + '-' + arow_index"
+														t-att-value="arow.deadline"
+														t-on-change="(ev) => this.setActivityDeadline(cfg.id, arow.key, ev.target.value)"
+													/>
+													<label class="breadcrumb__config-note" t-att-for="'sync-act-user-' + cfg_index + '-' + arow_index"><t t-esc="t('label.sync_activity_user')"/></label>
+													<input
+														type="search"
+														class="breadcrumb__config-filter"
+														t-att-placeholder="t('label.sync_activity_user_search')"
+														t-att-aria-label="t('label.sync_activity_user_search')"
+														t-att-value="arow.userQuery"
+														t-on-input="(ev) => this.searchActivityUsers(cfg, arow.key, ev.target.value)"
+													/>
+													<select
+														class="breadcrumb__config-select"
+														t-att-id="'sync-act-user-' + cfg_index + '-' + arow_index"
+														t-on-change="(ev) => this.setActivityField(cfg.id, arow.key, 'userSelection', ev.target.value)"
+													>
+														<option value="me" t-att-selected="arow.userSelection === 'me'"><t t-esc="t('label.sync_activity_user_me')"/></option>
+														<t t-foreach="arow.users" t-as="opt" t-key="opt.value">
+															<option t-att-value="opt.value" t-att-selected="arow.userSelection === opt.value" t-esc="opt.name"/>
+														</t>
+													</select>
+													</t>
+												</t>
+												<t t-else="">
+													<p class="breadcrumb__config-note" t-esc="activitySummary(act, arow)"/>
+													<p t-if="arow.removed" class="breadcrumb__config-note"><t t-esc="t('label.sync_activity_status_removed')"/></p>
+													<p t-elif="arow.status === 'stuck'" class="breadcrumb__config-note breadcrumb__config-note--warn"><t t-esc="t('label.sync_target_stuck')"/></p>
+													<p t-else="" class="breadcrumb__config-note" t-esc="t('label.sync_' + arow.kind + '_status_' + arow.status)"/>
+												</t>
+												<button
+													t-if="arow.status === 'draft' or arow.status === 'choose' or arow.status === 'stuck'"
+													type="button"
+													class="breadcrumb__config-cancel"
+													t-on-click="() => this.toggleActivityRemoved(cfg.id, arow.key)"
+												><t t-esc="t(arow.removed ? 'label.sync_activity_keep' : 'label.sync_activity_remove')"/></button>
+											</div>
 										</t>
-									</select>
-									<p t-if="row.offline and row.options.length === 0" class="breadcrumb__config-note"><t t-esc="t('label.sync_target_no_cache')"/></p>
-									<p t-elif="row.fromCache and !row.offline" class="breadcrumb__config-note"><t t-esc="t('label.sync_target_from_cache')"/></p>
-									<p t-if="row.truncated" class="breadcrumb__config-note"><t t-esc="t('label.sync_target_truncated')"/></p>
+										<button
+											t-if="canAddAttached(act, 'activity')"
+											type="button"
+											class="breadcrumb__config-cancel"
+											t-on-click="() => this.addActivity(cfg, 'activity')"
+										><t t-esc="t('label.sync_activity_add')"/></button>
+										<button
+											t-if="canAddAttached(act, 'message')"
+											type="button"
+											class="breadcrumb__config-cancel"
+											t-on-click="() => this.addActivity(cfg, 'message')"
+										><t t-esc="t('label.sync_message_add')"/></button>
+									</t>
 								</div>
 							</t>
 							<button
 								type="button"
 								class="breadcrumb__config-confirm"
-								t-att-disabled="state.selectedConfigIds.length === 0 or pickerLoading"
+								t-att-disabled="state.selectedConfigIds.length === 0 or pickerLoading or state.confirming"
 								t-on-click="() => this.confirmConfigSelection()"
 							><t t-esc="t('button.synchronise')"/></button>
 							<button
@@ -237,7 +606,7 @@ export class NoteComponent extends EnhancedComponent {
 			>
 				<p id="open-in-app-title" class="open-in-app__title"><t t-esc="t('button.open_in_app')"/></p>
 				<div class="error-dialog__actions">
-					<t t-foreach="state.openInApp.apps" t-as="appItem" t-key="appItem.appUrl + '|' + appItem.username">
+					<t t-foreach="state.openInApp.apps" t-as="appItem" t-key="appItem.model + '#' + appItem.resId + '|' + appItem.appUrl + '|' + appItem.username">
 						<button type="button" class="error-dialog__btn error-dialog__btn--note" t-on-click.stop.prevent="() => this.openInAppForConfig(appItem)">
 							<t t-esc="appItem.label" />
 						</button>
@@ -350,8 +719,12 @@ export class NoteComponent extends EnhancedComponent {
 			syncConfigs: [] as SyncConfig[],
 			selectedConfigIds: [] as string[],
 			showConfigPicker: false,
-			/** Per sync config id: what the picker shows for the note's task there. */
-			taskTargets: {} as Record<string, TaskTargetRow>,
+			/** The picker's choices are being recorded: Synchronise is off until done. */
+			confirming: false,
+			/** Per sync config id and kind: what the picker shows for the note's record there. */
+			targets: {} as Record<string, Record<TargetKind, TargetRow>>,
+			/** Per sync config id: the note's activities there, and those being added. */
+			activities: {} as Record<string, ActivitySection>,
 			showOptionsMenu: false,
 			debugDialog: { visible: false, message: "" },
 			errorDialog: { visible: false, message: "" },
@@ -479,14 +852,20 @@ export class NoteComponent extends EnhancedComponent {
 	}
 
 	/**
-	 * Opens the picker and fills, per server, the task's state and
-	 * projects. The rows are reset to "loading" before the picker shows, so
-	 * Synchronise stays disabled until every selected server is known.
+	 * Opens the picker and fills, per server and kind, the note's state and
+	 * the choices, and per server its activities. The rows are reset to
+	 * "loading" before the picker shows, so Synchronise stays disabled until
+	 * every selected server is known.
 	 */
 	private async showPicker(configs: SyncConfig[]) {
-		const rows: Record<string, TaskTargetRow> = {};
-		for (const cfg of configs) rows[cfg.id] = loadingRow();
-		this.state.taskTargets = rows;
+		const targets: Record<string, Record<TargetKind, TargetRow>> = {};
+		const activities: Record<string, ActivitySection> = {};
+		for (const cfg of configs) {
+			targets[cfg.id] = Object.fromEntries(PICKER_KINDS.map((k) => [k, loadingRow(k)])) as Record<TargetKind, TargetRow>;
+			activities[cfg.id] = loadingSection();
+		}
+		this.state.targets = targets;
+		this.state.activities = activities;
 		this.state.showConfigPicker = true;
 		await this.loadTaskTargets(configs);
 	}
@@ -494,43 +873,379 @@ export class NoteComponent extends EnhancedComponent {
 	/** Bumped by each loadTaskTargets: an older load's rows are dropped. */
 	private _targetsLoad = 0;
 
-	/** Whether the picker still waits for a server's task state or projects. */
+	/** Whether the picker still waits for a selected server's states or choices. */
 	get pickerLoading(): boolean {
-		return this.state.selectedConfigIds.some((id: string) => this.state.taskTargets[id]?.loading);
+		return this.state.selectedConfigIds.some((id: string) =>
+			PICKER_KINDS.some((k) => this.state.targets[id]?.[k]?.loading) || this.state.activities[id]?.loading);
 	}
 
-	projectOptions(row: TaskTargetRow): ProjectOption[] {
+	kindRows(configId: string): TargetRow[] {
+		const rows = this.state.targets[configId];
+		return rows ? PICKER_KINDS.map((k) => rows[k]) : [];
+	}
+
+	/** Whether a server can be selected: still loading, or it can receive something, an activity included. */
+	isServerUsable(configId: string): boolean {
+		const rows = this.state.targets[configId];
+		const section = this.state.activities[configId];
+		if (!rows || PICKER_KINDS.some((k) => rows[k].loading) || section?.loading) return true;
+		return serverUsable(rows, sectionHasWork(section) || canAddActivity(section));
+	}
+
+	projectOptions(row: TargetRow): ProjectOption[] {
 		return filteredOptions(row);
 	}
 
-	setProjectSelection(configId: string, value: string) {
-		const row = this.state.taskTargets[configId];
+	setKindChecked(configId: string, kind: TargetKind, checked: boolean) {
+		const row = this.state.targets[configId]?.[kind];
+		if (row && ((row.needsChoice && !row.unusable) || row.droppable)) row.checked = checked;
+	}
+
+	setRowSelection(configId: string, kind: TargetKind, value: string) {
+		const row = this.state.targets[configId]?.[kind];
 		if (row) row.selection = value;
 	}
 
-	setProjectFilter(configId: string, value: string) {
-		const row = this.state.taskTargets[configId];
+	setRowFilter(configId: string, kind: TargetKind, value: string) {
+		const row = this.state.targets[configId]?.[kind];
 		if (row) row.filter = value;
 	}
 
+	setRevenue(configId: string, value: string) {
+		const row = this.state.targets[configId]?.lead;
+		if (row) row.revenue = value;
+	}
+
+	/** Pending partner search per config id, run 300 ms after the last keystroke. */
+	private _partnerSearch = new Map<string, ReturnType<typeof setTimeout>>();
+
 	/**
-	 * Fills state.taskTargets for configs (see buildTaskTargetRow). A
-	 * server that cannot receive a task, or whose state could not be read,
-	 * is unselected. Rows of a load superseded by a newer one, or of a note
-	 * left meanwhile, are dropped.
+	 * Searches the partners of a server for the lead row, online or in the
+	 * cache; a result arriving after a newer keystroke, or after the picker
+	 * was rebuilt, is dropped.
+	 */
+	searchPartners(cfg: SyncConfig, text: string, kind: "lead" | "invoice" = "lead") {
+		const row = this.state.targets[cfg.id]?.[kind];
+		if (!row) return;
+		row.query = text;
+		const timerKey = `${cfg.id}|${kind}`;
+		const pending = this._partnerSearch.get(timerKey);
+		if (pending) clearTimeout(pending);
+		const load = this._targetsLoad;
+		this._partnerSearch.set(timerKey, setTimeout(async () => {
+			this._partnerSearch.delete(timerKey);
+			try {
+				const online = await networkService.isOnline();
+				const found = await this.syncService.partners.search(await this.credsFor(cfg), text, { online });
+				const current = this.state.targets[cfg.id]?.[kind];
+				if (load !== this._targetsLoad || !current || current.query !== text) return;
+				this.state.targets[cfg.id][kind] = withPartners(current, found);
+			} catch (e: unknown) {
+				const current = this.state.targets[cfg.id]?.[kind];
+				if (current) current.error = e instanceof Error ? e.message : String(e);
+			}
+		}, 300));
+	}
+
+	// ── Draft invoice in the picker ─────────────────────────────────────────
+
+	private invoiceDraft(configId: string): InvoiceDraft | null {
+		return this.state.targets[configId]?.invoice?.invoice ?? null;
+	}
+
+	/** The note's records an invoice can be tied to here: its task and opportunity, linked or checked. */
+	invoiceTies(configId: string): Array<"task" | "lead"> {
+		const rows = this.state.targets[configId];
+		if (!rows) return [];
+		return (["task", "lead"] as const).filter((k) => rows[k] && (rows[k].linkedResId !== null || rows[k].checked));
+	}
+
+	/** Changes the invoice type, and loads the extra fields of that type (form null meanwhile). */
+	async setInvoiceMoveType(cfg: SyncConfig, value: string) {
+		const draft = this.invoiceDraft(cfg.id);
+		if (!draft || (value !== "out_invoice" && value !== "in_invoice")) return;
+		draft.moveType = value;
+		draft.form = null;
+		const load = this._targetsLoad;
+		try {
+			const online = await networkService.isOnline();
+			const form = await this.syncService.invoiceForms.load(await this.credsFor(cfg), value, { online });
+			const current = this.invoiceDraft(cfg.id);
+			if (load === this._targetsLoad && current && current.moveType === value) current.form = form;
+		} catch (e: unknown) {
+			const current = this.invoiceDraft(cfg.id);
+			if (load === this._targetsLoad && current && current.moveType === value) {
+				current.form = { fields: [], unsupported: [], fromCache: true, error: e instanceof Error ? e.message : String(e) };
+			}
+		}
+	}
+
+	setInvoiceField(configId: string, field: "invoiceDate" | "ref" | "tie", value: string) {
+		const draft = this.invoiceDraft(configId);
+		if (draft) draft[field] = value;
+	}
+
+	setInvoiceExtra(configId: string, name: string, value: string) {
+		const draft = this.invoiceDraft(configId);
+		if (draft) draft.extraValues[name] = value;
+	}
+
+	setInvoiceLine(configId: string, key: string, field: "name" | "quantity" | "price" | "productSelection", value: string) {
+		const line = this.invoiceDraft(configId)?.lines.find((l) => l.key === key);
+		if (line) line[field] = value;
+	}
+
+	addInvoiceLine(configId: string) {
+		this.invoiceDraft(configId)?.lines.push(newInvoiceLine());
+	}
+
+	removeInvoiceLine(configId: string, key: string) {
+		const draft = this.invoiceDraft(configId);
+		if (draft) draft.lines = draft.lines.filter((l) => l.key !== key);
+	}
+
+	/** Pending product or extra-field search per picker field, run 300 ms after the last keystroke. */
+	private _invoiceSearch = new Map<string, ReturnType<typeof setTimeout>>();
+
+	/**
+	 * Searches model's records (online or in the cache) after the last
+	 * keystroke and hands the options to apply; a result arriving after a
+	 * newer keystroke (still(): false) or a rebuild of the picker is dropped.
+	 */
+	private searchInvoice(
+		cfg: SyncConfig,
+		timerKey: string,
+		model: string,
+		text: string,
+		still: () => boolean,
+		apply: (options: ProjectOption[]) => void
+	) {
+		const pending = this._invoiceSearch.get(timerKey);
+		if (pending) clearTimeout(pending);
+		const load = this._targetsLoad;
+		this._invoiceSearch.set(timerKey, setTimeout(async () => {
+			this._invoiceSearch.delete(timerKey);
+			try {
+				const online = await networkService.isOnline();
+				const found = await this.syncService.recordSearch(model).search(await this.credsFor(cfg), text, { online });
+				if (load !== this._targetsLoad || !still()) return;
+				apply(found.records.map((r) => ({ value: String(r.id), name: r.name })));
+			} catch {
+				// The field keeps its options; the push validates on the server
+			}
+		}, 300));
+	}
+
+	searchInvoiceProducts(cfg: SyncConfig, key: string, text: string) {
+		const line = () => this.invoiceDraft(cfg.id)?.lines.find((l) => l.key === key);
+		const current = line();
+		if (!current) return;
+		current.productQuery = text;
+		this.searchInvoice(cfg, `${cfg.id}|${key}`, INVOICE_PRODUCT_MODEL, text, () => line()?.productQuery === text, (options) => {
+			const target = line()!;
+			const kept = target.products.find((o) => o.value === target.productSelection);
+			target.products = kept && !options.some((o) => o.value === kept.value) ? [kept, ...options] : options;
+		});
+	}
+
+	searchInvoiceExtra(cfg: SyncConfig, field: FormField, text: string) {
+		const draft = this.invoiceDraft(cfg.id);
+		if (!draft || !field.relation) return;
+		draft.extraQueries[field.name] = text;
+		this.searchInvoice(cfg, `${cfg.id}|x|${field.name}`, field.relation, text,
+			() => this.invoiceDraft(cfg.id)?.extraQueries[field.name] === text, (options) => {
+				const target = this.invoiceDraft(cfg.id)!;
+				const selected = target.extraValues[field.name];
+				const kept = (target.extraOptions[field.name] ?? []).find((o) => o.value === selected);
+				target.extraOptions[field.name] = kept && !options.some((o) => o.value === kept.value) ? [kept, ...options] : options;
+			});
+	}
+
+	/**
+	 * Fills state.targets for configs (see buildTargetRows). A server that
+	 * can receive nothing (every kind unusable or failed) is unselected.
+	 * Rows of a load superseded by a newer one, or of a note left
+	 * meanwhile, are dropped.
 	 */
 	private async loadTaskTargets(configs: SyncConfig[]) {
 		const load = ++this._targetsLoad;
 		const noteId = this.state.noteId;
 		const online = await networkService.isOnline();
+		const firstDate = this.state.note.entries.find((e: NoteEntry) => e.type === "date");
+		const noteDay = localDay(firstDate ? (firstDate.params as NoteEntryDateParams).date : null);
+		const today = localDay(new Date().toISOString())!;
 		await Promise.all(configs.map(async (cfg) => {
-			const row = await buildTaskTargetRow(this.syncService, noteId, cfg.id, () => this.credsFor(cfg), online);
+			const creds = () => this.credsFor(cfg);
+			const [rows, section] = await Promise.all([
+				buildTargetRows(this.syncService, noteId, cfg.id, creds, online),
+				buildActivitySection(this.syncService, noteId, cfg.id, creds, online, noteDay, today),
+			]);
 			if (load !== this._targetsLoad || this.state.noteId !== noteId) return;
-			this.state.taskTargets[cfg.id] = row;
-			if (row.unusable || (row.error && !row.needsChoice)) {
+			this.state.targets[cfg.id] = rows;
+			this.state.activities[cfg.id] = section;
+			for (const row of section.rows) {
+				if (row.status !== "choose") continue;
+				this.searchActivityRecords(cfg, row.key, "", 0);
+				if (row.kind === "activity") this.searchActivityUsers(cfg, row.key, "", 0);
+			}
+			if (!serverUsable(rows, sectionHasWork(section) || canAddActivity(section))) {
 				this.state.selectedConfigIds = this.state.selectedConfigIds.filter((id: string) => id !== cfg.id);
 			}
 		}));
+	}
+
+	// ── Activities in the picker ────────────────────────────────────────────
+
+	isActivityEditable(row: ActivityRow): boolean {
+		return isEditable(row);
+	}
+
+	canDeferActivityRecord(section: ActivitySection, row: ActivityRow): boolean {
+		return canDeferRecord(section, row);
+	}
+
+	activityTypeOptions(section: ActivitySection, row: ActivityRow): ActivityTypeChoice[] {
+		return rowTypes(section, row);
+	}
+
+	canAddAttached(section: ActivitySection, kind: AttachedKind): boolean {
+		return canAddActivity(section, kind);
+	}
+
+	/** A model's name, with why the server cannot take an activity (or a message, kind) on it. */
+	activityModelLabel(option: ModelOption, kind: AttachedKind): string {
+		const name = this.t(`label.sync_activity_model_${option.model.replace(/\./g, "_")}`);
+		const unusable = option.unusable[kind];
+		return unusable ? `${name} — ${this.t("label.sync_target_unusable_" + unusable)}` : name;
+	}
+
+	/** A record option's name; the note's own task or opportunity is named as such. */
+	activityRecordLabel(section: ActivitySection, row: ActivityRow, option: ProjectOption): string {
+		const own = section.shortcuts.find((s) => s.model === rowModel(row) && String(s.resId) === option.value);
+		return own ? this.t(`label.sync_activity_this_${own.kind}`, { id: own.resId }) : option.name;
+	}
+
+	/** One line describing an activity the note has (type, record, deadline, user), or a message (record). */
+	activitySummary(section: ActivitySection, row: ActivityRow): string {
+		const t = row.target;
+		const own = section.shortcuts.find((s) => s.model === t.resModel && s.resId === t.resId);
+		const record = own ? this.t(`label.sync_activity_this_${own.kind}`, { id: own.resId })
+			: t.resName || `${t.resModel} #${t.resId ?? "?"}`;
+		if (row.kind === "message") return record;
+		return [
+			t.typeName || this.t("label.sync_activity_type_default"),
+			record,
+			t.deadline,
+			t.userName || this.t("label.sync_activity_user_me"),
+		].filter(Boolean).join(" · ");
+	}
+
+	private activityRow(configId: string, key: string): { section: ActivitySection; index: number } | null {
+		const section = this.state.activities[configId];
+		const index = section?.rows.findIndex((r) => r.key === key) ?? -1;
+		return index >= 0 ? { section, index } : null;
+	}
+
+	/** Bumped by each new draft, for its key. */
+	private _activityDrafts = 0;
+
+	/** Adds a draft activity, or a draft message (kind), to a server's section. */
+	addActivity(cfg: SyncConfig, kind: AttachedKind = "activity") {
+		const section = this.state.activities[cfg.id];
+		if (!section || section.loading || section.failed) return;
+		const row = newDraftRow(section, `draft-${++this._activityDrafts}`, kind);
+		section.rows.push(row);
+		this.searchActivityRecords(cfg, row.key, "", 0);
+		if (kind === "activity") this.searchActivityUsers(cfg, row.key, "", 0);
+	}
+
+	toggleActivityRemoved(configId: string, key: string) {
+		const found = this.activityRow(configId, key);
+		if (found) found.section.rows[found.index].removed = !found.section.rows[found.index].removed;
+	}
+
+	setActivityModel(cfg: SyncConfig, key: string, value: string) {
+		const found = this.activityRow(cfg.id, key);
+		if (!found) return;
+		found.section.rows[found.index] = withModel(found.section, found.section.rows[found.index], value);
+		this.searchActivityRecords(cfg, key, "", 0);
+	}
+
+	setActivityAdvancedModel(cfg: SyncConfig, key: string, value: string) {
+		const found = this.activityRow(cfg.id, key);
+		if (!found) return;
+		const row = found.section.rows[found.index];
+		found.section.rows[found.index] = withModel(found.section, { ...row, advancedModel: value }, row.model);
+		this.searchActivityRecords(cfg, key, "");
+	}
+
+	setActivityType(configId: string, key: string, value: string) {
+		const found = this.activityRow(configId, key);
+		if (found) found.section.rows[found.index] = withType(found.section, found.section.rows[found.index], value);
+	}
+
+	setActivityDeadline(configId: string, key: string, value: string) {
+		const found = this.activityRow(configId, key);
+		if (!found) return;
+		const row = found.section.rows[found.index];
+		row.deadline = value;
+		row.deadlineEdited = true;
+	}
+
+	setActivityField(configId: string, key: string, field: "recordSelection" | "userSelection", value: string) {
+		const found = this.activityRow(configId, key);
+		if (found) found.section.rows[found.index][field] = value;
+	}
+
+	/** Pending record or user search per picker row, run after the last keystroke. */
+	private _activitySearch = new Map<string, ReturnType<typeof setTimeout>>();
+
+	/**
+	 * Searches, online or in the cache, the records of a row's model (what)
+	 * or the server's users, after delayMs; a result arriving after a newer
+	 * keystroke, a change of model, or a rebuild of the picker is dropped.
+	 */
+	private searchActivity(cfg: SyncConfig, key: string, what: "records" | "users", text: string, delayMs: number) {
+		const found = this.activityRow(cfg.id, key);
+		if (!found) return;
+		const row = found.section.rows[found.index];
+		if (what === "records") row.recordQuery = text;
+		else row.userQuery = text;
+		const model = what === "records" ? rowModel(row) : USER_MODEL;
+		if (!model) return;
+		const timerKey = `${cfg.id}|${key}|${what}`;
+		const pending = this._activitySearch.get(timerKey);
+		if (pending) clearTimeout(pending);
+		const load = this._targetsLoad;
+		this._activitySearch.set(timerKey, setTimeout(async () => {
+			this._activitySearch.delete(timerKey);
+			const current = () => {
+				const again = this.activityRow(cfg.id, key);
+				if (load !== this._targetsLoad || !again) return null;
+				const r = again.section.rows[again.index];
+				const sameQuery = what === "records" ? r.recordQuery === text && rowModel(r) === model : r.userQuery === text;
+				return sameQuery ? again : null;
+			};
+			try {
+				const online = await networkService.isOnline();
+				const result = await this.syncService.recordSearch(model).search(await this.credsFor(cfg), text, { online });
+				const again = current();
+				if (!again) return;
+				const r = again.section.rows[again.index];
+				again.section.rows[again.index] = what === "records" ? withRecords(again.section, r, result) : withUsers(r, result);
+			} catch (e: unknown) {
+				const again = current();
+				if (again && what === "records") again.section.rows[again.index].recordsError = e instanceof Error ? e.message : String(e);
+			}
+		}, delayMs));
+	}
+
+	searchActivityRecords(cfg: SyncConfig, key: string, text: string, delayMs = 300) {
+		this.searchActivity(cfg, key, "records", text, delayMs);
+	}
+
+	searchActivityUsers(cfg: SyncConfig, key: string, text: string, delayMs = 300) {
+		this.searchActivity(cfg, key, "users", text, delayMs);
 	}
 
 	/** Credentials of a sync target, from its application. */
@@ -612,15 +1327,27 @@ export class NoteComponent extends EnhancedComponent {
 		}
 	}
 
+	/**
+	 * Records the picker's choices, then pushes. A second tap while they are
+	 * being recorded does nothing: each draft activity would otherwise be
+	 * queued twice, as two activities on the server.
+	 */
 	async confirmConfigSelection() {
-		if (this.pickerLoading) return;
+		if (this.pickerLoading || this.state.confirming) return;
 		const selected = this.state.syncConfigs.filter((c) => this.state.selectedConfigIds.includes(c.id));
 		if (selected.length === 0) return;
+		const ids = selected.map((c) => c.id);
+		this.state.confirming = true;
 		try {
-			await applyTaskTargets(this.syncService, this.state.noteId, selected.map((c) => c.id), this.state.taskTargets);
+			const work = (id: string) => sectionHasWork(this.state.activities[id]);
+			const activities = planActivities(this.syncService, this.state.noteId, ids, this.state.activities);
+			await applyTaskTargets(this.syncService, this.state.noteId, ids, this.state.targets, work);
+			for (const record of activities) await record();
 		} catch (e: unknown) {
 			this.showErrorDialog(e instanceof Error ? e.message : String(e));
 			return;
+		} finally {
+			this.state.confirming = false;
 		}
 		this.state.showConfigPicker = false;
 		await this.saveSyncSelection(this.state.selectedConfigIds);
@@ -666,18 +1393,30 @@ export class NoteComponent extends EnhancedComponent {
 		const deleted: SyncConfig[] = [];
 		const blocked: SyncConfig[] = [];
 		for (const cfg of configs) {
-			const link = await this.databaseService.findNoteLink(this.state.noteId, cfg.id, "project.task", "create", true);
-			const op = link?.remoteState === "ok"
-				? null
-				: await this.syncService.outbox.find(this.state.noteId, cfg.id, TASK_CREATE);
-			if (op?.status === "blocked") blocked.push(cfg);
-			else if (link?.remoteState === "deleted" && !op) deleted.push(cfg);
-			else queued.push(cfg);
+			let pushable = false;
+			for (const kind of await this.syncService.noteKinds(this.state.noteId, cfg.id)) {
+				const link = await this.databaseService.findNoteLink(this.state.noteId, cfg.id, KINDS[kind].model, "create", true);
+				const op = link?.remoteState === "ok"
+					? null
+					: await this.syncService.outbox.find(this.state.noteId, cfg.id, KINDS[kind].opKind);
+				if (op?.status === "blocked") { if (!blocked.includes(cfg)) blocked.push(cfg); }
+				else if (link?.remoteState === "deleted" && !op) { if (!deleted.includes(cfg)) deleted.push(cfg); }
+				else pushable = true;
+			}
+			// An activity or message live or queued waits for the network; a blocked one for the user
+			for (const activity of await this.syncService.attachedStates(this.state.noteId, cfg.id)) {
+				if (activity.state === "linked" || activity.state === "choose") pushable = true;
+				else if (activity.state === "queued") {
+					if (activity.op.status === "blocked") { if (!blocked.includes(cfg)) blocked.push(cfg); }
+					else pushable = true;
+				}
+			}
+			if (pushable) queued.push(cfg);
 		}
 		if (deleted.length > 0) {
 			await Dialog.alert({
-				title: "Tâche supprimée sur le serveur",
-				message: "La tâche liée a été supprimée sur : "
+				title: "Enregistrement supprimé sur le serveur",
+				message: "Un enregistrement lié a été supprimé sur : "
 					+ deleted.map((c) => c.name || c.appUrl).join(", ")
 					+ ".\nSynchronisez en ligne pour la recréer.",
 			});
@@ -685,7 +1424,7 @@ export class NoteComponent extends EnhancedComponent {
 		if (blocked.length > 0) {
 			await Dialog.alert({
 				title: "Création en attente d'un choix",
-				message: "La création de la tâche attend votre décision sur : "
+				message: "Une création attend votre décision sur : "
 					+ blocked.map((c) => c.name || c.appUrl).join(", ")
 					+ ".\nSynchronisez en ligne pour la terminer.",
 			});
@@ -703,48 +1442,70 @@ export class NoteComponent extends EnhancedComponent {
 		return syncStatus;
 	}
 
+	/**
+	 * Pushes the note to one server on a tap and settles what needs the
+	 * user: a kind left to choose later marks the server pending; an
+	 * ambiguous creation asks which record to link, then pushes again with
+	 * it, so the next failure is handled the same way (at most once per
+	 * kind and activity); a record deleted on the server asks whether to recreate it,
+	 * through the picker. Any other failure is raised.
+	 */
 	private async doPushCore(cfg: SyncConfig): Promise<void> {
 		const creds = await this.credsFor(cfg);
-		try {
-			await this.syncService.pushNote(creds, this.state.noteId, { userInitiated: true });
-		} catch (e: unknown) {
-			// Left to choose later: the creation waits, it has not failed;
-			// pending, as the same choice made offline (queueForReconnect)
-			if (e instanceof OutboxBlockedError && e.reason === "incomplete") {
-				await this.databaseService.markNotePendingForConfigs(this.state.noteId, [cfg.id]);
+		let options: PushOptions = { userInitiated: true };
+		const attached = (await this.syncService.attachedStates(this.state.noteId, cfg.id))
+			.filter((a) => a.state === "queued" || a.state === "choose");
+		for (let round = 0; round <= TARGET_KINDS.length + attached.length; round++) {
+			try {
+				await this.syncService.pushNote(creds, this.state.noteId, options);
+				return;
+			} catch (e: unknown) {
+				// Left to choose later: the creation waits, it has not failed;
+				// pending, as the same choice made offline (queueForReconnect)
+				if (e instanceof OutboxBlockedError && e.reason === "incomplete") {
+					await this.databaseService.markNotePendingForConfigs(this.state.noteId, [cfg.id]);
+					return;
+				}
+				if (e instanceof OutboxBlockedError && e.reason === "ambiguous" && e.candidates.length > 0) {
+					options = { userInitiated: true, adopt: await this.pickAmbiguousRecord(e) };
+					continue;
+				}
+				if (!(e instanceof RemoteRecordDeletedError)) throw e;
+				// Deleted on the server: recreated only on the user's say-so, with
+				// the choices the picker then asks for
+				const { value } = await Dialog.confirm({
+					title: "Enregistrement supprimé sur le serveur",
+					message: `${e.message}\nLe recréer à partir de cette note ? Vous choisirez sa cible.`,
+				});
+				if (value) this._pickAfterSync = true;
 				return;
 			}
-			if (e instanceof OutboxBlockedError && e.reason === "ambiguous" && e.candidates.length > 0) {
-				await this.resolveAmbiguousCreation(creds, e);
-				return;
-			}
-			if (!(e instanceof RemoteRecordDeletedError)) throw e;
-			// Deleted on the server: recreated only on the user's say-so, in
-			// the project the picker then asks for
-			const { value } = await Dialog.confirm({
-				title: "Tâche supprimée sur le serveur",
-				message: `${e.message}\nLa recréer à partir de cette note ? Vous choisirez son projet.`,
-			});
-			if (value) this._pickAfterSync = true;
 		}
+		throw new Error("Création toujours bloquée : plusieurs enregistrements correspondent encore.");
 	}
 
 	/**
-	 * Several tasks carry this note's reference on the server: the user
-	 * picks the one to link, by number, or leaves the creation blocked.
+	 * Several records carry this note's reference on the server: the user
+	 * picks the one to link, by number; cancelling leaves the creation
+	 * blocked and raises. The error's opKind says which kind of record (a
+	 * task when unknown); for an activity or a message, its opId which
+	 * creation.
 	 */
-	private async resolveAmbiguousCreation(creds: SyncCredentials, e: OutboxBlockedError): Promise<void> {
+	private async pickAmbiguousRecord(e: OutboxBlockedError): Promise<NonNullable<PushOptions["adopt"]>> {
 		const ids = e.candidates;
+		const kind = e.opKind === ACTIVITY_CREATE ? "activity"
+			: e.opKind === MESSAGE_POST ? "message"
+			: TARGET_KINDS.find((k) => KINDS[k].opKind === e.opKind) ?? "task";
 		const { value, cancelled } = await Dialog.prompt({
-			title: "Plusieurs tâches correspondent",
-			message: `${e.message}\nNuméro de la tâche à lier à cette note (${ids.map((id) => `#${id}`).join(", ")}) :`,
+			title: "Plusieurs enregistrements correspondent",
+			message: `${e.message}\nNuméro de l'enregistrement à lier à cette note (${ids.map((id) => `#${id}`).join(", ")}) :`,
 			inputText: String(ids[0]),
 		});
 		const picked = Number(String(value ?? "").replace(/^#/, "").trim());
 		if (cancelled || !ids.includes(picked)) {
-			throw new Error(`Création bloquée : aucune tâche choisie parmi ${ids.map((id) => `#${id}`).join(", ")}.`);
+			throw new Error(`Création bloquée : aucun enregistrement choisi parmi ${ids.map((id) => `#${id}`).join(", ")}.`);
 		}
-		await this.syncService.pushNote(creds, this.state.noteId, { userInitiated: true, adoptTaskId: picked });
+		return { kind, resId: picked, ...(e.opId ? { opId: e.opId } : {}) };
 	}
 
 	private async doPush(cfg: SyncConfig) {
@@ -928,8 +1689,10 @@ export class NoteComponent extends EnhancedComponent {
 		const appItems = links.flatMap((link) => {
 			const app = apps.find((a) => syncConfigIdFor(a.url, a.username, a.database) === link.configId);
 			if (!app) return [];
+			const kind = TARGET_KINDS.find((k) => KINDS[k].model === link.model);
 			return [{
-				label: app.url, appUrl: app.url, username: app.username, password: app.password,
+				label: `${kind ? this.t("label.sync_kind_" + kind) : link.model} #${link.resId} — ${app.url}`,
+				appUrl: app.url, username: app.username, password: app.password,
 				model: link.model, resId: link.resId,
 			}];
 		});
@@ -951,6 +1714,13 @@ export class NoteComponent extends EnhancedComponent {
 	async openInAppForConfig(app: OpenInAppItem) {
 		this.state.openInApp.visible = false;
 		const baseUrl = /^https?:\/\//i.test(app.appUrl) ? app.appUrl : "https://" + app.appUrl;
+		// The login script types the password into the page: same rule as sync requests
+		try {
+			assertUrlAllowed(baseUrl);
+		} catch (e: unknown) {
+			await Dialog.alert({ message: e instanceof Error ? e.message : String(e) });
+			return;
+		}
 		const taskUrl = `${baseUrl}/web#id=${app.resId}&model=${encodeURIComponent(app.model)}&view_type=form`;
 
 		const username = app.username.replace(/\\/g, "\\\\").replace(/"/g, '\\"');

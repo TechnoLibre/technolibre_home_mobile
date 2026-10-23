@@ -21,9 +21,12 @@ export type PerServerSyncStatus = "synced" | "error" | "pending";
 
 /**
  * How a note is bound to a remote record. "create": the note created the
- * record and is mirrored by it (push writes, pull reads back).
+ * record and is mirrored by it (push writes, pull reads back). "activity":
+ * a mail.activity the note scheduled on another record; "message": a
+ * mail.message the note posted in another record's chatter. A note can
+ * have several of these two on one server, each with its own link.
  */
-export type NoteLinkKind = "create";
+export type NoteLinkKind = "create" | "activity" | "message";
 
 /**
  * One remote record a note is bound to. A remote id is only meaningful in
@@ -38,10 +41,13 @@ export interface NoteLink {
   resId: number;
   kind: NoteLinkKind;
   /**
-   * "deleted": the remote record no longer exists. The link stays as a
-   * trace; push never writes it and never recreates the record unasked.
+   * ok: the record exists; deleted: deleted on the server, the user not
+   * asked yet or declined; dismissed: deleted, and the user stopped sending
+   * the note there as that kind (kept as history, never pushed); done: an
+   * activity the app marked done (the server removed or archived it).
+   * Only ok links are written; the others stay as a trace.
    */
-  remoteState: "ok" | "deleted";
+  remoteState: NoteLinkRemoteState;
   createdAt: string;
   lastSyncedAt: string | null;
   /**
@@ -49,7 +55,18 @@ export interface NoteLink {
    * app created it; null for records linked before the key existed.
    */
   clientUuid?: string | null;
+  /**
+   * What the link stands for beyond its record, stored as JSON: for an
+   * activity, the record it is scheduled on and its type, deadline and
+   * user (see ActivityTarget); for a message, its record and the hash of
+   * the body last sent (bodyHash). Empty for a "create" link.
+   */
+  params?: Record<string, any>;
 }
+
+export type NoteLinkRemoteState = "ok" | "deleted" | "dismissed" | "done";
+
+const NOTE_LINK_REMOTE_STATES: NoteLinkRemoteState[] = ["ok", "deleted", "dismissed", "done"];
 
 /**
  * State of an outbox operation:
@@ -919,7 +936,8 @@ export class DatabaseService {
    * synced. Entries of ids no live application has (deleted, renamed, or
    * switched to another database) are ignored: nothing would ever clear
    * them. With no live entry left, the note is "synced" if it still has a
-   * live link, "local" otherwise.
+   * live link, "local" otherwise. A note "synced" or "local" with a
+   * creation still in the outbox for a live server is "pending".
    */
   async refreshNoteSyncStatus(noteId: string): Promise<SyncStatus> {
     const live = await this.getLiveSyncConfigIds();
@@ -931,8 +949,26 @@ export class DatabaseService {
     else if (statuses.includes("pending")) status = "pending";
     else if (statuses.includes("synced")) status = "synced";
     else status = (await this.getLiveLinkConfigIds(noteId)).length > 0 ? "synced" : "local";
+    // A creation still in the outbox for a live server (waiting for a choice,
+    // blocked, retrying) is not sent: the note is not synced there yet
+    if (status !== "error" && status !== "pending"
+      && (await this.outboxOpsOrNone(noteId)).some((op) => live.has(op.configId))) {
+      status = "pending";
+    }
     await this.setNoteSyncInfo(noteId, { syncStatus: status });
     return status;
+  }
+
+  /**
+   * The note's outbox operations, or none while sync_outbox does not exist
+   * yet: migration 2026102201 derives statuses before 2026102202 creates it.
+   */
+  private async outboxOpsOrNone(noteId: string): Promise<OutboxOp[]> {
+    try {
+      return await this.getOutboxOpsForNote(noteId);
+    } catch {
+      return [];
+    }
   }
 
   /** refreshNoteSyncStatus for every note: after an application changed. */
@@ -1136,7 +1172,8 @@ export class DatabaseService {
         remote_state   TEXT NOT NULL,
         created_at     TEXT NOT NULL,
         last_synced_at TEXT,
-        client_uuid    TEXT
+        client_uuid    TEXT,
+        params_json    TEXT
       )
     `);
     await this.db.execute(
@@ -1149,9 +1186,10 @@ export class DatabaseService {
 
   async addNoteLink(link: NoteLink): Promise<void> {
     await this.db.run(
-      "INSERT INTO note_links (id, note_id, config_id, model, res_id, kind, remote_state, created_at, last_synced_at, client_uuid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO note_links (id, note_id, config_id, model, res_id, kind, remote_state, created_at, last_synced_at, client_uuid, params_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       [link.id, link.noteId, link.configId, link.model, link.resId, link.kind,
-       link.remoteState, link.createdAt, link.lastSyncedAt, link.clientUuid ?? null]
+       link.remoteState, link.createdAt, link.lastSyncedAt, link.clientUuid ?? null,
+       JSON.stringify(link.params ?? {})]
     );
   }
 
@@ -1169,7 +1207,7 @@ export class DatabaseService {
    * The note's link to (config, model, kind) whose remote record still
    * exists; with includeDeleted, the most recently created deleted one
    * when no live one exists (a record recreated, then deleted again,
-   * leaves several).
+   * leaves several). Dismissed links are never returned.
    */
   async findNoteLink(
     noteId: string,
@@ -1179,14 +1217,29 @@ export class DatabaseService {
     includeDeleted = false
   ): Promise<NoteLink | null> {
     const matching = (await this.getNoteLinks(noteId))
-      .filter((l) => l.configId === configId && l.model === model && l.kind === kind);
+      .filter((l) => l.configId === configId && l.model === model && l.kind === kind && l.remoteState !== "dismissed");
     const latest = [...matching].sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0];
     return matching.find((l) => l.remoteState === "ok")
       ?? (includeDeleted ? latest ?? null : null);
   }
 
+  /** Marks a deleted link dismissed: see NoteLink.remoteState. */
+  async setNoteLinkDismissed(linkId: string): Promise<void> {
+    await this.db.run("UPDATE note_links SET remote_state = ? WHERE id = ?", ["dismissed", linkId]);
+  }
+
   async setNoteLinkRemoteDeleted(linkId: string): Promise<void> {
     await this.db.run("UPDATE note_links SET remote_state = ? WHERE id = ?", ["deleted", linkId]);
+  }
+
+  /** Replaces a link's params (see NoteLink.params). */
+  async setNoteLinkParams(linkId: string, params: Record<string, any>): Promise<void> {
+    await this.db.run("UPDATE note_links SET params_json = ? WHERE id = ?", [JSON.stringify(params), linkId]);
+  }
+
+  /** Marks an activity link done: see NoteLink.remoteState. */
+  async setNoteLinkDone(linkId: string): Promise<void> {
+    await this.db.run("UPDATE note_links SET remote_state = ? WHERE id = ?", ["done", linkId]);
   }
 
   async setNoteLinkSyncedAt(linkId: string, lastSyncedAt: string): Promise<void> {
@@ -1198,18 +1251,29 @@ export class DatabaseService {
   }
 
   private rowToNoteLink(row: any): NoteLink {
+    let params: Record<string, any> = {};
+    try { params = JSON.parse(row.params_json ?? "{}") ?? {}; } catch { /* keep {} */ }
     return {
       id: row.id,
       noteId: row.note_id,
       configId: row.config_id,
       model: row.model,
       resId: Number(row.res_id),
-      kind: row.kind as NoteLinkKind,
-      remoteState: row.remote_state === "deleted" ? "deleted" : "ok",
+      kind: row.kind === "activity" || row.kind === "message" ? row.kind : "create",
+      remoteState: NOTE_LINK_REMOTE_STATES.includes(row.remote_state) ? row.remote_state : "ok",
       createdAt: row.created_at,
       lastSyncedAt: row.last_synced_at ?? null,
       clientUuid: row.client_uuid ?? null,
+      params,
     };
+  }
+
+  /** For a note_links table created before the params_json column existed. */
+  async addParamsToNoteLinks(): Promise<void> {
+    const existing = await this.db.query("PRAGMA table_info(note_links)");
+    if (!(existing.values ?? []).some((r: any) => r.name === "params_json")) {
+      await this.db.execute("ALTER TABLE note_links ADD COLUMN params_json TEXT");
+    }
   }
 
   /** For a note_links table created before the column existed. */
@@ -1449,6 +1513,25 @@ export class DatabaseService {
         [`${configId}#${model}#${r.resId}`, configId, model, r.resId, r.displayName,
          JSON.stringify(r.extra ?? {}), r.fetchedAt]
       );
+    }
+  }
+
+  /**
+   * Adds or refreshes cached records of one model on one server, then
+   * keeps only the keep most recently fetched ones of that model there.
+   */
+  async upsertRemoteRecords(configId: string, model: string, records: RemoteRecord[], keep: number): Promise<void> {
+    for (const r of records) {
+      await this.db.run(
+        "INSERT OR REPLACE INTO remote_records_cache (id, config_id, model, res_id, display_name, extra_json, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [`${configId}#${model}#${r.resId}`, configId, model, r.resId, r.displayName,
+         JSON.stringify(r.extra ?? {}), r.fetchedAt]
+      );
+    }
+    const all = await this.getRemoteRecords(configId, model);
+    const stale = [...all].sort((a, b) => b.fetchedAt.localeCompare(a.fetchedAt)).slice(keep);
+    for (const r of stale) {
+      await this.db.run("DELETE FROM remote_records_cache WHERE id = ?", [`${configId}#${model}#${r.resId}`]);
     }
   }
 

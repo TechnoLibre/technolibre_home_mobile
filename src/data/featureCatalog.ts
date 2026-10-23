@@ -1593,33 +1593,37 @@ export const FEATURE_TREE: FeatureNode[] = [
                 permissions: ["internet"],
                 tests: [
                     "src/__tests__/projectService.test.ts",
-                    "src/__tests__/taskTargetPicker.test.ts",
+                    "src/__tests__/targetPicker.test.ts",
                     "src/__tests__/syncService.test.ts",
                 ],
                 howItWorks: {
-                    en: "A tap on sync with a server where the note has no task opens the "
+                    en: "A tap on sync with a server where the note has neither task nor "
+                        + "opportunity, or where a creation waits for a choice, opens the "
                         + "picker: per server, the project of the new task, or none (a "
                         + "personal task), the server's last choice first. ProjectService "
                         + "lists the active projects online and caches them in "
                         + "remote_records_cache; when the projects cannot be read (offline, "
                         + "server failing) the picker offers the cache, plus \"choose later\", "
                         + "which leaves the creation incomplete until a project is chosen. A "
-                        + "server whose cached probe denies creating tasks is greyed. The "
+                        + "cached probe denying task creation greys the Task box; the server "
+                        + "is greyed only when nothing can be sent there. The "
                         + "project is set only by create: a task moved on the server stays in "
                         + "its project, and pull and poll read the linked tasks whatever their "
                         + "project. A project gone, archived or hidden, or a create the server "
                         + "refuses, blocks the creation until the next tap chooses again; a "
                         + "task deleted on the server is recreated in the project the picker "
                         + "then asks for.",
-                    fr: "Un appui sur sync vers un serveur où la note n'a pas de tâche ouvre "
-                        + "le sélecteur : par serveur, le projet de la nouvelle tâche, ou aucun "
+                    fr: "Un appui sur sync vers un serveur où la note n'a ni tâche ni "
+                        + "opportunité, ou où une création attend un choix, ouvre le "
+                        + "sélecteur : par serveur, le projet de la nouvelle tâche, ou aucun "
                         + "(tâche personnelle), le dernier choix du serveur d'abord. "
                         + "ProjectService liste les projets actifs en ligne et les garde dans "
                         + "remote_records_cache ; quand les projets sont illisibles (hors "
                         + "ligne, serveur en échec), le sélecteur propose le cache, plus "
                         + "« choisir plus tard », qui laisse la création incomplète jusqu'au "
-                        + "choix d'un projet. Un serveur dont la sonde en cache refuse la "
-                        + "création de tâches est grisé. Seul le create pose le projet : une "
+                        + "choix d'un projet. Une sonde en cache qui refuse la création de "
+                        + "tâches grise la case Tâche ; le serveur n'est grisé que si rien ne "
+                        + "peut y partir. Seul le create pose le projet : une "
                         + "tâche déplacée sur le serveur reste dans son projet, et pull et poll "
                         + "lisent les tâches liées quel que soit leur projet. Un projet "
                         + "disparu, archivé ou caché, ou un create refusé, bloque la création "
@@ -1631,9 +1635,208 @@ export const FEATURE_TREE: FeatureNode[] = [
                 demo: NONE_BG,
                 files: [
                     "src/services/odoo/projectService.ts",
-                    "src/services/taskTargetPicker.ts",
+                    "src/services/targetPicker.ts",
                     "src/components/note/note_component.ts",
                 ],
+            },
+            {
+                id: "sync.lead",
+                label: { en: "Opportunity target", fr: "Cible opportunité" },
+                description: {
+                    en: "Send a note as a CRM opportunity, beside or instead of a task.",
+                    fr: "Envoyer une note comme opportunité CRM, à côté ou à la place d'une tâche.",
+                },
+                status: "experimental",
+                permissions: ["internet"],
+                tests: [
+                    "src/__tests__/syncService.test.ts",
+                    "src/__tests__/targetPicker.test.ts",
+                    "src/__tests__/recordSearchService.test.ts",
+                ],
+                howItWorks: {
+                    en: "The picker shows, per server, a Task and an Opportunity box, "
+                        + "checkable together; the server's last checked kinds are the "
+                        + "default for a note with nothing there. An opportunity is a "
+                        + "crm.lead created with type opportunity, the note's title, "
+                        + "description (with the marker), crm.tag tags, archive state and "
+                        + "first date (day only), plus the client and expected revenue "
+                        + "chosen, which only create sends; done and pinned do not map. "
+                        + "Clients come from name_search, kept in remote_records_cache "
+                        + "(200 per server) for offline search. A client gone or hidden "
+                        + "blocks the creation until chosen again; the CRM missing or no "
+                        + "create right greys the box. Unchecking a kind that waited (blocked, "
+                        + "left for later, deleted on the server) drops it: its creation is "
+                        + "cancelled and its deleted link dismissed. Each kind is pushed on "
+                        + "its own: one waiting for a choice never holds back the other's "
+                        + "writes.",
+                    fr: "Le sélecteur montre, par serveur, une case Tâche et une case "
+                        + "Opportunité, cochables ensemble ; les derniers types cochés du "
+                        + "serveur sont le défaut d'une note qui n'y a rien. Une opportunité "
+                        + "est un crm.lead créé avec le type opportunity, le titre, la "
+                        + "description (avec le marqueur), les étiquettes crm.tag, "
+                        + "l'archivage et la première date (le jour) de la note, plus le "
+                        + "client et le revenu attendu choisis, que seul le create envoie ; "
+                        + "fait et épinglée ne se traduisent pas. Les clients viennent de "
+                        + "name_search, gardés dans remote_records_cache (200 par serveur) "
+                        + "pour chercher hors ligne. Un client disparu ou caché bloque la "
+                        + "création jusqu'à un nouveau choix ; un CRM absent ou sans droit de "
+                        + "création grise la case. Décocher un type qui attendait (bloqué, "
+                        + "laissé pour plus tard, supprimé sur le serveur) l'abandonne : sa "
+                        + "création est annulée et son lien supprimé écarté. Chaque type part "
+                        + "seul : celui qui attend un choix ne retient pas les écritures de "
+                        + "l'autre.",
+                },
+                dependsOn: ["sync.task-project", "sync.odoo-rpc"],
+                demo: NONE_BG,
+                files: ["src/services/odoo/recordSearchService.ts"],
+            },
+            {
+                id: "sync.activity",
+                label: { en: "Activity target", fr: "Cible activité" },
+                description: {
+                    en: "Schedule activities from a note on any record of a server.",
+                    fr: "Planifier des activités depuis une note sur n'importe quel record d'un serveur.",
+                },
+                status: "experimental",
+                permissions: ["internet"],
+                tests: [
+                    "src/__tests__/syncService.test.ts",
+                    "src/__tests__/activityPicker.test.ts",
+                    "src/__tests__/activityTypeService.test.ts",
+                ],
+                howItWorks: {
+                    en: "The picker lists, per server, the note's activities and adds new "
+                        + "ones: a model from a fixed list probed for activity_ids (or a "
+                        + "technical name), a record found by name_search (the note's own task "
+                        + "or opportunity first), a type from mail.activity.type, a due date "
+                        + "(the note's date, else today plus the type's delay) and a user "
+                        + "(the connected one by default). A note can have several per server, "
+                        + "each its own activity.create row in the outbox and its own "
+                        + "note_links row (kind activity, choices in params_json). The create "
+                        + "passes default_res_model in the context, so no ir.model read is "
+                        + "needed; the record, type and user are checked first. Later pushes "
+                        + "write summary and note; a done note calls action_feedback and the "
+                        + "link turns done. An activity gone on the server is kept as history.",
+                    fr: "Le sélecteur liste, par serveur, les activités de la note et en "
+                        + "ajoute : un modèle d'une liste fixe sondée sur activity_ids (ou un "
+                        + "nom technique), un record trouvé par name_search (la tâche ou "
+                        + "l'opportunité de la note d'abord), un type de mail.activity.type, "
+                        + "une échéance (la date de la note, sinon aujourd'hui plus le délai "
+                        + "du type) et un utilisateur (celui connecté par défaut). Une note peut "
+                        + "en avoir plusieurs par serveur, chacune avec sa ligne "
+                        + "activity.create dans la file et sa ligne note_links (type activity, "
+                        + "choix dans params_json). Le create passe default_res_model dans le "
+                        + "contexte : aucune lecture d'ir.model. Le record, le type et "
+                        + "l'utilisateur sont vérifiés avant. Les envois suivants écrivent "
+                        + "summary et note ; une note faite appelle action_feedback et le lien "
+                        + "passe à fait. Une activité disparue du serveur reste en historique.",
+                },
+                dependsOn: ["sync.lead", "sync.outbox"],
+                demo: NONE_BG,
+                files: ["src/services/activityPicker.ts", "src/services/odoo/activityTypeService.ts"],
+            },
+            {
+                id: "sync.message",
+                label: { en: "Message in a thread", fr: "Message dans un fil" },
+                description: {
+                    en: "Post a note as a logged note in any record's chatter, kept up to date.",
+                    fr: "Poster une note comme note interne dans le fil de n'importe quel record, tenue à jour.",
+                },
+                status: "experimental",
+                permissions: ["internet"],
+                tests: ["src/__tests__/syncService.test.ts", "src/__tests__/activityPicker.test.ts"],
+                howItWorks: {
+                    en: "Beside activities, the picker's section posts the note in the chatter "
+                        + "of a record (same models, probed for message_ids, or a technical "
+                        + "name). Each message is its own message.post row in the outbox and "
+                        + "note_links row (kind message): message_post as a logged note "
+                        + "(mt_note), the title in bold, the text, the marker. A later change "
+                        + "of the text edits the message through /mail/message/update_content, "
+                        + "the web client's own edit route (Odoo 16 to 18); the hash of the "
+                        + "body last sent spares an edit when nothing changed. A message gone "
+                        + "on the server is kept as history.",
+                    fr: "À côté des activités, la section du sélecteur poste la note dans le "
+                        + "fil d'un record (mêmes modèles, sondés sur message_ids, ou un nom "
+                        + "technique). Chaque message a sa ligne message.post dans la file et "
+                        + "sa ligne note_links (type message) : message_post en note interne "
+                        + "(mt_note), le titre en gras, le texte, le marqueur. Un changement "
+                        + "du texte édite ensuite le message par /mail/message/update_content, "
+                        + "la route d'édition du client web (Odoo 16 à 18) ; l'empreinte du "
+                        + "dernier corps envoyé évite une édition quand rien n'a changé. Un "
+                        + "message disparu du serveur reste en historique.",
+                },
+                dependsOn: ["sync.activity", "sync.outbox"],
+                demo: NONE_BG,
+                files: ["src/services/activityPicker.ts", "src/services/odoo/odooRpcClient.ts"],
+            },
+            {
+                id: "sync.invoice",
+                label: { en: "Draft invoice target", fr: "Cible brouillon de facture" },
+                description: {
+                    en: "Draft a customer invoice or vendor bill from a note, tied to its task or opportunity.",
+                    fr: "Rédiger une facture client ou fournisseur en brouillon depuis une note, liée à sa tâche ou à son opportunité.",
+                },
+                status: "experimental",
+                permissions: ["internet"],
+                tests: [
+                    "src/__tests__/syncService.test.ts",
+                    "src/__tests__/targetPicker.test.ts",
+                    "src/__tests__/invoiceForm.test.ts",
+                ],
+                howItWorks: {
+                    en: "A third box of the picker, beside Task and Opportunity: one account.move "
+                        + "per note and server, created as a draft with its type (out_invoice or "
+                        + "in_invoice), partner, date, reference and lines (label, quantity, "
+                        + "price, optional product), the note going to narration with the marker. "
+                        + "The form is dynamic: fields_get (with depends) and default_get name the "
+                        + "required fields the server neither computes nor defaults, asked by "
+                        + "type and kept for offline. The tie to the note's task or opportunity "
+                        + "writes a settable many2one of account.move to it when a module adds "
+                        + "one, else posts a message in each chatter. Later pushes write narration "
+                        + "only.",
+                    fr: "Une troisième case du sélecteur, à côté de Tâche et Opportunité : un "
+                        + "account.move par note et serveur, créé en brouillon avec son type "
+                        + "(out_invoice ou in_invoice), son partenaire, sa date, sa référence et "
+                        + "ses lignes (libellé, quantité, prix, produit facultatif), la note allant "
+                        + "dans narration avec le marqueur. Le formulaire est dynamique : fields_get "
+                        + "(avec depends) et default_get donnent les champs obligatoires que le "
+                        + "serveur ne calcule ni ne remplit par défaut, demandés par type et gardés "
+                        + "hors ligne. Le lien vers la tâche ou l'opportunité de la note écrit un "
+                        + "many2one modifiable d'account.move vers elle quand un module en ajoute "
+                        + "un, sinon poste un message dans chaque fil. Les envois suivants "
+                        + "n'écrivent que narration.",
+                },
+                dependsOn: ["sync.lead", "sync.outbox"],
+                demo: NONE_BG,
+                files: ["src/services/odoo/invoiceForm.ts", "src/services/targetPicker.ts"],
+            },
+            {
+                id: "sync.http-policy",
+                label: { en: "Unencrypted http", fr: "http non chiffré" },
+                description: {
+                    en: "http:// servers refused unless allowed in the options.",
+                    fr: "Serveurs http:// refusés sauf autorisation dans les options.",
+                },
+                status: "experimental",
+                tests: ["src/__tests__/httpPolicy.test.ts"],
+                howItWorks: {
+                    en: "Every request to Odoo goes through OdooRpcClient.rawPost, which "
+                        + "refuses an http:// url with InsecureHttpError, before anything is "
+                        + "sent, while \"Allow http (unencrypted)\" is off in Options › Odoo "
+                        + "sync. Opening an application, or a note's record, in the web view "
+                        + "is refused the same way, since its login script types the "
+                        + "password. The option is stored in localStorage; unreadable storage "
+                        + "counts as off.",
+                    fr: "Toute requête vers Odoo passe par OdooRpcClient.rawPost, qui refuse "
+                        + "une url http:// par InsecureHttpError, avant tout envoi, tant que "
+                        + "« Autoriser http (non chiffré) » est désactivé dans Options › "
+                        + "Synchronisation Odoo. Ouvrir une application, ou l'enregistrement "
+                        + "d'une note, dans la vue web est refusé de même, son script de "
+                        + "connexion tapant le mot de passe. L'option est gardée dans "
+                        + "localStorage ; un stockage illisible vaut désactivé.",
+                },
+                demo: { kind: "options", sectionId: "sync" },
+                files: ["src/services/odoo/httpPolicy.ts"],
             },
             {
                 id: "sync.outbox",
@@ -1750,8 +1953,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "backfilled from odoo_id; older ids gain the database; legacy global "
                         + "pending turned per-server; pull cursors), addSyncOutboxTable "
                         + "(sync_outbox, server_capabilities, note_links.client_uuid), "
-                        + "addSyncTargetTables (remote_records_cache, sync_target_prefs). "
-                        + "Each migration is "
+                        + "addSyncTargetTables (remote_records_cache, sync_target_prefs), "
+                        + "addNoteLinkParams (note_links.params_json). Each migration is "
                         + "idempotent and re-runs safely on app start.",
                     fr: "Étapes de schéma versionnées qui ont fait grandir la sync : "
                         + "addSyncColumns (odoo_id + sync_status initiaux), addSyncConfigId "
@@ -1761,8 +1964,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "d'odoo_id ; les anciens ids reçoivent la base ; l'ancien pending "
                         + "global devient par serveur ; curseurs de pull), addSyncOutboxTable "
                         + "(sync_outbox, server_capabilities, note_links.client_uuid), "
-                        + "addSyncTargetTables (remote_records_cache, sync_target_prefs). "
-                        + "Chaque migration est "
+                        + "addSyncTargetTables (remote_records_cache, sync_target_prefs), "
+                        + "addNoteLinkParams (note_links.params_json). Chaque migration est "
                         + "idempotente et se ré-exécute sans risque au boot.",
                 },
                 dependsOn: ["data.migrations"],
@@ -1775,6 +1978,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/migrations/addNoteLinksTable.ts",
                     "src/services/migrations/addSyncOutboxTable.ts",
                     "src/services/migrations/addSyncTargetTables.ts",
+                    "src/services/migrations/addNoteLinkParams.ts",
                 ],
                 tests: [
                     "src/__tests__/migrations.test.ts",

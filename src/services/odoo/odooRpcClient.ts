@@ -2,6 +2,7 @@ import { Capacitor, CapacitorCookies } from "@capacitor/core";
 import { RawHttp } from "../../plugins/rawHttpPlugin";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import { StorageConstants } from "../../constants/storage";
+import { assertUrlAllowed } from "./httpPolicy";
 
 export interface SyncCredentials {
   odooUrl: string;
@@ -25,13 +26,15 @@ export interface OdooFieldInfo {
   readonly?: boolean;
   relation?: string;
   selection?: Array<[string, string]>;
+  /** Fields a computed or related field is derived from; empty or absent for a plain one. */
+  depends?: string[];
 }
 
 /** Maximum session age in milliseconds (default: 24 hours). */
 const SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 /** Field attributes fieldsGet asks for when the caller names none. */
-const DEFAULT_FIELD_ATTRIBUTES = ["type", "string", "required", "readonly", "relation", "selection"];
+const DEFAULT_FIELD_ATTRIBUTES = ["type", "string", "required", "readonly", "relation", "selection", "depends"];
 
 /**
  * Raised when Odoo reports the session as no longer valid: JSON-RPC error
@@ -315,6 +318,35 @@ export class OdooRpcClient {
     return json.result;
   }
 
+  /**
+   * Calls a JSON route of the web client (type="json"), such as
+   * /mail/message/update_content, with the session cookie. Errors are
+   * raised as jsonRpc raises them; a route answering NotFound (record gone,
+   * or not the user's to change) gives odooName
+   * "werkzeug.exceptions.NotFound".
+   */
+  async jsonRoute(
+    odooUrl: string,
+    sessionId: string,
+    path: string,
+    params: Record<string, any>
+  ): Promise<any> {
+    const endpoint = `${this.normalizeUrl(odooUrl)}${path}`;
+    const resp = await this.rawPost(
+      endpoint,
+      { "Content-Type": "application/json", Cookie: `session_id=${sessionId}` },
+      { jsonrpc: "2.0", method: "call", id: Date.now(), params }
+    );
+    const json = this.parseNativeResponse(resp, endpoint);
+    if (json.error) {
+      const errMsg = json.error.data?.message ?? json.error.message ?? "Unknown RPC error";
+      const errCode = json.error.code ?? "?";
+      if (json.error.code === 100) throw new SessionExpiredError(`session_expired (code ${errCode}): ${errMsg}`);
+      throw new OdooRpcError(`RPC ${path} (HTTP ${resp.status}, code ${errCode}): ${errMsg}`, json.error.data?.name ?? null);
+    }
+    return json.result;
+  }
+
   // ─── Public routes ────────────────────────────────────────────────────────
 
   /**
@@ -490,12 +522,16 @@ export class OdooRpcClient {
    * WebView blocks cross-origin requests (CORS) to Odoo servers.
    *
    * On web (dev mode): uses fetch() directly.
+   *
+   * An http:// url is refused (InsecureHttpError) unless the user allowed
+   * unencrypted http in the options (see httpPolicy).
    */
   private async rawPost(
     url: string,
     headers: Record<string, string>,
     body: object
   ): Promise<{ status: number; headers: Record<string, string | string[]>; data: any }> {
+    assertUrlAllowed(url);
     if (Capacitor.isNativePlatform()) {
       try {
         const resp = await RawHttp.post({ url, headers, body: JSON.stringify(body) });

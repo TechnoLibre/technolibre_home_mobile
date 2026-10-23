@@ -3,7 +3,7 @@ import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import { DatabaseService } from "../services/databaseService";
 import {
   SyncService, SyncCredentials, syncSessionKey, syncConfigIdOf, RemoteRecordDeletedError,
-  TASK_CREATE, clientMarker,
+  TASK_CREATE, LEAD_CREATE, ACTIVITY_CREATE, MESSAGE_POST, INVOICE_CREATE, clientMarker,
 } from "../services/syncService";
 import { OutboxBlockedError } from "../services/outboxService";
 import { Note, NoteEntry } from "../models/note";
@@ -1700,13 +1700,13 @@ describe("SyncService — task creation through the outbox", () => {
     const quiet = serverWith([{ id: 1 }, { id: 2 }]);
     vi.stubGlobal("fetch", quiet);
     await svc.syncAll(CREDS, undefined, { force: true });
-    await expect(svc.pushNote(CREDS, "ob-6")).rejects.toBeInstanceOf(OutboxBlockedError);
+    await svc.pushNote(CREDS, "ob-6");
     expect(rpcCalls(quiet).some((c) => c.body.params.method === "create" || c.body.params.method === "search_read"
       && JSON.stringify((c.body.params as any).kwargs.domain).includes("erplibre-mobile:"))).toBe(false);
 
-    // The block carries the candidates; a tap on sync runs the search again
-    const blocked = await svc.pushNote(CREDS, "ob-6").catch((e) => e);
-    expect([blocked.reason, blocked.candidates]).toEqual(["ambiguous", [1, 2]]);
+    // The block keeps the candidates; a tap on sync runs the search again
+    const [waiting] = await db.getOutboxOpsForNote("ob-6");
+    expect([waiting.status, waiting.params.blockedReason, waiting.params.candidates]).toEqual(["blocked", "ambiguous", [1, 2]]);
     const fetchMock = serverWith([{ id: 9 }]);
     vi.stubGlobal("fetch", fetchMock);
     await svc.pushNote(CREDS, "ob-6", { userInitiated: true });
@@ -2140,5 +2140,1364 @@ describe("SyncService — task project", () => {
     expect(await svc.taskTargetState("tp-11", CONFIG_ID)).toEqual({ state: "choose", op: null, reason: null, target: null });
     await db.setSyncTargetPref({ configId: CONFIG_ID, kind: TASK_CREATE, params: { projectId: 8, projectName: "B" }, updatedAt: "" });
     expect(await svc.taskTargetState("tp-11", CONFIG_ID)).toMatchObject({ state: "choose", target: { projectId: 8, projectName: "B" } });
+  });
+});
+
+// ─── Opportunity ──────────────────────────────────────────────────────────────
+
+describe("SyncService — opportunity", () => {
+  let svc: SyncService;
+  let db: DatabaseService;
+
+  beforeEach(async () => {
+    SecureStoragePlugin._store.clear();
+    db = new DatabaseService();
+    await db.initialize();
+    await prepareSyncDb(db);
+    svc = new SyncService(db);
+    await SecureStoragePlugin.set({
+      key: syncSessionKey(CREDS),
+      value: JSON.stringify({ sessionId: "fake-session", odooMajorVersion: 17 }),
+    });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** Server with partner 5; creates answer 700 (lead) and 900 (task); tags exist. */
+  function server(options: { leadCreateError?: string; markerHits?: number[] } = {}) {
+    return routeFetch((_url, body) => {
+      const { model, method } = body.params as any;
+      const kwargs = (body.params as any).kwargs ?? {};
+      if (model === "res.partner" && method === "search_read") {
+        return { result: kwargs.domain[0][2] === 5 ? [{ id: 5 }] : [] };
+      }
+      if (method === "search_read" && kwargs.domain?.[0]?.[0] === "description") {
+        return { result: (options.markerHits ?? []).map((id) => ({ id })) };
+      }
+      if ((model === "crm.tag" || model === "project.tags") && method === "search_read") {
+        return { result: [{ id: 31, name: "urgent" }] };
+      }
+      if (model === "crm.lead" && method === "create") {
+        if (options.leadCreateError) {
+          return { error: { code: 200, message: "Odoo Server Error", data: { name: options.leadCreateError, message: "nope" } } };
+        }
+        return { result: 700 };
+      }
+      if (method === "create") return { result: 900 };
+      return { result: method === "search_read" ? [] : true };
+    });
+  }
+
+  const sent = (fetchMock: ReturnType<typeof routeFetch>, model: string, method: string) =>
+    rpcCalls(fetchMock).filter((c) => c.body.params.model === model && c.body.params.method === method);
+
+  it("creates an opportunity with its client, revenue, crm tags and the day of its first date", async () => {
+    await db.addNote(makeNote({
+      id: "ld-1", title: "Lead", tags: ["urgent"],
+      entries: [{ id: "e1", type: "date", params: { date: "2026-11-05T14:30:00.000Z" } } as any],
+    }));
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await svc.setTarget("ld-1", CONFIG_ID, "lead", { partnerId: 5, partnerName: "Acme", expectedRevenue: 1500 });
+    await svc.pushNote(CREDS, "ld-1", { userInitiated: true });
+
+    const values = sent(fetchMock, "crm.lead", "create")[0].body.params.args![0];
+    expect(values).toMatchObject({
+      name: "Lead", type: "opportunity", partner_id: 5, expected_revenue: 1500,
+      tag_ids: [[6, 0, [31]]], date_deadline: "2026-11-05", active: true,
+    });
+    expect(values.description).toContain("erplibre-mobile:");
+    expect(values).not.toHaveProperty("project_id");
+    expect(values).not.toHaveProperty("state");
+    expect(sent(fetchMock, "project.task", "create")).toHaveLength(0);
+    expect((await db.findNoteLink("ld-1", CONFIG_ID, "crm.lead", "create"))!.resId).toBe(700);
+  });
+
+  it("writes a linked opportunity without type, client or revenue", async () => {
+    await db.addNote(makeNote({ id: "ld-2", title: "B" }));
+    await db.addNoteLink({
+      id: "lk-2", noteId: "ld-2", configId: CONFIG_ID, model: "crm.lead", resId: 70, kind: "create",
+      remoteState: "ok", createdAt: "2026-01-01T00:00:00.000Z", lastSyncedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await svc.pushNote(CREDS, "ld-2");
+
+    const [ids, values] = sent(fetchMock, "crm.lead", "write")[0].body.params.args!;
+    expect(ids).toEqual([70]);
+    expect(values).toMatchObject({ name: "B" });
+    for (const key of ["type", "partner_id", "expected_revenue", "project_id"]) expect(values).not.toHaveProperty(key);
+    expect(sent(fetchMock, "project.task", "create")).toHaveLength(0);
+  });
+
+  it("pushes a task and an opportunity of one note to the same server", async () => {
+    await db.addNote(makeNote({ id: "ld-3" }));
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await svc.setTarget("ld-3", CONFIG_ID, "task", { projectId: null });
+    await svc.setTarget("ld-3", CONFIG_ID, "lead", { partnerId: null });
+    expect(await svc.noteKinds("ld-3", CONFIG_ID)).toEqual(["task", "lead"]);
+    await svc.pushNote(CREDS, "ld-3", { userInitiated: true });
+
+    expect(sent(fetchMock, "project.task", "create")).toHaveLength(1);
+    expect(sent(fetchMock, "crm.lead", "create")[0].body.params.args![0]).not.toHaveProperty("partner_id");
+    expect((await db.getNoteSyncInfo("ld-3")).syncStatus).toBe("synced");
+  });
+
+  it("blocks an opportunity whose client is gone, without creating it", async () => {
+    await db.addNote(makeNote({ id: "ld-4" }));
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await svc.setTarget("ld-4", CONFIG_ID, "lead", { partnerId: 99 });
+    const err = await svc.pushNote(CREDS, "ld-4", { userInitiated: true }).catch((e) => e);
+    expect(err).toBeInstanceOf(OutboxBlockedError);
+    expect(err).toMatchObject({ reason: "partner_missing", opKind: LEAD_CREATE });
+    expect(sent(fetchMock, "crm.lead", "create")).toHaveLength(0);
+    expect(await svc.targetState("ld-4", CONFIG_ID, "lead")).toMatchObject({ state: "choose", reason: "partner_missing" });
+  });
+
+  it("adopts the opportunity a lost create made, found by its marker", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await db.addNote(makeNote({ id: "ld-5" }));
+    // The create is sent, its answer lost
+    vi.stubGlobal("fetch", routeFetch((_url, body) => {
+      if ((body.params as any).method === "create") throw new TypeError("Failed to fetch");
+      return { result: [] };
+    }));
+    await svc.setTarget("ld-5", CONFIG_ID, "lead", { partnerId: null });
+    await svc.pushNote(CREDS, "ld-5", { userInitiated: true }).catch(() => {});
+
+    afterQuietWindow();
+    const fetchMock = server({ markerHits: [701] });
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.pushNote(CREDS, "ld-5", { userInitiated: true });
+    vi.useRealTimers();
+
+    expect(sent(fetchMock, "crm.lead", "create")).toHaveLength(0);
+    expect(sent(fetchMock, "crm.lead", "write")[0].body.params.args![0]).toEqual([701]);
+    expect((await db.findNoteLink("ld-5", CONFIG_ID, "crm.lead", "create"))!.resId).toBe(701);
+  });
+
+  it("does not remember a client as the server's next choice", async () => {
+    await db.addNote(makeNote({ id: "ld-6" }));
+    await svc.setTarget("ld-6", CONFIG_ID, "lead", { partnerId: 5, partnerName: "Acme" });
+    expect(await svc.lastTarget(CONFIG_ID, "lead")).toBeNull();
+    await db.addNote(makeNote({ id: "ld-7" }));
+    expect(await svc.targetState("ld-7", CONFIG_ID, "lead")).toMatchObject({ state: "choose", target: null });
+  });
+
+  async function linkLead(noteId: string, resId: number, state: "ok" | "deleted" = "ok") {
+    await db.addNoteLink({
+      id: `lead-${noteId}`, noteId, configId: CONFIG_ID, model: "crm.lead", resId, kind: "create",
+      remoteState: state, createdAt: "2026-01-01T00:00:00.000Z", lastSyncedAt: "2026-01-01T00:00:00.000Z",
+    });
+  }
+
+  it("keeps writing a linked task while the note's opportunity waits for a choice", async () => {
+    await db.addNote(makeNote({ id: "ld-10" }));
+    await linkTask(db, "ld-10", 10);
+    await svc.setTarget("ld-10", CONFIG_ID, "lead", "later");
+    await db.markNotePendingForConfigs("ld-10", [CONFIG_ID]);
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(await svc.hasDueWork(CONFIG_ID)).toBe(true);
+    const result = await svc.syncAll(CREDS);
+
+    expect(sent(fetchMock, "project.task", "write")[0].body.params.args![0]).toEqual([10]);
+    expect(sent(fetchMock, "crm.lead", "create")).toHaveLength(0);
+    expect(result.errors).toEqual([]);
+    expect(await db.getNotePerServerStatus("ld-10")).toEqual({ [CONFIG_ID]: "synced" });
+  });
+
+  it("has no due work for a note whose only kind waits for the user", async () => {
+    await db.addNote(makeNote({ id: "ld-11" }));
+    await svc.setTarget("ld-11", CONFIG_ID, "lead", "later");
+    await db.markNotePendingForConfigs("ld-11", [CONFIG_ID]);
+    expect(await svc.hasDueWork(CONFIG_ID)).toBe(false);
+  });
+
+  it("stays pending when the note changes while one of its kinds is written", async () => {
+    await db.addNote(makeNote({ id: "ld-12", title: "A" }));
+    await linkTask(db, "ld-12", 10);
+    await linkLead("ld-12", 70);
+    vi.stubGlobal("fetch", routeFetch((_url, body) => {
+      if ((body.params as any).model === "project.task" && (body.params as any).method === "write") {
+        void db.updateNote("ld-12", makeNote({ id: "ld-12", title: "B" }));
+      }
+      return { result: (body.params as any).method === "search_read" ? [] : true };
+    }));
+    await svc.pushNote(CREDS, "ld-12");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(await db.getNotePerServerStatus("ld-12")).toEqual({ [CONFIG_ID]: "pending" });
+  });
+
+  it("leaves a deleted opportunity alone in background next to a live task, and keeps the status", async () => {
+    await db.addNote(makeNote({ id: "ld-13" }));
+    await linkTask(db, "ld-13", 10);
+    await linkLead("ld-13", 70, "deleted");
+    await db.markNotePendingForConfigs("ld-13", [CONFIG_ID]);
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await svc.syncAll(CREDS);
+    expect(result.errors).toEqual([]);
+    expect(sent(fetchMock, "project.task", "write")).toHaveLength(1);
+    expect(await db.getNotePerServerStatus("ld-13")).toEqual({ [CONFIG_ID]: "synced" });
+
+    // A tap still reports it, without taking the server out of the queue
+    await expect(svc.pushNote(CREDS, "ld-13", { userInitiated: true })).rejects.toBeInstanceOf(RemoteRecordDeletedError);
+    expect(await db.getNotePerServerStatus("ld-13")).toEqual({ [CONFIG_ID]: "synced" });
+  });
+
+  it("stops asking about a kind the user dropped", async () => {
+    await db.addNote(makeNote({ id: "ld-14" }));
+    await linkTask(db, "ld-14", 10);
+    await linkLead("ld-14", 70, "deleted");
+    expect(await svc.targetState("ld-14", CONFIG_ID, "lead")).toMatchObject({ reason: "deleted" });
+
+    await svc.dropTarget("ld-14", CONFIG_ID, "lead");
+
+    expect(await svc.noteKinds("ld-14", CONFIG_ID)).toEqual(["task"]);
+    expect(await svc.targetState("ld-14", CONFIG_ID, "lead")).toMatchObject({ state: "choose", op: null, reason: null });
+    expect((await db.getNoteLinks("ld-14")).find((l) => l.model === "crm.lead")!.remoteState).toBe("dismissed");
+  });
+
+  it("cancels a waiting creation the user dropped", async () => {
+    await db.addNote(makeNote({ id: "ld-16" }));
+    await svc.setTarget("ld-16", CONFIG_ID, "lead", "later");
+    await svc.dropTarget("ld-16", CONFIG_ID, "lead");
+    expect(await db.getOutboxOpsForNote("ld-16")).toEqual([]);
+  });
+
+  it("queues the opportunity when a pull changes a note that also has a task there", async () => {
+    await db.addNote(makeNote({ id: "ld-17", title: "Old" }));
+    await linkTask(db, "ld-17", 10);
+    await linkLead("ld-17", 70);
+    vi.stubGlobal("fetch", routeFetch(() => ({
+      result: [{ id: 10, name: "New", priority: "0", active: true, tag_ids: [], date_deadline: false,
+        write_date: "2026-05-01 08:00:00", state: "01_in_progress" }],
+    })));
+    await svc.pullNotes(CREDS, new Date(0));
+    expect((await db.getNoteById("ld-17"))!.title).toBe("New");
+    expect(await db.getNotePerServerStatus("ld-17")).toEqual({ [CONFIG_ID]: "pending" });
+  });
+
+  it("sends active on create only, and date_deadline only for a note with a date", async () => {
+    await db.addNote(makeNote({ id: "ld-18", archived: false }));
+    await linkLead("ld-18", 70);
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.pushNote(CREDS, "ld-18");
+    const values = sent(fetchMock, "crm.lead", "write")[0].body.params.args![1];
+    expect(values).not.toHaveProperty("active");
+    expect(values).not.toHaveProperty("date_deadline");
+  });
+
+  it("takes the device's local day for the opportunity's date", async () => {
+    const local = new Date(2026, 10, 5, 23, 30);
+    await db.addNote(makeNote({ id: "ld-19", entries: [{ id: "e", type: "date", params: { date: local.toISOString() } } as any] }));
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.setTarget("ld-19", CONFIG_ID, "lead", { partnerId: null });
+    await svc.pushNote(CREDS, "ld-19", { userInitiated: true });
+    expect(sent(fetchMock, "crm.lead", "create")[0].body.params.args![0].date_deadline).toBe("2026-11-05");
+  });
+
+  it("finds or creates the opportunity's tags in crm.tag", async () => {
+    await db.addNote(makeNote({ id: "ld-20", tags: ["urgent"] }));
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.setTarget("ld-20", CONFIG_ID, "lead", { partnerId: null });
+    await svc.pushNote(CREDS, "ld-20", { userInitiated: true });
+    expect(sent(fetchMock, "crm.tag", "search_read")).toHaveLength(1);
+    expect(sent(fetchMock, "project.tags", "search_read")).toHaveLength(0);
+  });
+
+  it("still writes the opportunity when the task write fails, then raises the failure", async () => {
+    await db.addNote(makeNote({ id: "ld-21" }));
+    await linkTask(db, "ld-21", 10);
+    await linkLead("ld-21", 70);
+    const fetchMock = routeFetch((_url, body) => {
+      if ((body.params as any).model === "project.task" && (body.params as any).method === "write") {
+        return { error: { code: 200, message: "Odoo Server Error", data: { name: "odoo.exceptions.UserError", message: "locked" } } };
+      }
+      return { result: (body.params as any).method === "search_read" ? [] : true };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(svc.pushNote(CREDS, "ld-21")).rejects.toThrow("locked");
+    expect(sent(fetchMock, "crm.lead", "write")).toHaveLength(1);
+  });
+
+  it("runs only the operation's kind from the outbox, leaving the other kind's delay alone", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // A tag: the first request (tag search) fails, before any create is sent
+    await db.addNote(makeNote({ id: "ld-22", tags: ["x"] }));
+    vi.stubGlobal("fetch", routeFetch(() => { throw new TypeError("Failed to fetch"); }));
+    await svc.setTarget("ld-22", CONFIG_ID, "task", { projectId: null });
+    await svc.pushNote(CREDS, "ld-22", { userInitiated: true }).catch(() => {});
+    const taskOp = (await db.getOutboxOpsForNote("ld-22"))[0];
+    expect(taskOp.status).toBe("failed");
+    expect(taskOp.params.createSentAt).toBeUndefined();
+
+    await svc.setTarget("ld-22", CONFIG_ID, "lead", { partnerId: null });
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+    vi.useRealTimers();
+
+    expect(sent(fetchMock, "crm.lead", "create")).toHaveLength(1);
+    expect(sent(fetchMock, "project.task", "create")).toHaveLength(0);
+    expect((await db.getOutboxOp(taskOp.id))!.attempts).toBe(taskOp.attempts);
+  });
+
+  it("keeps the typed revenue when a missing client is left for later", async () => {
+    await db.addNote(makeNote({ id: "ld-23" }));
+    vi.stubGlobal("fetch", server());
+    await svc.setTarget("ld-23", CONFIG_ID, "lead", { partnerId: 99, expectedRevenue: 1500 });
+    await svc.pushNote(CREDS, "ld-23", { userInitiated: true }).catch(() => {});
+    await svc.setTarget("ld-23", CONFIG_ID, "lead", "later");
+    expect(await svc.targetState("ld-23", CONFIG_ID, "lead")).toMatchObject({
+      reason: "incomplete", target: { partnerId: null, expectedRevenue: 1500 },
+    });
+  });
+
+  it("dismisses every deleted link of a dropped kind", async () => {
+    await db.addNote(makeNote({ id: "ld-30" }));
+    await linkTask(db, "ld-30", 5);
+    for (const [id, resId, at] of [["d1", 70, "2026-01-01T00:00:00.000Z"], ["d2", 71, "2026-02-01T00:00:00.000Z"]] as const) {
+      await db.addNoteLink({ id, noteId: "ld-30", configId: CONFIG_ID, model: "crm.lead", resId, kind: "create",
+        remoteState: "deleted", createdAt: at, lastSyncedAt: at });
+    }
+    await svc.dropTarget("ld-30", CONFIG_ID, "lead");
+    expect(await svc.targetState("ld-30", CONFIG_ID, "lead")).toMatchObject({ reason: null });
+    expect(await svc.noteKinds("ld-30", CONFIG_ID)).toEqual(["task"]);
+  });
+
+  it("shows a note pending while one of its creations waits, even when its other kind is synced", async () => {
+    await db.addNote(makeNote({ id: "ld-31" }));
+    await linkTask(db, "ld-31", 10);
+    await db.setNotePerServerStatus("ld-31", CONFIG_ID, "synced");
+    await svc.setTarget("ld-31", CONFIG_ID, "lead", "later");
+    expect(await db.refreshNoteSyncStatus("ld-31")).toBe("pending");
+    expect(await svc.hasDueWork(CONFIG_ID)).toBe(false);
+  });
+
+  it("keeps the revenue typed with a first 'later' choice", async () => {
+    await db.addNote(makeNote({ id: "ld-32" }));
+    await svc.setTarget("ld-32", CONFIG_ID, "lead", "later", { expectedRevenue: 800 });
+    expect(await svc.targetState("ld-32", CONFIG_ID, "lead")).toMatchObject({
+      reason: "incomplete", target: { expectedRevenue: 800 },
+    });
+  });
+
+  it("derives statuses before the outbox table exists, as migration 2026102201 does", async () => {
+    await db.addNote(makeNote({ id: "ld-40" }));
+    vi.spyOn(db, "getOutboxOpsForNote").mockRejectedValue(new Error("no such table: sync_outbox"));
+    await expect(addNoteLinksTable(db)).resolves.toBeDefined();
+    expect(await db.refreshNoteSyncStatus("ld-40")).toBe("local");
+    vi.restoreAllMocks();
+  });
+
+  it("remembers the kinds last checked per server, a task by default", async () => {
+    expect(await svc.lastKinds(CONFIG_ID)).toEqual(["task"]);
+    await svc.setLastKinds(CONFIG_ID, ["lead"]);
+    expect(await svc.lastKinds(CONFIG_ID)).toEqual(["lead"]);
+  });
+});
+
+describe("SyncService — activities", () => {
+  let svc: SyncService;
+  let db: DatabaseService;
+
+  beforeEach(async () => {
+    SecureStoragePlugin._store.clear();
+    db = new DatabaseService();
+    await db.initialize();
+    await prepareSyncDb(db);
+    await db.addParamsToNoteLinks();
+    svc = new SyncService(db);
+    await SecureStoragePlugin.set({
+      key: syncSessionKey(CREDS),
+      value: JSON.stringify({ sessionId: "fake-session", odooMajorVersion: 17 }),
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  const ON_PARTNER = {
+    resModel: "res.partner", resId: 5, resName: "Acme", typeId: 2, typeName: "Call",
+    deadline: "2026-11-02", userId: 8, userName: "Lee",
+  };
+
+  /**
+   * Server with partner 5, activity type 2 and user 8; activity creates
+   * answer 500, 501, …, every activity from 500 exists (archived: those
+   * archived); activityError makes writes and action_feedback answer that
+   * exception. fields_get gives every model activities, except noActivities.
+   */
+  function server(options: {
+    createError?: string; activityError?: string; markerHits?: number[]; archived?: number[]; noActivities?: string[];
+  } = {}) {
+    let next = 500;
+    const known: Record<string, number> = { "res.partner": 5, "mail.activity.type": 2, "res.users": 8 };
+    const fail = (name: string) => ({ error: { code: 200, message: "Odoo Server Error", data: { name, message: "nope" } } });
+    return routeFetch((_url, body) => {
+      const { model, method } = body.params as any;
+      const kwargs = (body.params as any).kwargs ?? {};
+      if (method === "fields_get") {
+        return { result: options.noActivities?.includes(model) ? { name: {} } : { name: {}, activity_ids: {} } };
+      }
+      if (model === "mail.activity" && method === "search_read" && kwargs.domain?.[0]?.[0] === "id") {
+        const id = kwargs.domain[0][2];
+        return { result: id >= 500 ? [{ id, active: !(options.archived ?? []).includes(id) }] : [] };
+      }
+      if (method === "search_read" && kwargs.domain?.[0]?.[0] === "note") {
+        return { result: (options.markerHits ?? []).map((id) => ({ id })) };
+      }
+      if (method === "search_read" && kwargs.domain?.[0]?.[0] === "id" && model in known) {
+        return { result: kwargs.domain[0][2] === known[model] ? [{ id: known[model] }] : [] };
+      }
+      if (model === "mail.activity" && method === "create") {
+        return options.createError ? fail(options.createError) : { result: next++ };
+      }
+      if (model === "mail.activity" && options.activityError) return fail(options.activityError);
+      if (method === "create") return { result: 900 };
+      return { result: method === "search_read" ? [] : true };
+    });
+  }
+
+  const sent = (fetchMock: ReturnType<typeof routeFetch>, model: string, method: string) =>
+    rpcCalls(fetchMock).filter((c) => c.body.params.model === model && c.body.params.method === method);
+
+  const activityLinks = async (noteId: string) =>
+    (await db.getNoteLinks(noteId)).filter((l) => l.kind === "activity");
+
+  it("creates an activity on the chosen record, its model passed as a default, without a task", async () => {
+    await db.addNote(makeNote({ id: "ac-1", title: "Call back", entries: [{ id: "e", type: "text", params: { text: "Ask for the quote", readonly: false } } as any] }));
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await svc.setActivity("ac-1", CONFIG_ID, ON_PARTNER);
+    expect(await svc.noteKinds("ac-1", CONFIG_ID)).toEqual([]);
+    await svc.pushNote(CREDS, "ac-1", { userInitiated: true });
+
+    const [create] = sent(fetchMock, "mail.activity", "create");
+    const values = create.body.params.args![0];
+    expect(values).toMatchObject({
+      res_id: 5, activity_type_id: 2, date_deadline: "2026-11-02", user_id: 8, summary: "Call back",
+    });
+    expect(values.note).toContain("Ask for the quote");
+    expect(values.note).toContain("erplibre-mobile:");
+    expect(values).not.toHaveProperty("res_model");
+    expect((create.body.params as any).kwargs.context).toEqual({ default_res_model: "res.partner" });
+    expect(sent(fetchMock, "project.task", "create")).toHaveLength(0);
+    const [link] = await activityLinks("ac-1");
+    expect(link).toMatchObject({ model: "mail.activity", resId: 500, remoteState: "ok", params: ON_PARTNER });
+    expect((await db.getNoteSyncInfo("ac-1")).syncStatus).toBe("synced");
+  });
+
+  it("leaves the server's defaults when no type, deadline or user is chosen", async () => {
+    await db.addNote(makeNote({ id: "ac-2" }));
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.setActivity("ac-2", CONFIG_ID, { ...ON_PARTNER, typeId: null, deadline: null, userId: null });
+    await svc.pushNote(CREDS, "ac-2", { userInitiated: true });
+    const values = sent(fetchMock, "mail.activity", "create")[0].body.params.args![0];
+    for (const key of ["activity_type_id", "date_deadline", "user_id"]) expect(values).not.toHaveProperty(key);
+  });
+
+  it("keeps several activities of one note on one server apart", async () => {
+    await db.addNote(makeNote({ id: "ac-3" }));
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.setActivity("ac-3", CONFIG_ID, ON_PARTNER);
+    await svc.setActivity("ac-3", CONFIG_ID, { ...ON_PARTNER, typeId: null });
+    await svc.pushNote(CREDS, "ac-3", { userInitiated: true });
+    expect((await activityLinks("ac-3")).map((l) => l.resId).sort()).toEqual([500, 501]);
+    const states = await svc.activityStates("ac-3", CONFIG_ID);
+    expect(states.map((s) => s.state)).toEqual(["linked", "linked"]);
+  });
+
+  it("writes the summary and note of a live activity, never its record, type, deadline or user", async () => {
+    await db.addNote(makeNote({ id: "ac-4" }));
+    vi.stubGlobal("fetch", server());
+    await svc.setActivity("ac-4", CONFIG_ID, ON_PARTNER);
+    await svc.pushNote(CREDS, "ac-4", { userInitiated: true });
+    await db.updateNote("ac-4", makeNote({ id: "ac-4", title: "Renamed" }));
+
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.pushNote(CREDS, "ac-4");
+    const [ids, values] = sent(fetchMock, "mail.activity", "write")[0].body.params.args!;
+    expect(ids).toEqual([500]);
+    expect(Object.keys(values).sort()).toEqual(["note", "summary"]);
+    expect(values.summary).toBe("Renamed");
+    expect(sent(fetchMock, "mail.activity", "create")).toHaveLength(0);
+  });
+
+  it("marks a live activity done once the note is done, then never writes it again", async () => {
+    await db.addNote(makeNote({ id: "ac-5" }));
+    vi.stubGlobal("fetch", server());
+    await svc.setActivity("ac-5", CONFIG_ID, ON_PARTNER);
+    await svc.pushNote(CREDS, "ac-5", { userInitiated: true });
+    await db.updateNote("ac-5", makeNote({ id: "ac-5", done: true }));
+
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.pushNote(CREDS, "ac-5");
+    expect(sent(fetchMock, "mail.activity", "action_feedback")[0].body.params.args).toEqual([[500]]);
+    expect(sent(fetchMock, "mail.activity", "write")).toHaveLength(0);
+    expect((await activityLinks("ac-5"))[0].remoteState).toBe("done");
+    expect((await svc.activityStates("ac-5", CONFIG_ID))[0].state).toBe("done");
+
+    const later = server();
+    vi.stubGlobal("fetch", later);
+    await svc.pushNote(CREDS, "ac-5", { userInitiated: true });
+    expect(sent(later, "mail.activity", "action_feedback")).toHaveLength(0);
+    expect(sent(later, "project.task", "create")).toHaveLength(0);
+  });
+
+  it("marks done at once an activity created for a note already done", async () => {
+    await db.addNote(makeNote({ id: "ac-6", done: true }));
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.setActivity("ac-6", CONFIG_ID, ON_PARTNER);
+    await svc.syncAll(CREDS);
+    expect(sent(fetchMock, "mail.activity", "create")).toHaveLength(1);
+    expect(sent(fetchMock, "mail.activity", "action_feedback")[0].body.params.args).toEqual([[500]]);
+    expect((await activityLinks("ac-6"))[0].remoteState).toBe("done");
+  });
+
+  it("keeps as history an activity gone on the server, and lets the note leave that server's queue", async () => {
+    await db.addNote(makeNote({ id: "ac-7" }));
+    vi.stubGlobal("fetch", server());
+    await svc.setActivity("ac-7", CONFIG_ID, ON_PARTNER);
+    await svc.pushNote(CREDS, "ac-7", { userInitiated: true });
+    await db.setNotePerServerStatus("ac-7", CONFIG_ID, "pending");
+
+    vi.stubGlobal("fetch", server({ activityError: "odoo.exceptions.MissingError" }));
+    await expect(svc.pushNote(CREDS, "ac-7", { userInitiated: true })).resolves.toBeUndefined();
+    expect((await activityLinks("ac-7"))[0].remoteState).toBe("deleted");
+    expect(await db.getNotePerServerStatus("ac-7")).toEqual({});
+    expect(await svc.hasDueWork(CONFIG_ID)).toBe(false);
+  });
+
+  it("raises any other failure of a write", async () => {
+    await db.addNote(makeNote({ id: "ac-8" }));
+    vi.stubGlobal("fetch", server());
+    await svc.setActivity("ac-8", CONFIG_ID, ON_PARTNER);
+    await svc.pushNote(CREDS, "ac-8", { userInitiated: true });
+    vi.stubGlobal("fetch", server({ activityError: "odoo.exceptions.AccessError" }));
+    await expect(svc.pushNote(CREDS, "ac-8")).rejects.toThrow("nope");
+    expect((await activityLinks("ac-8"))[0].remoteState).toBe("ok");
+  });
+
+  it("blocks, without creating it, an activity whose record, type or user is gone", async () => {
+    for (const [i, [over, reason]] of ([
+      [{ resId: 99 }, "record_missing"], [{ typeId: 99 }, "type_missing"], [{ userId: 99 }, "user_missing"],
+    ] as const).entries()) {
+      const noteId = `ac-9-${i}`;
+      await db.addNote(makeNote({ id: noteId }));
+      const fetchMock = server();
+      vi.stubGlobal("fetch", fetchMock);
+      const op = (await svc.setActivity(noteId, CONFIG_ID, { ...ON_PARTNER, ...over }))!;
+      const err = await svc.pushNote(CREDS, noteId, { userInitiated: true }).catch((e) => e);
+      expect(err).toBeInstanceOf(OutboxBlockedError);
+      expect(err).toMatchObject({ reason, opKind: ACTIVITY_CREATE, opId: op.id });
+      expect(sent(fetchMock, "mail.activity", "create")).toHaveLength(0);
+      expect((await svc.activityStates(noteId, CONFIG_ID))[0]).toMatchObject({ state: "choose", reason });
+    }
+  });
+
+  it("checks the record archived ones included, as a done task's note is archived", async () => {
+    await db.addNote(makeNote({ id: "ac-10" }));
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.setActivity("ac-10", CONFIG_ID, ON_PARTNER);
+    await svc.pushNote(CREDS, "ac-10", { userInitiated: true });
+    const check = sent(fetchMock, "res.partner", "search_read")[0];
+    expect((check.body.params as any).kwargs.context).toEqual({ active_test: false });
+    const typeCheck = sent(fetchMock, "mail.activity.type", "search_read")[0];
+    expect((typeCheck.body.params as any).kwargs).not.toHaveProperty("context");
+  });
+
+  it("blocks an activity on a model the server does not have", async () => {
+    await db.addNote(makeNote({ id: "ac-11" }));
+    vi.stubGlobal("fetch", routeFetch((_url, body) => {
+      const { model } = body.params as any;
+      if (model === "x.gone") return { error: { code: 200, message: "Odoo Server Error", data: { name: "builtins.KeyError", message: "x.gone" } } };
+      return { result: [] };
+    }));
+    await svc.setActivity("ac-11", CONFIG_ID, { ...ON_PARTNER, resModel: "x.gone", typeId: null, userId: null });
+    const err = await svc.pushNote(CREDS, "ac-11", { userInitiated: true }).catch((e) => e);
+    expect(err).toMatchObject({ reason: "model_unusable" });
+    expect((await svc.activityStates("ac-11", CONFIG_ID))[0]).toMatchObject({ state: "choose", reason: "model_unusable" });
+  });
+
+  it("blocks, without creating it, an activity on a model that takes none", async () => {
+    await db.addNote(makeNote({ id: "ac-23" }));
+    const fetchMock = server({ noActivities: ["res.country"] });
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.setActivity("ac-23", CONFIG_ID, { ...ON_PARTNER, resModel: "res.country" });
+    const err = await svc.pushNote(CREDS, "ac-23", { userInitiated: true }).catch((e) => e);
+    expect(err).toMatchObject({ reason: "model_unusable", opKind: ACTIVITY_CREATE });
+    expect(sent(fetchMock, "mail.activity", "create")).toHaveLength(0);
+  });
+
+  it("blocks as refused a create the model fails with AttributeError, when the probe let it through", async () => {
+    await db.addNote(makeNote({ id: "ac-24" }));
+    vi.stubGlobal("fetch", server({ createError: "builtins.AttributeError" }));
+    await svc.setActivity("ac-24", CONFIG_ID, ON_PARTNER);
+    const err = await svc.pushNote(CREDS, "ac-24", { userInitiated: true }).catch((e) => e);
+    expect(err).toMatchObject({ reason: "refused" });
+    expect(await svc.hasDueWork(CONFIG_ID)).toBe(false);
+  });
+
+  it("leaves untouched, as done, an activity archived on the server (Odoo 17+)", async () => {
+    await db.addNote(makeNote({ id: "ac-25" }));
+    vi.stubGlobal("fetch", server());
+    await svc.setActivity("ac-25", CONFIG_ID, ON_PARTNER);
+    await svc.pushNote(CREDS, "ac-25", { userInitiated: true });
+    await db.updateNote("ac-25", makeNote({ id: "ac-25", done: true }));
+
+    const fetchMock = server({ archived: [500] });
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.pushNote(CREDS, "ac-25");
+    const read = sent(fetchMock, "mail.activity", "search_read")[0];
+    expect((read.body.params as any).kwargs).toMatchObject({ fields: ["active"], context: { active_test: false } });
+    expect(sent(fetchMock, "mail.activity", "action_feedback")).toHaveLength(0);
+    expect(sent(fetchMock, "mail.activity", "write")).toHaveLength(0);
+    expect((await activityLinks("ac-25"))[0].remoteState).toBe("done");
+  });
+
+  it("does not read active on Odoo 16, whose activities have none", async () => {
+    await SecureStoragePlugin.set({
+      key: syncSessionKey(CREDS),
+      value: JSON.stringify({ sessionId: "fake-session", odooMajorVersion: 16 }),
+    });
+    await db.addNote(makeNote({ id: "ac-26" }));
+    vi.stubGlobal("fetch", server());
+    await svc.setActivity("ac-26", CONFIG_ID, ON_PARTNER);
+    await svc.pushNote(CREDS, "ac-26", { userInitiated: true });
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.pushNote(CREDS, "ac-26");
+    expect(sent(fetchMock, "mail.activity", "search_read")).toHaveLength(0);
+    expect(sent(fetchMock, "mail.activity", "write")).toHaveLength(1);
+  });
+
+  it("cancels, without running it, a creation whose activity was linked before its row was deleted", async () => {
+    await db.addNote(makeNote({ id: "ac-27" }));
+    const op = (await svc.setActivity("ac-27", CONFIG_ID, ON_PARTNER))!;
+    await db.addNoteLink({
+      id: "lk-27", noteId: "ac-27", configId: CONFIG_ID, model: "mail.activity", resId: 505, kind: "activity",
+      remoteState: "ok", createdAt: "2026-01-01T00:00:00.000Z", lastSyncedAt: null, clientUuid: op.clientUuid,
+      params: ON_PARTNER,
+    });
+    expect((await svc.activityStates("ac-27", CONFIG_ID)).map((a) => a.state)).toEqual(["linked"]);
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.pushNote(CREDS, "ac-27", { userInitiated: true });
+    expect(await db.getOutboxOp(op.id)).toBeNull();
+    expect(sent(fetchMock, "mail.activity", "create")).toHaveLength(0);
+    expect(await activityLinks("ac-27")).toHaveLength(1);
+  });
+
+  it("blocks a create the server refuses until chosen again", async () => {
+    await db.addNote(makeNote({ id: "ac-12" }));
+    vi.stubGlobal("fetch", server({ createError: "odoo.exceptions.AccessError" }));
+    const op = (await svc.setActivity("ac-12", CONFIG_ID, ON_PARTNER))!;
+    const err = await svc.pushNote(CREDS, "ac-12", { userInitiated: true }).catch((e) => e);
+    expect(err).toMatchObject({ reason: "refused", opId: op.id });
+    expect((await db.getOutboxOp(op.id))!.params.createSentAt).toBeNull();
+    expect((await svc.activityStates("ac-12", CONFIG_ID))[0]).toMatchObject({ state: "choose", reason: "refused" });
+
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.setActivity("ac-12", CONFIG_ID, { ...ON_PARTNER, userId: null }, op.id);
+    await svc.pushNote(CREDS, "ac-12", { userInitiated: true });
+    expect(sent(fetchMock, "mail.activity", "create")[0].body.params.args![0]).not.toHaveProperty("user_id");
+  });
+
+  it("waits, without a request, for the record of an activity chosen offline", async () => {
+    await db.addNote(makeNote({ id: "ac-13" }));
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    const op = (await svc.setActivity("ac-13", CONFIG_ID, { ...ON_PARTNER, resId: null }))!;
+    expect(op.status).toBe("incomplete");
+    const err = await svc.pushNote(CREDS, "ac-13", { userInitiated: true }).catch((e) => e);
+    expect(err).toMatchObject({ reason: "incomplete", opKind: ACTIVITY_CREATE });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await svc.hasDueWork(CONFIG_ID)).toBe(false);
+    expect(await db.refreshNoteSyncStatus("ac-13")).toBe("pending");
+
+    await svc.setActivity("ac-13", CONFIG_ID, ON_PARTNER, op.id);
+    expect((await db.getOutboxOp(op.id))!.status).toBe("queued");
+    expect(await svc.hasDueWork(CONFIG_ID)).toBe(true);
+  });
+
+  it("changes nothing for an opId that does not wait for a choice", async () => {
+    await db.addNote(makeNote({ id: "ac-14" }));
+    const op = (await svc.setActivity("ac-14", CONFIG_ID, ON_PARTNER))!;
+    expect(await svc.setActivity("ac-14", CONFIG_ID, { ...ON_PARTNER, resId: 6 }, op.id)).toBeNull();
+    expect((await db.getOutboxOp(op.id))!.params.resId).toBe(5);
+  });
+
+  it("drops a creation removed in the picker, and only the note's own", async () => {
+    await db.addNote(makeNote({ id: "ac-15" }));
+    await db.addNote(makeNote({ id: "ac-16" }));
+    const op = (await svc.setActivity("ac-15", CONFIG_ID, ON_PARTNER))!;
+    await svc.dropAttached("ac-16", op.id);
+    expect(await db.getOutboxOp(op.id)).not.toBeNull();
+    await svc.dropAttached("ac-15", op.id);
+    expect(await db.getOutboxOp(op.id)).toBeNull();
+    expect(await db.refreshNoteSyncStatus("ac-15")).toBe("local");
+  });
+
+  it("adopts the activity a lost create made, found by its marker in note", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await db.addNote(makeNote({ id: "ac-17" }));
+    vi.stubGlobal("fetch", routeFetch((_url, body) => {
+      const { model, method } = body.params as any;
+      if (model === "mail.activity" && method === "create") throw new TypeError("Failed to fetch");
+      const kwargs = (body.params as any).kwargs ?? {};
+      return { result: kwargs.domain?.[0]?.[0] === "id" ? [{ id: kwargs.domain[0][2] }] : [] };
+    }));
+    await svc.setActivity("ac-17", CONFIG_ID, ON_PARTNER);
+    await svc.pushNote(CREDS, "ac-17", { userInitiated: true }).catch(() => {});
+
+    afterQuietWindow();
+    const fetchMock = server({ markerHits: [777] });
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.pushNote(CREDS, "ac-17", { userInitiated: true });
+    const search = rpcCalls(fetchMock).find((c) => (c.body.params as any).kwargs?.domain?.[0]?.[0] === "note")!;
+    expect(search.body.params.model).toBe("mail.activity");
+    expect(sent(fetchMock, "mail.activity", "create")).toHaveLength(0);
+    expect(sent(fetchMock, "mail.activity", "write")[0].body.params.args![0]).toEqual([777]);
+    expect((await activityLinks("ac-17"))[0].resId).toBe(777);
+  });
+
+  it("asks which activity is the note's when several carry its marker, then adopts the one picked", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await db.addNote(makeNote({ id: "ac-18" }));
+    vi.stubGlobal("fetch", routeFetch((_url, body) => {
+      if ((body.params as any).method === "create") throw new TypeError("Failed to fetch");
+      const kwargs = (body.params as any).kwargs ?? {};
+      return { result: kwargs.domain?.[0]?.[0] === "id" ? [{ id: kwargs.domain[0][2] }] : [] };
+    }));
+    const op = (await svc.setActivity("ac-18", CONFIG_ID, ON_PARTNER))!;
+    await svc.pushNote(CREDS, "ac-18", { userInitiated: true }).catch(() => {});
+    afterQuietWindow();
+    vi.stubGlobal("fetch", server({ markerHits: [701, 702] }));
+    const err = await svc.pushNote(CREDS, "ac-18", { userInitiated: true }).catch((e) => e);
+    expect(err).toMatchObject({ reason: "ambiguous", candidates: [701, 702], opKind: ACTIVITY_CREATE, opId: op.id });
+
+    vi.stubGlobal("fetch", server({ markerHits: [701, 702] }));
+    await svc.pushNote(CREDS, "ac-18", { userInitiated: true, adopt: { kind: "activity", opId: op.id, resId: 702 } });
+    expect((await activityLinks("ac-18"))[0].resId).toBe(702);
+  });
+
+  it("runs a due activity creation from the outbox, and a task beside it as before", async () => {
+    await db.addNote(makeNote({ id: "ac-19" }));
+    await linkTask(db, "ac-19", 10);
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.setActivity("ac-19", CONFIG_ID, ON_PARTNER);
+    const result = await svc.outbox.drain(CREDS, CONFIG_ID);
+    expect(result.done).toBe(1);
+    expect(sent(fetchMock, "mail.activity", "create")).toHaveLength(1);
+    expect(sent(fetchMock, "project.task", "write")).toHaveLength(0);
+    expect(await svc.noteKinds("ac-19", CONFIG_ID)).toEqual(["task"]);
+  });
+
+  it("pushes in the background a pending note whose only target is a live activity", async () => {
+    await db.addNote(makeNote({ id: "ac-21" }));
+    vi.stubGlobal("fetch", server());
+    await svc.setActivity("ac-21", CONFIG_ID, ON_PARTNER);
+    await svc.pushNote(CREDS, "ac-21", { userInitiated: true });
+    await db.setNotePerServerStatus("ac-21", CONFIG_ID, "pending");
+    expect(await svc.hasDueWork(CONFIG_ID)).toBe(true);
+
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    expect((await svc.syncAll(CREDS)).pushed).toBe(1);
+    expect(sent(fetchMock, "mail.activity", "write")).toHaveLength(1);
+  });
+
+  it("skips silently in the background a deleted task beside a live activity", async () => {
+    await db.addNote(makeNote({ id: "ac-22" }));
+    await linkTask(db, "ac-22", 10);
+    await db.setNoteLinkRemoteDeleted(`link-ac-22-${CONFIG_ID}`);
+    vi.stubGlobal("fetch", server());
+    await svc.setActivity("ac-22", CONFIG_ID, ON_PARTNER);
+    await svc.pushNote(CREDS, "ac-22", { userInitiated: true }).catch(() => {});
+    await db.setNotePerServerStatus("ac-22", CONFIG_ID, "pending");
+
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(svc.pushNote(CREDS, "ac-22")).resolves.toBeUndefined();
+    expect(sent(fetchMock, "mail.activity", "write")).toHaveLength(1);
+    expect((await db.getNotePerServerStatus("ac-22"))[CONFIG_ID]).toBe("synced");
+  });
+
+  it("keeps the note queued on a server where its task is gone but an activity lives", async () => {
+    await db.addNote(makeNote({ id: "ac-20" }));
+    await linkTask(db, "ac-20", 10);
+    vi.stubGlobal("fetch", server());
+    await svc.setActivity("ac-20", CONFIG_ID, ON_PARTNER);
+    await svc.pushNote(CREDS, "ac-20", { userInitiated: true });
+    await db.setNotePerServerStatus("ac-20", CONFIG_ID, "pending");
+
+    vi.stubGlobal("fetch", routeFetch((_url, body) => {
+      const { model } = body.params as any;
+      if (model === "project.task") {
+        return { error: { code: 200, message: "Odoo Server Error", data: { name: "odoo.exceptions.MissingError", message: "gone" } } };
+      }
+      return { result: true };
+    }));
+    await expect(svc.pushNote(CREDS, "ac-20")).rejects.toBeInstanceOf(RemoteRecordDeletedError);
+    expect((await db.getNotePerServerStatus("ac-20"))[CONFIG_ID]).toBe("synced");
+    expect((await activityLinks("ac-20"))[0].remoteState).toBe("ok");
+  });
+});
+
+describe("SyncService — messages in a record's chatter", () => {
+  let svc: SyncService;
+  let db: DatabaseService;
+
+  beforeEach(async () => {
+    SecureStoragePlugin._store.clear();
+    db = new DatabaseService();
+    await db.initialize();
+    await prepareSyncDb(db);
+    await db.addParamsToNoteLinks();
+    svc = new SyncService(db);
+    await session(17);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  const session = (version: number) => SecureStoragePlugin.set({
+    key: syncSessionKey(CREDS),
+    value: JSON.stringify({ sessionId: "fake-session", odooMajorVersion: version }),
+  });
+
+  const ON_LEAD = {
+    resModel: "crm.lead", resId: 7, resName: "Big deal", typeId: null, deadline: null, userId: null,
+  };
+
+  /**
+   * Server with lead 7; message_post answers 600, 601, …, each message
+   * read back with attachments (emptied: deleted in the chatter);
+   * updateError makes the edit route answer that exception; noChatter
+   * models have no message_ids.
+   */
+  function server(options: {
+    updateError?: string; markerHits?: number[]; noChatter?: string[]; attachments?: number[]; emptied?: boolean;
+  } = {}) {
+    let next = 600;
+    const fail = (name: string) => ({ error: { code: 200, message: "Odoo Server Error", data: { name, message: "nope" } } });
+    return routeFetch((url, body) => {
+      if (url.endsWith("/mail/message/update_content")) {
+        return options.updateError ? fail(options.updateError) : { result: { id: (body.params as any).message_id } };
+      }
+      const { model, method } = body.params as any;
+      const kwargs = (body.params as any).kwargs ?? {};
+      if (method === "fields_get") {
+        return { result: options.noChatter?.includes(model) ? { name: {} } : { name: {}, message_ids: {} } };
+      }
+      if (model === "mail.message" && method === "search_read" && kwargs.domain?.[0]?.[0] === "id") {
+        const id = kwargs.domain[0][2];
+        if (options.emptied) return { result: [{ id, body: "", attachment_ids: [] }] };
+        return { result: [{ id, body: "<p>posted</p>", attachment_ids: options.attachments ?? [] }] };
+      }
+      if (model === "mail.message" && method === "search_read") {
+        return { result: (options.markerHits ?? []).map((id) => ({ id })) };
+      }
+      if (method === "search_read" && kwargs.domain?.[0]?.[0] === "id") {
+        return { result: kwargs.domain[0][2] === 7 ? [{ id: 7 }] : [] };
+      }
+      if (method === "message_post") return { result: next++ };
+      return { result: method === "search_read" ? [] : true };
+    });
+  }
+
+  const sent = (fetchMock: ReturnType<typeof routeFetch>, model: string, method: string) =>
+    rpcCalls(fetchMock).filter((c) => c.body.params.model === model && c.body.params.method === method);
+  const edits = (fetchMock: ReturnType<typeof routeFetch>) =>
+    rpcCalls(fetchMock).filter((c) => c.url.endsWith("/mail/message/update_content"));
+  const messageLinks = async (noteId: string) => (await db.getNoteLinks(noteId)).filter((l) => l.kind === "message");
+
+  it("posts the note as a logged note on the chosen record, without a task", async () => {
+    await db.addNote(makeNote({ id: "ms-1", title: "Call <summary>", entries: [{ id: "e", type: "text", params: { text: "They agree", readonly: false } } as any] }));
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.setMessage("ms-1", CONFIG_ID, { ...ON_LEAD, typeId: 3, deadline: "2026-11-02", userId: 8 });
+    expect(await svc.noteKinds("ms-1", CONFIG_ID)).toEqual([]);
+    await svc.pushNote(CREDS, "ms-1", { userInitiated: true });
+
+    const [post] = sent(fetchMock, "crm.lead", "message_post");
+    expect(post.body.params.args).toEqual([[7]]);
+    const kwargs = (post.body.params as any).kwargs;
+    expect(kwargs).toMatchObject({ body_is_html: true, message_type: "comment", subtype_xmlid: "mail.mt_note" });
+    expect(kwargs.body).toContain("<p><b>Call &lt;summary&gt;</b></p>");
+    expect(kwargs.body).toContain("They agree");
+    expect(kwargs.body).toContain("erplibre-mobile:");
+    expect(sent(fetchMock, "project.task", "create")).toHaveLength(0);
+    const [link] = await messageLinks("ms-1");
+    expect(link).toMatchObject({ model: "mail.message", resId: 600, remoteState: "ok" });
+    expect(link.params).toMatchObject({ resModel: "crm.lead", resId: 7, typeId: null, deadline: null, userId: null });
+    expect(link.params!.bodyHash).toMatch(/^[0-9a-f]+$/);
+    expect((await db.getNoteSyncInfo("ms-1")).syncStatus).toBe("synced");
+  });
+
+  it("sends no body_is_html to Odoo 16, which does not know it", async () => {
+    await session(16);
+    await db.addNote(makeNote({ id: "ms-2" }));
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.setMessage("ms-2", CONFIG_ID, ON_LEAD);
+    await svc.pushNote(CREDS, "ms-2", { userInitiated: true });
+    expect((sent(fetchMock, "crm.lead", "message_post")[0].body.params as any).kwargs).not.toHaveProperty("body_is_html");
+  });
+
+  it("edits the posted message when the note's text changes, and only then", async () => {
+    await db.addNote(makeNote({ id: "ms-3" }));
+    vi.stubGlobal("fetch", server());
+    await svc.setMessage("ms-3", CONFIG_ID, ON_LEAD);
+    await svc.pushNote(CREDS, "ms-3", { userInitiated: true });
+
+    const unchanged = server();
+    vi.stubGlobal("fetch", unchanged);
+    await svc.pushNote(CREDS, "ms-3", { userInitiated: true });
+    expect(edits(unchanged)).toHaveLength(0);
+    expect(sent(unchanged, "crm.lead", "message_post")).toHaveLength(0);
+
+    await db.updateNote("ms-3", makeNote({ id: "ms-3", title: "Renamed" }));
+    const changed = server();
+    vi.stubGlobal("fetch", changed);
+    await svc.pushNote(CREDS, "ms-3");
+    const [edit] = edits(changed);
+    expect(edit.body.params).toMatchObject({ message_id: 600, attachment_ids: [] });
+    expect((edit.body.params as any).body).toContain("Renamed");
+
+    const again = server();
+    vi.stubGlobal("fetch", again);
+    await svc.pushNote(CREDS, "ms-3");
+    expect(edits(again)).toHaveLength(0);
+  });
+
+  it("keeps as history a message deleted on the server, without raising", async () => {
+    await db.addNote(makeNote({ id: "ms-4" }));
+    vi.stubGlobal("fetch", server());
+    await svc.setMessage("ms-4", CONFIG_ID, ON_LEAD);
+    await svc.pushNote(CREDS, "ms-4", { userInitiated: true });
+    await db.updateNote("ms-4", makeNote({ id: "ms-4", title: "Changed" }));
+    await db.setNotePerServerStatus("ms-4", CONFIG_ID, "pending");
+
+    vi.stubGlobal("fetch", server({ updateError: "werkzeug.exceptions.NotFound" }));
+    await expect(svc.pushNote(CREDS, "ms-4")).resolves.toBeUndefined();
+    expect((await messageLinks("ms-4"))[0].remoteState).toBe("deleted");
+    expect(await db.getNotePerServerStatus("ms-4")).toEqual({});
+    expect((await svc.attachedStates("ms-4", CONFIG_ID))[0]).toMatchObject({ kind: "message", state: "deleted" });
+  });
+
+  it("raises an edit the server refuses for another reason", async () => {
+    await db.addNote(makeNote({ id: "ms-5" }));
+    vi.stubGlobal("fetch", server());
+    await svc.setMessage("ms-5", CONFIG_ID, ON_LEAD);
+    await svc.pushNote(CREDS, "ms-5", { userInitiated: true });
+    await db.updateNote("ms-5", makeNote({ id: "ms-5", title: "Changed" }));
+    vi.stubGlobal("fetch", server({ updateError: "odoo.exceptions.UserError" }));
+    await expect(svc.pushNote(CREDS, "ms-5")).rejects.toThrow("nope");
+    expect((await messageLinks("ms-5"))[0].remoteState).toBe("ok");
+  });
+
+  it("adopts the message a lost post made, searched by its marker on its record only", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await db.addNote(makeNote({ id: "ms-6" }));
+    vi.stubGlobal("fetch", routeFetch((_url, body) => {
+      const { method } = body.params as any;
+      if (method === "message_post") throw new TypeError("Failed to fetch");
+      const kwargs = (body.params as any).kwargs ?? {};
+      if (method === "fields_get") return { result: { message_ids: {} } };
+      return { result: kwargs.domain?.[0]?.[0] === "id" ? [{ id: 7 }] : [] };
+    }));
+    await svc.setMessage("ms-6", CONFIG_ID, ON_LEAD);
+    await svc.pushNote(CREDS, "ms-6", { userInitiated: true }).catch(() => {});
+
+    afterQuietWindow();
+    const fetchMock = server({ markerHits: [650] });
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.pushNote(CREDS, "ms-6", { userInitiated: true });
+    const search = sent(fetchMock, "mail.message", "search_read")[0];
+    const domain = (search.body.params as any).kwargs.domain;
+    expect(domain.slice(0, 2)).toEqual([["model", "=", "crm.lead"], ["res_id", "=", 7]]);
+    expect(domain[2][0]).toBe("body");
+    expect(sent(fetchMock, "crm.lead", "message_post")).toHaveLength(0);
+    // Found as it was posted: not edited, so not marked edited
+    expect(edits(fetchMock)).toHaveLength(0);
+    const [link] = await messageLinks("ms-6");
+    expect(link.resId).toBe(650);
+    expect(link.params!.bodyHash).toMatch(/^[0-9a-f]+$/);
+  });
+
+  it("edits a message found again by its marker when the note changed since it was posted", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await db.addNote(makeNote({ id: "ms-9" }));
+    vi.stubGlobal("fetch", routeFetch((_url, body) => {
+      const { method } = body.params as any;
+      if (method === "message_post") throw new TypeError("Failed to fetch");
+      const kwargs = (body.params as any).kwargs ?? {};
+      if (method === "fields_get") return { result: { message_ids: {} } };
+      return { result: kwargs.domain?.[0]?.[0] === "id" ? [{ id: 7 }] : [] };
+    }));
+    await svc.setMessage("ms-9", CONFIG_ID, ON_LEAD);
+    await svc.pushNote(CREDS, "ms-9", { userInitiated: true }).catch(() => {});
+    await db.updateNote("ms-9", makeNote({ id: "ms-9", title: "Edited offline" }));
+
+    afterQuietWindow();
+    const fetchMock = server({ markerHits: [650], attachments: [41] });
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.pushNote(CREDS, "ms-9", { userInitiated: true });
+    const [edit] = edits(fetchMock);
+    expect(edit.body.params).toMatchObject({ message_id: 650, attachment_ids: [41] });
+    expect((edit.body.params as any).body).toContain("Edited offline");
+  });
+
+  it("reads the message through call_kw before editing it, and passes its attachments back", async () => {
+    await db.addNote(makeNote({ id: "ms-10" }));
+    vi.stubGlobal("fetch", server());
+    await svc.setMessage("ms-10", CONFIG_ID, ON_LEAD);
+    await svc.pushNote(CREDS, "ms-10", { userInitiated: true });
+    await db.updateNote("ms-10", makeNote({ id: "ms-10", title: "Changed" }));
+
+    const fetchMock = server({ attachments: [41, 42] });
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.pushNote(CREDS, "ms-10");
+    const calls = rpcCalls(fetchMock);
+    const read = calls.findIndex((c) => c.body.params.model === "mail.message" && c.body.params.method === "search_read");
+    const edit = calls.findIndex((c) => c.url.endsWith("/mail/message/update_content"));
+    expect(read).toBeGreaterThanOrEqual(0);
+    expect(read).toBeLessThan(edit);
+    expect(calls[edit].body.params).toMatchObject({ attachment_ids: [41, 42] });
+  });
+
+  it("keeps as history, without editing it, a message deleted in the chatter", async () => {
+    await db.addNote(makeNote({ id: "ms-11" }));
+    vi.stubGlobal("fetch", server());
+    await svc.setMessage("ms-11", CONFIG_ID, ON_LEAD);
+    await svc.pushNote(CREDS, "ms-11", { userInitiated: true });
+    await db.updateNote("ms-11", makeNote({ id: "ms-11", title: "Changed" }));
+
+    const fetchMock = server({ emptied: true });
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.pushNote(CREDS, "ms-11");
+    expect(edits(fetchMock)).toHaveLength(0);
+    expect((await messageLinks("ms-11"))[0].remoteState).toBe("deleted");
+  });
+
+  it("keeps the HTML of an unchanged note with media the same from one push to the next", async () => {
+    const entries = [
+      { id: "a", type: "audio", params: { path: "a.m4a" } },
+      { id: "p", type: "photo", params: { path: "p.jpg" } },
+      { id: "v", type: "video", params: { path: "v.mp4" } },
+    ] as any;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const first = svc.buildHtml(entries);
+    vi.setSystemTime(Date.now() + 60_000);
+    expect(svc.buildHtml(entries)).toBe(first);
+  });
+
+  it("blocks a message on a model without a chatter, without posting it", async () => {
+    await db.addNote(makeNote({ id: "ms-7" }));
+    const fetchMock = server({ noChatter: ["res.country"] });
+    vi.stubGlobal("fetch", fetchMock);
+    const op = (await svc.setMessage("ms-7", CONFIG_ID, { ...ON_LEAD, resModel: "res.country" }))!;
+    const err = await svc.pushNote(CREDS, "ms-7", { userInitiated: true }).catch((e) => e);
+    expect(err).toMatchObject({ reason: "model_unusable", opKind: MESSAGE_POST, opId: op.id });
+    expect(rpcCalls(fetchMock).some((c) => (c.body.params as any).method === "message_post")).toBe(false);
+  });
+
+  it("does not mark a message done with the note, and posts several apart", async () => {
+    await db.addNote(makeNote({ id: "ms-8", done: true }));
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.setMessage("ms-8", CONFIG_ID, ON_LEAD);
+    await svc.setMessage("ms-8", CONFIG_ID, ON_LEAD);
+    await svc.syncAll(CREDS);
+    expect(sent(fetchMock, "crm.lead", "message_post")).toHaveLength(2);
+    expect(rpcCalls(fetchMock).some((c) => (c.body.params as any).method === "action_feedback")).toBe(false);
+    expect((await messageLinks("ms-8")).map((l) => [l.resId, l.remoteState]).sort()).toEqual([[600, "ok"], [601, "ok"]]);
+  });
+});
+
+describe("SyncService — draft invoice", () => {
+  let svc: SyncService;
+  let db: DatabaseService;
+
+  beforeEach(async () => {
+    SecureStoragePlugin._store.clear();
+    db = new DatabaseService();
+    await db.initialize();
+    await prepareSyncDb(db);
+    await db.addParamsToNoteLinks();
+    svc = new SyncService(db);
+    await SecureStoragePlugin.set({
+      key: syncSessionKey(CREDS),
+      value: JSON.stringify({ sessionId: "fake-session", odooMajorVersion: 17 }),
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  const INVOICE = {
+    moveType: "out_invoice" as const, partnerId: 5, partnerName: "Acme", invoiceDate: "2026-11-01", ref: "PO-4",
+    lines: [{ name: "Work", quantity: 2, priceUnit: 50, productId: 3, productName: "Hour" }, { name: "Trip", quantity: 1, priceUnit: 20, productId: null }],
+    extra: { x_site: 9 }, linkKind: null,
+  };
+
+  /**
+   * Server with partner 5; invoice creates answer 800, task creates 900;
+   * tieField: account.move has a settable many2one of that name to
+   * project.task; postError makes message_post fail.
+   */
+  function server(options: { tieField?: string; postError?: boolean; createError?: string; markerHits?: number[]; posted?: number } = {}) {
+    const fail = (name: string) => ({ error: { code: 200, message: "Odoo Server Error", data: { name, message: "nope" } } });
+    return routeFetch((_url, body) => {
+      const { model, method } = body.params as any;
+      const kwargs = (body.params as any).kwargs ?? {};
+      if (model === "account.move" && method === "fields_get") {
+        return { result: {
+          name: { type: "char" },
+          ...(options.tieField ? { [options.tieField]: { type: "many2one", relation: "project.task", depends: [] } } : {}),
+          x_computed_task: { type: "many2one", relation: "project.task", depends: ["line_ids"] },
+        } };
+      }
+      if (model === "res.partner" && method === "search_read") return { result: kwargs.domain[0][2] === 5 ? [{ id: 5 }] : [] };
+      if (method === "message_post") return options.postError ? fail("odoo.exceptions.AccessError") : { result: 77 };
+      if (model === "mail.message" && method === "search_count") return { result: options.posted ?? 0 };
+      if (model === "account.move" && method === "search_read" && kwargs.domain?.[0]?.[0] === "narration") {
+        return { result: (options.markerHits ?? []).map((id) => ({ id })) };
+      }
+      if (model === "account.move" && method === "create") return options.createError ? fail(options.createError) : { result: 800 };
+      if (method === "create") return { result: 900 };
+      return { result: method === "search_read" ? [] : true };
+    });
+  }
+
+  const sent = (fetchMock: ReturnType<typeof routeFetch>, model: string, method: string) =>
+    rpcCalls(fetchMock).filter((c) => c.body.params.model === model && c.body.params.method === method);
+
+  it("creates the draft with its type, partner, date, reference, lines and extra fields, without a task", async () => {
+    await db.addNote(makeNote({ id: "iv-1", title: "Job", tags: ["urgent"], entries: [{ id: "e", type: "text", params: { text: "Done on site", readonly: false } } as any] }));
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.setTarget("iv-1", CONFIG_ID, "invoice", INVOICE);
+    expect(await svc.noteKinds("iv-1", CONFIG_ID)).toEqual(["invoice"]);
+    await svc.pushNote(CREDS, "iv-1", { userInitiated: true });
+
+    const [create] = sent(fetchMock, "account.move", "create");
+    const values = create.body.params.args![0];
+    expect(values).toMatchObject({
+      move_type: "out_invoice", partner_id: 5, invoice_date: "2026-11-01", ref: "PO-4", x_site: 9,
+      invoice_line_ids: [
+        [0, 0, { name: "Work", quantity: 2, price_unit: 50, product_id: 3 }],
+        [0, 0, { name: "Trip", quantity: 1, price_unit: 20 }],
+      ],
+    });
+    expect(values.narration).toContain("<p><b>Job</b></p>");
+    expect(values.narration).toContain("Done on site");
+    expect(values.narration).toContain("erplibre-mobile:");
+    expect(values).not.toHaveProperty("tag_ids");
+    expect((create.body.params as any).kwargs.context).toEqual({ default_move_type: "out_invoice" });
+    expect(sent(fetchMock, "project.task", "create")).toHaveLength(0);
+    expect((await db.findNoteLink("iv-1", CONFIG_ID, "account.move", "create"))!.resId).toBe(800);
+  });
+
+  it("writes only the narration of a linked invoice", async () => {
+    await db.addNote(makeNote({ id: "iv-2", title: "Renamed" }));
+    await db.addNoteLink({
+      id: "lk-iv-2", noteId: "iv-2", configId: CONFIG_ID, model: "account.move", resId: 80, kind: "create",
+      remoteState: "ok", createdAt: "2026-01-01T00:00:00.000Z", lastSyncedAt: null,
+    });
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.pushNote(CREDS, "iv-2");
+    const [ids, values] = sent(fetchMock, "account.move", "write")[0].body.params.args!;
+    expect(ids).toEqual([80]);
+    expect(Object.keys(values)).toEqual(["narration"]);
+    expect(values.narration).toContain("Renamed");
+  });
+
+  it("ties the invoice to the note's task through a settable field when the server has one", async () => {
+    await db.addNote(makeNote({ id: "iv-3" }));
+    await linkTask(db, "iv-3", 10);
+    const fetchMock = server({ tieField: "x_task_id" });
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.setTarget("iv-3", CONFIG_ID, "invoice", { ...INVOICE, linkKind: "task" });
+    await svc.pushNote(CREDS, "iv-3", { userInitiated: true });
+    const values = sent(fetchMock, "account.move", "create")[0].body.params.args![0];
+    expect(values.x_task_id).toBe(10);
+    expect(values).not.toHaveProperty("x_computed_task");
+    expect(rpcCalls(fetchMock).some((c) => (c.body.params as any).method === "message_post")).toBe(false);
+  });
+
+  it("ties it by a message in each chatter when there is no such field", async () => {
+    await db.addNote(makeNote({ id: "iv-4" }));
+    await linkTask(db, "iv-4", 10);
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.setTarget("iv-4", CONFIG_ID, "invoice", { ...INVOICE, linkKind: "task" });
+    await svc.pushNote(CREDS, "iv-4", { userInitiated: true });
+    const onInvoice = sent(fetchMock, "account.move", "message_post")[0];
+    const onTask = sent(fetchMock, "project.task", "message_post")[0];
+    expect(onInvoice.body.params.args).toEqual([[800]]);
+    expect((onInvoice.body.params as any).kwargs.body).toContain('data-oe-model="project.task" data-oe-id="10"');
+    expect(onTask.body.params.args).toEqual([[10]]);
+    expect((onTask.body.params as any).kwargs.body).toContain('data-oe-model="account.move" data-oe-id="800"');
+    expect((await db.findNoteLink("iv-4", CONFIG_ID, "account.move", "create"))!.params).toMatchObject({ crossLinked: true });
+  });
+
+  it("keeps the invoice when the cross messages fail, with the reason", async () => {
+    await db.addNote(makeNote({ id: "iv-5" }));
+    await linkTask(db, "iv-5", 10);
+    vi.stubGlobal("fetch", server({ postError: true }));
+    await svc.setTarget("iv-5", CONFIG_ID, "invoice", { ...INVOICE, linkKind: "task" });
+    await expect(svc.pushNote(CREDS, "iv-5", { userInitiated: true })).resolves.toBeUndefined();
+    const link = (await db.findNoteLink("iv-5", CONFIG_ID, "account.move", "create"))!;
+    expect(link.resId).toBe(800);
+    expect(link.params).toMatchObject({ crossLinked: false, crossError: expect.stringContaining("nope") });
+  });
+
+  it("waits for the task it is tied to when both are created together", async () => {
+    await db.addNote(makeNote({ id: "iv-6" }));
+    const task = (await svc.setTarget("iv-6", CONFIG_ID, "task", { projectId: null }))!;
+    const invoice = (await svc.setTarget("iv-6", CONFIG_ID, "invoice", { ...INVOICE, linkKind: "task" }))!;
+    expect(invoice.dependsOn).toBe(task.id);
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.pushNote(CREDS, "iv-6", { userInitiated: true });
+    expect(sent(fetchMock, "project.task", "message_post")[0].body.params.args).toEqual([[900]]);
+  });
+
+  it("blocks an invoice whose partner is gone, and one the server refuses", async () => {
+    await db.addNote(makeNote({ id: "iv-7" }));
+    vi.stubGlobal("fetch", server());
+    await svc.setTarget("iv-7", CONFIG_ID, "invoice", { ...INVOICE, partnerId: 99 });
+    const gone = await svc.pushNote(CREDS, "iv-7", { userInitiated: true }).catch((e) => e);
+    expect(gone).toMatchObject({ reason: "partner_missing", opKind: INVOICE_CREATE });
+
+    await db.addNote(makeNote({ id: "iv-8" }));
+    vi.stubGlobal("fetch", server({ createError: "odoo.exceptions.ValidationError" }));
+    await svc.setTarget("iv-8", CONFIG_ID, "invoice", INVOICE);
+    const refused = await svc.pushNote(CREDS, "iv-8", { userInitiated: true }).catch((e) => e);
+    expect(refused).toMatchObject({ reason: "refused" });
+    expect(await svc.targetState("iv-8", CONFIG_ID, "invoice")).toMatchObject({ state: "choose", reason: "refused", target: { ref: "PO-4" } });
+  });
+
+  it("does not create an invoice before the task it is tied to, which waits for its project", async () => {
+    await db.addNote(makeNote({ id: "iv-10" }));
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.setTarget("iv-10", CONFIG_ID, "task", "later");
+    await svc.setTarget("iv-10", CONFIG_ID, "invoice", { ...INVOICE, linkKind: "task" });
+    expect(await svc.hasDueWork(CONFIG_ID)).toBe(false);
+    await svc.syncAll(CREDS, undefined, { force: true });
+    const err = await svc.pushNote(CREDS, "iv-10", { userInitiated: true }).catch((e) => e);
+    expect(err).toMatchObject({ reason: "incomplete" });
+    expect(sent(fetchMock, "account.move", "create")).toHaveLength(0);
+
+    await svc.setTarget("iv-10", CONFIG_ID, "task", { projectId: null });
+    await svc.pushNote(CREDS, "iv-10", { userInitiated: true });
+    expect(sent(fetchMock, "account.move", "create")).toHaveLength(1);
+    expect(sent(fetchMock, "project.task", "message_post")[0].body.params.args).toEqual([[900]]);
+  });
+
+  it("counts as not due an invoice queued before the task it is tied to", async () => {
+    await db.addNote(makeNote({ id: "iv-15" }));
+    const invoice = (await svc.setTarget("iv-15", CONFIG_ID, "invoice", { ...INVOICE, linkKind: "task" }))!;
+    expect(invoice.dependsOn).toBeNull();
+    await svc.setTarget("iv-15", CONFIG_ID, "task", "later");
+    expect(await svc.hasDueWork(CONFIG_ID)).toBe(false);
+  });
+
+  it("ties an invoice found again after a lost create, posting only the messages missing", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await db.addNote(makeNote({ id: "iv-11" }));
+    await linkTask(db, "iv-11", 10);
+    vi.stubGlobal("fetch", routeFetch((_url, body) => {
+      if ((body.params as any).method === "create") throw new TypeError("Failed to fetch");
+      return { result: (body.params as any).method === "fields_get" ? {} : [] };
+    }));
+    await svc.setTarget("iv-11", CONFIG_ID, "invoice", { ...INVOICE, partnerId: null, linkKind: "task" });
+    await svc.pushNote(CREDS, "iv-11", { userInitiated: true }).catch(() => {});
+    afterQuietWindow();
+    const fetchMock = server({ markerHits: [811] });
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.pushNote(CREDS, "iv-11", { userInitiated: true });
+    expect(sent(fetchMock, "account.move", "create")).toHaveLength(0);
+    expect(sent(fetchMock, "mail.message", "search_count")).toHaveLength(2);
+    expect(sent(fetchMock, "account.move", "message_post")[0].body.params.args).toEqual([[811]]);
+    expect((await db.findNoteLink("iv-11", CONFIG_ID, "account.move", "create"))!.params).toMatchObject({ crossLinked: true });
+
+    await db.addNote(makeNote({ id: "iv-12" }));
+    await linkTask(db, "iv-12", 10);
+    vi.stubGlobal("fetch", server({ markerHits: [812], posted: 1 }));
+    await svc.setTarget("iv-12", CONFIG_ID, "invoice", { ...INVOICE, partnerId: null, linkKind: "task" });
+    const already = server({ markerHits: [812], posted: 1 });
+    vi.stubGlobal("fetch", already);
+    const op = (await svc.targetState("iv-12", CONFIG_ID, "invoice")) as any;
+    await svc.pushNote(CREDS, "iv-12", { userInitiated: true, adopt: { kind: "invoice", resId: 812 } });
+    expect(op.state).toBe("queued");
+    expect(rpcCalls(already).some((c) => (c.body.params as any).method === "message_post")).toBe(false);
+  });
+
+  it("leaves the price of a line to the server when none was typed, and refuses a malformed value", async () => {
+    await db.addNote(makeNote({ id: "iv-13" }));
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.setTarget("iv-13", CONFIG_ID, "invoice", { ...INVOICE, lines: [{ name: "Hour", quantity: 1, priceUnit: null, productId: 3 }] });
+    await svc.pushNote(CREDS, "iv-13", { userInitiated: true });
+    const line = sent(fetchMock, "account.move", "create")[0].body.params.args![0].invoice_line_ids[0][2];
+    expect(line).toEqual({ name: "Hour", quantity: 1, product_id: 3 });
+
+    await db.addNote(makeNote({ id: "iv-14" }));
+    vi.stubGlobal("fetch", server({ createError: "builtins.ValueError" }));
+    await svc.setTarget("iv-14", CONFIG_ID, "invoice", INVOICE);
+    const err = await svc.pushNote(CREDS, "iv-14", { userInitiated: true }).catch((e) => e);
+    expect(err).toMatchObject({ reason: "refused" });
+  });
+
+  it("searches its marker in the narration on a retry", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await db.addNote(makeNote({ id: "iv-9" }));
+    vi.stubGlobal("fetch", routeFetch((_url, body) => {
+      if ((body.params as any).method === "create") throw new TypeError("Failed to fetch");
+      const kwargs = (body.params as any).kwargs ?? {};
+      return { result: kwargs.domain?.[0]?.[0] === "id" ? [{ id: kwargs.domain[0][2] }] : [] };
+    }));
+    await svc.setTarget("iv-9", CONFIG_ID, "invoice", INVOICE);
+    await svc.pushNote(CREDS, "iv-9", { userInitiated: true }).catch(() => {});
+    afterQuietWindow();
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.pushNote(CREDS, "iv-9", { userInitiated: true });
+    const search = rpcCalls(fetchMock).find((c) => c.body.params.model === "account.move" && c.body.params.method === "search_read")!;
+    expect((search.body.params as any).kwargs.domain[0][0]).toBe("narration");
   });
 });
