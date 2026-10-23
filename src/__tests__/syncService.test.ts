@@ -3652,7 +3652,7 @@ describe("SyncService — two-way sync and conflicts", () => {
     return (await db.findNoteLink(id, CONFIG_ID, "project.task", "create"))!;
   }
 
-  it("brings back into the note the title, text, tags and date changed on the server", async () => {
+  it("brings back into the note the title, text and tags changed on the server, and proposes its date", async () => {
     const server = odoo();
     const link = await sentTask(server, "tw-1");
     expect(link.params!.base).toBeTruthy();
@@ -3665,8 +3665,99 @@ describe("SyncService — two-way sync and conflicts", () => {
     expect(note.title).toBe("Plan v2");
     expect(await tagNames(note.tags)).toEqual(["a", "b"]);
     expect(note.entries.filter((e) => e.type === "text").map((e) => (e.params as any).text)).toEqual(["Second", "Third"]);
-    expect(note.entries.some((e) => e.type === "date")).toBe(true);
+    expect(note.entries.some((e) => e.type === "date")).toBe(false);
+    const [proposal] = await svc.dateProposals("tw-1");
+    expect(proposal).toMatchObject({ linkId: link.id, configId: CONFIG_ID, to: "2026-11-05" });
     expect((await db.getNotePerServerStatus("tw-1"))[CONFIG_ID]).toBe("synced");
+    // Proposed again at each pull until answered; accepted, it reaches the note and is not proposed again
+    await svc.syncAll(CREDS);
+    expect(await svc.dateProposals("tw-1")).toHaveLength(1);
+    await svc.answerDateProposal("tw-1", link.id, true);
+    const day = (await db.getNoteById("tw-1"))!.entries.find((e) => e.type === "date");
+    expect(new Date((day!.params as any).date).getDate()).toBe(5);
+    server.fetchMock.mockClear();
+    await svc.pushNote(CREDS, "tw-1", { userInitiated: true });
+    await svc.syncAll(CREDS);
+    expect(await svc.dateProposals("tw-1")).toEqual([]);
+    expect(writes(server.fetchMock, "project.task").some((v) => "date_deadline" in v)).toBe(false);
+  });
+
+  it("takes the note's date as written when an accepted removal leaves another date entry, and sends it nowhere", async () => {
+    const server = odoo();
+    const day = (d: number) => ({ id: `d${d}`, type: "date", params: { date: new Date(2026, 10, d, 9).toISOString() } } as any);
+    const link = await sentTask(server, "tw-rm", { entries: [day(1), { id: "e", type: "text", params: { text: "First", readonly: false } } as any, day(3)] });
+    server.edit("project.task", link.resId, { date_deadline: false });
+    await svc.syncAll(CREDS);
+    expect((await svc.dateProposals("tw-rm")).map((p) => p.to)).toEqual([null]);
+    await svc.answerDateProposal("tw-rm", link.id, true);
+    server.fetchMock.mockClear();
+    await svc.pushNote(CREDS, "tw-rm", { userInitiated: true });
+    expect(writes(server.fetchMock, "project.task").some((v) => "date_deadline" in v)).toBe(false);
+    expect(server.records["project.task"].get(link.resId).date_deadline).toBe(false);
+  });
+
+  it("sends the record's text with the accepted date line at the next push", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "tw-line", { entries: [
+      { id: "d", type: "date", params: { date: new Date(2026, 10, 1, 9).toISOString() } } as any,
+      { id: "e", type: "text", params: { text: "First", readonly: false } } as any,
+    ] });
+    server.edit("project.task", link.resId, { date_deadline: "2026-11-09" });
+    await svc.syncAll(CREDS);
+    await svc.answerDateProposal("tw-line", link.id, true);
+    expect((await db.getNotePerServerStatus("tw-line"))[CONFIG_ID]).toBe("pending");
+    await svc.syncAll(CREDS);
+    const record = server.records["project.task"].get(link.resId);
+    expect(record.description).toContain(new Date(2026, 10, 9, 9).toISOString().slice(0, 10));
+    expect(record.date_deadline).toBe("2026-11-09");
+  });
+
+  it("proposes nothing for a deadline the app's calendar just wrote, the note keeping its date", async () => {
+    const server = odoo();
+    vi.stubGlobal("fetch", server.fetchMock);
+    await db.createActivitiesCacheTable();
+    await db.addNote(makeNote({ id: "tw-cal", entries: [{ id: "d", type: "date", params: { date: new Date(2026, 10, 2, 9).toISOString() } } as any] }));
+    await svc.setActivity("tw-cal", CONFIG_ID, { resModel: "res.partner", resId: 5, typeId: null, deadline: "2026-11-02", userId: null });
+    await svc.pushNote(CREDS, "tw-cal", { userInitiated: true });
+    const link = (await db.getNoteLinks("tw-cal")).find((l) => l.kind === "activity")!;
+    const activity = {
+      configId: CONFIG_ID, resId: link.resId, resModel: "res.partner", recordId: 5, recordName: "x", typeId: null,
+      typeName: null, summary: "", deadline: "2026-11-02", userId: 2, userName: "me", done: false, dateDone: null,
+      pending: false, fetchedAt: "t",
+    } as any;
+    await svc.calendar.reschedule(CREDS, activity, "2026-11-20", { online: true });
+    expect(server.records["mail.activity"].get(link.resId).date_deadline).toBe("2026-11-20");
+    await svc.syncAll(CREDS);
+    expect(await svc.dateProposals("tw-cal")).toEqual([]);
+    expect(new Date(((await db.getNoteById("tw-cal"))!.entries[0].params as any).date).getDate()).toBe(2);
+  });
+
+  it("leaves a note synced when a background sync pulls a change while pushing it", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "tw-bg");
+    server.edit("project.task", link.resId, { name: "Server title" });
+    await db.updateNote("tw-bg", { ...(await db.getNoteById("tw-bg"))!, pinned: true });
+    await db.setNotePerServerStatus("tw-bg", CONFIG_ID, "pending");
+    await svc.syncAll(CREDS);
+    expect((await db.getNoteById("tw-bg"))!.title).toBe("Server title");
+    expect(server.records["project.task"].get(link.resId)).toMatchObject({ name: "Server title", priority: "1" });
+    expect((await db.getNotePerServerStatus("tw-bg"))[CONFIG_ID]).toBe("synced");
+  });
+
+  it("keeps the note's date when a proposed one is refused, until the server's changes again", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "tw-1b");
+    server.edit("project.task", link.resId, { date_deadline: "2026-11-05" });
+    await svc.syncAll(CREDS);
+    await svc.answerDateProposal("tw-1b", link.id, false);
+    expect((await db.getNoteById("tw-1b"))!.entries.some((e) => e.type === "date")).toBe(false);
+    server.fetchMock.mockClear();
+    await svc.syncAll(CREDS);
+    expect(await svc.dateProposals("tw-1b")).toEqual([]);
+    expect(writes(server.fetchMock, "project.task")).toEqual([]);
+    server.edit("project.task", link.resId, { date_deadline: "2026-11-07" });
+    await svc.syncAll(CREDS);
+    expect((await svc.dateProposals("tw-1b")).map((p) => p.to)).toEqual(["2026-11-07"]);
   });
 
   it("merges a field changed on the server with another changed in the app, writing only the app's", async () => {
@@ -3698,6 +3789,21 @@ describe("SyncService — two-way sync and conflicts", () => {
       { entryId: "p", name: "IMG_1.jpg", reason: 3 * 1024 * 1024, configIds: [CONFIG_ID, OTHER_CONFIG_ID] },
       { entryId: "a", name: "rec-2.aac", reason: "refused", configIds: [OTHER_CONFIG_ID] },
     ]);
+  });
+
+  it("names the note's files not yet sent to a record or message that takes them", async () => {
+    const photo = { id: "p", type: "photo", params: { path: "file:///x/IMG_1.jpg" } } as any;
+    const audio = { id: "a", type: "audio", params: { path: "rec-2.aac" } } as any;
+    const video = { id: "v", type: "video", params: { path: "file:///x/VID_3.mp4" } } as any;
+    await db.addNote(makeNote({ id: "us-1", entries: [photo, audio, video] }));
+    const link = (id: string, kind: string, remoteState: string, params: Record<string, any>) => db.addNoteLink({
+      id, noteId: "us-1", configId: CONFIG_ID, model: "project.task", resId: 1, kind, remoteState,
+      createdAt: "2026-01-01T00:00:00.000Z", lastSyncedAt: null, params,
+    } as any);
+    await link("u1", "create", "ok", { attachments: { p: { id: 1, path: "file:///x/IMG_1.jpg" } }, attachmentsSkipped: { v: 99 } });
+    await link("u2", "activity", "ok", {});
+    await link("u3", "create", "deleted", {});
+    expect(await svc.unsentFiles("us-1")).toEqual(["rec-2.aac"]);
   });
 
   describe("pushEach", () => {
@@ -3734,6 +3840,22 @@ describe("SyncService — two-way sync and conflicts", () => {
       expect(a.records["project.task"].get(resA).name).toBe("Plan from B");
       expect(await db.getNotePerServerStatus("pe-1")).toEqual({ [CONFIG_ID]: "synced", [OTHER_CONFIG_ID]: "synced" });
       expect(pushed).toEqual([CONFIG_ID, OTHER_CONFIG_ID, CONFIG_ID, OTHER_CONFIG_ID]);
+    });
+
+    it("sends an accepted server date to the note's other servers, not back to its own", async () => {
+      const { a, b, resA, resB } = await sentToTwo("pe-4");
+      b.edit("project.task", resB, { date_deadline: "2026-11-05" });
+      await svc.pullNotes(OTHER_CREDS, new Date(0));
+      const [proposal] = await svc.dateProposals("pe-4");
+      await svc.answerDateProposal("pe-4", proposal.linkId, true);
+      expect(await db.getNotePerServerStatus("pe-4")).toMatchObject({ [CONFIG_ID]: "pending" });
+      b.fetchMock.mockClear();
+      await svc.pushEach("pe-4", [CONFIG_ID, OTHER_CONFIG_ID], async (configId) => {
+        await svc.pushNote(credsOf[configId], "pe-4", { userInitiated: true });
+        return true;
+      });
+      expect(String(a.records["project.task"].get(resA).date_deadline)).toContain("2026-11-05");
+      expect(writes(b.fetchMock, "project.task").some((v) => "date_deadline" in v)).toBe(false);
     });
 
     it("pushes each server once when the note does not change", async () => {
@@ -3866,8 +3988,9 @@ describe("SyncService — two-way sync and conflicts", () => {
     expect(link.params!.base.remote.date).toBe("2026-11-02");
     server.edit("mail.activity", link.resId, { summary: "Call back", date_deadline: "2026-11-09" });
     await svc.syncAll(CREDS);
+    expect((await db.getNoteById("tw-9"))!.title).toBe("Call back");
+    await svc.answerDateProposal("tw-9", link.id, true);
     const n = (await db.getNoteById("tw-9"))!;
-    expect(n.title).toBe("Call back");
     const date = n.entries.find((e) => e.type === "date");
     expect(new Date((date!.params as any).date).getDate()).toBe(9);
     server.edit("mail.activity", link.resId, { active: false });
@@ -3948,8 +4071,9 @@ describe("SyncService — two-way sync and conflicts", () => {
     ] });
     await db.setNotePerServerStatus("tw-16", CONFIG_ID, "pending");
     await svc.syncAll(CREDS);
-    // The deadline only comes back: the server's wins over the note's date
-    expect(new Date(((await db.getNoteById("tw-16"))!.entries[0].params as any).date).getDate()).toBe(20);
+    // The deadline only comes back, proposed: the note keeps its date until the user takes it
+    expect(new Date(((await db.getNoteById("tw-16"))!.entries[0].params as any).date).getDate()).toBe(12);
+    expect((await svc.dateProposals("tw-16")).map((p) => p.to)).toEqual(["2026-11-20"]);
     expect(await svc.conflictsOf("tw-16")).toEqual([]);
   });
 

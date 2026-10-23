@@ -1490,8 +1490,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "archived ones included, and copies title, pinned, "
                         + "archived and (Odoo 17+) done onto linked notes, except "
                         + "notes still pending or in error for that server; a note "
-                        + "it changes is queued for its other servers. A note "
-                        + "edited during its push stays pending. A task deleted "
+                        + "it changes is queued for its other servers, synced "
+                        + "again in the same run (a tap, a resume) when already "
+                        + "done; a note changed during its push (an edit, a pull) "
+                        + "is pushed again at once. A task deleted "
                         + "on the server marks its link deleted and is recreated "
                         + "only when the user confirms. Creating a note's task "
                         + "runs as its task.create outbox operation: the task "
@@ -1520,8 +1522,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "recopie titre, épinglage, archivage et (Odoo 17+) fait "
                         + "sur les notes liées, sauf celles encore en attente ou "
                         + "en erreur pour ce serveur ; une note qu'il modifie est "
-                        + "mise en attente pour ses autres serveurs. Une note "
-                        + "modifiée pendant son push reste en attente. Une tâche "
+                        + "mise en attente pour ses autres serveurs, resynchronisés "
+                        + "dans le même passage (un tap, une reprise) s'ils étaient "
+                        + "déjà faits ; une note changée pendant son push (une "
+                        + "édition, un pull) est renvoyée aussitôt. Une tâche "
                         + "supprimée sur le serveur marque son lien supprimé et "
                         + "n'est recréée que si l'utilisateur confirme. La "
                         + "création de la tâche d'une note passe par son opération "
@@ -1834,8 +1838,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "(date_deadline) apply to the cache at once and wait in the outbox "
                         + "(calendar.done, calendar.reschedule) when offline. A day's \"New "
                         + "note\" creates a dated note and opens the sync picker on an activity "
-                        + "due that day. Each refresh reschedules local reminders of the "
-                        + "user's open activities (hour and days before, in the sync options).",
+                        + "due that day. Each refresh, and the app's start from the cache (an "
+                        + "update or a forced stop cancels alarms), reschedules local reminders "
+                        + "of the user's open activities (hour and days before, in the sync options).",
                     fr: "Par serveur, les mail.activity ouvertes de l'utilisateur connecté (uid "
                         + "de get_session_info) et des utilisateurs choisis, dues jusqu'à 90 jours, "
                         + "celles en retard comprises, plus en Odoo 17+ celles faites (archivées) "
@@ -1845,8 +1850,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "reporter (date_deadline) s'appliquent au cache aussitôt et attendent "
                         + "dans la file (calendar.done, calendar.reschedule) hors ligne. « Nouvelle "
                         + "note » d'un jour crée une note datée et ouvre le sélecteur sur une "
-                        + "activité due ce jour. Chaque rafraîchissement replanifie les rappels "
-                        + "locaux des activités ouvertes (heure et jours avant, dans les options).",
+                        + "activité due ce jour. Chaque rafraîchissement, et le démarrage de "
+                        + "l'app depuis le cache (une mise à jour ou un arrêt forcé annule les "
+                        + "alarmes), replanifie les rappels locaux des activités ouvertes (heure "
+                        + "et jours avant, dans les options).",
                 },
                 dependsOn: ["sync.activity", "sync.outbox"],
                 demo: { kind: "route", url: "/activities" },
@@ -1875,27 +1882,35 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "them) at their last exchange. A pull of tasks, opportunities, invoices "
                         + "and activities (one cursor per model), and every push before writing, "
                         + "read the record and merge three ways: a field changed on the server "
-                        + "only goes into the note (the text replacing its text entries), one "
+                        + "only goes into the note (the text replacing its text entries), except "
+                        + "the date, which the note screen proposes (update the note, or keep its "
+                        + "date until the server's changes again), one "
                         + "changed in the app only is written alone, tags as added and removed "
                         + "(commands 4 and 3) and a task's state only when done changed. A field "
                         + "changed on both sides puts the server in conflict: nothing is written "
                         + "until the note's conflict dialog keeps, per field, the app's or the "
-                        + "server's version.",
+                        + "server's version. The open note's saves and pulled reloads merge "
+                        + "against the note as the screen last knew it: what a pull wrote stays "
+                        + "where the user changed nothing, and keystrokes not saved yet stay.",
                     fr: "Chaque lien garde une base : les valeurs miroirs de la note et du "
                         + "record (titre, texte, étiquettes, date, fait, archivée, épinglée, selon "
                         + "le type) au dernier échange. Le pull des tâches, opportunités, factures "
                         + "et activités (un curseur par modèle), et chaque envoi avant d'écrire, "
                         + "lisent le record et fusionnent à trois voies : un champ changé sur le "
                         + "serveur seulement entre dans la note (le texte remplaçant ses entrées "
-                        + "texte), un champ changé dans l'app seulement est écrit seul, les "
+                        + "texte), sauf la date, que l'écran de la note propose (mettre la note à "
+                        + "jour, ou garder sa date jusqu'au prochain changement du serveur), un champ changé dans l'app seulement est écrit seul, les "
                         + "étiquettes en ajouts et retraits (commandes 4 et 3) et l'état d'une "
                         + "tâche seulement si fait change. Un champ changé des deux côtés met le "
                         + "serveur en conflit : rien n'est écrit avant que l'écran de conflit de "
-                        + "la note garde, champ par champ, la version de l'app ou du serveur.",
+                        + "la note garde, champ par champ, la version de l'app ou du serveur. Les "
+                        + "sauvegardes et rechargements de la note ouverte fusionnent avec la note "
+                        + "telle que l'écran l'a connue : ce qu'un pull a écrit reste là où "
+                        + "l'utilisateur n'a rien changé, et les frappes pas encore sauvées restent.",
                 },
                 dependsOn: ["sync.task-project", "sync.lead", "sync.invoice", "sync.activity"],
                 demo: NONE_BG,
-                files: ["src/services/noteMirror.ts"],
+                files: ["src/services/noteMirror.ts", "src/services/note/noteEditMerge.ts", "src/components/note/note_component.ts"],
             },
             {
                 id: "sync.background-notice",
@@ -1979,7 +1994,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "Options › Odoo sync set Wi-Fi only (a file held back goes on the next "
                         + "push) and a largest size (a larger file is left out). Each file goes "
                         + "once per record; a removed one stays on the server; a refusal is kept "
-                        + "and never fails the push. Activities take none.",
+                        + "and never fails the push. Activities take none. A file left out "
+                        + "(too big, missing, refused) is named on the note, with why, until sent; "
+                        + "so are those held for Wi-Fi while off it, and going onto Wi-Fi syncs.",
                     fr: "Après chaque création ou écriture de la tâche, de l'opportunité ou de la "
                         + "facture d'une note, et de chaque message qu'elle a posté, ses fichiers "
                         + "pas encore envoyés à ce record en deviennent des ir.attachment (un "
@@ -1988,7 +2005,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "la plus grosse taille (au-delà, le fichier est laissé de côté). Chaque "
                         + "fichier part une fois par record ; un fichier retiré reste sur le "
                         + "serveur ; un refus est noté sans faire échouer l'envoi. Les activités "
-                        + "n'en prennent pas.",
+                        + "n'en prennent pas. Un fichier laissé de côté (trop gros, introuvable, "
+                        + "refusé) est nommé sur la note, avec la raison, jusqu'à son envoi ; de "
+                        + "même ceux retenus pour le Wi-Fi hors Wi-Fi, et passer au Wi-Fi synchronise.",
                 },
                 dependsOn: ["sync.task-project", "sync.message"],
                 demo: { kind: "options", sectionId: "sync" },

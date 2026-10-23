@@ -79,8 +79,8 @@
 }
 
 // Override breadcrumb size for the note page only
-// The sync picker hangs from the whole breadcrumb: hung from the sync
-// button, short of the screen's right edge, a wide one started off-screen
+// The sync picker hangs from the whole breadcrumb, so a wide one stays on
+// screen: hung from the sync button, short of the right edge, it would not
 #note-component .breadcrumb {
 	font-size: 1rem;
 	padding: 0.5rem 0.75rem 0;
@@ -141,6 +141,21 @@
 	font-size: 0.85rem;
 	margin: 0.25rem 0.75rem;
 	padding: 0.5rem 0.75rem;
+}
+
+#note-component .note__date-proposal-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	margin-top: 0.5rem;
+}
+
+#note-component .note__date-proposal-btn {
+	background: var(--surface-btn);
+	border: 1px solid var(--surface-subtle);
+	border-radius: 0.375rem;
+	color: var(--text);
+	padding: 0.4rem 0.75rem;
 }
 
 .breadcrumb__config-kind-label {

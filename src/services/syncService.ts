@@ -502,6 +502,15 @@ export interface NoteConflict {
   fields: MergeResult["conflicts"];
 }
 
+/** A date a server proposes for a note: see SyncService.dateProposals; to null removes it. */
+export interface DateProposal {
+  linkId: string;
+  configId: string;
+  model: string;
+  resId: number;
+  to: string | null;
+}
+
 /** A file of a note some servers did not get: see SyncService.skippedFiles. */
 export interface SkippedFile {
   entryId: string;
@@ -2708,7 +2717,9 @@ export class SyncService {
    * Merges one pulled record into its note, field by field, under the
    * note's sync lock so a concurrent edit is either seen or applied after
    * (see mergeFields): a field changed on the server only is copied into
-   * the note; one changed in the app only waits for the next push; one
+   * the note, except the date, proposed to the user instead
+   * (params.dateProposal, see dateProposals); one changed in the app only
+   * waits for the next push; one
    * changed on both sides to different values is a conflict, kept on the
    * link (params.conflict) for the user, the server then "conflict" for
    * the note, and nothing more is written there until it is settled. The
@@ -2725,6 +2736,7 @@ export class SyncService {
     const fields = mirrorFields(kind, odooVersion);
     let changed = false;
     let applied = false;
+    let proposed = false;
     await this.db.updateNotePerServerStatus(link.noteId, async (perServer) => {
       const note = await this.db.getNoteById(link.noteId);
       const fresh = (await this.db.getNoteLinks(link.noteId)).find((l) => l.id === link.id);
@@ -2745,6 +2757,12 @@ export class SyncService {
       // A field the record did not give (an invoice without its title paragraph) stays as it was
       for (const f of fields) if (!(f in remote)) remote[f] = base.remote[f];
       const merge = mergeKind(kind, fields, base, local, remote);
+      // A date changed on the server only is proposed, not applied: its base
+      // stays, so it is not sent back, and each pull finds it again until the
+      // user answers (answerDateProposal)
+      const dateProposal = "date" in merge.apply ? { to: merge.apply.date ?? null } : null;
+      if (dateProposal) delete merge.apply.date;
+      proposed = JSON.stringify(dateProposal) !== JSON.stringify(fresh.params?.dateProposal ?? null);
       const next = applyValues(named, merge.apply, uuidv4);
       changed = Object.keys(merge.apply).length > 0;
       if (changed) {
@@ -2762,7 +2780,7 @@ export class SyncService {
         remote: { ...base.remote, ...pick(remote, [...settled, ...pushOnly]) },
       };
       const conflicts = Object.keys(merge.conflicts).length > 0 ? { fields: merge.conflicts } : null;
-      await this.db.setNoteLinkParams(fresh.id, { ...(fresh.params ?? {}), base: nextBase, conflict: conflicts });
+      await this.db.setNoteLinkParams(fresh.id, { ...(fresh.params ?? {}), base: nextBase, conflict: conflicts, dateProposal });
       if (conflicts) perServer[link.configId] = "conflict";
       else if (status === "conflict" || status === "error") perServer[link.configId] = status === "error" ? "error" : "pending";
       else if (status === "pending" || merge.push.length > 0
@@ -2779,9 +2797,52 @@ export class SyncService {
       // The note's other servers still hold the previous values
       await this.db.markNotePendingForConfigs(link.noteId, await this.db.getLiveLinkConfigIds(link.noteId, link.configId));
       this.onNotePulled?.(link.noteId);
-    }
+    } else if (proposed) this.onNotePulled?.(link.noteId);
     await this.db.refreshNoteSyncStatus(link.noteId);
     return changed;
+  }
+
+  /** The server dates waiting for the user's answer (see applyPulled), one per link. */
+  async dateProposals(noteId: string): Promise<DateProposal[]> {
+    return (await this.db.getNoteLinks(noteId))
+      .filter((l) => l.remoteState === "ok" && l.params?.dateProposal)
+      .map((l) => ({ linkId: l.id, configId: l.configId, model: l.model, resId: l.resId, to: l.params!.dateProposal.to ?? null }));
+  }
+
+  /**
+   * Answers a link's date proposal. accept puts the server's day in the
+   * note (none removes its first date entry), and every live server of the
+   * note gets it at the next push: the others the date, this one the date
+   * line of its text, its base taking the note's date as written. Either way
+   * the link's base takes the server's day, so that day is not proposed
+   * again, and a later change of it is.
+   */
+  async answerDateProposal(noteId: string, linkId: string, accept: boolean): Promise<void> {
+    let taken = false;
+    let configId = "";
+    await this.db.updateNotePerServerStatus(noteId, async () => {
+      const note = await this.db.getNoteById(noteId);
+      const link = (await this.db.getNoteLinks(noteId)).find((l) => l.id === linkId);
+      const proposal = link?.params?.dateProposal;
+      if (!note || !link || !proposal) return;
+      configId = link.configId;
+      const base = baseOf(link);
+      const to = proposal.to ?? null;
+      let localDate = base?.local.date ?? null;
+      if (accept) {
+        const next = applyValues(note, { date: to }, uuidv4);
+        await this.db.updateNote(noteId, next);
+        // The note's date as written: removing one date entry leaves the next one as its date
+        const named = await this.named(next);
+        localDate = localValues(named, this.buildHtml(named.entries)).date ?? null;
+        taken = true;
+      }
+      const next = base ? { local: { ...base.local, date: localDate }, remote: { ...base.remote, date: to } } : base;
+      await this.db.setNoteLinkParams(link.id, { ...link.params, base: next, dateProposal: null });
+    });
+    // Taken, the note's date line goes to every record of it, this one's included
+    if (taken) await this.db.markNotePendingForConfigs(noteId, await this.db.getLiveLinkConfigIds(noteId));
+    await this.db.refreshNoteSyncStatus(noteId);
   }
 
   /**
@@ -2806,6 +2867,25 @@ export class SyncService {
       }
     }
     return [...byEntry.values()];
+  }
+
+  /**
+   * The names of the note's files not yet sent to a live record or message
+   * of it that takes files (create and message links; activities take
+   * none), those left out aside: what a push holds back while Wi-Fi only is
+   * set and the device is off Wi-Fi.
+   */
+  async unsentFiles(noteId: string): Promise<string[]> {
+    const note = await this.db.getNoteById(noteId);
+    if (!note) return [];
+    const files = mediaFiles(note);
+    const names = new Set<string>();
+    for (const link of await this.db.getNoteLinks(noteId)) {
+      if (link.remoteState !== "ok" || (link.kind !== "create" && link.kind !== "message")) continue;
+      const settled = { ...(link.params?.attachments ?? {}), ...(link.params?.attachmentsSkipped ?? {}) };
+      for (const file of files) if (!(file.entryId in settled)) names.add(file.name);
+    }
+    return [...names];
   }
 
   // ─── Conflicts ────────────────────────────────────────────────────────────
@@ -2963,7 +3043,11 @@ export class SyncService {
       if (!(await this.hasDueKind(noteId, configId, !!options.force))) continue;
       pushed.add(noteId);
       try {
-        await this.pushNote(creds, noteId, { force: options.force });
+        // A change pulled while it was pushed is sent at once, not at the next sync
+        await this.pushEach(noteId, [configId], async () => {
+          await this.pushNote(creds, noteId, { force: options.force });
+          return true;
+        });
         result.pushed++;
       } catch (e: unknown) {
         result.errors.push(`Push ${noteId}: ${e instanceof Error ? e.message : String(e)}`);

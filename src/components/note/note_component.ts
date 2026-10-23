@@ -11,7 +11,7 @@ import { EnhancedComponent } from "../../js/enhancedComponent";
 import { ErrorMessages } from "../../constants/errorMessages";
 import { NoNoteEntryMatchError, NoNoteMatchError, NoteKeyNotFoundError, UndefinedNoteListError } from "../../js/errors";
 import { Events } from "../../constants/events";
-import { NoteEntry, NoteEntryAudioParams, NoteEntryDateParams, NoteEntryPhotoParams, NoteEntryTextParams, NoteEntryVideoParams } from "../../models/note";
+import { Note, NoteEntry, NoteEntryAudioParams, NoteEntryDateParams, NoteEntryPhotoParams, NoteEntryTextParams, NoteEntryVideoParams } from "../../models/note";
 import {
 	ACTIVITY_CREATE,
 	AttachedKind,
@@ -22,12 +22,19 @@ import {
 	RemoteRecordDeletedError,
 	SyncConflictError,
 	type SkippedFile,
+	type DateProposal,
 	SyncCredentials,
 	TargetKind,
 	TARGET_KINDS,
 	USER_MODEL,
 } from "../../services/syncService";
 import { getCurrentLocale } from "../../i18n";
+import { mergeLocalEdit } from "../../services/note/noteEditMerge";
+
+/** A deep copy of a note, apart from the reactive state it may come from. */
+function snapshot(note: Note): Note {
+	return JSON.parse(JSON.stringify(note));
+}
 import {
 	ActivityRow,
 	ActivitySection,
@@ -68,6 +75,7 @@ import type { FormField } from "../../services/odoo/invoiceForm";
 const INVOICE_PRODUCT_MODEL = "product.product";
 import { OutboxBlockedError } from "../../services/outboxService";
 import { networkService } from "../../services/networkService";
+import { attachmentSettings } from "../../services/attachmentService";
 import { openRecordInApp } from "../../utils/openRecordInApp";
 import { CALENDAR_HANDOFF_KEY } from "../../services/calendarView";
 import type { SyncConfig } from "../../models/syncConfig";
@@ -569,6 +577,13 @@ export class NoteComponent extends EnhancedComponent {
 								type="button"
 								class="breadcrumb__options-item"
 								role="menuitem"
+								t-att-disabled="state.isSyncing"
+								t-on-click.stop.prevent="onSyncTargetsClick"
+							>☁ <t t-esc="t('button.sync_targets')"/></button>
+							<button
+								type="button"
+								class="breadcrumb__options-item"
+								role="menuitem"
 								t-on-click.stop.prevent="onMetadataClick"
 							><t t-esc="t('button.sql_metadata')"/></button>
 							<button
@@ -600,6 +615,14 @@ export class NoteComponent extends EnhancedComponent {
 			onPriorityClick.bind="onPriorityClick"
 			/>
 			<p t-if="state.skippedFiles.length" class="note__sync-warning" role="status" t-esc="skippedFilesText"/>
+			<p t-if="state.waitingFiles.length" class="note__sync-warning" role="status" t-esc="waitingFilesText"/>
+			<div t-foreach="state.dateProposals" t-as="proposal" t-key="proposal.linkId" class="note__sync-warning note__date-proposal" role="status">
+				<p t-esc="dateProposalText(proposal)"/>
+				<div class="note__date-proposal-actions">
+					<button type="button" class="note__date-proposal-btn" t-on-click="() => this.answerDateProposal(proposal, true)" t-esc="t('label.sync_date_take')"/>
+					<button type="button" class="note__date-proposal-btn" t-on-click="() => this.answerDateProposal(proposal, false)" t-esc="t('label.sync_date_keep')"/>
+				</div>
+			</div>
 			<NoteContentComponent
 				note="state.note"
 				editMode="state.editMode"
@@ -800,6 +823,10 @@ export class NoteComponent extends EnhancedComponent {
 			syncAnnouncement: "",
 			/** The note's files some servers did not get (too big, missing, refused). */
 			skippedFiles: [] as SkippedFile[],
+			/** The dates servers propose for the note, waiting for the user's answer. */
+			dateProposals: [] as DateProposal[],
+			/** The note's files a push holds back for Wi-Fi, while off Wi-Fi with Wi-Fi only set. */
+			waitingFiles: [] as string[],
 		});
 		this.setParams();
 		this.getNote();
@@ -1569,9 +1596,50 @@ export class NoteComponent extends EnhancedComponent {
 		this.announceSyncStatus("pending", true);
 	}
 
-	/** Reads which of the note's files some servers did not get. */
-	private async loadSkippedFiles() {
+	/** Reads which of the note's files some servers did not get, and the dates they propose. */
+	private async loadSyncNotices() {
 		this.state.skippedFiles = await this.syncService.skippedFiles(this.state.noteId).catch(() => []);
+		this.state.dateProposals = await this.syncService.dateProposals(this.state.noteId).catch(() => []);
+		const offWifi = attachmentSettings().wifiOnly && (await networkService.status()).connectionType !== "wifi";
+		this.state.waitingFiles = offWifi ? await this.syncService.unsentFiles(this.state.noteId).catch(() => []) : [];
+	}
+
+	get waitingFilesText(): string {
+		return this.t("label.sync_files_wait_wifi", { files: (this.state.waitingFiles as string[]).join(", ") });
+	}
+
+	/** A day ("YYYY-MM-DD" or an ISO date-time) as the user reads it. */
+	private dayText(value: string): string {
+		const date = new Date(value.length <= 10 ? `${value}T12:00:00` : value);
+		return date.toLocaleDateString(getCurrentLocale(), { day: "numeric", month: "long", year: "numeric" });
+	}
+
+	/** One line telling which record's date changed on which server, and the note's own. */
+	dateProposalText(proposal: DateProposal): string {
+		const cfg = (this.state.syncConfigs as SyncConfig[]).find((c) => c.id === proposal.configId);
+		const record = this.t(`label.sync_date_record_${proposal.model.replace(/\./g, "_")}`, { id: proposal.resId });
+		const server = cfg?.name || cfg?.appUrl || proposal.configId;
+		const changed = proposal.to
+			? this.t("label.sync_date_changed", { record, server, to: this.dayText(proposal.to) })
+			: this.t("label.sync_date_removed", { record, server });
+		const own = (this.state.note.entries as NoteEntry[]).find((e) => e.type === "date");
+		const note = own
+			? this.t("label.sync_date_note_is", { from: this.dayText((own.params as NoteEntryDateParams).date) })
+			: this.t("label.sync_date_note_none");
+		return `${changed} ${note}`;
+	}
+
+	/** Takes a server's date into the note, or keeps the note's; the note is read again when taken. */
+	answerDateProposal(proposal: DateProposal, accept: boolean): Promise<void> {
+		// In the saves' queue: a save queued before writes first, and one queued
+		// after holds the note as answered, never the old date over the new
+		this._saving = this._saving.then(async () => {
+			await this.syncService.answerDateProposal(this.state.noteId, proposal.linkId, accept);
+			if (accept) await this.reloadPulledFields();
+			else await this.loadSyncNotices();
+			await this.refreshSyncStatusFromDb();
+		}).catch((e: unknown) => this.showErrorDialog(e instanceof Error ? e.message : String(e)));
+		return this._saving;
 	}
 
 	/** The note's files left out, each with why: one line for the note screen. */
@@ -1583,7 +1651,10 @@ export class NoteComponent extends EnhancedComponent {
 				: this.t(`label.sync_file_${f.reason}`);
 			return `${f.name} (${why})`;
 		});
-		return this.t("label.sync_files_skipped", { files: files.join(", ") });
+		const text = this.t("label.sync_files_skipped", { files: files.join(", ") });
+		// Only a file over the limit is the user's to change in the options
+		const tooBig = (this.state.skippedFiles as SkippedFile[]).some((f) => typeof f.reason === "number");
+		return tooBig ? `${text} ${this.t("label.sync_files_limit_hint")}` : text;
 	}
 
 	/** Reflects the global status pushNote derived from every server. */
@@ -1619,7 +1690,7 @@ export class NoteComponent extends EnhancedComponent {
 					return false;
 				}
 				if (e instanceof OutboxBlockedError && e.reason === "ambiguous" && e.candidates.length > 0) {
-					options = { userInitiated: true, adopt: await this.pickAmbiguousRecord(e) };
+					options = { userInitiated: true, adopt: await this.pickAmbiguousRecord(e, cfg, creds) };
 					continue;
 				}
 				// Changed in the app and on the server: the user chooses before anything is sent
@@ -1634,6 +1705,8 @@ export class NoteComponent extends EnhancedComponent {
 				const { value } = await Dialog.confirm({
 					title: "Enregistrement supprimé sur le serveur",
 					message: `${e.message}\nLe recréer à partir de cette note ? Vous choisirez sa cible.`,
+					okButtonTitle: this.t("button.recreate"),
+					cancelButtonTitle: this.t("button.cancel"),
 				});
 				if (value) this._pickAfterSync = true;
 				return false;
@@ -1649,15 +1722,33 @@ export class NoteComponent extends EnhancedComponent {
 	 * task when unknown); for an activity or a message, its opId which
 	 * creation.
 	 */
-	private async pickAmbiguousRecord(e: OutboxBlockedError): Promise<NonNullable<PushOptions["adopt"]>> {
+	private async pickAmbiguousRecord(
+		e: OutboxBlockedError,
+		cfg: SyncConfig,
+		creds: SyncCredentials
+	): Promise<NonNullable<PushOptions["adopt"]>> {
 		const ids = e.candidates;
 		const kind = e.opKind === ACTIVITY_CREATE ? "activity"
 			: e.opKind === MESSAGE_POST ? "message"
 			: TARGET_KINDS.find((k) => KINDS[k].opKind === e.opKind) ?? "task";
+		const model = kind === "activity" ? "mail.activity" : kind === "message" ? "mail.message" : KINDS[kind].model;
+		// Each candidate by its name; unreadable, by its number alone
+		const names = new Map<number, string>();
+		try {
+			const rows = await this.syncService.rpc.searchRead<{ id: number; display_name: string }>(
+				creds, model, [["id", "in", ids]], ["display_name"]
+			);
+			for (const r of rows) names.set(r.id, r.display_name);
+		} catch { /* numbers only */ }
 		const { value, cancelled } = await Dialog.prompt({
-			title: "Plusieurs enregistrements correspondent",
-			message: `${e.message}\nNuméro de l'enregistrement à lier à cette note (${ids.map((id) => `#${id}`).join(", ")}) :`,
+			title: this.t("label.sync_ambiguous_title"),
+			message: this.t("label.sync_ambiguous_message", {
+				server: cfg.name || cfg.appUrl,
+				list: ids.map((id) => names.has(id) ? `#${id} — ${names.get(id)}` : `#${id}`).join("\n"),
+			}),
 			inputText: String(ids[0]),
+			okButtonTitle: this.t("button.link_record"),
+			cancelButtonTitle: this.t("button.cancel"),
 		});
 		const picked = Number(String(value ?? "").replace(/^#/, "").trim());
 		if (cancelled || !ids.includes(picked)) {
@@ -1673,7 +1764,7 @@ export class NoteComponent extends EnhancedComponent {
 			await this.databaseService.setNoteSyncInfo(this.state.noteId, { syncConfigId: cfg.id });
 			this.state.syncConfigId = cfg.id;
 			this.announceSyncStatus(await this.refreshSyncStatusFromDb());
-			await this.loadSkippedFiles();
+			await this.loadSyncNotices();
 		} catch (e: unknown) {
 			await this.databaseService.setNotePerServerStatus(this.state.noteId, cfg.id, "error").catch(() => {});
 			await this.databaseService.refreshNoteSyncStatus(this.state.noteId).catch(() => {});
@@ -1689,19 +1780,24 @@ export class NoteComponent extends EnhancedComponent {
 	private async doPushAll(configs: SyncConfig[]) {
 		this.state.isSyncing = true;
 		const errors: string[] = [];
-		await this.syncService.pushEach(this.state.noteId, configs.map((c) => c.id), async (configId) => {
-			const cfg = configs.find((c) => c.id === configId)!;
-			try {
-				return await this.doPushCore(cfg);
-			} catch (e: unknown) {
-				await this.databaseService.setNotePerServerStatus(this.state.noteId, cfg.id, "error").catch(() => {});
-				await this.databaseService.refreshNoteSyncStatus(this.state.noteId).catch(() => {});
-				errors.push(`${cfg.name || cfg.appUrl}: ${e instanceof Error ? e.message : String(e)}`);
-				return false;
-			}
-		});
-		this.state.isSyncing = false;
-		await this.loadSkippedFiles();
+		try {
+			await this.syncService.pushEach(this.state.noteId, configs.map((c) => c.id), async (configId) => {
+				const cfg = configs.find((c) => c.id === configId)!;
+				try {
+					return await this.doPushCore(cfg);
+				} catch (e: unknown) {
+					await this.databaseService.setNotePerServerStatus(this.state.noteId, cfg.id, "error").catch(() => {});
+					await this.databaseService.refreshNoteSyncStatus(this.state.noteId).catch(() => {});
+					errors.push(`${cfg.name || cfg.appUrl}: ${e instanceof Error ? e.message : String(e)}`);
+					return false;
+				}
+			});
+		} catch (e: unknown) {
+			errors.push(e instanceof Error ? e.message : String(e));
+		} finally {
+			this.state.isSyncing = false;
+		}
+		await this.loadSyncNotices();
 		if (errors.length > 0) {
 			this.state.syncStatus = "error";
 			this.announceSyncStatus("error");
@@ -1794,6 +1890,12 @@ export class NoteComponent extends EnhancedComponent {
 
 	toggleOptionsMenu() {
 		this.state.showOptionsMenu = !this.state.showOptionsMenu;
+	}
+
+	/** Opens the sync picker from the menu, as a long press on the sync button does. */
+	onSyncTargetsClick() {
+		this.state.showOptionsMenu = false;
+		if (!this.state.isSyncing) void this.openSyncPicker();
 	}
 
 	onDebugClick() {
@@ -2126,14 +2228,35 @@ export class NoteComponent extends EnhancedComponent {
 		this.saveNoteData();
 	}
 
-	async saveNoteData() {
+	/** Tail of the note's saves: see saveNoteData. */
+	private _saving: Promise<void> = Promise.resolve();
+
+	/**
+	 * Saves the note as it is when this save runs, after the previous one:
+	 * a keystroke arriving while a new note is still being added would
+	 * otherwise add it a second time, fail on its id, and its text would
+	 * stay unsaved until the next keystroke.
+	 */
+	saveNoteData(): Promise<void> {
+		this._saving = this._saving.then(() => this.saveNow());
+		return this._saving;
+	}
+
+	private async saveNow() {
 		try {
 			if (this.state.newNote) {
 				await this.noteService.crud.add(this.state.note);
 				this.state.newNote = false;
+				this._since = snapshot(this.state.note);
 			} else {
+				// Merged with what a pull wrote since this screen last read or wrote the note
+				const { mine, saved } = await this.noteService.crud.editSince(
+					this.state.noteId, this.state.note, this._since ?? snapshot(this.state.note)
+				);
+				this._since = saved;
+				// What the save took from a pull, where nothing was typed since it wrote
+				this.takeMerged(mergeLocalEdit(mine, this.state.note, saved));
 				// An edit marks the note pending on its servers: the indicator reads it back
-				await this.noteService.crud.edit(this.state.noteId, this.state.note);
 				await this.refreshSyncStatusFromDb();
 			}
 		} catch (error: unknown) {
@@ -2153,7 +2276,7 @@ export class NoteComponent extends EnhancedComponent {
 		const info = await this.databaseService.getNoteSyncInfo(this.state.noteId);
 		this.state.syncStatus = info.syncStatus;
 		this.state.syncConfigId = info.syncConfigId;
-		await this.loadSkippedFiles();
+		await this.loadSyncNotices();
 		this.state.syncConfigs = await loadSyncConfigs(this.appService);
 		if (info.selectedSyncConfigIds && info.selectedSyncConfigIds.length > 0) {
 			const validIds = info.selectedSyncConfigIds.filter((id) => this.state.syncConfigs.some((c) => c.id === id));
@@ -2171,9 +2294,26 @@ export class NoteComponent extends EnhancedComponent {
 		this.state.noteId = decodeURIComponent(params?.get("id") || "");
 	}
 
+	/**
+	 * The note as this screen last read or wrote it: saves and pulled reloads
+	 * merge against it, so a pull's values survive a save of the older copy
+	 * held here, and keystrokes not saved yet survive a pulled reload.
+	 */
+	private _since: Note | null = null;
+
+	/** Puts into state the fields of merged that differ from it, an entry being typed in left as it is. */
+	private takeMerged(merged: Note) {
+		const note = this.state.note as Note;
+		for (const field of ["title", "done", "archived", "pinned", "priority", "tags"] as const) {
+			if (JSON.stringify(note[field] ?? null) !== JSON.stringify(merged[field] ?? null)) (note as any)[field] = merged[field];
+		}
+		if (JSON.stringify(note.entries) !== JSON.stringify(merged.entries)) note.entries = merged.entries;
+	}
+
 	private async getNote() {
 		try {
 			this.state.note = await this.noteService.getMatch(this.state.noteId);
+			this._since = snapshot(this.state.note);
 		} catch (error: unknown) {
 			if (error instanceof NoteKeyNotFoundError || error instanceof UndefinedNoteListError) {
 				Dialog.alert({ message: error.message });
@@ -2186,17 +2326,16 @@ export class NoteComponent extends EnhancedComponent {
 		}
 	}
 
-	/** Copies the fields a pull writes (see SyncService.pullTasks) into state. */
+	/**
+	 * Takes into state what a pull wrote (see SyncService.applyPulled):
+	 * merged against the note as this screen last knew it, so a keystroke
+	 * not saved yet stays, and the next save keeps it over the stored note.
+	 */
 	private async reloadPulledFields() {
 		const stored = await this.databaseService.getNoteById(this.state.noteId);
 		if (!stored) return;
-		this.state.note.title = stored.title;
-		this.state.note.pinned = stored.pinned;
-		this.state.note.archived = stored.archived;
-		this.state.note.done = stored.done;
-		// A pull merges text, tags and the date too
-		this.state.note.tags = stored.tags;
-		this.state.note.entries = stored.entries;
+		this.takeMerged(mergeLocalEdit(this._since ?? stored, this.state.note, stored));
+		this._since = snapshot(stored);
 		await this.loadSyncStatus();
 	}
 
@@ -2222,6 +2361,8 @@ export class NoteComponent extends EnhancedComponent {
 		const onNotePulled      = (e: any) => {
 			if (e?.detail?.noteId === this.state.noteId) void this.reloadPulledFields();
 		};
+		// A background sync may have sent or left out files, or proposed a date
+		const onNotesReloaded   = () => { void this.loadSyncNotices(); void this.refreshSyncStatusFromDb(); };
 		const onDeckAddVideo    = () => { void this.addVideo(); };
 		const onDeckAddAudio    = () => { void this.addAudio(); };
 		const onDeckAddLocation = () => { void this.addLocation(); };
@@ -2234,6 +2375,7 @@ export class NoteComponent extends EnhancedComponent {
 		this.eventBus.addEventListener(Events.SET_ENTRY_TRANSLATION,   onSetTranslation);
 		this.eventBus.addEventListener(Events.NOTE_TAGS_UPDATED,       onTagsUpdated);
 		this.eventBus.addEventListener(Events.NOTE_PULLED,             onNotePulled);
+		this.eventBus.addEventListener(Events.RELOAD_NOTES,            onNotesReloaded);
 		this.eventBus.addEventListener(Events.STREAMDECK_ADD_VIDEO,    onDeckAddVideo);
 		this.eventBus.addEventListener(Events.STREAMDECK_ADD_AUDIO,    onDeckAddAudio);
 		this.eventBus.addEventListener(Events.STREAMDECK_ADD_LOCATION, onDeckAddLocation);
@@ -2251,6 +2393,7 @@ export class NoteComponent extends EnhancedComponent {
 			this.eventBus.removeEventListener(Events.SET_ENTRY_TRANSLATION,   onSetTranslation);
 			this.eventBus.removeEventListener(Events.NOTE_TAGS_UPDATED,       onTagsUpdated);
 			this.eventBus.removeEventListener(Events.NOTE_PULLED,             onNotePulled);
+			this.eventBus.removeEventListener(Events.RELOAD_NOTES,            onNotesReloaded);
 			this.eventBus.removeEventListener(Events.STREAMDECK_ADD_VIDEO,    onDeckAddVideo);
 			this.eventBus.removeEventListener(Events.STREAMDECK_ADD_AUDIO,    onDeckAddAudio);
 			this.eventBus.removeEventListener(Events.STREAMDECK_ADD_LOCATION, onDeckAddLocation);
