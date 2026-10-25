@@ -4,9 +4,12 @@ import { createSyncEnv, installLocalStorage, resetMocks, type SyncEnv } from "..
 import { OdooRpcClient } from "../services/odoo/odooRpcClient";
 import { OutboxService } from "../services/outboxService";
 import { CapabilityService } from "../services/odoo/capabilityService";
-import { CHAT_PAGE, ChatService, TYPING_RESEND_MS, TYPING_STOP_MS, type ChatSource } from "../services/chat/chatService";
+import {
+  CHAT_PAGE, ChatService, PRESENCE_CAP, RELOAD_WINDOW_MS, TYPING_RESEND_MS, TYPING_STOP_MS, type ChatSource,
+} from "../services/chat/chatService";
 import { CHAT_READ } from "../services/chat/chatOutbox";
 import { setChatSettings } from "../services/chat/chatSettings";
+import { parseStore } from "../services/chat/chatStore";
 import type { BusNotification } from "../models/chat";
 
 const TARGET = { url: "https://odoo.example.com", username: "alice", password: "pw", database: "db1" };
@@ -69,7 +72,7 @@ function mailData() {
  * (limit/2 at or below it, limit/2 above it). `onPost` runs while a post is
  * on the server, before its answer leaves.
  */
-function fakeOdoo(opts: { version?: number } = {}) {
+function fakeOdoo(opts: { version?: number; sessionMute?: string | false } = {}) {
   const calls: Call[] = [];
   const history: Record<number, number[]> = { [CHAT]: Array.from({ length: 80 }, (_, i) => i + 1) };
   const state = {
@@ -78,6 +81,8 @@ function fakeOdoo(opts: { version?: number } = {}) {
     /** While set, /mail/data holds its answer until the promise settles. */
     hold: null as null | Promise<void>,
     data: mailData() as any,
+    /** The account-wide mute get_session_info reports. */
+    sessionMute: (opts.sessionMute ?? false) as string | false,
   };
   const ok = (result: unknown) => ({
     ok: true, status: 200, text: async () => JSON.stringify({ jsonrpc: "2.0", id: 1, result }),
@@ -91,7 +96,10 @@ function fakeOdoo(opts: { version?: number } = {}) {
       case "/web/session/authenticate":
         return ok({ uid: 2, session_id: "sid", server_version_info: [opts.version ?? 18, 0, 0, "final", 0, ""] });
       case "/web/session/get_session_info":
-        return ok({ uid: 2, partner_id: SELF, is_system: false, websocket_worker_version: "18.0-7" });
+        return ok({
+          uid: 2, partner_id: SELF, is_system: false, websocket_worker_version: "18.0-7", is_internal_user: true,
+          storeData: { Store: { internalUserGroupId: 11, settings: { mute_until_dt: state.sessionMute } } },
+        });
       case "/mail/data": {
         const answer = JSON.parse(JSON.stringify(state.data));
         if (state.hold) await state.hold;
@@ -214,11 +222,37 @@ describe("ChatService", () => {
     expect(await chat.unreadTotal()).toBe(7);
     expect(await chat.unreadTotal([config])).toBe(7);
     expect(await chat.unreadTotal(["https://other.example.com|x|y"])).toBe(0);
+    // an account-wide mute ahead leaves only the inbox remainder
+    await chat.repo.setSourceState({ configId: config, globalMuteUntil: "9999-12-31 23:59:59" });
+    expect(await chat.unreadTotal([config])).toBe(1);
+    await chat.repo.setSourceState({ configId: config, globalMuteUntil: null });
     expect(await chat.repo.sourceState(config)).toMatchObject({
       selfPartnerId: SELF, isSystem: false, wsVersion: "18.0-7", moduleState: "unknown", inboxCounter: 4,
+      internalUserGroupId: 11, isInternalUser: true, globalMuteUntil: null,
       loadedAt: clock.toISOString(),
     });
     expect(changes).toContainEqual([config, null]);
+  });
+
+  it("a load reads the global mute fresh and a newer bus change wins over a load that started earlier", async () => {
+    const odoo = fakeOdoo({ sessionMute: "9999-12-31 23:59:59" });
+    const src = await source();
+    await chat.load(src);
+    expect((await chat.repo.sourceState(src.configId)).globalMuteUntil).toBe("9999-12-31 23:59:59");
+    // the bus unmutes after the load started: the session value read is older
+    await chat.repo.applyDelta(src.configId, { channels: [], deletedChannelIds: [], members: [], deletedMemberIds: [],
+      messages: [], partners: [], inboxCounter: null, selfPartnerId: null, globalMuteUntil: null }, { fromBus: true });
+    const after = await chat.repo.sourceState(src.configId);
+    expect(after.globalMuteUntil).toBeNull();
+    expect(after.globalMuteAt).not.toBeNull();
+    await chat.repo.setSourceState({ configId: src.configId, globalMuteAt: new Date(clock.getTime() + 60000).toISOString() });
+    await chat.load(src);
+    expect((await chat.repo.sourceState(src.configId)).globalMuteUntil).toBeNull();
+    // a load started after the bus change takes the server's value
+    await chat.repo.setSourceState({ configId: src.configId, globalMuteAt: new Date(clock.getTime() - 60000).toISOString() });
+    await chat.load(src);
+    expect((await chat.repo.sourceState(src.configId)).globalMuteUntil).toBe("9999-12-31 23:59:59");
+    void odoo;
   });
 
   it("loadOlder pages with around and never before", async () => {
@@ -374,6 +408,37 @@ describe("ChatService", () => {
     expect(sent.status).toBe("pending");
     expect(odoo.on("/mail/message/post")[0].params.post_data.erplibre_client_uuid).toBe(sent.clientUuid);
     expect((await chat.messages(config, GROUP)).at(-1)).toMatchObject({ status: "sent", messageId: 5000 });
+  });
+
+  it("send uses the module uuid for post when outdated (1.0), not when absent or unknown", async () => {
+    const odoo = fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    const uuids: Array<string | undefined> = [];
+    for (const st of ["outdated", "absent", "unknown"] as const) {
+      await chat.repo.setSourceState({ configId: config, moduleState: st });
+      await chat.send(src, GROUP, st);
+      uuids.push(odoo.on("/mail/message/post").at(-1)!.params.post_data.erplibre_client_uuid);
+    }
+    expect(uuids[0]).toEqual(expect.any(String));
+    expect(uuids[1]).toBeUndefined();
+    expect(uuids[2]).toBeUndefined();
+  });
+
+  it("features need module 1.1 installed, member removal also a system user", async () => {
+    fakeOdoo();
+    await chat.load(await source());
+    const matrix: Array<[any, boolean, boolean, boolean]> = [
+      ["installed", true, true, true],
+      ["installed", false, false, true],
+      ["outdated", true, false, false],
+      ["available", true, false, false],
+      ["unknown", false, false, false],
+    ];
+    for (const [moduleState, isSystem, remove, create] of matrix) {
+      await chat.repo.setSourceState({ configId: config, moduleState, isSystem });
+      expect(await chat.features(config)).toEqual({ canRemoveMembers: remove, idempotentCreate: create });
+    }
   });
 
   it("own post echoed by bus before response stays one message", async () => {
@@ -863,5 +928,316 @@ describe("ChatService", () => {
     const before = made.length;
     await new Promise((r) => setTimeout(r, 20));
     expect(made.length).toBe(before);
+  });
+  // ─── Lot 2: hidden direct messages, membership, presence, global mute ────
+
+  /** Starts realtime on a fake socket and opens it; frames go in through deliver(). */
+  const openBus = async () => {
+    const made: any[] = [];
+    await source();
+    const applied = vi.spyOn(chat, "applyBus");
+    const presence = vi.spyOn(chat, "presenceChannels");
+    await chat.startRealtime(() => {
+      const t = { open: vi.fn(), send: vi.fn(), close: vi.fn(), onOpen: () => {}, onMessage: (_: string) => {}, onClose: () => {} };
+      made.push(t);
+      return t as any;
+    });
+    await vi.waitFor(() => expect(made[0]?.open).toHaveBeenCalledTimes(1));
+    const t = made[0];
+    const subscribes = (): string[][] => t.send.mock.calls
+      .map((c: any[]) => JSON.parse(c[0]))
+      .filter((f: any) => f.event_name === "subscribe")
+      .map((f: any) => f.data.channels);
+    t.onOpen();
+    await vi.waitFor(() => expect(subscribes()).toHaveLength(1));
+    const deliver = async (n: BusNotification[]) => {
+      const calls = applied.mock.results.length;
+      t.onMessage(JSON.stringify(n));
+      await vi.waitFor(() => expect(applied.mock.results.length).toBe(calls + 1));
+      await applied.mock.results[calls].value;
+      // A resubscribe sends once its channel list is read: past that read, its send has run
+      await Promise.all(presence.mock.results.map((r) => r.value));
+      await Promise.resolve();
+    };
+    return { subscribes, deliver };
+  };
+
+  /** The Store the other person's new group or DM brings: the channel, self and their member rows. */
+  const newConversation = (id: number, type: string, others: number[], o: { pinned?: boolean } = {}) => ({
+    "discuss.channel": [{ id, channel_type: type, name: type === "chat" ? "" : "Fresh", last_interest_dt: "2026-10-25 12:00:00",
+      message_needaction_counter: 0, ...(o.pinned === undefined ? {} : { is_pinned: o.pinned }) }],
+    "discuss.channel.member": [SELF, ...others].map((partner, i) => ({
+      id: id * 10 + i, thread: { id, model: "discuss.channel" }, persona: { id: partner, type: "partner" },
+      create_date: "2026-10-25 12:00:00", ...(partner === SELF ? { message_unread_counter: 0 } : {}),
+    })),
+    "res.partner": others.map((partner) => ({ id: partner, name: `P${partner}`, im_status: "offline" })),
+  });
+
+  it("unpin hides a DM, a new message shows it again", async () => {
+    fakeOdoo();
+    await chat.load(await source());
+    const changes: any[] = [];
+    chat.onChange = (c, ch) => changes.push([c, ch]);
+    await chat.applyBus(config, [bus(1001, "discuss.channel/unpin", { id: CHAT })]);
+    expect(changes).toContainEqual([config, CHAT]);
+    expect((await chat.conversations()).map((c) => c.channelId)).not.toContain(CHAT);
+    // A replay older than the load leaves the pin the load read
+    await chat.repo.patchChannel(config, GROUP, { isPinned: true });
+    await chat.applyBus(config, [bus(999, "discuss.channel/unpin", { id: GROUP })]);
+    expect((await chat.repo.channel(config, GROUP))!.isPinned).toBe(true);
+    // A post pins the chat for every member: Odoo sends {id, is_pinned:true} before the message
+    await chat.applyBus(config, [
+      bus(1002, "mail.record/insert", { "discuss.channel": [{ id: CHAT, is_pinned: true }] }),
+      bus(1003, "discuss.channel/new_message", { id: CHAT, data: { "mail.message": [msg(81, CHAT)] } }),
+    ]);
+    expect((await chat.conversations()).map((c) => c.channelId)).toContain(CHAT);
+    // The message alone pins it too
+    await chat.applyBus(config, [bus(1004, "discuss.channel/unpin", { id: CHAT })]);
+    await chat.applyBus(config, [bus(1005, "discuss.channel/new_message", { id: CHAT, data: { "mail.message": [msg(82, CHAT)] } })]);
+    expect((await chat.conversations()).map((c) => c.channelId)).toContain(CHAT);
+    // The other person's brand-new empty DM arrives unpinned: not listed until its first message
+    await chat.applyBus(config, [bus(1006, "mail.record/insert", newConversation(20, "chat", [7], { pinned: false }))]);
+    expect(await chat.repo.channel(config, 20)).toMatchObject({ isMember: true, isPinned: false });
+    expect((await chat.conversations()).map((c) => c.channelId)).not.toContain(20);
+    // A group or a channel is never hidden by the pin flag
+    await chat.repo.patchChannel(config, GROUP, { isPinned: false });
+    expect((await chat.conversations()).map((c) => c.channelId)).toContain(GROUP);
+  });
+
+  it("a channel that gains self membership resubscribes once", async () => {
+    fakeOdoo();
+    const { subscribes, deliver } = await openBus();
+    // Neither a counter nor a known member channel changes the subscription
+    await deliver([bus(1001, "mail.record/insert", selfMember(5, 1001))]);
+    expect(subscribes()).toHaveLength(1);
+    // A non-member channel seen is no membership either
+    await deliver([bus(1002, "mail.record/insert", { "discuss.channel": [{ id: 15, channel_type: "channel", name: "Public" }] })]);
+    expect(subscribes()).toHaveLength(1);
+    // The other person's new group and new DM in one batch: one subscribe, carrying their presence
+    await deliver([
+      bus(1003, "mail.record/insert", newConversation(21, "group", [BOB, 7])),
+      bus(1004, "mail.record/insert", newConversation(22, "chat", [8], { pinned: false })),
+    ]);
+    expect(subscribes()).toHaveLength(2);
+    expect(subscribes()[1]).toEqual(expect.arrayContaining(["odoo-presence-res.partner_7", "odoo-presence-res.partner_8"]));
+    // The channel seen before becomes a member one
+    await deliver([bus(1005, "mail.record/insert", {
+      "discuss.channel": [{ id: 15, selfMember: { id: 150, thread: { id: 15, model: "discuss.channel" }, persona: { id: SELF, type: "partner" } } }],
+    })]);
+    expect(subscribes()).toHaveLength(3);
+    chat.stopRealtime();
+  });
+
+  it("an answer applied outside the bus resubscribes through noteMembershipChange", async () => {
+    fakeOdoo();
+    const { subscribes } = await openBus();
+    const before = await chat.memberChannelIds(config);
+    expect(chat.noteMembershipChange(config, before, new Set(before))).toBe(false);
+    await chat.repo.applyDelta(config, parseStore(newConversation(23, "group", [BOB]), config, SELF));
+    expect(chat.noteMembershipChange(config, before, await chat.memberChannelIds(config))).toBe(true);
+    await vi.waitFor(() => expect(subscribes()).toHaveLength(2));
+    chat.stopRealtime();
+  });
+
+  it("leave resubscribes", async () => {
+    fakeOdoo();
+    const { subscribes, deliver } = await openBus();
+    await deliver([bus(1001, "discuss.channel/leave", { "discuss.channel": [{ id: QUIET, is_pinned: false, isLocallyPinned: false }] })]);
+    expect(subscribes()).toHaveLength(2);
+    // A joined delivery resubscribes once, after the reload it runs
+    await deliver([bus(1002, "discuss.channel/joined", { channel: { id: 16, model: "discuss.channel" } })]);
+    expect(subscribes()).toHaveLength(3);
+    chat.stopRealtime();
+  });
+
+  it("presence channels include group members, never self nor a partner without a user", async () => {
+    const odoo = fakeOdoo();
+    odoo.state.data["discuss.channel.member"].push({ id: 190, thread: { id: GROUP, model: "discuss.channel" }, persona: { id: 5, type: "partner" } });
+    odoo.state.data["res.partner"].push({ id: 5, name: "Carol", im_status: "away" }, { id: 6, name: "Contact", im_status: "im_partner" });
+    const { subscribes } = await openBus();
+    const first = subscribes()[0];
+    expect(first).toEqual(expect.arrayContaining(["odoo-presence-res.partner_4", "odoo-presence-res.partner_5"]));
+    expect(first).not.toContain(`odoo-presence-res.partner_${SELF}`);
+    expect(first).not.toContain("odoo-presence-res.partner_6");
+    expect(new Set(first).size).toBe(first.length);
+    chat.stopRealtime();
+  });
+
+  it("presence keeps the PRESENCE_CAP partners of the most recent conversations", async () => {
+    fakeOdoo();
+    await chat.load(await source());
+    // A partner of no conversation (an author, a search hit) ranks after every member, whatever its id
+    const LONE = 90000;
+    await chat.repo.applyDelta(config, parseStore({ "res.partner": [{ id: LONE, name: "Lone", im_status: "offline" }] }, config, SELF));
+    expect(await chat.presenceChannels(config)).toEqual([`odoo-presence-res.partner_${BOB}`, `odoo-presence-res.partner_${LONE}`]);
+    // One group per partner, all more recent than BOB's, the later the more recent; the newest holds two partners at one interest
+    const n = PRESENCE_CAP + 5;
+    for (let i = 0; i < n; i++) {
+      const id = 1000 + i;
+      const others = i === n - 1 ? [20001, 20002] : [10000 + i];
+      const dt = `2026-11-${String(1 + Math.floor(i / 10)).padStart(2, "0")} ${String(i % 10).padStart(2, "0")}:00:00`;
+      await chat.repo.applyDelta(config, parseStore(newConversation(id, "group", others), config, SELF));
+      await chat.repo.patchChannel(config, id, { lastInterestDt: dt });
+    }
+    const channels = await chat.presenceChannels(config);
+    expect(channels).toHaveLength(PRESENCE_CAP);
+    // The same interest: the higher partner id first
+    expect(channels.slice(0, 2)).toEqual(["odoo-presence-res.partner_20002", "odoo-presence-res.partner_20001"]);
+    // Out first: LONE, then BOB (older conversations), then the partners of the oldest groups
+    expect(channels).not.toContain(`odoo-presence-res.partner_${LONE}`);
+    expect(channels).not.toContain(`odoo-presence-res.partner_${BOB}`);
+    const singles = n - 1;
+    const firstKept = singles - (PRESENCE_CAP - 2);
+    expect(channels).not.toContain(`odoo-presence-res.partner_${10000 + firstKept - 1}`);
+    expect(channels.at(-1)).toBe(`odoo-presence-res.partner_${10000 + firstKept}`);
+  });
+
+  it("global mute from settings mutes every conversation and clears", async () => {
+    fakeOdoo();
+    await chat.load(await source());
+    expect(await chat.unreadTotal()).toBe(7);
+    const changes: any[] = [];
+    chat.onChange = (c, ch) => changes.push([c, ch]);
+    await chat.applyBus(config, [bus(1001, "res.users.settings", { id: 1, mute_until_dt: "9999-12-31 23:59:59" })]);
+    expect(changes).toEqual([[config, null]]);
+    const muted = await chat.repo.sourceState(config);
+    expect(muted.globalMuteUntil).toBe("9999-12-31 23:59:59");
+    expect(muted.globalMuteAt).not.toBeNull();
+    // Only the inbox remainder is left
+    expect(await chat.unreadTotal()).toBe(1);
+    // Settings without the mute key leave it as it is
+    await chat.applyBus(config, [bus(1002, "res.users.settings", { id: 1, channel_notifications: "mentions" })]);
+    expect((await chat.repo.sourceState(config)).globalMuteUntil).toBe("9999-12-31 23:59:59");
+    // A replay older than the load changes nothing
+    await chat.applyBus(config, [bus(998, "res.users.settings", { id: 1, mute_until_dt: false })]);
+    expect((await chat.repo.sourceState(config)).globalMuteUntil).toBe("9999-12-31 23:59:59");
+    await chat.applyBus(config, [bus(1003, "res.users.settings", { id: 1, mute_until_dt: false })]);
+    expect((await chat.repo.sourceState(config)).globalMuteUntil).toBeNull();
+    expect(await chat.unreadTotal()).toBe(7);
+  });
+
+  it("new_message on a non-member cached channel reloads nothing", async () => {
+    const odoo = fakeOdoo();
+    await chat.load(await source());
+    await chat.applyBus(config, [bus(1001, "mail.record/insert", { "discuss.channel": [{ id: 15, channel_type: "channel", name: "Public" }] })]);
+    const loads = odoo.on("/mail/data").length;
+    const changes: any[] = [];
+    chat.onChange = (c, ch) => changes.push([c, ch]);
+    for (let i = 0; i < 5; i++) {
+      await chat.applyBus(config, [bus(1002 + i, "discuss.channel/new_message", { id: 15, data: { "mail.message": [msg(900 + i, 15)] } })]);
+    }
+    expect(odoo.on("/mail/data")).toHaveLength(loads);
+    expect(await chat.repo.messages(config, 15)).toEqual([]);
+    expect(await chat.repo.channel(config, 15)).toMatchObject({ unreadCounter: 0, lastMessageId: null });
+    expect(changes).toEqual([]);
+  });
+
+  it("unknown channels reload at most once per window", async () => {
+    const odoo = fakeOdoo();
+    await chat.load(await source());
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const loads = () => odoo.on("/mail/data").length;
+    const before = loads();
+    const unknown = (busId: number, channelId: number) =>
+      bus(busId, "discuss.channel/new_message", { id: channelId, data: { "mail.message": [msg(busId, channelId)] } });
+    await chat.applyBus(config, [unknown(1001, 30), unknown(1002, 31)]);
+    await chat.applyBus(config, [unknown(1003, 32)]);
+    expect(loads()).toBe(before + 1);
+    // What the window held back is loaded once at its end
+    clock = new Date(clock.getTime() + RELOAD_WINDOW_MS);
+    await vi.advanceTimersByTimeAsync(RELOAD_WINDOW_MS);
+    await vi.waitFor(() => expect(loads()).toBe(before + 2));
+    await vi.advanceTimersByTimeAsync(RELOAD_WINDOW_MS);
+    expect(loads()).toBe(before + 2);
+    // Past the window, an unknown channel reloads at once
+    clock = new Date(clock.getTime() + RELOAD_WINDOW_MS);
+    await chat.applyBus(config, [unknown(1004, 33)]);
+    expect(loads()).toBe(before + 3);
+  });
+
+  it("a hidden DM keeps its history across a load and shows again on a fresh message only", async () => {
+    const odoo = fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    await chat.loadOlder(src, CHAT);
+    const cached = (await chat.repo.messages(config, CHAT)).length;
+    expect(cached).toBeGreaterThan(1);
+    await chat.applyBus(config, [bus(1001, "discuss.channel/unpin", { id: CHAT })]);
+    // /mail/data leaves a hidden chat out
+    const data = odoo.state.data;
+    data["discuss.channel"] = data["discuss.channel"].filter((c: any) => c.id !== CHAT);
+    data["discuss.channel.member"] = data["discuss.channel.member"].filter((m: any) => m.thread.id !== CHAT);
+    data["mail.message"] = data["mail.message"].filter((m: any) => m.thread.id !== CHAT);
+    const before = await chat.memberChannelIds(config);
+    const resubscribe = vi.spyOn(chat, "resubscribe");
+    await chat.load(src);
+    expect(resubscribe).not.toHaveBeenCalled();
+    expect(await chat.memberChannelIds(config)).toEqual(before);
+    expect(await chat.repo.channel(config, CHAT)).toMatchObject({ isMember: true, isPinned: false });
+    expect(await chat.repo.messages(config, CHAT)).toHaveLength(cached);
+    expect(await chat.repo.members(config, CHAT)).toHaveLength(2);
+    expect((await chat.conversations()).map((c) => c.channelId)).not.toContain(CHAT);
+    // A replay at or below the load's bus id shows nothing again
+    await chat.applyBus(config, [
+      bus(999, "mail.record/insert", { "discuss.channel": [{ id: CHAT, is_pinned: true }] }),
+      bus(1000, "discuss.channel/new_message", { id: CHAT, data: { "mail.message": [msg(81, CHAT)] } }),
+    ]);
+    expect((await chat.conversations()).map((c) => c.channelId)).not.toContain(CHAT);
+    // A fresh message is a post: the chat shows again, with no reload
+    const loads = odoo.on("/mail/data").length;
+    await chat.applyBus(config, [bus(1002, "discuss.channel/new_message", { id: CHAT, data: { "mail.message": [msg(82, CHAT)] } })]);
+    expect((await chat.conversations()).map((c) => c.channelId)).toContain(CHAT);
+    expect(odoo.on("/mail/data")).toHaveLength(loads);
+  });
+
+  it("a mute changed while a load reads /mail/data is in what the load writes", async () => {
+    const odoo = fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    expect((await chat.repo.sourceState(config)).globalMuteUntil).toBeNull();
+    let release!: () => void;
+    odoo.state.hold = new Promise<void>((r) => (release = r));
+    const loading = chat.load(src);
+    await vi.waitFor(() => expect(odoo.on("/mail/data")).toHaveLength(2));
+    // Muted on the server now: its bus event falls at or below the inbox bus id this load sets
+    odoo.state.sessionMute = "9999-12-31 23:59:59";
+    release();
+    await loading;
+    expect((await chat.repo.sourceState(config)).globalMuteUntil).toBe("9999-12-31 23:59:59");
+  });
+
+  it("stopping realtime cancels a reload the window still owes", async () => {
+    const odoo = fakeOdoo();
+    await chat.load(await source());
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const unknown = (busId: number, channelId: number) =>
+      bus(busId, "discuss.channel/new_message", { id: channelId, data: { "mail.message": [msg(busId, channelId)] } });
+    const before = odoo.on("/mail/data").length;
+    await chat.applyBus(config, [unknown(1001, 30), unknown(1002, 31)]);
+    expect(odoo.on("/mail/data")).toHaveLength(before + 1);
+    chat.stopSourceRealtime(config);
+    await vi.advanceTimersByTimeAsync(2 * RELOAD_WINDOW_MS);
+    expect(odoo.on("/mail/data")).toHaveLength(before + 1);
+    clock = new Date(clock.getTime() + RELOAD_WINDOW_MS);
+    await chat.applyBus(config, [unknown(1003, 32)]);
+    clock = new Date(clock.getTime() + 1);
+    await chat.applyBus(config, [unknown(1004, 33)]);
+    chat.stopRealtime();
+    await vi.advanceTimersByTimeAsync(2 * RELOAD_WINDOW_MS);
+    expect(odoo.on("/mail/data")).toHaveLength(before + 2);
+  });
+
+  it("load keeps a channel being created offline", async () => {
+    fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    await chat.repo.applyDelta(config, {
+      ...parseStore({ "discuss.channel": [{ id: -1, channel_type: "group", name: "Offline" }] }, config, SELF),
+    });
+    await chat.repo.patchChannel(config, -1, { isMember: true, createOpId: "op-create-1" });
+    await chat.repo.applyDelta(config, parseStore({ "discuss.channel": [{ id: -2, channel_type: "group", name: "Settled" }] }, config, SELF));
+    await chat.load(src);
+    expect(await chat.repo.channel(config, -1)).toMatchObject({ name: "Offline", createOpId: "op-create-1" });
+    expect(await chat.repo.channel(config, -2)).toBeNull();
   });
 });
