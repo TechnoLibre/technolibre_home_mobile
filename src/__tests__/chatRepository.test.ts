@@ -114,6 +114,24 @@ describe("ChatRepository", () => {
     expect(await repo.messages(A, 8)).toHaveLength(1);
   });
 
+  it("a deleted channel keeps its unsent messages as failed, detached from the outbox", async () => {
+    await repo.applyDelta(A, delta({
+      channels: [{ channelId: 7, name: "Team" }],
+      messages: [{ messageId: 1, channelId: 7, body: "x" }],
+    }));
+    await repo.putPending(pending(A, "u1"));
+    await repo.applyDelta(A, delta({ deletedChannelIds: [7] }));
+    expect(await repo.channel(A, 7)).toBeNull();
+    expect((await repo.messages(A, 7)).map((m) => [m.messageId, m.status, m.outboxOpId, m.body]))
+      .toEqual([[null, "failed", null, "hello"]]);
+  });
+
+  it("a bus partial of an uncached message without its channel writes nothing", async () => {
+    await repo.applyDelta(A, delta({ messages: [{ messageId: 9, body: "edited" }] }));
+    expect(await repo.message(A, 9)).toBeNull();
+    expect(await repo.messages(A, 0)).toEqual([]);
+  });
+
   it("a new message defaults to sent, a partial keeps other keys", async () => {
     await repo.applyDelta(A, delta({ messages: [{ messageId: 4, channelId: 7, body: "hi", date: "2026-10-25 09:00:00" }] }));
     await repo.applyDelta(A, delta({ messages: [{ messageId: 4, body: "hi!" }] }));
@@ -151,8 +169,11 @@ describe("ChatRepository", () => {
 
   it("a bare bus record never blanks the queued text on settle", async () => {
     await repo.putPending(pending(A, "u1"));
+    // Without its channel the record of an uncached message is left out
     await repo.applyDelta(A, delta({ messages: [{ messageId: 42, writeDate: "w" }] }));
     await repo.settlePending(A, "u1", 42);
+    // Once cached, a bare record overlays only what it carries
+    await repo.applyDelta(A, delta({ messages: [{ messageId: 42, writeDate: "w" }] }));
     const rows = await repo.messages(A, 7);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
@@ -206,6 +227,28 @@ describe("ChatRepository", () => {
     expect((await repo.members(A, 7))[0]).toMatchObject({ memberId: 1, partnerId: 3, isTyping: true });
   });
 
+  it("a channel counter older than its stored bus id is not taken", async () => {
+    await repo.applyDelta(A, delta({ channels: [{ channelId: 7, channelType: "group", unreadCounter: 1, unreadCounterBusId: 2328, needactionCounter: 1, needactionCounterBusId: 2328 }] }));
+    expect(await repo.channel(A, 7)).toMatchObject({ unreadCounter: 1, unreadCounterBusId: 2328, needactionCounter: 1, needactionCounterBusId: 2328 });
+    // Older from the bus: dropped with its id
+    await repo.applyDelta(A, delta({ channels: [{ channelId: 7, unreadCounter: 0, unreadCounterBusId: 2316, needactionCounter: 0, needactionCounterBusId: 2316 }] }), { fromBus: true });
+    expect(await repo.channel(A, 7)).toMatchObject({ unreadCounter: 1, unreadCounterBusId: 2328, needactionCounter: 1, needactionCounterBusId: 2328 });
+    // Without a bus id: ignored from the bus, taken from an authoritative read
+    await repo.applyDelta(A, delta({ channels: [{ channelId: 7, unreadCounter: 9 }] }), { fromBus: true });
+    expect((await repo.channel(A, 7))!.unreadCounter).toBe(1);
+    await repo.applyDelta(A, delta({ channels: [{ channelId: 7, unreadCounter: 4 }] }));
+    expect(await repo.channel(A, 7)).toMatchObject({ unreadCounter: 4, unreadCounterBusId: 2328 });
+    // Same or newer id: taken, the mark follows; an id alone moves nothing
+    await repo.applyDelta(A, delta({ channels: [{ channelId: 7, unreadCounter: 2, unreadCounterBusId: 2330 }] }), { fromBus: true });
+    await repo.applyDelta(A, delta({ channels: [{ channelId: 7, needactionCounterBusId: 2400 }] }), { fromBus: true });
+    expect(await repo.channel(A, 7)).toMatchObject({ unreadCounter: 2, unreadCounterBusId: 2330, needactionCounterBusId: 2328 });
+    await db.renameSyncConfigId(A, B);
+    expect(await repo.channel(B, 7)).toMatchObject({ unreadCounterBusId: 2330, needactionCounterBusId: 2328 });
+    // An authoritative read is taken even below the marks, which follow it down
+    await repo.applyDelta(B, delta({ channels: [{ channelId: 7, unreadCounter: 3, unreadCounterBusId: 0, needactionCounter: 3, needactionCounterBusId: 0 }] }));
+    expect(await repo.channel(B, 7)).toMatchObject({ unreadCounter: 3, unreadCounterBusId: 0, needactionCounter: 3, needactionCounterBusId: 0 });
+  });
+
   it("renameSyncConfigId keeps a pending message and its channel", async () => {
     await repo.applyDelta(A, delta({ channels: [{ channelId: 7, name: "Team" }], partners: [{ configId: A, partnerId: 3, name: "Zoe", imStatus: null }] }));
     await repo.putPending(pending(A, "u1", { outboxOpId: "op-u1" }));
@@ -243,5 +286,21 @@ describe("ChatRepository", () => {
     expect(await repo.channels(B)).toHaveLength(1);
     expect(await repo.messages(B, 7)).toHaveLength(2);
     expect((await repo.sourceState(B)).lastBusId).toBe(2);
+  });
+
+  it("lastMessages looks up by id and pendingMessages groups queued rows by channel", async () => {
+    await repo.applyDelta(A, delta({
+      messages: [1, 2].map((id) => ({ messageId: id, channelId: 7, body: "m" + id })),
+    }));
+    await repo.putPending(pending(A, "u1"));
+    await repo.putPending(pending(A, "u2", { channelId: 8 }));
+    await repo.putPending(pending(B, "u3"));
+    const chans = [{ channelId: 7, lastMessageId: 2 }, { channelId: 8, lastMessageId: null }] as any[];
+    const lasts = await repo.lastMessages(A, chans);
+    expect(lasts.get(7)?.body).toBe("m2");
+    expect(lasts.has(8)).toBe(false);
+    const pend = await repo.pendingMessages(A);
+    expect([...pend.keys()].sort()).toEqual([7, 8]);
+    expect(pend.get(7)).toHaveLength(1);
   });
 });

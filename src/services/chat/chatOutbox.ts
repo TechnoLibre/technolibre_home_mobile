@@ -1,6 +1,7 @@
 import type { ChatMessage } from "../../models/chat";
 import type { DatabaseService, OutboxOp } from "../databaseService";
-import { OdooRpcError, type OdooRpcClient, type SyncCredentials } from "../odoo/odooRpcClient";
+import { networkService } from "../networkService";
+import { OdooRpcError, RequestNotSentError, type OdooRpcClient, type SyncCredentials } from "../odoo/odooRpcClient";
 import {
   OutboxBlockedError,
   OutboxRetryLaterError,
@@ -47,9 +48,21 @@ const odooDate = (d: Date): string => d.toISOString().slice(0, 19).replace("T", 
  * CREATE_QUIET_WINDOW_MS (the first request may still be running, its row
  * not yet visible to a search), then searches the channel for the comment
  * among the user's own messages and adopts the message it finds instead of
- * posting again.
+ * posting again. A send that provably never reached the server (offline
+ * before it, or a connection that failed: RequestNotSentError) gives the
+ * stamp back, so its retry waits for no window; a timeout or a lost answer
+ * keeps it.
  */
 export class ChatOutbox {
+  /** Whether a server may answer now; ChatService points it at its own. */
+  isOnline: () => Promise<boolean> = () => networkService.isOnline();
+  /**
+   * Runs a write of server counters in the account's queue of such writers;
+   * ChatService points it at its own (see the class there), so a load
+   * reading before a post answered never writes its older counters after it.
+   */
+  serial: <T>(configId: string, task: () => Promise<T>) => Promise<T> = (_configId, task) => task();
+
   constructor(
     private db: DatabaseService,
     private rpc: OdooRpcClient,
@@ -152,6 +165,26 @@ export class ChatOutbox {
     return this.outbox.drain(creds, configId, { force: opts.force, onlyNoteIds: new Set([CHAT_NOTE]) });
   }
 
+  /** Posts of the account still in the outbox, failed and blocked ones included. */
+  async pendingPostCount(configId: string): Promise<number> {
+    return (await this.db.getOutboxOpsForConfig(configId)).filter((o) => o.kind === CHAT_POST).length;
+  }
+
+  /** Removes the chat rows of the given channels from the outbox, posts and reads alike. */
+  async dropChannels(configId: string, channelIds: number[]): Promise<void> {
+    const gone = new Set(channelIds);
+    for (const op of await this.db.getOutboxOpsForConfig(configId)) {
+      if (op.noteId === CHAT_NOTE && gone.has(op.params.channelId)) await this.outbox.cancel(op.id);
+    }
+  }
+
+  /** Removes every chat row of the account from the outbox, posts and reads alike. */
+  async dropAll(configId: string): Promise<void> {
+    for (const op of await this.db.getOutboxOpsForConfig(configId)) {
+      if (op.noteId === CHAT_NOTE) await this.outbox.cancel(op.id);
+    }
+  }
+
   private runPost(creds: SyncCredentials, op: OutboxOp): Promise<void> {
     return this.outbox.attempt(op.id, (running) => this.sendPost(creds, running));
   }
@@ -179,6 +212,7 @@ export class ChatOutbox {
     let messageId: number | null = null;
     let result: any = null;
     try {
+      if (!(await this.isOnline())) throw new RequestNotSentError("Offline: the post waits for the network.");
       if (op.attempts > 1) messageId = await this.findSent(creds, op);
       if (messageId === null) {
         await this.outbox.setParams(op.id, { createSentAt: this.now().toISOString() });
@@ -203,6 +237,11 @@ export class ChatOutbox {
         messageId = id;
       }
     } catch (e: unknown) {
+      if (e instanceof RequestNotSentError) {
+        // Nothing of this attempt reached the server: the stamp goes back to the earlier one, whose window is over
+        await this.outbox.setParams(op.id, { createSentAt: sentAt ?? null });
+        throw e;
+      }
       if (!isRefused(e)) throw e;
       // Refused for good: the quiet window must not hold a later manual retry
       await this.outbox.setParams(op.id, { createSentAt: null });
@@ -249,10 +288,17 @@ export class ChatOutbox {
   /**
    * Gives the pending message its server id, applies the Store the post
    * answered, and marks the channel read for its author as Odoo does on a
-   * post, unless a newer message is already known.
+   * post, unless a newer message is already known. Runs in the account's
+   * queue of counter writers (serial). An op no longer stored (its account
+   * was erased while the post was on the wire) writes nothing.
    */
-  private async settle(op: OutboxOp, messageId: number, result: any): Promise<void> {
+  private settle(op: OutboxOp, messageId: number, result: any): Promise<void> {
+    return this.serial(op.configId, () => this.settleNow(op, messageId, result));
+  }
+
+  private async settleNow(op: OutboxOp, messageId: number, result: any): Promise<void> {
     const { configId } = op;
+    if (!(await this.db.getOutboxOp(op.id))) return;
     if (result) {
       const self = (await this.repo.sourceState(configId)).selfPartnerId;
       await this.repo.applyDelta(configId, parseStore(result, configId, self));

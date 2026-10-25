@@ -12,8 +12,32 @@ export interface GetMatchesResult extends GetAppListResult {
   matches: Array<Application>;
 }
 
+/**
+ * What changed in the application list: the kind; the sync config id the
+ * application has after the change (the one it had, for a delete; null
+ * without a database); for an edit that renamed it, the id before;
+ * and whether the change touches the connection a chat bus runs on (the
+ * address, user, password, database or Odoo version, or an application
+ * added or deleted), which autoSync, the poll interval and the ntfy fields
+ * do not.
+ */
+export interface ApplicationsChange {
+  kind: "add" | "edit" | "delete";
+  configId: string | null;
+  previousConfigId?: string;
+  realtimeRelevant: boolean;
+}
+
+const configIdOf = (app: Application): string | null =>
+  app.database ? syncConfigIdFor(app.url, app.username, app.database) : null;
+
 export class AppService {
   private _db: DatabaseService;
+  /**
+   * Awaited after each add, edit and delete that reached the database. A
+   * listener that fails is logged and does not fail the change.
+   */
+  onChanged: ((change: ApplicationsChange) => Promise<void> | void) | null = null;
 
   constructor(db: DatabaseService) {
     this._db = db;
@@ -46,7 +70,22 @@ export class AppService {
     }
 
     await this._db.addApplication(app);
+    const configId = configIdOf(app);
+    await this.notify({ kind: "add", configId, realtimeRelevant: configId !== null });
     return true;
+  }
+
+  private async notifyDelete(app: Application): Promise<void> {
+    const configId = configIdOf(app);
+    await this.notify({ kind: "delete", configId, realtimeRelevant: configId !== null });
+  }
+
+  private async notify(change: ApplicationsChange): Promise<void> {
+    try {
+      await this.onChanged?.(change);
+    } catch (e) {
+      console.warn("[appService] change listener failed:", e);
+    }
   }
 
   /**
@@ -60,6 +99,7 @@ export class AppService {
     const apps = await this.getApps();
     for (const app of apps) {
       await this._db.deleteApplication(app.url, app.username);
+      await this.notifyDelete(app);
     }
     return true;
   }
@@ -86,6 +126,7 @@ export class AppService {
     await this._db.deleteApplication(matchingApp.url, matchingApp.username);
     // Its per-server entries no longer count in the notes' global status
     await this._db.refreshAllNoteSyncStatuses();
+    await this.notifyDelete(matchingApp);
     return true;
   }
 
@@ -137,6 +178,17 @@ export class AppService {
       );
     }
     await this._db.refreshAllNoteSyncStatuses();
+    const before = configIdOf(appToEdit);
+    const after = configIdOf(newApp);
+    const connectionChanged = !sameServerUrl(appToEdit.url, newApp.url) || appToEdit.username !== newApp.username
+      || appToEdit.password !== newApp.password || appToEdit.database !== newApp.database
+      || appToEdit.odooVersion !== newApp.odooVersion;
+    await this.notify({
+      kind: "edit",
+      configId: after,
+      ...(before !== null && before !== after ? { previousConfigId: before } : {}),
+      realtimeRelevant: (before !== null || after !== null) && connectionChanged,
+    });
     return true;
   }
 

@@ -60,30 +60,54 @@ const maxDt = (a: string | null, b: string | null | undefined): string | null =>
  * shared OdooRpcClient; nothing here starts a timer or a listener at
  * construction, so the service builds in node as in the app.
  *
- * Counters come from the server: /mail/data at load, then the bus. A bus
- * notification moves a counter only when its bus id is above the account's
- * stored counterBusId, which load raises to the bus id /mail/data reports
- * (Store.inbox.counter_bus_id) and each notification applied raises to its
- * own; stored, it holds across restarts, so a notification replayed after a
- * load or a restart is never counted twice. Records (messages, members,
+ * Counters come from the server: /mail/data at load, then the bus. The
+ * inbox counter moves on a bus notification only when its bus id is above
+ * the account's stored counterBusId, which load sets to the bus id
+ * /mail/data reports (Store.inbox.counter_bus_id), lower or not, and each
+ * notification applied raises to its own; stored, it holds across
+ * restarts. A channel's unread and mention counters carry their own bus id
+ * marks, as Odoo's records do: a load sets them, a bus value older than the
+ * mark is not taken, a local change is made only by a notification above
+ * it. So a notification replayed after a load or a restart is never counted
+ * twice and never rolls a counter back. Records (messages, members,
  * partners) are upserts and are always applied.
+ *
+ * The writers of server counters of one account (load, a history page, a
+ * bus delivery) run one at a time, each from its server read to its last
+ * write, in call order: a load writes its read as authoritative, so a bus
+ * notification applied between that read and that write would be
+ * overwritten by the older read and never replayed.
  */
 export class ChatService {
   readonly repo: ChatRepository;
   readonly queue: ChatOutbox;
   /** Called after the cache changed: the account, and the channel when one alone changed. */
   onChange: ((configId: string, channelId: number | null) => void) | null = null;
-  /** The conversation the user has open; its new messages do not count as unread. */
-  viewing: { configId: string; channelId: number } | null = null;
   /** Whether a server may answer now; replaceable in tests. */
   isOnline: () => Promise<boolean> = () => networkService.isOnline();
 
   /** The running bus of each account, and the counter that voids a start overtaken by a stop. */
   private buses = new Map<string, ChatBus>();
   private realtimeRun = 0;
+  /** Per account, the counter that voids a bus start overtaken by a stop of that account alone. */
+  private sourceRuns = new Map<string, number>();
+  /** The transport factory of the last startRealtime, reused to start one account's bus alone. */
+  private transportFor: ((configId: string) => BusTransport) | null = null;
+  /** Per account, the counter forgetSource moves: a load or page that began before it discards its answer. */
+  private generations = new Map<string, number>();
+
+  /** Per account, the end of the queue of serial() tasks; settled tasks leave it. */
+  private chains = new Map<string, Promise<void>>();
 
   /** Per "configId#channelId", when "typing" was last sent and the pending stop. */
   private typingState = new Map<string, { sentAt: number | null; stop: ReturnType<typeof setTimeout> | null }>();
+
+  /**
+   * "auto" posts through the server module when it is installed; "ignore"
+   * always takes the marker path, as against a server without the module.
+   * Public so a test kit can switch it on the service SyncService builds.
+   */
+  moduleMode: "auto" | "ignore";
 
   constructor(
     private db: DatabaseService,
@@ -91,13 +115,33 @@ export class ChatService {
     outbox: OutboxService,
     private capabilities: CapabilityService,
     private now: () => Date = () => new Date(),
+    opts: { moduleMode?: "auto" | "ignore" } = {},
   ) {
+    this.moduleMode = opts.moduleMode ?? "auto";
     this.repo = new ChatRepository(db);
     this.queue = new ChatOutbox(db, rpc, outbox, this.repo, now);
+    this.queue.isOnline = () => this.isOnline();
+    this.queue.serial = (configId, task) => this.serial(configId, task);
   }
 
   private changed(configId: string, channelId: number | null): void {
     this.onChange?.(configId, channelId);
+  }
+
+  /**
+   * Runs `task` once every task queued before it for the account has
+   * settled, and returns its result. A task that fails rejects its own
+   * caller only; the next ones still run. A task must not await serial()
+   * for its own account: it would wait on itself.
+   */
+  private serial<T>(configId: string, task: () => Promise<T>): Promise<T> {
+    const run = (this.chains.get(configId) ?? Promise.resolve()).then(task);
+    const tail = run.then(() => undefined, () => undefined);
+    this.chains.set(configId, tail);
+    void tail.then(() => {
+      if (this.chains.get(configId) === tail) this.chains.delete(configId);
+    });
+    return run;
   }
 
   private async raiseBusId(configId: string, busId: number): Promise<void> {
@@ -154,11 +198,19 @@ export class ChatService {
    * miss messages in between: its history restarts (oldestLoadedId null,
    * not complete), so the next pages come down from the last message again
    * and upsert the rows already cached. A failed module probe keeps the
-   * state stored before; any other failure propagates.
+   * state stored before; any other failure propagates. Queued behind the
+   * account's other server writers (see the class).
    */
-  async load(src: ChatSource): Promise<void> {
+  load(src: ChatSource): Promise<void> {
+    return this.serial(src.configId, () => this.loadNow(src));
+  }
+
+  /** load() without the queue, for a task already running in it. */
+  private async loadNow(src: ChatSource): Promise<void> {
     const { configId, creds } = src;
+    const erased = this.erasedSince(configId);
     const info = await this.rpc.sessionInfo(creds);
+    if (erased()) return;
     const self = info.partnerId || null;
     await this.repo.setSourceState({
       configId,
@@ -168,6 +220,7 @@ export class ChatService {
     });
     const result = await this.rpc.callWithAuth(creds, (sessionId) =>
       this.rpc.jsonRoute(creds.odooUrl, sessionId, "/mail/data", { init_messaging: {}, channels_as_member: true }));
+    if (erased()) return;
     const delta = parseStore(result, configId, self);
     const lastOf = new Map(delta.channels.map((c) => [c.channelId, c.lastMessageId]));
     const gaps: number[] = [];
@@ -182,12 +235,21 @@ export class ChatService {
       const highest = Math.max(0, ...cached.map((m) => m.messageId ?? 0));
       if (last != null && highest > 0 && highest < last) gaps.push(c.channelId);
     }
+    const busId = Number(result?.Store?.inbox?.counter_bus_id);
+    if (Number.isFinite(busId)) {
+      // A counter read without its own bus id is as of the read: it sets the mark a replay must beat
+      for (const c of delta.channels) {
+        if (c.unreadCounter !== undefined && c.unreadCounterBusId === undefined) c.unreadCounterBusId = busId;
+        if (c.needactionCounter !== undefined && c.needactionCounterBusId === undefined) c.needactionCounterBusId = busId;
+      }
+    }
+    if (erased()) return;
     await this.repo.applyDelta(configId, delta);
     for (const channelId of gaps) {
       await this.repo.patchChannel(configId, channelId, { oldestLoadedId: null, historyComplete: false });
     }
-    const busId = Number(result?.Store?.inbox?.counter_bus_id);
-    if (Number.isFinite(busId)) await this.raiseBusId(configId, busId);
+    // Set, not raised: the server's bus ids restart from 0 when its bus table is emptied
+    if (Number.isFinite(busId)) await this.repo.setSourceState({ configId, counterBusId: busId });
 
     let module: ChatModuleState | null = null;
     try {
@@ -195,12 +257,23 @@ export class ChatService {
     } catch {
       // The state stored before stands
     }
+    if (erased()) return;
     await this.repo.setSourceState({
       configId,
       ...(module ? { moduleState: module } : {}),
       loadedAt: this.now().toISOString(),
     });
     this.changed(configId, null);
+  }
+
+  /**
+   * A probe for the account's erasure: take it before an await on the
+   * server, call it after; true when forgetSource ran meanwhile, so the
+   * answer must not be written.
+   */
+  private erasedSince(configId: string): () => boolean {
+    const gen = this.generations.get(configId) ?? 0;
+    return () => (this.generations.get(configId) ?? 0) !== gen;
   }
 
   private async configIds(configIds?: string[]): Promise<string[]> {
@@ -233,8 +306,13 @@ export class ChatService {
     return total;
   }
 
-  async messages(configId: string, channelId: number): Promise<ChatMessage[]> {
-    return this.repo.messages(configId, channelId);
+  /** The cached messages of a channel; opts as ChatRepository.messages (beforeId, limit). */
+  async messages(
+    configId: string,
+    channelId: number,
+    opts: { beforeId?: number; limit?: number } = {},
+  ): Promise<ChatMessage[]> {
+    return this.repo.messages(configId, channelId, opts);
   }
 
   // ─── History ──────────────────────────────────────────────────────────────
@@ -267,10 +345,16 @@ export class ChatService {
    * mentions. `around` also returns up to `size` newer messages; only the
    * ones at or below it are this page. Fewer than `size` means the start of
    * the history is reached. Returns the messages of the page (fetched) and
-   * those of them not cached before (added).
+   * those of them not cached before (added). Queued behind the account's
+   * other server writers (see the class).
    */
-  private async page(src: ChatSource, channelId: number, size: number): Promise<{ fetched: number; added: number }> {
+  private page(src: ChatSource, channelId: number, size: number): Promise<{ fetched: number; added: number }> {
+    return this.serial(src.configId, () => this.pageNow(src, channelId, size));
+  }
+
+  private async pageNow(src: ChatSource, channelId: number, size: number): Promise<{ fetched: number; added: number }> {
     const { configId, creds } = src;
+    const erased = this.erasedSince(configId);
     const channel = await this.repo.channel(configId, channelId);
     if (!channel || channel.historyComplete) return { fetched: 0, added: 0 };
     const around = channel.oldestLoadedId !== null
@@ -286,6 +370,7 @@ export class ChatService {
         around,
         limit: 2 * size,
       }));
+    if (erased()) return { fetched: 0, added: 0 };
     const self = (await this.repo.sourceState(configId)).selfPartnerId;
     const delta = parseStore(result?.data, configId, self);
     delta.messages = delta.messages.filter((m) => m.messageId <= around && m.channelId === channelId);
@@ -310,7 +395,8 @@ export class ChatService {
    */
   async send(src: ChatSource, channelId: number, text: string): Promise<ChatMessage> {
     const { configId } = src;
-    const useModule = (await this.repo.sourceState(configId)).moduleState === "installed";
+    const useModule = this.moduleMode === "auto"
+      && (await this.repo.sourceState(configId)).moduleState === "installed";
     const message = await this.queue.queuePost(configId, channelId, text, useModule);
     this.changed(configId, channelId);
     if (await this.isOnline()) {
@@ -336,6 +422,11 @@ export class ChatService {
     const { configId } = src;
     const channel = await this.repo.channel(configId, channelId);
     if (!channel || channel.lastMessageId === null) return;
+    // Odoo marked the author read on a post: nothing is left to tell it
+    if (
+      channel.seenMessageId !== null && channel.seenMessageId >= channel.lastMessageId
+      && channel.unreadCounter === 0 && channel.needactionCounter === 0
+    ) return;
     await this.queue.queueRead(configId, channelId, channel.lastMessageId, channel.needactionCounter > 0);
     if (!(await this.isOnline())) return;
     try {
@@ -410,12 +501,42 @@ export class ChatService {
     this.typingState.clear();
   }
 
-  /** Flushes the chat outbox of every application; one that fails does not stop the others. */
-  async flushAll(): Promise<void> {
+  /**
+   * Erases one account's chat from the phone: its bus stops, its rows
+   * leave the outbox (posts not sent are lost), then its cache goes. It
+   * does not wait for a request in flight: moving the account's generation
+   * makes a load or a page answer that lands later discard itself, and a
+   * post settled later finds its op gone. A second erase queued behind the
+   * account's writers removes whatever a writer past its check still wrote,
+   * unless the account was erased again or configured again meanwhile.
+   */
+  async forgetSource(configId: string): Promise<void> {
+    this.stopSourceRealtime(configId);
+    this.generations.set(configId, (this.generations.get(configId) ?? 0) + 1);
+    await this.erase(configId);
+    const gen = this.generations.get(configId);
+    this.serial(configId, async () => {
+      // An account added again meanwhile owns its rows now: they stay
+      if (this.generations.get(configId) !== gen || (await this.sourceOf(configId))) return;
+      await this.erase(configId);
+    }).catch((e) => console.warn("chat: second erase failed", e));
+    this.changed(configId, null);
+  }
+
+  private async erase(configId: string): Promise<void> {
+    await this.queue.dropAll(configId);
+    await this.repo.dropSource(configId);
+  }
+
+  /**
+   * Flushes the chat outbox of every application; one that fails does not
+   * stop the others. force skips the retry delays (not a quiet window).
+   */
+  async flushAll(opts: { force?: boolean } = {}): Promise<void> {
     for (const app of await this.db.getAllApplications()) {
       if (!app.database) continue;
       try {
-        const result = await this.queue.flush(credsOf(app));
+        const result = await this.queue.flush(credsOf(app), { force: opts.force });
         if (result.done + result.failed + result.blocked > 0) this.changed(configOf(app), null);
       } catch {
         // Kept in the outbox for the next flush
@@ -427,54 +548,92 @@ export class ChatService {
 
   /**
    * Starts one ChatBus per source (the buses running before are stopped
-   * first, so there is never more than one per account). Each account is
-   * loaded before its bus starts, so the bus catches up from a fresh cache;
-   * a load that fails (server unreachable) does not hold the bus back, which
-   * reconnects by itself. A stopRealtime during the loads cancels the start.
-   * The bus resubscribes after a delivery that joined a channel, once the
-   * reload that delivery triggers is done.
+   * first, so there is never more than one per account). The sources start
+   * side by side: each is loaded, then its bus starts, so the bus catches
+   * up from a fresh cache, and a slow or silent server holds back its own
+   * bus only. A load that fails (server unreachable) does not hold its bus
+   * back, which reconnects by itself. A stopRealtime during the start
+   * cancels what has not started yet. The bus resubscribes after a delivery
+   * that joined a channel, once the reload that delivery triggers is done.
    */
   async startRealtime(transportFor: (configId: string) => BusTransport): Promise<void> {
     this.stopRealtime();
+    this.transportFor = transportFor;
     const run = this.realtimeRun;
-    for (const src of await this.sources({ online: true })) {
-      try {
-        await this.load(src);
-      } catch (e) {
-        console.warn("chat: load before realtime failed", e);
-      }
-      if (run !== this.realtimeRun) return;
-      const bus = new ChatBus(src, {
-        transport: () => transportFor(src.configId),
-        session: async () => ({
-          sessionId: (await this.rpc.getSession(src.creds)).sessionId,
-          version: (await this.repo.sourceState(src.configId)).wsVersion ?? BUS_VERSION_FALLBACK,
-        }),
-        reauth: async () => {
-          await this.rpc.authenticate(src.creds);
-        },
-        state: () => this.repo.sourceState(src.configId),
-        saveLast: (id) =>
-          this.repo.setSourceState({ configId: src.configId, lastBusId: id, busSeenAt: this.now().toISOString() }),
-        channels: async () =>
-          (await this.repo.channels(src.configId))
-            .filter((c) => c.correspondentPartnerId != null)
-            .map((c) => `odoo-presence-res.partner_${c.correspondentPartnerId}`),
-        deliver: async (n) => {
-          await this.applyBus(src.configId, n);
-          if (n.some((x) => x.message?.type === "discuss.channel/joined")) bus.resubscribe();
-        },
-        reload: () => this.load(src),
-      });
-      try {
-        bus.start();
-      } catch (e) {
-        // An insecure server (http without the option) gets no realtime
-        console.warn("chat: realtime not started", e);
-        continue;
-      }
-      this.buses.set(src.configId, bus);
+    const sources = await this.sources({ online: true });
+    if (run !== this.realtimeRun) return;
+    await Promise.all(sources.map((src) => this.startSource(src, run, transportFor)));
+  }
+
+  /**
+   * Starts one account's bus alone, after a stop of it: the account is
+   * read again from the application list (its credentials may have
+   * changed), loaded, and its bus started, the other buses untouched. Does
+   * nothing before startRealtime gave a transport, or for an account that
+   * is not a source.
+   */
+  async startSourceRealtime(configId: string): Promise<void> {
+    const transportFor = this.transportFor;
+    if (!transportFor) return;
+    this.stopSourceRealtime(configId);
+    const run = this.realtimeRun;
+    const src = (await this.sources({ online: true })).find((s) => s.configId === configId);
+    if (!src || run !== this.realtimeRun) return;
+    await this.startSource(src, run, transportFor);
+  }
+
+  /** Stops one account's bus and cancels its start still loading; the others keep running. */
+  stopSourceRealtime(configId: string): void {
+    this.sourceRuns.set(configId, (this.sourceRuns.get(configId) ?? 0) + 1);
+    this.buses.get(configId)?.stop();
+    this.buses.delete(configId);
+  }
+
+  private async startSource(src: ChatSource, run: number, transportFor: (configId: string) => BusTransport): Promise<void> {
+    const token = this.sourceRuns.get(src.configId) ?? 0;
+    const current = () => run === this.realtimeRun && token === (this.sourceRuns.get(src.configId) ?? 0);
+    try {
+      await this.load(src);
+    } catch (e) {
+      console.warn("chat: load before realtime failed", e);
     }
+    if (!current()) return;
+    const bus = new ChatBus(src, {
+      transport: () => transportFor(src.configId),
+      session: async () => ({
+        sessionId: (await this.rpc.getSession(src.creds)).sessionId,
+        version: (await this.repo.sourceState(src.configId)).wsVersion ?? BUS_VERSION_FALLBACK,
+      }),
+      reauth: async () => {
+        await this.rpc.authenticate(src.creds);
+      },
+      state: () => this.repo.sourceState(src.configId),
+      saveLast: (id) =>
+        this.repo.setSourceState({ configId: src.configId, lastBusId: id, busSeenAt: this.now().toISOString() }),
+      channels: async () =>
+        (await this.repo.channels(src.configId))
+          .filter((c) => c.correspondentPartnerId != null)
+          .map((c) => `odoo-presence-res.partner_${c.correspondentPartnerId}`),
+      deliver: async (n) => {
+        await this.applyBus(src.configId, n);
+        if (n.some((x) => x.message?.type === "discuss.channel/joined")) bus.resubscribe();
+      },
+      reload: () => this.load(src),
+    });
+    try {
+      bus.start();
+    } catch (e) {
+      // An insecure server (http without the option) gets no realtime
+      console.warn("chat: realtime not started", e);
+      return;
+    }
+    this.buses.get(src.configId)?.stop();
+    this.buses.set(src.configId, bus);
+  }
+
+  /** The network is back: every bus not connected tries at once (ChatBus.reconnectNow). */
+  reconnectNow(): void {
+    for (const bus of this.buses.values()) bus.reconnectNow();
   }
 
   /** Stops and forgets every bus; a start still loading is cancelled. */
@@ -489,22 +648,37 @@ export class ChatService {
   /**
    * Applies bus notifications of one account in order. Each handled type
    * ends with onChange; an unknown type is ignored. See the class for the
-   * bus id rule that guards the counters.
+   * bus id rule that guards the counters. Queued behind the account's other
+   * server writers; a notification that reloads the account (a channel
+   * joined, a message of an unknown channel) runs that load inline.
    */
-  async applyBus(configId: string, notifications: BusNotification[]): Promise<void> {
+  applyBus(configId: string, notifications: BusNotification[]): Promise<void> {
+    return this.serial(configId, () => this.applyBusNow(configId, notifications));
+  }
+
+  private async applyBusNow(configId: string, notifications: BusNotification[]): Promise<void> {
     for (const n of notifications) {
       const fresh = n.id > (await this.repo.sourceState(configId)).counterBusId;
-      const result = await this.applyOne(configId, n.message?.type, n.message?.payload ?? {}, fresh);
+      const result = await this.applyOne(configId, n.message?.type, n.message?.payload ?? {}, n.id, fresh);
       if (fresh) await this.raiseBusId(configId, n.id);
       if (result !== undefined) this.changed(configId, result);
     }
   }
 
-  /** Applies one notification; returns the channel it changed (null: several), undefined when ignored. */
-  private async applyOne(configId: string, type: string, p: any, fresh: boolean): Promise<number | null | undefined> {
+  /**
+   * Applies one notification; returns the channel it changed (null: several),
+   * undefined when ignored. `fresh`: above the account's counterBusId.
+   */
+  private async applyOne(
+    configId: string,
+    type: string,
+    p: any,
+    busId: number,
+    fresh: boolean,
+  ): Promise<number | null | undefined> {
     switch (type) {
       case "discuss.channel/new_message":
-        return this.applyNewMessage(configId, p, fresh);
+        return this.applyNewMessage(configId, p, busId, fresh);
       case "mail.record/insert": {
         const delta = await this.applyStore(configId, p);
         return delta.channels.length === 1 ? delta.channels[0].channelId : null;
@@ -522,16 +696,18 @@ export class ChatService {
         return typeof p.channel?.id === "number" ? p.channel.id : null;
       case "discuss.channel/leave":
       case "discuss.channel/delete": {
-        const ids: number[] = type === "discuss.channel/delete"
+        const ids: number[] = (type === "discuss.channel/delete"
           ? [Number(p.id)]
-          : (p[CHANNEL_MODEL] ?? []).map((c: any) => Number(c.id));
-        await this.repo.applyDelta(configId, { ...emptyDelta(), deletedChannelIds: ids.filter(Number.isInteger) });
+          : (p[CHANNEL_MODEL] ?? []).map((c: any) => Number(c.id))).filter(Number.isInteger);
+        // Nothing left to post to: the rows leave the outbox, their texts stay as not sent (see applyDelta)
+        await this.queue.dropChannels(configId, ids);
+        await this.repo.applyDelta(configId, { ...emptyDelta(), deletedChannelIds: ids });
         return ids.length === 1 ? ids[0] : null;
       }
       case "mail.message/inbox":
-        return this.applyInbox(configId, p, fresh);
+        return this.applyInbox(configId, p, busId, fresh);
       case "mail.message/mark_as_read":
-        return this.applyMarkAsRead(configId, p, fresh);
+        return this.applyMarkAsRead(configId, p, busId, fresh);
       case "bus.bus/im_status_updated": {
         const partner = (await this.repo.partners(configId)).find((x) => x.partnerId === p.partner_id);
         if (partner && typeof p.im_status === "string") {
@@ -551,7 +727,8 @@ export class ChatService {
   /**
    * Applies a Store as a bus delivers it. A partial of a channel never seen
    * and without its type (a pin flag, a counter) is left out: it would make
-   * an empty conversation.
+   * an empty conversation. A channel counter is taken only with a bus id
+   * not older than the stored one (see ChatRepository.applyDelta).
    */
   private async applyStore(configId: string, result: any): Promise<StoreDelta> {
     const delta = parseStore(result, configId, await this.selfOf(configId));
@@ -560,24 +737,28 @@ export class ChatService {
       if (c.channelType !== undefined || (await this.repo.channel(configId, c.channelId))) kept.push(c);
     }
     delta.channels = kept;
-    await this.repo.applyDelta(configId, delta);
+    await this.repo.applyDelta(configId, delta, { fromBus: true });
     return delta;
   }
 
+  /** Loads the account from inside a bus delivery, which already holds its queue. */
   private async reload(configId: string): Promise<void> {
     const src = await this.sourceOf(configId);
-    if (src) await this.load(src);
+    if (src) await this.loadNow(src);
   }
 
   /**
    * A new message in a channel. A channel the cache does not hold as a
    * member one reloads the account. The message settles the pending post
    * whose client uuid is the payload's temporary_id. A message of someone
-   * else in a chat or group, newer than the last known one, outside the
-   * open conversation, raises the unread counter by one, as the browser's
-   * local counter does, unless the payload carries the server's counter.
+   * else, newer than the last known one, raises the unread counter by one
+   * in any conversation type, the open one included, as the browser's
+   * local counter does, unless the payload carries the server's counter or
+   * the stored counter is as of this bus id or later. Marking read, and
+   * the member record the server sends back, bring it down again; a
+   * channel's unread still counts nowhere but in its bold (unreadOf).
    */
-  private async applyNewMessage(configId: string, p: any, fresh: boolean): Promise<number | null> {
+  private async applyNewMessage(configId: string, p: any, busId: number, fresh: boolean): Promise<number | null> {
     const channelId = Number(p.id);
     const known = await this.repo.channel(configId, channelId);
     if (!known || !known.isMember) {
@@ -601,10 +782,9 @@ export class ChatService {
     };
     const serverCounted = delta.channels.some((c) => c.channelId === channelId && c.unreadCounter !== undefined);
     const fromOther = self === null || message.authorPartnerId !== self;
-    const open = this.viewing?.configId === configId && this.viewing.channelId === channelId;
     if (
-      fresh && !serverCounted && fromOther && !open
-      && known.channelType !== "channel"
+      fresh && busId > known.unreadCounterBusId
+      && !serverCounted && fromOther
       && message.messageId > (known.lastMessageId ?? 0)
     ) {
       patch.unreadCounter = known.unreadCounter + 1;
@@ -613,15 +793,19 @@ export class ChatService {
     return channelId;
   }
 
-  /** A message that needs the user's action: the inbox counter, and its channel's mentions, go up by one. */
-  private async applyInbox(configId: string, p: any, fresh: boolean): Promise<number | null> {
+  /**
+   * A message that needs the user's action: the inbox counter goes up by
+   * one, and its channel's mentions too unless they are as of this bus id
+   * or later.
+   */
+  private async applyInbox(configId: string, p: any, busId: number, fresh: boolean): Promise<number | null> {
     const delta = await this.applyStore(configId, p);
     const channelId = delta.messages[0]?.channelId ?? null;
     if (!fresh) return channelId;
     const state = await this.repo.sourceState(configId);
     await this.repo.setSourceState({ configId, inboxCounter: state.inboxCounter + 1 });
     const channel = channelId !== null ? await this.repo.channel(configId, channelId) : null;
-    if (channel) {
+    if (channel && busId > channel.needactionCounterBusId) {
       await this.repo.patchChannel(configId, channel.channelId, { needactionCounter: channel.needactionCounter + 1 });
     }
     return channelId;
@@ -629,10 +813,12 @@ export class ChatService {
 
   /**
    * Messages whose needaction the user cleared: the inbox counter takes the
-   * server's value (a replay at or below counterBusId changes nothing), and each cached message lowers its channel's mentions
-   * by one (every id listed was a needaction of the user).
+   * server's value (a replay at or below counterBusId changes nothing), and
+   * each cached message lowers its channel's mentions by one (every id
+   * listed was a needaction of the user), unless the channel's mentions are
+   * as of this bus id or later.
    */
-  private async applyMarkAsRead(configId: string, p: any, fresh: boolean): Promise<number | null> {
+  private async applyMarkAsRead(configId: string, p: any, busId: number, fresh: boolean): Promise<number | null> {
     if (!fresh) return null;
     if (typeof p.needaction_inbox_counter === "number") {
       await this.repo.setSourceState({ configId, inboxCounter: p.needaction_inbox_counter });
@@ -644,7 +830,7 @@ export class ChatService {
     }
     for (const [channelId, n] of perChannel) {
       const channel = await this.repo.channel(configId, channelId);
-      if (channel) {
+      if (channel && busId > channel.needactionCounterBusId) {
         await this.repo.patchChannel(configId, channelId, { needactionCounter: Math.max(0, channel.needactionCounter - n) });
       }
     }

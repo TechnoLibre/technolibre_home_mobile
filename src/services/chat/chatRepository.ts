@@ -46,6 +46,35 @@ function minOf(a: number | null | undefined, b: number | null | undefined): numb
   return Math.min(a, b);
 }
 
+type CounterKey = "unreadCounter" | "needactionCounter";
+type MarkKey = "unreadCounterBusId" | "needactionCounterBusId";
+
+/**
+ * Decides whether a server counter of a channel partial replaces the
+ * stored one. An authoritative read (/mail/data, a request's answer) is
+ * always taken, its bus id too even below the stored mark: the server's
+ * bus ids start again from 0 when its bus table is emptied or the database
+ * is replaced, and a read is the server's present state. From the bus, a
+ * counter is taken only with a bus id at or above the stored mark, which
+ * then follows it; an older one, or one without a bus id, is dropped. A
+ * bus id without its counter moves nothing.
+ */
+function gateCounter(
+  patch: Partial<ChatChannel>,
+  base: ChatChannel,
+  counter: CounterKey,
+  mark: MarkKey,
+  fromBus: boolean,
+): void {
+  const busId = patch[mark];
+  if (patch[counter] === undefined) {
+    delete patch[mark];
+  } else if (fromBus && (busId === undefined || busId < base[mark])) {
+    delete patch[counter];
+    delete patch[mark];
+  }
+}
+
 function channelFromRow(r: Row): ChatChannel {
   return {
     configId: r.config_id,
@@ -66,6 +95,8 @@ function channelFromRow(r: Row): ChatChannel {
     oldestLoadedId: r.oldest_loaded_id ?? null,
     historyComplete: bool(r.history_complete),
     correspondentPartnerId: r.correspondent_partner_id ?? null,
+    unreadCounterBusId: r.unread_counter_bus_id ?? 0,
+    needactionCounterBusId: r.needaction_counter_bus_id ?? 0,
   };
 }
 
@@ -183,6 +214,8 @@ export class ChatRepository {
       history_complete: flag(c.historyComplete),
       correspondent_partner_id: c.correspondentPartnerId,
       updated_at: this.now(),
+      unread_counter_bus_id: c.unreadCounterBusId,
+      needaction_counter_bus_id: c.needactionCounterBusId,
     };
   }
 
@@ -236,10 +269,14 @@ export class ChatRepository {
   /**
    * Applies a store delta: upserts first, then deletions, so a record both
    * upserted and deleted in one delta ends deleted. A channel deletion takes
-   * its messages and members with it.
+   * its members and server messages with it; the messages it still had to
+   * post stay, as failed and detached from the outbox, so the text typed is
+   * not lost (the conversation screen shows them). Channel counters follow
+   * gateCounter; `fromBus` says the delta comes from a bus delivery, where
+   * a counter without its bus id is not taken.
    */
-  async applyDelta(configId: string, d: StoreDelta): Promise<void> {
-    for (const p of d.channels) await this.upsertChannel(configId, p);
+  async applyDelta(configId: string, d: StoreDelta, opts: { fromBus?: boolean } = {}): Promise<void> {
+    for (const p of d.channels) await this.upsertChannel(configId, p, !!opts.fromBus);
     for (const p of d.members) await this.upsertMember(configId, p);
     for (const p of d.messages) await this.upsertMessage(configId, p);
     for (const p of d.partners) {
@@ -254,7 +291,11 @@ export class ChatRepository {
     for (const id of d.deletedMemberIds) await this.del("chat_members", { id: key(configId, id) });
     for (const id of d.deletedChannelIds) {
       await this.del("chat_channels", { id: key(configId, id) });
-      await this.del("chat_messages", { config_id: configId, channel_id: id });
+      for (const r of await this.rows("chat_messages", { config_id: configId, channel_id: id })) {
+        const m = messageFromRow(r);
+        if (m.messageId !== null) await this.del("chat_messages", { id: r.id });
+        else await this.put("chat_messages", this.messageRow({ ...m, status: "failed", outboxOpId: null }));
+      }
       await this.del("chat_members", { config_id: configId, channel_id: id });
     }
     const state: Partial<ChatSourceState> = {};
@@ -263,7 +304,11 @@ export class ChatRepository {
     if (Object.keys(state).length > 0) await this.setSourceState({ ...state, configId });
   }
 
-  private async upsertChannel(configId: string, p: Partial<ChatChannel> & { channelId: number }): Promise<void> {
+  private async upsertChannel(
+    configId: string,
+    p: Partial<ChatChannel> & { channelId: number },
+    fromBus: boolean,
+  ): Promise<void> {
     const stored = await this.row("chat_channels", key(configId, p.channelId));
     const base: ChatChannel = stored
       ? channelFromRow(stored)
@@ -286,9 +331,13 @@ export class ChatRepository {
           oldestLoadedId: null,
           historyComplete: false,
           correspondentPartnerId: null,
+          unreadCounterBusId: 0,
+          needactionCounterBusId: 0,
         };
     const patch = defined(p);
     if (patch.name === "" && base.name !== "") delete patch.name;
+    gateCounter(patch, base, "unreadCounter", "unreadCounterBusId", fromBus);
+    gateCounter(patch, base, "needactionCounter", "needactionCounterBusId", fromBus);
     const next: ChatChannel = { ...base, ...patch, configId };
     next.lastMessageId = maxOf(base.lastMessageId, patch.lastMessageId);
     next.oldestLoadedId = minOf(base.oldestLoadedId, patch.oldestLoadedId);
@@ -326,6 +375,8 @@ export class ChatRepository {
         return;
       }
     }
+    // A bus partial of a message never cached, without its channel (a reaction, an edit): nothing to show it in
+    if (!base && p.channelId === undefined) return;
     const fresh: ChatMessage = base ?? {
       configId,
       channelId: p.channelId ?? 0,
@@ -451,6 +502,33 @@ export class ChatRepository {
   async message(configId: string, messageId: number): Promise<ChatMessage | null> {
     const row = await this.row("chat_messages", key(configId, `m${messageId}`));
     return row ? messageFromRow(row) : null;
+  }
+
+  /**
+   * The last server message of each given channel, by primary key (one
+   * lookup per channel, no history scan). A channel without a known last
+   * message, or whose last message is not cached, has no entry.
+   */
+  async lastMessages(configId: string, channels: ChatChannel[]): Promise<Map<number, ChatMessage>> {
+    const found = await Promise.all(
+      channels.map(async (c) => (c.lastMessageId == null ? null : await this.message(configId, c.lastMessageId))),
+    );
+    const out = new Map<number, ChatMessage>();
+    channels.forEach((c, i) => {
+      const m = found[i];
+      if (m) out.set(c.channelId, m);
+    });
+    return out;
+  }
+
+  /** The queued messages of an account grouped by channel, each group oldest first. */
+  async pendingMessages(configId: string): Promise<Map<number, ChatMessage[]>> {
+    const rows = await this.rows("chat_messages", { config_id: configId, status: "pending" });
+    const out = new Map<number, ChatMessage[]>();
+    for (const m of rows.map(messageFromRow).sort(byThread)) {
+      out.set(m.channelId, [...(out.get(m.channelId) ?? []), m]);
+    }
+    return out;
   }
 
   async members(configId: string, channelId: number): Promise<ChatMember[]> {

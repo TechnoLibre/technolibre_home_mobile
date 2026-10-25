@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const { mockApp, ntfyHolder, publishPending } = vi.hoisted(() => ({
-    mockApp: { addListener: vi.fn() },
+    mockApp: { addListener: vi.fn(), getState: vi.fn() },
     ntfyHolder: { last: undefined as any },
     publishPending: vi.fn(async () => {}),
 }));
@@ -76,7 +76,7 @@ function makeServices(apps: any[]) {
         pendingNoteIds: vi.fn().mockResolvedValue([]),
         hasDueWork: vi.fn().mockResolvedValue(false),
         nextRetryAt: vi.fn().mockResolvedValue(null),
-        chat: { flushAll: vi.fn().mockResolvedValue(undefined) },
+        chat: { flushAll: vi.fn().mockResolvedValue(undefined), reconnectNow: vi.fn() },
     } as any;
     const bus = new EventBus();
     return { appService, syncService, bus };
@@ -91,6 +91,8 @@ describe("NotificationService", () => {
             }),
         });
         mockApp.addListener.mockReset();
+        mockApp.getState.mockReset();
+        mockApp.getState.mockResolvedValue({ isActive: true });
     });
     afterEach(() => {
         vi.useRealTimers();
@@ -374,14 +376,28 @@ describe("NotificationService", () => {
             expect(syncService.syncAll.mock.calls[0][2]).toEqual({ force: false });
         });
 
-        it("network restore flushes chat", async () => {
+        it("network restore reconnects the chat buses and flushes chat, forced, before the notes sync", async () => {
             const { appService, syncService, bus } = makeServices([fakeApp({ database: "a" })]);
             new NotificationService(syncService, appService, bus, network).start();
             for (let i = 0; i < 20; i++) await Promise.resolve();
             syncService.chat.flushAll.mockClear();
+            const order: string[] = [];
+            syncService.chat.reconnectNow.mockImplementation(() => order.push("reconnect"));
+            syncService.chat.flushAll.mockImplementation(async () => { order.push("chat"); });
+            syncService.syncAll.mockImplementation(async () => { order.push("notes"); });
             onlineCb!();
             for (let i = 0; i < 40; i++) await Promise.resolve();
             expect(syncService.chat.flushAll).toHaveBeenCalledTimes(1);
+            expect(syncService.chat.flushAll).toHaveBeenCalledWith({ force: true });
+            expect(order.slice(0, 3)).toEqual(["reconnect", "chat", "notes"]);
+        });
+
+        it("a chat flush that throws still arms the retry timer", async () => {
+            const { appService, syncService, bus } = makeServices([fakeApp({ database: "a" })]);
+            syncService.chat.flushAll.mockRejectedValue(new Error("chat down"));
+            new NotificationService(syncService, appService, bus, network).start();
+            for (let i = 0; i < 40; i++) await Promise.resolve();
+            expect(syncService.nextRetryAt).toHaveBeenCalled();
         });
 
         it("retry timer counts chat rows: a due chat row is flushed once, the timer is not re-armed", async () => {
@@ -408,10 +424,18 @@ describe("NotificationService", () => {
     });
 
     describe("ChatLifecycle", () => {
+        const fakeChat = () => ({
+            startRealtime: vi.fn().mockResolvedValue(undefined),
+            stopRealtime: vi.fn(),
+            startSourceRealtime: vi.fn().mockResolvedValue(undefined),
+            stopSourceRealtime: vi.fn(),
+            forgetSource: vi.fn().mockResolvedValue(undefined),
+        }) as any;
+
         it("going inactive stops realtime, active starts it", async () => {
             makeServices([]);
-            const chat = { startRealtime: vi.fn().mockResolvedValue(undefined), stopRealtime: vi.fn() } as any;
-            new ChatLifecycle(chat).start();
+            const chat = fakeChat();
+            await new ChatLifecycle(chat).start();
             expect(chat.startRealtime).toHaveBeenCalledTimes(1);
             expect(chat.startRealtime).toHaveBeenCalledWith(nativeTransport);
 
@@ -419,6 +443,64 @@ describe("NotificationService", () => {
             expect(chat.stopRealtime).toHaveBeenCalledTimes(1);
             appStateCb!({ isActive: true });
             expect(chat.startRealtime).toHaveBeenCalledTimes(2);
+        });
+
+        it("a cold start in the background opens no socket until the app comes forward", async () => {
+            makeServices([]);
+            mockApp.getState.mockResolvedValue({ isActive: false });
+            const chat = fakeChat();
+            await new ChatLifecycle(chat).start();
+            expect(chat.startRealtime).not.toHaveBeenCalled();
+            appStateCb!({ isActive: true });
+            expect(chat.startRealtime).toHaveBeenCalledTimes(1);
+        });
+
+        it("a state change reported before the state is read wins over the read", async () => {
+            makeServices([]);
+            let answer!: (s: { isActive: boolean }) => void;
+            mockApp.getState.mockReturnValue(new Promise((r) => { answer = r; }));
+            const chat = fakeChat();
+            const starting = new ChatLifecycle(chat).start();
+            appStateCb!({ isActive: false });
+            answer({ isActive: true });
+            await starting;
+            expect(chat.startRealtime).not.toHaveBeenCalled();
+            expect(chat.stopRealtime).toHaveBeenCalledTimes(1);
+        });
+
+        it("an application change restarts only its own bus while active, a deletion erases its chat", async () => {
+            makeServices([]);
+            const chat = fakeChat();
+            const order: string[] = [];
+            chat.stopSourceRealtime.mockImplementation((id: string) => order.push("stop " + id));
+            chat.forgetSource.mockImplementation(async (id: string) => { order.push("forget " + id); });
+            chat.startSourceRealtime.mockImplementation(async (id: string) => { order.push("start " + id); });
+            const life = new ChatLifecycle(chat);
+            await life.start();
+            chat.startRealtime.mockClear();
+            order.length = 0;
+            const id = "https://a|u|db";
+            await life.applicationsChanged({ kind: "add", configId: id, realtimeRelevant: true });
+            expect(order).toEqual(["start " + id]);
+            order.length = 0;
+            await life.applicationsChanged({ kind: "edit", configId: id, realtimeRelevant: true });
+            expect(order).toEqual(["stop " + id, "start " + id]);
+            order.length = 0;
+            await life.applicationsChanged({ kind: "edit", configId: "https://a|u|new", previousConfigId: id, realtimeRelevant: true });
+            expect(order).toEqual(["stop " + id, "start https://a|u|new"]);
+            // autoSync, poll interval and ntfy edits restart no bus
+            order.length = 0;
+            await life.applicationsChanged({ kind: "edit", configId: id, realtimeRelevant: false });
+            expect(order).toEqual([]);
+            await life.applicationsChanged({ kind: "delete", configId: id, realtimeRelevant: true });
+            expect(order).toEqual(["forget " + id]);
+            expect(chat.startRealtime).not.toHaveBeenCalled();
+            expect(chat.stopRealtime).not.toHaveBeenCalled();
+            // In the background a change starts nothing
+            appStateCb!({ isActive: false });
+            order.length = 0;
+            await life.applicationsChanged({ kind: "edit", configId: id, realtimeRelevant: true });
+            expect(order).toEqual(["stop " + id]);
         });
 
         it("re-arms the retry timer when a row fails elsewhere (a tap on sync)", async () => {

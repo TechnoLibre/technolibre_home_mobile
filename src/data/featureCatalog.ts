@@ -4346,6 +4346,21 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "chat.options",
+                label: { en: "Chat options", fr: "Options du clavardage" },
+                description: {
+                    en: "Options section with the send read and send typing switches.",
+                    fr: "Section des options avec les interrupteurs d'envoi de « lu » et de « écrit… ».",
+                },
+                status: "experimental",
+                dependsOn: ["chat.settings"],
+                demo: { kind: "options", sectionId: "chat" },
+                files: [
+                    "src/components/options/chat/options_chat_component.ts",
+                ],
+                tests: ["src/__tests__/optionsChatComponent.test.ts"],
+            },
+            {
                 id: "chat.store",
                 label: { en: "Odoo Store parser", fr: "Analyseur du Store Odoo" },
                 description: {
@@ -4383,6 +4398,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 demo: NONE_PLUMBING,
                 files: [
                     "src/services/chat/chatModule.ts",
+                    "src/components/applications/edit/applications_edit_component.ts",
                 ],
             },
             {
@@ -4468,6 +4484,63 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/chat/chatService.ts",
                     "src/services/chat/chatLifecycle.ts",
                 ],
+            },
+            {
+                id: "chat.list",
+                label: { en: "Conversation list", fr: "Liste des conversations" },
+                description: {
+                    en: "Home tile with the unread badge and the mixed conversation list of every chat server.",
+                    fr: "Tuile d'accueil avec le badge de non lus et liste mixte des conversations de tous les serveurs.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "The list renders from the cache with the sources decided offline, then each server is "
+                        + "read in the background and the list is rebuilt when the chat cache changes. With one "
+                        + "server no choice is shown, with two to four chips, with five or more a dropdown.",
+                    fr: "La liste s'affiche depuis le cache, les sources étant décidées hors ligne, puis chaque "
+                        + "serveur est lu en arrière-plan et la liste est refaite quand le cache change. Avec un "
+                        + "serveur aucun choix n'est montré, avec deux à quatre des pastilles, avec cinq ou plus "
+                        + "une liste déroulante.",
+                },
+                demo: { kind: "route", url: "/chat" },
+                files: [
+                    "src/components/chat/chat_list_component.ts",
+                    "src/components/chat/chat_list_component.scss",
+                ],
+                tests: ["src/__tests__/chatListComponent.test.ts"],
+            },
+            {
+                id: "chat.thread",
+                label: { en: "Conversation screen", fr: "Écran de conversation" },
+                description: {
+                    en: "Bubbles with read marks, pending and failed posts with retry, typing line, history paging and composer.",
+                    fr: "Bulles avec accusés de lecture, envois en attente ou échoués avec réessai, ligne « écrit… », historique paginé et zone de saisie.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "The screen renders the newest 100 cached messages and refreshes when its conversation "
+                        + "changes. Bodies go through the whitelisting renderer; scrolling to the top renders more "
+                        + "from the cache, then pages the history in from the server. Reaching the bottom, or a new "
+                        + "message with the bottom in view, marks the conversation read; every send is queued in "
+                        + "the outbox first.",
+                    fr: "L'écran affiche les 100 messages les plus récents du cache et se rafraîchit quand sa "
+                        + "conversation change. Les corps passent par le rendu à liste blanche; remonter en haut "
+                        + "en affiche davantage depuis le cache, puis charge l'historique du serveur. Atteindre le "
+                        + "bas, ou un nouveau message avec le bas visible, marque la conversation lue; chaque envoi "
+                        + "passe d'abord par la file.",
+                },
+                demo: {
+                    kind: "none",
+                    reason: {
+                        en: "Opened from a row of the conversation list.",
+                        fr: "S'ouvre depuis une ligne de la liste des conversations.",
+                    },
+                },
+                files: [
+                    "src/components/chat/chat_thread_component.ts",
+                    "src/components/chat/chat_thread_component.scss",
+                ],
+                tests: ["src/__tests__/chatThreadComponent.test.ts"],
             },
         ],
     },

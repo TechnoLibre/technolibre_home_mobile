@@ -39,6 +39,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   in the outbox, and one the server refuses is undone with its reason.
   Reminders are planned again at start, since an update or a forced stop
   cancels their alarms
+- **Chat with Odoo 18 Discuss, lot 1** — a Chat tile on the home page, with
+  its unread count, opens the list of conversations of every Odoo 18 server
+  of the app (filter by server, search, direct chats, groups and channels).
+  A conversation shows its history by pages (or all of it at once), who is
+  typing, who is online, and what became of each message: sending, sent,
+  seen by everyone, not sent. Messages arrive at once through the server's
+  websocket, which reconnects by itself and reloads what it cannot replay.
+  A message written offline waits in a queue, in order, and a post whose
+  answer was lost is found again by a hidden marker in its body instead of
+  being posted twice; with the optional `erplibre_mobile_chat` server
+  module, installed from « Edit an application » by a system user, the
+  server recognises it too. Options › Chat turns off the read receipts and
+  the typing indicator sent to the server.
 - **Sync test entry points** — `src/testing/syncTestKit.ts` (versioned by
   `HARNESS_API`) sets the sync code up for ERPLibre's integration tests
   against real Odoo servers; a development build also exposes
@@ -559,6 +572,21 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   reporte ; hors ligne, le changement attend dans la file d'envoi, et un
   refus du serveur est annulé avec sa raison. Les rappels sont replanifiés
   au démarrage, car une mise à jour ou un arrêt forcé annule leurs alarmes
+- **Clavardage avec Discuss d'Odoo 18, lot 1** — une tuile Clavardage sur la
+  page d'accueil, avec son nombre de non lus, ouvre la liste des
+  conversations de chaque serveur Odoo 18 de l'app (filtre par serveur,
+  recherche, discussions directes, groupes et canaux). Une conversation
+  montre son historique par pages (ou en entier d'un coup), qui écrit, qui
+  est en ligne, et ce qu'est devenu chaque message : envoi, envoyé, vu par
+  tous, non envoyé. Les messages arrivent aussitôt par le websocket du
+  serveur, qui se reconnecte seul et recharge ce qu'il ne peut pas rejouer.
+  Un message écrit hors ligne attend dans une file, dans l'ordre, et un envoi
+  dont la réponse s'est perdue est retrouvé par un marqueur caché dans son
+  corps au lieu d'être posté deux fois ; avec le module serveur facultatif
+  `erplibre_mobile_chat`, installé depuis « Modifier une application » par
+  un utilisateur système, le serveur le reconnaît aussi. Options ›
+  Clavardage coupe les accusés de lecture et l'indicateur de frappe envoyés
+  au serveur.
 - **Points d'entrée des tests de synchro** — `src/testing/syncTestKit.ts`
   (versionné par `HARNESS_API`) prépare le code de synchro pour les tests
   d'intégration d'ERPLibre contre de vrais Odoo ; une construction de
