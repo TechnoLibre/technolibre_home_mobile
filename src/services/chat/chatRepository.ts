@@ -109,6 +109,7 @@ function sourceFromRow(r: Row): ChatSourceState {
     moduleState: r.module_state,
     inboxCounter: r.inbox_counter,
     loadedAt: r.loaded_at ?? null,
+    counterBusId: r.counter_bus_id ?? 0,
   };
 }
 
@@ -228,6 +229,7 @@ export class ChatRepository {
       module_state: s.moduleState,
       inbox_counter: s.inboxCounter,
       loaded_at: s.loadedAt,
+      counter_bus_id: s.counterBusId,
     };
   }
 
@@ -445,6 +447,12 @@ export class ChatRepository {
     await this.put("chat_messages", this.messageRow({ ...messageFromRow(queued), status: "failed" }));
   }
 
+  /** A message the server knows, by its id; null when it is not cached. */
+  async message(configId: string, messageId: number): Promise<ChatMessage | null> {
+    const row = await this.row("chat_messages", key(configId, `m${messageId}`));
+    return row ? messageFromRow(row) : null;
+  }
+
   async members(configId: string, channelId: number): Promise<ChatMember[]> {
     return (await this.rows("chat_members", { config_id: configId, channel_id: channelId })).map(memberFromRow);
   }
@@ -472,7 +480,13 @@ export class ChatRepository {
       moduleState: "unknown",
       inboxCounter: 0,
       loadedAt: null,
+      counterBusId: 0,
     };
+  }
+
+  /** Whether a sync state was ever stored for the account, i.e. it was once a chat source. */
+  async hasSourceState(configId: string): Promise<boolean> {
+    return (await this.rows("chat_sources", { config_id: configId })).length > 0;
   }
 
   async setSourceState(s: Partial<ChatSourceState> & { configId: string }): Promise<void> {

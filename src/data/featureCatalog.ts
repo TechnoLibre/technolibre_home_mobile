@@ -4373,6 +4373,47 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "chat.module",
+                label: { en: "Chat server module", fr: "Module serveur du clavardage" },
+                description: {
+                    en: "Detects whether the idempotent-post module is installed, available, absent or unknown on a server, and installs it for system users.",
+                    fr: "Détecte si le module d'envoi idempotent est installé, disponible, absent ou inconnu sur un serveur, et l'installe pour les utilisateurs système.",
+                },
+                status: "experimental",
+                demo: NONE_PLUMBING,
+                files: [
+                    "src/services/chat/chatModule.ts",
+                ],
+            },
+            {
+                id: "chat.bus",
+                label: { en: "Odoo bus client", fr: "Client du bus Odoo" },
+                description: {
+                    en: "Subscribes to the Odoo 18 bus over a websocket transport, delivers frames, saves the last id and reconnects by close code.",
+                    fr: "S'abonne au bus d'Odoo 18 par un transport websocket, livre les trames, garde le dernier id et se reconnecte selon le code de fermeture.",
+                },
+                status: "experimental",
+                demo: NONE_PLUMBING,
+                files: [
+                    "src/services/chat/chatBus.ts",
+                ],
+            },
+            {
+                id: "chat.socket",
+                label: { en: "Native websocket", fr: "Websocket natif" },
+                description: {
+                    en: "OkHttp websocket plugin carrying the session cookie and the server's own Origin, with a transport adapter for the bus client.",
+                    fr: "Plugin websocket OkHttp portant le cookie de session et l'Origin propre du serveur, avec un adaptateur de transport pour le client du bus.",
+                },
+                status: "experimental",
+                demo: NONE_PLUMBING,
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/ChatSocketPlugin.java",
+                    "src/plugins/chatSocketPlugin.ts",
+                ],
+                tests: ["src/__tests__/chatSocketPlugin.test.ts"],
+            },
+            {
                 id: "chat.outbox",
                 label: { en: "Chat outbox", fr: "Boîte d'envoi du clavardage" },
                 description: {
@@ -4397,6 +4438,35 @@ export const FEATURE_TREE: FeatureNode[] = [
                 files: [
                     "src/services/chat/chatOutbox.ts",
                     "src/services/outboxMarker.ts",
+                ],
+            },
+            {
+                id: "chat.service",
+                label: { en: "Chat service", fr: "Service de clavardage" },
+                description: {
+                    en: "Chat sources, conversations and unread total, progressive history, sending, read, typing and bus deliveries.",
+                    fr: "Sources du clavardage, conversations et total non lu, historique progressif, envoi, lecture, saisie et livraisons du bus.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "A chat source is an application on Odoo 18, asked once when its version is unknown. "
+                        + "Loading reads the session, then /mail/data, then the module state. History pages "
+                        + "always use around, so fetching never clears mentions. Posts and reads go through "
+                        + "the chat outbox; typing is throttled and never queued. A bus notification moves a "
+                        + "counter only when its bus id is above the last one applied, starting from the one "
+                        + "/mail/data reports.",
+                    fr: "Une source de clavardage est une application sur Odoo 18, interrogée une fois quand "
+                        + "sa version est inconnue. Le chargement lit la session, puis /mail/data, puis l'état "
+                        + "du module. Les pages d'historique utilisent toujours around, la lecture n'efface "
+                        + "donc jamais les mentions. Envois et lectures passent par la boîte d'envoi du "
+                        + "clavardage ; la saisie est espacée et jamais mise en file. Une notification du bus "
+                        + "ne change un compteur que si son id de bus dépasse le dernier appliqué, à partir de "
+                        + "celui que donne /mail/data.",
+                },
+                demo: NONE_PLUMBING,
+                files: [
+                    "src/services/chat/chatService.ts",
+                    "src/services/chat/chatLifecycle.ts",
                 ],
             },
         ],
