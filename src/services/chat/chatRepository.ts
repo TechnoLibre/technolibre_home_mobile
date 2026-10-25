@@ -107,6 +107,8 @@ function channelFromRow(r: Row): ChatChannel {
     groupBasedSubscription: bool(r.group_based_subscription),
     parentChannelId: r.parent_channel_id ?? null,
     createOpId: r.create_op_id ?? null,
+    createFailed: bool(r.create_failed),
+    leftUnsent: bool(r.left_unsent),
   };
 }
 
@@ -241,6 +243,8 @@ export class ChatRepository {
       group_based_subscription: flag(c.groupBasedSubscription),
       parent_channel_id: c.parentChannelId,
       create_op_id: c.createOpId,
+      create_failed: flag(c.createFailed),
+      left_unsent: flag(c.leftUnsent),
     };
   }
 
@@ -369,6 +373,8 @@ export class ChatRepository {
           groupBasedSubscription: false,
           parentChannelId: null,
           createOpId: null,
+          createFailed: false,
+          leftUnsent: false,
         };
     const patch = defined(p);
     // A name sent blank is a source that never filled it, except for a group, renamed back to its members' names
@@ -491,6 +497,100 @@ export class ChatRepository {
     return row ? channelFromRow(row) : null;
   }
 
+  /**
+   * A temporary channel id for a conversation created on the phone: the
+   * negative of the clock in milliseconds, lowered by one while a cached
+   * channel or a cached message of the account already uses it (the
+   * messages of a refused create stay after their channel is gone), or a
+   * settled create stored a pair for it (that pair would name the new
+   * conversation's server id).
+   */
+  async newTemporaryId(configId: string, now: Date): Promise<number> {
+    let id = -Math.max(1, now.getTime());
+    for (;;) {
+      const used = (await this.rows("chat_channels", { config_id: configId, channel_id: id })).length > 0
+        || (await this.rows("chat_messages", { config_id: configId, channel_id: id })).length > 0
+        || (await this.realIdOf(configId, id)) !== null;
+      if (!used) return id;
+      id--;
+    }
+  }
+
+  /**
+   * Moves a conversation created under a temporary id to the id the server
+   * gave it: its messages, its members, and the channelId of every outbox
+   * row of the account that still names the temporary id. The server's row
+   * (written by the create answer or by the bus before it) wins for every
+   * server field; without one the temporary row is re-keyed. Placeholder
+   * members (negative ids, written before the server knew the conversation)
+   * go when the server's members are cached, and move otherwise. createOpId
+   * is cleared. Equal ids only clear createOpId (a hidden direct message
+   * pinned again keeps its id).
+   */
+  async swapChannelId(configId: string, tempId: number, realId: number): Promise<void> {
+    if (tempId === realId) {
+      await this.patchChannel(configId, realId, { createOpId: null });
+      return;
+    }
+    const temp = await this.channel(configId, tempId);
+    const real = await this.channel(configId, realId);
+    await this.db.rawRun(
+      "UPDATE chat_messages SET channel_id = ? WHERE config_id = ? AND channel_id = ?",
+      [realId, configId, tempId],
+    );
+    if ((await this.members(configId, realId)).length > 0) {
+      await this.db.rawRun(
+        "DELETE FROM chat_members WHERE config_id = ? AND channel_id = ? AND member_id < 0",
+        [configId, tempId],
+      );
+    }
+    await this.db.rawRun(
+      "UPDATE chat_members SET channel_id = ? WHERE config_id = ? AND channel_id = ?",
+      [realId, configId, tempId],
+    );
+    if (temp) {
+      const merged: ChatChannel = real
+        ? { ...real, isMember: real.isMember || temp.isMember, localPinned: real.localPinned || temp.localPinned }
+        : { ...temp, channelId: realId };
+      await this.del("chat_channels", { id: key(configId, tempId) });
+      await this.put("chat_channels", this.channelRow({ ...merged, createOpId: null }));
+    } else if (real) {
+      await this.patchChannel(configId, realId, { createOpId: null });
+    }
+    for (const op of await this.db.getOutboxOpsForConfig(configId)) {
+      if (op.params.channelId !== tempId) continue;
+      await this.db.updateOutboxOp(op.id, {
+        params: { ...op.params, channelId: realId },
+        updatedAt: this.now(),
+      });
+    }
+  }
+
+  /** Records the server id a create gave to a temporary id (see chat_temp_ids). */
+  async rememberRealId(configId: string, tempId: number, realId: number): Promise<void> {
+    await this.put("chat_temp_ids", { id: key(configId, tempId), config_id: configId, temp_id: tempId, real_id: realId });
+  }
+
+  /** The server id a settled create gave to `tempId`, or null. */
+  async realIdOf(configId: string, tempId: number): Promise<number | null> {
+    return (await this.row("chat_temp_ids", key(configId, tempId)))?.real_id ?? null;
+  }
+
+  /** Every server id a create of this phone settled on, for the account. */
+  async adoptedIds(configId: string): Promise<Set<number>> {
+    return new Set((await this.rows("chat_temp_ids", { config_id: configId })).map((r) => r.real_id as number));
+  }
+
+  /**
+   * Removes a conversation and everything cached of it, the texts it never
+   * sent included: the user dismissed it.
+   */
+  async dropChannel(configId: string, channelId: number): Promise<void> {
+    for (const t of ["chat_channels", "chat_messages", "chat_members"]) {
+      await this.del(t, { config_id: configId, channel_id: channelId });
+    }
+  }
+
   /** Overlays the given keys on a cached channel; nothing happens for an unknown channel. */
   async patchChannel(configId: string, channelId: number, p: Partial<ChatChannel>): Promise<void> {
     const row = await this.row("chat_channels", key(configId, channelId));
@@ -546,6 +646,31 @@ export class ChatRepository {
     );
     if (queued) await this.del("chat_messages", { id: queuedId });
     await this.put("chat_messages", this.messageRow(merged));
+  }
+
+  /** Turns every queued message of a channel into a failed one, detached from the outbox. */
+  async failPending(configId: string, channelId: number): Promise<void> {
+    for (const r of await this.rows("chat_messages", { config_id: configId, channel_id: channelId })) {
+      const m = messageFromRow(r);
+      if (m.messageId === null && m.status === "pending") {
+        await this.put("chat_messages", this.messageRow({ ...m, status: "failed", outboxOpId: null }));
+      }
+    }
+  }
+
+  /**
+   * Turns one queued message into a failed one detached from the outbox
+   * (its op was cancelled): no retry can reach a row that is gone.
+   */
+  async failQueued(configId: string, clientUuid: string): Promise<void> {
+    const queued = await this.row("chat_messages", key(configId, `u${clientUuid}`));
+    if (!queued) return;
+    await this.put("chat_messages", this.messageRow({ ...messageFromRow(queued), status: "failed", outboxOpId: null }));
+  }
+
+  /** Removes the cached member rows of one person in one channel. */
+  async dropMember(configId: string, channelId: number, partnerId: number): Promise<void> {
+    await this.del("chat_members", { config_id: configId, channel_id: channelId, partner_id: partnerId });
   }
 
   /** Flags a queued message as given up on. The row has no error column: the outbox keeps the reason. */
@@ -645,7 +770,7 @@ export class ChatRepository {
 
   /** Removes every cached row of one account, leaving the others. */
   async dropSource(configId: string): Promise<void> {
-    for (const t of ["chat_channels", "chat_messages", "chat_members", "chat_partners", "chat_sources"]) {
+    for (const t of ["chat_channels", "chat_messages", "chat_members", "chat_partners", "chat_temp_ids", "chat_sources"]) {
       await this.del(t, { config_id: configId });
     }
   }

@@ -23,7 +23,7 @@ export const THREAD_WINDOW = 100;
 /** Cached messages a scroll to the top adds to the rendered ones before the server is asked. */
 export const THREAD_PAGE = 50;
 
-type MetaKind = "none" | "sent" | "seen" | "pending" | "waiting" | "failed";
+type MetaKind = "none" | "sent" | "seen" | "pending" | "waiting" | "waiting_create" | "ambiguous" | "failed" | "left";
 
 export interface ThreadRow {
     key: string;
@@ -46,6 +46,11 @@ interface ThreadState {
     loadingAll: number | null;
     historyComplete: boolean;
     found: boolean;
+    /**
+     * The server refused to create ("create") or join ("join") the
+     * conversation, or the user left it with texts unsent ("left"); "" otherwise.
+     */
+    failedCreate: "" | "create" | "join" | "left";
     /** Text of the last failed send or retry; "" when none. */
     error: string;
     /** Rows the composer shows, from 1 up to MAX_INPUT_ROWS. */
@@ -106,12 +111,15 @@ export class ChatThreadComponent extends EnhancedComponent {
     <div id="chat-thread">
       <HeadingComponent title="state.title"/>
       <div class="chat-thread__header">
-        <span class="chat-thread__avatar" aria-hidden="true" t-esc="initials()"/>
+        <button class="chat-thread__info" t-att-aria-label="t('chat.info')" t-on-click="onInfo">
+          <span class="chat-thread__avatar" aria-hidden="true" t-esc="initials()"/>
+        </button>
         <span class="chat-thread__server" t-esc="state.serverLabel"/>
         <span t-if="state.presence" class="chat-thread__presence" t-att-class="'chat-thread__presence--' + state.presence"
               t-att-title="t('chat.presence_' + state.presence)" t-att-aria-label="t('chat.presence_' + state.presence)"/>
         <button class="chat-thread__menu-btn" t-att-aria-label="t('nav.options')" t-on-click="onToggleMenu">⋮</button>
         <div t-if="state.menu" class="chat-thread__menu" role="menu">
+          <button role="menuitem" class="chat-thread__menu-item" t-on-click="onInfo" t-esc="t('chat.info')"/>
           <p t-if="state.historyComplete" class="chat-thread__menu-note" t-esc="t('chat.history_complete')"/>
           <button t-else="" role="menuitem" class="chat-thread__menu-item" t-on-click="onLoadAll">
             <t t-if="state.loadingAll === null" t-esc="t('chat.load_all')"/>
@@ -120,6 +128,10 @@ export class ChatThreadComponent extends EnhancedComponent {
         </div>
       </div>
       <p t-if="!state.found" class="chat-thread__missing" t-esc="state.rows.length ? t('chat.channel_gone') : t('chat.thread_missing')"/>
+      <div t-if="state.failedCreate" class="chat-thread__create-failed" role="alert">
+        <p t-esc="state.failedCreate === 'left' ? t('chat.left_failed') : state.failedCreate === 'join' ? t('chat.join_failed') : t('chat.create_failed')"/>
+        <button class="chat-thread__dismiss" t-on-click="onDismiss" t-esc="t('chat.dismiss')"/>
+      </div>
       <div class="chat-thread__scroll" t-ref="scroller" t-on-scroll="onScroll">
         <div t-foreach="state.rows" t-as="row" t-key="row.key" class="chat-thread__bubble"
              t-att-class="{'chat-thread__bubble--own': row.own}">
@@ -130,7 +142,10 @@ export class ChatThreadComponent extends EnhancedComponent {
             <span t-if="row.meta === 'seen'" t-att-title="t('chat.seen')">✓✓</span>
             <span t-if="row.meta === 'pending'" t-esc="'⏳ ' + t('chat.pending')"/>
             <span t-if="row.meta === 'waiting'" t-esc="'⏳ ' + t('chat.waiting_previous')"/>
+            <span t-if="row.meta === 'waiting_create'" t-esc="'⏳ ' + t('chat.waiting_create')"/>
+            <span t-if="row.meta === 'ambiguous'" class="chat-thread__failed" t-esc="'⚠️ ' + t('chat.create_ambiguous')"/>
             <span t-if="row.meta === 'failed'" class="chat-thread__failed" t-esc="'⚠️ ' + t('chat.failed')"/>
+            <span t-if="row.meta === 'left'" class="chat-thread__failed" t-esc="'⚠️ ' + t('chat.left_conversation')"/>
             <button t-if="row.meta === 'failed' and row.opId" class="chat-thread__retry"
                     t-on-click="() => this.onRetry(row)" t-esc="t('chat.retry')"/>
           </div>
@@ -138,7 +153,7 @@ export class ChatThreadComponent extends EnhancedComponent {
       </div>
       <p t-if="state.typing" class="chat-thread__typing" t-esc="state.typing"/>
       <p t-if="state.error" class="chat-thread__failed" role="alert" t-esc="state.error"/>
-      <div class="chat-thread__composer">
+      <div t-if="!state.failedCreate" class="chat-thread__composer">
         <textarea class="chat-thread__input" t-att-rows="state.inputRows" t-att-placeholder="t('chat.compose_placeholder')"
                   t-att-value="state.text" t-on-input="onInput"/>
         <button class="chat-thread__send" t-att-aria-label="t('chat.send')" t-on-mousedown.prevent="" t-on-click="onSend">➤</button>
@@ -174,7 +189,8 @@ export class ChatThreadComponent extends EnhancedComponent {
     private _onChanged = (ev: Event) => {
         const d = (ev as CustomEvent).detail ?? {};
         if (d.configId !== this.configId) return;
-        if (d.channelId != null && d.channelId !== this.channelId) return;
+        // A conversation still under its temporary id hears its account: the swap names the server's id
+        if (d.channelId != null && d.channelId !== this.channelId && this.channelId >= 0) return;
         if (this._debounce !== null) clearTimeout(this._debounce);
         this._debounce = setTimeout(() => {
             this._debounce = null;
@@ -195,6 +211,7 @@ export class ChatThreadComponent extends EnhancedComponent {
             loadingAll: null,
             historyComplete: false,
             found: true,
+            failedCreate: "",
             error: "",
             inputRows: 1,
         });
@@ -249,7 +266,18 @@ export class ChatThreadComponent extends EnhancedComponent {
 
     private async build(): Promise<void> {
         const repo = this.chatService.repo;
-        const channel = await repo.channel(this.configId, this.channelId);
+        let channel = await repo.channel(this.configId, this.channelId);
+        const tempId = this.channelId;
+        const realId = !channel && tempId < 0 ? await this.chatService.realIdOf(this.configId, tempId) : null;
+        if (realId !== null) {
+            if (this.destroyed) return;
+            // Created meanwhile: the screen moves to the server's id, and the history entry with it while it is still this one
+            this.channelId = realId;
+            if (decodeURIComponent(window.location.pathname) === "/chat/" + this.configId + "/" + tempId) {
+                window.history.replaceState({}, "", "/chat/" + encodeURIComponent(this.configId) + "/" + realId);
+            }
+            channel = await repo.channel(this.configId, realId);
+        }
         if (!channel) {
             // Left or deleted: what was still to post stays shown, as not sent
             this.state.found = false;
@@ -273,6 +301,9 @@ export class ChatThreadComponent extends EnhancedComponent {
         const names = new Map(partners.map((p) => [p.partnerId, p.name]));
         const self = st.selfPartnerId;
         this.state.found = true;
+        this.state.failedCreate = channel.createFailed
+            ? (channel.channelId < 0 ? "create" : "join")
+            : channel.leftUnsent ? "left" : "";
         // New history appeared (a gap reset, a newer message): older pages may exist again
         if ((this.state.historyComplete && !channel.historyComplete) || channel.lastMessageId !== this._lastSeen) {
             this._noMore = false;
@@ -287,7 +318,7 @@ export class ChatThreadComponent extends EnhancedComponent {
         const el = this.scroller.el as HTMLElement | null;
         const stick = !el || this.atBottom(el);
         const before = el ? el.scrollHeight - el.scrollTop : 0;
-        const rows = messages.map((m) => this.rowOf(m, channel, members, self, ops));
+        const rows = messages.map((m) => this.rowOf(m, channel!, members, self, ops));
         // A change of members or typing alone leaves the rows, and the DOM, untouched
         const sig = rows.map((r, i) => [r.key, r.meta, r.time, r.opId, this.htmlKey(messages[i])].join("|")).join("\n");
         if (sig === this._sig) return;
@@ -358,15 +389,18 @@ export class ChatThreadComponent extends EnhancedComponent {
         channel: ChatChannel | null,
         members: ChatMember[],
         self: number | null,
-        ops: { id: string; dependsOn: string | null }[],
+        ops: { id: string; dependsOn: string | null; status?: string; params?: Record<string, any> }[],
     ): ThreadRow {
         const own = self !== null && m.authorPartnerId === self;
         let meta: MetaKind = "none";
         if (own) {
-            if (m.status === "failed") meta = "failed";
+            if (m.status === "failed") meta = channel?.leftUnsent ? "left" : "failed";
             else if (m.status === "pending") {
                 const op = ops.find((o) => o.id === m.outboxOpId);
-                meta = op?.dependsOn && ops.some((o) => o.id === op.dependsOn) ? "waiting" : "pending";
+                const create = channel?.createOpId ? ops.find((o) => o.id === channel.createOpId) : undefined;
+                if (create?.status === "blocked" && create.params?.blockedReason === "ambiguous") meta = "ambiguous";
+                else if (create) meta = "waiting_create";
+                else meta = op?.dependsOn && ops.some((o) => o.id === op.dependsOn) ? "waiting" : "pending";
             } else if (m.messageId !== null) {
                 const others = members.filter((x) => x.partnerId !== self);
                 const seen =
@@ -513,6 +547,12 @@ export class ChatThreadComponent extends EnhancedComponent {
         this.state.menu = !this.state.menu;
     }
 
+    /** Opens the information screen of this conversation. */
+    onInfo(): void {
+        this.state.menu = false;
+        this.navigate("/chat/" + encodeURIComponent(this.configId) + "/" + this.channelId + "/info");
+    }
+
     async onLoadAll(): Promise<void> {
         if (!this.source || this.state.loadingAll !== null) return;
         this.state.loadingAll = 0;
@@ -563,6 +603,19 @@ export class ChatThreadComponent extends EnhancedComponent {
         }
         await this.refresh();
         this.scrollToBottomSoon();
+    }
+
+    /** Removes a conversation the server refused, or one left, with its unsent texts, and goes back to the list; a failure stays here with a notice. */
+    async onDismiss(): Promise<void> {
+        this.state.error = "";
+        try {
+            await this.chatService.discardCreate(this.configId, this.channelId);
+        } catch (e) {
+            console.warn("chat thread:", e);
+            this.state.error = t("chat.action_error");
+            return;
+        }
+        this.navigate("/chat");
     }
 
     /** Puts a failed post back in the outbox and drains it. */

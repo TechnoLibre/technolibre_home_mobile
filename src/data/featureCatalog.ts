@@ -4317,6 +4317,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 demo: NONE_PLUMBING,
                 files: [
                     "src/services/chat/chatUnread.ts",
+                    "src/services/chat/chatMute.ts",
                 ],
             },
             {
@@ -4362,8 +4363,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "chat.options",
                 label: { en: "Chat options", fr: "Options du clavardage" },
                 description: {
-                    en: "Options section with the send read and send typing switches.",
-                    fr: "Section des options avec les interrupteurs d'envoi de « lu » et de « écrit… ».",
+                    en: "Options section with the send read and send typing switches and the global mute per server.",
+                    fr: "Section des options avec les interrupteurs d'envoi de « lu » et de « écrit… » et la sourdine globale par serveur.",
                 },
                 status: "experimental",
                 dependsOn: ["chat.settings"],
@@ -4398,7 +4399,22 @@ export const FEATURE_TREE: FeatureNode[] = [
                 files: [
                     "src/services/migrations/addChatTables.ts",
                     "src/services/migrations/addChatLot2Columns.ts",
+                    "src/services/migrations/addChatCreateFailed.ts",
+                    "src/services/migrations/addChatLeftUnsent.ts",
                     "src/services/chat/chatRepository.ts",
+                ],
+            },
+            {
+                id: "chat.people",
+                label: { en: "Chat people and channels", fr: "Personnes et canaux du clavardage" },
+                description: {
+                    en: "Recent people, server people search, public channels to join, invite candidates and access groups of a new channel.",
+                    fr: "Personnes récentes, recherche de personnes sur le serveur, canaux publics à rejoindre, candidats à l'invitation et groupes d'accès d'un nouveau canal.",
+                },
+                status: "experimental",
+                demo: NONE_PLUMBING,
+                files: [
+                    "src/services/chat/chatPeople.ts",
                 ],
             },
             {
@@ -4447,8 +4463,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "chat.outbox",
                 label: { en: "Chat outbox", fr: "Boîte d'envoi du clavardage" },
                 description: {
-                    en: "Queued posts and reads, sent once even when an answer is lost, apart from the note sync.",
-                    fr: "Envois et lectures en file, faits une seule fois même si une réponse se perd, à part de la synchro des notes.",
+                    en: "Queued posts, reads, conversation creates and joins, sent once even when an answer is lost, apart from the note sync.",
+                    fr: "Envois, lectures, créations de conversations et adhésions en file, faits une seule fois même si une réponse se perd, à part de la synchro des notes.",
                 },
                 status: "experimental",
                 howItWorks: {
@@ -4456,18 +4472,64 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "With the server module the client uuid travels in the post and the server "
                         + "answers a repeat with the message it holds; without it the body ends with "
                         + "a hidden comment that a retry searches for and adopts. Posts of one channel "
-                        + "wait for each other; reads merge to the highest message id.",
+                        + "wait for each other; reads merge to the highest message id. A conversation "
+                        + "created offline lives under a negative temporary id, swapped for the server's "
+                        + "when its create settles; posts written into it wait for the create. A lost "
+                        + "create is found again by the module's uuid, or else by a fingerprint search "
+                        + "(creator, type, name or members, creation date window); two matches hold it. "
+                        + "A refused create stays listed as failed, its texts readable, until dismissed.",
                     fr: "Un envoi est gardé comme message en attente et ligne de la boîte d'envoi "
                         + "avant toute requête. Avec le module serveur, l'uuid du client voyage dans "
                         + "l'envoi et le serveur répond à une répétition par le message qu'il détient ; "
                         + "sans lui, le corps se termine par un commentaire caché qu'un nouvel essai "
                         + "cherche et adopte. Les envois d'un canal s'attendent ; les lectures "
-                        + "fusionnent vers le plus haut id de message.",
+                        + "fusionnent vers le plus haut id de message. Une conversation créée hors "
+                        + "ligne vit sous un id temporaire négatif, remplacé par celui du serveur quand "
+                        + "sa création aboutit ; les envois écrits dedans attendent la création. Une "
+                        + "création perdue se retrouve par l'uuid du module, sinon par une recherche "
+                        + "d'empreinte (créateur, type, nom ou membres, plage de date de création) ; "
+                        + "deux correspondances la retiennent. Une création refusée reste listée en "
+                        + "échec, ses textes lisibles, jusqu'à ce qu'on la retire.",
                 },
                 demo: NONE_PLUMBING,
                 files: [
                     "src/services/chat/chatOutbox.ts",
                     "src/services/outboxMarker.ts",
+                ],
+            },
+            {
+                id: "chat.manage",
+                label: { en: "Conversation management", fr: "Gestion des conversations" },
+                description: {
+                    en: "Invite, rename, describe, leave, hide, mute (one conversation or all), remove a member, list the members: queued offline, shown at once.",
+                    fr: "Inviter, renommer, décrire, quitter, masquer, mettre en sourdine (une conversation ou toutes), retirer un membre, lister les membres : en file hors ligne, visibles tout de suite.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "Each action is a target state in the chat outbox: one row per conversation and "
+                        + "kind waits, a later call writes its value into it, and the phone shows the "
+                        + "value at once (a load keeps it until it is sent). An action waits for the "
+                        + "create of a conversation made offline. A mute leaves with the minutes left at "
+                        + "send time, so one queued past its end unmutes. Leaving cancels what the "
+                        + "conversation still had queued; its texts turn failed and keep it listed as "
+                        + "left until dismissed. An action refused, or whose conversation is gone, stays "
+                        + "as a notice in the list. Members are paged from the server and cached.",
+                    fr: "Chaque action est un état visé dans la boîte d'envoi du clavardage : une ligne "
+                        + "par conversation et par sorte attend, un appel suivant y écrit sa valeur, et "
+                        + "le téléphone affiche la valeur tout de suite (un chargement la garde jusqu'à "
+                        + "l'envoi). Une action attend la création d'une conversation faite hors ligne. "
+                        + "Une sourdine part avec les minutes qui restent au moment de l'envoi : en "
+                        + "file au-delà de sa fin, elle la retire. Quitter annule ce que la conversation "
+                        + "avait encore en file ; ses textes passent en échec et la gardent listée comme "
+                        + "quittée jusqu'à ce qu'on la retire. Une action refusée, ou dont la "
+                        + "conversation n'existe plus, reste comme avis dans la liste. Les membres sont "
+                        + "lus du serveur page par page et mis en cache.",
+                },
+                demo: NONE_PLUMBING,
+                files: [
+                    "src/services/chat/chatOutbox.ts",
+                    "src/services/chat/chatService.ts",
+                    "src/components/chat/chat_list_component.ts",
                 ],
             },
             {
@@ -4555,6 +4617,69 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/chat/chat_thread_component.scss",
                 ],
                 tests: ["src/__tests__/chatThreadComponent.test.ts"],
+            },
+            {
+                id: "chat.new",
+                label: { en: "New conversation", fr: "Nouvelle conversation" },
+                description: {
+                    en: "Pick a server, then write to a person, create a group or a channel, or join a public channel.",
+                    fr: "Choisir un serveur, puis écrire à une personne, créer un groupe ou un canal, ou rejoindre un canal public.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "The server is the list's filter, else the last one used here, else the first. Recent "
+                        + "people come from the cache; a typed term asks the server after 300 ms. One person "
+                        + "picked is a direct message, two or more a group. A channel needs a name and takes "
+                        + "Odoo's default access group unless changed. Every action is queued and opens the "
+                        + "thread, whose id may still be temporary.",
+                    fr: "Le serveur est le filtre de la liste, sinon le dernier utilisé ici, sinon le premier. "
+                        + "Les personnes récentes viennent du cache ; un terme tapé interroge le serveur après "
+                        + "300 ms. Une personne choisie donne un message direct, deux ou plus un groupe. Un "
+                        + "canal exige un nom et prend le groupe d'accès par défaut d'Odoo sauf changement. "
+                        + "Chaque action est mise en file et ouvre la conversation, dont l'id peut être provisoire.",
+                },
+                demo: { kind: "route", url: "/chat/new" },
+                files: [
+                    "src/components/chat/chat_new_component.ts",
+                    "src/components/chat/chat_new_component.scss",
+                ],
+                tests: ["src/__tests__/chatNewComponent.test.ts"],
+            },
+            {
+                id: "chat.info",
+                label: { en: "Conversation info", fr: "Infos de la conversation" },
+                description: {
+                    en: "Name, description, members with presence, invite, remove, mute, leave or hide, and giving up a blocked create.",
+                    fr: "Nom, description, membres avec présence, invitation, retrait, sourdine, départ ou masquage, et abandon d'une création bloquée.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "Opened from the thread header. Rename follows Odoo per type: a channel never to empty, a "
+                        + "group to empty shows its members' names, a chat sets the user's own label. Leave is "
+                        + "offered as Odoo's canLeave and always asks; a direct message is hidden without asking. "
+                        + "Removing a member needs a system user and the server module 1.1. Mute offers 15 min to "
+                        + "until turned back on and is hidden while the global mute is active. A create blocked as "
+                        + "ambiguous can be cancelled.",
+                    fr: "S'ouvre depuis l'en-tête de la conversation. Le renommage suit Odoo selon le type : un "
+                        + "canal jamais à vide, un groupe à vide montre les noms des membres, un message direct "
+                        + "fixe le libellé propre à l'utilisateur. Quitter est offert comme le canLeave d'Odoo et "
+                        + "demande toujours confirmation ; un message direct se masque sans confirmation. Retirer "
+                        + "un membre exige un utilisateur système et le module serveur 1.1. La sourdine va de 15 min "
+                        + "à jusqu'à réactivation et se cache sous la sourdine globale. Une création bloquée comme "
+                        + "ambiguë peut être annulée.",
+                },
+                demo: {
+                    kind: "none",
+                    reason: {
+                        en: "Opened from the header of a conversation.",
+                        fr: "S'ouvre depuis l'en-tête d'une conversation.",
+                    },
+                },
+                files: [
+                    "src/components/chat/chat_info_component.ts",
+                    "src/components/chat/chat_info_component.scss",
+                ],
+                tests: ["src/__tests__/chatInfoComponent.test.ts"],
             },
         ],
     },

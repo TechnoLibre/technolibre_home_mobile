@@ -77,13 +77,24 @@ function fakeOdoo(opts: { version?: number; sessionMute?: string | false } = {})
   const history: Record<number, number[]> = { [CHAT]: Array.from({ length: 80 }, (_, i) => i + 1) };
   const state = {
     nextId: 5000,
-    onPost: null as null | ((params: any, id: number) => Promise<void>),
+    /** Runs while a post is on the server; a `{__error: name}` it returns answers a JSON-RPC error. */
+    onPost: null as null | ((params: any, id: number) => Promise<any>),
     /** While set, /mail/data holds its answer until the promise settles. */
     hold: null as null | Promise<void>,
     data: mailData() as any,
     /** The account-wide mute get_session_info reports. */
     sessionMute: (opts.sessionMute ?? false) as string | false,
+    /** Answers a call_kw first when it returns a value; `{__error: name}` answers a JSON-RPC error. */
+    onKw: null as null | ((params: any) => Promise<any>),
+    /** Answers a route the fake does not handle itself, same convention as onKw. */
+    onRoute: null as null | ((path: string, params: any) => Promise<any>),
   };
+  const rpcError = (name: string) => ({
+    ok: true, status: 200,
+    text: async () => JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: 200, message: "Odoo Server Error", data: { name, message: "refused" } } }),
+    headers: { forEach: () => {} },
+  } as unknown as Response);
+  const answer = (r: any) => (r && typeof r === "object" && "__error" in r ? rpcError(r.__error) : ok(r));
   const ok = (result: unknown) => ({
     ok: true, status: 200, text: async () => JSON.stringify({ jsonrpc: "2.0", id: 1, result }),
     headers: { forEach: () => {} },
@@ -115,22 +126,107 @@ function fakeOdoo(opts: { version?: number; sessionMute?: string | false } = {})
       }
       case "/mail/message/post": {
         const id = state.nextId++;
-        if (state.onPost) await state.onPost(params, id);
+        const refusal = state.onPost ? await state.onPost(params, id) : undefined;
+        if (refusal && typeof refusal === "object" && "__error" in refusal) return answer(refusal);
         return ok({ "mail.message": [{ ...msg(id, params.thread_id, SELF, params.post_data.body), date: "2026-10-25 10:00:05" }] });
       }
       case "/web/dataset/call_kw": {
         const { method } = params;
+        if (state.onKw) {
+          const r = await state.onKw(params);
+          if (r !== undefined) return answer(r);
+        }
         if (method === "fields_get") return ok({ body: { type: "html" } });
         if (method === "search_read") return ok([]);
         return ok(true);
       }
-      default:
+      default: {
+        if (state.onRoute) {
+          const r = await state.onRoute(path, params);
+          if (r !== undefined) return answer(r);
+        }
         return ok(true);
+      }
     }
   });
   vi.stubGlobal("fetch", fetchMock);
   const on = (p: string) => calls.filter((c) => c.path === p);
   return { calls, history, state, on, kw: (method: string) => on("/web/dataset/call_kw").filter((c) => c.params.method === method) };
+}
+
+
+interface ServerChannel { id: number; type: string; name: string; partners: number[]; uuid: string | null; createDate: string }
+
+/**
+ * The conversation side of a fake Odoo 18 over fakeOdoo's hooks:
+ * channel_get (finds a chat again), create_group and channel_create (each
+ * call creates, unless `module` and the context uuid matches a channel of
+ * the user), the discuss.channel fingerprint search, /discuss/channel/info
+ * and /discuss/channel/join. `dropNext` creates and then loses the answer;
+ * `refuse` answers creates with that error; `onCreate` runs while the
+ * create is on the server, before its answer leaves.
+ */
+function createServer(odoo: ReturnType<typeof fakeOdoo>, opts: { module?: boolean; now?: () => Date } = {}) {
+  const channels: ServerChannel[] = [];
+  const state = {
+    nextId: 300, dropNext: 0, refuse: null as string | null,
+    onCreate: null as null | ((store: any) => Promise<void>),
+  };
+  const odooNow = () => (opts.now?.() ?? new Date()).toISOString().slice(0, 19).replace("T", " ");
+  const store = (c: ServerChannel) => ({
+    "discuss.channel": [{ id: c.id, channel_type: c.type, name: c.name, last_interest_dt: c.createDate,
+      message_needaction_counter: 0, is_pinned: true, memberCount: c.partners.length }],
+    "discuss.channel.member": c.partners.map((partner, i) => ({
+      id: c.id * 10 + i, thread: { id: c.id, model: "discuss.channel" }, persona: { id: partner, type: "partner" },
+      create_date: c.createDate, ...(partner === SELF ? { message_unread_counter: 0, seen_message_id: false } : {}),
+    })),
+    "res.partner": c.partners.map((partner) => ({ id: partner, name: partner === SELF ? "Alice" : `P${partner}` })),
+  });
+  const make = (type: string, name: string, partners: number[], uuid: string | null): ServerChannel => {
+    const c = { id: state.nextId++, type, name, partners: [...new Set([SELF, ...partners])], uuid, createDate: odooNow() };
+    channels.push(c);
+    return c;
+  };
+  const create = async (build: () => ServerChannel) => {
+    if (state.refuse) return { __error: state.refuse };
+    const c = build();
+    if (state.onCreate) await state.onCreate(store(c));
+    if (state.dropNext > 0) { state.dropNext--; throw new TypeError("Failed to fetch"); }
+    return store(c);
+  };
+  odoo.state.onKw = async ({ model, method, args, kwargs }) => {
+    if (model !== "discuss.channel") return undefined;
+    const uuid = kwargs?.context?.erplibre_client_uuid ?? null;
+    const known = () => (opts.module && uuid ? channels.find((c) => c.uuid === uuid) : undefined);
+    if (method === "channel_get") {
+      const wanted = [...new Set([SELF, ...kwargs.partners_to])].sort();
+      return create(() => channels.find((c) => c.type === "chat" && [...c.partners].sort().join() === wanted.join())
+        ?? make("chat", "", kwargs.partners_to, null));
+    }
+    if (method === "create_group") return create(() => known() ?? make("group", kwargs.name ?? "", kwargs.partners_to, opts.module ? uuid : null));
+    if (method === "channel_create") return create(() => known() ?? make("channel", args[0], [], opts.module ? uuid : null));
+    if (method === "search_read") {
+      const value = (field: string) => kwargs.domain.find((d: any[]) => d[0] === field)?.[2];
+      const dates = kwargs.domain.filter((d: any[]) => d[0] === "create_date");
+      return channels
+        .filter((c) => c.type === value("channel_type"))
+        .filter((c) => dates.every(([, op, v]: any[]) => (op === ">=" ? c.createDate >= v : c.createDate <= v)))
+        .filter((c) => value("name") === undefined || c.name === value("name"))
+        .map((c) => ({ id: c.id, channel_partner_ids: c.partners }));
+    }
+    return undefined;
+  };
+  odoo.state.onRoute = async (path, params) => {
+    const c = channels.find((x) => x.id === params.channel_id);
+    if (path === "/discuss/channel/info") return c ? store(c) : null;
+    if (path === "/discuss/channel/join") {
+      if (!c || c.type !== "channel") return { __error: "werkzeug.exceptions.NotFound" };
+      if (!c.partners.includes(SELF)) c.partners.push(SELF);
+      return store(c);
+    }
+    return undefined;
+  };
+  return { channels, state, store, make };
 }
 
 const offline = () => (network as any).__setNetworkStatus({ connected: false, connectionType: "none" });
@@ -235,7 +331,7 @@ describe("ChatService", () => {
   });
 
   it("a load reads the global mute fresh and a newer bus change wins over a load that started earlier", async () => {
-    const odoo = fakeOdoo({ sessionMute: "9999-12-31 23:59:59" });
+    fakeOdoo({ sessionMute: "9999-12-31 23:59:59" });
     const src = await source();
     await chat.load(src);
     expect((await chat.repo.sourceState(src.configId)).globalMuteUntil).toBe("9999-12-31 23:59:59");
@@ -252,7 +348,6 @@ describe("ChatService", () => {
     await chat.repo.setSourceState({ configId: src.configId, globalMuteAt: new Date(clock.getTime() - 60000).toISOString() });
     await chat.load(src);
     expect((await chat.repo.sourceState(src.configId)).globalMuteUntil).toBe("9999-12-31 23:59:59");
-    void odoo;
   });
 
   it("loadOlder pages with around and never before", async () => {
@@ -1239,5 +1334,1089 @@ describe("ChatService", () => {
     await chat.load(src);
     expect(await chat.repo.channel(config, -1)).toMatchObject({ name: "Offline", createOpId: "op-create-1" });
     expect(await chat.repo.channel(config, -2)).toBeNull();
+  });
+
+  // ─── Lot 2: creates, joins, temporary ids ─────────────────────────────────
+
+  const createCalls = (odoo: ReturnType<typeof fakeOdoo>) =>
+    odoo.on("/web/dataset/call_kw").filter((c) => ["channel_get", "create_group", "channel_create"].includes(c.params.method));
+  const advance = (ms: number) => { clock = new Date(clock.getTime() + ms); };
+
+  it("direct message reuses a cached chat", async () => {
+    const odoo = fakeOdoo();
+    const server = createServer(odoo, { now: () => clock });
+    server.channels.push({ id: CHAT, type: "chat", name: "", partners: [SELF, BOB], uuid: null, createDate: "2026-10-01 09:00:00" });
+    const src = await source();
+    await chat.load(src);
+    // Shown: returned at once, nothing sent
+    expect(await chat.startDirect(src, BOB)).toEqual({ configId: config, channelId: CHAT });
+    expect(createCalls(odoo)).toHaveLength(0);
+    // Hidden: the same chat, shown again, and pinned on the server through channel_get
+    await chat.repo.patchChannel(config, CHAT, { isPinned: false });
+    expect(await chat.startDirect(src, BOB)).toEqual({ configId: config, channelId: CHAT });
+    expect(createCalls(odoo).map((c) => c.params.kwargs)).toEqual([{ partners_to: [BOB] }]);
+    expect(await chat.repo.channel(config, CHAT)).toMatchObject({ isPinned: true, createOpId: null });
+    // Nobody cached: a temporary chat, returned again while offline, created once online
+    offline();
+    const first = await chat.startDirect(src, 7);
+    expect(first.channelId).toBeLessThan(0);
+    expect(await chat.repo.channel(config, first.channelId)).toMatchObject({ channelType: "chat", correspondentPartnerId: 7, isMember: true });
+    expect(await chat.startDirect(src, 7)).toEqual(first);
+    online();
+    await chat.flushAll();
+    await chat.flushAll();
+    expect(createCalls(odoo)).toHaveLength(2);
+    const realId = (await chat.realIdOf(config, first.channelId))!;
+    expect(realId).toBeGreaterThan(0);
+    expect(await chat.repo.channel(config, first.channelId)).toBeNull();
+    expect(await chat.repo.channel(config, realId)).toMatchObject({ correspondentPartnerId: 7, createOpId: null });
+    expect(await chat.startDirect(src, 7)).toEqual({ configId: config, channelId: realId });
+    expect(createCalls(odoo)).toHaveLength(2);
+  });
+
+  it("a create in the background returns its temporary id before the server answers, then swaps", async () => {
+    const odoo = fakeOdoo();
+    const server = createServer(odoo, { now: () => clock });
+    const src = await source();
+    await chat.load(src);
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    server.state.onCreate = () => held;
+    const changes: [string, number | null][] = [];
+    chat.onChange = (c, ch) => changes.push([c, ch]);
+    const opened = await chat.createGroup(src, [BOB, 7], "", { background: true });
+    expect(opened.channelId).toBeLessThan(0);
+    await vi.waitFor(() => expect(createCalls(odoo)).toHaveLength(1));
+    // The server still holds the answer: nothing settled, the screen is already open on the temporary id
+    expect(await chat.realIdOf(config, opened.channelId)).toBeNull();
+    release();
+    await vi.waitFor(async () => expect(await chat.realIdOf(config, opened.channelId)).toBe(server.channels[0].id));
+    expect(changes.map(([, ch]) => ch)).toContain(server.channels[0].id);
+    // Waiting (the default) returns the server's id
+    const waited = await chat.createGroup(src, [BOB], "Waited");
+    expect(waited.channelId).toBe(server.channels[1].id);
+  });
+
+  it("offline group then posts survive a restart and the id swap", async () => {
+    const odoo = fakeOdoo();
+    const server = createServer(odoo, { now: () => clock });
+    const src = await source();
+    await chat.load(src);
+    offline();
+    const { channelId: tempId } = await chat.createGroup(src, [BOB, 7]);
+    await chat.send(src, tempId, "first");
+    await chat.send(src, tempId, "second");
+    const ops = await env.db.getOutboxOpsForConfig(config);
+    const create = ops.find((o) => o.kind === "chat.create")!;
+    expect(create.params).toMatchObject({ channelId: tempId, mode: "group", partnerIds: [BOB, 7], name: "", useModule: false });
+    const postOf = (text: string) => ops.find((o) => o.kind === "chat.post" && o.params.text === text)!;
+    expect(postOf("first").dependsOn).toBe(create.id);
+    expect(postOf("second").dependsOn).toBe(postOf("first").id);
+    // The nameless group shows its people while only the phone knows it
+    expect((await chat.repo.members(config, tempId)).map((m) => m.partnerId)).toEqual([SELF, BOB, 7]);
+
+    // The app is killed: a new service over the same database, then the network is back
+    chat.dispose();
+    const rpc = new OdooRpcClient();
+    chat = new ChatService(env.db, rpc, new OutboxService(env.db, () => clock), new CapabilityService(env.db, rpc), () => clock);
+    online();
+    await chat.flushAll();
+
+    expect(server.channels).toHaveLength(1);
+    const realId = server.channels[0].id;
+    expect(createCalls(odoo)).toHaveLength(1);
+    const sent = odoo.on("/mail/message/post");
+    expect(sent.map((c) => c.params.thread_id)).toEqual([realId, realId]);
+    expect(sent.map((c) => c.params.post_data.body.split("<!--")[0])).toEqual(["first", "second"]);
+    expect(await chat.repo.channel(config, tempId)).toBeNull();
+    expect(await chat.repo.channel(config, realId)).toMatchObject({ channelType: "group", isMember: true, createOpId: null });
+    expect((await chat.messages(config, realId)).map((m) => m.status)).toEqual(["sent", "sent"]);
+    expect(await chat.messages(config, tempId)).toEqual([]);
+    expect((await chat.repo.members(config, realId)).every((m) => m.memberId > 0)).toBe(true);
+    expect(await env.db.getOutboxOpsForConfig(config)).toHaveLength(0);
+    expect((await chat.realIdOf(config, tempId))).toBe(realId);
+    // A post from a screen still on the temporary id goes to the group
+    await chat.send(src, tempId, "third");
+    expect(odoo.on("/mail/message/post").at(-1)!.params.thread_id).toBe(realId);
+  });
+
+  it("group create lost response with module adopts", async () => {
+    const odoo = fakeOdoo();
+    const server = createServer(odoo, { module: true, now: () => clock });
+    const src = await source();
+    await chat.load(src);
+    await chat.repo.setSourceState({ configId: config, moduleState: "installed" });
+    server.state.dropNext = 1;
+    const { channelId: tempId } = await chat.createGroup(src, [BOB], "Team B");
+    expect(tempId).toBeLessThan(0);
+    expect(server.channels).toHaveLength(1);
+    // Inside the quiet window nothing is sent again
+    advance(60_000);
+    await chat.flushAll({ force: true });
+    expect(createCalls(odoo)).toHaveLength(1);
+    advance(3 * 60_000);
+    await chat.flushAll({ force: true });
+    const calls = createCalls(odoo);
+    expect(calls).toHaveLength(2);
+    expect(calls[0].params.kwargs).toMatchObject({ partners_to: [BOB], name: "Team B", context: { erplibre_client_uuid: expect.any(String) } });
+    expect(calls[1].params.kwargs.context).toEqual(calls[0].params.kwargs.context);
+    expect(server.channels).toHaveLength(1);
+    expect((await chat.realIdOf(config, tempId))).toBe(server.channels[0].id);
+    expect(odoo.kw("search_read").filter((c) => c.params.model === "discuss.channel")).toHaveLength(0);
+  });
+
+  it("group create lost response without module adopts by fingerprint after the quiet window", async () => {
+    const odoo = fakeOdoo();
+    const server = createServer(odoo, { now: () => clock });
+    const src = await source();
+    await chat.load(src);
+    // Same type, created in the window, other members: not this create
+    server.make("group", "", [7], null);
+    server.state.dropNext = 1;
+    const { channelId: tempId } = await chat.createGroup(src, [BOB, 8]);
+    await chat.send(src, tempId, "hello");
+    expect(server.channels).toHaveLength(2);
+    expect(odoo.on("/mail/message/post")).toHaveLength(0);
+    const sentAt = (await env.db.getOutboxOpsForConfig(config)).find((o) => o.kind === "chat.create")!.params.createSentAt;
+    advance(3 * 60_000 + 1);
+    await chat.flushAll();
+    expect(createCalls(odoo)).toHaveLength(1);
+    const search = odoo.kw("search_read").find((c) => c.params.model === "discuss.channel")!;
+    const at = (ms: number) => new Date(new Date(sentAt).getTime() + ms).toISOString().slice(0, 19).replace("T", " ");
+    expect(search.params.kwargs.domain).toEqual([
+      ["create_uid", "=", 2], ["channel_type", "=", "group"],
+      ["create_date", ">=", at(-5 * 60_000)], ["create_date", "<=", at(3 * 60_000 + 5 * 60_000)],
+      ["is_member", "=", true],
+    ]);
+    // Every hit is compared on its members: no limit cuts the list first
+    expect(search.params.kwargs.limit).toBeUndefined();
+    const realId = server.channels[1].id;
+    expect(odoo.on("/discuss/channel/info").map((c) => c.params)).toEqual([{ channel_id: realId }]);
+    expect((await chat.realIdOf(config, tempId))).toBe(realId);
+    expect(odoo.on("/mail/message/post").map((c) => c.params.thread_id)).toEqual([realId]);
+    expect(server.channels).toHaveLength(2);
+  });
+
+  it("two fingerprint matches block ambiguous", async () => {
+    const odoo = fakeOdoo();
+    const server = createServer(odoo, { now: () => clock });
+    const src = await source();
+    await chat.load(src);
+    server.state.dropNext = 1;
+    const { channelId: tempId } = await chat.createChannel(src, "Ops", 11);
+    await chat.send(src, tempId, "hello");
+    // The same channel created again in the window (another device of the user)
+    server.make("channel", "Ops", [], null);
+    advance(3 * 60_000 + 1);
+    await chat.flushAll();
+    const ops = await env.db.getOutboxOpsForConfig(config);
+    const create = ops.find((o) => o.kind === "chat.create")!;
+    const post = ops.find((o) => o.kind === "chat.post")!;
+    expect(create).toMatchObject({ kind: "chat.create", status: "blocked" });
+    expect(create.params).toMatchObject({ blockedReason: "ambiguous", candidates: server.channels.map((c) => c.id) });
+    expect(post).toMatchObject({ kind: "chat.post", status: "queued" });
+    expect(createCalls(odoo)).toHaveLength(1);
+    expect(odoo.on("/mail/message/post")).toHaveLength(0);
+    expect(await chat.repo.channel(config, tempId)).toMatchObject({ name: "Ops", createOpId: create.id });
+  });
+
+  it("bus insert before settle merges into one row", async () => {
+    const odoo = fakeOdoo();
+    const server = createServer(odoo, { now: () => clock });
+    const src = await source();
+    await chat.load(src);
+    server.state.onCreate = (store) => chat.applyBus(config, [bus(1001, "mail.record/insert", store)]);
+    const before = (await chat.repo.channels(config)).length;
+    const { channelId } = await chat.createGroup(src, [BOB], "Fresh");
+    const realId = server.channels[0].id;
+    expect(channelId).toBe(realId);
+    const rows = (await chat.repo.channels(config)).filter((c) => c.name === "Fresh");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ channelId: realId, isMember: true, createOpId: null });
+    expect(await chat.repo.channels(config)).toHaveLength(before + 1);
+    expect((await chat.repo.members(config, realId)).map((m) => m.partnerId).sort()).toEqual([SELF, BOB]);
+  });
+
+  it("join then a message arrives live", async () => {
+    const odoo = fakeOdoo();
+    const server = createServer(odoo, { now: () => clock });
+    const pub = server.make("channel", "Public", [], null);
+    pub.partners = [BOB];
+    const { subscribes, deliver } = await openBus();
+    const loads = odoo.on("/mail/data").length;
+    const src = (await chat.sources({ online: false }))[0];
+    expect(await chat.join(src, pub.id, "Public")).toEqual({ configId: config, channelId: pub.id });
+    expect(odoo.on("/discuss/channel/join").map((c) => c.params)).toEqual([{ channel_id: pub.id }]);
+    expect(await chat.repo.channel(config, pub.id)).toMatchObject({ isMember: true, createOpId: null, name: "Public" });
+    await vi.waitFor(() => expect(subscribes()).toHaveLength(2));
+    await deliver([bus(1001, "discuss.channel/new_message", { id: pub.id, data: { "mail.message": [msg(950, pub.id)] } })]);
+    expect((await chat.messages(config, pub.id)).map((m) => m.messageId)).toEqual([950]);
+    expect(odoo.on("/mail/data")).toHaveLength(loads);
+    // Joining again is the same membership: the route answers it as it is
+    await chat.join(src, pub.id);
+    expect(server.channels[0].partners.filter((p) => p === SELF)).toHaveLength(1);
+    chat.stopRealtime();
+  });
+
+  it("refused create fails its queued posts with a notice", async () => {
+    const odoo = fakeOdoo();
+    const server = createServer(odoo, { now: () => clock });
+    const src = await source();
+    await chat.load(src);
+    offline();
+    const { channelId: tempId } = await chat.createChannel(src, "Secret", 99);
+    await chat.send(src, tempId, "one");
+    await chat.send(src, tempId, "two");
+    server.state.refuse = "odoo.exceptions.AccessError";
+    online();
+    await chat.flushAll();
+    expect(odoo.on("/mail/message/post")).toHaveLength(0);
+    expect(await env.db.getOutboxOpsForConfig(config)).toHaveLength(0);
+    // Still listed, marked failed, with its texts readable
+    expect(await chat.repo.channel(config, tempId)).toMatchObject({ name: "Secret", createFailed: true, createOpId: null });
+    expect((await chat.conversations()).map((c) => c.channelId)).toContain(tempId);
+    const kept = await chat.messages(config, tempId);
+    expect(kept.map((m) => [m.status, m.outboxOpId, m.body])).toEqual([["failed", null, "one"], ["failed", null, "two"]]);
+    // A load keeps it; a post written into it now fails at once and queues nothing
+    await chat.load(src);
+    expect(await chat.repo.channel(config, tempId)).toMatchObject({ createFailed: true });
+    const late = await chat.send(src, tempId, "three");
+    expect(late.status).toBe("failed");
+    expect(await env.db.getOutboxOpsForConfig(config)).toHaveLength(0);
+    // Another create of the account never reuses its id
+    offline();
+    const next = await chat.createGroup(src, [BOB]);
+    expect(next.channelId).not.toBe(tempId);
+    // Dismissing removes it with its texts
+    await chat.discardCreate(config, tempId);
+    expect(await chat.repo.channel(config, tempId)).toBeNull();
+    expect(await chat.messages(config, tempId)).toEqual([]);
+    expect((await chat.conversations()).map((c) => c.channelId)).not.toContain(tempId);
+  });
+
+  it("a refused join stays listed as failed until dismissed", async () => {
+    const odoo = fakeOdoo();
+    createServer(odoo, { now: () => clock });
+    const src = await source();
+    await chat.load(src);
+    await chat.join(src, 77, "Gone");
+    expect(await chat.repo.channel(config, 77)).toMatchObject({ name: "Gone", createFailed: true, isMember: true });
+    expect(await env.db.getOutboxOpsForConfig(config)).toHaveLength(0);
+    // With no text in it, only the flag keeps it across a load
+    await chat.load(src);
+    expect(await chat.repo.channel(config, 77)).toMatchObject({ createFailed: true });
+    await chat.discardCreate(config, 77);
+    expect(await chat.repo.channel(config, 77)).toBeNull();
+  });
+
+  it("a discarded create takes its posts out of the outbox", async () => {
+    fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    offline();
+    const { channelId: tempId } = await chat.createGroup(src, [BOB]);
+    await chat.send(src, tempId, "draft");
+    await chat.discardCreate(config, tempId);
+    expect(await env.db.getOutboxOpsForConfig(config)).toHaveLength(0);
+    expect(await chat.repo.channel(config, tempId)).toBeNull();
+    expect(await chat.messages(config, tempId)).toEqual([]);
+  });
+
+  it("a temporary id resolves after a restart, and one with nothing behind it never reaches the server", async () => {
+    const odoo = fakeOdoo();
+    createServer(odoo, { now: () => clock });
+    const src = await source();
+    await chat.load(src);
+    const { channelId: realId } = await chat.createGroup(src, [BOB], "Kept");
+    const tempId = (await env.db.rawQuery("SELECT temp_id FROM chat_temp_ids"))[0].temp_id;
+    chat.dispose();
+    const rpc = new OdooRpcClient();
+    chat = new ChatService(env.db, rpc, new OutboxService(env.db, () => clock), new CapabilityService(env.db, rpc), () => clock);
+    expect(await chat.realIdOf(config, tempId)).toBe(realId);
+    await chat.send(src, tempId, "after restart");
+    expect(odoo.on("/mail/message/post").at(-1)!.params.thread_id).toBe(realId);
+    // A negative id never created on this phone: the text fails, nothing is queued or sent
+    const posts = odoo.on("/mail/message/post").length;
+    const lost = await chat.send(src, -123, "nowhere");
+    expect(lost).toMatchObject({ status: "failed", outboxOpId: null, channelId: -123 });
+    expect(await env.db.getOutboxOpsForConfig(config)).toHaveLength(0);
+    expect(odoo.on("/mail/message/post")).toHaveLength(posts);
+  });
+
+  it("a create cut between its op and its row is queued, or removed, at startup", async () => {
+    const odoo = fakeOdoo();
+    const server = createServer(odoo, { now: () => clock });
+    const src = await source();
+    await chat.load(src);
+    offline();
+    const { channelId: tempId } = await chat.createGroup(src, [BOB], "Cut");
+    const [op] = await env.db.getOutboxOpsForConfig(config);
+    await env.db.updateOutboxOp(op.id, { status: "incomplete", updatedAt: clock.toISOString() });
+    // An op whose row never got written
+    const orphan = await new OutboxService(env.db, () => clock).enqueue({
+      noteId: "chat", configId: config, kind: "chat.create", status: "incomplete",
+      params: { channelId: tempId - 1, mode: "group", partnerIds: [BOB], name: "", groupId: false, useModule: false },
+    });
+    expect(await chat.recover()).toBe(1);
+    const ops = await env.db.getOutboxOpsForConfig(config);
+    expect(ops.map((o) => [o.id, o.status])).toEqual([[op.id, "queued"]]);
+    expect(ops.some((o) => o.id === orphan.id)).toBe(false);
+    online();
+    await chat.flushAll();
+    expect(server.channels.map((c) => c.name)).toEqual(["Cut"]);
+    expect(await chat.realIdOf(config, tempId)).toBe(server.channels[0].id);
+  });
+
+  it("typing is never sent for a conversation still being created", async () => {
+    const odoo = fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    offline();
+    const { channelId: tempId } = await chat.createGroup(src, [BOB]);
+    online();
+    chat.isOnline = async () => true;
+    await chat.typing(src, tempId, true);
+    expect(odoo.on("/discuss/channel/notify_typing")).toHaveLength(0);
+  });
+
+  it("fingerprint ignores conversations outside the window and those another create took", async () => {
+    const odoo = fakeOdoo();
+    const server = createServer(odoo, { now: () => clock });
+    const src = await source();
+    await chat.load(src);
+    server.state.dropNext = 1;
+    // The create runs on the server but its answer is lost: that group is then claimed by another create of the phone
+    await chat.createGroup(src, [BOB]);
+    const lost = server.channels[0];
+    await chat.repo.rememberRealId(config, -999, lost.id);
+    // Same people, created much later: past the latest moment the lost send could have run
+    const later = server.make("group", "", [BOB], null);
+    later.createDate = "2026-10-25 11:00:00";
+    advance(3 * 60_000 + 1);
+    await chat.flushAll();
+    expect(createCalls(odoo)).toHaveLength(2);
+    expect(server.channels).toHaveLength(3);
+    expect(odoo.on("/discuss/channel/info")).toHaveLength(0);
+  });
+
+  it("bus first: the real channel and its message arrive before the create answers, posts move to it", async () => {
+    const odoo = fakeOdoo();
+    const server = createServer(odoo, { now: () => clock });
+    const src = await source();
+    await chat.load(src);
+    offline();
+    const { channelId: tempId } = await chat.createChannel(src, "Live", 11);
+    await chat.send(src, tempId, "a");
+    await chat.send(src, tempId, "b");
+    server.state.onCreate = async (store) => {
+      const id = store["discuss.channel"][0].id;
+      await chat.applyBus(config, [
+        bus(1001, "mail.record/insert", store),
+        bus(1002, "discuss.channel/new_message", { id, data: { "mail.message": [msg(940, id, SELF, "<div>created this channel.</div>")] } }),
+      ]);
+    };
+    online();
+    await chat.flushAll();
+    const realId = server.channels[0].id;
+    const rows = (await chat.repo.channels(config)).filter((c) => c.name === "Live");
+    expect(rows.map((c) => [c.channelId, c.createOpId, c.lastMessageId])).toEqual([[realId, null, 940]]);
+    expect(odoo.on("/mail/message/post").map((c) => [c.params.thread_id, c.params.post_data.body.split("<!--")[0]]))
+      .toEqual([[realId, "a"], [realId, "b"]]);
+    const thread = await chat.messages(config, realId);
+    expect(thread.map((m) => m.messageId)).toEqual([940, 5000, 5001]);
+    expect(await chat.messages(config, tempId)).toEqual([]);
+  });
+
+  it("a create killed while running is adopted after the quiet window, one conversation", async () => {
+    const odoo = fakeOdoo();
+    const server = createServer(odoo, { now: () => clock });
+    const src = await source();
+    await chat.load(src);
+    // The app dies while create_group is on the server: no answer ever comes back
+    server.state.onCreate = async () => { throw new TypeError("Failed to fetch"); };
+    const { channelId: tempId } = await chat.createGroup(src, [BOB, 7]);
+    await chat.send(src, tempId, "queued");
+    const [create] = (await env.db.getOutboxOpsForConfig(config)).filter((o) => o.kind === "chat.create");
+    await env.db.updateOutboxOp(create.id, { status: "running", updatedAt: clock.toISOString() });
+    server.state.onCreate = null;
+    chat.dispose();
+    const rpc = new OdooRpcClient();
+    const outbox = new OutboxService(env.db, () => clock);
+    chat = new ChatService(env.db, rpc, outbox, new CapabilityService(env.db, rpc), () => clock);
+    expect(await outbox.recoverInterrupted()).toBe(1);
+    await chat.recover();
+    await chat.flushAll();
+    expect(createCalls(odoo)).toHaveLength(1);
+    advance(3 * 60_000 + 1);
+    await chat.flushAll();
+    expect(createCalls(odoo)).toHaveLength(1);
+    expect(server.channels).toHaveLength(1);
+    const realId = server.channels[0].id;
+    expect(await chat.realIdOf(config, tempId)).toBe(realId);
+    expect(odoo.on("/mail/message/post").map((c) => c.params.thread_id)).toEqual([realId]);
+    expect(await env.db.getOutboxOpsForConfig(config)).toHaveLength(0);
+  });
+
+  it("a kill between the stored pair and the swap: the retry settles on the same group, swapped", async () => {
+    const odoo = fakeOdoo();
+    const server = createServer(odoo, { now: () => clock });
+    const src = await source();
+    await chat.load(src);
+    offline();
+    const { channelId: tempId } = await chat.createGroup(src, [BOB, 7]);
+    await chat.send(src, tempId, "queued");
+    online();
+    // The app dies once the pair is stored, before the swap rewrites the rows
+    const swap = vi.spyOn(chat.repo, "swapChannelId").mockRejectedValueOnce(new Error("killed"));
+    await chat.flushAll();
+    expect(server.channels).toHaveLength(1);
+    const realId = server.channels[0].id;
+    expect(await chat.realIdOf(config, tempId)).toBe(realId);
+    expect(await chat.repo.channel(config, tempId)).not.toBeNull();
+    swap.mockRestore();
+    const [create] = (await env.db.getOutboxOpsForConfig(config)).filter((o) => o.kind === "chat.create");
+    expect(create.params.channelId).toBe(tempId);
+    await env.db.updateOutboxOp(create.id, { status: "running", updatedAt: clock.toISOString() });
+    chat.dispose();
+    const rpc = new OdooRpcClient();
+    const outbox = new OutboxService(env.db, () => clock);
+    chat = new ChatService(env.db, rpc, outbox, new CapabilityService(env.db, rpc), () => clock);
+    expect(await outbox.recoverInterrupted()).toBe(1);
+    advance(3 * 60_000 + 1);
+    await chat.flushAll();
+    // The fingerprint search takes the group the pair names, not a second one
+    expect(server.channels).toHaveLength(1);
+    expect(createCalls(odoo)).toHaveLength(1);
+    expect(await chat.repo.channel(config, tempId)).toBeNull();
+    expect(await chat.repo.channel(config, realId)).toMatchObject({ isMember: true, createOpId: null });
+    expect(odoo.on("/mail/message/post").map((c) => c.params.thread_id)).toEqual([realId]);
+    expect(await env.db.getOutboxOpsForConfig(config)).toHaveLength(0);
+  });
+
+  // ─── Lot 2: invite, rename, describe, leave, hide, mute, remove ───────────
+
+  const kwOf = (odoo: ReturnType<typeof fakeOdoo>, method: string) =>
+    odoo.kw(method).map((c) => [c.params.args, c.params.kwargs]);
+  const actionOps = async () => (await env.db.getOutboxOpsForConfig(config)).filter((o) => o.kind !== CHAT_READ);
+
+  it("each management action sends its Odoo call", async () => {
+    const odoo = fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    await chat.repo.setSourceState({ configId: config, moduleState: "installed", isSystem: true });
+    await chat.invite(src, GROUP, [7, 8]);
+    await chat.rename(src, GROUP, "  Crew ");
+    await chat.rename(src, CHAT, "Pal");
+    await chat.describe(src, GENERAL, "News");
+    await chat.hide(src, CHAT);
+    await chat.removeMember(src, GROUP, BOB);
+    await chat.mute(src, GENERAL, 60);
+    await chat.globalMute(src, 15);
+    await chat.leave(src, QUIET);
+    expect(kwOf(odoo, "add_members")).toEqual([[[[GROUP]], { partner_ids: [7, 8] }]]);
+    expect(kwOf(odoo, "channel_rename")).toEqual([[[[GROUP]], { name: "Crew" }]]);
+    expect(kwOf(odoo, "channel_set_custom_name")).toEqual([[[[CHAT]], { name: "Pal" }]]);
+    expect(kwOf(odoo, "channel_change_description")).toEqual([[[[GENERAL]], { description: "News" }]]);
+    expect(kwOf(odoo, "channel_pin")).toEqual([[[CHAT], { pinned: false }]]);
+    expect(kwOf(odoo, "erplibre_remove_member")).toEqual([[[[GROUP], BOB], {}]]);
+    expect(kwOf(odoo, "action_unfollow")).toEqual([[[QUIET], {}]]);
+    expect(odoo.on("/discuss/settings/mute").map((c) => c.params)).toEqual([
+      { minutes: 60, channel_id: GENERAL },
+      { minutes: 15 },
+    ]);
+    expect(await env.db.getOutboxOpsForConfig(config)).toHaveLength(0);
+    // Applied on the phone at once
+    expect(await chat.repo.channel(config, GROUP)).toMatchObject({ name: "Crew" });
+    expect(await chat.repo.channel(config, CHAT)).toMatchObject({ customChannelName: "Pal", isPinned: false });
+    expect(await chat.repo.channel(config, GENERAL)).toMatchObject({ description: "News", muteUntilDt: "2026-10-25 11:00:00" });
+    expect(await chat.repo.channel(config, QUIET)).toMatchObject({ isMember: false, leftUnsent: false });
+    expect(await chat.repo.sourceState(config)).toMatchObject({
+      globalMuteUntil: "2026-10-25 10:15:00", globalMuteAt: clock.toISOString(),
+    });
+    expect((await chat.conversations()).map((c) => c.channelId)).not.toContain(QUIET);
+    expect((await chat.conversations()).map((c) => c.channelId)).not.toContain(CHAT);
+    // A channel keeps a name; a group may go back to its members' names
+    await expect(chat.rename(src, GENERAL, "  ")).rejects.toThrow();
+    await chat.rename(src, GROUP, "");
+    expect(kwOf(odoo, "channel_rename").at(-1)).toEqual([[[GROUP]], { name: "" }]);
+  });
+
+  it("target-state actions coalesce one op per conversation, and a load keeps their local value", async () => {
+    const odoo = fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    offline();
+    await chat.rename(src, GROUP, "First");
+    await chat.rename(src, GROUP, "Last");
+    await chat.invite(src, GROUP, [7]);
+    await chat.invite(src, GROUP, [8, 7]);
+    await chat.mute(src, GENERAL, 60);
+    await chat.mute(src, GENERAL, 15);
+    await chat.globalMute(src, 60);
+    await chat.globalMute(src, false);
+    const ops = await actionOps();
+    expect(ops.map((o) => o.kind).sort()).toEqual(["chat.global_mute", "chat.invite", "chat.mute", "chat.rename"]);
+    // The server's older values do not undo what the phone shows
+    await chat.load(src);
+    expect(await chat.repo.channel(config, GROUP)).toMatchObject({ name: "Last" });
+    expect(await chat.repo.channel(config, GENERAL)).toMatchObject({ muteUntilDt: "2026-10-25 10:15:00" });
+    odoo.state.sessionMute = "2026-10-25 12:00:00";
+    await chat.load(src);
+    expect((await chat.repo.sourceState(config)).globalMuteUntil).toBeNull();
+    online();
+    await chat.flushAll();
+    expect(kwOf(odoo, "channel_rename")).toEqual([[[[GROUP]], { name: "Last" }]]);
+    expect(kwOf(odoo, "add_members")).toEqual([[[[GROUP]], { partner_ids: [7, 8] }]]);
+    const mutes = odoo.on("/discuss/settings/mute").map((c) => c.params);
+    expect(mutes).toHaveLength(2);
+    expect(mutes).toEqual(expect.arrayContaining([{ minutes: 15, channel_id: GENERAL }, { minutes: false }]));
+  });
+
+  it("an action queued while the same one is on the wire goes after it with its own value", async () => {
+    const odoo = fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    let renamed = 0;
+    odoo.state.onKw = async ({ method }) => {
+      if (method === "channel_rename" && renamed++ === 0) await held;
+      return undefined;
+    };
+    const first = chat.rename(src, GROUP, "One");
+    await vi.waitFor(() => expect(odoo.kw("channel_rename")).toHaveLength(1));
+    await chat.rename(src, GROUP, "Two");
+    release();
+    await first;
+    await chat.flushAll();
+    expect(kwOf(odoo, "channel_rename").map(([, k]) => k.name)).toEqual(["One", "Two"]);
+    expect(await env.db.getOutboxOpsForConfig(config)).toHaveLength(0);
+  });
+
+  it("leave cancels the queued posts of that conversation with a notice", async () => {
+    const odoo = fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    offline();
+    await chat.send(src, GROUP, "one");
+    await chat.send(src, GROUP, "two");
+    await chat.send(src, CHAT, "elsewhere");
+    await chat.rename(src, GROUP, "Renamed");
+    await chat.mute(src, GROUP, 60);
+    await chat.leave(src, GROUP);
+    const ops = await actionOps();
+    expect(ops.map((o) => [o.kind, o.params.channelId]).sort()).toEqual([["chat.leave", GROUP], ["chat.post", CHAT]]);
+    // The texts stay readable, failed, out of the outbox; the conversation is listed as left
+    const kept = await chat.messages(config, GROUP);
+    expect(kept.filter((m) => m.messageId === null).map((m) => [m.status, m.outboxOpId])).toEqual([["failed", null], ["failed", null]]);
+    expect(await chat.repo.channel(config, GROUP)).toMatchObject({ isMember: false, leftUnsent: true });
+    expect((await chat.conversations()).map((c) => c.channelId)).toContain(GROUP);
+    // Its unread no longer counts
+    expect(await chat.unreadTotal()).toBe(5);
+    // A text written into it now fails at once and queues nothing
+    expect((await chat.send(src, GROUP, "three")).status).toBe("failed");
+    await expect(chat.rename(src, GROUP, "Again")).rejects.toThrow();
+    // A load before the leave is sent does not make it a member again
+    await chat.load(src);
+    expect(await chat.repo.channel(config, GROUP)).toMatchObject({ isMember: false, leftUnsent: true });
+    online();
+    await chat.flushAll();
+    expect(kwOf(odoo, "action_unfollow")).toEqual([[[GROUP], {}]]);
+    expect(odoo.on("/mail/message/post").map((c) => c.params.thread_id)).toEqual([CHAT]);
+    expect(odoo.kw("channel_rename")).toHaveLength(0);
+    expect(odoo.on("/discuss/settings/mute")).toHaveLength(0);
+    // The server's leave keeps the conversation while it holds those texts, and so does a load
+    await chat.applyBus(config, [bus(1001, "discuss.channel/leave", { "discuss.channel": [{ id: GROUP, is_pinned: false }] })]);
+    const data = odoo.state.data;
+    data["discuss.channel"] = data["discuss.channel"].filter((c: any) => c.id !== GROUP);
+    data["discuss.channel.member"] = data["discuss.channel.member"].filter((m: any) => m.thread.id !== GROUP);
+    data["mail.message"] = data["mail.message"].filter((m: any) => m.thread.id !== GROUP);
+    await chat.load(src);
+    expect(await chat.repo.channel(config, GROUP)).toMatchObject({ isMember: false, leftUnsent: true });
+    expect((await chat.messages(config, GROUP)).filter((m) => m.status === "failed")).toHaveLength(3);
+    // Dismissed, it goes with its texts
+    await chat.discardCreate(config, GROUP);
+    expect(await chat.repo.channel(config, GROUP)).toBeNull();
+    expect(await chat.messages(config, GROUP)).toEqual([]);
+  });
+
+  it("a post on the wire when leaving is answered first, the leave goes after it", async () => {
+    const odoo = fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    odoo.state.onPost = async () => { await held; };
+    const posting = chat.send(src, GROUP, "on the wire");
+    await vi.waitFor(() => expect(odoo.on("/mail/message/post")).toHaveLength(1));
+    await chat.leave(src, GROUP);
+    expect(kwOf(odoo, "action_unfollow")).toHaveLength(0);
+    release();
+    await posting;
+    await chat.flushAll();
+    expect(kwOf(odoo, "action_unfollow")).toEqual([[[GROUP], {}]]);
+    expect((await chat.messages(config, GROUP)).at(-1)!.status).toBe("sent");
+    // Nothing was lost: the left conversation is not kept listed
+    expect(await chat.repo.channel(config, GROUP)).toMatchObject({ isMember: false, leftUnsent: false });
+    expect((await chat.conversations()).map((c) => c.channelId)).not.toContain(GROUP);
+  });
+
+  it("a post retried after a leave is not sent and keeps the conversation listed as left", async () => {
+    const odoo = fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    odoo.state.onPost = async () => { throw new Error("Server busy"); };
+    await chat.send(src, GROUP, "will fail");
+    const [post] = await actionOps();
+    expect(post.status).toBe("failed");
+    // The leave is queued while the post runs again
+    await env.db.updateOutboxOp(post.id, { status: "running", updatedAt: clock.toISOString() });
+    await chat.leave(src, GROUP);
+    await env.db.updateOutboxOp(post.id, { status: "failed", updatedAt: clock.toISOString() });
+    odoo.state.onPost = null;
+    await chat.flushAll({ force: true });
+    expect(odoo.on("/mail/message/post")).toHaveLength(1);
+    expect(kwOf(odoo, "action_unfollow")).toEqual([[[GROUP], {}]]);
+    expect(await chat.repo.channel(config, GROUP)).toMatchObject({ leftUnsent: true });
+    expect((await chat.messages(config, GROUP)).at(-1)).toMatchObject({ status: "failed", outboxOpId: null });
+  });
+
+  it("an expired queued mute sends false", async () => {
+    const odoo = fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    offline();
+    await chat.mute(src, GENERAL, 15);
+    await chat.mute(src, GROUP, 60);
+    await chat.globalMute(src, 15);
+    expect(await chat.repo.channel(config, GENERAL)).toMatchObject({ muteUntilDt: "2026-10-25 10:15:00" });
+    advance(20 * 60_000 + 30_000);
+    online();
+    await chat.flushAll();
+    const sent = odoo.on("/discuss/settings/mute").map((c) => c.params);
+    expect(sent).toEqual(expect.arrayContaining([
+      { minutes: false, channel_id: GENERAL },
+      { minutes: 40, channel_id: GROUP },
+      { minutes: false },
+    ]));
+    expect(sent).toHaveLength(3);
+  });
+
+  it("forever mute sends -1, and unmute false", async () => {
+    const odoo = fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    await chat.mute(src, GENERAL, -1);
+    expect(await chat.repo.channel(config, GENERAL)).toMatchObject({ muteUntilDt: "9999-12-31 23:59:59" });
+    await chat.mute(src, GENERAL, false);
+    expect(await chat.repo.channel(config, GENERAL)).toMatchObject({ muteUntilDt: null });
+    await chat.globalMute(src, -1);
+    expect((await chat.repo.sourceState(config)).globalMuteUntil).toBe("9999-12-31 23:59:59");
+    expect(odoo.on("/discuss/settings/mute").map((c) => c.params)).toEqual([
+      { minutes: -1, channel_id: GENERAL },
+      { minutes: false, channel_id: GENERAL },
+      { minutes: -1 },
+    ]);
+  });
+
+  it("mute is never sent for a non-member channel", async () => {
+    const odoo = fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    await chat.repo.applyDelta(config, parseStore({ "discuss.channel": [{ id: 15, channel_type: "channel", name: "Public" }] }, config, SELF));
+    await expect(chat.mute(src, 15, 60)).rejects.toThrow();
+    await expect(chat.rename(src, 15, "Mine")).rejects.toThrow();
+    await expect(chat.invite(src, 15, [7])).rejects.toThrow();
+    expect(await env.db.getOutboxOpsForConfig(config)).toHaveLength(0);
+    // A conversation that stops being a member before the mute leaves drops it, with a notice
+    offline();
+    await chat.mute(src, GENERAL, 60);
+    await chat.repo.patchChannel(config, GENERAL, { isMember: false });
+    online();
+    await chat.flushAll();
+    expect(odoo.on("/discuss/settings/mute")).toHaveLength(0);
+    const notices = await chat.notices();
+    expect(notices).toEqual([expect.objectContaining({ configId: config, kind: "chat.mute", channelId: GENERAL, reason: "vanished" })]);
+    await chat.dismissNotice(config, notices[0].id);
+    expect(await chat.notices()).toEqual([]);
+    expect(await env.db.getOutboxOpsForConfig(config)).toHaveLength(0);
+  });
+
+  it("an action of a conversation still being created waits for it and goes to the server id", async () => {
+    const odoo = fakeOdoo();
+    const server = createServer(odoo, { now: () => clock });
+    const src = await source();
+    await chat.load(src);
+    offline();
+    const { channelId: tempId } = await chat.createGroup(src, [BOB]);
+    await chat.rename(src, tempId, "Named");
+    await chat.mute(src, tempId, 60);
+    expect(await chat.repo.channel(config, tempId)).toMatchObject({ name: "Named" });
+    online();
+    await chat.flushAll();
+    const realId = server.channels[0].id;
+    expect(kwOf(odoo, "channel_rename")).toEqual([[[[realId]], { name: "Named" }]]);
+    expect(odoo.on("/discuss/settings/mute").map((c) => c.params)).toEqual([{ minutes: 60, channel_id: realId }]);
+    expect(odoo.on("/discuss/settings/mute").every((c) => c.params.channel_id > 0)).toBe(true);
+    // The server's row won the swap, the phone's queued values were laid over it again
+    expect(await chat.repo.channel(config, realId)).toMatchObject({ name: "Named", muteUntilDt: "2026-10-25 11:00:00" });
+  });
+
+  it("remove refused when not admin or module old", async () => {
+    const odoo = fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    for (const [isSystem, moduleState] of [[false, "installed"], [true, "outdated"], [true, "absent"]] as const) {
+      await chat.repo.setSourceState({ configId: config, isSystem, moduleState });
+      await expect(chat.removeMember(src, GROUP, BOB)).rejects.toThrow();
+    }
+    expect(await env.db.getOutboxOpsForConfig(config)).toHaveLength(0);
+    expect(odoo.kw("erplibre_remove_member")).toHaveLength(0);
+    // An admin with module 1.1 sends it; the server's refusal stays as a notice
+    await chat.repo.setSourceState({ configId: config, isSystem: true, moduleState: "installed" });
+    odoo.state.onKw = async ({ method }) =>
+      (method === "erplibre_remove_member" ? { __error: "odoo.exceptions.UserError" } : undefined);
+    await chat.removeMember(src, GROUP, 7);
+    expect(kwOf(odoo, "erplibre_remove_member")).toEqual([[[[GROUP], 7], {}]]);
+    expect(await chat.notices()).toEqual([expect.objectContaining({ kind: "chat.remove", channelId: GROUP, reason: "refused" })]);
+    // Done, the member leaves the cached list
+    odoo.state.onKw = null;
+    await chat.removeMember(src, GROUP, BOB);
+    expect((await chat.repo.members(config, GROUP)).map((m) => m.partnerId)).toEqual([SELF]);
+  });
+
+  it("invite into a chat creates a group", async () => {
+    const odoo = fakeOdoo();
+    const server = createServer(odoo, { now: () => clock });
+    const src = await source();
+    await chat.load(src);
+    const result = await chat.invite(src, CHAT, [7]);
+    expect(odoo.kw("add_members")).toHaveLength(0);
+    expect(kwOf(odoo, "create_group")).toEqual([[[], { partners_to: [BOB, 7] }]]);
+    expect(result).toEqual({ configId: config, channelId: server.channels[0].id });
+    expect(await chat.repo.channel(config, result.channelId)).toMatchObject({ channelType: "group" });
+  });
+
+  it("a hidden direct message opened again drops its queued hide", async () => {
+    const odoo = fakeOdoo();
+    createServer(odoo, { now: () => clock });
+    const src = await source();
+    await chat.load(src);
+    offline();
+    await chat.hide(src, CHAT);
+    await chat.startDirect(src, BOB);
+    expect((await actionOps()).map((o) => o.kind)).toEqual(["chat.create"]);
+  });
+
+  it("members pages until all are cached", async () => {
+    const odoo = fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    // The server's members of General: self (104, already cached) and four others, two per page
+    const all = [104, 201, 202, 203, 204];
+    odoo.state.onRoute = async (path, params) => {
+      if (path !== "/discuss/channel/members") return undefined;
+      const page = all.filter((id) => !params.known_member_ids.includes(id)).slice(0, 2);
+      return {
+        "discuss.channel": [{ id: params.channel_id, memberCount: all.length }],
+        "discuss.channel.member": page.map((id) => ({
+          id, thread: { id: params.channel_id, model: "discuss.channel" }, persona: { id: id === 104 ? SELF : id - 100, type: "partner" },
+        })),
+        "res.partner": page.filter((id) => id !== 104).map((id) => ({ id: id - 100, name: `P${id - 100}` })),
+      };
+    };
+    // A placeholder from an offline create gives way to the server's members
+    await chat.repo.applyDelta(config, { ...parseStore({}, config, SELF), members: [{ memberId: -5, channelId: GENERAL, partnerId: 101 }] });
+    const members = await chat.members(src, GENERAL);
+    expect(members.map((m) => m.memberId).sort()).toEqual(all);
+    const asked = odoo.on("/discuss/channel/members").map((c) => c.params);
+    expect(asked).toEqual([
+      { channel_id: GENERAL, known_member_ids: [104] },
+      { channel_id: GENERAL, known_member_ids: [104, 201, 202] },
+    ]);
+    expect(await chat.repo.channel(config, GENERAL)).toMatchObject({ memberCount: 5 });
+    // Offline: the cache alone
+    offline();
+    expect((await chat.members(src, GENERAL)).map((m) => m.memberId).sort()).toEqual(all);
+    expect(odoo.on("/discuss/channel/members")).toHaveLength(2);
+  });
+
+  it("a load drops the cached members of a chat or a group it no longer carries, never a channel's", async () => {
+    fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    const memberIds = async (channelId: number) => (await chat.repo.members(config, channelId)).map((m) => m.memberId).sort();
+    const before = { group: await memberIds(GROUP), general: await memberIds(GENERAL) };
+    // Someone who left the group meanwhile, a channel member read by a members page, a placeholder
+    await chat.repo.applyDelta(config, { ...parseStore({}, config, SELF), members: [
+      { memberId: 999, channelId: GROUP, partnerId: 7 },
+      { memberId: 998, channelId: GENERAL, partnerId: 8 },
+      { memberId: -3, channelId: GROUP, partnerId: 9 },
+    ] });
+    await chat.load(src);
+    expect(await memberIds(GROUP)).toEqual([-3, ...before.group]);
+    expect(await memberIds(GENERAL)).toEqual([...before.general, 998].sort());
+  });
+
+  it("members read again from none known when the cache holds more than the server counts", async () => {
+    const odoo = fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    const all = [104, 201, 202, 203];
+    odoo.state.onRoute = async (path, params) => {
+      if (path !== "/discuss/channel/members") return undefined;
+      const page = all.filter((id) => !params.known_member_ids.includes(id)).slice(0, 2);
+      return {
+        "discuss.channel": [{ id: params.channel_id, memberCount: all.length }],
+        "discuss.channel.member": page.map((id) => ({
+          id, thread: { id: params.channel_id, model: "discuss.channel" }, persona: { id: id === 104 ? SELF : id - 100, type: "partner" },
+        })),
+      };
+    };
+    // Every server member cached, and one who left since
+    await chat.repo.applyDelta(config, { ...parseStore({}, config, SELF), members: [201, 202, 203, 299].map((id) => ({
+      memberId: id, channelId: GENERAL, partnerId: id - 100,
+    })) });
+    const members = await chat.members(src, GENERAL);
+    expect(members.map((m) => m.memberId).sort()).toEqual(all);
+    expect(odoo.on("/discuss/channel/members").map((c) => c.params.known_member_ids)).toEqual([
+      [104, 201, 202, 203, 299], [], [104, 201],
+    ]);
+
+    // A re-read page that fails drops nothing
+    await chat.repo.applyDelta(config, { ...parseStore({}, config, SELF), members: [{ memberId: 298, channelId: GENERAL, partnerId: 198 }] });
+    let calls = 0;
+    const answer = odoo.state.onRoute;
+    odoo.state.onRoute = async (path, params) => (path === "/discuss/channel/members" && calls++ === 1
+      ? { __error: "odoo.exceptions.AccessError" } : answer(path, params));
+    expect((await chat.members(src, GENERAL)).map((m) => m.memberId).sort()).toEqual([...all, 298]);
+  });
+
+  it("a value queued after the in-flight op failed is the one the server ends on", async () => {
+    const odoo = fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    let renamed = 0;
+    odoo.state.onKw = async ({ method }) => {
+      if (method === "channel_rename" && renamed++ === 0) { await held; throw new TypeError("Failed to fetch"); }
+      return undefined;
+    };
+    const first = chat.rename(src, GROUP, "One");
+    await vi.waitFor(() => expect(odoo.kw("channel_rename")).toHaveLength(1));
+    await chat.rename(src, GROUP, "Two");
+    release();
+    await first;
+    // The first op failed back to its retry; the third value reaches both waiting ops
+    offline();
+    await chat.rename(src, GROUP, "Three");
+    expect((await actionOps()).map((o) => o.params.name)).toEqual(["Three", "Three"]);
+    online();
+    await chat.flushAll({ force: true });
+    await chat.flushAll({ force: true });
+    expect(kwOf(odoo, "channel_rename").map(([, k]) => k.name).at(-1)).toBe("Three");
+    expect(await chat.repo.channel(config, GROUP)).toMatchObject({ name: "Three" });
+    expect(await env.db.getOutboxOpsForConfig(config)).toHaveLength(0);
+  });
+
+  it("a post on the wire refused while leaving is done as left, and the leave goes", async () => {
+    const odoo = fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    odoo.state.onPost = async () => { await held; return { __error: "odoo.exceptions.AccessError" }; };
+    const posting = chat.send(src, GROUP, "refused late");
+    await vi.waitFor(() => expect(odoo.on("/mail/message/post")).toHaveLength(1));
+    await chat.leave(src, GROUP);
+    // Nothing failed yet when the leave was queued: the conversation is hidden
+    expect(await chat.repo.channel(config, GROUP)).toMatchObject({ leftUnsent: false });
+    release();
+    await posting;
+    await chat.flushAll();
+    expect(kwOf(odoo, "action_unfollow")).toEqual([[[GROUP], {}]]);
+    expect(await chat.repo.channel(config, GROUP)).toMatchObject({ isMember: false, leftUnsent: true });
+    expect((await chat.conversations()).map((c) => c.channelId)).toContain(GROUP);
+    expect((await chat.messages(config, GROUP)).at(-1)).toMatchObject({ status: "failed", outboxOpId: null });
+    expect(await env.db.getOutboxOpsForConfig(config)).toHaveLength(0);
+  });
+
+  it("leaving a conversation whose create never left gives it up, nothing reaches the server", async () => {
+    const odoo = fakeOdoo();
+    const server = createServer(odoo, { now: () => clock });
+    const src = await source();
+    await chat.load(src);
+    offline();
+    const { channelId: typed } = await chat.createGroup(src, [BOB]);
+    await chat.send(src, typed, "hello");
+    await chat.rename(src, typed, "Ours");
+    await chat.leave(src, typed);
+    const { channelId: empty } = await chat.createGroup(src, [7]);
+    await chat.leave(src, empty);
+    expect(await env.db.getOutboxOpsForConfig(config)).toHaveLength(0);
+    // With a text typed into it, it stays listed as left; without, it is gone
+    expect(await chat.repo.channel(config, typed)).toMatchObject({ isMember: false, leftUnsent: true, createOpId: null });
+    expect((await chat.messages(config, typed)).map((m) => m.status)).toEqual(["failed"]);
+    expect(await chat.repo.channel(config, empty)).toBeNull();
+    online();
+    await chat.flushAll();
+    await chat.load(src);
+    expect(server.channels).toHaveLength(0);
+    expect(createCalls(odoo)).toHaveLength(0);
+    expect(odoo.kw("action_unfollow")).toHaveLength(0);
+    expect(await chat.repo.channel(config, typed)).toMatchObject({ leftUnsent: true });
+    await chat.discardCreate(config, typed);
+    expect(await chat.repo.channel(config, typed)).toBeNull();
+  });
+
+  it("leaving a conversation whose create is on the wire leaves it once created", async () => {
+    const odoo = fakeOdoo();
+    const server = createServer(odoo, { now: () => clock });
+    const src = await source();
+    await chat.load(src);
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    server.state.onCreate = async () => { await held; };
+    const creating = chat.createGroup(src, [BOB]);
+    await vi.waitFor(() => expect(createCalls(odoo)).toHaveLength(1));
+    const tempId = (await chat.repo.channels(config)).find((c) => c.channelId < 0)!.channelId;
+    offline();
+    await chat.send(src, tempId, "hello");
+    await chat.leave(src, tempId);
+    release();
+    await creating;
+    const realId = server.channels[0].id;
+    // The swap keeps it left, with its text: the server's row does not make it a member again
+    expect(await chat.repo.channel(config, realId)).toMatchObject({ isMember: false, leftUnsent: true });
+    online();
+    await chat.flushAll();
+    expect(kwOf(odoo, "action_unfollow")).toEqual([[[realId], {}]]);
+    expect(odoo.on("/mail/message/post")).toHaveLength(0);
+    expect(server.channels).toHaveLength(1);
+    expect((await chat.messages(config, realId)).map((m) => m.status)).toEqual(["failed"]);
+    expect((await chat.conversations()).map((c) => c.channelId)).toContain(realId);
+  });
+
+  it("a conversation the server takes away leaves one notice for the actions it cancels", async () => {
+    fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    offline();
+    await chat.rename(src, GROUP, "Renamed");
+    await chat.mute(src, GROUP, 60);
+    // A follow-up of the same rename (as behind a running one) is the same action
+    const [rename] = (await actionOps()).filter((o) => o.kind === "chat.rename");
+    await env.db.addOutboxOp({ ...rename, id: "follow-up", clientUuid: "follow-up-uuid", dependsOn: rename.id });
+    await chat.applyBus(config, [
+      bus(1001, "discuss.channel/delete", { id: GROUP }),
+      bus(1002, "discuss.channel/leave", { "discuss.channel": [{ id: GENERAL }] }),
+    ]);
+    const notices = await chat.notices();
+    expect(notices).toEqual([expect.objectContaining({ kind: "chat.dropped", channelId: GROUP, count: 2, label: "Renamed", reason: "vanished" })]);
+    // Only the notice stays in the outbox, and no flush sends it
+    expect((await env.db.getOutboxOpsForConfig(config)).map((o) => [o.kind, o.status])).toEqual([["chat.dropped", "blocked"]]);
+    online();
+    await chat.flushAll();
+    expect((await chat.notices())).toHaveLength(1);
+    await chat.dismissNotice(config, notices[0].id);
+    expect(await chat.notices()).toEqual([]);
+  });
+
+  it("removal on a server whose module lacks it is refused once and the module state probed again", async () => {
+    const odoo = fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    await chat.repo.setSourceState({ configId: config, isSystem: true, moduleState: "installed" });
+    odoo.state.onKw = async ({ method }) =>
+      (method === "erplibre_remove_member" ? { __error: "builtins.AttributeError" } : undefined);
+    await chat.removeMember(src, GROUP, BOB);
+    expect(await chat.notices()).toEqual([expect.objectContaining({ kind: "chat.remove", reason: "refused" })]);
+    expect((await env.db.getOutboxOpsForConfig(config)).map((o) => o.status)).toEqual(["blocked"]);
+    expect((await chat.repo.sourceState(config)).moduleState).not.toBe("installed");
+    expect((await chat.features(config)).canRemoveMembers).toBe(false);
+    await chat.flushAll({ force: true });
+    expect(odoo.kw("erplibre_remove_member")).toHaveLength(1);
+  });
+
+  it("a refused leave shows a notice and gives the conversation back", async () => {
+    const odoo = fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    offline();
+    await chat.send(src, GROUP, "typed");
+    await chat.leave(src, GROUP);
+    expect(await chat.repo.channel(config, GROUP)).toMatchObject({ leftUnsent: true });
+    odoo.state.onKw = async ({ method }) =>
+      (method === "action_unfollow" ? { __error: "odoo.exceptions.AccessError" } : undefined);
+    online();
+    await chat.flushAll();
+    expect(await chat.notices()).toEqual([expect.objectContaining({ kind: "chat.leave", channelId: GROUP, reason: "refused" })]);
+    expect(await chat.repo.channel(config, GROUP)).toMatchObject({ leftUnsent: false });
+    // The next load shows the membership the server kept, and posting works again
+    await chat.load(src);
+    expect(await chat.repo.channel(config, GROUP)).toMatchObject({ isMember: true });
+    odoo.state.onKw = null;
+    expect((await chat.send(src, GROUP, "again")).status).toBe("pending");
+    expect(odoo.on("/mail/message/post")).toHaveLength(1);
+  });
+
+  it("a create whose own temp pair exists settles at once from channel info", async () => {
+    const odoo = fakeOdoo();
+    const server = createServer(odoo, { now: () => clock });
+    const src = await source();
+    await chat.load(src);
+    // The group is made on the server, its answer lost: the op fails with its stamp kept
+    server.state.dropNext = 1;
+    const { channelId: tempId } = await chat.createGroup(src, [BOB, 8]);
+    expect(tempId).toBeLessThan(0);
+    const realId = server.channels[0].id;
+    // The app died between the stored pair and the swap
+    await chat.repo.rememberRealId(config, tempId, realId);
+    const calls = createCalls(odoo).length;
+    // Still inside the quiet window: the pair is read, not waited out nor searched
+    advance(60_000);
+    await chat.flushAll({ force: true });
+    expect(createCalls(odoo)).toHaveLength(calls);
+    expect(odoo.on("/discuss/channel/info").map((c) => c.params.channel_id)).toEqual([realId]);
+    expect(await chat.realIdOf(config, tempId)).toBe(realId);
+    expect(await chat.repo.channel(config, realId)).toMatchObject({ createOpId: null });
+    expect(await chat.repo.channel(config, tempId)).toBeNull();
+    expect(await env.db.getOutboxOpsForConfig(config)).toHaveLength(0);
+  });
+
+  it("leaving a conversation whose create failed after a send that may have arrived leaves it once created", async () => {
+    const odoo = fakeOdoo();
+    const server = createServer(odoo, { now: () => clock });
+    const src = await source();
+    await chat.load(src);
+    // The group is made on the server, its answer lost: the op fails with its stamp kept
+    server.state.dropNext = 1;
+    const { channelId: tempId } = await chat.createGroup(src, [BOB, 8]);
+    const [create] = (await env.db.getOutboxOpsForConfig(config)).filter((o) => o.kind === "chat.create");
+    expect(create).toMatchObject({ status: "failed", attempts: 1 });
+    expect(create.params.createSentAt).toBeTruthy();
+    expect(server.channels).toHaveLength(1);
+    offline();
+    await chat.send(src, tempId, "hello");
+    await chat.leave(src, tempId);
+    // The create is kept and the leave waits for it
+    const ops = await env.db.getOutboxOpsForConfig(config);
+    expect(ops.map((o) => o.kind).sort()).toEqual(["chat.create", "chat.leave"]);
+    expect(ops.find((o) => o.kind === "chat.leave")!.dependsOn).toBe(create.id);
+    expect(await chat.repo.channel(config, tempId)).toMatchObject({ isMember: false, leftUnsent: true, createOpId: create.id });
+    online();
+    advance(3 * 60_000 + 1);
+    await chat.flushAll();
+    // The retry adopts the group the lost send made: one group, left, its text kept as failed
+    expect(createCalls(odoo)).toHaveLength(1);
+    expect(server.channels).toHaveLength(1);
+    const realId = server.channels[0].id;
+    expect(await chat.realIdOf(config, tempId)).toBe(realId);
+    expect(kwOf(odoo, "action_unfollow")).toEqual([[[realId], {}]]);
+    expect(odoo.on("/mail/message/post")).toHaveLength(0);
+    expect(await chat.repo.channel(config, realId)).toMatchObject({ isMember: false, leftUnsent: true, createOpId: null });
+    expect((await chat.messages(config, realId)).map((m) => m.status)).toEqual(["failed"]);
+    expect(await env.db.getOutboxOpsForConfig(config)).toHaveLength(0);
   });
 });

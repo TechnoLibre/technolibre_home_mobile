@@ -1,5 +1,5 @@
 import type { Application } from "../../models/application";
-import type { BusNotification, ChatChannel, ChatMessage, ChatModuleState } from "../../models/chat";
+import type { BusNotification, ChatChannel, ChatMember, ChatMessage, ChatModuleState, ChatNotice } from "../../models/chat";
 import { syncConfigIdFor } from "../../models/syncConfig";
 import type { DatabaseService } from "../databaseService";
 import { networkService } from "../networkService";
@@ -8,7 +8,8 @@ import type { OdooRpcClient, SyncCredentials } from "../odoo/odooRpcClient";
 import type { OutboxService } from "../outboxService";
 import { BUS_VERSION_FALLBACK, ChatBus, type BusTransport } from "./chatBus";
 import { moduleState } from "./chatModule";
-import { ChatOutbox } from "./chatOutbox";
+import { ChatOutbox, type CreateMode } from "./chatOutbox";
+import { ChatPeople } from "./chatPeople";
 import { ChatRepository } from "./chatRepository";
 import { chatSettings } from "./chatSettings";
 import { CHAT_MAJOR, parseOdooMajor, sourceLabels, type ChatSource } from "./chatSources";
@@ -53,15 +54,29 @@ const emptyDelta = (): StoreDelta => ({
 });
 
 /**
- * A conversation the list shows: one the user is a member of, or keeps
- * pinned locally; a direct message only while pinned on the server, so a
- * hidden one and the other person's new one still empty stay out.
+ * A conversation the list shows: one the user is a member of, keeps
+ * pinned locally, or left with texts unsent (until dismissed); a direct
+ * message only while pinned on the server, so a hidden one and the other
+ * person's new one still empty stay out.
  */
 const shown = (c: ChatChannel): boolean =>
-  (c.isMember || c.localPinned) && (c.channelType !== "chat" || c.isPinned);
+  (c.isMember || c.localPinned || c.leftUnsent) && (c.channelType !== "chat" || c.isPinned);
+
+/** A shown conversation whose unread counts: not one the user left. */
+const counted = (c: ChatChannel): boolean => shown(c) && !c.leftUnsent;
 
 const maxDt = (a: string | null, b: string | null | undefined): string | null =>
   !b ? a : !a || b > a ? b : a;
+
+/**
+ * How a new conversation's call returns. By default it waits for the flush
+ * and returns the server's id once the create settled; `background` returns
+ * the id it queued under at once (temporary for a new one) and lets the
+ * flush run, so a screen opens on it and follows the swap (realIdOf).
+ */
+export interface QueuedOpts {
+  background?: boolean;
+}
 
 /**
  * The chat as the screens and the app lifecycle use it, over the cache
@@ -125,6 +140,9 @@ export class ChatService {
    */
   moduleMode: "auto" | "ignore";
 
+  /** Who to write to, channels to join and access groups of a new channel. */
+  readonly people: ChatPeople;
+
   constructor(
     private db: DatabaseService,
     private rpc: OdooRpcClient,
@@ -135,9 +153,22 @@ export class ChatService {
   ) {
     this.moduleMode = opts.moduleMode ?? "auto";
     this.repo = new ChatRepository(db);
+    this.people = new ChatPeople(rpc, this.repo, () => this.isOnline());
     this.queue = new ChatOutbox(db, rpc, outbox, this.repo, now);
     this.queue.isOnline = () => this.isOnline();
     this.queue.serial = (configId, task) => this.serial(configId, task);
+    this.queue.created = (configId, _tempId, channelId) => {
+      // The server fixes the channels a socket receives at subscribe time
+      this.resubscribe(configId);
+      this.changed(configId, channelId);
+    };
+    this.queue.left = (configId, channelId) => {
+      // The local row stopped being a member before: no load or delivery sees the membership change
+      this.resubscribe(configId);
+      this.changed(configId, channelId);
+    };
+    this.queue.changed = (configId, channelId) => this.changed(configId, channelId);
+    this.queue.moduleRefused = (configId) => this.probeModule(configId);
   }
 
   private changed(configId: string, channelId: number | null): void {
@@ -208,9 +239,11 @@ export class ChatService {
    * Reads the account from the server: the session (self partner, system
    * right, websocket version), then /mail/data with the member channels and
    * their last message, then the account-wide mute, then the server module
-   * state. A cached conversation the server no longer lists (left or hidden
-   * meanwhile) is dropped, unless it is pinned locally, still being created
-   * (createOpId) or still holds a post waiting to go; a direct message, which
+   * state. A chat or a group comes with all its members: a cached member
+   * it does not carry (gone meanwhile) is dropped. A cached conversation the
+   * server no longer lists (left or hidden meanwhile) is dropped, unless it is pinned locally, still being created
+   * (createOpId), refused and not dismissed yet (createFailed) or still
+   * holds a post waiting to go; a direct message, which
    * /mail/data leaves out while hidden, is kept with its history and marked
    * unpinned. A channel whose last message is above every
    * cached one and not cached itself may miss messages in between: its
@@ -254,11 +287,19 @@ export class ChatService {
     if (muteIsStale) delete delta.globalMuteUntil;
     else delta.globalMuteUntil = mute;
     const lastOf = new Map(delta.channels.map((c) => [c.channelId, c.lastMessageId]));
+    const typeOf = new Map(delta.channels.map((c) => [c.channelId, c.channelType]));
+    const carried = new Set(delta.members.map((m) => m.memberId));
     const gaps: number[] = [];
     for (const c of await this.repo.channels(configId)) {
       const cached = await this.repo.messages(configId, c.channelId);
+      // Odoo sends every member of a chat or a group: a cached one it left out is no longer there
+      if (lastOf.has(c.channelId) && ["chat", "group"].includes(typeOf.get(c.channelId) ?? c.channelType)) {
+        for (const m of await this.repo.members(configId, c.channelId)) {
+          if (m.memberId > 0 && !carried.has(m.memberId)) delta.deletedMemberIds.push(m.memberId);
+        }
+      }
       if (!lastOf.has(c.channelId)) {
-        if (c.localPinned || c.createOpId !== null || cached.some((m) => m.messageId === null)) continue;
+        if (c.localPinned || c.createOpId !== null || c.createFailed || cached.some((m) => m.messageId === null)) continue;
         // A direct message is never left, only hidden: it stays cached with its history, unpinned
         if (c.channelType === "chat") {
           delta.channels.push({ channelId: c.channelId, isPinned: false });
@@ -280,6 +321,8 @@ export class ChatService {
       }
     }
     if (erased()) return;
+    // What the phone already changed and still has to send wins over the server's older values
+    await this.queue.overlayPending(configId, delta);
     await this.repo.applyDelta(configId, delta);
     for (const channelId of gaps) {
       await this.repo.patchChannel(configId, channelId, { oldestLoadedId: null, historyComplete: false });
@@ -338,7 +381,7 @@ export class ChatService {
       const mentions = channels.reduce((sum, c) => sum + c.needactionCounter, 0);
       const state = await this.repo.sourceState(id);
       const inbox = Math.max(0, state.inboxCounter - mentions);
-      total += totalUnread(channels.filter(shown), [inbox], this.now(), state.globalMuteUntil);
+      total += totalUnread(channels.filter(counted), [inbox], this.now(), state.globalMuteUntil);
     }
     return total;
   }
@@ -459,6 +502,347 @@ export class ChatService {
     return message;
   }
 
+  // ─── New conversations ────────────────────────────────────────────────────
+
+  /**
+   * Opens a direct message with a person. A cached chat with that
+   * correspondent shown in the list (one still being created included) is
+   * returned at once; a hidden one is shown again and channel_get is
+   * queued to pin it on the server; otherwise a new chat is written under a
+   * temporary id and channel_get queued. Online, the outbox is flushed at
+   * once, and the server's id is returned when the create settled (see
+   * QueuedOpts).
+   */
+  async startDirect(src: ChatSource, partnerId: number, opts: QueuedOpts = {}): Promise<{ configId: string; channelId: number }> {
+    const { configId } = src;
+    const chats = (await this.repo.channels(configId))
+      .filter((c) => c.channelType === "chat" && c.isMember && c.correspondentPartnerId === partnerId)
+      .sort((a, b) => ((a.lastInterestDt ?? "") < (b.lastInterestDt ?? "") ? 1 : -1));
+    const open = chats.find(shown);
+    if (open) return { configId, channelId: open.channelId };
+    const hidden = chats[0];
+    const channelId = hidden ? hidden.channelId : await this.repo.newTemporaryId(configId, this.now());
+    await this.queue.queueCreate(configId, channelId, { mode: "dm", partnerIds: [partnerId], name: "", groupId: false, useModule: false });
+    return this.afterQueued(src, channelId, opts);
+  }
+
+  /** Creates a group with these people (self is added by Odoo); see createConversation. */
+  createGroup(src: ChatSource, partnerIds: number[], name = "", opts: QueuedOpts = {}): Promise<{ configId: string; channelId: number }> {
+    return this.createConversation(src, "group", partnerIds, name, false, opts);
+  }
+
+  /** Creates a channel open to an access group (false: everyone); the name is required. */
+  createChannel(
+    src: ChatSource,
+    name: string,
+    groupId: number | false,
+    opts: QueuedOpts = {},
+  ): Promise<{ configId: string; channelId: number }> {
+    if (!name.trim()) throw new Error("A channel needs a name.");
+    return this.createConversation(src, "channel", [], name.trim(), groupId, opts);
+  }
+
+  /**
+   * Writes the conversation under a temporary id and queues its create,
+   * deduped by the server module 1.1 when installed (features), else by a
+   * fingerprint after a lost answer. Online, the outbox is flushed at once,
+   * and the server's id is returned when the create settled (see
+   * QueuedOpts).
+   */
+  private async createConversation(
+    src: ChatSource,
+    mode: CreateMode,
+    partnerIds: number[],
+    name: string,
+    groupId: number | false,
+    opts: QueuedOpts,
+  ): Promise<{ configId: string; channelId: number }> {
+    const { configId } = src;
+    const useModule = (await this.features(configId)).idempotentCreate;
+    const channelId = await this.repo.newTemporaryId(configId, this.now());
+    await this.queue.queueCreate(configId, channelId, { mode, partnerIds: [...new Set(partnerIds)], name, groupId, useModule });
+    return this.afterQueued(src, channelId, opts);
+  }
+
+  /**
+   * Joins a public channel through the outbox; `name` labels the cached row
+   * while the server has not answered. Online, the outbox is flushed at
+   * once (see QueuedOpts).
+   */
+  async join(src: ChatSource, channelId: number, name = "", opts: QueuedOpts = {}): Promise<{ configId: string; channelId: number }> {
+    await this.queue.queueJoin(src.configId, channelId, name);
+    return this.afterQueued(src, channelId, opts);
+  }
+
+  private async afterQueued(
+    src: ChatSource,
+    channelId: number,
+    opts: QueuedOpts,
+  ): Promise<{ configId: string; channelId: number }> {
+    const { configId } = src;
+    this.changed(configId, channelId);
+    const flushed = (async () => {
+      if (!(await this.isOnline())) return;
+      try {
+        await this.queue.flush(src.creds);
+      } catch {
+        // Kept in the outbox for the next flush
+      }
+      // The swap already told the screens; a create still waiting changed its row (attempts, a block)
+      this.changed(configId, channelId);
+    })();
+    if (opts.background) {
+      void flushed;
+      return { configId, channelId };
+    }
+    await flushed;
+    return { configId, channelId: (await this.realIdOf(configId, channelId)) ?? channelId };
+  }
+
+  /**
+   * The server id of a conversation created under a temporary id, once its
+   * create settled; null before, or for an id that was never temporary. A
+   * screen open on the temporary id moves to it.
+   */
+  realIdOf(configId: string, tempId: number): Promise<number | null> {
+    return this.queue.realIdOf(configId, tempId);
+  }
+
+  /**
+   * Gives up a conversation still being created (or joined), or dismisses
+   * one the server refused (createFailed) or one left with texts unsent
+   * (leftUnsent): its rows leave the outbox (a leave stays) and it goes
+   * from the cache with its unsent texts (ChatOutbox.discardCreate).
+   * Queued behind the account's other writers: a create settled before it
+   * is kept (nothing left to discard); one whose answer lands after it
+   * writes nothing, and the next load brings what the server made.
+   */
+  discardCreate(configId: string, channelId: number): Promise<void> {
+    return this.serial(configId, async () => {
+      await this.queue.discardCreate(configId, channelId);
+      this.changed(configId, null);
+    });
+  }
+
+  // ─── Managing a conversation ──────────────────────────────────────────────
+
+  /**
+   * Flushes the account's chat outbox once an action is queued, when
+   * online; a failed flush leaves it queued for the next one.
+   */
+  private async afterAction(src: ChatSource, channelId: number | null): Promise<void> {
+    this.changed(src.configId, channelId);
+    if (!(await this.isOnline())) return;
+    try {
+      await this.queue.flush(src.creds);
+    } catch {
+      // Kept in the outbox for the next flush
+    }
+    this.changed(src.configId, channelId);
+  }
+
+  /**
+   * Invites people into a group or a channel the user is a member of. A
+   * direct message takes no member: inviting there creates a group with
+   * the correspondent and the people picked (createGroup), whose id is
+   * returned; otherwise the conversation's own.
+   */
+  async invite(src: ChatSource, channelId: number, partnerIds: number[]): Promise<{ configId: string; channelId: number }> {
+    const channel = await this.repo.channel(src.configId, channelId);
+    if (channel?.channelType === "chat") {
+      const people = [channel.correspondentPartnerId, ...partnerIds].filter((id): id is number => id != null);
+      return this.createGroup(src, people);
+    }
+    await this.queue.queueInvite(src.configId, channelId, partnerIds);
+    await this.afterAction(src, channelId);
+    return { configId: src.configId, channelId };
+  }
+
+  /** Renames a conversation as Odoo's rules per type allow (see ChatOutbox.queueRename); rejects otherwise. */
+  async rename(src: ChatSource, channelId: number, name: string): Promise<void> {
+    await this.queue.queueRename(src.configId, channelId, name);
+    await this.afterAction(src, channelId);
+  }
+
+  /** Changes the description of a group or channel. */
+  async describe(src: ChatSource, channelId: number, description: string): Promise<void> {
+    await this.queue.queueDescribe(src.configId, channelId, description);
+    await this.afterAction(src, channelId);
+  }
+
+  /** Leaves a group or a channel (see ChatOutbox.queueLeave): out of the list at once, its queued texts not sent. */
+  async leave(src: ChatSource, channelId: number): Promise<void> {
+    await this.queue.queueLeave(src.configId, channelId);
+    await this.afterAction(src, channelId);
+  }
+
+  /** Hides a direct message; its next message shows it again. */
+  async hide(src: ChatSource, channelId: number): Promise<void> {
+    await this.queue.queueHide(src.configId, channelId);
+    await this.afterAction(src, channelId);
+  }
+
+  /**
+   * The `until` an action queues for `minutes` of mute from now: -1 is
+   * "forever", false or 0 unmutes.
+   */
+  private muteUntil(minutes: number | false): string | null {
+    if (minutes === -1) return "forever";
+    if (!minutes) return null;
+    return new Date(this.now().getTime() + minutes * 60000).toISOString();
+  }
+
+  /**
+   * Mutes a conversation the user is a member of for `minutes` (-1:
+   * until turned back on; false: unmute); rejects for any other one, which
+   * Odoo's mute route would join.
+   */
+  async mute(src: ChatSource, channelId: number, minutes: number | false): Promise<void> {
+    await this.queue.queueMute(src.configId, channelId, this.muteUntil(minutes));
+    await this.afterAction(src, channelId);
+  }
+
+  /** Mutes every conversation of the account for `minutes`, as mute(). */
+  async globalMute(src: ChatSource, minutes: number | false): Promise<void> {
+    await this.queue.queueGlobalMute(src.configId, this.muteUntil(minutes));
+    await this.afterAction(src, null);
+  }
+
+  /**
+   * Removes another person from a group or a channel; rejects unless the
+   * server allows it (features().canRemoveMembers: a system user and the
+   * server module 1.1). A refusal of the server is a notice.
+   */
+  async removeMember(src: ChatSource, channelId: number, partnerId: number): Promise<void> {
+    if (!(await this.features(src.configId)).canRemoveMembers) {
+      throw new Error("Removing a member needs a system user and the server module 1.1.");
+    }
+    await this.queue.queueRemove(src.configId, channelId, partnerId);
+    await this.afterAction(src, channelId);
+  }
+
+  /**
+   * The members of a conversation. Online, the ones not cached yet are
+   * read from /discuss/channel/members (at most 100 per page, the cached
+   * member ids sent as known) page after page, until the cache holds the
+   * count the server gives or a page brings nobody new; each page is cached
+   * with that count (memberCount), and the placeholder members of a
+   * conversation created offline (negative ids) give way. When the cache
+   * then holds more than that count, the members are read again from none
+   * known and the ones the server no longer returns are dropped
+   * (reconcileMembers). Offline, for a conversation only the phone knows,
+   * or when a page fails, the cached members are returned.
+   * Queued behind the account's other server writers.
+   */
+  async members(src: ChatSource, channelId: number): Promise<ChatMember[]> {
+    const { configId } = src;
+    if (channelId > 0 && (await this.isOnline())) {
+      try {
+        await this.serial(configId, () => this.membersNow(src, channelId));
+      } catch (e) {
+        console.warn("chat: members page failed", e);
+      }
+    }
+    return this.repo.members(configId, channelId);
+  }
+
+  private async membersNow(src: ChatSource, channelId: number): Promise<void> {
+    const { configId, creds } = src;
+    const erased = this.erasedSince(configId);
+    for (;;) {
+      const known = (await this.repo.members(configId, channelId))
+        .map((m) => m.memberId).filter((id) => id > 0).sort((a, b) => a - b);
+      const result = await this.rpc.callWithAuth(creds, (sessionId) =>
+        this.rpc.jsonRoute(creds.odooUrl, sessionId, "/discuss/channel/members", {
+          channel_id: channelId,
+          known_member_ids: known,
+        }));
+      if (erased()) return;
+      const delta = parseStore(result, configId, await this.selfOf(configId));
+      // A page answers for this channel only: the self member it may carry does not change membership elsewhere
+      delta.members = delta.members.filter((m) => m.channelId === channelId);
+      // The server's members replace the placeholders written while only the phone knew the conversation
+      delta.deletedMemberIds = (await this.repo.members(configId, channelId)).map((m) => m.memberId).filter((id) => id < 0);
+      delta.channels = delta.channels.filter((c) => c.channelId === channelId).map((c) => ({
+        channelId, ...(c.memberCount !== undefined ? { memberCount: c.memberCount } : {}),
+      }));
+      const fresh = delta.members.filter((m) => !known.includes(m.memberId)).length;
+      await this.repo.applyDelta(configId, delta);
+      this.changed(configId, channelId);
+      const count = (await this.repo.channel(configId, channelId))?.memberCount ?? null;
+      if (fresh === 0 || count === null || known.length + fresh >= count) {
+        if (count !== null && known.length + fresh > count) await this.reconcileMembers(src, channelId, erased);
+        return;
+      }
+    }
+  }
+
+  /**
+   * Reads the members of a channel again from none known, page after
+   * page, until a page brings nobody new or the server's count is read,
+   * then drops the cached members it did not return: the cache held more
+   * than the server counts, so some left. A failed page drops nothing.
+   */
+  private async reconcileMembers(src: ChatSource, channelId: number, erased: () => boolean): Promise<void> {
+    const { configId, creds } = src;
+    const seen = new Set<number>();
+    for (;;) {
+      const result = await this.rpc.callWithAuth(creds, (sessionId) =>
+        this.rpc.jsonRoute(creds.odooUrl, sessionId, "/discuss/channel/members", {
+          channel_id: channelId,
+          known_member_ids: [...seen].sort((a, b) => a - b),
+        }));
+      if (erased()) return;
+      const delta = parseStore(result, configId, await this.selfOf(configId));
+      delta.members = delta.members.filter((m) => m.channelId === channelId);
+      delta.channels = delta.channels.filter((c) => c.channelId === channelId).map((c) => ({
+        channelId, ...(c.memberCount !== undefined ? { memberCount: c.memberCount } : {}),
+      }));
+      const page = delta.members.filter((m) => !seen.has(m.memberId));
+      for (const m of page) seen.add(m.memberId);
+      await this.repo.applyDelta(configId, delta);
+      const count = (await this.repo.channel(configId, channelId))?.memberCount ?? null;
+      if (page.length === 0 || count === null || seen.size >= count) break;
+    }
+    const stale = (await this.repo.members(configId, channelId)).map((m) => m.memberId).filter((id) => id > 0 && !seen.has(id));
+    if (stale.length === 0) return;
+    await this.repo.applyDelta(configId, { ...emptyDelta(), deletedMemberIds: stale });
+    this.changed(configId, channelId);
+  }
+
+  /**
+   * Probes the server module again, skipping the capability cache, and
+   * stores the state: a call of the module answered as a missing method
+   * means the module is older or gone, so the features it gives go.
+   */
+  private async probeModule(configId: string): Promise<void> {
+    const src = await this.sourceOf(configId);
+    if (!src) return;
+    const state = await moduleState(this.rpc, this.capabilities, src.creds, { online: true, fresh: true });
+    await this.repo.setSourceState({ configId, moduleState: state });
+    this.changed(configId, null);
+  }
+
+  /** The actions the outbox gave up on for the given accounts (all live ones by default), until dismissed. */
+  async notices(configIds?: string[]): Promise<ChatNotice[]> {
+    return this.queue.notices(await this.configIds(configIds));
+  }
+
+  /** Dismisses a notice of notices(). */
+  async dismissNotice(configId: string, id: string): Promise<void> {
+    await this.queue.dismissNotice(configId, id);
+    this.changed(configId, null);
+  }
+
+  /**
+   * Startup repair of the chat outbox, after OutboxService.recoverInterrupted:
+   * a create or join cut between its op and its row is queued, or removed
+   * when its row is missing (ChatOutbox.recoverIncomplete).
+   */
+  recover(): Promise<number> {
+    return this.queue.recoverIncomplete();
+  }
+
   /**
    * Marks the conversation read up to its last known message, through the
    * outbox (mentions cleared too when the channel has some), flushed at
@@ -504,7 +888,9 @@ export class ChatService {
     const key = `${src.configId}#${channelId}`;
     if (isTyping) {
       if (!chatSettings().sendTyping) return;
-      if (!(await this.repo.channel(src.configId, channelId))?.isMember) return;
+      const channel = await this.repo.channel(src.configId, channelId);
+      // A conversation the server does not have yet (or refused) has nobody to tell
+      if (!channel?.isMember || channel.createOpId !== null || channel.createFailed || channelId <= 0) return;
       if (!(await this.isOnline())) return;
     }
     const state = this.typingState.get(key) ?? { sentAt: null, stop: null };
@@ -828,9 +1214,16 @@ export class ChatService {
         const ids: number[] = (type === "discuss.channel/delete"
           ? [Number(p.id)]
           : (p[CHANNEL_MODEL] ?? []).map((c: any) => Number(c.id))).filter(Number.isInteger);
-        // Nothing left to post to: the rows leave the outbox, their texts stay as not sent (see applyDelta)
-        await this.queue.dropChannels(configId, ids);
-        await this.repo.applyDelta(configId, { ...emptyDelta(), deletedChannelIds: ids });
+        // Nothing left to post to: the rows leave the outbox, their texts stay as not sent (see applyDelta);
+        // actions the user still had for it leave a notice
+        await this.queue.dropTaken(configId, ids);
+        // Left by the user with texts unsent: kept, out of membership, until dismissed
+        const kept: number[] = [];
+        if (type === "discuss.channel/leave") {
+          for (const id of ids) if ((await this.repo.channel(configId, id))?.leftUnsent) kept.push(id);
+          for (const id of kept) await this.repo.patchChannel(configId, id, { isMember: false });
+        }
+        await this.repo.applyDelta(configId, { ...emptyDelta(), deletedChannelIds: ids.filter((id) => !kept.includes(id)) });
         return ids.length === 1 ? ids[0] : null;
       }
       case "mail.message/inbox":

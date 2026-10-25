@@ -45,6 +45,16 @@ export interface ChatChannel {
   parentChannelId: number | null;
   /** Outbox op that creates the channel while it only exists on the phone. */
   createOpId: string | null;
+  /**
+   * The server refused to create (or join) it: kept, with its texts as not
+   * sent, until the user dismisses it.
+   */
+  createFailed: boolean;
+  /**
+   * The user left it while texts were still queued: kept, no longer a
+   * member, listed with those texts as not sent until the user dismisses it.
+   */
+  leftUnsent: boolean;
 }
 
 /** sent: known to the server; pending: queued in the outbox; failed: the outbox gave up. */
@@ -104,6 +114,28 @@ export interface ChatSourceState {
   /** ISO time `globalMuteUntil` was last set from the bus; a load that started earlier does not overwrite it. */
   globalMuteAt: string | null;
   isInternalUser: boolean;
+}
+
+/**
+ * An action the chat outbox gave up on, kept until the user dismisses it:
+ * the server refused it ("refused"), or its conversation is gone or no
+ * longer the user's ("vanished"); or the actions a conversation the server
+ * took away cancelled (kind chat.dropped). `id` is the outbox row that
+ * holds it.
+ */
+export interface ChatNotice {
+  id: string;
+  configId: string;
+  /** The outbox kind of the action (chat.rename, chat.mute, ...). */
+  kind: string;
+  channelId: number | null;
+  reason: "refused" | "vanished";
+  /** The server's message for a refusal; "" otherwise. */
+  error: string;
+  /** Actions it stands for: those a conversation taken away cancelled (chat.dropped), else 1. */
+  count: number;
+  /** The conversation's name as cached when the notice was made (chat.dropped); "" otherwise. */
+  label: string;
 }
 
 /** One notification of the Odoo bus: its bus id and the typed message it carries. */
