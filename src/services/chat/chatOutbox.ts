@@ -1,4 +1,8 @@
-import type { ChannelType, ChatAttachment, ChatMessage, ChatNotice, OutgoingFile } from "../../models/chat";
+import {
+  messageKeyOf,
+  type ChannelType, type ChatAttachment, type ChatMessage, type ChatNotice, type ChatReaction, type MessageTarget,
+  type OutgoingFile,
+} from "../../models/chat";
 import { attachmentSettings, deviceAttachmentIO } from "../attachmentService";
 import type { DatabaseService, OutboxOp } from "../databaseService";
 import { networkService } from "../networkService";
@@ -26,7 +30,9 @@ import {
 } from "./chatTransfer";
 import { syncConfigIdFor } from "../../models/syncConfig";
 import { CREATE_QUIET_WINDOW_MS, clientMarker } from "../outboxMarker";
-import { bodyHasMarker, textToBody } from "./chatBody";
+import { bodyHasMarker, bodyText, chatMarker, isEmptyMessage, withEditedMark } from "./chatBody";
+import { EMPTY_MENTIONS, composeBody, type Mentions } from "./chatCompose";
+import { emojiConversions } from "./chatEmoji";
 import { effectiveLevel, levelAtLeast } from "./chatModule";
 import type { ChatRepository } from "./chatRepository";
 import { parseStore, type StoreDelta } from "./chatStore";
@@ -35,9 +41,13 @@ import { v4 as uuidv4 } from "uuid";
 /** Pseudo note id of every chat row in sync_outbox: the note sync leaves them alone. */
 export const CHAT_NOTE = "chat";
 /**
- * params { channelId, text, useModule: boolean, createSentAt?, files?,
- * idempotentUpload?, reuploaded? }. files: the local uuids of its files in
- * pick order (their rows carry the post's client uuid); idempotentUpload:
+ * params { channelId, text, mentions: Mentions, parent: MessageTarget|null,
+ * useModule: boolean, createSentAt?, files?, idempotentUpload?,
+ * reuploaded? }. mentions: the people and channels picked, the body and
+ * the post's partner_ids and special_mentions built from them and the text
+ * at each send (composeBody); parent: the message it replies to, its
+ * server id read at the send. files: the local uuids of its files in pick
+ * order (their rows carry the post's client uuid); idempotentUpload:
  * whether their uploads take the module route (module 1.2); reuploaded:
  * the files the server lost were uploaded again once.
  */
@@ -96,13 +106,101 @@ export const CHAT_REMOVE = "chat.remove";
  */
 export const CHAT_DROPPED = "chat.dropped";
 
+/**
+ * params { channelId, messageId: number|null, clientUuid: string|null,
+ * content, action: "add"|"remove", base: boolean }: the user's own
+ * reaction `content` (the exact string the server stores) on one message,
+ * as a target state. The message is named by its server id, or while it is
+ * pending by the client uuid of its post (sameTarget); base: whether the
+ * server held that reaction of the user when the first op of the key was
+ * queued.
+ */
+export const CHAT_REACTION = "chat.reaction";
+
+/**
+ * params { channelId, messageId: number|null, clientUuid: string|null,
+ * text, mentions: Mentions, baseBody: string|null, conflict? }: the text
+ * the user's own message is to say, sent as the browser composer's HTML
+ * (composeBody). baseBody: the server's body the edit was made against,
+ * read when the first op of the message was queued and kept by later
+ * ones; null while the message is a post not answered yet (filled from the
+ * post's answer, else read before the send). conflict: "changed" or
+ * "deleted" once the server's body was found to differ (a refusal, kept
+ * for « Reprendre »).
+ */
+export const CHAT_EDIT = "chat.edit";
+
+/**
+ * params { channelId, messageId: number|null, clientUuid: string|null,
+ * baseBody: string|null }: the user's own message emptied, as Odoo's delete
+ * does. baseBody: the server's body when it was queued, shown again when
+ * the server refuses the delete.
+ */
+export const CHAT_DELETE = "chat.delete";
+
+/** The actions on one message, handled by runMessageAction, each a target state of its message (and content). */
+export const MESSAGE_KINDS = [CHAT_REACTION, CHAT_EDIT, CHAT_DELETE];
+
+/** The guarded edit route of the server module (1.3): it writes only over the body whose fingerprint it is given. */
+export const MODULE_EDIT_ROUTE = "/erplibre_mobile_chat/message/update_content";
+
+/** Odoo's edit route, also its delete (an emptied body, no attachment). */
+const ODOO_EDIT_ROUTE = "/mail/message/update_content";
+
+/**
+ * The fingerprint the guarded edit compares (`erplibre_body_fingerprint`):
+ * the SHA-256 hex of the body's UTF-8 bytes, the body as Store answers it;
+ * an empty body is hashed as "".
+ */
+export async function bodyFingerprint(body: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** A route the server answered with a plain 404 (no JSON-RPC answer): the route does not exist there. */
+class RouteMissingError extends Error {}
+
+/**
+ * An edit not written because the server's body is no longer the one it
+ * was made against: "changed", or "deleted" (the message emptied or gone).
+ * `store` is the server's answer holding the current message (the guarded
+ * route), `body` its body as re-read (null: no such message).
+ */
+class EditConflictError extends Error {
+  constructor(readonly conflict: "changed" | "deleted", readonly store: any, readonly body: string | null) {
+    super(`The message changed on the server since the edit was queued (${conflict}).`);
+  }
+}
+
+/**
+ * The server's body an edit or a delete of `message` is made against: the
+ * one the first edit queued on it keeps (`mine`: the ops naming it), else
+ * the cached body; null for a message without a server id yet.
+ */
+function baseBodyOf(message: ChatMessage, mine: OutboxOp[]): string | null {
+  const first = dependencyOrder(mine.filter((o) => o.kind === CHAT_EDIT))[0];
+  if (first) return first.params.baseBody ?? null;
+  return message.messageId === null ? null : message.body;
+}
+
+/**
+ * Whether `body` is still the body the post of an edit's message sent: it
+ * carries that post's marker, which a browser edit, rebuilding the body
+ * from its text, drops. An edit of a message the phone did not post has
+ * no client uuid and takes any body.
+ */
+const postBody = (op: OutboxOp, body: string): boolean => !op.params.clientUuid || bodyHasMarker(body, op.params.clientUuid);
+
+/** Whether a post may be on the server already: running, or sent once without the proof that nothing left (createSentAt). */
+const postStarted = (op: OutboxOp): boolean => op.status === "running" || !!op.params.createSentAt;
+
 /** The actions handled by runAction, each a target state of one conversation (or of the account). */
 const ACTION_KINDS = [
   CHAT_INVITE, CHAT_RENAME, CHAT_DESCRIBE, CHAT_LEAVE, CHAT_HIDE, CHAT_MUTE, CHAT_GLOBAL_MUTE, CHAT_REMOVE,
 ];
 
 /** The kinds whose blocked rows are notices. */
-const NOTICE_KINDS = [...ACTION_KINDS, CHAT_DROPPED, CHAT_FILE_REFUSED];
+const NOTICE_KINDS = [...ACTION_KINDS, ...MESSAGE_KINDS, CHAT_DROPPED, CHAT_FILE_REFUSED];
 
 /** The kinds drain leaves to the upload lane (pumpUploads). */
 const LANE_KINDS = new Set([CHAT_UPLOAD]);
@@ -123,7 +221,7 @@ const RESIZABLE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/bmp", "
 const foundByNameAlone = (op: OutboxOp): boolean => RESIZABLE_IMAGE_TYPES.has(String(op.params.mimetype ?? "").toLowerCase());
 
 /** The actions of the user a conversation taken away cancels, and counts in its CHAT_DROPPED notice. */
-const USER_ACTIONS = new Set([CHAT_INVITE, CHAT_RENAME, CHAT_DESCRIBE, CHAT_MUTE, CHAT_REMOVE]);
+const USER_ACTIONS = new Set([CHAT_INVITE, CHAT_RENAME, CHAT_DESCRIBE, CHAT_MUTE, CHAT_REMOVE, ...MESSAGE_KINDS]);
 
 /**
  * Calls only the server module defines: a server whose module is older or
@@ -134,6 +232,29 @@ const MODULE_ONLY = new Set([CHAT_REMOVE]);
 
 /** The actions Odoo would make the user a member for (the mute route joins a non-member): sent only for a member. */
 const MEMBER_ONLY = new Set([CHAT_INVITE, CHAT_RENAME, CHAT_DESCRIBE, CHAT_MUTE]);
+
+/** The options of a post (ChatOutbox.queuePost). */
+export interface PostOpts {
+  files?: OutgoingFile[];
+  idempotentUpload?: boolean;
+  draftText?: string;
+  mentions?: Mentions;
+  replyTo?: MessageTarget | null;
+}
+
+/** Options of ChatOutbox.queueAction (see there). */
+interface QueueActionOpts {
+  /** Narrows the key past kind and conversation (the person removed, the message and emoji). */
+  same?: (o: OutboxOp) => boolean;
+  /** The params written into an op waiting, from its stored ones; the new params by default. */
+  merge?: (stored: Record<string, any>) => Record<string, any>;
+  /** Shows the action on the phone, with the conversation's id as queued. */
+  local?: (channelId: number | null) => Promise<void>;
+  /** The op a new one waits for when no op of the key runs, before the conversation's create. */
+  after?: string | null;
+  /** Whether merged params leave the server as it stood: nothing is sent. */
+  noop?: (merged: Record<string, any>) => boolean;
+}
 
 /** Odoo's "muted until I turn it back on", as mute_until_dt carries it. */
 export const MUTE_FOREVER_DT = "9999-12-31 23:59:59";
@@ -175,6 +296,50 @@ const REFUSED_ERRORS = new Set([
 ]);
 
 const isRefused = (e: unknown): boolean => e instanceof OdooRpcError && e.odooName !== null && REFUSED_ERRORS.has(e.odooName);
+
+/** The refusals of an action on a message that mean the message is gone (or no longer the user's to reach). */
+const VANISHED_ERRORS = new Set(["werkzeug.exceptions.NotFound", "odoo.exceptions.MissingError"]);
+
+const isVanished = (e: unknown): boolean => e instanceof OdooRpcError && e.odooName !== null && VANISHED_ERRORS.has(e.odooName);
+
+/** Whether two targets name one message: by the client uuid of its post when both have one, else by server id. */
+export function sameTarget(a: MessageTarget, b: MessageTarget): boolean {
+  if (a.clientUuid && b.clientUuid) return a.clientUuid === b.clientUuid;
+  return a.messageId != null && a.messageId === b.messageId;
+}
+
+/** The message an action on a message names, from its params (MESSAGE_KINDS). */
+export function targetOf(op: Pick<OutboxOp, "params">): MessageTarget {
+  return { messageId: op.params.messageId ?? null, clientUuid: op.params.clientUuid ?? null };
+}
+
+/**
+ * The key an action is queued under: its kind, conversation, person
+ * removed, message (the client uuid of its post when it has one, else its
+ * id) and content. Ops of one key are one action, a later one superseding
+ * an earlier.
+ */
+export function targetKey(op: Pick<OutboxOp, "kind" | "params">): string {
+  const p = op.params;
+  const message = p.clientUuid ? `u${p.clientUuid}` : p.messageId != null ? `m${p.messageId}` : "";
+  return JSON.stringify([op.kind, p.channelId ?? null, p.partnerId ?? null, message, p.content ?? null]);
+}
+
+/**
+ * A reaction group with the user's own reaction in (`on`) or out: the
+ * count and the partners follow, the user put first. Unchanged when it
+ * already is; null when nobody is left.
+ */
+function ownReaction<G extends { count: number; selfReacted: boolean; partnerIds: number[] }>(
+  g: G,
+  on: boolean,
+  self: number | null,
+): G | null {
+  if (g.selfReacted === on) return g.count > 0 ? g : null;
+  const others = g.partnerIds.filter((id) => id !== self);
+  const count = Math.max(0, g.count + (on ? 1 : -1));
+  return count > 0 ? { ...g, selfReacted: on, count, partnerIds: on && self !== null ? [self, ...others] : others } : null;
+}
 
 /** Odoo's "YYYY-MM-DD HH:MM:SS" UTC string for a date. */
 const odooDate = (d: Date): string => d.toISOString().slice(0, 19).replace("T", " ");
@@ -243,6 +408,11 @@ export class ChatOutbox {
    * were missing; ChatService probes the module state again.
    */
   moduleRefused: (configId: string) => Promise<void> = async () => {};
+  /**
+   * Whether an edit takes the guarded route of the module (1.3) rather
+   * than a re-read before Odoo's; ChatService points it at its features.
+   */
+  editGuard: (configId: string) => Promise<boolean> = async () => false;
   /** The app's chat files: the outgoing ones this outbox owns. ChatService sets it with the transfer. */
   files: ChatFiles = deviceChatFiles;
   /** Uploads the files; ChatService sets it. Without one an upload fails and waits for its retry. */
@@ -284,6 +454,7 @@ export class ChatOutbox {
     outbox.registerHandler(CHAT_JOIN, (creds, op) => this.runJoin(creds, op));
     outbox.registerHandler(CHAT_UPLOAD, (creds, op) => this.runUpload(creds, op));
     for (const kind of ACTION_KINDS) outbox.registerHandler(kind, (creds, op) => this.runAction(creds, op));
+    for (const kind of MESSAGE_KINDS) outbox.registerHandler(kind, (creds, op) => this.runMessageAction(creds, op));
   }
 
   /**
@@ -348,13 +519,18 @@ export class ChatOutbox {
    * message is stored, best-effort (a failure is logged, the post stays);
    * recoverIncomplete finishes a removal a kill cut. A post not stored
    * leaves the draft as it was.
+   *
+   * mentions: the picks of the composer, the bubble showing the body the
+   * browser would post. replyTo: the message it answers, named as the
+   * cache holds it (messageOf; one not cached as given); the bubble
+   * carries it as parentId, or parentClientUuid while it has no server id.
    */
   queuePost(
     configId: string,
     channelId: number,
     text: string,
     useModule: boolean,
-    opts: { files?: OutgoingFile[]; idempotentUpload?: boolean; draftText?: string } = {},
+    opts: PostOpts = {},
   ): Promise<ChatMessage> {
     return this.exclusive(configId, async () =>
       this.queuePostNow(configId, (await this.realIdOf(configId, channelId)) ?? channelId, text, useModule, opts));
@@ -411,9 +587,16 @@ export class ChatOutbox {
     channelId: number,
     text: string,
     useModule: boolean,
-    opts: { files?: OutgoingFile[]; idempotentUpload?: boolean; draftText?: string },
+    opts: PostOpts,
   ): Promise<ChatMessage> {
     const files = opts.files ?? [];
+    const mentions = opts.mentions ?? EMPTY_MENTIONS;
+    const body = composeBody(text, mentions, await emojiConversions()).body;
+    const parent = opts.replyTo ? await this.parentOf(configId, opts.replyTo) : null;
+    const parentFields = {
+      parentId: parent?.messageId ?? null,
+      parentClientUuid: parent && parent.messageId === null ? parent.clientUuid : null,
+    };
     const drafts = new Set<string>();
     for (const f of files) {
       if ((await this.repo.outgoingFile(configId, f.localUuid))?.state === "draft") drafts.add(f.localUuid);
@@ -427,12 +610,13 @@ export class ChatOutbox {
         messageId: null,
         clientUuid: uuidv4(),
         authorPartnerId: (await this.repo.sourceState(configId)).selfPartnerId,
-        body: textToBody(text, null),
+        body,
         date: odooDate(this.now()),
         messageType: "comment",
         status: "failed",
         outboxOpId: null,
         writeDate: null,
+        ...parentFields,
       };
       await this.repo.putPending(failed);
       if (files.length > 0) await this.storeFiles(configId, channelId, failed.clientUuid, files, drafts, "refused");
@@ -440,10 +624,10 @@ export class ChatOutbox {
       return failed;
     }
     const all = await this.db.getOutboxOpsForConfig(configId);
-    // The tail of the channel's chain: the unfinished post no other op waits for
+    // The tail of the channel's chain: the unfinished post no other post or upload waits for (an action on its message may)
     const previous = all
       .filter((o) => o.kind === CHAT_POST && o.params.channelId === channelId)
-      .filter((c) => !all.some((o) => o.dependsOn === c.id))
+      .filter((c) => !all.some((o) => o.dependsOn === c.id && (o.kind === CHAT_POST || o.kind === CHAT_UPLOAD)))
       .at(-1);
     const createOpId = channel?.createOpId ?? null;
     const creating = createOpId !== null && all.some((o) => o.id === createOpId) ? createOpId : null;
@@ -471,10 +655,11 @@ export class ChatOutbox {
         params: {
           ...(incomplete
             ? {
-              channelId, text, useModule, files: files.map((f) => f.localUuid), idempotentUpload: !!opts.idempotentUpload,
+              channelId, text, mentions, parent, useModule, files: files.map((f) => f.localUuid),
+              idempotentUpload: !!opts.idempotentUpload,
               ...(drafts.size > 0 ? { drafts: files.filter((f) => drafts.has(f.localUuid)).map((f) => f.localUuid) } : {}),
             }
-            : { channelId, text, useModule }),
+            : { channelId, text, mentions, parent, useModule }),
           ...(opts.draftText !== undefined ? { draftText: opts.draftText } : {}),
         },
         dependsOn: tail,
@@ -491,12 +676,13 @@ export class ChatOutbox {
       messageId: null,
       clientUuid: op.clientUuid,
       authorPartnerId: (await this.repo.sourceState(configId)).selfPartnerId,
-      body: textToBody(text, null),
+      body,
       date: odooDate(this.now()),
       messageType: "comment",
       status: "pending",
       outboxOpId: op.id,
       writeDate: null,
+      ...parentFields,
     };
     try {
       if (incomplete) await this.storeFiles(configId, channelId, op.clientUuid, files, drafts, "queued");
@@ -518,6 +704,24 @@ export class ChatOutbox {
     }
     await this.releaseDraftText(configId, channelId, opts.draftText);
     return message;
+  }
+
+  /** A reply target as the cache names its message (messageOf): its server id and client uuid; one not cached as given. */
+  private async parentOf(configId: string, target: MessageTarget): Promise<MessageTarget> {
+    const message = await this.repo.messageOf(configId, target);
+    return message ? { messageId: message.messageId, clientUuid: message.clientUuid } : { ...target };
+  }
+
+  /**
+   * The server id a post sends as parent_id, read at its send: the
+   * parent's cached row (a pending parent has one once its own post
+   * settled), else the id it was named by. Null, left out of the post, for
+   * no parent or one that never got an id (dropped or failed before it
+   * was sent).
+   */
+  private async parentIdOf(configId: string, parent: MessageTarget | null | undefined): Promise<number | null> {
+    if (!parent) return null;
+    return (await this.repo.messageOf(configId, parent))?.messageId ?? parent.messageId;
   }
 
   /** Removes a stored post's text from the draft (removeDraftText, `notAfter` passed on); a failure is logged, the post is not touched. */
@@ -734,39 +938,91 @@ export class ChatOutbox {
    * is given up between the lookup and the write. An op the outbox gave up on
    * (blocked, a notice) is replaced. A conversation still being created or
    * joined holds the op until that op is done; the swap then moves it to the
-   * server's id. Runs under exclusive(), with the id the create settled on
-   * when it did.
+   * server's id. `after` (the post of a message not sent yet) holds a new op
+   * the same way, when no op of the key runs. With `noop` and no op of the
+   * key running or sent, a value that leaves the server as it stood (`noop`
+   * of the first waiting op's merged params, whose base is the server's
+   * before any of them) cancels the waiting ops and queues nothing: null.
+   * An op whose send may have reached the server (params.sentAt, stamped
+   * by runMessageAction) counts as running there: it is kept with the new
+   * value, a resend being idempotent. Runs under exclusive(), with the id
+   * the create settled on when it did.
    */
   private queueAction(
     configId: string,
     kind: string,
     channelId: number | null,
     params: Record<string, any>,
-    opts: { same?: (o: OutboxOp) => boolean; merge?: (stored: Record<string, any>) => Record<string, any>; local?: (channelId: number | null) => Promise<void> } = {},
-  ): Promise<OutboxOp> {
+    opts?: QueueActionOpts & { noop?: undefined },
+  ): Promise<OutboxOp>;
+  private queueAction(
+    configId: string,
+    kind: string,
+    channelId: number | null,
+    params: Record<string, any>,
+    opts: QueueActionOpts,
+  ): Promise<OutboxOp | null>;
+  private queueAction(
+    configId: string,
+    kind: string,
+    channelId: number | null,
+    params: Record<string, any>,
+    opts: QueueActionOpts = {},
+  ): Promise<OutboxOp | null> {
     return this.exclusive(configId, async () => {
       const id = channelId === null ? null : ((await this.realIdOf(configId, channelId)) ?? channelId);
       const all = await this.db.getOutboxOpsForConfig(configId);
       const same = all.filter((o) => o.kind === kind && (id === null || o.params.channelId === id) && (opts.same?.(o) ?? true));
       for (const o of same) if (o.status === "blocked") await this.outbox.cancel(o.id);
       const values = { ...(id === null ? {} : { channelId: id }), ...params };
-      const waiting = same.filter((o) => o.status !== "running" && o.status !== "blocked");
-      let op: OutboxOp;
+      // In dependency order: the first waits for none of the others, a follow-up comes after the op it waits for
+      const waiting = dependencyOrder(same).filter((o) => o.status !== "running" && o.status !== "blocked");
+      const running = same.find((o) => o.status === "running");
+      const sent = waiting.some((o) => !!o.params.sentAt);
+      let op: OutboxOp | null;
       if (waiting.length > 0) {
         for (const w of waiting) await this.outbox.setParams(w.id, opts.merge ? opts.merge(w.params) : params);
         // The newest may have started, finished or been given up between the lookup and the write
         const now = await this.db.getOutboxOp(waiting[waiting.length - 1].id);
-        if (now && now.status !== "running" && now.status !== "blocked") op = now;
-        else op = await this.outbox.enqueue({ noteId: CHAT_NOTE, configId, kind, params: values, dependsOn: now?.id ?? null });
+        if (now && now.status !== "running" && now.status !== "blocked") {
+          const first = waiting.length > 1 ? await this.db.getOutboxOp(waiting[0].id) : now;
+          const noop = !running && !sent && !!first && !!opts.noop?.(first.params);
+          op = noop ? await this.cancelWaiting(waiting, first!.params) : now;
+        } else {
+          op = await this.outbox.enqueue({ noteId: CHAT_NOTE, configId, kind, params: values, dependsOn: now?.id ?? null });
+        }
+      } else if (!running && opts.noop?.(values)) {
+        op = null;
       } else {
-        const running = same.find((o) => o.status === "running");
         const createOpId = id === null ? null : ((await this.repo.channel(configId, id))?.createOpId ?? null);
         const creating = createOpId !== null && all.some((o) => o.id === createOpId) ? createOpId : null;
-        op = await this.outbox.enqueue({ noteId: CHAT_NOTE, configId, kind, params: values, dependsOn: running?.id ?? creating });
+        op = await this.outbox.enqueue({
+          noteId: CHAT_NOTE, configId, kind, params: values, dependsOn: running?.id ?? opts.after ?? creating,
+        });
       }
       await opts.local?.(id);
       return op;
     });
+  }
+
+  /**
+   * Cancels the waiting ops of a key whose value leaves the server as it
+   * stood. One that started meanwhile, or whose send may have reached the
+   * server (params.sentAt), holds the merged value or an older one: it is
+   * kept, a follow-up with `merged` goes behind it, so the server still
+   * ends where it stood, and is returned; otherwise null.
+   */
+  private async cancelWaiting(waiting: OutboxOp[], merged: Record<string, any>): Promise<OutboxOp | null> {
+    let started: OutboxOp | null = null;
+    for (const w of waiting) {
+      const now = await this.db.getOutboxOp(w.id);
+      if (!now) continue;
+      if (now.status === "running" || now.params.sentAt) started = now;
+      else await this.outbox.cancel(w.id);
+    }
+    if (!started) return null;
+    const { blockedReason: _reason, candidates: _candidates, ...params } = merged;
+    return this.outbox.enqueue({ noteId: CHAT_NOTE, configId: started.configId, kind: started.kind, params, dependsOn: started.id });
   }
 
   /** The cached conversation an action names, refused (Error) unless the user is a member of it. */
@@ -851,6 +1107,228 @@ export class ChatOutbox {
   }
 
   /**
+   * Queues the user's own reaction `content` on a message, on or off, as
+   * the target state of (message, content) (queueAction): the op waiting
+   * takes the new action and keeps its base, and a value equal to its base
+   * (where the server stood) cancels the waiting ops and queues nothing
+   * (null). Shown at once (showReaction). The message is taken as the
+   * cache holds it (messageOf): one not sent yet is named by its post's
+   * client uuid and its op waits for that post. Rejects for a message not
+   * cached, or one whose post failed.
+   */
+  async queueReaction(
+    configId: string,
+    channelId: number,
+    target: MessageTarget,
+    content: string,
+    on: boolean,
+  ): Promise<OutboxOp | null> {
+    const message = await this.repo.messageOf(configId, target);
+    if (!message) throw new Error("The message of the reaction is not cached.");
+    if (message.status === "failed") throw new Error("A message not sent takes no reaction.");
+    const named: MessageTarget = { messageId: message.messageId, clientUuid: message.clientUuid };
+    const action = on ? "add" : "remove";
+    const key = messageKeyOf(message);
+    const group = (await this.repo.reactionsOf(configId, message.channelId, [key])).get(key)?.find((g) => g.content === content);
+    return this.queueAction(configId, CHAT_REACTION, channelId, { ...named, content, action, base: !!group?.selfReacted }, {
+      same: (o) => o.params.content === content && sameTarget(targetOf(o), named),
+      merge: (stored) => ({ action, messageId: stored.messageId ?? named.messageId }),
+      after: message.messageId === null ? message.outboxOpId : null,
+      noop: (merged) => (merged.action === "add") === !!merged.base,
+      local: () => this.showReaction(configId, named, content, on),
+    });
+  }
+
+  /**
+   * Shows the user's own reaction in or out of the cached group of a
+   * message (ownReaction); a new group goes after the message's others.
+   * The message is read again: a settle may have moved its key.
+   */
+  private async showReaction(configId: string, target: MessageTarget, content: string, on: boolean): Promise<void> {
+    const message = await this.repo.messageOf(configId, target);
+    if (!message) return;
+    const key = messageKeyOf(message);
+    const groups = (await this.repo.reactionsOf(configId, message.channelId, [key])).get(key) ?? [];
+    const stored = groups.find((g) => g.content === content);
+    const empty: ChatReaction = {
+      configId,
+      channelId: message.channelId,
+      messageKey: key,
+      messageId: message.messageId,
+      content,
+      count: 0,
+      selfReacted: false,
+      partnerIds: [],
+      guestCount: 0,
+      sequence: Math.max(0, ...groups.map((g) => g.sequence)) + 1,
+    };
+    const next = ownReaction(stored ?? empty, on, (await this.repo.sourceState(configId)).selfPartnerId);
+    if (next) await this.repo.putReaction(next);
+    else if (stored) await this.repo.dropReaction(configId, key, content);
+  }
+
+  /**
+   * Queues an edit of the user's own message to `text` with the people
+   * and channels picked (`mentions`). A message not sent yet whose post has
+   * not started (postStarted) takes the text into its post instead, its
+   * bubble rebuilt, and nothing more is queued (null); the edits waiting
+   * for that post go. Otherwise a text equal to the shown one (bodyText,
+   * the browser's own check) queues nothing (null), and one edit waits per
+   * message (queueAction): the last text wins, the first op's baseBody is
+   * kept (baseBodyOf: a follow-up behind a running edit takes that op's),
+   * and an edit of a message whose post still runs waits for it. Waiting
+   * edits that end on the base's text (noop: none running or sent) are
+   * cancelled and the base shows again. Otherwise shown at once with the
+   * edited span the server adds. Rejects for a message not cached,
+   * failed, or being deleted.
+   */
+  async queueEdit(
+    configId: string,
+    channelId: number,
+    target: MessageTarget,
+    text: string,
+    mentions: Mentions,
+  ): Promise<OutboxOp | null> {
+    const message = await this.repo.messageOf(configId, target);
+    if (!message) throw new Error("The message to edit is not cached.");
+    if (message.status === "failed") throw new Error("A message not sent takes no edit.");
+    const named: MessageTarget = { messageId: message.messageId, clientUuid: message.clientUuid };
+    const mine = (await this.db.getOutboxOpsForConfig(configId))
+      .filter((o) => o.status !== "blocked" && sameTarget(targetOf(o), named));
+    if (mine.some((o) => o.kind === CHAT_DELETE)) throw new Error("A message being deleted takes no edit.");
+    const body = composeBody(text, mentions, await emojiConversions()).body;
+    if (message.messageId === null && (await this.foldIntoPost(message, text, mentions, body, mine))) return null;
+    if (bodyText(message.body) === text) return null;
+    const baseBody = baseBodyOf(message, mine);
+    return this.queueAction(configId, CHAT_EDIT, channelId, { ...named, text, mentions, baseBody }, {
+      same: (o) => sameTarget(targetOf(o), named),
+      merge: (stored) => ({ text, mentions, messageId: stored.messageId ?? named.messageId }),
+      after: message.messageId === null ? message.outboxOpId : null,
+      noop: (merged) => typeof merged.baseBody === "string" && bodyText(merged.baseBody) === merged.text,
+      local: async () => {
+        // Nothing left to send (a text back to the base): the base shows again
+        const left = (await this.db.getOutboxOpsForConfig(configId))
+          .some((o) => o.kind === CHAT_EDIT && o.status !== "blocked" && sameTarget(targetOf(o), named));
+        if (left) await this.showBody(configId, named, withEditedMark(body));
+        else if (typeof baseBody === "string") await this.showBody(configId, named, baseBody);
+      },
+    });
+  }
+
+  /**
+   * Writes an edit into the post of a message not sent yet, when that post
+   * has not started: its text and mentions, the pending bubble's body, and
+   * the edits waiting for it cancelled. Returns false, writing nothing
+   * more, when the post is gone or started, also when it starts during the
+   * write: an edit then follows it.
+   */
+  private async foldIntoPost(
+    message: ChatMessage,
+    text: string,
+    mentions: Mentions,
+    body: string,
+    mine: OutboxOp[],
+  ): Promise<boolean> {
+    const post = message.outboxOpId ? await this.db.getOutboxOp(message.outboxOpId) : null;
+    if (!post || postStarted(post)) return false;
+    await this.outbox.setParams(post.id, { text, mentions });
+    const now = await this.db.getOutboxOp(post.id);
+    if (!now || postStarted(now)) return false;
+    for (const o of mine) if (o.kind === CHAT_EDIT && o.status !== "running") await this.outbox.cancel(o.id);
+    await this.repo.putPending({ ...message, body });
+    return true;
+  }
+
+  /**
+   * Queues the delete of the user's own message: its body emptied as
+   * Odoo's delete does, shown at once (body ""). A message not sent yet
+   * whose post has not started never reaches the server: its post, its
+   * uploads and every action on it are cancelled, its row and its files
+   * go (dropPendingMessage), and null is returned. Otherwise the edits and
+   * reactions of the message still waiting are cancelled, and one delete
+   * waits for what still runs on it (an edit, a reaction, its post). A
+   * second delete returns the first. Rejects for a message not cached.
+   */
+  async queueDelete(configId: string, channelId: number, target: MessageTarget): Promise<OutboxOp | null> {
+    const message = await this.repo.messageOf(configId, target);
+    if (!message) throw new Error("The message to delete is not cached.");
+    return this.exclusive(configId, async () => {
+      const id = (await this.realIdOf(configId, channelId)) ?? channelId;
+      const named: MessageTarget = { messageId: message.messageId, clientUuid: message.clientUuid };
+      const all = await this.db.getOutboxOpsForConfig(configId);
+      const post = message.messageId === null && message.outboxOpId ? all.find((o) => o.id === message.outboxOpId) ?? null : null;
+      if (message.messageId === null && (!post || !postStarted(post))) {
+        await this.dropPendingMessage(configId, message, all);
+        return null;
+      }
+      const mine = all.filter((o) => MESSAGE_KINDS.includes(o.kind) && o.status !== "blocked"
+        && sameTarget(targetOf(o), named));
+      const queued = mine.find((o) => o.kind === CHAT_DELETE);
+      if (queued) return queued;
+      const baseBody = baseBodyOf(message, mine);
+      const running = mine.find((o) => o.status === "running");
+      for (const o of mine) if (o.status !== "running") await this.outbox.cancel(o.id);
+      const op = await this.outbox.enqueue({
+        noteId: CHAT_NOTE,
+        configId,
+        kind: CHAT_DELETE,
+        params: { channelId: id, ...named, baseBody },
+        dependsOn: running?.id ?? post?.id ?? null,
+      });
+      await this.showBody(configId, named, "");
+      return op;
+    });
+  }
+
+  /**
+   * Forgets a message that never reached the server, as a leave forgets
+   * the posts of its conversation: its post, the uploads and refused-file
+   * notices of its files, and every action on it (any state) leave the
+   * outbox, an upload on the wire is stopped, and the row, its reactions,
+   * its file rows and their files go.
+   */
+  private async dropPendingMessage(configId: string, message: ChatMessage, all: OutboxOp[]): Promise<void> {
+    const uuid = message.clientUuid!;
+    const files = new Set((await this.repo.outgoingOf(configId, uuid)).map((r) => r.localUuid).filter((u): u is string => !!u));
+    const mine = all.filter((o) => o.noteId === CHAT_NOTE && (
+      o.id === message.outboxOpId
+      || ((o.kind === CHAT_UPLOAD || o.kind === CHAT_FILE_REFUSED) && files.has(o.params.localUuid))
+      || (MESSAGE_KINDS.includes(o.kind) && o.params.clientUuid === uuid)));
+    this.stopUploads(mine);
+    for (const o of mine) await this.outbox.cancel(o.id);
+    await this.repo.dropQueued(configId, uuid);
+    await this.dropOutgoing(configId, [...files]);
+  }
+
+  /** Shows a body on the cached message a target names: the pending row, or the server's row through a delta. */
+  private async showBody(configId: string, target: MessageTarget, body: string): Promise<void> {
+    const message = await this.repo.messageOf(configId, target);
+    if (!message) return;
+    if (message.messageId === null) await this.repo.putPending({ ...message, body });
+    else {
+      await this.repo.applyDelta(configId, {
+        ...emptyDelta(), messages: [{ messageId: message.messageId, channelId: message.channelId, body }],
+      });
+    }
+  }
+
+  /** The body a queued edit shows until the server answers: the browser's HTML with the edited span. */
+  private async editedBody(params: Record<string, any>): Promise<string> {
+    return withEditedMark(composeBody(params.text ?? "", params.mentions ?? EMPTY_MENTIONS, await emojiConversions()).body);
+  }
+
+  /**
+   * The refused edit a notice holds (« Reprendre »): returned once, its
+   * notice dismissed; null for any other notice or one already taken.
+   */
+  async takeRefusedEdit(configId: string, noticeId: string): Promise<ChatNotice["edit"] | null> {
+    const notice = (await this.notices([configId])).find((n) => n.id === noticeId);
+    if (!notice?.edit) return null;
+    await this.dismissNotice(configId, noticeId);
+    return notice.edit;
+  }
+
+  /**
    * Leaves a conversation. On the phone at once: it is no longer a member,
    * so the list stops showing it; every other chat row of it waiting in the
    * outbox (posts, reads, actions) is cancelled, and the texts of its posts
@@ -920,9 +1398,11 @@ export class ChatOutbox {
    * read, so the server's older values do not undo what the phone shows
    * until the action is sent: a name or label, a description, a mute, a
    * hidden direct message, a conversation left, the account's mute. Only
-   * conversations the delta carries are touched.
+   * conversations the delta carries are touched. Then the reactions
+   * (overlayMessages).
    */
   async overlayPending(configId: string, delta: StoreDelta): Promise<void> {
+    await this.overlayMessages(configId, delta);
     const byId = new Map(delta.channels.map((c) => [c.channelId, c]));
     for (const op of await this.db.getOutboxOpsForConfig(configId)) {
       if (op.noteId !== CHAT_NOTE || op.status === "blocked") continue;
@@ -940,6 +1420,103 @@ export class ChatOutbox {
       else if (op.kind === CHAT_MUTE) c.muteUntilDt = muteDt(op.params.until ?? null);
       else if (op.kind === CHAT_HIDE) c.isPinned = false;
       else if (op.kind === CHAT_LEAVE) c.isMember = false;
+    }
+  }
+
+  /**
+   * Lays the reactions still queued (not given up) over the reaction
+   * groups a delta carries (a load, a history page, the bus, an answer), so
+   * the server's older groups do not undo what the phone shows until they
+   * are sent. Per key the newest op counts: its group in the delta gains
+   * or loses the user (ownReaction), and the server's state the delta
+   * states for sure becomes the base of the key's ops when none was sent
+   * yet; a group the user is put into and the
+   * delta's full set (reactionSets) or deletion leaves out is added, after
+   * the message's others; one nobody is left in becomes a deletion. Only
+   * the messages whose reactions the delta carries are touched. The
+   * bodies first (overlayBodies; `except`: the op whose answer the delta
+   * is).
+   */
+  async overlayMessages(configId: string, delta: StoreDelta, except?: string): Promise<void> {
+    await this.overlayBodies(configId, delta, except);
+    const carried = new Set([...(delta.reactions ?? []), ...(delta.reactionSets ?? []), ...(delta.deletedReactions ?? [])]
+      .map((r) => r.messageId));
+    if (carried.size === 0) return;
+    // Per key, in dependency order: a follow-up comes after the op it waits for
+    const byKey = new Map<string, OutboxOp[]>();
+    for (const op of dependencyOrder(await this.db.getOutboxOpsForConfig(configId))) {
+      if (op.kind === CHAT_REACTION && op.status !== "blocked") byKey.set(targetKey(op), [...(byKey.get(targetKey(op)) ?? []), op]);
+    }
+    if (byKey.size === 0) return;
+    const self = delta.selfPartnerId ?? (await this.repo.sourceState(configId)).selfPartnerId;
+    const groups = (delta.reactions ??= []);
+    for (const ops of byKey.values()) {
+      const op = ops[ops.length - 1];
+      const { content } = op.params;
+      const messageId: number | null = op.params.messageId
+        ?? (op.params.clientUuid ? (await this.repo.messageByClientUuid(configId, op.params.clientUuid))?.messageId ?? null : null);
+      if (messageId === null || !carried.has(messageId)) continue;
+      const on = op.params.action === "add";
+      const set = delta.reactionSets?.find((r) => r.messageId === messageId);
+      const named = (r: { messageId: number; content: string }) => r.messageId === messageId && r.content === content;
+      const at = groups.findIndex(named);
+      // What the server holds of the user's reaction, when the delta says it for sure: the base of ops none of which
+      // was sent yet, so a later tap is compared with where the server stands now
+      const held = at >= 0 ? groups[at].selfReacted
+        : (set && !set.contents.includes(content)) || delta.deletedReactions?.some(named) ? false : null;
+      if (held !== null && ops.every((o) => o.status !== "running" && !o.params.sentAt)) {
+        for (const o of ops) if (!!o.params.base !== held) await this.outbox.setParams(o.id, { base: held });
+      }
+      if (at < 0 && (!on || (!set && !delta.deletedReactions?.some(named)))) continue;
+      const next = ownReaction(at >= 0 ? groups[at] : {
+        messageId,
+        content,
+        count: 0,
+        selfReacted: false,
+        partnerIds: [],
+        guestCount: 0,
+        sequence: Math.max(0, ...groups.filter((g) => g.messageId === messageId).map((g) => g.sequence)) + 1,
+      }, on, self);
+      if (at >= 0) groups.splice(at, 1);
+      delta.deletedReactions = (delta.deletedReactions ?? []).filter((r) => !named(r));
+      if (next) {
+        groups.push(next);
+        if (set && !set.contents.includes(content)) set.contents.push(content);
+      } else {
+        delta.deletedReactions.push({ messageId, content });
+        if (set) set.contents = set.contents.filter((c) => c !== content);
+      }
+    }
+  }
+
+  /**
+   * Lays the edits and deletes still queued (not given up) over the bodies
+   * a delta carries, so the server's older body does not undo what the
+   * phone shows until they are sent: per message a queued delete shows "",
+   * else the newest edit its text (editedBody). An edit whose baseBody is
+   * still unknown (queued while its post ran) takes the delta's body as
+   * its base while that body is still the post's (postBody); a known base
+   * never moves, so a browser edit read meanwhile still refuses it. `except` is left out: the op whose own answer this
+   * is.
+   */
+  private async overlayBodies(configId: string, delta: StoreDelta, except?: string): Promise<void> {
+    const carried = new Map(delta.messages.filter((m) => m.body !== undefined).map((m) => [m.messageId, m]));
+    if (carried.size === 0) return;
+    const ops = dependencyOrder(await this.db.getOutboxOpsForConfig(configId))
+      .filter((o) => (o.kind === CHAT_EDIT || o.kind === CHAT_DELETE) && o.status !== "blocked" && o.id !== except);
+    const shown = new Map<number, OutboxOp>();
+    for (const op of ops) {
+      const messageId: number | null = op.params.messageId
+        ?? (op.params.clientUuid ? (await this.repo.messageByClientUuid(configId, op.params.clientUuid))?.messageId ?? null : null);
+      const m = messageId === null ? undefined : carried.get(messageId);
+      if (!m || shown.get(messageId!)?.kind === CHAT_DELETE) continue;
+      if (op.kind === CHAT_EDIT && op.params.baseBody == null && postBody(op, m.body!)) {
+        await this.outbox.setParams(op.id, { baseBody: m.body });
+      }
+      shown.set(messageId!, op);
+    }
+    for (const [messageId, op] of shown) {
+      carried.get(messageId)!.body = op.kind === CHAT_DELETE ? "" : await this.editedBody(op.params);
     }
   }
 
@@ -963,7 +1540,8 @@ export class ChatOutbox {
           });
           continue;
         }
-        const reason = o.params.blockedReason === "vanished" ? "vanished" : "refused";
+        const blocked = o.params.blockedReason;
+        const reason = blocked === "vanished" || blocked === "changed" ? blocked : "refused";
         out.push({
           id: o.id,
           configId,
@@ -973,6 +1551,19 @@ export class ChatOutbox {
           error: reason === "refused" ? (o.lastError ?? "") : "",
           count: o.params.count ?? 1,
           label: o.params.label ?? "",
+          ...(MESSAGE_KINDS.includes(o.kind)
+            ? { message: targetOf(o) }
+            : {}),
+          ...(o.kind === CHAT_EDIT && reason === "changed"
+            ? {
+              edit: {
+                target: targetOf(o),
+                text: o.params.text ?? "",
+                mentions: o.params.mentions ?? EMPTY_MENTIONS,
+                deleted: o.params.conflict === "deleted",
+              },
+            }
+            : {}),
         });
       }
     }
@@ -1292,8 +1883,8 @@ export class ChatOutbox {
    * bus): their rows leave the outbox as dropChannels does. When the user
    * still had actions waiting for one (USER_ACTIONS, queued or given up as
    * notices), one notice per conversation (CHAT_DROPPED, blocked) says how
-   * many were cancelled (one per kind, per person for a removal, whatever
-   * the number of ops), its count added to the one such a notice already
+   * many were cancelled (one per targetKey, whatever the number of ops),
+   * its count added to the one such a notice already
    * held; it stays until dismissed.
    */
   async dropTaken(configId: string, channelIds: number[]): Promise<void> {
@@ -1301,9 +1892,9 @@ export class ChatOutbox {
     for (const channelId of channelIds) {
       const mine = ops.filter((o) => o.noteId === CHAT_NOTE && o.params.channelId === channelId);
       this.stopUploads(mine);
-      // One action per kind (per person for a removal), however many ops of it wait: a follow-up behind a running one, a notice
-      const actions = new Set(mine.filter((o) => USER_ACTIONS.has(o.kind))
-        .map((o) => (o.kind === CHAT_REMOVE ? `${o.kind}#${o.params.partnerId}` : o.kind)));
+      // One action per key (per person for a removal, per message and emoji for a reaction), however many ops of it
+      // wait: a follow-up behind a running one, a notice
+      const actions = new Set(mine.filter((o) => USER_ACTIONS.has(o.kind)).map(targetKey));
       const count = actions.size + mine.reduce((n, o) => n + (o.kind === CHAT_DROPPED ? (o.params.count ?? 0) : 0), 0);
       for (const o of mine) await this.outbox.cancel(o.id);
       if (count === 0) continue;
@@ -1397,6 +1988,12 @@ export class ChatOutbox {
    * (reuploadVanished): the missing ones are uploaded again once, chained
    * before the post, and the post waits for them. Any other refusal blocks
    * it as for a text.
+   *
+   * The body, partner_ids and special_mentions come from one composeBody
+   * of the text and its picks, so the anchors and the people notified
+   * always agree; each list goes only when non-empty, as the browser does.
+   * parent_id is the parent's server id at this send (parentIdOf), left
+   * out without one.
    */
   private async sendPost(creds: SyncCredentials, op: OutboxOp): Promise<void> {
     const { channelId, text } = op.params;
@@ -1424,22 +2021,36 @@ export class ChatOutbox {
       this.changed(op.configId, channelId);
       return;
     }
+    // Built before any stamp: a conversion chunk that fails to load is a plain retry, never a possible send
+    const composed = composeBody(text, op.params.mentions ?? EMPTY_MENTIONS, await emojiConversions());
+    const body = composed.body + chatMarker(op.clientUuid);
+    const parentId = await this.parentIdOf(op.configId, op.params.parent);
     const sentAt = await this.quietStamp(creds, op);
 
     let messageId: number | null = null;
     let result: any = null;
     try {
       if (!(await this.isOnline())) throw new RequestNotSentError("Offline: the post waits for the network.");
-      if (op.attempts > 1) messageId = await this.findSent(creds, op);
+      const found = op.attempts > 1 ? await this.findSent(creds, op) : null;
+      if (found) {
+        messageId = found.id;
+        // The body and parent the server holds, so the message settles on them and not on the pending ones
+        result = { "mail.message": [{
+          id: found.id, body: found.body, thread: { id: channelId, model: CHANNEL_MODEL }, parentMessage: found.parentId ?? false,
+        }] };
+      }
       if (messageId === null) {
         await this.outbox.setParams(op.id, { createSentAt: this.now().toISOString() });
         const postData: Record<string, any> = {
-          body: textToBody(text, op.clientUuid),
+          body,
           message_type: "comment",
           subtype_xmlid: "mail.mt_comment",
         };
         if (useModule) postData.erplibre_client_uuid = op.clientUuid;
         if (ids.length > 0) postData.attachment_ids = ids;
+        if (composed.partnerIds.length > 0) postData.partner_ids = composed.partnerIds;
+        if (composed.specialMentions.length > 0) postData.special_mentions = composed.specialMentions;
+        if (parentId !== null) postData.parent_id = parentId;
         result = await this.rpc.callWithAuth(creds, (sessionId) =>
           this.rpc.jsonRoute(creds.odooUrl, sessionId, "/mail/message/post", {
             thread_model: CHANNEL_MODEL,
@@ -1535,15 +2146,16 @@ export class ChatOutbox {
   }
 
   /**
-   * The id of the user's own message in the channel that carries this op's
-   * marker comment exactly, or null. The search is by author and the hit is
+   * The id, body and parent (`parent_id`, null for none) of the user's own
+   * message in the channel that carries this op's marker comment exactly,
+   * or null. The search is by author and the hit is
    * checked on the whole comment, so another member's message that quotes
    * the uuid is never taken for the post. Two hits block the op.
    */
-  private async findSent(creds: SyncCredentials, op: OutboxOp): Promise<number | null> {
+  private async findSent(creds: SyncCredentials, op: OutboxOp): Promise<{ id: number; body: string; parentId: number | null } | null> {
     const partnerId = (await this.rpc.sessionInfo(creds)).partnerId;
     if (!partnerId) throw new Error("The author partner of the session is unknown.");
-    const found = (await this.rpc.searchRead<{ id: number; body: string }>(
+    const found = (await this.rpc.searchRead<{ id: number; body: string; parent_id: [number, string] | false }>(
       creds,
       "mail.message",
       [
@@ -1552,7 +2164,7 @@ export class ChatOutbox {
         ["author_id", "=", partnerId],
         ["body", "ilike", clientMarker(op.clientUuid)],
       ],
-      ["id", "body"],
+      ["id", "body", "parent_id"],
       { limit: 2 },
     )).filter((m) => bodyHasMarker(m.body ?? "", op.clientUuid));
     if (found.length > 1) {
@@ -1564,15 +2176,22 @@ export class ChatOutbox {
         op.id,
       );
     }
-    return found.length === 1 ? found[0].id : null;
+    if (found.length === 0) return null;
+    const parent = found[0].parent_id;
+    return { id: found[0].id, body: found[0].body ?? "", parentId: Array.isArray(parent) ? parent[0] : null };
   }
 
   /**
    * Gives the pending message its server id, applies the Store the post
    * answered, and marks the channel read for its author as Odoo does on a
-   * post, unless a newer message is already known. Runs in the account's
-   * queue of counter writers (serial). An op no longer stored (its account
-   * was erased while the post was on the wire) writes nothing.
+   * post, unless a newer message is already known. The answer's
+   * `parentMessage` is the message's parent: false (a parent the server
+   * did not find in the channel) gives a plain message, no notice. A post
+   * found by its marker answers the `parent_id` the server holds the same
+   * way; an answer without it keeps the parent the pending row named. Runs
+   * in the account's queue of counter writers (serial). An op no longer
+   * stored (its account was erased while the post was on the wire) writes
+   * nothing.
    */
   private settle(op: OutboxOp, messageId: number, result: any): Promise<void> {
     return this.serial(op.configId, () => this.settleNow(op, messageId, result));
@@ -1581,11 +2200,15 @@ export class ChatOutbox {
   private async settleNow(op: OutboxOp, messageId: number, result: any): Promise<void> {
     const { configId } = op;
     if (!(await this.db.getOutboxOp(op.id))) return;
+    let parentId: number | null | undefined;
     if (result) {
       const self = (await this.repo.sourceState(configId)).selfPartnerId;
-      await this.repo.applyDelta(configId, parseStore(result, configId, self));
+      const delta = parseStore(result, configId, self);
+      parentId = delta.messages.find((m) => m.messageId === messageId)?.parentId;
+      await this.repo.applyDelta(configId, delta);
     }
-    await this.repo.settlePending(configId, op.clientUuid, messageId);
+    await this.repo.settlePending(configId, op.clientUuid, messageId, parentId !== undefined ? { parentId } : {});
+    await this.showQueuedBody(configId, op.clientUuid, messageId);
     if ((op.params.files ?? []).length > 0) await this.keepSentFiles(configId, op.clientUuid, messageId);
     const channel = await this.repo.channel(configId, op.params.channelId);
     if (!channel) return;
@@ -1597,6 +2220,21 @@ export class ChatOutbox {
       patch.newMessageSeparator = Math.max(channel.newMessageSeparator ?? 0, messageId + 1);
     }
     await this.repo.patchChannel(configId, channel.channelId, patch);
+  }
+
+  /**
+   * After a post settled: the edit or delete queued while it ran shows
+   * again over the server's body (overlayBodies), and an edit takes that
+   * body as its base.
+   */
+  private async showQueuedBody(configId: string, clientUuid: string, messageId: number): Promise<void> {
+    const queued = (await this.db.getOutboxOpsForConfig(configId))
+      .some((o) => (o.kind === CHAT_EDIT || o.kind === CHAT_DELETE) && o.params.clientUuid === clientUuid);
+    const row = queued ? await this.repo.message(configId, messageId) : null;
+    if (!row) return;
+    const delta: StoreDelta = { ...emptyDelta(), messages: [{ messageId, body: row.body }] };
+    await this.overlayBodies(configId, delta);
+    await this.repo.applyDelta(configId, delta);
   }
 
   /**
@@ -2121,15 +2759,250 @@ export class ChatOutbox {
   }
 
   /**
-   * Gives an action up: blocked with its reason, as a notice, unless a
-   * later op of the same action and conversation (or person removed) is
-   * queued, which supersedes it, or the conversation is being left: then
-   * it simply leaves the outbox.
+   * Sends one action on a message with the params stored when it starts.
+   * Offline it waits (RequestNotSentError); an action of a conversation the
+   * user is leaving, or left with texts unsent, is dropped. The message is
+   * the cached one (messageOf: its server id, else its post's client
+   * uuid): one no longer cached or still pending with its post gone is not
+   * sent, given up as "vanished", and so is a reaction on a message
+   * emptied (isEmptyMessage: deleted in Discuss); an edit or a delete is
+   * shown in the cache already, so the server decides for them. One whose
+   * post still waits holds the action (a plain error, retried). A row gone
+   * when the handler reads it was cancelled: nothing is sent. The send
+   * stamps sentAt first, given back when the request provably never left
+   * (RequestNotSentError). The server's NotFound or MissingError gives it
+   * up as "vanished", another refusal as "refused" (giveUpMessage); an edit
+   * the server's body no longer allows (EditConflictError) as "changed",
+   * the server's body written to the cache first. The answer's Store is
+   * applied with the actions still queued laid over it (overlayMessages,
+   * this op left out), in the account's queue of server writers (serial);
+   * an answered edit is the base of the next edit of its message.
    */
-  private async giveUp(op: OutboxOp, reason: "vanished" | "refused", message: string): Promise<void> {
-    const later = (await this.db.getOutboxOpsForConfig(op.configId)).some((o) =>
-      o.id !== op.id && o.kind === op.kind && o.params.channelId === op.params.channelId
-      && o.params.partnerId === op.params.partnerId);
+  private runMessageAction(creds: SyncCredentials, op: OutboxOp): Promise<void> {
+    return this.outbox.attempt(op.id, async (running) => {
+      const stored = await this.db.getOutboxOp(running.id);
+      // Cancelled as it started (a tap back to where the server stood): nothing to send
+      if (!stored) return;
+      const act: OutboxOp = { ...running, params: stored.params };
+      if (!(await this.isOnline())) throw new RequestNotSentError(`Offline: ${act.kind} waits for the network.`);
+      const { configId } = act;
+      const channelId: number = act.params.channelId;
+      if (await this.leaving(configId, channelId)) return;
+      const message = await this.repo.messageOf(configId, targetOf(act));
+      if (message && message.messageId === null && message.outboxOpId && (await this.db.getOutboxOp(message.outboxOpId))) {
+        throw new Error(`${act.kind} waits for the post of its message.`);
+      }
+      const messageId = message?.messageId ?? null;
+      const files = messageId === null || act.kind !== CHAT_REACTION ? 0
+        : (await this.repo.attachmentsOf(configId, message!.channelId, [messageId], [])).get(`m${messageId}`)?.length ?? 0;
+      if (messageId === null || (act.kind === CHAT_REACTION && isEmptyMessage(message!.body, files))) {
+        return this.giveUpMessage(act, "vanished", `The message of ${act.kind} is gone.`);
+      }
+      // The message id: a notice names the message the server knows. sentAt: from now on the server may hold this
+      // value, so a tap back is sent rather than taken for a no-op (queueAction)
+      const sentAt: string | null = act.params.sentAt ?? null;
+      await this.outbox.setParams(act.id, { messageId, sentAt: this.now().toISOString() });
+      let result: any;
+      try {
+        result = await this.sendMessageAction(creds, act, messageId);
+      } catch (e: unknown) {
+        if (e instanceof RequestNotSentError) {
+          // Nothing of this attempt reached the server: the stamp goes back to the earlier one
+          await this.outbox.setParams(act.id, { sentAt });
+          throw e;
+        }
+        if (e instanceof EditConflictError) {
+          // The follow-ups go first: the server's body is written with nothing of theirs laid over it
+          const latest = await this.takeFollowUps(act);
+          await this.serial(configId, () => this.applyConflict(act, messageId, e));
+          await this.outbox.setParams(act.id, { conflict: e.conflict, ...latest });
+          return this.giveUpMessage(act, "changed", e.message);
+        }
+        if (isVanished(e)) return this.giveUpMessage(act, "vanished", (e as Error).message);
+        if (!isRefused(e)) throw e;
+        return this.giveUpMessage(act, "refused", (e as Error).message);
+      }
+      await this.serial(configId, async () => {
+        // Its account erased while the request was on the wire: nothing is written
+        if (!(await this.db.getOutboxOp(act.id)) || result == null) return;
+        const delta = parseStore(result, configId, (await this.repo.sourceState(configId)).selfPartnerId);
+        const answered = delta.messages.find((m) => m.messageId === messageId)?.body;
+        if (act.kind === CHAT_EDIT && answered !== undefined) {
+          await this.rebaseEdits(act, { ...targetOf(act), messageId }, answered);
+        }
+        await this.overlayMessages(configId, delta, act.id);
+        await this.repo.applyDelta(configId, delta);
+      });
+      this.changed(configId, channelId);
+    });
+  }
+
+  /**
+   * The edits of `op`'s message waiting behind it, refused with it: they
+   * were made against the same body. They leave the outbox, and the newest
+   * text and picks are returned for `op` to keep, so one notice holds the
+   * text the user wrote last; {} when none waits.
+   */
+  private async takeFollowUps(op: OutboxOp): Promise<{ text?: string; mentions?: Mentions }> {
+    const waiting = dependencyOrder(await this.db.getOutboxOpsForConfig(op.configId)).filter((o) => o.id !== op.id
+      && o.kind === CHAT_EDIT && o.status !== "running" && o.status !== "blocked" && sameTarget(targetOf(o), targetOf(op)));
+    for (const o of waiting) await this.outbox.cancel(o.id);
+    const last = waiting.at(-1);
+    return last ? { text: last.params.text, mentions: last.params.mentions ?? EMPTY_MENTIONS } : {};
+  }
+
+  /** The edits of `target` still to be sent after `op` are made against `body`, the server's answer to it. */
+  private async rebaseEdits(op: OutboxOp, target: MessageTarget, body: string): Promise<void> {
+    for (const o of await this.db.getOutboxOpsForConfig(op.configId)) {
+      if (o.id === op.id || o.kind !== CHAT_EDIT || o.status === "running" || o.status === "blocked") continue;
+      if (sameTarget(targetOf(o), target)) await this.outbox.setParams(o.id, { baseBody: body });
+    }
+  }
+
+  /**
+   * The server's message as a refused edit found it, written to the cache
+   * with the actions still queued laid over it (this op left out): the
+   * guarded route's Store, or the body re-read ("" when the message is no
+   * longer there).
+   */
+  private async applyConflict(op: OutboxOp, messageId: number, e: EditConflictError): Promise<void> {
+    const { configId } = op;
+    if (!(await this.db.getOutboxOp(op.id))) return;
+    const delta = e.store
+      ? parseStore(e.store, configId, (await this.repo.sourceState(configId)).selfPartnerId)
+      : { ...emptyDelta(), messages: [{ messageId, body: e.body ?? "" }] };
+    await this.overlayMessages(configId, delta, op.id);
+    await this.repo.applyDelta(configId, delta);
+  }
+
+  /**
+   * Sends one action on the message `messageId`; resolves with the
+   * server's answer (a Store), or null when there is nothing to apply. A
+   * delete is Odoo's: the body, the attachments and the subject emptied; a
+   * message already gone (NotFound) counts as deleted.
+   */
+  private async sendMessageAction(creds: SyncCredentials, op: OutboxOp, messageId: number): Promise<any> {
+    const p = op.params;
+    const route = (path: string, params: Record<string, any>) => this.rpc.callWithAuth(creds, (sessionId) =>
+      this.rpc.jsonRoute(creds.odooUrl, sessionId, path, params));
+    switch (op.kind) {
+      case CHAT_REACTION:
+        return route("/mail/message/reaction", { message_id: messageId, content: p.content, action: p.action });
+      case CHAT_EDIT:
+        return this.sendEdit(creds, op, messageId);
+      case CHAT_DELETE:
+        try {
+          return await route(ODOO_EDIT_ROUTE, { message_id: messageId, body: "", attachment_ids: [], attachment_tokens: [], subject: "" });
+        } catch (e: unknown) {
+          if (isVanished(e)) return null;
+          throw e;
+        }
+    }
+    throw new Error(`No sender for ${op.kind}.`);
+  }
+
+  /**
+   * Sends an edit as the browser does (D5): the composer's HTML
+   * (composeBody), its partner ids, `attachment_ids: null` (the
+   * attachments stay). The body it is made against is baseBody, else (its
+   * post's answer never read) the server's body read now, taken only while
+   * it is still the post's (postBody: otherwise "changed"). With editGuard
+   * the module's route writes only when the server's body still has that
+   * body's fingerprint; it answers erplibre_conflict with the message
+   * otherwise. Without it the body and the attachments are re-read just
+   * before Odoo's route: a missing or empty message (isEmptyMessage: no
+   * text and no file) is "deleted", another body "changed".
+   * A server body that reads as the text this edit sends (the edited span
+   * and the paragraph aside: bodyText) is this edit already written, an
+   * answer lost, or nothing to change: done, without a write. Any other
+   * conflict throws EditConflictError. A plain 404 of the module's route (the module gone
+   * or older) probes the module (moduleRefused) and throws a plain error:
+   * the retry takes the route the probe leaves.
+   */
+  private async sendEdit(creds: SyncCredentials, op: OutboxOp, messageId: number): Promise<any> {
+    const p = op.params;
+    const composed = composeBody(p.text ?? "", p.mentions ?? EMPTY_MENTIONS, await emojiConversions());
+    const sends = bodyText(composed.body);
+    const values = { message_id: messageId, body: composed.body, attachment_ids: null, partner_ids: composed.partnerIds };
+    const guarded = await this.editGuard(op.configId);
+    let baseBody: string | null = p.baseBody ?? null;
+    if (!guarded || baseBody === null) {
+      const rows = await this.rpc.searchRead<{ id: number; body: string | false; attachment_ids: number[] }>(
+        creds, "mail.message", [["id", "=", messageId]], ["body", "attachment_ids"]);
+      const server = rows.length > 0 ? (rows[0].body || "") : null;
+      if (server !== null && bodyText(server) === sends) return { "mail.message": [{ id: messageId, body: server }] };
+      if (server === null || isEmptyMessage(server, (rows[0].attachment_ids ?? []).length)) {
+        throw new EditConflictError("deleted", null, server);
+      }
+      if (baseBody === null) {
+        // The post's answer never read: the body read now is the base only while it is still the post's
+        if (!postBody(op, server)) throw new EditConflictError("changed", null, server);
+        baseBody = server;
+        await this.outbox.setParams(op.id, { baseBody });
+      } else if (server !== baseBody) {
+        throw new EditConflictError("changed", null, server);
+      }
+      if (!guarded) return this.rpc.callWithAuth(creds, (sessionId) => this.rpc.jsonRoute(creds.odooUrl, sessionId, ODOO_EDIT_ROUTE, values));
+    }
+    const expected = await bodyFingerprint(baseBody);
+    const result = await this.rpc.callWithAuth(creds, async (sessionId) => {
+      try {
+        return await this.rpc.jsonRoute(creds.odooUrl, sessionId, MODULE_EDIT_ROUTE, { ...values, expected_fingerprint: expected });
+      } catch (e: unknown) {
+        if (Object.getPrototypeOf(e) === Error.prototype && /^HTTP 404\b/.test((e as Error).message)) {
+          throw new RouteMissingError((e as Error).message);
+        }
+        throw e;
+      }
+    }).catch(async (e: unknown) => {
+      if (!(e instanceof RouteMissingError)) throw e;
+      try {
+        await this.moduleRefused(op.configId);
+      } catch (probe) {
+        console.warn("chat: module probe after a missing edit route failed", probe);
+      }
+      throw new Error(`The guarded edit route is missing on ${creds.odooUrl}: ${e.message}`);
+    });
+    if (!result?.erplibre_conflict) return result;
+    const server = parseStore(result, op.configId, null).messages.find((m) => m.messageId === messageId)?.body ?? "";
+    if (bodyText(server) === sends) return result;
+    throw new EditConflictError(result.erplibre_conflict === "deleted" ? "deleted" : "changed", result, null);
+  }
+
+
+  /**
+   * Gives an action on a message up (giveUp). A reaction no later op of
+   * its key follows is shown again as the server held it (base). An edit
+   * or a delete with no other edit or delete of the message queued shows
+   * the message as the server has it: hidden ("") when it vanished, as a
+   * re-read that finds no message leaves it; the body it was made against
+   * (baseBody) when refused; a conflict wrote the server's body already.
+   */
+  private async giveUpMessage(op: OutboxOp, reason: ChatNotice["reason"], message: string): Promise<void> {
+    const target = targetOf(op);
+    const shown = reason === "vanished" ? "" : reason === "refused" ? op.params.baseBody : undefined;
+    if ((op.kind === CHAT_EDIT || op.kind === CHAT_DELETE) && typeof shown === "string") {
+      const later = (await this.db.getOutboxOpsForConfig(op.configId)).some((o) => o.id !== op.id
+        && (o.kind === CHAT_EDIT || o.kind === CHAT_DELETE) && o.status !== "blocked" && sameTarget(targetOf(o), target));
+      if (!later) await this.showBody(op.configId, target, shown);
+    }
+    if (op.kind === CHAT_REACTION) {
+      const key = targetKey(op);
+      const later = (await this.db.getOutboxOpsForConfig(op.configId)).some((o) => o.id !== op.id && targetKey(o) === key);
+      if (!later) await this.showReaction(op.configId, target, op.params.content, !!op.params.base);
+    }
+    return this.giveUp(op, reason, message);
+  }
+
+  /**
+   * Gives an action up: blocked with its reason, as a notice, unless a
+   * later op of its key (targetKey: the same action, conversation, person
+   * removed, message and content) is queued, which supersedes it, or the
+   * conversation is being left: then it simply leaves the outbox.
+   */
+  private async giveUp(op: OutboxOp, reason: ChatNotice["reason"], message: string): Promise<void> {
+    const key = targetKey(op);
+    const later = (await this.db.getOutboxOpsForConfig(op.configId)).some((o) => o.id !== op.id && targetKey(o) === key);
     this.changed(op.configId, op.params.channelId ?? null);
     if (later) return;
     // An action of a conversation being left goes with it: a blocked one would hold the leave back

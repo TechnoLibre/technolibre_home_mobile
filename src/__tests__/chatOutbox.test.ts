@@ -6,10 +6,21 @@ import { OutboxService } from "../services/outboxService";
 import { SyncService, syncConfigIdOf, CREATE_QUIET_WINDOW_MS, clientMarker } from "../services/syncService";
 import { addChatTables } from "../services/migrations/addChatTables";
 import { ChatRepository } from "../services/chat/chatRepository";
-import { CHAT_NOTE, CHAT_POST, CHAT_READ, CHAT_UPLOAD, ChatOutbox } from "../services/chat/chatOutbox";
+import {
+  CHAT_NOTE, CHAT_POST, CHAT_REACTION, CHAT_READ, CHAT_UPLOAD, ChatOutbox, bodyFingerprint, sameTarget, targetKey,
+} from "../services/chat/chatOutbox";
 import { memoryChatFiles } from "../testing/chatFakes";
 import type { OutgoingFile } from "../models/chat";
 import { chatMarker } from "../services/chat/chatBody";
+import { composeBody, type Mentions } from "../services/chat/chatCompose";
+import { emojiConversions } from "../services/chat/chatEmoji";
+import { createHash } from "node:crypto";
+
+// The real conversions, replaceable per test (a chunk that fails to load)
+vi.mock("../services/chat/chatEmoji", async (importOriginal) => {
+  const mod = await importOriginal<typeof import("../services/chat/chatEmoji")>();
+  return { ...mod, emojiConversions: vi.fn(mod.emojiConversions) };
+});
 
 const CREDS: SyncCredentials = { odooUrl: "https://odoo.example.com", username: "alice", password: "pw", database: "db1" };
 const CONFIG = syncConfigIdOf(CREDS);
@@ -17,7 +28,7 @@ const GONE: SyncCredentials = { ...CREDS, username: "bob" };
 const GONE_CONFIG = syncConfigIdOf(GONE);
 const CHANNEL = 7;
 
-interface Posted { id: number; model: string; res_id: number; body: string; uuid: string | null; author?: number }
+interface Posted { id: number; model: string; res_id: number; body: string; uuid: string | null; author?: number; parent?: number | false }
 interface Call { path: string; params: any }
 
 /**
@@ -26,12 +37,18 @@ interface Call { path: string; params: any }
  * wire (response lost); `failBefore` makes the next N fail before reaching it;
  * `unsent` makes the next N fail as a connection that never opened does;
  * `postError` answers the next post with a JSON-RPC error. With `module` it
- * dedups posts by erplibre_client_uuid as the server module does.
+ * dedups posts by erplibre_client_uuid as the server module does. A post
+ * keeps the parent_id it was given, or none (false) when none was given or
+ * the parent is in `elsewhere` (ids the server holds in another channel),
+ * as Odoo does for a channel; it answers it as `parentMessage`, and a
+ * search_read answers it as `parent_id` (`[id, name]` or false).
  */
 function chatOdoo(opts: { module?: boolean } = {}) {
   const messages: Posted[] = [];
   const calls: Call[] = [];
-  const state = { dropResponses: 0, failBefore: 0, unsent: 0, postError: null as string | null, nextId: 500 };
+  const state = {
+    dropResponses: 0, failBefore: 0, unsent: 0, postError: null as string | null, nextId: 500, elsewhere: new Set<number>(),
+  };
   const ok = (result: unknown) => ({
     ok: true, status: 200, text: async () => JSON.stringify({ jsonrpc: "2.0", id: 1, result }),
     headers: { forEach: () => {} },
@@ -53,13 +70,16 @@ function chatOdoo(opts: { module?: boolean } = {}) {
       const uuid: string | null = params.post_data.erplibre_client_uuid ?? null;
       let msg = opts.module && uuid ? messages.find((m) => m.uuid === uuid) : undefined;
       if (!msg) {
-        msg = { id: state.nextId++, model: params.thread_model, res_id: params.thread_id, body: params.post_data.body, uuid, author: 3 };
+        const given: number | undefined = params.post_data.parent_id;
+        const parent = given === undefined || state.elsewhere.has(given) ? false : given;
+        msg = { id: state.nextId++, model: params.thread_model, res_id: params.thread_id, body: params.post_data.body, uuid, author: 3, parent };
         messages.push(msg);
       }
       if (state.dropResponses > 0) { state.dropResponses--; throw new TypeError("Failed to fetch"); }
+      const parent = msg.parent ?? false;
       return ok({
         "mail.message": [{ id: msg.id, body: msg.body, date: "2026-10-25 10:00:05", message_type: "comment",
-          author: { id: 3, type: "partner" }, thread: { id: msg.res_id, model: msg.model } }],
+          author: { id: 3, type: "partner" }, thread: { id: msg.res_id, model: msg.model }, parentMessage: parent }],
       });
     }
     if (path === "/web/dataset/call_kw") {
@@ -70,7 +90,7 @@ function chatOdoo(opts: { module?: boolean } = {}) {
         const author = (kwargs.domain.find((d: any[]) => d[0] === "author_id") ?? [])[2];
         const rows = messages
           .filter((m) => m.res_id === resId && m.body.includes(needle) && (author === undefined || m.author === author))
-          .map((m) => ({ id: m.id, body: m.body }));
+          .map((m) => ({ id: m.id, body: m.body, parent_id: m.parent ? [m.parent, "m" + m.parent] : false }));
         return ok(rows.slice(0, kwargs.limit ?? rows.length));
       }
       return ok(method === "search_read" ? [] : true);
@@ -123,6 +143,29 @@ describe("ChatOutbox", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   const advance = (ms: number) => { clock = new Date(clock.getTime() + ms); };
+
+  it("sameTarget names one message by its client uuid when both have one, else by its id", () => {
+    expect(sameTarget({ messageId: 5, clientUuid: "u1" }, { messageId: null, clientUuid: "u1" })).toBe(true);
+    expect(sameTarget({ messageId: 5, clientUuid: "u1" }, { messageId: 5, clientUuid: "u2" })).toBe(false);
+    expect(sameTarget({ messageId: 5, clientUuid: null }, { messageId: 5, clientUuid: "u1" })).toBe(true);
+    expect(sameTarget({ messageId: 5, clientUuid: null }, { messageId: 6, clientUuid: null })).toBe(false);
+    expect(sameTarget({ messageId: null, clientUuid: null }, { messageId: null, clientUuid: null })).toBe(false);
+  });
+
+  it("bodyFingerprint is the sha256 hex of the body's UTF-8, the empty body hashed as \"\"", async () => {
+    expect(await bodyFingerprint("")).toBe("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    expect(await bodyFingerprint("<p>café 👍</p>")).toBe(createHash("sha256").update("<p>café 👍</p>", "utf8").digest("hex"));
+  });
+
+  it("targetKey tells apart two messages, two emoji and two people removed", () => {
+    const op = (params: Record<string, any>, kind = CHAT_REACTION) => ({ kind, params }) as any;
+    const r = { channelId: 7, messageId: 5, clientUuid: null, content: "x" };
+    expect(targetKey(op(r))).toBe(targetKey(op({ ...r, action: "remove" })));
+    expect(targetKey(op(r))).not.toBe(targetKey(op({ ...r, messageId: 6 })));
+    expect(targetKey(op(r))).not.toBe(targetKey(op({ ...r, content: "y" })));
+    expect(targetKey(op({ channelId: 7, partnerId: 1 }, "chat.remove"))).not.toBe(targetKey(op({ channelId: 7, partnerId: 2 }, "chat.remove")));
+    expect(targetKey(op({ channelId: 7, name: "a" }, "chat.rename"))).toBe(targetKey(op({ channelId: 7, name: "b" }, "chat.rename")));
+  });
 
   it("queuePost stores the op and a pending message before any request", async () => {
     const odoo = chatOdoo();
@@ -185,6 +228,146 @@ describe("ChatOutbox", () => {
     expect(call.params.post_data.body).toBe("hello &lt;b&gt;" + chatMarker(m.clientUuid!));
     expect(call.params.post_data.body.endsWith(" -->")).toBe(true);
     expect(await db.getOutboxOpsForConfig(CONFIG)).toHaveLength(0);
+  });
+
+  it("a post sends the browser composer's HTML, then the marker", async () => {
+    const odoo = chatOdoo();
+    const m = await chat.queuePost(CONFIG, CHANNEL, "voir https://example.com :) fin", false);
+    const html = 'voir <a target="_blank" rel="noreferrer noopener" href="https://example.com/">https://example.com</a> 😊 fin';
+    expect(m.body).toBe(html);
+    await chat.flush(CREDS);
+    expect(odoo.posts()[0].params.post_data.body).toBe(html + chatMarker(m.clientUuid!));
+  });
+
+  describe("mentions and reply", () => {
+    const BOB: Mentions = { partners: [{ id: 4, name: "Bob Martin" }], channels: [] };
+    const html = async (text: string, m: Mentions) => composeBody(text, m, await emojiConversions()).body;
+    const QUESTION = 40;
+
+    beforeEach(async () => {
+      await repo.applyDelta(CONFIG, {
+        channels: [], deletedChannelIds: [], members: [], deletedMemberIds: [], attachments: [], deletedAttachmentIds: [],
+        partners: [], inboxCounter: null, selfPartnerId: null,
+        messages: [{ messageId: QUESTION, channelId: CHANNEL, authorPartnerId: 4, body: "<p>question</p>", date: "2026-10-25 09:00:00", messageType: "comment" }],
+      });
+    });
+
+    it("a mention sends partner_ids and the anchor", async () => {
+      const odoo = chatOdoo();
+      const m = await chat.queuePost(CONFIG, CHANNEL, "hi @Bob Martin", false, { mentions: BOB });
+      const body = await html("hi @Bob Martin", BOB);
+      expect(body).toContain('data-oe-id="4"');
+      expect(m.body).toBe(body);
+      expect((await db.getOutboxOpsForConfig(CONFIG))[0].params).toMatchObject({ mentions: BOB, parent: null });
+      // A pick edited away out of the text mentions no one
+      await chat.queuePost(CONFIG, CHANNEL, "hi Bob", false, { mentions: BOB });
+      await chat.flush(CREDS);
+      const [first, second] = odoo.posts().map((c) => c.params.post_data);
+      expect(first.body).toBe(body + chatMarker(m.clientUuid!));
+      expect(first.partner_ids).toEqual([4]);
+      expect(first).not.toHaveProperty("special_mentions");
+      expect(first).not.toHaveProperty("parent_id");
+      expect(second).not.toHaveProperty("partner_ids");
+    });
+
+    it("@everyone sends special_mentions", async () => {
+      const odoo = chatOdoo();
+      const m = await chat.queuePost(CONFIG, CHANNEL, "hello @everyone", false);
+      const body = await html("hello @everyone", { partners: [], channels: [] });
+      expect(body).toContain('class="o-discuss-mention"');
+      await chat.flush(CREDS);
+      const [post] = odoo.posts().map((c) => c.params.post_data);
+      expect(post.body).toBe(body + chatMarker(m.clientUuid!));
+      expect(post.special_mentions).toEqual(["everyone"]);
+      expect(post).not.toHaveProperty("partner_ids");
+    });
+
+    it("a reply sends parent_id", async () => {
+      const odoo = chatOdoo();
+      const m = await chat.queuePost(CONFIG, CHANNEL, "answer", false, { replyTo: { messageId: QUESTION, clientUuid: null } });
+      expect(m).toMatchObject({ parentId: QUESTION, parentClientUuid: null });
+      expect((await db.getOutboxOpsForConfig(CONFIG))[0].params.parent).toEqual({ messageId: QUESTION, clientUuid: null });
+      await chat.flush(CREDS);
+      expect(odoo.posts()[0].params.post_data.parent_id).toBe(QUESTION);
+      expect(await repo.message(CONFIG, 500)).toMatchObject({ status: "sent", parentId: QUESTION, parentClientUuid: null });
+    });
+
+    it("a reply to a pending message sends the parent's server id", async () => {
+      const odoo = chatOdoo();
+      const question = await chat.queuePost(CONFIG, CHANNEL, "question?", false);
+      const answer = await chat.queuePost(CONFIG, CHANNEL, "answer", false, { replyTo: { messageId: null, clientUuid: question.clientUuid } });
+      expect(answer).toMatchObject({ parentId: null, parentClientUuid: question.clientUuid });
+      await chat.flush(CREDS);
+      const [first, second] = odoo.posts().map((c) => c.params.post_data);
+      expect(first).not.toHaveProperty("parent_id");
+      expect(second.parent_id).toBe(500);
+      expect(await repo.message(CONFIG, 501)).toMatchObject({ clientUuid: answer.clientUuid, parentId: 500, parentClientUuid: null });
+    });
+
+    it("a reply to a message dropped before it was sent goes without parent_id", async () => {
+      const odoo = chatOdoo();
+      const question = await chat.queuePost(CONFIG, CHANNEL, "question?", false);
+      await chat.queuePost(CONFIG, CHANNEL, "answer", false, { replyTo: { messageId: null, clientUuid: question.clientUuid } });
+      expect(await chat.queueDelete(CONFIG, CHANNEL, { messageId: null, clientUuid: question.clientUuid })).toBeNull();
+      await chat.flush(CREDS);
+      expect(odoo.posts().map((c) => c.params.post_data.body)).toEqual([expect.stringMatching(/^answer/)]);
+      expect(odoo.posts()[0].params.post_data).not.toHaveProperty("parent_id");
+    });
+
+    it("a parent dropped by the server gives a plain message", async () => {
+      const odoo = chatOdoo();
+      odoo.state.elsewhere.add(QUESTION);
+      await chat.queuePost(CONFIG, CHANNEL, "answer", false, { replyTo: { messageId: QUESTION, clientUuid: null } });
+      expect(await chat.flush(CREDS)).toMatchObject({ done: 1, failed: 0, blocked: 0 });
+      expect(odoo.posts()[0].params.post_data.parent_id).toBe(QUESTION);
+      expect(await repo.message(CONFIG, 500)).toMatchObject({ status: "sent", parentId: null, parentClientUuid: null });
+      expect(await db.getOutboxOpsForConfig(CONFIG)).toEqual([]);
+      expect(await chat.notices([CONFIG])).toEqual([]);
+    });
+
+    it("a parent of another channel dropped behind a lost answer gives a plain message once found", async () => {
+      const odoo = chatOdoo();
+      odoo.state.dropResponses = 1;
+      odoo.state.elsewhere.add(QUESTION);
+      await chat.queuePost(CONFIG, CHANNEL, "answer", false, { replyTo: { messageId: QUESTION, clientUuid: null } });
+      expect(await chat.flush(CREDS)).toMatchObject({ failed: 1 });
+      advance(CREATE_QUIET_WINDOW_MS + 1000);
+      expect(await chat.flush(CREDS, { force: true })).toMatchObject({ done: 1, failed: 0 });
+      expect(odoo.posts()).toHaveLength(1);
+      expect(await repo.message(CONFIG, 500)).toMatchObject({ status: "sent", parentId: null, parentClientUuid: null });
+      expect(await chat.notices([CONFIG])).toEqual([]);
+    });
+
+    it("a retried post with mentions is found by its marker and not re-sent", async () => {
+      const odoo = chatOdoo();
+      odoo.state.dropResponses = 1;
+      const m = await chat.queuePost(CONFIG, CHANNEL, "hi @Bob Martin @everyone", false, {
+        mentions: BOB, replyTo: { messageId: QUESTION, clientUuid: null },
+      });
+      expect(await chat.flush(CREDS)).toMatchObject({ failed: 1 });
+      advance(CREATE_QUIET_WINDOW_MS + 1000);
+      expect(await chat.flush(CREDS, { force: true })).toMatchObject({ done: 1, failed: 0 });
+      const [post] = odoo.posts().map((c) => c.params.post_data);
+      expect(odoo.posts()).toHaveLength(1);
+      expect(odoo.messages).toHaveLength(1);
+      expect(post).toMatchObject({ partner_ids: [4], special_mentions: ["everyone"], parent_id: QUESTION });
+      expect(post.body).toBe(await html("hi @Bob Martin @everyone", BOB) + chatMarker(m.clientUuid!));
+      // The answer was lost: the parent stays the one the post named
+      expect(await repo.message(CONFIG, 500)).toMatchObject({ status: "sent", clientUuid: m.clientUuid, parentId: QUESTION });
+    });
+  });
+
+  it("a post whose emoji chunk fails to load is not stamped as possibly sent", async () => {
+    const odoo = chatOdoo();
+    const m = await chat.queuePost(CONFIG, CHANNEL, "hello :)", false);
+    vi.mocked(emojiConversions).mockRejectedValueOnce(new Error("chunk failed"));
+    await chat.flush(CREDS);
+    expect(odoo.posts()).toHaveLength(0);
+    const [op] = await db.getOutboxOpsForConfig(CONFIG);
+    expect(op.params.createSentAt ?? null).toBeNull();
+    advance(60_000);
+    await chat.flush(CREDS);
+    expect(odoo.posts().map((p) => p.params.post_data.body)).toEqual(["hello 😊" + chatMarker(m.clientUuid!)]);
   });
 
   it("lost response then retry adopts the marked message", async () => {

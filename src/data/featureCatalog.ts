@@ -3712,11 +3712,16 @@ export const FEATURE_TREE: FeatureNode[] = [
                     en: "An expandable Options entry lists THIRD_PARTY_NOTICES: for the MP3 encoder "
                         + "@breezystack/lamejs (LGPL-3.0) it shows its version, a sentence on what the app "
                         + "uses it for, the link to its source and the LICENSE text the package ships, "
-                        + "bundled as a text asset.",
+                        + "bundled as a text asset. The chat's emoji data follows, under the Unicode licence "
+                        + "of CLDR, with the Odoo 18 web module (LGPL-3.0) it is converted from; an entry "
+                        + "without a base licence shows no button for one.",
                     fr: "Une entrée dépliable des Options liste THIRD_PARTY_NOTICES : pour l'encodeur MP3 "
                         + "@breezystack/lamejs (LGPL-3.0), elle montre sa version, une phrase sur l'usage "
                         + "qu'en fait l'application, le lien vers son code source et le texte LICENSE "
-                        + "livré par le paquet, embarqué comme ressource texte.",
+                        + "livré par le paquet, embarqué comme ressource texte. Les données d'émojis du "
+                        + "clavardage suivent, sous la licence Unicode de CLDR, avec le module web d'Odoo 18 "
+                        + "(LGPL-3.0) dont elles sont converties ; une entrée sans licence de base ne montre "
+                        + "aucun bouton pour en afficher une.",
                 },
                 demo: { kind: "options", sectionId: "licenses" },
                 files: [
@@ -3725,6 +3730,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/assets/licenses/breezystack-lamejs.LICENSE.txt",
                     "src/assets/licenses/LGPL-3.0.txt",
                     "src/assets/licenses/GPL-3.0.txt",
+                    "src/assets/licenses/unicode-cldr.LICENSE.txt",
                 ],
             },
             {
@@ -4429,8 +4435,124 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/migrations/addChatCreateFailed.ts",
                     "src/services/migrations/addChatLeftUnsent.ts",
                     "src/services/migrations/addChatAttachments.ts",
+                    "src/services/migrations/addChatActions.ts",
                     "src/services/chat/chatRepository.ts",
                 ],
+            },
+            {
+                id: "chat.reactions",
+                label: { en: "Message reactions", fr: "Réactions aux messages" },
+                description: {
+                    en: "Reaction groups, reply parents and mentioned partners of the messages, read from the server and cached per account.",
+                    fr: "Groupes de réactions, messages d'origine des réponses et partenaires mentionnés, lus du serveur et gardés en cache par compte.",
+                },
+                status: "experimental",
+                dependsOn: ["chat.store", "chat.cache"],
+                demo: NONE_PLUMBING,
+                howItWorks: {
+                    en: "The Store's MessageReactions give one group per (message, emoji): count, partners in the "
+                        + "server's order, guests counted, and whether the user is among them. A plain reactions list "
+                        + "on a message is its full set (groups it does not name go); DELETE, as one object or a list, "
+                        + "removes a group. Groups live in chat_reactions keyed by the message's m<id>, or u<uuid> "
+                        + "while it is queued, and move to m<id> when the post settles. A message the server deletes "
+                        + "(bus mail.message/delete) leaves with its reactions and its files. The user's own "
+                        + "reaction is queued as a target state per (message, emoji): add and remove are explicit, a "
+                        + "later tap rewrites the op waiting, and one that brings the server back where it stood "
+                        + "sends nothing. A reaction on a message not sent yet waits for its post and names it by "
+                        + "its client uuid. Until sent, the reaction is laid over what a load, a history page or "
+                        + "the bus brings; a message gone or emptied drops it with a notice.",
+                    fr: "Les MessageReactions du Store donnent un groupe par (message, émoji) : le nombre, les "
+                        + "partenaires dans l'ordre du serveur, les invités comptés, et si l'utilisateur en est. Une "
+                        + "liste simple de réactions sur un message en est l'ensemble complet (les groupes qu'elle ne "
+                        + "nomme pas partent) ; DELETE, objet seul ou liste, retire un groupe. Les groupes vivent dans "
+                        + "chat_reactions sous la clé m<id> du message, ou u<uuid> tant qu'il est en file, et passent à "
+                        + "m<id> quand l'envoi aboutit. Un message que le serveur supprime (bus mail.message/delete) "
+                        + "part avec ses réactions et ses fichiers. La réaction de l'utilisateur est mise en file "
+                        + "comme état visé par (message, émoji) : ajout et retrait sont explicites, une touche "
+                        + "suivante réécrit l'opération en attente, et celle qui ramène le serveur où il en était "
+                        + "n'envoie rien. Une réaction à un message pas encore envoyé attend son envoi et le nomme "
+                        + "par son uuid client. Tant qu'elle n'est pas envoyée, elle recouvre ce qu'apportent un "
+                        + "chargement, une page d'historique ou le bus ; un message disparu ou vidé la retire avec "
+                        + "un avis.",
+                },
+                files: [
+                    "src/services/chat/chatStore.ts",
+                    "src/services/chat/chatRepository.ts",
+                    "src/services/chat/chatService.ts",
+                    "src/services/chat/chatOutbox.ts",
+                    "src/services/migrations/addChatActions.ts",
+                ],
+                tests: [
+                    "src/__tests__/chatStore.test.ts",
+                    "src/__tests__/chatRepository.test.ts",
+                    "src/__tests__/chatService.test.ts",
+                    "src/__tests__/chatOutbox.test.ts",
+                    "src/__tests__/chatListComponent.test.ts",
+                ],
+            },
+            {
+                id: "chat.emoji",
+                label: { en: "Chat emoji", fr: "Émojis du clavardage" },
+                description: {
+                    en: "Emoji data from Odoo 18 in French and English, search, shortcode conversions and the most used behind the quick reaction bar.",
+                    fr: "Données d'émojis d'Odoo 18 en français et en anglais, recherche, conversions des codes courts et les plus utilisés derrière la barre de réactions rapides.",
+                },
+                status: "experimental",
+                demo: NONE_PLUMBING,
+                howItWorks: {
+                    en: "scripts/convert-odoo-emoji.mjs, run once by hand, evaluates the template literals of Odoo "
+                        + "18's emoji_data.js with _t giving English, then fr.po's text, and writes emojiData.json "
+                        + "in source order. The app imports it on first use, as its own chunk. Uses are counted "
+                        + "in localStorage (chat.emoji.frequent, all accounts together); the bar starts from "
+                        + "👍 ❤️ 😂 😮 😢 🙏 and an emoji used three times or more takes the slot, from the end, "
+                        + "of one used less.",
+                    fr: "scripts/convert-odoo-emoji.mjs, lancé une fois à la main, évalue les gabarits de "
+                        + "emoji_data.js d'Odoo 18 avec _t donnant l'anglais, puis le texte de fr.po, et écrit "
+                        + "emojiData.json dans l'ordre de la source. L'application l'importe au premier usage, "
+                        + "dans son propre morceau. Les usages sont comptés dans localStorage "
+                        + "(chat.emoji.frequent, tous comptes confondus) ; la barre part de 👍 ❤️ 😂 😮 😢 🙏 et "
+                        + "un émoji utilisé trois fois ou plus prend la place, depuis la fin, d'un moins utilisé.",
+                },
+                files: [
+                    "scripts/convert-odoo-emoji.mjs",
+                    "src/data/emojiData.json",
+                    "src/services/chat/chatEmoji.ts",
+                    "src/assets/licenses/unicode-cldr.LICENSE.txt",
+                ],
+                tests: ["src/__tests__/chatEmoji.test.ts"],
+            },
+            {
+                id: "chat.compose",
+                label: { en: "Chat message HTML", fr: "HTML des messages du clavardage" },
+                description: {
+                    en: "The message HTML of Odoo 18's browser composer, byte for byte: line breaks, links, emoticons, mentions and channel links; mention chips and the edited mark shown.",
+                    fr: "Le HTML des messages du compositeur d'Odoo 18 dans le navigateur, octet pour octet : sauts de ligne, liens, émoticônes, mentions et liens de canaux ; pastilles de mention et marque de modification affichées.",
+                },
+                status: "experimental",
+                demo: NONE_PLUMBING,
+                howItWorks: {
+                    en: "chatCompose.ts ports prettifyMessageContent of Odoo's format.js on strings: escape and "
+                        + "compact, mentions (longest first, first place only), @everyone, emoji conversions, "
+                        + "then Odoo's URL regex with the WHATWG href. composer-golden.json, produced by Odoo's "
+                        + "own function in headless Chromium (long_test/mobile_sync_composer.py of ERPLibre), "
+                        + "pins every case. chatBody.ts renders mentions as chips by their data-oe-* and reads "
+                        + "a body back as text with <br> as line ends, as the browser does to edit it.",
+                    fr: "chatCompose.ts porte prettifyMessageContent du format.js d'Odoo sur des chaînes : "
+                        + "échappement et compactage, mentions (la plus longue d'abord, première place "
+                        + "seulement), @everyone, conversions d'émojis, puis l'expression d'URL d'Odoo avec "
+                        + "le href WHATWG. composer-golden.json, produit par la fonction même d'Odoo dans un "
+                        + "Chromium sans écran (long_test/mobile_sync_composer.py d'ERPLibre), fixe chaque "
+                        + "cas. chatBody.ts affiche les mentions en pastilles par leurs data-oe-* et relit un "
+                        + "corps en texte, <br> en fins de ligne, comme le navigateur pour le modifier.",
+                },
+                files: [
+                    "src/services/chat/chatCompose.ts",
+                    "src/services/chat/chatBody.ts",
+                    "src/__tests__/fixtures/composer-cases.json",
+                    "src/__tests__/fixtures/composer-golden.json",
+                    "src/__tests__/fixtures/PROVENANCE.md",
+                ],
+                tests: ["src/__tests__/chatCompose.test.ts", "src/__tests__/chatBody.test.ts", "src/__tests__/chatBodyNode.test.ts"],
             },
             {
                 id: "chat.people",
@@ -4714,7 +4836,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "upload answer is found again by the module's uuid, or else by the user's own "
                         + "pending attachment of that name and size; « Wi-Fi only » holds uploads; a file "
                         + "refused (too big, missing) leaves with a notice and the post goes without it. "
-                        + "Once posted, the sender's file becomes the conversation's cached copy.",
+                        + "Once posted, the sender's file becomes the conversation's cached copy. "
+                        + "An edit or a delete of one's own message shows at once; an edit of a message "
+                        + "not sent yet rewrites its post, a delete of it cancels the post and its files. "
+                        + "An edit is made against the body read when it was queued: the module 1.3 "
+                        + "writes only over that body's fingerprint, without it the body is read again "
+                        + "just before; a newer body refuses the edit and its notice keeps the text "
+                        + "for « Resume ».",
                     fr: "Un envoi est gardé comme message en attente et ligne de la boîte d'envoi "
                         + "avant toute requête. Avec le module serveur, l'uuid du client voyage dans "
                         + "l'envoi et le serveur répond à une répétition par le message qu'il détient ; "
@@ -4733,7 +4861,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "jointe en attente de l'utilisateur de même nom et taille ; « Wi-Fi seulement » "
                         + "retient les envois ; un fichier refusé (trop gros, absent) part avec un avis et "
                         + "le message part sans lui. Une fois envoyé, le fichier de l'expéditeur devient la "
-                        + "copie en cache de la conversation.",
+                        + "copie en cache de la conversation. Une modification ou une suppression de "
+                        + "son propre message s'affiche tout de suite ; modifier un message pas encore "
+                        + "envoyé réécrit son envoi, le supprimer annule l'envoi et ses fichiers. Une "
+                        + "modification vaut contre le corps lu à sa mise en file : le module 1.3 n'écrit "
+                        + "que sur l'empreinte de ce corps, sans lui le corps est relu juste avant ; un "
+                        + "corps plus récent refuse la modification et son avis garde le texte pour "
+                        + "« Reprendre ».",
                 },
                 demo: NONE_PLUMBING,
                 files: [

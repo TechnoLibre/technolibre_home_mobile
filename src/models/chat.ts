@@ -4,6 +4,8 @@
  * "YYYY-MM-DD HH:MM:SS" UTC strings, kept as given.
  */
 
+import type { Mentions } from "../services/chat/chatCompose";
+
 export type ChannelType = "chat" | "group" | "channel";
 
 export interface ChatChannel {
@@ -72,6 +74,44 @@ export interface ChatMessage {
   status: ChatMessageStatus;
   outboxOpId: string | null;
   writeDate: string | null;
+  /** Server id of the message this one replies to; null for none (or a parent the server dropped). */
+  parentId?: number | null;
+  /** Client uuid of the replied-to message while it is still queued (no server id yet). */
+  parentClientUuid?: string | null;
+  /** The partners the message mentions (`recipients`), in the server's order. */
+  recipientIds?: number[];
+}
+
+/** A message as an action names it: by server id once it has one, else by the client uuid of its post. */
+export interface MessageTarget {
+  messageId: number | null;
+  clientUuid: string | null;
+}
+
+/** The local key of a message among its account's rows: `m<id>` once the server has it, `u<clientUuid>` before. */
+export function messageKeyOf(m: { messageId: number | null; clientUuid: string | null }): string {
+  return m.messageId !== null ? `m${m.messageId}` : `u${m.clientUuid}`;
+}
+
+/**
+ * One reaction group of a message: an emoji (`content`, the exact string
+ * the server stores) with how many reacted, whether the user did, and the
+ * partners who did in the server's order (guests only counted). Keyed by
+ * `messageKey` (see messageKeyOf), so a reaction to a queued message
+ * exists before its message has an id. `sequence` orders the groups of a
+ * message (the server's lowest reaction id of the group).
+ */
+export interface ChatReaction {
+  configId: string;
+  channelId: number;
+  messageKey: string;
+  messageId: number | null;
+  content: string;
+  count: number;
+  selfReacted: boolean;
+  partnerIds: number[];
+  guestCount: number;
+  sequence: number;
 }
 
 export interface ChatMember {
@@ -176,7 +216,7 @@ export interface ChatSourceState {
   /** Random id of the account's directory under chat/; never derived from the account. */
   fileDir: string | null;
   /** Level of the server module (attachment upload route at "1.2"); null while unknown. */
-  moduleLevel: "1.0" | "1.1" | "1.2" | null;
+  moduleLevel: "1.0" | "1.1" | "1.2" | "1.3" | null;
 }
 
 /**
@@ -192,7 +232,13 @@ export interface ChatNotice {
   /** The outbox kind of the action (chat.rename, chat.mute, ...). */
   kind: string;
   channelId: number | null;
-  reason: "refused" | "vanished";
+  /**
+   * "refused": by the server; "vanished": the conversation, or the
+   * message acted on, is gone; "changed": the message changed on the
+   * server since the action was queued (an edit, refused rather than
+   * written over the newer body).
+   */
+  reason: "refused" | "vanished" | "changed";
   /** The server's message for a refusal; "" otherwise. */
   error: string;
   /** Actions it stands for: those a conversation taken away cancelled (chat.dropped), else 1. */
@@ -205,6 +251,14 @@ export interface ChatNotice {
    * (null after a 413, whose limit is unknown).
    */
   file?: { name: string; reason: "too_big" | "missing" | "refused" | "not_found"; limit: number | null };
+  /** The message an action on a message names (a reaction, ...), as its op stored it. */
+  message?: MessageTarget;
+  /**
+   * An edit refused as "changed" (chat.edit): its message, the text and
+   * picks it would have written, and whether the message was deleted
+   * meanwhile (« Reprendre » then makes the text a new message).
+   */
+  edit?: { target: MessageTarget; text: string; mentions: Mentions; deleted: boolean };
 }
 
 /** One notification of the Odoo bus: its bus id and the typed message it carries. */

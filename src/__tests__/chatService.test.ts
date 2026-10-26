@@ -1,13 +1,16 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as network from "@capacitor/network";
 import { createSyncEnv, installLocalStorage, resetMocks, type SyncEnv } from "../testing/syncTestKit";
-import { OdooRpcClient } from "../services/odoo/odooRpcClient";
+import { OdooRpcClient, RequestNotSentError } from "../services/odoo/odooRpcClient";
 import { OutboxService } from "../services/outboxService";
 import { CapabilityService } from "../services/odoo/capabilityService";
 import {
   CHAT_PAGE, ChatService, PRESENCE_CAP, RELOAD_WINDOW_MS, TYPING_RESEND_MS, TYPING_STOP_MS, type ChatSource,
 } from "../services/chat/chatService";
-import { CHAT_READ } from "../services/chat/chatOutbox";
+import { CHAT_READ, MODULE_EDIT_ROUTE } from "../services/chat/chatOutbox";
+import { composeBody, type Mentions } from "../services/chat/chatCompose";
+import { emojiConversions } from "../services/chat/chatEmoji";
+import { createHash } from "node:crypto";
 import { setChatSettings } from "../services/chat/chatSettings";
 import { parseStore } from "../services/chat/chatStore";
 import type { BusNotification, OutgoingFile } from "../models/chat";
@@ -16,6 +19,7 @@ import { MODULE_UPLOAD_ROUTE } from "../services/chat/chatTransfer";
 import { outgoingPath, originalPath } from "../services/chat/chatFiles";
 import { setAttachmentSettings } from "../services/attachmentService";
 import { CREATE_CLOCK_SKEW_MS } from "../services/chat/chatOutbox";
+import { CREATE_QUIET_WINDOW_MS } from "../services/outboxMarker";
 import { v4 as uuidv4 } from "uuid";
 import { AppService } from "../services/appService";
 import { syncConfigIdFor } from "../models/syncConfig";
@@ -85,7 +89,10 @@ function fakeOdoo(opts: { version?: number; sessionMute?: string | false } = {})
   const history: Record<number, number[]> = { [CHAT]: Array.from({ length: 80 }, (_, i) => i + 1) };
   const state = {
     nextId: 5000,
-    /** Runs while a post is on the server; a `{__error: name}` it returns answers a JSON-RPC error. */
+    /**
+     * Runs while a post is on the server; a `{__error: name}` it returns answers a JSON-RPC error, a
+     * `{__id, __body}` answers that message instead of a new one (the module's uuid dedupe).
+     */
     onPost: null as null | ((params: any, id: number) => Promise<any>),
     /** While set, /mail/data holds its answer until the promise settles. */
     hold: null as null | Promise<void>,
@@ -100,13 +107,22 @@ function fakeOdoo(opts: { version?: number; sessionMute?: string | false } = {})
     attachments: [] as ServerFile[],
     /** max_file_upload_size get_session_info reports; absent when null. */
     maxUpload: null as number | null,
+    /** Reply parents by message id: a page record gets `parentMessage`, the parent record follows (as Odoo). */
+    parents: {} as Record<number, number>,
+    /** Extra keys of each record a messages page answers (its `reactions`, say). */
+    pageRecord: null as null | ((id: number) => Record<string, any>),
   };
   const rpcError = (name: string) => ({
     ok: true, status: 200,
     text: async () => JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: 200, message: "Odoo Server Error", data: { name, message: "refused" } } }),
     headers: { forEach: () => {} },
   } as unknown as Response);
-  const answer = (r: any) => (r && typeof r === "object" && "__error" in r ? rpcError(r.__error) : ok(r));
+  /** A route the server does not have: Odoo's HTML 404 page, no JSON-RPC envelope. */
+  const notJson = (status: number) => ({
+    ok: false, status, text: async () => "<!DOCTYPE html><title>404: Not Found</title>", headers: { forEach: () => {} },
+  } as unknown as Response);
+  const answer = (r: any) => (r && typeof r === "object" && "__status" in r ? notJson(r.__status)
+    : r && typeof r === "object" && "__error" in r ? rpcError(r.__error) : ok(r));
   const ok = (result: unknown) => ({
     ok: true, status: 200, text: async () => JSON.stringify({ jsonrpc: "2.0", id: 1, result }),
     headers: { forEach: () => {} },
@@ -135,18 +151,32 @@ function fakeOdoo(opts: { version?: number; sessionMute?: string | false } = {})
         const below = ids.filter((i) => i <= params.around).slice(0, half);
         const above = ids.filter((i) => i > params.around).reverse().slice(0, half);
         const page = [...above, ...below].sort((a, b) => b - a);
-        return ok({ data: { "mail.message": page.map((i) => msg(i, params.channel_id)) }, messages: page });
+        const records: any[] = page.map((i) => ({
+          ...msg(i, params.channel_id), ...(i in state.parents ? { parentMessage: state.parents[i] } : {}),
+          ...(state.pageRecord ? state.pageRecord(i) : {}),
+        }));
+        for (const i of page) {
+          const parent = state.parents[i];
+          if (parent !== undefined && !records.some((r) => r.id === parent)) records.push(msg(parent, params.channel_id));
+        }
+        return ok({ data: { "mail.message": records }, messages: page });
       }
       case "/mail/message/post": {
         const id = state.nextId++;
         const refusal = state.onPost ? await state.onPost(params, id) : undefined;
+        if (refusal && typeof refusal === "object" && "__id" in refusal) {
+          return ok({ "mail.message": [{ ...msg(refusal.__id, params.thread_id, SELF, refusal.__body), date: "2026-10-25 10:00:05" }] });
+        }
         if (refusal && typeof refusal === "object" && "__error" in refusal) return answer(refusal);
         // As _check_attachments_access: one id the server does not hold refuses the whole post
         const ids: number[] = params.post_data.attachment_ids ?? [];
         const linked = ids.map((i) => state.attachments.find((a) => a.id === i));
         if (linked.some((a) => !a)) return rpcError("odoo.exceptions.UserError");
         for (const a of linked as ServerFile[]) { a.res_model = "discuss.channel"; a.res_id = params.thread_id; }
-        const posted = { ...msg(id, params.thread_id, SELF, params.post_data.body), date: "2026-10-25 10:00:05" };
+        const posted = {
+          ...msg(id, params.thread_id, SELF, params.post_data.body), date: "2026-10-25 10:00:05",
+          parentMessage: params.post_data.parent_id ?? false,
+        };
         if (ids.length === 0) return ok({ "mail.message": [posted] });
         return ok({
           "mail.message": [{ ...posted, attachment_ids: ids }],
@@ -338,6 +368,130 @@ function createServer(odoo: ReturnType<typeof fakeOdoo>, opts: { module?: boolea
   return { channels, state, store, make };
 }
 
+interface ServerReaction { messageId: number; content: string; partnerId: number }
+
+/**
+ * The reaction side of a fake Odoo 18 over fakeOdoo's onRoute:
+ * /mail/message/reaction adds only when absent and removes only when
+ * present (mail_message.py _message_reaction), then answers the full group
+ * of (message, content) as mail_message.py:920-933 does, a lone DELETE
+ * object once nobody is left. `rows` are the server's reactions; a message
+ * in `missing` answers NotFound; `drop` applies the next calls then loses
+ * their answer; `hang` applies them and never answers (an app killed
+ * meanwhile); `unsent` fails them as a connection that never opened; while
+ * `hold` is set, a call waits on the server for it.
+ */
+function reactionServer(odoo: ReturnType<typeof fakeOdoo>) {
+  const state = {
+    rows: [] as ServerReaction[],
+    missing: new Set<number>(),
+    drop: 0,
+    hang: 0,
+    unsent: 0,
+    hold: null as null | Promise<void>,
+  };
+  const previous = odoo.state.onRoute;
+  odoo.state.onRoute = async (path, params) => {
+    if (path !== "/mail/message/reaction") return previous?.(path, params);
+    const { message_id: messageId, content, action } = params;
+    if (state.missing.has(messageId)) return { __error: "werkzeug.exceptions.NotFound" };
+    if (state.hold) await state.hold;
+    if (state.unsent > 0) { state.unsent--; throw new RequestNotSentError("RawHttp error: connection refused"); }
+    const ofGroup = (r: ServerReaction) => r.messageId === messageId && r.content === content;
+    const own = state.rows.find((r) => ofGroup(r) && r.partnerId === SELF);
+    if (action === "add" && !own) state.rows.push({ messageId, content, partnerId: SELF });
+    if (action === "remove" && own) state.rows.splice(state.rows.indexOf(own), 1);
+    if (state.drop > 0) { state.drop--; throw new TypeError("Failed to fetch"); }
+    if (state.hang > 0) { state.hang--; return new Promise<never>(() => {}); }
+    const group = state.rows.filter(ofGroup);
+    if (group.length === 0) return { "mail.message": [{ id: messageId, reactions: [["DELETE", { message: messageId, content }]] }] };
+    return {
+      "mail.message": [{ id: messageId, reactions: [["ADD", [{ message: messageId, content }]]] }],
+      MessageReactions: [{
+        content, count: group.length, sequence: 1, message: messageId,
+        personas: group.map((r) => ({ id: r.partnerId, type: "partner" })),
+      }],
+      "res.partner": group.map((r) => ({ id: r.partnerId, name: r.partnerId === SELF ? "Alice" : `P${r.partnerId}` })),
+    };
+  };
+  return { state, calls: () => odoo.on("/mail/message/reaction").map((c) => c.params) };
+}
+
+/**
+ * The edit side of a fake Odoo 18 over fakeOdoo's hooks. Odoo's
+ * /mail/message/update_content writes the body with the edited span inside
+ * the paragraph of a text body, a lone span for a message it empties, ""
+ * for one already empty (mail_thread.py _message_update_content). With
+ * `module` the guarded route compares the sha256 of the stored body with
+ * `expected_fingerprint` and answers erplibre_conflict without writing;
+ * without it that route answers Odoo's HTML 404. `bodies` are the server's
+ * messages, `files` their attachment ids (a message with files is not
+ * empty); a search_read of mail.message by id reads both, one by body
+ * (the marker search of a retried post) the user's messages holding the
+ * text. A message in `missing` answers NotFound; `drop` applies the next
+ * calls then loses their answer; while `hold` is set, a call waits on the
+ * server for it.
+ */
+function editServer(odoo: ReturnType<typeof fakeOdoo>) {
+  const state = {
+    bodies: new Map<number, string>(),
+    files: new Map<number, number[]>(),
+    missing: new Set<number>(),
+    module: false,
+    drop: 0,
+    hold: null as null | Promise<void>,
+  };
+  const emptyBody = (b: string) => !b || b.replace('<span class="o-mail-Message-edited"></span>', "").replace(/<\/?p>|\s/g, "") === "";
+  const empty = (id: number) => emptyBody(state.bodies.get(id)!) && (state.files.get(id) ?? []).length === 0;
+  const store = (id: number) => ({
+    "mail.message": [{
+      id, body: state.bodies.get(id), thread: { id: GROUP, model: "discuss.channel" }, attachment_ids: state.files.get(id) ?? [],
+    }],
+  });
+  const previousRoute = odoo.state.onRoute;
+  odoo.state.onRoute = async (path, params) => {
+    if (path !== "/mail/message/update_content" && path !== MODULE_EDIT_ROUTE) return previousRoute?.(path, params);
+    if (path === MODULE_EDIT_ROUTE && !state.module) return { __status: 404 };
+    const id: number = params.message_id;
+    if (!state.bodies.has(id) || state.missing.has(id)) return { __error: "werkzeug.exceptions.NotFound" };
+    if (state.hold) await state.hold;
+    const old = state.bodies.get(id)!;
+    if (path === MODULE_EDIT_ROUTE) {
+      const fingerprint = createHash("sha256").update(old, "utf8").digest("hex");
+      if (fingerprint !== params.expected_fingerprint || (empty(id) && params.body)) {
+        return { erplibre_conflict: empty(id) ? "deleted" : "changed", ...store(id) };
+      }
+    }
+    const wasEmpty = empty(id);
+    if (Array.isArray(params.attachment_ids) && params.attachment_ids.length === 0) state.files.delete(id);
+    state.bodies.set(id, params.body
+      ? `<p>${params.body}<span class="o-mail-Message-edited"></span></p>`
+      : wasEmpty ? "" : '<span class="o-mail-Message-edited"></span>');
+    if (state.drop > 0) { state.drop--; throw new TypeError("Failed to fetch"); }
+    return store(id);
+  };
+  const previousKw = odoo.state.onKw;
+  odoo.state.onKw = async (params) => {
+    const domain: any[][] = params.model === "mail.message" && params.method === "search_read" ? params.kwargs.domain : [];
+    const byId = domain.find((d) => d[0] === "id" && d[1] === "=");
+    const byBody = domain.find((d) => d[0] === "body" && d[1] === "ilike");
+    if (byId) {
+      const id: number = byId[2];
+      return state.bodies.has(id) ? [{ id, body: state.bodies.get(id) || false, attachment_ids: state.files.get(id) ?? [] }] : [];
+    }
+    if (byBody) return [...state.bodies].filter(([, b]) => b.includes(byBody[2])).map(([id, body]) => ({ id, body }));
+    return previousKw?.(params);
+  };
+  return {
+    state,
+    /** The edit calls, either route, in order. */
+    edits: () => odoo.calls.filter((c) => c.path === "/mail/message/update_content" || c.path === MODULE_EDIT_ROUTE),
+    /** The re-reads of a message body by id. */
+    reads: () => odoo.kw("search_read").filter((c) => c.params.model === "mail.message"
+      && c.params.kwargs.domain.some((d: any[]) => d[0] === "id")),
+  };
+}
+
 const offline = () => (network as any).__setNetworkStatus({ connected: false, connectionType: "none" });
 const online = () => (network as any).__setNetworkStatus({ connected: true, connectionType: "wifi" });
 
@@ -478,6 +632,17 @@ describe("ChatService", () => {
     const ids = (await chat.messages(config, CHAT)).map((m) => m.messageId);
     expect(ids).toEqual(Array.from({ length: 60 }, (_, i) => i + 21));
     expect((await chat.repo.channel(config, CHAT))).toMatchObject({ oldestLoadedId: 21, historyComplete: false });
+  });
+
+  it("a page counts its own messages only: a reply's older parent is cached, not loaded", async () => {
+    const odoo = fakeOdoo();
+    odoo.state.parents[60] = 5;
+    const src = await source();
+    await chat.load(src);
+    expect(await chat.loadOlder(src, CHAT)).toBe(CHAT_PAGE - 1);
+    expect(await chat.repo.channel(config, CHAT)).toMatchObject({ oldestLoadedId: 81 - CHAT_PAGE, historyComplete: false });
+    expect(await chat.repo.message(config, 60)).toMatchObject({ parentId: 5 });
+    expect(await chat.repo.message(config, 5)).toMatchObject({ channelId: CHAT, body: "<p>m5</p>" });
   });
 
   it("loadOlder marks history complete", async () => {
@@ -632,19 +797,21 @@ describe("ChatService", () => {
   it("features follow the module level, member removal also a system user", async () => {
     fakeOdoo();
     await chat.load(await source());
-    const matrix: Array<[any, any, boolean, boolean, boolean, boolean]> = [
-      ["installed", "1.2", true, true, true, true],
-      ["installed", "1.2", false, false, true, true],
-      ["outdated", "1.1", true, true, true, false],
-      ["outdated", "1.1", false, false, true, false],
-      ["outdated", "1.0", true, false, false, false],
-      ["available", null, true, false, false, false],
-      ["unknown", null, false, false, false, false],
+    const matrix: Array<[any, any, boolean, boolean, boolean, boolean, boolean]> = [
+      ["installed", "1.3", true, true, true, true, true],
+      ["installed", "1.3", false, false, true, true, true],
+      ["outdated", "1.2", true, true, true, true, false],
+      ["outdated", "1.2", false, false, true, true, false],
+      ["outdated", "1.1", true, true, true, false, false],
+      ["outdated", "1.1", false, false, true, false, false],
+      ["outdated", "1.0", true, false, false, false, false],
+      ["available", null, true, false, false, false, false],
+      ["unknown", null, false, false, false, false, false],
     ];
-    for (const [moduleState, moduleLevel, isSystem, remove, create, upload] of matrix) {
+    for (const [moduleState, moduleLevel, isSystem, remove, create, upload, guarded] of matrix) {
       await chat.repo.setSourceState({ configId: config, moduleState, moduleLevel, isSystem });
       expect(await chat.features(config)).toEqual({
-        canRemoveMembers: remove, idempotentCreate: create, idempotentUpload: upload,
+        canRemoveMembers: remove, idempotentCreate: create, idempotentUpload: upload, guardedEdit: guarded,
       });
     }
   });
@@ -655,11 +822,11 @@ describe("ChatService", () => {
     await chat.load(src);
     await chat.repo.setSourceState({ configId: config, moduleState: "installed", moduleLevel: null, isSystem: true });
     expect(await chat.features(config)).toEqual({
-      canRemoveMembers: true, idempotentCreate: true, idempotentUpload: false,
+      canRemoveMembers: true, idempotentCreate: true, idempotentUpload: false, guardedEdit: false,
     });
     await chat.repo.setSourceState({ configId: config, moduleState: "outdated", moduleLevel: null });
     expect(await chat.features(config)).toEqual({
-      canRemoveMembers: false, idempotentCreate: false, idempotentUpload: false,
+      canRemoveMembers: false, idempotentCreate: false, idempotentUpload: false, guardedEdit: false,
     });
     for (const st of ["installed", "outdated"] as const) {
       const odoo = fakeOdoo();
@@ -672,10 +839,10 @@ describe("ChatService", () => {
   it("features give nothing when the module is ignored", async () => {
     fakeOdoo();
     await chat.load(await source());
-    await chat.repo.setSourceState({ configId: config, moduleState: "installed", moduleLevel: "1.2", isSystem: true });
+    await chat.repo.setSourceState({ configId: config, moduleState: "installed", moduleLevel: "1.3", isSystem: true });
     const ignoring = new ChatService(env.db, (chat as any).rpc, new OutboxService(env.db), (chat as any).capabilities, undefined, { moduleMode: "ignore" });
     expect(await ignoring.features(config)).toEqual({
-      canRemoveMembers: false, idempotentCreate: false, idempotentUpload: false,
+      canRemoveMembers: false, idempotentCreate: false, idempotentUpload: false, guardedEdit: false,
     });
   });
 
@@ -791,6 +958,39 @@ describe("ChatService", () => {
     expect(changes).toEqual([[config, GROUP]]);
     expect(released).toEqual([["chat/d/thumbs/2"], ["chat/d/files/1/f1.png"]]);
     expect((await chat.repo.attachmentsOf(config, GROUP, [700], [])).size).toBe(0);
+  });
+
+  it("mail.message/delete drops the message, its reactions and its files; another message stays", async () => {
+    fakeOdoo();
+    await chat.load(await source());
+    const released: string[][] = [];
+    chat.repo.onFilesReleased = (paths) => { released.push(paths); };
+    const thread = { id: GROUP, model: "discuss.channel" };
+    await chat.applyBus(config, [bus(1001, "mail.record/insert", {
+      "mail.message": [
+        { id: 700, thread, body: "x", attachment_ids: [1], reactions: [["ADD", [{ message: 700, content: "👍" }]]] },
+        { id: 701, thread, body: "y", reactions: [{ message: 701, content: "👍" }] },
+      ],
+      MessageReactions: [
+        { content: "👍", count: 1, sequence: 1, message: 700, personas: [{ id: BOB, type: "partner" }] },
+        { content: "👍", count: 1, sequence: 2, message: 701, personas: [{ id: SELF, type: "partner" }] },
+      ],
+      "ir.attachment": [{ id: 1, name: "f1.png", mimetype: "image/png", size: 5, checksum: "c1", thread, voice: false }],
+    })]);
+    await chat.repo.setOriginal(config, 1, "chat/d/files/1/f1.png", 5);
+    expect((await chat.repo.reactionsOf(config, GROUP, ["m701"])).get("m701")![0]).toMatchObject({ selfReacted: true });
+    const changes: any[] = [];
+    chat.onChange = (c, ch) => changes.push([c, ch]);
+    await chat.applyBus(config, [bus(1002, "mail.message/delete", { message_ids: [700] })]);
+    expect(changes).toEqual([[config, GROUP]]);
+    expect(await chat.repo.message(config, 700)).toBeNull();
+    expect(await chat.repo.message(config, 701)).not.toBeNull();
+    expect([...(await chat.repo.reactionsOf(config, GROUP, ["m700", "m701"])).keys()]).toEqual(["m701"]);
+    expect(await chat.repo.attachment(config, 1)).toBeNull();
+    expect(released).toEqual([["chat/d/files/1/f1.png"]]);
+    // A message not cached changes nothing
+    await chat.applyBus(config, [bus(1003, "mail.message/delete", { message_ids: [999] })]);
+    expect(changes).toHaveLength(1);
   });
 
   it("bus message of another user raises unread and calls onChange", async () => {
@@ -2586,6 +2786,908 @@ describe("ChatService", () => {
     expect(await chat.repo.channel(config, realId)).toMatchObject({ isMember: false, leftUnsent: true, createOpId: null });
     expect((await chat.messages(config, realId)).map((m) => m.status)).toEqual(["failed"]);
     expect(await env.db.getOutboxOpsForConfig(config)).toHaveLength(0);
+  });
+
+  describe("reactions", () => {
+    let odoo: ReturnType<typeof fakeOdoo>;
+    let server: ReturnType<typeof reactionServer>;
+    let src: ChatSource;
+    const THUMBS = "\u{1F44D}";
+    const HEART = "\u2764\uFE0F";
+    const sent = (messageId: number) => ({ messageId, clientUuid: null });
+    const groupOf = async (channelId: number, key: string, content: string) =>
+      (await chat.reactions(config, channelId, [key])).get(key)?.find((r) => r.content === content) ?? null;
+    const reactionOps = async () => (await env.db.getOutboxOpsForConfig(config)).filter((o) => o.kind === "chat.reaction");
+    /** Message 600 of the group as /mail/data sends it, with `reactions` its full set and `groups` its MessageReactions. */
+    const serverReactions = (contents: string[], groups: any[]) => {
+      const data = odoo.state.data;
+      data["mail.message"].find((m: any) => m.id === 600).reactions = contents.map((content) => ({ message: 600, content }));
+      data.MessageReactions = groups;
+    };
+    /** What /mail/data answers for message 600 follows the server's reactions of it. */
+    const mirror = () => {
+      const rows = server.state.rows.filter((r) => r.messageId === 600);
+      const contents = [...new Set(rows.map((r) => r.content))];
+      serverReactions(contents, contents.map((content) => {
+        const of = rows.filter((r) => r.content === content);
+        return { content, count: of.length, sequence: 1, message: 600, personas: of.map((r) => ({ id: r.partnerId, type: "partner" })) };
+      }));
+    };
+    /** The app killed and started again: a new service over the same database, its interrupted rows failed. */
+    const reborn = async () => {
+      chat.dispose();
+      const rpc = new OdooRpcClient();
+      chat = new ChatService(env.db, rpc, new OutboxService(env.db, () => clock), new CapabilityService(env.db, rpc), () => clock);
+      await new OutboxService(env.db, () => clock).recoverInterrupted();
+      await chat.recover();
+    };
+
+    beforeEach(async () => {
+      odoo = fakeOdoo();
+      server = reactionServer(odoo);
+      src = await source();
+      await chat.load(src);
+    });
+
+    it("a reaction sends action add with the exact content", async () => {
+      await chat.react(src, GROUP, sent(600), HEART, true);
+      expect(server.calls()).toEqual([{ message_id: 600, content: "\u2764\uFE0F", action: "add" }]);
+      expect(server.state.rows).toEqual([{ messageId: 600, content: HEART, partnerId: SELF }]);
+      expect(await groupOf(GROUP, "m600", HEART)).toMatchObject({ count: 1, selfReacted: true, partnerIds: [SELF] });
+      expect(await reactionOps()).toEqual([]);
+      // Counted for the quick bar; a removal is not
+      await chat.react(src, GROUP, sent(600), HEART, false);
+      expect(JSON.parse(localStorage.getItem("chat.emoji.frequent")!)).toEqual({ [HEART]: 1 });
+      expect(server.calls().map((c) => c.action)).toEqual(["add", "remove"]);
+      expect(await groupOf(GROUP, "m600", HEART)).toBeNull();
+    });
+
+    it("add then remove offline sends nothing", async () => {
+      offline();
+      await chat.react(src, GROUP, sent(600), THUMBS, true);
+      expect(await groupOf(GROUP, "m600", THUMBS)).toMatchObject({ count: 1, selfReacted: true });
+      await chat.react(src, GROUP, sent(600), THUMBS, false);
+      expect(await groupOf(GROUP, "m600", THUMBS)).toBeNull();
+      expect(await reactionOps()).toEqual([]);
+      online();
+      await chat.flushAll();
+      expect(server.calls()).toEqual([]);
+    });
+
+    it("remove then add of a server reaction sends nothing", async () => {
+      serverReactions([THUMBS], [{
+        content: THUMBS, count: 2, sequence: 5, message: 600,
+        personas: [{ id: BOB, type: "partner" }, { id: SELF, type: "partner" }],
+      }]);
+      server.state.rows = [{ messageId: 600, content: THUMBS, partnerId: BOB }, { messageId: 600, content: THUMBS, partnerId: SELF }];
+      await chat.load(src);
+      offline();
+      await chat.react(src, GROUP, sent(600), THUMBS, false);
+      expect(await groupOf(GROUP, "m600", THUMBS)).toMatchObject({ count: 1, selfReacted: false, partnerIds: [BOB] });
+      expect((await reactionOps()).map((o) => o.params)).toEqual([expect.objectContaining({ action: "remove", base: true })]);
+      await chat.react(src, GROUP, sent(600), THUMBS, true);
+      expect(await groupOf(GROUP, "m600", THUMBS)).toMatchObject({ count: 2, selfReacted: true });
+      expect(await reactionOps()).toEqual([]);
+      online();
+      await chat.flushAll();
+      expect(server.calls()).toEqual([]);
+    });
+
+    it("add, remove, add offline sends one add", async () => {
+      offline();
+      await chat.react(src, GROUP, sent(600), THUMBS, true);
+      await chat.react(src, GROUP, sent(600), THUMBS, false);
+      await chat.react(src, GROUP, sent(600), THUMBS, true);
+      expect((await reactionOps()).map((o) => o.params)).toEqual([expect.objectContaining({ action: "add", base: false })]);
+      online();
+      await chat.flushAll();
+      expect(server.calls()).toEqual([{ message_id: 600, content: THUMBS, action: "add" }]);
+      expect(server.state.rows).toHaveLength(1);
+      expect(await groupOf(GROUP, "m600", THUMBS)).toMatchObject({ count: 1, selfReacted: true });
+    });
+
+    it("a reaction while one runs queues a follow-up", async () => {
+      let release!: () => void;
+      server.state.hold = new Promise<void>((r) => { release = r; });
+      const first = chat.react(src, GROUP, sent(600), THUMBS, true);
+      await vi.waitFor(() => expect(server.calls()).toHaveLength(1));
+      await chat.react(src, GROUP, sent(600), THUMBS, false);
+      const ops = await reactionOps();
+      const sending = ops.find((o) => o.status === "running")!;
+      expect(sending.params.action).toBe("add");
+      expect(ops.filter((o) => o !== sending).map((o) => [o.status, o.params.action, o.dependsOn])).toEqual([["queued", "remove", sending.id]]);
+      expect(await groupOf(GROUP, "m600", THUMBS)).toBeNull();
+      server.state.hold = null;
+      release();
+      await first;
+      // The answer of the add does not show the reaction the follow-up removes
+      expect(await groupOf(GROUP, "m600", THUMBS)).toBeNull();
+      await chat.flushAll();
+      expect(server.calls().map((c) => c.action)).toEqual(["add", "remove"]);
+      expect(server.state.rows).toEqual([]);
+      expect(await groupOf(GROUP, "m600", THUMBS)).toBeNull();
+      expect(await reactionOps()).toEqual([]);
+    });
+
+    it("a dropped reaction answer leaves one reaction", async () => {
+      server.state.drop = 1;
+      await chat.react(src, GROUP, sent(600), THUMBS, true);
+      expect(server.state.rows).toHaveLength(1);
+      expect((await reactionOps()).map((o) => o.status)).toEqual(["failed"]);
+      await chat.flushAll({ force: true });
+      expect(server.calls().map((c) => c.action)).toEqual(["add", "add"]);
+      expect(server.state.rows).toEqual([{ messageId: 600, content: THUMBS, partnerId: SELF }]);
+      expect(await groupOf(GROUP, "m600", THUMBS)).toMatchObject({ count: 1, selfReacted: true });
+      expect(await reactionOps()).toEqual([]);
+    });
+
+    it("a toggle back after a dropped answer is still sent", async () => {
+      server.state.drop = 1;
+      await chat.react(src, GROUP, sent(600), THUMBS, true);
+      expect(server.state.rows).toHaveLength(1);
+      await chat.react(src, GROUP, sent(600), THUMBS, false);
+      await chat.flushAll({ force: true });
+      expect(server.calls().map((c) => c.action)).toEqual(["add", "remove"]);
+      expect(server.state.rows).toEqual([]);
+      mirror();
+      await chat.load(src);
+      expect(await groupOf(GROUP, "m600", THUMBS)).toBeNull();
+    });
+
+    it("a toggle back after a kill during the send is still sent", async () => {
+      server.state.hang = 1;
+      void chat.react(src, GROUP, sent(600), THUMBS, true);
+      await vi.waitFor(() => expect(server.state.rows).toHaveLength(1));
+      await reborn();
+      await chat.react(src, GROUP, sent(600), THUMBS, false);
+      await chat.flushAll({ force: true });
+      expect(server.calls().map((c) => c.action)).toEqual(["add", "remove"]);
+      expect(server.state.rows).toEqual([]);
+      mirror();
+      await chat.load(src);
+      expect(await groupOf(GROUP, "m600", THUMBS)).toBeNull();
+    });
+
+    it("with two ops waiting, a tap is a no-op against the first one's base", async () => {
+      let release!: () => void;
+      server.state.hold = new Promise<void>((r) => { release = r; });
+      server.state.unsent = 1;
+      const first = chat.react(src, GROUP, sent(600), THUMBS, true);
+      await vi.waitFor(() => expect(server.calls()).toHaveLength(1));
+      // A follow-up behind the add on the wire, then the add never reaches the server
+      advance(1000);
+      await chat.react(src, GROUP, sent(600), THUMBS, false);
+      server.state.hold = null;
+      release();
+      await first;
+      expect((await reactionOps()).map((o) => o.params.base).sort()).toEqual([false, true]);
+      await chat.react(src, GROUP, sent(600), THUMBS, true);
+      await chat.flushAll({ force: true });
+      expect(server.state.rows).toEqual([{ messageId: 600, content: THUMBS, partnerId: SELF }]);
+      expect(await groupOf(GROUP, "m600", THUMBS)).toMatchObject({ count: 1, selfReacted: true });
+      expect(await reactionOps()).toEqual([]);
+    });
+
+    it("a browser change read while a reaction waits is the base its next tap compares with", async () => {
+      offline();
+      await chat.react(src, GROUP, sent(600), THUMBS, true);
+      // The user adds the same reaction in the browser; a load reads it
+      server.state.rows = [{ messageId: 600, content: THUMBS, partnerId: SELF }];
+      mirror();
+      await chat.load(src);
+      expect((await reactionOps()).map((o) => o.params.base)).toEqual([true]);
+      await chat.react(src, GROUP, sent(600), THUMBS, false);
+      online();
+      await chat.flushAll();
+      expect(server.calls().map((c) => c.action)).toEqual(["remove"]);
+      expect(server.state.rows).toEqual([]);
+      mirror();
+      await chat.load(src);
+      expect(await groupOf(GROUP, "m600", THUMBS)).toBeNull();
+    });
+
+    it("a failed message takes no reaction", async () => {
+      odoo.state.onPost = async () => ({ __error: "odoo.exceptions.AccessError" });
+      const failed = await chat.send(src, GROUP, "refused");
+      expect((await chat.messages(config, GROUP)).find((m) => m.clientUuid === failed.clientUuid)!.status).toBe("failed");
+      await expect(chat.react(src, GROUP, { messageId: null, clientUuid: failed.clientUuid }, THUMBS, true)).rejects.toThrow();
+      expect(await reactionOps()).toEqual([]);
+      expect(await groupOf(GROUP, `u${failed.clientUuid}`, THUMBS)).toBeNull();
+    });
+
+    it("a tap back is never taken for a no-op over an op sent during the tap", async () => {
+      offline();
+      await chat.react(src, GROUP, sent(600), THUMBS, true);
+      const [op] = await reactionOps();
+      const update = env.db.updateOutboxOp.bind(env.db);
+      let ran = false;
+      vi.spyOn(env.db, "updateOutboxOp").mockImplementation(async (id, patch) => {
+        await update(id, patch);
+        // The op runs, is sent and fails between the tap's lookup and its cancel
+        if (id === op.id && patch.params?.action === "remove" && !ran) {
+          ran = true;
+          await update(id, { status: "failed", params: { ...patch.params, sentAt: clock.toISOString() } });
+        }
+      });
+      await chat.react(src, GROUP, sent(600), THUMBS, false);
+      const after = await reactionOps();
+      expect(after.find((o) => o.id === op.id)).toBeDefined();
+      expect(after.filter((o) => o.id !== op.id).map((o) => [o.dependsOn, o.params.action])).toEqual([[op.id, "remove"]]);
+    });
+
+    it("a reaction cancelled as it starts is not sent", async () => {
+      offline();
+      await chat.react(src, GROUP, sent(600), THUMBS, true);
+      const [op] = await reactionOps();
+      const update = env.db.updateOutboxOp.bind(env.db);
+      vi.spyOn(env.db, "updateOutboxOp").mockImplementation(async (id, patch) => {
+        await update(id, patch);
+        // Its row goes between the "running" mark and the handler's read
+        if (id === op.id && patch.status === "running") await env.db.deleteOutboxOp(id);
+      });
+      online();
+      await chat.flushAll();
+      expect(server.calls()).toEqual([]);
+    });
+
+    it("a reaction on a message deleted meanwhile is dropped with a notice", async () => {
+      const thread = { id: GROUP, model: "discuss.channel" };
+      await chat.applyBus(config, [bus(1001, "mail.record/insert", { "mail.message": [msg(599, GROUP)] })]);
+      offline();
+      await chat.react(src, GROUP, sent(600), THUMBS, true);
+      await chat.react(src, GROUP, sent(599), THUMBS, true);
+      // Deleted in the browser: emptied (Odoo's delete), or unlinked
+      await chat.applyBus(config, [
+        bus(1002, "mail.record/insert", { "mail.message": [{ id: 600, thread, body: '<span class="o-mail-Message-edited"></span>' }] }),
+        bus(1003, "mail.message/delete", { message_ids: [599] }),
+      ]);
+      online();
+      await chat.flushAll();
+      expect(server.calls()).toEqual([]);
+      expect((await chat.notices()).sort((a, b) => a.message!.messageId! - b.message!.messageId!)).toEqual([
+        expect.objectContaining({ kind: "chat.reaction", channelId: GROUP, reason: "vanished", message: { messageId: 599, clientUuid: null } }),
+        expect.objectContaining({ kind: "chat.reaction", channelId: GROUP, reason: "vanished", message: { messageId: 600, clientUuid: null } }),
+      ]);
+    });
+
+    it("NotFound gives the vanished notice", async () => {
+      server.state.missing.add(600);
+      await chat.react(src, GROUP, sent(600), THUMBS, true);
+      expect(server.calls()).toHaveLength(1);
+      expect(await chat.notices()).toEqual([
+        expect.objectContaining({ kind: "chat.reaction", channelId: GROUP, reason: "vanished", message: { messageId: 600, clientUuid: null } }),
+      ]);
+      // Not shown as done
+      expect(await groupOf(GROUP, "m600", THUMBS)).toBeNull();
+      // A refusal is the refused notice
+      odoo.state.onRoute = async () => ({ __error: "odoo.exceptions.AccessError" });
+      await chat.react(src, GROUP, sent(600), HEART, true);
+      expect((await chat.notices()).map((n) => [n.reason, n.error]).sort())
+        .toEqual([["refused", expect.stringContaining("refused")], ["vanished", ""]]);
+      expect(await groupOf(GROUP, "m600", HEART)).toBeNull();
+    });
+
+    it("notices of two messages' reactions do not supersede each other", async () => {
+      await chat.applyBus(config, [bus(1001, "mail.record/insert", { "mail.message": [msg(599, GROUP)] })]);
+      server.state.missing = new Set([599, 600]);
+      offline();
+      await chat.react(src, GROUP, sent(600), THUMBS, true);
+      await chat.react(src, GROUP, sent(599), THUMBS, true);
+      online();
+      await chat.flushAll();
+      expect((await chat.notices()).map((n) => n.message?.messageId).sort()).toEqual([599, 600]);
+    });
+
+    it("a reaction on a pending message waits for its post and sends its server id", async () => {
+      offline();
+      const pending = await chat.send(src, GROUP, "hello");
+      await chat.react(src, GROUP, { messageId: null, clientUuid: pending.clientUuid }, THUMBS, true);
+      await chat.send(src, GROUP, "after");
+      const ops = await env.db.getOutboxOpsForConfig(config);
+      const post = ops.find((o) => o.kind === "chat.post" && o.params.text === "hello")!;
+      const [reaction] = await reactionOps();
+      expect(reaction.dependsOn).toBe(post.id);
+      expect(reaction.params).toMatchObject({ channelId: GROUP, messageId: null, clientUuid: pending.clientUuid, action: "add", base: false });
+      // The channel's posts still wait for each other
+      expect(ops.find((o) => o.kind === "chat.post" && o.params.text === "after")!.dependsOn).toBe(post.id);
+      expect(await groupOf(GROUP, `u${pending.clientUuid}`, THUMBS)).toMatchObject({ count: 1, selfReacted: true });
+      online();
+      await chat.flushAll();
+      const sentId = (await chat.repo.messageByClientUuid(config, pending.clientUuid!))!.messageId!;
+      expect(sentId).toEqual(expect.any(Number));
+      expect(server.calls()).toEqual([{ message_id: sentId, content: THUMBS, action: "add" }]);
+      const paths = odoo.calls.map((c) => c.path);
+      expect(paths.indexOf("/mail/message/reaction")).toBeGreaterThan(paths.indexOf("/mail/message/post"));
+      expect(await groupOf(GROUP, `m${sentId}`, THUMBS)).toMatchObject({ count: 1, selfReacted: true });
+      expect(await env.db.getOutboxOpsForConfig(config)).toEqual([]);
+    });
+
+    it("a reaction on a pending message survives a restart", async () => {
+      offline();
+      const pending = await chat.send(src, GROUP, "hello");
+      await chat.react(src, GROUP, { messageId: null, clientUuid: pending.clientUuid }, THUMBS, true);
+      // The app is killed: a new service over the same database, then the network is back
+      chat.dispose();
+      const rpc = new OdooRpcClient();
+      chat = new ChatService(env.db, rpc, new OutboxService(env.db, () => clock), new CapabilityService(env.db, rpc), () => clock);
+      await chat.recover();
+      online();
+      await chat.flushAll();
+      const sentId = (await chat.repo.messageByClientUuid(config, pending.clientUuid!))!.messageId!;
+      expect(odoo.on("/mail/message/post")).toHaveLength(1);
+      expect(server.calls()).toEqual([{ message_id: sentId, content: THUMBS, action: "add" }]);
+      expect(await groupOf(GROUP, `m${sentId}`, THUMBS)).toMatchObject({ count: 1, selfReacted: true });
+    });
+
+    it("a load between the tap and the send keeps the optimistic reaction", async () => {
+      // The server has Bob's and the user's heart, and no thumbs
+      serverReactions([HEART], [{
+        content: HEART, count: 2, sequence: 5, message: 600,
+        personas: [{ id: BOB, type: "partner" }, { id: SELF, type: "partner" }],
+      }]);
+      server.state.rows = [{ messageId: 600, content: HEART, partnerId: BOB }, { messageId: 600, content: HEART, partnerId: SELF }];
+      await chat.load(src);
+      offline();
+      await chat.react(src, GROUP, sent(600), THUMBS, true);
+      await chat.react(src, GROUP, sent(600), HEART, false);
+      await chat.load(src);
+      expect(await groupOf(GROUP, "m600", THUMBS)).toMatchObject({ count: 1, selfReacted: true, partnerIds: [SELF] });
+      expect(await groupOf(GROUP, "m600", HEART)).toMatchObject({ count: 1, selfReacted: false, partnerIds: [BOB] });
+      // A bus record carrying the server's set keeps them too
+      await chat.applyBus(config, [bus(1001, "mail.record/insert", {
+        "mail.message": [{ id: 600, reactions: [{ message: 600, content: HEART }] }],
+        MessageReactions: [{ content: HEART, count: 2, sequence: 5, message: 600,
+          personas: [{ id: BOB, type: "partner" }, { id: SELF, type: "partner" }] }],
+      })]);
+      expect(await groupOf(GROUP, "m600", THUMBS)).toMatchObject({ count: 1, selfReacted: true });
+      expect(await groupOf(GROUP, "m600", HEART)).toMatchObject({ count: 1, selfReacted: false });
+      online();
+      await chat.flushAll();
+      // Two keys, sent in either order
+      expect(server.calls().map((c) => [c.content, c.action]).sort()).toEqual([[THUMBS, "add"], [HEART, "remove"]].sort());
+      expect(await groupOf(GROUP, "m600", HEART)).toMatchObject({ count: 1, selfReacted: false, partnerIds: [BOB] });
+    });
+
+    it("a history page keeps the optimistic reaction", async () => {
+      await chat.loadOlder(src, CHAT);
+      offline();
+      await chat.react(src, CHAT, sent(80), THUMBS, true);
+      // The next page answers the messages above it too, each with its full set: none
+      odoo.state.pageRecord = () => ({ reactions: [] });
+      await chat.loadOlder(src, CHAT);
+      expect(await groupOf(CHAT, "m80", THUMBS)).toMatchObject({ count: 1, selfReacted: true });
+    });
+  });
+
+  describe("edit and delete", () => {
+    let odoo: ReturnType<typeof fakeOdoo>;
+    let server: ReturnType<typeof editServer>;
+    let src: ChatSource;
+    const HELLO = "<p>hello</p>";
+    const EDITED = '<span class="o-mail-Message-edited"></span>';
+    const BOB_PICK: Mentions = { partners: [{ id: BOB, name: "Bob" }], channels: [] };
+    const NONE: Mentions = { partners: [], channels: [] };
+    const sent = (messageId: number) => ({ messageId, clientUuid: null });
+    const bodyOf = async (messageId: number) => (await chat.repo.message(config, messageId))?.body;
+    const ops = async (kind?: string) => (await env.db.getOutboxOpsForConfig(config)).filter((o) => !kind || o.kind === kind);
+    const browserHtml = async (text: string, m: Mentions) => composeBody(text, m, await emojiConversions()).body;
+    const withModule = async () => {
+      server.state.module = true;
+      await chat.repo.setSourceState({ configId: config, moduleState: "installed", moduleLevel: "1.3" });
+    };
+
+    beforeEach(async () => {
+      odoo = fakeOdoo();
+      server = editServer(odoo);
+      // Two messages of the user in the group, as the server holds them
+      odoo.state.data["mail.message"].push(msg(601, GROUP, SELF, HELLO), msg(602, GROUP, SELF, "<p>bye</p>"));
+      server.state.bodies.set(601, HELLO).set(602, "<p>bye</p>");
+      src = await source();
+      await chat.load(src);
+    });
+
+    it("an edit sends attachment_ids null and the browser HTML", async () => {
+      const text = "hi @Bob\nsee www.example.com";
+      await chat.editMessage(src, GROUP, sent(601), text, BOB_PICK);
+      const body = await browserHtml(text, BOB_PICK);
+      expect(body).toContain('data-oe-id="4"');
+      expect(body).toContain("<br>");
+      expect(server.edits().map((c) => [c.path, c.params])).toEqual([["/mail/message/update_content", {
+        message_id: 601, body, attachment_ids: null, partner_ids: [BOB],
+      }]]);
+      // Re-read just before the write, without the module
+      expect(server.reads()).toHaveLength(1);
+      expect(await bodyOf(601)).toBe(`<p>${body}${EDITED}</p>`);
+      expect(await ops()).toEqual([]);
+    });
+
+    it("an edit to the text it already has sends nothing", async () => {
+      expect(await chat.queue.queueEdit(config, GROUP, sent(601), "hello", NONE)).toBeNull();
+      expect(await ops()).toEqual([]);
+    });
+
+    it("an edit back to the server's text writes nothing, both paths", async () => {
+      for (const guarded of [false, true]) {
+        if (guarded) await withModule();
+        offline();
+        await chat.editMessage(src, GROUP, sent(601), "x", NONE);
+        await chat.editMessage(src, GROUP, sent(601), "hello", NONE);
+        // Nothing left to send: the base shows again
+        expect(await ops()).toEqual([]);
+        expect(await bodyOf(601)).toBe(HELLO);
+        online();
+        await chat.flushAll();
+        expect(server.edits()).toEqual([]);
+      }
+    });
+
+    it("a caption added to a photo-only message without the module is written", async () => {
+      await chat.applyBus(config, [bus(1001, "mail.record/insert", { "mail.message": [{ ...msg(603, GROUP, SELF, ""), attachment_ids: [77] }] })]);
+      server.state.bodies.set(603, "");
+      server.state.files.set(603, [77]);
+      await chat.editMessage(src, GROUP, sent(603), "a caption", NONE);
+      expect(server.edits().map((c) => c.params)).toEqual([expect.objectContaining({ message_id: 603, body: "a caption", attachment_ids: null })]);
+      expect(server.state.bodies.get(603)).toBe(`<p>a caption${EDITED}</p>`);
+      expect(server.state.files.get(603)).toEqual([77]);
+      expect(await chat.notices()).toEqual([]);
+    });
+
+    it("an edit while its post runs survives the post's lost answer", async () => {
+      let release!: () => void;
+      const held = new Promise<void>((r) => { release = r; });
+      odoo.state.onPost = async (params, id) => {
+        server.state.bodies.set(id, params.post_data.body);
+        await held;
+        throw new TypeError("Failed to fetch");
+      };
+      const sending = chat.send(src, GROUP, "helo");
+      await vi.waitFor(() => expect(odoo.on("/mail/message/post")).toHaveLength(1));
+      const pending = (await chat.messages(config, GROUP)).find((m) => m.messageId === null)!;
+      await chat.editMessage(src, GROUP, { messageId: null, clientUuid: pending.clientUuid }, "hello", NONE);
+      release();
+      await sending;
+      // The retry finds the post by its marker and settles it with the body the server holds
+      clock = new Date(clock.getTime() + CREATE_QUIET_WINDOW_MS + 1000);
+      odoo.state.onPost = null;
+      await chat.flushAll({ force: true });
+      await chat.flushAll({ force: true });
+      expect(odoo.on("/mail/message/post")).toHaveLength(1);
+      expect(server.state.bodies.get(5000)).toBe(`<p>hello${EDITED}</p>`);
+      expect(await chat.notices()).toEqual([]);
+      expect(await ops()).toEqual([]);
+    });
+
+    it("a post found again after a lost answer settles on the server's body", async () => {
+      odoo.state.onPost = async (params, id) => {
+        server.state.bodies.set(id, `<p>${params.post_data.body}</p>`);
+        throw new TypeError("Failed to fetch");
+      };
+      await chat.send(src, GROUP, "found again");
+      clock = new Date(clock.getTime() + CREATE_QUIET_WINDOW_MS + 1000);
+      odoo.state.onPost = null;
+      await chat.flushAll({ force: true });
+      expect(odoo.on("/mail/message/post")).toHaveLength(1);
+      expect(await bodyOf(5000)).toBe(server.state.bodies.get(5000));
+    });
+
+    it("a browser edit before the post's retried settle refuses the edit", async () => {
+      await chat.repo.setSourceState({ configId: config, moduleState: "outdated", moduleLevel: "1.0" });
+      let release!: () => void;
+      const held = new Promise<void>((r) => { release = r; });
+      odoo.state.onPost = async (params, id) => {
+        server.state.bodies.set(id, params.post_data.body);
+        await held;
+        // Echoed by the bus, then the answer is lost
+        await chat.applyBus(config, [bus(1001, "discuss.channel/new_message", {
+          id: params.thread_id, temporary_id: params.context.temporary_id,
+          data: { "mail.message": [msg(id, params.thread_id, SELF, params.post_data.body)] },
+        })]);
+        throw new TypeError("Failed to fetch");
+      };
+      const sending = chat.send(src, GROUP, "helo");
+      await vi.waitFor(() => expect(odoo.on("/mail/message/post")).toHaveLength(1));
+      const pending = (await chat.messages(config, GROUP)).find((m) => m.messageId === null)!;
+      await chat.editMessage(src, GROUP, { messageId: null, clientUuid: pending.clientUuid }, "hello", NONE);
+      release();
+      await sending;
+      // Edited in the browser: the body loses the post's marker, and its record reaches the phone
+      server.state.bodies.set(5000, `<p>browser${EDITED}</p>`);
+      await chat.applyBus(config, [bus(1002, "mail.record/insert", { "mail.message": [
+        { id: 5000, body: `<p>browser${EDITED}</p>`, thread: { id: GROUP, model: "discuss.channel" } },
+      ] })]);
+      expect((await ops("chat.edit"))[0].params.baseBody).toBeNull();
+      // The retried post finds no marker; the module answers the message it holds
+      clock = new Date(clock.getTime() + CREATE_QUIET_WINDOW_MS + 1000);
+      odoo.state.onPost = async () => ({ __id: 5000, __body: server.state.bodies.get(5000) });
+      await chat.flushAll({ force: true });
+      await chat.flushAll({ force: true });
+      expect(server.edits()).toEqual([]);
+      expect(server.state.bodies.get(5000)).toBe(`<p>browser${EDITED}</p>`);
+      expect((await chat.notices()).map((n) => [n.kind, n.reason, n.edit?.text])).toEqual([["chat.edit", "changed", "hello"]]);
+    });
+
+    it("a refused running edit takes its waiting follow-up into one notice", async () => {
+      await withModule();
+      let release!: () => void;
+      server.state.hold = new Promise<void>((r) => { release = r; });
+      const first = chat.editMessage(src, GROUP, sent(601), "one", NONE);
+      await vi.waitFor(() => expect(server.edits()).toHaveLength(1));
+      await chat.editMessage(src, GROUP, sent(601), "two", BOB_PICK);
+      // The browser edits while the first is on the wire
+      server.state.bodies.set(601, `<p>browser${EDITED}</p>`);
+      server.state.hold = null;
+      release();
+      await first;
+      await chat.flushAll();
+      expect(server.edits()).toHaveLength(1);
+      expect(await ops("chat.edit")).toEqual([expect.objectContaining({ status: "blocked" })]);
+      expect((await chat.notices()).map((n) => n.edit)).toEqual([
+        { target: { messageId: 601, clientUuid: null }, text: "two", mentions: BOB_PICK, deleted: false },
+      ]);
+      expect(await bodyOf(601)).toBe(`<p>browser${EDITED}</p>`);
+    });
+
+    it("two offline edits send the last text once", async () => {
+      offline();
+      await chat.editMessage(src, GROUP, sent(601), "one", NONE);
+      await chat.editMessage(src, GROUP, sent(601), "two", NONE);
+      expect((await ops("chat.edit")).map((o) => o.params)).toEqual([
+        expect.objectContaining({ channelId: GROUP, messageId: 601, clientUuid: null, text: "two", baseBody: HELLO }),
+      ]);
+      expect(await bodyOf(601)).toBe(`two${EDITED}`);
+      online();
+      await chat.flushAll();
+      expect(server.edits().map((c) => c.params.body)).toEqual(["two"]);
+      expect(await bodyOf(601)).toBe(`<p>two${EDITED}</p>`);
+    });
+
+    it("edit of a pending post rewrites it", async () => {
+      offline();
+      const pending = await chat.send(src, GROUP, "helo");
+      await chat.editMessage(src, GROUP, { messageId: null, clientUuid: pending.clientUuid }, "hello @Bob", BOB_PICK);
+      expect(await ops("chat.edit")).toEqual([]);
+      expect((await ops("chat.post")).map((o) => o.params)).toEqual([
+        expect.objectContaining({ text: "hello @Bob", mentions: BOB_PICK }),
+      ]);
+      expect((await chat.repo.messageByClientUuid(config, pending.clientUuid!))!.body).toBe(await browserHtml("hello @Bob", BOB_PICK));
+      online();
+      await chat.flushAll();
+      expect(odoo.on("/mail/message/post")).toHaveLength(1);
+      expect(odoo.on("/mail/message/post")[0].params.post_data.body).toMatch(/^hello /);
+      expect(server.edits()).toEqual([]);
+    });
+
+    it("an edit folded into a pending post sends its partner_ids", async () => {
+      offline();
+      const pending = await chat.send(src, GROUP, "helo");
+      await chat.editMessage(src, GROUP, { messageId: null, clientUuid: pending.clientUuid }, "hello @Bob", BOB_PICK);
+      online();
+      await chat.flushAll();
+      const [post] = odoo.on("/mail/message/post");
+      expect(post.params.post_data.partner_ids).toEqual([BOB]);
+      expect(post.params.post_data.body.startsWith(await browserHtml("hello @Bob", BOB_PICK))).toBe(true);
+    });
+
+    it("send passes its mentions and reply target to the post", async () => {
+      const text = "@Bob @everyone see";
+      await chat.send(src, GROUP, text, [], { mentions: BOB_PICK, replyTo: sent(601) });
+      const [post] = odoo.on("/mail/message/post");
+      expect(post.params.post_data).toMatchObject({ partner_ids: [BOB], special_mentions: ["everyone"], parent_id: 601 });
+      expect(post.params.post_data.body.startsWith(await browserHtml(text, BOB_PICK))).toBe(true);
+      expect((await chat.messages(config, GROUP)).find((m) => m.messageId === 5000)).toMatchObject({ parentId: 601 });
+    });
+
+    it("delete of a pending post cancels it and its uploads", async () => {
+      const files = fileServer(odoo, () => clock);
+      chat.useFileIO({ files: files.files, http: files.http });
+      const fileDir = await chat.fileDirOf(config);
+      const localUuid = uuidv4();
+      const path = outgoingPath(fileDir, localUuid, "a.jpg");
+      files.files.put(path, new Uint8Array(3).fill(7));
+      offline();
+      const pending = await chat.send(src, GROUP, "with a file", [
+        { localUuid, path, name: "a.jpg", mimetype: "image/jpeg", size: 3, voice: false },
+      ]);
+      const target = { messageId: null, clientUuid: pending.clientUuid };
+      await chat.react(src, GROUP, target, "\u{1F44D}", true);
+      expect((await ops()).map((o) => o.kind).sort()).toEqual(["chat.post", "chat.reaction", "chat.upload"]);
+      await chat.deleteMessage(src, GROUP, target);
+      expect(await ops()).toEqual([]);
+      expect(await chat.repo.messageByClientUuid(config, pending.clientUuid!)).toBeNull();
+      expect(await chat.repo.outgoingOf(config, pending.clientUuid!)).toEqual([]);
+      expect(files.files.bytes(path)).toBeUndefined();
+      expect(await chat.reactions(config, GROUP, [`u${pending.clientUuid}`])).toEqual(new Map());
+      online();
+      await chat.flushAll();
+      await chat.queue.whenIdle(config);
+      expect(odoo.on("/mail/message/post")).toEqual([]);
+      expect(files.uploads()).toEqual([]);
+      expect(server.edits()).toEqual([]);
+    });
+
+    it("delete of a running post waits and then deletes", async () => {
+      let release!: () => void;
+      const held = new Promise<void>((r) => { release = r; });
+      odoo.state.onPost = async (params, id) => {
+        server.state.bodies.set(id, params.post_data.body);
+        await held;
+      };
+      const sending = chat.send(src, GROUP, "soon gone");
+      await vi.waitFor(() => expect(odoo.on("/mail/message/post")).toHaveLength(1));
+      const pending = (await chat.messages(config, GROUP)).find((m) => m.messageId === null)!;
+      const post = (await ops("chat.post"))[0];
+      const deleting = chat.deleteMessage(src, GROUP, { messageId: null, clientUuid: pending.clientUuid });
+      await vi.waitFor(async () => expect((await ops("chat.delete")).map((o) => o.dependsOn)).toEqual([post.id]));
+      release();
+      await sending;
+      await deleting;
+      await chat.flushAll();
+      expect(server.edits().map((c) => c.params)).toEqual([
+        { message_id: 5000, body: "", attachment_ids: [], attachment_tokens: [], subject: "" },
+      ]);
+      expect(server.state.bodies.get(5000)).toBe(EDITED);
+      expect(await bodyOf(5000)).toBe(EDITED);
+      expect(await ops()).toEqual([]);
+    });
+
+    it("an edit while its post runs waits for it and is made against the post's answer", async () => {
+      let releasePost!: () => void;
+      const posting = new Promise<void>((r) => { releasePost = r; });
+      odoo.state.onPost = async (params, id) => {
+        server.state.bodies.set(id, params.post_data.body);
+        await posting;
+      };
+      const sending = chat.send(src, GROUP, "helo");
+      await vi.waitFor(() => expect(odoo.on("/mail/message/post")).toHaveLength(1));
+      const pending = (await chat.messages(config, GROUP)).find((m) => m.messageId === null)!;
+      const post = (await ops("chat.post"))[0];
+      await chat.editMessage(src, GROUP, { messageId: null, clientUuid: pending.clientUuid }, "hello", NONE);
+      expect((await ops("chat.edit")).map((o) => [o.dependsOn, o.params.baseBody])).toEqual([[post.id, null]]);
+      releasePost();
+      await sending;
+      // Settled: the bubble still shows the edit, which is made against the body the post's answer gave
+      expect(server.edits()).toEqual([]);
+      expect((await ops("chat.edit"))[0].params.baseBody).toBe(server.state.bodies.get(5000));
+      expect(await bodyOf(5000)).toBe(`hello${EDITED}`);
+      await chat.flushAll();
+      expect(server.state.bodies.get(5000)).toBe(`<p>hello${EDITED}</p>`);
+      expect(await chat.notices()).toEqual([]);
+    });
+
+    it("a delete cancels the waiting edit of the message", async () => {
+      offline();
+      await chat.editMessage(src, GROUP, sent(601), "changed my mind", NONE);
+      await chat.react(src, GROUP, sent(601), "\u{1F44D}", true);
+      await chat.deleteMessage(src, GROUP, sent(601));
+      expect((await ops()).map((o) => o.kind)).toEqual(["chat.delete"]);
+      expect(await bodyOf(601)).toBe("");
+      // An edit of a message being deleted is refused
+      await expect(chat.queue.queueEdit(config, GROUP, sent(601), "again", NONE)).rejects.toThrow();
+      online();
+      await chat.flushAll();
+      expect(server.edits().map((c) => c.params.body)).toEqual([""]);
+      expect(odoo.on("/mail/message/reaction")).toEqual([]);
+      expect(server.state.bodies.get(601)).toBe(EDITED);
+    });
+
+    it("the module path sends the fingerprint of the base body", async () => {
+      await withModule();
+      offline();
+      await chat.editMessage(src, GROUP, sent(601), "guarded", NONE);
+      online();
+      await chat.flushAll();
+      expect(server.edits().map((c) => [c.path, c.params])).toEqual([[MODULE_EDIT_ROUTE, {
+        message_id: 601,
+        body: "guarded",
+        expected_fingerprint: createHash("sha256").update(HELLO, "utf8").digest("hex"),
+        attachment_ids: null,
+        partner_ids: [],
+      }]]);
+      expect(server.reads()).toEqual([]);
+      expect(await bodyOf(601)).toBe(`<p>guarded${EDITED}</p>`);
+    });
+
+    it("a module conflict refuses the edit with its text", async () => {
+      await withModule();
+      offline();
+      await chat.editMessage(src, GROUP, sent(601), "late @Bob", BOB_PICK);
+      // Edited in the browser meanwhile
+      server.state.bodies.set(601, `<p>browser${EDITED}</p>`);
+      online();
+      await chat.flushAll();
+      expect(server.edits()).toHaveLength(1);
+      expect(server.state.bodies.get(601)).toBe(`<p>browser${EDITED}</p>`);
+      expect(await bodyOf(601)).toBe(`<p>browser${EDITED}</p>`);
+      expect(await chat.notices()).toEqual([expect.objectContaining({
+        kind: "chat.edit", channelId: GROUP, reason: "changed",
+        message: { messageId: 601, clientUuid: null },
+        edit: { target: { messageId: 601, clientUuid: null }, text: "late @Bob", mentions: BOB_PICK, deleted: false },
+      })]);
+    });
+
+    it("a module conflict on a deleted message refuses as deleted", async () => {
+      await withModule();
+      offline();
+      await chat.editMessage(src, GROUP, sent(601), "late", NONE);
+      server.state.bodies.set(601, EDITED);
+      online();
+      await chat.flushAll();
+      expect(server.state.bodies.get(601)).toBe(EDITED);
+      expect((await chat.notices())[0].edit).toMatchObject({ text: "late", deleted: true });
+    });
+
+    it("a re-read that finds another body refuses the edit", async () => {
+      offline();
+      await chat.editMessage(src, GROUP, sent(601), "late", NONE);
+      server.state.bodies.set(601, `<p>browser${EDITED}</p>`);
+      online();
+      await chat.flushAll();
+      expect(server.reads()).toHaveLength(1);
+      expect(server.edits()).toEqual([]);
+      expect(await bodyOf(601)).toBe(`<p>browser${EDITED}</p>`);
+      expect(await chat.notices()).toEqual([expect.objectContaining({
+        kind: "chat.edit", reason: "changed", edit: expect.objectContaining({ text: "late", deleted: false }),
+      })]);
+    });
+
+    it("a re-read that finds no message refuses as deleted", async () => {
+      offline();
+      await chat.editMessage(src, GROUP, sent(601), "late", NONE);
+      server.state.bodies.delete(601);
+      online();
+      await chat.flushAll();
+      expect(server.edits()).toEqual([]);
+      expect((await chat.notices())[0]).toMatchObject({ kind: "chat.edit", reason: "changed", edit: { text: "late", deleted: true } });
+      expect(await bodyOf(601)).toBe("");
+    });
+
+    it("an edit replayed after a lost answer counts as done, both paths", async () => {
+      for (const guarded of [false, true]) {
+        if (guarded) await withModule();
+        const text = guarded ? "replayed guarded" : "replayed";
+        server.state.drop = 1;
+        await chat.editMessage(src, GROUP, sent(601), text, NONE);
+        expect(server.state.bodies.get(601)).toBe(`<p>${text}${EDITED}</p>`);
+        expect((await ops("chat.edit")).map((o) => o.status)).toEqual(["failed"]);
+        await chat.flushAll({ force: true });
+        expect(await chat.notices()).toEqual([]);
+        expect(await ops()).toEqual([]);
+        expect(await bodyOf(601)).toBe(`<p>${text}${EDITED}</p>`);
+      }
+      // Without the module the replay only re-read; with it the guarded route answered the conflict
+      expect(server.edits().map((c) => c.path)).toEqual([
+        "/mail/message/update_content", MODULE_EDIT_ROUTE, MODULE_EDIT_ROUTE,
+      ]);
+    });
+
+    it("a delete replayed after a lost answer counts as done", async () => {
+      server.state.drop = 1;
+      await chat.deleteMessage(src, GROUP, sent(601));
+      await chat.flushAll({ force: true });
+      expect(server.edits()).toHaveLength(2);
+      expect(server.state.bodies.get(601)).toBe("");
+      expect(await chat.notices()).toEqual([]);
+      expect(await ops()).toEqual([]);
+    });
+
+    it("the module route answering 404 probes the module and the retry re-reads", async () => {
+      await chat.repo.setSourceState({ configId: config, moduleState: "installed", moduleLevel: "1.3" });
+      await chat.editMessage(src, GROUP, sent(601), "older module", NONE);
+      // The probe found no module 1.3: the retry takes Odoo's route after a re-read
+      expect((await chat.features(config)).guardedEdit).toBe(false);
+      await chat.flushAll({ force: true });
+      expect(server.edits().map((c) => c.path)).toEqual([MODULE_EDIT_ROUTE, "/mail/message/update_content"]);
+      expect(server.state.bodies.get(601)).toBe(`<p>older module${EDITED}</p>`);
+      expect(await chat.notices()).toEqual([]);
+    });
+
+    it("takeRefusedEdit gives the text back once", async () => {
+      offline();
+      await chat.editMessage(src, GROUP, sent(601), "late", NONE);
+      server.state.bodies.set(601, `<p>browser${EDITED}</p>`);
+      online();
+      await chat.flushAll();
+      const [notice] = await chat.notices();
+      const edit = { target: { messageId: 601, clientUuid: null }, text: "late", mentions: NONE, deleted: false };
+      // Through « Reprendre »: asked in the list, taken by the thread of its conversation only
+      chat.requestResume(config, notice.id);
+      expect(await chat.takeResume(config, CHAT)).toBeNull();
+      expect(await chat.takeResume(config, GROUP)).toEqual(edit);
+      expect(await chat.takeResume(config, GROUP)).toBeNull();
+      expect(await chat.notices()).toEqual([]);
+      expect(await chat.queue.takeRefusedEdit(config, notice.id)).toBeNull();
+    });
+
+    it("takeRefusedEdit returns the edit and dismisses its notice", async () => {
+      offline();
+      await chat.editMessage(src, GROUP, sent(601), "late", NONE);
+      server.state.bodies.delete(601);
+      online();
+      await chat.flushAll();
+      const [notice] = await chat.notices();
+      expect(await chat.queue.takeRefusedEdit(config, notice.id)).toMatchObject({ text: "late", deleted: true });
+      expect(await chat.queue.takeRefusedEdit(config, notice.id)).toBeNull();
+      expect(await chat.notices()).toEqual([]);
+    });
+
+    it("an answered edit rebases the next one", async () => {
+      let release!: () => void;
+      server.state.hold = new Promise<void>((r) => { release = r; });
+      const first = chat.editMessage(src, GROUP, sent(601), "one", NONE);
+      await vi.waitFor(() => expect(server.edits()).toHaveLength(1));
+      await chat.editMessage(src, GROUP, sent(601), "two", NONE);
+      const follow = (await ops("chat.edit")).find((o) => o.status !== "running")!;
+      expect(follow.params).toMatchObject({ text: "two", baseBody: HELLO });
+      server.state.hold = null;
+      release();
+      await first;
+      expect((await env.db.getOutboxOp(follow.id))!.params.baseBody).toBe(`<p>one${EDITED}</p>`);
+      await chat.flushAll();
+      expect(server.edits().map((c) => c.params.body)).toEqual(["one", "two"]);
+      expect(server.state.bodies.get(601)).toBe(`<p>two${EDITED}</p>`);
+      expect(await chat.notices()).toEqual([]);
+    });
+
+    it("delete NotFound counts as done", async () => {
+      server.state.missing.add(601);
+      await chat.deleteMessage(src, GROUP, sent(601));
+      expect(server.edits()).toHaveLength(1);
+      expect(await chat.notices()).toEqual([]);
+      expect(await ops()).toEqual([]);
+    });
+
+    it("edit NotFound is vanished", async () => {
+      server.state.missing.add(601);
+      await chat.editMessage(src, GROUP, sent(601), "nobody home", NONE);
+      expect(server.edits()).toHaveLength(1);
+      expect(await chat.notices()).toEqual([expect.objectContaining({
+        kind: "chat.edit", reason: "vanished", message: { messageId: 601, clientUuid: null },
+      })]);
+      expect((await chat.notices())[0].edit).toBeUndefined();
+      // Gone for the server: hidden, as a re-read that finds no message leaves it
+      expect(await bodyOf(601)).toBe("");
+    });
+
+    it("a refused delete shows the message again", async () => {
+      odoo.state.onRoute = async () => ({ __error: "odoo.exceptions.AccessError" });
+      await chat.deleteMessage(src, GROUP, sent(602));
+      expect((await chat.notices()).map((n) => [n.kind, n.reason])).toEqual([["chat.delete", "refused"]]);
+      expect(await bodyOf(602)).toBe("<p>bye</p>");
+    });
+
+    it("a load keeps the optimistic edit and the hidden delete", async () => {
+      offline();
+      await chat.editMessage(src, GROUP, sent(601), "new text", NONE);
+      await chat.deleteMessage(src, GROUP, sent(602));
+      await chat.load(src);
+      expect(await bodyOf(601)).toBe(`new text${EDITED}`);
+      expect(await bodyOf(602)).toBe("");
+      // A bus record of the server's body keeps them too
+      await chat.applyBus(config, [bus(1001, "mail.record/insert", { "mail.message": [
+        { id: 601, body: HELLO, thread: { id: GROUP, model: "discuss.channel" } },
+        { id: 602, body: "<p>bye</p>", thread: { id: GROUP, model: "discuss.channel" } },
+      ] })]);
+      expect(await bodyOf(601)).toBe(`new text${EDITED}`);
+      expect(await bodyOf(602)).toBe("");
+      // The base stays the body first read: a load never moves it
+      expect((await ops("chat.edit"))[0].params.baseBody).toBe(HELLO);
+    });
+
+    it("editDraftOf gives the post's text, or the sent body's text with its mentions", async () => {
+      const body = await browserHtml("hi @Bob", BOB_PICK);
+      server.state.bodies.set(601, body);
+      await chat.applyBus(config, [bus(1001, "mail.record/insert", { "mail.message": [{
+        id: 601, body: `<p>${body}${EDITED}</p>`, thread: { id: GROUP, model: "discuss.channel" },
+        recipients: [{ id: BOB, type: "partner" }],
+      }] })]);
+      expect(await chat.editDraftOf(config, GROUP, sent(601))).toEqual({ text: "hi @Bob", mentions: BOB_PICK });
+      offline();
+      const pending = await chat.send(src, GROUP, "draft @Bob");
+      await chat.editMessage(src, GROUP, { messageId: null, clientUuid: pending.clientUuid }, "draft @Bob!", BOB_PICK);
+      expect(await chat.editDraftOf(config, GROUP, { messageId: null, clientUuid: pending.clientUuid }))
+        .toEqual({ text: "draft @Bob!", mentions: BOB_PICK });
+      expect(await chat.editDraftOf(config, GROUP, sent(999))).toBeNull();
+    });
   });
 
   describe("posts with files", () => {

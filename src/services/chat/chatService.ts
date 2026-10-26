@@ -1,6 +1,7 @@
 import type { Application } from "../../models/application";
 import type {
-  BusNotification, ChatAttachment, ChatChannel, ChatFileOrigin, ChatMember, ChatMessage, ChatModuleState, ChatNotice, OutgoingFile,
+  BusNotification, ChatAttachment, ChatChannel, ChatFileOrigin, ChatMember, ChatMessage, ChatModuleState, ChatNotice,
+  ChatReaction, MessageTarget, OutgoingFile,
 } from "../../models/chat";
 import { syncConfigIdFor } from "../../models/syncConfig";
 import type { DatabaseService } from "../databaseService";
@@ -11,10 +12,13 @@ import type { OutboxService } from "../outboxService";
 import { nativeChatHttp } from "../../plugins/chatFilePlugin";
 import { BUS_VERSION_FALLBACK, ChatBus, type BusTransport } from "./chatBus";
 import { ChatAttachmentCache } from "./chatAttachmentCache";
+import { bodyText, mentionAnchors } from "./chatBody";
+import { EMPTY_MENTIONS, type Mentions } from "./chatCompose";
 import { ChatCsrf } from "./chatCsrf";
+import { countEmojiUse } from "./chatEmoji";
 import { deviceChatFiles, type ChatFiles, type ChatHttp } from "./chatFiles";
 import { ChatModuleLevel, effectiveLevel, levelAtLeast, moduleProbe } from "./chatModule";
-import { ChatOutbox, type CreateMode } from "./chatOutbox";
+import { CHAT_EDIT, ChatOutbox, sameTarget, targetOf, type CreateMode } from "./chatOutbox";
 import { ChatPeople } from "./chatPeople";
 import { ChatRepository } from "./chatRepository";
 import { chatSettings } from "./chatSettings";
@@ -181,6 +185,7 @@ export class ChatService {
     };
     this.queue.changed = (configId, channelId) => this.changed(configId, channelId);
     this.queue.moduleRefused = (configId) => this.probeModule(configId);
+    this.queue.editGuard = async (configId) => (await this.features(configId)).guardedEdit;
     this.useFileIO({ files: deviceChatFiles, http: nativeChatHttp() });
   }
 
@@ -477,7 +482,9 @@ export class ChatService {
    * last known one + 1 when none is loaded). The request always uses
    * `around`: without it Odoo marks the fetched messages done, which clears
    * mentions. `around` also returns up to `size` newer messages; only the
-   * ones at or below it are this page. Fewer than `size` means the start of
+   * ones at or below it, among those the answer's `messages` names, are this
+   * page; the parents of its replies are cached without counting or moving
+   * oldestLoadedId. Fewer than `size` means the start of
    * the history is reached. Returns the messages of the page (fetched) and
    * those of them not cached before (added). Queued behind the account's
    * other server writers (see the class).
@@ -507,11 +514,20 @@ export class ChatService {
     if (erased()) return { fetched: 0, added: 0 };
     const self = (await this.repo.sourceState(configId)).selfPartnerId;
     const delta = parseStore(result?.data, configId, self);
-    delta.messages = delta.messages.filter((m) => m.messageId <= around && m.channelId === channelId);
+    const named = Array.isArray(result?.messages)
+      ? new Set(result.messages.map((v: any) => (typeof v === "number" ? v : v?.id)))
+      : null;
+    const page = delta.messages.filter((m) =>
+      m.messageId <= around && m.channelId === channelId && (named === null || named.has(m.messageId)));
+    const parents = new Set(page.map((m) => m.parentId).filter((id): id is number => typeof id === "number"));
+    delta.messages = delta.messages.filter((m) =>
+      page.includes(m) || (parents.has(m.messageId) && m.channelId === channelId));
     let added = 0;
-    for (const m of delta.messages) if (!(await this.repo.message(configId, m.messageId))) added++;
+    for (const m of page) if (!(await this.repo.message(configId, m.messageId))) added++;
+    // The user's reactions still to be sent win over the server's older groups
+    await this.queue.overlayMessages(configId, delta);
     await this.repo.applyDelta(configId, delta);
-    const ids = delta.messages.map((m) => m.messageId);
+    const ids = page.map((m) => m.messageId);
     const patch: Partial<ChatChannel> = {};
     if (ids.length > 0) patch.oldestLoadedId = Math.min(...ids, channel.oldestLoadedId ?? Infinity);
     if (ids.length < size) patch.historyComplete = true;
@@ -526,17 +542,22 @@ export class ChatService {
    * What the account's server supports, from the stored module level: member
    * removal needs a system user and module 1.1; an idempotent channel create
    * needs module 1.1 (message posts also work with 1.0); an idempotent
-   * attachment upload needs module 1.2.
+   * attachment upload needs module 1.2; a guarded edit, which checks the
+   * body fingerprint, needs module 1.3.
    */
-  async features(
-    configId: string
-  ): Promise<{ canRemoveMembers: boolean; idempotentCreate: boolean; idempotentUpload: boolean }> {
+  async features(configId: string): Promise<{
+    canRemoveMembers: boolean;
+    idempotentCreate: boolean;
+    idempotentUpload: boolean;
+    guardedEdit: boolean;
+  }> {
     const state = await this.repo.sourceState(configId);
     const at = (min: ChatModuleLevel) => this.moduleMode === "auto" && levelAtLeast(effectiveLevel(state), min);
     return {
       canRemoveMembers: state.isSystem && at("1.1"),
       idempotentCreate: at("1.1"),
       idempotentUpload: at("1.2"),
+      guardedEdit: at("1.3"),
     };
   }
 
@@ -548,21 +569,24 @@ export class ChatService {
    * pending message; a failed flush leaves it queued for the next one.
    * draftText: the composer's text as the draft holds it, removed from the
    * draft with the post (ChatOutbox.queuePost). onQueued is called once
-   * the post is queued, before the flush.
+   * the post is queued, before the flush. mentions: the people and
+   * channels picked in the composer; replyTo: the message it answers.
    */
   async send(
     src: ChatSource,
     channelId: number,
     text: string,
     files: OutgoingFile[] = [],
-    opts: { draftText?: string; onQueued?: () => void } = {},
+    opts: { draftText?: string; onQueued?: () => void; mentions?: Mentions; replyTo?: MessageTarget | null } = {},
   ): Promise<ChatMessage> {
     const { configId } = src;
     // Module 1.0 already dedupes message posts by uuid; only 1.1 adds channels
     const level = effectiveLevel(await this.repo.sourceState(configId));
     const useModule = this.moduleMode === "auto" && level !== null;
     const idempotentUpload = files.length > 0 && (await this.features(configId)).idempotentUpload;
-    const message = await this.queue.queuePost(configId, channelId, text, useModule, { files, idempotentUpload, draftText: opts.draftText });
+    const message = await this.queue.queuePost(configId, channelId, text, useModule, {
+      files, idempotentUpload, draftText: opts.draftText, mentions: opts.mentions, replyTo: opts.replyTo,
+    });
     opts.onQueued?.();
     this.changed(configId, channelId);
     if (await this.isOnline()) {
@@ -908,6 +932,105 @@ export class ChatService {
     }
     await this.queue.queueRemove(src.configId, channelId, partnerId);
     await this.afterAction(src, channelId);
+  }
+
+  /**
+   * Turns the user's own reaction `content` on a message on or off (see
+   * ChatOutbox.queueReaction): shown at once, sent when online. An emoji
+   * put on counts toward the most used (countEmojiUse).
+   */
+  async react(src: ChatSource, channelId: number, target: MessageTarget, content: string, on: boolean): Promise<void> {
+    await this.queue.queueReaction(src.configId, channelId, target, content, on);
+    if (on) countEmojiUse(content);
+    await this.afterAction(src, channelId);
+  }
+
+  /**
+   * Edits the user's own message to `text` with the people and channels
+   * picked (see ChatOutbox.queueEdit): shown at once, sent when online; a
+   * message not sent yet takes the text into its post. An edit the server's
+   * newer body refuses is a notice keeping the text (takeResume).
+   */
+  async editMessage(src: ChatSource, channelId: number, target: MessageTarget, text: string, mentions: Mentions): Promise<void> {
+    await this.queue.queueEdit(src.configId, channelId, target, text, mentions);
+    await this.afterAction(src, channelId);
+  }
+
+  /**
+   * Deletes the user's own message as Odoo does, its body and files
+   * emptied (see ChatOutbox.queueDelete): hidden at once; a message not
+   * sent yet is simply dropped with its files.
+   */
+  async deleteMessage(src: ChatSource, channelId: number, target: MessageTarget): Promise<void> {
+    await this.queue.queueDelete(src.configId, channelId, target);
+    await this.afterAction(src, channelId);
+  }
+
+  /**
+   * The text and picks the composer starts from to edit a message, null
+   * when it is not cached. A message not sent yet, or one whose edit still
+   * waits, gives the text and picks queued. A sent one gives its body as
+   * the browser reads it back (bodyText); the partners are its recipients
+   * by their cached names, as the browser's `message.recipients`, and the
+   * channels the ones its body links by their cached names (a channel not
+   * cached stays plain text).
+   */
+  async editDraftOf(configId: string, _channelId: number, target: MessageTarget): Promise<{ text: string; mentions: Mentions } | null> {
+    const message = await this.repo.messageOf(configId, target);
+    if (!message) return null;
+    const named: MessageTarget = { messageId: message.messageId, clientUuid: message.clientUuid };
+    const ops = await this.db.getOutboxOpsForConfig(configId);
+    const post = message.messageId === null && message.outboxOpId ? ops.find((o) => o.id === message.outboxOpId) : undefined;
+    const edits = ops.filter((o) => o.kind === CHAT_EDIT && o.status !== "blocked" && sameTarget(targetOf(o), named));
+    // The waiting one holds the newest text; a running one the text it sends
+    const edit = edits.find((o) => o.status !== "running") ?? edits[0];
+    const queued = edit ?? post;
+    if (queued) return { text: queued.params.text ?? "", mentions: queued.params.mentions ?? EMPTY_MENTIONS };
+    const names = new Map((await this.repo.partners(configId)).map((p) => [p.partnerId, p.name]));
+    const partners = (message.recipientIds ?? [])
+      .filter((id) => !!names.get(id))
+      .map((id) => ({ id, name: names.get(id)! }));
+    const channels: Mentions["channels"] = [];
+    for (const id of mentionAnchors(message.body).channels) {
+      const c = await this.repo.channel(configId, id);
+      if (!c?.name) continue;
+      const parent = c.parentChannelId ? await this.repo.channel(configId, c.parentChannelId) : null;
+      channels.push({ id, name: c.name, parentName: parent?.name || null });
+    }
+    return { text: bodyText(message.body), mentions: { partners, channels } };
+  }
+
+  /** Per account, the refused-edit notice whose « Reprendre » was tapped in the list, for its thread to take (takeResume). */
+  private resumes = new Map<string, string>();
+
+  /** Remembers that « Reprendre » was tapped on a refused-edit notice; the thread of its conversation then takes it. */
+  requestResume(configId: string, noticeId: string): void {
+    this.resumes.set(configId, noticeId);
+  }
+
+  /**
+   * The refused edit whose « Reprendre » was asked (requestResume), when
+   * it belongs to this conversation: returned once, its notice dismissed;
+   * null otherwise.
+   */
+  async takeResume(configId: string, channelId: number): Promise<ChatNotice["edit"] | null> {
+    const noticeId = this.resumes.get(configId);
+    if (!noticeId) return null;
+    const notice = (await this.queue.notices([configId])).find((n) => n.id === noticeId);
+    if (!notice?.edit) {
+      this.resumes.delete(configId);
+      return null;
+    }
+    if (notice.channelId !== channelId) return null;
+    this.resumes.delete(configId);
+    const edit = await this.queue.takeRefusedEdit(configId, noticeId);
+    this.changed(configId, channelId);
+    return edit;
+  }
+
+  /** The cached reaction groups of the given message keys (messageKeyOf) of a channel, each list in the server's order. */
+  async reactions(configId: string, channelId: number, keys: string[]): Promise<Map<string, ChatReaction[]>> {
+    return this.repo.reactionsOf(configId, channelId, keys);
   }
 
   /**
@@ -1458,6 +1581,18 @@ export class ChatService {
         await this.sweep(configId);
         return ids.length === 1 ? ids[0] : null;
       }
+      case "mail.message/delete": {
+        // mail.message.unlink sends it to the partners it notified; a delete in Discuss is an emptying edit instead
+        const ids: number[] = (Array.isArray(p.message_ids) ? p.message_ids : []).map(Number).filter(Number.isInteger);
+        const channels = new Set<number>();
+        for (const id of ids) {
+          const cached = await this.repo.message(configId, id);
+          if (cached) channels.add(cached.channelId);
+        }
+        if (channels.size === 0) return undefined;
+        await this.repo.applyDelta(configId, { ...emptyDelta(), deletedMessageIds: ids });
+        return channels.size === 1 ? [...channels][0] : null;
+      }
       case "ir.attachment/delete":
       {
         const id = Number(p.id);
@@ -1504,6 +1639,8 @@ export class ChatService {
       if (c.channelType !== undefined || cached) kept.push(c);
     }
     delta.channels = kept;
+    // The user's reactions still to be sent win over the server's older groups
+    await this.queue.overlayMessages(configId, delta);
     await this.repo.applyDelta(configId, delta, { fromBus: true });
     return delta;
   }
