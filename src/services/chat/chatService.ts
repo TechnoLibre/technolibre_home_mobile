@@ -3,6 +3,7 @@ import type {
   BusNotification, ChatAttachment, ChatChannel, ChatFileOrigin, ChatMember, ChatMessage, ChatModuleState, ChatNotice,
   ChatReaction, MessageTarget, OutgoingFile,
 } from "../../models/chat";
+import { messageKeyOf } from "../../models/chat";
 import { syncConfigIdFor } from "../../models/syncConfig";
 import type { DatabaseService } from "../databaseService";
 import { networkService } from "../networkService";
@@ -12,15 +13,17 @@ import type { OutboxService } from "../outboxService";
 import { nativeChatHttp } from "../../plugins/chatFilePlugin";
 import { BUS_VERSION_FALLBACK, ChatBus, type BusTransport } from "./chatBus";
 import { ChatAttachmentCache } from "./chatAttachmentCache";
-import { bodyText, mentionAnchors } from "./chatBody";
-import { EMPTY_MENTIONS, type Mentions } from "./chatCompose";
+import { bodyText, isEmptyMessage, mentionAnchors } from "./chatBody";
+import { EMPTY_MENTIONS, joinMentions, type Mentions } from "./chatCompose";
+import { joinDraftText } from "./chatDraft";
 import { ChatCsrf } from "./chatCsrf";
 import { countEmojiUse } from "./chatEmoji";
 import { deviceChatFiles, type ChatFiles, type ChatHttp } from "./chatFiles";
 import { ChatModuleLevel, effectiveLevel, levelAtLeast, moduleProbe } from "./chatModule";
 import { CHAT_EDIT, ChatOutbox, sameTarget, targetOf, type CreateMode } from "./chatOutbox";
+import { ChatMentions } from "./chatMentions";
 import { ChatPeople } from "./chatPeople";
-import { ChatRepository } from "./chatRepository";
+import { ChatRepository, type ChatDraft } from "./chatRepository";
 import { chatSettings } from "./chatSettings";
 import { CHAT_MAJOR, parseOdooMajor, sourceLabels, type ChatSource } from "./chatSources";
 import { parseStore, type StoreDelta } from "./chatStore";
@@ -156,6 +159,9 @@ export class ChatService {
   /** Who to write to, channels to join and access groups of a new channel. */
   readonly people: ChatPeople;
 
+  /** The composer's @ and # suggestions, from the cache and the server. */
+  readonly mentions: ChatMentions;
+
   /** The attachments' files on the phone: previews, downloads, space, purge (made by useFileIO). */
   attachments!: ChatAttachmentCache;
 
@@ -170,6 +176,7 @@ export class ChatService {
     this.moduleMode = opts.moduleMode ?? "auto";
     this.repo = new ChatRepository(db, now);
     this.people = new ChatPeople(rpc, this.repo, () => this.isOnline());
+    this.mentions = new ChatMentions(this.repo, rpc, this.people, () => this.isOnline());
     this.queue = new ChatOutbox(db, rpc, outbox, this.repo, now);
     this.queue.isOnline = () => this.isOnline();
     this.queue.serial = (configId, task) => this.serial(configId, task);
@@ -630,18 +637,19 @@ export class ChatService {
   }
 
   /**
-   * What the conversation's composer kept: its text and its draft files in
-   * chip order, read once the sends of the conversation still before their
-   * queue have ended (sendStarted). A file whose staged copy is gone is
-   * dropped from the draft and its name given in `lost`. A temporary id
-   * whose create settled reads the server's id, as every draft call does
-   * (ChatOutbox.draftTask).
+   * What the conversation's composer kept (ChatRepository.draftOf): its
+   * text and its draft files in chip order, the message it answers, the
+   * edit in progress and the picks, read once the sends of the conversation
+   * still before their queue have ended (sendStarted). A file whose staged
+   * copy is gone is dropped from the draft and its name given in `lost`. A
+   * temporary id whose create settled reads the server's id, as every draft
+   * call does (ChatOutbox.draftTask).
    */
-  async draft(configId: string, channelId: number): Promise<{ text: string; files: ChatAttachment[]; lost: string[] }> {
+  async draft(configId: string, channelId: number): Promise<ChatDraft & { lost: string[] }> {
     const real = (await this.realIdOf(configId, channelId)) ?? channelId;
     for (const id of new Set([channelId, real])) await Promise.all([...(this.sendsRunning.get(`${configId}#${id}`) ?? [])]);
     return this.queue.draftTask(configId, channelId, async (id) => {
-      const { text, files } = await this.repo.draftOf(configId, id);
+      const { files, ...rest } = await this.repo.draftOf(configId, id);
       const kept: ChatAttachment[] = [];
       const lost: string[] = [];
       for (const f of files) {
@@ -652,13 +660,28 @@ export class ChatService {
         lost.push(f.name);
         await this.repo.removeDraftFile(configId, f.localUuid!);
       }
-      return { text, files: kept, lost };
+      return { ...rest, files: kept, lost };
     });
   }
 
-  /** Stores the text typed in a conversation's composer; "" with no draft file leaves no draft. */
+  /** Stores the text typed in a conversation's composer; "" with nothing else in the draft leaves no draft. */
   saveDraftText(configId: string, channelId: number, text: string): Promise<void> {
     return this.queue.draftTask(configId, channelId, (id) => this.repo.putDraftText(configId, id, text));
+  }
+
+  /** Stores the message the composer's text answers (Reply); null ends the reply. */
+  saveDraftReply(configId: string, channelId: number, target: MessageTarget | null): Promise<void> {
+    return this.queue.draftTask(configId, channelId, (id) => this.repo.putDraftReply(configId, id, target));
+  }
+
+  /** Stores the composer's edit in progress, its message and its text (Edit); null ends it. */
+  saveDraftEdit(configId: string, channelId: number, edit: { target: MessageTarget; text: string } | null): Promise<void> {
+    return this.queue.draftTask(configId, channelId, (id) => this.repo.putDraftEdit(configId, id, edit));
+  }
+
+  /** Stores the people and channels picked in the composer, those of the new message and of the edit together. */
+  saveDraftMentions(configId: string, channelId: number, mentions: Mentions): Promise<void> {
+    return this.queue.draftTask(configId, channelId, (id) => this.repo.putDraftMentions(configId, id, mentions));
   }
 
   /** Keeps a file staged in a conversation's composer as a draft file at chip position `seq`, with where it was taken. */
@@ -708,8 +731,8 @@ export class ChatService {
     });
   }
 
-  /** Per conversation of the account with a draft: its text and how many files it keeps (the list's line). */
-  draftSummaries(configId: string): Promise<Map<number, { text: string; files: number }>> {
+  /** Per conversation of the account with a draft: its text, how many files it keeps, an edit in progress (the list's line). */
+  draftSummaries(configId: string): Promise<Map<number, { text: string; files: number; editing: boolean }>> {
     return this.queue.draftTask(configId, null, () => this.repo.draftSummaries(configId));
   }
 
@@ -950,9 +973,30 @@ export class ChatService {
    * picked (see ChatOutbox.queueEdit): shown at once, sent when online; a
    * message not sent yet takes the text into its post. An edit the server's
    * newer body refuses is a notice keeping the text (takeResume).
+   * fromDraft: the edit is the composer's, and the draft's edit of that
+   * message ends once it is queued. onQueued is called then, before the
+   * flush. A kill between the two brings the edit mode back with the text
+   * already queued; sending it again queues nothing more (the shown body
+   * already reads that text).
    */
-  async editMessage(src: ChatSource, channelId: number, target: MessageTarget, text: string, mentions: Mentions): Promise<void> {
-    await this.queue.queueEdit(src.configId, channelId, target, text, mentions);
+  async editMessage(
+    src: ChatSource,
+    channelId: number,
+    target: MessageTarget,
+    text: string,
+    mentions: Mentions,
+    opts: { fromDraft?: boolean; onQueued?: () => void } = {},
+  ): Promise<void> {
+    const { configId } = src;
+    await this.queue.queueEdit(configId, channelId, target, text, mentions);
+    if (opts.fromDraft) {
+      try {
+        await this.queue.draftTask(configId, channelId, (id) => this.repo.removeDraftEdit(configId, id, target));
+      } catch (e: unknown) {
+        console.warn("chat: an edit sent stays in the draft", e);
+      }
+    }
+    opts.onQueued?.();
     await this.afterAction(src, channelId);
   }
 
@@ -1010,10 +1054,22 @@ export class ChatService {
 
   /**
    * The refused edit whose « Reprendre » was asked (requestResume), when
-   * it belongs to this conversation: returned once, its notice dismissed;
-   * null otherwise.
+   * it belongs to this conversation, taken once; null otherwise. `accept`,
+   * when given, is asked first: false leaves the notice and forgets the
+   * request. The text is stored in the draft before the notice goes, so it
+   * is never only in memory: a message still cached and not deleted gets
+   * it as the draft's edit (in place of the draft's own), a deleted or gone
+   * one (also one emptied since the refusal: isEmptyMessage, `deleted`
+   * then given to `accept` as true) joins it to the new message's text
+   * (joinDraftText); the picks
+   * join the draft's. A store that fails keeps the notice (the error is
+   * thrown). The screen reads the draft again (draft()).
    */
-  async takeResume(configId: string, channelId: number): Promise<ChatNotice["edit"] | null> {
+  async takeResume(
+    configId: string,
+    channelId: number,
+    accept?: (edit: NonNullable<ChatNotice["edit"]>) => Promise<boolean>,
+  ): Promise<ChatNotice["edit"] | null> {
     const noticeId = this.resumes.get(configId);
     if (!noticeId) return null;
     const notice = (await this.queue.notices([configId])).find((n) => n.id === noticeId);
@@ -1023,9 +1079,28 @@ export class ChatService {
     }
     if (notice.channelId !== channelId) return null;
     this.resumes.delete(configId);
-    const edit = await this.queue.takeRefusedEdit(configId, noticeId);
+    const edit = { ...notice.edit, deleted: notice.edit.deleted || !(await this.editable(configId, notice.edit.target)) };
+    if (accept && !(await accept(edit))) return null;
+    await this.queue.draftTask(configId, channelId, async (id) => {
+      const draft = await this.repo.draftOf(configId, id);
+      const live = !edit.deleted && (await this.editable(configId, edit.target));
+      if (live) await this.repo.putDraftEdit(configId, id, { target: edit.target, text: edit.text });
+      else await this.repo.putDraftText(configId, id, joinDraftText(draft.text, edit.text));
+      await this.repo.putDraftMentions(configId, id, joinMentions(draft.mentions, edit.mentions));
+    });
+    const taken = await this.queue.takeRefusedEdit(configId, noticeId);
     this.changed(configId, channelId);
-    return edit;
+    return taken;
+  }
+
+  /** Whether the message a target names is cached and not emptied (isEmptyMessage: deleted in Discuss). */
+  private async editable(configId: string, target: MessageTarget): Promise<boolean> {
+    const message = await this.repo.messageOf(configId, target);
+    if (!message) return false;
+    const key = messageKeyOf(message);
+    const files = (await this.repo.attachmentsOf(configId, message.channelId,
+      message.messageId === null ? [] : [message.messageId], message.clientUuid ? [message.clientUuid] : [])).get(key) ?? [];
+    return !isEmptyMessage(message.body, files.length);
   }
 
   /** The cached reaction groups of the given message keys (messageKeyOf) of a channel, each list in the server's order. */

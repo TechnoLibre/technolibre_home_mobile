@@ -412,6 +412,32 @@ describe("ChatOutbox", () => {
     expect(odoo.messages).toHaveLength(1);
   });
 
+  it("a pending post dropped from the middle of the chain leaves the next one waiting for the one before", async () => {
+    const odoo = chatOdoo();
+    odoo.state.failBefore = 1;
+    await chat.queuePost(CONFIG, CHANNEL, "one", false);
+    expect(await chat.flush(CREDS)).toMatchObject({ failed: 1 });
+    const two = await chat.queuePost(CONFIG, CHANNEL, "two", false);
+    await chat.queuePost(CONFIG, CHANNEL, "three", false);
+    expect(await chat.queueDelete(CONFIG, CHANNEL, { messageId: null, clientUuid: two.clientUuid })).toBeNull();
+    const ops = await db.getOutboxOpsForConfig(CONFIG);
+    const byText = (t: string) => ops.find((o) => o.params.text === t);
+    expect(byText("two")).toBeUndefined();
+    expect(byText("three")!.dependsOn).toBe(byText("one")!.id);
+    // The first still waits for its retry, and the third for it
+    await chat.flush(CREDS);
+    expect(odoo.posts()).toHaveLength(1);
+    // A new post chains after the third
+    await chat.queuePost(CONFIG, CHANNEL, "four", false);
+    const four = (await db.getOutboxOpsForConfig(CONFIG)).find((o) => o.params.text === "four")!;
+    expect(four.dependsOn).toBe(byText("three")!.id);
+    advance(CREATE_QUIET_WINDOW_MS);
+    await chat.flush(CREDS, { force: true });
+    expect(odoo.posts().slice(1).map((c) => c.params.post_data.body)).toEqual([
+      expect.stringMatching(/^one/), expect.stringMatching(/^three/), expect.stringMatching(/^four/),
+    ]);
+  });
+
   it("a post whose connection never opened is retried without the quiet window", async () => {
     const odoo = chatOdoo();
     odoo.state.unsent = 1;
@@ -606,6 +632,28 @@ describe("ChatOutbox", () => {
         ["l1", 0, "queued", "chat/dir/out/l1/l1.jpg", CHANNEL], ["l2", 1, "queued", "chat/dir/out/l2/l2.jpg", CHANNEL],
       ]);
       expect(await chat.pendingUploadCount(CONFIG)).toBe(2);
+    });
+
+    it("a pending post with files dropped from the chain hands what waited on it to what it waited for", async () => {
+      chatOdoo();
+      await chat.queuePost(CONFIG, CHANNEL, "first", false);
+      const m = await chat.queuePost(CONFIG, CHANNEL, "", false, { files: [file("l1"), file("l2")] });
+      await chat.queuePost(CONFIG, CHANNEL, "after", false, { files: [file("l3")] });
+      expect(await chat.queueDelete(CONFIG, CHANNEL, { messageId: null, clientUuid: m.clientUuid })).toBeNull();
+      const ops = await db.getOutboxOpsForConfig(CONFIG);
+      const first = ops.find((o) => o.params.text === "first")!;
+      const up3 = ops.find((o) => o.kind === CHAT_UPLOAD && o.params.localUuid === "l3")!;
+      expect(ops.filter((o) => o.kind === CHAT_UPLOAD).map((o) => o.params.localUuid)).toEqual(["l3"]);
+      expect(up3.dependsOn).toBe(first.id);
+      expect(ops.find((o) => o.params.text === "after")!.dependsOn).toBe(up3.id);
+    });
+
+    it("the first pending post of a channel dropped leaves the next one waiting for nothing", async () => {
+      chatOdoo();
+      const m = await chat.queuePost(CONFIG, CHANNEL, "", false, { files: [file("l1")] });
+      await chat.queuePost(CONFIG, CHANNEL, "after", false);
+      await chat.queueDelete(CONFIG, CHANNEL, { messageId: null, clientUuid: m.clientUuid });
+      expect((await db.getOutboxOpsForConfig(CONFIG)).map((o) => [o.params.text, o.dependsOn])).toEqual([["after", null]]);
     });
 
     it("a conversation that cannot take a post keeps its files refused beside the failed text", async () => {
@@ -842,6 +890,21 @@ describe("ChatOutbox", () => {
           // The post itself still goes
           expect((await repo.pendingMessages(CONFIG)).get(CHANNEL)!.at(-1)!.body).toBe("almost sent");
         }
+      });
+
+      it("startup takes the reply target out of the draft with the text a kill left", async () => {
+        chatOdoo();
+        await repo.putDraftText(CONFIG, CHANNEL, "the answer");
+        await repo.putDraftReply(CONFIG, CHANNEL, { messageId: 51, clientUuid: null });
+        await outbox.enqueue({
+          noteId: CHAT_NOTE, configId: CONFIG, kind: CHAT_POST,
+          params: {
+            channelId: CHANNEL, text: "the answer", useModule: false, draftText: "the answer",
+            parent: { messageId: 51, clientUuid: null },
+          },
+        });
+        await chat.recoverIncomplete();
+        expect(await repo.draftOf(CONFIG, CHANNEL)).toMatchObject({ text: "", replyTo: null });
       });
 
       it("startup leaves a draft text typed again after its post was queued", async () => {

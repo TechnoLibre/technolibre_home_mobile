@@ -52,7 +52,7 @@ function fakeChat(ids: string[], channels: any[], unread: Record<string, number>
 function make(chat: any) {
     stubLocale();
     const c = new (ChatListComponent as any)();
-    c.env = { chatService: { ...chat }, eventBus: new EventBus() };
+    c.env = { chatService: { ...chat }, eventBus: new EventBus(), databaseService: { getOutboxOpsForConfig: vi.fn().mockResolvedValue([]) } };
     Object.defineProperty(c, "chatService", { value: chat });
     c.setup();
     return c;
@@ -183,6 +183,15 @@ describe("ChatListComponent", () => {
             "Team — Edit not sent: the message was deleted meanwhile.",
             "Team — Delete: refused by the server.",
         ]);
+        // « Reprendre » on a refused edit only: the thread of its conversation takes it
+        expect(c.state.notices.map((n: any) => n.resume)).toEqual([5, 5, null]);
+        chat.requestResume = vi.fn();
+        c.navigate = vi.fn();
+        c.onResume(c.state.notices[1]);
+        expect(chat.requestResume).toHaveBeenCalledWith("a", "op2");
+        expect(c.navigate).toHaveBeenCalledWith("/chat/a/5");
+        const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "..", "components", "chat", "chat_list_component.ts"), "utf8");
+        expect(source).toMatch(/<button t-if="n\.resume !== null" class="chat-list__resume" t-on-click="\(\) => this\.onResume\(n\)" t-esc="t\('chat\.resume'\)"\/>/);
     });
 
     it("a dropped notice says one action or several, capitalised without a name", async () => {
@@ -292,6 +301,27 @@ describe("ChatListComponent", () => {
         expect(c.state.rows[0].preview).toBe("⏳ hello");
     });
 
+    it("the list skips an emptied last message", async () => {
+        const chat = fakeChat(["a"], [chan("a", 1, { name: "Team", lastMessageId: 41 }), chan("a", 2, { name: "Pair" })]);
+        // Their delete is queued: the bodies are emptied at once, the photo of 41 stays until the server answers
+        const photo = { messageId: 41, clientUuid: null, messageType: "comment", status: "sent", body: "", date: "2020-01-01 09:00:00" };
+        chat.repo.lastMessages.mockImplementation(async (_c: string, chans: any[], skip?: Set<number>) => skip
+            ? new Map([[1, { messageId: 40, clientUuid: null, messageType: "comment", status: "sent", body: "<p>older</p>", date: "2020-01-01 08:00:00" }]])
+            : new Map<number, any>([[1, photo], [2, { messageId: 50, clientUuid: null, messageType: "comment", status: "sent", body: "<p>sent</p>", date: "2020-01-01 09:00:00" }]]));
+        chat.repo.pendingMessages.mockResolvedValue(new Map([[2, [
+            { messageId: null, clientUuid: "Q1", messageType: "comment", status: "pending", body: "", date: "2020-01-01 10:00:00" },
+        ]]]));
+        chat.repo.attachmentsOf.mockResolvedValue(new Map([["m41", [{ name: "IMG_1.jpg", mimetype: "image/jpeg", voice: false }]]]));
+        const c = make(chat);
+        c.env.databaseService.getOutboxOpsForConfig.mockResolvedValue([
+            { id: "d1", kind: "chat.delete", status: "pending", params: { channelId: 1, messageId: 41, clientUuid: null } },
+            { id: "d2", kind: "chat.delete", status: "running", params: { channelId: 2, messageId: null, clientUuid: "Q1" } },
+        ]);
+        await c.loadCache();
+        expect(c.state.rows.map((r: any) => r.preview)).toEqual(["older", "sent"]);
+        expect(chat.repo.lastMessages).toHaveBeenLastCalledWith("a", [expect.objectContaining({ channelId: 1 })], new Set([41]));
+    });
+
     it("a message with only files previews them by icon and name", async () => {
         const chat = fakeChat(["a"], [chan("a", 1, { name: "Team" }), chan("a", 2, { name: "Pair" }), chan("a", 3)]);
         chat.repo.lastMessages.mockResolvedValue(new Map([
@@ -340,6 +370,14 @@ describe("ChatListComponent", () => {
         expect(c.state.rows.map((r: any) => [r.title, r.unread])).toEqual([["Team", 2], ["Pair", 0], ["Other", 0]]);
         // The draft stands for the files of a text-less last message: none are read
         expect(chat.repo.attachmentsOf).not.toHaveBeenCalled();
+    });
+
+    it("a conversation with an edit in progress reads « Editing » in place of its last message", async () => {
+        const chat: any = fakeChat(["a"], [chan("a", 1, { name: "Team" })]);
+        chat.draftSummaries.mockResolvedValue(new Map([[1, { text: "a new one", files: 0, editing: true }]]));
+        const c = make(chat);
+        await c.loadCache();
+        expect(c.state.rows[0].preview).toBe("Editing");
     });
 
     it("the files of several conversations are read side by side, none for a message that is not a post", async () => {

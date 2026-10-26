@@ -3391,7 +3391,12 @@ describe("ChatService", () => {
       const target = { messageId: null, clientUuid: pending.clientUuid };
       await chat.react(src, GROUP, target, "\u{1F44D}", true);
       expect((await ops()).map((o) => o.kind).sort()).toEqual(["chat.post", "chat.reaction", "chat.upload"]);
+      const outbox = (chat.queue as any).outbox as OutboxService;
+      const kinds = new Map((await ops()).map((o) => [o.id, o.kind]));
+      const cancelled = vi.spyOn(outbox, "cancel");
       await chat.deleteMessage(src, GROUP, target);
+      // The post goes last: an action cut off before it never runs against a row without its post
+      expect(cancelled.mock.calls.map(([id]) => kinds.get(id)).at(-1)).toBe("chat.post");
       expect(await ops()).toEqual([]);
       expect(await chat.repo.messageByClientUuid(config, pending.clientUuid!)).toBeNull();
       expect(await chat.repo.outgoingOf(config, pending.clientUuid!)).toEqual([]);
@@ -3610,6 +3615,173 @@ describe("ChatService", () => {
       expect(await chat.notices()).toEqual([]);
     });
 
+    it("an edit's picks stored before the edit in an empty draft are kept", async () => {
+      await chat.saveDraftMentions(config, GROUP, BOB_PICK);
+      await chat.saveDraftEdit(config, GROUP, { target: sent(601), text: "hello @Bob" });
+      expect((await chat.draft(config, GROUP)).mentions).toEqual(BOB_PICK);
+    });
+
+    it("takeResume stores the refused text in the draft before its notice goes", async () => {
+      const refuse = async (deleted: boolean) => {
+        offline();
+        await chat.editMessage(src, GROUP, sent(601), "late @Bob", BOB_PICK);
+        if (deleted) server.state.bodies.delete(601);
+        else server.state.bodies.set(601, `<p>browser${EDITED}</p>`);
+        online();
+        await chat.flushAll();
+        const [notice] = await chat.notices();
+        chat.requestResume(config, notice.id);
+        return notice;
+      };
+      // A store that fails keeps the notice, its text with it
+      const first = await refuse(false);
+      vi.spyOn(chat.repo, "putDraftEdit").mockRejectedValueOnce(new Error("disk full"));
+      await expect(chat.takeResume(config, GROUP)).rejects.toThrow("disk full");
+      expect((await chat.notices()).map((n) => n.id)).toEqual([first.id]);
+      chat.requestResume(config, first.id);
+      // Changed: the draft's edit, whatever the screen does next
+      await chat.takeResume(config, GROUP);
+      expect(await chat.notices()).toEqual([]);
+      expect(await chat.draft(config, GROUP)).toMatchObject({ edit: { target: sent(601), text: "late @Bob" }, mentions: BOB_PICK });
+      await chat.saveDraftEdit(config, GROUP, null);
+      // Deleted: joined into the new message's text
+      await chat.saveDraftText(config, GROUP, "typed");
+      await refuse(true);
+      await chat.takeResume(config, GROUP);
+      expect(await chat.draft(config, GROUP)).toMatchObject({ text: "typed\nlate @Bob", edit: null, mentions: BOB_PICK });
+      expect(await chat.notices()).toEqual([]);
+    });
+
+    it("takeResume of a message deleted since its refusal joins the new message's text", async () => {
+      offline();
+      await chat.editMessage(src, GROUP, sent(601), "late", NONE);
+      server.state.bodies.set(601, `<p>browser${EDITED}</p>`);
+      online();
+      await chat.flushAll();
+      const [notice] = await chat.notices();
+      expect(notice.edit).toMatchObject({ text: "late", deleted: false });
+      // Deleted afterwards: the emptied row stays cached
+      await chat.deleteMessage(src, GROUP, sent(601));
+      expect(await bodyOf(601)).toBe(EDITED);
+      chat.requestResume(config, notice.id);
+      const asked: any[] = [];
+      await chat.takeResume(config, GROUP, async (e) => { asked.push(e); return true; });
+      expect(asked).toEqual([expect.objectContaining({ text: "late", deleted: true })]);
+      expect(await chat.draft(config, GROUP)).toMatchObject({ text: "late", edit: null });
+    });
+
+    it("takeResume asks first; a refusal keeps the notice and forgets the request", async () => {
+      offline();
+      await chat.editMessage(src, GROUP, sent(601), "late", NONE);
+      server.state.bodies.set(601, `<p>browser${EDITED}</p>`);
+      online();
+      await chat.flushAll();
+      const [notice] = await chat.notices();
+      chat.requestResume(config, notice.id);
+      const asked: any[] = [];
+      expect(await chat.takeResume(config, GROUP, async (e) => { asked.push(e); return false; })).toBeNull();
+      expect(asked).toEqual([expect.objectContaining({ text: "late", deleted: false })]);
+      expect((await chat.notices()).map((n) => n.id)).toEqual([notice.id]);
+      expect((await chat.draft(config, GROUP)).edit).toBeNull();
+      expect(await chat.takeResume(config, GROUP)).toBeNull();
+    });
+
+    it("a refused edit's notice survives a new edit of the same message", async () => {
+      offline();
+      await chat.editMessage(src, GROUP, sent(601), "late", NONE);
+      server.state.bodies.set(601, `<p>browser${EDITED}</p>`);
+      online();
+      await chat.flushAll();
+      const [refused] = await chat.notices();
+      expect(refused.edit).toMatchObject({ text: "late" });
+      await chat.editMessage(src, GROUP, sent(601), "made again", NONE);
+      expect(server.state.bodies.get(601)).toBe(`<p>made again${EDITED}</p>`);
+      // The refused text stays available, its « Reprendre » with it
+      expect((await chat.notices()).map((n) => [n.id, n.edit?.text])).toEqual([[refused.id, "late"]]);
+    });
+
+    it("a second refused edit of a message is a notice of its own", async () => {
+      offline();
+      await chat.editMessage(src, GROUP, sent(601), "late", NONE);
+      server.state.bodies.set(601, `<p>browser${EDITED}</p>`);
+      online();
+      await chat.flushAll();
+      offline();
+      await chat.editMessage(src, GROUP, sent(601), "second", NONE);
+      server.state.bodies.set(601, `<p>browser again${EDITED}</p>`);
+      online();
+      await chat.flushAll();
+      // Both refused texts stay available, the newest with its own « Reprendre »
+      const texts = (await chat.notices()).map((n) => `${n.reason} ${n.edit?.text}`).sort();
+      expect(texts).toEqual(["changed late", "changed second"]);
+      expect((await ops("chat.edit")).map((o) => `${o.status} ${o.params.text}`).sort()).toEqual(["blocked late", "blocked second"]);
+    });
+
+    it("an edit after a lost edit answer is sent, both paths", async () => {
+      for (const guarded of [false, true]) {
+        if (guarded) await withModule();
+        const [one, two] = guarded ? ["g1", "g2"] : ["one", "two"];
+        server.state.drop = 1;
+        await chat.editMessage(src, GROUP, sent(601), one, NONE);
+        await chat.editMessage(src, GROUP, sent(601), two, NONE);
+        // The first keeps its text, which may be on the server already: the second waits behind it
+        const edits = await ops("chat.edit");
+        const first = edits.find((o) => o.params.text === one)!;
+        expect(edits.find((o) => o.id !== first.id)).toMatchObject({ dependsOn: first.id, params: { text: two } });
+        await chat.flushAll({ force: true });
+        expect(server.state.bodies.get(601)).toBe(`<p>${two}${EDITED}</p>`);
+        expect(await chat.notices()).toEqual([]);
+        expect(await ops()).toEqual([]);
+        expect(await bodyOf(601)).toBe(`<p>${two}${EDITED}</p>`);
+      }
+    });
+
+    it("an edit works without Array.prototype.findLastIndex", async () => {
+      const original = Array.prototype.findLastIndex;
+      // @ts-expect-error older WebViews lack it
+      delete Array.prototype.findLastIndex;
+      try {
+        server.state.drop = 1;
+        await chat.editMessage(src, GROUP, sent(601), "one", NONE);
+        await chat.editMessage(src, GROUP, sent(601), "two", NONE);
+        const edits = await ops("chat.edit");
+        const first = edits.find((o) => o.params.text === "one")!;
+        expect(edits.find((o) => o.id !== first.id)).toMatchObject({ dependsOn: first.id, params: { text: "two" } });
+      } finally {
+        Array.prototype.findLastIndex = original;
+      }
+    });
+
+    it("an edit from the draft ends the draft's edit once queued, before the flush", async () => {
+      await chat.saveDraftText(config, GROUP, "kept new text");
+      await chat.saveDraftEdit(config, GROUP, { target: sent(601), text: "edited " });
+      let atQueue: any = null;
+      await chat.editMessage(src, GROUP, sent(601), "edited", NONE, {
+        fromDraft: true,
+        onQueued: () => { atQueue = server.edits().length; },
+      });
+      expect(atQueue).toBe(0);
+      expect(server.state.bodies.get(601)).toBe(`<p>edited${EDITED}</p>`);
+      expect(await chat.draft(config, GROUP)).toMatchObject({ text: "kept new text", edit: null });
+      // An edit of another message leaves the draft's
+      await chat.saveDraftEdit(config, GROUP, { target: sent(602), text: "bye!" });
+      await chat.editMessage(src, GROUP, sent(601), "again", NONE, { fromDraft: true });
+      expect((await chat.draft(config, GROUP)).edit).toEqual({ target: sent(602), text: "bye!" });
+    });
+
+    it("a reply sent from the draft takes its reply target and picks with its text", async () => {
+      offline();
+      await chat.saveDraftText(config, GROUP, "the answer ");
+      await chat.saveDraftReply(config, GROUP, sent(601));
+      await chat.saveDraftMentions(config, GROUP, BOB_PICK);
+      // Kept across leaving and reopening the conversation
+      expect(await chat.draft(config, GROUP)).toMatchObject({ text: "the answer ", replyTo: sent(601), mentions: BOB_PICK });
+      await chat.send(src, GROUP, "the answer", [], { draftText: "the answer ", replyTo: sent(601), mentions: BOB_PICK });
+      expect(await chat.draft(config, GROUP)).toEqual({
+        text: "", files: [], lost: [], replyTo: null, edit: null, mentions: NONE,
+      });
+    });
+
     it("an answered edit rebases the next one", async () => {
       let release!: () => void;
       server.state.hold = new Promise<void>((r) => { release = r; });
@@ -3653,6 +3825,45 @@ describe("ChatService", () => {
       await chat.deleteMessage(src, GROUP, sent(602));
       expect((await chat.notices()).map((n) => [n.kind, n.reason])).toEqual([["chat.delete", "refused"]]);
       expect(await bodyOf(602)).toBe("<p>bye</p>");
+    });
+
+    it("a refused delete shows the message without the reactions it cancelled", async () => {
+      offline();
+      await chat.react(src, GROUP, sent(602), "\u{1F44D}", true);
+      expect((await chat.reactions(config, GROUP, ["m602"])).get("m602")).toHaveLength(1);
+      await chat.deleteMessage(src, GROUP, sent(602));
+      odoo.state.onRoute = async () => ({ __error: "odoo.exceptions.AccessError" });
+      online();
+      await chat.flushAll();
+      expect((await chat.notices()).map((n) => [n.kind, n.reason])).toEqual([["chat.delete", "refused"]]);
+      expect(await bodyOf(602)).toBe("<p>bye</p>");
+      expect((await chat.reactions(config, GROUP, ["m602"])).get("m602") ?? []).toEqual([]);
+    });
+
+    it("a refused delete over an edit whose answer was lost shows the server's body", async () => {
+      server.state.drop = 1;
+      await chat.editMessage(src, GROUP, sent(601), "applied", NONE);
+      expect(server.state.bodies.get(601)).toBe(`<p>applied${EDITED}</p>`);
+      odoo.state.onRoute = async () => ({ __error: "odoo.exceptions.AccessError" });
+      await chat.deleteMessage(src, GROUP, sent(601));
+      await chat.flushAll({ force: true });
+      expect((await chat.notices()).map((n) => [n.kind, n.reason])).toEqual([["chat.delete", "refused"]]);
+      expect(await bodyOf(601)).toBe(`<p>applied${EDITED}</p>`);
+    });
+
+    it("a refused delete does not restore the base of a reaction whose op had sentAt", async () => {
+      offline();
+      await chat.react(src, GROUP, sent(602), "\u{1F44D}", true);
+      // The send may have reached the server: its answer was lost
+      const [reaction] = await ops("chat.reaction");
+      await env.db.updateOutboxOp(reaction.id, { params: { ...reaction.params, sentAt: clock.toISOString() } });
+      odoo.state.onRoute = async () => ({ __error: "odoo.exceptions.AccessError" });
+      await chat.deleteMessage(src, GROUP, sent(602));
+      online();
+      await chat.flushAll({ force: true });
+      expect((await chat.notices()).map((n) => [n.kind, n.reason])).toEqual([["chat.delete", "refused"]]);
+      // The reaction may be on the server: it stays shown as the user left it
+      expect((await chat.reactions(config, GROUP, ["m602"])).get("m602")).toHaveLength(1);
     });
 
     it("a load keeps the optimistic edit and the hidden delete", async () => {
@@ -4383,7 +4594,7 @@ describe("ChatService", () => {
         await chat.keepDraftFile(config, GROUP, a, 0);
         await chat.saveDraftText(config, GROUP, "");
         await chat.dropDraftFile(config, a);
-        expect(await chat.draft(config, GROUP)).toEqual({ text: "", files: [], lost: [] });
+        expect(await chat.draft(config, GROUP)).toEqual({ text: "", files: [], lost: [], replyTo: null, edit: null, mentions: { partners: [], channels: [] } });
         expect(server.files.bytes(a.path)).toBeUndefined();
         expect(await chat.repo.draftChannels(config)).toEqual(new Set());
       });
@@ -4416,7 +4627,7 @@ describe("ChatService", () => {
         expect(server.uploads().map((c) => c.file!.name)).toEqual(["a.jpg", "Voice-2026-10-26-123.mp3"]);
         expect(posts().map((p) => p.params.post_data.attachment_ids)).toEqual([[900, 901]]);
         expect((await chat.messages(config, GROUP)).find((m) => m.clientUuid === sent.clientUuid)).toMatchObject({ status: "sent" });
-        expect(await chat.draft(config, GROUP)).toEqual({ text: "", files: [], lost: [] });
+        expect(await chat.draft(config, GROUP)).toEqual({ text: "", files: [], lost: [], replyTo: null, edit: null, mentions: { partners: [], channels: [] } });
         expect(await chat.repo.draftFileCount(config)).toBe(0);
       });
 
@@ -4463,10 +4674,10 @@ describe("ChatService", () => {
         offline();
         await chat.send(src, GROUP, "sent from the first screen", [a], { draftText: "sent from the first screen", onQueued: end });
         await reading;
-        expect(read).toEqual({ text: "", files: [], lost: [] });
+        expect(read).toEqual({ text: "", files: [], lost: [], replyTo: null, edit: null, mentions: { partners: [], channels: [] } });
         // Another conversation is not held by it
         const other = chat.sendStarted(config, GROUP + 1);
-        expect(await chat.draft(config, GROUP)).toEqual({ text: "", files: [], lost: [] });
+        expect(await chat.draft(config, GROUP)).toEqual({ text: "", files: [], lost: [], replyTo: null, edit: null, mentions: { partners: [], channels: [] } });
         other();
         other();
         online();
@@ -4474,7 +4685,7 @@ describe("ChatService", () => {
 
       it("the drafts of an account read after the writes asked before them", async () => {
         void chat.saveDraftText(config, GROUP, "written as the screen closes");
-        expect(await chat.draftSummaries(config)).toEqual(new Map([[GROUP, { text: "written as the screen closes", files: 0 }]]));
+        expect(await chat.draftSummaries(config)).toEqual(new Map([[GROUP, { text: "written as the screen closes", files: 0, editing: false }]]));
       });
     });
   });

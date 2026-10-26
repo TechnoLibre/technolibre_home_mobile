@@ -4481,12 +4481,104 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/chat/chatService.ts",
                     "src/services/chat/chatOutbox.ts",
                     "src/services/migrations/addChatActions.ts",
+                    "src/components/chat/chat_reactions_component.ts",
+                    "src/components/chat/chat_reactions_component.scss",
                 ],
                 tests: [
                     "src/__tests__/chatStore.test.ts",
                     "src/__tests__/chatRepository.test.ts",
                     "src/__tests__/chatService.test.ts",
                     "src/__tests__/chatOutbox.test.ts",
+                    "src/__tests__/chatListComponent.test.ts",
+                    "src/__tests__/chatReactionsComponent.test.ts",
+                ],
+            },
+            {
+                id: "chat.message-actions",
+                label: { en: "Message actions", fr: "Actions sur un message" },
+                description: {
+                    en: "A long press on a message opens its menu: six emojis in one touch and « … » for the picker, reply, copy, edit and delete; reaction chips under the message toggle and tell who reacted.",
+                    fr: "Un appui long sur un message ouvre son menu : six émojis d'une touche et « … » pour le sélecteur, répondre, copier, modifier et supprimer ; les pastilles de réaction sous le message basculent et disent qui a réagi.",
+                },
+                status: "experimental",
+                dependsOn: ["chat.reactions", "chat.emoji"],
+                demo: { kind: "route", url: "/chat" },
+                howItWorks: {
+                    en: "chatLongPress.ts runs a 500 ms timer from pointerdown, stopped by a move beyond 10 px, "
+                        + "the release, a pointercancel or a scroll; it calls no preventDefault, so the list "
+                        + "scrolls. The bubble's contextmenu is prevented: a long press opens the menu, never a "
+                        + "native text selection, and « Copy » copies the whole message. "
+                        + "The click that ends a long press is swallowed. The menu offers what Odoo's message "
+                        + "actions do: react on comment messages, delete on the user's own (a failed one is "
+                        + "dropped), copy on any message with text. A quick emoji the user already put on comes "
+                        + "off; a pick in the picker opened by « … » only adds, as Odoo's. Copy writes "
+                        + "bodyText through navigator.clipboard and shows « Copied » for 1.5 s; delete asks "
+                        + "first. A chip tap toggles the user's reaction; a long press lists the partners by "
+                        + "cached name (the user by theirs, else « You ») and one « Guest » per guest. A "
+                        + "« Message actions » button on each bubble, out of sight until the keyboard focuses "
+                        + "it, opens the menu without a long press. Each layer (picker, menu, who reacted, "
+                        + "image viewer) takes a history entry (chatBackEntry.ts), so back closes it; a "
+                        + "popstate landing on an entry still carrying its mark is a layer above it going back. "
+                        + "The menu and the who-reacted sheet give the focus back on close (chatSheetFocus.ts); "
+                        + "a composer that held it keeps it, its keyboard open. A tap on a quote whose original "
+                        + "is older than the rendered rows renders more of the cached history, then scrolls to it. "
+                        + "Reply and Edit put the composer in their mode, with a banner (the quote, ✕) above it, "
+                        + "both kept in the draft: a reply posts with its parent; an edit fills the composer "
+                        + "with the message's text, keeps the new message's text apart for after, and ➤ queues "
+                        + "the edit; an emptied edit of a message without files asks to delete it. A refused "
+                        + "edit's « Reprendre » (list or thread) brings its text back in edit mode, or into "
+                        + "the new message when the message was deleted; its text is stored in the draft before "
+                        + "its notice goes. Leaving an edit typed into for a reply or another edit asks first "
+                        + "(Abandon or Keep; a kept edit takes the reply under it); ✕ asks nothing.",
+                    fr: "chatLongPress.ts lance une minuterie de 500 ms au pointerdown, arrêtée par un "
+                        + "déplacement de plus de 10 px, le relâchement, un pointercancel ou un défilement ; il "
+                        + "n'appelle aucun preventDefault, donc la liste défile. Le contextmenu de la bulle est "
+                        + "empêché : un appui long ouvre le menu, jamais une sélection de texte native, et "
+                        + "« Copier » copie le message entier. Le clic qui termine un appui long "
+                        + "est avalé. Le menu offre ce qu'offrent les actions de message d'Odoo : réagir sur les "
+                        + "messages comment, supprimer les siens (un échoué est abandonné), copier tout message "
+                        + "qui a du texte. Un émoji rapide déjà mis par l'utilisateur s'enlève ; un choix dans "
+                        + "le sélecteur ouvert par « … » ne fait qu'ajouter, comme celui d'Odoo. Copier écrit "
+                        + "bodyText par navigator.clipboard et affiche « Copié » 1,5 s ; supprimer demande "
+                        + "d'abord. Une touche sur une pastille bascule la réaction de l'utilisateur ; un appui "
+                        + "long liste les partenaires par leur nom en cache (l'utilisateur par le sien, sinon "
+                        + "« Vous ») et un « Invité » par invité. Un bouton « Actions du message » sur chaque "
+                        + "bulle, hors de vue tant que le clavier ne le sélectionne pas, ouvre le menu sans appui "
+                        + "long. Chaque couche (sélecteur, menu, qui a réagi, visionneuse d'images) prend une "
+                        + "entrée d'historique (chatBackEntry.ts), donc retour la ferme ; un popstate qui arrive "
+                        + "sur une entrée portant encore sa marque est une couche au-dessus qui se referme. "
+                        + "Le menu et la feuille « qui a réagi » rendent le focus à la fermeture "
+                        + "(chatSheetFocus.ts) ; un composeur qui l'avait le garde, clavier ouvert. Toucher une "
+                        + "citation dont l'original est plus ancien que les bulles affichées affiche plus de "
+                        + "l'historique en cache, puis y défile. "
+                        + "Répondre et Modifier mettent le composeur dans leur mode, avec un bandeau (la "
+                        + "citation, ✕) au-dessus, tous deux gardés dans le brouillon : une réponse part avec "
+                        + "son parent ; une modification remplit le composeur du texte du message, met de côté "
+                        + "le texte du nouveau message pour après, et ➤ met la modification en file ; une "
+                        + "modification vidée d'un message sans fichier demande de le supprimer. « Reprendre » "
+                        + "sur une modification refusée (liste ou conversation) ramène son texte en "
+                        + "modification, ou dans le nouveau message quand le message a été supprimé ; son texte "
+                        + "est enregistré dans le brouillon avant que son avis parte. Quitter une modification "
+                        + "déjà retouchée pour une réponse ou une autre modification demande d'abord (Abandonner "
+                        + "ou Garder ; une modification gardée prend la réponse sous elle) ; ✕ ne demande rien.",
+                },
+                files: [
+                    "src/components/chat/chatLongPress.ts",
+                    "src/components/chat/chatBackEntry.ts",
+                    "src/components/chat/chatSheetFocus.ts",
+                    "src/components/chat/chat_message_menu_component.ts",
+                    "src/components/chat/chat_message_menu_component.scss",
+                    "src/components/chat/chat_composer_banner_component.ts",
+                    "src/components/chat/chat_composer_banner_component.scss",
+                    "src/components/chat/chat_thread_component.ts",
+                    "src/components/chat/chat_list_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/chatLongPress.test.ts",
+                    "src/__tests__/chatBackEntry.test.ts",
+                    "src/__tests__/chatMessageMenu.test.ts",
+                    "src/__tests__/chatComposerBanner.test.ts",
+                    "src/__tests__/chatThreadComponent.test.ts",
                     "src/__tests__/chatListComponent.test.ts",
                 ],
             },
@@ -4505,28 +4597,40 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "in source order. The app imports it on first use, as its own chunk. Uses are counted "
                         + "in localStorage (chat.emoji.frequent, all accounts together); the bar starts from "
                         + "👍 ❤️ 😂 😮 😢 🙏 and an emoji used three times or more takes the slot, from the end, "
-                        + "of one used less.",
+                        + "of one used less. The picker (chat_emoji_picker_component.ts) lists the most used, read "
+                        + "once per open as Odoo's recentSnapshot so a pick never moves the grid, then "
+                        + "the categories, with tabs and a search; its sections are drawn one per turn and skipped "
+                        + "by the browser out of view (content-visibility). The composer's 😊 button inserts a pick "
+                        + "at the caret and keeps it in the draft.",
                     fr: "scripts/convert-odoo-emoji.mjs, lancé une fois à la main, évalue les gabarits de "
                         + "emoji_data.js d'Odoo 18 avec _t donnant l'anglais, puis le texte de fr.po, et écrit "
                         + "emojiData.json dans l'ordre de la source. L'application l'importe au premier usage, "
                         + "dans son propre morceau. Les usages sont comptés dans localStorage "
                         + "(chat.emoji.frequent, tous comptes confondus) ; la barre part de 👍 ❤️ 😂 😮 😢 🙏 et "
-                        + "un émoji utilisé trois fois ou plus prend la place, depuis la fin, d'un moins utilisé.",
+                        + "un émoji utilisé trois fois ou plus prend la place, depuis la fin, d'un moins utilisé. Le sélecteur "
+                        + "(chat_emoji_picker_component.ts) liste les plus utilisés, lus une fois par ouverture "
+                        + "comme le recentSnapshot d'Odoo pour qu'un choix ne déplace jamais la grille, puis les "
+                        + "catégories, avec onglets "
+                        + "et recherche ; ses sections sont dessinées une par tour et ignorées par le navigateur "
+                        + "hors écran (content-visibility). Le bouton 😊 du composeur insère le choix au curseur "
+                        + "et le garde dans le brouillon.",
                 },
                 files: [
                     "scripts/convert-odoo-emoji.mjs",
                     "src/data/emojiData.json",
                     "src/services/chat/chatEmoji.ts",
                     "src/assets/licenses/unicode-cldr.LICENSE.txt",
+                    "src/components/chat/chat_emoji_picker_component.ts",
+                    "src/components/chat/chat_emoji_picker_component.scss",
                 ],
-                tests: ["src/__tests__/chatEmoji.test.ts"],
+                tests: ["src/__tests__/chatEmoji.test.ts", "src/__tests__/chatEmojiPicker.test.ts", "src/__tests__/chatEmojiPickerMount.test.ts"],
             },
             {
                 id: "chat.compose",
                 label: { en: "Chat message HTML", fr: "HTML des messages du clavardage" },
                 description: {
-                    en: "The message HTML of Odoo 18's browser composer, byte for byte: line breaks, links, emoticons, mentions and channel links; mention chips and the edited mark shown.",
-                    fr: "Le HTML des messages du compositeur d'Odoo 18 dans le navigateur, octet pour octet : sauts de ligne, liens, émoticônes, mentions et liens de canaux ; pastilles de mention et marque de modification affichées.",
+                    en: "The message HTML of Odoo 18's browser composer, byte for byte: line breaks, links, emoticons, mentions and channel links; @ and # suggestions in the composer; mention chips and the edited mark shown.",
+                    fr: "Le HTML des messages du composeur d'Odoo 18 dans le navigateur, octet pour octet : sauts de ligne, liens, émoticônes, mentions et liens de canaux ; suggestions @ et # dans le composeur ; pastilles de mention et marque de modification affichées.",
                 },
                 status: "experimental",
                 demo: NONE_PLUMBING,
@@ -4536,23 +4640,40 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "then Odoo's URL regex with the WHATWG href. composer-golden.json, produced by Odoo's "
                         + "own function in headless Chromium (long_test/mobile_sync_composer.py of ERPLibre), "
                         + "pins every case. chatBody.ts renders mentions as chips by their data-oe-* and reads "
-                        + "a body back as text with <br> as line ends, as the browser does to edit it.",
+                        + "a body back as text with <br> as line ends, as the browser does to edit it. "
+                        + "chatMentions.ts reads the @ or # word the caret ends and lists the cached members "
+                        + "(and the people cache in a public channel) at once, then merges the server's "
+                        + "get_mention_suggestions 250 ms after the last keystroke; a chat, a group or a "
+                        + "channel with an access group offers members only, as the browser does. A pick "
+                        + "is tracked by place (adjustPicks) and goes with the post while its text is whole.",
                     fr: "chatCompose.ts porte prettifyMessageContent du format.js d'Odoo sur des chaînes : "
                         + "échappement et compactage, mentions (la plus longue d'abord, première place "
                         + "seulement), @everyone, conversions d'émojis, puis l'expression d'URL d'Odoo avec "
                         + "le href WHATWG. composer-golden.json, produit par la fonction même d'Odoo dans un "
                         + "Chromium sans écran (long_test/mobile_sync_composer.py d'ERPLibre), fixe chaque "
                         + "cas. chatBody.ts affiche les mentions en pastilles par leurs data-oe-* et relit un "
-                        + "corps en texte, <br> en fins de ligne, comme le navigateur pour le modifier.",
+                        + "corps en texte, <br> en fins de ligne, comme le navigateur pour le modifier. "
+                        + "chatMentions.ts lit le mot @ ou # que finit le curseur et liste aussitôt les "
+                        + "membres en cache (et le cache des personnes dans un canal public), puis fusionne "
+                        + "les get_mention_suggestions du serveur 250 ms après la dernière frappe ; une "
+                        + "conversation, un groupe ou un canal à groupe d'accès n'offre que ses membres, comme "
+                        + "le navigateur. Un choix est suivi par sa place (adjustPicks) et part avec le "
+                        + "message tant que son texte est entier.",
                 },
                 files: [
                     "src/services/chat/chatCompose.ts",
                     "src/services/chat/chatBody.ts",
+                    "src/services/chat/chatMentions.ts",
+                    "src/components/chat/chat_suggestions_component.ts",
+                    "src/components/chat/chat_suggestions_component.scss",
                     "src/__tests__/fixtures/composer-cases.json",
                     "src/__tests__/fixtures/composer-golden.json",
                     "src/__tests__/fixtures/PROVENANCE.md",
                 ],
-                tests: ["src/__tests__/chatCompose.test.ts", "src/__tests__/chatBody.test.ts", "src/__tests__/chatBodyNode.test.ts"],
+                tests: [
+                    "src/__tests__/chatCompose.test.ts", "src/__tests__/chatBody.test.ts", "src/__tests__/chatBodyNode.test.ts",
+                    "src/__tests__/chatMentions.test.ts", "src/__tests__/chatSuggestions.test.ts",
+                ],
             },
             {
                 id: "chat.people",
@@ -4838,7 +4959,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "refused (too big, missing) leaves with a notice and the post goes without it. "
                         + "Once posted, the sender's file becomes the conversation's cached copy. "
                         + "An edit or a delete of one's own message shows at once; an edit of a message "
-                        + "not sent yet rewrites its post, a delete of it cancels the post and its files. "
+                        + "not sent yet rewrites its post, a delete of it cancels the post and its files, "
+                        + "what waited for them then waiting for what the post waited for. "
                         + "An edit is made against the body read when it was queued: the module 1.3 "
                         + "writes only over that body's fingerprint, without it the body is read again "
                         + "just before; a newer body refuses the edit and its notice keeps the text "
@@ -4863,7 +4985,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "le message part sans lui. Une fois envoyé, le fichier de l'expéditeur devient la "
                         + "copie en cache de la conversation. Une modification ou une suppression de "
                         + "son propre message s'affiche tout de suite ; modifier un message pas encore "
-                        + "envoyé réécrit son envoi, le supprimer annule l'envoi et ses fichiers. Une "
+                        + "envoyé réécrit son envoi, le supprimer annule l'envoi et ses fichiers, ce qui "
+                        + "les attendait attendant alors ce qu'attendait l'envoi. Une "
                         + "modification vaut contre le corps lu à sa mise en file : le module 1.3 n'écrit "
                         + "que sur l'empreinte de ce corps, sans lui le corps est relu juste avant ; un "
                         + "corps plus récent refuse la modification et son avis garde le texte pour "
@@ -4950,11 +5073,14 @@ export const FEATURE_TREE: FeatureNode[] = [
                 howItWorks: {
                     en: "The list renders from the cache with the sources decided offline, then each server is "
                         + "read in the background and the list is rebuilt when the chat cache changes. With one "
-                        + "server no choice is shown, with two to four chips, with five or more a dropdown.",
+                        + "server no choice is shown, with two to four chips, with five or more a dropdown. A "
+                        + "row previews the newest message with text or a file, as Odoo's: an emptied one, or one "
+                        + "whose delete is queued, is skipped.",
                     fr: "La liste s'affiche depuis le cache, les sources étant décidées hors ligne, puis chaque "
                         + "serveur est lu en arrière-plan et la liste est refaite quand le cache change. Avec un "
                         + "serveur aucun choix n'est montré, avec deux à quatre des pastilles, avec cinq ou plus "
-                        + "une liste déroulante.",
+                        + "une liste déroulante. Une ligne montre le plus récent message avec du texte ou un "
+                        + "fichier, comme Odoo : un message vidé, ou dont la suppression est en file, est sauté.",
                 },
                 demo: { kind: "route", url: "/chat" },
                 files: [
@@ -4967,8 +5093,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "chat.thread",
                 label: { en: "Conversation screen", fr: "Écran de conversation" },
                 description: {
-                    en: "Bubbles with read marks, pending and failed posts with retry, typing line, history paging and composer.",
-                    fr: "Bulles avec accusés de lecture, envois en attente ou échoués avec réessai, ligne « écrit… », historique paginé et zone de saisie.",
+                    en: "Bubbles with read marks, « (edited) », reply quotes and mention links, pending and failed posts with retry, typing line, history paging and composer.",
+                    fr: "Bulles avec accusés de lecture, « (modifié) », citations de réponse et liens de mention, envois en attente ou échoués avec réessai, ligne « écrit… », historique paginé et zone de saisie.",
                 },
                 status: "experimental",
                 howItWorks: {
@@ -4976,12 +5102,24 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "changes. Bodies go through the whitelisting renderer; scrolling to the top renders more "
                         + "from the cache, then pages the history in from the server. Reaching the bottom, or a new "
                         + "message with the bottom in view, marks the conversation read; every send is queued in "
-                        + "the outbox first.",
+                        + "the outbox first. As the browser, a message emptied with no file left, or whose delete "
+                        + "is queued, is hidden, and an edited one ends with « (edited) ». A reply quotes its "
+                        + "parent (author, start of the text, or the files, or « Original message was deleted »), "
+                        + "read from the cache even below the loaded history, which never shows it as a row; a tap "
+                        + "scrolls to the original when it is rendered. A tap on a mention opens the direct "
+                        + "message, on a channel link the conversation, after a join confirmation for a channel "
+                        + "the user is not a member of.",
                     fr: "L'écran affiche les 100 messages les plus récents du cache et se rafraîchit quand sa "
                         + "conversation change. Les corps passent par le rendu à liste blanche; remonter en haut "
                         + "en affiche davantage depuis le cache, puis charge l'historique du serveur. Atteindre le "
                         + "bas, ou un nouveau message avec le bas visible, marque la conversation lue; chaque envoi "
-                        + "passe d'abord par la file.",
+                        + "passe d'abord par la file. Comme le navigateur, un message vidé sans fichier restant, ou "
+                        + "dont la suppression est en file, est masqué, et un message modifié finit par "
+                        + "« (modifié) ». Une réponse cite son parent (auteur, début du texte, ou les fichiers, ou "
+                        + "« Message d'origine supprimé »), lu du cache même sous l'historique chargé, qui ne le "
+                        + "montre jamais en ligne; toucher la citation fait défiler jusqu'à l'original s'il est "
+                        + "affiché. Toucher une mention ouvre le message direct, un lien de canal la conversation, "
+                        + "après confirmation pour rejoindre un canal dont l'utilisateur n'est pas membre.",
                 },
                 demo: {
                     kind: "none",
@@ -5017,7 +5155,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "kill before its message was stored, leaves the text and gives the files back to the draft. "
                         + "The purge, the clear and the startup sweeps never touch a draft file; the space "
                         + "counts it. The list shows « Draft: » in place of the last message, a temporary id hands its "
-                        + "draft to the server's id, and a dropped conversation or account releases its draft files.",
+                        + "draft to the server's id, and a dropped conversation or account releases its draft files. "
+                        + "The draft also keeps the message the text answers, an edit in progress with its text, "
+                        + "and the mention picks (migration 2026102608); a post takes its reply target out with "
+                        + "its text, a queued edit ends the draft's edit; the list reads « Editing… » for an edit "
+                        + "in progress.",
                     fr: "Le texte s'enregistre 500 ms après la dernière frappe, et aussitôt quand l'écran se ferme ou "
                         + "que l'application passe en arrière-plan (table chat_drafts, une ligne par conversation). "
                         + "Chaque fichier préparé devient une ligne chat_attachments à l'état « draft », avec son "
@@ -5033,7 +5175,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "le vidage et les nettoyages au démarrage ne touchent jamais un fichier de brouillon ; "
                         + "l'espace le compte. La liste montre « Brouillon : » à la place du dernier message, un "
                         + "identifiant temporaire passe son brouillon à l'identifiant du serveur, et une conversation "
-                        + "ou un compte retiré libère les fichiers de son brouillon.",
+                        + "ou un compte retiré libère les fichiers de son brouillon. Le brouillon garde aussi le "
+                        + "message auquel le texte répond, une modification en cours avec son texte, et les "
+                        + "mentions choisies (migration 2026102608) ; un envoi retire sa cible de réponse avec son "
+                        + "texte, une modification mise en file termine celle du brouillon ; la liste affiche "
+                        + "« Modification en cours » pour une modification en cours.",
                 },
                 demo: { kind: "route", url: "/chat" },
                 files: [
@@ -5044,6 +5190,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/chat/chatBody.ts",
                     "src/services/migrations/addChatDrafts.ts",
                     "src/services/migrations/addChatDraftOrigin.ts",
+                    "src/services/migrations/addChatDraftModes.ts",
                     "src/components/chat/chat_composer_attach_component.ts",
                     "src/components/chat/chat_thread_component.ts",
                     "src/components/chat/chat_list_component.ts",
