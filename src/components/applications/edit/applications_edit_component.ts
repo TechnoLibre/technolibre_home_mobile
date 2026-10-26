@@ -323,8 +323,10 @@ export class ApplicationsEditComponent extends EnhancedComponent {
         this.state.chatError = "";
         try {
             const next = await upgradeModule(this.syncService.rpc, this.syncService.capabilities, target.creds);
-            await this.chatService.repo.setSourceState({ configId: target.configId, moduleState: next });
-            this.state.chatModule = next;
+            await this.chatService.repo.setSourceState({
+                configId: target.configId, moduleState: next.state, moduleLevel: next.level,
+            });
+            this.state.chatModule = next.state;
             await this.refreshChatCanUpgrade(target.creds);
         } catch {
             this.state.chatError = t("chat.module_upgrade_error");
@@ -341,8 +343,10 @@ export class ApplicationsEditComponent extends EnhancedComponent {
         this.state.chatError = "";
         try {
             const next = await installModule(this.syncService.rpc, this.syncService.capabilities, target.creds);
-            await this.chatService.repo.setSourceState({ configId: target.configId, moduleState: next });
-            this.state.chatModule = next;
+            await this.chatService.repo.setSourceState({
+                configId: target.configId, moduleState: next.state, moduleLevel: next.level,
+            });
+            this.state.chatModule = next.state;
         } catch {
             this.state.chatError = t("chat.module_install_error");
         } finally {

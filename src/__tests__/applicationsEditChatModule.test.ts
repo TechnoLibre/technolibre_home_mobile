@@ -83,7 +83,7 @@ describe("ApplicationsEditComponent chat module line", () => {
 
     it("install updates the line to installed and persists it", async () => {
         moduleState.mockResolvedValue("available");
-        installModule.mockResolvedValue("installed");
+        installModule.mockResolvedValue({ state: "installed", level: "1.2" });
         const { c, setSourceState } = make("18.0");
         await c.loadAppData();
         await c.installChatModule();
@@ -91,7 +91,7 @@ describe("ApplicationsEditComponent chat module line", () => {
         expect(c.state.chatInstalling).toBe(false);
         expect(c.state.chatError).toBe("");
         expect(setSourceState).toHaveBeenCalledWith({
-            configId: "https://odoo.example.test|alice|db1", moduleState: "installed",
+            configId: "https://odoo.example.test|alice|db1", moduleState: "installed", moduleLevel: "1.2",
         });
     });
 
@@ -125,7 +125,7 @@ describe("ApplicationsEditComponent chat module line", () => {
 
     it("upgrade updates the line to installed and persists it", async () => {
         moduleState.mockResolvedValue("outdated");
-        upgradeModule.mockResolvedValue("installed");
+        upgradeModule.mockResolvedValue({ state: "installed", level: "1.2" });
         const { c, setSourceState } = make("18.0");
         await c.loadAppData();
         await c.upgradeChatModule();
@@ -133,7 +133,7 @@ describe("ApplicationsEditComponent chat module line", () => {
         expect(c.state.chatCanUpgrade).toBe(false);
         expect(c.state.chatInstalling).toBe(false);
         expect(setSourceState).toHaveBeenCalledWith({
-            configId: "https://odoo.example.test|alice|db1", moduleState: "installed",
+            configId: "https://odoo.example.test|alice|db1", moduleState: "installed", moduleLevel: "1.2",
         });
     });
 

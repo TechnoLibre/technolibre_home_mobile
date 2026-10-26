@@ -337,7 +337,7 @@ describe("ChatService", () => {
     expect((await chat.repo.sourceState(src.configId)).globalMuteUntil).toBe("9999-12-31 23:59:59");
     // the bus unmutes after the load started: the session value read is older
     await chat.repo.applyDelta(src.configId, { channels: [], deletedChannelIds: [], members: [], deletedMemberIds: [],
-      messages: [], partners: [], inboxCounter: null, selfPartnerId: null, globalMuteUntil: null }, { fromBus: true });
+      messages: [], attachments: [], deletedAttachmentIds: [], partners: [], inboxCounter: null, selfPartnerId: null, globalMuteUntil: null }, { fromBus: true });
     const after = await chat.repo.sourceState(src.configId);
     expect(after.globalMuteUntil).toBeNull();
     expect(after.globalMuteAt).not.toBeNull();
@@ -498,7 +498,7 @@ describe("ChatService", () => {
     const odoo = fakeOdoo();
     const src = await source();
     await chat.load(src);
-    await chat.repo.setSourceState({ configId: config, moduleState: "installed" });
+    await chat.repo.setSourceState({ configId: config, moduleState: "installed", moduleLevel: "1.2" });
     const sent = await chat.send(src, GROUP, "hello");
     expect(sent.status).toBe("pending");
     expect(odoo.on("/mail/message/post")[0].params.post_data.erplibre_client_uuid).toBe(sent.clientUuid);
@@ -510,8 +510,8 @@ describe("ChatService", () => {
     const src = await source();
     await chat.load(src);
     const uuids: Array<string | undefined> = [];
-    for (const st of ["outdated", "absent", "unknown"] as const) {
-      await chat.repo.setSourceState({ configId: config, moduleState: st });
+    for (const [st, level] of [["outdated", "1.0"], ["absent", null], ["unknown", null]] as const) {
+      await chat.repo.setSourceState({ configId: config, moduleState: st, moduleLevel: level });
       await chat.send(src, GROUP, st);
       uuids.push(odoo.on("/mail/message/post").at(-1)!.params.post_data.erplibre_client_uuid);
     }
@@ -520,20 +520,54 @@ describe("ChatService", () => {
     expect(uuids[2]).toBeUndefined();
   });
 
-  it("features need module 1.1 installed, member removal also a system user", async () => {
+  it("features follow the module level, member removal also a system user", async () => {
     fakeOdoo();
     await chat.load(await source());
-    const matrix: Array<[any, boolean, boolean, boolean]> = [
-      ["installed", true, true, true],
-      ["installed", false, false, true],
-      ["outdated", true, false, false],
-      ["available", true, false, false],
-      ["unknown", false, false, false],
+    const matrix: Array<[any, any, boolean, boolean, boolean, boolean]> = [
+      ["installed", "1.2", true, true, true, true],
+      ["installed", "1.2", false, false, true, true],
+      ["outdated", "1.1", true, true, true, false],
+      ["outdated", "1.1", false, false, true, false],
+      ["outdated", "1.0", true, false, false, false],
+      ["available", null, true, false, false, false],
+      ["unknown", null, false, false, false, false],
     ];
-    for (const [moduleState, isSystem, remove, create] of matrix) {
-      await chat.repo.setSourceState({ configId: config, moduleState, isSystem });
-      expect(await chat.features(config)).toEqual({ canRemoveMembers: remove, idempotentCreate: create });
+    for (const [moduleState, moduleLevel, isSystem, remove, create, upload] of matrix) {
+      await chat.repo.setSourceState({ configId: config, moduleState, moduleLevel, isSystem });
+      expect(await chat.features(config)).toEqual({
+        canRemoveMembers: remove, idempotentCreate: create, idempotentUpload: upload,
+      });
     }
+  });
+
+  it("a row stored before the level existed falls back on its module state, offline", async () => {
+    fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    await chat.repo.setSourceState({ configId: config, moduleState: "installed", moduleLevel: null, isSystem: true });
+    expect(await chat.features(config)).toEqual({
+      canRemoveMembers: true, idempotentCreate: true, idempotentUpload: false,
+    });
+    await chat.repo.setSourceState({ configId: config, moduleState: "outdated", moduleLevel: null });
+    expect(await chat.features(config)).toEqual({
+      canRemoveMembers: false, idempotentCreate: false, idempotentUpload: false,
+    });
+    for (const st of ["installed", "outdated"] as const) {
+      const odoo = fakeOdoo();
+      await chat.repo.setSourceState({ configId: config, moduleState: st, moduleLevel: null });
+      await chat.send(src, GROUP, st);
+      expect(odoo.on("/mail/message/post").at(-1)!.params.post_data.erplibre_client_uuid).toEqual(expect.any(String));
+    }
+  });
+
+  it("features give nothing when the module is ignored", async () => {
+    fakeOdoo();
+    await chat.load(await source());
+    await chat.repo.setSourceState({ configId: config, moduleState: "installed", moduleLevel: "1.2", isSystem: true });
+    const ignoring = new ChatService(env.db, (chat as any).rpc, new OutboxService(env.db), (chat as any).capabilities, undefined, { moduleMode: "ignore" });
+    expect(await ignoring.features(config)).toEqual({
+      canRemoveMembers: false, idempotentCreate: false, idempotentUpload: false,
+    });
   });
 
   it("own post echoed by bus before response stays one message", async () => {
@@ -623,6 +657,31 @@ describe("ChatService", () => {
     await chat.typing(src, GROUP, false);
     await chat.typing(src, GROUP, false);
     expect(typed()).toEqual([true, true, false, true, false]);
+  });
+
+  it("ir.attachment/delete removes the row and releases its paths; mail.record/insert with fewer ids drops the other", async () => {
+    fakeOdoo();
+    await chat.load(await source());
+    const released: string[][] = [];
+    chat.repo.onFilesReleased = (paths) => { released.push(paths); };
+    const att = (id: number) => ({ id, name: `f${id}.png`, mimetype: "image/png", size: 5, checksum: `c${id}`, thread: { id: GROUP, model: "discuss.channel" }, voice: false });
+    await chat.applyBus(config, [bus(1001, "mail.record/insert", {
+      "mail.message": [{ id: 700, thread: { id: GROUP, model: "discuss.channel" }, body: "x", attachment_ids: [1, 2] }],
+      "ir.attachment": [att(1), att(2)],
+    })]);
+    await chat.repo.setOriginal(config, 1, "chat/d/files/1/f1.png", 5);
+    await chat.repo.setPreview(config, 2, "chat/d/thumbs/2", 5);
+    expect((await chat.repo.attachmentsOf(config, GROUP, [700], [])).get("m700")).toHaveLength(2);
+    await chat.applyBus(config, [bus(1002, "mail.record/insert", {
+      "mail.message": [{ id: 700, thread: { id: GROUP, model: "discuss.channel" }, attachment_ids: [1] }],
+    })]);
+    expect(released).toEqual([["chat/d/thumbs/2"]]);
+    const changes: any[] = [];
+    chat.onChange = (c, ch) => changes.push([c, ch]);
+    await chat.applyBus(config, [bus(1003, "ir.attachment/delete", { id: 1 })]);
+    expect(changes).toEqual([[config, GROUP]]);
+    expect(released).toEqual([["chat/d/thumbs/2"], ["chat/d/files/1/f1.png"]]);
+    expect((await chat.repo.attachmentsOf(config, GROUP, [700], [])).size).toBe(0);
   });
 
   it("bus message of another user raises unread and calls onChange", async () => {
@@ -826,7 +885,7 @@ describe("ChatService", () => {
       await chat.repo.setSourceState({ configId: id, selfPartnerId: SELF });
       await chat.repo.applyDelta(id, {
         channels: [{ channelId: GROUP, channelType: "group", name: "Team", isMember: true }],
-        deletedChannelIds: [], members: [], deletedMemberIds: [], messages: [], partners: [], inboxCounter: null, selfPartnerId: null,
+        deletedChannelIds: [], members: [], deletedMemberIds: [], messages: [], attachments: [], deletedAttachmentIds: [], partners: [], inboxCounter: null, selfPartnerId: null,
       });
       await chat.queue.queuePost(id, GROUP, "not sent", false);
       await chat.queue.queueRead(id, GROUP, 5, false);
@@ -1445,7 +1504,7 @@ describe("ChatService", () => {
     const server = createServer(odoo, { module: true, now: () => clock });
     const src = await source();
     await chat.load(src);
-    await chat.repo.setSourceState({ configId: config, moduleState: "installed" });
+    await chat.repo.setSourceState({ configId: config, moduleState: "installed", moduleLevel: "1.2" });
     server.state.dropNext = 1;
     const { channelId: tempId } = await chat.createGroup(src, [BOB], "Team B");
     expect(tempId).toBeLessThan(0);
@@ -1803,7 +1862,7 @@ describe("ChatService", () => {
     const odoo = fakeOdoo();
     const src = await source();
     await chat.load(src);
-    await chat.repo.setSourceState({ configId: config, moduleState: "installed", isSystem: true });
+    await chat.repo.setSourceState({ configId: config, moduleState: "installed", moduleLevel: "1.2", isSystem: true });
     await chat.invite(src, GROUP, [7, 8]);
     await chat.rename(src, GROUP, "  Crew ");
     await chat.rename(src, CHAT, "Pal");
@@ -2073,7 +2132,7 @@ describe("ChatService", () => {
     expect(await env.db.getOutboxOpsForConfig(config)).toHaveLength(0);
     expect(odoo.kw("erplibre_remove_member")).toHaveLength(0);
     // An admin with module 1.1 sends it; the server's refusal stays as a notice
-    await chat.repo.setSourceState({ configId: config, isSystem: true, moduleState: "installed" });
+    await chat.repo.setSourceState({ configId: config, isSystem: true, moduleState: "installed", moduleLevel: "1.2" });
     odoo.state.onKw = async ({ method }) =>
       (method === "erplibre_remove_member" ? { __error: "odoo.exceptions.UserError" } : undefined);
     await chat.removeMember(src, GROUP, 7);
@@ -2327,7 +2386,7 @@ describe("ChatService", () => {
     const odoo = fakeOdoo();
     const src = await source();
     await chat.load(src);
-    await chat.repo.setSourceState({ configId: config, isSystem: true, moduleState: "installed" });
+    await chat.repo.setSourceState({ configId: config, isSystem: true, moduleState: "installed", moduleLevel: "1.2" });
     odoo.state.onKw = async ({ method }) =>
       (method === "erplibre_remove_member" ? { __error: "builtins.AttributeError" } : undefined);
     await chat.removeMember(src, GROUP, BOB);
