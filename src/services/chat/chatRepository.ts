@@ -3,6 +3,7 @@ import type { DatabaseService } from "../databaseService";
 import type {
   ChatAttachment,
   ChatChannel,
+  ChatMailboxItem,
   ChatMember,
   ChatMessage,
   ChatPartner,
@@ -14,7 +15,8 @@ import type {
 import { messageKeyOf, sameTarget } from "../../models/chat";
 import { EMPTY_MENTIONS, type Mentions } from "./chatCompose";
 import type { StoreDelta } from "./chatStore";
-import { isEmptyBody, isEmptyMessage } from "./chatBody";
+import { foldText, isEmptyBody, isEmptyMessage, searchTextOf } from "./chatBody";
+import { likePattern, matchesTerm, termWords } from "./chatSearch";
 
 type Row = Record<string, any>;
 
@@ -23,6 +25,9 @@ const flag = (v: boolean): number => (v ? 1 : 0);
 
 /** The key of a row: `configId#<local key>`, so accounts never share a row. */
 const key = (configId: string, local: string | number): string => `${configId}#${local}`;
+
+/** The model of Discuss conversations: a channel message's thread in the mailbox. */
+const CHANNEL_MODEL = "discuss.channel";
 
 /** The key of a server attachment's row, as clearFiles takes it. */
 export const attachmentKey = (configId: string, attachmentId: number): string => key(configId, `a${attachmentId}`);
@@ -195,6 +200,8 @@ function messageFromRow(r: Row): ChatMessage {
     parentId: r.parent_id ?? null,
     parentClientUuid: r.parent_client_uuid ?? null,
     recipientIds: idList(r.recipient_ids),
+    pinnedAt: r.pinned_at ?? null,
+    starred: bool(r.starred),
   };
 }
 
@@ -297,8 +304,30 @@ function sourceFromRow(r: Row): ChatSourceState {
     isInternalUser: bool(r.is_internal_user),
     fileDir: r.file_dir ?? null,
     moduleLevel: r.module_level ?? null,
+    starredCounter: r.starred_counter ?? 0,
+    notificationType: r.notification_type === "email" || r.notification_type === "inbox" ? r.notification_type : null,
   };
 }
+
+function mailboxFromRow(r: Row): ChatMailboxItem {
+  return {
+    configId: r.config_id,
+    messageId: r.message_id,
+    threadModel: r.thread_model,
+    threadId: r.thread_id,
+    recordName: r.record_name ?? "",
+    authorPartnerId: r.author_partner_id ?? null,
+    body: r.body ?? "",
+    date: r.date ?? null,
+    messageType: r.message_type ?? "",
+    needaction: bool(r.needaction),
+    starred: bool(r.starred),
+    history: bool(r.history),
+  };
+}
+
+/** The shortest word the trigram index of chat_search_fts can look up. */
+const TRIGRAM = 3;
 
 /** A message with a server id sorts by it; a pending one (no id) sorts last, by date. */
 function byThread(a: ChatMessage, b: ChatMessage): number {
@@ -312,8 +341,9 @@ function byThread(a: ChatMessage, b: ChatMessage): number {
  * SQLite cache of the chat: channels, messages, members, partners and the
  * per-source sync state. A store delta carries partial records, so every
  * upsert reads the stored row, overlays the keys the partial carries and
- * writes the whole row back. Queries are equality-only; ordering and paging
- * happen here.
+ * writes the whole row back. Most queries are equality lookups, ordered
+ * and paged here; the aggregates, adoptOutgoing and the searches
+ * (searchMessages, searchMailbox) run in SQLite.
  */
 export class ChatRepository {
   /**
@@ -398,6 +428,10 @@ export class ChatRepository {
     };
   }
 
+  /**
+   * The row of a message. Every message write goes through here, so
+   * search_text always holds the folded text of the body it is written with.
+   */
   private messageRow(m: ChatMessage): Row {
     return {
       id: key(m.configId, messageKeyOf(m)),
@@ -415,6 +449,33 @@ export class ChatRepository {
       parent_id: m.parentId ?? null,
       parent_client_uuid: m.parentClientUuid ?? null,
       recipient_ids: JSON.stringify(m.recipientIds ?? []),
+      search_text: searchTextOf(m.body),
+      pinned_at: m.pinnedAt ?? null,
+      starred: flag(!!m.starred),
+    };
+  }
+
+  /**
+   * The row of a mailbox item. Every write of chat_mailbox goes through
+   * here, so search_text always holds the folded record name and body text
+   * it is written with.
+   */
+  private mailboxRow(i: ChatMailboxItem): Row {
+    return {
+      id: key(i.configId, `m${i.messageId}`),
+      config_id: i.configId,
+      message_id: i.messageId,
+      thread_model: i.threadModel,
+      thread_id: i.threadId,
+      record_name: i.recordName,
+      author_partner_id: i.authorPartnerId,
+      body: i.body,
+      date: i.date,
+      message_type: i.messageType,
+      needaction: flag(i.needaction),
+      starred: flag(i.starred),
+      history: flag(i.history),
+      search_text: `${foldText(i.recordName)} ${searchTextOf(i.body)}`,
     };
   }
 
@@ -480,6 +541,8 @@ export class ChatRepository {
       is_internal_user: flag(s.isInternalUser),
       file_dir: s.fileDir,
       module_level: s.moduleLevel,
+      starred_counter: s.starredCounter,
+      notification_type: s.notificationType,
     };
   }
 
@@ -498,6 +561,8 @@ export class ChatRepository {
    * does not name, a group replaces its own, a deletion removes one; a group
    * of a message not cached is not stored. A deleted message goes with its
    * reactions and its server files; a deleted channel drops its reactions.
+   * A channel's pinned list (pinnedSets) unpins its cached messages it
+   * does not name, after the messages are written.
    */
   async applyDelta(configId: string, d: StoreDelta, opts: { fromBus?: boolean } = {}): Promise<void> {
     for (const p of d.channels) await this.upsertChannel(configId, p, !!opts.fromBus);
@@ -510,6 +575,12 @@ export class ChatRepository {
     }
     for (const p of d.attachments) await this.upsertAttachment(configId, p);
     await this.applyReactions(configId, d);
+    for (const p of d.mailbox ?? []) await this.upsertMailbox(configId, p);
+    // A message's starred flag also moves its mailbox row: a bus Store carries {id, starred} without the thread
+    for (const m of d.messages) {
+      if (m.starred !== undefined) await this.starBox(configId, m.messageId, m.starred, await this.message(configId, m.messageId));
+    }
+    for (const set of d.pinnedSets ?? []) await this.keepPinned(configId, set.channelId, set.messageIds);
     if (d.deletedAttachmentIds.length > 0) await this.deleteAttachments(configId, d.deletedAttachmentIds);
     for (const id of d.deletedMessageIds ?? []) await this.deleteMessage(configId, id);
     for (const id of d.deletedMemberIds) await this.del("chat_members", { id: key(configId, id) });
@@ -522,6 +593,7 @@ export class ChatRepository {
       }
       await this.del("chat_members", { config_id: configId, channel_id: id });
       await this.del("chat_reactions", { config_id: configId, channel_id: id });
+      await this.del("chat_on_top", { id: key(configId, id) });
       // Its draft goes with it
       const dropped = (await this.rows("chat_attachments", { config_id: configId, channel_id: id }))
         .filter((r) => r.state !== "queued" && r.state !== "uploaded");
@@ -531,12 +603,21 @@ export class ChatRepository {
     }
     const state: Partial<ChatSourceState> = {};
     if (d.inboxCounter !== null) state.inboxCounter = d.inboxCounter;
+    if (d.starredCounter != null) state.starredCounter = d.starredCounter;
     if (d.selfPartnerId !== null) state.selfPartnerId = d.selfPartnerId;
     if (d.globalMuteUntil !== undefined) {
       state.globalMuteUntil = d.globalMuteUntil;
       if (opts.fromBus) state.globalMuteAt = this.now();
     }
     if (Object.keys(state).length > 0) await this.setSourceState({ ...state, configId });
+  }
+
+  /** The cached messages of a channel pinned and not among `messageIds` lose pinnedAt. */
+  private async keepPinned(configId: string, channelId: number, messageIds: number[]): Promise<void> {
+    const kept = new Set(messageIds);
+    for (const m of await this.pinnedMessages(configId, channelId)) {
+      if (!kept.has(m.messageId!)) await this.put("chat_messages", this.messageRow({ ...m, pinnedAt: null }));
+    }
   }
 
   /** The reaction parts of a delta, in the order mergeDeltas assumes: sets, groups, deletions. */
@@ -562,6 +643,7 @@ export class ChatRepository {
    */
   private async deleteMessage(configId: string, messageId: number): Promise<void> {
     await this.del("chat_messages", { id: key(configId, `m${messageId}`) });
+    await this.del("chat_mailbox", { id: key(configId, `m${messageId}`) });
     await this.del("chat_reactions", { config_id: configId, message_key: `m${messageId}` });
     const dropped = (await this.rows("chat_attachments", { config_id: configId, message_id: messageId }))
       .filter((r) => String(r.id).startsWith(key(configId, "a")));
@@ -791,6 +873,70 @@ export class ChatRepository {
   }
 
   /**
+   * Stores a mailbox partial over the row of the same message: the keys it
+   * carries replace the stored ones, the others stay, so a partial with
+   * only a flag keeps the body. A message not stored yet needs its thread
+   * (the row's NOT NULL columns); without it the partial is dropped.
+   */
+  private async upsertMailbox(configId: string, p: Partial<ChatMailboxItem> & { messageId: number }): Promise<void> {
+    const stored = await this.row("chat_mailbox", key(configId, `m${p.messageId}`));
+    const base: ChatMailboxItem | null = stored ? mailboxFromRow(stored) : null;
+    if (!base && (p.threadModel === undefined || p.threadId === undefined)) return;
+    const fresh: ChatMailboxItem = base ?? {
+      configId,
+      messageId: p.messageId,
+      threadModel: p.threadModel!,
+      threadId: p.threadId!,
+      recordName: "",
+      authorPartnerId: null,
+      body: "",
+      date: null,
+      messageType: "",
+      needaction: false,
+      starred: false,
+      history: false,
+    };
+    await this.put("chat_mailbox", this.mailboxRow({ ...fresh, ...defined(p), configId }));
+  }
+
+  /**
+   * The cached items of a box of the account, newest message id first:
+   * the inbox (needaction), the history (history) or the starred ones.
+   */
+  async mailboxItems(configId: string, box: "inbox" | "history" | "starred"): Promise<ChatMailboxItem[]> {
+    const column = box === "inbox" ? "needaction" : box;
+    const rows = await this.rows("chat_mailbox", { config_id: configId, [column]: 1 });
+    return rows.map(mailboxFromRow).sort((a, b) => b.messageId - a.messageId);
+  }
+
+  /**
+   * The cached mailbox items of the account whose search_text (record
+   * name and text) holds the words of `term` in order (likePattern),
+   * whatever their boxes: inbox, history and starred alike. Newest message
+   * first, at most `limit`; a term without a word finds nothing.
+   */
+  async searchMailbox(configId: string, term: string, limit = 50): Promise<ChatMailboxItem[]> {
+    if (termWords(term).length === 0) return [];
+    const rows = await this.db.rawQuery(
+      "SELECT * FROM chat_mailbox WHERE config_id = ? AND search_text LIKE ? ESCAPE '\\' ORDER BY message_id DESC LIMIT ?",
+      [configId, likePattern(term), limit],
+    );
+    return rows.map(mailboxFromRow);
+  }
+
+  /** One cached mailbox item; null when the message is not in the cache. */
+  async mailboxItem(configId: string, messageId: number): Promise<ChatMailboxItem | null> {
+    const row = await this.row("chat_mailbox", key(configId, `m${messageId}`));
+    return row ? mailboxFromRow(row) : null;
+  }
+
+  /** Changes some fields of a cached mailbox item, the others kept; an uncached message is left alone. */
+  async patchMailbox(configId: string, messageId: number, patch: Partial<ChatMailboxItem>): Promise<void> {
+    const { configId: _c, messageId: _m, ...fields } = patch;
+    await this.upsertMailbox(configId, { ...fields, messageId });
+  }
+
+  /**
    * The one final state of a queued post that reached the server: a single
    * sent row, client uuid kept, no outbox op. The queued row supplies what the
    * user typed; the server's row overlays only the values it really carries,
@@ -824,12 +970,31 @@ export class ChatRepository {
     const rows = configId
       ? await this.rows("chat_channels", { config_id: configId })
       : await this.db.rawQuery("SELECT * FROM chat_channels");
-    return rows.map(channelFromRow);
+    const onTopRows = configId
+      ? await this.rows("chat_on_top", { config_id: configId })
+      : await this.db.rawQuery("SELECT * FROM chat_on_top");
+    const onTop = new Set(onTopRows.map((r) => r.id as string));
+    return rows.map((r) => ({ ...channelFromRow(r), onTop: onTop.has(r.id as string) }));
   }
 
   async channel(configId: string, channelId: number): Promise<ChatChannel | null> {
     const row = await this.row("chat_channels", key(configId, channelId));
-    return row ? channelFromRow(row) : null;
+    if (!row) return null;
+    return { ...channelFromRow(row), onTop: (await this.row("chat_on_top", key(configId, channelId))) !== null };
+  }
+
+  /**
+   * Keeps a conversation on top of the list, or not. Repeating the same
+   * choice changes nothing; `now` stamps the row when it is added.
+   */
+  async setOnTop(configId: string, channelId: number, on: boolean, now: Date): Promise<void> {
+    const id = key(configId, channelId);
+    if (!on) {
+      await this.del("chat_on_top", { id });
+      return;
+    }
+    if (await this.row("chat_on_top", id)) return;
+    await this.put("chat_on_top", { id, config_id: configId, channel_id: channelId, since: now.toISOString() });
   }
 
   /**
@@ -882,6 +1047,7 @@ export class ChatRepository {
       [realId, configId, tempId],
     );
     await this.moveDraftText(configId, tempId, realId);
+    await this.moveOnTop(configId, tempId, realId);
     if ((await this.members(configId, realId)).length > 0) {
       await this.db.rawRun(
         "DELETE FROM chat_members WHERE config_id = ? AND channel_id = ? AND member_id < 0",
@@ -910,6 +1076,14 @@ export class ChatRepository {
     }
   }
 
+  /** Moves the on-top row of a temporary id to the server id; the earlier row of the server id is replaced. */
+  private async moveOnTop(configId: string, tempId: number, realId: number): Promise<void> {
+    const row = await this.row("chat_on_top", key(configId, tempId));
+    if (!row) return;
+    await this.del("chat_on_top", { id: key(configId, tempId) });
+    await this.put("chat_on_top", { ...row, id: key(configId, realId), channel_id: realId });
+  }
+
   /** Records the server id a create gave to a temporary id (see chat_temp_ids). */
   async rememberRealId(configId: string, tempId: number, realId: number): Promise<void> {
     await this.put("chat_temp_ids", { id: key(configId, tempId), config_id: configId, temp_id: tempId, real_id: realId });
@@ -930,7 +1104,7 @@ export class ChatRepository {
    * sent and its draft included: the user dismissed it.
    */
   async dropChannel(configId: string, channelId: number): Promise<void> {
-    for (const t of ["chat_channels", "chat_messages", "chat_members", "chat_drafts", "chat_reactions"]) {
+    for (const t of ["chat_channels", "chat_messages", "chat_members", "chat_drafts", "chat_reactions", "chat_on_top"]) {
       await this.del(t, { config_id: configId, channel_id: channelId });
     }
     await this.dropAttachmentRows({ config_id: configId, channel_id: channelId });
@@ -1031,6 +1205,85 @@ export class ChatRepository {
     const queued = await this.row("chat_messages", key(configId, `u${clientUuid}`));
     if (!queued) return;
     await this.put("chat_messages", this.messageRow({ ...messageFromRow(queued), status: "failed" }));
+  }
+
+  /**
+   * The cached messages of the account whose search_text holds the words
+   * of `term` in order (likePattern), a failed post left out, newest
+   * first (one date: the row written last first), at most `limit`; a
+   * term without a word finds nothing. With the FTS5 index
+   * (chatSearchEngine "fts5"), each word of TRIGRAM characters or more is
+   * a quoted phrase of the MATCH (inner quotes doubled), all of them
+   * required, which narrows the rows to a superset of the LIKE's; the LIKE
+   * in the same query and matchesTerm keep exactly the LIKE's rows, so
+   * the limit counts the same rows either way. Shorter words alone take
+   * the LIKE, and so does a MATCH that fails. The term reaches SQL only
+   * as bound parameters.
+   */
+  async searchMessages(configId: string, term: string, limit = 50): Promise<ChatMessage[]> {
+    const words = termWords(term);
+    if (words.length === 0) return [];
+    const pattern = likePattern(term);
+    const indexed = words.filter((w) => Array.from(w).length >= TRIGRAM);
+    if (indexed.length > 0 && (await this.db.chatSearchEngine()) === "fts5") {
+      const match = indexed.map((w) => '"' + w.replace(/"/g, '""') + '"').join(" ");
+      try {
+        const rows = await this.db.rawQuery(
+          "SELECT * FROM chat_messages WHERE rowid IN (SELECT rowid FROM chat_search_fts WHERE chat_search_fts MATCH ?) AND config_id = ? AND status != ? AND search_text LIKE ? ESCAPE '\\' ORDER BY date DESC, rowid DESC LIMIT ?",
+          [match, configId, "failed", pattern, limit],
+        );
+        return rows.filter((r) => matchesTerm(r.search_text ?? "", term)).map(messageFromRow);
+      } catch (e) {
+        console.warn(`[chat] search index query failed, LIKE used: ${e instanceof Error ? e.message : e}`);
+      }
+    }
+    const rows = await this.db.rawQuery(
+      "SELECT * FROM chat_messages WHERE config_id = ? AND status != ? AND search_text LIKE ? ESCAPE '\\' ORDER BY date DESC, rowid DESC LIMIT ?",
+      [configId, "failed", pattern, limit],
+    );
+    return rows.map(messageFromRow);
+  }
+
+  /**
+   * Sets the starred flag of a cached message and of its row in the
+   * starred box (starBox); a message cached in neither is left alone.
+   */
+  async setStarred(configId: string, messageId: number, on: boolean): Promise<void> {
+    const stored = await this.message(configId, messageId);
+    if (stored) await this.put("chat_messages", this.messageRow({ ...stored, starred: on }));
+    await this.starBox(configId, messageId, on, stored);
+  }
+
+  /**
+   * The starred flag of a message's mailbox row: an existing row (any
+   * model) takes it, its other flags kept; without one, a cached channel
+   * message (`message`) gets a row when starred, its thread the channel
+   * and its record name the channel's, so the starred box lists it.
+   */
+  private async starBox(configId: string, messageId: number, on: boolean, message: ChatMessage | null): Promise<void> {
+    if (await this.row("chat_mailbox", key(configId, `m${messageId}`))) {
+      await this.upsertMailbox(configId, { messageId, starred: on });
+      return;
+    }
+    if (!on || !message) return;
+    await this.upsertMailbox(configId, {
+      messageId,
+      threadModel: CHANNEL_MODEL,
+      threadId: message.channelId,
+      recordName: (await this.channel(configId, message.channelId))?.name ?? "",
+      authorPartnerId: message.authorPartnerId,
+      body: message.body,
+      date: message.date || null,
+      messageType: message.messageType,
+      starred: true,
+    });
+  }
+
+  /** The cached messages of a channel that carry pinnedAt, in no order; the server's only (a pin needs an id). */
+  async pinnedMessages(configId: string, channelId: number): Promise<ChatMessage[]> {
+    return (await this.rows("chat_messages", { config_id: configId, channel_id: channelId }))
+      .map(messageFromRow)
+      .filter((m) => m.messageId !== null && !!m.pinnedAt);
   }
 
   /** A message the server knows, by its id; null when it is not cached. */
@@ -1186,6 +1439,8 @@ export class ChatRepository {
       isInternalUser: false,
       fileDir: null,
       moduleLevel: null,
+      starredCounter: 0,
+      notificationType: null,
     };
   }
 
@@ -1365,6 +1620,11 @@ export class ChatRepository {
     return out;
   }
 
+  /** Every attachment row of the account, whatever its state, in pick order. */
+  async sourceAttachments(configId: string): Promise<ChatAttachment[]> {
+    return (await this.rows("chat_attachments", { config_id: configId })).map(attachmentFromRow).sort(bySeq);
+  }
+
   /** The row of a server attachment (`a<id>`), or null when it is not cached. */
   async attachment(configId: string, attachmentId: number): Promise<ChatAttachment | null> {
     return this.attachmentByKey(configId, `a${attachmentId}`);
@@ -1391,7 +1651,7 @@ export class ChatRepository {
     const params: unknown[] = [];
     if (configId !== undefined) { conds.push("config_id = ?"); params.push(configId); }
     if (channelId !== undefined) { conds.push("channel_id = ?"); params.push(channelId); }
-    // One aggregate in SQLite, not the rows summed here. With adoptOutgoing, the only statements of this class that are not plain equality lookups.
+    // One aggregate in SQLite, not the rows summed here
     const rows = await this.db.rawQuery(
       "SELECT COALESCE(SUM(COALESCE(thumb_bytes, 0) + COALESCE(original_bytes, 0)), 0) AS bytes FROM chat_attachments"
         + (conds.length > 0 ? " WHERE " + conds.join(" AND ") : ""),
@@ -1514,7 +1774,7 @@ export class ChatRepository {
   /** Removes every cached row of one account, its drafts included, leaving the others. */
   async dropSource(configId: string): Promise<void> {
     await this.dropAttachmentRows({ config_id: configId });
-    for (const t of ["chat_channels", "chat_messages", "chat_members", "chat_partners", "chat_temp_ids", "chat_drafts", "chat_reactions", "chat_sources"]) {
+    for (const t of ["chat_channels", "chat_messages", "chat_members", "chat_partners", "chat_temp_ids", "chat_drafts", "chat_reactions", "chat_mailbox", "chat_on_top", "chat_sources"]) {
       await this.del(t, { config_id: configId });
     }
   }

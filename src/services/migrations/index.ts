@@ -33,6 +33,9 @@ import { addChatDrafts } from "./addChatDrafts";
 import { addChatDraftOrigin } from "./addChatDraftOrigin";
 import { addChatActions } from "./addChatActions";
 import { addChatDraftModes } from "./addChatDraftModes";
+import { addChatMessageSearch } from "./addChatMessageSearch";
+import { addChatMailbox } from "./addChatMailbox";
+import { addChatOnTop } from "./addChatOnTop";
 
 /**
  * The app's database migrations, in version order: runMigrations runs at
@@ -209,5 +212,20 @@ export const APP_MIGRATIONS: Migration[] = [
 		version: 2026102608,
 		description: "Clavardage : réponse, modification et mentions du brouillon",
 		run: addChatDraftModes,
+	},
+	{
+		version: 2026102701,
+		description: "Clavardage : texte de recherche, épingle et favori des messages",
+		run: addChatMessageSearch,
+	},
+	{
+		version: 2026102702,
+		description: "Clavardage : boîte de réception, historique et favoris",
+		run: addChatMailbox,
+	},
+	{
+		version: 2026102703,
+		description: "Clavardage : conversations épinglées en haut de la liste",
+		run: addChatOnTop,
 	},
 ];

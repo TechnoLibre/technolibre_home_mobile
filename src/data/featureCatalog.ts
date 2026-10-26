@@ -4393,6 +4393,22 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "chat.on-top",
+                label: { en: "Conversations on top", fr: "Conversations en haut de la liste" },
+                description: {
+                    en: "Conversations kept on top of the list, local to the phone, and the list order setting (pinned first or unread first).",
+                    fr: "Conversations gardées en haut de la liste, propres au téléphone, et le réglage de l'ordre de la liste (épinglées d'abord ou non lues d'abord).",
+                },
+                status: "experimental",
+                dependsOn: ["chat.settings", "chat.unread"],
+                demo: { kind: "options", sectionId: "chat" },
+                files: [
+                    "src/services/migrations/addChatOnTop.ts",
+                    "src/services/chat/chatUnread.ts",
+                    "src/services/chat/chatSettings.ts",
+                ],
+            },
+            {
                 id: "chat.options",
                 label: { en: "Chat options", fr: "Options du clavardage" },
                 description: {
@@ -4436,6 +4452,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/migrations/addChatLeftUnsent.ts",
                     "src/services/migrations/addChatAttachments.ts",
                     "src/services/migrations/addChatActions.ts",
+                    "src/services/migrations/addChatMessageSearch.ts",
+                    "src/services/migrations/addChatMailbox.ts",
                     "src/services/chat/chatRepository.ts",
                 ],
             },
@@ -4510,7 +4528,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "native text selection, and « Copy » copies the whole message. "
                         + "The click that ends a long press is swallowed. The menu offers what Odoo's message "
                         + "actions do: react on comment messages, delete on the user's own (a failed one is "
-                        + "dropped), copy on any message with text. A quick emoji the user already put on comes "
+                        + "dropped), copy on any message with text; a notification offers nothing. A quick emoji the user already put on comes "
                         + "off; a pick in the picker opened by « … » only adds, as Odoo's. Copy writes "
                         + "bodyText through navigator.clipboard and shows « Copied » for 1.5 s; delete asks "
                         + "first. A chip tap toggles the user's reaction; a long press lists the partners by "
@@ -4537,7 +4555,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "« Copier » copie le message entier. Le clic qui termine un appui long "
                         + "est avalé. Le menu offre ce qu'offrent les actions de message d'Odoo : réagir sur les "
                         + "messages comment, supprimer les siens (un échoué est abandonné), copier tout message "
-                        + "qui a du texte. Un émoji rapide déjà mis par l'utilisateur s'enlève ; un choix dans "
+                        + "qui a du texte ; une notification n'offre rien. Un émoji rapide déjà mis par l'utilisateur s'enlève ; un choix dans "
                         + "le sélecteur ouvert par « … » ne fait qu'ajouter, comme celui d'Odoo. Copier écrit "
                         + "bodyText par navigator.clipboard et affiche « Copié » 1,5 s ; supprimer demande "
                         + "d'abord. Une touche sur une pastille bascule la réaction de l'utilisateur ; un appui "
@@ -4578,6 +4596,118 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/chatBackEntry.test.ts",
                     "src/__tests__/chatMessageMenu.test.ts",
                     "src/__tests__/chatComposerBanner.test.ts",
+                    "src/__tests__/chatThreadComponent.test.ts",
+                    "src/__tests__/chatListComponent.test.ts",
+                ],
+            },
+            {
+                id: "chat.pins",
+                label: { en: "Pinned messages", fr: "Messages épinglés" },
+                description: {
+                    en: "Pin or unpin a message from its long-press menu, the « Pinned messages » panel from the ⋮ menu, and the pin notices shown as system lines whose links go to the message or the panel.",
+                    fr: "Épingler ou désépingler un message depuis son menu d'appui long, le panneau « Messages épinglés » depuis le menu ⋮, et les avis d'épinglage affichés en lignes système dont les liens mènent au message ou au panneau.",
+                },
+                status: "experimental",
+                dependsOn: ["chat.message-actions", "chat.search"],
+                demo: { kind: "route", url: "/chat" },
+                howItWorks: {
+                    en: "A pin is a target state of the message queued in the outbox (chat.pin): the op waiting "
+                        + "takes the last tap and keeps the server's state when it was queued (base), a tap back "
+                        + "to it sends nothing, and set_message_pin, idempotent, is sent again after a lost answer. "
+                        + "A message emptied or gone meanwhile drops the pin with a notice and shows the base "
+                        + "again. Épingler and Désépingler ask first, as the browser does, on a sent comment of a "
+                        + "conversation the user writes in. The panel reads /discuss/channel/pinned_messages "
+                        + "(read-only, nothing marked read), writes it to the cache with the queued pins laid "
+                        + "over it, unpins the cached messages it no longer lists, and orders the unread first, "
+                        + "then by pin date; offline it shows the phone's list and says so. A tap goes to the "
+                        + "message as a search hit does. Odoo's pin notice is a notification message: a centered "
+                        + "line without menu, its two links kept as chips without href.",
+                    fr: "Un épinglage est un état visé du message mis en file dans la boîte d'envoi (chat.pin) : "
+                        + "l'opération en attente prend la dernière touche et garde l'état du serveur au moment "
+                        + "de la mise en file (base), une touche qui y ramène n'envoie rien, et set_message_pin, "
+                        + "idempotent, est renvoyé après une réponse perdue. Un message vidé ou disparu entre-temps "
+                        + "retire l'épinglage avec un avis et réaffiche la base. Épingler et Désépingler "
+                        + "demandent confirmation, comme le navigateur, sur un commentaire envoyé d'une "
+                        + "conversation où l'on écrit. Le panneau lit /discuss/channel/pinned_messages (en "
+                        + "lecture seule, rien n'est marqué lu), l'écrit dans le cache sous les épinglages en "
+                        + "file, désépingle les messages en cache qu'il ne liste plus, et range les non lus "
+                        + "d'abord, puis par date d'épinglage ; hors ligne il montre la liste du téléphone et "
+                        + "le dit. Une touche mène au message comme un résultat de recherche. L'avis d'épinglage "
+                        + "d'Odoo est un message de notification : une ligne centrée sans menu, ses deux liens "
+                        + "gardés en pastilles sans href.",
+                },
+                files: [
+                    "src/components/chat/chat_pinned_component.ts",
+                    "src/components/chat/chat_pinned_component.scss",
+                    "src/components/chat/chat_message_menu_component.ts",
+                    "src/components/chat/chat_thread_component.ts",
+                    "src/services/chat/chatOutbox.ts",
+                    "src/services/chat/chatService.ts",
+                    "src/services/chat/chatBody.ts",
+                ],
+                tests: [
+                    "src/__tests__/chatPinned.test.ts",
+                    "src/__tests__/chatOutbox.test.ts",
+                    "src/__tests__/chatService.test.ts",
+                    "src/__tests__/chatBody.test.ts",
+                    "src/__tests__/chatMessageMenu.test.ts",
+                    "src/__tests__/chatThreadComponent.test.ts",
+                ],
+            },
+            {
+                id: "chat.starred",
+                label: { en: "Starred messages", fr: "Messages favoris" },
+                description: {
+                    en: "Star or unstar a message from its long-press menu, a ★ on its bubble, and « ★ Starred » above the conversations with the count of the accounts shown.",
+                    fr: "Mettre un message en favori ou l'en retirer depuis son menu d'appui long, une ★ sur sa bulle, et « ★ Favoris » au-dessus des conversations avec le compte des serveurs affichés.",
+                },
+                status: "experimental",
+                dependsOn: ["chat.message-actions"],
+                demo: { kind: "route", url: "/chat" },
+                howItWorks: {
+                    en: "A star is the account's target state of a message, of a channel or of a record, queued in "
+                        + "the outbox (chat.star) with the flag cached when it was queued (base); a tap back to it "
+                        + "sends nothing. With module 1.4 erplibre_set_starred sets the target, idempotent. Without "
+                        + "it Odoo's toggle_message_starred flips whatever the server holds, so the server's flag is "
+                        + "read before every send, a replay after a lost answer included, and the toggle goes only "
+                        + "when it differs from the target. The star shows at once in the thread, in the starred "
+                        + "box (chat_mailbox) and in the counter; the bus mail.message/toggle_star moves the counter "
+                        + "only for a flag shown that changed or a message the phone does not hold, so the echo of "
+                        + "the phone's own star counts nothing. A page of /mail/starred/messages (read-only) unstars "
+                        + "the cached rows in the id range it covers that it no longer lists, unless a star waits. "
+                        + "A delete cancels the waiting star of its message, as Odoo's delete clears the stars of "
+                        + "the message it empties and sends the starred box without it.",
+                    fr: "Un favori est l'état visé d'un message pour le compte, d'une conversation ou d'un "
+                        + "enregistrement, mis en file dans la boîte d'envoi (chat.star) avec l'indicateur en cache "
+                        + "au moment de la mise en file (base) ; une touche qui y ramène n'envoie rien. Avec le "
+                        + "module 1.4, erplibre_set_starred pose la cible, idempotent. Sans lui, toggle_message_starred "
+                        + "d'Odoo inverse ce que le serveur tient : l'indicateur du serveur est relu avant chaque "
+                        + "envoi, une reprise après une réponse perdue comprise, et la bascule ne part que s'il "
+                        + "diffère de la cible. Le favori s'affiche aussitôt dans le fil, dans la boîte des favoris "
+                        + "(chat_mailbox) et dans le compteur ; le bus mail.message/toggle_star ne déplace le "
+                        + "compteur que pour un indicateur affiché qui change ou un message que le téléphone n'a "
+                        + "pas, donc l'écho du favori du téléphone ne compte rien. Une page de "
+                        + "/mail/starred/messages (en lecture seule) retire des favoris les lignes en cache de la "
+                        + "plage d'identifiants qu'elle couvre et qu'elle ne liste plus, sauf favori en attente. "
+                        + "Une suppression annule le favori en attente de son message, comme la suppression d'Odoo "
+                        + "efface les favoris du message qu'elle vide et envoie la boîte des favoris sans lui.",
+                },
+                files: [
+                    "src/services/chat/chatOutbox.ts",
+                    "src/services/chat/chatService.ts",
+                    "src/services/chat/chatRepository.ts",
+                    "src/services/chat/chatStore.ts",
+                    "src/components/chat/chat_message_menu_component.ts",
+                    "src/components/chat/chat_thread_component.ts",
+                    "src/components/chat/chat_list_component.ts",
+                    "src/components/chat/chat_list_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/chatOutbox.test.ts",
+                    "src/__tests__/chatService.test.ts",
+                    "src/__tests__/chatRepository.test.ts",
+                    "src/__tests__/chatStore.test.ts",
+                    "src/__tests__/chatMessageMenu.test.ts",
                     "src/__tests__/chatThreadComponent.test.ts",
                     "src/__tests__/chatListComponent.test.ts",
                 ],
@@ -5088,6 +5218,45 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/chat/chat_list_component.scss",
                 ],
                 tests: ["src/__tests__/chatListComponent.test.ts"],
+            },
+            {
+                id: "chat.search",
+                label: { en: "Chat search", fr: "Recherche du clavardage" },
+                description: {
+                    en: "Search from the list's field: conversations, people, messages, files and the inbox and favourite items cached on the phone, then the servers' messages, people and channels to join.",
+                    fr: "Recherche depuis le champ de la liste : conversations, personnes, messages, fichiers et éléments de la boîte de réception et des favoris gardés sur le téléphone, puis les messages, personnes et canaux à joindre des serveurs.",
+                },
+                status: "experimental",
+                dependsOn: ["chat.list", "chat.people"],
+                howItWorks: {
+                    en: "From two characters typed (accents and case ignored), the phone searches 200 ms after the "
+                        + "last key and the results replace the rows. Messages and mailbox items are a LIKE over "
+                        + "their folded text, the words of the term in order, % and _ literal; the FTS5 trigram "
+                        + "index narrows the messages first where SQLite has it. Files match by name, "
+                        + "conversations by their display name, people from the cache. Online, each server is then "
+                        + "asked a page of 30 over the user's member channels only (module 1.4 route, else a "
+                        + "search_read whose body term is HTML-escaped), merged once per message after the phone's "
+                        + "hits, with its count and « More results »; nothing is marked read. A hit opens its "
+                        + "conversation at the message, paging older history with `around` when needed.",
+                    fr: "Dès deux caractères tapés (sans accents ni casse), le téléphone cherche 200 ms après la "
+                        + "dernière touche et les résultats remplacent les lignes. Messages et éléments de la "
+                        + "boîte sont un LIKE sur leur texte replié, les mots du terme dans l'ordre, % et _ "
+                        + "littéraux ; l'index FTS5 trigramme restreint d'abord les messages là où SQLite l'a. "
+                        + "Les fichiers se trouvent par leur nom, les conversations par leur nom affiché, les "
+                        + "personnes depuis le cache. En ligne, chaque serveur est ensuite interrogé par pages de 30 "
+                        + "sur les seuls canaux dont l'utilisateur est membre (route du module 1.4, sinon un "
+                        + "search_read dont le terme du corps est échappé en HTML), fusionnées une fois par message "
+                        + "après celles du téléphone, avec leur nombre et « Plus de résultats » ; rien n'est marqué "
+                        + "lu. Un résultat ouvre sa conversation au message, en chargeant l'historique plus ancien "
+                        + "avec `around` au besoin.",
+                },
+                demo: { kind: "route", url: "/chat" },
+                files: [
+                    "src/services/chat/chatSearch.ts",
+                    "src/components/chat/chat_search_results_component.ts",
+                    "src/components/chat/chat_search_results_component.scss",
+                ],
+                tests: ["src/__tests__/chatSearch.test.ts", "src/__tests__/chatSearchResults.test.ts"],
             },
             {
                 id: "chat.thread",

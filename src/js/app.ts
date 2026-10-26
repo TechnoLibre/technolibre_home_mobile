@@ -105,6 +105,10 @@ async function startApp() {
 
 	setBootStep(t("boot.checking_migrations"));
 	await runMigrations(db, APP_MIGRATIONS, setBootNote);
+	// A migration is recorded before it runs: a search index a stopped start left incomplete is completed here, before any chat write
+	await db.createChatSearchIndex().catch((e) =>
+		console.warn("[boot] createChatSearchIndex failed:", e)
+	);
 
 	setBootStep(t("boot.loading_graphic_prefs"));
 	{
@@ -248,6 +252,11 @@ async function startApp() {
 	// Re-schedule any reminders whose notification batch is expiring
 	reminderService.rebatchExpiring().catch((e) =>
 		console.warn("[boot] rebatchExpiring failed:", e)
+	);
+
+	// Messages cached before search_text existed get it in the background: a large cache never holds the boot
+	db.fillChatSearchText().catch((e) =>
+		console.warn("[boot] fillChatSearchText failed:", e)
 	);
 
 	const env = { eventBus, router, appService, tagService, noteService, intentService, databaseService: db, syncService, notificationService, serverService, deploymentService, transcriptionService, translationService, marianService, processService, repoExtractorService, repoEditService, codeStyleService, streamDeckController, streamDeckCameraStreamer, streamDeckLcdTextRenderer };

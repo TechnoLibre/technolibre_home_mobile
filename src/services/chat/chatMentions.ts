@@ -5,6 +5,7 @@ import type { Mentions } from "./chatCompose";
 import type { ChatPeople } from "./chatPeople";
 import type { ChatRepository } from "./chatRepository";
 import type { ChatSource } from "./chatSources";
+import { foldText as fold } from "./chatBody";
 import { parseStore } from "./chatStore";
 
 /**
@@ -20,9 +21,6 @@ export const SUGGESTION_LIMIT = 8;
 /** The special mention « everyone » needs this many typed characters (`suggestion_service.js:207-216`). */
 const SPECIAL_MIN_CHARS = 4;
 const EVERYONE = "everyone";
-
-/** Lower-cased text without accents (Odoo's `cleanTerm`). */
-const fold = (text: string): string => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 /** The @ or # word the caret ends: its delimiter, the text typed after it, and where the delimiter is. */
 export interface MentionQuery {
@@ -162,7 +160,6 @@ export function picksOf(text: string, m: Mentions): MentionPick[] {
  * "public" in a channel open to everyone, members, then anyone.
  */
 type Scope = "members" | "group" | "public";
-
 
 /**
  * The @ and # suggestions of a conversation's composer. local() reads the

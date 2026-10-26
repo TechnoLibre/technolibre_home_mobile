@@ -261,6 +261,16 @@ describe("ChatListComponent", () => {
         expect(c.state.rows[1].bold).toBe(false);
     });
 
+    it("a conversation kept on top shows the mark, the others do not", async () => {
+        const chat = fakeChat(["a"], [chan("a", 1, { onTop: true }), chan("a", 2)]);
+        const c = make(chat);
+        await c.loadCache();
+        expect(c.state.rows.map((r: any) => r.onTop)).toEqual([true, false]);
+        const tpl = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../components/chat/chat_list_component.ts"), "utf8");
+        expect(tpl).toContain('class="chat-list__on-top"');
+        expect(tpl).toContain("t('chat.on_top')");
+    });
+
     it("chip filter keeps one server", async () => {
         const chat = fakeChat(["a", "b"], [chan("a", 1), chan("b", 2)]);
         const c = make(chat);
@@ -430,6 +440,24 @@ describe("ChatListComponent", () => {
         expect(c.visibleRows().map((r: any) => r.channelId)).toEqual([1]);
     });
 
+    it("the list entry shows the counter", async () => {
+        const chat: any = fakeChat(["a", "b"], [chan("a", 5), chan("b", 6)]);
+        chat.repo.sourceState = vi.fn(async (id: string) => ({ selfPartnerId: 3, starredCounter: id === "a" ? 2 : 5 }));
+        const c = make(chat);
+        await c.loadCache();
+        expect(c.starredTotal()).toBe(7);
+        // The accounts shown: a filter keeps one
+        await c.onFilter("b");
+        expect(c.starredTotal()).toBe(5);
+        const nav = vi.fn();
+        c.navigate = nav;
+        c.onStarred();
+        expect(nav).toHaveBeenCalledWith("/chat/starred");
+        const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "..", "components", "chat", "chat_list_component.ts"), "utf8");
+        expect(source).toMatch(/class="chat-list__starred"/);
+        expect(source).toMatch(/t-if="starredTotal\(\) > 0"/);
+    });
+
     it("tapping a row navigates to the thread", async () => {
         const c = make(fakeChat(["a b"], [chan("a b", 5)]));
         await c.loadCache();
@@ -500,5 +528,190 @@ describe("ChatListComponent cache warning", () => {
         const c = make(chat);
         await c.loadCache();
         expect(c.state.cacheWarn).toBe(false);
+    });
+});
+
+describe("ChatListComponent search", () => {
+    const hit = (p: any = {}) => ({
+        configId: "a", channelId: 5, messageId: 60, clientUuid: null, authorPartnerId: 7, date: "2026-10-26 10:00:00",
+        snippet: "un café", fileName: null, origin: "phone", ...p,
+    });
+    const empty = () => ({ conversations: [], people: [], joinable: [], messages: [], files: [], mailbox: [] });
+    const typed = (c: any, value: string) => c.onQueryInput({ target: { value } } as any);
+
+    function searching(answer: (ids: string[], term: string) => Promise<any> = async () => ({ ...empty(), messages: [hit()] })) {
+        const chat: any = fakeChat(["a"], [chan("a", 5, { name: "Team" }), chan("a", 6, { name: "Café" })]);
+        chat.search = { local: vi.fn(answer), server: vi.fn(async () => offlineAnswer()) };
+        return chat;
+    }
+    const offlineAnswer = () => ({ hits: [], joinable: [], people: [], count: null, more: false, offline: true });
+
+    afterEach(() => vi.useRealTimers());
+
+    it("the list shows the results under two characters typed and the rows again when cleared", async () => {
+        vi.useFakeTimers();
+        const chat = searching();
+        const c = make(chat);
+        await c.loadCache();
+        typed(c, "c");
+        await vi.advanceTimersByTimeAsync(300);
+        expect(chat.search.local).not.toHaveBeenCalled();
+        expect(c.state.results).toBeNull();
+        expect(c.visibleRows().map((r: any) => r.channelId)).toEqual([6]);
+        typed(c, "ca");
+        await vi.advanceTimersByTimeAsync(199);
+        expect(chat.search.local).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(chat.search.local).toHaveBeenCalledWith(["a"], "ca");
+        expect(c.state.results.messages).toHaveLength(1);
+        expect(c.searchLabels().get("a:5")).toBe("Team");
+        expect(c.searchLabels().get("a#p7")).toBe("Alice Roy");
+        typed(c, "");
+        expect(c.state.results).toBeNull();
+        expect(c.visibleRows().map((r: any) => r.channelId)).toEqual([5, 6]);
+    });
+
+    it("a burst of keys searches once, and an older answer never replaces a newer one", async () => {
+        vi.useFakeTimers();
+        let release!: (v: any) => void;
+        const chat = searching((_ids, term) => term === "caf"
+            ? new Promise((r) => { release = r; })
+            : Promise.resolve({ ...empty(), messages: [hit({ messageId: 61 })] }));
+        const c = make(chat);
+        await c.loadCache();
+        typed(c, "ca");
+        typed(c, "caf");
+        await vi.advanceTimersByTimeAsync(200);
+        expect(chat.search.local.mock.calls.map((x: any[]) => x[1])).toEqual(["caf"]);
+        typed(c, "cafe");
+        await vi.advanceTimersByTimeAsync(200);
+        release({ ...empty(), messages: [hit({ messageId: 60 })] });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(c.state.results.messages.map((h: any) => h.messageId)).toEqual([61]);
+    });
+
+    it("a hit navigates with ?m=, a pending one with ?u=", () => {
+        const c = make(searching());
+        c.navigate = vi.fn();
+        c.onHit(hit());
+        c.onHit(hit({ messageId: null, clientUuid: "u-1" }));
+        expect(c.navigate.mock.calls).toEqual([["/chat/a/5?m=60"], ["/chat/a/5?u=u-1"]]);
+    });
+
+    it("a person opens the direct conversation, a conversation its thread, a channel mention its message", async () => {
+        const chat = searching();
+        chat.startDirect = vi.fn().mockResolvedValue({ configId: "a", channelId: 12 });
+        const c = make(chat);
+        await c.loadCache();
+        c.navigate = vi.fn();
+        await c.onSearchPerson("a", 7);
+        expect(chat.startDirect).toHaveBeenCalledWith(expect.objectContaining({ configId: "a" }), 7, { background: true });
+        c.onSearchConversation("a", 5);
+        const item = { configId: "a", messageId: 90, threadModel: "discuss.channel", threadId: 5 };
+        c.onSearchMailbox(item);
+        c.onSearchMailbox({ ...item, threadModel: "project.task" });
+        expect(c.navigate.mock.calls).toEqual([["/chat/a/12"], ["/chat/a/5"], ["/chat/a/5?m=90"]]);
+    });
+
+    it("a filter change while the search runs drops the old filter's answer", async () => {
+        vi.useFakeTimers();
+        let release!: (v: any) => void;
+        const chat = searching((ids) => ids.length === 2
+            ? new Promise((r) => { release = r; })
+            : Promise.resolve({ ...empty(), messages: [hit({ messageId: 61 })] }));
+        chat.sources = vi.fn().mockResolvedValue([src("a"), src("b")]);
+        const c = make(chat);
+        await c.loadCache();
+        typed(c, "ca");
+        await vi.advanceTimersByTimeAsync(200);
+        expect(chat.search.local).toHaveBeenCalledWith(["a", "b"], "ca");
+        // The answer of « all servers » has not come yet: no results shown
+        await c.onFilter("a");
+        await vi.advanceTimersByTimeAsync(200);
+        expect(chat.search.local).toHaveBeenLastCalledWith(["a"], "ca");
+        release({ ...empty(), messages: [hit({ messageId: 60 })] });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(c.state.results.messages.map((h: any) => h.messageId)).toEqual([61]);
+    });
+
+    it("server hits merge with the phone's, once each, and « More results » asks below the smallest server id", async () => {
+        vi.useFakeTimers();
+        const chat = searching(async () => ({ ...empty(), messages: [hit({ messageId: 60, date: "2026-10-26 10:00:00" })] }));
+        const page = (hits: any[], p: any = {}) => ({ hits, joinable: [], people: [], count: 5, more: true, offline: false, ...p });
+        chat.search.server = vi.fn()
+            .mockResolvedValueOnce(page([
+                hit({ messageId: 62, date: "2026-10-26 11:00:00", origin: "server", snippet: "le café" }),
+                hit({ messageId: 60, date: "2026-10-26 10:00:00", origin: "server" }),
+                hit({ messageId: 58, date: "2026-10-26 08:00:00", origin: "server", fileName: "café.pdf", snippet: "café.pdf" }),
+            ], {
+                people: [{ partnerId: 9, name: "Zoé Démo" }],
+                joinable: [{ channelId: 30, name: "#général-test", description: "", memberCount: 3, groupName: "" }],
+            }))
+            .mockResolvedValueOnce(page([hit({ messageId: 40, date: "2026-10-26 07:00:00", origin: "server" })]))
+            .mockResolvedValueOnce(page([]));
+        const c = make(chat);
+        await c.loadCache();
+        typed(c, "ca");
+        await vi.advanceTimersByTimeAsync(200);
+        expect(chat.search.server).toHaveBeenCalledWith(expect.objectContaining({ configId: "a" }), "ca", undefined);
+        const shown = () => [
+            c.state.results.messages.map((h: any) => [h.messageId, h.origin]),
+            c.state.results.files.map((h: any) => [h.messageId, h.origin]),
+        ];
+        expect(shown()).toEqual([[[62, "server"], [60, "phone"]], [[58, "server"]]]);
+        expect(c.state.results.people.map((p: any) => [p.configId, p.partner.name])).toEqual([["a", "Zoé Démo"]]);
+        expect(c.state.results.joinable.map((j: any) => j.channel.channelId)).toEqual([30]);
+        expect([c.state.server, c.state.serverCount, c.state.serverMore]).toEqual(["done", 5, true]);
+        await c.onSearchMore();
+        expect(chat.search.server).toHaveBeenLastCalledWith(expect.objectContaining({ configId: "a" }), "ca", 58);
+        expect(shown()[0]).toEqual([[62, "server"], [60, "phone"], [40, "server"]]);
+        // Four of five shown: Odoo's page may be short, so more is still offered
+        expect(c.state.serverMore).toBe(true);
+        await c.onSearchMore();
+        expect(chat.search.server).toHaveBeenLastCalledWith(expect.objectContaining({ configId: "a" }), "ca", 40);
+        expect([c.state.server, c.state.serverCount, c.state.serverMore]).toEqual(["done", 5, false]);
+    });
+
+    it("an account whose next page is refused shows the server error status", async () => {
+        vi.useFakeTimers();
+        const chat = searching();
+        chat.sources = vi.fn().mockResolvedValue([src("a"), src("b")]);
+        const page = (configId: string, messageId: number) => ({
+            hits: [hit({ configId, messageId, origin: "server" })], joinable: [], people: [], count: 4, more: true, offline: false,
+        });
+        chat.search.server = vi.fn(async (s: any, _t: string, before?: number) => {
+            if (before !== undefined && s.configId === "b") throw new Error("RPC (HTTP 500)");
+            return page(s.configId, before === undefined ? 70 : 50);
+        });
+        const c = make(chat);
+        await c.loadCache();
+        typed(c, "ca");
+        await vi.advanceTimersByTimeAsync(200);
+        expect([c.state.server, c.state.serverCount, c.state.serverMore]).toEqual(["done", 8, true]);
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        await c.onSearchMore();
+        warn.mockRestore();
+        // a's page is shown; b's failure is said, and its next page is still offered
+        expect(c.state.results.messages.filter((h: any) => h.messageId === 50).map((h: any) => h.configId)).toEqual(["a"]);
+        expect(c.state.server).toBe("error");
+        expect(c.state.serverMore).toBe(true);
+    });
+
+    it("offline the phone's results show with the server's status", async () => {
+        vi.useFakeTimers();
+        const chat = searching();
+        const c = make(chat);
+        await c.loadCache();
+        typed(c, "ca");
+        await vi.advanceTimersByTimeAsync(200);
+        expect(c.state.results.messages).toHaveLength(1);
+        expect([c.state.server, c.state.serverCount, c.state.serverMore]).toEqual(["offline", null, false]);
+        chat.search.server = vi.fn(async () => { throw new Error("refused"); });
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        typed(c, "caf");
+        await vi.advanceTimersByTimeAsync(200);
+        warn.mockRestore();
+        expect(c.state.server).toBe("error");
+        expect(c.state.results.messages).toHaveLength(1);
     });
 });

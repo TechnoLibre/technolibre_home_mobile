@@ -8,6 +8,7 @@ import {
   CHAT_PAGE, ChatService, PRESENCE_CAP, RELOAD_WINDOW_MS, TYPING_RESEND_MS, TYPING_STOP_MS, type ChatSource,
 } from "../services/chat/chatService";
 import { CHAT_READ, MODULE_EDIT_ROUTE } from "../services/chat/chatOutbox";
+import { MODULE_SEARCH_ROUTE, SERVER_PAGE } from "../services/chat/chatSearch";
 import { composeBody, type Mentions } from "../services/chat/chatCompose";
 import { emojiConversions } from "../services/chat/chatEmoji";
 import { createHash } from "node:crypto";
@@ -112,9 +113,9 @@ function fakeOdoo(opts: { version?: number; sessionMute?: string | false } = {})
     /** Extra keys of each record a messages page answers (its `reactions`, say). */
     pageRecord: null as null | ((id: number) => Record<string, any>),
   };
-  const rpcError = (name: string) => ({
+  const rpcError = (name: string, code = 200) => ({
     ok: true, status: 200,
-    text: async () => JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: 200, message: "Odoo Server Error", data: { name, message: "refused" } } }),
+    text: async () => JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code, message: "Odoo Server Error", data: { name, message: "refused" } } }),
     headers: { forEach: () => {} },
   } as unknown as Response);
   /** A route the server does not have: Odoo's HTML 404 page, no JSON-RPC envelope. */
@@ -122,7 +123,7 @@ function fakeOdoo(opts: { version?: number; sessionMute?: string | false } = {})
     ok: false, status, text: async () => "<!DOCTYPE html><title>404: Not Found</title>", headers: { forEach: () => {} },
   } as unknown as Response);
   const answer = (r: any) => (r && typeof r === "object" && "__status" in r ? notJson(r.__status)
-    : r && typeof r === "object" && "__error" in r ? rpcError(r.__error) : ok(r));
+    : r && typeof r === "object" && "__error" in r ? rpcError(r.__error, r.__code) : ok(r));
   const ok = (result: unknown) => ({
     ok: true, status: 200, text: async () => JSON.stringify({ jsonrpc: "2.0", id: 1, result }),
     headers: { forEach: () => {} },
@@ -797,21 +798,24 @@ describe("ChatService", () => {
   it("features follow the module level, member removal also a system user", async () => {
     fakeOdoo();
     await chat.load(await source());
-    const matrix: Array<[any, any, boolean, boolean, boolean, boolean, boolean]> = [
-      ["installed", "1.3", true, true, true, true, true],
-      ["installed", "1.3", false, false, true, true, true],
-      ["outdated", "1.2", true, true, true, true, false],
-      ["outdated", "1.2", false, false, true, true, false],
-      ["outdated", "1.1", true, true, true, false, false],
-      ["outdated", "1.1", false, false, true, false, false],
-      ["outdated", "1.0", true, false, false, false, false],
-      ["available", null, true, false, false, false, false],
-      ["unknown", null, false, false, false, false, false],
+    const matrix: Array<[any, any, boolean, boolean, boolean, boolean, boolean, boolean]> = [
+      ["installed", "1.4", true, true, true, true, true, true],
+      ["installed", "1.4", false, false, true, true, true, true],
+      ["outdated", "1.3", true, true, true, true, true, false],
+      ["outdated", "1.3", false, false, true, true, true, false],
+      ["outdated", "1.2", true, true, true, true, false, false],
+      ["outdated", "1.2", false, false, true, true, false, false],
+      ["outdated", "1.1", true, true, true, false, false, false],
+      ["outdated", "1.1", false, false, true, false, false, false],
+      ["outdated", "1.0", true, false, false, false, false, false],
+      ["available", null, true, false, false, false, false, false],
+      ["unknown", null, false, false, false, false, false, false],
     ];
-    for (const [moduleState, moduleLevel, isSystem, remove, create, upload, guarded] of matrix) {
+    for (const [moduleState, moduleLevel, isSystem, remove, create, upload, guarded, v14] of matrix) {
       await chat.repo.setSourceState({ configId: config, moduleState, moduleLevel, isSystem });
       expect(await chat.features(config)).toEqual({
         canRemoveMembers: remove, idempotentCreate: create, idempotentUpload: upload, guardedEdit: guarded,
+        serverSearch: v14, idempotentStar: v14, idempotentRecordPost: v14,
       });
     }
   });
@@ -823,10 +827,12 @@ describe("ChatService", () => {
     await chat.repo.setSourceState({ configId: config, moduleState: "installed", moduleLevel: null, isSystem: true });
     expect(await chat.features(config)).toEqual({
       canRemoveMembers: true, idempotentCreate: true, idempotentUpload: false, guardedEdit: false,
+      serverSearch: false, idempotentStar: false, idempotentRecordPost: false,
     });
     await chat.repo.setSourceState({ configId: config, moduleState: "outdated", moduleLevel: null });
     expect(await chat.features(config)).toEqual({
       canRemoveMembers: false, idempotentCreate: false, idempotentUpload: false, guardedEdit: false,
+      serverSearch: false, idempotentStar: false, idempotentRecordPost: false,
     });
     for (const st of ["installed", "outdated"] as const) {
       const odoo = fakeOdoo();
@@ -839,10 +845,11 @@ describe("ChatService", () => {
   it("features give nothing when the module is ignored", async () => {
     fakeOdoo();
     await chat.load(await source());
-    await chat.repo.setSourceState({ configId: config, moduleState: "installed", moduleLevel: "1.3", isSystem: true });
+    await chat.repo.setSourceState({ configId: config, moduleState: "installed", moduleLevel: "1.4", isSystem: true });
     const ignoring = new ChatService(env.db, (chat as any).rpc, new OutboxService(env.db), (chat as any).capabilities, undefined, { moduleMode: "ignore" });
     expect(await ignoring.features(config)).toEqual({
       canRemoveMembers: false, idempotentCreate: false, idempotentUpload: false, guardedEdit: false,
+      serverSearch: false, idempotentStar: false, idempotentRecordPost: false,
     });
   });
 
@@ -1163,6 +1170,32 @@ describe("ChatService", () => {
     await restarted.applyBus(config, [inbox]);
     expect((await chat.repo.sourceState(config)).inboxCounter).toBe(5);
     expect((await chat.repo.channel(config, GENERAL))!.needactionCounter).toBe(2);
+  });
+
+  it("the list follows the order setting, and setOnTop rebuilds it", async () => {
+    fakeOdoo();
+    await chat.load(await source());
+    const changes: any[] = [];
+    chat.onChange = (c, ch) => changes.push([c, ch]);
+    const base = (await chat.conversations()).map((c) => c.channelId);
+    expect(base).toEqual([GENERAL, CHAT, GROUP, MUTED, QUIET]);
+    await chat.setOnTop(config, QUIET, true);
+    expect(changes).toEqual([[config, QUIET]]);
+    // on_top_first (default): the kept conversation leads even though read
+    expect((await chat.conversations()).map((c) => c.channelId)).toEqual([QUIET, GENERAL, CHAT, GROUP, MUTED]);
+    setChatSettings({ sendRead: true, sendTyping: true, listOrder: "unread_first" } as any);
+    // unread_first: every counted unread conversation (MUTED counts) before the read one kept on top
+    const ids = (await chat.conversations()).map((c) => c.channelId);
+    expect(ids).toEqual([GENERAL, CHAT, GROUP, MUTED, QUIET]);
+    await chat.setOnTop(config, QUIET, false);
+    expect((await chat.conversations()).map((c) => c.channelId)).toEqual([GENERAL, CHAT, GROUP, MUTED, QUIET]);
+  });
+
+  it("search finds the conversations the list shows, by display name", async () => {
+    fakeOdoo();
+    await chat.load(await source());
+    expect((await chat.search.local([config], "bob")).conversations).toEqual([{ configId: config, channelId: CHAT }]);
+    expect((await chat.search.local([config], "team")).conversations).toEqual([{ configId: config, channelId: GROUP }]);
   });
 
   it("bus leave, delete, fetched, presence and joined", async () => {
@@ -2788,6 +2821,418 @@ describe("ChatService", () => {
     expect(await env.db.getOutboxOpsForConfig(config)).toHaveLength(0);
   });
 
+  describe("server search", () => {
+    const TERM = "l'eau & co";
+    const HTML = "l'eau%&amp;%co";
+    const RAW = "l'eau%&%co";
+    let odoo: ReturnType<typeof fakeOdoo>;
+    let src: ChatSource;
+    /** The member channels search_read answers, read at each call. */
+    let members: number[];
+    /** The mail.message rows search_read answers and the count search_count answers. */
+    let rows: any[];
+    let count: number;
+
+    const row = (id: number, channelId: number, body: string, p: any = {}) => ({
+      id, body, date: "2026-10-25 09:00:00", author_id: [BOB, "Bob"], res_id: channelId, attachment_ids: [], ...p,
+    });
+    const messageReads = () => odoo.kw("search_read").filter((c) => c.params.model === "mail.message");
+    const memberReads = () => odoo.kw("search_read").filter((c) => c.params.model === "discuss.channel"
+      && c.params.kwargs.domain.some((d: any[]) => d[0] === "is_member" && d[2] === true));
+    const withModule = () => chat.repo.setSourceState({ configId: config, moduleState: "installed", moduleLevel: "1.4" });
+    /** No call that marks a message read or done went out, and every history page used `around`. */
+    const markedNothing = () => {
+      expect(odoo.on("/mail/thread/messages")).toEqual([]);
+      expect(odoo.on("/discuss/channel/messages").every((c) => typeof c.params.around === "number")).toBe(true);
+      expect(odoo.on("/discuss/channel/mark_as_read")).toEqual([]);
+      expect(odoo.kw("set_message_done")).toEqual([]);
+      expect(odoo.kw("mark_all_as_read")).toEqual([]);
+    };
+
+    beforeEach(async () => {
+      odoo = fakeOdoo();
+      src = await source();
+      await chat.load(src);
+      members = [GROUP, GENERAL];
+      rows = [];
+      count = 0;
+      odoo.state.onKw = async ({ model, method, kwargs }) => {
+        if (model === "discuss.channel" && method === "search_read" && kwargs.domain.some((d: any[]) => d[0] === "is_member" && d[2] === true)) {
+          return members.map((id) => ({ id }));
+        }
+        if (model === "mail.message" && method === "search_read") return rows;
+        if (model === "mail.message" && method === "search_count") return count;
+        if (model === "res.partner" && method === "im_search") return { "res.partner": [] };
+        return undefined;
+      };
+    });
+
+    it("the module route gets the raw term", async () => {
+      await withModule();
+      odoo.state.onRoute = async (path) => path !== MODULE_SEARCH_ROUTE ? undefined : {
+        count: 2,
+        messages: [501, 500],
+        data: {
+          "mail.message": [
+            msg(501, GROUP, BOB, "<p>Voici l'eau &amp; co ici</p>"),
+            { ...msg(500, GENERAL, SELF, "<p>pièce jointe</p>"), attachment_ids: [77] },
+          ],
+          "ir.attachment": [{ id: 77, name: "L'eau & co.pdf", mimetype: "application/pdf", thread: { id: GENERAL, model: "discuss.channel" } }],
+          "res.partner": [{ id: BOB, name: "Bob Démo" }],
+        },
+      };
+      const r = await chat.search.server(src, ` ${TERM} `);
+      expect(odoo.on(MODULE_SEARCH_ROUTE).map((c) => c.params)).toEqual([{ search_term: TERM, before: null, limit: SERVER_PAGE }]);
+      expect(r.hits).toEqual([
+        { configId: config, channelId: GROUP, messageId: 501, clientUuid: null, authorPartnerId: BOB, date: "2026-10-25 09:00:00",
+          snippet: "Voici l'eau & co ici", fileName: null, origin: "server" },
+        { configId: config, channelId: GENERAL, messageId: 500, clientUuid: null, authorPartnerId: SELF, date: "2026-10-25 09:00:00",
+          snippet: "L'eau & co.pdf", fileName: "L'eau & co.pdf", origin: "server" },
+      ]);
+      expect(r).toMatchObject({ count: 2, more: false, offline: false });
+      expect(messageReads()).toEqual([]);
+      // The hits stay in memory: the cache holds neither message, the author's name is known for the results
+      expect(await chat.repo.message(config, 501)).toBeNull();
+      expect(await chat.repo.message(config, 500)).toBeNull();
+      expect((await chat.repo.partners(config)).find((p) => p.partnerId === BOB)?.name).toBe("Bob Démo");
+      // A next page asks below the id given, without the names again
+      await chat.search.server(src, TERM, 500);
+      expect(odoo.on(MODULE_SEARCH_ROUTE)[1].params).toEqual({ search_term: TERM, before: 500, limit: SERVER_PAGE });
+      expect(odoo.kw("im_search")).toHaveLength(1);
+      markedNothing();
+    });
+
+    it("a 404 of the module route falls back", async () => {
+      await withModule();
+      odoo.state.onRoute = async (path) => (path === MODULE_SEARCH_ROUTE ? { __status: 404 } : undefined);
+      rows = [row(501, GROUP, "<p>l'eau &amp; co</p>")];
+      count = 1;
+      const r = await chat.search.server(src, TERM);
+      expect(odoo.on(MODULE_SEARCH_ROUTE)).toHaveLength(1);
+      expect(messageReads()).toHaveLength(1);
+      expect(r.hits.map((h) => [h.messageId, h.channelId, h.snippet])).toEqual([[501, GROUP, "l'eau & co"]]);
+      expect(r).toMatchObject({ count: 1, more: false, offline: false });
+    });
+
+    it("a non-404 error of the module route does not fall back", async () => {
+      await withModule();
+      rows = [row(501, GROUP, "<p>l'eau &amp; co</p>")];
+      count = 1;
+      // A server error
+      odoo.state.onRoute = async (path) => (path === MODULE_SEARCH_ROUTE ? { __status: 500 } : undefined);
+      await expect(chat.search.server(src, TERM)).rejects.toThrow(/500/);
+      expect(odoo.on(MODULE_SEARCH_ROUTE)).toHaveLength(1);
+      // An expired session, then the same error once signed in again
+      let calls = 0;
+      odoo.state.onRoute = async (path) => {
+        if (path !== MODULE_SEARCH_ROUTE) return undefined;
+        return ++calls === 1 ? { __error: "odoo.http.SessionExpiredException", __code: 100 } : { __status: 500 };
+      };
+      await expect(chat.search.server(src, TERM)).rejects.toThrow(/500/);
+      expect(odoo.on(MODULE_SEARCH_ROUTE)).toHaveLength(3);
+      expect(calls).toBe(2);
+      expect(messageReads()).toEqual([]);
+    });
+
+    it("the fallback domain escapes like the module", async () => {
+      rows = [row(502, GENERAL, "<p>Pas dans le texte</p>", { attachment_ids: [78] }), row(501, GROUP, "<p>l'eau &amp; co</p>")];
+      count = 2;
+      odoo.state.attachments.push({
+        id: 78, name: "l'eau & co.ods", file_size: 10, mimetype: "application/vnd.oasis.opendocument.spreadsheet", checksum: "c78",
+        voice: false, res_model: "discuss.channel", res_id: GENERAL, create_uid: 2, create_date: "2026-10-25 09:00:00", uuid: null,
+      });
+      const r = await chat.search.server(src, TERM);
+      expect(odoo.on(MODULE_SEARCH_ROUTE)).toEqual([]);
+      const domain = [
+        ["model", "=", "discuss.channel"], ["res_id", "in", [GROUP, GENERAL]], ["message_type", "!=", "user_notification"],
+        "|", "|", ["body", "ilike", HTML], ["subject", "ilike", RAW], ["attachment_ids.name", "ilike", RAW],
+      ];
+      expect(messageReads().map((c) => c.params.kwargs)).toEqual([{
+        domain, fields: ["id", "body", "date", "author_id", "res_id", "attachment_ids"], limit: SERVER_PAGE, order: "id desc",
+      }]);
+      expect(odoo.kw("search_count").map((c) => c.params.args)).toEqual([[domain]]);
+      expect(r.hits.map((h) => [h.messageId, h.fileName])).toEqual([[502, "l'eau & co.ods"], [501, null]]);
+      // A next page bounds the read, never the count
+      await chat.search.server(src, TERM, 501);
+      expect(messageReads()[1].params.kwargs.domain).toEqual([...domain, ["id", "<", 501]]);
+      expect(odoo.kw("search_count")[1].params.args).toEqual([domain]);
+      markedNothing();
+    });
+
+    it("the fallback restricts to member channel ids", async () => {
+      rows = [row(501, GROUP, "<p>l'eau &amp; co</p>")];
+      count = 1;
+      await chat.search.server(src, TERM);
+      expect(memberReads().map((c) => c.params.kwargs)).toEqual([{ domain: [["is_member", "=", true]], fields: ["id"] }]);
+      // Read fresh at each search: a channel left on the server since the last load is out at once
+      members = [GENERAL];
+      await chat.search.server(src, TERM);
+      expect(messageReads()[1].params.kwargs.domain[1]).toEqual(["res_id", "in", [GENERAL]]);
+      // A user in no channel finds nothing, and no message is read
+      members = [];
+      const r = await chat.search.server(src, TERM);
+      expect(messageReads()).toHaveLength(2);
+      expect(r).toMatchObject({ hits: [], count: 0, more: false, offline: false });
+    });
+
+    it("a short page with a larger count offers more", async () => {
+      // Odoo filters the rows the user may read after its limit: a page short of SERVER_PAGE is not the end
+      rows = [row(520, GROUP, "<p>l'eau &amp; co 1</p>"), row(510, GROUP, "<p>l'eau &amp; co 2</p>")];
+      count = 40;
+      expect(await chat.search.server(src, TERM)).toMatchObject({ count: 40, more: true });
+      count = 2;
+      expect(await chat.search.server(src, TERM)).toMatchObject({ count: 2, more: false });
+      rows = [];
+      count = 40;
+      expect(await chat.search.server(src, TERM, 510)).toMatchObject({ hits: [], count: 40, more: false });
+    });
+
+    it("offline the server is not asked", async () => {
+      await withModule();
+      const before = odoo.calls.length;
+      offline();
+      expect(await chat.search.server(src, TERM)).toEqual({ hits: [], joinable: [], people: [], count: null, more: false, offline: true });
+      online();
+      expect(odoo.calls.length).toBe(before);
+    });
+
+    it("open at an unloaded hit pages with around and marks nothing read", async () => {
+      // Message 150 was deleted on the server
+      odoo.history[GROUP] = Array.from({ length: 600 }, (_, i) => i + 1).filter((id) => id !== 150);
+      expect(await chat.repo.message(config, 350)).toBeNull();
+      expect(await chat.loadUntil(src, GROUP, 350)).toBe(true);
+      expect(await chat.repo.message(config, 350)).not.toBeNull();
+      // Three pages of CHAT_FULL_PAGE below the last message, each with `around`, then it stops
+      expect(odoo.on("/discuss/channel/messages").map((c) => c.params.around)).toEqual([601, 500, 400]);
+      expect((await chat.repo.channel(config, GROUP))?.oldestLoadedId).toBe(301);
+      markedNothing();
+      // Already loaded: no request
+      expect(await chat.loadUntil(src, GROUP, 400)).toBe(true);
+      expect(odoo.on("/discuss/channel/messages")).toHaveLength(3);
+      // A message the history no longer holds: paged down to it, false
+      expect(await chat.loadUntil(src, GROUP, 150)).toBe(false);
+      expect(odoo.on("/discuss/channel/messages").map((c) => c.params.around)).toEqual([601, 500, 400, 300, 200]);
+      markedNothing();
+    });
+  });
+
+  describe("pinned messages", () => {
+    let odoo: ReturnType<typeof fakeOdoo>;
+    let src: ChatSource;
+    /** What /discuss/channel/pinned_messages answers: a bare Store of the channel's pinned messages. */
+    let pinned: any[];
+    const pinnedMsg = (id: number, at: string) => ({ ...msg(id, GROUP), pinned_at: at });
+    const cache = (id: number, at: string | null) => chat.repo.applyDelta(config, {
+      ...parseStore({ "mail.message": [{ ...msg(id, GROUP), pinned_at: at || false }] }, config, SELF),
+    });
+    const ids = (r: { messages: { messageId: number | null }[] }) => r.messages.map((m) => m.messageId);
+
+    beforeEach(async () => {
+      odoo = fakeOdoo();
+      pinned = [];
+      odoo.state.onRoute = async (path) => (path === "/discuss/channel/pinned_messages" ? { "mail.message": pinned } : undefined);
+      src = await source();
+      await chat.load(src);
+    });
+
+    it("the pinned list drops a message the server no longer lists, not one with a queued pin", async () => {
+      await cache(590, "2026-10-24 08:00:00");
+      await cache(599, "2026-10-24 09:00:00");
+      offline();
+      await chat.pin(src, GROUP, { messageId: 600, clientUuid: null }, true);
+      expect(odoo.kw("set_message_pin")).toEqual([]);
+      online();
+      // Unpinned in the browser meanwhile: 590 is no longer listed; 600's pin has not reached the server
+      pinned = [pinnedMsg(599, "2026-10-24 09:00:00")];
+      const r = await chat.pinnedMessages(src, GROUP);
+      expect(odoo.on("/discuss/channel/pinned_messages").map((c) => c.params)).toEqual([{ channel_id: GROUP }]);
+      expect(r.offline).toBe(false);
+      expect(ids(r)).toEqual([600, 599]);
+      expect((await chat.repo.message(config, 590))?.pinnedAt).toBeNull();
+      expect((await chat.repo.message(config, 600))?.pinnedAt).toBe("2026-10-25 10:00:00");
+      expect((await env.db.getOutboxOpsForConfig(config)).filter((o) => o.kind === "chat.pin")).toHaveLength(1);
+      // Nothing of it marks read
+      expect(odoo.on("/discuss/channel/mark_as_read")).toEqual([]);
+    });
+
+    it("unread pinned messages come first", async () => {
+      // The user has seen up to 598 in the group
+      const floor = (await chat.repo.channel(config, GROUP))?.oldestLoadedId;
+      pinned = [
+        pinnedMsg(590, "2026-10-25 08:00:00"),
+        pinnedMsg(599, "2026-10-24 07:00:00"),
+        { ...pinnedMsg(600, "2026-10-24 09:00:00"), parentMessage: 580 },
+        // A reply's parent comes along, not pinned
+        msg(580, GROUP),
+      ];
+      const r = await chat.pinnedMessages(src, GROUP);
+      expect(ids(r)).toEqual([600, 599, 590]);
+      expect(r.messages[0].pinnedAt).toBe("2026-10-24 09:00:00");
+      // Written: offline the phone answers the same list, said to be the phone's
+      offline();
+      const cached = await chat.pinnedMessages(src, GROUP);
+      expect(cached.offline).toBe(true);
+      expect(ids(cached)).toEqual([600, 599, 590]);
+      expect(odoo.on("/discuss/channel/pinned_messages")).toHaveLength(1);
+      // Below the loaded history: cached for the panel, the history's floor unmoved (the thread hides them, as a reply's parent)
+      expect((await chat.repo.channel(config, GROUP))?.oldestLoadedId).toBe(floor);
+      expect((await chat.repo.channel(config, GROUP))?.historyComplete).toBe(false);
+    });
+
+    it("pin and unpin send set_message_pin on the channel", async () => {
+      await chat.pin(src, GROUP, { messageId: 600, clientUuid: null }, true);
+      await chat.pin(src, GROUP, { messageId: 600, clientUuid: null }, false);
+      expect(odoo.kw("set_message_pin").map((c) => [c.params.args, c.params.kwargs])).toEqual([
+        [[[GROUP]], { message_id: 600, pinned: true }],
+        [[[GROUP]], { message_id: 600, pinned: false }],
+      ]);
+      expect((await chat.repo.message(config, 600))?.pinnedAt).toBeNull();
+    });
+  });
+
+  describe("starred messages", () => {
+    let odoo: ReturnType<typeof fakeOdoo>;
+    let src: ChatSource;
+    /** The ids the user starred on the server. */
+    let server: Set<number>;
+    /** What /mail/starred/messages answers, newest first; a page is cut at `before` and `limit`. */
+    let page: any[];
+    const counter = async () => (await chat.repo.sourceState(config)).starredCounter;
+    const flagged = async (id: number) => (await chat.repo.message(config, id))?.starred ?? false;
+    const shown = async () => (await chat.starred([config])).map((i) => i.messageId);
+    const record = (id: number, name: string) => ({
+      id, body: `<p>r${id}</p>`, date: "2026-10-25 09:00:00", message_type: "comment",
+      author: { id: BOB, type: "partner" }, thread: { id: 70, model: "res.partner" }, record_name: name, starred: true,
+    });
+    const starredBox = (ids: number[], flags: Record<string, any>) => chat.repo.applyDelta(config, {
+      ...parseStore({}, config, SELF),
+      mailbox: ids.map((id) => ({ messageId: id, threadModel: "discuss.channel", threadId: GROUP, body: `<p>m${id}</p>`, ...flags })),
+    });
+
+    beforeEach(async () => {
+      odoo = fakeOdoo();
+      server = new Set();
+      page = [];
+      odoo.state.data.Store.starred = { counter: 2, counter_bus_id: 1000, id: "starred", model: "mail.box" };
+      odoo.state.onKw = async (p) => {
+        if (p.model === "mail.message" && p.method === "search_read" && p.kwargs.fields?.includes("starred")) {
+          const id = p.kwargs.domain.find((d: any[]) => d[0] === "id")[2];
+          return [{ id, starred: server.has(id) }];
+        }
+        if (p.method === "toggle_message_starred") {
+          const id = p.args[0][0];
+          if (server.has(id)) server.delete(id);
+          else server.add(id);
+          return { "mail.message": [{ id, starred: server.has(id) }] };
+        }
+        return undefined;
+      };
+      odoo.state.onRoute = async (path, params) => {
+        if (path !== "/mail/starred/messages") return undefined;
+        const rows = page.filter((m) => params.before === undefined || m.id < params.before).slice(0, params.limit);
+        return { data: { "mail.message": rows }, messages: rows.map((m) => m.id) };
+      };
+      src = await source();
+      await chat.load(src);
+    });
+
+    it("the bus echo of an own star moves the counter once", async () => {
+      expect(await counter()).toBe(2);
+      await chat.star(src, 600, true, GROUP);
+      expect(odoo.kw("toggle_message_starred").map((c) => c.params.args)).toEqual([[[600]]]);
+      expect(await flagged(600)).toBe(true);
+      expect(await counter()).toBe(3);
+      // The server tells every device of the user, this one included
+      await chat.applyBus(config, [bus(1001, "mail.message/toggle_star", { message_ids: [600], starred: true })]);
+      expect(await counter()).toBe(3);
+      expect(await flagged(600)).toBe(true);
+      expect(await shown()).toEqual([600]);
+    });
+
+    it("a star from another device counts", async () => {
+      await chat.applyBus(config, [bus(1001, "mail.message/toggle_star", { message_ids: [600], starred: true })]);
+      expect(await flagged(600)).toBe(true);
+      expect(await counter()).toBe(3);
+      // A message the phone does not hold counts too, and a replay at or below the last bus id counts nothing
+      await chat.applyBus(config, [bus(1002, "mail.message/toggle_star", { message_ids: [4242], starred: true })]);
+      expect(await counter()).toBe(4);
+      await chat.applyBus(config, [bus(1002, "mail.message/toggle_star", { message_ids: [4242], starred: true })]);
+      expect(await counter()).toBe(4);
+      await chat.applyBus(config, [bus(1003, "mail.message/toggle_star", { message_ids: [600, 4242], starred: false })]);
+      expect(await flagged(600)).toBe(false);
+      expect(await counter()).toBe(2);
+    });
+
+    it("a message deleted on the server leaves the starred box, with the server's counter", async () => {
+      await chat.applyBus(config, [bus(1001, "mail.message/toggle_star", { message_ids: [600], starred: true })]);
+      // Odoo's delete clears every star of the emptied message and sends the box's count (_cleanup_side_records)
+      const cleared = { "mail.thread": [{ counter: 1, counter_bus_id: 1002, id: "starred", messages: [["DELETE", [600]]], model: "mail.box" }] };
+      await chat.applyBus(config, [bus(1002, "mail.record/insert", cleared)]);
+      expect(await flagged(600)).toBe(false);
+      expect(await counter()).toBe(1);
+      expect(await shown()).toEqual([]);
+      // Replayed: the counter stays
+      await chat.repo.setSourceState({ configId: config, starredCounter: 5 });
+      await chat.applyBus(config, [bus(1002, "mail.record/insert", cleared)]);
+      expect(await counter()).toBe(5);
+    });
+
+    it("the starred page unstars a row it no longer lists", async () => {
+      await starredBox([590, 595], { starred: true });
+      // Starred in the browser: a channel message and a record's message
+      page = [{ ...msg(599, GROUP), starred: true }, record(98, "Tâche démo")];
+      expect(await chat.refreshStarred(src)).toMatchObject({ offline: false, complete: true });
+      expect(odoo.on("/mail/starred/messages").map((c) => c.params)).toEqual([{ limit: 30 }]);
+      // A page shorter than its limit covers every id below it: 590 and 595 are no longer starred
+      expect(await shown()).toEqual([599, 98]);
+      expect(await chat.repo.mailboxItem(config, 98)).toMatchObject({ threadModel: "res.partner", threadId: 70, recordName: "Tâche démo", starred: true });
+      expect(await flagged(599)).toBe(true);
+      // A page before an id proves only the range below it
+      await starredBox([590, 610], { starred: true });
+      page = [];
+      await chat.refreshStarred(src, 600);
+      expect(odoo.on("/mail/starred/messages").at(-1)!.params).toEqual({ limit: 30, before: 600 });
+      expect(await shown()).toEqual([610]);
+      expect(odoo.on("/mail/thread/messages")).toEqual([]);
+    });
+
+    it("a queued star survives a refresh", async () => {
+      offline();
+      await chat.star(src, 600, true, GROUP);
+      expect(await counter()).toBe(3);
+      online();
+      // The server does not hold it yet: its page leaves it out, and the load's counter does not count it
+      page = [{ ...msg(590, GROUP), starred: true }];
+      await chat.refreshStarred(src);
+      expect(await shown()).toEqual([600, 590]);
+      expect(await flagged(600)).toBe(true);
+      await chat.load(src);
+      expect(await counter()).toBe(3);
+      expect((await env.db.getOutboxOpsForConfig(config)).filter((o) => o.kind === "chat.star")).toHaveLength(1);
+      // Offline, the cache answers alone
+      offline();
+      expect(await chat.refreshStarred(src)).toMatchObject({ offline: true });
+      expect(await shown()).toEqual([600, 590]);
+    });
+
+    it("the starred list puts the unread first, then the newest", async () => {
+      await starredBox([590, 599, 600], { starred: true });
+      await chat.repo.applyDelta(config, { ...parseStore({}, config, SELF), mailbox: [
+        { messageId: 700, threadModel: "res.partner", threadId: 70, recordName: "Tâche démo", starred: true },
+        { messageId: 701, threadModel: "res.partner", threadId: 70, recordName: "Tâche démo", needaction: true },
+      ] });
+      // The group is seen up to 598: 599 and 600 are unread, a record's message never is
+      expect(await shown()).toEqual([600, 599, 700, 590]);
+      await chat.repo.patchChannel(config, GROUP, { seenMessageId: 600 });
+      expect(await shown()).toEqual([700, 600, 599, 590]);
+      // A message whose delete waits is hidden at once
+      await chat.repo.applyDelta(config, parseStore({ "mail.message": [{ ...msg(599, GROUP, SELF), starred: true }] }, config, SELF));
+      offline();
+      await chat.deleteMessage(src, GROUP, { messageId: 599, clientUuid: null });
+      expect(await shown()).toEqual([700, 600, 590]);
+    });
+  });
+
   describe("reactions", () => {
     let odoo: ReturnType<typeof fakeOdoo>;
     let server: ReturnType<typeof reactionServer>;
@@ -3173,7 +3618,7 @@ describe("ChatService", () => {
     const browserHtml = async (text: string, m: Mentions) => composeBody(text, m, await emojiConversions()).body;
     const withModule = async () => {
       server.state.module = true;
-      await chat.repo.setSourceState({ configId: config, moduleState: "installed", moduleLevel: "1.3" });
+      await chat.repo.setSourceState({ configId: config, moduleState: "installed", moduleLevel: "1.4" });
     };
 
     beforeEach(async () => {
@@ -3576,7 +4021,7 @@ describe("ChatService", () => {
     });
 
     it("the module route answering 404 probes the module and the retry re-reads", async () => {
-      await chat.repo.setSourceState({ configId: config, moduleState: "installed", moduleLevel: "1.3" });
+      await chat.repo.setSourceState({ configId: config, moduleState: "installed", moduleLevel: "1.4" });
       await chat.editMessage(src, GROUP, sent(601), "older module", NONE);
       // The probe found no module 1.3: the retry takes Odoo's route after a re-read
       expect((await chat.features(config)).guardedEdit).toBe(false);

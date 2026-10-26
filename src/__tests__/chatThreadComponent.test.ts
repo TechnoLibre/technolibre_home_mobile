@@ -6,7 +6,7 @@ vi.mock("@capacitor/camera", () => ({ Camera: {} }));
 vi.mock("@capacitor/filesystem", () => ({ Filesystem: {}, Directory: { Data: "DATA", External: "EXTERNAL" } }));
 vi.mock("capacitor-voice-recorder", () => ({ VoiceRecorder: {} }));
 
-import { ChatThreadComponent, THREAD_PAGE, THREAD_WINDOW, typingLine } from "../components/chat/chat_thread_component";
+import { ChatThreadComponent, NOTICE_MS, THREAD_PAGE, THREAD_WINDOW, typingLine } from "../components/chat/chat_thread_component";
 import { EventBus } from "@odoo/owl";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -108,7 +108,7 @@ function fakeChat(messages: any[], members: any[] = [member(1), member(7)], ch: 
                 { partnerId: 7, name: "Alice Roy", imStatus: "online" },
                 { partnerId: 8, name: "Bob", imStatus: null },
             ]),
-            sourceState: vi.fn().mockResolvedValue({ selfPartnerId: 1 }),
+            sourceState: vi.fn().mockResolvedValue({ selfPartnerId: 1, isInternalUser: true }),
         },
     };
 }
@@ -420,6 +420,29 @@ describe("ChatThreadComponent", () => {
         await c.onLoadAll();
         expect(chat.loadAll).toHaveBeenCalled();
         expect(c.state.loadingAll).toBeNull();
+    });
+
+    it("the menu pins and unpins the conversation", async () => {
+        const chat: any = fakeChat([msg(10)]);
+        chat.setOnTop = vi.fn(async () => {});
+        const c = make(chat);
+        await c.open();
+        expect(c.state.onTop).toBe(false);
+        c.state.menu = true;
+        await c.onToggleOnTop();
+        expect(chat.setOnTop).toHaveBeenLastCalledWith("a", 5, true);
+        expect(c.state.onTop).toBe(true);
+        expect(c.state.menu).toBe(false);
+        await c.onToggleOnTop();
+        expect(chat.setOnTop).toHaveBeenLastCalledWith("a", 5, false);
+        expect(c.state.onTop).toBe(false);
+    });
+
+    it("a conversation kept on top is read as such when it opens", async () => {
+        const chat: any = fakeChat([msg(10)], undefined, channel({ onTop: true }));
+        const c = make(chat);
+        await c.open();
+        expect(c.state.onTop).toBe(true);
     });
 
     it("markRead fires once for many bottom scrolls, again after a new message", async () => {
@@ -1360,7 +1383,7 @@ describe("ChatThreadComponent message actions", () => {
         expect(source).toMatch(/<div id="chat-thread" t-on-pointerdown\.capture="onThreadPointer" t-on-click\.capture="onThreadClick">/);
     });
 
-    it("what the menu offers follows Odoo: another's message no edit or delete, a notification copy only", async () => {
+    it("what the menu offers follows Odoo: another's message no edit or delete, a notification nothing", async () => {
         const chat = fakeChat([
             msg(10),
             msg(11, { authorPartnerId: 7 }),
@@ -1372,11 +1395,11 @@ describe("ChatThreadComponent message actions", () => {
         const c = make(chat);
         await c.open();
         expect(c.state.rows.map((r: any) => r.can)).toEqual([
-            { react: true, reply: true, copy: true, edit: true, delete: true },
-            { react: true, reply: true, copy: true, edit: false, delete: false },
-            { react: false, reply: false, copy: true, edit: false, delete: false },
-            { react: true, reply: true, copy: false, edit: true, delete: true },
-            { react: false, reply: false, copy: true, edit: false, delete: true },
+            { react: true, reply: true, copy: true, edit: true, delete: true, pin: true, star: true },
+            { react: true, reply: true, copy: true, edit: false, delete: false, pin: true, star: true },
+            { react: false, reply: false, copy: false, edit: false, delete: false, pin: false, star: false },
+            { react: true, reply: true, copy: false, edit: true, delete: true, pin: true, star: true },
+            { react: false, reply: false, copy: true, edit: false, delete: true, pin: false, star: false },
         ]);
         expect(c.state.rows[0].target).toEqual({ messageId: 10, clientUuid: null });
         expect(c.state.rows[4].target).toEqual({ messageId: null, clientUuid: "F1" });
@@ -2534,5 +2557,326 @@ describe("ChatThreadComponent mention suggestions", () => {
     it("the suggestion list sits beside the attachments, above the composer row", () => {
         const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "..", "components", "chat", "chat_thread_component.ts"), "utf8");
         expect(source).toMatch(/<ChatComposerAttachComponent attach="attach"\/>\s*<\/div>\s*<ChatSuggestionsComponent t-if="state\.suggestions\.length" items="state\.suggestions" onPick\.bind="onSuggestion"\/>/);
+    });
+});
+
+describe("ChatThreadComponent open at a search hit", () => {
+    afterEach(() => {
+        window.history.replaceState({}, "", "/");
+        vi.useRealTimers();
+    });
+
+    /** The route the list opens: the conversation, then `?m=` or `?u=`. */
+    const at = (search: string) => window.history.replaceState({}, "", "/chat/a/5" + search);
+    /** A scroller scrolled to the top of a long history, holding a bubble per key. */
+    const scroller = (keys: string[]) => {
+        const el = document.createElement("div");
+        Object.defineProperty(el, "scrollHeight", { value: 5000, configurable: true });
+        Object.defineProperty(el, "clientHeight", { value: 500, configurable: true });
+        el.scrollTop = 0;
+        const bubbles = new Map<string, any>();
+        for (const k of keys) {
+            const b = document.createElement("div");
+            b.className = "chat-thread__bubble";
+            b.dataset.key = k;
+            (b as any).scrollIntoView = vi.fn();
+            el.appendChild(b);
+            bubbles.set(k, b);
+        }
+        return { el, bubbles };
+    };
+    const keys = (c: any) => c.state.rows.map((r: any) => r.key);
+
+    it("open at a rendered hit highlights it", async () => {
+        for (const [search, key] of [["?m=11", "m11"], ["?u=P1", "uP1"]]) {
+            at(search);
+            const chat: any = fakeChat([msg(10), msg(11), msg(12), msg(null, { clientUuid: "P1" })]);
+            chat.isOnline = vi.fn(async () => true);
+            chat.loadUntil = vi.fn();
+            const c = make(chat);
+            const { el, bubbles } = scroller(["m10", "m11", "m12", "uP1"]);
+            c.scroller = { el };
+            await c.open();
+            expect(bubbles.get(key).scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: "center" }));
+            expect(c.state.highlight).toBe(key);
+            // Neither the first render nor the open scrolls to the bottom, and nothing is marked read away from it
+            await new Promise((r) => setTimeout(r, 20));
+            expect(el.scrollTop).toBe(0);
+            expect(chat.markRead).not.toHaveBeenCalled();
+            expect(chat.loadUntil).not.toHaveBeenCalled();
+            c.teardown();
+        }
+    });
+
+    it("open at a cached hit older than the rendered window grows the window to it", async () => {
+        const list = Array.from({ length: THREAD_WINDOW + 30 }, (_, i) => msg(i + 1));
+        at("?m=5");
+        const chat: any = fakeChat(list, undefined, channel({ historyComplete: true }));
+        chat.repo.messageOf.mockImplementation(async (_c: string, t: any) => list.find((m) => m.messageId === t.messageId) ?? null);
+        chat.isOnline = vi.fn(async () => true);
+        chat.loadUntil = vi.fn();
+        const c = make(chat);
+        const { el, bubbles } = scroller(["m5"]);
+        c.scroller = { el };
+        await c.open();
+        // The messages from the hit up, then a page above it
+        expect(c._window).toBe(THREAD_WINDOW + 26 + THREAD_PAGE);
+        expect(keys(c)[0]).toBe("m1");
+        expect(bubbles.get("m5").scrollIntoView).toHaveBeenCalled();
+        expect(c.state.highlight).toBe("m5");
+        expect(chat.loadUntil).not.toHaveBeenCalled();
+        c.teardown();
+    });
+
+    it("open at an unloaded hit pages with around and marks nothing read", async () => {
+        const list = [msg(50), msg(51), msg(52)];
+        const ch = channel({ oldestLoadedId: 50, lastMessageId: 52 });
+        at("?m=20");
+        const chat: any = fakeChat(list, undefined, ch);
+        chat.repo.messageOf.mockImplementation(async (_c: string, t: any) => list.find((m) => m.messageId === t.messageId) ?? null);
+        chat.isOnline = vi.fn(async () => true);
+        chat.loadUntil = vi.fn(async () => {
+            list.unshift(...Array.from({ length: 30 }, (_, i) => msg(20 + i)));
+            ch.oldestLoadedId = 20;
+            return true;
+        });
+        const c = make(chat);
+        const { el, bubbles } = scroller(["m20"]);
+        c.scroller = { el };
+        await c.open();
+        expect(chat.loadUntil).toHaveBeenCalledWith(expect.objectContaining({ configId: "a" }), 5, 20);
+        expect(keys(c)).toContain("m20");
+        expect(bubbles.get("m20").scrollIntoView).toHaveBeenCalled();
+        expect(c.state.highlight).toBe("m20");
+        expect(c.state.notice).toBe("");
+        expect(chat.markRead).not.toHaveBeenCalled();
+        c.teardown();
+    });
+
+    it("open at a hit offline shows the notice", async () => {
+        at("?m=20");
+        const chat: any = fakeChat([msg(50), msg(51)], undefined, channel({ oldestLoadedId: 50, lastMessageId: 51 }));
+        chat.isOnline = vi.fn(async () => false);
+        chat.loadUntil = vi.fn();
+        const c = make(chat);
+        const { el } = scroller([]);
+        c.scroller = { el };
+        localStorage.setItem("app_lang", "fr");
+        await c.open();
+        expect(chat.loadUntil).not.toHaveBeenCalled();
+        expect(c.state.notice).toBe("Ce message n'est pas encore sur le téléphone : il s'affichera une fois en ligne.");
+        // The usual bottom, read as usual
+        expect(el.scrollTop).toBe(5000);
+        expect(chat.markRead).toHaveBeenCalledTimes(1);
+        expect(c.state.highlight).toBeNull();
+        c.teardown();
+    });
+
+    it("a hit that fails to load for another reason says so and opens at the bottom", async () => {
+        at("?m=20");
+        const chat: any = fakeChat([msg(50), msg(51)], undefined, channel({ oldestLoadedId: 50, lastMessageId: 51 }));
+        chat.isOnline = vi.fn(async () => true);
+        chat.loadUntil = vi.fn(async () => { throw new Error("RPC /discuss/channel/messages (HTTP 500)"); });
+        const c = make(chat);
+        const { el } = scroller([]);
+        c.scroller = { el };
+        localStorage.setItem("app_lang", "fr");
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        await c.open();
+        warn.mockRestore();
+        expect(c.state.notice).toBe("Ce message n'a pas pu être chargé : la conversation s'ouvre à la fin.");
+        expect(el.scrollTop).toBe(5000);
+        expect(chat.markRead).toHaveBeenCalledTimes(1);
+        c.teardown();
+    });
+
+    it("the hit notice goes on the user's first scroll, or after a while", async () => {
+        for (const how of ["scroll", "time"]) {
+            vi.useFakeTimers();
+            at("?m=20");
+            const chat: any = fakeChat([msg(50), msg(51)], undefined, channel({ oldestLoadedId: 50, lastMessageId: 51 }));
+            chat.isOnline = vi.fn(async () => false);
+            chat.loadUntil = vi.fn();
+            const c = make(chat);
+            const { el } = scroller([]);
+            c.scroller = { el };
+            await c.open();
+            expect(c.state.notice).not.toBe("");
+            // The scroll to the bottom the open made is not the user's
+            await c.onScroll();
+            expect(c.state.notice).not.toBe("");
+            if (how === "scroll") {
+                await c.onScroll();
+                expect(c.state.notice).toBe("");
+            } else {
+                await vi.advanceTimersByTimeAsync(NOTICE_MS - 1);
+                expect(c.state.notice).not.toBe("");
+                await vi.advanceTimersByTimeAsync(1);
+                expect(c.state.notice).toBe("");
+            }
+            c.teardown();
+            vi.useRealTimers();
+        }
+    });
+});
+
+describe("ChatThreadComponent pinned messages", () => {
+    afterEach(() => {
+        (Dialog.confirm as any).mockReset?.();
+        (Dialog.confirm as any).mockResolvedValue?.({ value: true });
+        window.history.replaceState({}, "", "/");
+    });
+
+    const PIN_NOTICE = '<div data-oe-type="pin" class="o_mail_notification">'
+        + '<a href="#" data-oe-type="highlight" data-oe-id="10">Alice Roy a épinglé un message dans ce canal.</a> '
+        + '<a href="#" data-oe-type="pin-menu">Voir tous les messages épinglés.</a></div>';
+    const anchors = (row: any) => {
+        const div = document.createElement("div");
+        div.innerHTML = String(row.html);
+        return Array.from(div.querySelectorAll("a"));
+    };
+    const tap = (target: Element) => ({ target, preventDefault: vi.fn() });
+
+    it("a notification message renders as a system line without menu", async () => {
+        const chat = fakeChat([msg(10), msg(11, { messageType: "notification", authorPartnerId: 7, body: PIN_NOTICE })]);
+        const c = make(chat);
+        await c.open();
+        const [comment, notice] = c.state.rows;
+        expect([comment.system, notice.system]).toEqual([false, true]);
+        expect(c.offers(notice)).toBe(false);
+        c.openActions("m11");
+        expect(c.state.actions).toBeNull();
+        const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "..", "components", "chat", "chat_thread_component.ts"), "utf8");
+        expect(source).toMatch(/'chat-thread__bubble--system': row\.system/);
+        c.teardown();
+    });
+
+    it("a tap on the highlight link jumps to the message", async () => {
+        const chat: any = fakeChat([msg(10), msg(11, { messageType: "notification", body: PIN_NOTICE })]);
+        chat.pinnedMessages = vi.fn(async () => ({ messages: [msg(10, { pinnedAt: "2020-01-01 11:00:00" })], offline: false }));
+        const c = make(chat);
+        await c.open();
+        const jump = vi.spyOn(c, "jumpTo").mockResolvedValue(undefined);
+        const [highlight, menu] = anchors(c.state.rows[1]);
+        expect(highlight.className).toBe("chat-msg__pin-jump");
+        expect(highlight.hasAttribute("href")).toBe(false);
+        const ev = tap(highlight);
+        await c.onBodyClick(ev);
+        expect(ev.preventDefault).toHaveBeenCalled();
+        expect(jump).toHaveBeenCalledWith({ messageId: 10, clientUuid: null });
+        // « See all pinned messages » opens the panel
+        await c.onBodyClick(tap(menu));
+        expect(chat.pinnedMessages).toHaveBeenCalledWith(expect.objectContaining({ configId: "a" }), 5);
+        expect(c.state.pinned.items.map((i: any) => i.key)).toEqual(["m10"]);
+        c.teardown();
+    });
+
+    it("the ⋮ menu lists the pinned messages, unread first as the service orders them, and a tap goes to one", async () => {
+        const chat: any = fakeChat([msg(10), msg(12, { authorPartnerId: 7 })], undefined, channel({ seenMessageId: 10 }));
+        chat.pinnedMessages = vi.fn(async () => ({
+            messages: [
+                msg(12, { authorPartnerId: 7, body: "<p>Réunion demain</p>", pinnedAt: "2020-01-01 10:00:00" }),
+                msg(10, { body: "", pinnedAt: "2020-01-01 11:00:00" }),
+            ],
+            offline: true,
+        }));
+        const c = make(chat);
+        await c.open();
+        localStorage.setItem("app_lang", "fr");
+        c.state.menu = true;
+        await c.onPinnedMenu();
+        expect(c.state.menu).toBe(false);
+        expect(c.state.pinned).toEqual({
+            offline: true,
+            items: [
+                { key: "m12", author: "Alice Roy", snippet: "Réunion demain", date: expect.any(String), unread: true },
+                { key: "m10", author: "Vous", snippet: "📎 Pièces jointes", date: expect.any(String), unread: false },
+            ],
+        });
+        const jump = vi.spyOn(c, "jumpTo").mockResolvedValue(undefined);
+        c.onPinnedOpen("m12");
+        expect(jump).toHaveBeenCalledWith({ messageId: 12, clientUuid: null });
+        c.closePinned();
+        expect(c.state.pinned).toBeNull();
+        // A failure to read them says so
+        chat.pinnedMessages.mockRejectedValueOnce(new Error("refused"));
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        await c.onPinnedMenu();
+        warn.mockRestore();
+        expect(c.state.pinned).toBeNull();
+        expect(c.state.error).toBe("Les messages épinglés n'ont pas pu être lus.");
+        c.teardown();
+    });
+
+    it("Épingler and Désépingler ask first, as the browser does", async () => {
+        const chat: any = fakeChat([msg(10), msg(11, { pinnedAt: "2020-01-01 11:00:00" })]);
+        chat.pin = vi.fn(async () => {});
+        const c = make(chat);
+        await c.open();
+        expect(c.state.rows.map((r: any) => r.pinned)).toEqual([false, true]);
+        (Dialog.confirm as any).mockResolvedValueOnce({ value: false });
+        c.openActions("m10");
+        expect(c.menuPinned()).toBe(false);
+        await c.onMenuPin();
+        expect(Dialog.confirm).toHaveBeenCalledWith(expect.objectContaining({ message: "Pin this message to the conversation?", okButtonTitle: "Pin" }));
+        expect(chat.pin).not.toHaveBeenCalled();
+        c.closeActions();
+        (Dialog.confirm as any).mockResolvedValueOnce({ value: true });
+        c.openActions("m11");
+        expect(c.menuPinned()).toBe(true);
+        await c.onMenuPin();
+        expect(Dialog.confirm).toHaveBeenLastCalledWith(expect.objectContaining({ message: "Unpin this message?", okButtonTitle: "Unpin" }));
+        expect(chat.pin).toHaveBeenCalledWith(expect.objectContaining({ configId: "a" }), 5, { messageId: 11, clientUuid: null }, false);
+        c.teardown();
+    });
+
+    it("a pin change repaints the row", async () => {
+        const list = [msg(10)];
+        const c = make(fakeChat(list));
+        await c.open();
+        const before = c.state.rows;
+        list[0] = msg(10, { pinnedAt: "2020-01-01 11:00:00" });
+        await c.refresh();
+        expect(c.state.rows).not.toBe(before);
+        expect(c.state.rows[0].pinned).toBe(true);
+        c.teardown();
+    });
+});
+
+describe("ChatThreadComponent starred messages", () => {
+    it("Favori stars the menu's message, Retirer des favoris unstars it, and the bubble shows a star", async () => {
+        const list = [msg(10), msg(11, { starred: true, authorPartnerId: 7 })];
+        const chat: any = fakeChat(list);
+        chat.star = vi.fn(async () => {});
+        const c = make(chat);
+        await c.open();
+        expect(c.state.rows.map((r: any) => r.starred)).toEqual([false, true]);
+        const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "..", "components", "chat", "chat_thread_component.ts"), "utf8");
+        expect(source).toMatch(/t-if="row\.starred" class="chat-thread__star"/);
+        c.openActions("m10");
+        expect(c.menuStarred()).toBe(false);
+        await c.onMenuStar();
+        expect(chat.star).toHaveBeenLastCalledWith(expect.objectContaining({ configId: "a" }), 10, true, 5);
+        c.closeActions();
+        c.openActions("m11");
+        expect(c.menuStarred()).toBe(true);
+        await c.onMenuStar();
+        expect(chat.star).toHaveBeenLastCalledWith(expect.objectContaining({ configId: "a" }), 11, false, 5);
+        // A star change repaints the row
+        const before = c.state.rows;
+        list[0] = msg(10, { starred: true });
+        await c.refresh();
+        expect(c.state.rows).not.toBe(before);
+        expect(c.state.rows[0].starred).toBe(true);
+        c.teardown();
+    });
+
+    it("a user who is not internal is offered no star, as Odoo", async () => {
+        const chat: any = fakeChat([msg(10)]);
+        chat.repo.sourceState.mockResolvedValue({ selfPartnerId: 1, isInternalUser: false });
+        const c = make(chat);
+        await c.open();
+        expect(c.state.rows[0].can.star).toBe(false);
+        c.teardown();
     });
 });

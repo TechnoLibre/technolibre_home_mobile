@@ -57,6 +57,12 @@ export interface ChatChannel {
    * member, listed with those texts as not sent until the user dismisses it.
    */
   leftUnsent: boolean;
+  /**
+   * Kept on top of the list, a choice local to the phone (not Odoo's
+   * is_pinned, which means shown in the sidebar). Filled by the repository's
+   * reads from chat_on_top; absent on a channel built elsewhere.
+   */
+  onTop?: boolean;
 }
 
 /** sent: known to the server; pending: queued in the outbox; failed: the outbox gave up. */
@@ -80,6 +86,10 @@ export interface ChatMessage {
   parentClientUuid?: string | null;
   /** The partners the message mentions (`recipients`), in the server's order. */
   recipientIds?: number[];
+  /** When the message was pinned in its channel (`pinned_at`); null when it is not pinned. */
+  pinnedAt?: string | null;
+  /** Whether the user starred the message (`starred`, per user on the server). */
+  starred?: boolean;
 }
 
 /** A message as an action names it: by server id once it has one, else by the client uuid of its post. */
@@ -222,7 +232,41 @@ export interface ChatSourceState {
   /** Random id of the account's directory under chat/; never derived from the account. */
   fileDir: string | null;
   /** Level of the server module (attachment upload route at "1.2"); null while unknown. */
-  moduleLevel: "1.0" | "1.1" | "1.2" | "1.3" | null;
+  moduleLevel: "1.0" | "1.1" | "1.2" | "1.3" | "1.4" | null;
+  /** How many messages the user starred (`Store.starred.counter`). */
+  starredCounter: number;
+  /** Whether Odoo mails the user's notifications or keeps them in the inbox (`notification_type`); null while unknown. */
+  notificationType: "email" | "inbox" | null;
+}
+
+/**
+ * A message of the inbox, history or starred boxes, of any model: the
+ * cached shape of what `/mail/{inbox,history,starred}/messages` return.
+ * `threadModel`/`threadId` name the record (or channel) it belongs to.
+ */
+export interface ChatMailboxItem {
+  configId: string;
+  messageId: number;
+  threadModel: string;
+  threadId: number;
+  recordName: string;
+  authorPartnerId: number | null;
+  body: string;
+  date: string | null;
+  messageType: string;
+  needaction: boolean;
+  starred: boolean;
+  history: boolean;
+}
+
+/** Why an inbox item reached the user: a channel mention, an assignment notice, or a followed record's message. */
+export type MailboxKind = "mention" | "record" | "assignment";
+
+/** The kind of an inbox item (`mail/controllers/thread.py` notifies a channel by mention, a user notification by assignment). */
+export function mailboxKindOf(i: ChatMailboxItem): MailboxKind {
+  if (i.threadModel === "discuss.channel") return "mention";
+  if (i.messageType === "user_notification") return "assignment";
+  return "record";
 }
 
 /**

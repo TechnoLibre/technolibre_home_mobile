@@ -139,8 +139,34 @@ export const CHAT_EDIT = "chat.edit";
  */
 export const CHAT_DELETE = "chat.delete";
 
+/**
+ * params { channelId, messageId: number, clientUuid: null, pinned: boolean,
+ * base: boolean, baseAt: string|null }: a sent message pinned in its
+ * channel or not, as a target state (set_message_pin is idempotent). base:
+ * whether the server held it pinned when the first op of the message was
+ * queued; baseAt: its pinned_at then, shown again when the pin is given up.
+ */
+export const CHAT_PIN = "chat.pin";
+
 /** The actions on one message, handled by runMessageAction, each a target state of its message (and content). */
-export const MESSAGE_KINDS = [CHAT_REACTION, CHAT_EDIT, CHAT_DELETE];
+export const MESSAGE_KINDS = [CHAT_REACTION, CHAT_EDIT, CHAT_DELETE, CHAT_PIN];
+
+/**
+ * params { messageId: number, starred: boolean, base: boolean, channelId:
+ * number|null }: a message the user starred or not, as a target state. The
+ * star is the user's, on a message of any model: channelId only names the
+ * conversation of a channel message for the screens, the op is keyed by
+ * the message (queueAction with no conversation). base: whether the
+ * server held it starred when the first op of the message was queued.
+ */
+export const CHAT_STAR = "chat.star";
+
+/**
+ * The actions of the account on a message that may have no chat_messages
+ * row (a record's, cached in chat_mailbox only), handled by
+ * runMailboxAction.
+ */
+export const MAILBOX_KINDS = [CHAT_STAR];
 
 /** The guarded edit route of the server module (1.3): it writes only over the body whose fingerprint it is given. */
 export const MODULE_EDIT_ROUTE = "/erplibre_mobile_chat/message/update_content";
@@ -160,6 +186,9 @@ export async function bodyFingerprint(body: string): Promise<string> {
 
 /** A route the server answered with a plain 404 (no JSON-RPC answer): the route does not exist there. */
 class RouteMissingError extends Error {}
+
+/** The re-read before a star found no message: it is gone, or no longer readable by the user. */
+class StarTargetGoneError extends Error {}
 
 /**
  * An edit not written because the server's body is no longer the one it
@@ -201,7 +230,7 @@ const ACTION_KINDS = [
 ];
 
 /** The kinds whose blocked rows are notices. */
-const NOTICE_KINDS = [...ACTION_KINDS, ...MESSAGE_KINDS, CHAT_DROPPED, CHAT_FILE_REFUSED];
+const NOTICE_KINDS = [...ACTION_KINDS, ...MESSAGE_KINDS, ...MAILBOX_KINDS, CHAT_DROPPED, CHAT_FILE_REFUSED];
 
 /** The kinds drain leaves to the upload lane (pumpUploads). */
 const LANE_KINDS = new Set([CHAT_UPLOAD]);
@@ -322,12 +351,14 @@ export function targetOf(op: Pick<OutboxOp, "params">): MessageTarget {
  * The key an action is queued under: its kind, conversation, person
  * removed, message (the client uuid of its post when it has one, else its
  * id) and content. Ops of one key are one action, a later one superseding
- * an earlier.
+ * an earlier. A star is the account's, keyed by its message alone: the
+ * conversation it names is only for the screens.
  */
 export function targetKey(op: Pick<OutboxOp, "kind" | "params">): string {
   const p = op.params;
   const message = p.clientUuid ? `u${p.clientUuid}` : p.messageId != null ? `m${p.messageId}` : "";
-  return JSON.stringify([op.kind, p.channelId ?? null, p.partnerId ?? null, message, p.content ?? null]);
+  const channel = op.kind === CHAT_STAR ? null : p.channelId ?? null;
+  return JSON.stringify([op.kind, channel, p.partnerId ?? null, message, p.content ?? null]);
 }
 
 /**
@@ -418,6 +449,11 @@ export class ChatOutbox {
    * than a re-read before Odoo's; ChatService points it at its features.
    */
   editGuard: (configId: string) => Promise<boolean> = async () => false;
+  /**
+   * Whether a star takes the module's idempotent set (1.4) rather than a
+   * re-read before Odoo's toggle; ChatService points it at its features.
+   */
+  starIdempotent: (configId: string) => Promise<boolean> = async () => false;
   /** The app's chat files: the outgoing ones this outbox owns. ChatService sets it with the transfer. */
   files: ChatFiles = deviceChatFiles;
   /** Uploads the files; ChatService sets it. Without one an upload fails and waits for its retry. */
@@ -460,6 +496,7 @@ export class ChatOutbox {
     outbox.registerHandler(CHAT_UPLOAD, (creds, op) => this.runUpload(creds, op));
     for (const kind of ACTION_KINDS) outbox.registerHandler(kind, (creds, op) => this.runAction(creds, op));
     for (const kind of MESSAGE_KINDS) outbox.registerHandler(kind, (creds, op) => this.runMessageAction(creds, op));
+    for (const kind of MAILBOX_KINDS) outbox.registerHandler(kind, (creds, op) => this.runMailboxAction(creds, op));
   }
 
   /**
@@ -1193,6 +1230,77 @@ export class ChatOutbox {
   }
 
   /**
+   * Queues a sent message pinned in its channel (`pinned`) or not, as the
+   * target state of the message (queueAction): the op waiting takes the
+   * new value and keeps its base, and a value equal to its base (where the
+   * server stood) cancels the waiting ops and queues nothing (null).
+   * Shown at once: pinnedAt now, or null. Rejects for a message not cached
+   * or without a server id (Odoo pins only a message it holds).
+   */
+  async queuePin(configId: string, channelId: number, target: MessageTarget, pinned: boolean): Promise<OutboxOp | null> {
+    const message = await this.repo.messageOf(configId, target);
+    if (!message) throw new Error("The message to pin is not cached.");
+    if (message.messageId === null) throw new Error("A message not sent yet takes no pin.");
+    const messageId = message.messageId;
+    const base = { base: !!message.pinnedAt, baseAt: message.pinnedAt ?? null };
+    return this.queueAction(configId, CHAT_PIN, channelId, { messageId, clientUuid: null, pinned, ...base }, {
+      same: (o) => o.params.messageId === messageId,
+      merge: () => ({ pinned }),
+      noop: (merged) => !!merged.pinned === !!merged.base,
+      local: () => this.showPin(configId, messageId, pinned ? odooDate(this.now()) : null),
+    });
+  }
+
+  /** Shows a cached message pinned at `at` (Odoo's date string), or not pinned (null). */
+  private async showPin(configId: string, messageId: number, at: string | null): Promise<void> {
+    if (!(await this.repo.message(configId, messageId))) return;
+    await this.repo.applyDelta(configId, { ...emptyDelta(), messages: [{ messageId, pinnedAt: at }] });
+  }
+
+  /**
+   * Queues a message starred (`starred`) or not, as the target state of
+   * the message for the account (queueAction with no conversation, keyed
+   * by the message id): the op waiting takes the new value and keeps its
+   * base, the flag cached when the first op was queued (the mailbox row's,
+   * else the chat message's); a value equal to its base cancels the
+   * waiting ops and queues nothing (null). Shown at once (showStar).
+   * `channelId` names the conversation of a channel message for the
+   * screens; null for a record's message. Rejects for a message cached in
+   * neither table.
+   */
+  async queueStar(configId: string, messageId: number, starred: boolean, channelId: number | null): Promise<OutboxOp | null> {
+    const base = await this.starredOf(configId, messageId);
+    if (base === null) throw new Error("The message to star is not cached.");
+    return this.queueAction(configId, CHAT_STAR, null, { messageId, starred, base, channelId }, {
+      same: (o) => o.params.messageId === messageId,
+      merge: () => ({ starred }),
+      noop: (merged) => !!merged.starred === !!merged.base,
+      local: () => this.showStar(configId, messageId, starred),
+    });
+  }
+
+  /** The starred flag the phone shows for a message: its mailbox row's, else its chat message's; null when neither is cached. */
+  async starredOf(configId: string, messageId: number): Promise<boolean | null> {
+    const item = await this.repo.mailboxItem(configId, messageId);
+    if (item) return item.starred;
+    const message = await this.repo.message(configId, messageId);
+    return message ? !!message.starred : null;
+  }
+
+  /**
+   * Shows a cached message starred or not (ChatRepository.setStarred); a
+   * change of the flag shown moves the account's starredCounter by one.
+   */
+  private async showStar(configId: string, messageId: number, on: boolean): Promise<void> {
+    const shown = await this.starredOf(configId, messageId);
+    if (shown === null) return;
+    await this.repo.setStarred(configId, messageId, on);
+    if (shown === on) return;
+    const { starredCounter } = await this.repo.sourceState(configId);
+    await this.repo.setSourceState({ configId, starredCounter: Math.max(0, starredCounter + (on ? 1 : -1)) });
+  }
+
+  /**
    * Queues an edit of the user's own message to `text` with the people
    * and channels picked (`mentions`). A message not sent yet whose post has
    * not started (postStarted) takes the text into its post instead, its
@@ -1273,16 +1381,23 @@ export class ChatOutbox {
    * Odoo's delete does, shown at once (body ""). A message not sent yet
    * whose post has not started never reaches the server: its post, its
    * uploads and every action on it are cancelled, its row and its files
-   * go (dropPendingMessage), and null is returned. Otherwise the edits and
-   * reactions of the message still waiting are cancelled, and one delete
-   * waits for what still runs on it (an edit, a reaction, its post). A
-   * reaction cancelled with none of its key left running shows again as
-   * the server held it (base), unless one of its ops may have reached the
-   * server (sentAt): base is then no longer where the server stands, and
-   * the reaction keeps its shown state. An edit cancelled after a send that may
-   * have reached the server (sentAt) marks the delete editSent: its
-   * baseBody may be older than the server's body. A second delete returns
-   * the first. Rejects for a message not cached.
+   * go (dropPendingMessage), and null is returned. Otherwise the edits,
+   * reactions, pins and stars of the message still waiting are cancelled,
+   * and one delete waits for what still runs on it (an edit, a reaction, a
+   * pin, a star, its post). A star cancelled shows the server's flag again
+   * (its base), the counter following, unless one of its ops runs or may
+   * have reached the server (sentAt); an accepted delete clears it on the
+   * server, which sends the starred box without it (_cleanup_side_records).
+   * A reaction or a pin cancelled with none of its key left running
+   * shows again as the server held it (base; a pin at baseAt), so a refused
+   * delete leaves the message as the server has it; an accepted one comes
+   * back with pinned_at cleared, as Odoo unpins an emptied message. Unless
+   * one of its ops may have reached the server (sentAt): base is then no
+   * longer where the server stands, and it keeps its shown state. An edit
+   * cancelled after a send that may have reached the server (sentAt)
+   * marks the delete editSent: its baseBody may be older than the server's
+   * body. A second delete returns the first. Rejects for a message not
+   * cached.
    */
   async queueDelete(configId: string, channelId: number, target: MessageTarget): Promise<OutboxOp | null> {
     const message = await this.repo.messageOf(configId, target);
@@ -1300,10 +1415,12 @@ export class ChatOutbox {
         && sameTarget(targetOf(o), named));
       const queued = mine.find((o) => o.kind === CHAT_DELETE);
       if (queued) return queued;
+      const stars = dependencyOrder(all.filter((o) => o.kind === CHAT_STAR && o.status !== "blocked"
+        && message.messageId !== null && o.params.messageId === message.messageId));
       const baseBody = baseBodyOf(message, mine);
-      const running = mine.find((o) => o.status === "running");
+      const running = mine.find((o) => o.status === "running") ?? stars.find((o) => o.status === "running");
       const cancelled = dependencyOrder(mine.filter((o) => o.status !== "running"));
-      for (const o of cancelled) await this.outbox.cancel(o.id);
+      for (const o of [...cancelled, ...stars.filter((o) => o.status !== "running")]) await this.outbox.cancel(o.id);
       const editSent = cancelled.some((o) => o.kind === CHAT_EDIT && !!o.params.sentAt);
       const op = await this.outbox.enqueue({
         noteId: CHAT_NOTE,
@@ -1313,14 +1430,20 @@ export class ChatOutbox {
         dependsOn: running?.id ?? post?.id ?? null,
       });
       await this.showBody(configId, named, "");
-      // The first cancelled op of a reaction's key holds the server's state before any of them (base)
+      // A star cancelled shows the server's flag again (base), as Odoo's delete clears the stars of what it empties
+      if (stars.length > 0 && stars.every((o) => o.status !== "running" && !o.params.sentAt)) {
+        await this.showStar(configId, message.messageId!, !!stars[0].params.base);
+      }
+      // The first cancelled op of a reaction's or a pin's key holds the server's state before any of them (base)
       const shown = new Set<string>();
       for (const o of cancelled) {
         const key = targetKey(o);
-        if (o.kind !== CHAT_REACTION || shown.has(key) || mine.some((r) => r.status === "running" && targetKey(r) === key)) continue;
+        if (o.kind !== CHAT_REACTION && o.kind !== CHAT_PIN) continue;
+        if (shown.has(key) || mine.some((r) => r.status === "running" && targetKey(r) === key)) continue;
         shown.add(key);
-        if (cancelled.some((r) => r.kind === CHAT_REACTION && targetKey(r) === key && r.params.sentAt)) continue;
-        await this.showReaction(configId, named, o.params.content, !!o.params.base);
+        if (cancelled.some((r) => targetKey(r) === key && r.params.sentAt)) continue;
+        if (o.kind === CHAT_REACTION) await this.showReaction(configId, named, o.params.content, !!o.params.base);
+        else if (message.messageId !== null) await this.showPin(configId, message.messageId, o.params.base ? o.params.baseAt ?? null : null);
       }
       return op;
     });
@@ -1495,10 +1618,12 @@ export class ChatOutbox {
    * the message's others; one nobody is left in becomes a deletion. Only
    * the messages whose reactions the delta carries are touched. The
    * bodies first (overlayBodies; `except`: the op whose answer the delta
-   * is).
+   * is), then the pins (overlayPins) and the stars (overlayStars).
    */
   async overlayMessages(configId: string, delta: StoreDelta, except?: string): Promise<void> {
     await this.overlayBodies(configId, delta, except);
+    await this.overlayPins(configId, delta);
+    await this.overlayStars(configId, delta);
     const carried = new Set([...(delta.reactions ?? []), ...(delta.reactionSets ?? []), ...(delta.deletedReactions ?? [])]
       .map((r) => r.messageId));
     if (carried.size === 0) return;
@@ -1547,6 +1672,86 @@ export class ChatOutbox {
         if (set) set.contents = set.contents.filter((c) => c !== content);
       }
     }
+  }
+
+  /**
+   * Lays the pins still queued (not given up) over the pinned state a
+   * delta carries, a message's pinned_at or its channel's full pinned list
+   * (pinnedSets), so the server's older state does not undo what the
+   * phone shows until they are sent. Per message the newest op counts:
+   * pinned, the message stays in its channel's list and keeps the
+   * pinnedAt the phone shows unless the delta has one; unpinned, it leaves
+   * the list and pinnedAt is null. The server's state the delta states for
+   * sure becomes the base of the message's ops when none was sent yet.
+   */
+  private async overlayPins(configId: string, delta: StoreDelta): Promise<void> {
+    const sets = new Map((delta.pinnedSets ?? []).map((s) => [s.channelId, s]));
+    const carried = new Map(delta.messages.filter((m) => m.pinnedAt !== undefined).map((m) => [m.messageId, m]));
+    if (sets.size === 0 && carried.size === 0) return;
+    const byMessage = new Map<number, OutboxOp[]>();
+    for (const op of dependencyOrder(await this.db.getOutboxOpsForConfig(configId))) {
+      if (op.kind !== CHAT_PIN || op.status === "blocked" || typeof op.params.messageId !== "number") continue;
+      byMessage.set(op.params.messageId, [...(byMessage.get(op.params.messageId) ?? []), op]);
+    }
+    for (const [messageId, ops] of byMessage) {
+      const m = carried.get(messageId);
+      const set = sets.get(ops[0].params.channelId);
+      if (!m && !set) continue;
+      // What the server holds, when the delta says it: the base of ops none of which was sent yet
+      const at = m ? m.pinnedAt ?? null : set!.messageIds.includes(messageId) ? undefined : null;
+      if (ops.every((o) => o.status !== "running" && !o.params.sentAt)) {
+        const held = at === undefined ? true : at !== null;
+        for (const o of ops) {
+          const baseAt = at === undefined ? (o.params.baseAt ?? null) : at;
+          if (!!o.params.base !== held || (o.params.baseAt ?? null) !== baseAt) await this.outbox.setParams(o.id, { base: held, baseAt });
+        }
+      }
+      const on = !!ops[ops.length - 1].params.pinned;
+      if (m) {
+        if (!on) m.pinnedAt = null;
+        else if (!m.pinnedAt) delete m.pinnedAt;
+      }
+      if (set) {
+        const others = set.messageIds.filter((id) => id !== messageId);
+        set.messageIds = on ? [...others, messageId] : others;
+      }
+    }
+  }
+
+  /**
+   * Lays the stars still queued (not given up) over the starred flags a
+   * delta carries (its messages and mailbox partials) and over its
+   * starredCounter, so the server's older state does not undo what the
+   * phone shows until they are sent. Per message the newest op counts:
+   * the delta's flag becomes its target. While none of a message's ops was
+   * sent (none running, no sentAt), the delta's flag is the server's state
+   * for sure and becomes their base, and the counter, the server's count,
+   * gains the op's change from that base (±1). An op that may have reached
+   * the server leaves the counter as the server counts.
+   */
+  private async overlayStars(configId: string, delta: StoreDelta): Promise<void> {
+    const carried = [...delta.messages, ...(delta.mailbox ?? [])].filter((m) => m.starred !== undefined);
+    const counted = delta.starredCounter != null;
+    if (carried.length === 0 && !counted) return;
+    const byMessage = new Map<number, OutboxOp[]>();
+    for (const op of dependencyOrder(await this.db.getOutboxOpsForConfig(configId))) {
+      if (op.kind !== CHAT_STAR || op.status === "blocked" || typeof op.params.messageId !== "number") continue;
+      byMessage.set(op.params.messageId, [...(byMessage.get(op.params.messageId) ?? []), op]);
+    }
+    let change = 0;
+    for (const [messageId, ops] of byMessage) {
+      const items = carried.filter((m) => m.messageId === messageId);
+      const unsent = ops.every((o) => o.status !== "running" && !o.params.sentAt);
+      let base = !!ops[0].params.base;
+      if (items.length > 0 && unsent) {
+        base = !!items[0].starred;
+        for (const o of ops) if (!!o.params.base !== base) await this.outbox.setParams(o.id, { base });
+      }
+      const on = !!ops[ops.length - 1].params.starred;
+      for (const m of items) m.starred = on;
+      if (unsent && on !== base) change += on ? 1 : -1;
+    }
+    if (counted) delta.starredCounter = Math.max(0, delta.starredCounter! + change);
   }
 
   /**
@@ -1611,7 +1816,7 @@ export class ChatOutbox {
           error: reason === "refused" ? (o.lastError ?? "") : "",
           count: o.params.count ?? 1,
           label: o.params.label ?? "",
-          ...(MESSAGE_KINDS.includes(o.kind)
+          ...(MESSAGE_KINDS.includes(o.kind) || MAILBOX_KINDS.includes(o.kind)
             ? { message: targetOf(o) }
             : {}),
           ...(o.kind === CHAT_EDIT && reason === "changed"
@@ -2824,7 +3029,7 @@ export class ChatOutbox {
    * user is leaving, or left with texts unsent, is dropped. The message is
    * the cached one (messageOf: its server id, else its post's client
    * uuid): one no longer cached or still pending with its post gone is not
-   * sent, given up as "vanished", and so is a reaction on a message
+   * sent, given up as "vanished", and so is a reaction or a pin on a message
    * emptied (isEmptyMessage: deleted in Discuss); an edit or a delete is
    * shown in the cache already, so the server decides for them. One whose
    * post still waits holds the action (a plain error, retried). A row gone
@@ -2853,9 +3058,11 @@ export class ChatOutbox {
         throw new Error(`${act.kind} waits for the post of its message.`);
       }
       const messageId = message?.messageId ?? null;
-      const files = messageId === null || act.kind !== CHAT_REACTION ? 0
+      // A reaction or a pin goes only on a message that still shows: Odoo's pin would take an emptied one
+      const shownOnly = act.kind === CHAT_REACTION || act.kind === CHAT_PIN;
+      const files = messageId === null || !shownOnly ? 0
         : (await this.repo.attachmentsOf(configId, message!.channelId, [messageId], [])).get(`m${messageId}`)?.length ?? 0;
-      if (messageId === null || (act.kind === CHAT_REACTION && isEmptyMessage(message!.body, files))) {
+      if (messageId === null || (shownOnly && isEmptyMessage(message!.body, files))) {
         return this.giveUpMessage(act, "vanished", `The message of ${act.kind} is gone.`);
       }
       // The message id: a notice names the message the server knows. sentAt: from now on the server may hold this
@@ -2944,7 +3151,8 @@ export class ChatOutbox {
    * Sends one action on the message `messageId`; resolves with the
    * server's answer (a Store), or null when there is nothing to apply. A
    * delete is Odoo's: the body, the attachments and the subject emptied; a
-   * message already gone (NotFound) counts as deleted.
+   * message already gone (NotFound) counts as deleted. A pin answers
+   * nothing: set_message_pin returns no record.
    */
   private async sendMessageAction(creds: SyncCredentials, op: OutboxOp, messageId: number): Promise<any> {
     const p = op.params;
@@ -2962,6 +3170,10 @@ export class ChatOutbox {
           if (isVanished(e)) return null;
           throw e;
         }
+      case CHAT_PIN:
+        // Idempotent: a message already in that state is left as it is; its pin notice comes through the bus
+        await this.rpc.callKw(creds, CHANNEL_MODEL, "set_message_pin", [[p.channelId]], { message_id: messageId, pinned: !!p.pinned });
+        return null;
     }
     throw new Error(`No sender for ${op.kind}.`);
   }
@@ -3042,8 +3254,105 @@ export class ChatOutbox {
   }
 
   /**
-   * Gives an action on a message up (giveUp). A reaction no later op of
-   * its key follows is shown again as the server held it (base). An edit
+   * Sends one action of the account on a message (MAILBOX_KINDS) with the
+   * params stored when it starts; a row gone when the handler reads it was
+   * cancelled: nothing is sent. Offline it waits (RequestNotSentError). A
+   * cached channel message emptied (isEmptyMessage: deleted in Discuss) is
+   * not starred: given up as "vanished". The send stamps sentAt first,
+   * given back when the request provably never left or the module's method
+   * is missing. With starIdempotent the module's erplibre_set_starred sets
+   * the target; an AttributeError (the module gone) probes the module
+   * again (moduleRefused) and fails the attempt for a plain retry, which
+   * re-reads. Without it the server's flag is read first, on every
+   * attempt, a replay after a lost answer included: no row means the
+   * message is gone ("vanished"), and Odoo's toggle goes only when the
+   * flag differs from the target. NotFound or MissingError gives the op up
+   * as "vanished", another refusal (AccessError) as "refused" (giveUpStar).
+   * The answer's Store is applied with the stars still queued laid over it
+   * (overlayMessages), in the account's queue of server writers (serial).
+   */
+  private runMailboxAction(creds: SyncCredentials, op: OutboxOp): Promise<void> {
+    return this.outbox.attempt(op.id, async (running) => {
+      const stored = await this.db.getOutboxOp(running.id);
+      if (!stored) return;
+      const act: OutboxOp = { ...running, params: stored.params };
+      if (!(await this.isOnline())) throw new RequestNotSentError(`Offline: ${act.kind} waits for the network.`);
+      const { configId } = act;
+      const messageId: number = act.params.messageId;
+      const message = await this.repo.message(configId, messageId);
+      if (message) {
+        const files = (await this.repo.attachmentsOf(configId, message.channelId, [messageId], [])).get(`m${messageId}`)?.length ?? 0;
+        if (isEmptyMessage(message.body, files)) return this.giveUpStar(act, "vanished", `The message of ${act.kind} is gone.`);
+      }
+      const sentAt: string | null = act.params.sentAt ?? null;
+      await this.outbox.setParams(act.id, { sentAt: this.now().toISOString() });
+      let result: any;
+      try {
+        result = await this.sendStar(creds, act, messageId);
+      } catch (e: unknown) {
+        const moduleMissing = e instanceof OdooRpcError && e.odooName === "builtins.AttributeError";
+        // Nothing of this attempt changed the server: the stamp goes back to the earlier one
+        if (e instanceof RequestNotSentError || moduleMissing) await this.outbox.setParams(act.id, { sentAt });
+        if (moduleMissing) {
+          try {
+            await this.moduleRefused(configId);
+          } catch (probe) {
+            console.warn("chat: module probe after a refusal failed", probe);
+          }
+          throw new Error(`${act.kind}: the module's set is missing, retried without it.`);
+        }
+        if (e instanceof RequestNotSentError) throw e;
+        if (e instanceof StarTargetGoneError || isVanished(e)) return this.giveUpStar(act, "vanished", (e as Error).message);
+        if (!isRefused(e)) throw e;
+        return this.giveUpStar(act, "refused", (e as Error).message);
+      }
+      await this.serial(configId, async () => {
+        // Its account erased while the request was on the wire: nothing is written
+        if (!(await this.db.getOutboxOp(act.id)) || result == null) return;
+        const delta = parseStore(result, configId, (await this.repo.sourceState(configId)).selfPartnerId);
+        await this.overlayMessages(configId, delta, act.id);
+        await this.repo.applyDelta(configId, delta);
+      });
+      this.changed(configId, act.params.channelId ?? null);
+    });
+  }
+
+  /**
+   * Sends a star (params.starred) of the message `messageId`; resolves
+   * with the server's answer (a Store), or null when the server already
+   * holds the target. Rejects with StarTargetGoneError when the re-read
+   * finds no message.
+   */
+  private async sendStar(creds: SyncCredentials, op: OutboxOp, messageId: number): Promise<any> {
+    const starred = !!op.params.starred;
+    if (await this.starIdempotent(op.configId)) {
+      return this.rpc.callKw(creds, "mail.message", "erplibre_set_starred", [[messageId], starred]);
+    }
+    // Odoo's toggle flips whatever the server holds: it goes only where the server differs from the target
+    const rows = await this.rpc.searchRead<{ id: number; starred: boolean }>(
+      creds, "mail.message", [["id", "=", messageId]], ["starred"]);
+    if (rows.length === 0) throw new StarTargetGoneError(`The message of ${op.kind} is gone.`);
+    if (!!rows[0].starred === starred) return null;
+    return this.rpc.callKw(creds, "mail.message", "toggle_message_starred", [[messageId]]);
+  }
+
+  /**
+   * Gives a star up (giveUp): with no later op of its message queued, the
+   * message shows again as the server held it (base), the counter
+   * following (showStar).
+   */
+  private async giveUpStar(op: OutboxOp, reason: ChatNotice["reason"], message: string): Promise<void> {
+    const key = targetKey(op);
+    const later = (await this.db.getOutboxOpsForConfig(op.configId))
+      .some((o) => o.id !== op.id && o.status !== "blocked" && targetKey(o) === key);
+    if (!later) await this.showStar(op.configId, op.params.messageId, !!op.params.base);
+    return this.giveUp(op, reason, message);
+  }
+
+  /**
+   * Gives an action on a message up (giveUp). A reaction or a pin no later
+   * op of its key follows is shown again as the server held it (base, a
+   * pin at baseAt). An edit
    * or a delete with no other edit or delete of the message queued shows
    * the message as the server has it: hidden ("") when it vanished, as a
    * re-read that finds no message leaves it; the body it was made against
@@ -3057,11 +3366,14 @@ export class ChatOutbox {
         && (o.kind === CHAT_EDIT || o.kind === CHAT_DELETE) && o.status !== "blocked" && sameTarget(targetOf(o), target));
       if (!later) await this.showBody(op.configId, target, shown);
     }
-    if (op.kind === CHAT_REACTION) {
+    if (op.kind === CHAT_REACTION || op.kind === CHAT_PIN) {
       const key = targetKey(op);
       const later = (await this.db.getOutboxOpsForConfig(op.configId))
         .some((o) => o.id !== op.id && o.status !== "blocked" && targetKey(o) === key);
-      if (!later) await this.showReaction(op.configId, target, op.params.content, !!op.params.base);
+      if (!later && op.kind === CHAT_REACTION) await this.showReaction(op.configId, target, op.params.content, !!op.params.base);
+      if (!later && op.kind === CHAT_PIN && target.messageId !== null) {
+        await this.showPin(op.configId, target.messageId, op.params.base ? op.params.baseAt ?? odooDate(this.now()) : null);
+      }
     }
     return this.giveUp(op, reason, message);
   }

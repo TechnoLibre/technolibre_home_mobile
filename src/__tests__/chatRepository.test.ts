@@ -1418,3 +1418,632 @@ describe("migration 2026102607", () => {
     expect(await colsOf("chat_messages")).toEqual([]);
   });
 });
+
+describe("ChatRepository search text, pin and star", () => {
+  let db: DatabaseService;
+  let repo: ChatRepository;
+  const searchTexts = async () =>
+    Object.fromEntries((await db.rawQuery("SELECT id, search_text FROM chat_messages")).map((r) => [r.id, r.search_text]));
+
+  beforeEach(async () => {
+    SecureStoragePlugin._store.clear();
+    db = new DatabaseService();
+    await db.initialize();
+    await addChatTables(db);
+    repo = new ChatRepository(db);
+  });
+
+  it("every write keeps search_text the folded text of the body: post, settle, edit", async () => {
+    await repo.putPending(pending(A, "uu1", { body: "<p>Élan</p>" }));
+    expect(await searchTexts()).toEqual({ [`${A}#uuu1`]: "elan" });
+    await repo.settlePending(A, "uu1", 60);
+    expect(await searchTexts()).toEqual({ [`${A}#m60`]: "elan" });
+    await repo.applyDelta(A, delta({ messages: [{ messageId: 60, body: `<p>Café <b>crème</b></p><span class="o-mail-Message-edited"></span>` }] }));
+    expect(await searchTexts()).toEqual({ [`${A}#m60`]: "cafe creme" });
+  });
+
+  it("a message round trips pinnedAt and starred; defaults when absent", async () => {
+    await repo.applyDelta(A, delta({ messages: [
+      { messageId: 60, channelId: 7, body: "a", pinnedAt: "2026-10-26 10:00:00", starred: true },
+      { messageId: 61, channelId: 7, body: "b" },
+    ] }));
+    expect(await repo.message(A, 60)).toMatchObject({ pinnedAt: "2026-10-26 10:00:00", starred: true });
+    expect(await repo.message(A, 61)).toMatchObject({ pinnedAt: null, starred: false });
+    await repo.applyDelta(A, delta({ messages: [{ messageId: 60, pinnedAt: null, starred: false }] }));
+    expect(await repo.message(A, 60)).toMatchObject({ body: "a", pinnedAt: null, starred: false });
+  });
+
+  it("applyDelta writes the starred counter, and keeps it when the delta has none", async () => {
+    expect((await repo.sourceState(A)).starredCounter).toBe(0);
+    await repo.applyDelta(A, delta({ starredCounter: 3 }));
+    expect((await repo.sourceState(A)).starredCounter).toBe(3);
+    await repo.applyDelta(A, delta({ inboxCounter: 1 }));
+    expect(await repo.sourceState(A)).toMatchObject({ starredCounter: 3, inboxCounter: 1 });
+  });
+
+  it("setStarred sets the flag of a cached message and leaves an uncached one alone", async () => {
+    await repo.applyDelta(A, delta({ messages: [{ messageId: 60, channelId: 7, body: "<p>x</p>" }] }));
+    await repo.setStarred(A, 60, true);
+    expect(await repo.message(A, 60)).toMatchObject({ starred: true, body: "<p>x</p>" });
+    await repo.setStarred(A, 60, false);
+    expect((await repo.message(A, 60))!.starred).toBe(false);
+    await repo.setStarred(A, 99, true);
+    expect(await repo.message(A, 99)).toBeNull();
+  });
+
+  it("the search engine of the test database is like, logged once", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect(await db.chatSearchEngine()).toBe("like");
+      expect(await db.chatSearchEngine()).toBe("like");
+      expect(log.mock.calls.filter((c) => String(c[0]).includes("search engine"))).toEqual([["[chat] search engine: like"]]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+});
+
+describe("migration 2026102701", () => {
+  let db: DatabaseService;
+  const migration = () => APP_MIGRATIONS.find((m) => m.version === 2026102701)!;
+  const colsOf = async (t: string) => (await db.rawQuery(`PRAGMA table_info(${t})`)).map((c) => c.name);
+  const MESSAGE_COLS = ["search_text", "pinned_at", "starred"];
+
+  beforeEach(async () => {
+    SecureStoragePlugin._store.clear();
+    db = new DatabaseService();
+    await db.initialize();
+  });
+
+  it("a fresh install has the columns", async () => {
+    for (const m of APP_MIGRATIONS) {
+      if (![2026031801, 2026032401].includes(m.version)) await m.run(db);
+    }
+    expect(await colsOf("chat_messages")).toEqual(expect.arrayContaining(MESSAGE_COLS));
+    expect(await colsOf("chat_sources")).toContain("starred_counter");
+  });
+
+  // chat_messages and chat_sources as migrations 2026102501 to 2026102608 left them
+  const at2026102608 = async () => {
+    await (db as any).db.execute(`CREATE TABLE IF NOT EXISTS chat_messages (
+      id TEXT PRIMARY KEY NOT NULL, config_id TEXT NOT NULL, channel_id INTEGER NOT NULL, message_id INTEGER,
+      client_uuid TEXT, author_partner_id INTEGER, body TEXT NOT NULL, date TEXT NOT NULL, message_type TEXT NOT NULL,
+      status TEXT NOT NULL, outbox_op_id TEXT, write_date TEXT, parent_id INTEGER, parent_client_uuid TEXT,
+      recipient_ids TEXT)`);
+    await (db as any).db.execute(`CREATE TABLE IF NOT EXISTS chat_sources (
+      config_id TEXT PRIMARY KEY NOT NULL, self_partner_id INTEGER, last_bus_id INTEGER NOT NULL, bus_seen_at TEXT,
+      ws_version TEXT, is_system INTEGER NOT NULL, module_state TEXT NOT NULL, inbox_counter INTEGER NOT NULL,
+      loaded_at TEXT, counter_bus_id INTEGER NOT NULL DEFAULT 0, internal_user_group_id INTEGER,
+      global_mute_until TEXT, global_mute_at TEXT, is_internal_user INTEGER NOT NULL DEFAULT 0, file_dir TEXT,
+      module_level TEXT)`);
+  };
+  const insert = (id: string, messageId: number, body: string) => db.rawRun(
+    "INSERT INTO chat_messages (id, config_id, channel_id, message_id, body, date, message_type, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    [id, "a", 7, messageId, body, "d", "comment", "sent"],
+  );
+  const texts = async () =>
+    new Map((await db.rawQuery("SELECT id, search_text FROM chat_messages")).map((r) => [r.id, r.search_text]));
+
+  it("adds the columns to a database at 2026102608, keeping its rows; a second run changes nothing", async () => {
+    await at2026102608();
+    await insert("a#m1", 1, "<p>Café <b>crème</b></p>");
+    await db.rawRun("INSERT INTO chat_sources (config_id, last_bus_id, is_system, module_state, inbox_counter) VALUES (?, ?, ?, ?, ?)",
+      ["a", 0, 0, "unknown", 2]);
+    expect(migration().description).toBe("Clavardage : texte de recherche, épingle et favori des messages");
+    await migration().run(db);
+    await migration().run(db);
+    for (const c of MESSAGE_COLS) expect((await colsOf("chat_messages")).filter((x) => x === c)).toHaveLength(1);
+    expect((await colsOf("chat_sources")).filter((x) => x === "starred_counter")).toHaveLength(1);
+    expect(await texts()).toEqual(new Map([["a#m1", ""]]));
+    const repo = new ChatRepository(db);
+    expect(await repo.message("a", 1)).toMatchObject({ body: "<p>Café <b>crème</b></p>", pinnedAt: null, starred: false });
+    expect(await repo.sourceState("a")).toMatchObject({ inboxCounter: 2, starredCounter: 0 });
+  });
+
+  it("fillChatSearchText gives the rows cached before the column their text, over several rounds", async () => {
+    await at2026102608();
+    await insert("a#m1", 1, "<p>Café <b>crème</b></p>");
+    // More rows than one round of the fill reads
+    for (let i = 2; i <= 1201; i++) await insert(`a#m${i}`, i, `<p>Note ${i}</p>`);
+    await insert("a#m1202", 1202, "");
+    await migration().run(db);
+    await db.fillChatSearchText();
+    const filled = await texts();
+    expect(filled.size).toBe(1202);
+    expect(filled.get("a#m1")).toBe("cafe creme");
+    expect(filled.get("a#m1201")).toBe("note 1201");
+    expect([...filled].filter(([, t]) => !t).map(([id]) => id)).toEqual(["a#m1202"]);
+    await db.fillChatSearchText();
+    expect(await texts()).toEqual(filled);
+  });
+
+  it("fillChatSearchText leaves a message rewritten after its read with the text of its new body", async () => {
+    await at2026102608();
+    await insert("a#m1", 1, "<p>Ancien</p>");
+    await migration().run(db);
+    const repo = new ChatRepository(db);
+    const read = db.rawQuery.bind(db);
+    vi.spyOn(db, "rawQuery").mockImplementationOnce(async (sql, values) => {
+      const rows = await read(sql, values);
+      await repo.applyDelta("a", delta({ messages: [{ messageId: 1, body: "<p>Nouveau</p>" }] }));
+      return rows;
+    });
+    await db.fillChatSearchText();
+    expect(await texts()).toEqual(new Map([["a#m1", "nouveau"]]));
+  });
+
+  it("a database without the chat tables gets no columns", async () => {
+    await migration().run(db);
+    await db.fillChatSearchText();
+    expect(await colsOf("chat_messages")).toEqual([]);
+    expect(await colsOf("chat_sources")).toEqual([]);
+  });
+});
+
+describe("migration 2026102702", () => {
+  let db: DatabaseService;
+  const migration = () => APP_MIGRATIONS.find((m) => m.version === 2026102702)!;
+  const colsOf = async (t: string) => (await db.rawQuery(`PRAGMA table_info(${t})`)).map((c) => c.name);
+  const MAILBOX_COLS = [
+    "id", "config_id", "message_id", "thread_model", "thread_id", "record_name", "author_partner_id", "body", "date",
+    "message_type", "needaction", "starred", "history", "search_text",
+  ];
+
+  beforeEach(async () => {
+    SecureStoragePlugin._store.clear();
+    db = new DatabaseService();
+    await db.initialize();
+  });
+
+  it("a fresh install has the table and the column", async () => {
+    for (const m of APP_MIGRATIONS) {
+      if (![2026031801, 2026032401].includes(m.version)) await m.run(db);
+    }
+    expect(await colsOf("chat_mailbox")).toEqual(expect.arrayContaining(MAILBOX_COLS));
+    expect(await colsOf("chat_sources")).toContain("notification_type");
+  });
+
+  it("follows 2026102701 and adds the table and the column once, keeping the sources", async () => {
+    const versions = APP_MIGRATIONS.map((m) => m.version);
+    expect(versions[versions.indexOf(2026102702) - 1]).toBe(2026102701);
+    await (db as any).db.execute(`CREATE TABLE IF NOT EXISTS chat_sources (
+      config_id TEXT PRIMARY KEY NOT NULL, self_partner_id INTEGER, last_bus_id INTEGER NOT NULL, bus_seen_at TEXT,
+      ws_version TEXT, is_system INTEGER NOT NULL, module_state TEXT NOT NULL, inbox_counter INTEGER NOT NULL,
+      starred_counter INTEGER NOT NULL DEFAULT 0)`);
+    await db.rawRun("INSERT INTO chat_sources (config_id, last_bus_id, is_system, module_state, inbox_counter) VALUES (?, ?, ?, ?, ?)",
+      ["a", 0, 0, "unknown", 2]);
+    expect(migration().description).toBe("Clavardage : boîte de réception, historique et favoris");
+    await migration().run(db);
+    await migration().run(db);
+    expect(await colsOf("chat_mailbox")).toEqual(expect.arrayContaining(MAILBOX_COLS));
+    expect((await colsOf("chat_sources")).filter((x) => x === "notification_type")).toHaveLength(1);
+    const repo = new ChatRepository(db);
+    expect(await repo.sourceState("a")).toMatchObject({ inboxCounter: 2, notificationType: null });
+  });
+
+  it("a database without chat_sources still gets the mailbox table", async () => {
+    await migration().run(db);
+    expect(await colsOf("chat_mailbox")).toEqual(expect.arrayContaining(MAILBOX_COLS));
+    expect(await colsOf("chat_sources")).toEqual([]);
+  });
+});
+
+describe("ChatRepository mailbox cache", () => {
+  let db: DatabaseService;
+  let repo: ChatRepository;
+  const item = (messageId: number, over: Record<string, any> = {}) => ({
+    messageId,
+    threadModel: "project.task",
+    threadId: 5,
+    recordName: "Tâche démo",
+    authorPartnerId: 8,
+    body: "<p>Café <b>crème</b></p>",
+    date: "2026-10-26 10:00:00",
+    messageType: "comment",
+    needaction: true,
+    ...over,
+  });
+
+  beforeEach(async () => {
+    SecureStoragePlugin._store.clear();
+    db = new DatabaseService();
+    await db.initialize();
+    await addChatTables(db);
+    repo = new ChatRepository(db);
+  });
+
+  it("a partial creates a row with defaults and search_text of the record name and the body", async () => {
+    await repo.applyDelta(A, delta({ mailbox: [item(60)] }));
+    expect(await repo.mailboxItem(A, 60)).toEqual({
+      configId: A, messageId: 60, threadModel: "project.task", threadId: 5, recordName: "Tâche démo", authorPartnerId: 8,
+      body: "<p>Café <b>crème</b></p>", date: "2026-10-26 10:00:00", messageType: "comment",
+      needaction: true, starred: false, history: false,
+    });
+    expect((await db.rawQuery("SELECT id, search_text FROM chat_mailbox"))).toEqual([
+      { id: `${A}#m60`, search_text: "tache demo cafe creme" },
+    ]);
+    expect(await repo.mailboxItem(A, 99)).toBeNull();
+  });
+
+  it("a partial never blanks a stored field and search_text follows the stored body", async () => {
+    await repo.applyDelta(A, delta({ mailbox: [item(60)] }));
+    await repo.applyDelta(A, delta({ mailbox: [{ messageId: 60, needaction: false }] }));
+    expect(await repo.mailboxItem(A, 60)).toMatchObject({ body: "<p>Café <b>crème</b></p>", recordName: "Tâche démo", needaction: false });
+    expect((await db.rawQuery("SELECT search_text FROM chat_mailbox"))[0].search_text).toBe("tache demo cafe creme");
+    await repo.applyDelta(A, delta({ mailbox: [{ messageId: 60, body: "<p>Autre</p>" }] }));
+    expect((await db.rawQuery("SELECT search_text FROM chat_mailbox"))[0].search_text).toBe("tache demo autre");
+  });
+
+  it("a partial of an uncached message without its thread is not stored", async () => {
+    await repo.applyDelta(A, delta({ mailbox: [{ messageId: 61, starred: true }] }));
+    expect(await repo.mailboxItem(A, 61)).toBeNull();
+  });
+
+  it("mailboxItems filters on the flag, newest id first, per account", async () => {
+    await repo.applyDelta(A, delta({ mailbox: [
+      item(60), item(62), item(61, { needaction: false, history: true }), item(63, { needaction: false, starred: true }),
+    ] }));
+    await repo.applyDelta(B, delta({ mailbox: [item(70)] }));
+    expect((await repo.mailboxItems(A, "inbox")).map((i) => i.messageId)).toEqual([62, 60]);
+    expect((await repo.mailboxItems(A, "history")).map((i) => i.messageId)).toEqual([61]);
+    expect((await repo.mailboxItems(A, "starred")).map((i) => i.messageId)).toEqual([63]);
+    expect((await repo.mailboxItems(B, "inbox")).map((i) => i.messageId)).toEqual([70]);
+  });
+
+  it("setStarred writes the starred box too: a cached channel message gets its row, a record's row is patched", async () => {
+    await repo.applyDelta(A, delta({
+      channels: [{ channelId: 7, channelType: "group", name: "#général-test", isMember: true }],
+      messages: [{ messageId: 40, channelId: 7, body: "<p>Réunion demain</p>", authorPartnerId: 8, date: "2026-10-26 09:00:00", messageType: "comment" }],
+      mailbox: [item(60)],
+    }));
+    await repo.setStarred(A, 40, true);
+    expect(await repo.mailboxItem(A, 40)).toEqual({
+      configId: A, messageId: 40, threadModel: "discuss.channel", threadId: 7, recordName: "#général-test", authorPartnerId: 8,
+      body: "<p>Réunion demain</p>", date: "2026-10-26 09:00:00", messageType: "comment",
+      needaction: false, starred: true, history: false,
+    });
+    await repo.setStarred(A, 60, true);
+    expect(await repo.mailboxItem(A, 60)).toMatchObject({ threadModel: "project.task", needaction: true, starred: true });
+    await repo.setStarred(A, 40, false);
+    await repo.setStarred(A, 60, false);
+    expect(await repo.mailboxItems(A, "starred")).toEqual([]);
+    expect((await repo.mailboxItem(A, 60))!.needaction).toBe(true);
+    // Neither cached: nothing written
+    await repo.setStarred(A, 99, true);
+    expect(await repo.mailboxItem(A, 99)).toBeNull();
+  });
+
+  it("a message partial carrying starred reaches the starred box, without its thread", async () => {
+    await repo.applyDelta(A, delta({
+      channels: [{ channelId: 7, channelType: "group", name: "#général-test", isMember: true }],
+      messages: [{ messageId: 40, channelId: 7, body: "<p>Réunion demain</p>", messageType: "comment" }],
+      mailbox: [item(60)],
+    }));
+    // A bus Store carries only {id, starred}: the record's row and the channel message both follow it
+    await repo.applyDelta(A, delta({ messages: [{ messageId: 60, starred: true }, { messageId: 40, starred: true }, { messageId: 99, starred: true }] }));
+    expect((await repo.mailboxItems(A, "starred")).map((i) => i.messageId)).toEqual([60, 40]);
+    expect((await repo.message(A, 40))!.starred).toBe(true);
+    expect(await repo.mailboxItem(A, 99)).toBeNull();
+    await repo.applyDelta(A, delta({ messages: [{ messageId: 60, starred: false }, { messageId: 40, starred: false }] }));
+    expect(await repo.mailboxItems(A, "starred")).toEqual([]);
+  });
+
+  it("patchMailbox changes the named fields of a cached item only", async () => {
+    await repo.applyDelta(A, delta({ mailbox: [item(60)] }));
+    await repo.patchMailbox(A, 60, { needaction: false, history: true });
+    expect(await repo.mailboxItem(A, 60)).toMatchObject({ needaction: false, history: true, body: "<p>Café <b>crème</b></p>" });
+    await repo.patchMailbox(A, 99, { starred: true });
+    expect(await repo.mailboxItem(A, 99)).toBeNull();
+  });
+
+  it("a deleted message leaves the mailbox", async () => {
+    await repo.applyDelta(A, delta({ mailbox: [item(60), item(61)] }));
+    await repo.applyDelta(A, delta({ deletedMessageIds: [60] }));
+    expect((await repo.mailboxItems(A, "inbox")).map((i) => i.messageId)).toEqual([61]);
+  });
+
+  it("dropSource removes the mailbox of that account only; a rename re-keys it", async () => {
+    await repo.applyDelta(A, delta({ mailbox: [item(60)] }));
+    await repo.applyDelta(B, delta({ mailbox: [item(70)] }));
+    await db.renameSyncConfigId(A, "https://odoo.example.com|alice2|db1");
+    const C = "https://odoo.example.com|alice2|db1";
+    expect(await repo.mailboxItem(A, 60)).toBeNull();
+    expect(await repo.mailboxItem(C, 60)).toMatchObject({ configId: C, messageId: 60 });
+    expect((await db.rawQuery("SELECT id FROM chat_mailbox WHERE config_id = ?", [C])).map((r) => r.id)).toEqual([`${C}#m60`]);
+    await repo.dropSource(C);
+    expect(await repo.mailboxItems(C, "inbox")).toEqual([]);
+    expect((await repo.mailboxItems(B, "inbox")).map((i) => i.messageId)).toEqual([70]);
+  });
+
+  it("the notification type of a source round trips", async () => {
+    await repo.setSourceState({ configId: A, notificationType: "inbox" });
+    expect((await repo.sourceState(A)).notificationType).toBe("inbox");
+    await repo.setSourceState({ configId: A, inboxCounter: 2 });
+    expect((await repo.sourceState(A)).notificationType).toBe("inbox");
+  });
+});
+
+describe("migration 2026102703", () => {
+  let db: DatabaseService;
+  const migration = () => APP_MIGRATIONS.find((m) => m.version === 2026102703)!;
+  const colsOf = async (t: string) => (await db.rawQuery(`PRAGMA table_info(${t})`)).map((c) => c.name);
+  const ON_TOP_COLS = ["id", "config_id", "channel_id", "since"];
+
+  beforeEach(async () => {
+    SecureStoragePlugin._store.clear();
+    db = new DatabaseService();
+    await db.initialize();
+  });
+
+  it("follows 2026102702 and creates the table once, keeping its rows", async () => {
+    const versions = APP_MIGRATIONS.map((m) => m.version);
+    expect(versions[versions.indexOf(2026102703) - 1]).toBe(2026102702);
+    expect(migration().description).toBe("Clavardage : conversations épinglées en haut de la liste");
+    await migration().run(db);
+    expect(await colsOf("chat_on_top")).toEqual(ON_TOP_COLS);
+    await db.rawRun("INSERT INTO chat_on_top (id, config_id, channel_id, since) VALUES (?, ?, ?, ?)", ["a#1", "a", 1, "2026-10-26T10:00:00.000Z"]);
+    await migration().run(db);
+    expect(await db.rawQuery("SELECT id FROM chat_on_top")).toEqual([{ id: "a#1" }]);
+  });
+
+  it("a fresh install has the table", async () => {
+    for (const m of APP_MIGRATIONS) {
+      if (![2026031801, 2026032401].includes(m.version)) await m.run(db);
+    }
+    expect(await colsOf("chat_on_top")).toEqual(ON_TOP_COLS);
+  });
+});
+
+describe("ChatRepository conversations on top", () => {
+  let db: DatabaseService;
+  let repo: ChatRepository;
+  const NOW = new Date("2026-10-26T10:00:00.000Z");
+  const onTopIds = async (cfg: string) => (await repo.channels(cfg)).filter((c) => c.onTop).map((c) => c.channelId);
+
+  beforeEach(async () => {
+    SecureStoragePlugin._store.clear();
+    db = new DatabaseService();
+    await db.initialize();
+    await addChatTables(db);
+    await APP_MIGRATIONS.find((m) => m.version === 2026102703)!.run(db);
+    repo = new ChatRepository(db);
+    await repo.applyDelta(A, delta({ channels: [{ channelId: 7, name: "a" }, { channelId: 8, name: "b" }] }));
+    await repo.applyDelta(B, delta({ channels: [{ channelId: 7, name: "c" }] }));
+  });
+
+  it("setOnTop marks and unmarks one conversation of one account, repeating is harmless", async () => {
+    expect(await onTopIds(A)).toEqual([]);
+    await repo.setOnTop(A, 7, true, NOW);
+    await repo.setOnTop(A, 7, true, NOW);
+    expect(await onTopIds(A)).toEqual([7]);
+    expect(await onTopIds(B)).toEqual([]);
+    expect((await repo.channel(A, 7))?.onTop).toBe(true);
+    expect((await repo.channel(A, 8))?.onTop).toBeFalsy();
+    expect(await db.rawQuery("SELECT since FROM chat_on_top")).toEqual([{ since: NOW.toISOString() }]);
+    await repo.setOnTop(A, 7, false, NOW);
+    expect(await onTopIds(A)).toEqual([]);
+  });
+
+  it("channels() without an account marks each account's own rows", async () => {
+    await repo.setOnTop(B, 7, true, NOW);
+    const all = await repo.channels();
+    expect(all.filter((c) => c.onTop).map((c) => c.configId)).toEqual([B]);
+  });
+
+  it("an on-top conversation created offline stays on top after its id swap", async () => {
+    await repo.applyDelta(A, delta({ channels: [{ channelId: -5, name: "new" }] }));
+    await repo.setOnTop(A, -5, true, NOW);
+    await repo.swapChannelId(A, -5, 12);
+    expect(await db.rawQuery("SELECT id, channel_id FROM chat_on_top")).toEqual([{ id: `${A}#12`, channel_id: 12 }]);
+  });
+
+  it("a rename of the account keeps it on top", async () => {
+    await repo.setOnTop(A, 7, true, NOW);
+    const carol = "https://odoo.example.com|carol|db1";
+    await db.renameSyncConfigId(A, carol);
+    expect(await onTopIds(carol)).toEqual([7]);
+    expect(await db.rawQuery("SELECT id, config_id FROM chat_on_top")).toEqual([{ id: `${carol}#7`, config_id: carol }]);
+  });
+
+  it("a channel deleted or left by the server loses its row, and a rejoin is not on top", async () => {
+    await repo.setOnTop(A, 7, true, NOW);
+    await repo.setOnTop(A, 8, true, NOW);
+    await repo.applyDelta(A, delta({ deletedChannelIds: [7, 8] }));
+    expect(await db.rawQuery("SELECT id FROM chat_on_top")).toEqual([]);
+    await repo.applyDelta(A, delta({ channels: [{ channelId: 7, name: "a" }] }));
+    expect(await onTopIds(A)).toEqual([]);
+  });
+
+  it("dropping the channel or the source removes the row", async () => {
+    await repo.setOnTop(A, 7, true, NOW);
+    await repo.setOnTop(A, 8, true, NOW);
+    await repo.setOnTop(B, 7, true, NOW);
+    await repo.dropChannel(A, 7);
+    expect(await onTopIds(A)).toEqual([8]);
+    await repo.dropSource(A);
+    expect(await db.rawQuery("SELECT config_id FROM chat_on_top")).toEqual([{ config_id: B }]);
+  });
+});
+
+describe("ChatRepository search", () => {
+  let db: DatabaseService;
+  let repo: ChatRepository;
+  const msg = (messageId: number, body: string, date: string) => ({ messageId, channelId: 7, body, date, messageType: "comment", status: "sent" as const });
+
+  beforeEach(async () => {
+    SecureStoragePlugin._store.clear();
+    db = new DatabaseService();
+    await db.initialize();
+    await addChatTables(db);
+    repo = new ChatRepository(db);
+  });
+
+  it("searchMessages is a LIKE over search_text of the account, newest first, at most limit", async () => {
+    await repo.applyDelta(A, delta({ messages: [
+      msg(60, "<p>Café</p>", "2026-10-26 08:00:00"), msg(61, "<p>un cafe</p>", "2026-10-26 10:00:00"),
+      msg(62, "<p>caf</p>", "2026-10-26 11:00:00"), msg(63, "<p>CAFÉ!</p>", "2026-10-26 09:00:00"),
+    ] }));
+    await repo.applyDelta(B, delta({ messages: [msg(64, "<p>café</p>", "2026-10-26 12:00:00")] }));
+    expect((await repo.searchMessages(A, "cafe")).map((m) => m.messageId)).toEqual([61, 63, 60]);
+    expect((await repo.searchMessages(A, "Café", 2)).map((m) => m.messageId)).toEqual([61, 63]);
+    expect(await repo.searchMessages(A, "   ")).toEqual([]);
+  });
+
+  it("a failed post takes no place under the limit, and one date orders the last written first", async () => {
+    await repo.applyDelta(A, delta({ messages: [
+      msg(60, "<p>cafe un</p>", "2026-10-26 08:00:00"), msg(61, "<p>cafe deux</p>", "2026-10-26 08:00:00"),
+    ] }));
+    await repo.putPending({
+      configId: A, channelId: 7, messageId: null, clientUuid: "u1", authorPartnerId: 3, body: "<p>cafe refusé</p>",
+      date: "2026-10-26 11:00:00", messageType: "comment", status: "pending", outboxOpId: "op1", writeDate: null,
+    });
+    await repo.markFailed(A, "u1", "refused");
+    expect((await repo.searchMessages(A, "cafe", 1)).map((m) => m.messageId)).toEqual([61]);
+    expect((await repo.searchMessages(A, "cafe")).map((m) => m.messageId)).toEqual([61, 60]);
+  });
+
+  it("with the FTS5 index, the words of three characters or more narrow the rows, each its own quoted phrase", async () => {
+    vi.spyOn(db, "chatSearchEngine").mockResolvedValue("fts5");
+    const raw = vi.spyOn(db, "rawQuery").mockResolvedValue([
+      { config_id: A, channel_id: 7, message_id: 60, body: "x", date: "d", message_type: "comment", status: "sent", search_text: 'cafe au cre"me' },
+      { config_id: A, channel_id: 7, message_id: 61, body: "y", date: "d", message_type: "comment", status: "sent", search_text: "cafe seul" },
+    ]);
+    expect((await repo.searchMessages(A, 'Café cre"me', 9)).map((m) => m.messageId)).toEqual([60]);
+    const [sql, params] = raw.mock.calls[0];
+    expect(sql).toBe("SELECT * FROM chat_messages WHERE rowid IN (SELECT rowid FROM chat_search_fts WHERE chat_search_fts MATCH ?) AND config_id = ? AND status != ? AND search_text LIKE ? ESCAPE '\\' ORDER BY date DESC, rowid DESC LIMIT ?");
+    expect(params).toEqual(['"cafe" "cre""me"', A, "failed", '%cafe%cre"me%', 9]);
+    raw.mockClear();
+    await repo.searchMessages(A, "ab cd");
+    expect(raw.mock.calls[0][0]).not.toContain("MATCH");
+  });
+
+  it("an FTS5 query that fails falls back to the LIKE", async () => {
+    vi.spyOn(db, "chatSearchEngine").mockResolvedValue("fts5");
+    await repo.applyDelta(A, delta({ messages: [msg(60, "<p>café</p>", "2026-10-26 08:00:00")] }));
+    const real = db.rawQuery.bind(db);
+    vi.spyOn(db, "rawQuery").mockImplementation(async (sql: string, values?: any[]) => {
+      if (sql.includes("MATCH")) throw new Error("fts5: malformed");
+      return real(sql, values);
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect((await repo.searchMessages(A, "cafe")).map((m) => m.messageId)).toEqual([60]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("searchMailbox finds inbox, history and starred rows alike, newest first", async () => {
+    await repo.applyDelta(A, delta({ mailbox: [
+      { messageId: 90, threadModel: "project.task", threadId: 5, recordName: "Tâche démo", body: "<p>a</p>", needaction: true },
+      { messageId: 92, threadModel: "project.task", threadId: 5, recordName: "Tâche démo", body: "<p>b</p>", history: true },
+      { messageId: 91, threadModel: "res.partner", threadId: 6, recordName: "Fiche", body: "<p>une démo</p>", starred: true },
+      { messageId: 93, threadModel: "res.partner", threadId: 6, recordName: "Fiche", body: "<p>rien</p>", starred: true },
+    ] }));
+    await repo.applyDelta(B, delta({ mailbox: [
+      { messageId: 94, threadModel: "project.task", threadId: 5, recordName: "Tâche démo", body: "", needaction: true },
+    ] }));
+    expect((await repo.searchMailbox(A, "demo")).map((i) => i.messageId)).toEqual([92, 91, 90]);
+    expect((await repo.searchMailbox(A, "demo", 1)).map((i) => i.messageId)).toEqual([92]);
+  });
+});
+
+describe("SQLite mock LIKE … ESCAPE", () => {
+  let db: DatabaseService;
+
+  beforeEach(async () => {
+    SecureStoragePlugin._store.clear();
+    db = new DatabaseService();
+    await db.initialize();
+    const raw = (db as any).db;
+    await raw.execute("CREATE TABLE IF NOT EXISTS t (id TEXT PRIMARY KEY NOT NULL, k TEXT, v TEXT, n INTEGER)");
+    for (const [id, k, v, n] of [
+      ["1", "a", "100% sûr", 3], ["2", "a", "1000 fois", 1], ["3", "a", "A_B", 2], ["4", "a", "axb", 5],
+      ["5", "b", "100% aussi", 4], ["6", "a", "back\\slash", 6], ["7", "a", null, 7], ["8", "a", "ÉTÉ", 8],
+    ]) await db.rawRun("INSERT INTO t (id, k, v, n) VALUES (?, ?, ?, ?)", [id, k, v, n]);
+  });
+
+  const ids = async (pattern: string, k = "a") =>
+    (await db.rawQuery("SELECT * FROM t WHERE k = ? AND v LIKE ? ESCAPE '\\' ORDER BY n DESC LIMIT ?", [k, pattern, 10])).map((r) => r.id);
+
+  it("% and _ are wildcards, escaped they match only themselves", async () => {
+    expect(await ids("%100%")).toEqual(["1", "2"]);
+    expect(await ids("%100\\%%")).toEqual(["1"]);
+    expect(await ids("a_b")).toEqual(["4", "3"]);
+    expect(await ids("a\\_b")).toEqual(["3"]);
+    expect(await ids("%\\\\%")).toEqual(["6"]);
+    expect(await ids("%100\\%%", "b")).toEqual(["5"]);
+  });
+
+  it("folds ASCII case only, never matches NULL, and keeps ORDER BY and LIMIT ?", async () => {
+    expect(await ids("a_B")).toEqual(["4", "3"]);
+    expect(await ids("%été%")).toEqual([]);
+    expect(await ids("%")).toEqual(["8", "6", "4", "1", "3", "2"]);
+    expect((await db.rawQuery("SELECT * FROM t WHERE k = ? AND v LIKE ? ESCAPE '\\' ORDER BY n ASC LIMIT ?", ["a", "%", 2])).map((r) => r.id))
+      .toEqual(["2", "3"]);
+  });
+});
+
+describe("DatabaseService.createChatSearchIndex", () => {
+  const PARTS = ["chat_search_fts", "chat_search_fts_bi", "chat_search_fts_ai", "chat_search_fts_ad", "chat_search_fts_au"];
+  const REBUILD = "INSERT INTO chat_search_fts(chat_search_fts) VALUES ('rebuild')";
+
+  /**
+   * A connection that keeps the schema names and whether a rebuild has
+   * indexed the table; `hangAt` makes that statement never return, as an
+   * app killed while it runs.
+   */
+  function fakeConn(names: string[], indexed: boolean, hangAt = -1) {
+    const state = { have: new Set(names), indexed, log: [] as string[] };
+    const conn = {
+      query: async (sql: string) =>
+        sql.startsWith("PRAGMA") ? { values: [{ name: "search_text" }] }
+          : sql.includes("sqlite_master") ? { values: [...state.have].map((name) => ({ name })) } : { values: [] },
+      execute: async (sql: string) => {
+        if (state.log.length === hangAt) return new Promise(() => {});
+        state.log.push(sql);
+        const made = sql.match(/CREATE (?:VIRTUAL TABLE|TRIGGER) IF NOT EXISTS (\w+)/);
+        if (made) state.have.add(made[1]);
+        if (sql === REBUILD) state.indexed = true;
+        return { changes: { changes: 0 } };
+      },
+    };
+    return { state, conn };
+  }
+
+  async function run(names: string[], indexed: boolean, hangAt = -1) {
+    const db = new DatabaseService();
+    const fake = fakeConn(names, indexed, hangAt);
+    (db as any).db = fake.conn;
+    const done = db.createChatSearchIndex();
+    if (hangAt < 0) await done;
+    else for (let i = 0; i < 50; i++) await Promise.resolve();
+    return fake.state;
+  }
+
+  it("a new index is rebuilt before any trigger exists", async () => {
+    const { log } = await run([], false);
+    expect(log[0]).toMatch(/^CREATE VIRTUAL TABLE IF NOT EXISTS chat_search_fts /);
+    expect(log[1]).toBe(REBUILD);
+    expect(log.slice(2).every((s) => s.startsWith("CREATE TRIGGER IF NOT EXISTS"))).toBe(true);
+    expect(log).toHaveLength(6);
+  });
+
+  it("an index missing a trigger is rebuilt before the triggers are made again", async () => {
+    const { log, have } = await run(PARTS.slice(0, 3), true);
+    expect(log.indexOf(REBUILD)).toBeLessThan(log.findIndex((s) => s.startsWith("CREATE TRIGGER")));
+    expect([...have].sort()).toEqual([...PARTS].sort());
+  });
+
+  it("a complete index is left as it is", async () => {
+    expect((await run(PARTS, true)).log).toEqual([]);
+  });
+
+  it("a start killed at any statement is completed and rebuilt by the next one", async () => {
+    for (let k = 0; k < 6; k++) {
+      const killed = await run([], false, k);
+      const next = await run([...killed.have], killed.indexed);
+      expect([k, [...next.have].sort(), next.indexed]).toEqual([k, [...PARTS].sort(), true]);
+    }
+  });
+});
