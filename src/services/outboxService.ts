@@ -42,6 +42,19 @@ export class OutboxRetryLaterError extends Error {
 }
 
 /**
+ * Raised by a handler that must wait for a condition of its own (heldFor
+ * names it) before it contacts the server. Not an attempt and not a
+ * failure: the row stays queued with its attempts, gets no retry delay and
+ * schedules no retry; the next drain runs the handler again, forced or
+ * not, and the handler decides again whether to hold.
+ */
+export class OutboxHeldError extends Error {
+  constructor(message: string, readonly heldFor: string) {
+    super(message);
+  }
+}
+
+/**
  * Runs one operation against its server. A handler wraps its work in
  * OutboxService.attempt(), which counts the attempt and settles the row;
  * it may instead delegate to a service that does so itself.
@@ -52,6 +65,8 @@ export interface DrainResult {
   done: number;
   failed: number;
   blocked: number;
+  /** Operations whose handler held them (OutboxHeldError). */
+  held: number;
   errors: string[];
 }
 
@@ -113,14 +128,18 @@ export class OutboxService {
     this.handlers.set(kind, handler);
   }
 
-  /** Adds an operation; status "incomplete" when a choice is still missing. */
+  /**
+   * Adds an operation; status "incomplete" when a choice is still missing,
+   * "blocked" for a notice stored given up at once (with its lastError).
+   */
   async enqueue(input: {
     noteId: string;
     configId: string;
     kind: string;
     params?: Record<string, any>;
     dependsOn?: string | null;
-    status?: Extract<OutboxStatus, "queued" | "incomplete">;
+    status?: Extract<OutboxStatus, "queued" | "incomplete" | "blocked">;
+    lastError?: string | null;
   }): Promise<OutboxOp> {
     const at = this.now().toISOString();
     const op: OutboxOp = {
@@ -133,7 +152,7 @@ export class OutboxService {
       status: input.status ?? "queued",
       attempts: 0,
       nextAttemptAt: null,
-      lastError: null,
+      lastError: input.lastError ?? null,
       dependsOn: input.dependsOn ?? null,
       createdAt: at,
       updatedAt: at,
@@ -259,13 +278,25 @@ export class OutboxService {
   private async recordFailure(stored: OutboxOp, op: OutboxOp, e: unknown): Promise<void> {
     const message = e instanceof Error ? e.message : String(e);
     const at = this.now();
-    const params = (await this.db.getOutboxOp(op.id))?.params ?? op.params;
+    const { heldFor: _heldFor, ...params } = (await this.db.getOutboxOp(op.id))?.params ?? op.params;
     if (e instanceof OutboxBlockedError) {
       await this.db.updateOutboxOp(op.id, {
         status: "blocked",
         lastError: message,
         nextAttemptAt: null,
         params: { ...params, blockedReason: e.reason, candidates: e.candidates },
+        updatedAt: at.toISOString(),
+      });
+      return;
+    }
+    if (e instanceof OutboxHeldError) {
+      // Written as queued, not left running: a kill after this point must not make the row look interrupted
+      await this.db.updateOutboxOp(op.id, {
+        status: "queued",
+        attempts: stored.attempts,
+        lastError: null,
+        nextAttemptAt: null,
+        params: { ...params, heldFor: e.heldFor },
         updatedAt: at.toISOString(),
       });
       return;
@@ -285,7 +316,7 @@ export class OutboxService {
     } else {
       nextAttemptAt = new Date(at.getTime() + retryDelayMs(op.attempts)).toISOString();
       await this.db.updateOutboxOp(op.id, {
-        status: "failed", lastError: message, nextAttemptAt, updatedAt: at.toISOString(),
+        status: "failed", lastError: message, nextAttemptAt, params, updatedAt: at.toISOString(),
       });
     }
     this.onRetryScheduled?.(nextAttemptAt);
@@ -316,15 +347,19 @@ export class OutboxService {
    * force ignores the retry delay) whose dependency is done and whose
    * kind has a handler. An operation of a note in skipNoteIds is left for
    * later: the caller already ran that note in this pass. With
-   * onlyNoteIds, only the operations of those notes run. A failure is
-   * counted and the next operation still runs.
+   * onlyNoteIds, only the operations of those notes run. An operation
+   * of a kind in skipKinds is not run (its caller runs it elsewhere) and,
+   * like a held one, keeps its dependents waiting. A failure is counted
+   * and the next operation still runs.
    */
   async drain(
     creds: SyncCredentials,
     configId: string,
-    options: { force?: boolean; skipNoteIds?: Set<string>; onlyNoteIds?: Set<string> } = {}
+    options: {
+      force?: boolean; skipNoteIds?: Set<string>; onlyNoteIds?: Set<string>; skipKinds?: Set<string>;
+    } = {}
   ): Promise<DrainResult> {
-    const result: DrainResult = { done: 0, failed: 0, blocked: 0, errors: [] };
+    const result: DrainResult = { done: 0, failed: 0, blocked: 0, held: 0, errors: [] };
     const ops = dependencyOrder(await this.db.getOutboxOpsForConfig(configId));
     const pendingIds = new Set(ops.map((op) => op.id));
     for (const op of ops) {
@@ -334,11 +369,26 @@ export class OutboxService {
       if (op.dependsOn && pendingIds.has(op.dependsOn)) continue;
       const handler = this.handlers.get(op.kind);
       if (!handler) continue;
+      if (options.skipKinds?.has(op.kind)) continue;
       try {
         await handler(creds, op);
         pendingIds.delete(op.id);
         result.done++;
       } catch (e: unknown) {
+        if (e instanceof OutboxHeldError) {
+          result.held++;
+          // A handler that held before attempt() has not recorded it
+          const row = await this.db.getOutboxOp(op.id);
+          if (row && (row.params.heldFor !== e.heldFor || row.nextAttemptAt || row.lastError)) {
+            await this.db.updateOutboxOp(op.id, {
+              params: { ...row.params, heldFor: e.heldFor },
+              lastError: null,
+              nextAttemptAt: null,
+              updatedAt: this.now().toISOString(),
+            });
+          }
+          continue;
+        }
         if (e instanceof OutboxBlockedError) result.blocked++;
         else result.failed++;
         result.errors.push(`${op.kind} ${op.noteId}: ${e instanceof Error ? e.message : String(e)}`);
