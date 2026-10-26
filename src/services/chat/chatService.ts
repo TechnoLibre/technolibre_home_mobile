@@ -1,6 +1,6 @@
 import type { Application } from "../../models/application";
 import type {
-  BusNotification, ChatChannel, ChatMember, ChatMessage, ChatModuleState, ChatNotice, OutgoingFile,
+  BusNotification, ChatAttachment, ChatChannel, ChatFileOrigin, ChatMember, ChatMessage, ChatModuleState, ChatNotice, OutgoingFile,
 } from "../../models/chat";
 import { syncConfigIdFor } from "../../models/syncConfig";
 import type { DatabaseService } from "../databaseService";
@@ -164,7 +164,7 @@ export class ChatService {
     opts: { moduleMode?: "auto" | "ignore" } = {},
   ) {
     this.moduleMode = opts.moduleMode ?? "auto";
-    this.repo = new ChatRepository(db);
+    this.repo = new ChatRepository(db, now);
     this.people = new ChatPeople(rpc, this.repo, () => this.isOnline());
     this.queue = new ChatOutbox(db, rpc, outbox, this.repo, now);
     this.queue.isOnline = () => this.isOnline();
@@ -546,14 +546,24 @@ export class ChatService {
    * request, then, online, flushes the account's chat outbox at once: the
    * files upload in the background and the post follows them. Returns the
    * pending message; a failed flush leaves it queued for the next one.
+   * draftText: the composer's text as the draft holds it, removed from the
+   * draft with the post (ChatOutbox.queuePost). onQueued is called once
+   * the post is queued, before the flush.
    */
-  async send(src: ChatSource, channelId: number, text: string, files: OutgoingFile[] = []): Promise<ChatMessage> {
+  async send(
+    src: ChatSource,
+    channelId: number,
+    text: string,
+    files: OutgoingFile[] = [],
+    opts: { draftText?: string; onQueued?: () => void } = {},
+  ): Promise<ChatMessage> {
     const { configId } = src;
     // Module 1.0 already dedupes message posts by uuid; only 1.1 adds channels
     const level = effectiveLevel(await this.repo.sourceState(configId));
     const useModule = this.moduleMode === "auto" && level !== null;
     const idempotentUpload = files.length > 0 && (await this.features(configId)).idempotentUpload;
-    const message = await this.queue.queuePost(configId, channelId, text, useModule, { files, idempotentUpload });
+    const message = await this.queue.queuePost(configId, channelId, text, useModule, { files, idempotentUpload, draftText: opts.draftText });
+    opts.onQueued?.();
     this.changed(configId, channelId);
     if (await this.isOnline()) {
       try {
@@ -564,6 +574,119 @@ export class ChatService {
       this.changed(configId, channelId);
     }
     return message;
+  }
+
+  // ─── Drafts ───────────────────────────────────────────────────────────────
+
+  /** Per "configId#channelId", the composer sends between their tap and their post queued (sendStarted). */
+  private sendsRunning = new Map<string, Set<Promise<void>>>();
+
+  /**
+   * Marks a send of the conversation as running, from the composer's tap
+   * (before its compress question) until its post is queued or refused:
+   * call the function returned then (more calls do nothing). Meanwhile
+   * draft() of that conversation waits, so a second screen never shows
+   * again the text and the files a send is taking.
+   */
+  sendStarted(configId: string, channelId: number): () => void {
+    const k = `${configId}#${channelId}`;
+    let end!: () => void;
+    const running = new Promise<void>((resolve) => { end = resolve; });
+    const set = this.sendsRunning.get(k) ?? new Set<Promise<void>>();
+    set.add(running);
+    this.sendsRunning.set(k, set);
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      set.delete(running);
+      if (set.size === 0 && this.sendsRunning.get(k) === set) this.sendsRunning.delete(k);
+      end();
+    };
+  }
+
+  /**
+   * What the conversation's composer kept: its text and its draft files in
+   * chip order, read once the sends of the conversation still before their
+   * queue have ended (sendStarted). A file whose staged copy is gone is
+   * dropped from the draft and its name given in `lost`. A temporary id
+   * whose create settled reads the server's id, as every draft call does
+   * (ChatOutbox.draftTask).
+   */
+  async draft(configId: string, channelId: number): Promise<{ text: string; files: ChatAttachment[]; lost: string[] }> {
+    const real = (await this.realIdOf(configId, channelId)) ?? channelId;
+    for (const id of new Set([channelId, real])) await Promise.all([...(this.sendsRunning.get(`${configId}#${id}`) ?? [])]);
+    return this.queue.draftTask(configId, channelId, async (id) => {
+      const { text, files } = await this.repo.draftOf(configId, id);
+      const kept: ChatAttachment[] = [];
+      const lost: string[] = [];
+      for (const f of files) {
+        if (f.originalPath && (await this.queue.files.size(f.originalPath)) !== null) {
+          kept.push(f);
+          continue;
+        }
+        lost.push(f.name);
+        await this.repo.removeDraftFile(configId, f.localUuid!);
+      }
+      return { text, files: kept, lost };
+    });
+  }
+
+  /** Stores the text typed in a conversation's composer; "" with no draft file leaves no draft. */
+  saveDraftText(configId: string, channelId: number, text: string): Promise<void> {
+    return this.queue.draftTask(configId, channelId, (id) => this.repo.putDraftText(configId, id, text));
+  }
+
+  /** Keeps a file staged in a conversation's composer as a draft file at chip position `seq`, with where it was taken. */
+  keepDraftFile(
+    configId: string,
+    channelId: number,
+    file: OutgoingFile,
+    seq: number,
+    origin: ChatFileOrigin | null = null,
+  ): Promise<void> {
+    return this.queue.draftTask(configId, channelId, (id) => this.repo.putDraftFile({
+      configId,
+      channelId: id,
+      messageId: null,
+      attachmentId: null,
+      localUuid: file.localUuid,
+      postClientUuid: null,
+      seq,
+      name: file.name,
+      mimetype: file.mimetype,
+      size: file.size,
+      checksum: null,
+      voice: file.voice,
+      thumbPath: null,
+      thumbBytes: 0,
+      originalPath: file.path,
+      originalBytes: file.size,
+      state: "draft",
+      error: null,
+      lastOpenedAt: null,
+      createdAt: this.now().toISOString(),
+      origin,
+    }));
+  }
+
+  /**
+   * Removes a file from its conversation's draft (the chip's ✕) and deletes
+   * its staged file with its out/<localUuid>/ directory, its row found or
+   * not; a file already given to a post keeps its row and its file.
+   */
+  dropDraftFile(configId: string, file: OutgoingFile): Promise<void> {
+    return this.queue.draftTask(configId, null, async () => {
+      const row = await this.repo.outgoingFile(configId, file.localUuid);
+      if (row && row.state !== "draft") return;
+      await this.repo.removeDraftFile(configId, file.localUuid);
+      await this.attachments.release([file.path]);
+    });
+  }
+
+  /** Per conversation of the account with a draft: its text and how many files it keeps (the list's line). */
+  draftSummaries(configId: string): Promise<Map<number, { text: string; files: number }>> {
+    return this.queue.draftTask(configId, null, () => this.repo.draftSummaries(configId));
   }
 
   // ─── New conversations ────────────────────────────────────────────────────
@@ -1039,6 +1162,28 @@ export class ChatService {
       await this.erase(configId);
     }).catch((e) => console.warn("chat: second erase failed", e));
     this.changed(configId, null);
+  }
+
+  /**
+   * Before the account's rows move from one config id to another (an edit
+   * of the application): stops its running uploads, waits for them to
+   * settle, and starts none under either id until resumeUploads. An
+   * upload running across the move would write its result under the id
+   * its rows no longer have, and its file would go up again.
+   */
+  async pauseUploads(oldConfigId: string, newConfigId: string): Promise<void> {
+    await this.queue.pauseUploads([oldConfigId, newConfigId]);
+  }
+
+  /**
+   * Once the rows moved (or the move failed): the uploads may start again,
+   * and the account under its new id is flushed, not awaited, so the
+   * stopped ones and those they held go on.
+   */
+  async resumeUploads(oldConfigId: string, newConfigId: string): Promise<void> {
+    this.queue.resumeUploads([oldConfigId, newConfigId]);
+    const source = await this.sourceOf(newConfigId);
+    if (source) this.queue.flush(source.creds).catch((e) => console.warn("chat: flush after a rename failed", e));
   }
 
   /** The account's ops leave the outbox, then its files, then its rows. */

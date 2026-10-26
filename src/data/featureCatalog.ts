@@ -3701,6 +3701,33 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "meta.licenses",
+                label: { en: "Third-party licenses", fr: "Licences tierces" },
+                description: {
+                    en: "Names the bundled libraries whose license asks for a notice, with the license text and a link to the source.",
+                    fr: "Nomme les bibliothèques embarquées dont la licence exige une mention, avec le texte de la licence et un lien vers le code source.",
+                },
+                status: "stable",
+                howItWorks: {
+                    en: "An expandable Options entry lists THIRD_PARTY_NOTICES: for the MP3 encoder "
+                        + "@breezystack/lamejs (LGPL-3.0) it shows its version, a sentence on what the app "
+                        + "uses it for, the link to its source and the LICENSE text the package ships, "
+                        + "bundled as a text asset.",
+                    fr: "Une entrée dépliable des Options liste THIRD_PARTY_NOTICES : pour l'encodeur MP3 "
+                        + "@breezystack/lamejs (LGPL-3.0), elle montre sa version, une phrase sur l'usage "
+                        + "qu'en fait l'application, le lien vers son code source et le texte LICENSE "
+                        + "livré par le paquet, embarqué comme ressource texte.",
+                },
+                demo: { kind: "options", sectionId: "licenses" },
+                files: [
+                    "src/components/options/licenses/options_licenses_component.ts",
+                    "src/components/options/licenses/options_licenses_component.scss",
+                    "src/assets/licenses/breezystack-lamejs.LICENSE.txt",
+                    "src/assets/licenses/LGPL-3.0.txt",
+                    "src/assets/licenses/GPL-3.0.txt",
+                ],
+            },
+            {
                 id: "meta.erplibre",
                 label: { en: "Open ERPLibre source", fr: "Ouvrir source ERPLibre" },
                 description: {
@@ -4620,7 +4647,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 status: "experimental",
                 howItWorks: {
                     en: "Options › Chat shows every chat byte of the phone (files waiting to be sent "
-                        + "included), « Clear all » removes the downloaded files of every conversation, and "
+                        + "included), « Remove all downloaded files » removes the downloaded files of every conversation, and "
                         + "the conversation's information screen does the same for one. Files not sent yet "
                         + "are kept. The purge is off until the user turns it on; its limit is typed in MB "
                         + "(2048 by default; 0, negative or not a number is refused). On, it runs when the "
@@ -4629,8 +4656,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "limit. At 80 % of the limit the options and the conversation list warn, the list "
                         + "reading it once per rebuild, not per render. Deleting an application erases its "
                         + "chat and the confirmation counts the messages and files not sent yet.",
-                    fr: "Options › Chat montre chaque octet du clavardage sur le téléphone (fichiers en "
-                        + "attente d'envoi compris), « Vider tout » retire les fichiers téléchargés de "
+                    fr: "Options › Clavardage montre chaque octet du clavardage sur le téléphone (fichiers en "
+                        + "attente d'envoi compris), « Retirer tous les fichiers téléchargés » retire les fichiers téléchargés de "
                         + "toutes les conversations, et l'écran d'information d'une conversation fait de "
                         + "même pour elle seule. Les fichiers pas encore envoyés sont gardés. La purge est "
                         + "éteinte jusqu'à ce que l'utilisateur l'allume ; sa limite se tape en Mo (2048 "
@@ -4834,6 +4861,70 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/chat/chat_thread_component.scss",
                 ],
                 tests: ["src/__tests__/chatThreadComponent.test.ts"],
+            },
+            {
+                id: "chat.drafts",
+                label: { en: "Conversation drafts", fr: "Brouillons des conversations" },
+                description: {
+                    en: "Each conversation keeps the text typed and the files not sent yet (photos, voice messages) until they are sent or removed, across leaving the screen and restarting the app.",
+                    fr: "Chaque conversation garde le texte tapé et les fichiers pas encore envoyés (photos, messages vocaux) jusqu'à leur envoi ou leur retrait, même en quittant l'écran ou en redémarrant l'application.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "The text is stored 500 ms after the last keystroke, and at once when the screen closes or "
+                        + "the app goes to the background (table chat_drafts, one row per conversation). Each staged "
+                        + "file becomes a chat_attachments row in the « draft » state, with its origin (camera, gallery, "
+                        + "file, voice: a camera or gallery photo is offered compression even after a restart), before "
+                        + "its chip shows; ✕ removes the row and the file. A recording under way when the screen closes "
+                        + "is stopped and kept as a draft voice file. A send stores its text at the tap and locks the "
+                        + "composer until the post is queued; the outbox gives the draft rows to the post in place "
+                        + "(same row, same file) and, once its message is stored, removes exactly that text from the "
+                        + "draft (finished at startup after a kill). A send that cannot be queued, or a post cut by a "
+                        + "kill before its message was stored, leaves the text and gives the files back to the draft. "
+                        + "The purge, the clear and the startup sweeps never touch a draft file; the space "
+                        + "counts it. The list shows « Draft: » in place of the last message, a temporary id hands its "
+                        + "draft to the server's id, and a dropped conversation or account releases its draft files.",
+                    fr: "Le texte s'enregistre 500 ms après la dernière frappe, et aussitôt quand l'écran se ferme ou "
+                        + "que l'application passe en arrière-plan (table chat_drafts, une ligne par conversation). "
+                        + "Chaque fichier préparé devient une ligne chat_attachments à l'état « draft », avec son "
+                        + "origine (appareil photo, galerie, fichier, vocal : une photo de l'appareil ou de la galerie "
+                        + "se voit offrir la compression même après un redémarrage), avant que sa puce s'affiche ; ✕ "
+                        + "retire la ligne et le fichier. Un enregistrement en cours quand l'écran se ferme est arrêté "
+                        + "et gardé comme message vocal du brouillon. Un envoi enregistre son texte dès le toucher et "
+                        + "verrouille le composeur jusqu'à la mise en file ; la file donne les lignes du brouillon au "
+                        + "message sur place (même ligne, même fichier) et, une fois le message enregistré, retire "
+                        + "exactement ce texte du brouillon (terminé au démarrage après un arrêt brutal). Un envoi qui "
+                        + "ne peut être mis en file, ou un message coupé avant d'être enregistré, laisse le texte et "
+                        + "rend les fichiers au brouillon. La purge, "
+                        + "le vidage et les nettoyages au démarrage ne touchent jamais un fichier de brouillon ; "
+                        + "l'espace le compte. La liste montre « Brouillon : » à la place du dernier message, un "
+                        + "identifiant temporaire passe son brouillon à l'identifiant du serveur, et une conversation "
+                        + "ou un compte retiré libère les fichiers de son brouillon.",
+                },
+                demo: { kind: "route", url: "/chat" },
+                files: [
+                    "src/services/chat/chatDraft.ts",
+                    "src/services/chat/chatRepository.ts",
+                    "src/services/chat/chatOutbox.ts",
+                    "src/services/chat/chatService.ts",
+                    "src/services/chat/chatBody.ts",
+                    "src/services/migrations/addChatDrafts.ts",
+                    "src/services/migrations/addChatDraftOrigin.ts",
+                    "src/components/chat/chat_composer_attach_component.ts",
+                    "src/components/chat/chat_thread_component.ts",
+                    "src/components/chat/chat_list_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/chatDraft.test.ts",
+                    "src/__tests__/chatRepository.test.ts",
+                    "src/__tests__/chatOutbox.test.ts",
+                    "src/__tests__/chatAttachmentCache.test.ts",
+                    "src/__tests__/chatService.test.ts",
+                    "src/__tests__/chatComposerAttach.test.ts",
+                    "src/__tests__/chatThreadComponent.test.ts",
+                    "src/__tests__/chatListComponent.test.ts",
+                    "src/__tests__/applicationsDelete.test.ts",
+                ],
             },
             {
                 id: "chat.new",

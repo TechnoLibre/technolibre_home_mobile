@@ -14,6 +14,7 @@ import {
 import {
   deviceChatFiles, originalPath as originalFilePath, removeChatFile, type ChatFiles, type TransferProgress,
 } from "./chatFiles";
+import { joinDraftText } from "./chatDraft";
 import {
   ChatFileTooBigError,
   ChatTransferCancelledError,
@@ -111,6 +112,15 @@ export type FileRefusal = "too_big" | "missing" | "refused" | "not_found";
 
 /** The pending attachments of the upload routes: Odoo's placeholder record (mail/controllers/attachment.py). */
 const PENDING_MODEL = "mail.compose.message";
+/**
+ * The mimetypes Odoo's upload route resizes and re-encodes past 1920 px
+ * (ir.attachment._postprocess_contents, its default
+ * base.image_autoresize_extensions): their stored size is not the size sent.
+ */
+const RESIZABLE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/bmp", "image/tiff"]);
+
+/** Whether findUploaded looks for the upload's attachment by name alone (a type Odoo's route may resize). */
+const foundByNameAlone = (op: OutboxOp): boolean => RESIZABLE_IMAGE_TYPES.has(String(op.params.mimetype ?? "").toLowerCase());
 
 /** The actions of the user a conversation taken away cancels, and counts in its CHAT_DROPPED notice. */
 const USER_ACTIONS = new Set([CHAT_INVITE, CHAT_RENAME, CHAT_DESCRIBE, CHAT_MUTE, CHAT_REMOVE]);
@@ -250,6 +260,11 @@ export class ChatOutbox {
   private transfers = new Map<string, string>();
   /** Upload ops told to stop before their transfer began: it never starts. */
   private stopped = new Set<string>();
+  /**
+   * Config ids whose lane starts no upload, with the number of pauseUploads
+   * not yet resumed: two renames that share an id each keep it paused.
+   */
+  private paused = new Map<string, number>();
   /** Bytes sent so far, by transfer id. */
   private progress = new Map<string, { localUuid: string; done: number; total: number }>();
   /** Subscribes to the transport's progress events; replaced by setProgressSource. */
@@ -287,6 +302,18 @@ export class ChatOutbox {
     return run;
   }
 
+  /**
+   * Runs a draft read or write of the account in its exclusive() queue,
+   * with `channelId` taken as the server's id once its create settled: a
+   * draft is never written under a temporary id the swap already left, a
+   * post being queued sees the draft as it was asked, and a read sees every
+   * write asked before it.
+   */
+  draftTask<T>(configId: string, channelId: number | null, task: (channelId: number) => Promise<T>): Promise<T> {
+    return this.exclusive(configId, async () =>
+      task(channelId === null ? 0 : (await this.realIdOf(configId, channelId)) ?? channelId));
+  }
+
   /** The server id of a conversation created under `tempId` once its create settled, else null (stored, so it holds across restarts). */
   realIdOf(configId: string, tempId: number): Promise<number | null> {
     return this.repo.realIdOf(configId, tempId);
@@ -308,17 +335,26 @@ export class ChatOutbox {
    * per file goes between that tail and the post, in pick order:
    * tail ← upload₁ ← … ← uploadₙ ← post, so each file is uploaded just
    * before its post and a later post of the channel waits for all of it.
-   * Their rows are stored "queued" under the post's client uuid. The ops
-   * are stored "incomplete" until the rows and the message are written
-   * (recoverIncomplete repairs a cut). idempotentUpload sends the files
-   * through the module route (module 1.2).
+   * Their rows are stored "queued" under the post's client uuid: a file
+   * kept as the conversation's draft is given to the post in place
+   * (ChatRepository.queueDrafts), its row and staged file kept, and the
+   * post's `drafts` names those. The ops are stored "incomplete" until the
+   * rows and the message are written (recoverIncomplete repairs a cut). A
+   * post that cannot be queued deletes the other staged files and gives the
+   * draft files back to the draft. idempotentUpload sends the files through
+   * the module route (module 1.2). draftText is the composer's text as
+   * the draft holds it: kept in the post's params, it is removed from the
+   * draft (ChatRepository.removeDraftText) in this same step once the
+   * message is stored, best-effort (a failure is logged, the post stays);
+   * recoverIncomplete finishes a removal a kill cut. A post not stored
+   * leaves the draft as it was.
    */
   queuePost(
     configId: string,
     channelId: number,
     text: string,
     useModule: boolean,
-    opts: { files?: OutgoingFile[]; idempotentUpload?: boolean } = {},
+    opts: { files?: OutgoingFile[]; idempotentUpload?: boolean; draftText?: string } = {},
   ): Promise<ChatMessage> {
     return this.exclusive(configId, async () =>
       this.queuePostNow(configId, (await this.realIdOf(configId, channelId)) ?? channelId, text, useModule, opts));
@@ -375,9 +411,14 @@ export class ChatOutbox {
     channelId: number,
     text: string,
     useModule: boolean,
-    opts: { files?: OutgoingFile[]; idempotentUpload?: boolean },
+    opts: { files?: OutgoingFile[]; idempotentUpload?: boolean; draftText?: string },
   ): Promise<ChatMessage> {
     const files = opts.files ?? [];
+    const drafts = new Set<string>();
+    for (const f of files) {
+      if ((await this.repo.outgoingFile(configId, f.localUuid))?.state === "draft") drafts.add(f.localUuid);
+    }
+    const fresh = files.filter((f) => !drafts.has(f.localUuid));
     const channel = await this.repo.channel(configId, channelId);
     if (channel?.createFailed || (channelId < 0 && !channel?.createOpId) || (await this.leaving(configId, channelId))) {
       const failed: ChatMessage = {
@@ -394,7 +435,8 @@ export class ChatOutbox {
         writeDate: null,
       };
       await this.repo.putPending(failed);
-      if (files.length > 0) await this.repo.putOutgoing(this.outgoingRows(configId, channelId, failed.clientUuid, files, "refused"));
+      if (files.length > 0) await this.storeFiles(configId, channelId, failed.clientUuid, files, drafts, "refused");
+      await this.releaseDraftText(configId, channelId, opts.draftText);
       return failed;
     }
     const all = await this.db.getOutboxOpsForConfig(configId);
@@ -426,15 +468,21 @@ export class ChatOutbox {
         noteId: CHAT_NOTE,
         configId,
         kind: CHAT_POST,
-        params: incomplete
-          ? { channelId, text, useModule, files: files.map((f) => f.localUuid), idempotentUpload: !!opts.idempotentUpload }
-          : { channelId, text, useModule },
+        params: {
+          ...(incomplete
+            ? {
+              channelId, text, useModule, files: files.map((f) => f.localUuid), idempotentUpload: !!opts.idempotentUpload,
+              ...(drafts.size > 0 ? { drafts: files.filter((f) => drafts.has(f.localUuid)).map((f) => f.localUuid) } : {}),
+            }
+            : { channelId, text, useModule }),
+          ...(opts.draftText !== undefined ? { draftText: opts.draftText } : {}),
+        },
         dependsOn: tail,
         ...(incomplete ? { status: "incomplete" as const } : {}),
       });
     } catch (e: unknown) {
       for (const up of uploads) await this.outbox.cancel(up.id);
-      await this.removeFiles(files.map((f) => f.path));
+      await this.removeFiles(fresh.map((f) => f.path));
       throw e;
     }
     const message: ChatMessage = {
@@ -451,7 +499,7 @@ export class ChatOutbox {
       writeDate: null,
     };
     try {
-      if (incomplete) await this.repo.putOutgoing(this.outgoingRows(configId, channelId, op.clientUuid, files, "queued"));
+      if (incomplete) await this.storeFiles(configId, channelId, op.clientUuid, files, drafts, "queued");
       await this.repo.putPending(message);
       // The post last: no drain sends it before its uploads are queued
       for (const up of uploads) await this.outbox.complete(up.id, {});
@@ -461,13 +509,54 @@ export class ChatOutbox {
       for (const up of uploads) await this.outbox.cancel(up.id);
       await this.outbox.cancel(op.id);
       if (incomplete) {
-        await this.dropOutgoing(configId, files.map((f) => f.localUuid));
+        await this.repo.backToDraft(configId, [...drafts]);
+        await this.dropOutgoing(configId, fresh.map((f) => f.localUuid));
         // A cut inside putOutgoing leaves files no row names
-        await this.removeFiles(files.map((f) => f.path));
+        await this.removeFiles(fresh.map((f) => f.path));
       }
       throw e;
     }
+    await this.releaseDraftText(configId, channelId, opts.draftText);
     return message;
+  }
+
+  /** Removes a stored post's text from the draft (removeDraftText, `notAfter` passed on); a failure is logged, the post is not touched. */
+  private async releaseDraftText(configId: string, channelId: number, text: unknown, notAfter?: string): Promise<void> {
+    if (typeof text !== "string") return;
+    try {
+      await this.repo.removeDraftText(configId, channelId, text, notAfter);
+    } catch (e: unknown) {
+      console.warn("chat: a sent text stays in the draft", e);
+    }
+  }
+
+  /**
+   * Stores the rows of a post's files, each at its position: a draft file's
+   * row is given to the post in place, any other is written new.
+   */
+  private async storeFiles(
+    configId: string,
+    channelId: number,
+    postClientUuid: string,
+    files: OutgoingFile[],
+    drafts: Set<string>,
+    state: "queued" | "refused",
+  ): Promise<void> {
+    const rows = this.outgoingRows(configId, channelId, postClientUuid, files, state);
+    const fresh = rows.filter((r) => !drafts.has(r.localUuid!));
+    if (fresh.length > 0) await this.repo.putOutgoing(fresh);
+    const given = files.map((file, seq) => ({ file, seq })).filter(({ file }) => drafts.has(file.localUuid));
+    if (given.length > 0) await this.repo.queueDrafts(configId, channelId, postClientUuid, given, state);
+  }
+
+  /** The paths given whose file is not a draft's: those a cleanup may delete. */
+  private async notDrafts(configId: string, files: Record<string, any>[]): Promise<string[]> {
+    const out: string[] = [];
+    for (const f of files) {
+      const row = typeof f.localUuid === "string" ? await this.repo.outgoingFile(configId, f.localUuid) : null;
+      if (row?.state !== "draft") out.push(String(f.path ?? ""));
+    }
+    return out;
   }
 
   /** Removes outgoing rows by local uuid and deletes their files (the outbox owns them). */
@@ -951,8 +1040,14 @@ export class ChatOutbox {
    * and its row. With the row written (its createOpId names the op) it is
    * queued; without it, it is removed. A post with files cut while being
    * queued is queued with its uploads when its message was written, else
-   * removed with them, its rows and files; an incomplete upload no post
-   * waits for is removed. Returns how many were queued.
+   * removed with them, its rows and files; the files it took from the
+   * conversation's draft go back to the draft instead, with its text
+   * (joinDraftText, ahead of what the draft holds) unless the draft holds
+   * it already (draftText), and a staged file a draft row still names is never
+   * deleted. An incomplete upload no post waits for is removed. A post
+   * that goes (its message stored, or queued as a text before it) has its
+   * draftText removed from the draft (a kill between the two), unless the
+   * draft was stored after the post. Returns how many were queued.
    */
   async recoverIncomplete(): Promise<number> {
     let queued = 0;
@@ -971,14 +1066,31 @@ export class ChatOutbox {
           queued++;
         } else {
           for (const op of [...chain, post]) await this.outbox.cancel(op.id);
-          await this.dropOutgoing(configId, (await this.repo.outgoingOf(configId, post.clientUuid)).map((r) => r.localUuid!));
+          const drafted = new Set<string>(post.params.drafts ?? []);
+          const rows = (await this.repo.outgoingOf(configId, post.clientUuid)).map((r) => r.localUuid!);
+          await this.repo.backToDraft(configId, rows.filter((u) => drafted.has(u)));
+          await this.dropOutgoing(configId, rows.filter((u) => !drafted.has(u)));
+          // A text the composer sent is still the draft's: only another one is given back
+          if (drafted.size > 0 && post.params.text && typeof post.params.draftText !== "string") {
+            // The post's text is older than what the draft holds now
+            const channelId: number = post.params.channelId;
+            const held = (await this.repo.draftOf(configId, channelId)).text;
+            await this.repo.putDraftText(configId, channelId, joinDraftText(post.params.text, held));
+          }
           // Cut before its rows: the uploads' params still name the staged files
-          await this.removeFiles(chain.map((up) => String(up.params.path ?? "")));
+          await this.removeFiles(await this.notDrafts(configId, chain.map((up) => up.params)));
         }
       }
       for (const up of all.filter((o) => o.kind === CHAT_UPLOAD && o.status === "incomplete" && !kept.has(o.id))) {
         await this.outbox.cancel(up.id);
-        await this.removeFiles([String(up.params.path ?? "")]);
+        await this.removeFiles(await this.notDrafts(configId, [up.params]));
+      }
+      // A post that goes (its message stored, or a text queued before its bubble) whose text a kill left in the draft;
+      // a draft stored after the post is the same text typed again
+      const stored = await this.repo.queuedMessageUuids(configId);
+      for (const op of await this.db.getOutboxOpsForConfig(configId)) {
+        if (op.kind !== CHAT_POST || (!stored.has(op.clientUuid) && op.status === "incomplete")) continue;
+        await this.releaseDraftText(configId, op.params.channelId, op.params.draftText, op.createdAt);
       }
       for (const op of all) {
         if (op.status !== "incomplete" || (op.kind !== CHAT_CREATE && op.kind !== CHAT_JOIN)) continue;
@@ -1031,10 +1143,13 @@ export class ChatOutbox {
   /**
    * Starts the account's due upload ops whose dependency is done (see
    * OutboxService.isDue; force skips the retry delays), oldest first, up
-   * to CHAT_UPLOADS_AT_ONCE running at once. Not awaited by flush.
+   * to CHAT_UPLOADS_AT_ONCE running at once; none while the account is
+   * paused (pauseUploads). Not awaited by flush.
    *
-   * Uploads of the same name and size (twins) are ordered, as the search
-   * after a lost answer could find either one's attachment: a running twin
+   * Twins are ordered: uploads the search after a lost answer
+   * (findUploaded) cannot tell apart, as it could find either one's
+   * attachment. Twins have the same name, and the same size unless either
+   * one is looked for by name alone (foundByNameAlone). A running twin
    * holds every other; a twin with no send yet waits while any twin holds
    * a send that may have reached the server (uploadSentAt), so its own
    * attachment never exists while that one is in doubt; among twins in
@@ -1052,12 +1167,14 @@ export class ChatOutbox {
     if (!running) this.lane.set(configId, (running = new Set()));
     const startable = (o: OutboxOp) => !(o.dependsOn && pendingIds.has(o.dependsOn)) && this.outbox.isDue(o, force);
     const twin = (o: OutboxOp, op: OutboxOp) => o.id !== op.id && o.kind === CHAT_UPLOAD
-      && o.params.name === op.params.name && o.params.size === op.params.size;
+      && o.params.name === op.params.name
+      && (o.params.size === op.params.size || foundByNameAlone(o) || foundByNameAlone(op));
     const doubtBefore = (o: OutboxOp, op: OutboxOp) => !!o.params.uploadSentAt
       && (!op.params.uploadSentAt || o.params.uploadSentAt < op.params.uploadSentAt
         || (o.params.uploadSentAt === op.params.uploadSentAt && o.id < op.id));
     const heldByTwin = (op: OutboxOp) => ops.some((o) => twin(o, op) && (running.has(o.id) || doubtBefore(o, op)));
     // No await from here on: two pumps never start the same op or pass the cap
+    if (this.paused.has(configId)) return;
     for (const op of dependencyOrder(ops)) {
       if (running.size >= CHAT_UPLOADS_AT_ONCE) return;
       if (op.kind !== CHAT_UPLOAD || op.noteId !== CHAT_NOTE || running.has(op.id)) continue;
@@ -1204,6 +1321,34 @@ export class ChatOutbox {
         params: { ...notice.params, blockedReason: "vanished", candidates: [] },
         updatedAt: this.now().toISOString(),
       });
+    }
+  }
+
+  /**
+   * Pauses the lanes of these config ids: no upload starts under them
+   * until as many resumeUploads named them, whoever pumps. Their running uploads stop; the
+   * call resolves once the lanes settled, which waits for no other
+   * upload. A stopped upload ends failed, its send kept in doubt
+   * (uploadSentAt), so its retry looks for what that send made. The ops
+   * stay in the outbox.
+   */
+  async pauseUploads(configIds: string[]): Promise<void> {
+    for (const id of configIds) this.paused.set(id, (this.paused.get(id) ?? 0) + 1);
+    for (const id of configIds) {
+      this.stopUploads((await this.db.getOutboxOpsForConfig(id)).filter((op) => op.noteId === CHAT_NOTE));
+    }
+    for (const id of configIds) await this.whenIdle(id);
+  }
+
+  /**
+   * Ends one pauseUploads of these config ids: a lane no other pause holds
+   * starts uploads again, at the next flush.
+   */
+  resumeUploads(configIds: string[]): void {
+    for (const id of configIds) {
+      const left = (this.paused.get(id) ?? 0) - 1;
+      if (left > 0) this.paused.set(id, left);
+      else this.paused.delete(id);
     }
   }
 
@@ -1639,10 +1784,14 @@ export class ChatOutbox {
   /**
    * The pending attachment a lost upload made, or null: the user's own
    * placeholder rows (res_model mail.compose.message, res_id 0, as Odoo's
-   * route stores them) of the same name and size created since
-   * uploadSentAt − CREATE_CLOCK_SKEW_MS, the oldest first. An attachment
-   * another file of this phone already holds (state "uploaded") is never
-   * taken again.
+   * route stores them) of the same name created between uploadSentAt −
+   * CREATE_CLOCK_SKEW_MS and (uploadEndedAt, or now) + CREATE_CLOCK_SKEW_MS,
+   * the oldest first. The size must match too, except for the image types
+   * Odoo's route may resize (foundByNameAlone): those are stored
+   * re-encoded at another size. An attachment another file of this phone
+   * already holds (state "uploaded") is never taken again; two uploads
+   * this search cannot tell apart are never in doubt at once (pumpUploads
+   * orders twins).
    */
   private async findUploaded(
     creds: SyncCredentials,
@@ -1651,6 +1800,7 @@ export class ChatOutbox {
     const { uid } = await this.rpc.sessionInfo(creds);
     const taken = await this.repo.uploadedIds(op.configId);
     const sentAt = new Date(op.params.uploadSentAt).getTime();
+    const endedAt = op.params.uploadEndedAt ? new Date(op.params.uploadEndedAt).getTime() : this.now().getTime();
     const found = (await this.rpc.searchRead<any>(
       creds,
       "ir.attachment",
@@ -1659,8 +1809,9 @@ export class ChatOutbox {
         ["res_id", "=", 0],
         ["create_uid", "=", uid],
         ["name", "=", op.params.name],
-        ["file_size", "=", op.params.size],
+        ...(foundByNameAlone(op) ? [] : [["file_size", "=", op.params.size]]),
         ["create_date", ">=", odooDate(new Date(sentAt - CREATE_CLOCK_SKEW_MS))],
+        ["create_date", "<=", odooDate(new Date(endedAt + CREATE_CLOCK_SKEW_MS))],
       ],
       ["id", "name", "mimetype", "file_size", "checksum"],
       { order: "id asc", limit: 1 + taken.size },

@@ -109,7 +109,7 @@ describe("ChatOutbox", () => {
       value: JSON.stringify({ sessionId: "sid", odooMajorVersion: 18, createdAt: new Date().toISOString() }),
     });
     clock = new Date("2026-10-25T10:00:00.000Z");
-    repo = new ChatRepository(db);
+    repo = new ChatRepository(db, () => clock);
     rpc = new OdooRpcClient();
     outbox = new OutboxService(db, () => clock);
     chat = new ChatOutbox(db, rpc, outbox, repo, () => clock);
@@ -491,6 +491,208 @@ describe("ChatOutbox", () => {
       expect(ops.some((o) => o.id === orphan.id || o.id === lost.id || o.id === lostUp.id)).toBe(false);
       expect(await repo.outgoingOf(CONFIG, lost.clientUuid)).toEqual([]);
       expect(files.bytes(g1.path)).toBeUndefined();
+    });
+
+    describe("draft files", () => {
+      /** A file of the conversation's composer, kept as its draft. */
+      const drafted = async (uuid: string, seq = 0): Promise<OutgoingFile> => {
+        const f = file(uuid);
+        await repo.putDraftFile({
+          configId: CONFIG, channelId: CHANNEL, messageId: null, attachmentId: null, localUuid: uuid, postClientUuid: null,
+          seq, name: f.name, mimetype: f.mimetype, size: f.size, checksum: null, voice: false, thumbPath: null, thumbBytes: 0,
+          originalPath: f.path, originalBytes: f.size, state: "draft", error: null, lastOpenedAt: null, createdAt: clock.toISOString(),
+        });
+        return f;
+      };
+      const statesOf = async (...uuids: string[]) =>
+        Promise.all(uuids.map(async (u) => (await repo.outgoingFile(CONFIG, u))?.state ?? null));
+
+      it("a post takes its draft files in place: same rows and files, no delete or insert", async () => {
+        chatOdoo();
+        const [a, b] = [await drafted("d1", 5), await drafted("d2", 6)];
+        const fresh = file("n1");
+        const run = vi.spyOn(db, "rawRun");
+        const m = await chat.queuePost(CONFIG, CHANNEL, "with drafts", false, { files: [b, a, fresh] });
+        const touching = run.mock.calls.map((c) => String(c[0])).filter((q) => q.includes("chat_attachments"));
+        run.mockRestore();
+        // One update per draft row, the fresh file inserted as before
+        expect(touching.filter((q) => q.startsWith("UPDATE"))).toHaveLength(2);
+        expect(touching.filter((q) => q.startsWith("DELETE"))).toEqual([]);
+        expect(touching.filter((q) => q.startsWith("INSERT"))).toHaveLength(1);
+        expect((await repo.outgoingOf(CONFIG, m.clientUuid)).map((r) => [r.localUuid, r.seq, r.state, r.originalPath])).toEqual([
+          ["d2", 0, "queued", b.path], ["d1", 1, "queued", a.path], ["n1", 2, "queued", fresh.path],
+        ]);
+        expect(files.bytes(a.path)).toBeDefined();
+        expect((await repo.draftOf(CONFIG, CHANNEL)).files).toEqual([]);
+        const post = (await db.getOutboxOpsForConfig(CONFIG)).find((o) => o.kind === CHAT_POST)!;
+        expect(post.params.drafts).toEqual(["d2", "d1"]);
+      });
+
+      it("a post whose message cannot be stored gives its draft files back to the draft", async () => {
+        chatOdoo();
+        const a = await drafted("d1");
+        const fresh = file("n1");
+        vi.spyOn(repo, "putPending").mockRejectedValueOnce(new Error("disk full"));
+        await expect(chat.queuePost(CONFIG, CHANNEL, "x", false, { files: [a, fresh] })).rejects.toThrow("disk full");
+        expect(await db.getOutboxOpsForConfig(CONFIG)).toEqual([]);
+        expect(await statesOf("d1", "n1")).toEqual(["draft", null]);
+        expect((await repo.outgoingFile(CONFIG, "d1"))!.postClientUuid).toBeNull();
+        expect(files.bytes(a.path)).toBeDefined();
+        expect(files.bytes(fresh.path)).toBeUndefined();
+      });
+
+      it("a post whose ops cannot be stored keeps its draft files", async () => {
+        chatOdoo();
+        const a = await drafted("d1");
+        const enqueue = outbox.enqueue.bind(outbox);
+        vi.spyOn(outbox, "enqueue").mockImplementation(async (op: any) => {
+          if (op.kind === CHAT_POST) throw new Error("disk full");
+          return enqueue(op);
+        });
+        await expect(chat.queuePost(CONFIG, CHANNEL, "x", false, { files: [a] })).rejects.toThrow("disk full");
+        expect(await statesOf("d1")).toEqual(["draft"]);
+        expect(files.bytes(a.path)).toBeDefined();
+      });
+
+      it("a kill between a post's ops and its draft files' conversion keeps them at startup, and the next send takes them", async () => {
+        chatOdoo();
+        const a = await drafted("d1");
+        // The process dies inside the conversion: no catch runs
+        const convert = vi.spyOn(repo, "queueDrafts").mockImplementation(() => new Promise(() => {}));
+        void chat.queuePost(CONFIG, CHANNEL, "cut", false, { files: [a] });
+        await vi.waitFor(() => expect(convert).toHaveBeenCalled());
+        convert.mockRestore();
+        chat = new ChatOutbox(db, rpc, outbox, repo, () => clock);
+        chat.files = files;
+        expect(await chat.recoverIncomplete()).toBe(0);
+        expect(await db.getOutboxOpsForConfig(CONFIG)).toEqual([]);
+        expect(await statesOf("d1")).toEqual(["draft"]);
+        expect(files.bytes(a.path)).toBeDefined();
+        expect((await repo.draftOf(CONFIG, CHANNEL)).text).toBe("cut");
+        const m = await chat.queuePost(CONFIG, CHANNEL, "again", false, { files: [a] });
+        expect((await repo.outgoingOf(CONFIG, m.clientUuid)).map((r) => [r.localUuid, r.state])).toEqual([["d1", "queued"]]);
+      });
+
+      it("a kill after the conversion, before the message, gives the files and the text back to the draft at startup", async () => {
+        chatOdoo();
+        const a = await drafted("d1");
+        const store = vi.spyOn(repo, "putPending").mockImplementation(() => new Promise(() => {}));
+        void chat.queuePost(CONFIG, CHANNEL, "typed before the kill", false, { files: [a] });
+        await vi.waitFor(() => expect(store).toHaveBeenCalled());
+        store.mockRestore();
+        chat = new ChatOutbox(db, rpc, outbox, repo, () => clock);
+        chat.files = files;
+        expect(await chat.recoverIncomplete()).toBe(0);
+        expect(await db.getOutboxOpsForConfig(CONFIG)).toEqual([]);
+        const draft = await repo.draftOf(CONFIG, CHANNEL);
+        expect(draft.text).toBe("typed before the kill");
+        expect(draft.files.map((f) => [f.localUuid, f.state, f.postClientUuid])).toEqual([["d1", "draft", null]]);
+        expect(files.bytes(a.path)).toBeDefined();
+      });
+
+      it("a post cut before its message leaves the draft text alone when it came from it, and gives back any other", async () => {
+        chatOdoo();
+        const cut = async (text: string, held: string, fromDraft: boolean) => {
+          const a = await drafted("j" + text.length);
+          await repo.putDraftText(CONFIG, CHANNEL, held);
+          const store = vi.spyOn(repo, "putPending").mockImplementation(() => new Promise(() => {}));
+          void chat.queuePost(CONFIG, CHANNEL, text, false, { files: [a], ...(fromDraft ? { draftText: text } : {}) });
+          await vi.waitFor(() => expect(store).toHaveBeenCalled());
+          store.mockRestore();
+          chat = new ChatOutbox(db, rpc, outbox, repo, () => clock);
+          chat.files = files;
+          await chat.recoverIncomplete();
+          return (await repo.draftOf(CONFIG, CHANNEL)).text;
+        };
+        // The draft still holds the text the composer sent: nothing to give back, nothing doubled
+        expect(await cut("sent from the composer", "sent from the composer", true)).toBe("sent from the composer");
+        expect(await cut("sent once", "sent once  ", true)).toBe("sent once  ");
+        // A text that was never the draft's goes back ahead of what the draft holds
+        expect(await cut("sent before", "typed after", false)).toBe("sent before\ntyped after");
+      });
+
+      it("a post from the draft removes exactly its text from the draft once its message is stored", async () => {
+        chatOdoo();
+        await repo.putDraftText(CONFIG, CHANNEL, "hello");
+        vi.spyOn(repo, "putPending").mockRejectedValueOnce(new Error("disk full"));
+        await expect(chat.queuePost(CONFIG, CHANNEL, "hello", false, { draftText: "hello" })).rejects.toThrow("disk full");
+        expect((await repo.draftOf(CONFIG, CHANNEL)).text).toBe("hello");
+        const m = await chat.queuePost(CONFIG, CHANNEL, "hello", false, { draftText: "hello" });
+        expect((await repo.draftOf(CONFIG, CHANNEL)).text).toBe("");
+        expect((await db.getOutboxOpsForConfig(CONFIG)).find((o) => o.clientUuid === m.clientUuid)!.params.draftText).toBe("hello");
+        // A draft that is no longer that text, or a post that did not come from it, leaves the draft
+        await repo.putDraftText(CONFIG, CHANNEL, "hello world");
+        await chat.queuePost(CONFIG, CHANNEL, "hello", false, { draftText: "hello" });
+        await chat.queuePost(CONFIG, CHANNEL, "hello world", false);
+        expect((await repo.draftOf(CONFIG, CHANNEL)).text).toBe("hello world");
+        // A conversation that cannot take a post keeps the text in the failed bubble, not in the draft
+        await repo.patchChannel(CONFIG, CHANNEL, { createFailed: true });
+        await chat.queuePost(CONFIG, CHANNEL, "hello world", false, { draftText: "hello world" });
+        expect((await repo.draftOf(CONFIG, CHANNEL)).text).toBe("");
+      });
+
+      it("a draft text that cannot be removed is logged and never cancels the post", async () => {
+        chatOdoo();
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        await repo.putDraftText(CONFIG, CHANNEL, "hello");
+        vi.spyOn(repo, "removeDraftText").mockRejectedValueOnce(new Error("disk full"));
+        const m = await chat.queuePost(CONFIG, CHANNEL, "hello", false, { draftText: "hello" });
+        expect(m.status).toBe("pending");
+        expect((await db.getOutboxOpsForConfig(CONFIG)).map((o) => [o.clientUuid, o.status])).toEqual([[m.clientUuid, "queued"]]);
+        expect(warn).toHaveBeenCalled();
+        warn.mockRestore();
+      });
+
+      it("a kill after the message is stored, before the draft text is removed, is finished at startup", async () => {
+        chatOdoo();
+        // A text-only post, then one with a draft file
+        for (const picked of [[], [await drafted("k1")]]) {
+          await repo.putDraftText(CONFIG, CHANNEL, "almost sent");
+          const remove = vi.spyOn(repo, "removeDraftText").mockImplementation(() => new Promise(() => {}));
+          void chat.queuePost(CONFIG, CHANNEL, "almost sent", false, { files: picked, draftText: "almost sent" });
+          await vi.waitFor(() => expect(remove).toHaveBeenCalled());
+          remove.mockRestore();
+          chat = new ChatOutbox(db, rpc, outbox, repo, () => clock);
+          chat.files = files;
+          await chat.recoverIncomplete();
+          expect((await repo.draftOf(CONFIG, CHANNEL)).text).toBe("");
+          // The post itself still goes
+          expect((await repo.pendingMessages(CONFIG)).get(CHANNEL)!.at(-1)!.body).toBe("almost sent");
+        }
+      });
+
+      it("startup leaves a draft text typed again after its post was queued", async () => {
+        chatOdoo();
+        await repo.putDraftText(CONFIG, CHANNEL, "ok");
+        await chat.queuePost(CONFIG, CHANNEL, "ok", false, { draftText: "ok" });
+        expect((await repo.draftOf(CONFIG, CHANNEL)).text).toBe("");
+        // Offline: the post waits; the same text is typed again later
+        advance(60_000);
+        await repo.putDraftText(CONFIG, CHANNEL, "ok");
+        chat = new ChatOutbox(db, rpc, outbox, repo, () => clock);
+        await chat.recoverIncomplete();
+        expect((await repo.draftOf(CONFIG, CHANNEL)).text).toBe("ok");
+      });
+
+      it("startup releases the draft text of a text-only post that will be sent though its message was never stored", async () => {
+        chatOdoo();
+        await repo.putDraftText(CONFIG, CHANNEL, "cut before its bubble");
+        await outbox.enqueue({
+          noteId: CHAT_NOTE, configId: CONFIG, kind: CHAT_POST,
+          params: { channelId: CHANNEL, text: "cut before its bubble", useModule: false, draftText: "cut before its bubble" },
+        });
+        await chat.recoverIncomplete();
+        expect((await repo.draftOf(CONFIG, CHANNEL)).text).toBe("");
+      });
+
+      it("a conversation that cannot take a post keeps the draft files refused beside the failed text", async () => {
+        chatOdoo();
+        const a = await drafted("d1");
+        await repo.patchChannel(CONFIG, CHANNEL, { createFailed: true });
+        const m = await chat.queuePost(CONFIG, CHANNEL, "x", false, { files: [a] });
+        expect((await repo.outgoingOf(CONFIG, m.clientUuid)).map((r) => [r.localUuid, r.state, r.error])).toEqual([["d1", "refused", "channel"]]);
+        expect((await repo.draftOf(CONFIG, CHANNEL)).files).toEqual([]);
+      });
     });
   });
 

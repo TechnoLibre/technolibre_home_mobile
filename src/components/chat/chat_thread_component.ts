@@ -1,4 +1,5 @@
 import { markup, onMounted, onWillUnmount, useRef, useState, xml } from "@odoo/owl";
+import { App } from "@capacitor/app";
 
 import { EnhancedComponent } from "../../js/enhancedComponent";
 import { HeadingComponent } from "../heading/heading_component";
@@ -9,6 +10,7 @@ import type { ChatSource } from "../../services/chat/chatService";
 import { displayNameOf } from "../../services/chat/chatNames";
 import type { ChatAttachment, ChatChannel, ChatMember, ChatMessage, ChatPartner, OutgoingFile } from "../../models/chat";
 import { CHAT_UPLOAD } from "../../services/chat/chatOutbox";
+import { DraftText, joinDraftText } from "../../services/chat/chatDraft";
 import { ChatFile } from "../../plugins/chatFilePlugin";
 import { formatListTime, initialsOf } from "./chat_list_component";
 import {
@@ -81,6 +83,35 @@ interface ThreadState {
     inputRows: number;
     /** Key of the image the viewer shows; null when it is closed. */
     viewer: string | null;
+    /** From the ➤ tap until the post is queued: the text takes no input, 📎, 🎤 and ➤ are off. */
+    sending: boolean;
+    /** The bubble of a send with files, from the tap until its post is queued; null otherwise. */
+    preparing: PreparingBubble | null;
+}
+
+/**
+ * What the thread shows of a send with files before its post is queued
+ * (the compress question and the compression take seconds): its text, its
+ * files (an image as its staged file, once its address is known) and a
+ * status line.
+ */
+interface PreparingBubble {
+    text: string;
+    label: string;
+    files: { key: string; name: string; image: boolean; url: string | null }[];
+}
+
+/** Images the web view shows from their staged file in a preparing bubble. */
+const SHOWN_IMAGE = /^image\/(jpeg|png|gif|webp)$/;
+/**
+ * Images a preparing bubble shows at most, the others by name: a staged
+ * photo is the full-size original, and the web view decodes each one shown.
+ */
+const PREPARING_IMAGES = 3;
+
+/** Rows the composer shows for a text, from 1 up to MAX_INPUT_ROWS. */
+function rowsOf(text: string): number {
+    return Math.min(MAX_INPUT_ROWS, text.split("\n").length);
 }
 
 /** Cheap 32-bit hash (djb2) of a body, so a changed body never reuses a cached render. */
@@ -133,7 +164,9 @@ export function typingLine(
  * rendered as markup. A message's files show under its body
  * (ChatAttachmentsComponent over ThreadAttachments), an image in the
  * viewer; a tick of the files' progress renders again only the rows whose
- * files changed.
+ * files changed. The composer is the conversation's draft: its text
+ * (DraftText) and its chips are kept until sent or removed, and shown
+ * again when the conversation opens.
  */
 export class ChatThreadComponent extends EnhancedComponent {
     state!: ThreadState;
@@ -186,6 +219,16 @@ export class ChatThreadComponent extends EnhancedComponent {
                     t-on-click="() => this.onRetry(row)" t-esc="t('chat.retry')"/>
           </div>
         </div>
+        <div t-if="state.preparing" class="chat-thread__bubble chat-thread__bubble--own chat-thread__bubble--preparing">
+          <div t-if="state.preparing.text" class="chat-thread__body" t-esc="state.preparing.text"/>
+          <ul class="chat-thread__preparing-files">
+            <li t-foreach="state.preparing.files" t-as="file" t-key="file.key">
+              <img t-if="file.url" class="chat-thread__preparing-image" decoding="async" width="64" height="64" t-att-src="file.url" t-att-alt="file.name"/>
+              <span t-else="" t-esc="'📎 ' + file.name"/>
+            </li>
+          </ul>
+          <p class="chat-thread__preparing" role="status" t-esc="state.preparing.label"/>
+        </div>
       </div>
       <p t-if="state.typing" class="chat-thread__typing" t-esc="state.typing"/>
       <p t-if="state.error" class="chat-thread__failed" role="alert" t-esc="state.error"/>
@@ -193,17 +236,17 @@ export class ChatThreadComponent extends EnhancedComponent {
         <ChatComposerAttachComponent attach="attach"/>
         <div class="chat-thread__composer">
           <button class="chat-thread__attach" t-att-aria-label="t('chat.attach')" t-att-aria-expanded="attachState.sheet ? 'true' : 'false'"
-                  t-att-disabled="!attachState.ready or attachState.voice !== 'idle'" t-on-mousedown.prevent="" t-on-click="() => this.attach.toggleSheet()">📎</button>
+                  t-att-disabled="!attachState.ready or attachState.voice !== 'idle' or state.sending" t-on-mousedown.prevent="" t-on-click="() => this.attach.toggleSheet()">📎</button>
           <textarea class="chat-thread__input" t-att-rows="state.inputRows" t-att-placeholder="t('chat.compose_placeholder')"
-                    t-att-value="state.text" t-on-input="onInput"/>
+                    t-att-value="state.text" t-on-beforeinput="onBeforeInput" t-on-input="onInput"/>
           <button t-if="!attach.hasVoiceChip()" class="chat-thread__mic"
                   t-att-class="{'chat-thread__mic--on': attachState.voice === 'recording'}"
                   t-att-aria-label="attachState.voice === 'recording' ? t('chat.voice_stop_send') : t('chat.voice_record')"
-                  t-att-disabled="!attachState.ready or attachState.voice === 'starting' or attachState.voice === 'preparing'"
+                  t-att-disabled="!attachState.ready or attachState.voice === 'starting' or attachState.voice === 'preparing' or state.sending"
                   t-on-mousedown.prevent="" t-on-click="() => this.attach.mic()">
             <t t-esc="attachState.voice === 'recording' ? '⏹' : '🎤'"/>
           </button>
-          <button class="chat-thread__send" t-att-aria-label="t('chat.send')" t-att-disabled="attach.busy()"
+          <button class="chat-thread__send" t-att-aria-label="t('chat.send')" t-att-disabled="attach.busy() or state.sending"
                   t-on-mousedown.prevent="" t-on-click="() => this.onSend()">➤</button>
         </div>
       </t>
@@ -213,6 +256,10 @@ export class ChatThreadComponent extends EnhancedComponent {
     /** The composer's picks, chips and voice message (ChatComposerAttachComponent shows them). */
     attachState!: ComposerAttachState;
     attach!: ComposerAttach;
+    /** The composer's text, kept as the conversation's draft. */
+    draftText!: DraftText;
+    /** The appStateChange listener that stores the draft text when the app leaves the front. */
+    private _appState: Promise<{ remove: () => Promise<void> }> | undefined;
     /** The files of the shown messages: their views, previews, opening and polling. */
     attachments!: ThreadAttachments;
     private configId = "";
@@ -275,16 +322,27 @@ export class ChatThreadComponent extends EnhancedComponent {
             error: "",
             inputRows: 1,
             viewer: null,
+            sending: false,
+            preparing: null,
         });
         const params = this.router.getRouteParams(window.location.pathname, "/chat/:source/:channelId");
         this.configId = params.get("source") ?? "";
         this.channelId = Number(params.get("channelId"));
         this.attachState = useState(newComposerAttachState());
+        // Draft calls name the screen's id at call time; the service maps a settled temporary id itself
         this.attach = new ComposerAttach(this.attachState, deviceComposerDeps({
             fileDir: () => this.chatService.fileDirOf(this.configId),
             uploadLimit: async () => (this.source ? this.chatService.uploadLimit(this.source) : null),
             send: (extra) => this.onSend(extra),
+            draft: {
+                keep: (file, seq, origin) => this.chatService.keepDraftFile(this.configId, this.channelId, file, seq, origin),
+                drop: (file) => this.chatService.dropDraftFile(this.configId, file),
+            },
         }));
+        this.draftText = new DraftText((text) => this.chatService.saveDraftText(this.configId, this.channelId, text));
+        this._appState = App.addListener("appStateChange", ({ isActive }) => {
+            if (!isActive) this.draftText.flush();
+        });
         this.attachments = new ThreadAttachments({
             cache: () => this.chatService.attachments,
             files: () => this.chatService.queue.files,
@@ -302,12 +360,15 @@ export class ChatThreadComponent extends EnhancedComponent {
     }
 
     /**
-     * Detaches the listener and timers, stops the typing notice and lets go
-     * of the attachments (a recording under way is discarded, unsent chips
-     * deleted); open() after it does nothing.
+     * Detaches the listeners and timers, stores the draft text still
+     * waiting, stops the typing notice and lets go of the attachments (a
+     * recording under way is kept as a draft voice file, the chips stay in
+     * the draft); open() after it does nothing.
      */
     teardown(): void {
         this.destroyed = true;
+        this.draftText.flush();
+        void Promise.resolve(this._appState).then((h) => h?.remove()).catch(() => {});
         void this.attach.dispose();
         this.attachments.dispose();
         this.eventBus.removeEventListener(Events.CHAT_CHANGED, this._onChanged);
@@ -318,7 +379,10 @@ export class ChatThreadComponent extends EnhancedComponent {
 
     /**
      * Resolves the source, opens the attachments once it is known (until
-     * then 📎 and 🎤 stay off), shows the cache, scrolls down and marks read.
+     * then 📎 and 🎤 stay off), shows the cache, scrolls down and marks
+     * read; the draft is read meanwhile and shows when it answers (its read
+     * waits for a send of this conversation still running elsewhere, which
+     * the cached messages never wait for).
      */
     async open(): Promise<void> {
         const sources = await this.chatService.sources({ online: false });
@@ -327,9 +391,11 @@ export class ChatThreadComponent extends EnhancedComponent {
         this.attachments.source = this.source;
         if (this.source) void this.attach.start();
         this.state.serverLabel = this.source?.label ?? "";
+        const draft = this.showDraft();
         await this.refresh();
         this.scrollToBottom();
         await this.markRead();
+        await draft;
     }
 
     /** Rebuilds the view from the cache; one build runs at a time, calls made meanwhile fold into one rerun. */
@@ -768,10 +834,62 @@ export class ChatThreadComponent extends EnhancedComponent {
 
     // ─── Composer ─────────────────────────────────────────────────────────
 
+    /**
+     * The conversation's draft into the composer: with withText, its text,
+     * joined ahead of what was typed before the read answered (and stored
+     * so joined); its files as chips with their stored origin
+     * (ComposerAttach.restore). A draft that cannot be read leaves the
+     * composer as it is.
+     */
+    private async showDraft(withText = true): Promise<void> {
+        let draft: { text: string; files: ChatAttachment[]; lost: string[] };
+        try {
+            draft = await this.chatService.draft(this.configId, this.channelId);
+        } catch (e) {
+            console.warn("chat thread: draft unreadable", e);
+            return;
+        }
+        if (this.destroyed) return;
+        if (withText && draft.text) {
+            const typed = this.state.text;
+            const joined = joinDraftText(draft.text, typed);
+            if (joined !== typed) {
+                this.state.text = joined;
+                this.state.inputRows = rowsOf(joined);
+                if (typed) this.draftText.set(joined);
+            }
+        }
+        this.attach.restore(draft.files.map((a) => ({
+            file: { localUuid: a.localUuid!, path: a.originalPath!, name: a.name, mimetype: a.mimetype, size: a.size, voice: a.voice },
+            seq: a.seq,
+            origin: a.origin ?? null,
+        })), draft.lost);
+    }
+
+    /**
+     * While a send runs, an edit of the field is refused before it happens
+     * (one the IME does not let cancel is undone by onInput). The field
+     * keeps no disabled or readonly attribute: either one, set while its
+     * text is emptied, makes Android close the keyboard.
+     */
+    onBeforeInput(ev: Event): void {
+        if (this.state.sending && ev.cancelable) ev.preventDefault();
+    }
+
+    /**
+     * The text typed. An input that still comes while a send runs is
+     * undone, the field showing the composer's text again.
+     */
     onInput(ev: Event): void {
-        const value = (ev.target as HTMLTextAreaElement).value;
+        const field = ev.target as HTMLTextAreaElement;
+        if (this.state.sending) {
+            field.value = this.state.text;
+            return;
+        }
+        const value = field.value;
         this.state.text = value;
-        this.state.inputRows = Math.min(MAX_INPUT_ROWS, value.split("\n").length);
+        this.state.inputRows = rowsOf(value);
+        this.draftText.typed(value);
         if (this.source && value.trim()) {
             this.chatService.typing(this.source, this.channelId, true).catch(() => {});
         }
@@ -780,33 +898,107 @@ export class ChatThreadComponent extends EnhancedComponent {
     /**
      * Queues the trimmed text with the chips' files, then extra (the voice
      * message just recorded); nothing is sent when all are empty, nor while
-     * a voice message is prepared (it would be overtaken). The composer,
-     * text and chips, clears before the first await, so a second tap finds
-     * it empty; the compress question (ComposerAttach.prepare) comes after.
-     * A failed send puts the text back and shows the error; the chips stay
-     * cleared, as the outbox deleted their files.
+     * a voice message is prepared (it would be overtaken) or another send
+     * runs. The composer, text and chips, clears before the first await, so
+     * a second tap finds it empty, and stays locked (sending) until the post
+     * is queued, the compress question (ComposerAttach.prepare) included:
+     * nothing is typed meanwhile. The field refuses input (onBeforeInput,
+     * onInput) rather than being disabled, so it keeps the focus and the
+     * keyboard stays open. A send
+     * with chips shows its bubble at once (showPreparing) until the post is
+     * queued and the thread shows it. The text is stored as the draft in that
+     * same first step, so a kill during the question loses nothing, and the
+     * outbox removes exactly that text from the draft once the post is
+     * stored (draftText). From the tap until the post is queued, the
+     * conversation's draft is held for another screen
+     * (ChatService.sendStarted). A send refused before its post is queued
+     * puts the text back (the draft still holds it), shows the error and
+     * shows again the chips whose files the outbox left in the draft; a
+     * failure after it (the post goes) is only logged. Returns whether the
+     * send was taken: false leaves extra to the caller.
      */
-    async onSend(extra: OutgoingFile[] = []): Promise<void> {
-        if (!this.source || this.attach.busy()) return;
+    async onSend(extra: OutgoingFile[] = []): Promise<boolean> {
+        if (!this.source || this.attach.busy() || this.state.sending) return false;
         const text = this.state.text.trim();
-        if (!text && extra.length === 0 && this.attachState.chips.length === 0) return;
+        if (!text && extra.length === 0 && this.attachState.chips.length === 0) return false;
+        this.state.sending = true;
+        // A second screen of this conversation reads its draft once this post is queued
+        const ended = this.chatService.sendStarted(this.configId, this.channelId);
+        let queued = false;
         const chips = this.attach.take();
         const raw = this.state.text;
         this.state.text = "";
         this.state.inputRows = 1;
+        this.draftText.set(raw);
         this.state.error = "";
+        const preparing = chips.length > 0 ? this.showPreparing(text, chips) : 0;
         // The message ends the typing, as Odoo's composer does on a post
         this.chatService.typing(this.source, this.channelId, false).catch(() => {});
         try {
             const files = [...(await this.attach.prepare(chips)), ...extra];
-            await this.chatService.send(this.source, this.channelId, text, files);
-        } catch {
-            if (!this.state.text) this.state.text = raw;
-            this.state.error = t("chat.send_error");
-            return;
+            await this.chatService.send(this.source, this.channelId, text, files, {
+                draftText: raw,
+                onQueued: () => {
+                    queued = true;
+                    this.state.sending = false;
+                    ended();
+                    if (preparing) void this.refresh().finally(() => this.endPreparing(preparing));
+                },
+            });
+        } catch (e) {
+            ended();
+            this.state.sending = false;
+            if (preparing && !queued) this.endPreparing(preparing);
+            if (!queued) {
+                this.state.text = raw;
+                this.state.inputRows = rowsOf(raw);
+                this.state.error = t("chat.send_error");
+                await this.showDraft(false);
+                return true;
+            }
+            // The post is queued: putting its text back would send it twice
+            console.warn("chat thread: after a queued post", e);
         }
+        ended();
+        this.state.sending = false;
         await this.refresh();
         this.scrollToBottomSoon();
+        return true;
+    }
+
+    /** Counts the preparing bubbles shown, so an older send never takes away a newer one's. */
+    private _preparingSeq = 0;
+
+    /**
+     * Shows the bubble of a send with files (state.preparing): its text,
+     * its files by name, « Preparing the photos… » when a photo is among
+     * them, « Preparing the files… » otherwise. The first PREPARING_IMAGES
+     * images the web view shows get their staged file's address once it is
+     * known, drawn in a 64 px box and decoded off the main thread (decoding
+     * async). Returns the bubble's number for endPreparing.
+     */
+    private showPreparing(text: string, chips: { key: string; file: OutgoingFile }[]): number {
+        const seq = ++this._preparingSeq;
+        const photos = chips.some((c) => c.file.mimetype.startsWith("image/"));
+        this.state.preparing = {
+            text,
+            label: t(photos ? "chat.preparing_photos" : "chat.preparing_files"),
+            files: chips.map((c) => ({ key: c.key, name: c.file.name, image: SHOWN_IMAGE.test(c.file.mimetype), url: null })),
+        };
+        this.scrollToBottomSoon();
+        let shown = 0;
+        chips.forEach((c, i) => {
+            if (!SHOWN_IMAGE.test(c.file.mimetype) || shown++ >= PREPARING_IMAGES) return;
+            this.chatService.queue.files.webUrl(c.file.path).then((url: string) => {
+                if (this._preparingSeq === seq && this.state.preparing) this.state.preparing.files[i].url = url;
+            }).catch(() => {});
+        });
+        return seq;
+    }
+
+    /** Takes the preparing bubble away, unless a later send shows its own. */
+    private endPreparing(seq: number): void {
+        if (this._preparingSeq === seq) this.state.preparing = null;
     }
 
     /** Removes a conversation the server refused, or one left, with its unsent texts, and goes back to the list; a failure stays here with a notice. */

@@ -17,6 +17,8 @@ import { outgoingPath, originalPath } from "../services/chat/chatFiles";
 import { setAttachmentSettings } from "../services/attachmentService";
 import { CREATE_CLOCK_SKEW_MS } from "../services/chat/chatOutbox";
 import { v4 as uuidv4 } from "uuid";
+import { AppService } from "../services/appService";
+import { syncConfigIdFor } from "../models/syncConfig";
 
 const TARGET = { url: "https://odoo.example.com", username: "alice", password: "pw", database: "db1" };
 const SELF = 3;
@@ -188,10 +190,11 @@ const attachmentRecord = (a: ServerFile) => ({
   thread: a.res_model === "discuss.channel" ? { id: a.res_id, model: "discuss.channel" } : false,
 });
 
-/** ir.attachment search_read over the fake's rows: "=", ">=" and "in" terms, order "id asc", limit. */
+/** ir.attachment search_read over the fake's rows: "=", ">=", "<=" and "in" terms, order "id asc", limit. */
 function searchFiles(rows: ServerFile[], kwargs: any): any[] {
   const hit = (a: any) => (kwargs.domain as any[][]).every(([field, op, value]) =>
-    op === "=" ? a[field] === value : op === ">=" ? a[field] >= value : op === "in" ? value.includes(a[field]) : false);
+    op === "=" ? a[field] === value : op === ">=" ? a[field] >= value : op === "<=" ? a[field] <= value
+      : op === "in" ? value.includes(a[field]) : false);
   const found = rows.filter(hit).sort((a, b) => a.id - b.id);
   return found.slice(0, kwargs.limit ?? found.length).map((a) => ({ ...attachmentRecord(a), file_size: a.file_size }));
 }
@@ -206,6 +209,8 @@ function searchFiles(rows: ServerFile[], kwargs: any): any[] {
  * ("before" or "after" its row is made) until `release()` or a cancel;
  * `notFound` answers 404 to the module route ("module", a module gone) or
  * to every upload ("all", a conversation the server no longer shows).
+ * `resize` stores the images Odoo's route resizes (png, jpeg, bmp, tiff)
+ * smaller than the bytes sent, as its post-processing does over 1920 px.
  */
 function fileServer(odoo: ReturnType<typeof fakeOdoo>, now: () => Date) {
   const files = memoryChatFiles();
@@ -213,6 +218,7 @@ function fileServer(odoo: ReturnType<typeof fakeOdoo>, now: () => Date) {
     nextId: 900, drop: 0, status: null as number | null,
     hold: null as null | { nth: number; when: "before" | "after" },
     notFound: null as null | "module" | "all",
+    resize: false,
   };
   let count = 0;
   const held = new Map<string, { resolve: () => void; reject: (e: unknown) => void }>();
@@ -234,8 +240,9 @@ function fileServer(odoo: ReturnType<typeof fakeOdoo>, now: () => Date) {
       let a = uuid ? odoo.state.attachments.find((x) => x.uuid === uuid) : undefined;
       if (!a) {
         const bytes = files.bytes(decodeURI(r.file.uri.replace("file:///memory/files/", "")))!;
+        const resized = state.resize && !onModule && /^image\/(png|jpeg|bmp|tiff)$/.test(r.file.mimetype);
         a = {
-          id: state.nextId++, name: r.file.name, file_size: bytes.length, mimetype: r.file.mimetype, checksum: `sha${state.nextId}`,
+          id: state.nextId++, name: r.file.name, file_size: resized ? Math.ceil(bytes.length / 2) : bytes.length, mimetype: r.file.mimetype, checksum: `sha${state.nextId}`,
           voice: r.fields.voice === "true", res_model: "mail.compose.message", res_id: 0, create_uid: 2,
           create_date: now().toISOString().slice(0, 19).replace("T", " "), uuid,
         };
@@ -2677,7 +2684,7 @@ describe("ChatService", () => {
     it("lost upload answer without the module reuses its pending upload", async () => {
       const sentAt = clock;
       server.state.drop = 1;
-      await chat.send(src, GROUP, "once", [stage("a.jpg")]);
+      await chat.send(src, GROUP, "once", [stage("a.pdf", 3, "application/pdf")]);
       await idle();
       const [up] = await ops("chat.upload");
       expect(up.params).toMatchObject({ uploadSentAt: sentAt.toISOString(), uploadEndedAt: sentAt.toISOString() });
@@ -2695,9 +2702,10 @@ describe("ChatService", () => {
           ["res_model", "=", "mail.compose.message"],
           ["res_id", "=", 0],
           ["create_uid", "=", 2],
-          ["name", "=", "a.jpg"],
+          ["name", "=", "a.pdf"],
           ["file_size", "=", 3],
           ["create_date", ">=", odooDate(new Date(sentAt.getTime() - CREATE_CLOCK_SKEW_MS))],
+          ["create_date", "<=", odooDate(new Date(sentAt.getTime() + CREATE_CLOCK_SKEW_MS))],
         ],
         order: "id asc",
         limit: 1,
@@ -2705,6 +2713,31 @@ describe("ChatService", () => {
       expect(server.uploads()).toHaveLength(1);
       expect(odoo.state.attachments).toHaveLength(1);
       expect(posts().map((p) => p.params.post_data.attachment_ids)).toEqual([[900]]);
+      expect(await ops()).toEqual([]);
+    });
+
+    it("lost upload answer without the module finds the photo Odoo's route resized", async () => {
+      const sentAt = clock;
+      server.state.resize = true;
+      server.state.drop = 1;
+      await chat.send(src, GROUP, "once", [stage("big.jpg", 8)]);
+      await idle();
+      advance(3 * 60_000 + 1);
+      await chat.flushAll({ force: true });
+      await idle();
+      const [search] = odoo.kw("search_read").filter((c) => c.params.model === "ir.attachment");
+      expect(search.params.kwargs.domain).toEqual([
+        ["res_model", "=", "mail.compose.message"],
+        ["res_id", "=", 0],
+        ["create_uid", "=", 2],
+        ["name", "=", "big.jpg"],
+        ["create_date", ">=", odooDate(new Date(sentAt.getTime() - CREATE_CLOCK_SKEW_MS))],
+        ["create_date", "<=", odooDate(new Date(sentAt.getTime() + CREATE_CLOCK_SKEW_MS))],
+      ]);
+      expect(server.uploads()).toHaveLength(1);
+      expect(odoo.state.attachments).toHaveLength(1);
+      expect(posts().map((p) => p.params.post_data.attachment_ids)).toEqual([[900]]);
+      expect(await chat.repo.attachment(config, 900)).toMatchObject({ attachmentId: 900, size: 4 });
       expect(await ops()).toEqual([]);
     });
 
@@ -2911,6 +2944,49 @@ describe("ChatService", () => {
       expect(await ops()).toEqual([]);
     });
 
+    it("two renames that pause one id overlap: the lane stays paused until both resumed", async () => {
+      offline();
+      await chat.send(src, GROUP, "later", [stage("a.jpg")]);
+      online();
+      const first = syncConfigIdFor("https://ODOO.example.com", TARGET.username, TARGET.database);
+      const second = syncConfigIdFor("https://Odoo.Example.com", TARGET.username, TARGET.database);
+      await chat.pauseUploads(config, first);
+      await chat.pauseUploads(config, second);
+      await chat.resumeUploads(config, first);
+      await chat.flushAll({ force: true });
+      await idle();
+      expect(server.uploads()).toHaveLength(0);
+      await chat.resumeUploads(config, second);
+      await chat.flushAll({ force: true });
+      await idle();
+      expect(server.uploads()).toHaveLength(1);
+      expect(posts().map((p) => p.params.post_data.attachment_ids)).toEqual([[900]]);
+    });
+
+    it("pauseUploads stops the account's running upload and resolves once it settled, its send kept in doubt", async () => {
+      server.state.hold = { nth: 1, when: "after" };
+      await chat.send(src, GROUP, "later", [stage("a.jpg")]);
+      await vi.waitFor(() => expect(server.uploads()).toHaveLength(1));
+      const renamed = syncConfigIdFor("https://ODOO.example.com", TARGET.username, TARGET.database);
+      await chat.pauseUploads(config, renamed);
+      expect(server.http.calls.filter((c) => c.kind === "cancel").map((c) => c.id)).toEqual([server.uploads()[0].id]);
+      const [up] = await ops("chat.upload");
+      expect(up).toMatchObject({ status: "failed", attempts: 1 });
+      expect(up.params.uploadSentAt).toBeTruthy();
+      expect(up.params.uploadEndedAt).toBeTruthy();
+      // Paused, the lane starts nothing; resumed, the retry looks for the attachment the stopped send made
+      advance(3 * 60_000 + 1);
+      await chat.flushAll({ force: true });
+      await idle();
+      expect(odoo.kw("search_read").filter((c) => c.params.model === "ir.attachment")).toHaveLength(0);
+      await chat.resumeUploads(config, renamed);
+      await chat.flushAll({ force: true });
+      await idle();
+      expect(server.uploads()).toHaveLength(1);
+      expect(odoo.state.attachments).toHaveLength(1);
+      expect(posts().map((p) => p.params.post_data.attachment_ids)).toEqual([[900]]);
+    });
+
     it("a module route gone falls back on Odoo's route, one post with the file", async () => {
       await chat.repo.setSourceState({ configId: config, moduleState: "installed", moduleLevel: "1.2" });
       server.state.notFound = "module";
@@ -3046,6 +3122,73 @@ describe("ChatService", () => {
       expect(posts().map((p) => [p.params.thread_id, p.params.post_data.attachment_ids])).toEqual([[GROUP, [900]], [GENERAL, [901]]]);
     });
 
+    it("two same-named photos of different sizes in two conversations, both answers lost, each post keeps its own attachment", async () => {
+      // Odoo's route resizes them: the search after a lost answer leaves the size out
+      server.state.resize = true;
+      server.state.drop = 2;
+      await chat.send(src, GROUP, "one", [stage("x.jpg", 8)]);
+      await chat.send(src, GENERAL, "two", [stage("x.jpg", 6)]);
+      await idle();
+      for (let i = 0; i < 2; i++) {
+        advance(3 * 60_000 + 1);
+        await chat.flushAll({ force: true });
+        await idle();
+      }
+      expect(await ops()).toEqual([]);
+      expect(server.uploads()).toHaveLength(2);
+      expect(odoo.state.attachments.map((a) => [a.id, a.file_size])).toEqual([[900, 4], [901, 3]]);
+      expect(posts().map((p) => [p.params.thread_id, p.params.post_data.attachment_ids])).toEqual([[GROUP, [900]], [GENERAL, [901]]]);
+    });
+
+    it("a rename waits for no upload and no upload writes under the old id", async () => {
+      const apps = new AppService(env.db);
+      apps.beforeRename = (from, to) => chat.pauseUploads(from, to);
+      apps.afterRename = (from, to) => chat.resumeUploads(from, to);
+      // A file of another conversation, failed once and due again while the rename runs
+      server.state.status = 503;
+      await chat.send(src, CHAT, "c", [stage("c.pdf", 3, "application/pdf")]);
+      await idle();
+      expect(await ops("chat.upload")).toEqual([expect.objectContaining({ status: "failed" })]);
+      // A photo on the wire, its attachment made, when the edit starts
+      server.state.hold = { nth: 2, when: "after" };
+      await chat.send(src, GROUP, "a", [stage("a.jpg")]);
+      await vi.waitFor(() => expect(server.uploads()).toHaveLength(2));
+      advance(3 * 60_000 + 1);
+      // An upload that starts now stays on the wire until released
+      server.state.hold = { nth: 3, when: "before" };
+      const renamed = syncConfigIdFor("https://ODOO.example.com", TARGET.username, TARGET.database);
+      let startedInside = -1;
+      const move = (env.db as any).renameChatRows.bind(env.db);
+      vi.spyOn(env.db as any, "renameChatRows").mockImplementation(async (from: any, to: any) => {
+        // The outbox rows moved, the chat rows not yet: a flush meanwhile starts no upload
+        await chat.flushAll({ force: true });
+        await chat.queue.whenIdle();
+        startedInside = server.uploads().length;
+        return move(from, to);
+      });
+      const [app] = await env.db.getAllApplications();
+      let done = false;
+      const editing = apps.edit({ url: app.url, username: app.username }, { ...app, url: "https://ODOO.example.com" })
+        .then(() => { done = true; });
+      await vi.waitFor(() => expect(done).toBe(true));
+      await editing;
+      expect(server.http.calls.filter((c) => c.kind === "cancel").map((c) => c.id)).toEqual([server.uploads()[1].id]);
+      expect(startedInside).toBe(2);
+      // The lane runs again under the new id
+      await vi.waitFor(() => expect(server.uploads()).toHaveLength(3));
+      server.release();
+      await vi.waitFor(async () => expect(posts()).toHaveLength(1));
+      advance(3 * 60_000 + 1);
+      await chat.flushAll({ force: true });
+      await vi.waitFor(async () => expect(posts()).toHaveLength(2));
+      await chat.queue.whenIdle();
+      expect(server.uploads().map((c) => c.file!.name)).toEqual(["c.pdf", "a.jpg", "c.pdf"]);
+      expect(odoo.state.attachments.map((a) => a.name)).toEqual(["a.jpg", "c.pdf"]);
+      expect(posts().map((p) => [p.params.thread_id, p.params.post_data.attachment_ids])).toEqual([[CHAT, [901]], [GROUP, [900]]]);
+      expect(await env.db.getOutboxOpsForConfig(config)).toEqual([]);
+      expect(await env.db.getOutboxOpsForConfig(renamed)).toEqual([]);
+    });
+
     it("a queued file whose upload op was lost gets one again and its post goes", async () => {
       const queue = (chat.queue as any).outbox as OutboxService;
       let vanish = true;
@@ -3111,6 +3254,126 @@ describe("ChatService", () => {
       const message = (await chat.messages(config, realId)).find((m) => m.clientUuid === sent.clientUuid)!;
       expect((await chat.repo.attachmentsOf(config, realId, [message.messageId!], [])).get(`m${message.messageId}`))
         .toEqual([expect.objectContaining({ attachmentId: 900, channelId: realId })]);
+    });
+
+    describe("drafts", () => {
+      it("a draft's text and files survive a restart and the startup repair", async () => {
+        const a = stage("IMG_20261026_101500.jpg");
+        const b = stage("notes.pdf", 5, "application/pdf");
+        await chat.saveDraftText(config, GROUP, "half a sentence");
+        await chat.keepDraftFile(config, GROUP, b, 1, "file");
+        await chat.keepDraftFile(config, GROUP, a, 0, "camera");
+        await reborn();
+        await chat.recover();
+        const draft = await chat.draft(config, GROUP);
+        expect(draft.text).toBe("half a sentence");
+        expect(draft.files.map((f) => [f.localUuid, f.name, f.size, f.originalPath, f.origin])).toEqual([
+          [a.localUuid, a.name, 3, a.path, "camera"], [b.localUuid, b.name, 5, b.path, "file"],
+        ]);
+        expect(draft.lost).toEqual([]);
+        expect(server.files.bytes(a.path)).toBeDefined();
+        expect(server.files.bytes(b.path)).toBeDefined();
+      });
+
+      it("an emptied text and a removed file leave no draft; the removed file is deleted", async () => {
+        const a = stage("a.jpg");
+        await chat.saveDraftText(config, GROUP, "x");
+        await chat.keepDraftFile(config, GROUP, a, 0);
+        await chat.saveDraftText(config, GROUP, "");
+        await chat.dropDraftFile(config, a);
+        expect(await chat.draft(config, GROUP)).toEqual({ text: "", files: [], lost: [] });
+        expect(server.files.bytes(a.path)).toBeUndefined();
+        expect(await chat.repo.draftChannels(config)).toEqual(new Set());
+      });
+
+      it("a draft file whose staged copy is gone is dropped from the draft and named", async () => {
+        const a = stage("a.jpg");
+        const b = stage("b.jpg");
+        await chat.keepDraftFile(config, GROUP, a, 0);
+        await chat.keepDraftFile(config, GROUP, b, 1);
+        await server.files.remove(a.path);
+        const draft = await chat.draft(config, GROUP);
+        expect(draft.lost).toEqual(["a.jpg"]);
+        expect(draft.files.map((f) => f.localUuid)).toEqual([b.localUuid]);
+        expect(await chat.repo.outgoingFile(config, a.localUuid)).toBeNull();
+      });
+
+      it("a send takes the draft files in place and posts them", async () => {
+        const a = stage("a.jpg");
+        const voice = stage("Voice-2026-10-26-123.mp3", 4, "audio/mpeg", true);
+        await chat.keepDraftFile(config, GROUP, a, 0);
+        await chat.keepDraftFile(config, GROUP, voice, 1);
+        await chat.saveDraftText(config, GROUP, "two ");
+        let queued: string | undefined;
+        const sent = await chat.send(src, GROUP, "two", [a, voice], {
+          draftText: "two ",
+          onQueued: () => { queued = posts().length === 0 ? "before the flush" : "after"; },
+        });
+        expect(queued).toBe("before the flush");
+        await idle();
+        expect(server.uploads().map((c) => c.file!.name)).toEqual(["a.jpg", "Voice-2026-10-26-123.mp3"]);
+        expect(posts().map((p) => p.params.post_data.attachment_ids)).toEqual([[900, 901]]);
+        expect((await chat.messages(config, GROUP)).find((m) => m.clientUuid === sent.clientUuid)).toMatchObject({ status: "sent" });
+        expect(await chat.draft(config, GROUP)).toEqual({ text: "", files: [], lost: [] });
+        expect(await chat.repo.draftFileCount(config)).toBe(0);
+      });
+
+      it("a conversation created offline keeps its draft through the id swap", async () => {
+        const groups = createServer(odoo, { now: () => clock });
+        offline();
+        const { channelId: tempId } = await chat.createGroup(src, [BOB], "Drafts");
+        const a = stage("a.jpg");
+        await chat.saveDraftText(config, tempId, "for the new group");
+        await chat.keepDraftFile(config, tempId, a, 0);
+        online();
+        await chat.flushAll();
+        await idle();
+        const realId = groups.channels[0].id;
+        const draft = await chat.draft(config, realId);
+        expect(draft.text).toBe("for the new group");
+        expect(draft.files.map((f) => [f.localUuid, f.channelId])).toEqual([[a.localUuid, realId]]);
+        // A screen still on the temporary id reads and writes the server's
+        expect((await chat.draft(config, tempId)).text).toBe("for the new group");
+        await chat.saveDraftText(config, tempId, "typed after the swap");
+        expect((await chat.repo.draftOf(config, realId)).text).toBe("typed after the swap");
+        expect(await chat.repo.draftChannels(config)).toEqual(new Set([`${config}#${realId}`]));
+      });
+
+      it("a dropped conversation releases its draft files", async () => {
+        const a = stage("a.jpg");
+        await chat.keepDraftFile(config, GROUP, a, 0);
+        await chat.saveDraftText(config, GROUP, "x");
+        await chat.repo.dropChannel(config, GROUP);
+        expect(server.files.bytes(a.path)).toBeUndefined();
+        expect(await chat.repo.draftChannels(config)).toEqual(new Set());
+      });
+
+      it("a screen opened while a send of its conversation runs reads the draft once the post is queued", async () => {
+        const a = stage("a.jpg");
+        await chat.saveDraftText(config, GROUP, "sent from the first screen");
+        await chat.keepDraftFile(config, GROUP, a, 0, "camera");
+        // The first screen's tap: the compress question still open
+        const end = chat.sendStarted(config, GROUP);
+        let read: any = null;
+        const reading = chat.draft(config, GROUP).then((d) => { read = d; });
+        await new Promise((r) => setTimeout(r, 0));
+        expect(read).toBeNull();
+        offline();
+        await chat.send(src, GROUP, "sent from the first screen", [a], { draftText: "sent from the first screen", onQueued: end });
+        await reading;
+        expect(read).toEqual({ text: "", files: [], lost: [] });
+        // Another conversation is not held by it
+        const other = chat.sendStarted(config, GROUP + 1);
+        expect(await chat.draft(config, GROUP)).toEqual({ text: "", files: [], lost: [] });
+        other();
+        other();
+        online();
+      });
+
+      it("the drafts of an account read after the writes asked before them", async () => {
+        void chat.saveDraftText(config, GROUP, "written as the screen closes");
+        expect(await chat.draftSummaries(config)).toEqual(new Map([[GROUP, { text: "written as the screen closes", files: 0 }]]));
+      });
     });
   });
 });

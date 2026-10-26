@@ -6,6 +6,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { ChatListComponent } from "../components/chat/chat_list_component";
 import { HomeComponent } from "../components/home/home_component";
 import { EventBus } from "@odoo/owl";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Events } from "../constants/events";
 
 function stubLocale() {
@@ -33,6 +36,7 @@ function fakeChat(ids: string[], channels: any[], unread: Record<string, number>
         unreadTotal: vi.fn(async (cfg?: string[]) =>
             (cfg ?? ids).reduce((s, id) => s + (unread[id] ?? 0), 0)),
         notices: vi.fn().mockResolvedValue([]),
+        draftSummaries: vi.fn(async (_c: string) => new Map<number, { text: string; files: number }>()),
         repo: {
             partners: vi.fn().mockResolvedValue([{ partnerId: 7, name: "Alice Roy" }]),
             messages: vi.fn().mockResolvedValue([]),
@@ -96,12 +100,34 @@ describe("ChatListComponent", () => {
         const c = make(chat);
         await c.loadCache();
         expect(c.state.notices.map((n: any) => n.text)).toEqual([
-            "Team — file “a.jpg” not sent: over the server's limit of 128 MB.",
+            "Team — file “a.jpg” not sent: over the server's limit of 128\u00a0MB.",
             "Team — file “b.jpg” not sent: the server found it too big.",
             "Team — file “c.jpg” not sent: it is no longer on the phone.",
             "Team — file “d.jpg” not sent: refused by the server.",
             "Team — file “e.jpg” not sent: the server cannot find the conversation.",
         ]);
+    });
+
+    it("a file's notice formats the limit as the composer does, in the user's language", async () => {
+        const chat: any = fakeChat(["a"], [chan("a", 5, { name: "Team" })]);
+        chat.notices = vi.fn().mockResolvedValue([{
+            id: "n", configId: "a", kind: "chat.file_refused", channelId: 5, reason: "refused", error: "", count: 1, label: "",
+            file: { name: "a.jpg", reason: "too_big", limit: 2.5 * 1024 * 1024 },
+        }]);
+        const c = make(chat);
+        localStorage.setItem("app_lang", "fr");
+        await c.loadCache();
+        expect(c.state.notices.map((n: any) => n.text)).toEqual([
+            "Team — fichier « a.jpg » non envoyé : dépasse la limite du serveur (2,5\u00a0Mo).",
+        ]);
+    });
+
+    it("the cache warning is a button for screen readers, announced by a status region beside it", () => {
+        const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "..", "components", "chat", "chat_list_component.ts"), "utf8");
+        const tag = source.slice(source.indexOf('class="chat-list__cache-warning"'));
+        expect(tag.slice(0, tag.indexOf("/>"))).not.toMatch(/role=/);
+        const region = source.slice(0, source.indexOf('class="chat-list__cache-warning"'));
+        expect(region.slice(region.lastIndexOf("<div"))).toMatch(/role="status"/);
     });
 
     it("an action the outbox gave up on is shown until dismissed", async () => {
@@ -249,6 +275,38 @@ describe("ChatListComponent", () => {
         await c.loadCache();
         expect(c.state.rows.map((r: any) => r.preview)).toEqual(["🖼️ IMG_1.jpg, 📎 b.pdf", "⏳ 🎤 Voice message", "words"]);
         expect(chat.repo.attachmentsOf.mock.calls).toEqual([["a", 1, [40], []], ["a", 2, [], ["P1"]]]);
+    });
+
+    it("a conversation with a draft shows it in place of its last message; unread and order stay", async () => {
+        const chat = fakeChat(["a"], [
+            chan("a", 1, { name: "Team", channelType: "group", unreadCounter: 2 }), chan("a", 2, { name: "Pair" }), chan("a", 3, { name: "Other" }),
+        ]);
+        chat.repo.lastMessages.mockResolvedValue(new Map([
+            [1, { messageId: 40, clientUuid: null, messageType: "comment", status: "sent", body: "<p>last</p>", date: "2020-01-01 09:00:00" }],
+            [2, { messageId: 41, clientUuid: null, messageType: "comment", status: "sent", body: "", date: "2020-01-01 09:00:00" }],
+            [3, { messageId: 42, clientUuid: null, messageType: "comment", status: "sent", body: "<p>words</p>", date: "2020-01-01 09:00:00" }],
+        ]));
+        chat.repo.pendingMessages.mockResolvedValue(new Map([[3, [{
+            messageId: null, clientUuid: "P3", messageType: "comment", status: "pending", body: "<p>on its way</p>", date: "2020-01-01 10:00:00",
+        }]]]));
+        chat.draftSummaries.mockResolvedValue(new Map([
+            [1, { text: "see you\n  at " + "noon ".repeat(20), files: 1 }],
+            [2, { text: "", files: 2 }],
+            [3, { text: "and one more", files: 0 }],
+        ]));
+        const c = make(chat);
+        await c.loadCache();
+        expect(chat.draftSummaries).toHaveBeenCalledWith("a");
+        const [team, pair, other] = c.state.rows;
+        expect(team.preview.startsWith("Draft: see you at noon noon")).toBe(true);
+        expect(team.preview.endsWith("…")).toBe(true);
+        expect(team.preview.length).toBe("Draft: ".length + 80);
+        expect(pair.preview).toBe("Draft: 📎 2");
+        // A last message still on its way keeps its mark before the draft
+        expect(other.preview).toBe("⏳ Draft: and one more");
+        expect(c.state.rows.map((r: any) => [r.title, r.unread])).toEqual([["Team", 2], ["Pair", 0], ["Other", 0]]);
+        // The draft stands for the files of a text-less last message: none are read
+        expect(chat.repo.attachmentsOf).not.toHaveBeenCalled();
     });
 
     it("the files of several conversations are read side by side, none for a message that is not a post", async () => {

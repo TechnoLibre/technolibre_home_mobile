@@ -13,6 +13,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Events } from "../constants/events";
 import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import { App } from "@capacitor/app";
 
 function stubLocale() {
     const store: Record<string, string> = { app_lang: "en" };
@@ -56,6 +57,11 @@ function fakeChat(messages: any[], members: any[] = [member(1), member(7)], ch: 
         typing: vi.fn().mockResolvedValue(undefined),
         realIdOf: vi.fn(async (): Promise<number | null> => null),
         discardCreate: vi.fn().mockResolvedValue(undefined),
+        draft: vi.fn(async (_c: string, _ch: number): Promise<any> => ({ text: "", files: [], lost: [] })),
+        saveDraftText: vi.fn(async (_c: string, _ch: number, _t: string) => {}),
+        keepDraftFile: vi.fn(async () => {}),
+        sendStarted: vi.fn((_c: string, _ch: number) => vi.fn()),
+        dropDraftFile: vi.fn(async () => {}),
         queue: {
             flush: vi.fn().mockResolvedValue(undefined),
             files: {
@@ -135,6 +141,14 @@ function fakeAttachments(c: any, opts: { askCompress?: boolean } = {}) {
     return { recorder, capture, confirm, files, voice, chip };
 }
 
+/** A draft row of chat_attachments for a staged file, as ChatService.draft gives it. */
+const draftRow = (f: any, seq: number, origin: string | null = null) => ({
+    configId: "a", channelId: 5, messageId: null, attachmentId: null, localUuid: f.localUuid, postClientUuid: null,
+    seq, name: f.name, mimetype: f.mimetype, size: f.size, checksum: null, voice: f.voice, thumbPath: null, thumbBytes: 0,
+    originalPath: f.path, originalBytes: f.size, state: "draft", error: null, lastOpenedAt: null, createdAt: "2026-10-26T10:00:00Z",
+    origin,
+});
+
 /** A row of chat_attachments as ChatRepository.attachmentsOf gives it. */
 const fileRow = (id: number | null, p: any = {}) => ({
     configId: "a", channelId: 5, messageId: id === null ? null : 10, attachmentId: id, localUuid: null,
@@ -167,9 +181,22 @@ describe("ChatThreadComponent", () => {
         await c.open();
         c.state.text = "  hello \n";
         await c.onSend();
-        expect(chat.send).toHaveBeenCalledWith(expect.anything(), 5, "hello", []);
+        expect(chat.send).toHaveBeenCalledWith(expect.anything(), 5, "hello", [], expect.objectContaining({ draftText: "  hello \n" }));
         expect(c.state.text).toBe("");
         expect(c.state.rows.at(-1).meta).toBe("pending");
+    });
+
+    it("open renders the cached messages and marks read without waiting for the draft", async () => {
+        const chat = fakeChat([msg(10), msg(11)]);
+        let answer!: (d: any) => void;
+        chat.draft.mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+        const c = make(chat);
+        const opening = c.open();
+        await vi.waitFor(() => expect(c.state.rows).toHaveLength(2));
+        await vi.waitFor(() => expect(chat.markRead).toHaveBeenCalled());
+        answer({ text: "later", files: [], lost: [] });
+        await opening;
+        expect(c.state.text).toBe("later");
     });
 
     it("a send stops the typing notice at once", async () => {
@@ -206,7 +233,7 @@ describe("ChatThreadComponent", () => {
         expect(chat.messages).toHaveBeenCalledWith("a", 40, expect.anything());
         c.state.text = "next";
         await c.onSend();
-        expect(chat.send).toHaveBeenCalledWith(expect.anything(), 40, "next", []);
+        expect(chat.send).toHaveBeenCalledWith(expect.anything(), 40, "next", [], expect.objectContaining({ draftText: "next" }));
     });
 
     it("a screen no longer on the temporary route moves without touching the history", async () => {
@@ -608,7 +635,7 @@ describe("ChatThreadComponent", () => {
         const sending = c.onSend();
         expect(c.attachState.chips).toEqual([]);
         await sending;
-        expect(chat.send).toHaveBeenCalledWith(expect.anything(), 5, "", [photo]);
+        expect(chat.send).toHaveBeenCalledWith(expect.anything(), 5, "", [photo], expect.objectContaining({ draftText: "" }));
     });
 
     it("nothing to send leaves the composer as it is", async () => {
@@ -621,18 +648,326 @@ describe("ChatThreadComponent", () => {
         expect(chat.send).not.toHaveBeenCalled();
     });
 
-    it("a refused send puts the text back but not the chips, whose files the outbox deleted", async () => {
+    it("a refused send puts the text back in the composer and the draft, and the chips still in the draft", async () => {
         const chat = fakeChat([msg(10)]);
         chat.send.mockRejectedValueOnce(new Error("disk"));
         const c = make(chat);
         const a = fakeAttachments(c);
         await c.open();
-        a.chip(outFile("a.jpg"));
+        const kept = outFile("a.jpg");
+        const given = outFile("b.jpg");
+        a.chip(kept, "camera");
+        a.chip(given);
+        // The outbox left a.jpg in the draft; b.jpg is no longer one
+        chat.draft.mockResolvedValueOnce({ text: "look", files: [draftRow(kept, 0, "camera")], lost: [] });
         c.state.text = "look";
         await c.onSend();
         expect(c.state.text).toBe("look");
-        expect(c.attachState.chips).toEqual([]);
+        // Stored at the tap; a post that was not queued never removed it
+        expect(chat.saveDraftText.mock.calls.map((x: any[]) => x[2])).toEqual(["look"]);
+        expect(c.attachState.chips.map((x: any) => [x.file.name, x.origin])).toEqual([["a.jpg", "camera"]]);
         expect(c.state.error).toBe("Could not send the message. Try again.");
+    });
+
+    it("the composer is locked from the tap until the post is queued, the compress question included", async () => {
+        const chat = fakeChat([msg(10)]);
+        const c = make(chat);
+        const a = fakeAttachments(c, { askCompress: true });
+        await c.open();
+        a.chip(outFile("IMG_1.jpg"), "camera");
+        let duringQuestion: boolean | null = null;
+        a.confirm.mockImplementation(async () => { duringQuestion = c.state.sending; return true; });
+        let afterQueued: boolean | null = null;
+        chat.send.mockImplementationOnce(async (_s: any, _ch: number, _t: string, _f: any, opts: any) => {
+            expect(c.state.sending).toBe(true);
+            opts.onQueued();
+            afterQueued = c.state.sending;
+            return msg(null);
+        });
+        c.state.text = "look";
+        const sending = c.onSend();
+        expect(c.state.sending).toBe(true);
+        // A second tap while it runs sends nothing
+        await c.onSend();
+        await sending;
+        expect(duringQuestion).toBe(true);
+        expect(afterQueued).toBe(false);
+        expect(chat.send).toHaveBeenCalledTimes(1);
+        expect(c.state.sending).toBe(false);
+        const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "..", "components", "chat", "chat_thread_component.ts"), "utf8");
+        for (const cls of ["chat-thread__attach", "chat-thread__mic", "chat-thread__send"]) {
+            const tag = source.slice(source.indexOf('class="' + cls + '"'));
+            expect(tag.slice(0, tag.indexOf(">")), cls).toMatch(/t-att-disabled="[^"]*state\.sending/);
+        }
+        // A disabled or read-only field emptied at the tap makes Android close the keyboard: input is refused instead
+        const input = source.slice(source.indexOf('class="chat-thread__input"'));
+        expect(input.slice(0, input.indexOf("/>"))).toMatch(/t-on-beforeinput="onBeforeInput"/);
+        expect(input.slice(0, input.indexOf("/>"))).not.toMatch(/t-att-(disabled|readonly)/);
+    });
+
+    it("typing while a send runs changes nothing: the field shows the composer's text again", async () => {
+        const chat = fakeChat([msg(10)]);
+        const c = make(chat);
+        await c.open();
+        let release!: () => void;
+        chat.send.mockImplementationOnce(async (_s: any, _ch: number, _t: string, _f: any, opts: any) => {
+            await new Promise<void>((r) => { release = r; });
+            opts.onQueued();
+            return msg(null);
+        });
+        c.state.text = "first";
+        const sending = c.onSend();
+        await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+        const before = { cancelable: true, preventDefault: vi.fn() };
+        c.onBeforeInput(before as any);
+        expect(before.preventDefault).toHaveBeenCalled();
+        const field = { value: "x" };
+        c.onInput({ target: field } as any);
+        expect(c.state.text).toBe("");
+        expect(field.value).toBe("");
+        expect(chat.typing).not.toHaveBeenCalledWith(expect.anything(), 5, true);
+        release();
+        await sending;
+        const after = { cancelable: true, preventDefault: vi.fn() };
+        c.onBeforeInput(after as any);
+        expect(after.preventDefault).not.toHaveBeenCalled();
+        c.onInput({ target: { value: "next" } } as any);
+        expect(c.state.text).toBe("next");
+    });
+
+    it("a send with files shows its bubble at once, « Preparing the photos… », until the post is queued", async () => {
+        const chat = fakeChat([msg(10)]);
+        const c = make(chat);
+        const a = fakeAttachments(c, { askCompress: true });
+        await c.open();
+        const photo = outFile("IMG_1.jpg");
+        const doc = outFile("plan.pdf", { mimetype: "application/pdf" });
+        a.chip(photo, "camera");
+        a.chip(doc, "file");
+        let answer!: (yes: boolean) => void;
+        a.confirm.mockImplementation(() => new Promise<boolean>((r) => { answer = r; }));
+        let atQueue: any = "unset";
+        chat.send.mockImplementationOnce(async (_s: any, _ch: number, _t: string, _f: any, opts: any) => {
+            atQueue = c.state.preparing ? c.state.preparing.label : null;
+            opts.onQueued();
+            return msg(null);
+        });
+        c.state.text = "look";
+        const sending = c.onSend();
+        expect(c.state.preparing).toMatchObject({
+            text: "look", label: "Preparing the photos…",
+            files: [{ name: "IMG_1.jpg", image: true }, { name: "plan.pdf", image: false, url: null }],
+        });
+        // Still shown while the question waits, the photo by its staged file
+        await vi.waitFor(() => expect(answer).toBeTypeOf("function"));
+        await vi.waitFor(() => expect(c.state.preparing.files[0].url).toBe("http://localhost/_capacitor_file_/data/" + photo.path));
+        expect(c.state.preparing).toMatchObject({ text: "look", label: "Preparing the photos…" });
+        answer(true);
+        await sending;
+        expect(atQueue).toBe("Preparing the photos…");
+        expect(c.state.preparing).toBeNull();
+        const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "..", "components", "chat", "chat_thread_component.ts"), "utf8");
+        expect(source).toMatch(/class="chat-thread__preparing" role="status" t-esc="state\.preparing\.label"/);
+    });
+
+    it("the preparing bubble shows small thumbnails, not full-size originals", async () => {
+        const chat = fakeChat([msg(10)]);
+        const c = make(chat);
+        const a = fakeAttachments(c, { askCompress: true });
+        await c.open();
+        const photos = [1, 2, 3, 4, 5].map((i) => outFile(`IMG_${i}.jpg`));
+        for (const p of photos) a.chip(p, "gallery");
+        let answer!: (yes: boolean) => void;
+        a.confirm.mockImplementation(() => new Promise<boolean>((r) => { answer = r; }));
+        chat.send.mockImplementationOnce(async (_s: any, _ch: number, _t: string, _f: any, opts: any) => {
+            opts.onQueued();
+            return msg(null);
+        });
+        const sending = c.onSend();
+        await vi.waitFor(() => expect(answer).toBeTypeOf("function"));
+        await vi.waitFor(() => expect(c.state.preparing.files[2].url).not.toBeNull());
+        // A staged photo is a full-size original: only the first ones are decoded, the others named
+        expect(c.state.preparing.files.map((f: any) => [f.name, f.url !== null])).toEqual([
+            ["IMG_1.jpg", true], ["IMG_2.jpg", true], ["IMG_3.jpg", true], ["IMG_4.jpg", false], ["IMG_5.jpg", false],
+        ]);
+        answer(true);
+        await sending;
+        const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "..", "components", "chat", "chat_thread_component.ts"), "utf8");
+        const img = source.match(/<img t-if="file\.url" class="chat-thread__preparing-image"[^>]*>/)?.[0] ?? "";
+        expect(img).toMatch(/ decoding="async"/);
+        expect(img).toMatch(/ width="64" height="64"/);
+    });
+
+    it("a send of other files says « Preparing the files… »; a text alone shows no such bubble; a refusal takes it away", async () => {
+        const chat = fakeChat([msg(10)]);
+        const c = make(chat);
+        const a = fakeAttachments(c);
+        await c.open();
+        a.chip(outFile("plan.pdf", { mimetype: "application/pdf" }), "file");
+        chat.send.mockRejectedValueOnce(new Error("disk"));
+        const refused = c.onSend();
+        expect(c.state.preparing).toMatchObject({ text: "", label: "Preparing the files…" });
+        await refused;
+        expect(c.state.preparing).toBeNull();
+        c.state.text = "plain";
+        const plain = c.onSend();
+        expect(c.state.preparing).toBeNull();
+        await plain;
+    });
+
+    it("a send holds its conversation's draft from the tap until the post is queued, or refused", async () => {
+        const chat = fakeChat([msg(10)]);
+        const c = make(chat);
+        await c.open();
+        let endedAtQueue: number | null = null;
+        chat.send.mockImplementationOnce(async (_s: any, _ch: number, _t: string, _f: any, opts: any) => {
+            opts.onQueued();
+            endedAtQueue = chat.sendStarted.mock.results[0].value.mock.calls.length;
+            return msg(null);
+        });
+        c.state.text = "one";
+        const sending = c.onSend();
+        expect(chat.sendStarted).toHaveBeenCalledWith("a", 5);
+        expect(chat.sendStarted.mock.results[0].value).not.toHaveBeenCalled();
+        await sending;
+        expect(endedAtQueue).toBe(1);
+        chat.send.mockRejectedValueOnce(new Error("disk"));
+        c.state.text = "two";
+        await c.onSend();
+        expect(chat.sendStarted.mock.results[1].value).toHaveBeenCalled();
+    });
+
+    it("a failure after the post was queued puts back neither its text nor its chips", async () => {
+        const chat = fakeChat([msg(10)]);
+        const c = make(chat);
+        const a = fakeAttachments(c);
+        await c.open();
+        a.chip(outFile("a.jpg"));
+        chat.send.mockImplementationOnce(async (_s: any, _ch: number, _t: string, _f: any, opts: any) => {
+            opts.onQueued();
+            throw new Error("the flush after it failed");
+        });
+        const reads = chat.draft.mock.calls.length;
+        c.state.text = "queued already";
+        await c.onSend();
+        expect(c.state.text).toBe("");
+        expect(c.state.error).toBe("");
+        expect(c.attachState.chips).toEqual([]);
+        expect(chat.draft.mock.calls.length).toBe(reads);
+    });
+
+    it("a refused send leaves the composer open again with its text and the draft as it was", async () => {
+        const chat = fakeChat([msg(10)]);
+        chat.send.mockRejectedValueOnce(new Error("disk"));
+        const c = make(chat);
+        await c.open();
+        c.state.text = "first\nsecond";
+        await c.onSend();
+        expect(c.state.text).toBe("first\nsecond");
+        expect(c.state.inputRows).toBe(2);
+        expect(c.state.sending).toBe(false);
+        expect(chat.saveDraftText.mock.calls).toEqual([["a", 5, "first\nsecond"]]);
+    });
+
+    it("a send stores its text in the draft at the tap and leaves its removal to the post", async () => {
+        vi.useFakeTimers();
+        try {
+            const chat = fakeChat([msg(10)]);
+            const c = make(chat);
+            fakeAttachments(c);
+            await c.open();
+            c.onInput({ target: { value: "sent at once " } } as any);
+            const sending = c.onSend();
+            // Stored before the compress question: a kill there keeps the text
+            expect(chat.saveDraftText.mock.calls).toEqual([["a", 5, "sent at once "]]);
+            expect(c.state.text).toBe("");
+            await sending;
+            vi.advanceTimersByTime(1000);
+            // The outbox removes exactly that text; the composer never writes ""
+            expect(chat.send).toHaveBeenCalledWith(expect.anything(), 5, "sent at once", [], expect.objectContaining({ draftText: "sent at once " }));
+            expect(chat.saveDraftText.mock.calls).toEqual([["a", 5, "sent at once "]]);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("text typed before the draft is read joins the stored text instead of replacing it", async () => {
+        const chat = fakeChat([msg(10)]);
+        let answer!: (d: any) => void;
+        chat.draft.mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+        const c = make(chat);
+        const opening = c.open();
+        await vi.waitFor(() => expect(chat.draft).toHaveBeenCalled());
+        c.onInput({ target: { value: "typed early" } } as any);
+        answer({ text: "stored", files: [], lost: [] });
+        await opening;
+        expect(c.state.text).toBe("stored\ntyped early");
+        expect(chat.saveDraftText.mock.calls).toEqual([["a", 5, "stored\ntyped early"]]);
+    });
+
+    it("the stored text typed again before the read, blanks around aside, is not doubled", async () => {
+        const chat = fakeChat([msg(10)]);
+        let answer!: (d: any) => void;
+        chat.draft.mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+        const c = make(chat);
+        const opening = c.open();
+        await vi.waitFor(() => expect(chat.draft).toHaveBeenCalled());
+        c.onInput({ target: { value: "hello  " } } as any);
+        answer({ text: "hello", files: [], lost: [] });
+        await opening;
+        expect(c.state.text).toBe("hello  ");
+    });
+
+    it("opening shows the draft: its text, its files as chips in order, the lost ones named", async () => {
+        const chat = fakeChat([msg(10)]);
+        const photo = outFile("IMG_20261026_101500.jpg");
+        const voice = outFile("Voice-2026-10-26-9.mp3", { mimetype: "audio/mpeg", voice: true });
+        chat.draft.mockResolvedValue({ text: "line one\nline two", files: [draftRow(photo, 0, "camera"), draftRow(voice, 1)], lost: ["gone.pdf"] });
+        const c = make(chat);
+        fakeAttachments(c);
+        await c.open();
+        expect(chat.draft).toHaveBeenCalledWith("a", 5);
+        expect(c.state.text).toBe("line one\nline two");
+        expect(c.state.inputRows).toBe(2);
+        expect(c.attachState.chips.map((x: any) => [x.file.name, x.file.path, x.origin, x.seq])).toEqual([
+            [photo.name, photo.path, "camera", 0], [voice.name, voice.path, "voice", 1],
+        ]);
+        expect(c.attach.hasVoiceChip()).toBe(true);
+        expect(c.attachState.notices).toEqual(["“gone.pdf” was no longer on the phone: it was taken out of the draft."]);
+    });
+
+    it("typing stores the draft text after a pause, and at once when the screen closes or the app leaves the front", async () => {
+        vi.useFakeTimers();
+        try {
+            const chat = fakeChat([msg(10)]);
+            const c = make(chat);
+            await c.open();
+            c.onInput({ target: { value: "hel" } } as any);
+            c.onInput({ target: { value: "hello" } } as any);
+            expect(chat.saveDraftText).not.toHaveBeenCalled();
+            vi.advanceTimersByTime(500);
+            expect(chat.saveDraftText.mock.calls).toEqual([["a", 5, "hello"]]);
+            c.onInput({ target: { value: "hello wor" } } as any);
+            const listener = (App.addListener as any).mock.calls.filter((x: any[]) => x[0] === "appStateChange").at(-1)[1];
+            listener({ isActive: false });
+            expect(chat.saveDraftText.mock.calls.at(-1)).toEqual(["a", 5, "hello wor"]);
+            c.onInput({ target: { value: "hello world" } } as any);
+            c.teardown();
+            expect(chat.saveDraftText.mock.calls.at(-1)).toEqual(["a", 5, "hello world"]);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("the composer keeps its files in the conversation's draft", async () => {
+        const chat = fakeChat([msg(10)]);
+        const c = make(chat);
+        await c.open();
+        const f = outFile("a.jpg");
+        await c.attach.deps.draft.keep(f, 3, "camera");
+        await c.attach.deps.draft.drop(f);
+        expect(chat.keepDraftFile).toHaveBeenCalledWith("a", 5, f, 3, "camera");
+        expect(chat.dropDraftFile).toHaveBeenCalledWith("a", f);
     });
 
     it("the mic's second tap sends the typed text, the chips and the voice message", async () => {
@@ -646,7 +981,7 @@ describe("ChatThreadComponent", () => {
         await c.attach.mic();
         expect(chat.send).not.toHaveBeenCalled();
         await c.attach.mic();
-        expect(chat.send).toHaveBeenCalledWith(expect.anything(), 5, "listen", [photo, a.voice]);
+        expect(chat.send).toHaveBeenCalledWith(expect.anything(), 5, "listen", [photo, a.voice], expect.objectContaining({ draftText: "listen" }));
         expect(c.state.text).toBe("");
     });
 
@@ -670,7 +1005,7 @@ describe("ChatThreadComponent", () => {
         a.chip(outFile("IMG_1.jpg"), "camera");
         await c.onSend();
         expect(a.confirm).toHaveBeenCalledTimes(1);
-        expect(chat.send).toHaveBeenCalledWith(expect.anything(), 5, "", [expect.objectContaining({ name: "IMG_1.jpg", size: 10 })]);
+        expect(chat.send).toHaveBeenCalledWith(expect.anything(), 5, "", [expect.objectContaining({ name: "IMG_1.jpg", size: 10 })], expect.objectContaining({ draftText: "" }));
     });
 
     it("the mic and 📎 wait for the conversation's source, the recorder hooked once it is known", async () => {
@@ -698,7 +1033,7 @@ describe("ChatThreadComponent", () => {
         expect(a.recorder.onAutoStop).toBeNull();
     });
 
-    it("leaving the screen discards the recording under way", async () => {
+    it("leaving the screen keeps the recording under way as a draft voice file", async () => {
         const chat = fakeChat([msg(10)]);
         const c = make(chat);
         const a = fakeAttachments(c);
@@ -706,8 +1041,9 @@ describe("ChatThreadComponent", () => {
         await c.attach.start();
         await c.attach.mic();
         c.teardown();
-        await Promise.resolve();
-        expect(a.recorder.discard).toHaveBeenCalledTimes(1);
+        await vi.waitFor(() => expect(chat.keepDraftFile).toHaveBeenCalledWith("a", 5, a.voice, 0, "voice"));
+        expect(a.recorder.discard).not.toHaveBeenCalled();
+        expect(chat.send).not.toHaveBeenCalled();
         expect(a.recorder.onAutoStop).toBeNull();
     });
 
