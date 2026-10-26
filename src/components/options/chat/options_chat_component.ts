@@ -3,10 +3,16 @@ import { onMounted, onWillUnmount, useState, xml } from "@odoo/owl";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { useFeatureSection } from "../../../utils/featureSection";
 import { Events } from "../../../constants/events";
-import { t } from "../../../i18n";
+import { getCurrentLocale, t } from "../../../i18n";
+import { formatBytes } from "../../../utils/formatBytes";
 import { MUTE_CHOICES, muteText } from "../../../services/chat/chatMute";
 import { serverChoiceMode, type ChatSource, type ChoiceMode } from "../../../services/chat/chatSources";
 import { chatSettings, setChatSettings, ChatSettings } from "../../../services/chat/chatSettings";
+
+/** Delay that folds a burst of CHAT_CHANGED into one read of the cache space. */
+const CACHE_REFRESH_MS = 1000;
+/** Largest limit accepted, in MB (1 TB). */
+const MAX_LIMIT_MB = 1048576;
 
 export class OptionsChatComponent extends EnhancedComponent {
     static template = xml`
@@ -34,6 +40,26 @@ export class OptionsChatComponent extends EnhancedComponent {
           <t t-esc="t('chat.send_typing')"/>
         </label>
         <p class="options-sync__info" t-esc="t('chat.send_typing_hint')" />
+        <label class="options-sync__checkbox-label">
+          <input type="checkbox" t-att-checked="state.settings.askCompress" t-on-change="(ev) => this.onToggle('askCompress', ev)" />
+          <t t-esc="t('chat.ask_compress')"/>
+        </label>
+        <p class="options-sync__info" t-esc="t('chat.ask_compress_hint')" />
+        <h4 t-esc="t('chat.attachment_files')"/>
+        <p class="options-sync__info" t-esc="t('chat.cache_space', {size: state.spaceText})" />
+        <button class="chat-new__chip" t-att-disabled="state.busy" t-on-click="onClearAll" t-esc="t('chat.cache_clear_all')"/>
+        <label class="options-sync__checkbox-label">
+          <input type="checkbox" t-att-checked="state.settings.cachePurge" t-on-change="(ev) => this.onToggle('cachePurge', ev)" />
+          <t t-esc="t('chat.cache_purge')"/>
+        </label>
+        <p class="options-sync__info" t-esc="t('chat.cache_purge_hint')" />
+        <label class="options-sync__checkbox-label">
+          <t t-esc="t('chat.cache_limit')"/>
+          <input type="number" min="1" step="1" inputmode="numeric" class="options-chat__limit"
+                 t-att-value="state.settings.cacheLimitMb" t-on-change="onLimitChange" />
+        </label>
+        <p t-if="state.cacheWarn" class="options-sync__info" role="alert"
+           t-esc="t('chat.cache_warning', {size: state.spaceText, limit: limitText()})" />
         <h4 t-esc="t('chat.global_mute')"/>
         <p t-if="state.mode === 'unavailable'" class="options-sync__info" t-esc="t('chat.unavailable')"/>
         <t t-else="">
@@ -64,9 +90,11 @@ export class OptionsChatComponent extends EnhancedComponent {
     muteChoices = MUTE_CHOICES;
     private _sources: ChatSource[] = [];
     private destroyed = false;
+    private _cacheTimer: ReturnType<typeof setTimeout> | null = null;
     private _onChanged = (ev: Event) => {
         const d = (ev as CustomEvent).detail ?? {};
         if (d.configId === this.state.serverId) void this.refreshMute();
+        this.scheduleCache();
     };
 
     setup() {
@@ -80,14 +108,17 @@ export class OptionsChatComponent extends EnhancedComponent {
             muteLabel: "",
             busy: false,
             error: "",
+            spaceText: formatBytes(0, getCurrentLocale()),
+            cacheWarn: false,
         });
         useFeatureSection("chat", () => { this.state.expanded = true; });
         onMounted(async () => {
             this.eventBus.addEventListener(Events.CHAT_CHANGED, this._onChanged);
-            await this.loadSources();
+            await Promise.all([this.loadSources(), this.loadCache()]);
         });
         onWillUnmount(() => {
             this.destroyed = true;
+            if (this._cacheTimer !== null) clearTimeout(this._cacheTimer);
             this.eventBus.removeEventListener(Events.CHAT_CHANGED, this._onChanged);
         });
     }
@@ -160,6 +191,65 @@ export class OptionsChatComponent extends EnhancedComponent {
     private fail(e: unknown): void {
         console.warn("chat options:", e);
         this.state.error = t("chat.action_error");
+    }
+
+    /** Reads the chat's space on the phone and whether it nears the limit. */
+    async loadCache(): Promise<void> {
+        try {
+            const cache = this.chatService.attachments;
+            const [bytes, warn] = await Promise.all([cache.space(), cache.warning()]);
+            if (this.destroyed) return;
+            this.state.spaceText = formatBytes(bytes, getCurrentLocale());
+            this.state.cacheWarn = warn;
+        } catch (e) {
+            console.warn("chat options: cache space unreadable", e);
+        }
+    }
+
+    /** Reads the space again after a quiet second: a burst of chat changes costs one read. */
+    private scheduleCache(): void {
+        if (this._cacheTimer !== null) return;
+        this._cacheTimer = setTimeout(() => {
+            this._cacheTimer = null;
+            void this.loadCache();
+        }, CACHE_REFRESH_MS);
+    }
+
+    /** The limit as the user reads it, in the language's unit. */
+    limitText(): string {
+        return formatBytes(this.state.settings.cacheLimitMb * 1024 * 1024, getCurrentLocale());
+    }
+
+    /**
+     * Saves the limit typed in MB, rounded to a whole number and capped at
+     * MAX_LIMIT_MB, when it comes to at least 1; anything else is refused
+     * and the input goes back to the limit in force.
+     */
+    async onLimitChange(ev: { target: any }): Promise<void> {
+        const raw = String(ev.target.value ?? "").trim();
+        const typed = raw === "" ? NaN : Number(raw);
+        const mb = Math.min(Math.round(typed), MAX_LIMIT_MB);
+        if (!Number.isFinite(mb) || mb <= 0) {
+            ev.target.value = String(this.state.settings.cacheLimitMb);
+            return;
+        }
+        setChatSettings({ ...chatSettings(), cacheLimitMb: mb });
+        this.state.settings = { ...chatSettings() };
+        await this.loadCache();
+    }
+
+    /** After the user confirms, removes the downloaded files of every conversation; unsent files stay. */
+    async onClearAll(): Promise<void> {
+        if (!window.confirm(t("chat.cache_clear_all_confirm"))) return;
+        this.state.busy = true;
+        try {
+            await this.chatService.attachments.clear({});
+        } catch (e) {
+            this.fail(e);
+        } finally {
+            this.state.busy = false;
+        }
+        await this.loadCache();
     }
 
     /** Stores one setting, then shows what storage holds. */

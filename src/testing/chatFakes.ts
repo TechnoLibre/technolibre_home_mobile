@@ -6,23 +6,29 @@ import type {
 /** Where memoryChatFiles pretends Directory.Data is. */
 const MEMORY_ROOT = "file:///memory/files/";
 
+/** memoryChatFiles' ChatFiles, with direct access to the bytes it holds. */
+export type MemoryChatFiles = ChatFiles & {
+    /** The bytes at a relative path or at the file: URI uri() gave for it. */
+    bytes(pathOrUri: string): Uint8Array | undefined;
+    /** Stores bytes at a relative path, at a file: URI of uri(), or under any other key. */
+    put(pathOrUri: string, bytes: Uint8Array): void;
+};
+
 /**
- * ChatFiles held in memory, by relative path. put() also stores bytes
- * under any key (a content: URI, a cache path) for copyFrom to read.
+ * ChatFiles held in memory, by relative path; bytes(), put() and size()
+ * also take the file: URI uri() gives. put() also stores bytes under any
+ * other key (a content: URI, a cache path) for copyFrom to read.
  */
-export function memoryChatFiles(): ChatFiles & {
-    bytes(rel: string): Uint8Array | undefined;
-    put(rel: string, bytes: Uint8Array): void;
-} {
+export function memoryChatFiles(): MemoryChatFiles {
     const store = new Map<string, Uint8Array>();
     const keyOf = (pathOrUri: string) =>
         pathOrUri.startsWith(MEMORY_ROOT) ? decodeURI(pathOrUri.slice(MEMORY_ROOT.length)) : pathOrUri;
     return {
-        bytes: (rel) => store.get(rel),
-        put: (rel, bytes) => void store.set(rel, bytes),
+        bytes: (pathOrUri) => store.get(keyOf(pathOrUri)),
+        put: (pathOrUri, bytes) => void store.set(keyOf(pathOrUri), bytes),
         uri: async (rel) => MEMORY_ROOT + encodeURI(rel),
         webUrl: async (rel) => `http://localhost/_capacitor_file_/memory/files/${encodeURI(rel)}`,
-        size: async (rel) => store.get(rel)?.length ?? null,
+        size: async (pathOrUri) => store.get(keyOf(pathOrUri))?.length ?? null,
         async writeBlob(rel, blob) {
             const bytes = new Uint8Array(await blob.arrayBuffer());
             store.set(rel, bytes);
@@ -43,6 +49,13 @@ export function memoryChatFiles(): ChatFiles & {
         remove: async (rel) => void store.delete(rel),
         async removeDir(rel) {
             for (const key of [...store.keys()]) if (key.startsWith(`${rel}/`)) store.delete(key);
+        },
+        async list(rel) {
+            const names = new Set<string>();
+            for (const key of store.keys()) {
+                if (key.startsWith(`${rel}/`)) names.add(key.slice(rel.length + 1).split("/")[0]);
+            }
+            return [...names];
         },
     };
 }

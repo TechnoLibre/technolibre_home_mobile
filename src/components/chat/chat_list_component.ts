@@ -4,7 +4,7 @@ import { EnhancedComponent } from "../../js/enhancedComponent";
 import { HeadingComponent } from "../heading/heading_component";
 import { Events } from "../../constants/events";
 import { getCurrentLocale, t } from "../../i18n";
-import { bodyPreview } from "../../services/chat/chatBody";
+import { attachmentPreview, bodyPreview } from "../../services/chat/chatBody";
 import { serverChoiceMode, type ChoiceMode } from "../../services/chat/chatSources";
 import { displayNameOf } from "../../services/chat/chatNames";
 import { isBold, unreadOf } from "../../services/chat/chatUnread";
@@ -59,6 +59,8 @@ interface ChatListState {
     canCreate: boolean;
     /** Text of the last failed dismissal; "" when none. */
     error: string;
+    /** The chat's files near the cache limit; read at each build, never at a render. */
+    cacheWarn: boolean;
 }
 
 /** Epoch ms of an Odoo "YYYY-MM-DD HH:MM:SS" UTC string; NaN when unreadable. */
@@ -150,6 +152,8 @@ export class ChatListComponent extends EnhancedComponent {
         </select>
         <input class="chat-list__search" type="search" t-att-placeholder="t('chat.search_placeholder')"
                t-att-value="state.query" t-on-input="onQueryInput"/>
+        <button t-if="state.cacheWarn" class="chat-list__cache-warning" role="alert" t-on-click="onCacheWarning"
+                t-esc="'⚠️ ' + t('chat.list_cache_warning')"/>
         <p t-if="state.refreshing" class="chat-list__refreshing" t-esc="t('chat.loading')"/>
         <p t-if="state.error" class="chat-list__failed" role="alert" t-esc="state.error"/>
         <ul t-if="state.notices.length" class="chat-list__notices" role="alert">
@@ -212,6 +216,7 @@ export class ChatListComponent extends EnhancedComponent {
             refreshing: false,
             canCreate: true,
             error: "",
+            cacheWarn: false,
         });
         onMounted(async () => {
             this.eventBus.addEventListener(Events.CHAT_CHANGED, this._onChanged);
@@ -301,20 +306,33 @@ export class ChatListComponent extends EnhancedComponent {
             const blocked = new Set(ops
                 .filter((o) => o.status === "blocked" && o.params?.blockedReason === "ambiguous")
                 .map((o) => o.id));
+            // The files of last messages without text are read side by side, after the rows
+            const filesLines: Promise<void>[] = [];
             for (const c of mine) {
                 const queued = pendings.get(c.channelId);
                 const last = queued?.[queued.length - 1] ?? lasts.get(c.channelId) ?? null;
                 const title = displayNameOf(c, membersOf.get(c.channelId) ?? [], byPartner, state.selfPartnerId, getCurrentLocale());
-                const row = this.rowOf(c, labelOf.get(id) ?? "", title, last);
+                const text = last ? bodyPreview(last.body, PREVIEW_MAX) : "";
+                const row = this.rowOf(c, labelOf.get(id) ?? "", title, last, text);
                 row.ambiguous = !!c.createOpId && blocked.has(c.createOpId);
                 byKey.set(c.configId + ":" + c.channelId, row);
+                if (!text && last && last.messageType === "comment") {
+                    filesLines.push(this.filesLine(id, c.channelId, last).then((line) => {
+                        if (line) row.preview = (last.status === "pending" ? "⏳ " : "") + line;
+                    }));
+                }
             }
+            await Promise.all(filesLines);
         }
         // Rows keep the order the service gave
         const ordered = channels.map((c) => byKey.get(c.configId + ":" + c.channelId)!);
         // A notice waits for the user's eyes: the filter of the rows does not hide it
-        const notices = sources.length === 0 ? [] : await this.chatService.notices(sources.map((s) => s.configId));
+        const [notices, cacheWarn] = await Promise.all([
+            sources.length === 0 ? [] : this.chatService.notices(sources.map((s) => s.configId)),
+            this.cacheWarning(),
+        ]);
         if (gen !== this._gen) return;
+        this.state.cacheWarn = cacheWarn;
         this.state.filter = kept;
         this.state.mode = serverChoiceMode(sources.length);
         this.state.sources = withUnread;
@@ -322,6 +340,16 @@ export class ChatListComponent extends EnhancedComponent {
         this.state.rows = ordered;
         this.state.notices = notices.map((n) =>
             this.noticeOf(n, byKey.get(n.configId + ":" + n.channelId)?.title ?? "", labelOf.get(n.configId) ?? ""));
+    }
+
+    /** Whether the chat's files near the cache limit; a failed read counts as no warning. */
+    private async cacheWarning(): Promise<boolean> {
+        try {
+            return await this.chatService.attachments.warning();
+        } catch (e) {
+            console.warn("chat list: cache warning unreadable", e);
+            return false;
+        }
     }
 
     /**
@@ -349,8 +377,23 @@ export class ChatListComponent extends EnhancedComponent {
         return row.failed === "join" ? t("chat.join_failed_short") : t("chat.create_failed_short");
     }
 
-    private rowOf(c: ChatChannel, serverLabel: string, title: string, last: ChatMessage | null): ChatRow {
-        const text = last ? bodyPreview(last.body, PREVIEW_MAX) : "";
+    /**
+     * The preview of a last post without text: its files (attachmentPreview),
+     * "" when it has none (a post emptied on the server keeps no file).
+     */
+    private async filesLine(configId: string, channelId: number, last: ChatMessage): Promise<string> {
+        const key = last.messageId !== null ? "m" + last.messageId : last.clientUuid ? "u" + last.clientUuid : null;
+        if (!key) return "";
+        const groups = await this.chatService.repo.attachmentsOf(
+            configId, channelId,
+            last.messageId !== null ? [last.messageId] : [],
+            last.messageId === null && last.clientUuid ? [last.clientUuid] : [],
+        );
+        return attachmentPreview(groups.get(key) ?? [], PREVIEW_MAX);
+    }
+
+    /** One row; text is the last message's preview line (its body, else its files). */
+    private rowOf(c: ChatChannel, serverLabel: string, title: string, last: ChatMessage | null, text: string): ChatRow {
         return {
             configId: c.configId,
             channelId: c.channelId,
@@ -431,6 +474,11 @@ export class ChatListComponent extends EnhancedComponent {
             this.state.error = t("chat.action_error");
         }
         await this.loadCache();
+    }
+
+    /** Opens Options › Chat, where the files are cleared and the limit is set. */
+    onCacheWarning(): void {
+        this.navigate("/options#chat");
     }
 
     onNew(): void {

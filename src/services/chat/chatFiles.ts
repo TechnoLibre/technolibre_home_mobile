@@ -89,6 +89,8 @@ export interface ChatFiles {
     remove(rel: string): Promise<void>;
     /** Deletes the directory rel and all it holds; a missing one is not an error. */
     removeDir(rel: string): Promise<void>;
+    /** The names of the entries directly in the directory rel; none for a missing one. */
+    list(rel: string): Promise<string[]>;
 }
 
 /**
@@ -158,6 +160,27 @@ export function previewPath(fileDir: string, attachmentId: number): string {
     return `${sourceDir(fileDir)}/thumbs/${attachmentSegment(attachmentId)}`;
 }
 
+/**
+ * The directory a chat file owns alone: `out/<localUuid>/` of a file to
+ * send, `files/<attachmentId>/` of an original; null for a preview, whose
+ * thumbs/ directory every preview shares.
+ */
+export function ownDirOf(rel: string): string | null {
+    return /\/(out|files)\/[^/]+\/[^/]+$/.test(rel) ? rel.slice(0, rel.lastIndexOf("/")) : null;
+}
+
+/**
+ * Deletes a chat file and the directory it owns alone (ownDirOf); a
+ * missing one is not an error. A path outside chat/ is refused: only the
+ * chat's own files are deleted this way.
+ */
+export async function removeChatFile(files: ChatFiles, rel: string): Promise<void> {
+    if (!rel.startsWith("chat/")) throw new Error(`not a chat file: ${rel}`);
+    await files.remove(rel);
+    const dir = ownDirOf(rel);
+    if (dir) await files.removeDir(dir);
+}
+
 /** Base64 of bytes, built in slices so String.fromCharCode never gets too many arguments. */
 function toBase64(bytes: Uint8Array): string {
     let binary = "";
@@ -182,14 +205,35 @@ async function unlessGone(rel: string, error: unknown): Promise<void> {
     if (still) throw error;
 }
 
+/** The file: URI of Directory.Data, asked of the phone once (again after a failure). */
+let webRoot: Promise<string> | null = null;
+
+function dataRoot(): Promise<string> {
+    if (!webRoot) {
+        const asked = Filesystem.getUri({ path: "", directory: Directory.Data }).then((r) => r.uri.replace(/\/+$/, ""));
+        webRoot = asked;
+        asked.catch(() => {
+            if (webRoot === asked) webRoot = null;
+        });
+    }
+    return webRoot;
+}
+
+/** Forgets the cached data root, so the next webUrl asks the phone again. */
+export function resetWebRoot(): void {
+    webRoot = null;
+}
+
 /** ChatFiles over @capacitor/filesystem, under Directory.Data. */
 export const deviceChatFiles: ChatFiles = {
     async uri(rel) {
         return (await Filesystem.getUri({ path: rel, directory: Directory.Data })).uri;
     },
 
+    /** Built from the data root and rel, each segment percent-encoded: one bridge call for the whole app. */
     async webUrl(rel) {
-        return Capacitor.convertFileSrc(await this.uri(rel));
+        const path = rel.split("/").map(encodeURIComponent).join("/");
+        return Capacitor.convertFileSrc((await dataRoot()) + "/" + path);
     },
 
     async size(rel) {
@@ -234,5 +278,14 @@ export const deviceChatFiles: ChatFiles = {
     async removeDir(rel) {
         await Filesystem.rmdir({ path: rel, directory: Directory.Data, recursive: true })
             .catch((e) => unlessGone(rel, e));
+    },
+
+    async list(rel) {
+        try {
+            return (await Filesystem.readdir({ path: rel, directory: Directory.Data })).files.map((f) => f.name);
+        } catch (e) {
+            await unlessGone(rel, e);
+            return [];
+        }
     },
 };

@@ -1,12 +1,18 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from "vitest";
 
+vi.mock("@capacitor/app", () => ({ App: { addListener: vi.fn() } }));
+vi.mock("@capacitor/camera", () => ({ Camera: {} }));
+vi.mock("@capacitor/filesystem", () => ({ Filesystem: {}, Directory: { Data: "DATA", External: "EXTERNAL" } }));
+vi.mock("capacitor-voice-recorder", () => ({ VoiceRecorder: {} }));
+
 import { ChatThreadComponent, THREAD_PAGE, THREAD_WINDOW, typingLine } from "../components/chat/chat_thread_component";
 import { EventBus } from "@odoo/owl";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Events } from "../constants/events";
+import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
 
 function stubLocale() {
     const store: Record<string, string> = { app_lang: "en" };
@@ -50,8 +56,25 @@ function fakeChat(messages: any[], members: any[] = [member(1), member(7)], ch: 
         typing: vi.fn().mockResolvedValue(undefined),
         realIdOf: vi.fn(async (): Promise<number | null> => null),
         discardCreate: vi.fn().mockResolvedValue(undefined),
-        queue: { flush: vi.fn().mockResolvedValue(undefined) },
+        queue: {
+            flush: vi.fn().mockResolvedValue(undefined),
+            files: {
+                webUrl: async (rel: string) => "http://localhost/_capacitor_file_/data/" + rel,
+                uri: async (rel: string) => "file:///data/user/0/app/files/" + rel,
+            },
+            uploadProgress: vi.fn((_u: string): any => null),
+        },
+        attachments: {
+            preview: vi.fn(async (_s: any, a: any) => "chat/d/thumbs/" + a.attachmentId),
+            retryPreview: vi.fn(async () => null),
+            previewFailed: vi.fn(() => false),
+            open: vi.fn(async (_s: any, a: any) => ({ kind: "ready", path: "chat/d/files/" + a.attachmentId + "/" + a.name })),
+            downloadProgress: vi.fn(() => null),
+            cancel: vi.fn(async () => {}),
+            waitingWifi: vi.fn(() => false),
+        },
         repo: {
+            attachmentsOf: vi.fn(async (): Promise<Map<string, any[]>> => new Map()),
             channel: vi.fn(async () => ch),
             members: vi.fn(async () => members),
             partners: vi.fn().mockResolvedValue([
@@ -79,6 +102,47 @@ function make(chat: any, ops: any[] = [], channelId = "5") {
     return c;
 }
 
+
+const outFile = (name: string, p: any = {}) => ({
+    localUuid: "lu-" + name, path: "chat/q3Zt8Wn1/out/lu-" + name + "/" + name, name,
+    mimetype: "image/jpeg", size: 1000, voice: false, ...p,
+});
+
+/** The composer's attachments over fakes: a recorder that records until stop gives a voice file. */
+function fakeAttachments(c: any, opts: { askCompress?: boolean } = {}) {
+    const voice = outFile("Voice-2026-10-26-317.mp3", { mimetype: "audio/mpeg", voice: true });
+    const recorder = {
+        onAutoStop: null, onBackground: null,
+        start: vi.fn(async () => "recording"),
+        remainingMs: vi.fn(() => 60000),
+        stop: vi.fn(async () => voice),
+        discard: vi.fn(async () => {}),
+    };
+    const capture = {
+        pickFiles: vi.fn(async () => []),
+        stage: vi.fn(),
+        compress: vi.fn(async (f: any) => ({ ...f, size: 10 })),
+    };
+    const confirm = vi.fn(async () => true);
+    const files = { removeDir: vi.fn(async () => {}) };
+    Object.assign(c.attach.deps, {
+        recorder, capture, confirm, files,
+        fileDir: async () => "q3Zt8Wn1",
+        uploadLimit: async () => 1 << 20,
+        askCompress: () => opts.askCompress ?? false,
+    });
+    const chip = (file: any, origin = "gallery") => c.attachState.chips.push({ key: "k" + file.name, file, origin });
+    return { recorder, capture, confirm, files, voice, chip };
+}
+
+/** A row of chat_attachments as ChatRepository.attachmentsOf gives it. */
+const fileRow = (id: number | null, p: any = {}) => ({
+    configId: "a", channelId: 5, messageId: id === null ? null : 10, attachmentId: id, localUuid: null,
+    postClientUuid: null, seq: 0, name: "IMG_" + id + ".jpg", mimetype: "image/jpeg", size: 2048,
+    checksum: "c" + id, voice: false, thumbPath: null, thumbBytes: 0, originalPath: null, originalBytes: 0,
+    state: "posted", error: null, lastOpenedAt: null, createdAt: "2026-10-26T10:00:00Z", ...p,
+});
+
 afterEach(() => vi.unstubAllGlobals());
 
 describe("ChatThreadComponent", () => {
@@ -103,7 +167,7 @@ describe("ChatThreadComponent", () => {
         await c.open();
         c.state.text = "  hello \n";
         await c.onSend();
-        expect(chat.send).toHaveBeenCalledWith(expect.anything(), 5, "hello");
+        expect(chat.send).toHaveBeenCalledWith(expect.anything(), 5, "hello", []);
         expect(c.state.text).toBe("");
         expect(c.state.rows.at(-1).meta).toBe("pending");
     });
@@ -142,7 +206,7 @@ describe("ChatThreadComponent", () => {
         expect(chat.messages).toHaveBeenCalledWith("a", 40, expect.anything());
         c.state.text = "next";
         await c.onSend();
-        expect(chat.send).toHaveBeenCalledWith(expect.anything(), 40, "next");
+        expect(chat.send).toHaveBeenCalledWith(expect.anything(), 40, "next", []);
     });
 
     it("a screen no longer on the temporary route moves without touching the history", async () => {
@@ -533,4 +597,226 @@ describe("ChatThreadComponent", () => {
         // A height computed from the viewport ignores the navbar and the keyboard
         expect(sheet).not.toMatch(/\d+vh/);
     });
+
+    it("send with files only takes the chips at once and sends them with no text", async () => {
+        const chat = fakeChat([msg(10)]);
+        const c = make(chat);
+        const a = fakeAttachments(c);
+        await c.open();
+        const photo = outFile("IMG_20261026_101500.jpg");
+        a.chip(photo);
+        const sending = c.onSend();
+        expect(c.attachState.chips).toEqual([]);
+        await sending;
+        expect(chat.send).toHaveBeenCalledWith(expect.anything(), 5, "", [photo]);
+    });
+
+    it("nothing to send leaves the composer as it is", async () => {
+        const chat = fakeChat([msg(10)]);
+        const c = make(chat);
+        fakeAttachments(c);
+        await c.open();
+        c.state.text = "  ";
+        await c.onSend();
+        expect(chat.send).not.toHaveBeenCalled();
+    });
+
+    it("a refused send puts the text back but not the chips, whose files the outbox deleted", async () => {
+        const chat = fakeChat([msg(10)]);
+        chat.send.mockRejectedValueOnce(new Error("disk"));
+        const c = make(chat);
+        const a = fakeAttachments(c);
+        await c.open();
+        a.chip(outFile("a.jpg"));
+        c.state.text = "look";
+        await c.onSend();
+        expect(c.state.text).toBe("look");
+        expect(c.attachState.chips).toEqual([]);
+        expect(c.state.error).toBe("Could not send the message. Try again.");
+    });
+
+    it("the mic's second tap sends the typed text, the chips and the voice message", async () => {
+        const chat = fakeChat([msg(10)]);
+        const c = make(chat);
+        const a = fakeAttachments(c);
+        await c.open();
+        const photo = outFile("a.jpg");
+        a.chip(photo);
+        c.state.text = "listen";
+        await c.attach.mic();
+        expect(chat.send).not.toHaveBeenCalled();
+        await c.attach.mic();
+        expect(chat.send).toHaveBeenCalledWith(expect.anything(), 5, "listen", [photo, a.voice]);
+        expect(c.state.text).toBe("");
+    });
+
+    it("no send leaves while a voice message is prepared", async () => {
+        const chat = fakeChat([msg(10)]);
+        const c = make(chat);
+        fakeAttachments(c);
+        await c.open();
+        c.attachState.voice = "preparing";
+        c.state.text = "after";
+        await c.onSend();
+        expect(chat.send).not.toHaveBeenCalled();
+        expect(c.state.text).toBe("after");
+    });
+
+    it("compress is asked through the thread's send, and the reduced photo goes", async () => {
+        const chat = fakeChat([msg(10)]);
+        const c = make(chat);
+        const a = fakeAttachments(c, { askCompress: true });
+        await c.open();
+        a.chip(outFile("IMG_1.jpg"), "camera");
+        await c.onSend();
+        expect(a.confirm).toHaveBeenCalledTimes(1);
+        expect(chat.send).toHaveBeenCalledWith(expect.anything(), 5, "", [expect.objectContaining({ name: "IMG_1.jpg", size: 10 })]);
+    });
+
+    it("the mic and 📎 wait for the conversation's source, the recorder hooked once it is known", async () => {
+        const chat = fakeChat([msg(10)]);
+        const c = make(chat);
+        const a = fakeAttachments(c);
+        expect(c.attachState.ready).toBe(false);
+        await c.open();
+        expect(c.attachState.ready).toBe(true);
+        expect(a.recorder.onAutoStop).not.toBeNull();
+        const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "..", "components", "chat", "chat_thread_component.ts"), "utf8");
+        for (const cls of ["chat-thread__attach", "chat-thread__mic"]) {
+            const tag = source.slice(source.indexOf('class="' + cls + '"'));
+            expect(tag.slice(0, tag.indexOf(">")), cls).toMatch(/t-att-disabled="!attachState.ready or /);
+        }
+    });
+
+    it("a conversation whose source is unknown keeps the mic and 📎 off", async () => {
+        const chat = fakeChat([msg(10)]);
+        chat.sources.mockResolvedValue([]);
+        const c = make(chat);
+        const a = fakeAttachments(c);
+        await c.open();
+        expect(c.attachState.ready).toBe(false);
+        expect(a.recorder.onAutoStop).toBeNull();
+    });
+
+    it("leaving the screen discards the recording under way", async () => {
+        const chat = fakeChat([msg(10)]);
+        const c = make(chat);
+        const a = fakeAttachments(c);
+        await c.open();
+        await c.attach.start();
+        await c.attach.mic();
+        c.teardown();
+        await Promise.resolve();
+        expect(a.recorder.discard).toHaveBeenCalledTimes(1);
+        expect(a.recorder.onAutoStop).toBeNull();
+    });
+
+    // ─── Attachments ──────────────────────────────────────────────────────
+
+    it("a message's files reach its row; previews wait until the row is on screen", async () => {
+        const chat = fakeChat([msg(10, { body: "" }), msg(11)]);
+        chat.repo.attachmentsOf.mockResolvedValue(new Map([["m10", [fileRow(31), fileRow(32, { name: "a.pdf", mimetype: "application/pdf" })]]]));
+        const c = make(chat);
+        await c.open();
+        expect(chat.repo.attachmentsOf).toHaveBeenCalledWith("a", 5, [10, 11], []);
+        expect(c.state.rows.map((r: any) => r.attachments.map((v: any) => [v.key, v.kind, v.state]))).toEqual([
+            [["a31", "image", "remote"], ["a32", "file", "remote"]],
+            [],
+        ]);
+        // An attachment-only message has no text bubble
+        expect(c.state.rows.map((r: any) => r.hasBody)).toEqual([false, true]);
+        expect(chat.attachments.preview).not.toHaveBeenCalled();
+        c.attachments.seen("m10");
+        await new Promise((r) => setTimeout(r, 0));
+        expect(chat.attachments.preview).toHaveBeenCalledTimes(1);
+        c.teardown();
+    });
+
+    it("a queued post whose upload waits for Wi-Fi reads « waiting for Wi-Fi »", async () => {
+        const pending = msg(null, { clientUuid: "P1", outboxOpId: "op9", body: "<p>look</p>" });
+        const chat = fakeChat([msg(10), pending]);
+        chat.repo.attachmentsOf.mockResolvedValue(new Map([["uP1", [
+            fileRow(null, { localUuid: "lu1", state: "queued", postClientUuid: "P1", originalPath: "chat/d/out/lu1/IMG_1.jpg" }),
+        ]]]));
+        const c = make(chat, [
+            { id: "op9", kind: "chat.post", dependsOn: "op8", status: "queued", params: {} },
+            { id: "op8", kind: "chat.upload", dependsOn: null, status: "queued", params: { localUuid: "lu1", heldFor: "wifi" } },
+        ]);
+        await c.open();
+        expect(chat.repo.attachmentsOf).toHaveBeenCalledWith("a", 5, [10], ["P1"]);
+        const row = c.state.rows[1];
+        expect(row.meta).toBe("waiting_wifi");
+        expect(row.attachments.map((v: any) => [v.state, v.src])).toEqual([
+            ["waiting_wifi", "http://localhost/_capacitor_file_/data/chat/d/out/lu1/IMG_1.jpg"],
+        ]);
+        c.teardown();
+    });
+
+    it("a progress tick renders again only the rows whose files changed", async () => {
+        const pending = msg(null, { clientUuid: "P1", outboxOpId: "op9" });
+        const chat = fakeChat([msg(10), pending]);
+        chat.repo.attachmentsOf.mockResolvedValue(new Map([["uP1", [
+            fileRow(null, { localUuid: "lu1", state: "queued", postClientUuid: "P1", originalPath: "chat/d/out/lu1/IMG_1.jpg" }),
+        ]]]));
+        const c = make(chat, [{ id: "op9", kind: "chat.post", dependsOn: null, status: "queued", params: {} }]);
+        await c.open();
+        const before = c.state.rows;
+        c.retick();
+        expect(c.state.rows).toBe(before);
+        chat.queue.uploadProgress.mockImplementation(() => ({ done: 500, total: 1000 }));
+        c.retick();
+        expect(c.state.rows).not.toBe(before);
+        expect(c.state.rows[0]).toBe(before[0]);
+        expect(c.state.rows[1].attachments[0]).toMatchObject({ state: "uploading", progress: 50 });
+        c.teardown();
+    });
+
+    it("a tap on an image opens the viewer; closing it empties it", async () => {
+        const chat = fakeChat([msg(10)]);
+        chat.repo.attachmentsOf.mockResolvedValue(new Map([["m10", [fileRow(31)]]]));
+        const c = make(chat);
+        await c.open();
+        c.openImage("a31");
+        expect(c.state.viewer).toBe("a31");
+        c.closeViewer();
+        expect(c.state.viewer).toBeNull();
+        const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "..", "components", "chat", "chat_thread_component.ts"), "utf8");
+        expect(source).toMatch(/<ChatAttachmentsComponent t-if="row.attachments.length" row="row" ta="attachments"/);
+        expect(source).toMatch(/<ChatImageViewerComponent t-if="state.viewer"/);
+        c.teardown();
+    });
+
+    it("a post with files waits for an earlier post, not for its own uploads", async () => {
+        const first = msg(null, { clientUuid: "P1", outboxOpId: "op1" });
+        const second = msg(null, { clientUuid: "P2", outboxOpId: "op9" });
+        const chat = fakeChat([first, second]);
+        const ops = [
+            { id: "op9", kind: "chat.post", dependsOn: "op8", status: "queued", params: {} },
+            { id: "op8", kind: "chat.upload", dependsOn: null, status: "queued", params: { localUuid: "lu1" } },
+        ];
+        const c = make(chat, ops);
+        await c.open();
+        expect(c.state.rows.map((r: any) => r.meta)).toEqual(["pending", "pending"]);
+        ops[1].dependsOn = "op1";
+        ops.push({ id: "op1", kind: "chat.post", dependsOn: null, status: "queued", params: {} });
+        await c.refresh();
+        expect(c.state.rows.map((r: any) => r.meta)).toEqual(["pending", "waiting"]);
+        c.teardown();
+    });
+
+    it("a file goes to the native « open with » with its mimetype and the chooser's title", async () => {
+        const openWith = vi.fn(async () => {});
+        __setPluginMock("ChatFile", { openWith });
+        const chat = fakeChat([msg(10)]);
+        chat.repo.attachmentsOf.mockResolvedValue(new Map([["m10", [fileRow(32, { name: "a.pdf", mimetype: "application/pdf" })]]]));
+        const c = make(chat);
+        await c.open();
+        await c.attachments.openFile("a32");
+        expect(openWith).toHaveBeenCalledWith({
+            uri: "file:///data/user/0/app/files/chat/d/files/32/a.pdf", mimetype: "application/pdf", title: "Open with",
+        });
+        __clearPluginMocks();
+        c.teardown();
+    });
 });
+

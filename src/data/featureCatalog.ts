@@ -4350,8 +4350,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "chat.settings",
                 label: { en: "Chat settings", fr: "Réglages du clavardage" },
                 description: {
-                    en: "Whether read and typing are sent to the server.",
-                    fr: "Si la lecture et la frappe sont envoyées au serveur.",
+                    en: "Whether read and typing are sent to the server, the attachment cache's purge and limit, and asking before compressing photos.",
+                    fr: "Si la lecture et la frappe sont envoyées au serveur, la purge et la limite du cache des pièces jointes, et la question avant de compresser les photos.",
                 },
                 status: "experimental",
                 demo: NONE_PLUMBING,
@@ -4464,8 +4464,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "chat.attachments",
                 label: { en: "Chat attachments", fr: "Pièces jointes du clavardage" },
                 description: {
-                    en: "Streamed file upload and download with the session, the app's chat file layout and the CSRF token of the upload routes.",
-                    fr: "Envoi et téléchargement de fichiers en flux avec la session, l'arborescence des fichiers du clavardage et le jeton CSRF des routes d'envoi.",
+                    en: "The composer's 📎 (camera, gallery or any file, the server's limit shown) and 🎤, capture from the camera, the gallery or any file, voice messages recorded as MP3, streamed file upload and download with the session, the app's chat file layout, the CSRF token of the upload routes, and the cache of previews and originals.",
+                    fr: "Le 📎 du composeur (appareil photo, galerie ou fichier, la limite du serveur affichée) et son 🎤, capture par l'appareil photo, la galerie ou tout fichier, messages vocaux enregistrés en MP3, envoi et téléchargement de fichiers en flux avec la session, l'arborescence des fichiers du clavardage, le jeton CSRF des routes d'envoi et le cache des aperçus et des originaux.",
                 },
                 status: "experimental",
                 howItWorks: {
@@ -4474,16 +4474,49 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "touches files under the app's chat directory. The CSRF token is read from the login "
                         + "page and kept per session. An expired session reads as 404 on these public routes: "
                         + "the app logs in again, takes a new token and tries once more. Files live under "
-                        + "chat/<random id of the account>/ (out, files, thumbs).",
+                        + "chat/<random id of the account>/ (out, files, thumbs). Previews load two at a time, "
+                        + "the newest first, whatever the network; an original downloads on open, its SHA-1 "
+                        + "checked, and waits for Wi-Fi when « Wi-Fi only » is on unless downloaded anyway. "
+                        + "The purge (off by default) frees the least recently opened originals, then previews; "
+                        + "files waiting to be sent are never touched. Picks go through the web view's own file "
+                        + "input: its camera chooser hands over the camera app's file untouched, named "
+                        + "IMG_<date>.jpg; each pick is copied by chunks under out/<uuid>/, refused first when "
+                        + "over the server's limit. A HEIC becomes a JPEG (quality 92) on the phone; « compress » "
+                        + "fits a photo to 1920 px at quality 80. A voice message is recorded as AAC, decoded by the "
+                        + "web view, then encoded in a worker by lamejs as the MP3 Odoo's browser makes (mono, "
+                        + "128 kbit/s, Voice-<date>-<n>.mp3, voice=true); it stops by itself at 60 s, and when the "
+                        + "app goes to the background it stops and stays unsent. In the composer, each pick is "
+                        + "staged one after another and shown as a chip (name, size, ✕ deletes the staged file); a "
+                        + "tap on 🎤 starts, the countdown shows the time left, a second tap stops and sends with "
+                        + "the text and the chips, ✕ discards; « ask to compress » asks before sending a camera or "
+                        + "gallery photo. One recorder serves the whole app.",
                     fr: "Un plugin natif OkHttp envoie en flux un formulaire multipart lu d'un fichier et "
                         + "télécharge vers un fichier « .part » renommé une fois complet, donc un fichier n'est "
                         + "jamais entier en mémoire JS ; il ne touche que les fichiers du répertoire de "
                         + "clavardage de l'application. Le jeton CSRF est lu de la page de connexion et gardé par "
                         + "session. Une session expirée se lit comme un 404 sur ces routes publiques : "
                         + "l'application se reconnecte, prend un nouveau jeton et réessaie une fois. Les "
-                        + "fichiers vivent sous chat/<id aléatoire du compte>/ (out, files, thumbs).",
+                        + "fichiers vivent sous chat/<id aléatoire du compte>/ (out, files, thumbs). Les aperçus "
+                        + "se chargent deux à la fois, le plus récent d'abord, quel que soit le réseau ; un "
+                        + "original se télécharge à l'ouverture, son SHA-1 vérifié, et attend le Wi-Fi quand "
+                        + "« Wi-Fi seulement » est actif, sauf téléchargement forcé. La purge (inactive par "
+                        + "défaut) libère les originaux ouverts le moins récemment, puis les aperçus ; les "
+                        + "fichiers en attente d'envoi ne sont jamais touchés. Les choix passent par le champ "
+                        + "fichier de la vue web : son sélecteur d'appareil photo remet le fichier de l'application "
+                        + "photo intact, nommé IMG_<date>.jpg ; chaque choix est copié par morceaux sous "
+                        + "out/<uuid>/, refusé d'abord s'il dépasse la limite du serveur. Un HEIC devient un JPEG "
+                        + "(qualité 92) sur le téléphone ; « compresser » ramène une photo à 1920 px en qualité 80. "
+                        + "Un message vocal s'enregistre en AAC, se décode par la vue web, puis lamejs l'encode dans "
+                        + "un worker en MP3 comme le fait le navigateur d'Odoo (mono, 128 kbit/s, "
+                        + "Voice-<date>-<n>.mp3, voice=true) ; il s'arrête seul à 60 s et, quand l'application passe "
+                        + "en arrière-plan, il s'arrête et reste non envoyé. Dans le composeur, chaque choix est "
+                        + "préparé l'un après l'autre et montré comme une puce (nom, taille, ✕ supprime le fichier "
+                        + "préparé) ; un toucher sur 🎤 démarre, le compte à rebours montre le temps restant, un "
+                        + "second toucher arrête et envoie avec le texte et les puces, ✕ abandonne ; « demander de "
+                        + "compresser » pose la question avant d'envoyer une photo de l'appareil ou de la galerie. "
+                        + "Un seul enregistreur sert toute l'application.",
                 },
-                demo: NONE_PLUMBING,
+                demo: { kind: "route", url: "/chat" },
                 files: [
                     "android/app/src/main/java/ca/erplibre/home/ChatFileTransfer.java",
                     "android/app/src/main/java/ca/erplibre/home/ChatFilePlugin.java",
@@ -4491,7 +4524,16 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/chat/chatFiles.ts",
                     "src/services/chat/chatCsrf.ts",
                     "src/services/chat/chatTransfer.ts",
+                    "src/services/chat/chatAttachmentCache.ts",
+                    "src/services/chat/chatCapture.ts",
+                    "src/services/chat/chatVoice.ts",
+                    "src/services/chat/chatMp3.ts",
+                    "src/services/chat/chatMp3Worker.ts",
+                    "android/app/src/main/java/ca/erplibre/home/ChatImageSize.java",
                     "src/testing/chatFakes.ts",
+                    "src/components/chat/chat_composer_attach_component.ts",
+                    "src/components/chat/chat_composer_attach_component.scss",
+                    "src/utils/formatBytes.ts",
                 ],
                 tests: [
                     "android/app/src/test/java/ca/erplibre/home/ChatFileTransferTest.java",
@@ -4499,6 +4541,126 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/chatFiles.test.ts",
                     "src/__tests__/chatCsrf.test.ts",
                     "src/__tests__/chatTransfer.test.ts",
+                    "src/__tests__/chatAttachmentCache.test.ts",
+                    "src/__tests__/chatCapture.test.ts",
+                    "src/__tests__/chatVoice.test.ts",
+                    "src/__tests__/chatMp3.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/ChatImageSizeTest.java",
+                    "src/__tests__/chatComposerAttach.test.ts",
+                    "src/__tests__/formatBytes.test.ts",
+                ],
+            },
+            {
+                id: "chat.attachment-view",
+                label: { en: "Attachments in the thread", fr: "Pièces jointes dans la conversation" },
+                description: {
+                    en: "A message's images as a grid with a full-screen viewer, voice messages and audio in a player, other files opened with another app, with transfer progress, cancel and « download anyway ».",
+                    fr: "Les images d'un message en grille avec une visionneuse plein écran, les messages vocaux et l'audio dans un lecteur, les autres fichiers ouverts avec une autre application, avec la progression, l'annulation et « Télécharger quand même ».",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "The thread reads the files of the shown messages in one query and keeps them in "
+                        + "ThreadAttachments; each file's state (sending, waiting for Wi-Fi, refused, "
+                        + "downloading, failed preview, on the phone, not yet) is computed from memory, and "
+                        + "the rows are rendered again only when that state, the progress or the local file "
+                        + "changes. Progress is polled every 250 ms while bytes flow, every second while a "
+                        + "file waits to start, never otherwise. Previews are asked only for rows on screen "
+                        + "(IntersectionObserver), the cache running two at a time; a failed one is a "
+                        + "tap-to-retry placeholder. A file still on its way shows its own copy. One image is "
+                        + "a 240 px box, several are 75 px tiles; a tap opens the viewer (the preview at "
+                        + "once, then the original). Voice and audio play in an <audio> once the original is "
+                        + "on the phone (its source set once, never by a render). Other files open through Android's « open with » chooser as a "
+                        + "FileProvider content: URI with a read grant. Originals follow « Wi-Fi only »; a "
+                        + "held file offers « download anyway » for itself alone. The list previews a message "
+                        + "with only files as 🎤, 🖼️ or 📎 with its name.",
+                    fr: "La conversation lit les fichiers des messages affichés en une requête et les garde "
+                        + "dans ThreadAttachments ; l'état de chaque fichier (envoi, attente du Wi-Fi, refus, "
+                        + "téléchargement, aperçu échoué, sur le téléphone, pas encore) se calcule en mémoire, "
+                        + "et les lignes ne sont rendues à nouveau que si cet état, la progression ou le "
+                        + "fichier local change. La progression est relue toutes les 250 ms pendant qu'un "
+                        + "transfert avance, chaque seconde pendant qu'un fichier attend de partir, jamais "
+                        + "sinon. Les aperçus ne sont demandés que pour les lignes à l'écran "
+                        + "(IntersectionObserver), le cache en charge deux à la fois ; un aperçu échoué se "
+                        + "réessaie d'un toucher. Un fichier encore en route montre sa propre copie. Une image "
+                        + "seule tient dans un carré de 240 px, plusieurs font des tuiles de 75 px ; un toucher ouvre la "
+                        + "visionneuse (l'aperçu tout de suite, puis l'original). Les messages vocaux et "
+                        + "l'audio jouent dans un <audio> une fois l'original sur le téléphone (sa source posée une "
+                        + "fois, jamais par un rendu). Les autres "
+                        + "fichiers s'ouvrent par le sélecteur « Ouvrir avec » d'Android, en URI content: du "
+                        + "FileProvider avec un droit de lecture. Les originaux suivent « Wi-Fi seulement » ; "
+                        + "un fichier retenu offre « Télécharger quand même » pour lui seul. La liste résume un "
+                        + "message fait seulement de fichiers par 🎤, 🖼️ ou 📎 et son nom.",
+                },
+                demo: { kind: "route", url: "/chat" },
+                files: [
+                    "src/components/chat/chat_attachments_component.ts",
+                    "src/components/chat/chat_attachments_component.scss",
+                    "src/components/chat/chat_image_viewer_component.ts",
+                    "src/components/chat/chat_image_viewer_component.scss",
+                    "src/components/chat/chat_thread_component.ts",
+                    "src/services/chat/chatBody.ts",
+                    "src/plugins/chatFilePlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/ChatFilePlugin.java",
+                    "android/app/src/main/res/xml/file_paths.xml",
+                ],
+                tests: [
+                    "src/__tests__/chatAttachmentsComponent.test.ts",
+                    "src/__tests__/chatThreadComponent.test.ts",
+                    "src/__tests__/chatListComponent.test.ts",
+                    "src/__tests__/chatBody.test.ts",
+                ],
+            },
+            {
+                id: "chat.attachment-cache",
+                label: { en: "Attachment cache", fr: "Cache des pièces jointes" },
+                description: {
+                    en: "Space used by the chat files, clearing, an optional purge with a limit in MB and a warning near it, and the question asked before compressing photos.",
+                    fr: "Espace pris par les fichiers du clavardage, vidage, purge facultative avec une limite en Mo et un avertissement à l'approche, et la question posée avant de compresser les photos.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "Options › Chat shows every chat byte of the phone (files waiting to be sent "
+                        + "included), « Clear all » removes the downloaded files of every conversation, and "
+                        + "the conversation's information screen does the same for one. Files not sent yet "
+                        + "are kept. The purge is off until the user turns it on; its limit is typed in MB "
+                        + "(2048 by default; 0, negative or not a number is refused). On, it runs when the "
+                        + "app comes to the foreground and at most once a day, removing the originals "
+                        + "opened least recently, then the previews, until the files are back under the "
+                        + "limit. At 80 % of the limit the options and the conversation list warn, the list "
+                        + "reading it once per rebuild, not per render. Deleting an application erases its "
+                        + "chat and the confirmation counts the messages and files not sent yet.",
+                    fr: "Options › Chat montre chaque octet du clavardage sur le téléphone (fichiers en "
+                        + "attente d'envoi compris), « Vider tout » retire les fichiers téléchargés de "
+                        + "toutes les conversations, et l'écran d'information d'une conversation fait de "
+                        + "même pour elle seule. Les fichiers pas encore envoyés sont gardés. La purge est "
+                        + "éteinte jusqu'à ce que l'utilisateur l'allume ; sa limite se tape en Mo (2048 "
+                        + "par défaut ; 0, négatif ou pas un nombre est refusé). Allumée, elle passe quand "
+                        + "l'application revient au premier plan et au plus une fois par jour, retirant les "
+                        + "originaux ouverts le moins récemment, puis les aperçus, jusqu'à repasser sous la "
+                        + "limite. À 80 % de la limite, les options et la liste des conversations avertissent, "
+                        + "la liste le lisant à chaque reconstruction, non à chaque rendu. Supprimer une "
+                        + "application efface son clavardage et la confirmation compte les messages et "
+                        + "fichiers pas encore envoyés.",
+                },
+                demo: { kind: "options", sectionId: "chat" },
+                files: [
+                    "src/components/options/chat/options_chat_component.ts",
+                    "src/components/options/chat/options_chat_component.scss",
+                    "src/components/chat/chat_info_component.ts",
+                    "src/components/chat/chat_list_component.ts",
+                    "src/components/chat/chat_list_component.scss",
+                    "src/components/applications/applications_component.ts",
+                    "src/services/chat/chatLifecycle.ts",
+                    "src/services/chat/chatAttachmentCache.ts",
+                    "src/services/chat/chatSettings.ts",
+                ],
+                tests: [
+                    "src/__tests__/optionsChatComponent.test.ts",
+                    "src/__tests__/chatInfoComponent.test.ts",
+                    "src/__tests__/chatListComponent.test.ts",
+                    "src/__tests__/chatLifecycle.test.ts",
+                    "src/__tests__/applicationsDelete.test.ts",
+                    "src/__tests__/chatAttachmentCache.test.ts",
                 ],
             },
             {
