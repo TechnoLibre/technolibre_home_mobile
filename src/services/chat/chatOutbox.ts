@@ -1,8 +1,8 @@
 import {
   messageKeyOf,
   sameTarget,
-  type ChannelType, type ChatAttachment, type ChatMessage, type ChatNotice, type ChatReaction, type MessageTarget,
-  type OutgoingFile,
+  type ChannelType, type ChatAttachment, type ChatMailboxItem, type ChatMessage, type ChatNotice, type ChatReaction, type MessageTarget,
+  type OutgoingFile, type RecordThread,
 } from "../../models/chat";
 import { attachmentSettings, deviceAttachmentIO } from "../attachmentService";
 import type { DatabaseService, OutboxOp } from "../databaseService";
@@ -35,7 +35,7 @@ import { bodyHasMarker, bodyText, chatMarker, isEmptyMessage, withEditedMark } f
 import { EMPTY_MENTIONS, composeBody, type Mentions } from "./chatCompose";
 import { emojiConversions } from "./chatEmoji";
 import { effectiveLevel, levelAtLeast } from "./chatModule";
-import type { ChatRepository } from "./chatRepository";
+import type { ChatRepository, DraftThread } from "./chatRepository";
 import { parseStore, type StoreDelta } from "./chatStore";
 import { v4 as uuidv4 } from "uuid";
 
@@ -54,20 +54,37 @@ export const CHAT_NOTE = "chat";
  */
 export const CHAT_POST = "chat.post";
 /**
- * params { channelId, localUuid, path, name, mimetype, size, voice,
- * useModule, uploadSentAt?, uploadEndedAt?, heldFor? }: one file of a post,
- * uploaded as a pending attachment just before it. The op's client uuid is
- * the client_uuid of the module route (useModule). uploadSentAt: the first
- * send that may have reached the server; uploadEndedAt: the end of the last
- * such send that failed.
+ * params { thread: RecordThread, parentId, text, mentions: Mentions, note,
+ * useModule, files?, drafts?, draftText?, createSentAt?, reuploaded? }: a
+ * reply in a record's chatter, from the inbox item of message parentId
+ * (sent as its parent_id), posted on the record by /mail/message/post as
+ * an internal note (note: mail.mt_note, no follower added) or a message
+ * to the followers (mail.mt_comment). One op per reply, never merged; a reply waits for the
+ * reply on the same record queued before it. Its files are uploaded on the
+ * record as a post's are (CHAT_UPLOAD ops before it, naming the record in
+ * place of a channel) and linked the same way (postFiles). useModule:
+ * module 1.4, whose upload route takes records and whose post dedups by
+ * the op's client uuid on any model. No chat_messages row stands for it:
+ * the replies waiting are read from the ops (pendingRecordReplies).
+ */
+export const CHAT_RECORD_POST = "chat.record_post";
+/**
+ * params { channelId | thread, localUuid, path, name, mimetype, size,
+ * voice, useModule, uploadSentAt?, uploadEndedAt?, heldFor? }: one file of
+ * a post, uploaded as a pending attachment just before it, on its channel
+ * (channelId) or on the record a reply goes to (thread, a RecordThread).
+ * The op's client uuid is the client_uuid of the module route (useModule).
+ * uploadSentAt: the first send that may have reached the server;
+ * uploadEndedAt: the end of the last such send that failed.
  */
 export const CHAT_UPLOAD = "chat.upload";
 /**
- * params { channelId, localUuid, name, reason, limit? }: a notice, never
- * sent. A file of a post was not sent ("too_big": over `limit`, the
+ * params { channelId, localUuid, name, reason, limit?, label? }: a notice,
+ * never sent. A file of a post was not sent ("too_big": over `limit`, the
  * session's size limit, or answered 413 without one; "missing": no longer
  * on the phone; "refused", "not_found": the server's answer); the post
- * went without it.
+ * went without it. label: the record's name for a file of a reply on a
+ * record (no channelId).
  */
 export const CHAT_FILE_REFUSED = "chat.file_refused";
 /** Uploads one account runs at a time, beside its other ops. */
@@ -162,11 +179,33 @@ export const MESSAGE_KINDS = [CHAT_REACTION, CHAT_EDIT, CHAT_DELETE, CHAT_PIN];
 export const CHAT_STAR = "chat.star";
 
 /**
+ * params { messageIds: number[], cleared: number[] }: inbox items the user
+ * marked read, sent with Odoo's set_message_done (idempotent; a no-op
+ * sends nothing on the bus). One op per account: a later tap adds its ids
+ * (the union). cleared: the ids whose mailbox row the phone moved from the
+ * inbox to the history, each counted one less in inboxCounter (see
+ * overlayInbox).
+ */
+export const CHAT_INBOX_DONE = "chat.inbox_done";
+
+/**
+ * params { maxId: number, cleared: number[] }: « Tout marquer comme lu »,
+ * sent as Odoo's mark_all_as_read over the needaction messages whose id is
+ * at most maxId, the newest the phone showed: a mention arriving after the
+ * tap stays unread. One op per account, the larger bound kept; cleared as
+ * for CHAT_INBOX_DONE.
+ */
+export const CHAT_INBOX_ALL = "chat.inbox_all";
+
+/** The two inbox actions, whose rows lower the inbox counter until sent. */
+const INBOX_KINDS = [CHAT_INBOX_DONE, CHAT_INBOX_ALL];
+
+/**
  * The actions of the account on a message that may have no chat_messages
  * row (a record's, cached in chat_mailbox only), handled by
  * runMailboxAction.
  */
-export const MAILBOX_KINDS = [CHAT_STAR];
+export const MAILBOX_KINDS = [CHAT_STAR, ...INBOX_KINDS];
 
 /** The guarded edit route of the server module (1.3): it writes only over the body whose fingerprint it is given. */
 export const MODULE_EDIT_ROUTE = "/erplibre_mobile_chat/message/update_content";
@@ -221,6 +260,17 @@ function baseBodyOf(message: ChatMessage, mine: OutboxOp[]): string | null {
  */
 const postBody = (op: OutboxOp, body: string): boolean => !op.params.clientUuid || bodyHasMarker(body, op.params.clientUuid);
 
+/**
+ * Whether the uploads of a post take the module route: a conversation's
+ * post says so in idempotentUpload (module 1.2), a reply on a record in
+ * useModule (module 1.4).
+ */
+const uploadsByModule = (post: OutboxOp): boolean =>
+  post.kind === CHAT_RECORD_POST ? !!post.params.useModule : !!post.params.idempotentUpload;
+
+/** The record of a reply's op, as its draft is keyed. */
+const draftThreadOf = (op: OutboxOp): DraftThread => ({ model: op.params.thread?.model, resId: op.params.thread?.resId });
+
 /** Whether a post may be on the server already: running, or sent once without the proof that nothing left (createSentAt). */
 const postStarted = (op: OutboxOp): boolean => op.status === "running" || !!op.params.createSentAt;
 
@@ -230,7 +280,7 @@ const ACTION_KINDS = [
 ];
 
 /** The kinds whose blocked rows are notices. */
-const NOTICE_KINDS = [...ACTION_KINDS, ...MESSAGE_KINDS, ...MAILBOX_KINDS, CHAT_DROPPED, CHAT_FILE_REFUSED];
+const NOTICE_KINDS = [...ACTION_KINDS, ...MESSAGE_KINDS, ...MAILBOX_KINDS, CHAT_DROPPED, CHAT_FILE_REFUSED, CHAT_RECORD_POST];
 
 /** The kinds drain leaves to the upload lane (pumpUploads). */
 const LANE_KINDS = new Set([CHAT_UPLOAD]);
@@ -278,8 +328,8 @@ interface QueueActionOpts {
   same?: (o: OutboxOp) => boolean;
   /** The params written into an op waiting, from its stored ones; the new params by default. */
   merge?: (stored: Record<string, any>) => Record<string, any>;
-  /** Shows the action on the phone, with the conversation's id as queued. */
-  local?: (channelId: number | null) => Promise<void>;
+  /** Shows the action on the phone, with the conversation's id as queued and the op that holds the value (null when none). */
+  local?: (channelId: number | null, op: OutboxOp | null) => Promise<void>;
   /** The op a new one waits for when no op of the key runs, before the conversation's create. */
   after?: string | null;
   /** Whether merged params leave the server as it stood: nothing is sent. */
@@ -454,6 +504,12 @@ export class ChatOutbox {
    * re-read before Odoo's toggle; ChatService points it at its features.
    */
   starIdempotent: (configId: string) => Promise<boolean> = async () => false;
+  /**
+   * Called once the server took an inbox op, to read its counters again
+   * (ChatService loads the account): a done of an item already read
+   * elsewhere changes nothing on the server and sends no bus event.
+   */
+  inboxSent: (configId: string) => Promise<void> = async () => {};
   /** The app's chat files: the outgoing ones this outbox owns. ChatService sets it with the transfer. */
   files: ChatFiles = deviceChatFiles;
   /** Uploads the files; ChatService sets it. Without one an upload fails and waits for its retry. */
@@ -490,6 +546,7 @@ export class ChatOutbox {
     private now: () => Date = () => new Date(),
   ) {
     outbox.registerHandler(CHAT_POST, (creds, op) => this.runPost(creds, op));
+    outbox.registerHandler(CHAT_RECORD_POST, (creds, op) => this.runRecordPost(creds, op));
     outbox.registerHandler(CHAT_READ, (creds, op) => this.runRead(creds, op));
     outbox.registerHandler(CHAT_CREATE, (creds, op) => this.runCreate(creds, op));
     outbox.registerHandler(CHAT_JOIN, (creds, op) => this.runJoin(creds, op));
@@ -502,10 +559,13 @@ export class ChatOutbox {
   /**
    * Runs `task` once the account's earlier exclusive() tasks settled: a
    * post being queued and a temporary id being swapped never interleave,
-   * so a post never lands under an id the swap already left. Short cache
-   * work only; never awaits serial().
+   * so a post never lands under an id the swap already left. An action
+   * is queued and shown in it (queueAction), so a writer of server values
+   * that lays the queued ops over its delta and writes it in one
+   * exclusive() task never writes over a change queued after its read of
+   * the ops. Short cache work only; never awaits serial().
    */
-  private exclusive<T>(configId: string, task: () => Promise<T>): Promise<T> {
+  exclusive<T>(configId: string, task: () => Promise<T>): Promise<T> {
     const run = (this.locks.get(configId) ?? Promise.resolve()).then(task);
     const tail = run.then(() => undefined, () => undefined);
     this.locks.set(configId, tail);
@@ -578,13 +638,14 @@ export class ChatOutbox {
       this.queuePostNow(configId, (await this.realIdOf(configId, channelId)) ?? channelId, text, useModule, opts));
   }
 
-  /** The rows of a post's files, in pick order. */
+  /** The rows of a post's files, in pick order; a reply on a record names it (`thread`, channelId 0). */
   private outgoingRows(
     configId: string,
     channelId: number,
     postClientUuid: string,
     files: OutgoingFile[],
     state: "queued" | "refused",
+    thread?: DraftThread,
   ): ChatAttachment[] {
     return files.map((f, seq) => ({
       configId,
@@ -607,13 +668,15 @@ export class ChatOutbox {
       error: state === "refused" ? "channel" : null,
       lastOpenedAt: null,
       createdAt: this.now().toISOString(),
+      threadModel: thread?.model ?? null,
+      threadId: thread?.resId ?? null,
     }));
   }
 
-  /** The params of the upload op of one file. */
-  private uploadParams(channelId: number, f: OutgoingFile, useModule: boolean): Record<string, any> {
+  /** The params of the upload op of one file: on its channel, or on the record (`thread`) a reply goes to. */
+  private uploadParams(channelId: number | undefined, f: OutgoingFile, useModule: boolean, thread?: RecordThread): Record<string, any> {
     return {
-      channelId,
+      ...(thread ? { thread } : { channelId }),
       localUuid: f.localUuid,
       path: f.path,
       name: f.name,
@@ -748,6 +811,140 @@ export class ChatOutbox {
     return message;
   }
 
+  /**
+   * Queues a reply in the chatter of the record an inbox item belongs to
+   * (CHAT_RECORD_POST): an internal note when `note`, else a message to the
+   * record's followers. Its files go first, one CHAT_UPLOAD each on the
+   * record in pick order, and the reply waits for the last of them, as
+   * queuePost chains a post (the reply queued before it on the same record
+   * holds the first). Their rows carry the record and channel_id 0; a file
+   * kept in the record's draft is given to the reply in place. The ops are
+   * stored "incomplete" until the rows are written (recoverIncomplete
+   * repairs a cut); a reply that cannot be stored deletes the other staged
+   * files, gives the draft files back and throws. idempotent: module 1.4
+   * (the module upload route on the record, the client uuid in the post).
+   * draftText is the composer's text as the record's draft holds it,
+   * removed from that draft once the reply is stored (best-effort, as for a
+   * post). Returns the reply's op. An item of a conversation (discuss.channel)
+   * is refused before anything is stored: a mention is answered in its
+   * conversation, by a post.
+   */
+  queueRecordPost(
+    configId: string,
+    item: ChatMailboxItem,
+    text: string,
+    mentions: Mentions,
+    files: OutgoingFile[],
+    note: boolean,
+    opts: { idempotent: boolean; draftText?: string },
+  ): Promise<OutboxOp> {
+    if (item.threadModel === "discuss.channel") {
+      return Promise.reject(new Error("A discuss.channel item is answered by a post in its conversation, not a record reply."));
+    }
+    return this.exclusive(configId, () => this.queueRecordPostNow(configId, item, text, mentions, files, note, opts));
+  }
+
+  private async queueRecordPostNow(
+    configId: string,
+    item: ChatMailboxItem,
+    text: string,
+    mentions: Mentions,
+    files: OutgoingFile[],
+    note: boolean,
+    opts: { idempotent: boolean; draftText?: string },
+  ): Promise<OutboxOp> {
+    const thread: RecordThread = { model: item.threadModel, resId: item.threadId, recordName: item.recordName };
+    const place: DraftThread = { model: thread.model, resId: thread.resId };
+    const drafts = new Set<string>();
+    for (const f of files) {
+      if ((await this.repo.outgoingFile(configId, f.localUuid))?.state === "draft") drafts.add(f.localUuid);
+    }
+    const fresh = files.filter((f) => !drafts.has(f.localUuid));
+    const all = await this.db.getOutboxOpsForConfig(configId);
+    const onRecord = (o: OutboxOp) => o.kind === CHAT_RECORD_POST && o.params.thread?.model === thread.model
+      && o.params.thread?.resId === thread.resId;
+    // The tail of the record's chain: its unfinished reply no other reply or upload waits for; a refused
+    // one (blocked, a notice) holds nothing back
+    const previous = all
+      .filter((c) => onRecord(c) && c.status !== "blocked")
+      .filter((c) => !all.some((o) => o.dependsOn === c.id && (o.kind === CHAT_RECORD_POST || o.kind === CHAT_UPLOAD)))
+      .at(-1);
+    const uploads: OutboxOp[] = [];
+    let tail = previous?.id ?? null;
+    const incomplete = files.length > 0;
+    let op: OutboxOp;
+    try {
+      for (const f of files) {
+        const up = await this.outbox.enqueue({
+          noteId: CHAT_NOTE,
+          configId,
+          kind: CHAT_UPLOAD,
+          params: this.uploadParams(undefined, f, opts.idempotent, thread),
+          dependsOn: tail,
+          status: "incomplete",
+        });
+        uploads.push(up);
+        tail = up.id;
+      }
+      op = await this.outbox.enqueue({
+        noteId: CHAT_NOTE,
+        configId,
+        kind: CHAT_RECORD_POST,
+        params: {
+          thread, parentId: item.messageId, text, mentions, note, useModule: opts.idempotent,
+          ...(incomplete
+            ? {
+              files: files.map((f) => f.localUuid),
+              ...(drafts.size > 0 ? { drafts: files.filter((f) => drafts.has(f.localUuid)).map((f) => f.localUuid) } : {}),
+            }
+            : {}),
+          ...(opts.draftText !== undefined ? { draftText: opts.draftText } : {}),
+        },
+        dependsOn: tail,
+        ...(incomplete ? { status: "incomplete" as const } : {}),
+      });
+    } catch (e: unknown) {
+      for (const up of uploads) await this.outbox.cancel(up.id);
+      await this.removeFiles(fresh.map((f) => f.path));
+      throw e;
+    }
+    if (incomplete) {
+      try {
+        await this.storeFiles(configId, 0, op.clientUuid, files, drafts, "queued", place);
+        // The reply last: no drain sends it before its uploads are queued
+        for (const up of uploads) await this.outbox.complete(up.id, {});
+        await this.outbox.complete(op.id, {});
+      } catch (e: unknown) {
+        for (const up of uploads) await this.outbox.cancel(up.id);
+        await this.outbox.cancel(op.id);
+        await this.repo.backToDraft(configId, [...drafts]);
+        await this.dropOutgoing(configId, fresh.map((f) => f.localUuid));
+        // A cut inside putOutgoing leaves files no row names
+        await this.removeFiles(fresh.map((f) => f.path));
+        throw e;
+      }
+      op = { ...op, status: "queued" };
+    }
+    await this.releaseDraftText(configId, place, opts.draftText);
+    return op;
+  }
+
+  /**
+   * The replies on records the account still has to send (CHAT_RECORD_POST
+   * ops not given up), by the inbox message they answer (parentId), oldest
+   * first: their text, whether each is a note, and how many files it holds.
+   */
+  async pendingRecordReplies(configId: string): Promise<Map<number, { text: string; note: boolean; files: number }[]>> {
+    const out = new Map<number, { text: string; note: boolean; files: number }[]>();
+    for (const o of await this.db.getOutboxOpsForConfig(configId)) {
+      if (o.kind !== CHAT_RECORD_POST || o.status === "blocked") continue;
+      const list = out.get(o.params.parentId) ?? [];
+      list.push({ text: o.params.text ?? "", note: o.params.note !== false, files: (o.params.files ?? []).length });
+      out.set(o.params.parentId, list);
+    }
+    return out;
+  }
+
   /** A reply target as the cache names its message (messageOf): its server id and client uuid; one not cached as given. */
   private async parentOf(configId: string, target: MessageTarget): Promise<MessageTarget> {
     const message = await this.repo.messageOf(configId, target);
@@ -773,7 +970,7 @@ export class ChatOutbox {
    */
   private async releaseDraftText(
     configId: string,
-    channelId: number,
+    channelId: number | DraftThread,
     text: unknown,
     notAfter?: string,
     parent?: MessageTarget | null,
@@ -788,7 +985,8 @@ export class ChatOutbox {
 
   /**
    * Stores the rows of a post's files, each at its position: a draft file's
-   * row is given to the post in place, any other is written new.
+   * row is given to the post in place, any other is written new. A reply
+   * on a record names it (`thread`, with channelId 0).
    */
   private async storeFiles(
     configId: string,
@@ -797,12 +995,13 @@ export class ChatOutbox {
     files: OutgoingFile[],
     drafts: Set<string>,
     state: "queued" | "refused",
+    thread?: DraftThread,
   ): Promise<void> {
-    const rows = this.outgoingRows(configId, channelId, postClientUuid, files, state);
+    const rows = this.outgoingRows(configId, channelId, postClientUuid, files, state, thread);
     const fresh = rows.filter((r) => !drafts.has(r.localUuid!));
     if (fresh.length > 0) await this.repo.putOutgoing(fresh);
     const given = files.map((file, seq) => ({ file, seq })).filter(({ file }) => drafts.has(file.localUuid));
-    if (given.length > 0) await this.repo.queueDrafts(configId, channelId, postClientUuid, given, state);
+    if (given.length > 0) await this.repo.queueDrafts(configId, channelId, postClientUuid, given, state, thread);
   }
 
   /** The paths given whose file is not a draft's: those a cleanup may delete. */
@@ -1062,7 +1261,7 @@ export class ChatOutbox {
           noteId: CHAT_NOTE, configId, kind, params: values, dependsOn: running?.id ?? opts.after ?? creating,
         });
       }
-      await opts.local?.(id);
+      await opts.local?.(id, op);
       return op;
     });
   }
@@ -1298,6 +1497,90 @@ export class ChatOutbox {
     if (shown === on) return;
     const { starredCounter } = await this.repo.sourceState(configId);
     await this.repo.setSourceState({ configId, starredCounter: Math.max(0, starredCounter + (on ? 1 : -1)) });
+  }
+
+  /**
+   * Queues inbox items marked read (CHAT_INBOX_DONE), the ids added to the
+   * op waiting (union). Shown at once (showDone): the rows still in the
+   * inbox move to the history, and the ids moved join the op's cleared.
+   * Resolves with the op as stored after that.
+   */
+  async queueInboxDone(configId: string, messageIds: number[]): Promise<OutboxOp> {
+    const ids = [...new Set(messageIds)].sort((a, b) => a - b);
+    const wanted = new Set(ids);
+    const op = await this.queueAction(configId, CHAT_INBOX_DONE, null, { messageIds: ids, cleared: [] }, {
+      merge: (stored) => ({ messageIds: [...new Set([...(stored.messageIds ?? []), ...ids])].sort((a, b) => a - b) }),
+      local: (_id, queued) => this.showDone(configId, queued, (item) => wanted.has(item.messageId)),
+    });
+    return (await this.db.getOutboxOp(op.id)) ?? op;
+  }
+
+  /**
+   * Queues « Tout marquer comme lu » up to `maxId` (CHAT_INBOX_ALL), the
+   * larger bound kept. Shown at once (showDone) for the rows in the inbox
+   * at or below the bound. Resolves with the op as stored after that.
+   */
+  async queueInboxAll(configId: string, maxId: number): Promise<OutboxOp> {
+    const op = await this.queueAction(configId, CHAT_INBOX_ALL, null, { maxId, cleared: [] }, {
+      merge: (stored) => ({ maxId: Math.max(stored.maxId ?? 0, maxId) }),
+      local: (_id, queued) => this.showDone(configId, queued, (item) => item.messageId <= maxId),
+    });
+    return (await this.db.getOutboxOp(op.id)) ?? op;
+  }
+
+  /**
+   * Moves the account's inbox rows that `match` takes to the history
+   * (needaction off, history on), inboxCounter one lower per row moved and
+   * a cached channel's needactionCounter one lower per mention of it moved;
+   * the ids moved join the cleared of `op`, which the overlay of a server
+   * count then takes off (overlayInbox). Runs in queueAction's exclusive().
+   */
+  private async showDone(configId: string, op: OutboxOp | null, match: (item: ChatMailboxItem) => boolean): Promise<void> {
+    const moved = (await this.repo.mailboxItems(configId, "inbox")).filter(match);
+    if (moved.length === 0) return;
+    const perChannel = new Map<number, number>();
+    for (const item of moved) {
+      await this.repo.patchMailbox(configId, item.messageId, { needaction: false, history: true });
+      if (item.threadModel === CHANNEL_MODEL) perChannel.set(item.threadId, (perChannel.get(item.threadId) ?? 0) + 1);
+    }
+    for (const [channelId, n] of perChannel) {
+      const channel = await this.repo.channel(configId, channelId);
+      if (channel) await this.repo.patchChannel(configId, channelId, { needactionCounter: Math.max(0, channel.needactionCounter - n) });
+    }
+    const { inboxCounter } = await this.repo.sourceState(configId);
+    await this.repo.setSourceState({ configId, inboxCounter: Math.max(0, inboxCounter - moved.length) });
+    if (op) {
+      const stored = (await this.db.getOutboxOp(op.id))?.params.cleared ?? [];
+      await this.outbox.setParams(op.id, { cleared: [...new Set([...stored, ...moved.map((i) => i.messageId)])].sort((a, b) => a - b) });
+    }
+  }
+
+  /**
+   * The inbox ops of the account not given up (CHAT_INBOX_DONE,
+   * CHAT_INBOX_ALL), the op `except` names left out, and whether one of
+   * them covers a message id: listed by a done, or at or below the bound
+   * of a mark all.
+   */
+  async inboxWaiting(configId: string, except?: string): Promise<{ ops: OutboxOp[]; covers: (messageId: number) => boolean }> {
+    const ops = (await this.db.getOutboxOpsForConfig(configId))
+      .filter((o) => INBOX_KINDS.includes(o.kind) && o.status !== "blocked" && o.id !== except);
+    const ids = new Set<number>(ops.filter((o) => o.kind === CHAT_INBOX_DONE).flatMap((o) => o.params.messageIds ?? []));
+    const maxId = Math.max(0, ...ops.filter((o) => o.kind === CHAT_INBOX_ALL).map((o) => o.params.maxId ?? 0));
+    return { ops, covers: (id) => ids.has(id) || id <= maxId };
+  }
+
+  /**
+   * Takes the ids `done` names out of the cleared of the waiting inbox
+   * ops: the server holds them read already (its bus said so, or a page
+   * proved it), so its count no longer holds them and the overlay must
+   * not take them off again.
+   */
+  async forgetCleared(configId: string, done: (messageId: number) => boolean): Promise<void> {
+    for (const op of (await this.inboxWaiting(configId)).ops) {
+      const cleared: number[] = op.params.cleared ?? [];
+      const kept = cleared.filter((id) => !done(id));
+      if (kept.length !== cleared.length) await this.outbox.setParams(op.id, { cleared: kept });
+    }
   }
 
   /**
@@ -1618,12 +1901,14 @@ export class ChatOutbox {
    * the message's others; one nobody is left in becomes a deletion. Only
    * the messages whose reactions the delta carries are touched. The
    * bodies first (overlayBodies; `except`: the op whose answer the delta
-   * is), then the pins (overlayPins) and the stars (overlayStars).
+   * is), then the pins (overlayPins), the stars (overlayStars) and the
+   * inbox (overlayInbox).
    */
   async overlayMessages(configId: string, delta: StoreDelta, except?: string): Promise<void> {
     await this.overlayBodies(configId, delta, except);
     await this.overlayPins(configId, delta);
     await this.overlayStars(configId, delta);
+    await this.overlayInbox(configId, delta);
     const carried = new Set([...(delta.reactions ?? []), ...(delta.reactionSets ?? []), ...(delta.deletedReactions ?? [])]
       .map((r) => r.messageId));
     if (carried.size === 0) return;
@@ -1755,6 +2040,36 @@ export class ChatOutbox {
   }
 
   /**
+   * Lays the inbox ops still queued (not given up) over a delta: a mailbox
+   * partial in the inbox that one of them covers (inboxWaiting) shows in
+   * the history, whatever the server says until it is sent. While an op
+   * was not sent (not running, no sentAt), the server still counts the ids
+   * it cleared: the delta's inboxCounter loses one per id, and a channel
+   * whose needactionCounter it carries one per mention of it (its mailbox
+   * row's thread). An op that may have reached the server leaves the
+   * counts as the server gives them.
+   */
+  private async overlayInbox(configId: string, delta: StoreDelta): Promise<void> {
+    const { ops, covers } = await this.inboxWaiting(configId);
+    if (ops.length === 0) return;
+    for (const m of delta.mailbox ?? []) {
+      if (m.needaction && covers(m.messageId)) Object.assign(m, { needaction: false, history: true });
+    }
+    const cleared = [...new Set(ops.filter((o) => o.status !== "running" && !o.params.sentAt)
+      .flatMap((o): number[] => o.params.cleared ?? []))];
+    if (cleared.length === 0) return;
+    if (delta.inboxCounter !== null) delta.inboxCounter = Math.max(0, delta.inboxCounter - cleared.length);
+    const counted = delta.channels.filter((c) => c.needactionCounter !== undefined);
+    if (counted.length === 0) return;
+    const perChannel = new Map<number, number>();
+    for (const id of cleared) {
+      const item = await this.repo.mailboxItem(configId, id);
+      if (item?.threadModel === CHANNEL_MODEL) perChannel.set(item.threadId, (perChannel.get(item.threadId) ?? 0) + 1);
+    }
+    for (const c of counted) c.needactionCounter = Math.max(0, c.needactionCounter! - (perChannel.get(c.channelId) ?? 0));
+  }
+
+  /**
    * Lays the edits and deletes still queued (not given up) over the bodies
    * a delta carries, so the server's older body does not undo what the
    * phone shows until they are sent: per message a queued delete shows "",
@@ -1800,7 +2115,7 @@ export class ChatOutbox {
             reason: "refused",
             error: "",
             count: 1,
-            label: "",
+            label: o.params.label ?? "",
             file: { name: o.params.name ?? "", reason: o.params.reason, limit: o.params.limit ?? null },
           });
           continue;
@@ -1816,7 +2131,7 @@ export class ChatOutbox {
           error: reason === "refused" ? (o.lastError ?? "") : "",
           count: o.params.count ?? 1,
           label: o.params.label ?? "",
-          ...(MESSAGE_KINDS.includes(o.kind) || MAILBOX_KINDS.includes(o.kind)
+          ...(MESSAGE_KINDS.includes(o.kind) || o.kind === CHAT_STAR
             ? { message: targetOf(o) }
             : {}),
           ...(o.kind === CHAT_EDIT && reason === "changed"
@@ -1829,18 +2144,32 @@ export class ChatOutbox {
               },
             }
             : {}),
+          ...(o.kind === CHAT_RECORD_POST
+            ? { reply: { thread: o.params.thread, text: o.params.text ?? "", note: o.params.note !== false, files: o.params.files ?? [] } }
+            : {}),
         });
       }
     }
     return out;
   }
 
-  /** Dismisses a notice: its outbox row goes, and for a refused file its row and file. */
+  /**
+   * Dismisses a notice: its outbox row goes, and for a refused file its
+   * row and file; for a refused reply on a record, its files (rows, staged
+   * copies, any upload of them still queued).
+   */
   async dismissNotice(configId: string, id: string): Promise<void> {
     const op = await this.db.getOutboxOp(id);
     if (!op || op.configId !== configId || op.status !== "blocked" || !NOTICE_KINDS.includes(op.kind)) return;
     await this.outbox.cancel(id);
     if (op.kind === CHAT_FILE_REFUSED && op.params.localUuid) await this.dropOutgoing(configId, [op.params.localUuid]);
+    if (op.kind === CHAT_RECORD_POST && (op.params.files ?? []).length > 0) {
+      const files = new Set<string>(op.params.files);
+      const uploads = (await this.db.getOutboxOpsForConfig(configId)).filter((o) => o.kind === CHAT_UPLOAD && files.has(o.params.localUuid));
+      this.stopUploads(uploads);
+      for (const up of uploads) await this.outbox.cancel(up.id);
+      await this.dropOutgoing(configId, [...files]);
+    }
   }
 
   /**
@@ -1903,7 +2232,10 @@ export class ChatOutbox {
    * deleted. An incomplete upload no post waits for is removed. A post
    * that goes (its message stored, or queued as a text before it) has its
    * draftText removed from the draft (a kill between the two), unless the
-   * draft was stored after the post. Returns how many were queued.
+   * draft was stored after the post. A reply on a record cut the same way
+   * is queued when every one of its files has its row, else removed as
+   * such a post is, its draft files and text going back to the record's
+   * draft. Returns how many were queued.
    */
   async recoverIncomplete(): Promise<number> {
     let queued = 0;
@@ -1937,6 +2269,27 @@ export class ChatOutbox {
           await this.removeFiles(await this.notDrafts(configId, chain.map((up) => up.params)));
         }
       }
+      for (const reply of all.filter((o) => o.kind === CHAT_RECORD_POST && o.status === "incomplete")) {
+        const chain: OutboxOp[] = [];
+        for (let up = reply.dependsOn ? byId.get(reply.dependsOn) : undefined; up?.kind === CHAT_UPLOAD && up.status === "incomplete";
+          up = up.dependsOn ? byId.get(up.dependsOn) : undefined) chain.push(up);
+        chain.forEach((up) => kept.add(up.id));
+        const rows = (await this.repo.outgoingOf(configId, reply.clientUuid)).map((r) => r.localUuid!);
+        if (rows.length === (reply.params.files ?? []).length) {
+          for (const op of [...chain.reverse(), reply]) await this.outbox.complete(op.id, {});
+          queued++;
+          continue;
+        }
+        for (const op of [...chain, reply]) await this.outbox.cancel(op.id);
+        const drafted = new Set<string>(reply.params.drafts ?? []);
+        await this.repo.backToDraft(configId, rows.filter((u) => drafted.has(u)));
+        await this.dropOutgoing(configId, rows.filter((u) => !drafted.has(u)));
+        if (drafted.size > 0 && reply.params.text && typeof reply.params.draftText !== "string") {
+          const held = (await this.repo.draftOf(configId, draftThreadOf(reply))).text;
+          await this.repo.putDraftText(configId, draftThreadOf(reply), joinDraftText(reply.params.text, held));
+        }
+        await this.removeFiles(await this.notDrafts(configId, chain.map((up) => up.params)));
+      }
       for (const up of all.filter((o) => o.kind === CHAT_UPLOAD && o.status === "incomplete" && !kept.has(o.id))) {
         await this.outbox.cancel(up.id);
         await this.removeFiles(await this.notDrafts(configId, [up.params]));
@@ -1945,6 +2298,9 @@ export class ChatOutbox {
       // a draft stored after the post is the same text typed again
       const stored = await this.repo.queuedMessageUuids(configId);
       for (const op of await this.db.getOutboxOpsForConfig(configId)) {
+        if (op.kind === CHAT_RECORD_POST && op.status !== "incomplete") {
+          await this.releaseDraftText(configId, draftThreadOf(op), op.params.draftText, op.createdAt);
+        }
         if (op.kind !== CHAT_POST || (!stored.has(op.clientUuid) && op.status === "incomplete")) continue;
         await this.releaseDraftText(configId, op.params.channelId, op.params.draftText, op.createdAt, op.params.parent);
       }
@@ -2101,9 +2457,9 @@ export class ChatOutbox {
     });
   }
 
-  /** Posts of the account still in the outbox, failed and blocked ones included. */
+  /** Posts of the account still in the outbox, replies on records too, failed and blocked ones included. */
   async pendingPostCount(configId: string): Promise<number> {
-    return (await this.db.getOutboxOpsForConfig(configId)).filter((o) => o.kind === CHAT_POST).length;
+    return (await this.db.getOutboxOpsForConfig(configId)).filter((o) => o.kind === CHAT_POST || o.kind === CHAT_RECORD_POST).length;
   }
 
   /** Files of the account still to be uploaded (their ops, failed ones included). */
@@ -2244,10 +2600,9 @@ export class ChatOutbox {
 
   /**
    * Posts the text with the files its uploads left "uploaded", in pick
-   * order: post_data.attachment_ids and a top-level attachment_tokens of
-   * the same length (false each: an internal user's pending attachments
-   * carry no token). A file still queued holds the post (a plain error,
-   * retried); a refused one is left out. With no text and no file left the
+   * order (postFiles): post_data.attachment_ids and a top-level
+   * attachment_tokens of the same length (false each: an internal user's
+   * pending attachments carry no token). With no text and no file left the
    * message fails and the op ends. A refusal of a post with files, before
    * any re-upload, asks the server which ids it still holds
    * (reuploadVanished): the missing ones are uploaded again once, chained
@@ -2271,21 +2626,13 @@ export class ChatOutbox {
       return;
     }
     const useModule = !!op.params.useModule;
-    const withFiles = (op.params.files ?? []).length > 0;
-    const rows = withFiles ? await this.repo.outgoingOf(op.configId, op.clientUuid) : [];
-    if (rows.some((r) => r.state === "queued")) {
-      if (await this.requeueOrphans(op, rows)) {
-        throw new OutboxRetryLaterError(`Files of ${op.clientUuid} wait for their upload again.`, this.now().toISOString());
-      }
-      throw new Error("A file of the post is still to be uploaded.");
-    }
-    const ids = rows.filter((r) => r.state === "uploaded" && r.attachmentId !== null).map((r) => r.attachmentId!);
-    if (withFiles && ids.length === 0 && !String(text ?? "").trim()) {
-      // Every file refused and no text: nothing is left to post
+    const files = await this.postFiles(op);
+    if (files === "nothing") {
       await this.repo.failQueued(op.configId, op.clientUuid);
       this.changed(op.configId, channelId);
       return;
     }
+    const { ids, rows } = files;
     // Built before any stamp: a conversion chunk that fails to load is a plain retry, never a possible send
     const composed = composeBody(text, op.params.mentions ?? EMPTY_MENTIONS, await emojiConversions());
     const body = composed.body + chatMarker(op.clientUuid);
@@ -2296,7 +2643,7 @@ export class ChatOutbox {
     let result: any = null;
     try {
       if (!(await this.isOnline())) throw new RequestNotSentError("Offline: the post waits for the network.");
-      const found = op.attempts > 1 ? await this.findSent(creds, op) : null;
+      const found = op.attempts > 1 ? await this.findSent(creds, op, { model: CHANNEL_MODEL, resId: channelId }) : null;
       if (found) {
         messageId = found.id;
         // The body and parent the server holds, so the message settles on them and not on the pending ones
@@ -2358,6 +2705,30 @@ export class ChatOutbox {
   }
 
   /**
+   * The files a post (or a reply on a record) links, once its uploads ran:
+   * the server ids of its rows left "uploaded", in pick order, with the
+   * rows. A file still queued holds the post: a row no upload op names gets
+   * one (requeueOrphans) and the post retries at once
+   * (OutboxRetryLaterError), else a plain error retries it later. A
+   * refused file is left out. "nothing": the post had files, every one was
+   * refused and it has no text, so nothing is left to post.
+   */
+  private async postFiles(op: OutboxOp): Promise<{ ids: number[]; rows: ChatAttachment[] } | "nothing"> {
+    const withFiles = (op.params.files ?? []).length > 0;
+    const rows = withFiles ? await this.repo.outgoingOf(op.configId, op.clientUuid) : [];
+    if (rows.some((r) => r.state === "queued")) {
+      if (await this.requeueOrphans(op, rows)) {
+        throw new OutboxRetryLaterError(`Files of ${op.clientUuid} wait for their upload again.`, this.now().toISOString());
+      }
+      throw new Error("A file of the post is still to be uploaded.");
+    }
+    const ids = rows.filter((r) => r.state === "uploaded" && r.attachmentId !== null).map((r) => r.attachmentId!);
+    // Every file refused and no text: nothing is left to post
+    if (withFiles && ids.length === 0 && !String(op.params.text ?? "").trim()) return "nothing";
+    return { ids, rows };
+  }
+
+  /**
    * Queued rows of a post that no upload op names (a cut between a row put
    * back in the queue and its new op) get one, chained before the post
    * behind what it waited for. Returns whether any was made.
@@ -2382,7 +2753,7 @@ export class ChatOutbox {
       noteId: CHAT_NOTE,
       configId: op.configId,
       kind: CHAT_UPLOAD,
-      params: this.uploadParams(op.params.channelId, file, !!op.params.idempotentUpload),
+      params: this.uploadParams(op.params.channelId, file, uploadsByModule(op), op.params.thread),
       dependsOn,
     });
   }
@@ -2412,20 +2783,25 @@ export class ChatOutbox {
 
   /**
    * The id, body and parent (`parent_id`, null for none) of the user's own
-   * message in the channel that carries this op's marker comment exactly,
-   * or null. The search is by author and the hit is
-   * checked on the whole comment, so another member's message that quotes
-   * the uuid is never taken for the post. Two hits block the op.
+   * message on `thread` (a channel, or the record a reply goes to) that
+   * carries this op's marker comment exactly, or null. The search is by
+   * author and the hit is checked on the whole comment, so another
+   * member's message that quotes the uuid is never taken for the post. Two
+   * hits block the op.
    */
-  private async findSent(creds: SyncCredentials, op: OutboxOp): Promise<{ id: number; body: string; parentId: number | null } | null> {
+  private async findSent(
+    creds: SyncCredentials,
+    op: OutboxOp,
+    thread: { model: string; resId: number },
+  ): Promise<{ id: number; body: string; parentId: number | null } | null> {
     const partnerId = (await this.rpc.sessionInfo(creds)).partnerId;
     if (!partnerId) throw new Error("The author partner of the session is unknown.");
     const found = (await this.rpc.searchRead<{ id: number; body: string; parent_id: [number, string] | false }>(
       creds,
       "mail.message",
       [
-        ["model", "=", CHANNEL_MODEL],
-        ["res_id", "=", op.params.channelId],
+        ["model", "=", thread.model],
+        ["res_id", "=", thread.resId],
         ["author_id", "=", partnerId],
         ["body", "ilike", clientMarker(op.clientUuid)],
       ],
@@ -2525,14 +2901,105 @@ export class ChatOutbox {
     }
   }
 
+  private runRecordPost(creds: SyncCredentials, op: OutboxOp): Promise<void> {
+    return this.outbox.attempt(op.id, (running) => this.sendRecordPost(creds, running));
+  }
+
+  /**
+   * Posts a reply on its record (CHAT_RECORD_POST) with the files postFiles
+   * gives, as sendPost does for a channel: body of composeBody plus the
+   * op's marker, mail.mt_note for a note (mail_post_autofollow false: no
+   * follower added) or mail.mt_comment, email_add_signature as the
+   * browser's composer always sends it (the user's signature in the emails
+   * a message makes), partner_ids of the picks (no
+   * special mentions off a channel), parent_id the inbox item's message it
+   * answers (as the browser's reply from the inbox), the client uuid with
+   * the module. The
+   * send stamps createSentAt and a retry, past the quiet window, first
+   * looks for the reply by its marker on the record (findSent). A file the
+   * record refused (its upload answered "refused" or "not_found", rows
+   * written by refuseRecordFile) or a refused post (NotFound, AccessError:
+   * no right to post there, or the record gone) blocks the reply with
+   * reason "refused": its text and files stay on the phone, as a notice,
+   * until it is dismissed. Every file refused otherwise and no text: the op
+   * ends, nothing is posted. Once posted, its files leave the phone: no
+   * screen shows a record's chatter.
+   */
+  private async sendRecordPost(creds: SyncCredentials, op: OutboxOp): Promise<void> {
+    const thread: RecordThread = op.params.thread;
+    const note = op.params.note !== false;
+    if ((op.params.files ?? []).length > 0) {
+      const denied = (await this.repo.outgoingOf(op.configId, op.clientUuid))
+        .find((r) => r.state === "refused" && (r.error === "refused" || r.error === "not_found"));
+      if (denied) {
+        throw new OutboxBlockedError(`The record refused the file ${denied.name} (${denied.error}).`, "refused", [], op.kind, op.id);
+      }
+    }
+    const files = await this.postFiles(op);
+    if (files === "nothing") {
+      this.changed(op.configId, null);
+      return;
+    }
+    const { ids, rows } = files;
+    // Built before any stamp: a conversion chunk that fails to load is a plain retry, never a possible send
+    const composed = composeBody(op.params.text, op.params.mentions ?? EMPTY_MENTIONS, await emojiConversions());
+    const body = composed.body + chatMarker(op.clientUuid);
+    const sentAt = await this.quietStamp(creds, op);
+    try {
+      if (!(await this.isOnline())) throw new RequestNotSentError("Offline: the reply waits for the network.");
+      const found = op.attempts > 1 ? await this.findSent(creds, op, thread) : null;
+      if (!found) {
+        await this.outbox.setParams(op.id, { createSentAt: this.now().toISOString() });
+        const postData: Record<string, any> = {
+          body,
+          email_add_signature: true,
+          message_type: "comment",
+          subtype_xmlid: note ? "mail.mt_note" : "mail.mt_comment",
+        };
+        if (ids.length > 0) postData.attachment_ids = ids;
+        if (composed.partnerIds.length > 0) postData.partner_ids = composed.partnerIds;
+        if (op.params.useModule) postData.erplibre_client_uuid = op.clientUuid;
+        if (typeof op.params.parentId === "number") postData.parent_id = op.params.parentId;
+        const result = await this.rpc.callWithAuth(creds, (sessionId) =>
+          this.rpc.jsonRoute(creds.odooUrl, sessionId, "/mail/message/post", {
+            thread_model: thread.model,
+            thread_id: thread.resId,
+            post_data: postData,
+            ...(ids.length > 0 ? { attachment_tokens: ids.map(() => false) } : {}),
+            context: { temporary_id: op.clientUuid, mail_post_autofollow: !note },
+          }));
+        if (typeof result?.["mail.message"]?.[0]?.id !== "number") {
+          // The server may have posted: a retry finds the reply by its marker
+          throw new Error("The reply's answer holds no message id.");
+        }
+      }
+    } catch (e: unknown) {
+      if (e instanceof RequestNotSentError) {
+        // Nothing of this attempt reached the server: the stamp goes back to the earlier one, whose window is over
+        await this.outbox.setParams(op.id, { createSentAt: sentAt ?? null });
+        throw e;
+      }
+      if (!isRefused(e)) throw e;
+      if (ids.length > 0 && !op.params.reuploaded && (await this.reuploadVanished(creds, op, rows, ids))) {
+        throw new OutboxRetryLaterError(`Files of ${op.clientUuid} are uploaded again before the reply.`, this.now().toISOString());
+      }
+      // Refused for good: the quiet window must not hold a later manual retry
+      await this.outbox.setParams(op.id, { createSentAt: null });
+      throw new OutboxBlockedError((e as Error).message, "refused", [], op.kind, op.id);
+    }
+    await this.dropOutgoing(op.configId, op.params.files ?? []);
+    this.changed(op.configId, null);
+  }
+
   private runUpload(creds: SyncCredentials, op: OutboxOp): Promise<void> {
     return this.outbox.attempt(op.id, (running) => this.sendUpload(creds, running))
       .finally(() => this.stopped.delete(op.id));
   }
 
   /**
-   * Uploads one file of a post as a pending attachment of its channel, in
-   * this order: a conversation being left refuses the file ("left"); Wi-Fi
+   * Uploads one file of a post as a pending attachment of its channel, or
+   * of the record a reply goes to (params.thread), in this order: a
+   * conversation being left refuses the file ("left"; never a record's); Wi-Fi
    * only and off Wi-Fi holds the op (OutboxHeldError: no attempt, no
    * delay); offline waits for the network; a file no longer on the phone
    * ("missing") or over the session's limit with UPLOAD_SLACK_BYTES
@@ -2549,16 +3016,19 @@ export class ChatOutbox {
    * failure stamps uploadEndedAt. A 413 refuses the file ("too_big", no
    * limit known), a refusal of the route with its reason; a refused file
    * gets a CHAT_FILE_REFUSED notice and the op ends, so the post goes
-   * without it. Success records the server's attachment on the row
-   * (ChatRepository.setUploaded).
+   * without it; a record's file the route refuses is refuseRecordFile's,
+   * which blocks its reply instead. Success records the server's
+   * attachment on the row (ChatRepository.setUploaded).
    */
   private async sendUpload(creds: SyncCredentials, op: OutboxOp): Promise<void> {
     const { configId } = op;
     const { channelId, localUuid, path, name, mimetype, size } = op.params;
+    const thread: RecordThread | undefined = op.params.thread;
+    const left = async () => !thread && (await this.leaving(configId, channelId));
     // Run again after its outcome was written (a kill before the op went): nothing is left to do
     const row = await this.repo.outgoingFile(configId, localUuid);
     if (!row || row.state === "refused" || (row.state === "uploaded" && row.attachmentId !== null)) return;
-    if (await this.leaving(configId, channelId)) return this.refuseLeft(op);
+    if (await left()) return this.refuseLeft(op);
     if (attachmentSettings().wifiOnly && !(await this.onWifi())) {
       await this.outbox.setParams(op.id, { heldFor: "wifi" });
       throw new OutboxHeldError("Wi-Fi only: the file waits for Wi-Fi.", "wifi");
@@ -2593,7 +3063,8 @@ export class ChatOutbox {
           const a = await transfer.upload(creds, {
             id: transferId,
             route: useModule ? MODULE_UPLOAD_ROUTE : ODOO_UPLOAD_ROUTE,
-            channelId,
+            channelId: thread ? thread.resId : channelId,
+            ...(thread ? { threadModel: thread.model } : {}),
             clientUuid: useModule ? op.clientUuid : null,
             voice: !!op.params.voice,
             path,
@@ -2614,7 +3085,7 @@ export class ChatOutbox {
       }
     } catch (e: unknown) {
       // A leave reached the server meanwhile (a 404, a cancel): the file goes with the conversation, no notice
-      if (await this.leaving(configId, channelId)) return this.refuseLeft(op);
+      if (await left()) return this.refuseLeft(op);
       if (e instanceof RequestNotSentError) {
         // Nothing of this send reached the server: a retry has nothing to look for
         if (firstSend) await this.outbox.setParams(op.id, { uploadSentAt: null });
@@ -2622,14 +3093,14 @@ export class ChatOutbox {
       }
       if (e instanceof ChatFileTooBigError) return this.refuseFile(op, "too_big");
       if (e instanceof ChatTransferRefusedError && e.reason === "not_found" && useModule) await this.moduleRouteGone(op);
-      if (e instanceof ChatTransferRefusedError) return this.refuseFile(op, e.reason);
+      if (e instanceof ChatTransferRefusedError) return thread ? this.refuseRecordFile(op, e.reason) : this.refuseFile(op, e.reason);
       // Cancelled by a drop: the op is gone
       if (e instanceof ChatTransferCancelledError && !(await this.db.getOutboxOp(op.id))) return;
       if (sending) await this.outbox.setParams(op.id, { uploadEndedAt: this.now().toISOString() });
       throw e;
     }
     // Left while the file was on the wire: the post is gone, the file is not its
-    if (await this.leaving(configId, channelId)) return this.refuseLeft(op);
+    if (await left()) return this.refuseLeft(op);
     await this.repo.setUploaded(configId, localUuid, {
       attachmentId: record.id, checksum: record.checksum, size: record.size, mimetype: record.mimetype, name: record.name,
     });
@@ -2637,12 +3108,14 @@ export class ChatOutbox {
 
   /**
    * The module route answered 404 twice: the module may be gone or older.
-   * The module state is probed again (moduleRefused); below 1.2 the file
-   * and the other files of its post take Odoo's route from now on, as a
-   * first send (the module route made nothing), and this throws
-   * OutboxRetryLaterError for a retry at once. Still 1.2, it returns: the
-   * channel itself is not found. A probe that fails throws a plain error:
-   * the retry meets the 404 and probes again, the file is not refused.
+   * The module state is probed again (moduleRefused); below the level its
+   * route needs (1.2 for a channel, 1.4 for a record) the file and the
+   * other files of its post take Odoo's route from now on, as a first send
+   * (the module route made nothing), and this throws OutboxRetryLaterError
+   * for a retry at once. Still at that level, it returns: the channel or
+   * the record itself is not found. A probe that fails throws a plain
+   * error: the retry meets the 404 and probes again, the file is not
+   * refused.
    */
   private async moduleRouteGone(op: OutboxOp): Promise<void> {
     try {
@@ -2650,16 +3123,17 @@ export class ChatOutbox {
     } catch (probe) {
       throw new Error(`The module route answered 404 and the module probe failed: ${(probe as Error)?.message ?? probe}`);
     }
-    if (levelAtLeast(effectiveLevel(await this.repo.sourceState(op.configId)), "1.2")) return;
+    if (levelAtLeast(effectiveLevel(await this.repo.sourceState(op.configId)), op.params.thread ? "1.4" : "1.2")) return;
     const all = await this.db.getOutboxOpsForConfig(op.configId);
-    const post = all.find((o) => o.kind === CHAT_POST && (o.params.files ?? []).includes(op.params.localUuid));
+    const post = all.find((o) => (o.kind === CHAT_POST || o.kind === CHAT_RECORD_POST)
+      && (o.params.files ?? []).includes(op.params.localUuid));
     const siblings = new Set<string>(post?.params.files ?? [op.params.localUuid]);
     for (const o of all) {
       if (o.kind === CHAT_UPLOAD && siblings.has(o.params.localUuid)) {
         await this.outbox.setParams(o.id, { useModule: false, uploadSentAt: null, uploadEndedAt: null });
       }
     }
-    if (post) await this.outbox.setParams(post.id, { idempotentUpload: false });
+    if (post) await this.outbox.setParams(post.id, post.kind === CHAT_RECORD_POST ? { useModule: false } : { idempotentUpload: false });
     throw new OutboxRetryLaterError("The module route is gone: the file goes through Odoo's route.", this.now().toISOString());
   }
 
@@ -2730,6 +3204,16 @@ export class ChatOutbox {
     };
   }
 
+  /**
+   * A file of a reply the record refused (the upload route's `reason`):
+   * its row turns "refused" with it and the op ends, with no file notice:
+   * the reply blocks on it (sendRecordPost) and its notice keeps the file.
+   */
+  private async refuseRecordFile(op: OutboxOp, reason: "refused" | "not_found"): Promise<void> {
+    await this.repo.setRefused(op.configId, op.params.localUuid, reason);
+    this.changed(op.configId, null);
+  }
+
   /** The file of a conversation being left: refused "left", no notice; the op ends. */
   private async refuseLeft(op: OutboxOp): Promise<void> {
     await this.repo.setRefused(op.configId, op.params.localUuid, "left");
@@ -2739,18 +3223,23 @@ export class ChatOutbox {
   /**
    * Refuses a file for good: its row turns "refused" with the reason, a
    * CHAT_FILE_REFUSED notice (blocked, until dismissed) names it, and the
-   * op ends, so its post goes without it.
+   * op ends, so its post goes without it. A file of a reply on a record
+   * names the record in its notice (label), no conversation standing for it.
    */
   private async refuseFile(op: OutboxOp, reason: FileRefusal, limit?: number): Promise<void> {
     const { configId } = op;
     const { channelId, localUuid, name } = op.params;
+    const thread: RecordThread | undefined = op.params.thread;
     await this.repo.setRefused(configId, localUuid, reason);
     // Written blocked in one statement: no drain ever sees it queued
     await this.outbox.enqueue({
       noteId: CHAT_NOTE,
       configId,
       kind: CHAT_FILE_REFUSED,
-      params: { channelId, localUuid, name, reason, ...(limit ? { limit } : {}), blockedReason: "refused", candidates: [] },
+      params: {
+        channelId, localUuid, name, reason, ...(limit ? { limit } : {}), ...(thread ? { label: thread.recordName } : {}),
+        blockedReason: "refused", candidates: [],
+      },
       status: "blocked",
       lastError: `File ${name} not sent: ${reason}.`,
     });
@@ -3269,7 +3758,9 @@ export class ChatOutbox {
    * flag differs from the target. NotFound or MissingError gives the op up
    * as "vanished", another refusal (AccessError) as "refused" (giveUpStar).
    * The answer's Store is applied with the stars still queued laid over it
-   * (overlayMessages), in the account's queue of server writers (serial).
+   * (overlayMessages), in the account's queue of server writers (serial)
+   * and in one exclusive() task with that overlay. An inbox op goes
+   * through runInbox.
    */
   private runMailboxAction(creds: SyncCredentials, op: OutboxOp): Promise<void> {
     return this.outbox.attempt(op.id, async (running) => {
@@ -3277,6 +3768,7 @@ export class ChatOutbox {
       if (!stored) return;
       const act: OutboxOp = { ...running, params: stored.params };
       if (!(await this.isOnline())) throw new RequestNotSentError(`Offline: ${act.kind} waits for the network.`);
+      if (INBOX_KINDS.includes(act.kind)) return this.runInbox(creds, act);
       const { configId } = act;
       const messageId: number = act.params.messageId;
       const message = await this.repo.message(configId, messageId);
@@ -3310,10 +3802,93 @@ export class ChatOutbox {
         // Its account erased while the request was on the wire: nothing is written
         if (!(await this.db.getOutboxOp(act.id)) || result == null) return;
         const delta = parseStore(result, configId, (await this.repo.sourceState(configId)).selfPartnerId);
-        await this.overlayMessages(configId, delta, act.id);
-        await this.repo.applyDelta(configId, delta);
+        await this.exclusive(configId, async () => {
+          await this.overlayMessages(configId, delta, act.id);
+          await this.repo.applyDelta(configId, delta);
+        });
       });
       this.changed(configId, act.params.channelId ?? null);
+    });
+  }
+
+  /**
+   * Sends an inbox op as stored: set_message_done of its ids, or
+   * mark_all_as_read of the needaction messages at or below its bound.
+   * Both are idempotent and answer no Store. The send stamps sentAt first,
+   * given back when the request provably never left; from then the
+   * overlay of a server count no longer takes its cleared ids off. Once
+   * the server took it, the ids it covers leave the cleared of every
+   * waiting inbox op, its own included (forgetCleared), and the counters
+   * are read again (inboxSent): the bus (mail.message/mark_as_read) speaks
+   * only for the items the call changed, so an item read elsewhere
+   * meanwhile, taken off a server count that no longer held it, would
+   * leave the count one low. A failure of that read leaves the counts to
+   * the next load or bus event. A refusal gives the op up as "refused", a
+   * message gone (MissingError) as "vanished" (giveUpInbox).
+   */
+  private async runInbox(creds: SyncCredentials, act: OutboxOp): Promise<void> {
+    const sentAt: string | null = act.params.sentAt ?? null;
+    await this.outbox.setParams(act.id, { sentAt: this.now().toISOString() });
+    try {
+      if (act.kind === CHAT_INBOX_DONE) {
+        await this.rpc.callKw(creds, "mail.message", "set_message_done", [act.params.messageIds ?? []]);
+      } else {
+        await this.rpc.callKw(creds, "mail.message", "mark_all_as_read", [[["needaction", "=", true], ["id", "<=", act.params.maxId]]]);
+      }
+    } catch (e: unknown) {
+      if (e instanceof RequestNotSentError) {
+        await this.outbox.setParams(act.id, { sentAt });
+        throw e;
+      }
+      if (isVanished(e)) return this.giveUpInbox(act, "vanished", (e as Error).message);
+      if (!isRefused(e)) throw e;
+      return this.giveUpInbox(act, "refused", (e as Error).message);
+    }
+    // The server holds what the op covers read: no waiting op's cleared counts it any more, this one's included
+    const ids = new Set<number>(act.params.messageIds ?? []);
+    const maxId: number = act.kind === CHAT_INBOX_ALL ? act.params.maxId ?? 0 : 0;
+    await this.exclusive(act.configId, () => this.forgetCleared(act.configId, (id) => ids.has(id) || id <= maxId));
+    try {
+      await this.inboxSent(act.configId);
+    } catch (e: unknown) {
+      console.warn("chat: counters not read again after an inbox op", e);
+    }
+    this.changed(act.configId, null);
+  }
+
+  /**
+   * Gives an inbox op up (giveUp), its cleared rows put back as the server
+   * still holds them: in the inbox again (needaction on, history off),
+   * inboxCounter one higher per row and a cached channel's
+   * needactionCounter one higher per mention of it, as showDone lowered
+   * them. A row another waiting inbox op covers stays where it is, that op
+   * counting it. The restore and the blocked mark in one exclusive() task
+   * (giveUpRestoring), as the other counter writers.
+   */
+  private async giveUpInbox(op: OutboxOp, reason: ChatNotice["reason"], message: string): Promise<void> {
+    const { configId } = op;
+    return this.giveUpRestoring(op, reason, message, async () => {
+      const cleared: number[] = (await this.db.getOutboxOp(op.id))?.params.cleared ?? [];
+      const { covers } = await this.inboxWaiting(configId, op.id);
+      const back: ChatMailboxItem[] = [];
+      for (const id of cleared) {
+        if (covers(id)) continue;
+        const item = await this.repo.mailboxItem(configId, id);
+        if (item) back.push(item);
+      }
+      if (back.length === 0) return;
+      const perChannel = new Map<number, number>();
+      for (const item of back) {
+        await this.repo.patchMailbox(configId, item.messageId, { needaction: true, history: false });
+        if (item.threadModel === CHANNEL_MODEL) perChannel.set(item.threadId, (perChannel.get(item.threadId) ?? 0) + 1);
+      }
+      for (const [channelId, n] of perChannel) {
+        const channel = await this.repo.channel(configId, channelId);
+        if (channel) await this.repo.patchChannel(configId, channelId, { needactionCounter: channel.needactionCounter + n });
+      }
+      const { inboxCounter } = await this.repo.sourceState(configId);
+      await this.repo.setSourceState({ configId, inboxCounter: inboxCounter + back.length });
+      await this.outbox.setParams(op.id, { cleared: [] });
     });
   }
 
@@ -3337,45 +3912,77 @@ export class ChatOutbox {
   }
 
   /**
-   * Gives a star up (giveUp): with no later op of its message queued, the
-   * message shows again as the server held it (base), the counter
-   * following (showStar).
+   * Gives a star up (giveUpRestoring): with no later op of its message
+   * queued, the message shows again as the server held it (base), the
+   * counter following (showStar).
    */
   private async giveUpStar(op: OutboxOp, reason: ChatNotice["reason"], message: string): Promise<void> {
-    const key = targetKey(op);
-    const later = (await this.db.getOutboxOpsForConfig(op.configId))
-      .some((o) => o.id !== op.id && o.status !== "blocked" && targetKey(o) === key);
-    if (!later) await this.showStar(op.configId, op.params.messageId, !!op.params.base);
-    return this.giveUp(op, reason, message);
+    return this.giveUpRestoring(op, reason, message, async () => {
+      if (!(await this.laterOfKey(op))) await this.showStar(op.configId, op.params.messageId, !!op.params.base);
+    });
   }
 
   /**
    * Gives an action on a message up (giveUp). A reaction or a pin no later
    * op of its key follows is shown again as the server held it (base, a
-   * pin at baseAt). An edit
-   * or a delete with no other edit or delete of the message queued shows
-   * the message as the server has it: hidden ("") when it vanished, as a
-   * re-read that finds no message leaves it; the body it was made against
-   * (baseBody) when refused; a conflict wrote the server's body already.
+   * pin at baseAt), through giveUpRestoring: the loads lay the queued
+   * reactions and pins over what they write. An edit or a delete with no
+   * other edit or delete of the message queued shows the message as the
+   * server has it, through giveUpRestoring too (the loads lay the queued
+   * edits and deletes over the bodies they write): hidden ("") when it
+   * vanished, as a re-read that finds no message leaves it; the body it
+   * was made against (baseBody) when refused. A conflict wrote the
+   * server's body already: a plain giveUp.
    */
   private async giveUpMessage(op: OutboxOp, reason: ChatNotice["reason"], message: string): Promise<void> {
     const target = targetOf(op);
     const shown = reason === "vanished" ? "" : reason === "refused" ? op.params.baseBody : undefined;
     if ((op.kind === CHAT_EDIT || op.kind === CHAT_DELETE) && typeof shown === "string") {
-      const later = (await this.db.getOutboxOpsForConfig(op.configId)).some((o) => o.id !== op.id
-        && (o.kind === CHAT_EDIT || o.kind === CHAT_DELETE) && o.status !== "blocked" && sameTarget(targetOf(o), target));
-      if (!later) await this.showBody(op.configId, target, shown);
+      return this.giveUpRestoring(op, reason, message, async () => {
+        const later = (await this.db.getOutboxOpsForConfig(op.configId)).some((o) => o.id !== op.id
+          && (o.kind === CHAT_EDIT || o.kind === CHAT_DELETE) && o.status !== "blocked" && sameTarget(targetOf(o), target));
+        if (!later) await this.showBody(op.configId, target, shown);
+      });
     }
-    if (op.kind === CHAT_REACTION || op.kind === CHAT_PIN) {
-      const key = targetKey(op);
-      const later = (await this.db.getOutboxOpsForConfig(op.configId))
-        .some((o) => o.id !== op.id && o.status !== "blocked" && targetKey(o) === key);
-      if (!later && op.kind === CHAT_REACTION) await this.showReaction(op.configId, target, op.params.content, !!op.params.base);
-      if (!later && op.kind === CHAT_PIN && target.messageId !== null) {
-        await this.showPin(op.configId, target.messageId, op.params.base ? op.params.baseAt ?? odooDate(this.now()) : null);
-      }
+    if (op.kind === CHAT_REACTION) {
+      return this.giveUpRestoring(op, reason, message, async () => {
+        if (!(await this.laterOfKey(op))) await this.showReaction(op.configId, target, op.params.content, !!op.params.base);
+      });
+    }
+    if (op.kind === CHAT_PIN && target.messageId !== null) {
+      const messageId = target.messageId;
+      return this.giveUpRestoring(op, reason, message, async () => {
+        if (!(await this.laterOfKey(op))) {
+          await this.showPin(op.configId, messageId, op.params.base ? op.params.baseAt ?? odooDate(this.now()) : null);
+        }
+      });
     }
     return this.giveUp(op, reason, message);
+  }
+
+  /** Whether an op of the same key (targetKey) other than `op`, not given up, is queued. */
+  private async laterOfKey(op: OutboxOp): Promise<boolean> {
+    const key = targetKey(op);
+    return (await this.db.getOutboxOpsForConfig(op.configId))
+      .some((o) => o.id !== op.id && o.status !== "blocked" && targetKey(o) === key);
+  }
+
+  /**
+   * giveUp with `restore` (the shown state put back as the server holds
+   * it) and the blocked mark written in one exclusive() task: a writer
+   * that lays the queued ops over its delta in its own exclusive() task
+   * finds the op waiting before the restore or blocked after it, never in
+   * between, so it never lays the op's target back over the restored state.
+   */
+  private async giveUpRestoring(op: OutboxOp, reason: ChatNotice["reason"], message: string, restore: () => Promise<void>): Promise<void> {
+    const blocked = await this.exclusive(op.configId, async () => {
+      await restore();
+      const e = await this.blockedOf(op, reason, message);
+      if (e) await this.outbox.markBlocked(op.id, e);
+      return e;
+    });
+    this.changed(op.configId, op.params.channelId ?? null);
+    if (blocked) throw blocked;
   }
 
   /**
@@ -3387,14 +3994,17 @@ export class ChatOutbox {
    * supersedes nothing: this op becomes a notice of its own.
    */
   private async giveUp(op: OutboxOp, reason: ChatNotice["reason"], message: string): Promise<void> {
-    const key = targetKey(op);
-    const later = (await this.db.getOutboxOpsForConfig(op.configId))
-      .some((o) => o.id !== op.id && o.status !== "blocked" && targetKey(o) === key);
+    const blocked = await this.blockedOf(op, reason, message);
     this.changed(op.configId, op.params.channelId ?? null);
-    if (later) return;
+    if (blocked) throw blocked;
+  }
+
+  /** The error giveUp throws for `op`; null when a later op of its key supersedes it or its conversation is being left. */
+  private async blockedOf(op: OutboxOp, reason: ChatNotice["reason"], message: string): Promise<OutboxBlockedError | null> {
+    if (await this.laterOfKey(op)) return null;
     // An action of a conversation being left goes with it: a blocked one would hold the leave back
-    if (op.kind !== CHAT_LEAVE && op.params.channelId != null && (await this.leaving(op.configId, op.params.channelId))) return;
-    throw new OutboxBlockedError(message, reason, [], op.kind, op.id);
+    if (op.kind !== CHAT_LEAVE && op.params.channelId != null && (await this.leaving(op.configId, op.params.channelId))) return null;
+    return new OutboxBlockedError(message, reason, [], op.kind, op.id);
   }
 
   private runRead(creds: SyncCredentials, op: OutboxOp): Promise<void> {

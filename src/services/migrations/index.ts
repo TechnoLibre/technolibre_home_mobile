@@ -36,6 +36,8 @@ import { addChatDraftModes } from "./addChatDraftModes";
 import { addChatMessageSearch } from "./addChatMessageSearch";
 import { addChatMailbox } from "./addChatMailbox";
 import { addChatOnTop } from "./addChatOnTop";
+import { addChatRecordThreads } from "./addChatRecordThreads";
+import { addChatAvatars } from "./addChatAvatars";
 
 /**
  * The app's database migrations, in version order: runMigrations runs at
@@ -126,6 +128,8 @@ export const APP_MIGRATIONS: Migration[] = [
 	{
 		version: 2026041201,
 		description: "Création de la table des tags et migration des tags existants",
+		// A second run after a stop between the tag rows and the notes' rewrite would make each tag twice
+		versionFirst: true,
 		run: addTagsTable,
 	},
 	{
@@ -146,6 +150,8 @@ export const APP_MIGRATIONS: Migration[] = [
 	{
 		version: 2026102201,
 		description: "Table note_links : un record distant par note et par serveur",
+		// A second run after a stop past the backfill would no longer see the global « pending » to convert
+		versionFirst: true,
 		run: addNoteLinksTable,
 	},
 	{
@@ -227,5 +233,15 @@ export const APP_MIGRATIONS: Migration[] = [
 		version: 2026102703,
 		description: "Clavardage : conversations épinglées en haut de la liste",
 		run: addChatOnTop,
+	},
+	{
+		version: 2026102704,
+		description: "Clavardage : fichiers et brouillons des réponses aux enregistrements",
+		run: addChatRecordThreads,
+	},
+	{
+		version: 2026102705,
+		description: "Clavardage : nom et avatar des auteurs",
+		run: addChatAvatars,
 	},
 ];

@@ -108,6 +108,37 @@ describe("ChatListComponent", () => {
         ]);
     });
 
+    it("a reply a record refused names the record and its text, or its files without text", async () => {
+        const chat: any = fakeChat(["a"], [chan("a", 5, { name: "Team" })]);
+        const reply = (id: string, text: string, files: string[]) => ({
+            id, configId: "a", kind: "chat.record_post", channelId: null, reason: "refused", error: "AccessError", count: 1, label: "",
+            reply: { thread: { model: "project.task", resId: 5, recordName: "Tâche démo" }, text, note: true, files },
+        });
+        chat.notices = vi.fn().mockResolvedValue([
+            reply("r1", "Bonjour", []), reply("r2", "", ["u1", "u2"]), reply("r3", "", ["u1"]), reply("r4", "  ", []),
+        ]);
+        const c = make(chat);
+        await c.loadCache();
+        expect(c.state.notices.map((n: any) => n.text)).toEqual([
+            "Reply not sent to Tâche démo: Bonjour",
+            "Reply not sent to Tâche démo: 2 files",
+            "Reply not sent to Tâche démo: 1 file",
+            // Neither text nor files: no colon left hanging
+            "Reply not sent to Tâche démo",
+        ]);
+    });
+
+    it("a file a record refused names the record its reply goes to", async () => {
+        const chat: any = fakeChat(["a"], [chan("a", 5, { name: "Team" })]);
+        chat.notices = vi.fn().mockResolvedValue([{
+            id: "n", configId: "a", kind: "chat.file_refused", channelId: null, reason: "refused", error: "", count: 1, label: "Tâche démo",
+            file: { name: "plan.pdf", reason: "missing", limit: null },
+        }]);
+        const c = make(chat);
+        await c.loadCache();
+        expect(c.state.notices.map((n: any) => n.text)).toEqual(["Tâche démo — file “plan.pdf” not sent: it is no longer on the phone."]);
+    });
+
     it("a file's notice formats the limit as the composer does, in the user's language", async () => {
         const chat: any = fakeChat(["a"], [chan("a", 5, { name: "Team" })]);
         chat.notices = vi.fn().mockResolvedValue([{
@@ -451,11 +482,44 @@ describe("ChatListComponent", () => {
         expect(c.starredTotal()).toBe(5);
         const nav = vi.fn();
         c.navigate = nav;
+        // The box opens on the accounts the counter counts
         c.onStarred();
-        expect(nav).toHaveBeenCalledWith("/chat/starred");
+        expect(nav).toHaveBeenLastCalledWith("/chat/starred?s=b");
+        localStorage.setItem("app_lang", "fr");
+        expect(c.starredLabel()).toBe("Favoris, 5");
+        await c.onFilter(null);
+        c.onStarred();
+        expect(nav).toHaveBeenLastCalledWith("/chat/starred");
         const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "..", "components", "chat", "chat_list_component.ts"), "utf8");
         expect(source).toMatch(/class="chat-list__starred"/);
         expect(source).toMatch(/t-if="starredTotal\(\) > 0"/);
+    });
+
+    it("the inbox entry shows the counter", async () => {
+        const chat: any = fakeChat(["a", "b"], [chan("a", 5), chan("b", 6)]);
+        chat.repo.sourceState = vi.fn(async (id: string) => ({ selfPartnerId: 3, inboxCounter: id === "a" ? 3 : 4 }));
+        const c = make(chat);
+        await c.loadCache();
+        expect(c.inboxTotal()).toBe(7);
+        await c.onFilter("a");
+        expect(c.inboxTotal()).toBe(3);
+        const nav = vi.fn();
+        c.navigate = nav;
+        c.onInbox();
+        expect(nav).toHaveBeenLastCalledWith("/chat/inbox?s=a");
+        // The button says its count, the pill being hidden from the reader
+        localStorage.setItem("app_lang", "fr");
+        expect(c.inboxLabel()).toBe("Boîte de réception, 3");
+        await c.onFilter(null);
+        c.onInbox();
+        expect(nav).toHaveBeenLastCalledWith("/chat/inbox");
+        const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "..", "components", "chat", "chat_list_component.ts"), "utf8");
+        // Above « ★ Favoris »
+        expect(source.indexOf('class="chat-list__inbox"')).toBeGreaterThan(0);
+        expect(source.indexOf('class="chat-list__inbox"')).toBeLessThan(source.indexOf('class="chat-list__starred"'));
+        expect(source).toMatch(/t-if="inboxTotal\(\) > 0"/);
+        expect(source).toMatch(/class="chat-list__inbox" t-att-aria-label="inboxLabel\(\)"/);
+        expect(source).toMatch(/class="chat-list__starred" t-att-aria-label="starredLabel\(\)"/);
     });
 
     it("tapping a row navigates to the thread", async () => {
@@ -598,7 +662,7 @@ describe("ChatListComponent search", () => {
         expect(c.navigate.mock.calls).toEqual([["/chat/a/5?m=60"], ["/chat/a/5?u=u-1"]]);
     });
 
-    it("a person opens the direct conversation, a conversation its thread, a channel mention its message", async () => {
+    it("a person opens the direct conversation, a conversation its thread", async () => {
         const chat = searching();
         chat.startDirect = vi.fn().mockResolvedValue({ configId: "a", channelId: 12 });
         const c = make(chat);
@@ -607,10 +671,30 @@ describe("ChatListComponent search", () => {
         await c.onSearchPerson("a", 7);
         expect(chat.startDirect).toHaveBeenCalledWith(expect.objectContaining({ configId: "a" }), 7, { background: true });
         c.onSearchConversation("a", 5);
+        expect(c.navigate.mock.calls).toEqual([["/chat/a/12"], ["/chat/a/5"]]);
+    });
+
+    it("a mailbox search hit on a record opens like the inbox item", async () => {
+        const chat = searching();
+        // ChatInbox.openItem's rule: a mention at its message, a record's message its note
+        chat.inbox = {
+            openItem: vi.fn(async (_src: any, i: any, navigate: (url: string) => void) =>
+                navigate(i.threadModel === "discuss.channel" ? "/chat/a/5?m=" + i.messageId : "/note/n-task")),
+        };
+        const c = make(chat);
+        await c.loadCache();
+        c.navigate = vi.fn();
         const item = { configId: "a", messageId: 90, threadModel: "discuss.channel", threadId: 5 };
-        c.onSearchMailbox(item);
-        c.onSearchMailbox({ ...item, threadModel: "project.task" });
-        expect(c.navigate.mock.calls).toEqual([["/chat/a/12"], ["/chat/a/5"], ["/chat/a/5?m=90"]]);
+        await c.onSearchMailbox(item);
+        await c.onSearchMailbox({ ...item, messageId: 91, threadModel: "project.task" });
+        expect(chat.inbox.openItem.mock.calls.map((a: any[]) => [a[0].configId, a[1].messageId])).toEqual([["a", 90], ["a", 91]]);
+        expect(c.navigate.mock.calls).toEqual([["/chat/a/5?m=90"], ["/note/n-task"]]);
+        // An account the phone no longer has opens nothing; a failure shows the action error
+        await c.onSearchMailbox({ ...item, configId: "gone" });
+        expect(chat.inbox.openItem).toHaveBeenCalledTimes(2);
+        chat.inbox.openItem.mockRejectedValueOnce(new Error("no table"));
+        await c.onSearchMailbox(item);
+        expect(c.state.error).toBe("Could not do it. Try again.");
     });
 
     it("a filter change while the search runs drops the old filter's answer", async () => {
@@ -637,7 +721,10 @@ describe("ChatListComponent search", () => {
     it("server hits merge with the phone's, once each, and « More results » asks below the smallest server id", async () => {
         vi.useFakeTimers();
         const chat = searching(async () => ({ ...empty(), messages: [hit({ messageId: 60, date: "2026-10-26 10:00:00" })] }));
-        const page = (hits: any[], p: any = {}) => ({ hits, joinable: [], people: [], count: 5, more: true, offline: false, ...p });
+        const page = (hits: any[], p: any = {}) => ({
+            hits, joinable: [], people: [], count: 5, more: true, offline: false,
+            oldestId: hits.length ? Math.min(...hits.map((h) => h.messageId)) : null, scanned: hits.length, dropped: 0, ...p,
+        });
         chat.search.server = vi.fn()
             .mockResolvedValueOnce(page([
                 hit({ messageId: 62, date: "2026-10-26 11:00:00", origin: "server", snippet: "le café" }),
@@ -672,12 +759,33 @@ describe("ChatListComponent search", () => {
         expect([c.state.server, c.state.serverCount, c.state.serverMore]).toEqual(["done", 5, false]);
     });
 
+    it("a page whose messages ChatSearch left out pages on past them and hides the server's count", async () => {
+        vi.useFakeTimers();
+        const chat = searching(async () => empty());
+        const page = (hits: any[], p: any) => ({ hits, joinable: [], people: [], count: 40, more: true, offline: false, ...p });
+        chat.search.server = vi.fn()
+            .mockResolvedValueOnce(page([], { oldestId: 70, scanned: 30, dropped: 0 }))
+            .mockResolvedValueOnce(page([hit({ messageId: 45, origin: "server" })], { oldestId: 41, scanned: 10, dropped: 9 }));
+        const c = make(chat);
+        await c.loadCache();
+        typed(c, "ca");
+        await vi.advanceTimersByTimeAsync(200);
+        // Nothing left out yet: the count shows; a page of no shown hit still offers the next one
+        expect([c.state.server, c.state.serverCount, c.state.serverMore]).toEqual(["done", 40, true]);
+        await c.onSearchMore();
+        expect(chat.search.server).toHaveBeenLastCalledWith(expect.objectContaining({ configId: "a" }), "ca", 70);
+        // 40 of 40 held, nine left out: no next page, and no count the list would contradict
+        expect(c.state.results.messages.map((h: any) => h.messageId)).toEqual([45]);
+        expect([c.state.server, c.state.serverCount, c.state.serverMore]).toEqual(["done", null, false]);
+    });
+
     it("an account whose next page is refused shows the server error status", async () => {
         vi.useFakeTimers();
         const chat = searching();
         chat.sources = vi.fn().mockResolvedValue([src("a"), src("b")]);
         const page = (configId: string, messageId: number) => ({
             hits: [hit({ configId, messageId, origin: "server" })], joinable: [], people: [], count: 4, more: true, offline: false,
+            oldestId: messageId, scanned: 1, dropped: 0,
         });
         chat.search.server = vi.fn(async (s: any, _t: string, before?: number) => {
             if (before !== undefined && s.configId === "b") throw new Error("RPC (HTTP 500)");

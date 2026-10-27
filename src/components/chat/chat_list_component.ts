@@ -31,6 +31,8 @@ interface ListSource {
     unread: number;
     /** The account's starred messages (starredCounter). */
     starred: number;
+    /** The account's inbox items as Odoo counts them (inboxCounter, its mentions included). */
+    inbox: number;
 }
 
 export interface ChatRow {
@@ -65,11 +67,14 @@ interface NoticeRow {
 /** The server pages of one account for the current search: where the next one starts and whether there is one. */
 interface ServerPages {
     src: ChatSource;
-    /** Smallest server id shown, the `before` of the next page; null before any hit. */
+    /** Smallest server id the pages held (shown or left out), the `before` of the next page; null before any. */
     before: number | null;
+    /** The messages the pages held as the server answered them, the ones left out included. */
     shown: number;
     count: number | null;
     more: boolean;
+    /** Messages the pages held and left out (the term only in their markup): the server's count is then no longer shown. */
+    dropped: number;
 }
 
 interface ChatListState {
@@ -205,7 +210,11 @@ export class ChatListComponent extends EnhancedComponent {
                                     onHit.bind="onHit" onMailbox.bind="onSearchMailbox" onPerson.bind="onSearchPerson"
                                     onJoin.bind="onSearchJoin" onMore.bind="onSearchMore"/>
         <t t-else="">
-        <button type="button" class="chat-list__starred" t-on-click="onStarred">
+        <button type="button" class="chat-list__inbox" t-att-aria-label="inboxLabel()" t-on-click="onInbox">
+          <span class="chat-list__inbox-label" t-esc="'📥 ' + t('chat.inbox_list')"/>
+          <span t-if="inboxTotal() > 0" class="chat-list__pill chat-list__inbox-count" t-esc="inboxTotal()"/>
+        </button>
+        <button type="button" class="chat-list__starred" t-att-aria-label="starredLabel()" t-on-click="onStarred">
           <span class="chat-list__starred-label" t-esc="'★ ' + t('chat.starred_list')"/>
           <span t-if="starredTotal() > 0" class="chat-list__pill chat-list__starred-count" t-esc="starredTotal()"/>
         </button>
@@ -346,6 +355,7 @@ export class ChatListComponent extends EnhancedComponent {
                 label: s.label,
                 unread: await this.chatService.unreadTotal([s.configId]),
                 starred: st.starredCounter ?? 0,
+                inbox: st.inboxCounter ?? 0,
             });
             // Not read yet (no load): offered, the load decides
             if (st.isInternalUser || !st.loadedAt) canCreate = true;
@@ -445,7 +455,9 @@ export class ChatListComponent extends EnhancedComponent {
     /**
      * The notice's line: the conversation's title when it is listed (else
      * the name the notice kept), then what was not done and why; without a
-     * name, the line starts with a capital.
+     * name, the line starts with a capital. A refused reply on a record
+     * names the record and its text (its files' count without text, the
+     * record alone without either).
      */
     private noticeOf(n: ChatNotice, title: string, serverLabel: string): NoticeRow {
         const name = title || n.label;
@@ -455,6 +467,13 @@ export class ChatListComponent extends EnhancedComponent {
             text = t(n.count === 1 ? "chat.notice_dropped_one" : "chat.notice_dropped_other", { count: n.count });
         } else if (n.edit) {
             text = t(n.edit.deleted ? "chat.notice_edit_deleted" : "chat.notice_edit_changed");
+        } else if (n.reply) {
+            const record = n.reply.thread.recordName;
+            const count = n.reply.files.length;
+            const said = n.reply.text.trim();
+            if (said) text = t("chat.notice_record_post_refused", { record, text: said });
+            else if (count === 0) text = t("chat.notice_record_post_refused_empty", { record });
+            else text = t(count === 1 ? "chat.notice_record_post_refused_files_one" : "chat.notice_record_post_refused_files_other", { record, count });
         } else {
             const vanished = n.message ? "chat.notice_message_vanished" : "chat.notice_vanished";
             text = t(n.reason === "vanished" ? vanished : "chat.notice_refused", {
@@ -527,9 +546,38 @@ export class ChatListComponent extends EnhancedComponent {
             .reduce((sum, s) => sum + s.starred, 0);
     }
 
-    /** « ★ Favoris »: the starred messages of every account. */
+    /** The inbox items of the accounts shown (the filter's, else all), as « 📥 Boîte de réception » counts them. */
+    inboxTotal(): number {
+        return this.state.sources
+            .filter((s) => this.state.filter === null || s.configId === this.state.filter)
+            .reduce((sum, s) => sum + s.inbox, 0);
+    }
+
+    /** The name the « 📥 » button gives a screen reader: the box, then its count when there is one. */
+    inboxLabel(): string {
+        const n = this.inboxTotal();
+        return n > 0 ? t("chat.inbox_list") + ", " + n : t("chat.inbox_list");
+    }
+
+    /** The name the « ★ » button gives a screen reader: the box, then its count when there is one. */
+    starredLabel(): string {
+        const n = this.starredTotal();
+        return n > 0 ? t("chat.starred_list") + ", " + n : t("chat.starred_list");
+    }
+
+    /** The accounts the box shows: `?s=<configId>` while the list keeps one server (as its counter), else every account. */
+    private boxQuery(): string {
+        return this.state.filter === null ? "" : "?s=" + encodeURIComponent(this.state.filter);
+    }
+
+    /** « 📥 Boîte de réception »: the inbox of the accounts counted (boxQuery). */
+    onInbox(): void {
+        this.navigate("/chat/inbox" + this.boxQuery());
+    }
+
+    /** « ★ Favoris »: the starred messages of the accounts counted (boxQuery). */
     onStarred(): void {
-        this.navigate("/chat/starred");
+        this.navigate("/chat/starred" + this.boxQuery());
     }
 
     /** The rows whose title or preview contain the search text. */
@@ -630,13 +678,15 @@ export class ChatListComponent extends EnhancedComponent {
      * Asks each account's server for a page (ChatSearch.server) side by
      * side and merges what answers into the shown results: the messages
      * and the files after the phone's, once each (mergeHits), the people
-     * and channels to join not shown yet. An account counts its hits
-     * shown: Odoo may answer a page short of SERVER_PAGE while more match,
-     * so a next page is offered while a page brings hits and fewer than its
-     * count are shown. The status: « error » when an account asked failed
-     * (its next page still offered when it had one), else « done » once an
-     * account has answered, else « offline ». An answer of an
-     * older query or filter (`gen`) is dropped.
+     * and channels to join not shown yet. An account counts the messages
+     * its pages held, the ones ChatSearch left out included: Odoo may answer
+     * a page short of SERVER_PAGE while more match, so a next page is
+     * offered while a page brings messages and fewer than its count were
+     * held. The server's count shows only while no page left a message out
+     * (a count the list contradicts is not shown). The status: « error »
+     * when an account asked failed (its next page still offered when it had
+     * one), else « done » once an account has answered, else « offline ».
+     * An answer of an older query or filter (`gen`) is dropped.
      */
     private async serverPages(gen: number, term: string, asks: { src: ChatSource; before: number | undefined }[]): Promise<void> {
         this.state.server = "loading";
@@ -657,12 +707,12 @@ export class ChatListComponent extends EnhancedComponent {
             if (r.offline) return;
             found.push(r);
             answered.push(src.configId);
-            const page = this._pages.get(src.configId) ?? { src, before: null, shown: 0, count: null, more: false };
-            const ids = r.hits.map((h) => h.messageId).filter((v): v is number => v !== null);
-            if (ids.length > 0) page.before = Math.min(page.before ?? Infinity, ...ids);
-            page.shown += r.hits.length;
+            const page = this._pages.get(src.configId) ?? { src, before: null, shown: 0, count: null, more: false, dropped: 0 };
+            if (r.oldestId !== null) page.before = Math.min(page.before ?? Infinity, r.oldestId);
+            page.shown += r.scanned;
+            page.dropped += r.dropped;
             page.count = r.count;
-            page.more = r.hits.length > 0 && page.count !== null && page.shown < page.count;
+            page.more = r.scanned > 0 && page.count !== null && page.shown < page.count;
             this._pages.set(src.configId, page);
         });
         const shown = this.state.results;
@@ -692,7 +742,9 @@ export class ChatListComponent extends EnhancedComponent {
         this.state.results = results;
         const pages = [...this._pages.values()];
         this.state.server = failed ? "error" : pages.length > 0 ? "done" : "offline";
-        this.state.serverCount = pages.length > 0 ? pages.reduce((sum, p) => sum + (p.count ?? 0), 0) : null;
+        this.state.serverCount = pages.length > 0 && pages.every((p) => p.dropped === 0)
+            ? pages.reduce((sum, p) => sum + (p.count ?? 0), 0)
+            : null;
         this.state.serverMore = pages.some((p) => p.more);
     }
 
@@ -751,14 +803,22 @@ export class ChatListComponent extends EnhancedComponent {
         this.openThread(configId, channelId);
     }
 
-    /** A channel's item opens its conversation at the message; a record's goes to onMailbox. */
-    onSearchMailbox(item: ChatMailboxItem): void {
-        if (item.threadModel === "discuss.channel") this.openThread(item.configId, item.threadId, "?m=" + item.messageId);
-        else this.onMailbox(item);
+    /**
+     * An inbox, history or starred item found opens as on the inbox screen
+     * (ChatInbox.openItem: a mention at its message, a record's message its
+     * note or the web view); a failure shows a notice.
+     */
+    async onSearchMailbox(item: ChatMailboxItem): Promise<void> {
+        this.state.error = "";
+        try {
+            const src = (await this.chatService.sources({ online: false })).find((s) => s.configId === item.configId);
+            if (!src) return;
+            await this.chatService.inbox.openItem(src, item, (url) => this.navigate(url));
+        } catch (e) {
+            console.warn("chat list: mailbox item not opened", e);
+            this.state.error = t("chat.action_error");
+        }
     }
-
-    /** Opens a record's mailbox item; nothing opens one yet. */
-    onMailbox(_item: ChatMailboxItem): void {}
 
     /** The person's direct conversation (startDirect), then its thread; a failure to queue shows a notice. */
     async onSearchPerson(configId: string, partnerId: number): Promise<void> {

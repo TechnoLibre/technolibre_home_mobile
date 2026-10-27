@@ -100,6 +100,8 @@ function fakeOdoo(opts: { version?: number; sessionMute?: string | false } = {})
     data: mailData() as any,
     /** The account-wide mute get_session_info reports. */
     sessionMute: (opts.sessionMute ?? false) as string | false,
+    /** The user's notification_preference get_session_info reports; absent when null. */
+    sessionNotification: null as null | "email" | "inbox",
     /** Answers a call_kw first when it returns a value; `{__error: name}` answers a JSON-RPC error. */
     onKw: null as null | ((params: any) => Promise<any>),
     /** Answers a route the fake does not handle itself, same convention as onKw. */
@@ -139,7 +141,10 @@ function fakeOdoo(opts: { version?: number; sessionMute?: string | false } = {})
         return ok({
           uid: 2, partner_id: SELF, is_system: false, websocket_worker_version: "18.0-7", is_internal_user: true,
           ...(state.maxUpload !== null ? { max_file_upload_size: state.maxUpload } : {}),
-          storeData: { Store: { internalUserGroupId: 11, settings: { mute_until_dt: state.sessionMute } } },
+          storeData: {
+            Store: { internalUserGroupId: 11, settings: { mute_until_dt: state.sessionMute } },
+            ...(state.sessionNotification ? { "res.partner": [{ id: SELF, notification_preference: state.sessionNotification }] } : {}),
+          },
         });
       case "/mail/data": {
         const answer = JSON.parse(JSON.stringify(state.data));
@@ -2902,6 +2907,36 @@ describe("ChatService", () => {
       markedNothing();
     });
 
+    it("a message whose term is only in the client marker is left out, the next page past it", async () => {
+      await withModule();
+      const marker = "<!-- erplibre-mobile:0f3a-mobile-77 -->";
+      odoo.state.onRoute = async (path) => path !== MODULE_SEARCH_ROUTE ? undefined : {
+        count: 3,
+        messages: [503, 502, 501],
+        data: {
+          "mail.message": [
+            msg(503, GROUP, SELF, `<p>Bonjour</p>${marker}`),
+            msg(502, GROUP, BOB, "<p>Le mobile est prêt</p>"),
+            { ...msg(501, GENERAL, BOB, "<p>Voir le plan</p>"), subject: "Plan mobile" },
+          ],
+        },
+      };
+      const r = await chat.search.server(src, "mobile");
+      expect(r.hits.map((h) => [h.messageId, h.snippet])).toEqual([[502, "Le mobile est prêt"], [501, "Plan mobile"]]);
+      expect(r).toMatchObject({ count: 3, more: false, oldestId: 501, scanned: 3, dropped: 1 });
+      // The search_read fallback leaves out the same messages: the marker and a link's address are not shown text
+      odoo.state.onRoute = async (path) => (path === MODULE_SEARCH_ROUTE ? { __status: 404 } : undefined);
+      rows = [
+        row(605, GROUP, `<p>Salut</p>${marker}`),
+        row(604, GROUP, '<p><a href="https://mobile.example.test/x">le lien</a></p>'),
+        row(603, GENERAL, "<p>texte</p>", { subject: "Le mobile" }),
+      ];
+      count = 50;
+      const f = await chat.search.server(src, "mobile");
+      expect(f.hits.map((h) => [h.messageId, h.snippet])).toEqual([[603, "Le mobile"]]);
+      expect(f).toMatchObject({ count: 50, more: true, oldestId: 603, scanned: 3, dropped: 2 });
+    });
+
     it("a 404 of the module route falls back", async () => {
       await withModule();
       odoo.state.onRoute = async (path) => (path === MODULE_SEARCH_ROUTE ? { __status: 404 } : undefined);
@@ -2948,7 +2983,7 @@ describe("ChatService", () => {
         "|", "|", ["body", "ilike", HTML], ["subject", "ilike", RAW], ["attachment_ids.name", "ilike", RAW],
       ];
       expect(messageReads().map((c) => c.params.kwargs)).toEqual([{
-        domain, fields: ["id", "body", "date", "author_id", "res_id", "attachment_ids"], limit: SERVER_PAGE, order: "id desc",
+        domain, fields: ["id", "body", "date", "author_id", "res_id", "attachment_ids", "subject"], limit: SERVER_PAGE, order: "id desc",
       }]);
       expect(odoo.kw("search_count").map((c) => c.params.args)).toEqual([[domain]]);
       expect(r.hits.map((h) => [h.messageId, h.fileName])).toEqual([[502, "l'eau & co.ods"], [501, null]]);
@@ -2991,7 +3026,9 @@ describe("ChatService", () => {
       await withModule();
       const before = odoo.calls.length;
       offline();
-      expect(await chat.search.server(src, TERM)).toEqual({ hits: [], joinable: [], people: [], count: null, more: false, offline: true });
+      expect(await chat.search.server(src, TERM)).toEqual({
+        hits: [], joinable: [], people: [], count: null, more: false, oldestId: null, scanned: 0, dropped: 0, offline: true,
+      });
       online();
       expect(odoo.calls.length).toBe(before);
     });
@@ -3087,6 +3124,32 @@ describe("ChatService", () => {
         [[[GROUP]], { message_id: 600, pinned: false }],
       ]);
       expect((await chat.repo.message(config, 600))?.pinnedAt).toBeNull();
+    });
+
+    it("an action queued while the pinned list or a history page writes is not undone by it", async () => {
+      await cache(599, "2026-10-24 09:00:00");
+      pinned = [pinnedMsg(599, "2026-10-24 09:00:00")];
+      await chat.repo.applyDelta(config, parseStore({ "mail.message": [msg(70, CHAT)] }, config, SELF));
+      odoo.state.pageRecord = () => ({ starred: false });
+      const apply = chat.repo.applyDelta.bind(chat.repo);
+      let queued: Promise<unknown>[] = [];
+      const queueDuringWrite = (queue: () => Promise<unknown>) =>
+        vi.spyOn(chat.repo, "applyDelta").mockImplementationOnce(async (configId, delta, opts) => {
+          // The overlay read the queued ops: an action queued now comes before the write
+          queued.push(queue());
+          await new Promise((r) => setTimeout(r, 20));
+          return apply(configId, delta, opts);
+        });
+      queueDuringWrite(() => chat.queue.queuePin(config, GROUP, { messageId: 599, clientUuid: null }, false));
+      await chat.pinnedMessages(src, GROUP);
+      await Promise.all(queued);
+      expect((await chat.repo.message(config, 599))?.pinnedAt).toBeNull();
+      queued = [];
+      queueDuringWrite(() => chat.queue.queueStar(config, 70, true, CHAT));
+      await chat.loadOlder(src, CHAT);
+      await Promise.all(queued);
+      expect(odoo.on("/discuss/channel/messages").length).toBeGreaterThan(0);
+      expect((await chat.repo.message(config, 70))?.starred).toBe(true);
     });
   });
 
@@ -3230,6 +3293,345 @@ describe("ChatService", () => {
       offline();
       await chat.deleteMessage(src, GROUP, { messageId: 599, clientUuid: null });
       expect(await shown()).toEqual([700, 600, 590]);
+    });
+
+    it("a record's message unlinked on the server leaves the boxes, its counts lowered once", async () => {
+      await chat.repo.applyDelta(config, { ...parseStore({}, config, SELF), mailbox: [
+        { messageId: 700, threadModel: "res.partner", threadId: 70, recordName: "Tâche démo", needaction: true, starred: true },
+        { messageId: 701, threadModel: "res.partner", threadId: 70, recordName: "Tâche démo", history: true },
+      ] });
+      await chat.repo.setSourceState({ configId: config, inboxCounter: 3, starredCounter: 2 });
+      expect(await chat.repo.mailboxItem(config, 700)).toMatchObject({ needaction: true, starred: true });
+      expect(await chat.repo.mailboxItem(config, 701)).toMatchObject({ history: true });
+      // No chat message is cached for either: the mailbox rows go all the same
+      await chat.applyBus(config, [bus(1001, "mail.message/delete", { message_ids: [700, 701] })]);
+      expect(await chat.repo.mailboxItem(config, 700)).toBeNull();
+      expect(await chat.repo.mailboxItem(config, 701)).toBeNull();
+      expect(await chat.repo.sourceState(config)).toMatchObject({ inboxCounter: 2, starredCounter: 1 });
+      // A replay at or below the last bus id counts nothing
+      await chat.repo.applyDelta(config, { ...parseStore({}, config, SELF), mailbox: [
+        { messageId: 702, threadModel: "res.partner", threadId: 70, recordName: "Tâche démo", needaction: true },
+      ] });
+      await chat.applyBus(config, [bus(1001, "mail.message/delete", { message_ids: [702] })]);
+      expect(await chat.repo.mailboxItem(config, 702)).toBeNull();
+      expect(await chat.repo.sourceState(config)).toMatchObject({ inboxCounter: 2, starredCounter: 1 });
+    });
+
+    it("a replayed star sets the flag without counting, and only a complete first page sets the counter", async () => {
+      await starredBox([590, 600], { starred: true });
+      // Unstarred in the browser while the phone was closed: the load already counts it
+      await chat.repo.setSourceState({ configId: config, starredCounter: 1, counterBusId: 1005 });
+      await chat.applyBus(config, [bus(1004, "mail.message/toggle_star", { message_ids: [600], starred: false })]);
+      expect(await chat.repo.mailboxItem(config, 600)).toMatchObject({ starred: false });
+      expect(await counter()).toBe(1);
+      // A page that is not the whole list unstars what it proves but leaves the counter to the load
+      await starredBox([600], { starred: true });
+      page = [{ ...msg(590, GROUP), starred: true }];
+      await chat.refreshStarred(src, 650);
+      expect(await shown()).toEqual([590]);
+      expect(await counter()).toBe(1);
+      // A complete first page: the counter is the starred rows left, a queued star laid over them
+      await chat.repo.setSourceState({ configId: config, starredCounter: 0 });
+      offline();
+      await chat.star(src, 600, true, GROUP);
+      online();
+      await chat.refreshStarred(src);
+      expect(await shown()).toEqual([600, 590]);
+      expect(await counter()).toBe(2);
+    });
+
+    it("a starred page lowers the counter by the rows it unstars, unless it carries the server's", async () => {
+      await starredBox([590, 595], { starred: true });
+      expect(await counter()).toBe(2);
+      page = [];
+      await chat.refreshStarred(src);
+      expect(await shown()).toEqual([]);
+      expect(await counter()).toBe(0);
+      // A page that carries the server's count: it wins, the stars still queued laid over it
+      await starredBox([590], { starred: true });
+      offline();
+      await chat.star(src, 600, true, GROUP);
+      online();
+      odoo.state.onRoute = async (path) => (path === "/mail/starred/messages"
+        ? { data: { Store: { starred: { counter: 5 } } }, messages: [] } : undefined);
+      await chat.refreshStarred(src);
+      expect(await counter()).toBe(6);
+    });
+  });
+
+  describe("inbox", () => {
+    let odoo: ReturnType<typeof fakeOdoo>;
+    let src: ChatSource;
+    /** The messages the server holds, by id; `unread` the ids still needaction for the user. */
+    let records: Map<number, any>;
+    let unread: Set<number>;
+    const counter = async () => (await chat.repo.sourceState(config)).inboxCounter;
+    const mentions = async () => (await chat.repo.channel(config, MUTED))!.needactionCounter;
+    const shown = async (box: "inbox" | "history" = "inbox") => (await chat.inbox.items([config], box)).map((i) => i.messageId);
+    const record = (id: number, p: Record<string, any> = {}) => ({
+      id, body: `<p>r${id}</p>`, date: "2026-10-25 09:00:00", message_type: "comment",
+      author: { id: BOB, type: "partner" }, thread: { id: 70, model: "res.partner" }, record_name: "Tâche démo", ...p,
+    });
+    const serve = (...ms: any[]) => {
+      for (const m of ms) {
+        records.set(m.id, m);
+        unread.add(m.id);
+      }
+    };
+    const kwArgs = (method: string) => odoo.kw(method).map((c) => c.params.args);
+    /** The server reads the messages still unread among `ids`: its inbox count and their channels' mentions go down. */
+    const markRead = (ids: number[]) => {
+      const done = ids.filter((id) => unread.delete(id));
+      const box = odoo.state.data.Store.inbox;
+      box.counter = Math.max(0, box.counter - done.length);
+      for (const id of done) {
+        const thread = records.get(id)?.thread;
+        const channel = thread?.model === "discuss.channel"
+          ? odoo.state.data["discuss.channel"].find((c: any) => c.id === thread.id) : undefined;
+        if (channel) channel.message_needaction_counter = Math.max(0, channel.message_needaction_counter - 1);
+      }
+      return done;
+    };
+
+    beforeEach(async () => {
+      odoo = fakeOdoo();
+      records = new Map();
+      unread = new Set();
+      odoo.state.onRoute = async (path, params) => {
+        if (path !== "/mail/inbox/messages" && path !== "/mail/history/messages") return undefined;
+        const inbox = path === "/mail/inbox/messages";
+        const rows = [...records.values()]
+          .filter((m) => unread.has(m.id) === inbox && (params.before === undefined || m.id < params.before))
+          .sort((a, b) => b.id - a.id)
+          .slice(0, params.limit)
+          .map((m) => ({ ...m, needaction: unread.has(m.id) }));
+        return { data: { "mail.message": rows }, messages: rows.map((m) => m.id) };
+      };
+      odoo.state.onKw = async (p) => {
+        if (p.method === "set_message_done") {
+          markRead(p.args[0]);
+          return null;
+        }
+        if (p.method === "mark_all_as_read") {
+          const max = p.args[0].find((d: any[]) => d[0] === "id")[2];
+          return markRead([...unread].filter((id) => id <= max));
+        }
+        return undefined;
+      };
+      src = await source();
+      await chat.load(src);
+      // A mention in « Muted » (2 mentions there) and a followed record's message
+      serve({ ...msg(801, MUTED), needaction: true }, record(98));
+    });
+
+    describe("notification type", () => {
+      const typeOf = async () => (await chat.repo.sourceState(config)).notificationType;
+      /** The user's own write of notification_type, as Odoo's self-write: the preference then reads back. */
+      const selfWrite = (answer: () => Promise<any> | any = () => null) => {
+        odoo.state.onKw = async (p) => {
+          if (p.model !== "res.users" || p.method !== "write") return undefined;
+          const r = await answer();
+          if (r === null) odoo.state.sessionNotification = p.args[1].notification_type;
+          return r;
+        };
+      };
+      const writes = () => odoo.kw("write").filter((c) => c.params.model === "res.users");
+
+      it("a load stores the notification type the server reports", async () => {
+        expect(await typeOf()).toBeNull();
+        odoo.state.sessionNotification = "email";
+        await chat.load(src);
+        expect(await typeOf()).toBe("email");
+      });
+
+      it("the switch writes notification_type inbox and stores the type read back", async () => {
+        odoo.state.sessionNotification = "email";
+        await chat.load(src);
+        selfWrite();
+        expect(await chat.switchToInbox(src)).toBe("done");
+        expect(writes().map((c) => c.params.args)).toEqual([[[2], { notification_type: "inbox" }]]);
+        expect(await typeOf()).toBe("inbox");
+      });
+
+      it("offline nothing is sent, and a request that never left answers offline", async () => {
+        odoo.state.sessionNotification = "email";
+        await chat.load(src);
+        selfWrite();
+        offline();
+        expect(await chat.switchToInbox(src)).toBe("offline");
+        expect(writes()).toEqual([]);
+        online();
+        selfWrite(() => { throw new RequestNotSentError("RawHttp error: connection refused"); });
+        expect(await chat.switchToInbox(src)).toBe("offline");
+        expect(await typeOf()).toBe("email");
+      });
+
+      it("a write accepted but not applied answers refused", async () => {
+        odoo.state.sessionNotification = "email";
+        await chat.load(src);
+        odoo.state.onKw = async (p) => (p.model === "res.users" && p.method === "write" ? null : undefined);
+        expect(await chat.switchToInbox(src)).toBe("refused");
+        expect(await typeOf()).toBe("email");
+      });
+
+      it("a refusal changes nothing and answers refused", async () => {
+        odoo.state.sessionNotification = "email";
+        await chat.load(src);
+        selfWrite(() => ({ __error: "odoo.exceptions.AccessError" }));
+        expect(await chat.switchToInbox(src)).toBe("refused");
+        expect(await typeOf()).toBe("email");
+      });
+    });
+
+    it("a done item and its bus echo lower the count once", async () => {
+      await chat.inbox.refresh(src, "inbox");
+      expect(await shown()).toEqual([801, 98]);
+      expect(await counter()).toBe(4);
+      offline();
+      await chat.markDone(src, [801]);
+      expect(await shown()).toEqual([98]);
+      expect(await shown("history")).toEqual([801]);
+      expect(await counter()).toBe(3);
+      expect(await mentions()).toBe(1);
+      // A load while the done waits: the server still counts it, the phone does not
+      online();
+      await chat.load(src);
+      expect(await counter()).toBe(3);
+      expect(await mentions()).toBe(1);
+      await chat.queue.flush(src.creds);
+      expect(kwArgs("set_message_done")).toEqual([[[801]]]);
+      // The server tells every device of the user, this one included
+      await chat.applyBus(config, [bus(1001, "mail.message/mark_as_read", { message_ids: [801], needaction_inbox_counter: 3 })]);
+      expect(await counter()).toBe(3);
+      expect(await mentions()).toBe(1);
+      expect(odoo.on("/mail/thread/messages")).toEqual([]);
+    });
+
+    it("a done of an item read in the browser meanwhile ends on the server's count", async () => {
+      await chat.inbox.refresh(src, "inbox");
+      expect(await counter()).toBe(4);
+      offline();
+      await chat.markDone(src, [98]);
+      expect(await counter()).toBe(3);
+      // Read in the browser while the phone was offline: its bus never reached the phone
+      markRead([98]);
+      online();
+      await chat.load(src);
+      // The waiting done still takes it off a count that no longer holds it
+      expect(await counter()).toBe(2);
+      await chat.queue.flush(src.creds);
+      expect(kwArgs("set_message_done")).toEqual([[[98]]]);
+      // Odoo's set_message_done of a read item sends nothing on the bus: the counts are read again after the send
+      expect(await counter()).toBe(3);
+      expect(await mentions()).toBe(2);
+      expect(await shown("history")).toEqual([98]);
+    });
+
+    it("a read in the browser moves the item to history", async () => {
+      await chat.inbox.refresh(src, "inbox");
+      await chat.applyBus(config, [bus(1001, "mail.message/mark_as_read", { message_ids: [801, 98], needaction_inbox_counter: 2 })]);
+      expect(await shown()).toEqual([]);
+      expect(await shown("history")).toEqual([801, 98]);
+      expect(await counter()).toBe(2);
+      expect(await mentions()).toBe(1);
+    });
+
+    it("a mention on the bus fills the inbox with its conversation", async () => {
+      const mention = { "mail.message": [{ ...msg(802, MUTED), needaction: true }] };
+      await chat.applyBus(config, [bus(1001, "mail.message/inbox", mention)]);
+      expect(await chat.repo.mailboxItem(config, 802)).toMatchObject({
+        threadModel: "discuss.channel", threadId: MUTED, recordName: "Muted", needaction: true,
+      });
+      expect(await counter()).toBe(5);
+      expect(await mentions()).toBe(3);
+      // A replay at or below the last bus id counts nothing and flags nothing
+      await chat.applyBus(config, [bus(1001, "mail.message/inbox", { "mail.message": [{ ...msg(803, MUTED), needaction: true }] })]);
+      expect(await counter()).toBe(5);
+      expect(await chat.repo.mailboxItem(config, 803)).toBeNull();
+    });
+
+    it("an item whose bus delivery a load overtook is read from the inbox page", async () => {
+      // Notified before the load, which counts it: its delivery comes at or below the load's bus id (1000)
+      serve(record(99));
+      await chat.applyBus(config, [bus(1000, "mail.message/inbox", { "mail.message": [{ ...record(99), needaction: true }] })]);
+      expect(await chat.repo.mailboxItem(config, 99)).toMatchObject({ threadModel: "res.partner", threadId: 70, needaction: true });
+      expect(odoo.on("/mail/inbox/messages")).toHaveLength(1);
+      expect(await counter()).toBe(4);
+      // A message the phone already holds reads no page; one read since is not listed by the page
+      await chat.applyBus(config, [bus(1000, "mail.message/inbox", { "mail.message": [{ ...record(99), needaction: true }] })]);
+      expect(odoo.on("/mail/inbox/messages")).toHaveLength(1);
+      serve(record(100));
+      markRead([100]);
+      await chat.applyBus(config, [bus(1000, "mail.message/inbox", { "mail.message": [{ ...record(100), needaction: true }] })]);
+      expect(odoo.on("/mail/inbox/messages")).toHaveLength(2);
+      expect(await chat.repo.mailboxItem(config, 100)).toBeNull();
+      expect(await counter()).toBe(4);
+    });
+
+    it("a page drops an item the server moved to history", async () => {
+      await chat.inbox.refresh(src, "inbox");
+      // Read in the browser while the phone missed the bus
+      unread.delete(98);
+      await chat.inbox.refresh(src, "inbox");
+      expect(await shown()).toEqual([801]);
+      expect(await shown("history")).toEqual([98]);
+      // A done still waiting keeps its item out of the inbox, the server listing it or not
+      offline();
+      await chat.markDone(src, [801]);
+      online();
+      await chat.inbox.refresh(src, "inbox");
+      expect(await shown()).toEqual([]);
+      expect(kwArgs("set_message_done")).toEqual([]);
+    });
+
+    it("the history tab pages with before", async () => {
+      for (let id = 1; id <= 40; id++) records.set(id, record(id));
+      expect(await chat.inbox.refresh(src, "history")).toMatchObject({ offline: false, more: true, oldestId: 11 });
+      expect(await shown("history")).toHaveLength(30);
+      expect(await chat.inbox.refresh(src, "history", 11)).toMatchObject({ more: false, oldestId: 1 });
+      expect(odoo.on("/mail/history/messages").map((c) => c.params)).toEqual([{ limit: 30 }, { limit: 30, before: 11 }]);
+      expect(await shown("history")).toHaveLength(40);
+      // Read-only: nothing marked
+      expect(kwArgs("set_message_done")).toEqual([]);
+      expect(odoo.on("/mail/thread/messages")).toEqual([]);
+      offline();
+      expect(await chat.inbox.refresh(src, "history")).toMatchObject({ offline: true });
+    });
+
+    it("mark all is bounded by the newest item shown", async () => {
+      await chat.inbox.refresh(src, "inbox");
+      expect(await chat.inbox.maxShown(config)).toBe(801);
+      offline();
+      await chat.markAllDone(src);
+      expect(await shown()).toEqual([]);
+      expect(await counter()).toBe(2);
+      // A mention arrives on the server before the network returns
+      serve({ ...msg(805, MUTED), needaction: true });
+      online();
+      await chat.queue.flush(src.creds);
+      expect(kwArgs("mark_all_as_read")).toEqual([[[["needaction", "=", true], ["id", "<=", 801]]]]);
+      expect([...unread]).toEqual([805]);
+      await chat.inbox.refresh(src, "inbox");
+      expect(await shown()).toEqual([805]);
+    });
+
+    it("an op queued while a load writes its counters still counts", async () => {
+      odoo.state.data.Store.starred = { counter: 2, counter_bus_id: 1000, id: "starred", model: "mail.box" };
+      await chat.inbox.refresh(src, "inbox");
+      await chat.load(src);
+      const apply = chat.repo.applyDelta.bind(chat.repo);
+      let queued: Promise<unknown> | null = null;
+      vi.spyOn(chat.repo, "applyDelta").mockImplementationOnce(async (configId, delta, opts) => {
+        // The load read the queued ops for its overlay: a star and a done queued now come before its write
+        queued = Promise.all([chat.queue.queueStar(config, 600, true, GROUP), chat.queue.queueInboxDone(config, [801])]);
+        await new Promise((r) => setTimeout(r, 20));
+        return apply(configId, delta, opts);
+      });
+      await chat.load(src);
+      await queued;
+      expect((await chat.repo.sourceState(config)).starredCounter).toBe(3);
+      expect(await counter()).toBe(3);
+      expect(await mentions()).toBe(1);
     });
   });
 

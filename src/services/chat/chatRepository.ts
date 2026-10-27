@@ -2,6 +2,7 @@ import { v4 as uuidv4 } from "uuid";
 import type { DatabaseService } from "../databaseService";
 import type {
   ChatAttachment,
+  ChatAvatar,
   ChatChannel,
   ChatMailboxItem,
   ChatMember,
@@ -38,6 +39,35 @@ function defined<T extends object>(p: T): Partial<T> {
     if (p[k] !== undefined) out[k] = p[k];
   }
   return out;
+}
+
+/** A field name as its column: `counterBusId` → `counter_bus_id`. */
+function snakeOf(field: string): string {
+  return field.replace(/[A-Z]/g, (c) => "_" + c.toLowerCase());
+}
+
+/** The sync state of an account nothing was stored for. */
+function defaultSource(configId: string): ChatSourceState {
+  return {
+    configId,
+    selfPartnerId: null,
+    lastBusId: 0,
+    busSeenAt: null,
+    wsVersion: null,
+    isSystem: false,
+    moduleState: "unknown",
+    inboxCounter: 0,
+    loadedAt: null,
+    counterBusId: 0,
+    internalUserGroupId: null,
+    globalMuteUntil: null,
+    globalMuteAt: null,
+    isInternalUser: false,
+    fileDir: null,
+    moduleLevel: null,
+    starredCounter: 0,
+    notificationType: null,
+  };
 }
 
 /** The keys of a row that carry a value: not null, "", 0 or [] (a column the source never filled). */
@@ -84,6 +114,22 @@ export interface ChatDraft {
   replyTo: MessageTarget | null;
   edit: { target: MessageTarget; text: string } | null;
   mentions: Mentions;
+}
+
+/** The record a draft of a reply on a record belongs to (RecordThread without its name). */
+export type DraftThread = { model: string; resId: number };
+
+/**
+ * Where a draft lives: a conversation by its id, or a record. A record's
+ * draft row is keyed `configId#r<model>#<resId>` with channel_id 0, which
+ * no conversation has; its files are the "draft" rows naming the record.
+ */
+type DraftPlace = { id: string; channelId: number; thread: DraftThread | null };
+
+function placeOf(configId: string, where: number | DraftThread): DraftPlace {
+  return typeof where === "number"
+    ? { id: key(configId, where), channelId: where, thread: null }
+    : { id: key(configId, `r${where.model}#${where.resId}`), channelId: 0, thread: { model: where.model, resId: where.resId } };
 }
 
 /** The chat_drafts columns a draft write changes; the JSON ones as stored. */
@@ -202,6 +248,18 @@ function messageFromRow(r: Row): ChatMessage {
     recipientIds: idList(r.recipient_ids),
     pinnedAt: r.pinned_at ?? null,
     starred: bool(r.starred),
+    isNote: bool(r.is_note),
+  };
+}
+
+function avatarFromRow(r: Row): ChatAvatar {
+  return {
+    configId: r.config_id,
+    partnerId: r.partner_id,
+    uniqueKey: r.unique_key,
+    path: r.path,
+    bytes: Number(r.bytes ?? 0),
+    fetchedAt: r.fetched_at,
   };
 }
 
@@ -259,6 +317,8 @@ function attachmentFromRow(r: Row): ChatAttachment {
     lastOpenedAt: r.last_opened_at ?? null,
     createdAt: r.created_at,
     origin: r.origin ?? null,
+    threadModel: r.thread_model ?? null,
+    threadId: r.thread_id ?? null,
   };
 }
 
@@ -452,6 +512,7 @@ export class ChatRepository {
       search_text: searchTextOf(m.body),
       pinned_at: m.pinnedAt ?? null,
       starred: flag(!!m.starred),
+      is_note: flag(!!m.isNote),
     };
   }
 
@@ -505,6 +566,8 @@ export class ChatRepository {
       last_opened_at: a.lastOpenedAt,
       created_at: a.createdAt,
       origin: a.origin ?? null,
+      thread_model: a.threadModel ?? null,
+      thread_id: a.threadId ?? null,
     };
   }
 
@@ -819,9 +882,10 @@ export class ChatRepository {
 
   /**
    * A partner record overlays only the keys it carries: one without
-   * `im_status` keeps the stored presence, one without `name` updates the
-   * other keys of a known partner. A partner never seen and nameless is
-   * stored with an empty name, which displayNameOf skips.
+   * `im_status` keeps the stored presence, one without `write_date` the
+   * stored avatar key, one without `name` updates the other keys of a
+   * known partner. A partner never seen and nameless is stored with an
+   * empty name, which displayNameOf skips.
    */
   private async upsertPartner(configId: string, p: StoreDelta["partners"][number]): Promise<void> {
     const stored = (await this.rows("chat_partners", { id: key(configId, p.partnerId) }))[0];
@@ -831,6 +895,7 @@ export class ChatRepository {
       partner_id: p.partnerId,
       name: p.name ?? stored?.name ?? "",
       im_status: p.imStatus !== undefined ? p.imStatus : (stored?.im_status ?? null),
+      write_date: p.writeDate ?? stored?.write_date ?? null,
     });
   }
 
@@ -876,12 +941,15 @@ export class ChatRepository {
    * Stores a mailbox partial over the row of the same message: the keys it
    * carries replace the stored ones, the others stay, so a partial with
    * only a flag keeps the body. A message not stored yet needs its thread
-   * (the row's NOT NULL columns); without it the partial is dropped.
+   * (the row's NOT NULL columns) and a box: one of needaction, starred or
+   * history true. Without them the partial is dropped, so a record's
+   * message any Store carries (a bus update) makes no row in no box.
    */
   private async upsertMailbox(configId: string, p: Partial<ChatMailboxItem> & { messageId: number }): Promise<void> {
     const stored = await this.row("chat_mailbox", key(configId, `m${p.messageId}`));
     const base: ChatMailboxItem | null = stored ? mailboxFromRow(stored) : null;
     if (!base && (p.threadModel === undefined || p.threadId === undefined)) return;
+    if (!base && !p.needaction && !p.starred && !p.history) return;
     const fresh: ChatMailboxItem = base ?? {
       configId,
       messageId: p.messageId,
@@ -912,13 +980,15 @@ export class ChatRepository {
   /**
    * The cached mailbox items of the account whose search_text (record
    * name and text) holds the words of `term` in order (likePattern),
-   * whatever their boxes: inbox, history and starred alike. Newest message
+   * whatever their boxes: inbox, history and starred alike; a row in no
+   * box (its last star taken off) is not an item. Newest message
    * first, at most `limit`; a term without a word finds nothing.
    */
   async searchMailbox(configId: string, term: string, limit = 50): Promise<ChatMailboxItem[]> {
     if (termWords(term).length === 0) return [];
     const rows = await this.db.rawQuery(
-      "SELECT * FROM chat_mailbox WHERE config_id = ? AND search_text LIKE ? ESCAPE '\\' ORDER BY message_id DESC LIMIT ?",
+      "SELECT * FROM chat_mailbox WHERE config_id = ? AND (needaction = 1 OR history = 1 OR starred = 1)"
+        + " AND search_text LIKE ? ESCAPE '\\' ORDER BY message_id DESC LIMIT ?",
       [configId, likePattern(term), limit],
     );
     return rows.map(mailboxFromRow);
@@ -1415,33 +1485,14 @@ export class ChatRepository {
       partnerId: r.partner_id,
       name: r.name,
       imStatus: r.im_status ?? null,
+      writeDate: r.write_date ?? null,
     }));
   }
 
   /** The sync state of one account; defaults while nothing is stored. */
   async sourceState(configId: string): Promise<ChatSourceState> {
     const row = (await this.rows("chat_sources", { config_id: configId }))[0];
-    if (row) return sourceFromRow(row);
-    return {
-      configId,
-      selfPartnerId: null,
-      lastBusId: 0,
-      busSeenAt: null,
-      wsVersion: null,
-      isSystem: false,
-      moduleState: "unknown",
-      inboxCounter: 0,
-      loadedAt: null,
-      counterBusId: 0,
-      internalUserGroupId: null,
-      globalMuteUntil: null,
-      globalMuteAt: null,
-      isInternalUser: false,
-      fileDir: null,
-      moduleLevel: null,
-      starredCounter: 0,
-      notificationType: null,
-    };
+    return row ? sourceFromRow(row) : defaultSource(configId);
   }
 
   /** Whether a sync state was ever stored for the account, i.e. it was once a chat source. */
@@ -1449,9 +1500,30 @@ export class ChatRepository {
     return (await this.rows("chat_sources", { config_id: configId })).length > 0;
   }
 
+  /**
+   * Writes the given fields of the account's sync state, and only those:
+   * the default row is inserted first when none is stored (INSERT OR
+   * IGNORE), then one UPDATE sets the given columns. Two writers of
+   * different fields never write each other's back, whatever they read
+   * before.
+   */
   async setSourceState(s: Partial<ChatSourceState> & { configId: string }): Promise<void> {
-    const base = await this.sourceState(s.configId);
-    await this.put("chat_sources", this.sourceRow({ ...base, ...defined(s) }));
+    const given = defined(s);
+    const fresh = this.sourceRow(defaultSource(s.configId));
+    const full = this.sourceRow({ ...defaultSource(s.configId), ...given });
+    const keys = new Set(Object.keys(given).filter((k) => k !== "configId").map(snakeOf));
+    const cols = Object.keys(full).filter((c) => keys.has(c));
+    if (cols.length !== keys.size) throw new Error("A sync state field without its column: " + [...keys].filter((k) => !(k in full)).join(", "));
+    const names = Object.keys(fresh);
+    await this.db.rawRun(
+      `INSERT OR IGNORE INTO chat_sources (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})`,
+      names.map((c) => fresh[c]),
+    );
+    if (cols.length === 0) return;
+    await this.db.rawRun(
+      `UPDATE chat_sources SET ${cols.map((c) => `${c} = ?`).join(", ")} WHERE config_id = ?`,
+      [...cols.map((c) => full[c]), s.configId],
+    );
   }
 
   /** In-flight fileDirOf calls, so two concurrent first calls share one id. */
@@ -1645,12 +1717,16 @@ export class ChatRepository {
     await this.patchServer(configId, attachmentId, { lastOpenedAt: at });
   }
 
-  /** Bytes cached on the phone (previews plus originals), for one channel, one account or all. */
+  /**
+   * Bytes cached on the phone (previews plus originals), for one channel,
+   * one account or all. A channel's leaves out the files of replies on
+   * records (thread_model set); an account's and the total count them.
+   */
   async attachmentBytes(configId?: string, channelId?: number): Promise<number> {
     const conds: string[] = [];
     const params: unknown[] = [];
     if (configId !== undefined) { conds.push("config_id = ?"); params.push(configId); }
-    if (channelId !== undefined) { conds.push("channel_id = ?"); params.push(channelId); }
+    if (channelId !== undefined) { conds.push("channel_id = ?", "thread_model IS NULL"); params.push(channelId); }
     // One aggregate in SQLite, not the rows summed here
     const rows = await this.db.rawQuery(
       "SELECT COALESCE(SUM(COALESCE(thumb_bytes, 0) + COALESCE(original_bytes, 0)), 0) AS bytes FROM chat_attachments"
@@ -1771,9 +1847,53 @@ export class ChatRepository {
     return paths;
   }
 
-  /** Removes every cached row of one account, its drafts included, leaving the others. */
+  // ─── Avatars ──────────────────────────────────────────────────────────────
+
+  /** The account's cached avatars, by partner id. */
+  async avatars(configId: string): Promise<ChatAvatar[]> {
+    return (await this.rows("chat_avatars", { config_id: configId }))
+      .map(avatarFromRow)
+      .sort((a, b) => a.partnerId - b.partnerId);
+  }
+
+  /** Records a partner's cached avatar, in place of the one before; the file of the one before is released when it differs. */
+  async putAvatar(a: ChatAvatar): Promise<void> {
+    const id = key(a.configId, `p${a.partnerId}`);
+    const before = await this.row("chat_avatars", id);
+    await this.put("chat_avatars", {
+      id,
+      config_id: a.configId,
+      partner_id: a.partnerId,
+      unique_key: a.uniqueKey,
+      path: a.path,
+      bytes: a.bytes,
+      fetched_at: a.fetchedAt,
+    });
+    if (before && before.path !== a.path) await this.release([before.path]);
+  }
+
+  /** Bytes of the cached avatars of one account, or of all. */
+  async avatarBytes(configId?: string): Promise<number> {
+    const rows = await this.db.rawQuery(
+      "SELECT COALESCE(SUM(bytes), 0) AS bytes FROM chat_avatars" + (configId !== undefined ? " WHERE config_id = ?" : ""),
+      configId !== undefined ? [configId] : [],
+    );
+    return Number(rows[0]?.bytes ?? 0);
+  }
+
+  /** Forgets the cached avatars of one account, or of all, and releases their files. */
+  async clearAvatars(configId?: string): Promise<void> {
+    const rows = configId !== undefined
+      ? await this.rows("chat_avatars", { config_id: configId })
+      : await this.db.rawQuery("SELECT * FROM chat_avatars");
+    for (const r of rows) await this.del("chat_avatars", { id: r.id });
+    await this.release(rows.map((r) => r.path as string));
+  }
+
+  /** Removes every cached row of one account, its drafts and avatars included, leaving the others. */
   async dropSource(configId: string): Promise<void> {
     await this.dropAttachmentRows({ config_id: configId });
+    await this.clearAvatars(configId);
     for (const t of ["chat_channels", "chat_messages", "chat_members", "chat_partners", "chat_temp_ids", "chat_drafts", "chat_reactions", "chat_mailbox", "chat_on_top", "chat_sources"]) {
       await this.del(t, { config_id: configId });
     }
@@ -1781,11 +1901,13 @@ export class ChatRepository {
 
   // ─── Drafts ───────────────────────────────────────────────────────────────
 
-  /** A conversation's draft files (`l<uuid>` rows in the "draft" state), in chip order. */
-  private async draftFiles(configId: string, channelId: number): Promise<ChatAttachment[]> {
-    return (await this.rows("chat_attachments", { config_id: configId, channel_id: channelId, state: "draft" }))
-      .map(attachmentFromRow)
-      .sort(bySeq);
+  /** A conversation's or a record's draft files (`l<uuid>` rows in the "draft" state), in chip order. */
+  private async draftFiles(configId: string, where: number | DraftThread): Promise<ChatAttachment[]> {
+    const { thread, channelId } = placeOf(configId, where);
+    const rows = thread
+      ? await this.rows("chat_attachments", { config_id: configId, thread_model: thread.model, thread_id: thread.resId, state: "draft" })
+      : (await this.rows("chat_attachments", { config_id: configId, channel_id: channelId, state: "draft" })).filter((r) => !r.thread_model);
+    return rows.map(attachmentFromRow).sort(bySeq);
   }
 
   /**
@@ -1793,14 +1915,15 @@ export class ChatRepository {
    * files in chip order, the message the text answers (replyTo), the edit
    * in progress (its message and text) and the people and channels picked
    * in either text; empty for none. A stored value that does not read as
-   * JSON counts as none.
+   * JSON counts as none. `where` is a conversation's id or a record
+   * (DraftThread), whose draft is that of a reply on it.
    */
-  async draftOf(configId: string, channelId: number): Promise<ChatDraft> {
-    const row = await this.row("chat_drafts", key(configId, channelId));
+  async draftOf(configId: string, where: number | DraftThread): Promise<ChatDraft> {
+    const row = await this.row("chat_drafts", placeOf(configId, where).id);
     const editOf = storedTarget(row?.edit_of);
     return {
       text: row?.text ?? "",
-      files: await this.draftFiles(configId, channelId),
+      files: await this.draftFiles(configId, where),
       replyTo: storedTarget(row?.reply_to),
       edit: editOf ? { target: editOf, text: row?.edit_text ?? "" } : null,
       mentions: mentionsOf(row?.mentions),
@@ -1814,8 +1937,8 @@ export class ChatRepository {
    * the text they belong to (a pick in an empty composer, an edit's picks
    * before the edit).
    */
-  private async patchDraft(configId: string, channelId: number, patch: Partial<DraftRow>): Promise<void> {
-    const id = key(configId, channelId);
+  private async patchDraft(configId: string, where: number | DraftThread, patch: Partial<DraftRow>): Promise<void> {
+    const { id, channelId, thread } = placeOf(configId, where);
     const row = await this.row("chat_drafts", id);
     const next: DraftRow = {
       text: row?.text ?? "",
@@ -1826,16 +1949,19 @@ export class ChatRepository {
       ...patch,
     };
     if (next.text === "" && next.reply_to === null && next.edit_of === null && next.mentions === null
-      && (await this.draftFiles(configId, channelId)).length === 0) {
+      && (await this.draftFiles(configId, where)).length === 0) {
       if (row) await this.del("chat_drafts", { id });
       return;
     }
-    await this.put("chat_drafts", { id, config_id: configId, channel_id: channelId, ...next, updated_at: this.now() });
+    await this.put("chat_drafts", {
+      id, config_id: configId, channel_id: channelId, ...next, updated_at: this.now(),
+      thread_model: thread?.model ?? null, thread_id: thread?.resId ?? null,
+    });
   }
 
-  /** Stores the draft text of a conversation; an empty text with nothing else in the draft deletes its row. */
-  async putDraftText(configId: string, channelId: number, text: string): Promise<void> {
-    await this.patchDraft(configId, channelId, { text });
+  /** Stores the draft text of a conversation or a record; an empty text with nothing else in the draft deletes its row. */
+  async putDraftText(configId: string, where: number | DraftThread, text: string): Promise<void> {
+    await this.patchDraft(configId, where, { text });
   }
 
   /** Stores the message a conversation's draft text answers; null for none. */
@@ -1857,10 +1983,10 @@ export class ChatRepository {
     if (editOf && sameTarget(editOf, target)) await this.putDraftEdit(configId, channelId, null);
   }
 
-  /** Stores the people and channels picked in a conversation's composer; none stores null. */
-  async putDraftMentions(configId: string, channelId: number, mentions: Mentions): Promise<void> {
+  /** Stores the people and channels picked in a conversation's or a record's composer; none stores null. */
+  async putDraftMentions(configId: string, where: number | DraftThread, mentions: Mentions): Promise<void> {
     const none = mentions.partners.length === 0 && mentions.channels.length === 0;
-    await this.patchDraft(configId, channelId, { mentions: none ? null : JSON.stringify(mentions) });
+    await this.patchDraft(configId, where, { mentions: none ? null : JSON.stringify(mentions) });
   }
 
   /**
@@ -1869,32 +1995,33 @@ export class ChatRepository {
    * when it names `replyTo` (the post's parent), and so do the picks while
    * no edit is in progress. A draft typed on since is left, and so is one
    * stored after `notAfter` (an ISO time, the post's): the same text typed
-   * again once the post was queued.
+   * again once the post was queued. `where` is a conversation's id or a
+   * record (a reply on it).
    */
   async removeDraftText(
     configId: string,
-    channelId: number,
+    where: number | DraftThread,
     text: string,
     notAfter?: string,
     replyTo?: MessageTarget | null,
   ): Promise<void> {
-    const row = await this.row("chat_drafts", key(configId, channelId));
+    const row = await this.row("chat_drafts", placeOf(configId, where).id);
     if (!row || (row.text ?? "").trim() !== text.trim()) return;
     if (notAfter !== undefined && row.updated_at > notAfter) return;
     const stored = storedTarget(row.reply_to);
     const answered = !!stored && !!replyTo && sameTarget(stored, replyTo);
     if (!row.text && !answered) return;
-    await this.patchDraft(configId, channelId, {
+    await this.patchDraft(configId, where, {
       text: "",
       ...(answered ? { reply_to: null } : {}),
       ...(row.edit_of ? {} : { mentions: null }),
     });
   }
 
-  /** Deletes a conversation's draft row left with no text, no reply target, no edit and no picks once no draft file is left. */
-  private async tidyDraft(configId: string, channelId: number): Promise<void> {
-    const row = await this.row("chat_drafts", key(configId, channelId));
-    if (row && !row.text && !row.reply_to && !row.edit_of && !row.mentions && (await this.draftFiles(configId, channelId)).length === 0) {
+  /** Deletes a conversation's or a record's draft row left with no text, no reply target, no edit and no picks once no draft file is left. */
+  private async tidyDraft(configId: string, where: number | DraftThread): Promise<void> {
+    const row = await this.row("chat_drafts", placeOf(configId, where).id);
+    if (row && !row.text && !row.reply_to && !row.edit_of && !row.mentions && (await this.draftFiles(configId, where)).length === 0) {
       await this.del("chat_drafts", { id: row.id });
     }
   }
@@ -1921,7 +2048,7 @@ export class ChatRepository {
     const row = await this.attachmentByKey(configId, `l${localUuid}`);
     if (!row || row.state !== "draft") return [];
     await this.del("chat_attachments", { id: key(configId, `l${localUuid}`) });
-    await this.tidyDraft(configId, row.channelId);
+    await this.tidyDraft(configId, row.threadModel ? { model: row.threadModel, resId: row.threadId ?? 0 } : row.channelId);
     return pathsOf(row);
   }
 
@@ -1930,7 +2057,8 @@ export class ChatRepository {
    * files: one UPDATE per row of its `l<uuid>` key, still a draft, so the
    * row, its uuid and its staged file stay the same (a compressed photo
    * brings its new path and size). `state` is "refused" (error "channel")
-   * for a conversation that cannot take a post.
+   * for a conversation that cannot take a post. A reply on a record names
+   * it as `thread` (channelId 0): its draft is the one tidied.
    */
   async queueDrafts(
     configId: string,
@@ -1938,6 +2066,7 @@ export class ChatRepository {
     postClientUuid: string,
     files: { file: OutgoingFile; seq: number }[],
     state: "queued" | "refused",
+    thread?: DraftThread,
   ): Promise<void> {
     for (const { file: f, seq } of files) {
       await this.db.rawRun(
@@ -1947,7 +2076,7 @@ export class ChatRepository {
           f.path, f.size, key(configId, `l${f.localUuid}`), "draft"],
       );
     }
-    await this.tidyDraft(configId, channelId);
+    await this.tidyDraft(configId, thread ?? channelId);
   }
 
   /** Gives the files of a post that was never queued back to the draft of their conversation. */
@@ -1974,13 +2103,18 @@ export class ChatRepository {
     }
   }
 
-  /** Per conversation of the account with a draft: its text, how many files it keeps, and whether an edit is in progress. */
+  /**
+   * Per conversation of the account with a draft: its text, how many files
+   * it keeps, and whether an edit is in progress. The drafts of replies on
+   * records (thread_model set) are not a conversation's.
+   */
   async draftSummaries(configId: string): Promise<Map<number, { text: string; files: number; editing: boolean }>> {
     const out = new Map<number, { text: string; files: number; editing: boolean }>();
     for (const r of await this.rows("chat_drafts", { config_id: configId })) {
-      if (r.text || r.edit_of) out.set(r.channel_id, { text: r.text ?? "", files: 0, editing: !!r.edit_of });
+      if (!r.thread_model && (r.text || r.edit_of)) out.set(r.channel_id, { text: r.text ?? "", files: 0, editing: !!r.edit_of });
     }
     for (const r of await this.rows("chat_attachments", { config_id: configId, state: "draft" })) {
+      if (r.thread_model) continue;
       const d = out.get(r.channel_id) ?? { text: "", files: 0, editing: false };
       d.files++;
       out.set(r.channel_id, d);
@@ -1988,15 +2122,15 @@ export class ChatRepository {
     return out;
   }
 
-  /** Keys `configId#channelId` of the conversations with a draft (text or files), of one account or all. */
+  /** Keys `configId#channelId` of the conversations with a draft (text or files), of one account or all; a record's draft is none. */
   async draftChannels(configId?: string): Promise<Set<string>> {
     const texts = configId ? await this.rows("chat_drafts", { config_id: configId }) : await this.db.rawQuery("SELECT * FROM chat_drafts");
     const files = configId
       ? await this.rows("chat_attachments", { config_id: configId, state: "draft" })
       : await this.rows("chat_attachments", { state: "draft" });
     return new Set([
-      ...texts.filter((r) => r.text).map((r) => key(r.config_id, r.channel_id)),
-      ...files.map((r) => key(r.config_id, r.channel_id)),
+      ...texts.filter((r) => r.text && !r.thread_model).map((r) => key(r.config_id, r.channel_id)),
+      ...files.filter((r) => !r.thread_model).map((r) => key(r.config_id, r.channel_id)),
     ]);
   }
 

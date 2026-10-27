@@ -7,13 +7,14 @@ import { SyncService, syncConfigIdOf, CREATE_QUIET_WINDOW_MS, clientMarker } fro
 import { addChatTables } from "../services/migrations/addChatTables";
 import { ChatRepository } from "../services/chat/chatRepository";
 import {
-  CHAT_NOTE, CHAT_PIN, CHAT_POST, CHAT_REACTION, CHAT_READ, CHAT_STAR, CHAT_UPLOAD, ChatOutbox, bodyFingerprint, sameTarget,
+  CHAT_DELETE, CHAT_EDIT, CHAT_INBOX_ALL, CHAT_INBOX_DONE, CHAT_NOTE, CHAT_PIN, CHAT_POST, CHAT_REACTION, CHAT_READ, CHAT_RECORD_POST, CHAT_STAR, CHAT_UPLOAD, ChatOutbox,
+  bodyFingerprint, sameTarget,
   targetKey,
 } from "../services/chat/chatOutbox";
 import { memoryChatFiles } from "../testing/chatFakes";
 import type { OutgoingFile } from "../models/chat";
 import { chatMarker } from "../services/chat/chatBody";
-import { composeBody, type Mentions } from "../services/chat/chatCompose";
+import { EMPTY_MENTIONS, composeBody, type Mentions } from "../services/chat/chatCompose";
 import { emojiConversions } from "../services/chat/chatEmoji";
 import { createHash } from "node:crypto";
 
@@ -45,7 +46,8 @@ interface Call { path: string; params: any }
  * search_read answers it as `parent_id` (`[id, name]` or false).
  * `pinDrops` makes the next N set_message_pin calls run on the server and
  * then lose their answer; `pinError` and `editError` answer set_message_pin
- * and /mail/message/update_content (an edit or a delete) with that error.
+ * and the update_content routes, Odoo's and the module's (an edit or a
+ * delete), with that error.
  * `starred` holds the ids the user starred on the server: a search_read of
  * `starred` reads it (no row for an id in `gone`), toggle_message_starred
  * flips it, and erplibre_set_starred sets it with the module (an
@@ -123,7 +125,9 @@ function chatOdoo(opts: { module?: boolean } = {}) {
       return ok(method === "search_read" ? [] : true);
     }
     if (path === "/web/session/get_session_info") return ok({ uid: 2, partner_id: 3, is_system: false });
-    if (path === "/mail/message/update_content" && state.editError) return rpcError(state.editError);
+    if ((path === "/mail/message/update_content" || path === "/erplibre_mobile_chat/message/update_content") && state.editError) {
+      return rpcError(state.editError);
+    }
     return ok(true);
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -434,6 +438,27 @@ describe("ChatOutbox", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ messageId: 500, status: "sent", clientUuid: m.clientUuid });
     expect(await db.getOutboxOpsForConfig(CONFIG)).toHaveLength(0);
+  });
+
+  it("a record reply's lost answer is found on its record, the conversation's search unchanged", async () => {
+    const odoo = chatOdoo();
+    odoo.state.dropResponses = 1;
+    const item = {
+      configId: CONFIG, messageId: 60, threadModel: "project.task", threadId: 5, recordName: "Tâche démo", authorPartnerId: 8,
+      body: "<p>?</p>", date: "2026-10-25 09:00:00", messageType: "comment", needaction: true, starred: false, history: false,
+    };
+    const op = await chat.queueRecordPost(CONFIG, item, "noté", { partners: [], channels: [] }, [], true, { idempotent: false });
+    expect(op).toMatchObject({ kind: CHAT_RECORD_POST, dependsOn: null, params: { parentId: 60, note: true, useModule: false } });
+    expect(await chat.flush(CREDS)).toMatchObject({ failed: 1 });
+    advance(CREATE_QUIET_WINDOW_MS + 1);
+    expect(await chat.flush(CREDS, { force: true })).toMatchObject({ done: 1, failed: 0 });
+    const search = odoo.calls.find((c) => c.path === "/web/dataset/call_kw" && c.params.model === "mail.message")!;
+    expect(search.params.kwargs.domain.slice(0, 2)).toEqual([["model", "=", "project.task"], ["res_id", "=", 5]]);
+    expect(odoo.posts()).toHaveLength(1);
+    expect(odoo.messages).toMatchObject([{ model: "project.task", res_id: 5 }]);
+    // No conversation row: a record's reply is not a message of a channel
+    expect(await repo.messages(CONFIG, CHANNEL)).toEqual([]);
+    expect(await db.getOutboxOpsForConfig(CONFIG)).toEqual([]);
   });
 
   it("a failure before the server saw the post is re-sent with the same body", async () => {
@@ -1206,6 +1231,36 @@ describe("ChatOutbox", () => {
       expect(await chat.notices([CONFIG])).toEqual([expect.objectContaining({ kind: CHAT_PIN, reason: "refused" })]);
     });
 
+    it("a load landing while a refused unpin is given up does not lay its target back", async () => {
+      const odoo = chatOdoo();
+      const BASE_AT = "2026-10-24 08:00:00";
+      const at = (pinnedAt: string | null): any => ({
+        channels: [], deletedChannelIds: [], members: [], deletedMemberIds: [], attachments: [], deletedAttachmentIds: [],
+        partners: [], inboxCounter: null, selfPartnerId: null, messages: [{ messageId: 40, pinnedAt }],
+      });
+      await repo.applyDelta(CONFIG, at(BASE_AT));
+      odoo.state.pinError = "odoo.exceptions.AccessError";
+      await chat.queuePin(CONFIG, CHANNEL, SENT, false);
+      let load: Promise<void> | null = null;
+      const applyDelta = repo.applyDelta.bind(repo);
+      const spy = vi.spyOn(repo, "applyDelta").mockImplementation(async (...args: Parameters<typeof repo.applyDelta>) => {
+        await applyDelta(...args);
+        // The give-up's write of the base, then a load's overlay and write before the op is marked blocked
+        if (args[1].messages.some((m) => m.messageId === 40 && m.pinnedAt === BASE_AT)) {
+          load ??= chat.exclusive(CONFIG, async () => {
+            const d = at(BASE_AT);
+            await chat.overlayMessages(CONFIG, d);
+            await applyDelta(CONFIG, d);
+          });
+        }
+      });
+      expect(await chat.flush(CREDS)).toMatchObject({ blocked: 1 });
+      await load;
+      spy.mockRestore();
+      expect(load).not.toBeNull();
+      expect(await pinnedAt()).toBe(BASE_AT);
+    });
+
     it("a server pinned_at read while a pin waits does not undo it, and becomes its base", async () => {
       chatOdoo();
       const SERVER_AT = "2026-10-24 08:00:00";
@@ -1377,6 +1432,28 @@ describe("ChatOutbox", () => {
       expect(await chat.notices([CONFIG])).toEqual([expect.objectContaining({ kind: CHAT_STAR, reason: "vanished" })]);
     });
 
+    it("a load landing while a refused star is given up does not lay its target back", async () => {
+      const odoo = chatOdoo();
+      odoo.state.starError = "odoo.exceptions.AccessError";
+      await chat.queueStar(CONFIG, 40, true, CHANNEL);
+      // A load's overlay and write starts right after the base is shown again, before the op is marked blocked
+      let load: Promise<void> | null = null;
+      const setStarred = repo.setStarred.bind(repo);
+      vi.spyOn(repo, "setStarred").mockImplementation(async (...args: Parameters<typeof repo.setStarred>) => {
+        await setStarred(...args);
+        load ??= chat.exclusive(CONFIG, async () => {
+          const d = delta({ messages: [{ messageId: 40, starred: false }], starredCounter: 2 });
+          await chat.overlayMessages(CONFIG, d);
+          await repo.applyDelta(CONFIG, d);
+          await repo.setSourceState({ configId: CONFIG, starredCounter: d.starredCounter });
+        });
+      });
+      expect(await chat.flush(CREDS)).toMatchObject({ blocked: 1 });
+      await load;
+      expect(await flagged()).toBe(false);
+      expect(await counter()).toBe(2);
+    });
+
     it("a delete over a waiting star shows its base again, as Odoo's delete unstars", async () => {
       const odoo = chatOdoo();
       chat.isOnline = async () => false;
@@ -1420,6 +1497,193 @@ describe("ChatOutbox", () => {
       expect(await flagged()).toBe(false);
       expect(await chat.queueStar(CONFIG, 40, true, CHANNEL)).toBeNull();
       expect(await starOps()).toEqual([]);
+    });
+  });
+
+  describe("edits and deletes given up", () => {
+    const SENT = { messageId: 40, clientUuid: null };
+    const BASE = "<p>Réunion demain</p>";
+    const body = async () => (await repo.message(CONFIG, 40))?.body;
+    const at = (b: string): any => ({
+      channels: [], deletedChannelIds: [], members: [], deletedMemberIds: [], attachments: [], deletedAttachmentIds: [],
+      partners: [], inboxCounter: null, selfPartnerId: null, messages: [{ messageId: 40, channelId: CHANNEL, body: b }],
+    });
+
+    beforeEach(async () => {
+      await repo.applyDelta(CONFIG, {
+        ...at(BASE), messages: [{ messageId: 40, channelId: CHANNEL, body: BASE, authorPartnerId: 3, messageType: "comment" }],
+      });
+    });
+
+    /**
+     * Flushes the queued op of message 40, refused, while a load's overlay
+     * and write start right after the give-up shows the base again, before
+     * the op is marked blocked; resolves once both are done.
+     */
+    const refusedUnderLoad = async () => {
+      const odoo = chatOdoo();
+      odoo.state.editError = "odoo.exceptions.AccessError";
+      let load: Promise<void> | null = null;
+      const applyDelta = repo.applyDelta.bind(repo);
+      const spy = vi.spyOn(repo, "applyDelta").mockImplementation(async (...args: Parameters<typeof repo.applyDelta>) => {
+        await applyDelta(...args);
+        if (args[1].messages.some((m) => m.messageId === 40 && m.body === BASE)) {
+          load ??= chat.exclusive(CONFIG, async () => {
+            const d = at(BASE);
+            await chat.overlayMessages(CONFIG, d);
+            await applyDelta(CONFIG, d);
+          });
+        }
+      });
+      expect(await chat.flush(CREDS)).toMatchObject({ blocked: 1 });
+      await load;
+      spy.mockRestore();
+      expect(load).not.toBeNull();
+    };
+
+    it("a load landing while a refused edit is given up keeps the original body", async () => {
+      chat.editGuard = async () => true;
+      await chat.queueEdit(CONFIG, CHANNEL, SENT, "Réunion jeudi", EMPTY_MENTIONS);
+      expect(await body()).not.toBe(BASE);
+      await refusedUnderLoad();
+      expect(await body()).toBe(BASE);
+      expect(await chat.notices([CONFIG])).toEqual([expect.objectContaining({ kind: CHAT_EDIT, reason: "refused" })]);
+    });
+
+    it("a load landing while a refused delete is given up keeps the original body", async () => {
+      await chat.queueDelete(CONFIG, CHANNEL, SENT);
+      expect(await body()).toBe("");
+      await refusedUnderLoad();
+      expect(await body()).toBe(BASE);
+      expect(await chat.notices([CONFIG])).toEqual([expect.objectContaining({ kind: CHAT_DELETE, reason: "refused" })]);
+    });
+  });
+
+  describe("inbox", () => {
+    const counter = async () => (await repo.sourceState(CONFIG)).inboxCounter;
+    const mentions = async () => (await repo.channel(CONFIG, CHANNEL))!.needactionCounter;
+    const inboxOps = async () => (await db.getOutboxOpsForConfig(CONFIG))
+      .filter((o) => o.kind === CHAT_INBOX_DONE || o.kind === CHAT_INBOX_ALL);
+    const sent = (odoo: ReturnType<typeof chatOdoo>, method: string) => odoo.calls
+      .filter((c) => c.path === "/web/dataset/call_kw" && c.params.method === method).map((c) => c.params.args);
+    const item = (messageId: number, p: Record<string, any> = {}) => ({
+      messageId, threadModel: "res.partner", threadId: 70, recordName: "Tâche démo", body: `<p>r${messageId}</p>`,
+      messageType: "comment", needaction: true, ...p,
+    });
+
+    beforeEach(async () => {
+      await repo.applyDelta(CONFIG, {
+        channels: [], deletedChannelIds: [], members: [], deletedMemberIds: [], messages: [], attachments: [], deletedAttachmentIds: [],
+        partners: [], inboxCounter: 3, selfPartnerId: null,
+        mailbox: [item(41), item(42), item(43, { threadModel: "discuss.channel", threadId: CHANNEL, recordName: "Team" })],
+      });
+      await repo.patchChannel(CONFIG, CHANNEL, { needactionCounter: 1 });
+    });
+
+    it("an item done offline is sent once online with set_message_done", async () => {
+      const odoo = chatOdoo();
+      chat.isOnline = async () => false;
+      const op = await chat.queueInboxDone(CONFIG, [43]);
+      expect(op).toMatchObject({ kind: CHAT_INBOX_DONE, params: { messageIds: [43], cleared: [43] } });
+      // Shown at once: the item in the history, the inbox and its conversation's mentions one lower
+      expect(await repo.mailboxItem(CONFIG, 43)).toMatchObject({ needaction: false, history: true });
+      expect(await counter()).toBe(2);
+      expect(await mentions()).toBe(0);
+      await chat.flush(CREDS);
+      expect(sent(odoo, "set_message_done")).toEqual([]);
+      chat.isOnline = async () => true;
+      await chat.flush(CREDS, { force: true });
+      expect(sent(odoo, "set_message_done")).toEqual([[[43]]]);
+      expect(await inboxOps()).toEqual([]);
+      await chat.flush(CREDS, { force: true });
+      expect(sent(odoo, "set_message_done")).toHaveLength(1);
+      expect(await counter()).toBe(2);
+    });
+
+    it("two items done offline go in one call", async () => {
+      const odoo = chatOdoo();
+      chat.isOnline = async () => false;
+      await chat.queueInboxDone(CONFIG, [41]);
+      await chat.queueInboxDone(CONFIG, [42, 41]);
+      const ops = await inboxOps();
+      expect(ops).toHaveLength(1);
+      expect(ops[0].params).toMatchObject({ messageIds: [41, 42], cleared: [41, 42] });
+      // A record's message is no mention: its conversation's count is the channel's alone
+      expect(await counter()).toBe(1);
+      expect(await mentions()).toBe(1);
+      chat.isOnline = async () => true;
+      await chat.flush(CREDS, { force: true });
+      expect(sent(odoo, "set_message_done")).toEqual([[[41, 42]]]);
+    });
+
+    it("mark all sends the bound it was queued with, the larger after a second tap", async () => {
+      const odoo = chatOdoo();
+      chat.isOnline = async () => false;
+      await chat.queueInboxAll(CONFIG, 42);
+      expect((await repo.mailboxItems(CONFIG, "inbox")).map((i) => i.messageId)).toEqual([43]);
+      expect(await counter()).toBe(1);
+      await chat.queueInboxAll(CONFIG, 41);
+      expect((await inboxOps())[0].params).toMatchObject({ maxId: 42, cleared: [41, 42] });
+      chat.isOnline = async () => true;
+      await chat.flush(CREDS, { force: true });
+      expect(sent(odoo, "mark_all_as_read")).toEqual([[[["needaction", "=", true], ["id", "<=", 42]]]]);
+      expect(await inboxOps()).toEqual([]);
+    });
+
+    it("a refused or vanished inbox op puts its rows back in the inbox and the counts", async () => {
+      chatOdoo();
+      const callKw = rpc.callKw.bind(rpc);
+      let failing: { method: string; error: string } | null = { method: "set_message_done", error: "odoo.exceptions.AccessError" };
+      vi.spyOn(rpc, "callKw").mockImplementation(async (creds, model, method, ...rest) => {
+        if (failing && method === failing.method) throw new OdooRpcError("no", failing.error);
+        return callKw(creds, model, method, ...rest);
+      });
+      const inbox = async () => (await repo.mailboxItems(CONFIG, "inbox")).map((i) => i.messageId).sort();
+      chat.isOnline = async () => false;
+      await chat.queueInboxDone(CONFIG, [43, 41]);
+      expect(await counter()).toBe(1);
+      expect(await mentions()).toBe(0);
+      chat.isOnline = async () => true;
+      expect(await chat.flush(CREDS, { force: true })).toMatchObject({ blocked: 1 });
+      // As the server still holds them: in the inbox, counted, the conversation's mention back
+      expect(await inbox()).toEqual([41, 42, 43]);
+      expect(await repo.mailboxItem(CONFIG, 43)).toMatchObject({ needaction: true, history: false });
+      expect(await counter()).toBe(3);
+      expect(await mentions()).toBe(1);
+      expect(await chat.notices([CONFIG])).toEqual([expect.objectContaining({ kind: CHAT_INBOX_DONE, reason: "refused" })]);
+      for (const n of await chat.notices([CONFIG])) await chat.dismissNotice(CONFIG, n.id);
+      // A mark all gone: its rows come back, but one a waiting done covers stays done, counted by that done
+      failing = { method: "mark_all_as_read", error: "odoo.exceptions.MissingError" };
+      chat.isOnline = async () => false;
+      await chat.queueInboxAll(CONFIG, 42);
+      await chat.queueInboxDone(CONFIG, [41]);
+      expect(await inbox()).toEqual([43]);
+      expect(await counter()).toBe(1);
+      chat.isOnline = async () => true;
+      expect(await chat.flush(CREDS, { force: true })).toMatchObject({ blocked: 1 });
+      expect(await inbox()).toEqual([42, 43]);
+      expect(await counter()).toBe(2);
+      expect(await chat.notices([CONFIG])).toEqual([expect.objectContaining({ kind: CHAT_INBOX_ALL, reason: "vanished" })]);
+    });
+
+    it("a load laid over by a waiting done keeps the item done and the counters lowered", async () => {
+      chat.isOnline = async () => false;
+      await chat.queueInboxDone(CONFIG, [43]);
+      const delta: any = {
+        channels: [{ channelId: CHANNEL, needactionCounter: 1 }], deletedChannelIds: [], members: [], deletedMemberIds: [],
+        messages: [], attachments: [], deletedAttachmentIds: [], partners: [], inboxCounter: 3, selfPartnerId: null,
+        mailbox: [item(43, { threadModel: "discuss.channel", threadId: CHANNEL })],
+      };
+      await chat.overlayPending(CONFIG, delta);
+      expect(delta.inboxCounter).toBe(2);
+      expect(delta.channels[0].needactionCounter).toBe(0);
+      expect(delta.mailbox[0]).toMatchObject({ needaction: false, history: true });
+      // Done on the server meanwhile (another device): the server's count already leaves it out
+      await chat.forgetCleared(CONFIG, (id) => id === 43);
+      const again: any = { ...delta, channels: [{ channelId: CHANNEL, needactionCounter: 0 }], inboxCounter: 2, mailbox: [] };
+      await chat.overlayPending(CONFIG, again);
+      expect(again.inboxCounter).toBe(2);
+      expect(again.channels[0].needactionCounter).toBe(0);
     });
   });
 

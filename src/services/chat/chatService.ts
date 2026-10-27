@@ -1,18 +1,20 @@
 import type { Application } from "../../models/application";
 import type {
   BusNotification, ChatAttachment, ChatChannel, ChatFileOrigin, ChatMailboxItem, ChatMember, ChatMessage, ChatModuleState,
-  ChatNotice, ChatReaction, MessageTarget, OutgoingFile,
+  ChatNotice, ChatReaction, MessageTarget, OutgoingFile, RecordThread,
 } from "../../models/chat";
 import { messageKeyOf } from "../../models/chat";
 import { syncConfigIdFor } from "../../models/syncConfig";
-import type { DatabaseService } from "../databaseService";
+import type { DatabaseService, OutboxOp } from "../databaseService";
 import { networkService } from "../networkService";
+import { openRecordInApp } from "../../utils/openRecordInApp";
 import type { CapabilityService } from "../odoo/capabilityService";
-import { RequestNotSentError, type OdooRpcClient, type SyncCredentials } from "../odoo/odooRpcClient";
+import { OdooRpcError, RequestNotSentError, type OdooRpcClient, type SyncCredentials } from "../odoo/odooRpcClient";
 import type { OutboxService } from "../outboxService";
 import { nativeChatHttp } from "../../plugins/chatFilePlugin";
 import { BUS_VERSION_FALLBACK, ChatBus, type BusTransport } from "./chatBus";
 import { ChatAttachmentCache } from "./chatAttachmentCache";
+import { ChatAvatars } from "./chatAvatars";
 import { bodyText, isEmptyMessage, mentionAnchors } from "./chatBody";
 import { EMPTY_MENTIONS, joinMentions, type Mentions } from "./chatCompose";
 import { joinDraftText } from "./chatDraft";
@@ -21,9 +23,10 @@ import { countEmojiUse } from "./chatEmoji";
 import { deviceChatFiles, type ChatFiles, type ChatHttp } from "./chatFiles";
 import { ChatModuleLevel, effectiveLevel, levelAtLeast, moduleProbe } from "./chatModule";
 import { CHAT_DELETE, CHAT_EDIT, CHAT_STAR, ChatOutbox, sameTarget, targetOf, type CreateMode } from "./chatOutbox";
+import { ChatInbox } from "./chatInbox";
 import { ChatMentions } from "./chatMentions";
 import { ChatPeople } from "./chatPeople";
-import { ChatRepository, type ChatDraft } from "./chatRepository";
+import { ChatRepository, type ChatDraft, type DraftThread } from "./chatRepository";
 import { ChatSearch } from "./chatSearch";
 import { chatSettings } from "./chatSettings";
 import { CHAT_MAJOR, parseOdooMajor, sourceLabels, type ChatSource } from "./chatSources";
@@ -106,6 +109,11 @@ export interface QueuedOpts {
   background?: boolean;
 }
 
+/** The record of a reply's draft, without its name. */
+const draftThread = (thread: RecordThread): DraftThread => ({ model: thread.model, resId: thread.resId });
+/** The key of a record's sends in sendsRunning; a conversation's is "configId#channelId". */
+const recordSendKey = (configId: string, thread: RecordThread): string => `${configId}#${thread.model}#${thread.resId}`;
+
 /**
  * The chat as the screens and the app lifecycle use it, over the cache
  * (repo) and the chat outbox (queue). Every server call goes through the
@@ -151,6 +159,9 @@ export class ChatService {
   /** Per account, the end of the queue of serial() tasks; settled tasks leave it. */
   private chains = new Map<string, Promise<void>>();
 
+  /** The accounts whose inbox a load overtook during the bus delivery being applied (applyInbox). */
+  private inboxOvertaken = new Set<string>();
+
   /**
    * Per account, when a message of an unknown channel last reloaded it,
    * and the reload the window holds back.
@@ -177,8 +188,14 @@ export class ChatService {
   /** Search of messages, conversations, people, files and the mailbox, over the conversations of the list. */
   readonly search: ChatSearch;
 
+  /** Odoo's inbox and its history, read-only pages into chat_mailbox; marking read goes through markDone and markAllDone. */
+  readonly inbox: ChatInbox;
+
   /** The attachments' files on the phone: previews, downloads, space, purge (made by useFileIO). */
   attachments!: ChatAttachmentCache;
+
+  /** The authors' avatars on the phone (made by useFileIO). */
+  avatars!: ChatAvatars;
 
   constructor(
     private db: DatabaseService,
@@ -212,6 +229,16 @@ export class ChatService {
     this.queue.moduleRefused = (configId) => this.probeModule(configId);
     this.queue.editGuard = async (configId) => (await this.features(configId)).guardedEdit;
     this.queue.starIdempotent = async (configId) => (await this.features(configId)).idempotentStar;
+    this.queue.inboxSent = async (configId) => {
+      const src = await this.sourceOf(configId);
+      if (src) await this.load(src);
+    };
+    this.inbox = new ChatInbox(this.repo, rpc, () => this.isOnline());
+    this.inbox.serial = (configId, task) => this.serial(configId, task);
+    this.inbox.queue = this.queue;
+    this.inbox.erasedSince = (configId) => this.erasedSince(configId);
+    this.inbox.changed = (configId) => this.changed(configId, null);
+    this.inbox.noteLinks = (configId) => this.db.getNoteLinksForConfig(configId);
     this.useFileIO({ files: deviceChatFiles, http: nativeChatHttp() });
   }
 
@@ -233,6 +260,7 @@ export class ChatService {
       this.repo, io.files, this.queue.transfer, this.queue.onWifi, (configId) => this.db.getOutboxOpsForConfig(configId), this.now,
     );
     this.attachments.setProgressSource((fn) => io.http.onProgress(fn));
+    this.avatars = new ChatAvatars(this.repo, io.files, this.queue.transfer, this.now);
     this.repo.onFilesReleased = (paths) => this.attachments.release(paths);
   }
 
@@ -363,8 +391,11 @@ export class ChatService {
     if (erased()) return;
     // Read fresh after /mail/data: a mute changed before the inbox bus id this load sets is in the
     // value, since its bus event, at or below that id, is no longer applied
-    const mute = (await this.rpc.sessionInfo(creds, { fresh: true })).globalMuteUntil;
+    const fresh = await this.rpc.sessionInfo(creds, { fresh: true });
+    const mute = fresh.globalMuteUntil;
     if (erased()) return;
+    // The notification type has no bus event: each load reads it again
+    await this.repo.setSourceState({ configId, notificationType: fresh.notificationType });
     const lastMuteAt = (await this.repo.sourceState(configId)).globalMuteAt;
     // A bus change newer than this load's start wins over the value read
     const muteIsStale = lastMuteAt !== null && lastMuteAt > startedAt;
@@ -406,9 +437,12 @@ export class ChatService {
       }
     }
     if (erased()) return;
-    // What the phone already changed and still has to send wins over the server's older values
-    await this.queue.overlayPending(configId, delta);
-    await this.repo.applyDelta(configId, delta);
+    // What the phone already changed and still has to send wins over the server's older values; in one
+    // exclusive() task with the write, so an action queued after the overlay read the ops is not written over
+    await this.queue.exclusive(configId, async () => {
+      await this.queue.overlayPending(configId, delta);
+      await this.repo.applyDelta(configId, delta);
+    });
     for (const channelId of gaps) {
       await this.repo.patchChannel(configId, channelId, { oldestLoadedId: null, historyComplete: false });
     }
@@ -572,9 +606,12 @@ export class ChatService {
       page.includes(m) || (parents.has(m.messageId) && m.channelId === channelId));
     let added = 0;
     for (const m of page) if (!(await this.repo.message(configId, m.messageId))) added++;
-    // The user's reactions still to be sent win over the server's older groups
-    await this.queue.overlayMessages(configId, delta);
-    await this.repo.applyDelta(configId, delta);
+    // The user's actions still to be sent win over the server's older state; in one exclusive() task
+    // with the write, so an action queued after the overlay read the ops is not written over
+    await this.queue.exclusive(configId, async () => {
+      await this.queue.overlayMessages(configId, delta);
+      await this.repo.applyDelta(configId, delta);
+    });
     const ids = page.map((m) => m.messageId);
     const patch: Partial<ChatChannel> = {};
     if (ids.length > 0) patch.oldestLoadedId = Math.min(...ids, channel.oldestLoadedId ?? Infinity);
@@ -655,9 +692,58 @@ export class ChatService {
     return message;
   }
 
+  /**
+   * Queues a reply in the chatter of the record of an inbox item
+   * (ChatOutbox.queueRecordPost): an internal note by default, a message
+   * to the record's followers with note false; text, picks and files
+   * (staged under fileDirOf) as a conversation's post holds them. Module
+   * 1.4 (features.idempotentRecordPost) sends the files by its upload
+   * route and the reply with its client uuid. draftText: the composer's
+   * text as the record's draft holds it, removed from it with the reply.
+   * Online, the outbox is flushed at once: the files upload in the
+   * background and the reply follows them; a failed flush leaves it
+   * queued. Returns the reply's op.
+   */
+  async replyOnRecord(
+    src: ChatSource,
+    item: ChatMailboxItem,
+    text: string,
+    mentions: Mentions,
+    files: OutgoingFile[],
+    note = true,
+    draftText?: string,
+  ): Promise<OutboxOp> {
+    const { configId } = src;
+    const idempotent = (await this.features(configId)).idempotentRecordPost;
+    const op = await this.queue.queueRecordPost(configId, item, text, mentions, files, note, { idempotent, draftText });
+    this.changed(configId, null);
+    if (await this.isOnline()) {
+      try {
+        await this.queue.flush(src.creds);
+      } catch {
+        // Kept in the outbox for the next flush
+      }
+      this.changed(configId, null);
+    }
+    return op;
+  }
+
+  /**
+   * The replies on records of the account not sent yet (refused ones are
+   * notices), by the inbox message they answer: text, note or message, how
+   * many files.
+   */
+  pendingRecordReplies(configId: string): Promise<Map<number, { text: string; note: boolean; files: number }[]>> {
+    return this.queue.pendingRecordReplies(configId);
+  }
+
   // ─── Drafts ───────────────────────────────────────────────────────────────
 
-  /** Per "configId#channelId", the composer sends between their tap and their post queued (sendStarted). */
+  /**
+   * The composer sends between their tap and their post queued, per
+   * "configId#channelId" (sendStarted) or "configId#model#resId" of a
+   * record (recordSendStarted).
+   */
   private sendsRunning = new Map<string, Set<Promise<void>>>();
 
   /**
@@ -668,7 +754,19 @@ export class ChatService {
    * again the text and the files a send is taking.
    */
   sendStarted(configId: string, channelId: number): () => void {
-    const k = `${configId}#${channelId}`;
+    return this.startSend(`${configId}#${channelId}`);
+  }
+
+  /**
+   * sendStarted for the reply composer of a record: from the tap until the
+   * reply is queued or refused, recordDraft() of that record waits.
+   */
+  recordSendStarted(configId: string, thread: RecordThread): () => void {
+    return this.startSend(recordSendKey(configId, thread));
+  }
+
+  /** Registers one running send under `k` in sendsRunning; the function returned ends it, once. */
+  private startSend(k: string): () => void {
     let end!: () => void;
     const running = new Promise<void>((resolve) => { end = resolve; });
     const set = this.sendsRunning.get(k) ?? new Set<Promise<void>>();
@@ -696,20 +794,59 @@ export class ChatService {
   async draft(configId: string, channelId: number): Promise<ChatDraft & { lost: string[] }> {
     const real = (await this.realIdOf(configId, channelId)) ?? channelId;
     for (const id of new Set([channelId, real])) await Promise.all([...(this.sendsRunning.get(`${configId}#${id}`) ?? [])]);
-    return this.queue.draftTask(configId, channelId, async (id) => {
-      const { files, ...rest } = await this.repo.draftOf(configId, id);
-      const kept: ChatAttachment[] = [];
-      const lost: string[] = [];
-      for (const f of files) {
-        if (f.originalPath && (await this.queue.files.size(f.originalPath)) !== null) {
-          kept.push(f);
-          continue;
-        }
-        lost.push(f.name);
-        await this.repo.removeDraftFile(configId, f.localUuid!);
+    return this.queue.draftTask(configId, channelId, (id) => this.draftNow(configId, id));
+  }
+
+  /** draftOf of a conversation or a record, its files whose staged copy is gone dropped and named in `lost`. */
+  private async draftNow(configId: string, where: number | DraftThread): Promise<ChatDraft & { lost: string[] }> {
+    const { files, ...rest } = await this.repo.draftOf(configId, where);
+    const kept: ChatAttachment[] = [];
+    const lost: string[] = [];
+    for (const f of files) {
+      if (f.originalPath && (await this.queue.files.size(f.originalPath)) !== null) {
+        kept.push(f);
+        continue;
       }
-      return { ...rest, files: kept, lost };
-    });
+      lost.push(f.name);
+      await this.repo.removeDraftFile(configId, f.localUuid!);
+    }
+    return { ...rest, files: kept, lost };
+  }
+
+  /**
+   * What the composer of a reply on a record kept: its text, picks and
+   * draft files in chip order, as draft() reads a conversation's (a file
+   * whose staged copy is gone dropped, named in `lost`), read once the
+   * record's sends still before their queue have ended (recordSendStarted).
+   */
+  async recordDraft(configId: string, thread: RecordThread): Promise<ChatDraft & { lost: string[] }> {
+    await Promise.all([...(this.sendsRunning.get(recordSendKey(configId, thread)) ?? [])]);
+    return this.queue.draftTask(configId, null, () => this.draftNow(configId, draftThread(thread)));
+  }
+
+  /** Stores the text typed in a record's reply composer; "" with nothing else in the draft leaves no draft. */
+  saveRecordDraftText(configId: string, thread: RecordThread, text: string): Promise<void> {
+    return this.queue.draftTask(configId, null, () => this.repo.putDraftText(configId, draftThread(thread), text));
+  }
+
+  /** Stores the people and channels picked in a record's reply composer. */
+  saveRecordDraftMentions(configId: string, thread: RecordThread, mentions: Mentions): Promise<void> {
+    return this.queue.draftTask(configId, null, () => this.repo.putDraftMentions(configId, draftThread(thread), mentions));
+  }
+
+  /** Keeps a file staged in a record's reply composer as a draft file at chip position `seq`, with where it was taken. */
+  keepRecordDraftFile(
+    configId: string,
+    thread: RecordThread,
+    file: OutgoingFile,
+    seq: number,
+    origin: ChatFileOrigin | null = null,
+  ): Promise<void> {
+    return this.queue.draftTask(configId, null, () => this.repo.putDraftFile({
+      ...this.draftFileRow(configId, 0, file, seq, origin),
+      threadModel: thread.model,
+      threadId: thread.resId,
+    }));
   }
 
   /** Stores the text typed in a conversation's composer; "" with nothing else in the draft leaves no draft. */
@@ -740,9 +877,14 @@ export class ChatService {
     seq: number,
     origin: ChatFileOrigin | null = null,
   ): Promise<void> {
-    return this.queue.draftTask(configId, channelId, (id) => this.repo.putDraftFile({
+    return this.queue.draftTask(configId, channelId, (id) => this.repo.putDraftFile(this.draftFileRow(configId, id, file, seq, origin)));
+  }
+
+  /** The draft row of a staged file of a composer, at chip position `seq`. */
+  private draftFileRow(configId: string, channelId: number, file: OutgoingFile, seq: number, origin: ChatFileOrigin | null): ChatAttachment {
+    return {
       configId,
-      channelId: id,
+      channelId,
       messageId: null,
       attachmentId: null,
       localUuid: file.localUuid,
@@ -762,7 +904,7 @@ export class ChatService {
       lastOpenedAt: null,
       createdAt: this.now().toISOString(),
       origin,
-    }));
+    };
   }
 
   /**
@@ -995,6 +1137,47 @@ export class ChatService {
     this.changed(configId, channelId);
   }
 
+  /**
+   * Switches the user's Odoo notifications from email to the inbox: a
+   * write of the user's own `notification_type`, which Odoo lets a user
+   * make on their own record. Online only, not an outbox operation: a
+   * preference with an immediate answer. Then the type is read back fresh
+   * and stored, so the notice goes away only if the server holds the
+   * change. "offline": no network, or the request never left; "refused":
+   * Odoo answered with an error (no right to write it, a portal user
+   * whose type must stay email), or the read-back still says email.
+   */
+  async switchToInbox(src: ChatSource): Promise<"done" | "offline" | "refused"> {
+    const { configId, creds } = src;
+    if (!(await this.isOnline())) return "offline";
+    try {
+      const { uid } = await this.rpc.sessionInfo(creds);
+      await this.rpc.callKw(creds, "res.users", "write", [[uid], { notification_type: "inbox" }]);
+    } catch (e: unknown) {
+      if (e instanceof RequestNotSentError) return "offline";
+      if (e instanceof OdooRpcError) return "refused";
+      throw e;
+    }
+    const info = await this.rpc.sessionInfo(creds, { fresh: true });
+    await this.repo.setSourceState({ configId, notificationType: info.notificationType });
+    this.changed(configId, null);
+    // An accepted write the server does not show applied is not a switch
+    return info.notificationType === "email" ? "refused" : "done";
+  }
+
+  /** Opens the user's own record (res.users) of the account in the web view, where the notification preference is. */
+  async openPreferences(src: ChatSource): Promise<void> {
+    const { uid } = await this.rpc.sessionInfo(src.creds);
+    await openRecordInApp({
+      label: src.label,
+      appUrl: src.app.url,
+      username: src.app.username,
+      password: src.app.password,
+      model: "res.users",
+      resId: uid,
+    });
+  }
+
   /** Mutes every conversation of the account for `minutes`, as mute(). */
   async globalMute(src: ChatSource, minutes: number | false): Promise<void> {
     await this.queue.queueGlobalMute(src.configId, this.muteUntil(minutes));
@@ -1081,8 +1264,9 @@ export class ChatService {
    * Online the server's list (/discuss/channel/pinned_messages: a bare
    * Store, read-only, nothing marked read) is written first, in the
    * account's queue of server writers, with the pins still queued laid
-   * over it (overlayMessages); the channel's cached messages it does not
-   * name lose pinnedAt (pinnedSets). A message below the loaded history is
+   * over it (overlayMessages, in one exclusive() task with the write);
+   * the channel's cached messages it does not name lose pinnedAt
+   * (pinnedSets). A message below the loaded history is
    * cached and the thread does not show it as a row, as a reply's parent.
    * Offline, or when the request never left, the cache answers alone and
    * `offline` says so; another failure rejects. Then the cached pinned
@@ -1104,8 +1288,10 @@ export class ChatService {
           // A reply's parent comes along in the Store: only the messages pinned are the list
           const messageIds = delta.messages.filter((m) => m.channelId === channelId && !!m.pinnedAt).map((m) => m.messageId);
           delta.pinnedSets = [{ channelId, messageIds }];
-          await this.queue.overlayMessages(configId, delta);
-          await this.repo.applyDelta(configId, delta);
+          await this.queue.exclusive(configId, async () => {
+            await this.queue.overlayMessages(configId, delta);
+            await this.repo.applyDelta(configId, delta);
+          });
         });
         this.changed(configId, channelId);
       } catch (e: unknown) {
@@ -1137,6 +1323,27 @@ export class ChatService {
   async star(src: ChatSource, messageId: number, on: boolean, channelId: number | null): Promise<void> {
     await this.queue.queueStar(src.configId, messageId, on, channelId);
     await this.afterAction(src, channelId);
+  }
+
+  /**
+   * Marks inbox items read (ChatOutbox.queueInboxDone): moved to the
+   * history at once with the counters, sent when online.
+   */
+  async markDone(src: ChatSource, messageIds: number[]): Promise<void> {
+    await this.queue.queueInboxDone(src.configId, messageIds);
+    await this.afterAction(src, null);
+  }
+
+  /**
+   * « Tout marquer comme lu » for the account: every inbox item up to the
+   * newest the phone shows (ChatInbox.maxShown), so a mention newer than
+   * the tap stays unread; nothing when the inbox on the phone is empty.
+   */
+  async markAllDone(src: ChatSource): Promise<void> {
+    const maxId = await this.inbox.maxShown(src.configId);
+    if (maxId === null) return;
+    await this.queue.queueInboxAll(src.configId, maxId);
+    await this.afterAction(src, null);
   }
 
   /**
@@ -1185,7 +1392,13 @@ export class ChatService {
    * cached channel, its chat message. A page proves the id range it
    * covers, from its smallest id (from 0 when it is shorter than asked) up
    * to `before`: a cached starred row in that range the page does not
-   * list, with no chat.star op waiting, is unstarred. Offline, or when the
+   * list, with no chat.star op waiting, is unstarred. starredCounter takes
+   * the server's count when the page carries one; else a complete first
+   * page (no `before`, shorter than asked) proves every star, and the
+   * counter becomes the starred rows left, the stars queued laid over
+   * them; any other page leaves the counter to the load and the bus,
+   * which a row unstarred here may already have counted. The overlay, the
+   * write and the proof run in one exclusive() task. Offline, or when the
    * request never left, nothing is read and `offline` says so; another
    * failure rejects. `oldestId` is the page's smallest id, the `before` of
    * the next page; `complete` says no older page exists.
@@ -1230,20 +1443,30 @@ export class ChatService {
           const name = (await this.repo.channel(configId, m.threadId!))?.name;
           if (name) m.recordName = name;
         }
-        await this.queue.overlayMessages(configId, delta);
-        await this.repo.applyDelta(configId, delta);
-        // The range the page proves: nothing starred in it but what it lists
+        // The server's count, when the page carries it, wins with the stars queued laid over it
+        if (parsed.starredCounter != null) delta.starredCounter = parsed.starredCounter;
         const complete = ids.length < STARRED_PAGE;
         const low = complete ? 0 : Math.min(...ids);
-        const waiting = new Set((await this.db.getOutboxOpsForConfig(configId))
-          .filter((o) => o.kind === CHAT_STAR && o.status !== "blocked")
-          .map((o) => o.params.messageId));
-        for (const item of await this.repo.mailboxItems(configId, "starred")) {
-          const id = item.messageId;
-          if (id >= low && (before === undefined || id < before) && !listed.has(id) && !waiting.has(id)) {
-            await this.repo.setStarred(configId, id, false);
+        // One exclusive() task from the queued stars read to the last write: a star queued meanwhile comes after it
+        await this.queue.exclusive(configId, async () => {
+          await this.queue.overlayMessages(configId, delta);
+          await this.repo.applyDelta(configId, delta);
+          // The range the page proves: nothing starred in it but what it lists
+          const waiting = new Set((await this.db.getOutboxOpsForConfig(configId))
+            .filter((o) => o.kind === CHAT_STAR && o.status !== "blocked")
+            .map((o) => o.params.messageId));
+          for (const item of await this.repo.mailboxItems(configId, "starred")) {
+            const id = item.messageId;
+            if (id >= low && (before === undefined || id < before) && !listed.has(id) && !waiting.has(id)) {
+              await this.repo.setStarred(configId, id, false);
+            }
           }
-        }
+          // Without the server's count, only a page that proves every star sets the counter
+          if (delta.starredCounter == null && complete && before === undefined) {
+            const starredCounter = (await this.repo.mailboxItems(configId, "starred")).length;
+            await this.repo.setSourceState({ configId, starredCounter });
+          }
+        });
         return { offline: false, oldestId: ids.length > 0 ? Math.min(...ids) : null, complete };
       }).finally(() => this.changed(configId, null));
     } catch (e: unknown) {
@@ -1629,6 +1852,7 @@ export class ChatService {
   /** The account's ops leave the outbox, then its files, then its rows. */
   private async erase(configId: string): Promise<void> {
     await this.queue.dropAll(configId);
+    await this.avatars.erase(configId);
     await this.attachments.erase(configId);
     await this.repo.dropSource(configId);
   }
@@ -1822,11 +2046,22 @@ export class ChatService {
    * server writers; a notification that reloads the account (a channel
    * joined, a message of an unknown channel) runs that load inline. The
    * bus resubscribes at most once per call: when the memberships differ
-   * after it (noteMembershipChange), or after a channel joined.
+   * after it (noteMembershipChange), or after a channel joined. An inbox
+   * delivery a load overtook (applyInbox) then has the first inbox page
+   * read again, once the notifications are applied; its failure is only
+   * logged, the next page read catching up.
    */
-  applyBus(configId: string, notifications: BusNotification[]): Promise<void> {
+  async applyBus(configId: string, notifications: BusNotification[]): Promise<void> {
     const joined = notifications.some((n) => n.message?.type === "discuss.channel/joined");
-    return this.serial(configId, () => this.tracked(configId, () => this.applyBusNow(configId, notifications), joined));
+    await this.serial(configId, () => this.tracked(configId, () => this.applyBusNow(configId, notifications), joined));
+    if (!this.inboxOvertaken.delete(configId)) return;
+    const src = await this.sourceOf(configId);
+    if (!src) return;
+    try {
+      await this.inbox.refresh(src, "inbox");
+    } catch (e: unknown) {
+      console.warn("chat: inbox page not read again after an overtaken delivery", e);
+    }
   }
 
   private async applyBusNow(configId: string, notifications: BusNotification[]): Promise<void> {
@@ -1898,18 +2133,8 @@ export class ChatService {
         await this.sweep(configId);
         return ids.length === 1 ? ids[0] : null;
       }
-      case "mail.message/delete": {
-        // mail.message.unlink sends it to the partners it notified; a delete in Discuss is an emptying edit instead
-        const ids: number[] = (Array.isArray(p.message_ids) ? p.message_ids : []).map(Number).filter(Number.isInteger);
-        const channels = new Set<number>();
-        for (const id of ids) {
-          const cached = await this.repo.message(configId, id);
-          if (cached) channels.add(cached.channelId);
-        }
-        if (channels.size === 0) return undefined;
-        await this.repo.applyDelta(configId, { ...emptyDelta(), deletedMessageIds: ids });
-        return channels.size === 1 ? [...channels][0] : null;
-      }
+      case "mail.message/delete":
+        return this.applyMessageDelete(configId, p, fresh);
       case "ir.attachment/delete":
       {
         const id = Number(p.id);
@@ -1961,8 +2186,10 @@ export class ChatService {
     // A replayed starred box (a delete's _cleanup_side_records) is older than the load that set the counter
     if (!fresh) delete delta.starredCounter;
     // The user's reactions still to be sent win over the server's older groups
-    await this.queue.overlayMessages(configId, delta);
-    await this.repo.applyDelta(configId, delta, { fromBus: true });
+    await this.queue.exclusive(configId, async () => {
+      await this.queue.overlayMessages(configId, delta);
+      await this.repo.applyDelta(configId, delta, { fromBus: true });
+    });
     return delta;
   }
 
@@ -2048,84 +2275,176 @@ export class ChatService {
   }
 
   /**
-   * Messages the user starred or unstarred, on any device (`fresh` only:
-   * the load after a replayed one counted it). Each id's cached flags (the
-   * chat message and its mailbox row) take the payload's value, with the
-   * stars still queued laid over it (overlayMessages: a waiting op keeps
-   * its target and takes the server's flag as its base). starredCounter
-   * moves by one per id whose flag shown changed, and per id the phone
-   * does not hold (a star from another device): the echo of the phone's
-   * own star, shown since it was queued, counts nothing.
+   * Messages unlinked on the server (mail.message.unlink sends it to the
+   * partners it notified; a delete in Discuss is an emptying edit
+   * instead): each cached chat message or mailbox row leaves the cache. As
+   * the browser does (mail_core_web_service.js), a `fresh` one lowers
+   * inboxCounter per row shown in the inbox and starredCounter per message
+   * shown starred (starredOf: the stars queued already shown); a replay
+   * counts nothing, the load after it counted. One exclusive() task from
+   * the flags read to the counters written, as the other counter writers.
+   */
+  private async applyMessageDelete(configId: string, p: any, fresh: boolean): Promise<number | null | undefined> {
+    const ids: number[] = (Array.isArray(p.message_ids) ? p.message_ids : []).map(Number).filter(Number.isInteger);
+    return this.queue.exclusive(configId, async () => {
+      const channels = new Set<number>();
+      let held = false;
+      let inbox = 0;
+      let starred = 0;
+      for (const id of ids) {
+        const cached = await this.repo.message(configId, id);
+        const item = await this.repo.mailboxItem(configId, id);
+        if (cached) channels.add(cached.channelId);
+        if (!cached && !item) continue;
+        held = true;
+        if (item?.needaction) inbox++;
+        if (await this.queue.starredOf(configId, id)) starred++;
+      }
+      if (!held) return undefined;
+      await this.repo.applyDelta(configId, { ...emptyDelta(), deletedMessageIds: ids });
+      if (fresh && (inbox > 0 || starred > 0)) {
+        const state = await this.repo.sourceState(configId);
+        await this.repo.setSourceState({
+          configId,
+          ...(inbox > 0 ? { inboxCounter: Math.max(0, state.inboxCounter - inbox) } : {}),
+          ...(starred > 0 ? { starredCounter: Math.max(0, state.starredCounter - starred) } : {}),
+        });
+      }
+      return channels.size === 1 ? [...channels][0] : null;
+    });
+  }
+
+  /**
+   * Messages the user starred or unstarred, on any device. Each id's cached
+   * flags (the chat message and its mailbox row) take the payload's value,
+   * with the stars still queued laid over it (overlayMessages: a waiting op
+   * keeps its target and takes the server's flag as its base). A `fresh`
+   * one moves starredCounter by one per id whose flag shown changed, and
+   * per id the phone does not hold (a star from another device): the echo
+   * of the phone's own star, shown since it was queued, counts nothing. A
+   * replayed one (not `fresh`) sets the flags and counts nothing: the load
+   * after its bus id counted it, and replays come in bus order, so the
+   * last flag of a message is the one that stays.
    */
   private async applyToggleStar(configId: string, p: any, fresh: boolean): Promise<number | null | undefined> {
-    if (!fresh) return undefined;
     const ids: number[] = (Array.isArray(p.message_ids) ? p.message_ids : []).map(Number).filter(Number.isInteger);
     if (ids.length === 0) return undefined;
     const starred = !!p.starred;
-    const before = new Map<number, boolean | null>();
     const channels = new Set<number>();
-    for (const id of ids) {
-      before.set(id, await this.queue.starredOf(configId, id));
-      const message = await this.repo.message(configId, id);
-      if (message) channels.add(message.channelId);
-    }
-    const delta: StoreDelta = { ...emptyDelta(), messages: ids.map((messageId) => ({ messageId, starred })) };
-    await this.queue.overlayMessages(configId, delta);
-    await this.repo.applyDelta(configId, delta, { fromBus: true });
-    let change = 0;
-    for (const m of delta.messages) {
-      const was = before.get(m.messageId);
-      if (was === null) change += starred ? 1 : -1;
-      else if (was !== m.starred) change += m.starred ? 1 : -1;
-    }
-    if (change !== 0) {
-      const { starredCounter } = await this.repo.sourceState(configId);
-      await this.repo.setSourceState({ configId, starredCounter: Math.max(0, starredCounter + change) });
-    }
+    // One exclusive() task from the flags read to the counter written: a star queued meanwhile comes after it
+    await this.queue.exclusive(configId, async () => {
+      const before = new Map<number, boolean | null>();
+      for (const id of ids) {
+        before.set(id, await this.queue.starredOf(configId, id));
+        const message = await this.repo.message(configId, id);
+        if (message) channels.add(message.channelId);
+      }
+      const delta: StoreDelta = { ...emptyDelta(), messages: ids.map((messageId) => ({ messageId, starred })) };
+      await this.queue.overlayMessages(configId, delta);
+      await this.repo.applyDelta(configId, delta, { fromBus: true });
+      if (!fresh) return;
+      let change = 0;
+      for (const m of delta.messages) {
+        const was = before.get(m.messageId);
+        if (was === null) change += starred ? 1 : -1;
+        else if (was !== m.starred) change += m.starred ? 1 : -1;
+      }
+      if (change !== 0) {
+        const { starredCounter } = await this.repo.sourceState(configId);
+        await this.repo.setSourceState({ configId, starredCounter: Math.max(0, starredCounter + change) });
+      }
+    });
     return channels.size === 1 ? [...channels][0] : null;
   }
 
   /**
-   * A message that needs the user's action: the inbox counter goes up by
-   * one, and its channel's mentions too unless they are as of this bus id
-   * or later.
+   * A message that needs the user's action, as the browser takes it: the
+   * Store applied, its mailbox row flagged needaction (a record's from its
+   * partial, a channel mention through mailboxPartialsOf, named by the
+   * conversation), the inbox counter one up, and its channel's mentions one
+   * up unless they are as of this bus id or later. A replay (not `fresh`)
+   * applies the Store without its needaction flags and counts nothing: the
+   * load after it holds the count, and the message may be read since. A
+   * load that ran between the notification and its delivery makes one
+   * too: when such a delivery names a needaction message the phone has no
+   * mailbox row of, the account goes in inboxOvertaken, and applyBus reads
+   * the first inbox page again, which says whether it still waits.
    */
   private async applyInbox(configId: string, p: any, busId: number, fresh: boolean): Promise<number | null> {
-    const delta = await this.applyStore(configId, p, fresh);
-    const channelId = delta.messages[0]?.channelId ?? null;
-    if (!fresh) return channelId;
-    const state = await this.repo.sourceState(configId);
-    await this.repo.setSourceState({ configId, inboxCounter: state.inboxCounter + 1 });
-    const channel = channelId !== null ? await this.repo.channel(configId, channelId) : null;
-    if (channel && busId > channel.needactionCounterBusId) {
-      await this.repo.patchChannel(configId, channel.channelId, { needactionCounter: channel.needactionCounter + 1 });
+    const notified: any[] = Array.isArray(p?.["mail.message"]) ? p["mail.message"] : [];
+    const payload = fresh || notified.length === 0
+      ? p
+      : { ...p, "mail.message": notified.map(({ needaction: _n, ...m }: any) => m) };
+    const delta = await this.applyStore(configId, payload, fresh);
+    const message = delta.messages.find((m) => m.channelId !== undefined);
+    const channelId = message?.channelId ?? null;
+    if (!fresh) {
+      for (const m of notified) {
+        if (m?.needaction && typeof m.id === "number" && !(await this.repo.mailboxItem(configId, m.id))) {
+          this.inboxOvertaken.add(configId);
+          break;
+        }
+      }
+      return channelId;
     }
+    await this.queue.exclusive(configId, async () => {
+      if (message) {
+        const mention = mailboxPartialsOf(delta, [message.messageId], { needaction: true }) ?? [];
+        for (const m of mention) {
+          if (!m.recordName) m.recordName = (await this.repo.channel(configId, m.threadId!))?.name ?? "";
+        }
+        await this.repo.applyDelta(configId, { ...emptyDelta(), mailbox: mention });
+      }
+      const state = await this.repo.sourceState(configId);
+      await this.repo.setSourceState({ configId, inboxCounter: state.inboxCounter + 1 });
+      const channel = channelId !== null ? await this.repo.channel(configId, channelId) : null;
+      if (channel && busId > channel.needactionCounterBusId) {
+        await this.repo.patchChannel(configId, channel.channelId, { needactionCounter: channel.needactionCounter + 1 });
+      }
+    });
     return channelId;
   }
 
   /**
-   * Messages whose needaction the user cleared: the inbox counter takes the
-   * server's value (a replay at or below counterBusId changes nothing), and
-   * each cached message lowers its channel's mentions by one (every id
-   * listed was a needaction of the user), unless the channel's mentions are
-   * as of this bus id or later.
+   * Messages whose needaction the user cleared, on any device, this one
+   * included (a replay at or below counterBusId changes nothing). The
+   * waiting inbox ops forget them (forgetCleared: the server's count no
+   * longer holds them). A message whose mailbox row is absent or still in
+   * the inbox counts: its row moves to the history, and its channel (its
+   * cached message's, else its row's thread) loses one mention unless the
+   * channel's mentions are as of this bus id or later. A row the phone
+   * already moved (its own done, counted when queued) counts nothing, so
+   * the phone's change and its echo lower the count once. The inbox
+   * counter takes the server's value, with the inbox ops still queued laid
+   * over it (overlayMessages). All of it in one exclusive() task.
    */
   private async applyMarkAsRead(configId: string, p: any, busId: number, fresh: boolean): Promise<number | null> {
     if (!fresh) return null;
-    if (typeof p.needaction_inbox_counter === "number") {
-      await this.repo.setSourceState({ configId, inboxCounter: p.needaction_inbox_counter });
-    }
+    const ids: number[] = (Array.isArray(p.message_ids) ? p.message_ids : []).filter((id: any): id is number => typeof id === "number");
+    const done = new Set(ids);
     const perChannel = new Map<number, number>();
-    for (const id of p.message_ids ?? []) {
-      const m = typeof id === "number" ? await this.repo.message(configId, id) : null;
-      if (m) perChannel.set(m.channelId, (perChannel.get(m.channelId) ?? 0) + 1);
-    }
-    for (const [channelId, n] of perChannel) {
-      const channel = await this.repo.channel(configId, channelId);
-      if (channel && busId > channel.needactionCounterBusId) {
-        await this.repo.patchChannel(configId, channelId, { needactionCounter: Math.max(0, channel.needactionCounter - n) });
+    await this.queue.exclusive(configId, async () => {
+      await this.queue.forgetCleared(configId, (id) => done.has(id));
+      for (const id of ids) {
+        const item = await this.repo.mailboxItem(configId, id);
+        if (item && !item.needaction) continue;
+        const m = await this.repo.message(configId, id);
+        const channelId = m ? m.channelId : item?.threadModel === CHANNEL_MODEL ? item.threadId : null;
+        if (item) await this.repo.patchMailbox(configId, id, { needaction: false, history: true });
+        if (channelId !== null) perChannel.set(channelId, (perChannel.get(channelId) ?? 0) + 1);
       }
-    }
+      for (const [channelId, n] of perChannel) {
+        const channel = await this.repo.channel(configId, channelId);
+        if (channel && busId > channel.needactionCounterBusId) {
+          await this.repo.patchChannel(configId, channelId, { needactionCounter: Math.max(0, channel.needactionCounter - n) });
+        }
+      }
+      if (typeof p.needaction_inbox_counter === "number") {
+        const delta: StoreDelta = { ...emptyDelta(), inboxCounter: p.needaction_inbox_counter };
+        await this.queue.overlayMessages(configId, delta);
+        await this.repo.applyDelta(configId, delta);
+      }
+    });
     return perChannel.size === 1 ? [...perChannel.keys()][0] : null;
   }
 }

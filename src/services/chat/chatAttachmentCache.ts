@@ -92,9 +92,10 @@ class ErasedError extends Error {}
  *   original waits (voice included) until resumeWaiting() finds Wi-Fi, or
  *   until open(…, {anyNetwork: true}) takes that one file now. A second
  *   open of a file being downloaded joins the download.
- * - space(), warning(), clear(), purge() count every chat byte of the phone
- *   (the files waiting to be sent too) and free only the files of posted
- *   rows: a file an outbox op reads is never touched.
+ * - space(), warning() and clear() count every chat byte of the phone
+ *   (the files waiting to be sent and the avatars too), purge() the files
+ *   alone; they free only the files of posted rows: a file an outbox op
+ *   reads is never touched.
  * - sweep() drops the files of the phone nothing needs any more,
  *   sweepStaged() the staged directories no row names; erase() removes an
  *   account's directory and stops its transfers.
@@ -412,22 +413,31 @@ export class ChatAttachmentCache {
 
   /**
    * Bytes of the chat's files on the phone (cached and waiting to be sent),
-   * per conversation, account or in all. A conversation is named with its
-   * account: channel ids repeat across accounts.
+   * per conversation, account or in all; an account's and the total count
+   * its authors' avatars too, a conversation's does not (an avatar serves
+   * every conversation). A conversation is named with its account: channel
+   * ids repeat across accounts.
    */
   async space(configId?: string, channelId?: number): Promise<number> {
     assertScope(configId, channelId);
-    return this.repo.attachmentBytes(configId, channelId);
+    const files = await this.repo.attachmentBytes(configId, channelId);
+    return channelId === undefined ? files + (await this.repo.avatarBytes(configId)) : files;
   }
 
   /** Whether the chat's files reach CACHE_WARN_RATIO of the limit, the purge on or off. */
   async warning(): Promise<boolean> {
-    return (await this.repo.attachmentBytes()) >= CACHE_WARN_RATIO * chatSettings().cacheLimitMb * MB;
+    return (await this.space()) >= CACHE_WARN_RATIO * chatSettings().cacheLimitMb * MB;
   }
 
-  /** Removes the cached originals and previews of one conversation (with its account), one account or all; the rows stay. */
+  /**
+   * Removes the cached originals and previews of one conversation (with
+   * its account), one account or all; the rows stay. An account's clear and
+   * the clear of all also forget its cached avatars, which are fetched
+   * again when shown.
+   */
   async clear(scope: { configId?: string; channelId?: number }): Promise<void> {
     assertScope(scope.configId, scope.channelId);
+    if (scope.channelId === undefined) await this.repo.clearAvatars(scope.configId);
     const keys = (await this.repo.cachedRows())
       .filter((a) => scope.configId === undefined || a.configId === scope.configId)
       .filter((a) => scope.channelId === undefined || a.channelId === scope.channelId)
@@ -436,9 +446,10 @@ export class ChatAttachmentCache {
   }
 
   /**
-   * With cachePurge on and the chat's files over cacheLimitMb: removes
-   * cached originals, least recently opened first, then previews in the
-   * same order, until they are back at the limit. Stamps LAST_PURGE_KEY.
+   * With cachePurge on and the chat's files (avatars aside: never freed
+   * here, they are not weighed) over cacheLimitMb: removes cached
+   * originals, least recently opened first, then previews in the same
+   * order, until they are back at the limit. Stamps LAST_PURGE_KEY.
    * Returns the bytes freed (0 with the purge off). A call made while a
    * purge runs joins it and gets its result.
    */
@@ -455,6 +466,7 @@ export class ChatAttachmentCache {
     const settings = chatSettings();
     if (!settings.cachePurge) return { freed: 0 };
     const limit = settings.cacheLimitMb * MB;
+    // The files it may free: the avatars, which it never frees, would only make it free every file
     let total = await this.repo.attachmentBytes();
     let freed = 0;
     const rows = await this.repo.cachedRows();

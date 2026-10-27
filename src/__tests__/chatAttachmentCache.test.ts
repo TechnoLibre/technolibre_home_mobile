@@ -172,9 +172,11 @@ describe("ChatAttachmentCache", () => {
     server = fileServer(files);
     chat.useFileIO({ files, http: server.http, onWifi: async () => wifi });
     for (const creds of env.creds as SyncCredentials[]) {
+      // Stamped with the real clock: the client drops a session older than
+      // 24 h by Date.now(), and the fake clock above is a fixed past date.
       await SecureStoragePlugin.set({
         key: syncSessionKey(creds),
-        value: JSON.stringify({ sessionId: "sid1", odooMajorVersion: 18, createdAt: clock.toISOString() }),
+        value: JSON.stringify({ sessionId: "sid1", odooMajorVersion: 18, createdAt: new Date().toISOString() }),
       });
     }
     config = env.configIds[0];
@@ -448,6 +450,17 @@ describe("ChatAttachmentCache", () => {
     expect((await chat.repo.attachment(config, 52))!.thumbPath).toBeNull();
     expect((await chat.repo.attachment(config, 51))!.thumbPath).not.toBeNull();
     expect(await chat.attachments.space()).toBe(2 * P);
+  });
+
+  it("the purge weighs the files it may free, not the avatars it never frees", async () => {
+    await stored(54);
+    await cached(54, { original: MB, opened: "2026-10-20T00:00:00.000Z" });
+    await chat.repo.putAvatar({ configId: config, partnerId: 7, uniqueKey: "k7", path: "chat/avatar-7.png", bytes: 2 * MB, fetchedAt: "2026-10-20T00:00:00.000Z" });
+    setChatSettings({ ...chatSettings(), cachePurge: true, cacheLimitMb: 2 });
+    // The space the user sees counts the avatars; the files alone are under the limit, so nothing goes
+    expect(await chat.attachments.space()).toBe(3 * MB);
+    expect(await chat.attachments.purge()).toEqual({ freed: 0 });
+    expect((await chat.repo.attachment(config, 54))!.originalPath).not.toBeNull();
   });
 
   it("maybePurge runs once per 24 h", async () => {

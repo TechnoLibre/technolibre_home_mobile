@@ -15,7 +15,7 @@ import type {
 } from "../../models/chat";
 import { EMPTY_MENTIONS, joinMentions, validMentions, type Mentions } from "../../services/chat/chatCompose";
 import {
-    adjustPicks, applySuggestion, mentionQuery, picksOf, picksToMentions, type MentionPick, type MentionQuery, type Suggestion,
+    adjustPicks, picksOf, picksToMentions, type MentionPick, type Suggestion,
 } from "../../services/chat/chatMentions";
 import type { ChatDraft } from "../../services/chat/chatRepository";
 import { quickReactions } from "../../services/chat/chatEmoji";
@@ -45,17 +45,18 @@ import { ChatReactionsComponent, ChatReactionWhoComponent, reactionViews, type R
 import { LongPress } from "./chatLongPress";
 import { ChatComposerBannerComponent, type ComposerMode } from "./chat_composer_banner_component";
 import { ChatSuggestionsComponent } from "./chat_suggestions_component";
+import { MentionField, composerRows } from "./mentionField";
+import { ChatAvatarComponent, ThreadAvatars, type AuthorView } from "./chat_avatar_component";
+import { avatarHue } from "../../services/chat/chatAvatars";
 
 /** Quiet period that folds a burst of CHAT_CHANGED into one refresh. */
 const CHANGE_DEBOUNCE_MS = 150;
 /** A member counts as typing for this long after the server's timestamp. */
 const TYPING_FRESH_MS = 60000;
-/** Quiet time after the last keystroke before the server is asked for suggestions (Odoo's FETCH_SUGGESTIONS_DELAY). */
-const SUGGEST_FETCH_MS = 250;
+/** Two messages of one author at most this far apart share a run (Odoo's isSquashed). */
+const SQUASH_MS = 5 * 60 * 1000;
 /** Distance from the edge, in px, that counts as "at the top" or "at the bottom". */
 const EDGE_PX = 40;
-/** The composer grows to this many lines, then scrolls. */
-const MAX_INPUT_ROWS = 5;
 /** Server messages rendered at open: the newest ones, however long the cached history. */
 export const THREAD_WINDOW = 100;
 /** Cached messages a scroll to the top adds to the rendered ones before the server is asked. */
@@ -119,6 +120,14 @@ export interface ThreadRow {
     starred: boolean;
     /** A notification of the server (`message_type` notification, e.g. a pin notice): a centered line, no menu. */
     system: boolean;
+    /**
+     * The author shown over the bubble (name above, avatar on the left): on
+     * the first bubble of a run of others' messages in a group or a channel
+     * (isSquashed), null everywhere else.
+     */
+    author: AuthorView | null;
+    /** A later bubble of such a run: no author, the avatar's indent. */
+    indent: boolean;
 }
 
 interface ThreadState {
@@ -205,16 +214,6 @@ export const NOTICE_MS = 5000;
 /** The edited mark renderBody adds: it alone does not make a body shown. */
 const EDITED_MARK = /<em class="chat-msg__edited">[^<]*<\/em>/g;
 
-/** One query as a string: its delimiter, its place and its term. */
-function queryKey(q: MentionQuery): string {
-    return q.kind + q.start + ":" + q.term;
-}
-
-/** Rows the composer shows for a text, from 1 up to MAX_INPUT_ROWS. */
-function rowsOf(text: string): number {
-    return Math.min(MAX_INPUT_ROWS, text.split("\n").length);
-}
-
 /** Cheap 32-bit hash (djb2) of a body, so a changed body never reuses a cached render. */
 function bodyHash(body: string): string {
     let h = 5381;
@@ -259,14 +258,31 @@ export function canOf(m: ChatMessage, own: boolean, writable: boolean, text: str
     };
 }
 
-/** The part of a row's signature its chips, menu, pin, star, kind and quote add: a change repaints the row. */
+/**
+ * Whether msg joins the run of prev, as Odoo 18's `isSquashed`
+ * (`thread.js`): the same author (a known partner), prev neither a
+ * notification nor empty (`isEmpty`: an empty body and no file, prevFiles
+ * being its files' count), msg not a note, and less than 5 minutes after
+ * prev. All the messages of a thread screen share its thread. An emptied
+ * (deleted) message is not shown, as Odoo's `nonEmptyMessages`, so it is
+ * never prev and never ends a run.
+ */
+export function isSquashed(msg: ChatMessage, prev: ChatMessage | null, prevFiles: number): boolean {
+    if (!prev || prev.messageType === "notification" || isEmptyMessage(prev.body, prevFiles)) return false;
+    if (msg.authorPartnerId === null || msg.authorPartnerId !== prev.authorPartnerId) return false;
+    if (msg.isNote) return false;
+    return utcMs(msg.date) - utcMs(prev.date) < SQUASH_MS;
+}
+
+/** The part of a row's signature its chips, menu, pin, star, kind, quote and author add: a change repaints the row. */
 function actionsSig(r: ThreadRow): string {
-    const can = [r.can.react, r.can.reply, r.can.copy, r.can.edit, r.can.delete, r.can.pin, r.can.star, r.pinned, r.starred, r.system]
+    const can = [r.can.react, r.can.reply, r.can.copy, r.can.edit, r.can.delete, r.can.pin, r.can.star, r.pinned, r.starred, r.system, r.indent]
         .map(Number).join("");
     const q = r.quote;
     const quote = q ? [q.key ?? "", q.author, q.text, q.state, Number(q.edited)].join(":") : "";
+    const author = r.author ? [r.author.partnerId ?? "", r.author.name].join(":") : "";
     return can + "|" + r.reactions.map((x) => [x.content, x.count, Number(x.self), x.names.join(",")].join(":")).join(";")
-        + "|" + quote;
+        + "|" + quote + "|" + author;
 }
 
 /**
@@ -318,7 +334,7 @@ export class ChatThreadComponent extends EnhancedComponent {
     static components = {
         HeadingComponent, ChatComposerAttachComponent, ChatAttachmentsComponent, ChatImageViewerComponent, ChatEmojiPickerComponent,
         ChatMessageMenuComponent, ChatReactionsComponent, ChatReactionWhoComponent, ChatComposerBannerComponent,
-        ChatSuggestionsComponent, ChatPinnedComponent,
+        ChatSuggestionsComponent, ChatPinnedComponent, ChatAvatarComponent,
     };
 
     static template = xml`
@@ -352,10 +368,14 @@ export class ChatThreadComponent extends EnhancedComponent {
       </div>
       <div class="chat-thread__scroll" t-ref="scroller" t-on-scroll="onScroll">
         <div t-foreach="state.rows" t-as="row" t-key="row.key" class="chat-thread__bubble" t-att-data-key="row.key"
-             t-att-class="{'chat-thread__bubble--own': row.own and !row.system, 'chat-thread__bubble--system': row.system, 'chat-thread__bubble--pressed': state.actions === row.key, 'chat-thread__bubble--highlight': state.highlight === row.key}"
+             t-att-class="{'chat-thread__bubble--own': row.own and !row.system, 'chat-thread__bubble--system': row.system, 'chat-thread__bubble--pressed': state.actions === row.key, 'chat-thread__bubble--highlight': state.highlight === row.key, 'chat-thread__bubble--head': !!row.author, 'chat-thread__bubble--indent': row.indent}"
              t-on-pointerdown="(ev) => this.onPressDown(row, ev)" t-on-pointermove="onPressMove"
              t-on-pointerup="onPressUp" t-on-pointercancel="onPressCancel"
              t-on-contextmenu.prevent="">
+          <t t-if="row.author">
+            <ChatAvatarComponent author="row.author" avatars="avatars"/>
+            <span class="chat-thread__author-name" t-esc="row.author.name"/>
+          </t>
           <button t-if="row.quote" type="button" class="chat-thread__quote" t-att-class="'chat-thread__quote--' + row.quote.state"
                   t-att-aria-disabled="row.quote.key ? null : 'true'" t-att-tabindex="row.quote.key ? null : '-1'"
                   t-on-click="() => this.onQuote(row)">
@@ -370,8 +390,8 @@ export class ChatThreadComponent extends EnhancedComponent {
           <div class="chat-thread__meta">
             <button t-if="offers(row)" type="button" class="chat-thread__actions" aria-haspopup="dialog"
                     t-att-aria-label="t('chat.message_actions')" t-on-click="() => this.openActions(row.key)">⋯</button>
-            <span t-if="row.pinned" class="chat-thread__pinned" t-att-title="t('chat.pinned')" t-att-aria-label="t('chat.pinned')">📌</span>
-            <span t-if="row.starred" class="chat-thread__star" t-att-title="t('chat.starred')" t-att-aria-label="t('chat.starred')">★</span>
+            <span t-if="row.pinned" class="chat-thread__pinned" role="img" t-att-title="t('chat.pinned')" t-att-aria-label="t('chat.pinned')">📌</span>
+            <span t-if="row.starred" class="chat-thread__star" role="img" t-att-title="t('chat.starred')" t-att-aria-label="t('chat.starred')">★</span>
             <span t-esc="row.time"/>
             <span t-if="row.meta === 'sent'" t-att-title="t('chat.sent')">✓</span>
             <span t-if="row.meta === 'seen'" t-att-title="t('chat.seen')">✓✓</span>
@@ -468,11 +488,8 @@ export class ChatThreadComponent extends EnhancedComponent {
     picks: MentionPick[] = [];
     /** The conversation as the last build read it; the suggestions need it. */
     private _channel: ChatChannel | null = null;
-    /** Counts the suggestion queries, so an answer to an older one is never shown. */
-    private _suggestSeq = 0;
-    private _suggestTimer: ReturnType<typeof setTimeout> | null = null;
-    /** The query the list was last asked for (kind, place, term); null when none. */
-    private _queryKey: string | null = null;
+    /** The field's input and its @ and # suggestions (MentionField over ChatMentions). */
+    mention!: MentionField;
     /**
      * The picker's callbacks, the same functions every render: a new one
      * (a .bind in the template) would render its 1455 buttons again on
@@ -489,6 +506,8 @@ export class ChatThreadComponent extends EnhancedComponent {
     private _appState: Promise<{ remove: () => Promise<void> }> | undefined;
     /** The files of the shown messages: their views, previews, opening and polling. */
     attachments!: ThreadAttachments;
+    /** The avatars of the authors shown, fetched once on screen. */
+    avatars!: ThreadAvatars;
     private configId = "";
     private channelId = 0;
     private source: ChatSource | null = null;
@@ -586,6 +605,29 @@ export class ChatThreadComponent extends EnhancedComponent {
         const u = query.get("u");
         this._target = Number.isInteger(m) && m > 0 ? { messageId: m, clientUuid: null } : u ? { messageId: null, clientUuid: u } : null;
         this.attachState = useState(newComposerAttachState());
+        this.mention = new MentionField({
+            field: () => this.input.el as HTMLTextAreaElement | null,
+            text: () => this.state.text,
+            view: this.state,
+            ask: () => {
+                const source = this.source;
+                const channel = this._channel;
+                if (!source || !channel) return null;
+                return {
+                    local: (q) => this.chatService.mentions.local(source, channel, q),
+                    remote: (q) => this.chatService.mentions.remote(source, channel, q),
+                };
+            },
+            busy: () => this.state.sending,
+            gone: () => this.destroyed,
+            setText: (value) => this.setText(value),
+            picked: (pick, s) => {
+                this.picks = [...this.picks, pick];
+                if (s.kind !== "special") this.mentions = joinMentions(this.mentions, picksToMentions([pick]));
+                this.storeMentions();
+            },
+            label: "chat thread",
+        });
         document.addEventListener("selectionchange", this._onSelection);
         // Draft calls name the screen's id at call time; the service maps a settled temporary id itself
         this.attach = new ComposerAttach(this.attachState, deviceComposerDeps({
@@ -618,6 +660,14 @@ export class ChatThreadComponent extends EnhancedComponent {
             onReload: () => void this.refresh(),
             root: () => this.scroller.el,
         });
+        this.avatars = new ThreadAvatars({
+            avatars: () => this.chatService.avatars,
+            cached: (configId) => this.chatService.repo.avatars(configId),
+            files: () => this.chatService.queue.files,
+            isOnline: () => this.chatService.isOnline(),
+            onTick: () => this.retick(),
+            root: () => this.scroller.el,
+        });
         onMounted(async () => {
             this.eventBus.addEventListener(Events.CHAT_CHANGED, this._onChanged);
             await this.open();
@@ -639,10 +689,11 @@ export class ChatThreadComponent extends EnhancedComponent {
         void Promise.resolve(this._appState).then((h) => h?.remove()).catch(() => {});
         void this.attach.dispose();
         this.attachments.dispose();
+        this.avatars.dispose();
         this.eventBus.removeEventListener(Events.CHAT_CHANGED, this._onChanged);
         if (this._debounce !== null) clearTimeout(this._debounce);
         if (this._typingTimer !== null) clearTimeout(this._typingTimer);
-        if (this._suggestTimer !== null) clearTimeout(this._suggestTimer);
+        this.mention.dispose();
         document.removeEventListener("selectionchange", this._onSelection);
         if (this._flashTimer !== null) clearTimeout(this._flashTimer);
         this.cancelDeferredScroll();
@@ -665,13 +716,20 @@ export class ChatThreadComponent extends EnhancedComponent {
         this.source = sources.find((s) => s.configId === this.configId) ?? null;
         if (this.destroyed) return;
         this.attachments.source = this.source;
+        this.avatars.source = this.source;
         if (this.source) void this.attach.start();
-        this.state.serverLabel = this.source?.label ?? "";
+        // The server is named only when there are several to tell apart, as the list's tags
+        this.state.serverLabel = sources.length > 1 ? this.source?.label ?? "" : "";
         const draft = this.showDraft();
         await this.refresh();
         const target = this._target;
-        if (target) await this.jumpTo(target);
-        else await this.toBottom();
+        if (target) {
+            // Gone to once: the entry keeps the conversation alone, so coming back to it opens at the bottom as usual
+            if (window.location.search && decodeURIComponent(window.location.pathname) === "/chat/" + this.configId + "/" + this.channelId) {
+                window.history.replaceState(window.history.state, "", window.location.pathname);
+            }
+            await this.jumpTo(target);
+        } else await this.toBottom();
         await draft;
         await this.resumeAsked();
     }
@@ -749,10 +807,13 @@ export class ChatThreadComponent extends EnhancedComponent {
         const opsRead = cachedMessages.some((m) => m.status === "pending" || isEmptyBody(m.body));
         const ops: RowOp[] = opsRead ? await this.databaseService.getOutboxOpsForConfig(this.configId) : [];
         const keys = inRange.filter((m) => m.messageId !== null || m.clientUuid).map(messageKeyOf);
+        // Authors show in groups and channels; a direct chat's header names the person
+        const grouped = channel.channelType !== "chat";
         const [groups, , outside] = await Promise.all([
             keys.length ? this.chatService.reactions(this.configId, this.channelId, keys) : new Map<string, ChatReaction[]>(),
             this.loadAttachments(cachedMessages, ops),
             this.parentsOutside(cachedMessages),
+            grouped ? this.avatars.load(this.configId, new Map(partners.map((p) => [p.partnerId, p.writeDate ?? ""]))) : null,
         ]);
         if (this.destroyed) return;
         // A parent read outside the window may be emptied by a delete the ops of this build did not cover
@@ -793,6 +854,7 @@ export class ChatThreadComponent extends EnhancedComponent {
         this._metaBase.clear();
         const quotes = this.quotesOf(messages, cachedMessages, outside, deleting, names, self, floor, channel.historyComplete);
         const rows = messages.map((m, i) => this.rowOf(m, channel!, members, self, ops, groups, names, quotes[i]));
+        if (grouped) this.markRuns(rows, messages, names);
         // A change of members or typing alone leaves the rows, and the DOM, untouched
         const base = rows.map((r, i) => [r.key, r.time, r.opId, this.htmlKey(messages[i]), actionsSig(r)].join("|"));
         const sig = this.sigOf(base, rows);
@@ -800,16 +862,18 @@ export class ChatThreadComponent extends EnhancedComponent {
         if (sig === this._sig) return;
         this._sig = sig;
         this._base = base;
+        const first = this._rows.length === 0;
         this._rows = rows;
         this._messages = new Map(messages.map((m) => [this.keyOf(m), m]));
         this.state.rows = rows;
         // Hidden ones count: the next page starts below the oldest message of the window, shown or not
         this._oldestShown = inRange.find((m) => m.messageId !== null)?.messageId ?? null;
         this.pruneHtml(messages);
-        // Prepended history keeps the viewport on the same message; new ones follow the bottom
+        // Prepended history keeps the viewport on the same message; new ones follow the bottom. The first rows
+        // of a screen opened at a message keep nothing: re-anchoring an empty scroller lands at the bottom
         if (el) {
             if (stick && !this._target) this.scrollToBottomSoon();
-            else this.keepPosition(before);
+            else if (!(first && this._target)) this.keepPosition(before);
             this.fillShortHistory();
         }
         // Rows changed where the user looks (bottom in view, or nothing to scroll): read up to the last one
@@ -834,23 +898,54 @@ export class ChatThreadComponent extends EnhancedComponent {
         await this.attachments.load(groups, { pendingRows, heldUploads });
     }
 
-    /** The rows' signature: what a render shows of each, the files' state included. */
+    /** The rows' signature: what a render shows of each, the files' state and the author's avatar included. */
     private sigOf(base: string[], rows: ThreadRow[]): string {
-        return rows.map((r, i) => base[i] + "|" + r.meta + "|" + viewSig(r.attachments)).join("\n");
+        return rows.map((r, i) => base[i] + "|" + r.meta + "|" + viewSig(r.attachments) + "|" + (r.author?.avatar ?? "")).join("\n");
     }
 
     /**
-     * Recomputes the rows' files and Wi-Fi marks from memory (no cache
-     * read), on a ThreadAttachments tick: a row whose files did not change
-     * keeps its object, so its part of the screen is not rendered again.
+     * Gives the author to the first bubble of each run of others' messages
+     * (isSquashed over the shown messages, as Odoo runs it over the
+     * non-empty ones) and the indent to the run's other bubbles; own
+     * bubbles and system lines get neither and break no rule of their own:
+     * the next message is compared with them as with any other.
+     */
+    private markRuns(rows: ThreadRow[], messages: ChatMessage[], names: Map<number, string>): void {
+        rows.forEach((r, i) => {
+            if (r.own || r.system) return;
+            const prev = i > 0 ? messages[i - 1] : null;
+            if (isSquashed(messages[i], prev, prev ? this.attachments.views(this.keyOf(prev)).length : 0)) r.indent = true;
+            else r.author = this.authorOf(messages[i].authorPartnerId, names);
+        });
+    }
+
+    /** The author view of a partner: the cached name, else « Someone »; its avatar while one is on the phone. */
+    private authorOf(partnerId: number | null, names: Map<number, string>): AuthorView {
+        const name = (partnerId !== null && names.get(partnerId)) || t("chat.someone");
+        return {
+            partnerId,
+            name,
+            initials: initialsOf(name),
+            hue: partnerId !== null ? avatarHue(partnerId) : 0,
+            avatar: partnerId !== null ? this.avatars.url(partnerId) : null,
+        };
+    }
+
+    /**
+     * Recomputes the rows' files, Wi-Fi marks and authors' avatars from
+     * memory (no cache read), on a ThreadAttachments or ThreadAvatars tick:
+     * a row whose files and avatar did not change keeps its object, so its
+     * part of the screen is not rendered again.
      */
     retick(): void {
         if (this.destroyed) return;
         const rows = this._rows.map((r) => {
             const attachments = this.attachments.views(r.key);
             const meta = this.wifiMeta(r.key, r.meta);
-            if (meta === r.meta && viewSig(attachments) === viewSig(r.attachments)) return r;
-            return { ...r, attachments, meta };
+            const avatar = r.author?.partnerId != null ? this.avatars.url(r.author.partnerId) : null;
+            const author = r.author && avatar !== r.author.avatar ? { ...r.author, avatar } : r.author;
+            if (meta === r.meta && author === r.author && viewSig(attachments) === viewSig(r.attachments)) return r;
+            return { ...r, attachments, meta, author };
         });
         const sig = this.sigOf(this._base, rows);
         if (sig !== this._sig) {
@@ -979,6 +1074,8 @@ export class ChatThreadComponent extends EnhancedComponent {
             pinned: !!m.pinnedAt,
             starred: !!m.starred,
             system: m.messageType === "notification",
+            author: null,
+            indent: false,
         };
     }
 
@@ -1196,7 +1293,8 @@ export class ChatThreadComponent extends EnhancedComponent {
         const el = this.scroller.el as HTMLElement | null;
         if (!el || !this.source) return;
         if (el.scrollTop <= EDGE_PX) await this.loadOlder();
-        if (this.atBottom(el)) await this.markRead();
+        // While a jump to a message runs (`_target`), the bottom a layout passes through is not the user's
+        if (this.atBottom(el) && !this._target) await this.markRead();
     }
 
     /**
@@ -1587,7 +1685,7 @@ export class ChatThreadComponent extends EnhancedComponent {
     /** A message tapped in the pinned panel: the screen goes to it (jumpTo); the panel closes itself. */
     onPinnedOpen(key: string): void {
         const id = Number(key.slice(1));
-        if (key.startsWith("m") && Number.isInteger(id)) void this.jumpTo({ messageId: id, clientUuid: null });
+        if (key.startsWith("m") && Number.isInteger(id)) void this.jumpTo({ messageId: id, clientUuid: null }, true);
     }
 
     /** The panel went (its history entry with it). */
@@ -1701,51 +1799,60 @@ export class ChatThreadComponent extends EnhancedComponent {
      * is found by its server id. While it runs a build neither scrolls to
      * the bottom nor marks read (`_target`); nothing is marked read here
      * unless the screen ends at the bottom: reading the rest waits for a
-     * scroll to it (onScroll). A pin notice and the pinned panel go to a
-     * message the same way.
+     * scroll to it (onScroll).
+     *
+     * `inThread`: a pin notice or the pinned panel goes to a message the
+     * same way, but a jump that fails leaves the reader where they are,
+     * with chat.jump_offline, chat.jump_failed or chat.jump_gone.
      */
-    async jumpTo(target: MessageTarget): Promise<void> {
+    async jumpTo(target: MessageTarget, inThread = false): Promise<void> {
         this._target = target;
+        let failed: "offline" | "failed" | "gone";
         try {
-            if (await this.reach(target)) return;
+            const reached = await this.reach(target);
+            if (reached === "shown") return;
+            failed = reached;
         } catch (e) {
-            if (e instanceof RequestNotSentError) this.showNotice(t("chat.search_hit_offline"));
+            if (e instanceof RequestNotSentError) failed = "offline";
             else {
                 console.warn("chat thread: search hit not loaded", e);
-                this.showNotice(t("chat.search_hit_failed"));
+                failed = "failed";
             }
         } finally {
             this._target = null;
         }
-        if (!this.destroyed) await this.toBottom();
+        if (this.destroyed) return;
+        if (inThread) {
+            this.showNotice(t(failed === "offline" ? "chat.jump_offline" : failed === "failed" ? "chat.jump_failed" : "chat.jump_gone"));
+            return;
+        }
+        if (failed !== "gone") this.showNotice(t(failed === "offline" ? "chat.search_hit_offline" : "chat.search_hit_failed"));
+        await this.toBottom();
     }
 
-    /** Renders and scrolls to the target (jumpTo); false when it is not shown. */
-    private async reach(target: MessageTarget): Promise<boolean> {
+    /** Renders and scrolls to the target (jumpTo): "shown", else why not ("offline" without asking, "gone" when no history holds it). */
+    private async reach(target: MessageTarget): Promise<"shown" | "offline" | "gone"> {
         const repo = this.chatService.repo;
         let id = target.messageId;
         if (id === null) {
-            if (this.scrollToKey("u" + target.clientUuid)) return true;
+            if (this.scrollToKey("u" + target.clientUuid)) return "shown";
             id = (await repo.messageOf(this.configId, target))?.messageId ?? null;
-            if (id === null) return false;
+            if (id === null) return "gone";
         }
         const key = "m" + id;
-        if (this.scrollToKey(key)) return true;
+        if (this.scrollToKey(key)) return "shown";
         const cached = await repo.messageOf(this.configId, { messageId: id, clientUuid: null });
         if (!cached || (this._floor !== null && id < this._floor)) {
-            if (this.state.historyComplete || !this.source || this.destroyed) return false;
-            if (!(await this.chatService.isOnline())) {
-                this.showNotice(t("chat.search_hit_offline"));
-                return false;
-            }
-            if (!(await this.chatService.loadUntil(this.source, this.channelId, id))) return false;
+            if (this.state.historyComplete || !this.source || this.destroyed) return "gone";
+            if (!(await this.chatService.isOnline())) return "offline";
+            if (!(await this.chatService.loadUntil(this.source, this.channelId, id))) return "gone";
         }
-        if (this.destroyed) return false;
+        if (this.destroyed) return "gone";
         const from = (await this.chatService.messages(this.configId, this.channelId))
             .filter((m) => m.messageId !== null && m.messageId >= id!).length;
         this._window = Math.max(this._window, from + THREAD_PAGE);
         await this.refresh();
-        return !this.destroyed && this.scrollToKey(key);
+        return !this.destroyed && this.scrollToKey(key) ? "shown" : "gone";
     }
 
     /** Scrolls to the original a quote tap asked for and highlights it, once its bubble is in the DOM. */
@@ -1781,7 +1888,7 @@ export class ChatThreadComponent extends EnhancedComponent {
             ev.preventDefault();
             if (pin.classList.contains("chat-msg__pin-menu")) return this.openPinned();
             const id = Number(pin.getAttribute("data-oe-id"));
-            if (Number.isInteger(id) && id > 0) await this.jumpTo({ messageId: id, clientUuid: null });
+            if (Number.isInteger(id) && id > 0) await this.jumpTo({ messageId: id, clientUuid: null }, true);
             return;
         }
         const a = target?.closest?.("a[data-oe-model][data-oe-id]");
@@ -1895,13 +2002,13 @@ export class ChatThreadComponent extends EnhancedComponent {
     private showText(text: string): void {
         this.showValue(text);
         this.picks = picksOf(text, this.mentions);
-        this.closeSuggestions();
+        this.mention.close();
     }
 
     /** Shows a text in the field, its height following its lines. */
     private showValue(text: string): void {
         this.state.text = text;
-        this.state.inputRows = rowsOf(text);
+        this.state.inputRows = composerRows(text);
     }
 
     private focusInput(): void {
@@ -2192,28 +2299,14 @@ export class ChatThreadComponent extends EnhancedComponent {
         return (groups.get(messageKeyOf(m))?.length ?? 0) > 0;
     }
 
-    /**
-     * While a send runs, an edit of the field is refused before it happens
-     * (one the IME does not let cancel is undone by onInput). The field
-     * keeps no disabled or readonly attribute: either one, set while its
-     * text is emptied, makes Android close the keyboard.
-     */
+    /** While a send runs, an edit of the field is refused before it happens (MentionField.beforeInput). */
     onBeforeInput(ev: Event): void {
-        if (this.state.sending && ev.cancelable) ev.preventDefault();
+        this.mention.beforeInput(ev);
     }
 
-    /**
-     * The text typed. An input that still comes while a send runs is
-     * undone, the field showing the composer's text again.
-     */
+    /** The text typed, then its suggestions (MentionField.input); undone while a send runs. */
     onInput(ev: Event): void {
-        const field = ev.target as HTMLTextAreaElement;
-        if (this.state.sending) {
-            field.value = this.state.text;
-            return;
-        }
-        this.setText(field.value);
-        this.suggest(field.selectionStart ?? field.value.length);
+        this.mention.input(ev);
     }
 
     /**
@@ -2260,107 +2353,23 @@ export class ChatThreadComponent extends EnhancedComponent {
             .catch((e: unknown) => console.warn("chat thread: picks not stored", e));
     }
 
-    /**
-     * The suggestions of the word the caret ends (mentionQuery): the
-     * cache's at once (ChatMentions.local), then SUGGEST_FETCH_MS after
-     * the last keystroke those of the server with them (remote), which take
-     * their place. A server that fails or does not answer leaves the
-     * cache's; an answer to a query since replaced is not shown. The list
-     * shown stays until the new one answers; no query closes it.
-     */
-    private suggest(caret: number): void {
-        const q = mentionQuery(this.state.text, caret);
-        const source = this.source;
-        const channel = this._channel;
-        if (!q || !source || !channel) {
-            this.closeSuggestions();
-            return;
-        }
-        const seq = ++this._suggestSeq;
-        if (this._suggestTimer !== null) clearTimeout(this._suggestTimer);
-        this._queryKey = queryKey(q);
-        const mentions = this.chatService.mentions;
-        let merged = false;
-        const show = (list: Suggestion[]) => {
-            if (seq === this._suggestSeq && !this.destroyed) this.state.suggestions = list;
-        };
-        mentions.local(source, channel, q)
-            .then((list: Suggestion[]) => { if (!merged) show(list); })
-            .catch((e: unknown) => console.warn("chat thread: suggestions", e));
-        this._suggestTimer = setTimeout(() => {
-            this._suggestTimer = null;
-            mentions.remote(source, channel, q)
-                .then((list: Suggestion[]) => {
-                    merged = true;
-                    show(list);
-                })
-                .catch(() => {
-                    // The cache's list stays
-                });
-        }, SUGGEST_FETCH_MS);
-    }
-
-    /** Hides the suggestions, and voids the answers still to come and the server request still waiting. */
-    private closeSuggestions(): void {
-        this._suggestSeq++;
-        this._queryKey = null;
-        if (this._suggestTimer !== null) clearTimeout(this._suggestTimer);
-        this._suggestTimer = null;
-        if (this.state.suggestions.length) this.state.suggestions = [];
-    }
-
-    /**
-     * The caret moved without an input (a tap in the field, an arrow key, a
-     * drag of its handle): a selection or a caret that ends no query closes
-     * the list, a caret that ends another query asks for its suggestions,
-     * and the query already asked for is left as it is.
-     */
+    /** The caret moved without an input: the list follows the query it ends (MentionField.caret). */
     onCaret(): void {
-        if (this.state.sending || this.destroyed) return;
-        const field = this.input.el as HTMLTextAreaElement | null;
-        if (!field) return;
-        const start = field.selectionStart ?? this.state.text.length;
-        if (start !== (field.selectionEnd ?? start)) {
-            this.closeSuggestions();
-            return;
-        }
-        const q = mentionQuery(this.state.text, start);
-        if (q && queryKey(q) === this._queryKey) return;
-        this.suggest(start);
+        this.mention.caret();
     }
 
     /** What the live region says: how many suggestions the list shows; "" while it is closed. */
     suggestionsLive(): string {
-        const count = this.state.suggestions.length;
-        return count ? t("chat.suggestions_shown", { count }) : "";
+        return this.mention.live();
     }
 
     /**
-     * A suggestion picked: the query the caret ends is replaced by its text
-     * and a space (applySuggestion), the caret after it, the focus kept in
-     * the field. The text is stored at once, then the pick with the
-     * composer's (a special one links from the text alone). Refused while a
-     * send runs, as typing is, and when the caret no longer ends a query of
-     * the suggestion's kind.
+     * A suggestion picked (MentionField.pick): written over its query, the
+     * text stored at once, then the pick with the composer's (a special one
+     * links from the text alone).
      */
     onSuggestion(s: Suggestion): void {
-        if (this.state.sending || this.destroyed) return;
-        const field = this.input.el as HTMLTextAreaElement | null;
-        const text = this.state.text;
-        const caret = Math.min(field?.selectionStart ?? text.length, text.length);
-        const q = mentionQuery(text, caret);
-        this.closeSuggestions();
-        if (!q || q.kind !== (s.kind === "channel" ? "#" : "@")) return;
-        const picked = applySuggestion(text, q, caret, s);
-        this.setText(picked.text);
-        this.picks = [...this.picks, picked.pick];
-        if (s.kind !== "special") this.mentions = joinMentions(this.mentions, picksToMentions([picked.pick]));
-        this.storeMentions();
-        if (field) {
-            field.value = picked.text;
-            field.setSelectionRange(picked.caret, picked.caret);
-            field.focus?.();
-        }
+        this.mention.pick(s);
     }
 
     /** The composer's 😊, and the picker's close: the picker opens to type, or closes whatever it was for. */
@@ -2372,27 +2381,15 @@ export class ChatThreadComponent extends EnhancedComponent {
     /**
      * An emoji picked. Opened from a message's « … », it reacts to that
      * message (pickReaction). Otherwise it is inserted at the caret,
-     * replacing the selection, and kept in the draft like typed text; the
-     * caret ends after it. Refused while a send runs, as typing is.
+     * replacing the selection, and kept in the draft like typed text
+     * (MentionField.insert); refused while a send runs, as typing is.
      */
     onEmoji(codepoints: string): void {
         if (this.state.reactTo !== null) {
             this.pickReaction(codepoints);
             return;
         }
-        if (this.state.sending) return;
-        const field = this.input.el as HTMLTextAreaElement | null;
-        const text = this.state.text;
-        const start = Math.min(field?.selectionStart ?? text.length, text.length);
-        const end = Math.min(field?.selectionEnd ?? start, text.length);
-        const value = text.slice(0, start) + codepoints + text.slice(end);
-        this.setText(value);
-        const caret = start + codepoints.length;
-        if (field) {
-            field.value = value;
-            field.setSelectionRange(caret, caret);
-        }
-        this.suggest(caret);
+        this.mention.insert(codepoints);
     }
 
     /**

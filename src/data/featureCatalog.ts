@@ -4367,6 +4367,42 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "chat.authors",
+                label: { en: "Message authors", fr: "Auteurs des messages" },
+                description: {
+                    en: "In a group or a channel, others' bubbles show their author's name and avatar, as the browser.",
+                    fr: "Dans un groupe ou un canal, les bulles des autres montrent le nom et l'avatar de leur auteur, comme le navigateur.",
+                },
+                status: "experimental",
+                demo: { kind: "route", url: "/chat" },
+                howItWorks: {
+                    en: "A run of messages follows Odoo 18's isSquashed (same author, the previous one not a "
+                        + "notification, not a note, under 5 minutes; emptied messages are not shown, so they never "
+                        + "end a run): its first bubble has the name above "
+                        + "and the round avatar on the left, its others the same indent. The avatar is Odoo's "
+                        + "/web/image/res.partner/<id>/avatar_128, its write date as unique, fetched with the session "
+                        + "once on screen and online, two at a time, Wi-Fi or not, and cached under the account's chat "
+                        + "directory with its bytes in SQLite; until then, or when it fails, the initials show on a "
+                        + "colour of the partner id. It counts in the chat's space (not in what the purge weighs, as it never "
+                        + "removes it) and goes with « Remove all downloaded files ».",
+                    fr: "Une suite de messages suit isSquashed d'Odoo 18 (même auteur, le précédent pas une "
+                        + "notification, pas une note, moins de 5 minutes ; un message vidé n'est pas affiché, il "
+                        + "n'interrompt donc jamais une suite) : sa première bulle porte le nom "
+                        + "au-dessus et l'avatar rond à gauche, les autres le même retrait. L'avatar est "
+                        + "/web/image/res.partner/<id>/avatar_128 d'Odoo, sa date d'écriture en unique, téléchargé "
+                        + "avec la session une fois à l'écran et en ligne, deux à la fois, en Wi-Fi ou non, et gardé dans "
+                        + "le répertoire de clavardage du compte avec ses octets dans SQLite ; d'ici là, ou en cas "
+                        + "d'échec, les initiales s'affichent sur une couleur tirée de l'id du partenaire. Il compte "
+                        + "dans l'espace du clavardage (pas dans ce que la purge pèse : elle ne le retire jamais) et part "
+                        + "avec « Retirer tous les fichiers téléchargés ».",
+                },
+                files: [
+                    "src/services/chat/chatAvatars.ts",
+                    "src/components/chat/chat_avatar_component.ts",
+                    "src/services/migrations/addChatAvatars.ts",
+                ],
+            },
+            {
                 id: "chat.body",
                 label: { en: "Message body", fr: "Corps des messages" },
                 description: {
@@ -4673,8 +4709,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "when it differs from the target. The star shows at once in the thread, in the starred "
                         + "box (chat_mailbox) and in the counter; the bus mail.message/toggle_star moves the counter "
                         + "only for a flag shown that changed or a message the phone does not hold, so the echo of "
-                        + "the phone's own star counts nothing. A page of /mail/starred/messages (read-only) unstars "
-                        + "the cached rows in the id range it covers that it no longer lists, unless a star waits. "
+                        + "the phone's own star counts nothing; a replay sets the flag and counts nothing. A page of "
+                        + "/mail/starred/messages (read-only) unstars the cached rows in the id range it covers that "
+                        + "it no longer lists, unless a star waits; only a complete first page sets the counter (the "
+                        + "starred rows left). « ★ Starred » opens on the accounts its count counts (?s= while the "
+                        + "list keeps one server). "
                         + "A delete cancels the waiting star of its message, as Odoo's delete clears the stars of "
                         + "the message it empties and sends the starred box without it.",
                     fr: "Un favori est l'état visé d'un message pour le compte, d'une conversation ou d'un "
@@ -4686,9 +4725,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "diffère de la cible. Le favori s'affiche aussitôt dans le fil, dans la boîte des favoris "
                         + "(chat_mailbox) et dans le compteur ; le bus mail.message/toggle_star ne déplace le "
                         + "compteur que pour un indicateur affiché qui change ou un message que le téléphone n'a "
-                        + "pas, donc l'écho du favori du téléphone ne compte rien. Une page de "
-                        + "/mail/starred/messages (en lecture seule) retire des favoris les lignes en cache de la "
-                        + "plage d'identifiants qu'elle couvre et qu'elle ne liste plus, sauf favori en attente. "
+                        + "pas, donc l'écho du favori du téléphone ne compte rien ; une reprise pose l'indicateur "
+                        + "sans compter. Une page de /mail/starred/messages (en lecture seule) retire des favoris les "
+                        + "lignes en cache de la plage d'identifiants qu'elle couvre et qu'elle ne liste plus, sauf "
+                        + "favori en attente ; seule une première page complète fixe le compteur (les favoris "
+                        + "restants). « ★ Favoris » s'ouvre sur les serveurs que son compte compte (?s= quand la "
+                        + "liste n'en garde qu'un). "
                         + "Une suppression annule le favori en attente de son message, comme la suppression d'Odoo "
                         + "efface les favoris du message qu'elle vide et envoie la boîte des favoris sans lui.",
                 },
@@ -4701,6 +4743,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/chat/chat_thread_component.ts",
                     "src/components/chat/chat_list_component.ts",
                     "src/components/chat/chat_list_component.scss",
+                    "src/components/chat/chat_mailbox_component.ts",
                 ],
                 tests: [
                     "src/__tests__/chatOutbox.test.ts",
@@ -4709,6 +4752,159 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/chatStore.test.ts",
                     "src/__tests__/chatMessageMenu.test.ts",
                     "src/__tests__/chatThreadComponent.test.ts",
+                    "src/__tests__/chatListComponent.test.ts",
+                    "src/__tests__/chatMailboxComponent.test.ts",
+                ],
+            },
+            {
+                id: "chat.inbox",
+                label: { en: "Inbox", fr: "Boîte de réception" },
+                description: {
+                    en: "Odoo's inbox on the phone: mentions, followed records' messages and assignments, opened at the message, in the linked note or in Odoo, mark one or all as read, and the history, from « 📥 Inbox » above the conversations.",
+                    fr: "La boîte de réception d'Odoo sur le téléphone : mentions, messages des fiches suivies et assignations, ouverts au message, dans la note liée ou dans Odoo, marquer un ou tout comme lu, et l'historique, depuis « 📥 Boîte de réception » au-dessus des conversations.",
+                },
+                status: "experimental",
+                dependsOn: ["chat.starred"],
+                demo: { kind: "route", url: "/chat/inbox" },
+                howItWorks: {
+                    en: "Pages of /mail/inbox/messages and /mail/history/messages (read-only, nothing marked read) "
+                        + "fill chat_mailbox, a channel message also its conversation's cache when the phone holds "
+                        + "it; an inbox page moves to the history the rows of the id range it covers that it no "
+                        + "longer lists. « Mark as read » queues chat.inbox_done (set_message_done, the ids of the "
+                        + "account's waiting op merged), « Mark all as read » chat.inbox_all (mark_all_as_read up to "
+                        + "the newest item the phone shows, so a newer mention stays unread). Both show at once: the "
+                        + "rows move to the history, the inbox count and the conversation's mentions go down by the "
+                        + "rows moved, kept in the op (cleared). Until it is sent, a server count read meanwhile (a "
+                        + "load, the bus) loses those rows again, in the same exclusive task as the write; the bus "
+                        + "mail.message/mark_as_read lowers a conversation only for a row still in the inbox, so the "
+                        + "phone's change and its echo count once. Once sent, the account is loaded again (a done of "
+                        + "an item read elsewhere sends no bus event); refused or gone, its rows go back to the inbox "
+                        + "and the counts. A tap opens an item (ChatInbox.openItem, from the inbox, the starred box "
+                        + "and the search alike; « 📥 Inbox » opens on the accounts its count counts, ?s= while the "
+                        + "list keeps one server): a mention its conversation at the message, a record's message or an "
+                        + "assignment the note linked to the record (note_links), else Odoo's /mail/message/<id> in "
+                        + "the web view (openRecordInApp, http policy kept); nothing is marked read. Each load reads "
+                        + "the user's notification_preference (get_session_info) into chat_sources.notification_type; "
+                        + "for an account notified by email the inbox tab explains why nothing arrives and offers "
+                        + "« Receive my notifications in Odoo » (ChatService.switchToInbox: res.users.write of the "
+                        + "user's own notification_type, online only, not queued; the type is read back before the "
+                        + "notice goes; a refusal offers « Open my preferences »; the button comes back with the "
+                        + "network).",
+                    fr: "Les pages de /mail/inbox/messages et /mail/history/messages (en lecture seule, rien n'est "
+                        + "marqué lu) remplissent chat_mailbox, un message de conversation aussi le cache de sa "
+                        + "conversation quand le téléphone la tient ; une page de la boîte de réception passe à "
+                        + "l'historique les lignes de la plage d'identifiants qu'elle couvre et qu'elle ne liste plus. "
+                        + "« Marquer comme lu » met en file chat.inbox_done (set_message_done, les identifiants de "
+                        + "l'opération en attente du compte fusionnés), « Tout marquer comme lu » chat.inbox_all "
+                        + "(mark_all_as_read jusqu'à l'élément le plus récent affiché, donc une mention plus récente "
+                        + "reste non lue). Les deux s'affichent aussitôt : les lignes passent à l'historique, le "
+                        + "compte de la boîte et les mentions de la conversation baissent des lignes déplacées, "
+                        + "gardées dans l'opération (cleared). Tant qu'elle n'est pas envoyée, un compte du serveur "
+                        + "lu entre-temps (un chargement, le bus) perd à nouveau ces lignes, dans la même tâche "
+                        + "exclusive que l'écriture ; le bus mail.message/mark_as_read ne baisse une conversation que "
+                        + "pour une ligne encore dans la boîte, donc le changement du téléphone et son écho comptent "
+                        + "une fois. Une fois envoyée, le compte est rechargé (un élément déjà lu ailleurs n'envoie "
+                        + "rien sur le bus) ; refusée ou disparue, ses lignes reviennent dans la boîte et les comptes. "
+                        + "Un toucher ouvre un élément (ChatInbox.openItem, depuis la boîte, les favoris et la "
+                        + "recherche ; « 📥 Boîte de réception » s'ouvre sur les serveurs que son compte compte, ?s= "
+                        + "quand la liste n'en garde qu'un) : une mention sa conversation au message, un message de fiche ou une assignation "
+                        + "la note liée à la fiche (note_links), sinon /mail/message/<id> d'Odoo dans la vue web "
+                        + "(openRecordInApp, politique http gardée) ; rien n'est marqué lu. Chaque chargement lit "
+                        + "notification_preference de l'utilisateur (get_session_info) dans "
+                        + "chat_sources.notification_type ; pour un compte notifié par courriel, l'onglet de la boîte "
+                        + "explique pourquoi rien n'arrive et offre « Recevoir mes notifications dans Odoo » "
+                        + "(ChatService.switchToInbox : res.users.write du notification_type de l'utilisateur lui-même, "
+                        + "en ligne seulement, sans file d'attente ; le type est relu avant que l'avis disparaisse ; "
+                        + "un refus offre « Ouvrir mes préférences » ; le bouton revient avec le réseau).",
+                },
+                files: [
+                    "src/services/chat/chatInbox.ts",
+                    "src/services/chat/chatOutbox.ts",
+                    "src/services/chat/chatService.ts",
+                    "src/services/chat/chatRepository.ts",
+                    "src/components/chat/chat_mailbox_component.ts",
+                    "src/components/chat/chat_mailbox_component.scss",
+                    "src/components/chat/chat_list_component.ts",
+                    "src/utils/openRecordInApp.ts",
+                ],
+                tests: [
+                    "src/__tests__/chatInbox.test.ts",
+                    "src/__tests__/chatOutbox.test.ts",
+                    "src/__tests__/chatService.test.ts",
+                    "src/__tests__/chatMailboxComponent.test.ts",
+                    "src/__tests__/chatListComponent.test.ts",
+                    "src/__tests__/openRecordInApp.test.ts",
+                ],
+            },
+            {
+                id: "chat.record-reply",
+                label: { en: "Reply on a record", fr: "Réponse sur une fiche" },
+                description: {
+                    en: "« Reply » on an inbox item of a followed record: a composer with files, voice, emoji, @ and # mentions and a kept draft, posting in the record's chatter as an internal note, or as a message to its followers after a confirmation, queued offline, never lost nor doubled.",
+                    fr: "« Répondre » sur un élément de la boîte de réception d'une fiche suivie : un compositeur avec fichiers, vocal, émojis, mentions @ et # et brouillon gardé, qui publie dans le fil de la fiche en note interne, ou en message aux abonnés après une confirmation, en file hors ligne, jamais perdu ni doublé.",
+                },
+                status: "experimental",
+                dependsOn: ["chat.inbox", "chat.compose", "chat.drafts"],
+                demo: { kind: "route", url: "/chat/inbox" },
+                howItWorks: {
+                    en: "ChatOutbox.queueRecordPost queues chat.record_post, its files first as chat.upload ops on the "
+                        + "record (Odoo's /mail/attachment/upload with thread_model the record's model, or the module "
+                        + "1.4 route with a client uuid), then /mail/message/post on the record: mail.mt_note with "
+                        + "mail_post_autofollow false for a note, mail.mt_comment for a message, the body and "
+                        + "partner_ids of composeBody, the marker comment and, with the module, erplibre_client_uuid. "
+                        + "A retry finds the reply by its marker on the record before posting again; a lost upload "
+                        + "answer is found as the user's pending attachment. A refusal (no right to post, record gone, "
+                        + "its file refused) blocks the reply as a notice that keeps its text and files until "
+                        + "dismissed. Its files and draft rows carry the record (thread_model, thread_id) and "
+                        + "channel_id 0, so no conversation's draft, list or space counts them. The composer "
+                        + "(ChatRecordReplyComponent, offered on record items only, not on mentions nor "
+                        + "assignments) is the conversation's in its pieces: ComposerAttach over the record's draft "
+                        + "files, DraftText over its draft text, the emoji picker, @ from the people cache then "
+                        + "res.partner.get_mention_suggestions (ChatMentions.forRecord, no @everyone), # as in a "
+                        + "conversation; its field and suggestions are the thread's MentionField. Every reply sends "
+                        + "email_add_signature, as the browser's composer; a waiting reply shows under "
+                        + "its item with its file count.",
+                    fr: "ChatOutbox.queueRecordPost met en file chat.record_post, ses fichiers d'abord en opérations "
+                        + "chat.upload sur la fiche (/mail/attachment/upload d'Odoo avec thread_model le modèle de la "
+                        + "fiche, ou la route du module 1.4 avec un identifiant client), puis /mail/message/post sur "
+                        + "la fiche : mail.mt_note avec mail_post_autofollow faux pour une note, mail.mt_comment pour "
+                        + "un message, le corps et les partner_ids de composeBody, le commentaire marqueur et, avec le "
+                        + "module, erplibre_client_uuid. Une reprise cherche la réponse par son marqueur sur la fiche "
+                        + "avant de publier à nouveau ; une réponse de téléversement perdue est retrouvée comme pièce "
+                        + "jointe en attente de l'utilisateur. Un refus (pas le droit de publier, fiche disparue, son "
+                        + "fichier refusé) bloque la réponse en avis qui garde son texte et ses fichiers jusqu'à ce "
+                        + "qu'il soit fermé. Ses lignes de fichiers et de brouillon portent la fiche (thread_model, "
+                        + "thread_id) et channel_id 0 : aucun brouillon, aucune liste ni aucun espace de conversation "
+                        + "ne les compte. Le compositeur (ChatRecordReplyComponent, offert sur les éléments de fiche "
+                        + "seulement, ni sur les mentions ni sur les assignations) est celui d'une conversation en ses "
+                        + "pièces : ComposerAttach sur les fichiers de brouillon de la fiche, DraftText sur son texte, "
+                        + "le sélecteur d'émojis, @ depuis le cache des personnes puis "
+                        + "res.partner.get_mention_suggestions (ChatMentions.forRecord, sans @everyone), # comme dans "
+                        + "une conversation ; son champ et ses suggestions sont le MentionField du fil. Toute réponse "
+                        + "envoie email_add_signature, comme le compositeur du navigateur ; une réponse en "
+                        + "attente s'affiche sous son élément avec son nombre de fichiers.",
+                },
+                files: [
+                    "src/services/chat/chatOutbox.ts",
+                    "src/services/chat/chatService.ts",
+                    "src/services/chat/chatRepository.ts",
+                    "src/services/chat/chatTransfer.ts",
+                    "src/services/migrations/addChatRecordThreads.ts",
+                    "src/services/chat/chatMentions.ts",
+                    "src/components/chat/chat_record_reply_component.ts",
+                    "src/components/chat/chat_record_reply_component.scss",
+                    "src/components/chat/chat_mailbox_component.ts",
+                    "src/components/chat/chat_list_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/chatRecordPost.test.ts",
+                    "src/__tests__/chatRecordReply.test.ts",
+                    "src/__tests__/chatRecordReplyMount.test.ts",
+                    "src/__tests__/chatMentions.test.ts",
+                    "src/__tests__/chatMailboxComponent.test.ts",
+                    "src/__tests__/chatOutbox.test.ts",
+                    "src/__tests__/chatRepository.test.ts",
+                    "src/__tests__/chatTransfer.test.ts",
                     "src/__tests__/chatListComponent.test.ts",
                 ],
             },
@@ -4775,7 +4971,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "(and the people cache in a public channel) at once, then merges the server's "
                         + "get_mention_suggestions 250 ms after the last keystroke; a chat, a group or a "
                         + "channel with an access group offers members only, as the browser does. A pick "
-                        + "is tracked by place (adjustPicks) and goes with the post while its text is whole.",
+                        + "is tracked by place (adjustPicks) and goes with the post while its text is whole. "
+                        + "mentionField.ts (MentionField) is the field's input, suggestions, picks and emoji "
+                        + "insertion, shared by the conversation's composer and the record reply's.",
                     fr: "chatCompose.ts porte prettifyMessageContent du format.js d'Odoo sur des chaînes : "
                         + "échappement et compactage, mentions (la plus longue d'abord, première place "
                         + "seulement), @everyone, conversions d'émojis, puis l'expression d'URL d'Odoo avec "
@@ -4788,7 +4986,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "les get_mention_suggestions du serveur 250 ms après la dernière frappe ; une "
                         + "conversation, un groupe ou un canal à groupe d'accès n'offre que ses membres, comme "
                         + "le navigateur. Un choix est suivi par sa place (adjustPicks) et part avec le "
-                        + "message tant que son texte est entier.",
+                        + "message tant que son texte est entier. mentionField.ts (MentionField) est la saisie "
+                        + "du champ, ses suggestions, ses choix et l'insertion d'émojis, partagés par le "
+                        + "compositeur d'une conversation et celui d'une réponse sur une fiche.",
                 },
                 files: [
                     "src/services/chat/chatCompose.ts",
@@ -4796,6 +4996,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/chat/chatMentions.ts",
                     "src/components/chat/chat_suggestions_component.ts",
                     "src/components/chat/chat_suggestions_component.scss",
+                    "src/components/chat/mentionField.ts",
                     "src/__tests__/fixtures/composer-cases.json",
                     "src/__tests__/fixtures/composer-golden.json",
                     "src/__tests__/fixtures/PROVENANCE.md",
@@ -4803,6 +5004,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 tests: [
                     "src/__tests__/chatCompose.test.ts", "src/__tests__/chatBody.test.ts", "src/__tests__/chatBodyNode.test.ts",
                     "src/__tests__/chatMentions.test.ts", "src/__tests__/chatSuggestions.test.ts",
+                    "src/__tests__/mentionField.test.ts",
                 ],
             },
             {
@@ -5223,7 +5425,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "chat.search",
                 label: { en: "Chat search", fr: "Recherche du clavardage" },
                 description: {
-                    en: "Search from the list's field: conversations, people, messages, files and the inbox and favourite items cached on the phone, then the servers' messages, people and channels to join.",
+                    en: "Search from the list's field: conversations, people, messages, files and the inbox and starred items cached on the phone, then the servers' messages, people and channels to join.",
                     fr: "Recherche depuis le champ de la liste : conversations, personnes, messages, fichiers et éléments de la boîte de réception et des favoris gardés sur le téléphone, puis les messages, personnes et canaux à joindre des serveurs.",
                 },
                 status: "experimental",
@@ -5235,9 +5437,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "index narrows the messages first where SQLite has it. Files match by name, "
                         + "conversations by their display name, people from the cache. Online, each server is then "
                         + "asked a page of 30 over the user's member channels only (module 1.4 route, else a "
-                        + "search_read whose body term is HTML-escaped), merged once per message after the phone's "
-                        + "hits, with its count and « More results »; nothing is marked read. A hit opens its "
-                        + "conversation at the message, paging older history with `around` when needed.",
+                        + "search_read whose body term is HTML-escaped). Both match the stored HTML, so a message is "
+                        + "kept only when its shown text, a file's name or its subject holds the term (never the "
+                        + "client marker nor a link's address); the next page starts past the ones left out, and the "
+                        + "server's count shows only while none was. The hits merge once per message after the "
+                        + "phone's, with « More results »; nothing is marked read. A hit opens its conversation at "
+                        + "the message, paging older history with `around` when needed; reaching the bottom marks "
+                        + "nothing read while it loads.",
                     fr: "Dès deux caractères tapés (sans accents ni casse), le téléphone cherche 200 ms après la "
                         + "dernière touche et les résultats remplacent les lignes. Messages et éléments de la "
                         + "boîte sont un LIKE sur leur texte replié, les mots du terme dans l'ordre, % et _ "
@@ -5245,10 +5451,14 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "Les fichiers se trouvent par leur nom, les conversations par leur nom affiché, les "
                         + "personnes depuis le cache. En ligne, chaque serveur est ensuite interrogé par pages de 30 "
                         + "sur les seuls canaux dont l'utilisateur est membre (route du module 1.4, sinon un "
-                        + "search_read dont le terme du corps est échappé en HTML), fusionnées une fois par message "
-                        + "après celles du téléphone, avec leur nombre et « Plus de résultats » ; rien n'est marqué "
-                        + "lu. Un résultat ouvre sa conversation au message, en chargeant l'historique plus ancien "
-                        + "avec `around` au besoin.",
+                        + "search_read dont le terme du corps est échappé en HTML). Les deux cherchent dans le HTML "
+                        + "stocké : un message n'est gardé que si son texte affiché, le nom d'un fichier ou son sujet "
+                        + "contient le terme (jamais le marqueur client ni l'adresse d'un lien) ; la page suivante "
+                        + "part après ceux écartés, et le nombre du serveur ne s'affiche que tant qu'aucun ne l'a été. "
+                        + "Les résultats se fusionnent une fois par message après ceux du téléphone, avec « Plus de "
+                        + "résultats » ; rien n'est marqué lu. Un résultat ouvre sa conversation au message, en "
+                        + "chargeant l'historique plus ancien avec `around` au besoin ; atteindre le bas pendant ce "
+                        + "chargement ne marque rien lu.",
                 },
                 demo: { kind: "route", url: "/chat" },
                 files: [
