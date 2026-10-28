@@ -6,6 +6,9 @@ import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -104,6 +107,47 @@ public class NotificationModelTest {
     }
 
     @Test
+    public void hiddenWhenLockedIsPrivateOnlyWhereAndroidHidesSensitiveContent() throws Exception {
+        NotificationModel.Shown s = NotificationModel.chat(account(LockScreenMode.HIDDEN_LOCKED),
+                payload("Alice Martin", "Secret", "discuss.channel", 4, "x"), FR);
+        assertEquals(NotificationModel.Visibility.PRIVATE,
+                NotificationModel.visibility(s, NotificationModel.Redaction.HIDDEN));
+        // Android would draw the private text on the locked screen: nothing is drawn there at all
+        assertEquals(NotificationModel.Visibility.SECRET,
+                NotificationModel.visibility(s, NotificationModel.Redaction.ALLOWED));
+        assertEquals(NotificationModel.Visibility.SECRET,
+                NotificationModel.visibility(s, NotificationModel.Redaction.UNKNOWN));
+    }
+
+    @Test
+    public void neverAlwaysAndTheSummaryArePublicWhateverTheRedaction() throws Exception {
+        PushPayload p = payload("Alice Martin", "Secret", "discuss.channel", 4, "x");
+        NotificationModel.Shown[] shown = {
+            NotificationModel.chat(account(LockScreenMode.NEVER), p, FR),
+            NotificationModel.chat(account(LockScreenMode.ALWAYS), p, FR),
+            NotificationModel.summary(account(LockScreenMode.HIDDEN_LOCKED), 2, FR),
+        };
+        for (NotificationModel.Shown s : shown) {
+            for (NotificationModel.Redaction r : NotificationModel.Redaction.values()) {
+                assertEquals(NotificationModel.Visibility.PUBLIC, NotificationModel.visibility(s, r));
+            }
+        }
+    }
+
+    @Test
+    public void theRedactionComesFromTheTwoLockScreenSettings() {
+        // lock_screen_show_notifications, lock_screen_allow_private_notifications; null: unreadable
+        assertEquals(NotificationModel.Redaction.HIDDEN, NotificationModel.redactionOf(1, 0));
+        assertEquals(NotificationModel.Redaction.HIDDEN, NotificationModel.redactionOf(0, 1));
+        assertEquals(NotificationModel.Redaction.HIDDEN, NotificationModel.redactionOf(0, null));
+        assertEquals(NotificationModel.Redaction.ALLOWED, NotificationModel.redactionOf(1, 1));
+        assertEquals(NotificationModel.Redaction.UNKNOWN, NotificationModel.redactionOf(1, null));
+        assertEquals(NotificationModel.Redaction.UNKNOWN, NotificationModel.redactionOf(null, null));
+        assertEquals(NotificationModel.Redaction.UNKNOWN, NotificationModel.redactionOf(null, 1));
+        assertEquals(NotificationModel.Redaction.HIDDEN, NotificationModel.redactionOf(null, 0));
+    }
+
+    @Test
     public void neverShownSaysNewMessageEvenUnlocked() throws Exception {
         NotificationModel.Shown s = NotificationModel.chat(account(LockScreenMode.NEVER),
                 payload("Alice Martin", "Secret", "discuss.channel", 4, "x"), FR);
@@ -137,6 +181,14 @@ public class NotificationModelTest {
         assertEquals("Un commentaire", s.text);
         assertEquals("/chat/inbox?s=" + CONFIG + "&thread=project.task,12", s.openUrl);
         assertFalse(s.messaging);
+    }
+
+    @Test
+    public void anInboxPushWithAnEmptyTitleIsTitledByTheServer() throws Exception {
+        NotificationModel.Shown s = NotificationModel.inbox(account(LockScreenMode.ALWAYS),
+                payload("", "Un commentaire", "project.task", 12, ""), FR);
+        assertEquals("Serveur Alice", s.conversationTitle);
+        assertEquals("Un commentaire", s.text);
     }
 
     @Test
@@ -202,5 +254,101 @@ public class NotificationModelTest {
         assertEquals(LockScreenMode.NEVER, LockScreenMode.fromKey("never"));
         assertEquals(LockScreenMode.ALWAYS, LockScreenMode.fromKey("always"));
         assertEquals(LockScreenMode.HIDDEN_LOCKED, LockScreenMode.fromKey(null));
+    }
+
+    @Test
+    public void aClearTakesWhatItNamesOfItsAccountPostedUpToItsBound() {
+        String chat = "chat:" + CONFIG + ":4";
+        String inbox = "inbox:" + CONFIG + ":res.partner:70";
+        String summary = "summary:" + CONFIG;
+        NotificationModel.Clear one = new NotificationModel.Clear(CONFIG, 4L, false, null, null, false, 1000L);
+        assertTrue(one.matches(chat, 1000L));
+        assertFalse("posted after the bound", one.matches(chat, 1001L));
+        assertFalse(one.matches("chat:" + CONFIG + ":5", 0L));
+        assertFalse(one.matches(inbox, 0L));
+
+        NotificationModel.Clear record = new NotificationModel.Clear(CONFIG, null, true, "res.partner", 70L, false, 1000L);
+        assertTrue(record.matches(inbox, 999L));
+        assertFalse(record.matches(inbox, 2000L));
+        assertFalse("another record", record.matches("inbox:" + CONFIG + ":res.partner:71", 0L));
+        assertFalse(record.matches(chat, 0L));
+
+        NotificationModel.Clear sum = new NotificationModel.Clear(CONFIG, null, false, null, null, true, 1000L);
+        assertTrue(sum.matches(summary, 1000L));
+        assertFalse(sum.matches(summary, 1001L));
+
+        NotificationModel.Clear all = new NotificationModel.Clear(CONFIG, null, false, null, null, false, null);
+        assertTrue(all.matches(chat, Long.MAX_VALUE));
+        assertTrue(all.matches(inbox, 0L));
+        assertTrue(all.matches(summary, 0L));
+        assertFalse("the status one stays", all.matches("status:" + CONFIG, 0L));
+        assertFalse("another account", all.matches("chat:" + CONFIG + "x:4", 0L));
+    }
+
+    // ---- module 1.5: message ids and actions ----
+
+    private static PushPayload captured(String name) throws Exception {
+        return PushPayload.parse(PushPayloadTest.resource(name));
+    }
+
+    private static PushPayload stock() throws Exception {
+        String plain = new org.json.JSONObject(new String(PushPayloadTest.resource("odoo18_push.json"),
+                StandardCharsets.UTF_8)).getString("plaintext");
+        return PushPayload.parse(plain.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    public void hiddenAndAlwaysServersOfferTheFourActionsWithAMessageId() throws Exception {
+        for (LockScreenMode mode : new LockScreenMode[] {LockScreenMode.HIDDEN_LOCKED, LockScreenMode.ALWAYS}) {
+            NotificationModel.Shown s = NotificationModel.chat(account(mode), captured("push_module_chat.json"), FR);
+            assertEquals(mode.key, EnumSet.allOf(ActionKind.class), s.actions);
+            assertEquals(CONFIG, s.configId);
+            assertEquals(4L, s.discussChannelId);
+            assertEquals(17L, s.messageId);
+        }
+    }
+
+    @Test
+    public void withoutAMessageIdThereIsNoReact() throws Exception {
+        NotificationModel.Shown s = NotificationModel.chat(account(LockScreenMode.ALWAYS), stock(), FR);
+        assertEquals(0L, s.messageId);
+        assertEquals(EnumSet.of(ActionKind.REPLY, ActionKind.READ, ActionKind.MUTE), s.actions);
+    }
+
+    @Test
+    public void aNeverServerOffersEveryActionWithItsTextHidden() throws Exception {
+        NotificationModel.Shown s = NotificationModel.chat(account(LockScreenMode.NEVER),
+                captured("push_module_chat.json"), FR);
+        assertEquals(EnumSet.allOf(ActionKind.class), s.actions);
+        assertEquals(17L, s.messageId);
+        assertEquals("Nouveau message", s.conversationTitle);
+        assertEquals("Nouveau message", s.text);
+        assertFalse(s.messaging);
+    }
+
+    @Test
+    public void inboxAndSummaryOfferNothing() throws Exception {
+        AccountView a = account(LockScreenMode.ALWAYS);
+        assertTrue(NotificationModel.inbox(a, captured("push_module_record.json"), FR).actions.isEmpty());
+        assertTrue(NotificationModel.summary(a, 3, FR).actions.isEmpty());
+        assertTrue(NotificationModel.status(a, "x").actions.isEmpty());
+    }
+
+    @Test
+    public void thePayloadTypeStandsInForAMissingMirroredType() throws Exception {
+        Map<Long, ChannelInfo> channels = new HashMap<>();
+        channels.put(5L, new ChannelInfo("canal module", ""));
+        AccountView a = new AccountView(CONFIG, "Serveur", LockScreenMode.ALWAYS, channels);
+        NotificationModel.Shown s = NotificationModel.chat(a, captured("push_module_channel.json"), FR);
+        assertEquals("canal module", s.conversationTitle);
+        assertEquals("MS Chat", s.author);
+    }
+
+    @Test
+    public void keptAfterReadDropsIdsUpToTheReadPointAndThoseWithoutId() {
+        assertEquals(Arrays.asList(9L, 12L), NotificationModel.keptAfterRead(Arrays.asList(5L, 7L, 0L, 9L, 12L), 7));
+        assertEquals(Collections.emptyList(), NotificationModel.keptAfterRead(Arrays.asList(0L, 0L), 1));
+        assertEquals(Collections.emptyList(), NotificationModel.keptAfterRead(Arrays.asList(3L, 7L), 7));
+        assertEquals(Collections.emptyList(), NotificationModel.keptAfterRead(Collections.<Long>emptyList(), 7));
     }
 }

@@ -55,6 +55,15 @@ export class AppService {
    * logged and does not fail the edit.
    */
   afterRename: RenameHook | null = null;
+  /**
+   * Awaited before an application's sync config id goes, with that id:
+   * its row deleted (delete and clear), or an edit that leaves the id
+   * with no application (another login, database or server; a url merely
+   * spelled differently renames instead). The chat push unregisters the
+   * phone from that server while it still has the credentials. A hook
+   * that fails is logged and the change goes on.
+   */
+  beforeDelete: ((configId: string) => Promise<void>) | null = null;
 
   constructor(db: DatabaseService) {
     this._db = db;
@@ -97,6 +106,16 @@ export class AppService {
     await this.notify({ kind: "delete", configId, realtimeRelevant: configId !== null });
   }
 
+  private async runBeforeDelete(app: Application): Promise<void> {
+    const configId = configIdOf(app);
+    if (configId === null) return;
+    try {
+      await this.beforeDelete?.(configId);
+    } catch (e) {
+      console.warn("[appService] delete hook failed:", e);
+    }
+  }
+
   private async notify(change: ApplicationsChange): Promise<void> {
     try {
       await this.onChanged?.(change);
@@ -115,6 +134,7 @@ export class AppService {
   public async clear(): Promise<boolean> {
     const apps = await this.getApps();
     for (const app of apps) {
+      await this.runBeforeDelete(app);
       await this._db.deleteApplication(app.url, app.username);
       await this.notifyDelete(app);
     }
@@ -140,6 +160,7 @@ export class AppService {
       throw new NoAppMatchError();
     }
 
+    await this.runBeforeDelete(matchingApp);
     await this._db.deleteApplication(matchingApp.url, matchingApp.username);
     // Its per-server entries no longer count in the notes' global status
     await this._db.refreshAllNoteSyncStatuses();
@@ -176,6 +197,9 @@ export class AppService {
     if (options?.ignorePassword) {
       newApp = Object.assign({}, newApp, { password: appToEdit.password });
     }
+    const renames = appID.username === newApp.username && sameServerUrl(appID.url, newApp.url)
+      && appToEdit.database === newApp.database;
+    if (!renames && configIdOf(appToEdit) !== configIdOf(newApp)) await this.runBeforeDelete(appToEdit);
 
     await this._db.updateApplication(
       appID.url,
@@ -187,8 +211,7 @@ export class AppService {
     // database (url spelled differently): a remote id means nothing
     // elsewhere, so other edits leave them behind, non-live, and the next
     // push creates new records.
-    if (appID.username === newApp.username && sameServerUrl(appID.url, newApp.url)
-      && appToEdit.database === newApp.database) {
+    if (renames) {
       const oldConfigId = syncConfigIdFor(appID.url, appID.username, appToEdit.database);
       const newConfigId = syncConfigIdFor(newApp.url, newApp.username, newApp.database);
       if (oldConfigId !== newConfigId) await this.renameConfigId(oldConfigId, newConfigId);

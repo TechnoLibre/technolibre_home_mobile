@@ -43,8 +43,9 @@ import ca.erplibre.home.chatpush.ChatPushRuntime;
  * that failed, never a token, a session id, a URL or an exception message.
  *
  * publishSettings ends by aligning the 15-minute job and the permanent
- * service with the new level (ChatPushJob.apply): the app is in the
- * foreground then, when Android lets it start a foreground service.
+ * service with the stored level (ChatPushJob.apply), even when the
+ * publish itself failed: the app is in the foreground then, when Android
+ * lets it start a foreground service.
  *
  * The foreground flag is written on the main thread at resume and pause,
  * without waiting for the JavaScript. A notification tap reaching the
@@ -113,6 +114,11 @@ public class ChatPushPlugin extends Plugin {
         });
     }
 
+    /** The number at key, or null when absent or null. */
+    private static Long optLong(PluginCall call, String key) throws org.json.JSONException {
+        return call.getData().has(key) && !call.getData().isNull(key) ? call.getData().getLong(key) : null;
+    }
+
     private static String required(PluginCall call, String key) {
         String v = call.getString(key);
         if (v == null || v.isEmpty()) throw new IllegalArgumentException(key);
@@ -136,9 +142,13 @@ public class ChatPushPlugin extends Plugin {
                 String k = it.next();
                 strings.put(k, s.optString(k, ""));
             }
-            runtime().publishSettings(c.getInt("level", 3), Boolean.TRUE.equals(c.getBoolean("allowHttp", false)),
-                    strings, accounts);
-            ChatPushJob.apply(getContext());
+            try {
+                runtime().publishSettings(c.getInt("level", 3), Boolean.TRUE.equals(c.getBoolean("allowHttp", false)),
+                        strings, accounts);
+            } finally {
+                // the level stored stands even when the engine failed to follow it
+                ChatPushJob.apply(getContext());
+            }
             c.resolve();
         });
     }
@@ -219,11 +229,9 @@ public class ChatPushPlugin extends Plugin {
     @PluginMethod
     public void clear(PluginCall call) {
         on(serial, call, "clear", c -> {
-            Long channelId = c.getData().has("channelId") && !c.getData().isNull("channelId")
-                    ? c.getData().getLong("channelId") : null;
-            runtime().clear(required(c, "configId"), channelId,
-                    Boolean.TRUE.equals(c.getBoolean("inbox", false)),
-                    Boolean.TRUE.equals(c.getBoolean("summary", false)));
+            runtime().clear(required(c, "configId"), optLong(c, "channelId"),
+                    Boolean.TRUE.equals(c.getBoolean("inbox", false)), c.getString("model"), optLong(c, "resId"),
+                    Boolean.TRUE.equals(c.getBoolean("summary", false)), optLong(c, "before"));
             c.resolve();
         });
     }

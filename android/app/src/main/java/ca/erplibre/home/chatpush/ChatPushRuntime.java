@@ -29,8 +29,9 @@ import org.json.JSONObject;
  * The chat push of this process: one PushEngine over the native stores,
  * drawn by ChatNotifier, built on first use and kept for the life of the
  * process. The public methods are what the Capacitor plugin calls; each
- * one that changes what the engine reads (settings, ntfy servers,
- * subscriptions) ends with engine.onSettingsChanged().
+ * one that changes what the engine reads ends with engine.onSettingsChanged()
+ * for a new mirror (publishSettings), engine.onStoresChanged() for the ntfy
+ * servers and the subscriptions.
  *
  * The permanent service (ca.erplibre.home.chatpush.realtime, present only
  * in a realtime build) drives the engine through serviceStarted,
@@ -140,8 +141,9 @@ public final class ChatPushRuntime {
 
     /**
      * Replaces the mirror: level, cleartext permission, strings and the
-     * accounts, each {configId, label, lockScreen, channels: [{id, name,
-     * type}]}. The channels follow the accounts. JSONException on an
+     * accounts, each {configId, label, lockScreen, module, channels: [{id,
+     * name, type}]}, module the level of erplibre_mobile_chat a post uses
+     * ("" or absent: none). The channels follow the accounts. JSONException on an
      * account without configId or a channel without a numeric id.
      */
     public synchronized void publishSettings(int level, boolean allowHttp, Map<String, String> strings,
@@ -160,7 +162,7 @@ public final class ChatPushRuntime {
             String configId = a.getString("configId");
             if (configId.isEmpty()) throw new JSONException("empty configId");
             views.add(new AccountView(configId, a.optString("label"),
-                    LockScreenMode.fromKey(a.optString("lockScreen")), channels));
+                    LockScreenMode.fromKey(a.optString("lockScreen")), channels, a.optString("module")));
         }
         settings.put(level, allowHttp, strings, views);
         notifier.syncChannels(views, settings.strings());
@@ -183,14 +185,14 @@ public final class ChatPushRuntime {
             return "protocol";
         }
         store.putNtfy(s);
-        engine.onSettingsChanged();
+        engine.onStoresChanged();
         return null;
     }
 
     /** Forgets the server, its cursor and seen ids; its accounts are unsubscribed by the caller. */
     public synchronized void removeNtfy(String url) {
         store.removeNtfy(url);
-        engine.onSettingsChanged();
+        engine.onStoresChanged();
     }
 
     /**
@@ -200,7 +202,7 @@ public final class ChatPushRuntime {
      */
     public synchronized JSONObject subscribe(String configId, String ntfyUrl, boolean renew) throws JSONException {
         Subscription s = store.subscribe(configId, ntfyUrl, renew);
-        engine.onSettingsChanged();
+        engine.onStoresChanged();
         return new JSONObject()
                 .put("topic", s.topic)
                 .put("p256dh", WebPushKeys.b64url(s.publicKey))
@@ -216,7 +218,7 @@ public final class ChatPushRuntime {
             sessions.addPendingUnregister(configId, pendingEndpoint);
         }
         store.unsubscribe(configId);
-        engine.onSettingsChanged();
+        engine.onStoresChanged();
     }
 
     /** Stores the account's session copy, dated now on the engine's clock, and clears its expired mark. */
@@ -312,9 +314,13 @@ public final class ChatPushRuntime {
         if (beatAt.compareAndSet(last, now)) settings.beat(now);
     }
 
-    /** One run of the periodic job at the level the settings and the power state give; blocks on the network. */
+    /**
+     * One run of the periodic job at the level the settings and the power
+     * state give; a level wanting the permanent service while none runs in
+     * this process polls (PushEngine.runPeriod). Blocks on the network.
+     */
     public void checkNow() {
-        engine.runDue(effective());
+        engine.runPeriod(effective(), serviceRunning);
     }
 
     PushLevelPolicy.Effective effective() {
@@ -328,21 +334,12 @@ public final class ChatPushRuntime {
         return PushLevelPolicy.resolve(level, powerState(c), REALTIME_BUILD, PushLevelPolicy.NO_CLIMB);
     }
 
-    /**
-     * Removes notifications of the account: the conversation channelId when
-     * given, every inbox notification when inbox, the summary when summary.
-     * With none of the three, every chat, inbox and summary notification of
-     * the account; its status notification stays.
-     */
-    public void clear(String configId, Long channelId, boolean inbox, boolean summary) {
-        boolean all = channelId == null && !inbox && !summary;
-        for (String tag : notifier.shownTags()) {
-            boolean hit = false;
-            if (channelId != null && tag.equals("chat:" + configId + ":" + channelId)) hit = true;
-            if ((inbox || all) && tag.startsWith("inbox:" + configId + ":")) hit = true;
-            if ((summary || all) && tag.equals("summary:" + configId)) hit = true;
-            if (all && tag.startsWith("chat:" + configId + ":")) hit = true;
-            if (hit) notifier.cancel(tag);
+    /** Removes the account's notifications NotificationModel.Clear names, by their post time. */
+    public void clear(String configId, Long channelId, boolean inbox, String model, Long resId, boolean summary,
+            Long before) {
+        NotificationModel.Clear c = new NotificationModel.Clear(configId, channelId, inbox, model, resId, summary, before);
+        for (Map.Entry<String, Long> shown : notifier.shownAt().entrySet()) {
+            if (c.matches(shown.getKey(), shown.getValue())) notifier.cancel(shown.getKey());
         }
     }
 

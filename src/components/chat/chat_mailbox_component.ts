@@ -179,6 +179,21 @@ export class ChatMailboxComponent extends EnhancedComponent {
                                 onDone.bind="onReplyDone" onCancel.bind="onReplyCancel"/>
     </div>`;
 
+    /**
+     * Follows the changes, shows the cache, reads the server, then opens the
+     * record `?thread=` asks for. A navigation that keeps this route and
+     * brings a `?thread=` (a notification tapped while the inbox is shown:
+     * the screen is not mounted again) runs the same three steps.
+     */
+    async start(): Promise<void> {
+        this.eventBus.addEventListener(Events.CHAT_CHANGED, this._onChanged);
+        this.eventBus.addEventListener(Events.ROUTER_NAVIGATION, this._onNavigated);
+        void this.watchNetwork();
+        await this.loadCache();
+        await this.refreshOnline();
+        await this.openRequestedThread();
+    }
+
     private _sources: ChatSource[] = [];
     /** The app has more than one account, whichever the box shows. */
     private _several = false;
@@ -187,6 +202,14 @@ export class ChatMailboxComponent extends EnhancedComponent {
     private _gen = 0;
     private _paging = false;
     private _debounce: ReturnType<typeof setTimeout> | null = null;
+    private _onNavigated = () => {
+        if (!new URLSearchParams(window.location.search).has("thread")) return;
+        void (async () => {
+            await this.loadCache();
+            await this.refreshOnline();
+            await this.openRequestedThread();
+        })();
+    };
     private _onChanged = () => {
         if (this._debounce !== null) clearTimeout(this._debounce);
         this._debounce = setTimeout(() => {
@@ -210,15 +233,11 @@ export class ChatMailboxComponent extends EnhancedComponent {
             error: "",
             reply: null,
         });
-        onMounted(async () => {
-            this.eventBus.addEventListener(Events.CHAT_CHANGED, this._onChanged);
-            void this.watchNetwork();
-            await this.loadCache();
-            await this.refreshOnline();
-        });
+        onMounted(() => this.start());
         onWillUnmount(() => {
             this.unwatchNetwork();
             this.eventBus.removeEventListener(Events.CHAT_CHANGED, this._onChanged);
+            this.eventBus.removeEventListener(Events.ROUTER_NAVIGATION, this._onNavigated);
             if (this._debounce !== null) clearTimeout(this._debounce);
             this._gen++;
         });
@@ -267,6 +286,33 @@ export class ChatMailboxComponent extends EnhancedComponent {
         this._several = all.length > 1;
         this._sources = kept.length > 0 ? kept : all;
         return this._sources;
+    }
+
+    /**
+     * `?s=<configId>&thread=<model>,<resId>` (a tap on an inbox
+     * notification): opens the newest item of that record in the inbox
+     * through ChatInbox.openItem. Without such an item the inbox stays,
+     * kept to the server `s` names. The address is rewritten without the
+     * parameter before opening, so a return to this screen does not open
+     * the item again; a malformed parameter is ignored. Runs after the
+     * server read (offline included), so the newest item is the server's,
+     * not the cache's.
+     */
+    async openRequestedThread(): Promise<void> {
+        const params = new URLSearchParams(window.location.search);
+        const m = /^([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)*),([0-9]+)$/.exec(params.get("thread") ?? "");
+        const only = params.get("s");
+        if (!m || only === null || this.state.box !== "inbox" || this.state.tab !== "inbox") return;
+        const src = this.sourceOf(only);
+        if (!src) return;
+        const resId = Number(m[2]);
+        const rows = this.state.rows
+            .filter((r: MailboxRow) => r.configId === only && r.item.threadModel === m[1] && r.item.threadId === resId)
+            .sort((a: MailboxRow, b: MailboxRow) => b.messageId - a.messageId);
+        if (rows.length === 0) return;
+        params.delete("thread");
+        window.history.replaceState({}, "", window.location.pathname + (params.toString() ? "?" + params.toString() : ""));
+        await this.onOpen(rows[0]);
     }
 
     /** Builds the rows of the box (and tab) from the cache; no network call. */

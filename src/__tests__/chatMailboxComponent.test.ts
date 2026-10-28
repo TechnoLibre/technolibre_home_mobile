@@ -369,4 +369,83 @@ describe("ChatMailboxComponent", () => {
             expect(chat.openPreferences).toHaveBeenCalledTimes(1);
         });
     });
+
+    it("a thread parameter opens the newest item of that record", async () => {
+        const chat: any = fakeChat(["a", "b"]);
+        chat.inbox.items.mockResolvedValue([
+            item("a", 610, { threadModel: "project.task", threadId: 7 }),
+            item("a", 605, { threadModel: "res.partner", threadId: 70 }),
+            item("a", 603, { threadModel: "res.partner", threadId: 70 }),
+            item("a", 601, { threadModel: "res.partner", threadId: 71 }),
+        ]);
+        const c = make(chat, "/chat/inbox?s=a&thread=res.partner,70");
+        const urls: string[] = [];
+        c.env.eventBus.addEventListener("routernav", (ev: any) => urls.push(ev.detail.url));
+        await c.loadCache();
+        expect(chat.inbox.items).toHaveBeenLastCalledWith(["a"], "inbox");
+        await c.openRequestedThread();
+        expect(chat.inbox.openItem).toHaveBeenCalledTimes(1);
+        expect(chat.inbox.openItem.mock.calls[0][0]).toEqual(src("a"));
+        expect(chat.inbox.openItem.mock.calls[0][1].messageId).toBe(605);
+        expect(urls).toEqual(["/note/n-605"]);
+        // the address no longer asks for it, so coming back does not open it again
+        expect(window.location.search).toBe("?s=a");
+        await c.openRequestedThread();
+        expect(chat.inbox.openItem).toHaveBeenCalledTimes(1);
+    });
+
+    it("a thread with no item leaves the inbox filtered on the server", async () => {
+        const chat: any = fakeChat(["a", "b"]);
+        chat.inbox.items.mockResolvedValue([item("a", 610, { threadModel: "project.task", threadId: 7 })]);
+        const c = make(chat, "/chat/inbox?s=a&thread=res.partner,70");
+        await c.loadCache();
+        await c.openRequestedThread();
+        expect(chat.inbox.openItem).not.toHaveBeenCalled();
+        expect(c.state.rows.map((r: any) => r.messageId)).toEqual([610]);
+        expect(chat.inbox.items).toHaveBeenLastCalledWith(["a"], "inbox");
+    });
+
+    it("a malformed thread parameter is ignored", async () => {
+        const chat: any = fakeChat(["a"]);
+        chat.inbox.items.mockResolvedValue([item("a", 610)]);
+        for (const q of ["thread=res.partner", "thread=Res/Partner,70", "thread=res.partner,x"]) {
+            const c = make(chat, "/chat/inbox?s=a&" + q);
+            await c.loadCache();
+            await c.openRequestedThread();
+        }
+        const c = make(chat, "/chat/inbox?thread=res.partner,70");
+        await c.loadCache();
+        await c.openRequestedThread();
+        expect(chat.inbox.openItem).not.toHaveBeenCalled();
+    });
+
+    it("a tap on an inbox notification while the inbox is shown opens the item", async () => {
+        const chat: any = fakeChat(["a", "b"]);
+        chat.inbox.items.mockResolvedValue([item("a", 605, { threadModel: "res.partner", threadId: 70 })]);
+        const c = make(chat, "/chat/inbox");
+        await c.start();
+        expect(chat.inbox.openItem).not.toHaveBeenCalled();
+        // The route stays /chat/inbox: only the query changes, the screen is not mounted again
+        const url = "/chat/inbox?s=a&thread=res.partner,70";
+        window.history.pushState({}, "", url);
+        c.env.eventBus.trigger("routernav", { url });
+        await vi.waitFor(() => expect(chat.inbox.openItem).toHaveBeenCalledTimes(1));
+        expect(chat.inbox.openItem.mock.calls[0][1].messageId).toBe(605);
+    });
+
+    it("a thread parameter waits for the server read and opens the newest item then", async () => {
+        const chat: any = fakeChat(["a"]);
+        chat.inbox.items.mockResolvedValue([item("a", 603, { threadModel: "res.partner", threadId: 70 })]);
+        chat.inbox.refresh.mockImplementation(async () => {
+            chat.inbox.items.mockResolvedValue([
+                item("a", 640, { threadModel: "res.partner", threadId: 70 }),
+                item("a", 603, { threadModel: "res.partner", threadId: 70 }),
+            ]);
+            return { more: false, offline: false, oldestId: null };
+        });
+        const c = make(chat, "/chat/inbox?s=a&thread=res.partner,70");
+        await c.start();
+        expect(chat.inbox.openItem).toHaveBeenCalledTimes(1);
+        expect(chat.inbox.openItem.mock.calls[0][1].messageId).toBe(640);
+    });
 });

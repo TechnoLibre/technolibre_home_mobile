@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Events } from "../constants/events";
+import { fakeChatPushNative } from "../__mocks__/chatPushNative";
 
 function stubLocale() {
     const store: Record<string, string> = { app_lang: "en" };
@@ -821,5 +822,100 @@ describe("ChatListComponent search", () => {
         warn.mockRestore();
         expect(c.state.server).toBe("error");
         expect(c.state.results.messages).toHaveLength(1);
+    });
+});
+
+describe("ChatListComponent listening banner", () => {
+    const A = "https://odoo.exemple.test|alice|demo";
+    const withPush = (health: Record<string, unknown>) => {
+        const chat: any = fakeChat(["a"], []);
+        const native = fakeChatPushNative();
+        native.health = health as any;
+        chat.push = { native };
+        chat.repo.pushRows = vi.fn().mockResolvedValue([]);
+        return make(chat);
+    };
+
+    it("the banner names the http reason", async () => {
+        const ntfy = (reason: string) => ({ url: "http://ntfy.exemple.test:8080", state: "error", reason, lastContactAt: 0, configIds: [A] });
+        const refused = withPush({ ntfys: [ntfy("http_refused")] });
+        await refused.loadListening();
+        expect(refused.state.listeningText).toBe("The phone is not listening: http not allowed");
+        const blocked = withPush({ ntfys: [ntfy("cleartext_blocked")] });
+        await blocked.loadListening();
+        expect(blocked.state.listeningText).toBe("The phone is not listening: http blocked by this version of the app");
+    });
+
+    it("several reasons are joined as the language writes a list", async () => {
+        const ntfy = { url: "http://ntfy.exemple.test:8080", state: "error", reason: "http_refused", lastContactAt: 0, configIds: [A] };
+        const c = withPush({ notificationsAllowed: false, ntfys: [ntfy] });
+        await c.loadListening();
+        expect(c.state.listeningText).toBe("The phone is not listening: notifications not allowed; http not allowed");
+    });
+
+    it("a tap on the banner opens the notification options", async () => {
+        const c = withPush({ notificationsAllowed: false });
+        const urls: string[] = [];
+        c.env.eventBus.addEventListener(Events.ROUTER_NAVIGATION, (ev: any) => urls.push(ev.detail.url));
+        await c.loadListening();
+        expect(c.state.listeningText).toContain("notifications not allowed");
+        c.onNotListening();
+        expect(urls).toEqual(["/options#chat-notifications"]);
+    });
+
+    it("no banner when listening", async () => {
+        const c = withPush({});
+        await c.loadListening();
+        expect([c.state.listeningText, c.state.listeningOff]).toEqual(["", false]);
+    });
+
+    it("level 5 shows the quiet line and no banner", async () => {
+        const c = withPush({ level: 5, notificationsAllowed: false });
+        await c.loadListening();
+        expect([c.state.listeningText, c.state.listeningOff]).toEqual(["", true]);
+    });
+
+    it("without native push neither shows", async () => {
+        const c = make(fakeChat(["a"], []));
+        await c.loadListening();
+        expect([c.state.listeningText, c.state.listeningOff]).toEqual(["", false]);
+    });
+
+    it("an unreadable native state raises the banner with the unknown reason", async () => {
+        const c = withPush({});
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        c.chatService.push.native.failNext("status");
+        await c.loadListening();
+        expect(c.state.listeningText).toBe("The phone is not listening: unexpected answer");
+        const d = withPush({});
+        d.chatService.repo.pushRows = vi.fn().mockRejectedValue(new Error("db"));
+        await d.loadListening();
+        warn.mockRestore();
+        expect(d.state.listeningText).toBe("The phone is not listening: unexpected answer");
+    });
+
+    it("a hanging status does not delay the list refresh", async () => {
+        const c = withPush({});
+        c.chatService.push.native.status = () => new Promise(() => {});
+        c.refreshOnline = vi.fn().mockResolvedValue(undefined);
+        await c.start();
+        expect(c.refreshOnline).toHaveBeenCalledTimes(1);
+    });
+
+    it("the banner is read again on a chat change and when the list shows again", async () => {
+        vi.useFakeTimers();
+        const c = withPush({});
+        c.refreshOnline = vi.fn().mockResolvedValue(undefined);
+        await c.start();
+        const status = () => c.chatService.push.native.callsOf("status").length;
+        const n = status();
+        c._onChanged();
+        await vi.advanceTimersByTimeAsync(300);
+        expect(status()).toBeGreaterThan(n);
+        const m = status();
+        document.dispatchEvent(new Event("visibilitychange"));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(status()).toBeGreaterThan(m);
+        vi.useRealTimers();
     });
 });

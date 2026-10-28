@@ -3,7 +3,10 @@ package ca.erplibre.home.chatpush;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
+import java.util.List;
 
 /**
  * What a push becomes on screen, decided without Android: the channel and
@@ -27,12 +30,118 @@ final class NotificationModel {
         String openUrl = "";
         /** Drawn as a conversation (author, text) rather than a plain title and text. */
         boolean messaging;
-        /** Android VISIBILITY_PRIVATE: publicTitle on the locked screen. False is VISIBILITY_PUBLIC. */
+        /**
+         * Hidden when locked: the text never on a locked screen, publicTitle
+         * at most (see visibility). False is VISIBILITY_PUBLIC.
+         */
         boolean privateVisibility;
         /** An update of a notification already drawn: no sound, no vibration, no heads-up. */
         boolean silent;
         /** Epoch ms the message was sent, 0 when unknown (the notifier then dates it when drawn). */
         long at;
+        /** The server it belongs to; "" for none. */
+        String configId = "";
+        /** The discuss.channel of a chat notification, 0 for the others. */
+        long discussChannelId;
+        /** The Odoo id of the message drawn, 0 when the push carries none. */
+        long messageId;
+        /** The action buttons offered; only a chat notification has any. */
+        EnumSet<ActionKind> actions = EnumSet.noneOf(ActionKind.class);
+    }
+
+    /**
+     * The message ids a « read » push leaves in a stack (ids in stack order,
+     * 0 for a message without id): those above lastMessageId. A message
+     * without id goes, so does every one up to the read point; an empty
+     * answer means the notification goes.
+     */
+    static List<Long> keptAfterRead(List<Long> ids, long lastMessageId) {
+        List<Long> out = new ArrayList<>();
+        for (Long id : ids) {
+            if (id != null && keptAfterRead(id, lastMessageId)) out.add(id);
+        }
+        return out;
+    }
+
+    /** Whether one stacked message of id (0: none) stays after a « read » push up to lastMessageId. */
+    static boolean keptAfterRead(long id, long lastMessageId) {
+        return id > 0 && id > lastMessageId;
+    }
+
+    /**
+     * What ChatPushRuntime.clear removes of one account's notifications: the
+     * conversation channelId, every inbox one (only the record model/resId's
+     * when both are set), the summary; with none of the three, every chat,
+     * inbox and summary one. The status one stays. With before set (epoch
+     * ms), only a notification posted at or before it goes: one posted
+     * after a load started is news the load did not see.
+     */
+    static final class Clear {
+        final String configId;
+        final Long channelId;
+        final boolean inbox;
+        final String model;
+        final Long resId;
+        final boolean summary;
+        final Long before;
+
+        Clear(String configId, Long channelId, boolean inbox, String model, Long resId, boolean summary, Long before) {
+            this.configId = configId;
+            this.channelId = channelId;
+            this.inbox = inbox;
+            this.model = model;
+            this.resId = resId;
+            this.summary = summary;
+            this.before = before;
+        }
+
+        /** Whether the notification tagged tag, posted at postedAt (epoch ms), goes. */
+        boolean matches(String tag, long postedAt) {
+            if (before != null && postedAt > before) return false;
+            boolean all = channelId == null && !inbox && !summary;
+            if (channelId != null && tag.equals("chat:" + configId + ":" + channelId)) return true;
+            if (inbox && model != null && resId != null) {
+                if (tag.equals("inbox:" + configId + ":" + model + ":" + resId)) return true;
+            } else if ((inbox || all) && tag.startsWith("inbox:" + configId + ":")) {
+                return true;
+            }
+            if ((summary || all) && tag.equals("summary:" + configId)) return true;
+            return all && tag.startsWith("chat:" + configId + ":");
+        }
+    }
+
+    /** Whether Android draws a notification's private content on the locked screen. */
+    enum Redaction { ALLOWED, HIDDEN, UNKNOWN }
+
+    /** Android's lock-screen visibility of a notification. */
+    enum Visibility { PUBLIC, PRIVATE, SECRET }
+
+    /**
+     * The redaction the user's lock-screen settings give: notifications off
+     * on the lock screen (lock_screen_show_notifications 0) or sensitive
+     * content hidden (lock_screen_allow_private_notifications 0) is HIDDEN,
+     * both on is ALLOWED. null is a setting that could not be read; one
+     * that hides decides alone, else the answer is UNKNOWN.
+     */
+    static Redaction redactionOf(Integer showNotifications, Integer allowPrivate) {
+        if ((showNotifications != null && showNotifications == 0) || (allowPrivate != null && allowPrivate == 0)) {
+            return Redaction.HIDDEN;
+        }
+        if (showNotifications == null || allowPrivate == null) return Redaction.UNKNOWN;
+        return Redaction.ALLOWED;
+    }
+
+    /**
+     * How n is posted for the redaction read at that moment. A « masqué si
+     * verrouillé » notification is PRIVATE (its public version, publicTitle,
+     * on the locked screen) only where Android hides private content; where
+     * Android would draw the private content, or the setting is unknown, it
+     * is SECRET: nothing on the locked screen, all of it once unlocked. The
+     * others are PUBLIC.
+     */
+    static Visibility visibility(Shown n, Redaction r) {
+        if (!n.privateVisibility) return Visibility.PUBLIC;
+        return r == Redaction.HIDDEN ? Visibility.PRIVATE : Visibility.SECRET;
     }
 
     /** The channel shared by every server's status notifications. */
@@ -68,25 +177,38 @@ final class NotificationModel {
      * A discuss channel push. The conversation is the mirrored channel name
      * (else the payload title); the author is the payload title minus the
      * prefix Odoo builds for that conversation type ("#name - " for a
-     * channel, "name - " for a group, nothing for a chat), else the whole title.
+     * channel, "name - " for a group, nothing for a chat), else the whole
+     * title. The mirrored type, else the payload's channel type, says which
+     * prefix.
+     *
+     * Every lock-screen choice offers « Répondre », « Marquer lu » and
+     * « Muet 1 h »; « 👍 » only with the message id, which names the
+     * message reacted to.
      */
     static Shown chat(AccountView a, PushPayload p, PushStrings s) {
         Shown out = base(a, chatChannelId(a.configId), "chat:" + a.configId + ":" + p.resId);
         ChannelInfo info = a.channels.get(p.resId);
         boolean known = info != null && !info.name.isEmpty();
         out.conversationTitle = known ? info.name : p.title;
-        out.author = known ? authorOf(p.title, info) : p.title;
+        out.author = known ? authorOf(p.title, info.name, info.type.isEmpty() ? p.channelType : info.type) : p.title;
         out.text = p.body.isEmpty() ? s.get("new_message") : p.body;
         out.openUrl = "/chat/" + encode(a.configId) + "/" + p.resId;
         out.messaging = true;
+        out.discussChannelId = p.resId;
+        out.messageId = p.messageId;
+        out.actions = EnumSet.of(ActionKind.REPLY, ActionKind.READ, ActionKind.MUTE);
+        if (p.messageId > 0) out.actions.add(ActionKind.REACT);
         applyLockScreen(out, a, s);
         return out;
     }
 
-    /** A comment on a record, shown in the "inbox" channel and opened in the inbox thread. */
+    /**
+     * A comment on a record, shown in the "inbox" channel and opened in the
+     * inbox thread; titled by the payload title, else by the server's label.
+     */
     static Shown inbox(AccountView a, PushPayload p, PushStrings s) {
         Shown out = base(a, inboxChannelId(a.configId), "inbox:" + a.configId + ":" + p.model + ":" + p.resId);
-        out.conversationTitle = p.title;
+        out.conversationTitle = p.title.isEmpty() ? a.label : p.title;
         out.text = p.body.isEmpty() ? s.get("new_message") : p.body;
         out.openUrl = "/chat/inbox?s=" + encode(a.configId) + "&thread=" + p.model + "," + p.resId;
         out.messaging = false;
@@ -118,6 +240,7 @@ final class NotificationModel {
      */
     static Shown status(AccountView a, String text) {
         Shown out = new Shown();
+        out.configId = a.configId;
         out.channelId = STATUS_CHANNEL;
         out.tag = "status:" + a.configId;
         out.conversationTitle = a.label;
@@ -131,16 +254,17 @@ final class NotificationModel {
 
     private static Shown base(AccountView a, String channelId, String tag) {
         Shown out = new Shown();
+        out.configId = a.configId;
         out.channelId = channelId;
         out.groupId = groupId(a.configId);
         out.tag = tag;
         return out;
     }
 
-    private static String authorOf(String title, ChannelInfo info) {
+    private static String authorOf(String title, String name, String type) {
         String prefix = null;
-        if ("channel".equals(info.type)) prefix = "#" + info.name + " - ";
-        else if ("group".equals(info.type)) prefix = info.name + " - ";
+        if ("channel".equals(type)) prefix = "#" + name + " - ";
+        else if ("group".equals(type)) prefix = name + " - ";
         if (prefix != null && title.startsWith(prefix) && title.length() > prefix.length()) {
             return title.substring(prefix.length());
         }
