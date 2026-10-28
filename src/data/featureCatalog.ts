@@ -5649,6 +5649,87 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 tests: ["src/__tests__/chatInfoComponent.test.ts"],
             },
+            {
+                id: "chat.notifications",
+                label: { en: "Chat notifications", fr: "Notifications du clavardage" },
+                description: {
+                    en: "Chat notifications while the app is closed: Web Push decryption and sealed keys.",
+                    fr: "Notifications du clavardage app fermée : déchiffrement Web Push et clés scellées.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "A pushed message arrives encrypted as RFC 8291 requires. Native "
+                        + "Java decrypts it with the account's own P-256 key pair and "
+                        + "auth secret, and the secrets rest sealed by a key that never "
+                        + "leaves the Android Keystore.",
+                    fr: "Un message poussé arrive chiffré comme l'exige la RFC 8291. Du "
+                        + "Java natif le déchiffre avec la paire de clés P-256 et le "
+                        + "secret d'authentification propres au compte, et les secrets "
+                        + "reposent scellés par une clé qui ne quitte jamais le "
+                        + "Keystore d'Android.",
+                },
+                demo: { kind: "options" },
+                children: [
+                    {
+                        id: "chat.notifications.native",
+                        label: { en: "Native ntfy client", fr: "Client ntfy natif" },
+                        description: {
+                            en: "Java side of the closed-app chat push: Web Push decryption, sealed keys, and the ntfy client (live stream, poll from a cursor, read check, message and push parsing, de-duplication), and the engine: one connection per ntfy, reconnect backoff, Odoo-direct summary, status and health.",
+                            fr: "Côté Java de la poussée du clavardage app fermée : déchiffrement Web Push, clés scellées et client ntfy (flux continu, relève depuis un curseur, vérification de lecture, analyse des messages et des poussées, dédoublonnage), et le moteur : une connexion par ntfy, reconnexion espacée, sommaire direct d'Odoo, état et santé.",
+                        },
+                        status: "experimental",
+                        howItWorks: {
+                            en: "One bearer-authenticated request reads the JSON events of several "
+                                + "topics. Each event is parsed, its body decoded from base64, and "
+                                + "failures are sorted into kinds (unauthorized, unreachable, cleartext "
+                                + "blocked...) so the caller can react. A set of the last message ids "
+                                + "drops the replays ntfy sends around a cursor.",
+                            fr: "Une requête authentifiée par jeton lit les événements JSON de "
+                                + "plusieurs sujets. Chaque événement est analysé, son corps décodé "
+                                + "du base64, et les échecs sont classés par genre (non autorisé, "
+                                + "injoignable, clair bloqué...) pour que l'appelant réagisse. Un "
+                                + "ensemble des derniers identifiants écarte les rejeux que ntfy "
+                                + "envoie autour d'un curseur.",
+                        },
+                        demo: { kind: "options" },
+                        files: [
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/B64.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/Hkdf.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/WebPushKeys.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/WebPushDecrypt.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/WebPushException.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/SecretBox.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/KeystoreKeys.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/HttpPolicy.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/NtfyServer.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/NtfyMessage.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/NtfyException.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/NtfyClient.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/SeenIds.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/PushPayload.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/LockScreenMode.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/ChannelInfo.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/AccountView.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/PushStrings.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/NotificationModel.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/PushLevelPolicy.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/KeyValue.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/PrefsKeyValue.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/Subscription.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/PushStore.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/PushSettingsStore.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/NativeSession.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/PendingUnregister.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/NativeSessions.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/UnreadSummary.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/OdooDirectException.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/OdooDirect.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/HealthSnapshot.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/PushEngine.java",
+                        ],
+                    },
+                ],
+            },
         ],
     },
 ];

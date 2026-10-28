@@ -142,7 +142,8 @@ dependencies {
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
     testImplementation "com.squareup.okhttp3:mockwebserver:4.12.0"
-    // android.jar's org.json is a stub under JUnit; JSObject needs the real one.
+    // android.jar's org.json is a stub on the JVM; the real one runs the
+    // JSObject, PushPayload and NtfyMessage tests.
     testImplementation "org.json:json:20231013"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
