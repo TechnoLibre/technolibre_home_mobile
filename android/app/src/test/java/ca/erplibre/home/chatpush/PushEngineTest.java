@@ -385,6 +385,24 @@ public class PushEngineTest {
     }
 
     @Test
+    public void aStreamedMessageIsProcessedInsideTheWakeHold() throws Exception {
+        mirror(1, true, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        ntfyServer.enqueue(new MockResponse().setBody(open(a.topic) + event("k1", "keepalive", a.topic)
+                + push(a, "m1", 42, "Alice Martin", "Bonjour")));
+        List<String> log = new CopyOnWriteArrayList<>();
+        notifier.log = log;
+        engine().setWake(new PushEngine.Wake() {
+            public void acquire() { log.add("acquire"); }
+            public void release() { log.add("release"); }
+        });
+        engine().startRealtime();
+        awaitClosed(1);
+        assertEquals(Arrays.asList("acquire", "show:Bonjour", "release"), log);
+    }
+
+    @Test
     public void aReplayAfterReconnectShowsEachMessageOnce() throws Exception {
         mirror(1, true, account("cfg1", "Serveur A"));
         NtfyServer n = addNtfy(ntfyServer, CACHE);
@@ -441,6 +459,18 @@ public class PushEngineTest {
         JSONObject h = engine.health().toJson();
         assertEquals(1, h.getInt("faults"));
         assertEquals(0, h.getInt("undecryptable"));
+    }
+
+    @Test
+    public void aShownMessageCarriesItsNtfyTime() throws Exception {
+        mirror(1, true, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        ntfyServer.enqueue(new MockResponse().setBody(open(a.topic) + push(a, "m1", 42, "Alice Martin", "vu")));
+        engine().startRealtime();
+        awaitClosed(1);
+        assertEquals(1, notifier.shown.size());
+        assertEquals(1_790_000_000_000L, notifier.shown.get(0).at);
     }
 
     @Test
