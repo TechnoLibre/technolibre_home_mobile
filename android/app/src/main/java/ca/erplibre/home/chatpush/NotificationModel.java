@@ -173,6 +173,21 @@ final class NotificationModel {
         return "server." + hashOf(configId);
     }
 
+    /** The action buttons Android draws on a notification at most (Notification.Builder's MAX_ACTION_BUTTONS). */
+    static final int MAX_CHAT_ACTIONS = 3;
+
+    /**
+     * The buttons of a conversation's notification: « Répondre » and
+     * « Marquer lu », then « 👍 » when the newest stacked message has an id
+     * (module 1.5) and react still offers it, else « Muet 1 h ». Never more
+     * than MAX_CHAT_ACTIONS: a fourth would not be drawn.
+     */
+    static EnumSet<ActionKind> chatActions(long newestMessageId, boolean react) {
+        EnumSet<ActionKind> out = EnumSet.of(ActionKind.REPLY, ActionKind.READ);
+        out.add(react && newestMessageId > 0 ? ActionKind.REACT : ActionKind.MUTE);
+        return out;
+    }
+
     /**
      * A discuss channel push. The conversation is the mirrored channel name
      * (else the payload title); the author is the payload title minus the
@@ -181,9 +196,9 @@ final class NotificationModel {
      * title. The mirrored type, else the payload's channel type, says which
      * prefix.
      *
-     * Every lock-screen choice offers « Répondre », « Marquer lu » and
-     * « Muet 1 h »; « 👍 » only with the message id, which names the
-     * message reacted to.
+     * Every lock-screen choice offers the same buttons (chatActions):
+     * « Répondre », « Marquer lu », then « 👍 » with the message id, which
+     * names the message reacted to, else « Muet 1 h ».
      */
     static Shown chat(AccountView a, PushPayload p, PushStrings s) {
         Shown out = base(a, chatChannelId(a.configId), "chat:" + a.configId + ":" + p.resId);
@@ -196,8 +211,7 @@ final class NotificationModel {
         out.messaging = true;
         out.discussChannelId = p.resId;
         out.messageId = p.messageId;
-        out.actions = EnumSet.of(ActionKind.REPLY, ActionKind.READ, ActionKind.MUTE);
-        if (p.messageId > 0) out.actions.add(ActionKind.REACT);
+        out.actions = chatActions(p.messageId, true);
         applyLockScreen(out, a, s);
         return out;
     }
@@ -244,6 +258,56 @@ final class NotificationModel {
         out.channelId = STATUS_CHANNEL;
         out.tag = "status:" + a.configId;
         out.conversationTitle = a.label;
+        out.text = text;
+        out.publicTitle = text;
+        out.openUrl = "/chat";
+        out.messaging = false;
+        out.privateVisibility = false;
+        return out;
+    }
+
+    static String handoffTag(String configId) {
+        return "handoff:" + configId;
+    }
+
+    /**
+     * The server's actions waiting for the app: « Ouvrez l'app pour terminer
+     * une action — server » or « … n actions … », no message content, so
+     * public; on the server's chat channel, outside its group (the summary
+     * does not count it), one per server under handoffTag, opening the
+     * conversation list. No action button.
+     */
+    static Shown handoff(AccountView a, int count, PushStrings s) {
+        Shown out = new Shown();
+        out.configId = a.configId;
+        out.channelId = chatChannelId(a.configId);
+        out.tag = handoffTag(a.configId);
+        String text = count == 1
+                ? s.format("handoff_one", Collections.singletonMap("server", a.label))
+                : s.format("handoff", twoVars("n", String.valueOf(count), "server", a.label));
+        out.conversationTitle = a.label.isEmpty() ? text : a.label;
+        out.text = text;
+        out.publicTitle = text;
+        out.openUrl = "/chat";
+        out.messaging = false;
+        out.privateVisibility = false;
+        return out;
+    }
+
+    /**
+     * An action the phone could not even record (its store unwritable):
+     * « Action non envoyée — server », nothing of the action itself (no
+     * reply text), public, on the server's chat channel outside its group,
+     * one per server under "unsent:&lt;configId&gt;", opening the
+     * conversation list. No action button.
+     */
+    static Shown unsent(AccountView a, PushStrings s) {
+        Shown out = new Shown();
+        out.configId = a.configId;
+        out.channelId = chatChannelId(a.configId);
+        out.tag = "unsent:" + a.configId;
+        String text = s.format("action_unsent", Collections.singletonMap("server", a.label));
+        out.conversationTitle = a.label.isEmpty() ? text : a.label;
         out.text = text;
         out.publicTitle = text;
         out.openUrl = "/chat";

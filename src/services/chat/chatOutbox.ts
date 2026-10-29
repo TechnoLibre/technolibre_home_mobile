@@ -43,10 +43,14 @@ import { v4 as uuidv4 } from "uuid";
 export const CHAT_NOTE = "chat";
 /**
  * params { channelId, text, mentions: Mentions, parent: MessageTarget|null,
- * useModule: boolean, createSentAt?, files?, idempotentUpload?,
- * reuploaded? }. mentions: the people and channels picked, the body and
- * the post's partner_ids and special_mentions built from them and the text
- * at each send (composeBody); parent: the message it replies to, its
+ * useModule: boolean, createSentAt?, maybeSent?, plainText?, files?,
+ * idempotentUpload?, reuploaded? }. maybeSent: a send of the post may have
+ * reached Odoo before the op existed (a notification's reply handed over
+ * by native code), so its first attempt already looks for the marker.
+ * plainText: the body converts no emoticon, as native code's. mentions:
+ * the people and channels picked, the body and the post's partner_ids and
+ * special_mentions built from them and the text at each send
+ * (composeBody); parent: the message it replies to, its
  * server id read at the send. files: the local uuids of its files in pick
  * order (their rows carry the post's client uuid); idempotentUpload:
  * whether their uploads take the module route (module 1.2); reuploaded:
@@ -89,7 +93,11 @@ export const CHAT_UPLOAD = "chat.upload";
 export const CHAT_FILE_REFUSED = "chat.file_refused";
 /** Uploads one account runs at a time, beside its other ops. */
 export const CHAT_UPLOADS_AT_ONCE = 2;
-/** params { channelId, lastMessageId, mentions: boolean } */
+/**
+ * params { channelId, lastMessageId, mentions: boolean }: mark_as_read up
+ * to lastMessageId, then with mentions the user's notifications of the
+ * conversation up to the same message (mark_all_as_read).
+ */
 export const CHAT_READ = "chat.read";
 /**
  * params { channelId, mode: "dm"|"group"|"channel", partnerIds, name,
@@ -320,6 +328,16 @@ export interface PostOpts {
   draftText?: string;
   mentions?: Mentions;
   replyTo?: MessageTarget | null;
+  /** The client uuid the post's op and marker take, drawn before it (a notification's reply); a new one by default. */
+  clientUuid?: string;
+  /**
+   * When a send of this post may already have reached Odoo (ISO date): the
+   * op starts stamped (createSentAt) and flagged maybeSent, so its first
+   * attempt waits out the quiet window and looks for the marker first.
+   */
+  maybeSentAt?: string;
+  /** The text without emoticon conversion, as native code composes a notification's reply: one body whichever side sends. */
+  plainText?: boolean;
 }
 
 /** Options of ChatOutbox.queueAction (see there). */
@@ -377,7 +395,8 @@ const REFUSED_ERRORS = new Set([
   "werkzeug.exceptions.Forbidden",
 ]);
 
-const isRefused = (e: unknown): boolean => e instanceof OdooRpcError && e.odooName !== null && REFUSED_ERRORS.has(e.odooName);
+/** Whether Odoo refused for good (REFUSED_ERRORS): no retry gets past it. */
+export const isRefused = (e: unknown): boolean => e instanceof OdooRpcError && e.odooName !== null && REFUSED_ERRORS.has(e.odooName);
 
 /** The refusals of an action on a message that mean the message is gone (or no longer the user's to reach). */
 const VANISHED_ERRORS = new Set(["werkzeug.exceptions.NotFound", "odoo.exceptions.MissingError"]);
@@ -452,7 +471,7 @@ const emptyDelta = (): StoreDelta => ({
 });
 
 /** The mute_until_dt a queued `until` stands for on the phone. */
-const muteDt = (until: string | null): string | null =>
+export const muteDt = (until: string | null): string | null =>
   until === "forever" ? MUTE_FOREVER_DT : until ? odooDate(new Date(until)) : null;
 
 /**
@@ -573,6 +592,12 @@ export class ChatOutbox {
       if (this.locks.get(configId) === tail) this.locks.delete(configId);
     });
     return run;
+  }
+
+  /** Whether a message of the account, cached or queued, or an op of its outbox already carries this client uuid. */
+  async knowsClientUuid(configId: string, clientUuid: string): Promise<boolean> {
+    if (await this.repo.messageByClientUuid(configId, clientUuid)) return true;
+    return (await this.db.getOutboxOpsForConfig(configId)).some((o) => o.clientUuid === clientUuid);
   }
 
   /**
@@ -696,7 +721,7 @@ export class ChatOutbox {
   ): Promise<ChatMessage> {
     const files = opts.files ?? [];
     const mentions = opts.mentions ?? EMPTY_MENTIONS;
-    const body = composeBody(text, mentions, await emojiConversions()).body;
+    const body = composeBody(text, mentions, opts.plainText ? [] : await emojiConversions()).body;
     const parent = opts.replyTo ? await this.parentOf(configId, opts.replyTo) : null;
     const parentFields = {
       parentId: parent?.messageId ?? null,
@@ -713,7 +738,7 @@ export class ChatOutbox {
         configId,
         channelId,
         messageId: null,
-        clientUuid: uuidv4(),
+        clientUuid: opts.clientUuid ?? uuidv4(),
         authorPartnerId: (await this.repo.sourceState(configId)).selfPartnerId,
         body,
         date: odooDate(this.now()),
@@ -766,9 +791,12 @@ export class ChatOutbox {
             }
             : { channelId, text, mentions, parent, useModule }),
           ...(opts.draftText !== undefined ? { draftText: opts.draftText } : {}),
+          ...(opts.maybeSentAt ? { createSentAt: opts.maybeSentAt, maybeSent: true } : {}),
+          ...(opts.plainText ? { plainText: true } : {}),
         },
         dependsOn: tail,
         ...(incomplete ? { status: "incomplete" as const } : {}),
+        ...(opts.clientUuid ? { clientUuid: opts.clientUuid } : {}),
       });
     } catch (e: unknown) {
       for (const up of uploads) await this.outbox.cancel(up.id);
@@ -2634,7 +2662,7 @@ export class ChatOutbox {
     }
     const { ids, rows } = files;
     // Built before any stamp: a conversion chunk that fails to load is a plain retry, never a possible send
-    const composed = composeBody(text, op.params.mentions ?? EMPTY_MENTIONS, await emojiConversions());
+    const composed = composeBody(text, op.params.mentions ?? EMPTY_MENTIONS, op.params.plainText ? [] : await emojiConversions());
     const body = composed.body + chatMarker(op.clientUuid);
     const parentId = await this.parentIdOf(op.configId, op.params.parent);
     const sentAt = await this.quietStamp(creds, op);
@@ -2643,7 +2671,9 @@ export class ChatOutbox {
     let result: any = null;
     try {
       if (!(await this.isOnline())) throw new RequestNotSentError("Offline: the post waits for the network.");
-      const found = op.attempts > 1 ? await this.findSent(creds, op, { model: CHANNEL_MODEL, resId: channelId }) : null;
+      // A retry, or a post handed over by native code whose send may have reached Odoo, looks for its marker first
+      const searchFirst = op.attempts > 1 || !!op.params.maybeSent;
+      const found = searchFirst ? await this.findSent(creds, op, { model: CHANNEL_MODEL, resId: channelId }) : null;
       if (found) {
         messageId = found.id;
         // The body and parent the server holds, so the message settles on them and not on the pending ones
@@ -4019,8 +4049,9 @@ export class ChatOutbox {
             last_message_id: lastMessageId,
           }));
         if (mentions) {
+          // Bounded to the message read: a mention posted after it stays in the Inbox
           await this.rpc.callKw(creds, "mail.message", "mark_all_as_read", [
-            [["model", "=", CHANNEL_MODEL], ["res_id", "=", channelId]],
+            [["model", "=", CHANNEL_MODEL], ["res_id", "=", channelId], ["id", "<=", lastMessageId]],
           ]);
         }
       } catch (e: unknown) {

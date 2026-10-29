@@ -5003,7 +5003,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/fixtures/PROVENANCE.md",
                 ],
                 tests: [
-                    "src/__tests__/chatCompose.test.ts", "src/__tests__/chatBody.test.ts", "src/__tests__/chatBodyNode.test.ts",
+                    "src/__tests__/chatCompose.test.ts", "src/__tests__/replyBodyParity.test.ts", "src/__tests__/chatBody.test.ts", "src/__tests__/chatBodyNode.test.ts",
                     "src/__tests__/chatMentions.test.ts", "src/__tests__/chatSuggestions.test.ts",
                     "src/__tests__/mentionField.test.ts",
                 ],
@@ -5675,8 +5675,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         id: "chat.notifications.native",
                         label: { en: "Native ntfy client", fr: "Client ntfy natif" },
                         description: {
-                            en: "Java side of the closed-app chat push: Web Push decryption, sealed keys, and the ntfy client (live stream, poll from a cursor, read check, message and push parsing, de-duplication), and the engine: one connection per ntfy, reconnect backoff, Odoo-direct summary, status and health; then the Android side: per-server channels, conversation notifications, tap to open, the plugin and QR decoding; and the permanent service of levels 1 and 2 (left out by -PnoChatRealtime), its 15-minute job, the boot restart, and one permanent notification shared with the SMS gateway.",
-                            fr: "Côté Java de la poussée du clavardage app fermée : déchiffrement Web Push, clés scellées et client ntfy (flux continu, relève depuis un curseur, vérification de lecture, analyse des messages et des poussées, dédoublonnage), et le moteur : une connexion par ntfy, reconnexion espacée, sommaire direct d'Odoo, état et santé ; puis le côté Android : canaux par serveur, notifications de conversation, ouverture au toucher, le plugin et le décodage de QR ; et le service permanent des niveaux 1 et 2 (retiré par -PnoChatRealtime), sa tâche aux 15 minutes, la relance au démarrage et une seule notification permanente partagée avec la passerelle SMS.",
+                            en: "Java side of the closed-app chat push: Web Push decryption, sealed keys, and the ntfy client (live stream, poll from a cursor, read check, message and push parsing, de-duplication), and the engine: one connection per ntfy, reconnect backoff, Odoo-direct summary, status and health; then the Android side: per-server channels, conversation notifications, tap to open, the reply, mark read, mute and 👍 buttons with their retry job and handoff notification, the plugin and QR decoding; and the permanent service of levels 1 and 2 (left out by -PnoChatRealtime), its 15-minute job, the boot restart, and one permanent notification shared with the SMS gateway.",
+                            fr: "Côté Java de la poussée du clavardage app fermée : déchiffrement Web Push, clés scellées et client ntfy (flux continu, relève depuis un curseur, vérification de lecture, analyse des messages et des poussées, dédoublonnage), et le moteur : une connexion par ntfy, reconnexion espacée, sommaire direct d'Odoo, état et santé ; puis le côté Android : canaux par serveur, notifications de conversation, ouverture au toucher, les boutons répondre, marquer lu, muet et 👍 avec leur tâche de reprise et leur notification de relais, le plugin et le décodage de QR ; et le service permanent des niveaux 1 et 2 (retiré par -PnoChatRealtime), sa tâche aux 15 minutes, la relance au démarrage et une seule notification permanente partagée avec la passerelle SMS.",
                         },
                         status: "experimental",
                         howItWorks: {
@@ -5726,10 +5726,21 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "android/app/src/main/java/ca/erplibre/home/chatpush/UnreadSummary.java",
                             "android/app/src/main/java/ca/erplibre/home/chatpush/OdooDirectException.java",
                             "android/app/src/main/java/ca/erplibre/home/chatpush/OdooDirect.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/OdooJson.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/OdooActions.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/Posted.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/ReplyBody.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/UrlHref.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/ChatAction.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/ActionStore.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/ActionRunner.java",
                             "android/app/src/main/java/ca/erplibre/home/chatpush/HealthSnapshot.java",
                             "android/app/src/main/java/ca/erplibre/home/chatpush/PushEngine.java",
                             "android/app/src/main/java/ca/erplibre/home/chatpush/ChatNotifier.java",
                             "android/app/src/main/java/ca/erplibre/home/chatpush/ChatPushOpen.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/ChatActionIntent.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/ChatActionReceiver.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/ChatActionJob.java",
                             "android/app/src/main/java/ca/erplibre/home/chatpush/ChatPushRuntime.java",
                             "android/app/src/main/java/ca/erplibre/home/ChatPushPlugin.java",
                             "android/app/src/main/java/ca/erplibre/home/BatteryExemption.java",
@@ -5745,8 +5756,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         id: "chat.notifications.settings",
                         label: { en: "Notification bridge", fr: "Pont des notifications" },
                         description: {
-                            en: "TypeScript bridge to the native chat push (settings mirror, ntfy servers, subscriptions, session copies, health, tap to open, QR decoding), the per-account ntfy (setup link, registration with Odoo, unregistering on removal), and the settings screen: levels, link by QR or paste, lock screen, live status, the « not listening » banner in the chat list, opening from a tap.",
-                            fr: "Pont TypeScript vers la poussée native du clavardage (miroir des réglages, serveurs ntfy, abonnements, copies de session, santé, ouverture au toucher, décodage de QR), le ntfy par compte (lien de configuration, enregistrement auprès d'Odoo, désinscription au retrait) et l'écran de réglages : niveaux, lien par QR ou collé, écran verrouillé, état en direct, bandeau « le téléphone n'écoute pas » dans la liste, ouverture au toucher.",
+                            en: "TypeScript bridge to the native chat push (settings mirror, ntfy servers, subscriptions, session copies, health, tap to open, the drain of notification actions, QR decoding), the per-account ntfy (setup link, registration with Odoo, unregistering on removal), and the settings screen: levels, link by QR or paste, lock screen, live status, the « not listening » banner in the chat list, opening from a tap.",
+                            fr: "Pont TypeScript vers la poussée native du clavardage (miroir des réglages, serveurs ntfy, abonnements, copies de session, santé, ouverture au toucher, relève des actions des notifications, décodage de QR), le ntfy par compte (lien de configuration, enregistrement auprès d'Odoo, désinscription au retrait) et l'écran de réglages : niveaux, lien par QR ou collé, écran verrouillé, état en direct, bandeau « le téléphone n'écoute pas » dans la liste, ouverture au toucher.",
                         },
                         status: "experimental",
                         howItWorks: {
@@ -5781,7 +5792,39 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/testing/pushNodeNative.ts",
                             "src/testing/webPushNode.ts",
                         ],
-                        tests: ["src/__tests__/webPushNode.test.ts", "src/__tests__/chatPushPlugin.test.ts", "src/__tests__/chatPush.test.ts", "src/__tests__/chatPushLink.test.ts", "src/__tests__/chatPushOpen.test.ts", "src/__tests__/optionsChatNotifications.test.ts"],
+                        tests: ["src/__tests__/webPushNode.test.ts", "src/__tests__/pushNodeNative.test.ts", "src/__tests__/chatPushPlugin.test.ts", "src/__tests__/chatPush.test.ts", "src/__tests__/chatPushLink.test.ts", "src/__tests__/chatPushOpen.test.ts", "src/__tests__/optionsChatNotifications.test.ts"],
+                    },
+                    {
+                        id: "chat.notifications.actions",
+                        label: { en: "Notification actions drain", fr: "Relève des actions des notifications" },
+                        description: {
+                            en: "The app takes over the reply, mark read, mute and 👍 that native code ended or hands over: done ones update the cache from Odoo's answer, handed-over ones go into the chat outbox with the native client uuid.",
+                            fr: "L'app reprend les réponses, lectures, mises en sourdine et 👍 que le natif a terminés ou lui confie : les terminés mettent le cache à jour d'après la réponse d'Odoo, les confiés passent dans la boîte d'envoi du clavardage avec l'uuid client natif.",
+                        },
+                        status: "experimental",
+                        howItWorks: {
+                            en: "At each foreground, once the accounts are loaded, and at each "
+                                + "actions event of the plugin, one drain at a time reads the done "
+                                + "and handed-over records, applies them and acks them. A reply "
+                                + "that may already be on Odoo without the module is searched by "
+                                + "its marker after the quiet window before any post; a reply whose "
+                                + "uuid a message or an op carries is skipped, so a repeated drain "
+                                + "sends nothing twice.",
+                            fr: "À chaque premier plan, une fois les comptes chargés, et à chaque "
+                                + "événement actions du plugin, une relève à la fois lit les "
+                                + "enregistrements terminés et confiés, les applique et les "
+                                + "acquitte. Une réponse peut-être déjà dans Odoo sans le module "
+                                + "est cherchée par son marqueur après la fenêtre de silence avant "
+                                + "tout envoi ; une réponse dont un message ou une opération porte "
+                                + "l'uuid est sautée, si bien qu'une relève répétée n'envoie rien "
+                                + "deux fois.",
+                        },
+                        demo: { kind: "none", reason: { en: "Native only: a notification's buttons.", fr: "Natif seulement : les boutons d'une notification." } },
+                        files: [
+                            "src/services/chat/chatPushActions.ts",
+                            "src/services/chat/chatLifecycle.ts",
+                        ],
+                        tests: ["src/__tests__/chatPushActions.test.ts", "src/__tests__/chatLifecycle.test.ts"],
                     },
                 ],
             },

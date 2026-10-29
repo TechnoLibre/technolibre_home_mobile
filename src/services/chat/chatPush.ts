@@ -5,6 +5,7 @@ import type { ChatPushNative, PushSettingsMirror } from "../../plugins/chatPushP
 import { isHttpAllowed, onHttpPolicyChange } from "../odoo/httpPolicy";
 import { OdooRpcError, type OdooRpcClient, type StoredSession, type SyncCredentials } from "../odoo/odooRpcClient";
 import { displayNameOf } from "./chatNames";
+import { effectiveLevel, levelAtLeast, type ChatModuleLevel } from "./chatModule";
 import { httpUrl, type NtfyLink } from "./chatPushLink";
 import type { ChatRepository } from "./chatRepository";
 import { chatSettings, setChatSettings, type NotifyLevel } from "./chatSettings";
@@ -24,7 +25,7 @@ export const PUSH_STRING_KEYS = [
   "reason_unauthorized", "reason_forbidden", "reason_unreachable", "reason_odoo_unreachable", "reason_rate_limited",
   "reason_http_refused", "reason_cleartext_blocked", "reason_session_expired", "reason_protocol",
   "action_reply", "action_reply_hint", "action_mark_read", "action_mute", "action_react",
-  "handoff_one", "handoff",
+  "handoff_one", "handoff", "action_unsent",
 ] as const;
 
 /**
@@ -41,6 +42,10 @@ export const UNREGISTER_BOUND_MS = 5000;
 export const PUSH_RPC_TIMEOUT_MS = 15000;
 
 const PUSH_DEVICE = "mail.push.device";
+/** Module 1.5 route that marks the partner's device of an endpoint as the app's. */
+const PUSH_DEVICE_ROUTE = "/erplibre_mobile_chat/push/device";
+/** The registrationError key of a device the server did not mark. */
+const MARK_FAILED = "chat.push_registration_mark_failed";
 
 /**
  * What a registration came to: Odoo holds the endpoint (registered), the
@@ -84,6 +89,11 @@ const messageOf = (e: unknown): string => (e instanceof Error ? e.message : Stri
 export class ChatPush {
   /** Whether a server may answer now; ChatService sets its own. */
   isOnline: () => Promise<boolean> = async () => true;
+  /**
+   * The module level the account's posts use, null when none (module unseen
+   * or ignored); ChatService sets its own.
+   */
+  moduleLevel: (configId: string) => Promise<ChatModuleLevel | null>;
   /** The conversations the list shows for an account; ChatService sets its own. */
   conversations: (configId: string) => Promise<ChatChannel[]>;
 
@@ -91,6 +101,8 @@ export class ChatPush {
   private chain: Promise<void> = Promise.resolve();
   /** Per account, the registration result of this foreground session ("registered" or "refused"). */
   private done = new Map<string, RegisterResult>();
+  /** Accounts whose device mark this session did not reach Odoo (offline, an error): sent at their next registration. */
+  private markOwed = new Set<string>();
   /** Per account, the i18n key of why its last registration failed; cleared by a success. */
   private failures = new Map<string, string>();
   /** Per account, the session id last copied to native code in this foreground session. */
@@ -111,6 +123,7 @@ export class ChatPush {
     private now: () => Date,
   ) {
     this.conversations = (configId) => repo.channels(configId);
+    this.moduleLevel = async (configId) => effectiveLevel(await repo.sourceState(configId));
   }
 
   /** Runs `task` once every task queued before it settled, and returns its result. */
@@ -156,6 +169,7 @@ export class ChatPush {
   newSession(): void {
     this.done.clear();
     this.mirrored.clear();
+    this.markOwed.clear();
   }
 
   /**
@@ -316,9 +330,12 @@ export class ChatPush {
    * follows.
    *
    * When the bound comes before the queue reached the task, the row is
-   * read then and the promise settles: the caller may erase the row, and
-   * the task, once it runs, starts no unregister and hands every endpoint
-   * of that reading and of the row left, if any, to native code.
+   * read then, each of its endpoints is handed to native code at once
+   * (native calls run in the order they are made, so a mirror queued
+   * ahead cannot drop the account before its endpoints are pending), and
+   * the promise settles: the caller may erase the row, and the task, once
+   * it runs, starts no unregister and hands to native code every endpoint
+   * of the row left, if any, not handed yet.
    */
   forget(configId: string): Promise<void> {
     const native = this.native;
@@ -326,6 +343,7 @@ export class ChatPush {
     const bound = boundOf(UNREGISTER_BOUND_MS);
     let started = false;
     let early: ChatPushRow | null = null;
+    const handed = new Set<string>();
     const task = this.run(async () => {
       started = true;
       try {
@@ -338,7 +356,7 @@ export class ChatPush {
         if (endpoints.length > 0 && src && !bound.expired() && (await this.isOnline())) {
           pending = await this.unregisterWithin(src, endpoints, bound);
         }
-        await this.letGo(native, configId, pending, ntfyUrl);
+        await this.letGo(native, configId, pending, ntfyUrl, handed);
       } finally {
         bound.cancel();
       }
@@ -346,17 +364,29 @@ export class ChatPush {
     const handoff = bound.reached.then(async () => {
       if (started) return task;
       early = await this.repo.pushRow(configId);
+      for (const endpoint of withEndpoint(early.staleEndpoints, early.endpoint)) {
+        handed.add(endpoint);
+        await native.unsubscribe({ configId, pendingEndpoint: endpoint });
+      }
     });
     return Promise.race([task, handoff]);
   }
 
-  /** The rest of forget, inside the queue: native code lets the account go, then its row, its ntfy and the mirror. */
-  private async letGo(native: ChatPushNative, configId: string, pending: string[], ntfyUrl: string | null): Promise<void> {
+  /**
+   * The rest of forget, inside the queue: native code lets the account go
+   * (each endpoint of pending not in handed is handed to it), then its row,
+   * its ntfy and the mirror.
+   */
+  private async letGo(
+    native: ChatPushNative, configId: string, pending: string[], ntfyUrl: string | null, handed: Set<string>,
+  ): Promise<void> {
     if (pending.length === 0) {
       await native.unsubscribe({ configId, pendingEndpoint: null });
       await native.forgetSession({ configId });
     } else {
-      for (const endpoint of pending) await native.unsubscribe({ configId, pendingEndpoint: endpoint });
+      for (const endpoint of pending) {
+        if (!handed.has(endpoint)) await native.unsubscribe({ configId, pendingEndpoint: endpoint });
+      }
     }
     this.done.delete(configId);
     this.failures.delete(configId);
@@ -423,7 +453,10 @@ export class ChatPush {
       if (chatSettings().notifyLevel > 4 || stored.odooMajorVersion !== CHAT_MAJOR) return;
       const configId = syncConfigIdFor(creds.odooUrl, creds.username, creds.database);
       if (!(await this.liveSources()).some((s) => s.configId === configId)) return;
-      if (await this.copySession(configId, creds, stored)) await this.publishNow();
+      if (!(await this.copySession(configId, creds, stored))) return;
+      await this.publishNow();
+      const src = (await this.liveSources()).find((s) => s.configId === configId);
+      if (src) await this.markAppDevice(src);
     });
   }
 
@@ -550,7 +583,10 @@ export class ChatPush {
    */
   private async registerOnce(src: ChatSource): Promise<RegisterResult> {
     const known = this.done.get(src.configId);
-    if (known) return known;
+    if (known) {
+      if (known === "registered" && this.markOwed.has(src.configId)) await this.markAppDevice(src);
+      return known;
+    }
     const row = await this.repo.pushRow(src.configId);
     if (!row.endpoint && row.staleEndpoints.length === 0) return "none";
     if (!(await this.isOnline())) {
@@ -570,6 +606,7 @@ export class ChatPush {
       await this.repo.updatePushRow({ configId: src.configId, vapidKey: String(vapid), registeredAt: this.now().toISOString() });
       this.done.set(src.configId, "registered");
       this.failures.delete(src.configId);
+      await this.markAppDevice(src);
       return "registered";
     } catch (e) {
       const result: RegisterResult = e instanceof OdooRpcError ? "refused" : "offline";
@@ -580,13 +617,60 @@ export class ChatPush {
     }
   }
 
-  /** mail.push.device.<method>(**kwargs) for the account; rejects after PUSH_RPC_TIMEOUT_MS without an answer. */
-  private kw(src: ChatSource, method: string, kwargs: Record<string, unknown>): Promise<any> {
+  /**
+   * Marks the account's device as the app's own on a module at 1.5
+   * (POST /erplibre_mobile_chat/push/device), which tells the server that
+   * the notification carries the actions. It does nothing below 1.5, with
+   * the module ignored or without an endpoint. Odoo answering ok false
+   * (no such device for this partner) or an error is kept as the
+   * registration's reason (registrationError) and logged without the
+   * endpoint; a success clears it. A mark offline or failed with an error
+   * is owed (markOwed): the account's next registerOnce of the session
+   * sends it again; an ok false is Odoo's answer and is not. Never throws.
+   * True when marked.
+   */
+  async markAppDevice(src: ChatSource): Promise<boolean> {
+    try {
+      if (!levelAtLeast(await this.moduleLevel(src.configId), "1.5")) return false;
+      const { endpoint } = await this.repo.pushRow(src.configId);
+      if (!endpoint) return false;
+      if (!(await this.isOnline())) {
+        this.markOwed.add(src.configId);
+        return false;
+      }
+      const answer = await this.withTimeout(
+        this.rpc.callWithAuth(src.creds, (sessionId) =>
+          this.rpc.jsonRoute(src.creds.odooUrl, sessionId, PUSH_DEVICE_ROUTE, { endpoint, quiet_while_online: false })),
+        `${PUSH_DEVICE_ROUTE}`,
+      );
+      this.markOwed.delete(src.configId);
+      if (answer?.ok === true) {
+        if (this.failures.get(src.configId) === MARK_FAILED) this.failures.delete(src.configId);
+        return true;
+      }
+      this.failures.set(src.configId, MARK_FAILED);
+      console.warn("[chat push] device not marked: Odoo holds no such device");
+      return false;
+    } catch (e) {
+      this.markOwed.add(src.configId);
+      this.failures.set(src.configId, MARK_FAILED);
+      console.warn("[chat push] device not marked:", messageOf(e));
+      return false;
+    }
+  }
+
+  /** The promise's result, rejecting after PUSH_RPC_TIMEOUT_MS without one. */
+  private withTimeout<T>(call: Promise<T>, what: string): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`${PUSH_DEVICE}.${method}: no answer within ${PUSH_RPC_TIMEOUT_MS} ms`)), PUSH_RPC_TIMEOUT_MS);
+      timer = setTimeout(() => reject(new Error(`${what}: no answer within ${PUSH_RPC_TIMEOUT_MS} ms`)), PUSH_RPC_TIMEOUT_MS);
     });
-    return Promise.race([this.rpc.callKw(src.creds, PUSH_DEVICE, method, [], kwargs), late]).finally(() => clearTimeout(timer));
+    return Promise.race([call, late]).finally(() => clearTimeout(timer));
+  }
+
+  /** mail.push.device.<method>(**kwargs) for the account; rejects after PUSH_RPC_TIMEOUT_MS without an answer. */
+  private kw(src: ChatSource, method: string, kwargs: Record<string, unknown>): Promise<any> {
+    return this.withTimeout(this.rpc.callKw(src.creds, PUSH_DEVICE, method, [], kwargs), `${PUSH_DEVICE}.${method}`);
   }
 
   /**
@@ -684,6 +768,7 @@ export class ChatPush {
         configId,
         label: src.label,
         lockScreen: row.lockScreen,
+        module: (await this.moduleLevel(configId)) ?? "",
         channels: channels.map((c) => ({
           id: c.channelId,
           name: displayNameOf(c, membersOf.get(c.channelId) ?? [], byPartner, state.selfPartnerId, lang),
