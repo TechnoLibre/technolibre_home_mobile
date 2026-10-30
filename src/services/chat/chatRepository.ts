@@ -177,7 +177,11 @@ type MarkKey = "unreadCounterBusId" | "needactionCounterBusId";
  * is replaced, and a read is the server's present state. From the bus, a
  * counter is taken only with a bus id at or above the stored mark, which
  * then follows it; an older one, or one without a bus id, is dropped. A
- * bus id without its counter moves nothing.
+ * bus id without its counter moves nothing. That bus id is Odoo's stamp,
+ * lower than the id of the notification carrying it and of those sent
+ * before it in one transaction, so it is compared with the mark alone: a
+ * notification older than the last load never brings its counters here
+ * (the service's applyStore drops them).
  */
 function gateCounter(
   patch: Partial<ChatChannel>,
@@ -493,6 +497,19 @@ export class ChatRepository {
     );
   }
 
+  /**
+   * put, unless `stored` (the row as read before the merge) already holds
+   * every value of `row`, updated_at aside. Each write is a committed
+   * statement on the phone and a load merges every row of the account it
+   * reads: writing back the unchanged ones makes a load as slow as the
+   * account is large, and the account's queue (the bus, a history page,
+   * the next load) waits behind it.
+   */
+  private async putChanged(table: string, row: Row, stored: Row | null | undefined): Promise<void> {
+    if (stored && Object.keys(row).every((c) => c === "updated_at" || (row[c] ?? null) === (stored[c] ?? null))) return;
+    await this.put(table, row);
+  }
+
   private async del(table: string, where: Row): Promise<void> {
     const cols = Object.keys(where);
     await this.db.rawRun(
@@ -677,9 +694,16 @@ export class ChatRepository {
    * of a message not cached is not stored. A deleted message goes with its
    * reactions and its server files; a deleted channel drops its reactions.
    * A channel's pinned list (pinnedSets) unpins its cached messages it
-   * does not name, after the messages are written.
+   * does not name, after the messages are written. `onMessagesStored`
+   * gets the channels of the delta's messages once those messages, their
+   * attachment links and the attachment records are written, before the
+   * reactions, the mailbox, the pins and the deletions.
    */
-  async applyDelta(configId: string, d: StoreDelta, opts: { fromBus?: boolean } = {}): Promise<void> {
+  async applyDelta(
+    configId: string,
+    d: StoreDelta,
+    opts: { fromBus?: boolean; onMessagesStored?: (channelIds: number[]) => void } = {},
+  ): Promise<void> {
     for (const p of d.channels) await this.upsertChannel(configId, p, !!opts.fromBus);
     for (const p of d.members) await this.upsertMember(configId, p);
     for (const { attachmentIds: _ids, ...p } of d.messages) await this.upsertMessage(configId, p);
@@ -689,6 +713,7 @@ export class ChatRepository {
       if (m.attachmentIds) await this.linkAttachments(configId, m.messageId, m.attachmentIds, m.channelId);
     }
     for (const p of d.attachments) await this.upsertAttachment(configId, p);
+    if (d.messages.length > 0) opts.onMessagesStored?.([...new Set(d.messages.map((m) => m.channelId))]);
     await this.applyReactions(configId, d);
     for (const p of d.mailbox ?? []) await this.upsertMailbox(configId, p);
     // A message's starred flag also moves its mailbox row: a bus Store carries {id, starred} without the thread
@@ -830,7 +855,7 @@ export class ChatRepository {
     const next: ChatChannel = { ...base, ...patch, configId };
     next.lastMessageId = maxOf(base.lastMessageId, patch.lastMessageId);
     next.oldestLoadedId = minOf(base.oldestLoadedId, patch.oldestLoadedId);
-    await this.put("chat_channels", this.channelRow(next));
+    await this.putChanged("chat_channels", this.channelRow(next), stored);
   }
 
   /**
@@ -881,7 +906,7 @@ export class ChatRepository {
       checksum: p.checksum,
       voice: p.voice,
     });
-    await this.put("chat_attachments", this.attachmentRow({ ...base, ...server, configId }));
+    await this.putChanged("chat_attachments", this.attachmentRow({ ...base, ...server, configId }), stored);
   }
 
   /**
@@ -901,12 +926,12 @@ export class ChatRepository {
       await this.upsertAttachment(configId, { attachmentId }, channel);
       const row = await this.row("chat_attachments", key(configId, `a${attachmentId}`));
       if (!row) continue;
-      await this.put("chat_attachments", {
+      await this.putChanged("chat_attachments", {
         ...row,
         message_id: messageId,
         seq,
         channel_id: channel ?? row.channel_id,
-      });
+      }, row);
     }
     const dropped = (await this.rows("chat_attachments", { config_id: configId, message_id: messageId }))
       .filter((r) => String(r.id).startsWith(key(configId, "a")) && !ids.includes(r.attachment_id));
@@ -929,7 +954,7 @@ export class ChatRepository {
           typingAt: null,
           createDate: null,
         };
-    await this.put("chat_members", this.memberRow({ ...base, ...defined(p), configId }));
+    await this.putChanged("chat_members", this.memberRow({ ...base, ...defined(p), configId }), stored);
   }
 
   /**
@@ -941,14 +966,14 @@ export class ChatRepository {
    */
   private async upsertPartner(configId: string, p: StoreDelta["partners"][number]): Promise<void> {
     const stored = (await this.rows("chat_partners", { id: key(configId, p.partnerId) }))[0];
-    await this.put("chat_partners", {
+    await this.putChanged("chat_partners", {
       id: key(configId, p.partnerId),
       config_id: configId,
       partner_id: p.partnerId,
       name: p.name ?? stored?.name ?? "",
       im_status: p.imStatus !== undefined ? p.imStatus : (stored?.im_status ?? null),
       write_date: p.writeDate ?? stored?.write_date ?? null,
-    });
+    }, stored);
   }
 
   private async upsertMessage(configId: string, p: Partial<ChatMessage> & { messageId: number }): Promise<void> {
@@ -986,7 +1011,7 @@ export class ChatRepository {
     };
     const next: ChatMessage = { ...fresh, ...defined(p), configId };
     if (!base && p.status === undefined) next.status = "sent";
-    await this.put("chat_messages", this.messageRow(next));
+    await this.putChanged("chat_messages", this.messageRow(next), stored);
   }
 
   /**

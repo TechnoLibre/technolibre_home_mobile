@@ -129,11 +129,14 @@ const recordSendKey = (configId: string, thread: RecordThread): string => `${con
  * /mail/data reports (Store.inbox.counter_bus_id), lower or not, and each
  * notification applied raises to its own; stored, it holds across
  * restarts. A channel's unread and mention counters carry their own bus id
- * marks, as Odoo's records do: a load sets them, a bus value older than the
- * mark is not taken, a local change is made only by a notification above
- * it. So a notification replayed after a load or a restart is never counted
- * twice and never rolls a counter back. Records (messages, members,
- * partners) are upserts and are always applied.
+ * marks, as Odoo's records do: a load writes them 0, its read being as of
+ * counterBusId. A notification at or below counterBusId brings no counter;
+ * a later one's counter is taken unless its own bus id, which Odoo stamps
+ * below the notification's id, is older than the mark, and the mark
+ * follows the one taken; a local change is made only by a notification
+ * above both. So a notification replayed after a load or a restart is
+ * never counted twice and never rolls a counter back. Records (messages,
+ * members, partners) are upserts and are always applied.
  *
  * The writers of server counters of one account (load, a history page, a
  * bus delivery) run one at a time, each from its server read to its last
@@ -449,10 +452,13 @@ export class ChatService {
     }
     const busId = Number(result?.Store?.inbox?.counter_bus_id);
     if (Number.isFinite(busId)) {
-      // A counter read without its own bus id is as of the read: it sets the mark a replay must beat
+      // The counters read are as of busId, which becomes the account's counterBusId below, in this
+      // same queue task: the bus gate already compares with it, so the marks are written 0. Odoo
+      // stamps each counter with its bus id of the moment, which moves between any two loads: kept,
+      // it would make every load rewrite every conversation row
       for (const c of delta.channels) {
-        if (c.unreadCounter !== undefined && c.unreadCounterBusId === undefined) c.unreadCounterBusId = busId;
-        if (c.needactionCounter !== undefined && c.needactionCounterBusId === undefined) c.needactionCounterBusId = busId;
+        if (c.unreadCounter !== undefined) c.unreadCounterBusId = 0;
+        if (c.needactionCounter !== undefined) c.needactionCounterBusId = 0;
       }
     }
     if (erased()) return;
@@ -460,7 +466,8 @@ export class ChatService {
     // exclusive() task with the write, so an action queued after the overlay read the ops is not written over
     await this.queue.exclusive(configId, async () => {
       await this.queue.overlayPending(configId, delta);
-      await this.repo.applyDelta(configId, delta);
+      // An open conversation shows its new messages without waiting for the rest of the account
+      await this.repo.applyDelta(configId, delta, { onMessagesStored: (ids) => ids.forEach((id) => this.changed(configId, id)) });
     });
     for (const channelId of gaps) {
       await this.repo.patchChannel(configId, channelId, { oldestLoadedId: null, historyComplete: false });
@@ -2213,9 +2220,9 @@ export class ChatService {
    * and without its type (a pin flag, a counter) is left out: it would make
    * an empty conversation. A channel counter is taken only with a bus id
    * not older than the stored one (see ChatRepository.applyDelta). Not
-   * `fresh` (at or below counterBusId), a cached channel keeps its pin:
-   * the load after that bus id read it, and a replay must not show a
-   * hidden direct message again.
+   * `fresh` (at or below counterBusId), no channel counter is taken and a
+   * cached channel keeps its pin: the load after that bus id read both,
+   * and a replay must not show a hidden direct message again.
    */
   private async applyStore(configId: string, result: any, fresh: boolean): Promise<StoreDelta> {
     const delta = parseStore(result, configId, await this.selfOf(configId));
@@ -2226,6 +2233,15 @@ export class ChatService {
       if (c.channelType !== undefined || cached) kept.push(c);
     }
     delta.channels = kept;
+    // A replay's counters are older than the load that set counterBusId, whatever their own stamp
+    if (!fresh) {
+      for (const c of delta.channels) {
+        delete c.unreadCounter;
+        delete c.unreadCounterBusId;
+        delete c.needactionCounter;
+        delete c.needactionCounterBusId;
+      }
+    }
     // A replayed starred box (a delete's _cleanup_side_records) is older than the load that set the counter
     if (!fresh) delete delta.starredCounter;
     // The user's reactions still to be sent win over the server's older groups
