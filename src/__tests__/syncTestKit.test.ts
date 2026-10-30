@@ -25,8 +25,8 @@ describe("syncTestKit", () => {
 		resetMocks();
 	});
 
-	it("is at API 7", () => {
-		expect(HARNESS_API).toBe(7);
+	it("is at API 8", () => {
+		expect(HARNESS_API).toBe(8);
 	});
 
 	it("gives the chat's finding rules: folded text, the server's body term, inbox kinds, the note of a record", () => {
@@ -154,7 +154,7 @@ describe("syncTestKit", () => {
 			const env = await createSyncEnv([TARGET], { chatModule: "ignore" });
 			const configId = env.configIds[0];
 			await env.chat.repo.setSourceState({ configId, moduleState: "installed", moduleLevel: "1.2", isSystem: true });
-			expect(await env.chat.features(configId)).toEqual({ canRemoveMembers: false, idempotentCreate: false, idempotentUpload: false, guardedEdit: false, serverSearch: false, idempotentStar: false, idempotentRecordPost: false, appPush: false });
+			expect(await env.chat.features(configId)).toEqual({ canRemoveMembers: false, idempotentCreate: false, idempotentUpload: false, guardedEdit: false, serverSearch: false, idempotentStar: false, idempotentRecordPost: false, appPush: false, pushFlags: false });
 		});
 
 		it("setOnline is the network the chat reads", async () => {
@@ -254,6 +254,24 @@ describe("syncTestKit", () => {
 				expect(typeof t[m]).toBe("function");
 			}
 			expect(() => t.send("x")).not.toThrow();
+		});
+
+		it("nodeTransport reports a refused handshake as one close, as a device's socket does", async () => {
+			// Node's WebSocket fires only "error" when the upgrade fails: without onClose the bus never reconnects
+			const server = http.createServer((_req, res) => res.end());
+			server.on("upgrade", (_req, socket) => socket.destroy());
+			await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+			try {
+				const t = nodeTransport();
+				const closes: [number, string][] = [];
+				t.onClose = (code, reason) => closes.push([code, reason]);
+				t.open(`ws://127.0.0.1:${(server.address() as AddressInfo).port}/websocket`, {});
+				await vi.waitFor(() => expect(closes).toEqual([[1006, ""]]));
+				await new Promise((resolve) => setTimeout(resolve, 200));
+				expect(closes).toHaveLength(1);
+			} finally {
+				await new Promise<void>((resolve) => server.close(() => resolve()));
+			}
 		});
 	});
 

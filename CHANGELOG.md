@@ -269,6 +269,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   message id and channel type, go out after commit and log nothing) and adds
   the « read » and « inbox done » pushes that remove a notification at once
   when it is read or done elsewhere.
+- **Chat notification preferences** — Odoo's own notification settings are
+  changed from the app: « Channels (Odoo's setting) » per server in Options ›
+  Chat (written false for « mentions », channels only, as Odoo applies it) and
+  « This channel (Odoo's setting) » in a channel's info screen, sent by the
+  queue and followed from the browser on the bus. Per server, a phone filter
+  (« Everything Odoo sends », « Mentions and direct messages », « Nothing from
+  this server »), the inbox switch, which silences record mentions too unless
+  « Ring anyway when I am mentioned in a record » is on, and quiet hours that
+  post silently, never drop, and may cross midnight. For the whole phone, the
+  browser-active choice (« Ring at once », « Wait 10 s » by default, « Do not
+  send to the phone »; a held message survives the process and is dropped
+  when read in the browser) and « Save battery automatically »: one or two
+  levels more under thresholds (30 % and 15 % by default), never past level 4,
+  level 3 at least under battery saver, back to the chosen level once plugged,
+  a climb released only 5 points above its threshold (a wavering gauge climbs
+  once, and the last climb survives the process), with « Right now: level {level} ({why}) » in the options. Levels 1 and 2 ask
+  for the battery exemption through Android's dialog, and the options say
+  when Android refuses it. The status panel counts « Held messages lost:
+  {n} ». `erplibre_mobile_chat` 1.6 adds the mention and browser flags, and
+  an install or upgrade from the app tells the server at once; without it the
+  filter lets channel messages through and « Wait 10 s » rings at once, and
+  with 1.5 « Do not send to the phone » only works in about the minute after
+  the browser opens. Migration 2026103001 adds
+  the preference columns of `chat_push` and `chat_sources`;
+  `doc/GOOGLE_PLAY.md` writes down the Play justifications and gaps
 
 ### Changed
 - **An http Odoo server needs consent before sync** — sync refuses a server

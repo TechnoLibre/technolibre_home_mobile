@@ -4458,8 +4458,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "chat.options",
                 label: { en: "Chat options", fr: "Options du clavardage" },
                 description: {
-                    en: "Options section with the send read and send typing switches and the global mute per server.",
-                    fr: "Section des options avec les interrupteurs d'envoi de « lu » et de « écrit… » et la sourdine globale par serveur.",
+                    en: "Options section with the send read and send typing switches, the global mute and Odoo's general channel setting per server.",
+                    fr: "Section des options avec les interrupteurs d'envoi de « lu » et de « écrit… », la sourdine globale et le réglage général des canaux d'Odoo par serveur.",
                 },
                 status: "experimental",
                 dependsOn: ["chat.settings"],
@@ -5627,8 +5627,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "chat.info",
                 label: { en: "Conversation info", fr: "Infos de la conversation" },
                 description: {
-                    en: "Name, description, members with presence, invite, remove, mute, leave or hide, and giving up a blocked create.",
-                    fr: "Nom, description, membres avec présence, invitation, retrait, sourdine, départ ou masquage, et abandon d'une création bloquée.",
+                    en: "Name, description, members with presence, invite, remove, mute, Odoo's setting of a channel, leave or hide, and giving up a blocked create.",
+                    fr: "Nom, description, membres avec présence, invitation, retrait, sourdine, réglage d'Odoo d'un canal, départ ou masquage, et abandon d'une création bloquée.",
                 },
                 status: "experimental",
                 howItWorks: {
@@ -5636,14 +5636,18 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "group to empty shows its members' names, a chat sets the user's own label. Leave is "
                         + "offered as Odoo's canLeave and always asks; a direct message is hidden without asking. "
                         + "Removing a member needs a system user and the server module 1.1. Mute offers 15 min to "
-                        + "until turned back on and is hidden while the global mute is active. A create blocked as "
+                        + "until turned back on and is hidden while the global mute is active. A channel offers "
+                        + "Odoo's notification setting (default, all, mentions, nothing); a chat or a group offers "
+                        + "mute only, since Odoo ignores the setting there. A create blocked as "
                         + "ambiguous can be cancelled.",
                     fr: "S'ouvre depuis l'en-tête de la conversation. Le renommage suit Odoo selon le type : un "
                         + "canal jamais à vide, un groupe à vide montre les noms des membres, un message direct "
                         + "fixe le libellé propre à l'utilisateur. Quitter est offert comme le canLeave d'Odoo et "
                         + "demande toujours confirmation ; un message direct se masque sans confirmation. Retirer "
                         + "un membre exige un utilisateur système et le module serveur 1.1. La sourdine va de 15 min "
-                        + "à jusqu'à réactivation et se cache sous la sourdine globale. Une création bloquée comme "
+                        + "à jusqu'à réactivation et se cache sous la sourdine globale. Un canal offre le réglage "
+                        + "de notification d'Odoo (par défaut, tout, mentions, rien) ; une discussion ou un groupe "
+                        + "n'offre que la sourdine, Odoo y ignorant le réglage. Une création bloquée comme "
                         + "ambiguë peut être annulée.",
                 },
                 demo: {
@@ -5776,8 +5780,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         id: "chat.notifications.settings",
                         label: { en: "Notification bridge", fr: "Pont des notifications" },
                         description: {
-                            en: "TypeScript bridge to the native chat push (settings mirror, ntfy servers, subscriptions, session copies, health, tap to open, the drain of notification actions, QR decoding), the per-account ntfy (setup link, registration with Odoo, unregistering on removal), and the settings screen: levels, link by QR or paste, lock screen, live status, the « not listening » banner in the chat list, opening from a tap.",
-                            fr: "Pont TypeScript vers la poussée native du clavardage (miroir des réglages, serveurs ntfy, abonnements, copies de session, santé, ouverture au toucher, relève des actions des notifications, décodage de QR), le ntfy par compte (lien de configuration, enregistrement auprès d'Odoo, désinscription au retrait) et l'écran de réglages : niveaux, lien par QR ou collé, écran verrouillé, état en direct, bandeau « le téléphone n'écoute pas » dans la liste, ouverture au toucher.",
+                            en: "TypeScript bridge to the native chat push (settings mirror, ntfy servers, subscriptions, session copies, health, tap to open, the drain of notification actions, QR decoding), the per-account ntfy (setup link, registration with Odoo, unregistering on removal), and the settings screen: levels with the level the battery climbed to and why, the direct battery exemption request read back on resume, battery climbing and its thresholds, the browser mode, link by QR or paste, and per account the lock screen, the chat filter, the inbox and record-mentions switches, quiet hours and what the browser mode does on that server; live status, the « not listening » banner in the chat list, opening from a tap.",
+                            fr: "Pont TypeScript vers la poussée native du clavardage (miroir des réglages, serveurs ntfy, abonnements, copies de session, santé, ouverture au toucher, relève des actions des notifications, décodage de QR), le ntfy par compte (lien de configuration, enregistrement auprès d'Odoo, désinscription au retrait) et l'écran de réglages : niveaux avec celui où la batterie a fait monter et pourquoi, demande directe de dispense de batterie relue au retour dans l'app, montée selon la batterie et ses seuils, mode navigateur, lien par QR ou collé, et par compte l'écran verrouillé, le filtre des conversations, les interrupteurs de la boîte de réception et des mentions dans un enregistrement, les heures calmes et ce que le mode navigateur fait sur ce serveur ; état en direct, bandeau « le téléphone n'écoute pas » dans la liste, ouverture au toucher.",
                         },
                         status: "experimental",
                         howItWorks: {
@@ -5806,9 +5810,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/services/chat/chatPush.ts",
                             "src/services/chat/chatPushLink.ts",
                             "src/services/migrations/addChatPush.ts",
+                            "src/services/migrations/addChatPushPrefs.ts",
                             "src/services/chat/chatPushOpen.ts",
                             "src/components/options/chat_notifications/options_chat_notifications_component.ts",
                             "src/components/options/chat_notifications/options_chat_notifications_component.scss",
+                            "src/components/options/chat_notifications/options_chat_push_account_component.ts",
+                            "src/components/options/chat_notifications/options_chat_push_account_component.scss",
                             "src/testing/pushNodeNative.ts",
                             "src/testing/webPushNode.ts",
                         ],

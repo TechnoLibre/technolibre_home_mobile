@@ -30,7 +30,7 @@ const people = [
 ];
 const carol = { partnerId: 9, name: "Carol", imStatus: null };
 
-function fakeChat(ch: any = channel(), opts: { features?: any; global?: string | null; members?: any[] } = {}) {
+function fakeChat(ch: any = channel(), opts: { features?: any; global?: string | null; members?: any[]; general?: string | null } = {}) {
     const state: any = { ch };
     return {
         state,
@@ -45,6 +45,7 @@ function fakeChat(ch: any = channel(), opts: { features?: any; global?: string |
         leave: vi.fn().mockResolvedValue(undefined),
         hide: vi.fn().mockResolvedValue(undefined),
         mute: vi.fn().mockResolvedValue(undefined),
+        setNotify: vi.fn().mockResolvedValue(undefined),
         removeMember: vi.fn().mockResolvedValue(undefined),
         people: {
             inviteCandidates: vi.fn().mockResolvedValue({ partners: [carol, people[2]], count: 2, offline: false }),
@@ -55,7 +56,9 @@ function fakeChat(ch: any = channel(), opts: { features?: any; global?: string |
             channel: vi.fn(async () => state.ch),
             members: vi.fn(async () => opts.members ?? [member(1), member(7), member(8)]),
             partners: vi.fn().mockResolvedValue(people),
-            sourceState: vi.fn().mockResolvedValue({ selfPartnerId: 1, globalMuteUntil: opts.global ?? null }),
+            sourceState: vi.fn().mockResolvedValue({
+                selfPartnerId: 1, globalMuteUntil: opts.global ?? null, channelNotifications: opts.general === undefined ? "mentions" : opts.general,
+            }),
         },
     };
 }
@@ -271,6 +274,35 @@ describe("ChatInfoComponent", () => {
         expect(expired.state.globalMuteLabel).toBe("");
     });
 
+    it("the conversation chooser shows for a channel only", async () => {
+        const chat = fakeChat(channel({ channelType: "channel", customNotifications: "no_notif" }));
+        const c = await opened(chat);
+        expect(c.state.canNotify).toBe(true);
+        expect(c.state.notify).toBe("no_notif");
+        expect(c.notifyChoices.map((n: any) => n.value)).toEqual([null, "all", "mentions", "no_notif"]);
+        // The default names the general setting it follows
+        expect(c.notifyLabel(c.notifyChoices[0])).toBe("Default (Mentions only)");
+        expect(c.notifyLabel(c.notifyChoices[3])).toBe("Nothing");
+        await c.onNotify("all");
+        expect(chat.setNotify).toHaveBeenCalledWith("a", 5, "all");
+        await c.onNotify(null);
+        expect(chat.setNotify).toHaveBeenLastCalledWith("a", 5, null);
+        // Under the global mute too: Odoo's setting is not the mute
+        const muted = await opened(fakeChat(channel({ channelType: "channel" }), { global: "9999-12-31 23:59:59", general: null }));
+        expect(muted.state.canNotify).toBe(true);
+        expect(muted.state.notify).toBeNull();
+        expect(muted.notifyLabel(muted.notifyChoices[0])).toBe("Default");
+        const group = await opened(fakeChat(channel({ channelType: "group" })));
+        expect(group.state.canNotify).toBe(false);
+        expect(group.state.canMute).toBe(true);
+    });
+
+    it("a chat shows mute only", async () => {
+        const c = await opened(fakeChat(channel({ channelType: "chat", correspondentPartnerId: 7 })));
+        expect(c.state.canMute).toBe(true);
+        expect(c.state.canNotify).toBe(false);
+    });
+
     it("invites into a group through the server's candidates and stays", async () => {
         const chat = fakeChat();
         const c = await opened(chat);
@@ -429,5 +461,52 @@ describe("ChatInfoComponent attachment space", () => {
         const c = await opened(chat);
         expect(c.state.found).toBe(true);
         expect(c.state.error).toBe("");
+    });
+});
+
+describe("ChatInfoComponent mounted", () => {
+    // The suite's Owl stub renders nothing: this block imports the screen again over the real Owl
+    afterEach(() => {
+        document.body.innerHTML = "";
+        vi.doUnmock("@odoo/owl");
+        vi.resetModules();
+    });
+
+    it("the conversation chooser marks the channel's value on screen and follows a change", async () => {
+        vi.doMock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+        vi.resetModules();
+        const owl = await import("@odoo/owl");
+        const { ChatInfoComponent: Mounted } = await import("../components/chat/chat_info_component");
+        stubLocale();
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        const chat: any = fakeChat(channel({ channelType: "channel", customNotifications: "no_notif" }));
+        chat.attachments = { space: vi.fn(async () => 0), clear: vi.fn() };
+        const host = document.createElement("div");
+        document.body.appendChild(host);
+        const env = {
+            eventBus: new owl.EventBus(),
+            router: { getRouteParams: () => new Map([["source", "a"], ["channelId", "5"]]) },
+            databaseService: { getOutboxOpsForConfig: vi.fn().mockResolvedValue([]) },
+            syncService: { chat },
+        };
+        const c: any = await owl.mount(Mounted as any, host, { env } as any);
+        const radios = () => [...host.querySelectorAll<HTMLElement>(".chat-info__mutes[role=radiogroup] [role=radio]")];
+        const marked = () => radios().map((b) => [b.textContent, b.classList.contains("chat-info__btn--on"), b.getAttribute("aria-checked")]);
+        await vi.waitFor(() => expect(radios()).toHaveLength(4));
+        expect(marked()).toEqual([
+            ["Default (Mentions only)", false, "false"],
+            ["All messages", false, "false"],
+            ["Mentions only", false, "false"],
+            ["Nothing", true, "true"],
+        ]);
+        // A change made in the browser reaches the cache, then the screen
+        chat.state.ch = channel({ channelType: "channel", customNotifications: "all" });
+        await c.refresh();
+        await vi.waitFor(() => expect(marked().map((m) => m[1])).toEqual([false, true, false, false]));
+        // Default is a value of its own: only its button is marked
+        chat.state.ch = channel({ channelType: "channel", customNotifications: null });
+        await c.refresh();
+        await vi.waitFor(() => expect(marked().map((m) => m[1])).toEqual([true, false, false, false]));
+        c.__owl__.app.destroy();
     });
 });

@@ -32,14 +32,24 @@ final class PushLevelPolicy {
         }
     }
 
-    /** A climber's answer: the level to apply and why, "" when nothing raised it. */
+    /**
+     * A climber's answer: the level to apply and why, "" when nothing raised
+     * it, and the threshold steps in force (0, 1 or 2), which the next
+     * decision takes as its held steps (BatteryClimber).
+     */
     static final class Climb {
         final int level;
         final String reason;
+        final int steps;
 
         Climb(int level, String reason) {
+            this(level, reason, 0);
+        }
+
+        Climb(int level, String reason, int steps) {
             this.level = level;
             this.reason = reason == null ? "" : reason;
+            this.steps = steps;
         }
     }
 
@@ -57,13 +67,21 @@ final class PushLevelPolicy {
         final boolean odooDirect;
         /** The climber's reason (saver, below_one, below_two), "" when the level is the chosen one. */
         final String climbReason;
+        /** The climber's threshold steps in force (Climb.steps), 0 when climbReason is "". */
+        final int climbSteps;
 
         Effective(int level, Mode mode, boolean permanentService, boolean odooDirect, String climbReason) {
+            this(level, mode, permanentService, odooDirect, climbReason, 0);
+        }
+
+        Effective(int level, Mode mode, boolean permanentService, boolean odooDirect, String climbReason,
+                int climbSteps) {
             this.level = level;
             this.mode = mode;
             this.permanentService = permanentService;
             this.odooDirect = odooDirect;
             this.climbReason = climbReason;
+            this.climbSteps = climbSteps;
         }
     }
 
@@ -73,7 +91,9 @@ final class PushLevelPolicy {
      * minutes, 4 every 60; 5 is off and leaves Odoo's unread state alone. A
      * build without the realtime service maps 1 and 2 to 3. The climb reason
      * is kept only when the level differs from the chosen one after that
-     * mapping: a chosen 1 or 2 that the build maps to 3 is no climb.
+     * mapping: a chosen 1 or 2 that the build maps to 3 is no climb, and
+     * holds no steps either (BatteryClimber holds steps only while they
+     * raise the level).
      */
     static Effective resolve(int chosen, PowerState s, boolean realtimeBuild, LevelClimber climber) {
         Climb climb = climber.climb(chosen, s);
@@ -100,7 +120,7 @@ final class PushLevelPolicy {
                 mode = Mode.OFF;
                 break;
         }
-        return new Effective(level, mode, permanent, level <= 4, reason);
+        return new Effective(level, mode, permanent, level <= 4, reason, reason.isEmpty() ? 0 : climb.steps);
     }
 
     /**
@@ -108,7 +128,7 @@ final class PushLevelPolicy {
      * polls every 15 minutes, keeping its level and its want of the service.
      */
     static Effective withoutService(Effective e) {
-        return new Effective(e.level, Mode.POLL_15, e.permanentService, e.odooDirect, e.climbReason);
+        return new Effective(e.level, Mode.POLL_15, e.permanentService, e.odooDirect, e.climbReason, e.climbSteps);
     }
 
     private static int buildLevel(int level, boolean realtimeBuild) {

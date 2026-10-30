@@ -1,46 +1,38 @@
 import { onMounted, onWillUnmount, useState, xml } from "@odoo/owl";
+import { App } from "@capacitor/app";
 import { Camera, CameraResultType, CameraSource } from "@capacitor/camera";
 import { Directory, Filesystem } from "@capacitor/filesystem";
-import { Dialog } from "@capacitor/dialog";
 import { LocalNotifications } from "@capacitor/local-notifications";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { useFeatureSection } from "../../../utils/featureSection";
 import { t } from "../../../i18n";
-import type { LockScreen } from "../../../models/chat";
 import type { PushHealth } from "../../../plugins/chatPushPlugin";
-import { chatSettings, type NotifyLevel } from "../../../services/chat/chatSettings";
+import {
+    CLIMB_RELEASE_MARGIN,
+    CLIMB_THRESHOLDS,
+    chatSettings,
+    type BrowserMode,
+    type ClimbThreshold,
+    type NotifyLevel,
+} from "../../../services/chat/chatSettings";
 import { parseNtfyLink } from "../../../services/chat/chatPushLink";
 import { accountReason, reasonText } from "../../../services/chat/chatPushOpen";
+import { type AccountCard, OptionsChatPushAccountComponent } from "./options_chat_push_account_component";
 
 /** How often the status panel reads the native state while it is shown. */
 export const STATUS_POLL_MS = 5000;
 
 const LEVELS: NotifyLevel[] = [1, 2, 3, 4, 5];
-const LOCK_CHOICES: { value: LockScreen; label: string }[] = [
-    { value: "hidden_locked", label: "chat.push_lock_hidden_locked" },
-    { value: "never", label: "chat.push_lock_never" },
-    { value: "always", label: "chat.push_lock_always" },
+type Climb = { auto: boolean; oneBelow: ClimbThreshold; twoBelow: ClimbThreshold };
+const BROWSER_CHOICES: { value: BrowserMode; label: string }[] = [
+    { value: "ring", label: "chat.push_browser_ring" },
+    { value: "wait", label: "chat.push_browser_wait" },
+    { value: "quiet", label: "chat.push_browser_quiet" },
 ];
 const STATE_WORDS = new Set([
     "connected", "connecting", "polling", "error", "off", "ok", "waiting", "session_expired", "no_session",
 ]);
-
-interface AccountCard {
-    configId: string;
-    label: string;
-    ntfyUrl: string | null;
-    odooUrl: string;
-    lockScreen: LockScreen;
-    registeredAt: string | null;
-    /** The i18n key of why the last registration failed (ChatPush.registrationError), null for none. */
-    registrationError: string | null;
-    /** Whether the server module is at 1.5, which adds the 👍 action. */
-    appPush: boolean;
-    /** The link typed or pasted, and whether its field is open. */
-    paste: string;
-    pasteOpen: boolean;
-}
 
 /**
  * Deletes a camera photo: the copy the camera plugin answers (in the
@@ -63,13 +55,18 @@ async function forgetPhoto(path: string): Promise<void> {
 const word = (state: string): string => t(STATE_WORDS.has(state) ? "chat.push_state_" + state : "chat.push_state_unknown");
 
 /**
- * The closed-app notification settings of the chat: the level, the ntfy of
- * each account (scanned or pasted link, Odoo-side address, lock screen),
- * and a panel with the native state, read every STATUS_POLL_MS while the
- * section is open. Everything goes through ChatPush; the ntfy token passes
- * from the link to native code and is never kept or logged here.
+ * The closed-app notification settings of the chat: the level, with the
+ * level native code applies when the battery made it climb; the climbing
+ * switch and thresholds; the browser mode; the ntfy of each account
+ * (scanned or pasted link, Odoo-side address) followed by its preferences
+ * (OptionsChatPushAccountComponent); and a panel with the native state,
+ * read every STATUS_POLL_MS while the section is open. Everything goes
+ * through ChatPush; the ntfy token passes from the link to native code and
+ * is never kept or logged here.
  */
 export class OptionsChatNotificationsComponent extends EnhancedComponent {
+    static components = { OptionsChatPushAccountComponent };
+
     static template = xml`
     <li id="chat-notifications" class="options-list__item options-sync">
       <div
@@ -97,11 +94,38 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
               <span class="chat-notifications__level-desc" t-esc="t(l.description)"/>
             </button>
           </div>
+          <p t-if="effectiveLine()" class="options-sync__info" role="status" t-esc="effectiveLine()"/>
+          <p t-if="state.exemptionPending" class="options-sync__info" role="status" t-esc="t('chat.push_exemption_pending')"/>
           <div t-if="state.exemptionRefused" class="chat-notifications__refused" role="alert">
             <p class="options-sync__info" t-esc="t('chat.push_exemption_refused')"/>
             <button type="button" class="chat-new__chip" t-on-click="onUseLevel3" t-esc="t('chat.push_use_level_3')"/>
           </div>
           <p t-if="state.permDenied" class="options-sync__info chat-notifications__alarm" role="alert" t-esc="t('chat.push_perm_denied')"/>
+          <label class="options-sync__checkbox-label">
+            <input type="checkbox" t-att-checked="state.climb.auto" t-on-change="onClimbAuto" />
+            <t t-esc="t('chat.push_climb_auto')"/>
+          </label>
+          <label class="chat-notifications__label">
+            <t t-esc="t('chat.push_climb_one')"/>
+            <select class="chat-notifications__field" t-att-disabled="!state.climb.auto" t-on-change="onClimbOne">
+              <option t-foreach="thresholds()" t-as="th" t-key="th.value" t-att-value="th.value"
+                      t-att-selected="state.climb.oneBelow === th.value" t-esc="th.label"/>
+            </select>
+          </label>
+          <label class="chat-notifications__label">
+            <t t-esc="t('chat.push_climb_two')"/>
+            <select class="chat-notifications__field" t-att-disabled="!state.climb.auto" t-on-change="onClimbTwo">
+              <option t-foreach="thresholds()" t-as="th" t-key="th.value" t-att-value="th.value"
+                      t-att-selected="state.climb.twoBelow === th.value" t-esc="th.label"/>
+            </select>
+          </label>
+          <h4 t-esc="t('chat.push_browser')"/>
+          <div class="chat-notifications__choices" role="radiogroup" t-att-aria-label="t('chat.push_browser')">
+            <button t-foreach="browserChoices" t-as="b" t-key="b.value" type="button" class="chat-new__chip" role="radio"
+                    t-att-aria-checked="state.browserMode === b.value ? 'true' : 'false'"
+                    t-att-class="{'chat-new__chip--on': state.browserMode === b.value}"
+                    t-att-disabled="state.busy" t-on-click="() => this.onBrowserMode(b.value)" t-esc="t(b.label)"/>
+          </div>
           <label class="options-sync__checkbox-label">
             <input type="checkbox" t-att-checked="state.applyOthers" t-on-change="onApplyOthers" />
             <t t-esc="t('chat.push_apply_others')"/>
@@ -115,7 +139,7 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
                t-esc="t(a.registrationError)"/>
             <p t-if="a.ntfyUrl" class="options-sync__info"
                t-esc="t(a.appPush ? 'chat.push_actions_full' : 'chat.push_actions_no_react')"/>
-            <div class="chat-new__chips">
+            <div class="chat-notifications__choices">
               <button type="button" class="chat-new__chip" t-att-disabled="state.busy"
                       t-on-click="() => this.onScan(a.configId)" t-esc="t('chat.push_scan')"/>
               <button type="button" class="chat-new__chip" t-att-disabled="state.busy"
@@ -124,7 +148,7 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
                       t-on-click="() => this.onRemove(a.configId)" t-esc="t('chat.push_remove')"/>
             </div>
             <div t-if="a.pasteOpen" class="chat-notifications__paste">
-              <input type="text" class="chat-notifications__field" autocomplete="off" autocapitalize="off" spellcheck="false"
+              <input type="url" class="chat-notifications__field" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
                      t-att-placeholder="t('chat.push_paste_placeholder')" t-att-value="a.paste"
                      t-on-input="(ev) => this.onPasteInput(a.configId, ev)"/>
               <button type="button" class="chat-new__chip" t-att-disabled="state.busy or !a.paste"
@@ -135,15 +159,7 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
               <input type="url" class="chat-notifications__field" autocomplete="off" autocapitalize="off" spellcheck="false"
                      t-att-value="a.odooUrl" t-on-change="(ev) => this.onOdooUrl(a.configId, ev)"/>
             </label>
-            <div class="chat-notifications__lock" role="radiogroup" t-att-aria-label="t('chat.push_lock')">
-              <span class="chat-notifications__label" t-esc="t('chat.push_lock')"/>
-              <div class="chat-new__chips">
-                <button t-foreach="lockChoices" t-as="c" t-key="c.value" type="button" class="chat-new__chip" role="radio"
-                        t-att-aria-checked="a.lockScreen === c.value ? 'true' : 'false'"
-                        t-att-class="{'chat-new__chip--on': a.lockScreen === c.value}"
-                        t-att-disabled="state.busy" t-on-click="() => this.onLockScreen(a.configId, c.value)" t-esc="t(c.label)"/>
-              </div>
-            </div>
+            <OptionsChatPushAccountComponent card="a" push="chatService.push" native="native" pushFlags="a.pushFlags"/>
           </section>
           <p t-if="state.message" class="options-sync__info" role="alert" t-esc="state.message"/>
           <h4 t-esc="t('chat.push_status')"/>
@@ -156,22 +172,38 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
     </li>
   `;
 
-    lockChoices = LOCK_CHOICES;
+    browserChoices = BROWSER_CHOICES;
     private destroyed = false;
     private timer: ReturnType<typeof setInterval> | null = null;
+    /** The level onLevel is choosing, null once it settled. */
+    private levelAsked: NotifyLevel | null = null;
+    private appState: Promise<{ remove: () => Promise<void> }> | undefined;
+    /** The climb last asked for while its save is queued, null once it settled. */
+    private wantedClimb: Climb | null = null;
+    /**
+     * Where the exemption request of onLevel stands: "asking" until the
+     * system dialog is launched (the notification right may be asked
+     * first, and its own dialog resumes the app), "launched" until a
+     * resume reads Android's answer, "idle" otherwise.
+     */
+    private exemptionStage: "idle" | "asking" | "launched" = "idle";
 
     setup() {
+        const settings = chatSettings();
         this.state = useState({
             expanded: false,
             available: true,
             realtime: false,
-            level: chatSettings().notifyLevel as NotifyLevel,
+            level: settings.notifyLevel as NotifyLevel,
+            climb: { auto: settings.climbAuto, oneBelow: settings.climbOneBelow, twoBelow: settings.climbTwoBelow },
+            browserMode: settings.browserMode,
             accounts: [] as AccountCard[],
             applyOthers: true,
             busy: false,
             message: "",
             permDenied: false,
             exemptionRefused: false,
+            exemptionPending: false,
             health: null as PushHealth | null,
         });
         useFeatureSection("chat-notifications", () => {
@@ -179,13 +211,16 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
             this.startPolling();
         });
         onMounted(() => void this.load());
+        // The exemption dialog is the system's: its answer is read when the app comes back
+        this.appState = App.addListener("appStateChange", ({ isActive }) => (isActive ? this.refreshExemption() : undefined));
         onWillUnmount(() => {
             this.destroyed = true;
             this.stopPolling();
+            void Promise.resolve(this.appState).then((h) => h?.remove()).catch(() => {});
         });
     }
 
-    private get native() {
+    get native() {
         return this.chatService.push.native;
     }
 
@@ -218,16 +253,55 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
             console.warn("chat notifications: capabilities unreadable", e instanceof Error ? e.message : String(e));
             this.state.realtime = false;
         }
-        this.state.level = chatSettings().notifyLevel;
+        const settings = chatSettings();
+        this.state.level = settings.notifyLevel;
+        this.state.climb = { auto: settings.climbAuto, oneBelow: settings.climbOneBelow, twoBelow: settings.climbTwoBelow };
+        this.state.browserMode = settings.browserMode;
         await this.loadAccounts();
+        await this.refreshExemption();
         await this.refreshStatus();
+    }
+
+    /**
+     * Whether to say the exemption is refused: a level 1 or 2 chosen on a
+     * realtime build, and Android not exempting the app now. The level is
+     * the one onLevel is choosing while it runs (levelAsked), since the
+     * system dialog's return can come before setLevel settles. Read on
+     * mount and each time the app comes back to the front; an unreadable
+     * state changes nothing. While onLevel has not launched the exemption
+     * dialog yet (exemptionStage "asking"), a resume is the notification
+     * right's dialog closing and concludes nothing: the line stays pending.
+     * The first read after the launch is Android's answer and ends the wait.
+     */
+    async refreshExemption(): Promise<void> {
+        const native = this.native;
+        if (!native || this.exemptionStage === "asking") return;
+        const level = this.levelAsked ?? this.state.level;
+        if (level > 2 || !this.state.realtime) {
+            this.endExemptionWait(false);
+            return;
+        }
+        try {
+            const exempt = (await native.batteryExempt()).exempt;
+            if (!this.destroyed) this.endExemptionWait(!exempt);
+        } catch (e) {
+            console.warn("chat notifications: exemption unreadable", e instanceof Error ? e.message : String(e));
+        }
+    }
+
+    /** Ends the exemption wait: the pending line goes, the refusal line follows refused. */
+    private endExemptionWait(refused: boolean): void {
+        this.exemptionStage = "idle";
+        this.state.exemptionPending = false;
+        this.state.exemptionRefused = refused;
     }
 
     /** The cards, rebuilt from the sources and their push rows; a card keeps what is being typed. */
     private async loadAccounts(): Promise<void> {
         try {
             const [sources, rows] = await Promise.all([this.chatService.sources({ online: false }), this.chatService.repo.pushRows()]);
-            const appPush = await Promise.all(sources.map(async (s) => (await this.chatService.features(s.configId)).appPush));
+            const features = await Promise.all(sources.map((s) => this.chatService.features(s.configId)));
+            const browserMode = chatSettings().browserMode;
             if (this.destroyed) return;
             const before = new Map<string, AccountCard>(this.state.accounts.map((a: AccountCard) => [a.configId, a]));
             this.state.accounts = sources.map((s, i) => {
@@ -241,7 +315,15 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
                     lockScreen: r?.lockScreen ?? "hidden_locked",
                     registeredAt: r?.registeredAt ?? null,
                     registrationError: this.chatService.push.registrationError(s.configId),
-                    appPush: appPush[i],
+                    appPush: features[i].appPush,
+                    pushFlags: features[i].pushFlags,
+                    filter: r?.filter ?? "all",
+                    inboxNotify: r?.inboxNotify ?? true,
+                    inboxMentions: r?.inboxMentions ?? false,
+                    quietOn: r?.quietOn ?? false,
+                    quietFrom: r?.quietFrom ?? 1320,
+                    quietTo: r?.quietTo ?? 420,
+                    browserMode,
                     paste: old?.paste ?? "",
                     pasteOpen: old?.pasteOpen ?? false,
                 };
@@ -273,8 +355,15 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
 
     /**
      * Chooses a level. Levels 1 to 4 ask for the notification right; 1 and 2
-     * also for the battery exemption, and keep the level whatever the answer,
-     * saying what the refusal costs and offering level 3.
+     * also request the battery exemption from the system dialog when the
+     * app lacks it, and keep the level whatever the answer. The exemption
+     * is read first, before any dialog: from the choice of a level 1 or 2
+     * on a realtime build, for an app not exempt, until Android's answer,
+     * the screen shows the exemption as pending (exemptionPending); an app
+     * already exempt shows no wait, even while the notification dialog is
+     * open. The answer is read when the app resumes after the dialog
+     * (refreshExemption), which then says what a refusal costs and offers
+     * level 3.
      */
     async onLevel(level: NotifyLevel): Promise<void> {
         const native = this.native;
@@ -282,23 +371,43 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
         this.state.busy = true;
         this.state.message = "";
         this.state.exemptionRefused = false;
+        const mayAsk = level <= 2 && this.state.realtime;
+        // "asking" from the start: no resume concludes before the exemption is read
+        this.state.exemptionPending = false;
+        this.exemptionStage = mayAsk ? "asking" : "idle";
+        this.levelAsked = level;
+        let failed = false;
         try {
+            const needsExemption = level <= 2 && !(await native.batteryExempt()).exempt;
+            const asks = mayAsk && needsExemption;
+            if (mayAsk && !asks) this.endExemptionWait(false);
+            this.state.exemptionPending = asks;
             this.state.permDenied = level <= 4 ? !(await this.ensurePermission()) : false;
-            if (level <= 2) {
-                let exempt = (await native.batteryExempt()).exempt;
-                if (!exempt) {
-                    const { value } = await Dialog.confirm({ title: t("chat.push_title"), message: t("chat.push_exemption_ask") });
-                    if (value) await native.requestBatteryExemption();
-                    exempt = (await native.batteryExempt()).exempt;
+            if (needsExemption) {
+                // The dialog opens over the app: the next resume is its answer
+                if (asks) this.exemptionStage = "launched";
+                try {
+                    await native.requestBatteryExemption();
+                } catch (e) {
+                    // No dialog opened: no resume will answer
+                    this.exemptionStage = "idle";
+                    throw e;
                 }
-                this.state.exemptionRefused = !exempt;
             }
             await this.chatService.push.setLevel(level);
             this.state.level = level;
         } catch (e) {
+            failed = true;
             this.fail(e);
         } finally {
+            this.levelAsked = null;
             this.state.busy = false;
+        }
+        // A refused level leaves the one before, whose refusal line is read again;
+        // a dialog still open answers on its own resume
+        if (failed && this.exemptionStage !== "launched") {
+            this.exemptionStage = "idle";
+            await this.refreshExemption();
         }
         await this.refreshStatus();
     }
@@ -430,15 +539,78 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
         await this.loadAccounts();
     }
 
-    async onLockScreen(configId: string, mode: LockScreen): Promise<void> {
+    /** The thresholds offered for climbing, 0 worded « none ». */
+    thresholds(): { value: ClimbThreshold; label: string }[] {
+        return CLIMB_THRESHOLDS.map((v) => ({ value: v, label: v === 0 ? t("chat.push_climb_none") : `${v} %` }));
+    }
+
+    /** The climb a new change builds on: the one queued last, else the one saved. */
+    private climbAsked(): Climb {
+        const c = this.wantedClimb ?? this.state.climb;
+        return { auto: c.auto, oneBelow: c.oneBelow, twoBelow: c.twoBelow };
+    }
+
+    /**
+     * Saves the whole climb tuple; state.climb takes it once saved. ChatPush
+     * saves one change after the other, so the tuple stays the base of the
+     * next change until it settles (wantedClimb). A refused one leaves
+     * state.climb on what the settings hold: ChatPush stores the climb
+     * before native code may refuse the mirror, and native code keeps it
+     * when the refusal comes after its own store.
+     */
+    private async saveClimb(climb: Climb): Promise<void> {
         this.state.message = "";
+        this.wantedClimb = climb;
         try {
-            await this.chatService.push.setLockScreen(configId, mode);
-            const card = this.card(configId);
-            if (card) card.lockScreen = mode;
+            await this.chatService.push.setClimb(climb);
+            this.state.climb = climb;
         } catch (e) {
             this.fail(e);
+            const s = chatSettings();
+            this.state.climb = { auto: s.climbAuto, oneBelow: s.climbOneBelow, twoBelow: s.climbTwoBelow };
+        } finally {
+            if (this.wantedClimb === climb) this.wantedClimb = null;
         }
+    }
+
+    async onClimbAuto(ev: { target: any }): Promise<void> {
+        await this.saveClimb({ ...this.climbAsked(), auto: !!ev.target.checked });
+    }
+
+    /** A value outside CLIMB_THRESHOLDS changes nothing. */
+    private thresholdOf(ev: { target: any }): ClimbThreshold | null {
+        const v = Number(ev.target.value);
+        return CLIMB_THRESHOLDS.includes(v as ClimbThreshold) ? (v as ClimbThreshold) : null;
+    }
+
+    async onClimbOne(ev: { target: any }): Promise<void> {
+        const v = this.thresholdOf(ev);
+        if (v !== null) await this.saveClimb({ ...this.climbAsked(), oneBelow: v });
+    }
+
+    async onClimbTwo(ev: { target: any }): Promise<void> {
+        const v = this.thresholdOf(ev);
+        if (v !== null) await this.saveClimb({ ...this.climbAsked(), twoBelow: v });
+    }
+
+    /**
+     * Saves the browser mode; ChatPush marks every account's device again.
+     * The cards then follow the mode the settings hold, whose marks still
+     * owed each card shows, even when native code refused the mirror.
+     */
+    async onBrowserMode(mode: BrowserMode): Promise<void> {
+        if (this.state.busy) return;
+        this.state.busy = true;
+        this.state.message = "";
+        try {
+            await this.chatService.push.setBrowserMode(mode);
+        } catch (e) {
+            this.fail(e);
+        } finally {
+            this.state.busy = false;
+        }
+        this.state.browserMode = chatSettings().browserMode;
+        await this.loadAccounts();
     }
 
     async onCheckNow(): Promise<void> {
@@ -453,6 +625,27 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
             this.state.busy = false;
         }
         await this.refreshStatus();
+    }
+
+    /**
+     * « En ce moment : niveau N (why) » while native code applies a level
+     * the battery climbed to (climbReason); null otherwise, a build that
+     * maps 1 and 2 to 3 included. A threshold reason names the threshold
+     * the stored settings hold, which is what the mirror hands native
+     * code (a refused publish keeps it there), not the one on screen, and
+     * the percentage that releases it (CLIMB_RELEASE_MARGIN above): the
+     * wording holds both under the threshold and while the margin keeps
+     * the climb, which health does not tell apart.
+     */
+    effectiveLine(): string | null {
+        const h: PushHealth | null = this.state.health;
+        if (!h?.climbReason) return null;
+        const settings = chatSettings();
+        const pct = h.climbReason === "below_two" ? settings.climbTwoBelow : settings.climbOneBelow;
+        const why = h.climbReason === "saver"
+            ? t("chat.push_effective_saver")
+            : t("chat.push_effective_below", { pct: String(pct), release: String(pct + CLIMB_RELEASE_MARGIN) });
+        return t("chat.push_effective", { level: String(h.effectiveLevel), why });
     }
 
     /** Reads the native state into the panel; a failed read leaves the last one. */
@@ -496,6 +689,7 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
             lines.push(reasoned(t("chat.push_status_account", { server: labelOf(a.configId), state: word(a.state) }), accountReason(a) ?? (failing ? a.state : null), failing));
         }
         if (h.faults > 0) lines.push(t("chat.push_status_faults", { n: String(h.faults) }));
+        if (h.heldLost > 0) lines.push(t("chat.push_status_held_lost", { n: String(h.heldLost) }));
         if (h.undecryptable > 0) lines.push(t("chat.push_status_undecryptable", { n: String(h.undecryptable) }));
         return lines;
     }
