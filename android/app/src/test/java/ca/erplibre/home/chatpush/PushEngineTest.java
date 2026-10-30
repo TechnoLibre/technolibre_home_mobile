@@ -18,17 +18,27 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import javax.crypto.spec.SecretKeySpec;
 import okhttp3.Call;
 import okhttp3.EventListener;
+import okhttp3.Interceptor;
+import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
+import okhttp3.Protocol;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
 import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
+import okio.BufferedSink;
+import okio.Okio;
+import okio.Pipe;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.After;
@@ -264,10 +274,19 @@ public class PushEngineTest {
         notifier.postClock = () -> now;
     }
     private final HandScheduler scheduler = new HandScheduler();
+    /** The engine's hold timer: kept apart from scheduler, whose cancelAll stopRealtime calls. */
+    private final HandScheduler holdTimer = new HandScheduler();
+    private final SyncKeyValue heldKv = new SyncKeyValue();
+    private final HeldStore held = new HeldStore(heldKv, () -> now);
+    /** What the engine's Sleeper was asked to wait, ms; each wait moves now forward. */
+    private final List<Long> sleeps = new CopyOnWriteArrayList<>();
     private final FakeOdoo odoo = new FakeOdoo();
 
     /** Calls started on the ntfy client: OkHttp counts a call inside enqueue() or execute(), on the caller's thread. */
     private final AtomicInteger ntfyCalls = new AtomicInteger();
+
+    /** The write ends of the streams pipeEngine answers, in order; closing one ends its stream. */
+    private final List<BufferedSink> pipes = new CopyOnWriteArrayList<>();
 
     private MockWebServer ntfyServer;
     private MockWebServer odooServer;
@@ -285,6 +304,7 @@ public class PushEngineTest {
     @After
     public void tearDown() throws Exception {
         if (engine != null) engine.stopRealtime();
+        for (BufferedSink p : pipes) p.close();
         ntfyServer.shutdown();
         odooServer.shutdown();
     }
@@ -297,14 +317,27 @@ public class PushEngineTest {
     }
 
     private PushEngine newEngine() {
-        OkHttpClient counted = new OkHttpClient.Builder().eventListener(new EventListener() {
+        return newEngine(null);
+    }
+
+    /** An engine whose ntfy calls pass through interceptor first, when one is given. */
+    private PushEngine newEngine(Interceptor interceptor) {
+        OkHttpClient.Builder b = new OkHttpClient.Builder().eventListener(new EventListener() {
             @Override
             public void callStart(Call call) {
                 ntfyCalls.incrementAndGet();
             }
-        }).build();
-        return new PushEngine(store, settings, sessions, new NtfyClient(counted),
-                new OdooDirect(new OkHttpClient()), notifier, () -> now, scheduler);
+        });
+        if (interceptor != null) b.addInterceptor(interceptor);
+        OkHttpClient counted = b.build();
+        PushEngine e = new PushEngine(store, settings, sessions, new NtfyClient(counted),
+                new OdooDirect(new OkHttpClient()), notifier, () -> now, scheduler, held);
+        e.setHoldTimer(holdTimer::schedule);
+        e.setSleeper(ms -> {
+            sleeps.add(ms);
+            now += ms;
+        });
+        return e;
     }
 
     private List<HandScheduler.Task> immediate() {
@@ -323,7 +356,7 @@ public class PushEngineTest {
     }
 
     private void mirror(int level, boolean allowHttp, AccountView... accounts) {
-        settings.put(level, allowHttp, Collections.<String, String>emptyMap(), Arrays.asList(accounts));
+        settings.put(level, allowHttp, null, Collections.<String, String>emptyMap(), Arrays.asList(accounts));
     }
 
     private NtfyServer addNtfy(MockWebServer s, int cache) {
@@ -339,6 +372,12 @@ public class PushEngineTest {
     private static PushLevelPolicy.Effective level(int l) {
         return PushLevelPolicy.resolve(l, new PushLevelPolicy.PowerState(false, false, false, 80), true,
                 PushLevelPolicy.NO_CLIMB);
+    }
+
+    /** The level chosen l resolves to on battery, with the default climbing prefs. */
+    private static PushLevelPolicy.Effective climbed(int l, boolean wifi, boolean saver, int pct) {
+        return PushLevelPolicy.resolve(l, new PushLevelPolicy.PowerState(wifi, false, saver, pct), true,
+                BatteryClimber.of(PhonePrefs.DEFAULT));
     }
 
     private static MockResponse rpc(String result) {
@@ -360,7 +399,12 @@ public class PushEngineTest {
     }
 
     private static String raw(String id, String topic, byte[] body) {
-        return "{\"id\":\"" + id + "\",\"time\":1790000000,\"event\":\"message\",\"topic\":\"" + topic
+        return rawAt(id, topic, body, NOW / 1000);
+    }
+
+    /** raw() stamped by ntfy at timeSec. */
+    private static String rawAt(String id, String topic, byte[] body, long timeSec) {
+        return "{\"id\":\"" + id + "\",\"time\":" + timeSec + ",\"event\":\"message\",\"topic\":\"" + topic
                 + "\",\"message\":\"" + B64.encode(body, false) + "\",\"encoding\":\"base64\"}\n";
     }
 
@@ -935,6 +979,51 @@ public class PushEngineTest {
         assertEquals("poll_60", engine.health().toJson().getString("mode"));
     }
 
+    // ---- the effective level in health ----
+
+    @Test
+    public void healthReportsTheEffectiveLevelHandedInRealtime() throws Exception {
+        mirror(1, true, account("cfg1", "Serveur A"));
+        PushLevelPolicy.Effective e = climbed(1, true, false, 25);
+        assertEquals(PushLevelPolicy.Mode.REALTIME, e.mode);
+        engine().setEffective(e);
+        engine.startRealtime();
+        JSONObject h = engine.health().toJson();
+        assertEquals(1, h.getInt("level"));
+        assertEquals(2, h.getInt("effectiveLevel"));
+        assertEquals("realtime", h.getString("mode"));
+        assertEquals("below_one", h.getString("climbReason"));
+    }
+
+    @Test
+    public void healthCarriesTheClimbReason() throws Exception {
+        mirror(1, true, account("cfg1", "Serveur A"));
+        engine().runDue(climbed(1, false, true, 80));
+        JSONObject h = engine.health().toJson();
+        assertEquals(3, h.getInt("effectiveLevel"));
+        assertEquals("poll_15", h.getString("mode"));
+        assertEquals("saver", h.getString("climbReason"));
+        engine.runDue(level(1));
+        assertTrue(engine.health().toJson().isNull("climbReason"));
+    }
+
+    @Test
+    public void healthAfterAPowerChangeReportsTheFreshLevelAndReasonWithoutARun() throws Exception {
+        mirror(3, true, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        store.subscribe("cfg1", n.url, false);
+        ntfyServer.enqueue(new MockResponse().setBody(""));
+        engine().runDue(level(3));
+        assertEquals(1, ntfyServer.getRequestCount());
+        assertEquals(3, engine.health().toJson().getInt("effectiveLevel"));
+        engine.setEffective(climbed(3, false, false, 10));
+        JSONObject h = engine.health().toJson();
+        assertEquals(4, h.getInt("effectiveLevel"));
+        assertEquals("poll_60", h.getString("mode"));
+        assertEquals("below_two", h.getString("climbReason"));
+        assertEquals(1, ntfyServer.getRequestCount());
+    }
+
     @Test
     public void aPendingUnregisterRunsWithTheSessionCopyThenForgetsIt() throws Exception {
         mirror(3, true, account("cfg2", "Serveur B"));
@@ -1171,7 +1260,7 @@ public class PushEngineTest {
         });
         PushEngine e = new PushEngine(new PushStore(storeKv, broken), settings,
                 new NativeSessions(sessionsKv, broken, () -> now), new NtfyClient(new OkHttpClient()),
-                new OdooDirect(new OkHttpClient()), notifier, () -> now, scheduler);
+                new OdooDirect(new OkHttpClient()), notifier, () -> now, scheduler, held);
         e.onSettingsChanged();
         e.runDue(level(3));
         JSONObject h = e.health().toJson();
@@ -1393,5 +1482,1000 @@ public class PushEngineTest {
         assertTrue(notifier.trims.isEmpty());
         assertTrue(notifier.cancelled.isEmpty());
         assertEquals("x2", store.cursor(n.url));
+    }
+
+    // ---- filter and quiet hours ----
+
+    /** account(configId, label) on a 1.6 server with the given prefs; quiet hours 22:00 to 07:00 when on. */
+    private static AccountView withPrefs(String configId, String label, PhoneFilter filter, boolean inbox,
+            boolean quietOn, String channelNotifications) {
+        return new AccountView(configId, label, LockScreenMode.ALWAYS, account(configId, label).channels, "1.6",
+                new AccountView.AccountPrefs(filter, inbox, false, quietOn, 1320, 420, channelNotifications));
+    }
+
+    private static String resourceText(String name) throws Exception {
+        return new String(PushPayloadTest.resource(name), StandardCharsets.UTF_8);
+    }
+
+    /** A LocalTime answering 23:00, inside the quiet hours of withPrefs. */
+    private static final PushEngine.LocalTime ELEVEN_PM = epochMs -> 23 * 60;
+
+    @Test
+    public void aFilteredPushDrawsNothingAndStillAdvancesTheCursor() throws Exception {
+        mirror(1, true, withPrefs("cfg1", "Serveur A", PhoneFilter.NONE, true, false, null));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        ntfyServer.enqueue(new MockResponse().setBody(open(a.topic)
+                + encrypted(a, "m1", resourceText("push16_chat.json"))
+                + encrypted(a, "m2", resourceText("push16_record.json"))));
+        engine().startRealtime();
+        awaitClosed(1);
+        assertTrue(notifier.shown.isEmpty());
+        assertEquals("m2", store.cursor(n.url));
+        assertEquals(0, engine.health().toJson().getInt("faults"));
+    }
+
+    @Test
+    public void aReadPushAppliesOnAServerSetToNothing() throws Exception {
+        mirror(1, true, withPrefs("cfg1", "Serveur A", PhoneFilter.NONE, true, false, null));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        notifier.active.add("chat:cfg1:42");
+        notifier.ids.put("chat:cfg1:42", new ArrayList<>(Arrays.asList(5L, 7L)));
+        ntfyServer.enqueue(new MockResponse().setBody(open(a.topic) + readPush(a, "r1", 42, 7)));
+        engine().startRealtime();
+        awaitClosed(1);
+        assertEquals(Collections.singletonList("chat:cfg1:42"), notifier.cancelled);
+        assertTrue(notifier.shown.isEmpty());
+    }
+
+    @Test
+    public void insideQuietHoursTheNotificationIsPostedSilently() throws Exception {
+        mirror(1, true, withPrefs("cfg1", "Serveur A", PhoneFilter.ALL, true, true, null));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        ntfyServer.enqueue(new MockResponse().setBody(open(a.topic)
+                + encrypted(a, "m1", resourceText("push16_chat.json"))));
+        engine().setLocalTime(ELEVEN_PM);
+        engine.startRealtime();
+        awaitClosed(1);
+        assertEquals(1, notifier.shown.size());
+        assertEquals("chat:cfg1:4", notifier.shown.get(0).tag);
+        assertTrue(notifier.shown.get(0).silent);
+    }
+
+    @Test
+    public void anInboxNotificationInsideQuietHoursIsPostedSilently() throws Exception {
+        mirror(1, true, withPrefs("cfg1", "Serveur A", PhoneFilter.ALL, true, true, null));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        ntfyServer.enqueue(new MockResponse().setBody(open(a.topic)
+                + encrypted(a, "m1", resourceText("push16_record.json"))));
+        engine().setLocalTime(ELEVEN_PM);
+        engine.startRealtime();
+        awaitClosed(1);
+        assertEquals(1, notifier.shown.size());
+        assertEquals("inbox:cfg1:project.task:1", notifier.shown.get(0).tag);
+        assertTrue(notifier.shown.get(0).silent);
+    }
+
+    @Test
+    public void theZoneIsReadAtEachPost() throws Exception {
+        mirror(1, true, withPrefs("cfg1", "Serveur A", PhoneFilter.ALL, true, true, null));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        ntfyServer.enqueue(new MockResponse().setBody(open(a.topic)
+                + encrypted(a, "m1", resourceText("push16_chat.json"))
+                + encrypted(a, "m2", resourceText("push16_group.json"))));
+        // the zone changes between the two posts: 00:30 there, 10:00 here
+        int[] answers = {30, 600};
+        List<Long> asked = new CopyOnWriteArrayList<>();
+        engine().setLocalTime(epochMs -> {
+            asked.add(epochMs);
+            return answers[Math.min(asked.size(), answers.length) - 1];
+        });
+        engine.startRealtime();
+        awaitClosed(1);
+        assertEquals(2, notifier.shown.size());
+        assertTrue(notifier.shown.get(0).silent);
+        assertFalse(notifier.shown.get(1).silent);
+        assertEquals(Arrays.asList(NOW, NOW), asked);
+    }
+
+    @Test
+    public void aServerSetToNothingGetsNoSummary() throws Exception {
+        mirror(3, true, withPrefs("cfg2", "Serveur B", PhoneFilter.ALL, true, false, null));
+        mirrorSession("cfg2", "sid_exemple_secret");
+        odoo.mailData = mailData(3);
+        engine().runDue(level(3));
+        assertEquals(1, notifier.tagged("summary:cfg2").size());
+        mirror(3, true, withPrefs("cfg2", "Serveur B", PhoneFilter.NONE, true, false, null));
+        odoo.mailData = mailData(5);
+        engine.runDue(level(3));
+        assertEquals(1, notifier.tagged("summary:cfg2").size());
+        assertTrue(notifier.cancelled.contains("summary:cfg2"));
+        assertFalse(notifier.active.contains("summary:cfg2"));
+    }
+
+    @Test
+    public void inboxOffLeavesTheInboxShareOutOfTheSummary() throws Exception {
+        mirror(3, true, withPrefs("cfg2", "Serveur B", PhoneFilter.ALL, false, false, null));
+        mirrorSession("cfg2", "sid_exemple_secret");
+        // conversations 10, inbox share 2 (UnreadSummaryTest)
+        odoo.mailData = resourceText("mail_data_counters.json");
+        engine().runDue(level(3));
+        List<NotificationModel.Shown> s = notifier.tagged("summary:cfg2");
+        assertEquals(1, s.size());
+        assertTrue(s.get(0).publicTitle, s.get(0).publicTitle.startsWith("10 "));
+    }
+
+    @Test
+    public void theSummaryInsideQuietHoursIsSilent() throws Exception {
+        mirror(3, true, withPrefs("cfg2", "Serveur B", PhoneFilter.ALL, true, true, null));
+        mirrorSession("cfg2", "sid_exemple_secret");
+        odoo.mailData = mailData(3);
+        engine().setLocalTime(ELEVEN_PM);
+        engine.runDue(level(3));
+        List<NotificationModel.Shown> s = notifier.tagged("summary:cfg2");
+        assertEquals(1, s.size());
+        assertTrue(s.get(0).silent);
+    }
+
+    @Test
+    public void theGeneralChannelSettingReachesTheSummary() throws Exception {
+        mirror(3, true, withPrefs("cfg2", "Serveur B", PhoneFilter.ALL, true, false, "no_notif"));
+        mirrorSession("cfg2", "sid_exemple_secret");
+        // 12 less the 3 mentions of channel 4, a default channel the general « no_notif » silences
+        odoo.mailData = resourceText("mail_data_counters.json");
+        engine().runDue(level(3));
+        List<NotificationModel.Shown> s = notifier.tagged("summary:cfg2");
+        assertEquals(1, s.size());
+        assertTrue(s.get(0).publicTitle, s.get(0).publicTitle.startsWith("9 "));
+    }
+
+    @Test
+    public void aRecordMentionPassesWithTheInboxOffWhenRecordMentionsRing() throws Exception {
+        mirror(1, true, new AccountView("cfg1", "Serveur A", LockScreenMode.ALWAYS,
+                account("cfg1", "Serveur A").channels, "1.6",
+                new AccountView.AccountPrefs(PhoneFilter.ALL, false, true, false, 1320, 420, null)));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        ntfyServer.enqueue(new MockResponse().setBody(open(a.topic)
+                + encrypted(a, "m1", resourceText("push16_record.json"))
+                + encrypted(a, "m2", resourceText("push16_record_mention.json"))));
+        engine().startRealtime();
+        awaitClosed(1);
+        assertEquals(1, notifier.shown.size());
+        assertEquals("inbox:cfg1:project.task:1", notifier.shown.get(0).tag);
+        assertTrue(notifier.shown.get(0).text, notifier.shown.get(0).text.contains("la date te convient"));
+    }
+
+    // ---- the browser-active hold ----
+
+    /** The mirror at level with the phone's browser mode. */
+    private void mirrorMode(int level, BrowserMode mode, AccountView... accounts) {
+        settings.put(level, true, new PhonePrefs(true, 30, 15, mode), Collections.<String, String>emptyMap(),
+                Arrays.asList(accounts));
+    }
+
+    /** The captured chat push of conversation 4, message 26, sent while a browser was online. */
+    private static String chatOnline(Subscription sub, String id) throws Exception {
+        return encrypted(sub, id, resourceText("push16_chat_browser_online.json"));
+    }
+
+    /** The captured group push of conversation 3, message 27, sent while a browser was online. */
+    private static String groupOnline(Subscription sub, String id) throws Exception {
+        return encrypted(sub, id, resourceText("push16_group_browser_online.json"));
+    }
+
+    /** groupOnline stamped by ntfy at timeSec. */
+    private static String groupOnlineAt(Subscription sub, String id, long timeSec) throws Exception {
+        byte[] body = WebPushTestEncrypt.encrypt(PushPayloadTest.resource("push16_group_browser_online.json"),
+                sub.publicKey, sub.authSecret, 4096);
+        return rawAt(id, sub.topic, body, timeSec);
+    }
+
+    /** Runs and removes the scheduler's tasks due at once, leaving the delayed ones. */
+    private void runImmediate() {
+        List<HandScheduler.Task> now0 = immediate();
+        scheduler.tasks.removeAll(now0);
+        for (HandScheduler.Task t : now0) t.r.run();
+    }
+
+    /**
+     * One stream carrying lines after its open and kept open (the body promises
+     * more than it sends): returns once its last line is handled and the
+     * engine's monitor is free again.
+     */
+    private void streamOpen(Subscription a, String lines) throws Exception {
+        String[] sent = lines.trim().split("\n");
+        String last = new JSONObject(sent[sent.length - 1]).getString("id");
+        ntfyServer.enqueue(new MockResponse().setBody(open(a.topic) + lines).setHeader("Content-Length", "100000"));
+        engine().startRealtime();
+        await(() -> last.equals(store.cursor(a.ntfyUrl)), "the stream's last line");
+        engine.health();
+    }
+
+    /**
+     * An engine whose streams are answered by pipes the test writes (pipes,
+     * in order) while its polls reach ntfyServer: a stream ends exactly when
+     * the test closes its pipe.
+     */
+    private PushEngine pipeEngine() {
+        return newEngine(chain -> {
+            if (chain.request().url().queryParameter("poll") != null) return chain.proceed(chain.request());
+            Pipe pipe = new Pipe(1 << 16);
+            pipes.add(Okio.buffer(pipe.sink()));
+            return new Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200)
+                    .message("OK").body(ResponseBody.create(Okio.buffer(pipe.source()),
+                            MediaType.get("application/x-ndjson"), -1)).build();
+        });
+    }
+
+    /** Writes lines to the index-th stream pipeEngine opened. */
+    private void pipeWrite(int index, String lines) throws Exception {
+        await(() -> pipes.size() > index, "stream " + index);
+        BufferedSink sink = pipes.get(index);
+        sink.writeUtf8(lines);
+        sink.flush();
+    }
+
+    /**
+     * A job whose wait is cut short by the death of the process: the polled
+     * messages stay held in the store, their seen ids and cursor saved.
+     */
+    private void dieWhileAPollWaits(String pollBody) throws Exception {
+        ntfyServer.enqueue(new MockResponse().setBody(pollBody));
+        PushEngine dying = newEngine();
+        dying.setSleeper(ms -> {
+            throw new IllegalStateException("process killed");
+        });
+        try {
+            dying.runDue(level(3));
+            throw new AssertionError("the job was expected to wait");
+        } catch (IllegalStateException expected) {
+            // the process died inside the wait
+        }
+        holdTimer.tasks.clear();
+    }
+
+    @Test
+    public void waitHoldsAPushWhoseBrowserIsOnline() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        streamOpen(a, chatOnline(a, "m1"));
+        assertTrue(notifier.shown.isEmpty());
+        assertEquals(1, held.of(n.url).size());
+        assertEquals(26L, held.of(n.url).get(0).messageId);
+        assertEquals(4L, held.of(n.url).get(0).channelId);
+        assertEquals(1, holdTimer.tasks.size());
+        assertEquals(PushEngine.HOLD_MS, holdTimer.last().delay);
+        assertEquals("m1", store.cursor(n.url));
+    }
+
+    @Test
+    public void aReadPushWithinTheWaitDropsTheHeldPush() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        streamOpen(a, chatOnline(a, "m1") + readPush(a, "r1", 4, 26));
+        assertTrue(held.isEmpty());
+        now += PushEngine.HOLD_MS;
+        holdTimer.runAll();
+        assertTrue(notifier.shown.isEmpty());
+    }
+
+    @Test
+    public void aHeldPushIsDrawnWhenDue() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        streamOpen(a, chatOnline(a, "m1"));
+        now += PushEngine.HOLD_MS - 1;
+        holdTimer.runAll();
+        assertTrue(notifier.shown.isEmpty());
+        now += 1;
+        holdTimer.runAll();
+        assertEquals(1, notifier.shown.size());
+        NotificationModel.Shown s = notifier.shown.get(0);
+        assertEquals("chat:cfg1:4", s.tag);
+        assertEquals(26L, s.messageId);
+        assertEquals(NOW, s.at);
+        assertFalse(s.silent);
+        assertTrue(held.isEmpty());
+    }
+
+    @Test
+    public void aPushWithoutBrowserOnlineRingsAtOnce() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        streamOpen(a, encrypted(a, "m1", resourceText("push16_chat.json")));
+        assertEquals(1, notifier.shown.size());
+        assertTrue(held.isEmpty());
+        assertTrue(holdTimer.tasks.isEmpty());
+    }
+
+    @Test
+    public void ringModeNeverHolds() throws Exception {
+        mirrorMode(1, BrowserMode.RING, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        streamOpen(a, chatOnline(a, "m1"));
+        assertEquals(1, notifier.shown.size());
+        assertTrue(held.isEmpty());
+        assertTrue(holdTimer.tasks.isEmpty());
+    }
+
+    @Test
+    public void aQuietPhoneHoldsAPushTheServerStillSent() throws Exception {
+        mirrorMode(1, BrowserMode.QUIET, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        streamOpen(a, chatOnline(a, "m1"));
+        assertTrue(notifier.shown.isEmpty());
+        assertEquals(1, held.of(n.url).size());
+        now += PushEngine.HOLD_MS;
+        holdTimer.runAll();
+        assertEquals(1, notifier.shown.size());
+    }
+
+    @Test
+    public void aPushWithoutThe16FlagsRingsAtOnce() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        streamOpen(a, modulePush(a, "m1", 4, 26) + encrypted(a, "m2", resourceText("push16_v1_device.json")));
+        assertEquals(2, notifier.shown.size());
+        assertTrue(held.isEmpty());
+    }
+
+    @Test
+    public void stopRealtimeDoesNotDropAHeldPush() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        streamOpen(a, chatOnline(a, "m1"));
+        engine.stopRealtime();
+        assertTrue(scheduler.tasks.isEmpty());
+        assertEquals(1, holdTimer.tasks.size());
+        // the stream gone, nothing caught up since: the timer draws nothing and keeps the entry
+        now += PushEngine.HOLD_MS;
+        holdTimer.runAll();
+        assertTrue(notifier.shown.isEmpty());
+        assertEquals(1, held.of(n.url).size());
+
+        // the run that follows polls the server holding it, even within the hour, and draws it
+        settings.setEngineState("poll:" + n.url, Long.toString(now - MINUTE));
+        ntfyServer.enqueue(new MockResponse().setBody(""));
+        engine.runDue(level(4));
+        assertTrue(sleeps.isEmpty());
+        assertEquals(1, notifier.shown.size());
+        assertTrue(held.isEmpty());
+    }
+
+    @Test
+    public void aStreamRestartedInsideTheHoldDrawsOnlyAfterItsCatchUp() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        streamOpen(a, chatOnline(a, "m1"));
+        engine.stopRealtime();
+        ntfyServer.enqueue(new MockResponse().setBody(open(a.topic)).setHeader("Content-Length", "100000"));
+        ntfyServer.enqueue(new MockResponse().setBody(""));
+        engine.startRealtime();
+        await(() -> !immediate().isEmpty(), "the new stream's catch-up");
+        now += PushEngine.HOLD_MS;
+        holdTimer.runAll();
+        assertTrue(notifier.shown.isEmpty());
+
+        runImmediate();
+        assertEquals(1, notifier.shown.size());
+        assertEquals("chat:cfg1:4", notifier.shown.get(0).tag);
+        assertTrue(held.isEmpty());
+    }
+
+    /**
+     * Holds m1 on a live stream, then subscribes cfg2 on the same ntfy: the
+     * changed topics reopen the stream, the hold timer fires before the new
+     * stream's catch-up and draws nothing, then that catch-up answers pollBody.
+     */
+    private void holdThenReopen(Subscription a, String pollBody) throws Exception {
+        streamOpen(a, chatOnline(a, "m1"));
+        ntfyServer.enqueue(new MockResponse().setBody(open(a.topic)).setHeader("Content-Length", "100000"));
+        ntfyServer.enqueue(new MockResponse().setBody(pollBody));
+        store.subscribe("cfg2", a.ntfyUrl, false);
+        engine.onStoresChanged();
+        await(() -> !immediate().isEmpty(), "the reopened stream's catch-up");
+        now += PushEngine.HOLD_MS;
+        holdTimer.runAll();
+        assertTrue(notifier.shown.isEmpty());
+        assertEquals(1, held.of(a.ntfyUrl).size());
+        runImmediate();
+    }
+
+    @Test
+    public void aReopenedStreamWhoseCatchUpBringsTheReadDrawsNothing() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"), account("cfg2", "Serveur B"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        holdThenReopen(a, readPush(a, "r1", 4, 26));
+        assertTrue(held.isEmpty());
+        holdTimer.runAll();
+        assertTrue(notifier.shown.isEmpty());
+    }
+
+    @Test
+    public void aReopenedStreamDrawsTheHeldPushAfterItsCatchUp() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"), account("cfg2", "Serveur B"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        holdThenReopen(a, "");
+        assertEquals(1, notifier.shown.size());
+        assertEquals("chat:cfg1:4", notifier.shown.get(0).tag);
+        assertTrue(held.isEmpty());
+    }
+
+    @Test
+    public void theHoldTakesItsOwnWakelockAndALaterMessageDoesNotShortenIt() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        List<String> hold = new CopyOnWriteArrayList<>();
+        List<String> message = new CopyOnWriteArrayList<>();
+        engine().setHoldWake(new PushEngine.Wake() {
+            public void acquire() { hold.add("acquire"); }
+            public void acquire(long timeoutMs) { hold.add("acquire:" + timeoutMs); }
+            public void release() { hold.add("release"); }
+        });
+        engine.setWake(new PushEngine.Wake() {
+            public void acquire() { message.add("acquire"); }
+            public void release() { message.add("release"); }
+        });
+        // a held chat, a push that rings at once, then a held group due at the same time
+        streamOpen(a, chatOnline(a, "m1") + encrypted(a, "m2", resourceText("push16_chat.json"))
+                + groupOnline(a, "m3"));
+        assertEquals(Collections.singletonList("acquire:" + (PushEngine.HOLD_MS + 2_000)), hold);
+        // the message wakelock is let go after the monitor
+        await(() -> message.size() == 6, "three message wakelock pairs");
+        assertEquals(1, notifier.shown.size());
+        now += PushEngine.HOLD_MS;
+        holdTimer.runAll();
+        assertEquals(3, notifier.shown.size());
+        assertEquals(Arrays.asList("acquire:" + (PushEngine.HOLD_MS + 2_000), "release"), hold);
+    }
+
+    @Test
+    public void aPolledMessageIsDueFromItsNtfyTimeClampedToTheHold() throws Exception {
+        mirrorMode(3, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        // stamped 4 s ago: due in 6 s
+        now = NOW + 4_000;
+        ntfyServer.enqueue(new MockResponse().setBody(chatOnline(a, "m1")));
+        ntfyServer.enqueue(new MockResponse().setBody(""));
+        engine().runDue(level(3));
+        assertEquals(Collections.singletonList(6_000L), sleeps);
+        assertEquals(1, notifier.shown.size());
+        // stamped a minute ago: due at once, no wait and no second poll
+        now = NOW + MINUTE;
+        ntfyServer.enqueue(new MockResponse().setBody(chatOnline(a, "m2")));
+        engine.runDue(level(3));
+        assertEquals(1, sleeps.size());
+        assertEquals(2, notifier.shown.size());
+        assertEquals(3, ntfyServer.getRequestCount());
+        // stamped a minute ahead of this clock: held HOLD_MS, not longer
+        now = NOW - MINUTE;
+        ntfyServer.enqueue(new MockResponse().setBody(chatOnline(a, "m3")));
+        ntfyServer.enqueue(new MockResponse().setBody(""));
+        engine.runDue(level(3));
+        assertEquals(Arrays.asList(6_000L, PushEngine.HOLD_MS), sleeps);
+        assertEquals(3, notifier.shown.size());
+        assertTrue(held.isEmpty());
+    }
+
+    @Test
+    public void aHeldMessageSurvivesARestartAndIsDrawnWhenDue() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        // polled 6 s after NOW: m1 stamped at NOW is due at NOW + 10 s, m2 stamped at NOW + 6 s at NOW + 16 s
+        now = NOW + 6_000;
+        dieWhileAPollWaits(chatOnline(a, "m1") + groupOnlineAt(a, "m2", NOW / 1000 + 6));
+        assertEquals(2, held.of(n.url).size());
+        assertTrue(notifier.shown.isEmpty());
+
+        // a new process at NOW + 12 s: nothing at construction nor at the stream's open, until the catch-up
+        now = NOW + 12_000;
+        engine = newEngine();
+        assertTrue(notifier.shown.isEmpty());
+        ntfyServer.enqueue(new MockResponse().setBody(open(a.topic)).setHeader("Content-Length", "100000"));
+        ntfyServer.enqueue(new MockResponse().setBody(""));
+        engine.startRealtime();
+        await(() -> !immediate().isEmpty(), "the catch-up");
+        assertTrue(notifier.shown.isEmpty());
+        assertTrue(holdTimer.tasks.isEmpty());
+        runImmediate();
+        RecordedRequest catchUp = null;
+        for (int i = 0; i < 3; i++) catchUp = ntfyServer.takeRequest();
+        assertTrue(catchUp.getPath(), catchUp.getPath().contains("poll=1"));
+        assertTrue(catchUp.getPath(), catchUp.getPath().endsWith("since=m2"));
+        assertEquals(1, notifier.shown.size());
+        assertEquals("chat:cfg1:4", notifier.shown.get(0).tag);
+        assertEquals(1, holdTimer.tasks.size());
+        assertEquals(4_000L, holdTimer.last().delay);
+
+        now = NOW + 16_000;
+        holdTimer.runAll();
+        assertEquals(2, notifier.shown.size());
+        assertEquals("chat:cfg1:3", notifier.shown.get(1).tag);
+        assertTrue(held.isEmpty());
+    }
+
+    @Test
+    public void aFailedCatchUpIsRetriedWithTheBackoffAndThenReleases() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        dieWhileAPollWaits(chatOnline(a, "m1"));
+        assertEquals(1, held.of(n.url).size());
+
+        // a new process: the stream holds m2 live and stays up, the catch-up poll fails
+        now = NOW + MINUTE;
+        engine = newEngine();
+        ntfyServer.enqueue(new MockResponse().setBody(open(a.topic) + groupOnline(a, "m2"))
+                .setHeader("Content-Length", "100000"));
+        ntfyServer.enqueue(new MockResponse().setResponseCode(503));
+        engine.startRealtime();
+        await(() -> held.of(n.url).size() == 2 && !immediate().isEmpty(), "the live hold and the catch-up");
+        runImmediate();
+        now += PushEngine.HOLD_MS;
+        holdTimer.runAll();
+        assertTrue(notifier.shown.isEmpty());
+
+        // the catch-up's retry, on the backoff's first wait
+        assertEquals(1, scheduler.tasks.size());
+        long first = PushEngine.RECONNECT_MS[0];
+        inRange(scheduler.last().delay, first, first + (long) (first * PushEngine.JITTER));
+        ntfyServer.enqueue(new MockResponse().setBody(""));
+        scheduler.runAll();
+        assertEquals(2, notifier.shown.size());
+        assertEquals("chat:cfg1:4", notifier.shown.get(0).tag);
+        assertEquals("chat:cfg1:3", notifier.shown.get(1).tag);
+        assertTrue(held.isEmpty());
+    }
+
+    @Test
+    public void aReadPushReplayedAtRestartDropsTheHeldMessage() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        dieWhileAPollWaits(chatOnline(a, "m1"));
+        assertEquals(1, held.of(n.url).size());
+
+        now = NOW + MINUTE;
+        engine = newEngine();
+        ntfyServer.enqueue(new MockResponse().setBody(open(a.topic)).setHeader("Content-Length", "100000"));
+        ntfyServer.enqueue(new MockResponse().setBody(readPush(a, "r1", 4, 26)));
+        engine.startRealtime();
+        await(() -> !immediate().isEmpty(), "the catch-up");
+        runImmediate();
+        assertTrue(held.isEmpty());
+        holdTimer.runAll();
+        assertTrue(notifier.shown.isEmpty());
+    }
+
+    @Test
+    public void aReleasedMessageIsNotDrawnTwiceAfterAReplay() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        // held by a process that died before its seen ids and cursor were saved
+        String m1 = chatOnline(a, "m1");
+        held.add(n.url, NtfyMessage.parse(m1.trim()), "cfg1", 4, 26, NOW + PushEngine.HOLD_MS);
+        now = NOW + MINUTE;
+        ntfyServer.enqueue(new MockResponse().setBody(open(a.topic)).setHeader("Content-Length", "100000"));
+        ntfyServer.enqueue(new MockResponse().setBody(""));
+        ntfyServer.enqueue(new MockResponse().setBody(open(a.topic) + m1));
+        engine().startRealtime();
+        await(() -> !immediate().isEmpty(), "the catch-up");
+        runImmediate();
+        assertEquals(1, notifier.shown.size());
+        assertFalse(store.seen(n.url).add("m1"));
+
+        // a new process: the stream replays m1
+        engine.stopRealtime();
+        engine = newEngine();
+        engine.startRealtime();
+        awaitClosed(1);
+        assertEquals(1, notifier.tagged("chat:cfg1:4").size());
+        assertEquals(1, notifier.shown.size());
+    }
+
+    @Test
+    public void aHeldEntryThatCannotBeDecryptedAtReleaseIsCounted() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        streamOpen(a, chatOnline(a, "m1"));
+        // the key changed meanwhile
+        JSONObject rec = new JSONObject(storeKv.get("sub:cfg1"));
+        rec.put("priv", "v1:AAAAAAAAAAAAAAAA:AAAA");
+        storeKv.put("sub:cfg1", rec.toString());
+        now += PushEngine.HOLD_MS;
+        holdTimer.runAll();
+        assertTrue(notifier.shown.isEmpty());
+        assertTrue(held.isEmpty());
+        JSONObject h = engine.health().toJson();
+        assertEquals(1, h.getInt("heldLost"));
+        assertEquals(0, h.getInt("undecryptable"));
+    }
+
+    @Test
+    public void aHeldMessageOfAnAccountNoLongerSubscribedIsCounted() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        streamOpen(a, chatOnline(a, "m1"));
+        // no catch-up comes for a server without subscriptions: its entry goes at once
+        store.unsubscribe("cfg1");
+        engine.onStoresChanged();
+        assertTrue(held.isEmpty());
+        assertTrue(notifier.shown.isEmpty());
+        assertEquals(1, engine.health().toJson().getInt("heldLost"));
+    }
+
+    /** A hold wakelock that records its calls in calls. */
+    private static PushEngine.Wake recordingWake(List<String> calls) {
+        return new PushEngine.Wake() {
+            public void acquire() { calls.add("acquire"); }
+            public void acquire(long timeoutMs) { calls.add("acquire:" + timeoutMs); }
+            public void release() { calls.add("release"); }
+        };
+    }
+
+    @Test
+    public void aDeliberateUnsubscribeDropsTheHeldPushUncounted() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        List<String> hold = new CopyOnWriteArrayList<>();
+        engine().setHoldWake(recordingWake(hold));
+        streamOpen(a, chatOnline(a, "m1"));
+        ChatPushRuntime.unsubscribe(engine, store, sessions, "cfg1", null);
+        assertTrue(held.isEmpty());
+        now += PushEngine.HOLD_MS;
+        holdTimer.runAll();
+        assertTrue(notifier.shown.isEmpty());
+        assertEquals(0, engine.health().toJson().getInt("heldLost"));
+        assertEquals(Arrays.asList("acquire:" + (PushEngine.HOLD_MS + 2_000), "release"), hold);
+    }
+
+    @Test
+    public void aMoveToOffDropsTheHeldPushAndItsReturnDrawsNothing() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        List<String> hold = new CopyOnWriteArrayList<>();
+        engine().setHoldWake(recordingWake(hold));
+        streamOpen(a, chatOnline(a, "m1"));
+        mirrorMode(5, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        engine.onSettingsChanged();
+        assertTrue(held.isEmpty());
+        assertEquals(Arrays.asList("acquire:" + (PushEngine.HOLD_MS + 2_000), "release"), hold);
+        engine.stopRealtime();
+
+        // level 1 again: nothing held, so the reopened stream needs no catch-up and the timer draws nothing
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        engine.onSettingsChanged();
+        ntfyServer.enqueue(new MockResponse().setBody(open(a.topic)).setHeader("Content-Length", "100000"));
+        engine.startRealtime();
+        await(() -> "connected".equals(state(n.url)), "the reopened stream");
+        assertTrue(immediate().isEmpty());
+        now += PushEngine.HOLD_MS;
+        holdTimer.runAll();
+        assertTrue(notifier.shown.isEmpty());
+        assertEquals(0, engine.health().toJson().getInt("heldLost"));
+    }
+
+    @Test
+    public void runDueAtOffDropsHeldEntries() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        streamOpen(a, chatOnline(a, "m1"));
+        engine.stopRealtime();
+        engine.runDue(level(5));
+        assertTrue(held.isEmpty());
+        now += PushEngine.HOLD_MS;
+        holdTimer.runAll();
+        assertTrue(notifier.shown.isEmpty());
+        assertEquals(0, engine.health().toJson().getInt("heldLost"));
+    }
+
+    @Test
+    public void anEngineBuiltAtOffDropsWhatAnEarlierProcessHeld() throws Exception {
+        mirrorMode(3, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        dieWhileAPollWaits(chatOnline(a, "m1"));
+        assertEquals(1, held.of(n.url).size());
+        // level 5 mirrored, then the process died before onSettingsChanged
+        mirrorMode(5, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        engine = newEngine();
+        assertTrue(held.isEmpty());
+        assertTrue(notifier.shown.isEmpty());
+        assertEquals(0, engine.health().toJson().getInt("heldLost"));
+    }
+
+    @Test
+    public void aPollBatchDropsAMessageWhoseReadFollowsInTheBatch() throws Exception {
+        mirrorMode(3, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        ntfyServer.enqueue(new MockResponse().setBody(chatOnline(a, "m1") + readPush(a, "r1", 4, 26)));
+        engine().runDue(level(3));
+        assertTrue(notifier.shown.isEmpty());
+        assertTrue(sleeps.isEmpty());
+        assertTrue(held.isEmpty());
+        assertEquals(1, ntfyServer.getRequestCount());
+    }
+
+    @Test
+    public void aFreshMessageInAPollIsWaitedForAndPolledOnceMore() throws Exception {
+        mirrorMode(3, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        ntfyServer.enqueue(new MockResponse().setBody(chatOnline(a, "m1")));
+        ntfyServer.enqueue(new MockResponse().setBody(readPush(a, "r1", 4, 26)));
+        engine().runDue(level(3));
+        assertEquals(Collections.singletonList(PushEngine.HOLD_MS), sleeps);
+        assertEquals(2, ntfyServer.getRequestCount());
+        ntfyServer.takeRequest();
+        assertTrue(ntfyServer.takeRequest().getPath().endsWith("since=m1"));
+        assertTrue(notifier.shown.isEmpty());
+        assertTrue(held.isEmpty());
+    }
+
+    @Test
+    public void entriesStillFreshAfterTheSecondPollAreReleasedBeforeTheJobEnds() throws Exception {
+        mirrorMode(3, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        ntfyServer.enqueue(new MockResponse().setBody(chatOnline(a, "m1")));
+        ntfyServer.enqueue(new MockResponse().setBody(groupOnline(a, "m2")));
+        engine().runDue(level(3));
+        assertEquals(1, sleeps.size());
+        assertEquals(2, ntfyServer.getRequestCount());
+        assertEquals(2, notifier.shown.size());
+        assertEquals("chat:cfg1:3", notifier.shown.get(1).tag);
+        assertTrue(held.isEmpty());
+    }
+
+    @Test
+    public void aHeldPushReleasedInTheForegroundDrawsNothing() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        streamOpen(a, chatOnline(a, "m1"));
+        settings.setForeground(true);
+        now += PushEngine.HOLD_MS;
+        holdTimer.runAll();
+        assertTrue(notifier.shown.isEmpty());
+        assertTrue(held.isEmpty());
+        assertEquals(0, engine.health().toJson().getInt("heldLost"));
+    }
+
+    /**
+     * The stream's reconnect opens and stays open, then its catch-up poll
+     * answers pollBody: returns once that catch-up ran.
+     */
+    private void reconnectAndCatchUp(Subscription a, String pollBody) throws Exception {
+        ntfyServer.enqueue(new MockResponse().setBody(open(a.topic)).setHeader("Content-Length", "100000"));
+        ntfyServer.enqueue(new MockResponse().setBody(pollBody));
+        scheduler.runAll();
+        await(() -> !immediate().isEmpty(), "the reconnect's catch-up");
+        runImmediate();
+    }
+
+    @Test
+    public void aStreamDroppedInsideTheHoldReleasesNothingBeforeItsReconnectCatchesUp() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        // the stream holds m1 and drops: the read push is published while it is down
+        ntfyServer.enqueue(new MockResponse().setBody(open(a.topic) + chatOnline(a, "m1")));
+        engine().startRealtime();
+        awaitClosed(1);
+        now += PushEngine.HOLD_MS;
+        holdTimer.runAll();
+        assertTrue(notifier.shown.isEmpty());
+        assertEquals(1, held.of(n.url).size());
+
+        reconnectAndCatchUp(a, readPush(a, "r1", 4, 26));
+        assertTrue(held.isEmpty());
+        holdTimer.runAll();
+        assertTrue(notifier.shown.isEmpty());
+    }
+
+    @Test
+    public void aStreamDroppedInsideTheHoldDrawsAfterItsReconnectCatchesUp() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        ntfyServer.enqueue(new MockResponse().setBody(open(a.topic) + chatOnline(a, "m1")));
+        engine().startRealtime();
+        awaitClosed(1);
+        now += PushEngine.HOLD_MS;
+        holdTimer.runAll();
+        assertTrue(notifier.shown.isEmpty());
+
+        reconnectAndCatchUp(a, "");
+        assertEquals(1, notifier.shown.size());
+        assertEquals("chat:cfg1:4", notifier.shown.get(0).tag);
+        assertTrue(held.isEmpty());
+    }
+
+    @Test
+    public void aHeldEntryOfANtfyRemovedWhileTheProcessWasDeadIsCounted() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        // held by an earlier process on a server since removed with its subscription
+        store.putNtfy(new NtfyServer("https://ntfy.exemple.test/", TOKEN, PREFIX, CACHE));
+        Subscription b = store.subscribe("cfg2", "https://ntfy.exemple.test/", false);
+        held.add(b.ntfyUrl, NtfyMessage.parse(chatOnline(b, "g1").trim()), "cfg2", 4, 26, NOW + PushEngine.HOLD_MS);
+        store.unsubscribe("cfg2");
+        store.removeNtfy(b.ntfyUrl);
+
+        List<String> hold = new CopyOnWriteArrayList<>();
+        engine = newEngine();
+        engine.setHoldWake(new PushEngine.Wake() {
+            public void acquire() { hold.add("acquire"); }
+            public void acquire(long timeoutMs) { hold.add("acquire:" + timeoutMs); }
+            public void release() { hold.add("release"); }
+        });
+        // the constructor releases nothing, not even an entry no catch-up can come for
+        assertEquals(Collections.singleton(b.ntfyUrl), held.linkUrls());
+        assertEquals(0, engine.health().toJson().getInt("heldLost"));
+
+        // the first start releases it, once the engine is set up: unreadable, counted; then the live hold read
+        streamOpen(a, chatOnline(a, "m1") + readPush(a, "r1", 4, 26));
+        assertTrue(held.isEmpty());
+        assertTrue(notifier.shown.isEmpty());
+        assertEquals(1, engine.health().toJson().getInt("heldLost"));
+        // nothing stale keeps the hold's wakelock
+        assertEquals(Arrays.asList("acquire:" + (PushEngine.HOLD_MS + 2_000), "release"), hold);
+    }
+
+    @Test
+    public void anUnreadableHeldEntryIsCounted() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        store.subscribe("cfg1", n.url, false);
+        heldKv.put("held:m1", "{\"link\":");
+        // the first sync after construction reads the store
+        engine().onStoresChanged();
+        assertEquals(1, engine.health().toJson().getInt("heldLost"));
+        assertTrue(heldKv.map.isEmpty());
+        assertEquals(1, engine.health().toJson().getInt("heldLost"));
+    }
+
+    @Test
+    public void aPollingRunWhileAStreamIsUpLeavesTheStreamsFreshHoldToTheTimer() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        String m1 = chatOnline(a, "m1");
+        String m2 = groupOnline(a, "m2");
+        String r2 = readPush(a, "r2", 3, 27);
+        CountDownLatch streamGate = new CountDownLatch(1);
+        AtomicInteger polls = new AtomicInteger();
+        ntfyServer.setDispatcher(new Dispatcher() {
+            @Override
+            public MockResponse dispatch(RecordedRequest r) throws InterruptedException {
+                if (!r.getPath().contains("poll=1")) {
+                    // the stream answers once the run waits
+                    streamGate.await(5, TimeUnit.SECONDS);
+                    return new MockResponse().setBody(open(a.topic) + m2).setHeader("Content-Length", "100000");
+                }
+                switch (polls.incrementAndGet()) {
+                    case 1: return new MockResponse().setBody(m1);
+                    case 2: return new MockResponse().setBody("");
+                    default: return new MockResponse().setBody(r2);
+                }
+            }
+        });
+        engine().startRealtime();
+        // the run's wait: the stream holds m2, due HOLD_MS after it
+        engine.setSleeper(ms -> {
+            sleeps.add(ms);
+            now += ms;
+            streamGate.countDown();
+            await(() -> held.of(n.url).size() == 2, "the stream's hold");
+        });
+        // a level the job reads as a poll while the service has not closed the stream yet
+        engine.runDue(level(3));
+        assertEquals(Collections.singletonList(PushEngine.HOLD_MS), sleeps);
+        assertEquals(1, notifier.shown.size());
+        assertEquals("chat:cfg1:4", notifier.shown.get(0).tag);
+        assertEquals(1, held.of(n.url).size());
+        assertEquals(27L, held.of(n.url).get(0).messageId);
+
+        // the stream's catch-up brings m2's read: never drawn
+        runImmediate();
+        assertTrue(held.isEmpty());
+        now += PushEngine.HOLD_MS;
+        holdTimer.runAll();
+        assertEquals(1, notifier.shown.size());
+    }
+
+    @Test
+    public void aCatchUpEndingAfterItsStreamClosedReleasesNothing() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        dieWhileAPollWaits(chatOnline(a, "m1"));
+
+        // a new process: the stream holds m2 live; its catch-up poll is answered once the stream has closed
+        now = NOW + MINUTE;
+        CountDownLatch pollArrived = new CountDownLatch(1);
+        CountDownLatch answer = new CountDownLatch(1);
+        ntfyServer.setDispatcher(new Dispatcher() {
+            @Override
+            public MockResponse dispatch(RecordedRequest r) throws InterruptedException {
+                pollArrived.countDown();
+                answer.await(5, TimeUnit.SECONDS);
+                return new MockResponse().setBody("");
+            }
+        });
+        engine = pipeEngine();
+        engine.startRealtime();
+        pipeWrite(0, open(a.topic) + groupOnline(a, "m2"));
+        await(() -> held.of(n.url).size() == 2 && !immediate().isEmpty(), "the live hold and the catch-up");
+        Thread catchUp = new Thread(this::runImmediate);
+        catchUp.start();
+        assertTrue(pollArrived.await(5, TimeUnit.SECONDS));
+        pipes.get(0).close();
+        awaitClosed(1);
+        answer.countDown();
+        catchUp.join(5000);
+        assertFalse(catchUp.isAlive());
+        assertTrue(notifier.shown.isEmpty());
+        now += PushEngine.HOLD_MS;
+        holdTimer.runAll();
+        assertTrue(notifier.shown.isEmpty());
+        assertEquals(2, held.of(n.url).size());
+
+        // the reconnect's own catch-up draws both
+        scheduler.runAll();
+        pipeWrite(1, open(a.topic));
+        await(() -> !immediate().isEmpty(), "the reconnect's catch-up");
+        runImmediate();
+        assertEquals(2, notifier.shown.size());
+        assertEquals("chat:cfg1:4", notifier.shown.get(0).tag);
+        assertEquals("chat:cfg1:3", notifier.shown.get(1).tag);
+        assertTrue(held.isEmpty());
+    }
+
+    @Test
+    public void aPollingRunWhileAStreamIsDownDrawsItsSecondPollsHoldBeforeItEnds() throws Exception {
+        mirrorMode(1, BrowserMode.WAIT, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        // the stream is refused and waits for its reconnect
+        ntfyServer.enqueue(new MockResponse().setResponseCode(503));
+        engine().startRealtime();
+        awaitClosed(1);
+        // a level the job reads as a poll while the service runs: the second poll brings m2, stamped 10 s later
+        ntfyServer.enqueue(new MockResponse().setBody(chatOnline(a, "m1")));
+        ntfyServer.enqueue(new MockResponse().setBody(groupOnlineAt(a, "m2", NOW / 1000 + 10)));
+        engine.runDue(level(3));
+        assertEquals(Collections.singletonList(PushEngine.HOLD_MS), sleeps);
+        assertEquals(2, notifier.shown.size());
+        assertEquals("chat:cfg1:4", notifier.shown.get(0).tag);
+        assertEquals("chat:cfg1:3", notifier.shown.get(1).tag);
+        assertTrue(held.isEmpty());
     }
 }

@@ -57,6 +57,8 @@ final class HealthSnapshot {
     final long at;
     final int level;
     final int effectiveLevel;
+    /** Why effectiveLevel is above the chosen level: saver, below_one or below_two; "" when it is not. */
+    final String climbReason;
     /** realtime, poll_15, poll_60 or off. */
     final String mode;
     final boolean realtimeBuild;
@@ -71,13 +73,20 @@ final class HealthSnapshot {
      * the notification.
      */
     final int faults;
+    /**
+     * Messages held while a browser was active, then dropped at their
+     * release: no longer decryptable (subscription gone, key changed),
+     * failing to draw, or unreadable in the held store.
+     */
+    final int heldLost;
 
-    HealthSnapshot(long at, int level, int effectiveLevel, String mode, boolean realtimeBuild,
-            boolean serviceAlive, List<Ntfy> ntfys, List<Account> accounts, int undecryptable,
-            int faults) {
+    HealthSnapshot(long at, int level, int effectiveLevel, String climbReason, String mode,
+            boolean realtimeBuild, boolean serviceAlive, List<Ntfy> ntfys, List<Account> accounts,
+            int undecryptable, int faults, int heldLost) {
         this.at = at;
         this.level = level;
         this.effectiveLevel = effectiveLevel;
+        this.climbReason = climbReason == null ? "" : climbReason;
         this.mode = mode;
         this.realtimeBuild = realtimeBuild;
         this.serviceAlive = serviceAlive;
@@ -85,6 +94,7 @@ final class HealthSnapshot {
         this.accounts = new ArrayList<>(accounts);
         this.undecryptable = undecryptable;
         this.faults = faults;
+        this.heldLost = heldLost;
     }
 
     /**
@@ -121,6 +131,7 @@ final class HealthSnapshot {
             o.put("at", at);
             o.put("level", level);
             o.put("effectiveLevel", effectiveLevel);
+            o.put("climbReason", climbReason.isEmpty() ? JSONObject.NULL : climbReason);
             o.put("mode", mode);
             o.put("realtimeBuild", realtimeBuild);
             o.put("serviceAlive", serviceAlive);
@@ -148,6 +159,7 @@ final class HealthSnapshot {
             o.put("accounts", as);
             o.put("undecryptable", undecryptable);
             o.put("faults", faults);
+            o.put("heldLost", heldLost);
             return o;
         } catch (JSONException e) {
             throw new IllegalStateException("health unwritable");

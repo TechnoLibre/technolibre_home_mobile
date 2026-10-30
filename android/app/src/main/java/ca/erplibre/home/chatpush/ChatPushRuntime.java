@@ -1,6 +1,8 @@
 package ca.erplibre.home.chatpush;
 
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -8,7 +10,10 @@ import android.os.BatteryManager;
 import android.os.PowerManager;
 import android.util.Log;
 import ca.erplibre.home.BuildConfig;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -16,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TimeZone;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
@@ -60,6 +66,8 @@ public final class ChatPushRuntime {
     static final String SETTINGS_FILE = "erplibre_chat_push_settings";
     static final String SESSIONS_FILE = "erplibre_chat_push_sessions";
     static final String ACTIONS_FILE = "erplibre_chat_push_actions";
+    /** The chat messages held while a browser is active: ntfy ciphertext only (HeldStore). */
+    static final String HELD_FILE = "erplibre_chat_push_held";
     static final String KEY_ALIAS = "erplibre_chat_push";
 
     /** Whether this build carries the permanent realtime service; health and the level policy read it. */
@@ -70,6 +78,9 @@ public final class ChatPushRuntime {
 
     /** The partial wakelock taken around a streamed message lapses after this, whatever happens. */
     static final long MESSAGE_WAKE_MS = 10_000L;
+
+    /** The test door's fake power state, present only in a -PsyncTest build. */
+    static final String TEST_POWER_CLASS = "ca.erplibre.home.chatpush.TestPower";
 
     private static final String TAG = "ChatPushRuntime";
     private static ChatPushRuntime instance;
@@ -91,6 +102,8 @@ public final class ChatPushRuntime {
     private final AtomicLong beatAt = new AtomicLong();
     /** Whether applyRealtime opened the streams. Guarded by this. */
     private boolean realtimeOn;
+    /** The level applyRealtime last applied; null before the first. */
+    private volatile PushLevelPolicy.Effective applied;
 
     private ChatPushRuntime(Context c) {
         context = c.getApplicationContext();
@@ -112,9 +125,14 @@ public final class ChatPushRuntime {
         ntfy = new NtfyClient(http);
         notifier = new ChatNotifier(context, settings);
         notifier.syncChannels(settings.accounts(), settings.strings());
+        // the held messages wait for their ntfy's catch-up: nothing is released at construction
         engine = new PushEngine(store, settings, sessions, ntfy, new OdooDirect(http), notifier, clock,
-                new ExecutorScheduler(), REALTIME_BUILD);
+                new ExecutorScheduler(), new HeldStore(new PrefsKeyValue(context, HELD_FILE), clock::now),
+                REALTIME_BUILD);
         engine.setWake(new MessageWake(context));
+        engine.setHoldWake(new HoldWake(context));
+        engine.setHoldTimer(new ExecutorHoldTimer());
+        engine.setLocalTime(new ZoneTime());
         actions = new ActionStore(new PrefsKeyValue(context, ACTIONS_FILE), box, clock::now);
         // OdooActions derives its own client from http: no replay of a call, its own timeouts
         runner = new ActionRunner(actions, sessions, settings, new OdooActions(http), clock::now);
@@ -243,14 +261,15 @@ public final class ChatPushRuntime {
     }
 
     /**
-     * Replaces the mirror: level, cleartext permission, strings and the
-     * accounts, each {configId, label, lockScreen, module, channels: [{id,
-     * name, type}]}, module the level of erplibre_mobile_chat a post uses
-     * ("" or absent: none). The channels follow the accounts. JSONException on an
-     * account without configId or a channel without a numeric id.
+     * Replaces the mirror: level, cleartext permission, phone-wide prefs,
+     * strings and the accounts, each {configId, label, lockScreen, module,
+     * channels: [{id, name, type}]} plus the AccountPrefs keys, module the
+     * level of erplibre_mobile_chat a post uses ("" or absent: none). The
+     * channels follow the accounts. JSONException on an account without
+     * configId or a channel without a numeric id.
      */
-    public synchronized void publishSettings(int level, boolean allowHttp, Map<String, String> strings,
-            JSONArray accounts) throws JSONException {
+    public synchronized void publishSettings(int level, boolean allowHttp, PhonePrefs prefs,
+            Map<String, String> strings, JSONArray accounts) throws JSONException {
         List<AccountView> views = new ArrayList<>();
         for (int i = 0; i < accounts.length(); i++) {
             JSONObject a = accounts.getJSONObject(i);
@@ -265,9 +284,10 @@ public final class ChatPushRuntime {
             String configId = a.getString("configId");
             if (configId.isEmpty()) throw new JSONException("empty configId");
             views.add(new AccountView(configId, a.optString("label"),
-                    LockScreenMode.fromKey(a.optString("lockScreen")), channels, a.optString("module")));
+                    LockScreenMode.fromKey(a.optString("lockScreen")), channels, a.optString("module"),
+                    AccountView.AccountPrefs.of(a)));
         }
-        settings.put(level, allowHttp, strings, views);
+        settings.put(level, allowHttp, prefs, strings, views);
         notifier.syncChannels(views, settings.strings());
         engine.onSettingsChanged();
     }
@@ -314,12 +334,22 @@ public final class ChatPushRuntime {
 
     /**
      * Drops the account's subscription. A pending endpoint is queued first,
-     * so the session copy stays until the engine has unregistered it.
+     * so the session copy stays until the engine has unregistered it. The
+     * account's held entries are dropped uncounted before the subscription
+     * (PushEngine.dropHeld): without it, their release finds no
+     * subscription and counts them lost.
      */
     public synchronized void unsubscribe(String configId, String pendingEndpoint) {
+        unsubscribe(engine, store, sessions, configId, pendingEndpoint);
+    }
+
+    /** unsubscribe on the given engine and stores. */
+    static void unsubscribe(PushEngine engine, PushStore store, NativeSessions sessions, String configId,
+            String pendingEndpoint) {
         if (pendingEndpoint != null && !pendingEndpoint.isEmpty()) {
             sessions.addPendingUnregister(configId, pendingEndpoint);
         }
+        engine.dropHeld(configId);
         store.unsubscribe(configId);
         engine.onStoresChanged();
     }
@@ -334,12 +364,19 @@ public final class ChatPushRuntime {
     }
 
     /**
-     * HealthSnapshot.toJson() plus notificationsAllowed. A permanent service
-     * running in this process beats first, so a heartbeat older than the
-     * last write period never reads as a dead service.
+     * HealthSnapshot.toJson() plus notificationsAllowed, at the level the
+     * settings and the power state give now, handed to the engine first: a
+     * level 1 to 4 that climbed or came down since the last run reads as it
+     * is. A level wanting the permanent service while none runs reads as
+     * the 15-minute poll it falls back to, as PushEngine.runPeriod runs it.
+     * A permanent service running in this process beats first, so a
+     * heartbeat older than the last write period never reads as a dead
+     * service.
      */
     public JSONObject health() throws JSONException {
         if (serviceRunning) beat(false);
+        PushLevelPolicy.Effective e = effective();
+        engine.setEffective(e.permanentService && !serviceRunning ? PushLevelPolicy.withoutService(e) : e);
         return engine.health().toJson().put("notificationsAllowed", notifier.allowed());
     }
 
@@ -385,10 +422,16 @@ public final class ChatPushRuntime {
      * Re-reads the level and the power state: realtime opens the streams,
      * any other mode closes them, and leaving realtime polls once at once
      * so what arrived meanwhile is caught up. Blocks on the network then.
-     * Returns whether the permanent service is still wanted.
+     * The engine gets the level for health, and ChatClimbJob is aligned
+     * with it: a climb that stops the service leaves the job waiting for
+     * the charger. Returns whether the permanent service is still wanted.
      */
     public boolean applyRealtime() {
-        PushLevelPolicy.Effective e = effective();
+        PushLevelPolicy.PowerState real = realPowerState(context);
+        PushLevelPolicy.Effective e = resolve(settings, context, real);
+        applied = e;
+        engine.setEffective(e);
+        ChatClimbJob.sync(context, e, real.plugged);
         boolean left = false;
         synchronized (this) {
             if (e.mode == PushLevelPolicy.Mode.REALTIME) {
@@ -402,6 +445,16 @@ public final class ChatPushRuntime {
         }
         if (left && e.mode != PushLevelPolicy.Mode.OFF) engine.runDue(e);
         return e.permanentService;
+    }
+
+    /**
+     * Whether the level the settings and the power state give now differs
+     * from the one applyRealtime last applied in level, mode or climb
+     * reason (BatteryClimber.differs): the permanent service re-reads the
+     * level on a battery change only then.
+     */
+    public boolean levelChanged() {
+        return BatteryClimber.differs(applied, effective());
     }
 
     /** The network came back: streams waiting for their backoff reopen now. */
@@ -426,15 +479,26 @@ public final class ChatPushRuntime {
         engine.runPeriod(effective(), serviceRunning);
     }
 
+    /** The level the settings give, climbed by the power state now (BatteryClimber). */
     PushLevelPolicy.Effective effective() {
-        return PushLevelPolicy.resolve(settings.level(), powerState(context), REALTIME_BUILD,
-                PushLevelPolicy.NO_CLIMB);
+        return resolve(settings, context, realPowerState(context));
     }
 
     /** effective() read from the settings file alone, without building the runtime. */
     static PushLevelPolicy.Effective effective(Context c) {
-        int level = new PushSettingsStore(new PrefsKeyValue(c, SETTINGS_FILE)).level();
-        return PushLevelPolicy.resolve(level, powerState(c), REALTIME_BUILD, PushLevelPolicy.NO_CLIMB);
+        return effective(c, realPowerState(c));
+    }
+
+    /** effective(c) for a real power state the caller already read (realPowerState). */
+    static PushLevelPolicy.Effective effective(Context c, PushLevelPolicy.PowerState real) {
+        return resolve(new PushSettingsStore(new PrefsKeyValue(c, SETTINGS_FILE)), c, real);
+    }
+
+    /** The mirrored level and climbing prefs resolved against real, as the test door overrides it. */
+    private static PushLevelPolicy.Effective resolve(PushSettingsStore s, Context c,
+            PushLevelPolicy.PowerState real) {
+        return PushLevelPolicy.resolve(s.level(), testPowerOver(c, real), REALTIME_BUILD,
+                BatteryClimber.of(s.prefs()));
     }
 
     /** Removes the account's notifications NotificationModel.Clear names, by their post time. */
@@ -450,10 +514,16 @@ public final class ChatPushRuntime {
         return notifier.shownTags();
     }
 
-    /** Wifi, charger, battery saver and battery level now; unknown facts read as false, 100 %. */
-    static PushLevelPolicy.PowerState powerState(Context c) {
+    /**
+     * Wifi, plugged in, battery saver and battery level now, as the device
+     * reports them; unknown facts read as false, 100 %. Plugged and the
+     * percentage come from the sticky ACTION_BATTERY_CHANGED (EXTRA_PLUGGED
+     * non-zero; EXTRA_LEVEL·100/EXTRA_SCALE), readable from a job without
+     * registering a receiver.
+     */
+    static PushLevelPolicy.PowerState realPowerState(Context c) {
         boolean wifi = false;
-        boolean charging = false;
+        boolean plugged = false;
         boolean saver = false;
         int pct = 100;
         try {
@@ -465,15 +535,68 @@ public final class ChatPushRuntime {
         } catch (RuntimeException e) {
             // the network state is unreadable: not on wifi
         }
-        BatteryManager bm = c.getSystemService(BatteryManager.class);
-        if (bm != null) {
-            charging = bm.isCharging();
-            int cap = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
-            if (cap > 0 && cap <= 100) pct = cap;
+        Intent battery = null;
+        try {
+            battery = c.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        } catch (RuntimeException e) {
+            // the battery state is unreadable: unplugged, 100 %
+        }
+        if (battery != null) {
+            plugged = battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
+            int level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+            int scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+            if (level >= 0 && scale > 0) pct = Math.min(100, level * 100 / scale);
         }
         PowerManager pm = c.getSystemService(PowerManager.class);
         if (pm != null) saver = pm.isPowerSaveMode();
-        return new PushLevelPolicy.PowerState(wifi, charging, saver, pct);
+        return new PushLevelPolicy.PowerState(wifi, plugged, saver, pct);
+    }
+
+    /**
+     * real through TestPower.over when this build carries the test door's
+     * fake power state (found by class name, as RealtimeHost finds the
+     * service), else real itself.
+     */
+    private static PushLevelPolicy.PowerState testPowerOver(Context c, PushLevelPolicy.PowerState real) {
+        Method over = TestPowerLookup.OVER;
+        if (over == null) return real;
+        try {
+            return (PushLevelPolicy.PowerState) over.invoke(null, c, real);
+        } catch (IllegalAccessException | InvocationTargetException | ClassCastException e) {
+            Log.w(TAG, "test power unread: " + e.getClass().getSimpleName());
+            return real;
+        }
+    }
+
+    /** TestPower.over, looked up once on first use; null in every build without the class. */
+    private static final class TestPowerLookup {
+        static final Method OVER = find();
+
+        private static Method find() {
+            try {
+                Method m = Class.forName(TEST_POWER_CLASS)
+                        .getDeclaredMethod("over", Context.class, PushLevelPolicy.PowerState.class);
+                m.setAccessible(true);
+                return m;
+            } catch (ClassNotFoundException | NoSuchMethodException | LinkageError | SecurityException e) {
+                return null;
+            }
+        }
+    }
+
+    /**
+     * The engine's time of day: the device's default time zone, looked up at
+     * each call, so a zone changed while the process lives applies to the
+     * next post. Calendar rather than java.time, which needs API 26.
+     */
+    private static final class ZoneTime implements PushEngine.LocalTime {
+
+        @Override
+        public int minuteOfDay(long epochMs) {
+            Calendar c = Calendar.getInstance(TimeZone.getDefault());
+            c.setTimeInMillis(epochMs);
+            return c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE);
+        }
     }
 
     /**
@@ -504,6 +627,74 @@ public final class ChatPushRuntime {
             if (lock == null) return;
             inFlight = Math.max(0, inFlight - 1);
             if (inFlight == 0 && lock.isHeld()) lock.release();
+        }
+    }
+
+    /**
+     * The partial wakelock of the browser-active hold, apart from the
+     * message wakelock (whose release at the end of each message would drop
+     * it): each acquire replaces the timeout, which the engine only ever
+     * moves later; release lets it go once nothing is held.
+     */
+    private static final class HoldWake implements PushEngine.Wake {
+
+        private final PowerManager.WakeLock lock;
+
+        HoldWake(Context c) {
+            PowerManager pm = c.getSystemService(PowerManager.class);
+            lock = pm == null ? null : pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "erplibre:chat-hold");
+            if (lock != null) lock.setReferenceCounted(false);
+        }
+
+        @Override
+        public void acquire() {
+            acquire(PushEngine.HOLD_MS + PushEngine.HOLD_WAKE_EXTRA_MS);
+        }
+
+        @Override
+        public synchronized void acquire(long timeoutMs) {
+            if (lock != null) lock.acquire(timeoutMs);
+        }
+
+        @Override
+        public synchronized void release() {
+            if (lock != null && lock.isHeld()) lock.release();
+        }
+    }
+
+    /**
+     * The engine's HoldTimer: one daemon thread of its own, which the
+     * Scheduler's cancelAll never reaches, so a stream stopped inside a hold
+     * still releases it. The delay runs on the monotonic clock, only while
+     * the CPU is awake (the hold's wakelock keeps it so); no exact alarm.
+     */
+    private static final class ExecutorHoldTimer implements PushEngine.HoldTimer {
+
+        private final ScheduledThreadPoolExecutor executor;
+
+        ExecutorHoldTimer() {
+            executor = new ScheduledThreadPoolExecutor(1, new ThreadFactory() {
+                @Override
+                public Thread newThread(Runnable r) {
+                    Thread t = new Thread(r, "chat-hold");
+                    t.setDaemon(true);
+                    return t;
+                }
+            });
+        }
+
+        @Override
+        public void at(final Runnable r, long delayMs) {
+            executor.schedule(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        r.run();
+                    } catch (RuntimeException e) {
+                        Log.w(TAG, "hold release failed: " + e.getClass().getSimpleName());
+                    }
+                }
+            }, Math.max(0L, delayMs), TimeUnit.MILLISECONDS);
         }
     }
 

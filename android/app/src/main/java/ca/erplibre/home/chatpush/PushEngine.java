@@ -17,24 +17,45 @@ import org.json.JSONException;
 /**
  * Turns ntfy messages and Odoo unread counters into notifications.
  * Capacitor-free and Android-free: the screen is a Notifier, time a Clock,
- * delayed work a Scheduler.
+ * the time of day a LocalTime, delayed work a Scheduler.
  *
  * One stream per distinct ntfy carries the topics of every account on it.
  * Every message, streamed or polled, goes through one path: de-duplicated by
  * id, routed by topic, decrypted, shown unless the app is in the foreground,
  * then the server's cursor and contact time saved. A control push of module
  * erplibre_mobile_chat 1.5 (« read », « inbox_done ») removes or trims
- * notifications, in the foreground too, and draws none. An account without ntfy,
- * or one whose ntfy was silent longer than its cache, is checked against Odoo
- * directly and gets one summary notification per server.
+ * notifications, in the foreground too, and draws none. A message push the
+ * account's preferences filter out (PushFilter) draws nothing either; one
+ * drawn inside the account's quiet hours is posted silently. An account
+ * without ntfy, or one whose ntfy was silent longer than its cache, is
+ * checked against Odoo directly and gets one summary notification per
+ * server.
+ *
+ * A chat push sent while a browser of the same Odoo user is active (module
+ * 1.6 flags) waits HOLD_MS for a read push of its conversation unless the
+ * phone's browser mode is RING: it is written to the HeldStore as ntfy sent
+ * it, before the seen ids and the cursor are saved, so a death inside the
+ * hold replays it rather than losing it. A read push drops the held entries
+ * up to its read point; the others are drawn when due, only once their ntfy
+ * has caught up from its saved cursor through its live stream (the read
+ * push sent meanwhile comes first): any close of the stream, the engine's
+ * own included, makes the next stream catch up again. A stream releases
+ * them from the hold timer, under the hold's own wakelock; a periodic run
+ * polls every ntfy holding entries, waits for them on the Sleeper, polls
+ * once more and draws what is left before it ends, except the entries of a
+ * connected stream not due yet, which stay for the hold timer. An entry of
+ * an ntfy no link carries any more is drawn, or counted in heldLost when it
+ * cannot be read, at the first sync after construction; one that no longer
+ * parses is counted too.
  *
  * Threading: stream callbacks arrive on OkHttp threads, the other entry
  * points on the caller's. Every piece of state is guarded by one monitor,
  * never held across a network call: a poll or an Odoo check reads what it
  * needs under the monitor, runs outside it, then applies its result under
- * it. runDue runs one at a time. Notifier calls are made with the monitor
- * held. The Odoo check owed after a silence runs from the Scheduler, never
- * on a stream's reader thread.
+ * it. runDue runs one at a time; it may block on the Sleeper, never
+ * holding the monitor. Notifier, HoldTimer and hold wakelock calls are made
+ * with the monitor held. The Odoo check owed after a silence and a stream's
+ * catch-up poll run from the Scheduler, never on a stream's reader thread.
  */
 final class PushEngine {
 
@@ -79,14 +100,48 @@ final class PushEngine {
     }
 
     /**
-     * Keeps the device awake while a streamed message is processed: acquire
-     * before, release after, on the stream's reader thread. Called without
-     * the engine's monitor; two streams may overlap their holds.
+     * Keeps the device awake. As the message wakelock (setWake): acquire
+     * before, release after a streamed message, on the stream's reader
+     * thread, without the engine's monitor; two streams may overlap their
+     * holds. As the browser-active hold's (setHoldWake): acquire(timeoutMs)
+     * and release, with the monitor held.
      */
     interface Wake {
         void acquire();
 
+        /**
+         * Keeps the device awake for timeoutMs at most, replacing the timeout
+         * of an earlier call: the browser-active hold's form (setHoldWake),
+         * called with the engine's monitor held. acquire() by default.
+         */
+        default void acquire(long timeoutMs) {
+            acquire();
+        }
+
         void release();
+    }
+
+    /**
+     * Runs the release of held messages after delayMs, on a thread of its
+     * own that stopRealtime never cancels. at() is called with the engine's
+     * monitor held and never runs r on the calling thread.
+     */
+    interface HoldTimer {
+        void at(Runnable r, long delayMs);
+    }
+
+    /** Blocks a periodic run while its held messages come due; the run's caller keeps the device awake. */
+    interface Sleeper {
+        void sleep(long ms) throws InterruptedException;
+    }
+
+    /**
+     * The local time of day, read at each post so a change of time zone
+     * applies to the next notification.
+     */
+    interface LocalTime {
+        /** Minutes since local midnight (0..1439) at epochMs. */
+        int minuteOfDay(long epochMs);
     }
 
     private static final Wake NO_WAKE = new Wake() {
@@ -95,6 +150,11 @@ final class PushEngine {
 
         @Override
         public void release() {}
+    };
+
+    private static final HoldTimer NO_HOLD_TIMER = new HoldTimer() {
+        @Override
+        public void at(Runnable r, long delayMs) {}
     };
 
     /**
@@ -126,6 +186,15 @@ final class PushEngine {
      * in deep sleep where the read timeout and the backoff do not.
      */
     static final long STALE_CONTACT_MS = 3 * 45_000L;
+    /** How long a chat push sent while a browser is active waits for its read push. */
+    static final long HOLD_MS = 10_000;
+    /** The hold's wakelock lasts this long past the latest due time. */
+    static final long HOLD_WAKE_EXTRA_MS = 2_000;
+    /** The due time handed to deliver by a release: the message is drawn, never held again. */
+    private static final long NO_HOLD = -1;
+
+    /** What deliver did with a message. */
+    private enum Outcome { DONE, HELD, NO_SUBSCRIPTION, UNREADABLE }
 
     private enum LinkState { CONNECTING, CONNECTED, POLLING, ERROR, OFF }
 
@@ -149,6 +218,15 @@ final class PushEngine {
         long contactAt;
         long contactSavedAt;
         SeenIds seen;
+        /**
+         * Read from its saved cursor through the live stream: set by a
+         * catch-up poll that ends while the stream it started for is still
+         * open, or by a stream opened with nothing held for it. The hold timer
+         * releases only the entries of such a link. Cleared by every close,
+         * stop() and closed() alike: a read push may come while no stream
+         * listens.
+         */
+        boolean caughtUp;
 
         Link(String url) {
             this.url = url;
@@ -170,8 +248,15 @@ final class PushEngine {
     private final Notifier notifier;
     private final Clock clock;
     private final Scheduler scheduler;
+    private final HeldStore held;
     private final boolean realtimeBuild;
     private volatile Wake wake = NO_WAKE;
+    private volatile Wake holdWake = NO_WAKE;
+    /** NO_HOLD_TIMER until setHoldTimer: held messages then wait for the next catch-up or run. */
+    private volatile HoldTimer holdTimer = NO_HOLD_TIMER;
+    private volatile Sleeper sleeper = Thread::sleep;
+    /** null until setLocalTime: quiet hours then never apply. */
+    private volatile LocalTime localTime;
 
     private final Object lock = new Object();
     private final Object runLock = new Object();
@@ -186,15 +271,28 @@ final class PushEngine {
     private PushLevelPolicy.Effective effective;
     private int undecryptable;
     private int faults;
+    private int heldLost;
+    /** When the hold's wakelock lapses, epoch ms; 0 when it is not held. */
+    private long holdWakeUntil;
 
     PushEngine(PushStore store, PushSettingsStore settings, NativeSessions sessions, NtfyClient ntfy,
-            OdooDirect odoo, Notifier notifier, Clock clock, Scheduler scheduler) {
-        this(store, settings, sessions, ntfy, odoo, notifier, clock, scheduler, false);
+            OdooDirect odoo, Notifier notifier, Clock clock, Scheduler scheduler, HeldStore held) {
+        this(store, settings, sessions, ntfy, odoo, notifier, clock, scheduler, held, false);
     }
 
-    /** realtimeBuild says whether this build carries the permanent service; health reports it. */
+    /**
+     * realtimeBuild says whether this build carries the permanent service;
+     * health reports it. Nothing held is released here: an entry of an
+     * earlier process waits for its ntfy's catch-up, and one of an ntfy no
+     * link carries waits for the first startRealtime, runDue or
+     * onStoresChanged, so its release reads the quiet hours and the hold's
+     * wakelock the caller sets after construction. At a chosen level 5 the
+     * entries are dropped instead (dropHeld): a mirror of level 5 whose
+     * onSettingsChanged a process death skipped.
+     */
     PushEngine(PushStore store, PushSettingsStore settings, NativeSessions sessions, NtfyClient ntfy,
-            OdooDirect odoo, Notifier notifier, Clock clock, Scheduler scheduler, boolean realtimeBuild) {
+            OdooDirect odoo, Notifier notifier, Clock clock, Scheduler scheduler, HeldStore held,
+            boolean realtimeBuild) {
         this.store = store;
         this.settings = settings;
         this.sessions = sessions;
@@ -203,17 +301,39 @@ final class PushEngine {
         this.notifier = notifier;
         this.clock = clock;
         this.scheduler = scheduler;
+        this.held = held;
         this.realtimeBuild = realtimeBuild;
         synchronized (lock) {
             mirrored = mirroredIds();
             allowHttp = settings.allowHttp();
-            syncLinks(false);
+            alignLinks(false);
+            if (chosenOff()) dropHeld();
         }
     }
 
     /** Sets the hold taken around each streamed message; null takes none. */
     void setWake(Wake w) {
         wake = w == null ? NO_WAKE : w;
+    }
+
+    /** Sets the time of day quiet hours are read with; null turns them off. */
+    void setLocalTime(LocalTime t) {
+        localTime = t;
+    }
+
+    /** Sets the wakelock the browser-active hold keeps until nothing is held; null takes none. */
+    void setHoldWake(Wake w) {
+        holdWake = w == null ? NO_WAKE : w;
+    }
+
+    /** Sets the timer that releases held messages when due; null leaves them to the next catch-up or run. */
+    void setHoldTimer(HoldTimer t) {
+        holdTimer = t == null ? NO_HOLD_TIMER : t;
+    }
+
+    /** Sets how a periodic run waits for its held messages; Thread.sleep by default. */
+    void setSleeper(Sleeper s) {
+        sleeper = s == null ? Thread::sleep : s;
     }
 
     // ---- entry points ----
@@ -261,15 +381,18 @@ final class PushEngine {
     }
 
     /**
-     * One run of the periodic job. OFF does nothing. POLL_15 polls every
-     * ntfy, POLL_60 an ntfy last polled 60 minutes ago or more. REALTIME
+     * One run of the periodic job. OFF drops the held entries (dropHeld)
+     * and does nothing else. POLL_15 polls every
+     * ntfy, POLL_60 an ntfy last polled 60 minutes ago or more, or one with
+     * entries held (a stream stopped inside a hold leaves them). REALTIME
      * with the streams open reopens every stream waiting for its backoff
      * and every connected one silent for STALE_CONTACT_MS, except those
      * refused for good. When the policy asks Odoo directly, every mirrored
      * account without ntfy is checked, after any check a silence left owed.
-     * Then the pending unregisters are sent. When counting, two failed runs
-     * in a row of an ntfy or an account post one status notification,
-     * removed by the next success.
+     * The polls' held messages are released before the checks
+     * (releaseAfterPolls). Then the pending unregisters are sent. When
+     * counting, two failed runs in a row of an ntfy or an account post one
+     * status notification, removed by the next success.
      */
     void runDue(PushLevelPolicy.Effective e, boolean counting) {
         synchronized (runLock) {
@@ -278,6 +401,7 @@ final class PushEngine {
             synchronized (lock) {
                 effective = e;
                 if (e.mode == PushLevelPolicy.Mode.OFF) {
+                    dropHeld();
                     publishStatus();
                     return;
                 }
@@ -285,7 +409,10 @@ final class PushEngine {
                 long now = clock.now();
                 if (e.mode == PushLevelPolicy.Mode.POLL_15 || e.mode == PushLevelPolicy.Mode.POLL_60) {
                     for (Link l : links.values()) {
-                        if (e.mode == PushLevelPolicy.Mode.POLL_60 && now - lastPollAt(l.url) < POLL_60_MS) continue;
+                        if (e.mode == PushLevelPolicy.Mode.POLL_60 && now - lastPollAt(l.url) < POLL_60_MS
+                                && held.of(l.url).isEmpty()) {
+                            continue;
+                        }
                         due.add(l);
                     }
                 } else if (e.mode == PushLevelPolicy.Mode.REALTIME && realtime) {
@@ -300,7 +427,11 @@ final class PushEngine {
                     }
                 }
             }
-            for (Link l : due) poll(l, counting);
+            List<Link> polled = new ArrayList<>();
+            for (Link l : due) {
+                if (poll(l, counting)) polled.add(l);
+            }
+            releaseAfterPolls(polled);
             drainOwedChecks();
             for (String id : direct) checkAccount(id, counting);
             runPending();
@@ -322,14 +453,50 @@ final class PushEngine {
 
     /**
      * A new mirror was published: its time is recorded (a session copy
-     * saved after it belongs to an account on its way in), then
-     * onStoresChanged.
+     * saved after it belongs to an account on its way in), a chosen level 5
+     * drops the held entries (dropHeld), then onStoresChanged. The drop
+     * runs before the caller re-reads the level and stops the service, so
+     * a hold timer firing in between finds nothing to draw.
      */
     void onSettingsChanged() {
         synchronized (lock) {
             settings.setEngineState("mirrorAt", Long.toString(clock.now()));
+            if (chosenOff()) dropHeld();
             onStoresChanged();
         }
+    }
+
+    /**
+     * Forgets every held entry without drawing or counting it, and lets the
+     * hold's wakelock go: a move to level 5 (OFF) is deliberate, and each
+     * entry's ntfy id is already among its link's seen ids (handle saved
+     * them when it held the entry), so no replay draws it later.
+     */
+    void dropHeld() {
+        synchronized (lock) {
+            held.clear();
+            releaseHoldWakeIfEmpty();
+        }
+    }
+
+    /**
+     * Forgets the account's held entries without drawing or counting them,
+     * and lets the hold's wakelock go once nothing is held: a deliberate
+     * unsubscribe, called before the subscription is dropped so that a
+     * death in between leaves an entry release still counts, never a
+     * silent loss.
+     */
+    void dropHeld(String configId) {
+        synchronized (lock) {
+            held.dropAccount(configId);
+            releaseHoldWakeIfEmpty();
+        }
+    }
+
+    /** Whether the mirrored level resolves to OFF: a chosen 5, which no climb reaches. Monitor held. */
+    private boolean chosenOff() {
+        return PushLevelPolicy.resolve(settings.level(), new PushLevelPolicy.PowerState(false, false, false, 100),
+                realtimeBuild, PushLevelPolicy.NO_CLIMB).mode == PushLevelPolicy.Mode.OFF;
     }
 
     /**
@@ -378,6 +545,16 @@ final class PushEngine {
         }
     }
 
+    /**
+     * Records the level the caller resolved for health, without a run: the
+     * permanent service hands the one it applies, health a fresh one.
+     */
+    void setEffective(PushLevelPolicy.Effective e) {
+        synchronized (lock) {
+            effective = e;
+        }
+    }
+
     HealthSnapshot health() {
         synchronized (lock) {
             return snapshot();
@@ -401,7 +578,11 @@ final class PushEngine {
             return !realtime || generation != link.generation || links.get(link.url) != link;
         }
 
-        /** A silence beyond the cache owes each account a check, run off this reader thread. */
+        /**
+         * A silence beyond the cache owes each account a check, run off this
+         * reader thread. With entries held for the link, its catch-up is
+         * scheduled; without, the link counts as caught up.
+         */
         @Override
         public void onOpen() {
             synchronized (lock) {
@@ -415,6 +596,8 @@ final class PushEngine {
                 touch(link, now, true);
                 clearFailures(ntfyKey(link.url));
                 for (String id : link.configIds) refreshStatus(id);
+                if (held.of(link.url).isEmpty()) link.caughtUp = true;
+                else scheduleCatchUp(link, 0);
                 publishStatus();
             }
         }
@@ -426,7 +609,7 @@ final class PushEngine {
             try {
                 synchronized (lock) {
                     if (stale()) return;
-                    handle(link, m);
+                    if (handle(link, m, clock.now() + HOLD_MS)) armHold();
                 }
             } finally {
                 w.release();
@@ -467,11 +650,13 @@ final class PushEngine {
         }
     }
 
+    /** Cancels the link's stream and its scheduled reconnect; the next stream catches up again. Monitor held. */
     private void stop(Link l) {
         l.generation++;
         if (l.call != null) l.call.cancel();
         l.call = null;
         l.waiting = false;
+        l.caughtUp = false;
     }
 
     private void reopen(Link l) {
@@ -484,9 +669,11 @@ final class PushEngine {
      * Schedules the reconnect of a closed stream: RECONNECT_MS[attempt] plus
      * jitter, attempt growing to the last value. A refusal no retry fixes
      * (token refused, access denied, cleartext refused here or by the
-     * platform) waits the last value every time. Monitor held.
+     * platform) waits the last value every time. The next stream catches
+     * up again before the hold timer releases. Monitor held.
      */
     private void closed(Link l, NtfyException.Kind kind) {
+        l.caughtUp = false;
         int last = RECONNECT_MS.length - 1;
         if (kind != null && isFatal(kind)) {
             l.fatal = true;
@@ -494,8 +681,7 @@ final class PushEngine {
         }
         if (kind != null) l.reason = kind;
         l.state = kind == null ? LinkState.CONNECTING : LinkState.ERROR;
-        long base = RECONNECT_MS[Math.min(l.attempt, last)];
-        long delay = base + (long) (base * JITTER * random.nextDouble());
+        long delay = backoff(l.attempt);
         l.attempt = Math.min(l.attempt + 1, last);
         l.waiting = true;
         l.generation++;
@@ -512,6 +698,12 @@ final class PushEngine {
         }, delay);
     }
 
+    /** RECONNECT_MS[attempt], the last value past its end, plus up to JITTER of it. Monitor held. */
+    private long backoff(int attempt) {
+        long base = RECONNECT_MS[Math.min(attempt, RECONNECT_MS.length - 1)];
+        return base + (long) (base * JITTER * random.nextDouble());
+    }
+
     private static boolean isFatal(NtfyException.Kind k) {
         return k == NtfyException.Kind.UNAUTHORIZED || k == NtfyException.Kind.FORBIDDEN
                 || k == NtfyException.Kind.HTTP_REFUSED || k == NtfyException.Kind.CLEARTEXT_BLOCKED;
@@ -519,13 +711,14 @@ final class PushEngine {
 
     // ---- polls ----
 
-    private void poll(Link l, boolean counting) {
+    /** One poll of the link from its cursor; returns whether ntfy answered. */
+    private boolean poll(Link l, boolean counting) {
         NtfyServer server;
         List<String> topics;
         String since;
         boolean http;
         synchronized (lock) {
-            if (links.get(l.url) != l) return;
+            if (links.get(l.url) != l) return false;
             server = l.server;
             topics = new ArrayList<>(l.topics);
             since = sinceFor(l);
@@ -548,7 +741,7 @@ final class PushEngine {
             settings.setEngineState("poll:" + l.url, Long.toString(now));
             if (got != null) {
                 if (silentTooLong(l, now)) silent = new ArrayList<>(l.configIds);
-                for (NtfyMessage m : got) handle(l, m);
+                for (NtfyMessage m : got) handle(l, m, polledDue(m, now));
                 touch(l, now, true);
                 if (!realtime) l.state = LinkState.POLLING;
                 l.reason = null;
@@ -563,6 +756,16 @@ final class PushEngine {
         if (silent != null) {
             for (String id : silent) checkAccount(id, counting);
         }
+        return got != null;
+    }
+
+    /**
+     * When a polled message is due: its ntfy time plus HOLD_MS, clamped to
+     * [now, now + HOLD_MS], so a clock skew between the phone and ntfy can
+     * neither lengthen the hold nor skip it.
+     */
+    private static long polledDue(NtfyMessage m, long now) {
+        return Math.max(now, Math.min(now + HOLD_MS, m.time * 1000L + HOLD_MS));
     }
 
     private long lastPollAt(String url) {
@@ -571,16 +774,22 @@ final class PushEngine {
 
     // ---- the message path ----
 
-    /** One ntfy message, streamed or polled. Monitor held. */
-    private void handle(Link l, NtfyMessage m) {
-        if (!"message".equals(m.event)) return;
+    /**
+     * One ntfy message, streamed or polled, due at dueAt should the hold keep
+     * it. Returns whether it was held. Monitor held.
+     */
+    private boolean handle(Link l, NtfyMessage m, long dueAt) {
+        if (!"message".equals(m.event)) return false;
         if (l.seen == null) l.seen = store.seen(l.url);
-        if (!l.seen.add(m.id)) return;
+        if (!l.seen.add(m.id)) return false;
         try {
-            deliver(m);
+            Outcome o = deliver(l.url, m, dueAt);
+            if (o == Outcome.UNREADABLE) undecryptable++;
+            return o == Outcome.HELD;
         } catch (RuntimeException e) {
             // the platform cipher, a sealed key that no longer opens, or building or drawing failed
             faults++;
+            return false;
         } finally {
             // saved once handled: a death before this point replays the message rather than losing it
             long now = clock.now();
@@ -591,40 +800,243 @@ final class PushEngine {
         }
     }
 
-    private void deliver(NtfyMessage m) {
+    /**
+     * Decrypts and applies one message of the ntfy at linkUrl. A chat push
+     * the hold keeps (holds) is written to the HeldStore, due at dueAt;
+     * dueAt NO_HOLD (a release) draws it. A read push also drops the held
+     * entries up to its read point. Monitor held.
+     */
+    private Outcome deliver(String linkUrl, NtfyMessage m, long dueAt) {
         Subscription sub = store.byTopic(m.topic);
-        if (sub == null) return;
+        if (sub == null) return Outcome.NO_SUBSCRIPTION;
         byte[] plain;
         try {
             plain = WebPushDecrypt.decrypt(m.body, sub.privateKey(), sub.publicKey, sub.authSecret);
         } catch (WebPushException e) {
-            undecryptable++;
-            return;
+            return Outcome.UNREADABLE;
         }
         PushPayload p;
         try {
             p = PushPayload.parse(plain);
         } catch (JSONException e) {
-            undecryptable++;
-            return;
+            return Outcome.UNREADABLE;
         }
         AccountView a = settings.account(sub.configId);
-        if (a == null) return;
+        if (a == null) return Outcome.DONE;
         if (p.kind == PushPayload.Kind.READ) {
             notifier.trimRead("chat:" + a.configId + ":" + p.channelId, p.lastMessageId);
-            return;
+            if (held.dropRead(a.configId, p.channelId, p.lastMessageId) > 0) releaseHoldWakeIfEmpty();
+            return Outcome.DONE;
         }
-        if (p.kind == PushPayload.Kind.IGNORED) return;
+        if (p.kind == PushPayload.Kind.IGNORED) return Outcome.DONE;
         if (p.kind == PushPayload.Kind.INBOX_DONE) {
             // ntfy stamps whole seconds: a notification posted within the push's second came before it
             clearInbox(a.configId, p.threads, m.time * 1000L + 999);
-            return;
+            return Outcome.DONE;
         }
-        if (settings.foreground()) return;
+        if (settings.foreground() || !PushFilter.allows(a, p)) return Outcome.DONE;
+        if (dueAt != NO_HOLD && holds(p)) {
+            held.add(linkUrl, m, a.configId, p.resId, p.messageId, dueAt);
+            return Outcome.HELD;
+        }
         PushStrings s = settings.strings();
         NotificationModel.Shown n = p.isChat() ? NotificationModel.chat(a, p, s) : NotificationModel.inbox(a, p, s);
         n.at = m.time * 1000L;
+        if (quiet(a)) n.silent = true;
         notifier.show(n);
+        return Outcome.DONE;
+    }
+
+    /**
+     * Whether the hold keeps a message push: a chat push whose module 1.6
+     * object says a browser was online and names its message, on a phone
+     * whose browser mode is not RING. Under QUIET such a push comes only
+     * while the server's mark lags behind the phone's choice. Monitor held.
+     */
+    private boolean holds(PushPayload p) {
+        return settings.prefs().browserMode != BrowserMode.RING && p.isChat() && p.flags && p.browserOnline
+                && p.messageId > 0;
+    }
+
+    // ---- the browser-active hold ----
+
+    /**
+     * Draws the link's held entries due now, or every one when all, then
+     * arms the hold timer for what is left and lets the hold's wakelock go
+     * once nothing is held. Called after the link's catch-up, never before.
+     */
+    void releaseDue(String linkUrl, boolean all) {
+        synchronized (lock) {
+            release(linkUrl, all);
+            afterRelease();
+        }
+    }
+
+    /**
+     * Draws the link's held entries due now, or every one when all. Their
+     * ntfy ids are saved as seen first, so a replay never draws one twice;
+     * each is then delivered without the hold (foreground, filter and quiet
+     * hours read anew) and removed. One that cannot be read any more (the
+     * subscription gone, the key changed) or fails to draw is counted in
+     * heldLost. Monitor held.
+     */
+    private void release(String linkUrl, boolean all) {
+        List<HeldStore.Held> out = new ArrayList<>();
+        for (HeldStore.Held h : all ? held.of(linkUrl) : held.due(clock.now())) {
+            if (h.linkUrl.equals(linkUrl)) out.add(h);
+        }
+        if (out.isEmpty()) return;
+        Link l = links.get(linkUrl);
+        // a link gone takes its stream with it: nothing replays from it
+        if (l != null) {
+            if (l.seen == null) l.seen = store.seen(linkUrl);
+            for (HeldStore.Held h : out) l.seen.add(h.message.id);
+            store.saveSeen(linkUrl, l.seen);
+        }
+        for (HeldStore.Held h : out) {
+            try {
+                if (deliver(linkUrl, h.message, NO_HOLD) != Outcome.DONE) heldLost++;
+            } catch (RuntimeException e) {
+                heldLost++;
+            }
+            held.remove(h.message.id);
+        }
+    }
+
+    /** Arms the hold for what is left, or lets its wakelock go when nothing is. Monitor held. */
+    private void afterRelease() {
+        armHold();
+        releaseHoldWakeIfEmpty();
+    }
+
+    /**
+     * Arms the hold timer for the latest due time and keeps the hold's
+     * wakelock until HOLD_WAKE_EXTRA_MS after it, never shortening it.
+     * Nothing when every entry is due already: those wait for their link's
+     * catch-up. Monitor held.
+     */
+    private void armHold() {
+        long now = clock.now();
+        long latest = held.latestDue();
+        if (latest <= now) return;
+        holdTimer.at(new Runnable() {
+            @Override
+            public void run() {
+                releaseCaughtUp();
+            }
+        }, latest - now);
+        long until = latest + HOLD_WAKE_EXTRA_MS;
+        if (until > holdWakeUntil) {
+            holdWake.acquire(until - now);
+            holdWakeUntil = until;
+        }
+    }
+
+    /** Releases the hold's wakelock once nothing is held. Monitor held. */
+    private void releaseHoldWakeIfEmpty() {
+        if (holdWakeUntil == 0 || !held.isEmpty()) return;
+        holdWakeUntil = 0;
+        holdWake.release();
+    }
+
+    /** The hold timer's run: the due entries of every link caught up in this process are drawn. */
+    private void releaseCaughtUp() {
+        synchronized (lock) {
+            for (Link l : links.values()) {
+                if (l.caughtUp) release(l.url, false);
+            }
+            afterRelease();
+        }
+    }
+
+    /**
+     * Schedules the catch-up of a stream opened with entries held for it: a
+     * poll from its saved cursor, whose read pushes drop their entries, after
+     * which the link counts as caught up and its due entries are drawn. The
+     * stream's own replay of the same messages is dropped by the seen ids.
+     * Attempt 0 runs at once; a failed poll schedules the next attempt after
+     * backoff(attempt), so the link's entries, and those its stream holds
+     * meanwhile, are drawn once ntfy answers. The catch-up belongs to the
+     * stream open when it was scheduled: once that stream closes, for any
+     * reason, an attempt not started yet does not poll, and a poll that ends
+     * afterwards neither marks the link caught up nor retries. The next
+     * stream's open starts its own. Monitor held.
+     */
+    private void scheduleCatchUp(final Link l, final int attempt) {
+        final int generation = l.generation;
+        scheduler.schedule(new Runnable() {
+            @Override
+            public void run() {
+                synchronized (lock) {
+                    if (!streamLive(l, generation)) return;
+                }
+                boolean ok = poll(l, false);
+                synchronized (lock) {
+                    if (!streamLive(l, generation)) return;
+                    if (!ok) {
+                        scheduleCatchUp(l, attempt + 1);
+                        return;
+                    }
+                    l.caughtUp = true;
+                    releaseDue(l.url, false);
+                }
+            }
+        }, attempt == 0 ? 0 : backoff(attempt - 1));
+    }
+
+    /** Whether the link's stream is open and connected, realtime on. Monitor held. */
+    private boolean connected(Link l) {
+        return realtime && l.call != null && l.state == LinkState.CONNECTED;
+    }
+
+    /** Whether the stream of that generation is still the link's open one, realtime on. Monitor held. */
+    private boolean streamLive(Link l, int generation) {
+        return realtime && links.get(l.url) == l && l.generation == generation && l.call != null;
+    }
+
+    /**
+     * Releases what the polls of one run held, each link polled from its
+     * cursor: when an entry is not due yet, the run waits on the Sleeper
+     * until the latest due time (HOLD_MS at most), polls those links once
+     * more without counting a failure (a read push in that batch drops its
+     * entry), then draws every entry left at once, without a third wait.
+     * The exception is a link whose stream is connected (a job that polls
+     * before the service applied a new level): that stream may hold a
+     * message during the wait, so only its due entries are drawn, the
+     * others stay for the hold timer. A link whose stream is down or closed
+     * has nothing to release its entries after the job, so all go.
+     */
+    private void releaseAfterPolls(List<Link> polled) {
+        List<Link> holding = new ArrayList<>();
+        long latest = 0L;
+        synchronized (lock) {
+            for (Link l : polled) {
+                List<HeldStore.Held> list = held.of(l.url);
+                if (list.isEmpty()) continue;
+                holding.add(l);
+                latest = Math.max(latest, list.get(list.size() - 1).dueAt);
+            }
+            if (holding.isEmpty()) return;
+            latest -= clock.now();
+        }
+        if (latest > 0) {
+            try {
+                sleeper.sleep(Math.min(latest, HOLD_MS));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            for (Link l : holding) poll(l, false);
+        }
+        synchronized (lock) {
+            for (Link l : holding) release(l.url, !connected(l));
+            afterRelease();
+        }
+    }
+
+    /** Whether now falls inside the account's quiet hours. Monitor held. */
+    private boolean quiet(AccountView a) {
+        LocalTime t = localTime;
+        return a.quietOn && t != null && QuietHours.inside(a.quietFrom, a.quietTo, t.minuteOfDay(clock.now()));
     }
 
     /**
@@ -729,16 +1141,19 @@ final class PushEngine {
     private void checkAccount(String configId, boolean counting) {
         NativeSession s;
         boolean http;
+        String general;
         synchronized (lock) {
             if (sessions.expired(configId)) return;
             s = sessions.get(configId);
             if (s == null) return;
             http = settings.allowHttp();
+            AccountView a = settings.account(configId);
+            general = a == null ? null : a.channelNotifications;
         }
         UnreadSummary u = null;
         OdooDirectException.Kind failed = null;
         try {
-            u = odoo.check(s, http, clock.now());
+            u = odoo.check(s, http, general, clock.now());
         } catch (OdooDirectException e) {
             failed = checkKind(e.kind());
         }
@@ -764,7 +1179,12 @@ final class PushEngine {
         }
     }
 
-    /** Monitor held. */
+    /**
+     * The count the summary shows follows the account's preferences: none
+     * with the filter NONE (a summary already drawn goes), the chat share
+     * alone with the inbox off. Inside quiet hours a rise is posted silently.
+     * Monitor held.
+     */
     private void applySummary(String configId, UnreadSummary u) {
         AccountView a = settings.account(configId);
         if (a == null) return;
@@ -773,19 +1193,24 @@ final class PushEngine {
             String tag = "chat:" + configId + ":" + id;
             if (drawn.contains(tag)) notifier.cancel(tag);
         }
+        int count = a.filter == PhoneFilter.NONE ? 0 : a.inbox ? u.total : u.chat;
         String tag = "summary:" + configId;
         int last = (int) parseLong(settings.engineState("sum:" + configId));
         boolean foreground = settings.foreground();
-        if (u.total == 0) {
+        if (count == 0) {
             if (last > 0 || drawn.contains(tag)) notifier.cancel(tag);
-        } else if (u.total > last) {
-            if (!foreground) notifier.show(NotificationModel.summary(a, u.total, settings.strings()));
-        } else if (u.total < last && drawn.contains(tag) && !foreground) {
-            NotificationModel.Shown n = NotificationModel.summary(a, u.total, settings.strings());
+        } else if (count > last) {
+            if (!foreground) {
+                NotificationModel.Shown n = NotificationModel.summary(a, count, settings.strings());
+                if (quiet(a)) n.silent = true;
+                notifier.show(n);
+            }
+        } else if (count < last && drawn.contains(tag) && !foreground) {
+            NotificationModel.Shown n = NotificationModel.summary(a, count, settings.strings());
             n.silent = true;
             notifier.show(n);
         }
-        settings.setEngineState("sum:" + configId, u.total == 0 ? null : Integer.toString(u.total));
+        settings.setEngineState("sum:" + configId, count == 0 ? null : Integer.toString(count));
     }
 
     /**
@@ -977,13 +1402,29 @@ final class PushEngine {
     // ---- links and accounts ----
 
     /**
-     * Aligns the links with the ntfy servers that have subscriptions: topics
-     * sorted, a server first seen gets its contact time recorded (the start
-     * of its reading when it has no cursor). While realtime, a new link, a
-     * changed token or topic set, or every link when reopenAll, is reopened.
+     * alignLinks, then the entries held for a server no link carries,
+     * dropped now or before this process started, are released at once.
      * Returns the links reopened. Monitor held.
      */
     private Set<Link> syncLinks(boolean reopenAll) {
+        List<Link> toOpen = alignLinks(reopenAll);
+        // no catch-up comes for a server without a link: what it held is drawn, or counted lost without its key
+        for (String url : held.linkUrls()) {
+            if (!links.containsKey(url)) release(url, true);
+        }
+        releaseHoldWakeIfEmpty();
+        for (Link l : toOpen) reopen(l);
+        return new HashSet<>(toOpen);
+    }
+
+    /**
+     * Aligns the links with the ntfy servers that have subscriptions: topics
+     * sorted, a server first seen gets its contact time recorded (the start
+     * of its reading when it has no cursor), a link no server wants is
+     * stopped. Returns the links to reopen: while realtime, a new link, a
+     * changed token or topic set, or every link when reopenAll. Monitor held.
+     */
+    private List<Link> alignLinks(boolean reopenAll) {
         Map<String, Link> wanted = new LinkedHashMap<>();
         List<Link> toOpen = new ArrayList<>();
         long now = clock.now();
@@ -1028,8 +1469,7 @@ final class PushEngine {
         }
         links.clear();
         links.putAll(wanted);
-        for (Link l : toOpen) reopen(l);
-        return new HashSet<>(toOpen);
+        return toOpen;
     }
 
     /** The link carrying the account's topic, or null when the account has no usable ntfy. Monitor held. */
@@ -1085,7 +1525,7 @@ final class PushEngine {
         int level = settings.level();
         PushLevelPolicy.Effective e = effective != null ? effective
                 : PushLevelPolicy.resolve(level, new PushLevelPolicy.PowerState(false, false, false, 100),
-                        realtimeBuild, PushLevelPolicy.NO_CLIMB);
+                        realtimeBuild, BatteryClimber.of(settings.prefs()));
         boolean polling = e.mode == PushLevelPolicy.Mode.POLL_15 || e.mode == PushLevelPolicy.Mode.POLL_60;
         List<HealthSnapshot.Ntfy> ns = new ArrayList<>();
         for (Link l : links.values()) {
@@ -1096,8 +1536,9 @@ final class PushEngine {
         for (AccountView a : settings.accounts()) as.add(accountHealth(a.configId, polling, now));
         String mode = realtime ? "realtime" : e.mode.name().toLowerCase(Locale.ROOT);
         boolean alive = e.permanentService && now - settings.lastBeat() < BEAT_MAX_AGE_MS;
-        return new HealthSnapshot(now, level, e.level, mode, realtimeBuild, alive, ns, as, undecryptable,
-                faults);
+        heldLost += held.takeUnreadable();
+        return new HealthSnapshot(now, level, e.level, e.climbReason, mode, realtimeBuild, alive, ns, as,
+                undecryptable, faults, heldLost);
     }
 
     /** A connected stream silent for STALE_CONTACT_MS on the wall clock. Monitor held. */
