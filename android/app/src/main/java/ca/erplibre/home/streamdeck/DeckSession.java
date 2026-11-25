@@ -45,7 +45,7 @@ import ca.erplibre.home.streamdeck.transport.TransportV2;
 public final class DeckSession {
 
     private static final String TAG = "StreamDeckSession";
-    private static final int    BULK_WRITE_TIMEOUT_MS = 500;
+    static final int            BULK_WRITE_TIMEOUT_MS = 500;
     private static final int    BULK_READ_TIMEOUT_MS  = 1000;
     /** Timeout of a brightness or reset request on a pipe up. */
     private static final int    CONTROL_TIMEOUT_MS    = 1000;
@@ -116,7 +116,7 @@ public final class DeckSession {
      *  still be inside its transfer, which goes through the call gate. */
     private Thread heartbeatThread;
     private boolean heartbeatOn = false;
-    private static final long HEARTBEAT_MS = 700;
+    static final long HEARTBEAT_MS = 700;
     private volatile boolean running = false;
     /** Last known pressed-state per key. Used to dedupe keyChanged
      *  emissions in polled mode where the device returns the full

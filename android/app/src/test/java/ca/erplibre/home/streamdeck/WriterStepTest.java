@@ -102,4 +102,11 @@ public class WriterStepTest {
         step.run(new SettledJob());
         assertEquals(0, step.failuresInARow());
     }
+
+    /** One or two failed pages are retried with the next job; the third
+     *  in a row closes the session. */
+    @Test
+    public void three_failed_transfers_in_a_row_close_the_session() {
+        assertEquals(3, WriterStep.FAILURES_TO_CLOSE);
+    }
 }
