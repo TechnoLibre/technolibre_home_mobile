@@ -1358,6 +1358,8 @@ public class StreamDeckPlugin extends Plugin implements UsbHotplugReceiver.Liste
         String err = DeckArgs.lcd(s.spec());
         if (err != null) { call.reject(err); return; }
         byte[] raw = decodeBytes(call); if (raw == null) return;
+        err = LcdImageSize.full(s.spec(), raw);
+        if (err != null) { call.reject(err); return; }
         s.queue().offerCoalesce(new LcdWriteJob(
             s, 0, 0, s.spec().lcdW, s.spec().lcdH, raw, call, LcdWriteJob.fullSlot()));
     }
@@ -1370,6 +1372,8 @@ public class StreamDeckPlugin extends Plugin implements UsbHotplugReceiver.Liste
         String err = DeckArgs.lcdRegion(s.spec(), x, y, w, h);
         if (err != null) { call.reject(err); return; }
         byte[] raw = decodeBytes(call); if (raw == null) return;
+        err = LcdImageSize.region(w, h, raw);
+        if (err != null) { call.reject(err); return; }
         s.queue().offerCoalesce(new LcdWriteJob(
             s, x, y, w, h, raw, call, LcdWriteJob.regionSlot(x, y, w, h)));
     }
@@ -1381,6 +1385,8 @@ public class StreamDeckPlugin extends Plugin implements UsbHotplugReceiver.Liste
         String err = DeckArgs.infoBar(s.spec(), index);
         if (err != null) { call.reject(err); return; }
         byte[] raw = decodeBytes(call); if (raw == null) return;
+        err = LcdImageSize.infoBar(s.spec(), raw);
+        if (err != null) { call.reject(err); return; }
         s.queue().offerCoalesce(new NeoInfoBarWriteJob(s, index, raw, call));
     }
 

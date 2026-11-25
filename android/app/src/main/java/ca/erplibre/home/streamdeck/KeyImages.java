@@ -43,10 +43,7 @@ final class KeyImages {
      * encoder rejects it with its own code.
      */
     static String checkSize(byte[] image, DeckSpec spec) {
-        int[] wh = ImageHeader.dimensions(image);
-        if (wh == null) return null;
-        if (wh[0] <= spec.keyImageW && wh[1] <= spec.keyImageH) return null;
-        return "image_oversized:" + wh[0] + "x" + wh[1] + ">" + spec.keyImageW + "x" + spec.keyImageH;
+        return ImageHeader.oversized(image, spec.keyImageW, spec.keyImageH);
     }
 
     /** One entry of setKeyImagesBatch: a key and its image bytes, or the
