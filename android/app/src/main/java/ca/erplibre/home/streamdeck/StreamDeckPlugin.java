@@ -1410,39 +1410,6 @@ public class StreamDeckPlugin extends Plugin implements UsbHotplugReceiver.Liste
     }
 
     private static JSObject infoOf(DeckSession s) {
-        DeckSpec spec = s.spec();
-        JSObject o = new JSObject();
-        o.put("deckId", s.serial());
-        o.put("model", spec.model);
-        o.put("productId", spec.productId);
-        o.put("rows", spec.rows);
-        o.put("cols", spec.cols);
-        o.put("keyCount", spec.keyCount);
-        JSObject keyImg = new JSObject();
-        keyImg.put("w", spec.keyImageW);
-        keyImg.put("h", spec.keyImageH);
-        keyImg.put("format", spec.keyImageFormat == DeckSpec.ImageFormat.JPEG ? "jpeg"
-                          : spec.keyImageFormat == DeckSpec.ImageFormat.BMP_BGR_ROT180 ? "bmp_bgr_rot180"
-                          : "bmp_bgr_rot270");
-        keyImg.put("rotation", spec.keyImageRotation);
-        o.put("keyImage", keyImg);
-        o.put("dialCount", spec.dialCount);
-        if (spec.lcdW > 0) {
-            JSObject lcd = new JSObject();
-            lcd.put("w", spec.lcdW); lcd.put("h", spec.lcdH);
-            o.put("lcd", lcd);
-        }
-        if (spec.infoBarCount > 0) {
-            JSObject ib = new JSObject();
-            ib.put("w", spec.infoBarW); ib.put("h", spec.infoBarH); ib.put("count", spec.infoBarCount);
-            o.put("infoBars", ib);
-        }
-        o.put("touchPoints", spec.touchPoints);
-        o.put("firmwareVersion", s.firmware());
-        o.put("controlPipeOk", s.controlPipeOk());
-        JSArray caps = new JSArray();
-        for (String c : spec.capabilities) caps.put(c);
-        o.put("capabilities", caps);
-        return o;
+        return DeckInfo.of(s.spec(), s.serial(), s.firmware(), s.controlPipeOk());
     }
 }
