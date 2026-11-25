@@ -1,0 +1,194 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import * as fs from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+// rmSync and readdirSync pass through to the real ones until a test scripts a
+// failure; every other node:fs function is the real one.
+vi.mock("node:fs", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("node:fs")>();
+	return {
+		...actual,
+		rmSync: vi.fn(actual.rmSync),
+		readdirSync: vi.fn(actual.readdirSync),
+	};
+});
+
+import {
+	bundleManifestProject,
+	copyDirToBundle,
+	removeDirRobust,
+} from "../../vite.config";
+
+// mockReset puts back the pass-through given to vi.fn; restoreAllMocks undoes
+// the console spies.
+afterEach(() => {
+	vi.mocked(fs.rmSync).mockReset();
+	vi.mocked(fs.readdirSync).mockReset();
+	vi.restoreAllMocks();
+});
+
+const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, statSync, symlinkSync } = fs;
+
+const REMOTES = { origin: "https://example.invalid/org/" };
+
+type Proj = { name: string; path: string; remote: string; revision: string };
+const proj = (name: string, path: string): Proj => ({ name, path, remote: "origin", revision: "main" });
+
+/** Lists an archive with the system tar, entry names as tar prints them. */
+const tarList = (archive: string): string[] =>
+	execFileSync("tar", ["-tzf", archive], { encoding: "utf-8" }).split("\n").filter(Boolean);
+
+/** Reads one member of an archive to a string. */
+const tarRead = (archive: string, member: string): string =>
+	execFileSync("tar", ["-xzOf", archive, member], { encoding: "utf-8" });
+
+describe("bundleManifestProject", () => {
+	let ws: string;
+	let out: string;
+
+	beforeEach(() => {
+		ws = mkdtempSync(join(tmpdir(), "bundle-build-ws-"));
+		out = mkdtempSync(join(tmpdir(), "bundle-build-out-"));
+		mkdirSync(join(ws, "addons/alpha/sub"), { recursive: true });
+		writeFileSync(join(ws, "addons/alpha/README.md"), "# alpha\n");
+		writeFileSync(join(ws, "addons/alpha/sub/main.py"), "print('alpha')\n");
+		mkdirSync(join(ws, "addons/beta"), { recursive: true });
+		writeFileSync(join(ws, "addons/beta/beta.txt"), "beta\n");
+	});
+
+	afterEach(() => {
+		fs.rmSync(ws, { recursive: true, force: true });
+		fs.rmSync(out, { recursive: true, force: true });
+	});
+
+	it("writes exactly one archive and one index per project, no loose files", async () => {
+		const alpha = await bundleManifestProject(proj("alpha.git", "addons/alpha"), REMOTES, ws, out);
+		const beta = await bundleManifestProject(proj("beta.git", "addons/beta"), REMOTES, ws, out);
+		expect(alpha).not.toBeNull();
+		expect(beta).not.toBeNull();
+		expect(readdirSync(out).sort()).toEqual(
+			[
+				`${alpha!.slug}.index.json`,
+				`${alpha!.slug}.tar.gz`,
+				`${beta!.slug}.index.json`,
+				`${beta!.slug}.tar.gz`,
+			].sort(),
+		);
+	});
+
+	it("leaves binaries, build dirs and oversized files out, and removes its stage", async () => {
+		const root = join(ws, "addons/alpha");
+		writeFileSync(join(root, "native.so"), "\x7fELF");
+		mkdirSync(join(root, "node_modules/dep"), { recursive: true });
+		writeFileSync(join(root, "node_modules/dep/index.js"), "");
+		writeFileSync(join(root, "big.txt"), Buffer.alloc(1_048_577, 97));
+
+		const entry = await bundleManifestProject(proj("alpha.git", "addons/alpha"), REMOTES, ws, out);
+
+		const members = tarList(join(out, `${entry!.slug}.tar.gz`));
+		expect(members).toContain("./README.md");
+		expect(members).toContain("./sub/main.py");
+		expect(members.filter((m) => /native\.so|node_modules|big\.txt/.test(m))).toEqual([]);
+		const stages = readdirSync(tmpdir()).filter((n) => n.startsWith(`erplibre-bundle-${entry!.slug}-`));
+		expect(stages).toEqual([]);
+	});
+
+	it("ships index.json inside the archive, equal to the sidecar", async () => {
+		const entry = await bundleManifestProject(proj("alpha.git", "addons/alpha"), REMOTES, ws, out);
+		const archive = join(out, `${entry!.slug}.tar.gz`);
+		expect(tarList(archive)).toContain("./index.json");
+		const inside = JSON.parse(tarRead(archive, "./index.json"));
+		const sidecar = JSON.parse(readFileSync(join(out, `${entry!.slug}.index.json`), "utf-8"));
+		expect(inside).toEqual(sidecar);
+		expect(sidecar).toEqual([
+			{ path: "README.md", type: "file" },
+			{ path: "sub", type: "dir" },
+			{ path: "sub/main.py", type: "file" },
+		]);
+	});
+
+	it("returns the manifest.json entry with exactly the ManifestProject fields", async () => {
+		const entry = await bundleManifestProject(proj("alpha.git", "addons/alpha"), REMOTES, ws, out);
+		expect(Object.keys(entry!).sort()).toEqual(
+			[
+				"archive", "compressedBytes", "fileCount", "indexUrl", "name", "path",
+				"revision", "slug", "uncompressedBytes", "url",
+			].sort(),
+		);
+		const slug = entry!.slug;
+		expect(entry).toMatchObject({
+			url: "https://example.invalid/org/alpha.git",
+			name: "alpha",
+			path: "addons/alpha",
+			revision: "main",
+			archive: `repos/${slug}.tar.gz`,
+			indexUrl: `repos/${slug}.index.json`,
+			fileCount: 2,
+			uncompressedBytes: "# alpha\n".length + "print('alpha')\n".length,
+		});
+		expect(entry!.compressedBytes).toBe(statSync(join(out, `${slug}.tar.gz`)).size);
+	});
+
+	it("returns null for a project absent from disk and writes nothing", async () => {
+		const entry = await bundleManifestProject(proj("gone.git", "addons/gone"), REMOTES, ws, out);
+		expect(entry).toBeNull();
+		expect(readdirSync(out)).toEqual([]);
+	});
+
+});
+
+describe("removeDirRobust", () => {
+	let dir: string;
+	beforeEach(() => {
+		dir = mkdtempSync(join(tmpdir(), "bundle-build-rm-"));
+		vi.mocked(fs.rmSync).mockClear();
+	});
+
+	it("removes with retries, then once more with a longer delay", () => {
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		vi.mocked(fs.rmSync).mockImplementationOnce(() => {
+			throw new Error("ENOTEMPTY");
+		});
+		removeDirRobust(dir);
+		const calls = vi.mocked(fs.rmSync).mock.calls;
+		expect(calls).toHaveLength(2);
+		expect(calls[0]).toEqual([dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }]);
+		expect(calls[1]).toEqual([dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 }]);
+		expect(existsSync(dir)).toBe(false);
+	});
+
+	it("propagates the second failure", () => {
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		vi.mocked(fs.rmSync)
+			.mockImplementationOnce(() => {
+				throw new Error("ENOTEMPTY");
+			})
+			.mockImplementationOnce(() => {
+				throw new Error("EBUSY");
+			});
+		expect(() => removeDirRobust(dir)).toThrow("EBUSY");
+		expect(vi.mocked(fs.rmSync).mock.calls).toHaveLength(2);
+	});
+});
+
+describe("copyDirToBundle and a dangling symlink", () => {
+	it("skips the link and keeps walking", () => {
+		const src = mkdtempSync(join(tmpdir(), "bundle-build-link-"));
+		const dst = mkdtempSync(join(tmpdir(), "bundle-build-linkout-"));
+		try {
+			writeFileSync(join(src, "a.txt"), "a");
+			symlinkSync(join(src, "missing-target"), join(src, "b-dangling"));
+			writeFileSync(join(src, "c.txt"), "c");
+			vi.spyOn(console, "warn").mockImplementation(() => {});
+			const index: { path: string; type: "file" | "dir" }[] = [];
+			copyDirToBundle(src, "", dst, index);
+			expect(index.map((e) => e.path)).toEqual(["a.txt", "c.txt"]);
+			expect(existsSync(join(dst, "c.txt"))).toBe(true);
+		} finally {
+			fs.rmSync(src, { recursive: true, force: true });
+			fs.rmSync(dst, { recursive: true, force: true });
+		}
+	});
+});

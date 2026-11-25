@@ -1064,7 +1064,7 @@ No SSH connection required. Uses `fetch()` against static files in `dist/`.
 | `baseUrl` | Source |
 |-----------|--------|
 | `/repo` (default) | The app's own sources (`src/public/repo/`) |
-| `/repos/{slug}` | A manifest project's repository (`src/public/repos/{slug}/`) |
+| `/repos/{slug}` | A manifest project's repository (`src/public/repos/{slug}.tar.gz` + `{slug}.index.json`, extracted into Cache on first read) |
 
 The slug matches exactly the one produced by `CodeService._urlToSlug`.
 
@@ -1082,12 +1082,13 @@ The slug matches exactly the one produced by `CodeService._urlToSlug`.
 The `bundleSourcePlugin` in `vite.config.ts` produces the bundles at `buildStart`:
 
 1. **App source** → `src/public/repo/` + `src/public/repo/index.json`
-2. **Manifest projects** → `src/public/repos/{slug}/` + `src/public/repos/manifest.json`
+2. **Manifest projects** → `src/public/repos/{slug}.tar.gz` + `src/public/repos/{slug}.index.json` per project present on disk (`bundleManifestProject`), listed in `src/public/repos/manifest.json`. The archive also carries the `index.json`.
 
 Files excluded from the manifest repository bundles:
 - Artefact directories: `android/`, `ios/`, `build/`, `.gradle/`, `__pycache__/`, `venv/`, `target/`, etc.
 - Binary extensions: `.so`, `.class`, `.jar`, `.aar`, `.dex`, `.pyc`, etc.
 - Files above 1 MB
+
 
 The `ERPLIBRE_MANIFEST_PATH` environment variable customises the manifest path
 (default: `../../.repo/local_manifests/erplibre_manifest.xml`).
@@ -1314,7 +1315,7 @@ Aucune connexion SSH requise. Utilise `fetch()` contre des fichiers statiques da
 | `baseUrl` | Source |
 |-----------|--------|
 | `/repo` (défaut) | Sources de l'app elle-même (`src/public/repo/`) |
-| `/repos/{slug}` | Dépôt d'un projet du manifeste (`src/public/repos/{slug}/`) |
+| `/repos/{slug}` | Dépôt d'un projet du manifeste (`src/public/repos/{slug}.tar.gz` + `{slug}.index.json`, extrait dans Cache à la première lecture) |
 
 Le slug correspond exactement à celui généré par `CodeService._urlToSlug`.
 
@@ -1332,12 +1333,13 @@ Le slug correspond exactement à celui généré par `CodeService._urlToSlug`.
 Le plugin `bundleSourcePlugin` dans `vite.config.ts` génère les bundles au `buildStart` :
 
 1. **App source** → `src/public/repo/` + `src/public/repo/index.json`
-2. **Projets du manifeste** → `src/public/repos/{slug}/` + `src/public/repos/manifest.json`
+2. **Projets du manifeste** → `src/public/repos/{slug}.tar.gz` + `src/public/repos/{slug}.index.json` par projet présent sur le disque (`bundleManifestProject`), listés dans `src/public/repos/manifest.json`. L'archive porte aussi l'`index.json`.
 
 Fichiers exclus du bundle des dépôts manifeste :
 - Répertoires d'artefacts : `android/`, `ios/`, `build/`, `.gradle/`, `__pycache__/`, `venv/`, `target/`, etc.
 - Extensions binaires : `.so`, `.class`, `.jar`, `.aar`, `.dex`, `.pyc`, etc.
 - Fichiers > 1 Mo
+
 
 Variable d'environnement `ERPLIBRE_MANIFEST_PATH` pour personnaliser le chemin du manifeste
 (défaut : `../../.repo/local_manifests/erplibre_manifest.xml`).
