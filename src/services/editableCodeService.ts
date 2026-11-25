@@ -95,10 +95,13 @@ export class EditableCodeService {
                         `a/${fp}`, `b/${fp}`, headBlob, workBlob, "", "",
                         { context: 3 },
                     );
-                    // Strip the leading "Index:" / "===" header that
-                    // createTwoFilesPatch adds; keep the standard "--- / +++" hunks.
-                    const lines = patch.split("\n").slice(2).join("\n");
-                    out.push(lines);
+                    // createTwoFilesPatch opens with a "===" separator (and an
+                    // "Index:" line in some versions of `diff`): everything
+                    // before the "--- " header goes, the "--- / +++" pair and
+                    // the hunks stay.
+                    const lines = patch.split("\n");
+                    const start = lines.findIndex((l) => l.startsWith("--- "));
+                    out.push(lines.slice(Math.max(start, 0)).join("\n"));
                 }
             } catch { /* ignore per-file errors */ }
         }
