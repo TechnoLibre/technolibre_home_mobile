@@ -12,7 +12,7 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { execFileSync, spawnSync, spawn } from "node:child_process";
 import { tmpdir, cpus } from "node:os";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 // ── Shared types ──────────────────────────────────────────────────────────────
 
@@ -366,6 +366,13 @@ export interface BundleManifestOptions {
     excludeAbsPaths?: Set<string>;
     /** Gettext catalogues and raster images left out, summed across calls. */
     skipped?: { po: number; img: number };
+    /**
+     * Directory of the {slug}.json stamps that record the revision and the
+     * content digest of each archive in reposOutDir. When set, an archive
+     * whose stamp matches both is kept instead of compressed again. Unset, no
+     * stamp is read or written.
+     */
+    stampDir?: string;
 }
 
 /**
@@ -388,6 +395,20 @@ function manifestSkip(skipped: { po: number; img: number }): (relBase: string, n
         }
         return false;
     };
+}
+
+/**
+ * sha256 of a staged tree: its index, then each file's length and bytes in
+ * index order. Equal digests mean equal archive contents.
+ */
+function stageDigest(stage: string, indexJson: string, index: BundleEntry[]): string {
+    const hash = createHash("sha256").update(indexJson);
+    for (const e of index) {
+        if (e.type !== "file") continue;
+        const bytes = readFileSync(join(stage, e.path));
+        hash.update(`\0${bytes.length}\0`).update(bytes);
+    }
+    return hash.digest("hex");
 }
 
 /**
@@ -441,18 +462,34 @@ export async function bundleManifestProject(
                 }
             }, 0);
 
-        // Sidecar next to the archive: the runtime fetches this small JSON
-        // to render the dir tree without extracting.
-        writeFileSync(join(reposOutDir, `${slug}.index.json`), indexJson);
         const archivePath = join(reposOutDir, `${slug}.tar.gz`);
-        await createTarGzAsync(stage, archivePath);
+        const indexOutPath = join(reposOutDir, `${slug}.index.json`);
+        const stampPath = opts.stampDir ? join(opts.stampDir, `${slug}.json`) : null;
+        const stamp = stampPath
+            ? JSON.stringify({ revision: proj.revision, digest: stageDigest(stage, indexJson, projIndex) })
+            : null;
+        const kept = stampPath !== null
+            && existsSync(archivePath) && existsSync(indexOutPath)
+            && existsSync(stampPath) && readFileSync(stampPath, "utf-8") === stamp;
+
+        if (!kept) {
+            // A stamp outliving a failed compression would vouch for a
+            // truncated archive: it goes first and comes back last.
+            if (stampPath) rmSync(stampPath, { force: true });
+            writeFileSync(indexOutPath, indexJson);
+            await createTarGzAsync(stage, archivePath);
+            if (stampPath && stamp) {
+                mkdirSync(opts.stampDir!, { recursive: true });
+                writeFileSync(stampPath, stamp);
+            }
+        }
 
         const compressedBytes = statSync(archivePath).size;
         console.log(
             `[bundle-manifest] ${slug}.tar.gz: ${projStats.copied} files` +
             `, ${(uncompressedBytes / 1024).toFixed(0)} KB → ` +
             `${(compressedBytes / 1024).toFixed(0)} KB` +
-            `  (${Date.now() - projT0} ms)`,
+            (kept ? "  (kept)" : `  (${Date.now() - projT0} ms)`),
         );
 
         return {
@@ -705,8 +742,13 @@ function bundleSourcePlugin(): Plugin {
             }
 
             // ── 2. ERPLibre manifest repos (src/public/repos/) ────────────
+            // BUNDLE_PRESERVE_ARCHIVES=1 keeps the archives of the previous
+            // build whose revision and content are unchanged (stamps under
+            // node_modules/.cache, outside the APK); anything else in
+            // reposOutDir is pruned once the loop is done.
             const reposOutDir = join(root, "src", "public", "repos");
-            removeDirRobust(reposOutDir);
+            const preserve = process.env["BUNDLE_PRESERVE_ARCHIVES"] === "1";
+            if (!preserve) removeDirRobust(reposOutDir);
             mkdirSync(reposOutDir, { recursive: true });
 
             // Paths that must never be entered while walking a manifest project
@@ -748,6 +790,9 @@ function bundleSourcePlugin(): Plugin {
                 const opts: BundleManifestOptions = {
                     excludeAbsPaths: outputExclusions,
                     skipped,
+                    stampDir: preserve
+                        ? join(root, "node_modules", ".cache", "erplibre-bundle")
+                        : undefined,
                 };
 
                 // Parallelize the per-repo work (file walk → tar.gz). Tar
@@ -782,6 +827,17 @@ function bundleSourcePlugin(): Plugin {
                         `[bundle-manifest] ${skipped.img} raster images` +
                         ` skipped (BUNDLE_SKIP_IMG)`,
                     );
+                }
+            }
+
+            if (preserve) {
+                const current = new Set(["manifest.json"]);
+                for (const p of bundledProjects) {
+                    current.add(`${p.slug}.tar.gz`);
+                    current.add(`${p.slug}.index.json`);
+                }
+                for (const name of readdirSync(reposOutDir)) {
+                    if (!current.has(name)) removeDirRobust(join(reposOutDir, name));
                 }
             }
 

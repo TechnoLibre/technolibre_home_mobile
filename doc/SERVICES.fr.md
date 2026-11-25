@@ -663,6 +663,8 @@ Fichiers exclus du bundle des dépôts manifeste :
 
 Les archives sont écrites par le `tar` du système ; sur un hôte qui ne l'a pas, `node-tar` (devDependency `tar`) écrit la même archive, plus lentement.
 
+`BUNDLE_PRESERVE_ARCHIVES=1` garde une archive du build précédent dont la révision et le contenu n'ont pas changé (empreinte des fichiers préparés, consignée sous `node_modules/.cache/erplibre-bundle/`) au lieu de la recompresser ; tout autre fichier resté dans `src/public/repos/` est supprimé.
+
 `src/public/build_id.json` contient `<commit court>_<horodatage en base 36>` ; hors git, la version de `package.json` prend la place du commit.
 
 Variable d'environnement `ERPLIBRE_MANIFEST_PATH` pour personnaliser le chemin du manifeste

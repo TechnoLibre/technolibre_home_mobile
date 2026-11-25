@@ -662,6 +662,8 @@ Files excluded from the manifest repository bundles:
 
 The archives are written by the system `tar`; on a host without it, `node-tar` (devDependency `tar`) writes the same archive, more slowly.
 
+`BUNDLE_PRESERVE_ARCHIVES=1` keeps an archive of the previous build whose revision and content are unchanged (a digest of the staged files, stamped under `node_modules/.cache/erplibre-bundle/`) instead of compressing it again; any other file left in `src/public/repos/` is removed.
+
 `src/public/build_id.json` holds `<short commit>_<base-36 timestamp>`; outside git, the `package.json` version takes the commit's place.
 
 The `ERPLIBRE_MANIFEST_PATH` environment variable customises the manifest path

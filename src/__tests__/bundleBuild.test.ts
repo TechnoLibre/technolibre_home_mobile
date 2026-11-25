@@ -156,6 +156,46 @@ describe("bundleManifestProject", () => {
 		expect(tarRead(join(out, `${b!.slug}.tar.gz`), "./v.txt")).toBe("18\n");
 	});
 
+	describe("with a stamp directory", () => {
+		let stamps: string;
+		beforeEach(() => {
+			stamps = mkdtempSync(join(tmpdir(), "bundle-build-stamps-"));
+		});
+		afterEach(() => fs.rmSync(stamps, { recursive: true, force: true }));
+
+		const archiveIno = (slug: string) => statSync(join(out, `${slug}.tar.gz`)).ino;
+		const build = (revision = "main") =>
+			bundleManifestProject(
+				{ ...proj("alpha.git", "addons/alpha"), revision }, REMOTES, ws, out, { stampDir: stamps },
+			);
+
+		it("keeps the archive when revision and content are unchanged", async () => {
+			const first = await build();
+			const ino = archiveIno(first!.slug);
+			const mtime = statSync(join(out, `${first!.slug}.tar.gz`)).mtimeMs;
+			const second = await build();
+			expect(second).toEqual(first);
+			expect(archiveIno(first!.slug)).toBe(ino);
+			expect(statSync(join(out, `${first!.slug}.tar.gz`)).mtimeMs).toBe(mtime);
+			expect(readdirSync(out).length).toBe(2);
+		});
+
+		it("rebuilds when a file changes without changing the file list", async () => {
+			const first = await build();
+			writeFileSync(join(ws, "addons/alpha/README.md"), "# alpha, edited\n");
+			const second = await build();
+			expect(tarRead(join(out, `${second!.slug}.tar.gz`), "./README.md")).toBe("# alpha, edited\n");
+			expect(second!.uncompressedBytes).not.toBe(first!.uncompressedBytes);
+		});
+
+		it("rebuilds when the revision changes", async () => {
+			const first = await build("main");
+			const before = readFileSync(join(stamps, `${first!.slug}.json`), "utf-8");
+			await build("v2");
+			expect(readFileSync(join(stamps, `${first!.slug}.json`), "utf-8")).not.toBe(before);
+			expect(JSON.parse(readFileSync(join(stamps, `${first!.slug}.json`), "utf-8")).revision).toBe("v2");
+		});
+	});
 });
 
 describe("project slugs", () => {
