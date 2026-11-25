@@ -20,6 +20,12 @@ import java.util.Map;
  * given up that registers again — opened by the permission button or a
  * manual attach, since no retry runs any more — gets its three retries back.
  *
+ * An attach that finds the HID interface held by another process
+ * ({@link #INTERFACE_BUSY}) outside a retry sequence gets one more try
+ * after {@link #BUSY_RETRY_MS}, which spends none of the three: the
+ * holder usually lets go within that time, and claimInterface forces the
+ * claim. A second one answers NONE until the deck registers again.
+ *
  * A session that stayed registered for {@link #HEALTHY_MS} before closing
  * resets the count, so a deck that fails once a day keeps its three
  * retries. A close by the owner — detach (usb_lost), restartSessions,
@@ -46,6 +52,12 @@ final class ReattachPolicy {
     /** Attach failure of a retry that finds the deck without USB
      *  permission: given up at once, see {@link #attachFailed}. */
     static final String PERMISSION_MISSING = "permission_missing";
+
+    /** DeckSession.open() could not claim the HID interface. */
+    static final String INTERFACE_BUSY = "interface_busy";
+
+    /** Delay of the single retry of an attach that met INTERFACE_BUSY. */
+    static final long BUSY_RETRY_MS = 500L;
 
     /** Reason prefixes of a session that closed itself: the reader and
      *  the writer of DeckSession. A reason outside this list is never
@@ -77,7 +89,8 @@ final class ReattachPolicy {
 
         final Kind kind;
         final long delayMs;
-        /** RETRY: this attempt's number, from 1. GIVE_UP: the attempts made. */
+        /** RETRY: this attempt's number, from 1, or 0 for the busy retry,
+         *  which spends none. GIVE_UP: the attempts made. */
         final int attempt;
         final long token;
         /** The close or attach failure that led here. */
@@ -101,6 +114,8 @@ final class ReattachPolicy {
         long registeredAt = -1L;
         /** Token of the retry waiting for its timer, 0 when none. */
         long pending = 0L;
+        /** The busy retry ran since the deck last registered. */
+        boolean busyRetried = false;
     }
 
     private final Clock clock;
@@ -141,6 +156,7 @@ final class ReattachPolicy {
         }
         s.registeredAt = clock.nowMs();
         s.pending = 0L;
+        s.busyRetried = false;
     }
 
     /** The session on {@code deviceName} closed with {@code reason}. */
@@ -167,14 +183,29 @@ final class ReattachPolicy {
 
     /** A reopen of {@code deviceName} failed before its session
      *  registered. Counts only within a retry sequence: a hotplug or
-     *  manual attach that fails is not retried. {@link #PERMISSION_MISSING}
+     *  manual attach that fails is not retried, but for the single busy
+     *  retry of {@link #INTERFACE_BUSY}. {@link #PERMISSION_MISSING}
      *  gives up at once, whatever attempts are left. */
     synchronized Decision attachFailed(String deviceName, String reason) {
         if (stopped) return Decision.NONE;
         State s = states.get(deviceName);
-        if (s == null || s.attempts == 0) return Decision.NONE;
+        if (s == null || s.attempts == 0) {
+            return INTERFACE_BUSY.equals(reason) ? busyRetry(deviceName, s, reason) : Decision.NONE;
+        }
         if (PERMISSION_MISSING.equals(reason)) return giveUp(s, reason);
         return next(s, reason);
+    }
+
+    /** RETRY after BUSY_RETRY_MS once since the deck last registered. */
+    private Decision busyRetry(String deviceName, State s, String reason) {
+        if (s == null) {
+            s = new State();
+            states.put(deviceName, s);
+        }
+        if (s.busyRetried) return Decision.NONE;
+        s.busyRetried = true;
+        s.pending = ++lastToken;
+        return new Decision(Decision.Kind.RETRY, BUSY_RETRY_MS, 0, s.pending, reason);
     }
 
     private Decision next(State s, String reason) {

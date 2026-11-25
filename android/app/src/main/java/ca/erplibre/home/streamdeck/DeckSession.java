@@ -263,7 +263,7 @@ public final class DeckSession {
         Log.i(TAG, "claimInterface(force=true) → " + claimed);
         if (!claimed) {
             connection.close();
-            throw new DeckOpenException("interface_busy");
+            throw new DeckOpenException(ReattachPolicy.INTERFACE_BUSY);
         }
         this.iface = chosenIface;
         this.epIn  = chosenIn;

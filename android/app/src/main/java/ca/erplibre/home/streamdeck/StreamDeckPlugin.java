@@ -648,7 +648,9 @@ public class StreamDeckPlugin extends Plugin implements UsbHotplugReceiver.Liste
 
     private void scheduleOrReport(String name, String deckId, ReattachPolicy.Decision d) {
         if (d.kind == ReattachPolicy.Decision.Kind.RETRY) {
-            Log.i(TAG, "re-attach " + d.attempt + "/" + ReattachPolicy.DELAYS_MS.length
+            String which = d.attempt == 0 ? "busy retry"
+                : d.attempt + "/" + ReattachPolicy.DELAYS_MS.length;
+            Log.i(TAG, "re-attach " + which
                 + " of " + name + " in " + d.delayMs + " ms (" + d.reason + ")");
             reattachTimers.schedule(name, d.token, d.delayMs, () -> runReattach(name, d.token));
         } else if (d.kind == ReattachPolicy.Decision.Kind.GIVE_UP) {
