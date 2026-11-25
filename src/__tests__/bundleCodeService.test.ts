@@ -8,7 +8,7 @@ vi.mock("@capacitor/filesystem", () => ({
     Encoding: { UTF8: "utf8" },
 }));
 
-import { BundleCodeService } from "../services/bundleCodeService";
+import { BundleCodeService, ReadOnlyError } from "../services/bundleCodeService";
 
 // ── fetch mock helpers ────────────────────────────────────────────────────────
 
@@ -245,4 +245,20 @@ describe("BundleCodeService", () => {
             await expect(archiveSvc().readFile("a/b.py")).rejects.toThrow(/non-string for a\/b\.py/);
         });
     });
+
+    // ── Read-only guard ───────────────────────────────────────────────────────
+
+    describe("writes", () => {
+        it("writeFile and deleteFile throw ReadOnlyError", async () => {
+            // The signatures take `never`, so these calls do not type-check:
+            // only a cast or plain JS reaches the runtime guard.
+            const svc = new BundleCodeService() as unknown as {
+                writeFile(p: string, c: string): Promise<void>;
+                deleteFile(p: string): Promise<void>;
+            };
+            await expect(svc.writeFile("a.py", "x")).rejects.toBeInstanceOf(ReadOnlyError);
+            await expect(svc.deleteFile("a.py")).rejects.toBeInstanceOf(ReadOnlyError);
+        });
+    });
 });
+

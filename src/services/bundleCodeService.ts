@@ -3,6 +3,14 @@ import { BundleEntry } from "../models/manifestProject";
 import { DirEntry } from "./codeService";
 import { RepoExtractorService } from "./repoExtractorService";
 
+/** A write aimed at a read-only bundle. */
+export class ReadOnlyError extends Error {
+    constructor(filePath: string) {
+        super(`Bundle is read-only: ${filePath}`);
+        this.name = "ReadOnlyError";
+    }
+}
+
 /**
  * Read-only code reader that uses the source bundle embedded at build time.
  *
@@ -102,6 +110,21 @@ export class BundleCodeService {
             throw new Error(`Fichier introuvable dans le bundle: ${filePath}`);
         }
         return res.text();
+    }
+
+    /**
+     * Writes are refused twice: the `never` parameters make any call fail to
+     * type-check, and a call that gets through (a cast, plain JS) rejects
+     * with ReadOnlyError. Editing goes through promotion to
+     * EditableCodeService.
+     */
+    async writeFile(filePath: never, _content: never): Promise<never> {
+        throw new ReadOnlyError(filePath);
+    }
+
+    /** Same guard as writeFile. */
+    async deleteFile(filePath: never): Promise<never> {
+        throw new ReadOnlyError(filePath);
     }
 
     /**

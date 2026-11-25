@@ -24,9 +24,19 @@ vi.mock("@capacitor/filesystem", () => ({
 vi.mock("isomorphic-git", () => mockGit);
 
 import { EditableCodeService } from "../services/editableCodeService";
+import { RepoNotEditableError } from "../services/editableRepoStore";
 
-function makeSvc(slug = "foo"): EditableCodeService {
-    return new EditableCodeService(slug);
+/** A database where `slug` is (or is not) a row of editable_repos. */
+function makeDb(editable = true) {
+    return {
+        run: vi.fn().mockResolvedValue(undefined),
+        all: vi.fn(async (_sql: string, params?: unknown[]) =>
+            editable ? [{ slug: params?.[0] }] : []),
+    };
+}
+
+function makeSvc(slug = "foo", db = makeDb()): EditableCodeService {
+    return new EditableCodeService(slug, db);
 }
 
 describe("EditableCodeService", () => {
@@ -74,6 +84,29 @@ describe("EditableCodeService", () => {
         }));
         expect(mockGit.add.mock.invocationCallOrder[0])
             .toBeLessThan(mockGit.commit.mock.invocationCallOrder[0]);
+    });
+
+    it("commit records the new SHA as head_sha of the editable row", async () => {
+        mockGit.add.mockResolvedValue(undefined);
+        mockGit.commit.mockResolvedValue("sha-2");
+        const db = makeDb();
+        await makeSvc("foo", db).commit("x");
+        expect(db.run).toHaveBeenCalledWith(
+            "UPDATE editable_repos SET head_sha = ? WHERE slug = ?", ["sha-2", "foo"],
+        );
+        expect(mockGit.commit.mock.invocationCallOrder[0])
+            .toBeLessThan(db.run.mock.invocationCallOrder[0]);
+    });
+
+    it("commit, writeFile and deleteFile reject on a slug that is not editable", async () => {
+        const svc = makeSvc("ro", makeDb(false));
+        await expect(svc.commit("x")).rejects.toBeInstanceOf(RepoNotEditableError);
+        await expect(svc.writeFile("a", "b")).rejects.toBeInstanceOf(RepoNotEditableError);
+        await expect(svc.deleteFile("a")).rejects.toBeInstanceOf(RepoNotEditableError);
+        expect(mockGit.add).not.toHaveBeenCalled();
+        expect(mockGit.commit).not.toHaveBeenCalled();
+        expect(mockFs.writeFile).not.toHaveBeenCalled();
+        expect(mockFs.deleteFile).not.toHaveBeenCalled();
     });
 
     it("listDir filters .git out", async () => {

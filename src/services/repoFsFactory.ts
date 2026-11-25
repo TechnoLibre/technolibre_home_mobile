@@ -21,7 +21,7 @@ export async function getRepoFs(
     editor: RepoEditService,
 ): Promise<RepoFs> {
     if (await editor.isEditable(project.slug)) {
-        return new EditableCodeService(project.slug);
+        return new EditableCodeService(project.slug, editor.db);
     }
     const svc = new BundleCodeService(
         "/ignored",

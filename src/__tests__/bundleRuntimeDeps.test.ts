@@ -57,6 +57,15 @@ function enclosingMember(lines: string[], index: number): string | null {
     return null;
 }
 
+/** Source of member `name` of a component file, up to the next member. */
+function memberBody(lines: string[], name: string): string {
+    const start = lines.findIndex((l, i) => enclosingMember(lines, i) === name);
+    expect(start, `member ${name}`).toBeGreaterThanOrEqual(0);
+    let end = start + 1;
+    while (end < lines.length && enclosingMember(lines, end) === name) end++;
+    return lines.slice(start, end).join("\n");
+}
+
 const CODE_COMPONENT = "components/options/code/options_code_component.ts";
 
 describe("bundle runtime dependencies", () => {
@@ -138,3 +147,23 @@ describe("promotion to edit mode is a user action only", () => {
         expect(where.sort()).toEqual(["Edit button", "onRepromoteBaseline"]);
     });
 });
+
+describe("leaving edit mode asks only when edits would be lost", () => {
+    const lines = readFileSync(join(SRC, CODE_COMPONENT), "utf-8").split("\n");
+
+    it("onUnpromote reads the git status first and confirms only when it is dirty", () => {
+        const body = memberBody(lines, "onUnpromote");
+        const status = body.indexOf(".hasUncommittedChanges(");
+        expect(status).toBeGreaterThanOrEqual(0);
+        expect(body.match(/window\.confirm\(/g)?.length).toBe(1);
+        expect(body).toMatch(/if \(dirty && !window\.confirm\(/);
+        expect(status).toBeLessThan(body.indexOf("window.confirm("));
+        expect(body).toContain("this._unpromote(dirty)");
+    });
+
+    it("onRepromoteBaseline, already confirmed, forces the unpromotion", () => {
+        expect(memberBody(lines, "onRepromoteBaseline")).toContain("this._unpromote(true)");
+        expect(memberBody(lines, "_unpromote")).toContain("unpromote(this.state.currentSlug, { force })");
+    });
+});
+

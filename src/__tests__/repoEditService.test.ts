@@ -9,6 +9,7 @@ const { mockFs, mockGit, mockFetch } = vi.hoisted(() => ({
         init: vi.fn(),
         add: vi.fn(),
         commit: vi.fn(),
+        statusMatrix: vi.fn(),
     },
     mockFetch: vi.fn(),
 }));
@@ -22,7 +23,11 @@ vi.mock("isomorphic-git", () => mockGit);
 
 global.fetch = mockFetch as unknown as typeof fetch;
 
-import { RepoEditService } from "../services/repoEditService";
+import {
+    RepoEditService,
+    UncommittedChangesError,
+    isBaselineStale,
+} from "../services/repoEditService";
 import { RepoExtractorService } from "../services/repoExtractorService";
 
 describe("RepoEditService", () => {
@@ -134,8 +139,9 @@ describe("RepoEditService", () => {
     it("unpromote removes Documents copy and SQLite row", async () => {
         const db = {
             run: vi.fn().mockResolvedValue(undefined),
-            all: vi.fn().mockResolvedValueOnce([{ slug: "foo" }]),
+            all: vi.fn().mockResolvedValue([{ slug: "foo" }]),
         };
+        mockGit.statusMatrix.mockResolvedValue([["README.md", 1, 1, 1]]);
         mockFs.rmdir.mockResolvedValue(undefined);
         const extractor = { ensureExtracted: vi.fn() } as unknown as RepoExtractorService;
         const svc = new RepoEditService(extractor, db);
@@ -146,4 +152,113 @@ describe("RepoEditService", () => {
         }));
         expect(db.run).toHaveBeenCalledWith(expect.stringContaining("DELETE"), ["foo"]);
     });
+
+    describe("promotion rollback", () => {
+        const editableDb = () => ({
+            run: vi.fn().mockResolvedValue(undefined),
+            all: vi.fn().mockResolvedValue([]),
+        });
+        const extractor = () => ({
+            ensureExtracted: vi.fn().mockResolvedValue("repos/foo"),
+        } as unknown as RepoExtractorService);
+
+        beforeEach(() => {
+            mockFs.readdir.mockResolvedValueOnce({
+                files: [{ name: "a.txt", type: "file" }, { name: "b.txt", type: "file" }],
+            });
+            mockFs.readFile.mockResolvedValue({ data: "aGk=" });
+            mockFs.mkdir.mockResolvedValue(undefined);
+            mockFs.rmdir.mockResolvedValue(undefined);
+            mockGit.init.mockResolvedValue(undefined);
+            mockGit.add.mockResolvedValue(undefined);
+            mockGit.commit.mockResolvedValue("sha");
+            mockFetch.mockResolvedValue(new Response(JSON.stringify({ buildId: "b1" })));
+        });
+
+        const removedDocsCopy = () => expect(mockFs.rmdir).toHaveBeenCalledWith({
+            path: "repos/foo", directory: "DATA", recursive: true,
+        });
+
+        it("a write failing mid-copy removes the partial Documents copy", async () => {
+            mockFs.writeFile
+                .mockResolvedValueOnce(undefined)
+                .mockRejectedValueOnce(new Error("ENOSPC"));
+            const db = editableDb();
+            await expect(new RepoEditService(extractor(), db).promoteToEditable("foo", "/a"))
+                .rejects.toThrow("ENOSPC");
+            removedDocsCopy();
+            expect(mockGit.init).not.toHaveBeenCalled();
+            expect(db.run).not.toHaveBeenCalled();
+        });
+
+        it("git commit failing removes the copy and its .git, and inserts no row", async () => {
+            mockFs.writeFile.mockResolvedValue(undefined);
+            mockGit.commit.mockRejectedValue(new Error("commit failed"));
+            const db = editableDb();
+            await expect(new RepoEditService(extractor(), db).promoteToEditable("foo", "/a"))
+                .rejects.toThrow("commit failed");
+            removedDocsCopy();
+            expect(db.run).not.toHaveBeenCalled();
+        });
+
+        it("git init failing removes the copy too", async () => {
+            mockFs.writeFile.mockResolvedValue(undefined);
+            mockGit.init.mockRejectedValue(new Error("init failed"));
+            await expect(new RepoEditService(extractor(), editableDb()).promoteToEditable("foo", "/a"))
+                .rejects.toThrow("init failed");
+            removedDocsCopy();
+        });
+    });
+
+    describe("unpromote with uncommitted edits", () => {
+        const db = () => ({
+            run: vi.fn().mockResolvedValue(undefined),
+            all: vi.fn().mockResolvedValue([{ slug: "foo" }]),
+        });
+        const extractor = { ensureExtracted: vi.fn() } as unknown as RepoExtractorService;
+
+        beforeEach(() => {
+            mockFs.rmdir.mockResolvedValue(undefined);
+            mockGit.statusMatrix.mockResolvedValue([
+                ["README.md", 1, 2, 1], // modified
+            ]);
+        });
+
+        it("hasUncommittedChanges reads the git status of the Documents copy", async () => {
+            const svc = new RepoEditService(extractor, db());
+            expect(await svc.hasUncommittedChanges("foo")).toBe(true);
+            expect(mockGit.statusMatrix).toHaveBeenCalledWith(expect.objectContaining({ dir: "/repos/foo" }));
+            mockGit.statusMatrix.mockResolvedValue([["README.md", 1, 1, 1]]);
+            expect(await svc.hasUncommittedChanges("foo")).toBe(false);
+        });
+
+        it("refuses without force, and deletes nothing", async () => {
+            const d = db();
+            await expect(new RepoEditService(extractor, d).unpromote("foo"))
+                .rejects.toBeInstanceOf(UncommittedChangesError);
+            expect(mockFs.rmdir).not.toHaveBeenCalled();
+            expect(d.run).not.toHaveBeenCalled();
+        });
+
+        it("goes through with force", async () => {
+            const d = db();
+            await new RepoEditService(extractor, d).unpromote("foo", { force: true });
+            expect(mockFs.rmdir).toHaveBeenCalledWith(expect.objectContaining({
+                path: "repos/foo", directory: "DATA",
+            }));
+            expect(d.run).toHaveBeenCalledWith(expect.stringContaining("DELETE"), ["foo"]);
+        });
+    });
+
+    describe("isBaselineStale", () => {
+        const meta = { build_id: "b1" };
+
+        it("is true only for an editable repo whose build id differs from a known shipped one", () => {
+            expect(isBaselineStale(meta, "b2")).toBe(true);
+            expect(isBaselineStale(meta, "b1")).toBe(false);
+            expect(isBaselineStale(meta, "unknown")).toBe(false);
+            expect(isBaselineStale(null, "b2")).toBe(false);
+        });
+    });
 });
+

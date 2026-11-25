@@ -4,6 +4,7 @@ import { HeadingComponent } from "../../heading/heading_component";
 import { CodeService, DirEntry, GitBranch, GitCommit } from "../../../services/codeService";
 import { BundleCodeService } from "../../../services/bundleCodeService";
 import { RepoFs, getRepoFs } from "../../../services/repoFsFactory";
+import { isBaselineStale } from "../../../services/repoEditService";
 import { ManifestProject as ManifestProjectModel } from "../../../models/manifestProject";
 import {
     detectFileLang, imageMime, supportsHighlight, highlightLine, FileLang,
@@ -862,8 +863,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             const shipped = await this.env.repoEditService.getShippedBuildId();
             this.state.promotedBuildId = meta?.build_id ?? "";
             this.state.shippedBuildId = shipped;
-            this.state.baselineMismatch =
-                !!meta && shipped !== "unknown" && meta.build_id !== shipped;
+            this.state.baselineMismatch = isBaselineStale(meta, shipped);
         } catch (e) {
             console.warn("[code] baseline status check failed:", e);
             this.state.baselineMismatch = false;
@@ -877,18 +877,34 @@ export class OptionsCodeComponent extends EnhancedComponent {
             "Conseille de commiter d'abord si tu veux garder un historique.",
         );
         if (!ok) return;
-        await this.onUnpromote();
+        if (!(await this._unpromote(true))) return;
         await this.onPromoteEdit();
     }
 
+    /**
+     * Leaves edit mode. A confirmation is asked only when the copy holds
+     * uncommitted edits, which unpromote then deletes with `force`.
+     */
     async onUnpromote(): Promise<void> {
         if (!this.state.isEditable || !this.state.currentSlug) return;
-        const ok = window.confirm(
-            "Annuler le mode édition? Toutes les modifications non commitées seront perdues.",
-        );
-        if (!ok) return;
+        let dirty: boolean;
         try {
-            await this.env.repoEditService.unpromote(this.state.currentSlug);
+            dirty = await this.env.repoEditService.hasUncommittedChanges(this.state.currentSlug);
+        } catch (e) {
+            this.state.error = `Unpromote échoué: ${e instanceof Error ? e.message : String(e)}`;
+            return;
+        }
+        if (dirty && !window.confirm(
+            "Annuler le mode édition? Toutes les modifications non commitées seront perdues.",
+        )) return;
+        await this._unpromote(dirty);
+    }
+
+    /** Runs the unpromotion and switches the view back to read-only; false on failure. */
+    private async _unpromote(force: boolean): Promise<boolean> {
+        if (!this.state.isEditable || !this.state.currentSlug) return false;
+        try {
+            await this.env.repoEditService.unpromote(this.state.currentSlug, { force });
             this.state.isEditable = false;
             this.state.currentBranch = this.state.currentBranch.replace(
                 "(édition)", "(lecture seule)",
@@ -904,8 +920,10 @@ export class OptionsCodeComponent extends EnhancedComponent {
                 );
             }
             await this._loadDir(this.state.currentDirPath);
+            return true;
         } catch (e) {
             this.state.error = `Unpromote échoué: ${e instanceof Error ? e.message : String(e)}`;
+            return false;
         }
     }
 

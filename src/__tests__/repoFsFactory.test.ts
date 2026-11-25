@@ -9,7 +9,7 @@ vi.mock("../services/bundleCodeService", () => ({
     BundleCodeService: class { constructor(...a: any[]) { return mockBundle(...a); } },
 }));
 vi.mock("../services/editableCodeService", () => ({
-    EditableCodeService: class { constructor(slug: string) { return mockEditable(slug); } },
+    EditableCodeService: class { constructor(...a: any[]) { return mockEditable(...a); } },
 }));
 
 import { getRepoFs } from "../services/repoFsFactory";
@@ -36,10 +36,13 @@ describe("getRepoFs", () => {
     });
 
     it("returns EditableCodeService when the slug is editable", async () => {
-        const editor = { isEditable: vi.fn().mockResolvedValue(true) } as any;
+        const db = { run: vi.fn(), all: vi.fn() };
+        const editor = { isEditable: vi.fn().mockResolvedValue(true), db } as any;
         const extractor = {} as any;
         const fs = await getRepoFs(project, extractor, editor) as any;
         expect(editor.isEditable).toHaveBeenCalledWith("foo");
+        // The editable service shares the editor's database, for head_sha.
+        expect(mockEditable).toHaveBeenCalledWith("foo", db);
         expect(fs.__kind).toBe("editable");
         expect(fs.slug).toBe("foo");
         expect(mockBundle).not.toHaveBeenCalled();
