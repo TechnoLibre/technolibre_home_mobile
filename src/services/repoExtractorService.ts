@@ -229,8 +229,15 @@ export class RepoExtractorService {
         }
     }
 
-    /** Re-extract from scratch — use after deciding the cached copy is bad. */
-    async forceReextract(slug: string, archiveUrl: string): Promise<string> {
+    /**
+     * Re-extract from scratch — the Code tool's Re-extract button, for a
+     * Cache copy the user deems bad. `opts` as for ensureExtracted.
+     */
+    async forceReextract(
+        slug: string,
+        archiveUrl: string,
+        opts: ExtractOptions = {},
+    ): Promise<string> {
         const baseRel = `repos/${slug}`;
         try {
             await Filesystem.rmdir({
@@ -239,7 +246,7 @@ export class RepoExtractorService {
                 recursive: true,
             });
         } catch { /* maybe didn't exist */ }
-        return this.ensureExtracted(slug, archiveUrl);
+        return this.ensureExtracted(slug, archiveUrl, opts);
     }
 }
 

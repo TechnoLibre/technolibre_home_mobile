@@ -61,6 +61,14 @@
         &:not(:disabled):active { background-color: var(--surface-btn-active); }
     }
 
+    &--reextract {
+        background-color: var(--surface-btn);
+        color: var(--text);
+        font-size: 0.78rem;
+        padding: 0.35rem 0.7rem;
+        &:not(:disabled):active { background-color: var(--surface-btn-active); }
+    }
+
     &--refresh {
         background-color: var(--surface-btn);
         color: var(--text);
@@ -178,6 +186,24 @@
     padding: 0.6rem 0.8rem;
     white-space: pre-wrap;
     word-break: break-all;
+}
+
+.code__extract-progress {
+    align-items: center;
+    display: flex;
+    gap: 0.6rem;
+    margin: 0.5rem 1rem;
+
+    progress {
+        flex: 1;
+        height: 0.6rem;
+    }
+}
+
+.code__extract-progress-label {
+    color: var(--text-greyed-out);
+    font-size: 0.78rem;
+    white-space: nowrap;
 }
 
 .code__spinner {

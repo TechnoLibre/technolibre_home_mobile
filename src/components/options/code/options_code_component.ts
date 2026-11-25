@@ -30,6 +30,17 @@ export class OptionsCodeComponent extends EnhancedComponent {
 <div id="options-code-component">
   <HeadingComponent title="t('heading.code')" breadcrumbs="breadcrumbs" />
 
+  <!-- Extraction of a manifest repo into the Cache, on connect or re-extract -->
+  <t t-if="state.extractProgress.total > 0">
+    <div class="code__extract-progress">
+      <progress t-att-max="state.extractProgress.total" t-att-value="state.extractProgress.written"/>
+      <span class="code__extract-progress-label">
+        <t t-esc="t('label.extracting')"/>
+        <t t-esc="state.extractProgress.written"/> / <t t-esc="state.extractProgress.total"/>
+      </span>
+    </div>
+  </t>
+
   <!-- ══════════════════ SETUP ══════════════════ -->
   <t t-if="state.phase === 'setup'">
     <div class="code-setup">
@@ -178,9 +189,15 @@ export class OptionsCodeComponent extends EnhancedComponent {
       <t t-if="state.mode === 'ssh-url' and !state.isEditable">
         <button class="code__btn code__btn--edit"
                 t-on-click="() => this.onPromoteEdit()"
-                t-att-disabled="state.promoting">
+                t-att-disabled="state.promoting or state.reextracting">
           <t t-if="state.promoting">⏳ <t t-esc="t('button.promoting')"/></t>
           <t t-else="">✏️ <t t-esc="t('button.enable_editing')"/></t>
+        </button>
+        <button class="code__btn code__btn--reextract"
+                t-on-click="() => this.onReextract()"
+                t-att-disabled="state.reextracting or state.promoting">
+          <t t-if="state.reextracting"><t t-esc="t('button.reextracting')"/></t>
+          <t t-else=""><t t-esc="t('button.reextract')"/></t>
         </button>
       </t>
       <t t-if="state.mode === 'ssh-url' and state.isEditable">
@@ -672,6 +689,9 @@ export class OptionsCodeComponent extends EnhancedComponent {
             currentArchiveUrl: "",
             isEditable: false,
             promoting: false,
+            reextracting: false,
+            // Last progress event of RepoExtractorService; total 0 hides the bar.
+            extractProgress: { written: 0, total: 0 },
             baselineMismatch: false,
             shippedBuildId: "",
             promotedBuildId: "",
@@ -689,6 +709,10 @@ export class OptionsCodeComponent extends EnhancedComponent {
         });
 
         onWillDestroy(async () => { await this._codeService?.disconnect(); });
+        const offProgress = this.env.repoExtractorService?.onProgress((p) => {
+            this.state.extractProgress = { written: p.written, total: p.total ?? 0 };
+        });
+        onWillDestroy(() => offProgress?.());
 
         this.state.servers = await this.serverService.getServers();
 
@@ -762,6 +786,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             this._codeService = null;
         } finally {
             this.state.loading = false;
+            this.state.extractProgress = { written: 0, total: 0 };
         }
     }
 
@@ -843,6 +868,42 @@ export class OptionsCodeComponent extends EnhancedComponent {
             this.state.error = `Promotion échouée: ${e instanceof Error ? e.message : String(e)}`;
         } finally {
             this.state.promoting = false;
+        }
+    }
+
+    /**
+     * Rebuilds the Cache copy of the read-only manifest repo shown (a copy
+     * the user deems corrupt), then reopens it and reloads the current
+     * directory. The progress bar follows the extraction.
+     */
+    async onReextract(): Promise<void> {
+        if (this.state.reextracting || this.state.promoting || this.state.isEditable) return;
+        if (!this.state.currentSlug || !this.state.currentArchiveUrl) return;
+        const project = this.state.manifestProjects.find(
+            (p) => p.slug === this.state.currentSlug,
+        );
+        this.state.reextracting = true;
+        this.state.error = "";
+        try {
+            // The archive holds the indexed files plus index.json itself.
+            await this.env.repoExtractorService.forceReextract(
+                this.state.currentSlug,
+                this.state.currentArchiveUrl,
+                { total: project ? project.fileCount + 1 : undefined },
+            );
+            if (project) {
+                this._repoFs = await getRepoFs(
+                    project,
+                    this.env.repoExtractorService,
+                    this.env.repoEditService,
+                );
+            }
+            await this._loadDir(this.state.currentDirPath);
+        } catch (e) {
+            this.state.error = `${this.t("message.reextract_failed")} ${e instanceof Error ? e.message : String(e)}`;
+        } finally {
+            this.state.reextracting = false;
+            this.state.extractProgress = { written: 0, total: 0 };
         }
     }
 

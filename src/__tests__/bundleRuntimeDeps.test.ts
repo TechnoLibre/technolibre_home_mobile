@@ -167,3 +167,35 @@ describe("leaving edit mode asks only when edits would be lost", () => {
     });
 });
 
+describe("the Code tool re-extracts and shows extraction progress", () => {
+    const text = readFileSync(join(SRC, CODE_COMPONENT), "utf-8");
+    const lines = text.split("\n");
+
+    it("a Re-extract button, shown only for a read-only manifest repo, runs onReextract", () => {
+        const i = lines.findIndex((l) => l.includes('t-on-click="() => this.onReextract()"'));
+        expect(i).toBeGreaterThanOrEqual(0);
+        let b = i;
+        while (b > 0 && !lines[b].includes("<button")) b--;
+        expect(lines.slice(b, i + 1).join(" ")).toContain("code__btn--reextract");
+        // The enclosing t-if: the closest one indented less than the button.
+        const indent = (l: string) => l.length - l.trimStart().length;
+        let g = b;
+        while (g > 0 && !(/<t t-if=/.test(lines[g]) && indent(lines[g]) < indent(lines[b]))) g--;
+        expect(lines[g]).toContain("state.mode === 'ssh-url' and !state.isEditable");
+    });
+
+    it("onReextract forces the extraction, then rebuilds the reader and reloads the tree", () => {
+        const body = memberBody(lines, "onReextract");
+        const order = [".forceReextract(", "getRepoFs(", "this._loadDir("].map((c) => body.indexOf(c));
+        for (const at of order) expect(at).toBeGreaterThanOrEqual(0);
+        expect([...order].sort((a, b) => a - b)).toEqual(order);
+    });
+
+    it("subscribes to extraction progress, unsubscribes on destroy, and draws a progress bar", () => {
+        const setup = memberBody(lines, "setup");
+        expect(setup).toMatch(/const offProgress = this\.env\.repoExtractorService\??\.onProgress\(/);
+        expect(setup).toMatch(/onWillDestroy\(\(\) => offProgress\??\.?\(\)\)/);
+        expect(text).toMatch(/<progress[^>]*t-att-max="state\.extractProgress\.total"[^>]*t-att-value="state\.extractProgress\.written"/);
+    });
+});
+

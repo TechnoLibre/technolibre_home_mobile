@@ -205,7 +205,11 @@ describe("RepoExtractorService", () => {
         mockFs.writeFile.mockResolvedValue(undefined);
         mockFetch.mockResolvedValue(new Response(fixtureTarGz()));
 
-        expect(await makeSvc().forceReextract("redo", "/repos/redo.tar.gz")).toBe("repos/redo");
+        const svc = makeSvc();
+        const totals: (number | undefined)[] = [];
+        svc.onProgress((p) => totals.push(p.total));
+        expect(await svc.forceReextract("redo", "/repos/redo.tar.gz", { total: 3 })).toBe("repos/redo");
+        expect(totals).toEqual([3, 3, 3]);
         expect(mockFs.rmdir).toHaveBeenCalledWith({
             path: "repos/redo", directory: "CACHE", recursive: true,
         });
