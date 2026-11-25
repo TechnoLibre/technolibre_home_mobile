@@ -78,10 +78,23 @@ function writtenText(call: { data: string }): string {
 import {
     RepoExtractorService,
     BundleCorruptError,
+    BundleNotShippedError,
 } from "../services/repoExtractorService";
 
-function makeSvc(): RepoExtractorService {
-    return new RepoExtractorService();
+/** The build id the running app ships, as /build_id.json would answer it. */
+const SHIPPED = "build-2";
+
+function makeSvc(shipped: string = SHIPPED): RepoExtractorService {
+    return new RepoExtractorService(async () => shipped);
+}
+
+/** A Cache copy whose sentinel names `buildId` and whose directory lists `files`. */
+function existingCopy(sentinel: string, files: string[]): void {
+    mockFs.stat.mockResolvedValue({ type: "file", size: 12, mtime: 0 });
+    mockFs.readFile.mockResolvedValue({ data: sentinel });
+    mockFs.readdir.mockResolvedValue({
+        files: files.map((name) => ({ name, type: "file" })),
+    });
 }
 
 describe("RepoExtractorService", () => {
@@ -126,15 +139,79 @@ describe("RepoExtractorService", () => {
         // The sentinel is the very last write.
         const last = mockFs.writeFile.mock.calls.at(-1)![0];
         expect(last.path).toBe("repos/test-slug/.extracted");
-        expect(writtenText(last)).toMatch(/^extracted_at=\d+/);
+        expect(writtenText(last)).toMatch(new RegExp(`^extracted_at=\\d+\nbuild_id=${SHIPPED}$`));
     });
 
     it("is idempotent on second call (sentinel hit)", async () => {
-        mockFs.stat.mockResolvedValue({ type: "file", size: 12, mtime: 0 });
+        existingCopy(`extracted_at=1\nbuild_id=${SHIPPED}`, [".extracted", "README.md"]);
         const svc = makeSvc();
-        await svc.ensureExtracted("cached", "/repos/cached.tar.gz");
+        expect(await svc.ensureExtracted("cached", "/repos/cached.tar.gz")).toBe("repos/cached");
         expect(mockFetch).not.toHaveBeenCalled();
         expect(mockFs.writeFile).not.toHaveBeenCalled();
+        expect(mockFs.rmdir).not.toHaveBeenCalled();
+        expect(mockFs.readFile).toHaveBeenCalledWith(expect.objectContaining({
+            path: "repos/cached/.extracted", directory: "CACHE",
+        }));
+    });
+
+    describe("a sentinel that no longer matches the Cache copy", () => {
+        beforeEach(() => {
+            mockFs.mkdir.mockResolvedValue(undefined);
+            mockFs.writeFile.mockResolvedValue(undefined);
+            mockFs.rmdir.mockResolvedValue(undefined);
+            mockFetch.mockResolvedValue(new Response(fixtureTarGz()));
+        });
+
+        async function expectReextracted(slug: string): Promise<void> {
+            await makeSvc().ensureExtracted(slug, `/repos/${slug}.tar.gz`);
+            expect(mockFs.rmdir).toHaveBeenCalledWith({
+                path: `repos/${slug}`, directory: "CACHE", recursive: true,
+            });
+            expect(mockFetch).toHaveBeenCalledWith(`/repos/${slug}.tar.gz`);
+            expect(mockFs.rmdir.mock.invocationCallOrder[0])
+                .toBeLessThan(mockFetch.mock.invocationCallOrder[0]);
+            const last = mockFs.writeFile.mock.calls.at(-1)![0];
+            expect(last.path).toBe(`repos/${slug}/.extracted`);
+            expect(writtenText(last)).toContain(`build_id=${SHIPPED}`);
+        }
+
+        it("a sentinel over an otherwise empty directory counts as an eviction", async () => {
+            existingCopy(`extracted_at=1\nbuild_id=${SHIPPED}`, [".extracted"]);
+            await expectReextracted("evicted");
+        });
+
+        it("a sentinel from another build re-extracts the newly shipped archive", async () => {
+            existingCopy("extracted_at=1\nbuild_id=build-1", [".extracted", "README.md"]);
+            await expectReextracted("rebuilt");
+        });
+
+        it("a sentinel written before build ids were recorded re-extracts", async () => {
+            existingCopy("extracted_at=1", [".extracted", "README.md"]);
+            await expectReextracted("legacy");
+        });
+
+        it("keeps the copy when the shipped build id is unknown", async () => {
+            existingCopy("extracted_at=1\nbuild_id=build-1", [".extracted", "README.md"]);
+            await makeSvc("unknown").ensureExtracted("dev", "/repos/dev.tar.gz");
+            expect(mockFetch).not.toHaveBeenCalled();
+            expect(mockFs.rmdir).not.toHaveBeenCalled();
+        });
+    });
+
+    it("forceReextract removes the Cache copy, then fetches the archive again", async () => {
+        mockFs.rmdir.mockResolvedValue(undefined);
+        mockFs.stat.mockRejectedValue(new Error("ENOENT"));
+        mockFs.mkdir.mockResolvedValue(undefined);
+        mockFs.writeFile.mockResolvedValue(undefined);
+        mockFetch.mockResolvedValue(new Response(fixtureTarGz()));
+
+        expect(await makeSvc().forceReextract("redo", "/repos/redo.tar.gz")).toBe("repos/redo");
+        expect(mockFs.rmdir).toHaveBeenCalledWith({
+            path: "repos/redo", directory: "CACHE", recursive: true,
+        });
+        expect(mockFs.rmdir.mock.invocationCallOrder[0])
+            .toBeLessThan(mockFetch.mock.invocationCallOrder[0]);
+        expect(mockFs.writeFile.mock.calls.at(-1)![0].path).toBe("repos/redo/.extracted");
     });
 
     it("dedupes concurrent extractions for the same slug", async () => {
@@ -158,6 +235,15 @@ describe("RepoExtractorService", () => {
         const svc = makeSvc();
         await expect(svc.ensureExtracted("missing", "/repos/missing.tar.gz"))
             .rejects.toThrow(/BundleNotShipped|404/);
+    });
+
+    it("a missing archive tells the user to rebuild the app", async () => {
+        mockFs.stat.mockRejectedValue(new Error("ENOENT"));
+        mockFetch.mockResolvedValue(new Response(null, { status: 404 }));
+        const err = await makeSvc().ensureExtracted("gone", "/repos/gone.tar.gz").catch((e) => e);
+        expect(err).toBeInstanceOf(BundleNotShippedError);
+        expect(err.message).toContain("gone (HTTP 404)");
+        expect(err.message).toContain("Recompilez l'app (npm run build).");
     });
 
     describe("a failure mid-extraction never writes the sentinel", () => {

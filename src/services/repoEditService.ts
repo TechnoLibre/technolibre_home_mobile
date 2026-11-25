@@ -1,6 +1,6 @@
 import { Filesystem, Directory } from "@capacitor/filesystem";
 import { capacitorFsAdapter } from "./git/capacitorFsAdapter";
-import { RepoExtractorService } from "./repoExtractorService";
+import { RepoExtractorService, readShippedBuildId } from "./repoExtractorService";
 
 interface DbLike {
     run(sql: string, params?: unknown[]): Promise<unknown>;
@@ -150,13 +150,6 @@ export class RepoEditService {
     }
 
     private async _readBuildId(): Promise<string> {
-        try {
-            const r = await fetch("/build_id.json");
-            if (r.ok) {
-                const j = await r.json();
-                return j.buildId ?? "unknown";
-            }
-        } catch { /* ignore */ }
-        return "unknown";
+        return readShippedBuildId();
     }
 }
