@@ -1353,7 +1353,8 @@ public class StreamDeckPlugin extends Plugin implements UsbHotplugReceiver.Liste
     @PluginMethod
     public void setLcdImage(PluginCall call) {
         DeckSession s = requireSession(call); if (s == null) return;
-        if (s.spec().lcdW == 0) { call.reject("unsupported:no_lcd"); return; }
+        String err = DeckArgs.lcd(s.spec());
+        if (err != null) { call.reject(err); return; }
         byte[] raw = decodeBytes(call); if (raw == null) return;
         s.queue().offerCoalesce(new LcdWriteJob(
             s, 0, 0, s.spec().lcdW, s.spec().lcdH, raw, call, LcdWriteJob.fullSlot()));
@@ -1362,12 +1363,10 @@ public class StreamDeckPlugin extends Plugin implements UsbHotplugReceiver.Liste
     @PluginMethod
     public void setLcdRegion(PluginCall call) {
         DeckSession s = requireSession(call); if (s == null) return;
-        if (s.spec().lcdW == 0) { call.reject("unsupported:no_lcd"); return; }
         Integer x = call.getInt("x"); Integer y = call.getInt("y");
         Integer w = call.getInt("w"); Integer h = call.getInt("h");
-        if (x == null || y == null || w == null || h == null) {
-            call.reject("missing:x_y_w_h"); return;
-        }
+        String err = DeckArgs.lcdRegion(s.spec(), x, y, w, h);
+        if (err != null) { call.reject(err); return; }
         byte[] raw = decodeBytes(call); if (raw == null) return;
         s.queue().offerCoalesce(new LcdWriteJob(
             s, x, y, w, h, raw, call, LcdWriteJob.regionSlot(x, y, w, h)));
@@ -1376,12 +1375,9 @@ public class StreamDeckPlugin extends Plugin implements UsbHotplugReceiver.Liste
     @PluginMethod
     public void setInfoBar(PluginCall call) {
         DeckSession s = requireSession(call); if (s == null) return;
-        if (s.spec().infoBarCount == 0) { call.reject("unsupported:no_infobar"); return; }
         Integer index = call.getInt("index");
-        if (index == null) { call.reject("missing:index"); return; }
-        if (index < 0 || index >= s.spec().infoBarCount) {
-            call.reject("invalid_index:" + index); return;
-        }
+        String err = DeckArgs.infoBar(s.spec(), index);
+        if (err != null) { call.reject(err); return; }
         byte[] raw = decodeBytes(call); if (raw == null) return;
         s.queue().offerCoalesce(new NeoInfoBarWriteJob(s, index, raw, call));
     }
@@ -1397,12 +1393,12 @@ public class StreamDeckPlugin extends Plugin implements UsbHotplugReceiver.Liste
 
     // ──────────────────────────────── Helpers ────────────────────────────────
 
+    /** The session the call's deckId names, or null once the call is
+     *  rejected (see SessionLookup). */
     private DeckSession requireSession(PluginCall call) {
-        String id = call.getString("deckId");
-        if (id == null) { call.reject("missing:deckId"); return null; }
-        DeckSession s = registry.bySerial(id);
-        if (s == null) { call.reject("no_such_deck:" + id); return null; }
-        return s;
+        SessionLookup.Found<DeckSession> f = SessionLookup.find(call.getString("deckId"), registry);
+        if (f.error != null) { call.reject(f.error); return null; }
+        return f.session;
     }
 
     private static JSObject infoOf(DeckSession s) {
