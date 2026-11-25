@@ -112,6 +112,40 @@ public class KeyImagesTest {
         KeyImages.encoderFor(mk2()).blank(50, 50);
     }
 
+    // ── batch ──────────────────────────────────────────────────────────
+
+    @Test
+    public void a_batch_queues_valid_entries_and_counts_the_others_as_dropped() {
+        byte[] fits = ImageHeaderTest.jpeg(72, 72);
+        java.util.List<KeyImages.BatchEntry> entries = java.util.Arrays.asList(
+            KeyImages.BatchEntry.of(0, fits),
+            KeyImages.BatchEntry.of(15, fits),                               // bad key
+            KeyImages.BatchEntry.failed("bad_base64"),                       // bad base64
+            KeyImages.BatchEntry.of(2, ImageHeaderTest.jpeg(96, 96)),        // oversized
+            KeyImages.BatchEntry.of(14, fits));
+        KeyImages.BatchPlan plan = KeyImages.planBatch(entries, mk2());
+        assertEquals(3, plan.dropped);
+        assertEquals(2, plan.accepted.size());
+        assertEquals(Integer.valueOf(0), plan.accepted.get(0).key);
+        assertEquals(Integer.valueOf(14), plan.accepted.get(1).key);
+        assertSame(fits, plan.accepted.get(0).raw);
+    }
+
+    @Test
+    public void an_entry_without_a_key_is_dropped() {
+        KeyImages.BatchPlan plan = KeyImages.planBatch(java.util.Collections.singletonList(
+            KeyImages.BatchEntry.of(null, ImageHeaderTest.jpeg(1, 1))), mk2());
+        assertEquals(1, plan.dropped);
+        assertTrue(plan.accepted.isEmpty());
+    }
+
+    @Test
+    public void an_empty_batch_queues_nothing() {
+        KeyImages.BatchPlan plan = KeyImages.planBatch(java.util.Collections.emptyList(), mk2());
+        assertEquals(0, plan.dropped);
+        assertTrue(plan.accepted.isEmpty());
+    }
+
     private static int le32(byte[] b, int off) {
         return (b[off] & 0xFF) | ((b[off + 1] & 0xFF) << 8)
             | ((b[off + 2] & 0xFF) << 16) | ((b[off + 3] & 0xFF) << 24);

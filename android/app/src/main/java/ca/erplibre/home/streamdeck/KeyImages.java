@@ -1,5 +1,9 @@
 package ca.erplibre.home.streamdeck;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
 import ca.erplibre.home.streamdeck.encoder.BmpEncoder;
 import ca.erplibre.home.streamdeck.encoder.ImageEncoder;
 import ca.erplibre.home.streamdeck.encoder.ImageHeader;
@@ -43,5 +47,53 @@ final class KeyImages {
         if (wh == null) return null;
         if (wh[0] <= spec.keyImageW && wh[1] <= spec.keyImageH) return null;
         return "image_oversized:" + wh[0] + "x" + wh[1] + ">" + spec.keyImageW + "x" + spec.keyImageH;
+    }
+
+    /** One entry of setKeyImagesBatch: a key and its image bytes, or the
+     *  reason the entry could not be read. */
+    static final class BatchEntry {
+        final Integer key;
+        final byte[] raw;
+        final String error;
+
+        private BatchEntry(Integer key, byte[] raw, String error) {
+            this.key = key;
+            this.raw = raw;
+            this.error = error;
+        }
+
+        static BatchEntry of(Integer key, byte[] raw) { return new BatchEntry(key, raw, null); }
+        static BatchEntry failed(String error) { return new BatchEntry(null, null, error); }
+    }
+
+    /** The entries to queue, in their order, and how many were dropped. */
+    static final class BatchPlan {
+        final List<BatchEntry> accepted;
+        final int dropped;
+
+        private BatchPlan(List<BatchEntry> accepted, int dropped) {
+            this.accepted = Collections.unmodifiableList(accepted);
+            this.dropped = dropped;
+        }
+    }
+
+    /**
+     * Sorts a batch: an entry that could not be read, whose key fails
+     * checkKey or whose image fails checkSize is dropped; every other one
+     * is accepted. A batch is fire-and-forget, so no entry rejects it.
+     */
+    static BatchPlan planBatch(List<BatchEntry> entries, DeckSpec spec) {
+        List<BatchEntry> accepted = new ArrayList<>();
+        int dropped = 0;
+        for (BatchEntry e : entries) {
+            if (e.error != null
+                    || checkKey(e.key, spec) != null
+                    || checkSize(e.raw, spec) != null) {
+                dropped++;
+            } else {
+                accepted.add(e);
+            }
+        }
+        return new BatchPlan(accepted, dropped);
     }
 }

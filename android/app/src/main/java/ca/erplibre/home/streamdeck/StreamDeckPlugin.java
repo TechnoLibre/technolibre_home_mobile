@@ -1307,27 +1307,25 @@ public class StreamDeckPlugin extends Plugin implements UsbHotplugReceiver.Liste
         DeckSession s = requireSession(call); if (s == null) return;
         JSArray entries = call.getArray("entries");
         if (entries == null) { call.reject("missing:entries"); return; }
-        int queued = 0;
-        int dropped = 0;
+        List<KeyImages.BatchEntry> batch = new ArrayList<>();
         for (int i = 0; i < entries.length(); i++) {
             try {
                 org.json.JSONObject o = entries.getJSONObject(i);
                 int key = o.getInt("key");
-                String b64 = o.getString("bytes");
-                if (KeyImages.checkKey(key, s.spec()) != null) { dropped++; continue; }
-                byte[] raw;
-                try { raw = Base64.decode(b64, Base64.NO_WRAP); }
-                catch (IllegalArgumentException ex) { dropped++; continue; }
-                if (KeyImages.checkSize(raw, s.spec()) != null) { dropped++; continue; }
-                s.queue().offerCoalesce(new ImageWriteJob(s, key, raw, null));
-                queued++;
+                Base64Arg.Decoded d = Base64Arg.decode(o.getString("bytes"), ANDROID_BASE64);
+                batch.add(d.error != null ? KeyImages.BatchEntry.failed(d.error)
+                                          : KeyImages.BatchEntry.of(key, d.bytes));
             } catch (Throwable t) {
-                dropped++;
+                batch.add(KeyImages.BatchEntry.failed("bad_entry"));
             }
         }
+        KeyImages.BatchPlan plan = KeyImages.planBatch(batch, s.spec());
+        for (KeyImages.BatchEntry e : plan.accepted) {
+            s.queue().offerCoalesce(new ImageWriteJob(s, e.key, e.raw, null));
+        }
         JSObject r = new JSObject();
-        r.put("queued", queued);
-        r.put("dropped", dropped);
+        r.put("queued", plan.accepted.size());
+        r.put("dropped", plan.dropped);
         call.resolve(r);
     }
 
@@ -1388,11 +1386,13 @@ public class StreamDeckPlugin extends Plugin implements UsbHotplugReceiver.Liste
         s.queue().offerCoalesce(new NeoInfoBarWriteJob(s, index, raw, call));
     }
 
+    private static final Base64Arg.Decoder ANDROID_BASE64 = s -> Base64.decode(s, Base64.NO_WRAP);
+
+    /** The call's "bytes" decoded, or null once the call is rejected. */
     private byte[] decodeBytes(PluginCall call) {
-        String b64 = call.getString("bytes");
-        if (b64 == null) { call.reject("missing:bytes"); return null; }
-        try { return Base64.decode(b64, Base64.NO_WRAP); }
-        catch (IllegalArgumentException e) { call.reject("bad_base64"); return null; }
+        Base64Arg.Decoded d = Base64Arg.decode(call.getString("bytes"), ANDROID_BASE64);
+        if (d.error != null) { call.reject(d.error); return null; }
+        return d.bytes;
     }
 
     // ──────────────────────────────── Helpers ────────────────────────────────
