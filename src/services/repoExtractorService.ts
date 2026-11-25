@@ -48,6 +48,17 @@ export interface ExtractProgress {
 
 type ExtractListener = (p: ExtractProgress) => void;
 
+/** Files written concurrently: one Promise.all per batch of this many. */
+const WRITE_BATCH = 16;
+
+export interface ExtractOptions {
+    /**
+     * Number of files the archive holds, reported as `total` in progress
+     * events. The caller knows it from the sidecar index.
+     */
+    total?: number;
+}
+
 /**
  * Extracts repo archives shipped under public assets into the device's
  * Capacitor Cache directory on first use. Subsequent calls for the same
@@ -77,17 +88,21 @@ export class RepoExtractorService {
         return () => this.listeners.delete(fn);
     }
 
-    async ensureExtracted(slug: string, archiveUrl: string): Promise<string> {
+    async ensureExtracted(
+        slug: string,
+        archiveUrl: string,
+        opts: ExtractOptions = {},
+    ): Promise<string> {
         const cached = this.inflight.get(slug);
         if (cached) return cached;
-        const p = this._doExtract(slug, archiveUrl).finally(() => {
+        const p = this._doExtract(slug, archiveUrl, opts.total).finally(() => {
             this.inflight.delete(slug);
         });
         this.inflight.set(slug, p);
         return p;
     }
 
-    private async _doExtract(slug: string, archiveUrl: string): Promise<string> {
+    private async _doExtract(slug: string, archiveUrl: string, total?: number): Promise<string> {
         const baseRel = `repos/${slug}`;
         const sentinelRel = `${baseRel}/.extracted`;
 
@@ -116,14 +131,47 @@ export class RepoExtractorService {
             // already exists or parent issue — proceed anyway
         }
 
+        // Entries are written in batches of WRITE_BATCH files, the batch's
+        // missing directories first, each created once per extraction. Any
+        // failure, of the stream or of a write, aborts before the sentinel.
         const ungz = gunzipStream(res.body);
+        const created = new Set<string>([baseRel]);
+        let dirs: string[] = [];
+        let files: TarEntry[] = [];
         let written = 0;
+        const flush = async (): Promise<void> => {
+            const batchDirs = dirs;
+            const batch = files;
+            dirs = [];
+            files = [];
+            for (const f of batch) batchDirs.push(parentOf(`${baseRel}/${f.name}`));
+            for (const dir of batchDirs) {
+                if (!dir || created.has(dir)) continue;
+                created.add(dir);
+                try {
+                    await Filesystem.mkdir({ path: dir, directory: Directory.Cache, recursive: true });
+                } catch { /* already exists */ }
+            }
+            await Promise.all(batch.map(async (entry) => {
+                await Filesystem.writeFile({
+                    path: `${baseRel}/${entry.name}`,
+                    directory: Directory.Cache,
+                    data: bytesToBase64(entry.content ?? new Uint8Array(0)),
+                });
+                written++;
+                this._emitProgress({ slug, written, total, currentPath: entry.name });
+            }));
+        };
         try {
             for await (const entry of parseTarStream(ungz)) {
-                await this._writeEntry(slug, baseRel, entry);
-                written++;
-                this._emitProgress({ slug, written, currentPath: entry.name });
+                if (entry.isDirectory) {
+                    dirs.push(`${baseRel}/${entry.name}`.replace(/\/+$/, ""));
+                } else if (entry.isFile) {
+                    files.push(entry);
+                    if (files.length >= WRITE_BATCH) await flush();
+                }
             }
+            await flush();
         } catch (e) {
             throw new BundleCorruptError(slug, e);
         }
@@ -175,43 +223,6 @@ export class RepoExtractorService {
         return "valid";
     }
 
-    private async _writeEntry(_slug: string, baseRel: string, entry: TarEntry): Promise<void> {
-        const fullPath = `${baseRel}/${entry.name}`;
-        if (entry.isDirectory) {
-            try {
-                await Filesystem.mkdir({
-                    path: fullPath,
-                    directory: Directory.Cache,
-                    recursive: true,
-                });
-            } catch {
-                /* ignore */
-            }
-            return;
-        }
-        if (!entry.isFile || !entry.content) return;
-
-        // Ensure parent dir exists.
-        const lastSlash = fullPath.lastIndexOf("/");
-        if (lastSlash > 0) {
-            try {
-                await Filesystem.mkdir({
-                    path: fullPath.slice(0, lastSlash),
-                    directory: Directory.Cache,
-                    recursive: true,
-                });
-            } catch {
-                /* ignore */
-            }
-        }
-
-        await Filesystem.writeFile({
-            path: fullPath,
-            directory: Directory.Cache,
-            data: bytesToBase64(entry.content),
-        });
-    }
-
     private _emitProgress(p: ExtractProgress): void {
         for (const fn of this.listeners) {
             try { fn(p); } catch { /* listener errors don't break extraction */ }
@@ -230,6 +241,12 @@ export class RepoExtractorService {
         } catch { /* maybe didn't exist */ }
         return this.ensureExtracted(slug, archiveUrl);
     }
+}
+
+/** Directory part of a Cache-relative path, "" at the top. */
+function parentOf(path: string): string {
+    const slash = path.lastIndexOf("/");
+    return slash > 0 ? path.slice(0, slash) : "";
 }
 
 function bytesToBase64(bytes: Uint8Array): string {

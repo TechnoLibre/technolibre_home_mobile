@@ -286,5 +286,79 @@ describe("RepoExtractorService", () => {
             expect(sentinelWrites()).toEqual([]);
         });
     });
+
+    it("emits one progress event per file with {slug, written, total, currentPath}", async () => {
+        mockFs.stat.mockRejectedValue(new Error("ENOENT"));
+        mockFs.mkdir.mockResolvedValue(undefined);
+        mockFs.writeFile.mockResolvedValue(undefined);
+        mockFetch.mockResolvedValue(new Response(fixtureTarGz()));
+        const svc = makeSvc();
+        const events: unknown[] = [];
+        const off = svc.onProgress((p) => events.push(p));
+
+        await svc.ensureExtracted("prog", "/repos/prog.tar.gz", { total: 3 });
+        off();
+
+        expect(events).toEqual(FIXTURE_FILES.map(([name], i) => ({
+            slug: "prog", written: i + 1, total: 3, currentPath: name,
+        })));
+    });
+
+    it("writes a zero-byte entry as an empty file", async () => {
+        mockFs.stat.mockRejectedValue(new Error("ENOENT"));
+        mockFs.mkdir.mockResolvedValue(undefined);
+        mockFs.writeFile.mockResolvedValue(undefined);
+        const tar = new Uint8Array([
+            ...makeTarFile("pkg/__init__.py", new Uint8Array(0)),
+            ...new Uint8Array(1024),
+        ]);
+        mockFetch.mockResolvedValue(new Response(new Uint8Array(gzipSync(tar))));
+        await makeSvc().ensureExtracted("z", "/repos/z.tar.gz");
+        expect(mockFs.writeFile).toHaveBeenCalledWith({
+            path: "repos/z/pkg/__init__.py", directory: "CACHE", data: "",
+        });
+    });
+
+    it("creates each directory once and writes in parallel batches of 16", async () => {
+        const enc = new TextEncoder();
+        const names = Array.from({ length: 40 }, (_, i) => `d${i % 3}/sub/f${i}.txt`);
+        const tar = new Uint8Array([
+            ...makeTarHeader("d0/", 0, "5"),
+            ...names.flatMap((n) => [...makeTarFile(n, enc.encode(n))]),
+            ...new Uint8Array(1024),
+        ]);
+        mockFs.stat.mockRejectedValue(new Error("ENOENT"));
+        mockFs.mkdir.mockResolvedValue(undefined);
+        let inFlight = 0;
+        let peak = 0;
+        const batches: number[] = [];
+        mockFs.writeFile.mockImplementation(async (o: { path: string }) => {
+            if (o.path.endsWith("/.extracted")) return;
+            if (inFlight === 0) batches.push(0);
+            inFlight++;
+            batches[batches.length - 1]++;
+            peak = Math.max(peak, inFlight);
+            await new Promise((r) => setTimeout(r, 1));
+            inFlight--;
+        });
+        mockFetch.mockResolvedValue(new Response(new Uint8Array(gzipSync(tar))));
+
+        await makeSvc().ensureExtracted("many", "/repos/many.tar.gz");
+
+        expect(peak).toBe(16);
+        expect(batches).toEqual([16, 16, 8]);
+        const dirs = mockFs.mkdir.mock.calls.map((c) => c[0].path);
+        expect(new Set(dirs).size).toBe(dirs.length);
+        for (const n of names) {
+            const parent = `repos/many/${n.slice(0, n.lastIndexOf("/"))}`;
+            const mk = mockFs.mkdir.mock.calls.findIndex((c) => c[0].path === parent);
+            const wr = mockFs.writeFile.mock.calls.findIndex((c) => c[0].path === `repos/many/${n}`);
+            expect(mk, parent).toBeGreaterThanOrEqual(0);
+            expect(mockFs.mkdir.mock.invocationCallOrder[mk])
+                .toBeLessThan(mockFs.writeFile.mock.invocationCallOrder[wr]);
+        }
+        expect(mockFs.writeFile.mock.calls.length).toBe(41);
+        expect(mockFs.writeFile.mock.calls.at(-1)![0].path).toBe("repos/many/.extracted");
+    });
 });
 
