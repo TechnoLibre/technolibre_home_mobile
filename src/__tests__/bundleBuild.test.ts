@@ -217,6 +217,8 @@ describe("removeDirRobust", () => {
 		dir = mkdtempSync(join(tmpdir(), "bundle-build-rm-"));
 		vi.mocked(fs.rmSync).mockClear();
 	});
+	// Runs before the file-level reset, once the scripted failures are spent.
+	afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 	it("removes with retries, then once more with a longer delay", () => {
 		vi.spyOn(console, "warn").mockImplementation(() => {});
