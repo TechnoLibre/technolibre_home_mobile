@@ -20,6 +20,7 @@ import {
 	copyDirToBundle,
 	manifestSlugs,
 	projectSlug,
+	readRootEntries,
 	removeDirRobust,
 } from "../../vite.config";
 
@@ -198,6 +199,35 @@ describe("removeDirRobust", () => {
 			});
 		expect(() => removeDirRobust(dir)).toThrow("EBUSY");
 		expect(vi.mocked(fs.rmSync).mock.calls).toHaveLength(2);
+	});
+});
+
+describe("readRootEntries", () => {
+	let dir: string;
+	beforeEach(() => {
+		dir = mkdtempSync(join(tmpdir(), "bundle-build-root-"));
+		writeFileSync(join(dir, "b.md"), "");
+		writeFileSync(join(dir, "a.ts"), "");
+	});
+	afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+	it("lists the root sorted", () => {
+		expect(readRootEntries(dir)).toEqual(["a.ts", "b.md"]);
+	});
+
+	it("retries a failed listing once", () => {
+		vi.mocked(fs.readdirSync).mockImplementationOnce(() => {
+			throw new Error("EIO");
+		});
+		expect(readRootEntries(dir)).toEqual(["a.ts", "b.md"]);
+	});
+
+	it("fails the build when the retry fails too", () => {
+		const eio = () => {
+			throw new Error("EIO");
+		};
+		vi.mocked(fs.readdirSync).mockImplementationOnce(eio).mockImplementationOnce(eio);
+		expect(() => readRootEntries(dir)).toThrow(new RegExp(`cannot list ${dir}.*EIO`));
 	});
 });
 

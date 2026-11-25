@@ -470,6 +470,24 @@ export async function bundleManifestProject(
     }
 }
 
+/**
+ * Sorted names in the app root, whose matching files section 1 ships. A
+ * failed listing is retried once, then fails the build: an empty list would
+ * ship the app bundle without its root files and say nothing.
+ */
+export function readRootEntries(root: string): string[] {
+    try {
+        return readdirSync(root).sort();
+    } catch (first) {
+        console.warn(`[bundle-warn] readdir(${root}) failed, retrying: ${first}`);
+        try {
+            return readdirSync(root).sort();
+        } catch (e) {
+            throw new Error(`[bundle-source] cannot list ${root}: ${e}`);
+        }
+    }
+}
+
 // ── Bundle-source plugin ──────────────────────────────────────────────────────
 // 1. Copies project source files into src/public/repo/ (the app itself).
 // 2. Reads the ERPLibre manifest XML and bundles each locally-present repo
@@ -535,10 +553,7 @@ function bundleSourcePlugin(): Plugin {
             const ROOT_PATTERNS = [
                 /\.md$/i, /\.ts$/, /\.sh$/, /^LICENSE$/, /^\.gitignore$/, /^capacitor\.config\.json$/,
             ];
-            let rootEntries: string[];
-            try { rootEntries = readdirSync(root).sort(); }
-            catch (e) { console.warn(`[bundle-warn] readdir(${root}) failed: ${e}`); rootEntries = []; }
-            for (const name of rootEntries) {
+            for (const name of readRootEntries(root)) {
                 if (ROOT_SKIP_FILES.has(name)) continue;
                 const fullSrc = join(root, name);
                 let st;
