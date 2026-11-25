@@ -877,15 +877,10 @@ public final class DeckSession {
     }
 
     /**
-     * Parse one HID IN report. Layout differs per model — this dispatch handles
-     * the common cases. Detailed offsets must be cross-checked against
-     * python-elgato-streamdeck during integration testing.
-     *
-     * v1: report id 0x01 followed by 1 byte per key (1=pressed, 0=not).
-     * v2+ keys: 0x01 0x00 <pad> followed by 1 byte per key.
-     * Plus dial: 0x01 0x03 ...
-     * Plus lcd touch: 0x01 0x02 ...
-     * Neo touch: 0x01 0x04 ...
+     * Emits the events of one HID IN report, which InputReportParser reads
+     * per model: keyChanged (transitions only, against lastKeyPressed),
+     * dialPressed, dialRotated, lcdTouched, neoTouched. A key press also
+     * runs keyPressHook.
      */
     private void parseInputReport(byte[] buf, int len) {
         lastReportAt = SystemClock.elapsedRealtime();
@@ -893,94 +888,42 @@ public final class DeckSession {
             firstReportLogged = true;
             Log.i(TAG, "reader: first input report for " + serial + ", " + len + " bytes");
         }
-        if (len < 2) return;
-        int reportId = buf[0] & 0xFF;
-        int subType = buf[1] & 0xFF;
-
-        // Decks WITH multiple report kinds (Plus, Neo) discriminate via byte 1
-        // (0x00=keys, 0x02=lcd touch, 0x03=dial, 0x04=neo touch). Decks
-        // WITHOUT (XL, MK.2, Original v2, Mini, Original v1) just emit a
-        // key report under reportId 0x01 — byte 1 is part of the header
-        // and can be anything.
-        boolean hasReportSubtypes = spec.dialCount > 0 || spec.touchPoints > 0;
-        boolean isKeyReport = reportId == 0x01
-            && (!hasReportSubtypes || subType == 0x00);
-
-        if (isKeyReport) {
-            // Key report. Keys start at offset 4 for V2, 1 for V1.
-            // Polled mode delivers the full snapshot every tick; dedupe
-            // against lastKeyPressed so JS only sees actual transitions.
-            // Interrupt modes also benefit — the firmware sometimes
-            // resends the same delta if a tick is dropped.
-            int offset = (spec.transport == DeckSpec.TransportKind.V2) ? 4 : 1;
-            for (int k = 0; k < spec.keyCount; k++) {
-                if (offset + k >= len) break;
-                boolean pressed = buf[offset + k] != 0;
-                if (lastKeyPressed != null
-                    && k < lastKeyPressed.length
-                    && lastKeyPressed[k] == pressed) {
-                    continue;
-                }
-                if (lastKeyPressed != null && k < lastKeyPressed.length) {
-                    lastKeyPressed[k] = pressed;
-                }
-                JSObject ev = new JSObject();
-                ev.put("deckId", serial);
-                ev.put("key", k);
-                ev.put("pressed", pressed);
-                emitter.emit("keyChanged", ev);
-                Runnable hook = keyPressHook;
-                if (hook != null && pressed) {
-                    try { hook.run(); }
-                    catch (Throwable t) { Log.w(TAG, "keyPressHook: " + t.getMessage()); }
-                }
-            }
-        } else if (reportId == 0x01 && subType == 0x03 && spec.dialCount > 0) {
-            // Plus dial. byte 4 = type (0=press, 1=rotate); subsequent bytes per dial.
-            int kind = buf[4] & 0xFF;
-            for (int d = 0; d < spec.dialCount; d++) {
-                int v = buf[5 + d] & 0xFF;
-                if (kind == 0x00) {
-                    JSObject ev = new JSObject();
-                    ev.put("deckId", serial);
-                    ev.put("dial", d);
-                    ev.put("pressed", v != 0);
-                    emitter.emit("dialPressed", ev);
-                } else if (kind == 0x01) {
-                    int delta = (v >= 0x80) ? v - 0x100 : v;
-                    if (delta == 0) continue;
-                    JSObject ev = new JSObject();
-                    ev.put("deckId", serial);
-                    ev.put("dial", d);
-                    ev.put("delta", delta);
-                    emitter.emit("dialRotated", ev);
-                }
-            }
-        } else if (reportId == 0x01 && subType == 0x02 && spec.lcdW > 0) {
-            // Plus LCD touch. byte 4 = kind (1=short, 2=long, 3=drag).
-            int kind = buf[4] & 0xFF;
-            int x = (buf[6] & 0xFF) | ((buf[7] & 0xFF) << 8);
-            int y = (buf[8] & 0xFF) | ((buf[9] & 0xFF) << 8);
+        for (InputReportParser.Event e : InputReportParser.parse(spec, buf, len, lastKeyPressed)) {
             JSObject ev = new JSObject();
             ev.put("deckId", serial);
-            ev.put("type", kind == 1 ? "short" : kind == 2 ? "long" : "drag");
-            ev.put("x", x);
-            ev.put("y", y);
-            if (kind == 3) {
-                int xe = (buf[10] & 0xFF) | ((buf[11] & 0xFF) << 8);
-                int ye = (buf[12] & 0xFF) | ((buf[13] & 0xFF) << 8);
-                ev.put("xEnd", xe); ev.put("yEnd", ye);
-            }
-            emitter.emit("lcdTouched", ev);
-        } else if (reportId == 0x01 && subType == 0x04 && spec.touchPoints > 0) {
-            // Neo touch points. Byte 5 = bitmask.
-            int mask = buf[5] & 0xFF;
-            for (int t = 0; t < spec.touchPoints; t++) {
-                JSObject ev = new JSObject();
-                ev.put("deckId", serial);
-                ev.put("index", t);
-                ev.put("pressed", (mask & (1 << t)) != 0);
-                emitter.emit("neoTouched", ev);
+            switch (e.kind) {
+                case KEY:
+                    ev.put("key", e.index);
+                    ev.put("pressed", e.pressed);
+                    emitter.emit("keyChanged", ev);
+                    Runnable hook = keyPressHook;
+                    if (hook != null && e.pressed) {
+                        try { hook.run(); }
+                        catch (Throwable t) { Log.w(TAG, "keyPressHook: " + t.getMessage()); }
+                    }
+                    break;
+                case DIAL_PRESS:
+                    ev.put("dial", e.index);
+                    ev.put("pressed", e.pressed);
+                    emitter.emit("dialPressed", ev);
+                    break;
+                case DIAL_ROTATE:
+                    ev.put("dial", e.index);
+                    ev.put("delta", e.delta);
+                    emitter.emit("dialRotated", ev);
+                    break;
+                case LCD_TOUCH:
+                    ev.put("type", e.touchType);
+                    ev.put("x", e.x);
+                    ev.put("y", e.y);
+                    if (e.hasEnd) { ev.put("xEnd", e.xEnd); ev.put("yEnd", e.yEnd); }
+                    emitter.emit("lcdTouched", ev);
+                    break;
+                case NEO_TOUCH:
+                    ev.put("index", e.index);
+                    ev.put("pressed", e.pressed);
+                    emitter.emit("neoTouched", ev);
+                    break;
             }
         }
     }
