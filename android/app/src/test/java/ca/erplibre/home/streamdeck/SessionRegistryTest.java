@@ -284,4 +284,21 @@ public class SessionRegistryTest {
         assertEquals("disconnected:usb_lost", h.events.get(h.events.size() - 1));
         assertEquals(3, h.events.size());
     }
+
+    /** listDecks lists registry.sessions(): a device between reserve()
+     *  and register() is not a deck JS can talk to yet. */
+    @Test
+    public void sessions_lists_registered_sessions_only_never_a_reservation() {
+        SessionRegistry<FakeSession> r = newRegistry();
+        FakeSession open = new FakeSession();
+        assertTrue(attach(r, "/dev/a", "SN1", open));
+        assertTrue(r.reserve("/dev/b"));
+        assertEquals(1, r.sessions().size());
+        assertSame(open, r.sessions().get(0));
+
+        FakeSession late = new FakeSession();
+        assertTrue(r.register("/dev/b", "SN2", late));
+        assertEquals(2, r.sessions().size());
+        assertTrue(r.sessions().contains(late));
+    }
 }
