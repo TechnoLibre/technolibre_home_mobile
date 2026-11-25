@@ -455,40 +455,23 @@ public final class DeckSession {
         }
     }
 
-    /** Set brightness 0..100 via feature report. */
+    /** Set brightness 0..100 via feature report (see FeatureReports). */
     public void setBrightness(int percent) throws DeckIoException {
         int timeoutMs = controlTimeout();
-        int p = Math.max(0, Math.min(100, percent));
-        // Feature report: 0x03 0x08 <pct>. SET_REPORT request type 0x21,
-        // request 0x09 (SET_REPORT), value (Feature << 8) | reportId.
-        byte[] payload;
-        if (spec.transport == DeckSpec.TransportKind.V2) {
-            payload = new byte[32];
-            payload[0] = 0x03; payload[1] = 0x08; payload[2] = (byte) p;
-        } else {
-            payload = new byte[17];
-            payload[0] = 0x05; payload[1] = 0x55; payload[2] = (byte) 0xAA;
-            payload[3] = (byte) 0xD1; payload[4] = 0x01; payload[5] = (byte) p;
-        }
-        int wValue = (0x03 << 8) | (payload[0] & 0xFF);
-        int sent = gatedControlTransfer(0x21, 0x09, wValue, payload, timeoutMs);
+        int sent = sendFeature(FeatureReports.brightness(spec.transport, percent), timeoutMs);
         if (sent < 0) throw new DeckIoException("set_brightness_failed:" + sent);
     }
 
-    /** Reset (clear all key images) via feature report. */
+    /** Reset (clear all key images) via feature report (see FeatureReports). */
     public void reset() throws DeckIoException {
         int timeoutMs = controlTimeout();
-        byte[] payload;
-        if (spec.transport == DeckSpec.TransportKind.V2) {
-            payload = new byte[32];
-            payload[0] = 0x03; payload[1] = 0x02;
-        } else {
-            payload = new byte[17];
-            payload[0] = 0x0B; payload[1] = 0x63;
-        }
-        int wValue = (0x03 << 8) | (payload[0] & 0xFF);
-        int sent = gatedControlTransfer(0x21, 0x09, wValue, payload, timeoutMs);
+        int sent = sendFeature(FeatureReports.reset(spec.transport), timeoutMs);
         if (sent < 0) throw new DeckIoException("reset_failed:" + sent);
+    }
+
+    private int sendFeature(FeatureReports.Report r, int timeoutMs) throws DeckIoException {
+        return gatedControlTransfer(FeatureReports.REQUEST_TYPE, FeatureReports.REQUEST,
+            r.wValue, r.bytes, timeoutMs);
     }
 
     /** The timeout of a brightness or reset request: CONTROL_TIMEOUT_MS,
