@@ -29,6 +29,15 @@ final class LcdWriteJob extends WriteJob {
         this.slotKey = slotKey;
     }
 
+    /** WriterQueue slot of a full-LCD image: a newer one replaces it. */
+    static String fullSlot() { return "lcd"; }
+
+    /** WriterQueue slot of one LCD rectangle, apart from every other
+     *  rectangle and from the full LCD. */
+    static String regionSlot(int x, int y, int w, int h) {
+        return "lcd:" + x + "," + y + "," + w + "," + h;
+    }
+
     @Override public String slotKey() { return slotKey; }
 
     @Override public void resolveDropped() {

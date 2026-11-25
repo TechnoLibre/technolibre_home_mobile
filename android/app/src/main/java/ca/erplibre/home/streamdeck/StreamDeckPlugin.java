@@ -1358,7 +1358,7 @@ public class StreamDeckPlugin extends Plugin implements UsbHotplugReceiver.Liste
         if (s.spec().lcdW == 0) { call.reject("unsupported:no_lcd"); return; }
         byte[] raw = decodeBytes(call); if (raw == null) return;
         s.queue().offerCoalesce(new LcdWriteJob(
-            s, 0, 0, s.spec().lcdW, s.spec().lcdH, raw, call, "lcd"));
+            s, 0, 0, s.spec().lcdW, s.spec().lcdH, raw, call, LcdWriteJob.fullSlot()));
     }
 
     @PluginMethod
@@ -1371,8 +1371,8 @@ public class StreamDeckPlugin extends Plugin implements UsbHotplugReceiver.Liste
             call.reject("missing:x_y_w_h"); return;
         }
         byte[] raw = decodeBytes(call); if (raw == null) return;
-        String slot = "lcd:" + x + "," + y + "," + w + "," + h;
-        s.queue().offerCoalesce(new LcdWriteJob(s, x, y, w, h, raw, call, slot));
+        s.queue().offerCoalesce(new LcdWriteJob(
+            s, x, y, w, h, raw, call, LcdWriteJob.regionSlot(x, y, w, h)));
     }
 
     @PluginMethod
