@@ -17,6 +17,7 @@ vi.mock("node:fs", async (importOriginal) => {
 
 import {
 	bundleManifestProject,
+	computeBuildId,
 	copyDirToBundle,
 	manifestSlugs,
 	projectSlug,
@@ -30,6 +31,7 @@ afterEach(() => {
 	vi.mocked(fs.rmSync).mockReset();
 	vi.mocked(fs.readdirSync).mockReset();
 	vi.restoreAllMocks();
+	vi.unstubAllEnvs();
 });
 
 const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, statSync, symlinkSync } = fs;
@@ -247,6 +249,36 @@ describe("copyDirToBundle and a dangling symlink", () => {
 		} finally {
 			fs.rmSync(src, { recursive: true, force: true });
 			fs.rmSync(dst, { recursive: true, force: true });
+		}
+	});
+});
+
+describe("computeBuildId", () => {
+	it("starts with the short commit inside git", () => {
+		const id = computeBuildId(process.cwd(), 36 ** 3);
+		const sha = execFileSync("git", ["rev-parse", "--short", "HEAD"], { encoding: "utf-8" }).trim();
+		expect(id).toBe(`${sha}_1000`);
+	});
+
+	// The scratch dirs sit under tmpdir(); git looks no higher than it.
+	beforeEach(() => vi.stubEnv("GIT_CEILING_DIRECTORIES", tmpdir()));
+
+	it("falls back to the package version outside git", () => {
+		const dir = mkdtempSync(join(tmpdir(), "bundle-build-nogit-"));
+		try {
+			writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "9.8.7" }));
+			expect(computeBuildId(dir, 36 ** 3)).toBe("9.8.7_1000");
+		} finally {
+			fs.rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	it("says unknown with neither git nor a version", () => {
+		const dir = mkdtempSync(join(tmpdir(), "bundle-build-nogit-"));
+		try {
+			expect(computeBuildId(dir, 36 ** 3)).toBe("unknown_1000");
+		} finally {
+			fs.rmSync(dir, { recursive: true, force: true });
 		}
 	});
 });

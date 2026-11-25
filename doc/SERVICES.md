@@ -660,6 +660,7 @@ Files excluded from the manifest repository bundles:
 - Binary extensions: `.so`, `.class`, `.jar`, `.aar`, `.dex`, `.pyc`, etc.
 - Files above 1 MB
 
+`src/public/build_id.json` holds `<short commit>_<base-36 timestamp>`; outside git, the `package.json` version takes the commit's place.
 
 The `ERPLIBRE_MANIFEST_PATH` environment variable customises the manifest path
 (default: `../../.repo/local_manifests/erplibre_manifest.xml`).

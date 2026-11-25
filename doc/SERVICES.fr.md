@@ -661,6 +661,7 @@ Fichiers exclus du bundle des dépôts manifeste :
 - Extensions binaires : `.so`, `.class`, `.jar`, `.aar`, `.dex`, `.pyc`, etc.
 - Fichiers > 1 Mo
 
+`src/public/build_id.json` contient `<commit court>_<horodatage en base 36>` ; hors git, la version de `package.json` prend la place du commit.
 
 Variable d'environnement `ERPLIBRE_MANIFEST_PATH` pour personnaliser le chemin du manifeste
 (défaut : `../../.repo/local_manifests/erplibre_manifest.xml`).

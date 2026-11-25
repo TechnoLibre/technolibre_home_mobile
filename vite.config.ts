@@ -488,6 +488,27 @@ export function readRootEntries(root: string): string[] {
     }
 }
 
+/**
+ * Build identifier, the baseline tag of editable repos:
+ * "<head>_<now in base 36>", head being the short commit of root's git
+ * checkout, else the version in root/package.json, else "unknown".
+ */
+export function computeBuildId(root: string, now = Date.now()): string {
+    let head = "";
+    try {
+        head = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+            cwd: root, stdio: ["ignore", "pipe", "ignore"], encoding: "utf-8",
+        }).trim();
+    } catch { /* outside git or git missing */ }
+    if (!head) {
+        try {
+            const version = JSON.parse(readFileSync(join(root, "package.json"), "utf-8")).version;
+            if (typeof version === "string") head = version;
+        } catch { /* no package.json */ }
+    }
+    return `${head || "unknown"}_${now.toString(36)}`;
+}
+
 // ── Bundle-source plugin ──────────────────────────────────────────────────────
 // 1. Copies project source files into src/public/repo/ (the app itself).
 // 2. Reads the ERPLibre manifest XML and bundles each locally-present repo
@@ -771,15 +792,7 @@ function bundleSourcePlugin(): Plugin {
             );
             console.log(`[bundle-manifest] ${bundledProjects.length} repos → src/public/repos/`);
 
-            // Build identifier — used as baseline tag in editable repos.
-            let buildId = "unknown";
-            try {
-                const sha = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
-                    stdio: ["ignore", "pipe", "ignore"], encoding: "utf-8",
-                }).trim();
-                if (sha) buildId = sha;
-            } catch { /* outside git or git missing */ }
-            buildId += "_" + Date.now().toString(36);
+            const buildId = computeBuildId(root);
             writeFileSync(
                 join(root, "src", "public", "build_id.json"),
                 JSON.stringify({ buildId, generatedAt: new Date().toISOString() }, null, 2),
