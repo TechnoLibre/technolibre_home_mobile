@@ -1,4 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+
+const { mockFs } = vi.hoisted(() => ({ mockFs: { readFile: vi.fn() } }));
+
+vi.mock("@capacitor/filesystem", () => ({
+    Filesystem: mockFs,
+    Directory: { Cache: "CACHE", Data: "DATA" },
+    Encoding: { UTF8: "utf8" },
+}));
+
 import { BundleCodeService } from "../services/bundleCodeService";
 
 // ── fetch mock helpers ────────────────────────────────────────────────────────
@@ -205,6 +214,32 @@ describe("BundleCodeService", () => {
             const entries = await svc.listDir("");
             expect(entries.map((e) => e.path)).toEqual(["README.md", "src"]);
             expect(extractor.ensureExtracted).toHaveBeenCalledWith("foo", "/repos/foo.tar.gz");
+        });
+
+        function archiveSvc(): BundleCodeService {
+            globalThis.fetch = mockFetch({
+                "/repos/foo.index.json": [{ path: "a/b.py", type: "file" }],
+            }) as unknown as typeof globalThis.fetch;
+            const extractor = { ensureExtracted: vi.fn().mockResolvedValue("repos/foo") };
+            return new BundleCodeService(
+                "/ignored",
+                { archiveUrl: "/repos/foo.tar.gz", indexUrl: "/repos/foo.index.json", slug: "foo" },
+                extractor as never,
+            );
+        }
+
+        it("readFile reads the extracted copy from the Cache as UTF-8", async () => {
+            mockFs.readFile.mockReset().mockResolvedValue({ data: "print(1)\n" });
+            const svc = archiveSvc();
+            expect(await svc.readFile("a/b.py")).toBe("print(1)\n");
+            expect(mockFs.readFile).toHaveBeenCalledWith({
+                path: "repos/foo/a/b.py", directory: "CACHE", encoding: "utf8",
+            });
+        });
+
+        it("readFile throws when the Filesystem returns a non-string", async () => {
+            mockFs.readFile.mockReset().mockResolvedValue({ data: new Blob(["x"]) });
+            await expect(archiveSvc().readFile("a/b.py")).rejects.toThrow(/non-string for a\/b\.py/);
         });
     });
 });

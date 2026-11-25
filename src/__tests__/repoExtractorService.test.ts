@@ -51,18 +51,38 @@ function makeTarFile(name: string, content: Uint8Array): Uint8Array {
     return out;
 }
 
-function fixtureTarGz(): Uint8Array {
+/** The entries of fixtureTarGz(), in archive order. */
+const FIXTURE_FILES: [string, string][] = [
+    ["README.md", "# Hello"],
+    ["src/main.py", 'print("hi")'],
+    ["index.json", '[{"path":"README.md","type":"file"}]'],
+];
+
+function fixtureTar(): Uint8Array {
     const enc = new TextEncoder();
-    const tar = new Uint8Array([
-        ...makeTarFile("README.md", enc.encode("# Hello")),
-        ...makeTarFile("src/main.py", enc.encode('print("hi")')),
-        ...makeTarFile("index.json", enc.encode('[{"path":"README.md","type":"file"}]')),
+    return new Uint8Array([
+        ...FIXTURE_FILES.flatMap(([name, text]) => [...makeTarFile(name, enc.encode(text))]),
         ...new Uint8Array(1024),
     ]);
-    return new Uint8Array(gzipSync(tar));
 }
 
-import { RepoExtractorService } from "../services/repoExtractorService";
+function fixtureTarGz(): Uint8Array {
+    return new Uint8Array(gzipSync(fixtureTar()));
+}
+
+/** Bytes a Filesystem.writeFile call received, decoded from its base64 `data`. */
+function writtenText(call: { data: string }): string {
+    return new TextDecoder().decode(Uint8Array.from(atob(call.data), (c) => c.charCodeAt(0)));
+}
+
+import {
+    RepoExtractorService,
+    BundleCorruptError,
+} from "../services/repoExtractorService";
+
+function makeSvc(): RepoExtractorService {
+    return new RepoExtractorService();
+}
 
 describe("RepoExtractorService", () => {
     beforeEach(() => {
@@ -77,7 +97,7 @@ describe("RepoExtractorService", () => {
         mockFs.writeFile.mockResolvedValue(undefined);
         mockFetch.mockResolvedValue(new Response(fixtureTarGz()));
 
-        const svc = new RepoExtractorService();
+        const svc = makeSvc();
         const dir = await svc.ensureExtracted("test-slug", "/repos/test-slug.tar.gz");
 
         expect(dir).toContain("test-slug");
@@ -87,11 +107,31 @@ describe("RepoExtractorService", () => {
         expect(writeCalls).toContain("repos/test-slug/README.md");
         expect(writeCalls).toContain("repos/test-slug/src/main.py");
         expect(writeCalls.some((p: string) => p.endsWith("/.extracted"))).toBe(true);
+
+        // Everything lands in the Capacitor Cache, under repos/{slug}/.
+        const under = (p: string) => p === "repos/test-slug" || p.startsWith("repos/test-slug/");
+        for (const [arg] of [...mockFs.writeFile.mock.calls, ...mockFs.mkdir.mock.calls]) {
+            expect(arg.directory).toBe("CACHE");
+            expect(under(arg.path), arg.path).toBe(true);
+        }
+
+        // Each entry's bytes reach writeFile intact, as base64.
+        for (const [name, text] of FIXTURE_FILES) {
+            const call = mockFs.writeFile.mock.calls
+                .map((c) => c[0])
+                .find((a) => a.path === `repos/test-slug/${name}`);
+            expect(writtenText(call)).toBe(text);
+        }
+
+        // The sentinel is the very last write.
+        const last = mockFs.writeFile.mock.calls.at(-1)![0];
+        expect(last.path).toBe("repos/test-slug/.extracted");
+        expect(writtenText(last)).toMatch(/^extracted_at=\d+/);
     });
 
     it("is idempotent on second call (sentinel hit)", async () => {
         mockFs.stat.mockResolvedValue({ type: "file", size: 12, mtime: 0 });
-        const svc = new RepoExtractorService();
+        const svc = makeSvc();
         await svc.ensureExtracted("cached", "/repos/cached.tar.gz");
         expect(mockFetch).not.toHaveBeenCalled();
         expect(mockFs.writeFile).not.toHaveBeenCalled();
@@ -103,7 +143,7 @@ describe("RepoExtractorService", () => {
         mockFs.writeFile.mockResolvedValue(undefined);
         mockFetch.mockResolvedValue(new Response(fixtureTarGz()));
 
-        const svc = new RepoExtractorService();
+        const svc = makeSvc();
         const [a, b] = await Promise.all([
             svc.ensureExtracted("dup", "/repos/dup.tar.gz"),
             svc.ensureExtracted("dup", "/repos/dup.tar.gz"),
@@ -115,8 +155,50 @@ describe("RepoExtractorService", () => {
     it("rejects when archive download fails", async () => {
         mockFs.stat.mockRejectedValue(new Error("ENOENT"));
         mockFetch.mockResolvedValue(new Response(null, { status: 404 }));
-        const svc = new RepoExtractorService();
+        const svc = makeSvc();
         await expect(svc.ensureExtracted("missing", "/repos/missing.tar.gz"))
             .rejects.toThrow(/BundleNotShipped|404/);
     });
+
+    describe("a failure mid-extraction never writes the sentinel", () => {
+        const sentinelWrites = () => mockFs.writeFile.mock.calls
+            .filter((c) => c[0].path.endsWith("/.extracted"));
+
+        beforeEach(() => {
+            mockFs.stat.mockRejectedValue(new Error("ENOENT"));
+            mockFs.mkdir.mockResolvedValue(undefined);
+            mockFs.writeFile.mockResolvedValue(undefined);
+        });
+
+        it("a truncated gzip rejects with BundleCorruptError", async () => {
+            const gz = fixtureTarGz();
+            mockFetch.mockResolvedValue(new Response(gz.slice(0, gz.length - 30)));
+            await expect(makeSvc().ensureExtracted("cut", "/repos/cut.tar.gz"))
+                .rejects.toBeInstanceOf(BundleCorruptError);
+            expect(sentinelWrites()).toEqual([]);
+        });
+
+        it("a valid gzip of a corrupt tar rejects with BundleCorruptError", async () => {
+            const tar = fixtureTar();
+            // Second header's size field: not octal.
+            tar.set(new TextEncoder().encode("zzzzzzzzzzz\0"), 1024 + 124);
+            mockFetch.mockResolvedValue(new Response(new Uint8Array(gzipSync(tar))));
+            await expect(makeSvc().ensureExtracted("bad", "/repos/bad.tar.gz"))
+                .rejects.toBeInstanceOf(BundleCorruptError);
+            expect(sentinelWrites()).toEqual([]);
+        });
+
+        it("a writeFile failure (disk full) rejects with BundleCorruptError", async () => {
+            mockFetch.mockResolvedValue(new Response(fixtureTarGz()));
+            mockFs.writeFile.mockReset();
+            mockFs.writeFile
+                .mockResolvedValueOnce(undefined)
+                .mockRejectedValueOnce(new Error("ENOSPC"))
+                .mockResolvedValue(undefined);
+            await expect(makeSvc().ensureExtracted("full", "/repos/full.tar.gz"))
+                .rejects.toBeInstanceOf(BundleCorruptError);
+            expect(sentinelWrites()).toEqual([]);
+        });
+    });
 });
+

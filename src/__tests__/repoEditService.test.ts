@@ -73,6 +73,49 @@ describe("RepoEditService", () => {
         );
     });
 
+    it("promoteToEditable writes the copy to Directory.Data, skips .extracted, stages '.' and commits the baseline", async () => {
+        const extractor = {
+            ensureExtracted: vi.fn().mockResolvedValue("repos/foo"),
+        } as unknown as RepoExtractorService;
+        mockFs.readdir
+            .mockResolvedValueOnce({
+                files: [
+                    { name: ".extracted", type: "file" },
+                    { name: "README.md", type: "file" },
+                    { name: "src", type: "directory" },
+                ],
+            })
+            .mockResolvedValueOnce({ files: [{ name: "main.py", type: "file" }] });
+        mockFs.readFile.mockImplementation(async (o: { path: string }) => ({ data: btoa(o.path) }));
+        mockFs.writeFile.mockResolvedValue(undefined);
+        mockFs.mkdir.mockResolvedValue(undefined);
+        mockGit.init.mockResolvedValue(undefined);
+        mockGit.add.mockResolvedValue(undefined);
+        mockGit.commit.mockResolvedValue("baseline-sha");
+        mockFetch.mockResolvedValue(new Response(JSON.stringify({ buildId: "build123" })));
+        const db = { run: vi.fn().mockResolvedValue(undefined), all: vi.fn().mockResolvedValue([]) };
+
+        await new RepoEditService(extractor, db).promoteToEditable("foo", "/repos/foo.tar.gz");
+
+        // Read from Cache, written to Data, byte for byte, without the sentinel.
+        expect(mockFs.readFile.mock.calls.map((c) => c[0].directory)).toEqual(["CACHE", "CACHE"]);
+        expect(mockFs.writeFile.mock.calls.map((c) => c[0])).toEqual([
+            { path: "repos/foo/README.md", directory: "DATA", data: btoa("repos/foo/README.md"), recursive: true },
+            { path: "repos/foo/src/main.py", directory: "DATA", data: btoa("repos/foo/src/main.py"), recursive: true },
+        ]);
+        expect(mockFs.readFile.mock.calls.map((c) => c[0].path)).not.toContain("repos/foo/.extracted");
+        for (const [arg] of mockFs.mkdir.mock.calls) expect(arg.directory).toBe("DATA");
+
+        expect(mockGit.add).toHaveBeenCalledWith(expect.objectContaining({
+            dir: "/repos/foo", filepath: ".",
+        }));
+        expect(mockGit.commit).toHaveBeenCalledWith(expect.objectContaining({
+            dir: "/repos/foo",
+            message: "baseline: shipped via APK build build123",
+            author: { name: "ERPLibre Mobile", email: "app@local" },
+        }));
+    });
+
     it("promoteToEditable is idempotent (returns existing baseline)", async () => {
         const db = {
             run: vi.fn(),
