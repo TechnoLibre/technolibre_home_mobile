@@ -19,6 +19,7 @@ import {
 	bundleManifestProject,
 	computeBuildId,
 	copyDirToBundle,
+	createTarGzAsync,
 	manifestSlugs,
 	projectSlug,
 	readRootEntries,
@@ -230,6 +231,24 @@ describe("readRootEntries", () => {
 		};
 		vi.mocked(fs.readdirSync).mockImplementationOnce(eio).mockImplementationOnce(eio);
 		expect(() => readRootEntries(dir)).toThrow(new RegExp(`cannot list ${dir}.*EIO`));
+	});
+});
+
+describe("createTarGzAsync", () => {
+	it("falls back to node-tar when the tar binary is missing", async () => {
+		const src = mkdtempSync(join(tmpdir(), "bundle-build-tar-"));
+		const archive = join(mkdtempSync(join(tmpdir(), "bundle-build-tarout-")), "x.tar.gz");
+		try {
+			writeFileSync(join(src, "index.json"), "[]");
+			mkdirSync(join(src, "d"));
+			writeFileSync(join(src, "d/f.txt"), "f\n");
+			await createTarGzAsync(src, archive, "erplibre-no-such-tar-binary");
+			expect(tarList(archive)).toEqual(expect.arrayContaining(["./index.json", "./d/f.txt"]));
+			expect(tarRead(archive, "./d/f.txt")).toBe("f\n");
+		} finally {
+			fs.rmSync(src, { recursive: true, force: true });
+			fs.rmSync(join(archive, ".."), { recursive: true, force: true });
+		}
 	});
 });
 

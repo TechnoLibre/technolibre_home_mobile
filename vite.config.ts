@@ -37,29 +37,28 @@ interface ManifestProject {
 // ── Shared helpers ────────────────────────────────────────────────────────────
 
 /**
- * Create a gzipped tar archive of the given source dir.
- * Uses the system `tar` command — fastest path; required at build time.
- * Async variant lets the manifest-repo loop run several `tar` processes
- * in parallel.
+ * Create a gzipped tar archive of srcDir's contents, members named "./…".
+ * Runs the system `tar` (tarBin), so the manifest-repo loop can run several
+ * in parallel. When that binary does not exist (ENOENT, a host without tar
+ * on PATH) it writes the same archive with node-tar, in-process and slower.
  */
-function createTarGz(srcDir: string, archivePath: string): void {
-    try {
-        execFileSync("tar", ["-czf", archivePath, "-C", srcDir, "."], {
-            stdio: ["ignore", "ignore", "pipe"],
-        });
-    } catch (e) {
-        throw new Error(`tar -czf failed for ${srcDir} → ${archivePath}: ${e}`);
-    }
-}
-
-function createTarGzAsync(srcDir: string, archivePath: string): Promise<void> {
+export function createTarGzAsync(
+    srcDir: string,
+    archivePath: string,
+    tarBin = "tar",
+): Promise<void> {
     return new Promise((resolveP, rejectP) => {
-        const child = spawn("tar", ["-czf", archivePath, "-C", srcDir, "."], {
+        const child = spawn(tarBin, ["-czf", archivePath, "-C", srcDir, "."], {
             stdio: ["ignore", "ignore", "pipe"],
         });
         let stderr = "";
         child.stderr?.on("data", (d) => { stderr += d.toString(); });
-        child.on("error", rejectP);
+        child.on("error", (e: NodeJS.ErrnoException) => {
+            if (e.code !== "ENOENT") return rejectP(e);
+            import("tar")
+                .then((tar) => tar.create({ gzip: true, file: archivePath, cwd: srcDir }, ["."]))
+                .then(() => resolveP(), rejectP);
+        });
         child.on("exit", (code) => {
             if (code === 0) resolveP();
             else rejectP(new Error(`tar -czf exited ${code} for ${srcDir} → ${archivePath}\n${stderr}`));

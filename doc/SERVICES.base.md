@@ -1089,6 +1089,8 @@ Files excluded from the manifest repository bundles:
 - Binary extensions: `.so`, `.class`, `.jar`, `.aar`, `.dex`, `.pyc`, etc.
 - Files above 1 MB
 
+The archives are written by the system `tar`; on a host without it, `node-tar` (devDependency `tar`) writes the same archive, more slowly.
+
 `src/public/build_id.json` holds `<short commit>_<base-36 timestamp>`; outside git, the `package.json` version takes the commit's place.
 
 The `ERPLIBRE_MANIFEST_PATH` environment variable customises the manifest path
@@ -1340,6 +1342,8 @@ Fichiers exclus du bundle des dépôts manifeste :
 - Répertoires d'artefacts : `android/`, `ios/`, `build/`, `.gradle/`, `__pycache__/`, `venv/`, `target/`, etc.
 - Extensions binaires : `.so`, `.class`, `.jar`, `.aar`, `.dex`, `.pyc`, etc.
 - Fichiers > 1 Mo
+
+Les archives sont écrites par le `tar` du système ; sur un hôte qui ne l'a pas, `node-tar` (devDependency `tar`) écrit la même archive, plus lentement.
 
 `src/public/build_id.json` contient `<commit court>_<horodatage en base 36>` ; hors git, la version de `package.json` prend la place du commit.
 

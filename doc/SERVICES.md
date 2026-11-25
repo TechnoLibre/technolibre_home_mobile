@@ -660,6 +660,8 @@ Files excluded from the manifest repository bundles:
 - Binary extensions: `.so`, `.class`, `.jar`, `.aar`, `.dex`, `.pyc`, etc.
 - Files above 1 MB
 
+The archives are written by the system `tar`; on a host without it, `node-tar` (devDependency `tar`) writes the same archive, more slowly.
+
 `src/public/build_id.json` holds `<short commit>_<base-36 timestamp>`; outside git, the `package.json` version takes the commit's place.
 
 The `ERPLIBRE_MANIFEST_PATH` environment variable customises the manifest path
