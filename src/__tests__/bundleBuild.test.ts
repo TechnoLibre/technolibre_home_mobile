@@ -18,6 +18,8 @@ vi.mock("node:fs", async (importOriginal) => {
 import {
 	bundleManifestProject,
 	copyDirToBundle,
+	manifestSlugs,
+	projectSlug,
 	removeDirRobust,
 } from "../../vite.config";
 
@@ -137,6 +139,32 @@ describe("bundleManifestProject", () => {
 		expect(readdirSync(out)).toEqual([]);
 	});
 
+	it("gives two projects of one URL two slugs and two archives", async () => {
+		mkdirSync(join(ws, "odoo17.0/addons/web"), { recursive: true });
+		mkdirSync(join(ws, "odoo18.0/addons/web"), { recursive: true });
+		writeFileSync(join(ws, "odoo17.0/addons/web/v.txt"), "17\n");
+		writeFileSync(join(ws, "odoo18.0/addons/web/v.txt"), "18\n");
+		const a = await bundleManifestProject(proj("web.git", "odoo17.0/addons/web"), REMOTES, ws, out);
+		const b = await bundleManifestProject(proj("web.git", "odoo18.0/addons/web"), REMOTES, ws, out);
+		expect(a!.url).toBe(b!.url);
+		expect(a!.slug).not.toBe(b!.slug);
+		expect(tarRead(join(out, `${a!.slug}.tar.gz`), "./v.txt")).toBe("17\n");
+		expect(tarRead(join(out, `${b!.slug}.tar.gz`), "./v.txt")).toBe("18\n");
+	});
+
+});
+
+describe("project slugs", () => {
+	it("derives a filesystem-safe slug from the workspace path", () => {
+		expect(projectSlug("odoo18.0/addons/OCA_web")).toBe("odoo18-0-addons-OCA_web");
+		expect(projectSlug("script/stream_deck/games")).toBe("script-stream_deck-games");
+		expect(projectSlug("odoo18.0/addons/OCA_web")).toMatch(/^[A-Za-z0-9_-]+$/);
+	});
+
+	it("refuses a manifest where two paths give one slug", () => {
+		expect(manifestSlugs([proj("a.git", "x/a"), proj("a.git", "y/a")])).toEqual(["x-a", "y-a"]);
+		expect(() => manifestSlugs([proj("a.git", "x.a"), proj("b.git", "x/a")])).toThrow(/x\.a.*x\/a|x\/a.*x\.a/);
+	});
 });
 
 describe("removeDirRobust", () => {

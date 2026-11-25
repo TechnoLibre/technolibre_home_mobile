@@ -1050,7 +1050,7 @@ codeService.isConnected;             // boolean
 
 ### URL slug
 
-The private `_urlToSlug(url)` method turns a git URL into a filesystem-safe identifier (60 chars max). The algorithm is replicated identically in `vite.config.ts` (`urlToSlug`) so the `/repos/{slug}/` paths match between the build and the runtime.
+The private `_urlToSlug(url)` method turns a git URL into a filesystem-safe identifier (60 chars max) that names the clone directory of `cloneOrPull`. It serves git clones only: the bundled manifest projects carry their own slug in `manifest.json` (see BundleCodeService below).
 
 ---
 
@@ -1066,7 +1066,7 @@ No SSH connection required. Uses `fetch()` against static files in `dist/`.
 | `/repo` (default) | The app's own sources (`src/public/repo/`) |
 | `/repos/{slug}` | A manifest project's repository (`src/public/repos/{slug}.tar.gz` + `{slug}.index.json`, extracted into Cache on first read) |
 
-The slug matches exactly the one produced by `CodeService._urlToSlug`.
+The slug is derived from the project's workspace path (`projectSlug` in `vite.config.ts`, e.g. `odoo18.0/addons/OCA_web` → `odoo18-0-addons-OCA_web`), not from its URL: one repository is checked out at several paths, one per Odoo version, and each checkout gets its own archive. The runtime reads `entry.slug` from `manifest.json` and never recomputes it. The build fails when two paths reduce to the same slug.
 
 ### Methods
 
@@ -1301,7 +1301,7 @@ codeService.isConnected;             // boolean
 
 ### Slug d'URL
 
-La méthode privée `_urlToSlug(url)` convertit une URL git en identifiant filesystem-safe (60 car. max). L'algorithme est répliqué à l'identique dans `vite.config.ts` (`urlToSlug`) pour que les chemins `/repos/{slug}/` correspondent entre le build et le runtime.
+La méthode privée `_urlToSlug(url)` convertit une URL git en identifiant filesystem-safe (60 car. max) qui nomme le répertoire de clone de `cloneOrPull`. Elle ne sert qu'aux clones git : les projets du manifeste bundlés portent leur propre slug dans `manifest.json` (voir BundleCodeService ci-dessous).
 
 ---
 
@@ -1317,7 +1317,7 @@ Aucune connexion SSH requise. Utilise `fetch()` contre des fichiers statiques da
 | `/repo` (défaut) | Sources de l'app elle-même (`src/public/repo/`) |
 | `/repos/{slug}` | Dépôt d'un projet du manifeste (`src/public/repos/{slug}.tar.gz` + `{slug}.index.json`, extrait dans Cache à la première lecture) |
 
-Le slug correspond exactement à celui généré par `CodeService._urlToSlug`.
+Le slug est dérivé du chemin du projet dans l'espace de travail (`projectSlug` dans `vite.config.ts`, ex. `odoo18.0/addons/OCA_web` → `odoo18-0-addons-OCA_web`), et non de son URL : un même dépôt est extrait à plusieurs chemins, un par version d'Odoo, et chaque extraction a sa propre archive. Le runtime lit `entry.slug` dans `manifest.json` et ne le recalcule jamais. Le build échoue quand deux chemins se réduisent au même slug.
 
 ### Méthodes
 

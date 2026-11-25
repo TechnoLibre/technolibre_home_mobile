@@ -109,16 +109,35 @@ export function removeDirRobust(dir: string): void {
     }
 }
 
-/** Derive a filesystem-safe slug from a git URL (mirrors CodeService._urlToSlug). */
-function urlToSlug(url: string): string {
-    return url
-        .replace(/^https?:\/\//, "")
-        .replace(/^git@/, "")
-        .replace(/\.git$/, "")
-        .replace(/[/:]/g, "-")
+/**
+ * Filesystem-safe slug of a manifest project, from its workspace path: the
+ * archive base name, the extraction dir on the device and the Owl t-key of
+ * the Code tool's list. The path is unique within a manifest where the URL
+ * is not (one repository checked out for several Odoo versions), so the slug
+ * keeps the whole path, untruncated.
+ */
+export function projectSlug(path: string): string {
+    return path
         .replace(/[^a-zA-Z0-9_-]/g, "-")
         .replace(/-+/g, "-")
-        .slice(0, 60);
+        .replace(/^-|-$/g, "");
+}
+
+/**
+ * The slug of every project, in order. Throws when two paths reduce to one
+ * slug ("a.b" and "a/b"): their workers would write the same archive.
+ */
+export function manifestSlugs(projects: Array<{ path: string }>): string[] {
+    const seen = new Map<string, string>();
+    return projects.map(({ path }) => {
+        const slug = projectSlug(path);
+        const other = seen.get(slug);
+        if (other !== undefined) {
+            throw new Error(`[bundle-manifest] ${other} and ${path} share the slug ${slug}`);
+        }
+        seen.set(slug, path);
+        return slug;
+    });
 }
 
 /** Names always skipped when traversing any directory. */
@@ -388,7 +407,7 @@ export async function bundleManifestProject(
     opts: BundleManifestOptions = {},
 ): Promise<ManifestProject | null> {
     const url = (remotes[proj.remote] ?? "") + proj.name;
-    const slug = urlToSlug(url);
+    const slug = projectSlug(proj.path);
     const localPath = join(workspaceRoot, proj.path);
 
     if (!existsSync(localPath)) {
@@ -682,6 +701,9 @@ function bundleSourcePlugin(): Plugin {
             } else {
                 const xml = readFileSync(manifestPath, "utf-8");
                 const { remotes, projects } = parseManifestXml(xml);
+                // Fails the build before any worker starts when two projects
+                // would write the same archive.
+                manifestSlugs(projects);
 
                 // Workspace root = 3 levels up from the manifest file
                 // ({workspace}/.repo/local_manifests/erplibre_manifest.xml)
