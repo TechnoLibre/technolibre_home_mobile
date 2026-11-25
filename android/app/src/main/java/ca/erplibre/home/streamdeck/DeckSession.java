@@ -42,7 +42,7 @@ import ca.erplibre.home.streamdeck.transport.TransportV2;
  * way. A close() that finds another one running waits for it (see
  * CloseOnce), unless it runs on the reader or the writer.
  */
-public final class DeckSession {
+public final class DeckSession implements KeyWriteTarget {
 
     private static final String TAG = "StreamDeckSession";
     static final int            BULK_WRITE_TIMEOUT_MS = 500;
@@ -193,7 +193,7 @@ public final class DeckSession {
         this.encoder = KeyImages.encoderFor(spec);
     }
 
-    public DeckSpec spec()   { return spec; }
+    @Override public DeckSpec spec() { return spec; }
     public UsbDevice device(){ return device; }
     public String serial()   { return serial; }
     public String firmware() { return firmware; }
@@ -415,13 +415,14 @@ public final class DeckSession {
         }
     }
 
-    public ImageEncoder encoder()   { return encoder; }
-    public DeckTransport transport(){ return transport; }
+    @Override public ImageEncoder encoder()   { return encoder; }
+    @Override public DeckTransport transport(){ return transport; }
     public WriterQueue queue()      { return queue; }
 
     /** Synchronously write all pages of a pre-paginated payload to the OUT
      *  endpoint. Any failed transfer, thrown or short, is a DeckIoException:
      *  the writer closes the session after a few in a row (see WriterStep). */
+    @Override
     public void writePages(List<byte[]> pages) throws DeckIoException {
         for (byte[] page : pages) {
             // close() waits for the writer: a closing session stops
@@ -957,11 +958,13 @@ public final class DeckSession {
 
     /** A fire-and-forget write to {@code key} went through; see
      *  WriteFailureReporter. */
-    void writeSucceeded(int key) { writeFailures.succeeded("key:" + key); }
+    @Override
+    public void writeSucceeded(int key) { writeFailures.succeeded("key:" + key); }
 
     /** Failure of a fire-and-forget write: nobody holds a Promise for it,
      *  so it goes to JS as writeFailed, once per new reason for that key. */
-    void reportWriteFailure(int key, String reason) {
+    @Override
+    public void reportWriteFailure(int key, String reason) {
         if (!writeFailures.shouldReport("key:" + key, reason)) return;
         Log.w(TAG, "fire-and-forget write failed on key " + key + ": " + reason);
         JSObject ev = new JSObject();

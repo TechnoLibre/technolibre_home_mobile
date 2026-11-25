@@ -14,18 +14,18 @@ import ca.erplibre.home.streamdeck.transport.DeckTransport;
  *  its failures go out as writeFailed events instead of rejections. */
 final class ImageWriteJob extends WriteJob {
 
-    private final DeckSession session;
+    private final KeyWriteTarget session;
     private final int keyIndex;
     private final byte[] inputBytes;
     /** True when inputBytes are already in the wire format (a blank key). */
     private final boolean encoded;
     private final PluginCall call;
 
-    ImageWriteJob(DeckSession session, int keyIndex, byte[] inputBytes, PluginCall call) {
+    ImageWriteJob(KeyWriteTarget session, int keyIndex, byte[] inputBytes, PluginCall call) {
         this(session, keyIndex, inputBytes, false, call);
     }
 
-    private ImageWriteJob(DeckSession session, int keyIndex, byte[] inputBytes,
+    private ImageWriteJob(KeyWriteTarget session, int keyIndex, byte[] inputBytes,
                           boolean encoded, PluginCall call) {
         this.session = session;
         this.keyIndex = keyIndex;
@@ -35,7 +35,7 @@ final class ImageWriteJob extends WriteJob {
     }
 
     /** Writes {@code wireBytes} as they are, skipping the encoder. */
-    static ImageWriteJob preEncoded(DeckSession session, int keyIndex, byte[] wireBytes,
+    static ImageWriteJob preEncoded(KeyWriteTarget session, int keyIndex, byte[] wireBytes,
                                     PluginCall call) {
         return new ImageWriteJob(session, keyIndex, wireBytes, true, call);
     }
