@@ -622,7 +622,7 @@ codeService.isConnected;             // boolean
 
 ### Slug d'URL
 
-La méthode privée `_urlToSlug(url)` convertit une URL git en identifiant filesystem-safe (60 car. max). L'algorithme est répliqué à l'identique dans `vite.config.ts` (`urlToSlug`) pour que les chemins `/repos/{slug}/` correspondent entre le build et le runtime.
+La méthode privée `_urlToSlug(url)` convertit une URL git en identifiant filesystem-safe (60 car. max) qui nomme le répertoire de clone de `cloneOrPull`. Elle ne sert qu'aux clones git : les projets du manifeste bundlés portent leur propre slug dans `manifest.json` (voir BundleCodeService ci-dessous).
 
 ---
 
@@ -636,9 +636,9 @@ Aucune connexion SSH requise. Utilise `fetch()` contre des fichiers statiques da
 | `baseUrl` | Source |
 |-----------|--------|
 | `/repo` (défaut) | Sources de l'app elle-même (`src/public/repo/`) |
-| `/repos/{slug}` | Dépôt d'un projet du manifeste (`src/public/repos/{slug}/`) |
+| `/repos/{slug}` | Dépôt d'un projet du manifeste (`src/public/repos/{slug}.tar.gz` + `{slug}.index.json`, extrait dans Cache à la première lecture) |
 
-Le slug correspond exactement à celui généré par `CodeService._urlToSlug`.
+Le slug est dérivé du chemin du projet dans l'espace de travail (`projectSlug` dans `vite.config.ts`, ex. `odoo18.0/addons/OCA_web` → `odoo18-0-addons-OCA_web`), et non de son URL : un même dépôt est extrait à plusieurs chemins, un par version d'Odoo, et chaque extraction a sa propre archive. Le runtime lit `entry.slug` dans `manifest.json` et ne le recalcule jamais. Le build échoue quand deux chemins se réduisent au même slug.
 
 ### Méthodes
 
@@ -654,12 +654,18 @@ Le slug correspond exactement à celui généré par `CodeService._urlToSlug`.
 Le plugin `bundleSourcePlugin` dans `vite.config.ts` génère les bundles au `buildStart` :
 
 1. **App source** → `src/public/repo/` + `src/public/repo/index.json`
-2. **Projets du manifeste** → `src/public/repos/{slug}/` + `src/public/repos/manifest.json`
+2. **Projets du manifeste** → `src/public/repos/{slug}.tar.gz` + `src/public/repos/{slug}.index.json` par projet présent sur le disque (`bundleManifestProject`), listés dans `src/public/repos/manifest.json`. L'archive porte aussi l'`index.json`.
 
 Fichiers exclus du bundle des dépôts manifeste :
 - Répertoires d'artefacts : `android/`, `ios/`, `build/`, `.gradle/`, `__pycache__/`, `venv/`, `target/`, etc.
 - Extensions binaires : `.so`, `.class`, `.jar`, `.aar`, `.dex`, `.pyc`, etc.
 - Fichiers > 1 Mo
+
+Les archives sont écrites par le `tar` du système ; sur un hôte qui ne l'a pas, `node-tar` (devDependency `tar`) écrit la même archive, plus lentement.
+
+`BUNDLE_PRESERVE_ARCHIVES=1` garde une archive du build précédent dont la révision et le contenu n'ont pas changé (empreinte des fichiers préparés, consignée sous `node_modules/.cache/erplibre-bundle/`) au lieu de la recompresser ; tout autre fichier resté dans `src/public/repos/` est supprimé.
+
+`src/public/build_id.json` contient `<commit court>_<horodatage en base 36>` ; hors git, la version de `package.json` prend la place du commit.
 
 Variable d'environnement `ERPLIBRE_MANIFEST_PATH` pour personnaliser le chemin du manifeste
 (défaut : `../../.repo/local_manifests/erplibre_manifest.xml`).

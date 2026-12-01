@@ -34,9 +34,9 @@ describe("CodeService.isGitUrl", () => {
 });
 
 // ── urlToSlug (via reflection — private static) ───────────────────────────────
-// We access the private method via a cast to test the slug algorithm, which is
-// critical: the UI and the Vite plugin must produce identical slugs so that
-// manifest.json entries resolve to the correct /repos/{slug}/ directory.
+// The private method names the clone dir of cloneOrPull. Bundled manifest
+// projects take their slug from manifest.json (projectSlug in vite.config.ts),
+// never from this method.
 
 type CodeServicePrivate = CodeService & {
     _urlToSlug: (url: string) => string;
@@ -44,7 +44,7 @@ type CodeServicePrivate = CodeService & {
 const slug = (url: string) =>
     (CodeService as unknown as { _urlToSlug: (u: string) => string })["_urlToSlug"](url);
 
-describe("CodeService._urlToSlug (must match vite.config.ts urlToSlug)", () => {
+describe("CodeService._urlToSlug", () => {
     it("strips https:// prefix and converts dots to hyphens", () => {
         // dots are caught by [^a-zA-Z0-9_-] → hyphen, then collapsed
         expect(slug("https://github.com/user/repo")).toBe("github-com-user-repo");

@@ -1050,7 +1050,7 @@ codeService.isConnected;             // boolean
 
 ### URL slug
 
-The private `_urlToSlug(url)` method turns a git URL into a filesystem-safe identifier (60 chars max). The algorithm is replicated identically in `vite.config.ts` (`urlToSlug`) so the `/repos/{slug}/` paths match between the build and the runtime.
+The private `_urlToSlug(url)` method turns a git URL into a filesystem-safe identifier (60 chars max) that names the clone directory of `cloneOrPull`. It serves git clones only: the bundled manifest projects carry their own slug in `manifest.json` (see BundleCodeService below).
 
 ---
 
@@ -1064,9 +1064,9 @@ No SSH connection required. Uses `fetch()` against static files in `dist/`.
 | `baseUrl` | Source |
 |-----------|--------|
 | `/repo` (default) | The app's own sources (`src/public/repo/`) |
-| `/repos/{slug}` | A manifest project's repository (`src/public/repos/{slug}/`) |
+| `/repos/{slug}` | A manifest project's repository (`src/public/repos/{slug}.tar.gz` + `{slug}.index.json`, extracted into Cache on first read) |
 
-The slug matches exactly the one produced by `CodeService._urlToSlug`.
+The slug is derived from the project's workspace path (`projectSlug` in `vite.config.ts`, e.g. `odoo18.0/addons/OCA_web` → `odoo18-0-addons-OCA_web`), not from its URL: one repository is checked out at several paths, one per Odoo version, and each checkout gets its own archive. The runtime reads `entry.slug` from `manifest.json` and never recomputes it. The build fails when two paths reduce to the same slug.
 
 ### Methods
 
@@ -1082,12 +1082,18 @@ The slug matches exactly the one produced by `CodeService._urlToSlug`.
 The `bundleSourcePlugin` in `vite.config.ts` produces the bundles at `buildStart`:
 
 1. **App source** → `src/public/repo/` + `src/public/repo/index.json`
-2. **Manifest projects** → `src/public/repos/{slug}/` + `src/public/repos/manifest.json`
+2. **Manifest projects** → `src/public/repos/{slug}.tar.gz` + `src/public/repos/{slug}.index.json` per project present on disk (`bundleManifestProject`), listed in `src/public/repos/manifest.json`. The archive also carries the `index.json`.
 
 Files excluded from the manifest repository bundles:
 - Artefact directories: `android/`, `ios/`, `build/`, `.gradle/`, `__pycache__/`, `venv/`, `target/`, etc.
 - Binary extensions: `.so`, `.class`, `.jar`, `.aar`, `.dex`, `.pyc`, etc.
 - Files above 1 MB
+
+The archives are written by the system `tar`; on a host without it, `node-tar` (devDependency `tar`) writes the same archive, more slowly.
+
+`BUNDLE_PRESERVE_ARCHIVES=1` keeps an archive of the previous build whose revision and content are unchanged (a digest of the staged files, stamped under `node_modules/.cache/erplibre-bundle/`) instead of compressing it again; any other file left in `src/public/repos/` is removed.
+
+`src/public/build_id.json` holds `<short commit>_<base-36 timestamp>`; outside git, the `package.json` version takes the commit's place.
 
 The `ERPLIBRE_MANIFEST_PATH` environment variable customises the manifest path
 (default: `../../.repo/local_manifests/erplibre_manifest.xml`).
@@ -1300,7 +1306,7 @@ codeService.isConnected;             // boolean
 
 ### Slug d'URL
 
-La méthode privée `_urlToSlug(url)` convertit une URL git en identifiant filesystem-safe (60 car. max). L'algorithme est répliqué à l'identique dans `vite.config.ts` (`urlToSlug`) pour que les chemins `/repos/{slug}/` correspondent entre le build et le runtime.
+La méthode privée `_urlToSlug(url)` convertit une URL git en identifiant filesystem-safe (60 car. max) qui nomme le répertoire de clone de `cloneOrPull`. Elle ne sert qu'aux clones git : les projets du manifeste bundlés portent leur propre slug dans `manifest.json` (voir BundleCodeService ci-dessous).
 
 ---
 
@@ -1314,9 +1320,9 @@ Aucune connexion SSH requise. Utilise `fetch()` contre des fichiers statiques da
 | `baseUrl` | Source |
 |-----------|--------|
 | `/repo` (défaut) | Sources de l'app elle-même (`src/public/repo/`) |
-| `/repos/{slug}` | Dépôt d'un projet du manifeste (`src/public/repos/{slug}/`) |
+| `/repos/{slug}` | Dépôt d'un projet du manifeste (`src/public/repos/{slug}.tar.gz` + `{slug}.index.json`, extrait dans Cache à la première lecture) |
 
-Le slug correspond exactement à celui généré par `CodeService._urlToSlug`.
+Le slug est dérivé du chemin du projet dans l'espace de travail (`projectSlug` dans `vite.config.ts`, ex. `odoo18.0/addons/OCA_web` → `odoo18-0-addons-OCA_web`), et non de son URL : un même dépôt est extrait à plusieurs chemins, un par version d'Odoo, et chaque extraction a sa propre archive. Le runtime lit `entry.slug` dans `manifest.json` et ne le recalcule jamais. Le build échoue quand deux chemins se réduisent au même slug.
 
 ### Méthodes
 
@@ -1332,12 +1338,18 @@ Le slug correspond exactement à celui généré par `CodeService._urlToSlug`.
 Le plugin `bundleSourcePlugin` dans `vite.config.ts` génère les bundles au `buildStart` :
 
 1. **App source** → `src/public/repo/` + `src/public/repo/index.json`
-2. **Projets du manifeste** → `src/public/repos/{slug}/` + `src/public/repos/manifest.json`
+2. **Projets du manifeste** → `src/public/repos/{slug}.tar.gz` + `src/public/repos/{slug}.index.json` par projet présent sur le disque (`bundleManifestProject`), listés dans `src/public/repos/manifest.json`. L'archive porte aussi l'`index.json`.
 
 Fichiers exclus du bundle des dépôts manifeste :
 - Répertoires d'artefacts : `android/`, `ios/`, `build/`, `.gradle/`, `__pycache__/`, `venv/`, `target/`, etc.
 - Extensions binaires : `.so`, `.class`, `.jar`, `.aar`, `.dex`, `.pyc`, etc.
 - Fichiers > 1 Mo
+
+Les archives sont écrites par le `tar` du système ; sur un hôte qui ne l'a pas, `node-tar` (devDependency `tar`) écrit la même archive, plus lentement.
+
+`BUNDLE_PRESERVE_ARCHIVES=1` garde une archive du build précédent dont la révision et le contenu n'ont pas changé (empreinte des fichiers préparés, consignée sous `node_modules/.cache/erplibre-bundle/`) au lieu de la recompresser ; tout autre fichier resté dans `src/public/repos/` est supprimé.
+
+`src/public/build_id.json` contient `<commit court>_<horodatage en base 36>` ; hors git, la version de `package.json` prend la place du commit.
 
 Variable d'environnement `ERPLIBRE_MANIFEST_PATH` pour personnaliser le chemin du manifeste
 (défaut : `../../.repo/local_manifests/erplibre_manifest.xml`).

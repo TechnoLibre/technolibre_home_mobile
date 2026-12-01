@@ -12,7 +12,7 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { execFileSync, spawnSync, spawn } from "node:child_process";
 import { tmpdir, cpus } from "node:os";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 // ── Shared types ──────────────────────────────────────────────────────────────
 
@@ -37,29 +37,28 @@ interface ManifestProject {
 // ── Shared helpers ────────────────────────────────────────────────────────────
 
 /**
- * Create a gzipped tar archive of the given source dir.
- * Uses the system `tar` command — fastest path; required at build time.
- * Async variant lets the manifest-repo loop run several `tar` processes
- * in parallel.
+ * Create a gzipped tar archive of srcDir's contents, members named "./…".
+ * Runs the system `tar` (tarBin), so the manifest-repo loop can run several
+ * in parallel. When that binary does not exist (ENOENT, a host without tar
+ * on PATH) it writes the same archive with node-tar, in-process and slower.
  */
-function createTarGz(srcDir: string, archivePath: string): void {
-    try {
-        execFileSync("tar", ["-czf", archivePath, "-C", srcDir, "."], {
-            stdio: ["ignore", "ignore", "pipe"],
-        });
-    } catch (e) {
-        throw new Error(`tar -czf failed for ${srcDir} → ${archivePath}: ${e}`);
-    }
-}
-
-function createTarGzAsync(srcDir: string, archivePath: string): Promise<void> {
+export function createTarGzAsync(
+    srcDir: string,
+    archivePath: string,
+    tarBin = "tar",
+): Promise<void> {
     return new Promise((resolveP, rejectP) => {
-        const child = spawn("tar", ["-czf", archivePath, "-C", srcDir, "."], {
+        const child = spawn(tarBin, ["-czf", archivePath, "-C", srcDir, "."], {
             stdio: ["ignore", "ignore", "pipe"],
         });
         let stderr = "";
         child.stderr?.on("data", (d) => { stderr += d.toString(); });
-        child.on("error", rejectP);
+        child.on("error", (e: NodeJS.ErrnoException) => {
+            if (e.code !== "ENOENT") return rejectP(e);
+            import("tar")
+                .then((tar) => tar.create({ gzip: true, file: archivePath, cwd: srcDir }, ["."]))
+                .then(() => resolveP(), rejectP);
+        });
         child.on("exit", (code) => {
             if (code === 0) resolveP();
             else rejectP(new Error(`tar -czf exited ${code} for ${srcDir} → ${archivePath}\n${stderr}`));
@@ -93,12 +92,12 @@ async function parallelMap<T, R>(
 }
 
 /**
- * rmSync with broken-symlink and ENOTEMPTY tolerance. The bundle pipeline
- * has occasionally produced ENOTEMPTY when a previous build left stale
- * symlinks under src/public/repos/{slug}/ — the recursive remove races
- * with the kernel re-tagging dir entries. We retry up to 5 times.
+ * Remove dir recursively; nothing when it is absent. rmSync retries 5 times
+ * 100 ms apart, as a recursive remove can meet ENOTEMPTY or EBUSY while
+ * entries are still being released; one more round 250 ms apart follows a
+ * failure, and a second failure propagates.
  */
-function removeDirRobust(dir: string): void {
+export function removeDirRobust(dir: string): void {
     if (!existsSync(dir)) return;
     try {
         rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
@@ -109,16 +108,35 @@ function removeDirRobust(dir: string): void {
     }
 }
 
-/** Derive a filesystem-safe slug from a git URL (mirrors CodeService._urlToSlug). */
-function urlToSlug(url: string): string {
-    return url
-        .replace(/^https?:\/\//, "")
-        .replace(/^git@/, "")
-        .replace(/\.git$/, "")
-        .replace(/[/:]/g, "-")
+/**
+ * Filesystem-safe slug of a manifest project, from its workspace path: the
+ * archive base name, the extraction dir on the device and the Owl t-key of
+ * the Code tool's list. The path is unique within a manifest where the URL
+ * is not (one repository checked out for several Odoo versions), so the slug
+ * keeps the whole path, untruncated.
+ */
+export function projectSlug(path: string): string {
+    return path
         .replace(/[^a-zA-Z0-9_-]/g, "-")
         .replace(/-+/g, "-")
-        .slice(0, 60);
+        .replace(/^-|-$/g, "");
+}
+
+/**
+ * The slug of every project, in order. Throws when two paths reduce to one
+ * slug ("a.b" and "a/b"): their workers would write the same archive.
+ */
+export function manifestSlugs(projects: Array<{ path: string }>): string[] {
+    const seen = new Map<string, string>();
+    return projects.map(({ path }) => {
+        const slug = projectSlug(path);
+        const other = seen.get(slug);
+        if (other !== undefined) {
+            throw new Error(`[bundle-manifest] ${other} and ${path} share the slug ${slug}`);
+        }
+        seen.set(slug, path);
+        return slug;
+    });
 }
 
 /** Names always skipped when traversing any directory. */
@@ -342,10 +360,196 @@ export function manifestProjectPathsOnDisk(
     );
 }
 
+/** Options of bundleManifestProject. */
+export interface BundleManifestOptions {
+    /** Absolute paths never entered: the plugin's own output dirs. */
+    excludeAbsPaths?: Set<string>;
+    /** Gettext catalogues and raster images left out, summed across calls. */
+    skipped?: { po: number; img: number };
+    /**
+     * Directory of the {slug}.json stamps that record the revision and the
+     * content digest of each archive in reposOutDir. When set, an archive
+     * whose stamp matches both is kept instead of compressed again. Unset, no
+     * stamp is read or written.
+     */
+    stampDir?: string;
+}
+
+/**
+ * Skip function of the manifest walk: build-artefact dirs, binary
+ * extensions, and the catalogues and images that BUNDLE_KEEP_PO and
+ * BUNDLE_SKIP_IMG leave out, counted in skipped.
+ */
+function manifestSkip(skipped: { po: number; img: number }): (relBase: string, name: string) => boolean {
+    return (_relBase: string, name: string): boolean => {
+        if (MANIFEST_SKIP_DIRS.has(name)) return true;
+        const ext = name.match(/(\.[^.]+)$/)?.[1]?.toLowerCase();
+        if (ext && BINARY_EXT.has(ext)) return true;
+        if (!KEEP_PO && ext && PO_EXT.has(ext)) {
+            skipped.po += 1;
+            return true;
+        }
+        if (SKIP_IMG && ext && IMG_EXT.has(ext)) {
+            skipped.img += 1;
+            return true;
+        }
+        return false;
+    };
+}
+
+/**
+ * sha256 of a staged tree: its index, then each file's length and bytes in
+ * index order. Equal digests mean equal archive contents.
+ */
+function stageDigest(stage: string, indexJson: string, index: BundleEntry[]): string {
+    const hash = createHash("sha256").update(indexJson);
+    for (const e of index) {
+        if (e.type !== "file") continue;
+        const bytes = readFileSync(join(stage, e.path));
+        hash.update(`\0${bytes.length}\0`).update(bytes);
+    }
+    return hash.digest("hex");
+}
+
+/**
+ * Bundle one manifest project into reposOutDir: {slug}.tar.gz, holding the
+ * filtered tree and its index.json, and the {slug}.index.json sidecar the
+ * runtime reads to draw the tree without extracting. Files are staged in an
+ * os.tmpdir() dir, removed before returning, even on failure. Returns the
+ * manifest.json entry (src/models/manifestProject.ts), or null when proj.path
+ * is absent from workspaceRoot, in which case nothing is written.
+ */
+export async function bundleManifestProject(
+    proj: { name: string; path: string; remote: string; revision: string },
+    remotes: Record<string, string>,
+    workspaceRoot: string,
+    reposOutDir: string,
+    opts: BundleManifestOptions = {},
+): Promise<ManifestProject | null> {
+    const url = (remotes[proj.remote] ?? "") + proj.name;
+    const slug = projectSlug(proj.path);
+    const localPath = join(workspaceRoot, proj.path);
+
+    if (!existsSync(localPath)) {
+        console.log(`[bundle-manifest] skip (missing): ${localPath}`);
+        return null;
+    }
+
+    const stage = join(tmpdir(), `erplibre-bundle-${slug}-${randomBytes(4).toString("hex")}`);
+    mkdirSync(stage, { recursive: true });
+    try {
+        const projIndex: BundleEntry[] = [];
+        const projStats: CopyStats = {
+            copied: 0, skippedName: 0, skippedExclude: 0, skippedSize: 0, errors: 0,
+        };
+        const projT0 = Date.now();
+        copyDirToBundle(
+            localPath, "", stage, projIndex, manifestSkip(opts.skipped ?? { po: 0, img: 0 }),
+            opts.excludeAbsPaths, MAX_BUNDLE_FILE_BYTES, projStats,
+        );
+
+        // index.json inside the stage lands inside the archive.
+        const indexJson = JSON.stringify(projIndex, null, 2);
+        writeFileSync(join(stage, "index.json"), indexJson);
+
+        const uncompressedBytes = projIndex
+            .filter((e) => e.type === "file")
+            .reduce((sum, e) => {
+                try {
+                    return sum + statSync(join(stage, e.path)).size;
+                } catch {
+                    return sum;
+                }
+            }, 0);
+
+        const archivePath = join(reposOutDir, `${slug}.tar.gz`);
+        const indexOutPath = join(reposOutDir, `${slug}.index.json`);
+        const stampPath = opts.stampDir ? join(opts.stampDir, `${slug}.json`) : null;
+        const stamp = stampPath
+            ? JSON.stringify({ revision: proj.revision, digest: stageDigest(stage, indexJson, projIndex) })
+            : null;
+        const kept = stampPath !== null
+            && existsSync(archivePath) && existsSync(indexOutPath)
+            && existsSync(stampPath) && readFileSync(stampPath, "utf-8") === stamp;
+
+        if (!kept) {
+            // A stamp outliving a failed compression would vouch for a
+            // truncated archive: it goes first and comes back last.
+            if (stampPath) rmSync(stampPath, { force: true });
+            writeFileSync(indexOutPath, indexJson);
+            await createTarGzAsync(stage, archivePath);
+            if (stampPath && stamp) {
+                mkdirSync(opts.stampDir!, { recursive: true });
+                writeFileSync(stampPath, stamp);
+            }
+        }
+
+        const compressedBytes = statSync(archivePath).size;
+        console.log(
+            `[bundle-manifest] ${slug}.tar.gz: ${projStats.copied} files` +
+            `, ${(uncompressedBytes / 1024).toFixed(0)} KB → ` +
+            `${(compressedBytes / 1024).toFixed(0)} KB` +
+            (kept ? "  (kept)" : `  (${Date.now() - projT0} ms)`),
+        );
+
+        return {
+            url, name: proj.name.replace(/\.git$/, ""), path: proj.path, slug,
+            revision: proj.revision,
+            archive: `repos/${slug}.tar.gz`,
+            indexUrl: `repos/${slug}.index.json`,
+            fileCount: projStats.copied,
+            uncompressedBytes,
+            compressedBytes,
+        };
+    } finally {
+        removeDirRobust(stage);
+    }
+}
+
+/**
+ * Sorted names in the app root, whose matching files section 1 ships. A
+ * failed listing is retried once, then fails the build: an empty list would
+ * ship the app bundle without its root files and say nothing.
+ */
+export function readRootEntries(root: string): string[] {
+    try {
+        return readdirSync(root).sort();
+    } catch (first) {
+        console.warn(`[bundle-warn] readdir(${root}) failed, retrying: ${first}`);
+        try {
+            return readdirSync(root).sort();
+        } catch (e) {
+            throw new Error(`[bundle-source] cannot list ${root}: ${e}`);
+        }
+    }
+}
+
+/**
+ * Build identifier, the baseline tag of editable repos:
+ * "<head>_<now in base 36>", head being the short commit of root's git
+ * checkout, else the version in root/package.json, else "unknown".
+ */
+export function computeBuildId(root: string, now = Date.now()): string {
+    let head = "";
+    try {
+        head = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+            cwd: root, stdio: ["ignore", "pipe", "ignore"], encoding: "utf-8",
+        }).trim();
+    } catch { /* outside git or git missing */ }
+    if (!head) {
+        try {
+            const version = JSON.parse(readFileSync(join(root, "package.json"), "utf-8")).version;
+            if (typeof version === "string") head = version;
+        } catch { /* no package.json */ }
+    }
+    return `${head || "unknown"}_${now.toString(36)}`;
+}
+
 // ── Bundle-source plugin ──────────────────────────────────────────────────────
 // 1. Copies project source files into src/public/repo/ (the app itself).
-// 2. Reads the ERPLibre manifest XML and bundles any locally-present repos
-//    into src/public/repos/{slug}/, generating src/public/repos/manifest.json.
+// 2. Reads the ERPLibre manifest XML and bundles each locally-present repo
+//    as src/public/repos/{slug}.tar.gz + {slug}.index.json
+//    (bundleManifestProject), listed in src/public/repos/manifest.json.
 //
 // The manifest path can be overridden via the ERPLIBRE_MANIFEST_PATH env var.
 // Default: ../../.repo/local_manifests/erplibre_manifest.xml
@@ -406,10 +610,7 @@ function bundleSourcePlugin(): Plugin {
             const ROOT_PATTERNS = [
                 /\.md$/i, /\.ts$/, /\.sh$/, /^LICENSE$/, /^\.gitignore$/, /^capacitor\.config\.json$/,
             ];
-            let rootEntries: string[];
-            try { rootEntries = readdirSync(root).sort(); }
-            catch (e) { console.warn(`[bundle-warn] readdir(${root}) failed: ${e}`); rootEntries = []; }
-            for (const name of rootEntries) {
+            for (const name of readRootEntries(root)) {
                 if (ROOT_SKIP_FILES.has(name)) continue;
                 const fullSrc = join(root, name);
                 let st;
@@ -541,8 +742,13 @@ function bundleSourcePlugin(): Plugin {
             }
 
             // ── 2. ERPLibre manifest repos (src/public/repos/) ────────────
+            // BUNDLE_PRESERVE_ARCHIVES=1 keeps the archives of the previous
+            // build whose revision and content are unchanged (stamps under
+            // node_modules/.cache, outside the APK); anything else in
+            // reposOutDir is pruned once the loop is done.
             const reposOutDir = join(root, "src", "public", "repos");
-            removeDirRobust(reposOutDir);
+            const preserve = process.env["BUNDLE_PRESERVE_ARCHIVES"] === "1";
+            if (!preserve) removeDirRobust(reposOutDir);
             mkdirSync(reposOutDir, { recursive: true });
 
             // Paths that must never be entered while walking a manifest project
@@ -572,26 +778,21 @@ function bundleSourcePlugin(): Plugin {
             } else {
                 const xml = readFileSync(manifestPath, "utf-8");
                 const { remotes, projects } = parseManifestXml(xml);
+                // Fails the build before any worker starts when two projects
+                // would write the same archive.
+                manifestSlugs(projects);
 
                 // Workspace root = 3 levels up from the manifest file
                 // ({workspace}/.repo/local_manifests/erplibre_manifest.xml)
                 const workspaceRoot = resolve(dirname(manifestPath), "../..");
 
-                /** Skip dirs/files that produce binary build artifacts. */
                 const skipped = { po: 0, img: 0 };
-                const manifestExtraSkip = (_relBase: string, name: string): boolean => {
-                    if (MANIFEST_SKIP_DIRS.has(name)) return true;
-                    const ext = name.match(/(\.[^.]+)$/)?.[1]?.toLowerCase();
-                    if (ext && BINARY_EXT.has(ext)) return true;
-                    if (!KEEP_PO && ext && PO_EXT.has(ext)) {
-                        skipped.po += 1;
-                        return true;
-                    }
-                    if (SKIP_IMG && ext && IMG_EXT.has(ext)) {
-                        skipped.img += 1;
-                        return true;
-                    }
-                    return false;
+                const opts: BundleManifestOptions = {
+                    excludeAbsPaths: outputExclusions,
+                    skipped,
+                    stampDir: preserve
+                        ? join(root, "node_modules", ".cache", "erplibre-bundle")
+                        : undefined,
                 };
 
                 // Parallelize the per-repo work (file walk → tar.gz). Tar
@@ -602,80 +803,9 @@ function bundleSourcePlugin(): Plugin {
                 );
                 const tManifestT0 = Date.now();
 
-                const results = await parallelMap(projects, MANIFEST_PARALLEL, async (proj) => {
-                    const remoteFetch = remotes[proj.remote] ?? "";
-                    const url = remoteFetch + proj.name;
-                    const slug = urlToSlug(url);
-                    const localPath = join(workspaceRoot, proj.path);
-
-                    if (!existsSync(localPath)) {
-                        console.log(`[bundle-manifest] skip (missing): ${localPath}`);
-                        return null;
-                    }
-
-                    // Stage filtered files in a temp dir, then tar.gz them.
-                    const stage = join(
-                        tmpdir(),
-                        `erplibre-bundle-${slug}-${randomBytes(4).toString("hex")}`,
-                    );
-                    mkdirSync(stage, { recursive: true });
-
-                    const projIndex: BundleEntry[] = [];
-                    const projStats: CopyStats = {
-                        copied: 0, skippedName: 0, skippedExclude: 0, skippedSize: 0, errors: 0,
-                    };
-                    const projT0 = Date.now();
-                    copyDirToBundle(
-                        localPath, "", stage, projIndex, manifestExtraSkip,
-                        outputExclusions, MAX_BUNDLE_FILE_BYTES, projStats,
-                    );
-
-                    // Write index.json into the stage so it lands inside the archive.
-                    writeFileSync(
-                        join(stage, "index.json"),
-                        JSON.stringify(projIndex, null, 2),
-                    );
-
-                    // Sidecar next to the archive — the runtime fetches this
-                    // small JSON to render the dir tree without extracting.
-                    const indexOutPath = join(reposOutDir, `${slug}.index.json`);
-                    writeFileSync(indexOutPath, JSON.stringify(projIndex, null, 2));
-
-                    // Compute uncompressed size.
-                    const uncompressedBytes = projIndex
-                        .filter((e) => e.type === "file")
-                        .reduce((sum, e) => {
-                            try {
-                                return sum + statSync(join(stage, e.path)).size;
-                            } catch {
-                                return sum;
-                            }
-                        }, 0);
-
-                    const archivePath = join(reposOutDir, `${slug}.tar.gz`);
-                    await createTarGzAsync(stage, archivePath);
-
-                    const compressedBytes = statSync(archivePath).size;
-
-                    removeDirRobust(stage);
-
-                    const name = proj.name.replace(/\.git$/, "");
-                    console.log(
-                        `[bundle-manifest] ${slug}.tar.gz: ${projStats.copied} files` +
-                        `, ${(uncompressedBytes / 1024).toFixed(0)} KB → ` +
-                        `${(compressedBytes / 1024).toFixed(0)} KB` +
-                        `  (${Date.now() - projT0} ms)`,
-                    );
-
-                    return {
-                        url, name, path: proj.path, slug, revision: proj.revision,
-                        archive: `repos/${slug}.tar.gz`,
-                        indexUrl: `repos/${slug}.index.json`,
-                        fileCount: projStats.copied,
-                        uncompressedBytes,
-                        compressedBytes,
-                    };
-                });
+                const results = await parallelMap(projects, MANIFEST_PARALLEL, (proj) =>
+                    bundleManifestProject(proj, remotes, workspaceRoot, reposOutDir, opts),
+                );
 
                 for (const r of results) {
                     if (r) bundledProjects.push(r);
@@ -700,21 +830,24 @@ function bundleSourcePlugin(): Plugin {
                 }
             }
 
+            if (preserve) {
+                const current = new Set(["manifest.json"]);
+                for (const p of bundledProjects) {
+                    current.add(`${p.slug}.tar.gz`);
+                    current.add(`${p.slug}.index.json`);
+                }
+                for (const name of readdirSync(reposOutDir)) {
+                    if (!current.has(name)) removeDirRobust(join(reposOutDir, name));
+                }
+            }
+
             writeFileSync(
                 join(reposOutDir, "manifest.json"),
                 JSON.stringify(bundledProjects, null, 2),
             );
             console.log(`[bundle-manifest] ${bundledProjects.length} repos → src/public/repos/`);
 
-            // Build identifier — used as baseline tag in editable repos.
-            let buildId = "unknown";
-            try {
-                const sha = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
-                    stdio: ["ignore", "pipe", "ignore"], encoding: "utf-8",
-                }).trim();
-                if (sha) buildId = sha;
-            } catch { /* outside git or git missing */ }
-            buildId += "_" + Date.now().toString(36);
+            const buildId = computeBuildId(root);
             writeFileSync(
                 join(root, "src", "public", "build_id.json"),
                 JSON.stringify({ buildId, generatedAt: new Date().toISOString() }, null, 2),
