@@ -21,6 +21,15 @@ public final class ImageHeader {
         return null;
     }
 
+    /** "image_oversized:WxH>MWxMH" when the header declares more pixels
+     *  than {@code maxW} x {@code maxH} on either side, or null; null also
+     *  when the header cannot be read, which the decoder reports. */
+    public static String oversized(byte[] b, int maxW, int maxH) {
+        int[] wh = dimensions(b);
+        if (wh == null || (wh[0] <= maxW && wh[1] <= maxH)) return null;
+        return "image_oversized:" + wh[0] + "x" + wh[1] + ">" + maxW + "x" + maxH;
+    }
+
     private static boolean isPng(byte[] b) {
         return b.length >= 8 && (b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G';
     }

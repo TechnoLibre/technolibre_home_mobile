@@ -400,4 +400,46 @@ public class ReattachPolicyTest {
         policy.registered(DEV);
         assertNull(policy.gaveUpReason(DEV));
     }
+
+    @Test
+    public void a_healthy_session_lasts_sixty_seconds() {
+        assertEquals(60_000L, ReattachPolicy.HEALTHY_MS);
+    }
+
+    /** Another process holding the HID interface lets go of it soon:
+     *  the attach that met it tries once more, without spending any of
+     *  the three self-close retries. */
+    @Test
+    public void interface_busy_is_retried_once_after_500_ms() {
+        Decision d = policy.attachFailed(DEV, ReattachPolicy.INTERFACE_BUSY);
+        assertRetry(d, 500L, 0);
+        assertEquals(500L, ReattachPolicy.BUSY_RETRY_MS);
+        assertTrue(policy.due(DEV, d.token));
+        assertEquals(Decision.Kind.NONE,
+            policy.attachFailed(DEV, ReattachPolicy.INTERFACE_BUSY).kind);
+        // The self-close budget is whole.
+        policy.registered(DEV);
+        assertRetry(policy.closed(DEV, READER), 2_000L, 1);
+    }
+
+    @Test
+    public void a_deck_registered_again_gets_its_busy_retry_back() {
+        Decision d = policy.attachFailed(DEV, ReattachPolicy.INTERFACE_BUSY);
+        assertTrue(policy.due(DEV, d.token));
+        policy.registered(DEV);
+        assertRetry(policy.attachFailed(DEV, ReattachPolicy.INTERFACE_BUSY), 500L, 0);
+    }
+
+    @Test
+    public void other_attach_failures_outside_a_retry_are_not_retried() {
+        assertEquals(Decision.Kind.NONE, policy.attachFailed(DEV, "permission_denied").kind);
+        assertEquals(Decision.Kind.NONE, policy.attachFailed(DEV, "no_hid_interface").kind);
+    }
+
+    @Test
+    public void a_detach_cancels_the_busy_retry() {
+        Decision d = policy.attachFailed(DEV, ReattachPolicy.INTERFACE_BUSY);
+        policy.forget(DEV);
+        assertFalse(policy.due(DEV, d.token));
+    }
 }

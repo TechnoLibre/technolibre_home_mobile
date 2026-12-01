@@ -3,6 +3,10 @@ package ca.erplibre.home.streamdeck;
 import static org.junit.Assert.*;
 import org.junit.Test;
 
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
+
 public class DeckRegistryTest {
     @Test
     public void mk2_lookup_returns_correct_spec() {
@@ -97,5 +101,60 @@ public class DeckRegistryTest {
         for (int pid : pids) {
             assertNotNull("missing pid 0x" + Integer.toHexString(pid), DeckRegistry.lookup(pid));
         }
+    }
+
+    /** One row per product id: the reference spec of every model, as the
+     *  TypeScript side and python-elgato-streamdeck know it. */
+    private static final Object[][] REFERENCE = {
+        // pid,   model,         rows, cols, keys, keyW, keyH, transport
+        {0x0060, "original_v1",  3, 5, 15,  72,  72, DeckSpec.TransportKind.V1},
+        {0x0063, "mini",         2, 3,  6,  80,  80, DeckSpec.TransportKind.V1},
+        {0x006d, "original_v2",  3, 5, 15,  72,  72, DeckSpec.TransportKind.V2},
+        {0x006c, "xl",           4, 8, 32,  96,  96, DeckSpec.TransportKind.V2},
+        {0x0080, "mk2",          3, 5, 15,  72,  72, DeckSpec.TransportKind.V2},
+        {0x0084, "plus",         2, 4,  8, 120, 120, DeckSpec.TransportKind.V2},
+        {0x009a, "neo",          2, 4,  8,  96,  96, DeckSpec.TransportKind.V2},
+        {0x008f, "xl_v2",        4, 8, 32,  96,  96, DeckSpec.TransportKind.V2},
+    };
+
+    private static final Set<String> KNOWN_CAPABILITIES = new HashSet<>(
+        Arrays.asList("keys", "dials", "lcd", "infobars", "touchpoints"));
+
+    @Test
+    public void every_model_matches_its_reference_spec() {
+        assertEquals(REFERENCE.length, DeckRegistry.productIds().size());
+        for (Object[] row : REFERENCE) {
+            int pid = (Integer) row[0];
+            String at = "pid 0x" + Integer.toHexString(pid);
+            DeckSpec s = DeckRegistry.lookup(pid);
+            assertNotNull(at, s);
+            assertEquals(at, pid, s.productId);
+            assertEquals(at, row[1], s.model);
+            assertEquals(at, row[2], s.rows);
+            assertEquals(at, row[3], s.cols);
+            assertEquals(at, row[4], s.keyCount);
+            assertEquals(at, row[5], s.keyImageW);
+            assertEquals(at, row[6], s.keyImageH);
+            assertEquals(at, row[7], s.transport);
+            assertTrue(at + " capabilities " + s.capabilities,
+                KNOWN_CAPABILITIES.containsAll(s.capabilities));
+            assertTrue(at + " has keys", s.capabilities.contains("keys"));
+        }
+    }
+
+    /** The XL v2 is a hardware revision of the XL: same grid, key size,
+     *  image format, rotation and wire protocol. */
+    @Test
+    public void xl_v2_is_the_xl_under_another_product_id() {
+        DeckSpec xl = DeckRegistry.lookup(0x006c);
+        DeckSpec v2 = DeckRegistry.lookup(0x008f);
+        assertEquals(xl.rows, v2.rows);
+        assertEquals(xl.cols, v2.cols);
+        assertEquals(xl.keyImageW, v2.keyImageW);
+        assertEquals(xl.keyImageH, v2.keyImageH);
+        assertEquals(xl.keyImageFormat, v2.keyImageFormat);
+        assertEquals(xl.keyImageRotation, v2.keyImageRotation);
+        assertEquals(xl.transport, v2.transport);
+        assertEquals(xl.capabilities, v2.capabilities);
     }
 }

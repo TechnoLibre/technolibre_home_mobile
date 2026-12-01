@@ -648,7 +648,9 @@ public class StreamDeckPlugin extends Plugin implements UsbHotplugReceiver.Liste
 
     private void scheduleOrReport(String name, String deckId, ReattachPolicy.Decision d) {
         if (d.kind == ReattachPolicy.Decision.Kind.RETRY) {
-            Log.i(TAG, "re-attach " + d.attempt + "/" + ReattachPolicy.DELAYS_MS.length
+            String which = d.attempt == 0 ? "busy retry"
+                : d.attempt + "/" + ReattachPolicy.DELAYS_MS.length;
+            Log.i(TAG, "re-attach " + which
                 + " of " + name + " in " + d.delayMs + " ms (" + d.reason + ")");
             reattachTimers.schedule(name, d.token, d.delayMs, () -> runReattach(name, d.token));
         } else if (d.kind == ReattachPolicy.Decision.Kind.GIVE_UP) {
@@ -1307,27 +1309,25 @@ public class StreamDeckPlugin extends Plugin implements UsbHotplugReceiver.Liste
         DeckSession s = requireSession(call); if (s == null) return;
         JSArray entries = call.getArray("entries");
         if (entries == null) { call.reject("missing:entries"); return; }
-        int queued = 0;
-        int dropped = 0;
+        List<KeyImages.BatchEntry> batch = new ArrayList<>();
         for (int i = 0; i < entries.length(); i++) {
             try {
                 org.json.JSONObject o = entries.getJSONObject(i);
                 int key = o.getInt("key");
-                String b64 = o.getString("bytes");
-                if (KeyImages.checkKey(key, s.spec()) != null) { dropped++; continue; }
-                byte[] raw;
-                try { raw = Base64.decode(b64, Base64.NO_WRAP); }
-                catch (IllegalArgumentException ex) { dropped++; continue; }
-                if (KeyImages.checkSize(raw, s.spec()) != null) { dropped++; continue; }
-                s.queue().offerCoalesce(new ImageWriteJob(s, key, raw, null));
-                queued++;
+                Base64Arg.Decoded d = Base64Arg.decode(o.getString("bytes"), ANDROID_BASE64);
+                batch.add(d.error != null ? KeyImages.BatchEntry.failed(d.error)
+                                          : KeyImages.BatchEntry.of(key, d.bytes));
             } catch (Throwable t) {
-                dropped++;
+                batch.add(KeyImages.BatchEntry.failed("bad_entry"));
             }
         }
+        KeyImages.BatchPlan plan = KeyImages.planBatch(batch, s.spec());
+        for (KeyImages.BatchEntry e : plan.accepted) {
+            s.queue().offerCoalesce(new ImageWriteJob(s, e.key, e.raw, null));
+        }
         JSObject r = new JSObject();
-        r.put("queued", queued);
-        r.put("dropped", dropped);
+        r.put("queued", plan.accepted.size());
+        r.put("dropped", plan.dropped);
         call.resolve(r);
     }
 
@@ -1355,90 +1355,61 @@ public class StreamDeckPlugin extends Plugin implements UsbHotplugReceiver.Liste
     @PluginMethod
     public void setLcdImage(PluginCall call) {
         DeckSession s = requireSession(call); if (s == null) return;
-        if (s.spec().lcdW == 0) { call.reject("unsupported:no_lcd"); return; }
+        String err = DeckArgs.lcd(s.spec());
+        if (err != null) { call.reject(err); return; }
         byte[] raw = decodeBytes(call); if (raw == null) return;
+        err = LcdImageSize.full(s.spec(), raw);
+        if (err != null) { call.reject(err); return; }
         s.queue().offerCoalesce(new LcdWriteJob(
-            s, 0, 0, s.spec().lcdW, s.spec().lcdH, raw, call, "lcd"));
+            s, 0, 0, s.spec().lcdW, s.spec().lcdH, raw, call, LcdWriteJob.fullSlot()));
     }
 
     @PluginMethod
     public void setLcdRegion(PluginCall call) {
         DeckSession s = requireSession(call); if (s == null) return;
-        if (s.spec().lcdW == 0) { call.reject("unsupported:no_lcd"); return; }
         Integer x = call.getInt("x"); Integer y = call.getInt("y");
         Integer w = call.getInt("w"); Integer h = call.getInt("h");
-        if (x == null || y == null || w == null || h == null) {
-            call.reject("missing:x_y_w_h"); return;
-        }
+        String err = DeckArgs.lcdRegion(s.spec(), x, y, w, h);
+        if (err != null) { call.reject(err); return; }
         byte[] raw = decodeBytes(call); if (raw == null) return;
-        String slot = "lcd:" + x + "," + y + "," + w + "," + h;
-        s.queue().offerCoalesce(new LcdWriteJob(s, x, y, w, h, raw, call, slot));
+        err = LcdImageSize.region(w, h, raw);
+        if (err != null) { call.reject(err); return; }
+        s.queue().offerCoalesce(new LcdWriteJob(
+            s, x, y, w, h, raw, call, LcdWriteJob.regionSlot(x, y, w, h)));
     }
 
     @PluginMethod
     public void setInfoBar(PluginCall call) {
         DeckSession s = requireSession(call); if (s == null) return;
-        if (s.spec().infoBarCount == 0) { call.reject("unsupported:no_infobar"); return; }
         Integer index = call.getInt("index");
-        if (index == null) { call.reject("missing:index"); return; }
-        if (index < 0 || index >= s.spec().infoBarCount) {
-            call.reject("invalid_index:" + index); return;
-        }
+        String err = DeckArgs.infoBar(s.spec(), index);
+        if (err != null) { call.reject(err); return; }
         byte[] raw = decodeBytes(call); if (raw == null) return;
+        err = LcdImageSize.infoBar(s.spec(), raw);
+        if (err != null) { call.reject(err); return; }
         s.queue().offerCoalesce(new NeoInfoBarWriteJob(s, index, raw, call));
     }
 
+    private static final Base64Arg.Decoder ANDROID_BASE64 = s -> Base64.decode(s, Base64.NO_WRAP);
+
+    /** The call's "bytes" decoded, or null once the call is rejected. */
     private byte[] decodeBytes(PluginCall call) {
-        String b64 = call.getString("bytes");
-        if (b64 == null) { call.reject("missing:bytes"); return null; }
-        try { return Base64.decode(b64, Base64.NO_WRAP); }
-        catch (IllegalArgumentException e) { call.reject("bad_base64"); return null; }
+        Base64Arg.Decoded d = Base64Arg.decode(call.getString("bytes"), ANDROID_BASE64);
+        if (d.error != null) { call.reject(d.error); return null; }
+        return d.bytes;
     }
 
     // ──────────────────────────────── Helpers ────────────────────────────────
 
+    /** The session the call's deckId names, or null once the call is
+     *  rejected (see SessionLookup). */
     private DeckSession requireSession(PluginCall call) {
-        String id = call.getString("deckId");
-        if (id == null) { call.reject("missing:deckId"); return null; }
-        DeckSession s = registry.bySerial(id);
-        if (s == null) { call.reject("no_such_deck:" + id); return null; }
-        return s;
+        SessionLookup.Found<DeckSession> f = SessionLookup.find(call.getString("deckId"), registry);
+        if (f.error != null) { call.reject(f.error); return null; }
+        return f.session;
     }
 
     private static JSObject infoOf(DeckSession s) {
-        DeckSpec spec = s.spec();
-        JSObject o = new JSObject();
-        o.put("deckId", s.serial());
-        o.put("model", spec.model);
-        o.put("productId", spec.productId);
-        o.put("rows", spec.rows);
-        o.put("cols", spec.cols);
-        o.put("keyCount", spec.keyCount);
-        JSObject keyImg = new JSObject();
-        keyImg.put("w", spec.keyImageW);
-        keyImg.put("h", spec.keyImageH);
-        keyImg.put("format", spec.keyImageFormat == DeckSpec.ImageFormat.JPEG ? "jpeg"
-                          : spec.keyImageFormat == DeckSpec.ImageFormat.BMP_BGR_ROT180 ? "bmp_bgr_rot180"
-                          : "bmp_bgr_rot270");
-        keyImg.put("rotation", spec.keyImageRotation);
-        o.put("keyImage", keyImg);
-        o.put("dialCount", spec.dialCount);
-        if (spec.lcdW > 0) {
-            JSObject lcd = new JSObject();
-            lcd.put("w", spec.lcdW); lcd.put("h", spec.lcdH);
-            o.put("lcd", lcd);
-        }
-        if (spec.infoBarCount > 0) {
-            JSObject ib = new JSObject();
-            ib.put("w", spec.infoBarW); ib.put("h", spec.infoBarH); ib.put("count", spec.infoBarCount);
-            o.put("infoBars", ib);
-        }
-        o.put("touchPoints", spec.touchPoints);
-        o.put("firmwareVersion", s.firmware());
-        o.put("controlPipeOk", s.controlPipeOk());
-        JSArray caps = new JSArray();
-        for (String c : spec.capabilities) caps.put(c);
-        o.put("capabilities", caps);
-        return o;
+        return DeckInfo.of(s.spec(), s.serial(), s.firmware(), s.controlPipeOk());
     }
 }

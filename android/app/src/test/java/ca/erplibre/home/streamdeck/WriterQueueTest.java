@@ -76,4 +76,40 @@ public class WriterQueueTest {
         assertTrue(a.droppedFlag);
         assertTrue(b.droppedFlag);
     }
+
+    /** WriteJob that counts its drop resolutions. */
+    private static final class CountingJob extends WriteJob {
+        final String slot;
+        int dropped = 0;
+        CountingJob(String slot) { this.slot = slot; }
+        @Override public String slotKey() { return slot; }
+        @Override public void resolveDropped() { dropped++; }
+        @Override public void runTransport() { /* not run */ }
+    }
+
+    @Test
+    public void drop_pending_resolves_every_queued_job_dropped_and_returns_the_count()
+            throws InterruptedException {
+        WriterQueue q = new WriterQueue();
+        CountingJob a = new CountingJob("key:0");
+        CountingJob b = new CountingJob("key:1");
+        CountingJob lcd = new CountingJob("lcd");
+        q.offerCoalesce(a);
+        q.offerCoalesce(b);
+        q.offerCoalesce(lcd);
+
+        assertEquals(3, q.dropPending());
+        assertEquals(1, a.dropped);
+        assertEquals(1, b.dropped);
+        assertEquals(1, lcd.dropped);
+        assertEquals(0, q.dropPending());
+
+        // The latest map is empty too: a new job on a dropped slot does
+        // not resolve the old one a second time, and is the next taken.
+        CountingJob again = new CountingJob("key:0");
+        q.offerCoalesce(again);
+        assertEquals(1, a.dropped);
+        assertSame(again, q.take());
+        assertEquals(0, again.dropped);
+    }
 }

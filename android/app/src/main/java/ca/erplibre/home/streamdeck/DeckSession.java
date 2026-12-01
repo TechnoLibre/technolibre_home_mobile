@@ -42,10 +42,10 @@ import ca.erplibre.home.streamdeck.transport.TransportV2;
  * way. A close() that finds another one running waits for it (see
  * CloseOnce), unless it runs on the reader or the writer.
  */
-public final class DeckSession {
+public final class DeckSession implements KeyWriteTarget {
 
     private static final String TAG = "StreamDeckSession";
-    private static final int    BULK_WRITE_TIMEOUT_MS = 500;
+    static final int            BULK_WRITE_TIMEOUT_MS = 500;
     private static final int    BULK_READ_TIMEOUT_MS  = 1000;
     /** Timeout of a brightness or reset request on a pipe up. */
     private static final int    CONTROL_TIMEOUT_MS    = 1000;
@@ -116,7 +116,7 @@ public final class DeckSession {
      *  still be inside its transfer, which goes through the call gate. */
     private Thread heartbeatThread;
     private boolean heartbeatOn = false;
-    private static final long HEARTBEAT_MS = 700;
+    static final long HEARTBEAT_MS = 700;
     private volatile boolean running = false;
     /** Last known pressed-state per key. Used to dedupe keyChanged
      *  emissions in polled mode where the device returns the full
@@ -193,7 +193,7 @@ public final class DeckSession {
         this.encoder = KeyImages.encoderFor(spec);
     }
 
-    public DeckSpec spec()   { return spec; }
+    @Override public DeckSpec spec() { return spec; }
     public UsbDevice device(){ return device; }
     public String serial()   { return serial; }
     public String firmware() { return firmware; }
@@ -263,7 +263,7 @@ public final class DeckSession {
         Log.i(TAG, "claimInterface(force=true) → " + claimed);
         if (!claimed) {
             connection.close();
-            throw new DeckOpenException("interface_busy");
+            throw new DeckOpenException(ReattachPolicy.INTERFACE_BUSY);
         }
         this.iface = chosenIface;
         this.epIn  = chosenIn;
@@ -415,13 +415,14 @@ public final class DeckSession {
         }
     }
 
-    public ImageEncoder encoder()   { return encoder; }
-    public DeckTransport transport(){ return transport; }
+    @Override public ImageEncoder encoder()   { return encoder; }
+    @Override public DeckTransport transport(){ return transport; }
     public WriterQueue queue()      { return queue; }
 
     /** Synchronously write all pages of a pre-paginated payload to the OUT
      *  endpoint. Any failed transfer, thrown or short, is a DeckIoException:
      *  the writer closes the session after a few in a row (see WriterStep). */
+    @Override
     public void writePages(List<byte[]> pages) throws DeckIoException {
         for (byte[] page : pages) {
             // close() waits for the writer: a closing session stops
@@ -455,40 +456,23 @@ public final class DeckSession {
         }
     }
 
-    /** Set brightness 0..100 via feature report. */
+    /** Set brightness 0..100 via feature report (see FeatureReports). */
     public void setBrightness(int percent) throws DeckIoException {
         int timeoutMs = controlTimeout();
-        int p = Math.max(0, Math.min(100, percent));
-        // Feature report: 0x03 0x08 <pct>. SET_REPORT request type 0x21,
-        // request 0x09 (SET_REPORT), value (Feature << 8) | reportId.
-        byte[] payload;
-        if (spec.transport == DeckSpec.TransportKind.V2) {
-            payload = new byte[32];
-            payload[0] = 0x03; payload[1] = 0x08; payload[2] = (byte) p;
-        } else {
-            payload = new byte[17];
-            payload[0] = 0x05; payload[1] = 0x55; payload[2] = (byte) 0xAA;
-            payload[3] = (byte) 0xD1; payload[4] = 0x01; payload[5] = (byte) p;
-        }
-        int wValue = (0x03 << 8) | (payload[0] & 0xFF);
-        int sent = gatedControlTransfer(0x21, 0x09, wValue, payload, timeoutMs);
+        int sent = sendFeature(FeatureReports.brightness(spec.transport, percent), timeoutMs);
         if (sent < 0) throw new DeckIoException("set_brightness_failed:" + sent);
     }
 
-    /** Reset (clear all key images) via feature report. */
+    /** Reset (clear all key images) via feature report (see FeatureReports). */
     public void reset() throws DeckIoException {
         int timeoutMs = controlTimeout();
-        byte[] payload;
-        if (spec.transport == DeckSpec.TransportKind.V2) {
-            payload = new byte[32];
-            payload[0] = 0x03; payload[1] = 0x02;
-        } else {
-            payload = new byte[17];
-            payload[0] = 0x0B; payload[1] = 0x63;
-        }
-        int wValue = (0x03 << 8) | (payload[0] & 0xFF);
-        int sent = gatedControlTransfer(0x21, 0x09, wValue, payload, timeoutMs);
+        int sent = sendFeature(FeatureReports.reset(spec.transport), timeoutMs);
         if (sent < 0) throw new DeckIoException("reset_failed:" + sent);
+    }
+
+    private int sendFeature(FeatureReports.Report r, int timeoutMs) throws DeckIoException {
+        return gatedControlTransfer(FeatureReports.REQUEST_TYPE, FeatureReports.REQUEST,
+            r.wValue, r.bytes, timeoutMs);
     }
 
     /** The timeout of a brightness or reset request: CONTROL_TIMEOUT_MS,
@@ -894,15 +878,10 @@ public final class DeckSession {
     }
 
     /**
-     * Parse one HID IN report. Layout differs per model — this dispatch handles
-     * the common cases. Detailed offsets must be cross-checked against
-     * python-elgato-streamdeck during integration testing.
-     *
-     * v1: report id 0x01 followed by 1 byte per key (1=pressed, 0=not).
-     * v2+ keys: 0x01 0x00 <pad> followed by 1 byte per key.
-     * Plus dial: 0x01 0x03 ...
-     * Plus lcd touch: 0x01 0x02 ...
-     * Neo touch: 0x01 0x04 ...
+     * Emits the events of one HID IN report, which InputReportParser reads
+     * per model: keyChanged (transitions only, against lastKeyPressed),
+     * dialPressed, dialRotated, lcdTouched, neoTouched. A key press also
+     * runs keyPressHook.
      */
     private void parseInputReport(byte[] buf, int len) {
         lastReportAt = SystemClock.elapsedRealtime();
@@ -910,94 +889,42 @@ public final class DeckSession {
             firstReportLogged = true;
             Log.i(TAG, "reader: first input report for " + serial + ", " + len + " bytes");
         }
-        if (len < 2) return;
-        int reportId = buf[0] & 0xFF;
-        int subType = buf[1] & 0xFF;
-
-        // Decks WITH multiple report kinds (Plus, Neo) discriminate via byte 1
-        // (0x00=keys, 0x02=lcd touch, 0x03=dial, 0x04=neo touch). Decks
-        // WITHOUT (XL, MK.2, Original v2, Mini, Original v1) just emit a
-        // key report under reportId 0x01 — byte 1 is part of the header
-        // and can be anything.
-        boolean hasReportSubtypes = spec.dialCount > 0 || spec.touchPoints > 0;
-        boolean isKeyReport = reportId == 0x01
-            && (!hasReportSubtypes || subType == 0x00);
-
-        if (isKeyReport) {
-            // Key report. Keys start at offset 4 for V2, 1 for V1.
-            // Polled mode delivers the full snapshot every tick; dedupe
-            // against lastKeyPressed so JS only sees actual transitions.
-            // Interrupt modes also benefit — the firmware sometimes
-            // resends the same delta if a tick is dropped.
-            int offset = (spec.transport == DeckSpec.TransportKind.V2) ? 4 : 1;
-            for (int k = 0; k < spec.keyCount; k++) {
-                if (offset + k >= len) break;
-                boolean pressed = buf[offset + k] != 0;
-                if (lastKeyPressed != null
-                    && k < lastKeyPressed.length
-                    && lastKeyPressed[k] == pressed) {
-                    continue;
-                }
-                if (lastKeyPressed != null && k < lastKeyPressed.length) {
-                    lastKeyPressed[k] = pressed;
-                }
-                JSObject ev = new JSObject();
-                ev.put("deckId", serial);
-                ev.put("key", k);
-                ev.put("pressed", pressed);
-                emitter.emit("keyChanged", ev);
-                Runnable hook = keyPressHook;
-                if (hook != null && pressed) {
-                    try { hook.run(); }
-                    catch (Throwable t) { Log.w(TAG, "keyPressHook: " + t.getMessage()); }
-                }
-            }
-        } else if (reportId == 0x01 && subType == 0x03 && spec.dialCount > 0) {
-            // Plus dial. byte 4 = type (0=press, 1=rotate); subsequent bytes per dial.
-            int kind = buf[4] & 0xFF;
-            for (int d = 0; d < spec.dialCount; d++) {
-                int v = buf[5 + d] & 0xFF;
-                if (kind == 0x00) {
-                    JSObject ev = new JSObject();
-                    ev.put("deckId", serial);
-                    ev.put("dial", d);
-                    ev.put("pressed", v != 0);
-                    emitter.emit("dialPressed", ev);
-                } else if (kind == 0x01) {
-                    int delta = (v >= 0x80) ? v - 0x100 : v;
-                    if (delta == 0) continue;
-                    JSObject ev = new JSObject();
-                    ev.put("deckId", serial);
-                    ev.put("dial", d);
-                    ev.put("delta", delta);
-                    emitter.emit("dialRotated", ev);
-                }
-            }
-        } else if (reportId == 0x01 && subType == 0x02 && spec.lcdW > 0) {
-            // Plus LCD touch. byte 4 = kind (1=short, 2=long, 3=drag).
-            int kind = buf[4] & 0xFF;
-            int x = (buf[6] & 0xFF) | ((buf[7] & 0xFF) << 8);
-            int y = (buf[8] & 0xFF) | ((buf[9] & 0xFF) << 8);
+        for (InputReportParser.Event e : InputReportParser.parse(spec, buf, len, lastKeyPressed)) {
             JSObject ev = new JSObject();
             ev.put("deckId", serial);
-            ev.put("type", kind == 1 ? "short" : kind == 2 ? "long" : "drag");
-            ev.put("x", x);
-            ev.put("y", y);
-            if (kind == 3) {
-                int xe = (buf[10] & 0xFF) | ((buf[11] & 0xFF) << 8);
-                int ye = (buf[12] & 0xFF) | ((buf[13] & 0xFF) << 8);
-                ev.put("xEnd", xe); ev.put("yEnd", ye);
-            }
-            emitter.emit("lcdTouched", ev);
-        } else if (reportId == 0x01 && subType == 0x04 && spec.touchPoints > 0) {
-            // Neo touch points. Byte 5 = bitmask.
-            int mask = buf[5] & 0xFF;
-            for (int t = 0; t < spec.touchPoints; t++) {
-                JSObject ev = new JSObject();
-                ev.put("deckId", serial);
-                ev.put("index", t);
-                ev.put("pressed", (mask & (1 << t)) != 0);
-                emitter.emit("neoTouched", ev);
+            switch (e.kind) {
+                case KEY:
+                    ev.put("key", e.index);
+                    ev.put("pressed", e.pressed);
+                    emitter.emit("keyChanged", ev);
+                    Runnable hook = keyPressHook;
+                    if (hook != null && e.pressed) {
+                        try { hook.run(); }
+                        catch (Throwable t) { Log.w(TAG, "keyPressHook: " + t.getMessage()); }
+                    }
+                    break;
+                case DIAL_PRESS:
+                    ev.put("dial", e.index);
+                    ev.put("pressed", e.pressed);
+                    emitter.emit("dialPressed", ev);
+                    break;
+                case DIAL_ROTATE:
+                    ev.put("dial", e.index);
+                    ev.put("delta", e.delta);
+                    emitter.emit("dialRotated", ev);
+                    break;
+                case LCD_TOUCH:
+                    ev.put("type", e.touchType);
+                    ev.put("x", e.x);
+                    ev.put("y", e.y);
+                    if (e.hasEnd) { ev.put("xEnd", e.xEnd); ev.put("yEnd", e.yEnd); }
+                    emitter.emit("lcdTouched", ev);
+                    break;
+                case NEO_TOUCH:
+                    ev.put("index", e.index);
+                    ev.put("pressed", e.pressed);
+                    emitter.emit("neoTouched", ev);
+                    break;
             }
         }
     }
@@ -1031,11 +958,13 @@ public final class DeckSession {
 
     /** A fire-and-forget write to {@code key} went through; see
      *  WriteFailureReporter. */
-    void writeSucceeded(int key) { writeFailures.succeeded("key:" + key); }
+    @Override
+    public void writeSucceeded(int key) { writeFailures.succeeded("key:" + key); }
 
     /** Failure of a fire-and-forget write: nobody holds a Promise for it,
      *  so it goes to JS as writeFailed, once per new reason for that key. */
-    void reportWriteFailure(int key, String reason) {
+    @Override
+    public void reportWriteFailure(int key, String reason) {
         if (!writeFailures.shouldReport("key:" + key, reason)) return;
         Log.w(TAG, "fire-and-forget write failed on key " + key + ": " + reason);
         JSObject ev = new JSObject();
