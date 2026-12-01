@@ -1886,7 +1886,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "repos.extractor",
                 ],
                 demo: NONE_PLUMBING,
-                files: ["src/services/repoEditService.ts"],
+                files: ["src/services/repoEditService.ts", "src/services/editableRepoStore.ts"],
                 tests: ["src/__tests__/repoEditService.test.ts"],
             },
             {

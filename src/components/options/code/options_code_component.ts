@@ -4,6 +4,7 @@ import { HeadingComponent } from "../../heading/heading_component";
 import { CodeService, DirEntry, GitBranch, GitCommit } from "../../../services/codeService";
 import { BundleCodeService } from "../../../services/bundleCodeService";
 import { RepoFs, getRepoFs } from "../../../services/repoFsFactory";
+import { isBaselineStale } from "../../../services/repoEditService";
 import { ManifestProject as ManifestProjectModel } from "../../../models/manifestProject";
 import {
     detectFileLang, imageMime, supportsHighlight, highlightLine, FileLang,
@@ -28,6 +29,17 @@ export class OptionsCodeComponent extends EnhancedComponent {
     static template = xml`
 <div id="options-code-component">
   <HeadingComponent title="t('heading.code')" breadcrumbs="breadcrumbs" />
+
+  <!-- Extraction of a manifest repo into the Cache, on connect or re-extract -->
+  <t t-if="state.extractProgress.total > 0">
+    <div class="code__extract-progress">
+      <progress t-att-max="state.extractProgress.total" t-att-value="state.extractProgress.written"/>
+      <span class="code__extract-progress-label">
+        <t t-esc="t('label.extracting')"/>
+        <t t-esc="state.extractProgress.written"/> / <t t-esc="state.extractProgress.total"/>
+      </span>
+    </div>
+  </t>
 
   <!-- ══════════════════ SETUP ══════════════════ -->
   <t t-if="state.phase === 'setup'">
@@ -177,9 +189,15 @@ export class OptionsCodeComponent extends EnhancedComponent {
       <t t-if="state.mode === 'ssh-url' and !state.isEditable">
         <button class="code__btn code__btn--edit"
                 t-on-click="() => this.onPromoteEdit()"
-                t-att-disabled="state.promoting">
+                t-att-disabled="state.promoting or state.reextracting">
           <t t-if="state.promoting">⏳ <t t-esc="t('button.promoting')"/></t>
           <t t-else="">✏️ <t t-esc="t('button.enable_editing')"/></t>
+        </button>
+        <button class="code__btn code__btn--reextract"
+                t-on-click="() => this.onReextract()"
+                t-att-disabled="state.reextracting or state.promoting">
+          <t t-if="state.reextracting"><t t-esc="t('button.reextracting')"/></t>
+          <t t-else=""><t t-esc="t('button.reextract')"/></t>
         </button>
       </t>
       <t t-if="state.mode === 'ssh-url' and state.isEditable">
@@ -671,6 +689,9 @@ export class OptionsCodeComponent extends EnhancedComponent {
             currentArchiveUrl: "",
             isEditable: false,
             promoting: false,
+            reextracting: false,
+            // Last progress event of RepoExtractorService; total 0 hides the bar.
+            extractProgress: { written: 0, total: 0 },
             baselineMismatch: false,
             shippedBuildId: "",
             promotedBuildId: "",
@@ -688,6 +709,10 @@ export class OptionsCodeComponent extends EnhancedComponent {
         });
 
         onWillDestroy(async () => { await this._codeService?.disconnect(); });
+        const offProgress = this.env.repoExtractorService?.onProgress((p) => {
+            this.state.extractProgress = { written: p.written, total: p.total ?? 0 };
+        });
+        onWillDestroy(() => offProgress?.());
 
         this.state.servers = await this.serverService.getServers();
 
@@ -761,6 +786,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             this._codeService = null;
         } finally {
             this.state.loading = false;
+            this.state.extractProgress = { written: 0, total: 0 };
         }
     }
 
@@ -846,6 +872,42 @@ export class OptionsCodeComponent extends EnhancedComponent {
     }
 
     /**
+     * Rebuilds the Cache copy of the read-only manifest repo shown (a copy
+     * the user deems corrupt), then reopens it and reloads the current
+     * directory. The progress bar follows the extraction.
+     */
+    async onReextract(): Promise<void> {
+        if (this.state.reextracting || this.state.promoting || this.state.isEditable) return;
+        if (!this.state.currentSlug || !this.state.currentArchiveUrl) return;
+        const project = this.state.manifestProjects.find(
+            (p) => p.slug === this.state.currentSlug,
+        );
+        this.state.reextracting = true;
+        this.state.error = "";
+        try {
+            // The archive holds the indexed files plus index.json itself.
+            await this.env.repoExtractorService.forceReextract(
+                this.state.currentSlug,
+                this.state.currentArchiveUrl,
+                { total: project ? project.fileCount + 1 : undefined },
+            );
+            if (project) {
+                this._repoFs = await getRepoFs(
+                    project,
+                    this.env.repoExtractorService,
+                    this.env.repoEditService,
+                );
+            }
+            await this._loadDir(this.state.currentDirPath);
+        } catch (e) {
+            this.state.error = `${this.t("message.reextract_failed")} ${e instanceof Error ? e.message : String(e)}`;
+        } finally {
+            this.state.reextracting = false;
+            this.state.extractProgress = { written: 0, total: 0 };
+        }
+    }
+
+    /**
      * After loading or promotion, compare the stored editable baseline build_id
      * to the currently-shipped build_id. Sets state.baselineMismatch when the
      * developer has rebuilt the app since the user promoted this repo.
@@ -862,8 +924,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             const shipped = await this.env.repoEditService.getShippedBuildId();
             this.state.promotedBuildId = meta?.build_id ?? "";
             this.state.shippedBuildId = shipped;
-            this.state.baselineMismatch =
-                !!meta && shipped !== "unknown" && meta.build_id !== shipped;
+            this.state.baselineMismatch = isBaselineStale(meta, shipped);
         } catch (e) {
             console.warn("[code] baseline status check failed:", e);
             this.state.baselineMismatch = false;
@@ -877,18 +938,34 @@ export class OptionsCodeComponent extends EnhancedComponent {
             "Conseille de commiter d'abord si tu veux garder un historique.",
         );
         if (!ok) return;
-        await this.onUnpromote();
+        if (!(await this._unpromote(true))) return;
         await this.onPromoteEdit();
     }
 
+    /**
+     * Leaves edit mode. A confirmation is asked only when the copy holds
+     * uncommitted edits, which unpromote then deletes with `force`.
+     */
     async onUnpromote(): Promise<void> {
         if (!this.state.isEditable || !this.state.currentSlug) return;
-        const ok = window.confirm(
-            "Annuler le mode édition? Toutes les modifications non commitées seront perdues.",
-        );
-        if (!ok) return;
+        let dirty: boolean;
         try {
-            await this.env.repoEditService.unpromote(this.state.currentSlug);
+            dirty = await this.env.repoEditService.hasUncommittedChanges(this.state.currentSlug);
+        } catch (e) {
+            this.state.error = `Unpromote échoué: ${e instanceof Error ? e.message : String(e)}`;
+            return;
+        }
+        if (dirty && !window.confirm(
+            "Annuler le mode édition? Toutes les modifications non commitées seront perdues.",
+        )) return;
+        await this._unpromote(dirty);
+    }
+
+    /** Runs the unpromotion and switches the view back to read-only; false on failure. */
+    private async _unpromote(force: boolean): Promise<boolean> {
+        if (!this.state.isEditable || !this.state.currentSlug) return false;
+        try {
+            await this.env.repoEditService.unpromote(this.state.currentSlug, { force });
             this.state.isEditable = false;
             this.state.currentBranch = this.state.currentBranch.replace(
                 "(édition)", "(lecture seule)",
@@ -904,8 +981,10 @@ export class OptionsCodeComponent extends EnhancedComponent {
                 );
             }
             await this._loadDir(this.state.currentDirPath);
+            return true;
         } catch (e) {
             this.state.error = `Unpromote échoué: ${e instanceof Error ? e.message : String(e)}`;
+            return false;
         }
     }
 

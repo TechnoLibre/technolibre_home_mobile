@@ -3,12 +3,30 @@ import { createTwoFilesPatch } from "diff";
 import { capacitorFsAdapter } from "./git/capacitorFsAdapter";
 import { GitStatus, GitCommit } from "../models/gitTypes";
 import { DirEntry } from "./codeService";
+import { DbLike, RepoNotEditableError, isEditableSlug } from "./editableRepoStore";
 
+/**
+ * Read-write access to a promoted repository: the Documents copy under
+ * Directory.Data repos/{slug} and its git history.
+ *
+ * Writes, deletions and commits first check that the slug still has an
+ * editable_repos row and reject with RepoNotEditableError otherwise; a
+ * commit then records its SHA as the row's head_sha.
+ */
 export class EditableCodeService {
     private readonly _docsBase: string;
 
-    constructor(public readonly slug: string) {
+    constructor(
+        public readonly slug: string,
+        private readonly db: DbLike,
+    ) {
         this._docsBase = `repos/${slug}`;
+    }
+
+    private async _assertEditable(): Promise<void> {
+        if (!(await isEditableSlug(this.db, this.slug))) {
+            throw new RepoNotEditableError(this.slug);
+        }
     }
 
     async listDir(dirPath: string): Promise<DirEntry[]> {
@@ -33,6 +51,7 @@ export class EditableCodeService {
     }
 
     async writeFile(filepath: string, content: string): Promise<void> {
+        await this._assertEditable();
         const bytes = new TextEncoder().encode(content);
         await Filesystem.writeFile({
             path: `${this._docsBase}/${filepath}`,
@@ -43,6 +62,7 @@ export class EditableCodeService {
     }
 
     async deleteFile(filepath: string): Promise<void> {
+        await this._assertEditable();
         await Filesystem.deleteFile({
             path: `${this._docsBase}/${filepath}`,
             directory: Directory.Data,
@@ -95,10 +115,13 @@ export class EditableCodeService {
                         `a/${fp}`, `b/${fp}`, headBlob, workBlob, "", "",
                         { context: 3 },
                     );
-                    // Strip the leading "Index:" / "===" header that
-                    // createTwoFilesPatch adds; keep the standard "--- / +++" hunks.
-                    const lines = patch.split("\n").slice(2).join("\n");
-                    out.push(lines);
+                    // createTwoFilesPatch opens with a "===" separator (and an
+                    // "Index:" line in some versions of `diff`): everything
+                    // before the "--- " header goes, the "--- / +++" pair and
+                    // the hunks stay.
+                    const lines = patch.split("\n");
+                    const start = lines.findIndex((l) => l.startsWith("--- "));
+                    out.push(lines.slice(Math.max(start, 0)).join("\n"));
                 }
             } catch { /* ignore per-file errors */ }
         }
@@ -122,18 +145,24 @@ export class EditableCodeService {
     }
 
     async commit(message: string): Promise<string> {
+        await this._assertEditable();
         const git = await import("isomorphic-git");
         await git.add({
             fs: capacitorFsAdapter,
             dir: `/${this._docsBase}`,
             filepath: ".",
         });
-        return git.commit({
+        const sha = await git.commit({
             fs: capacitorFsAdapter,
             dir: `/${this._docsBase}`,
             message,
             author: { name: "ERPLibre Mobile", email: "app@local" },
         });
+        await this.db.run(
+            "UPDATE editable_repos SET head_sha = ? WHERE slug = ?",
+            [sha, this.slug],
+        );
+        return sha;
     }
 
     async resetFile(filepath: string): Promise<void> {

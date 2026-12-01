@@ -1,32 +1,47 @@
 import { Filesystem, Directory } from "@capacitor/filesystem";
 import { capacitorFsAdapter } from "./git/capacitorFsAdapter";
-import { RepoExtractorService } from "./repoExtractorService";
+import { RepoExtractorService, readShippedBuildId } from "./repoExtractorService";
+import { EditableCodeService } from "./editableCodeService";
+import { DbLike, isEditableSlug } from "./editableRepoStore";
 
-interface DbLike {
-    run(sql: string, params?: unknown[]): Promise<unknown>;
-    all<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;
+/** unpromote refused: the Documents copy holds edits that are not committed. */
+export class UncommittedChangesError extends Error {
+    constructor(slug: string) {
+        super(`Repository ${slug} has uncommitted changes`);
+        this.name = "UncommittedChangesError";
+    }
+}
+
+/**
+ * True when an editable repository's baseline comes from another build than
+ * the one shipped: `meta` exists, the shipped id is known and they differ.
+ * The UI then offers a re-promotion; nothing merges on its own.
+ */
+export function isBaselineStale(
+    meta: { build_id: string } | null,
+    shippedBuildId: string,
+): boolean {
+    return !!meta && shippedBuildId !== "unknown" && meta.build_id !== shippedBuildId;
 }
 
 /**
  * Promotes a read-only Cache extraction to a persistent Documents copy
  * with a baseline git commit. Idempotent: repromoting an already-editable
- * repo is a no-op (returns the existing baseline sha).
+ * repo is a no-op (returns the existing baseline sha). A promotion that
+ * fails removes its Documents copy, .git included, and inserts no row.
  *
  * Triggered explicitly by the UI (Code tool's "Edit" button).
  */
 export class RepoEditService {
 
+    /** @param db shared with every EditableCodeService (see repoFsFactory). */
     constructor(
         private readonly extractor: RepoExtractorService,
-        private readonly db: DbLike,
+        readonly db: DbLike,
     ) {}
 
     async isEditable(slug: string): Promise<boolean> {
-        const rows = await this.db.all<{ slug: string }>(
-            "SELECT slug FROM editable_repos WHERE slug = ? LIMIT 1",
-            [slug],
-        );
-        return rows.length > 0;
+        return isEditableSlug(this.db, slug);
     }
 
     /**
@@ -67,43 +82,69 @@ export class RepoEditService {
         const cacheBase = await this.extractor.ensureExtracted(slug, archiveUrl);
         const docsBase = `repos/${slug}`;
 
-        // Recursive copy Cache → Documents.
-        await this._copyTree(cacheBase, docsBase);
+        try {
+            // Recursive copy Cache → Documents.
+            await this._copyTree(cacheBase, docsBase);
 
-        // Lazy-import isomorphic-git so it does not weigh on startup.
-        const git = await import("isomorphic-git");
+            // Lazy-import isomorphic-git so it does not weigh on startup.
+            const git = await import("isomorphic-git");
 
-        await git.init({
-            fs: capacitorFsAdapter,
-            dir: `/${docsBase}`,
-        });
+            await git.init({
+                fs: capacitorFsAdapter,
+                dir: `/${docsBase}`,
+            });
 
-        // Stage everything.
-        await git.add({
-            fs: capacitorFsAdapter,
-            dir: `/${docsBase}`,
-            filepath: ".",
-        });
+            // Stage everything.
+            await git.add({
+                fs: capacitorFsAdapter,
+                dir: `/${docsBase}`,
+                filepath: ".",
+            });
 
-        const buildId = await this._readBuildId();
-        const sha = await git.commit({
-            fs: capacitorFsAdapter,
-            dir: `/${docsBase}`,
-            message: `baseline: shipped via APK build ${buildId}`,
-            author: { name: "ERPLibre Mobile", email: "app@local" },
-        });
+            const buildId = await this._readBuildId();
+            const sha = await git.commit({
+                fs: capacitorFsAdapter,
+                dir: `/${docsBase}`,
+                message: `baseline: shipped via APK build ${buildId}`,
+                author: { name: "ERPLibre Mobile", email: "app@local" },
+            });
 
-        await this.db.run(
-            `INSERT INTO editable_repos (slug, baseline_sha, build_id, promoted_at, head_sha)
-             VALUES (?, ?, ?, ?, ?)`,
-            [slug, sha, buildId, Date.now(), sha],
-        );
+            // Last, so a failure above leaves no row to clean.
+            await this.db.run(
+                `INSERT INTO editable_repos (slug, baseline_sha, build_id, promoted_at, head_sha)
+                 VALUES (?, ?, ?, ?, ?)`,
+                [slug, sha, buildId, Date.now(), sha],
+            );
 
-        return sha;
+            return sha;
+        } catch (e) {
+            try {
+                await Filesystem.rmdir({
+                    path: docsBase,
+                    directory: Directory.Data,
+                    recursive: true,
+                });
+            } catch { /* nothing was created */ }
+            throw e;
+        }
     }
 
-    async unpromote(slug: string): Promise<void> {
+    /** True when the Documents copy of `slug` differs from its last commit. */
+    async hasUncommittedChanges(slug: string): Promise<boolean> {
+        const s = await new EditableCodeService(slug, this.db).status();
+        return s.modified.length + s.untracked.length + s.staged.length + s.deleted.length > 0;
+    }
+
+    /**
+     * Leaves edit mode: deletes the Documents copy and the editable_repos
+     * row. With uncommitted edits it rejects with UncommittedChangesError
+     * and deletes nothing, unless `force` is set.
+     */
+    async unpromote(slug: string, opts: { force?: boolean } = {}): Promise<void> {
         if (!(await this.isEditable(slug))) return;
+        if (!opts.force && (await this.hasUncommittedChanges(slug))) {
+            throw new UncommittedChangesError(slug);
+        }
         await Filesystem.rmdir({
             path: `repos/${slug}`,
             directory: Directory.Data,
@@ -150,13 +191,6 @@ export class RepoEditService {
     }
 
     private async _readBuildId(): Promise<string> {
-        try {
-            const r = await fetch("/build_id.json");
-            if (r.ok) {
-                const j = await r.json();
-                return j.buildId ?? "unknown";
-            }
-        } catch { /* ignore */ }
-        return "unknown";
+        return readShippedBuildId();
     }
 }

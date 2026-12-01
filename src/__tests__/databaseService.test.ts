@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { DatabaseService } from "../services/databaseService";
 import { Application } from "../models/application";
 import { Note } from "../models/note";
@@ -500,4 +500,36 @@ describe("DatabaseService", () => {
       expect(apps[0].odooVersion).toBe("18.0");
     });
   });
+
+  // ── editable_repos (migration 2026042601) ──
+
+  describe("createEditableReposTable", () => {
+    it("creates editable_repos with its columns and constraints", async () => {
+      const conn = (db as unknown as { db: { execute: (sql: string) => Promise<unknown> } }).db;
+      const execute = vi.spyOn(conn, "execute");
+      await db.createEditableReposTable();
+
+      const ddl = execute.mock.calls
+        .map((c) => c[0].replace(/\s+/g, " "))
+        .find((sql) => /CREATE TABLE IF NOT EXISTS editable_repos/.test(sql));
+      expect(ddl).toBeDefined();
+      const cols = ddl!.slice(ddl!.indexOf("(") + 1, ddl!.lastIndexOf(")"))
+        .split(",").map((c) => c.trim());
+      expect(cols).toEqual([
+        "slug TEXT PRIMARY KEY",
+        "baseline_sha TEXT NOT NULL",
+        "build_id TEXT NOT NULL",
+        "promoted_at INTEGER NOT NULL",
+        "head_sha TEXT",
+      ]);
+
+      const info = await (conn as unknown as {
+        query: (sql: string) => Promise<{ values: { name: string }[] }>;
+      }).query("PRAGMA table_info(editable_repos)");
+      expect(info.values.map((r) => r.name)).toEqual([
+        "slug", "baseline_sha", "build_id", "promoted_at", "head_sha",
+      ]);
+    });
+  });
 });
+
