@@ -153,6 +153,8 @@ describe("Code tool: resetting to a new baseline", () => {
     // every variant of both actions must resolve to a translation, in both
     // languages, with its count filled in.
     it("every variant of both questions is translated", async () => {
+        // Every variant of one action opens on the same question.
+        const openings = new Map<string, Set<string>>();
         for (const lang of ["en", "fr"]) {
             for (const [dirty, commits] of [[true, 0], [false, 1], [false, 2], [true, 1], [true, 2]] as const) {
                 for (const action of ["onUnpromote", "onRepromoteBaseline"]) {
@@ -162,9 +164,12 @@ describe("Code tool: resetting to a new baseline", () => {
                     const question = confirm.mock.calls[0][0] as string;
                     expect(question, `${lang} ${action} ${dirty} ${commits}`).not.toMatch(/^dialog\./);
                     expect(question.includes(String(commits)), question).toBe(commits > 0);
+                    const key = `${lang} ${action}`;
+                    openings.set(key, (openings.get(key) ?? new Set()).add(question.split("?")[0]));
                 }
             }
         }
+        for (const [key, set] of openings) expect([...set], key).toHaveLength(1);
     });
 
     it("asks nothing when the copy holds nothing of the user's", async () => {
