@@ -7,7 +7,7 @@ import { RepoFs, getEditableRepoFs, getRepoFs } from "../../../services/repoFsFa
 import { isBaselineStale } from "../../../services/repoEditService";
 import { ManifestProject as ManifestProjectModel } from "../../../models/manifestProject";
 import {
-    detectFileLang, imageMime, supportsHighlight, highlightLine, FileLang,
+    detectFileLang, imageMime, supportsHighlight, highlightLines, FileLang,
 } from "./syntax_highlight";
 import { renderMarkdown } from "./markdown";
 import { replaceLine, singleLine } from "./lineEdit";
@@ -36,7 +36,7 @@ type FileViewMode = "code" | "markdown" | "image";
 
 /**
  * HTML that `t-out` inserts as markup instead of escaping it. Only
- * highlightLine and renderMarkdown produce it, and both escape the file's
+ * highlightLines and renderMarkdown produce it, and both escape the file's
  * text before adding their own tags, so file content never becomes markup.
  */
 type Html = ReturnType<typeof markup>;
@@ -1667,7 +1667,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
                 if (lang === "markdown") {
                     this.state.fileMarkdownHtml = markup(renderMarkdown(content));
                 } else if (supportsHighlight(lang)) {
-                    this.state.fileHighlightedLines = lines.map((l) => markup(highlightLine(l, lang)));
+                    this.state.fileHighlightedLines = highlightLines(lines, lang).map((h) => markup(h));
                 }
             }
             return true;
@@ -1798,11 +1798,12 @@ export class OptionsCodeComponent extends EnhancedComponent {
                 await svc.writeFile(path, replaceLine(content, lineIndex, value));
             }
             this.state.fileLines[lineIndex] = value;
-            // Refresh highlight for the edited line
+            // The whole file again: the edited line may open or close a
+            // comment that spans the lines after it.
             if (this.state.fileHighlightedLines.length > 0) {
-                this.state.fileHighlightedLines[lineIndex] = markup(highlightLine(
-                    value, this.state.fileLang,
-                ));
+                this.state.fileHighlightedLines = highlightLines(
+                    this.state.fileLines, this.state.fileLang,
+                ).map((h) => markup(h));
             }
             this.state.editingLineIndex = -1;
             this.state.fileMarkdownHtml = null;

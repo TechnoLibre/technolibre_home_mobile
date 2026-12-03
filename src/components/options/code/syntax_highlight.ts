@@ -617,3 +617,90 @@ export function highlightLine(line: string, lang: FileLang): string {
         default:           return esc(line);
     }
 }
+
+// ── Constructs spanning several lines ─────────────────────────────────────────
+
+/** A construct that may span lines: its delimiters and its span class. */
+interface Block {
+    open: string;
+    close: string;
+    cls: string;
+}
+
+/**
+ * Per language: the multi-line constructs, the line-comment marker and the
+ * quotes of one-line strings, so an opener inside either is not one.
+ */
+const BLOCK_SYNTAX: Partial<Record<FileLang, { blocks: Block[]; line: string; quotes: string }>> = {
+    typescript: { blocks: [{ open: "/*", close: "*/", cls: "comment" }], line: "//", quotes: "\"'`" },
+    javascript: { blocks: [{ open: "/*", close: "*/", cls: "comment" }], line: "//", quotes: "\"'`" },
+    scss: { blocks: [{ open: "/*", close: "*/", cls: "comment" }], line: "//", quotes: "\"'" },
+    python: {
+        blocks: [
+            { open: '"""', close: '"""', cls: "str" },
+            { open: "'''", close: "'''", cls: "str" },
+        ],
+        line: "#",
+        quotes: "\"'",
+    },
+};
+
+/**
+ * Scans one line starting inside `inside` (or outside any block when null).
+ * Returns where that first block closes (the index after its delimiter, -1
+ * when it does not close on this line or there was none) and the block the
+ * line ends inside, if any.
+ */
+function scanBlocks(
+    line: string,
+    syntax: { blocks: Block[]; line: string; quotes: string },
+    inside: Block | null,
+): { closedAt: number; endsInside: Block | null } {
+    const startedInside = inside !== null;
+    let i = 0;
+    let closedAt = -1;
+    while (i < line.length) {
+        if (inside) {
+            const end = line.indexOf(inside.close, i);
+            if (end === -1) return { closedAt, endsInside: inside };
+            i = end + inside.close.length;
+            if (startedInside && closedAt === -1) closedAt = i;
+            inside = null;
+            continue;
+        }
+        if (line.startsWith(syntax.line, i)) break;
+        const opened = syntax.blocks.find((b) => line.startsWith(b.open, i));
+        if (opened) {
+            inside = opened;
+            i += opened.open.length;
+            continue;
+        }
+        const q = line[i];
+        if (syntax.quotes.includes(q)) {
+            i += 1;
+            while (i < line.length && line[i] !== q) i += line[i] === "\\" ? 2 : 1;
+        }
+        i += 1;
+    }
+    return { closedAt, endsInside: inside };
+}
+
+/**
+ * Highlights a whole file, line by line, carrying the state of the
+ * constructs that span lines: a /* *\/ comment or a Python triple-quoted
+ * string keeps its class on every line until its closing delimiter, and
+ * the code after that delimiter is highlighted as usual.
+ */
+export function highlightLines(lines: string[], lang: FileLang): string[] {
+    const syntax = BLOCK_SYNTAX[lang];
+    if (!syntax) return lines.map((l) => highlightLine(l, lang));
+    let inside: Block | null = null;
+    return lines.map((line) => {
+        const startedInside = inside;
+        const { closedAt, endsInside } = scanBlocks(line, syntax, inside);
+        inside = endsInside;
+        if (!startedInside) return highlightLine(line, lang);
+        if (closedAt === -1) return span(startedInside.cls, line);
+        return span(startedInside.cls, line.slice(0, closedAt)) + highlightLine(line.slice(closedAt), lang);
+    });
+}
