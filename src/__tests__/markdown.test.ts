@@ -134,3 +134,31 @@ describe("the repository's own documentation", () => {
 		expect(html).not.toMatch(/<p class="md-p">\|/);
 	});
 });
+
+describe("renderMarkdown — paragraphs", () => {
+	it("joins hard-wrapped lines into one paragraph", () => {
+		expect(renderMarkdown("one line\nwrapped *here*\n\nnext")).toBe(
+			'<p class="md-p">one line wrapped <em>here</em></p>' +
+				'<div class="md-spacer"></div>' +
+				'<p class="md-p">next</p>',
+		);
+	});
+
+	it("ends a paragraph at a heading, a list or a fence", () => {
+		const html = renderMarkdown("text\n# T\nmore\n- a\nlast\n```\ncode\n```");
+		expect(html).toBe(
+			'<p class="md-p">text</p>' +
+				'<h1 class="md-h1">T</h1>' +
+				'<p class="md-p">more</p>' +
+				'<div class="md-li" style="padding-left:0.3rem">•&nbsp;a last</div>' +
+				'<pre class="md-code-block" data-lang=""><code>code</code></pre>',
+		);
+	});
+
+	it("continues a list item on its wrapped lines", () => {
+		expect(renderMarkdown("1. first\n   wrapped\n2. second")).toBe(
+			'<div class="md-li" style="padding-left:0.3rem">1.&nbsp;first wrapped</div>' +
+				'<div class="md-li" style="padding-left:0.3rem">2.&nbsp;second</div>',
+		);
+	});
+});
