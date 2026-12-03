@@ -547,7 +547,7 @@ export const translations: Record<string, string> = {
   "message.checkout_failed": "Checkout error.",
   "message.commit_failed_code": "Commit failed (code {code}).",
   "message.commit_failed": "Commit error.",
-  "label.extracting": "Extracting",
+  "label.extract_progress": "Extracting {written} / {total}",
   "message.reextract_failed": "Re-extraction failed:",
   "label.baseline_drifted": "⚠ Baseline changed",
   "tab.files": "📂 Files",

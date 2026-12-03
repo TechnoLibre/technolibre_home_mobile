@@ -55,10 +55,8 @@ export class OptionsCodeComponent extends EnhancedComponent {
   <t t-if="state.extractProgress.total > 0">
     <div class="code__extract-progress">
       <progress t-att-max="state.extractProgress.total" t-att-value="state.extractProgress.written"/>
-      <span class="code__extract-progress-label">
-        <t t-esc="t('label.extracting')"/>
-        <t t-esc="state.extractProgress.written"/> / <t t-esc="state.extractProgress.total"/>
-      </span>
+      <span class="code__extract-progress-label"
+            t-esc="t('label.extract_progress', { written: state.extractProgress.written, total: state.extractProgress.total })"/>
     </div>
   </t>
 
