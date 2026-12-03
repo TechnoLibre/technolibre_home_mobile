@@ -489,6 +489,7 @@ export const translations: Record<string, string> = {
   "label.available_repos": "Available repositories",
   "placeholder.filter_repos": "Filter repositories…",
   "message.no_repo_match": "No repository matches this filter.",
+  "message.multiple_repos_same_url": "Several repositories share this URL — pick the desired version from the list.",
   "label.selected_repo": "Selected:",
   "message.no_bundled_repo": "No repository available in the bundle. Rebuild the app.",
   "label.git_url": "Git URL",

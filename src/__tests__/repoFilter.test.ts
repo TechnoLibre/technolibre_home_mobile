@@ -53,12 +53,12 @@ describe("filterRepos", () => {
     });
 
     it("always keeps the selected project even when filtered out", () => {
-        const selectedUrl = PROJECTS[3].url; // capacitor_core
-        const result = filterRepos(PROJECTS, "erplibre", selectedUrl);
+        const selectedSlug = PROJECTS[3].slug; // capacitor_core
+        const result = filterRepos(PROJECTS, "erplibre", selectedSlug);
         const names = result.map((p) => p.name);
         expect(names).toContain("erplibre_addons");
         expect(names).toContain("erplibre_base");
-        expect(names).toContain("capacitor_core"); // kept because selected
+        expect(names).toContain("capacitor_core"); // kept because selected by slug
         expect(names).not.toContain("owl_ui_kit");
     });
 

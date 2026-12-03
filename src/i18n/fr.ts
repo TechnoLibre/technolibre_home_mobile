@@ -489,6 +489,7 @@ export const translations: Record<string, string> = {
   "label.available_repos": "Dépôts disponibles",
   "placeholder.filter_repos": "Filtrer les dépôts…",
   "message.no_repo_match": "Aucun dépôt ne correspond à ce filtre.",
+  "message.multiple_repos_same_url": "Plusieurs dépôts partagent cette URL — choisissez la version voulue dans la liste.",
   "label.selected_repo": "Sélectionné :",
   "message.no_bundled_repo": "Aucun dépôt disponible dans le bundle. Recompilez l'application.",
   "label.git_url": "URL Git",

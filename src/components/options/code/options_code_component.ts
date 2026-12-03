@@ -15,6 +15,12 @@ import { Workspace } from "../../../models/workspace";
 import { Note } from "../../../models/note";
 import { filterRepos } from "./repoFilter";
 
+/** Extracts the Odoo version from a manifest path prefix, e.g. "odoo18.0/addons/…" → "18.0". */
+function odooVersionOf(path: string): string {
+    const m = path.match(/^odoo(\d+\.\d+)\//);
+    return m ? m[1] : "";
+}
+
 type Mode = "bundle" | "ssh-path" | "ssh-url";
 type Phase = "setup" | "browser";
 type BrowserTab = "files" | "git";
@@ -154,9 +160,12 @@ export class OptionsCodeComponent extends EnhancedComponent {
             <div class="code-setup__chips">
               <t t-foreach="this.filteredProjects" t-as="proj" t-key="proj.slug">
                 <button class="code-setup__chip"
-                        t-att-class="{ 'code-setup__chip--active': state.repoPath === proj.url }"
-                        t-on-click="() => state.repoPath = proj.url">
+                        t-att-class="{ 'code-setup__chip--active': state.selectedSlug === proj.slug }"
+                        t-on-click="() => this.onChipClick(proj)">
                   <span class="code-setup__chip-name" t-esc="proj.name" />
+                  <t t-if="this.versionOf(proj)">
+                    <span class="code-setup__chip-version" t-esc="this.versionOf(proj)"/>
+                  </t>
                   <span class="code-setup__chip-rev" t-esc="'@' + proj.revision" />
                 </button>
               </t>
@@ -173,6 +182,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
         <div class="code-setup__label"><t t-esc="t('label.git_url')"/></div>
         <input class="code-setup__input" type="text"
                t-model="state.repoPath"
+               t-on-input="onRepoUrlInput"
                placeholder="https://github.com/user/repo.git"
                autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" />
       </t>
@@ -183,6 +193,9 @@ export class OptionsCodeComponent extends EnhancedComponent {
           <div class="code-setup__selected-repo">
             <span class="code-setup__selected-label"><t t-esc="t('label.selected_repo')"/></span>
             <span class="code-setup__selected-name" t-esc="this.selectedProjectName or state.repoPath"/>
+            <t t-if="this.selectedProjectVersion">
+              <span class="code-setup__chip-version" t-esc="this.selectedProjectVersion"/>
+            </t>
           </div>
         </t>
         <t t-if="state.error">
@@ -663,19 +676,33 @@ export class OptionsCodeComponent extends EnhancedComponent {
         return filterRepos(
             this.state.manifestProjects,
             this.state.repoFilter,
-            this.state.repoPath,
+            this.state.selectedSlug,
         );
     }
 
     /**
      * Display name for the currently-selected manifest project.
-     * Returns an empty string when the selection is not from the manifest list
-     * (e.g. a manually-typed URL).
+     * Returns an empty string when nothing is selected via a chip.
      */
     get selectedProjectName(): string {
-        if (!this.state.repoPath) return "";
-        const p = this.state.manifestProjects.find((m) => m.url === this.state.repoPath);
+        if (!this.state.selectedSlug) return "";
+        const p = this.state.manifestProjects.find((m) => m.slug === this.state.selectedSlug);
         return p ? p.name : "";
+    }
+
+    /**
+     * Odoo version of the currently-selected project (e.g. "18.0"), or "" if
+     * the project has no version prefix or nothing is selected.
+     */
+    get selectedProjectVersion(): string {
+        if (!this.state.selectedSlug) return "";
+        const p = this.state.manifestProjects.find((m) => m.slug === this.state.selectedSlug);
+        return p ? odooVersionOf(p.path) : "";
+    }
+
+    /** Odoo version of a project derived from its manifest path, for use in templates. */
+    versionOf(proj: ManifestProject): string {
+        return odooVersionOf(proj.path);
     }
 
     // ── Setup ─────────────────────────────────────────────────────────────────
@@ -695,6 +722,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             workspacesLoading: false,
             manifestProjects: [] as ManifestProject[],
             repoFilter: "",
+            selectedSlug: "",
             bundleTarget: "mobile" as "mobile" | "erplibre" | "test",
 
             tab: "files" as BrowserTab,
@@ -796,7 +824,30 @@ export class OptionsCodeComponent extends EnhancedComponent {
         this.state.error = "";
         this.state.repoPath = "";
         this.state.repoFilter = "";
+        this.state.selectedSlug = "";
         this.state.serverWorkspaces = [];
+    }
+
+    /**
+     * Toggles chip selection. Clicking the active chip deselects it.
+     * Selecting a chip also sets `repoPath` to the project URL so the input
+     * reflects the selection and `connectDisabled` works without change.
+     */
+    onChipClick(proj: ManifestProject): void {
+        if (this.state.selectedSlug === proj.slug) {
+            this.state.selectedSlug = "";
+        } else {
+            this.state.selectedSlug = proj.slug;
+            this.state.repoPath = proj.url;
+        }
+    }
+
+    /**
+     * Called whenever the user edits the Git URL input directly.
+     * Clears the chip selection so the connection will use the typed URL.
+     */
+    onRepoUrlInput(): void {
+        this.state.selectedSlug = "";
     }
 
     async onServerChange(): Promise<void> {
@@ -853,7 +904,22 @@ export class OptionsCodeComponent extends EnhancedComponent {
 
     private async _connectSshUrl(): Promise<void> {
         const url = this.state.repoPath.trim();
-        const project = this.state.manifestProjects.find((p) => p.url === url);
+        let project: ManifestProject | undefined;
+
+        if (this.state.selectedSlug) {
+            // User picked a chip: resolve by slug, which is always unique.
+            project = this.state.manifestProjects.find((p) => p.slug === this.state.selectedSlug);
+        } else {
+            // User typed a URL manually.
+            const matches = this.state.manifestProjects.filter((p) => p.url === url);
+            if (matches.length > 1) {
+                // Several Odoo-version variants share this URL; the user must
+                // pick the desired version via the chip list.
+                throw new Error(this.t("message.multiple_repos_same_url"));
+            }
+            project = matches[0];
+        }
+
         if (!project) {
             throw new Error(
                 "URL non trouvée dans le bundle. Recompilez l'application ou choisissez un dépôt de la liste.",
@@ -1059,6 +1125,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
         this._repoFs = null;
         this.state.currentSlug = "";
         this.state.currentArchiveUrl = "";
+        this.state.selectedSlug = "";
         this.state.isEditable = false;
         this.state.baselineMismatch = false;
         this.state.phase = "setup";

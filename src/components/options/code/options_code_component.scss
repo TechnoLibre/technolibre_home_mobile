@@ -438,6 +438,24 @@
         font-size: 0.72rem;
     }
 
+    // Odoo version badge shown inside a chip (e.g. "18.0") and in the footer
+    // next to the selected project name.
+    &__chip-version {
+        background-color: var(--code-version-badge-bg, rgba(99, 102, 241, 0.18));
+        border-radius: 0.25rem;
+        color: var(--code-version-badge-fg, var(--accent-color));
+        font-family: monospace;
+        font-size: 0.68rem;
+        font-weight: 700;
+        padding: 0.1rem 0.35rem;
+
+        // Invert colours on the active (blue) chip for legibility.
+        .code-setup__chip--active & {
+            background-color: rgba(255, 255, 255, 0.25);
+            color: #fff;
+        }
+    }
+
     &__select,
     &__input {
         appearance: none;
