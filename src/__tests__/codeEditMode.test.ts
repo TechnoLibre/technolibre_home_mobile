@@ -103,6 +103,79 @@ describe("Code tool: leaving edit mode", () => {
     });
 });
 
+describe("Code tool: resetting to a new baseline", () => {
+    beforeEach(() => { factory.readOnlyFs = reader({}); });
+
+    /** The promoted repo "foo", shipped again under a newer build_id. */
+    async function drifted(opts: { dirty?: boolean; commits?: number; confirm?: boolean }) {
+        const made = await make(opts);
+        Object.assign(made.repoEditService, {
+            promoteToEditable: vi.fn().mockResolvedValue(undefined),
+            getEditableMeta: vi.fn().mockResolvedValue({ build_id: "new-build" }),
+            getShippedBuildId: vi.fn().mockResolvedValue("new-build"),
+        });
+        Object.assign(made.c.state, { currentArchiveUrl: "/repos/foo.tar.gz", baselineMismatch: true });
+        return made;
+    }
+
+    it("names the local commits it would delete, and keeps them on refusal", async () => {
+        const { c, repoEditService, confirm } = await drifted({ commits: 3, confirm: false });
+        await c.onRepromoteBaseline();
+        expect(confirm).toHaveBeenCalledTimes(1);
+        expect(confirm.mock.calls[0][0])
+            .toBe("Reset this repo to the new baseline? 3 local commits will be lost.");
+        expect(repoEditService.unpromote).not.toHaveBeenCalled();
+        expect(repoEditService.promoteToEditable).not.toHaveBeenCalled();
+        expect(c.state.isEditable).toBe(true);
+    });
+
+    it("names commits and uncommitted edits in one question, then re-promotes", async () => {
+        const { c, repoEditService, confirm } = await drifted({ dirty: true, commits: 1 });
+        await c.onRepromoteBaseline();
+        expect(confirm).toHaveBeenCalledTimes(1);
+        expect(confirm.mock.calls[0][0]).toBe(
+            "Reset this repo to the new baseline? 1 local commit and all uncommitted changes will be lost.",
+        );
+        expect(repoEditService.unpromote).toHaveBeenCalledWith("foo", { force: true });
+        expect(repoEditService.promoteToEditable).toHaveBeenCalledWith("foo", "/repos/foo.tar.gz");
+        expect(c.state.isEditable).toBe(true);
+        expect(c.state.baselineMismatch).toBe(false);
+    });
+
+    it("asks about uncommitted edits alone, without advising a commit", async () => {
+        const { c, confirm } = await drifted({ dirty: true });
+        await c.onRepromoteBaseline();
+        expect(confirm.mock.calls[0][0])
+            .toBe("Reset this repo to the new baseline? All uncommitted changes will be lost.");
+    });
+
+    // The question keys sit in tables, out of reach of the i18n key scan:
+    // every variant of both actions must resolve to a translation, in both
+    // languages, with its count filled in.
+    it("every variant of both questions is translated", async () => {
+        for (const lang of ["en", "fr"]) {
+            for (const [dirty, commits] of [[true, 0], [false, 1], [false, 2], [true, 1], [true, 2]] as const) {
+                for (const action of ["onUnpromote", "onRepromoteBaseline"]) {
+                    const { c, confirm } = await drifted({ dirty, commits, confirm: false });
+                    localStorage.setItem("app_lang", lang);
+                    await c[action]();
+                    const question = confirm.mock.calls[0][0] as string;
+                    expect(question, `${lang} ${action} ${dirty} ${commits}`).not.toMatch(/^dialog\./);
+                    expect(question.includes(String(commits)), question).toBe(commits > 0);
+                }
+            }
+        }
+    });
+
+    it("asks nothing when the copy holds nothing of the user's", async () => {
+        const { c, repoEditService, confirm } = await drifted({});
+        await c.onRepromoteBaseline();
+        expect(confirm).not.toHaveBeenCalled();
+        expect(repoEditService.unpromote).toHaveBeenCalledWith("foo", { force: false });
+        expect(repoEditService.promoteToEditable).toHaveBeenCalledTimes(1);
+    });
+});
+
 /** The editable copy: a reader plus the git calls the Git tab makes. */
 function editable(files: Record<string, string>, committed: Record<string, string>) {
     return {

@@ -43,6 +43,35 @@ type Html = ReturnType<typeof markup>;
 
 type ManifestProject = ManifestProjectModel;
 
+/**
+ * The confirmations of an action that deletes the editable copy, chosen by
+ * what the copy holds: uncommitted edits only, one or several commits after
+ * the baseline, or both.
+ */
+interface LossQuestionKeys {
+    dirty: string;
+    one: string;
+    other: string;
+    dirtyOne: string;
+    dirtyOther: string;
+}
+
+const EXIT_EDITING_KEYS: LossQuestionKeys = {
+    dirty: "dialog.exit_editing_confirm",
+    one: "dialog.exit_editing_commits_one",
+    other: "dialog.exit_editing_commits_other",
+    dirtyOne: "dialog.exit_editing_commits_dirty_one",
+    dirtyOther: "dialog.exit_editing_commits_dirty_other",
+};
+
+const BASELINE_RESET_KEYS: LossQuestionKeys = {
+    dirty: "dialog.baseline_reset_confirm",
+    one: "dialog.baseline_reset_commits_one",
+    other: "dialog.baseline_reset_commits_other",
+    dirtyOne: "dialog.baseline_reset_commits_dirty_one",
+    dirtyOther: "dialog.baseline_reset_commits_dirty_other",
+};
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 const BREADCRUMBS = [{ label: "Options", url: "/options" }];
@@ -1326,21 +1355,30 @@ export class OptionsCodeComponent extends EnhancedComponent {
         }
     }
 
-    /** User chose "re-promote" after baseline drift — drops edits + re-promotes. */
+    /**
+     * Replaces the editable copy with one of the newly shipped baseline:
+     * deletes the copy, .git included, then promotes again. The deletion
+     * asks the same question as leaving edit mode, worded for the reset.
+     */
     async onRepromoteBaseline(): Promise<void> {
-        const ok = window.confirm(this.t("dialog.baseline_reset_confirm"));
-        if (!ok) return;
-        if (!(await this._unpromote(true))) return;
+        if (!(await this._confirmAndUnpromote(BASELINE_RESET_KEYS))) return;
         await this.onPromoteEdit();
     }
 
-    /**
-     * Leaves edit mode. When the copy holds uncommitted edits or commits
-     * after the baseline, one confirmation names what would be lost, and
-     * unpromote then deletes it with `force`; otherwise nothing is asked.
-     */
+    /** Leaves edit mode, after the question of `_confirmAndUnpromote`. */
     async onUnpromote(): Promise<void> {
-        if (this.state.unpromoting || !this.state.isEditable || !this.state.currentSlug) return;
+        await this._confirmAndUnpromote(EXIT_EDITING_KEYS);
+    }
+
+    /**
+     * Deletes the editable copy. When it holds uncommitted edits or commits
+     * after the baseline, one confirmation worded from `keys` names what
+     * would be lost, and unpromote then deletes it with `force`; otherwise
+     * nothing is asked. True once the copy is deleted; false when the user
+     * refuses, the copy cannot be read, or the deletion fails.
+     */
+    private async _confirmAndUnpromote(keys: LossQuestionKeys): Promise<boolean> {
+        if (this.state.unpromoting || !this.state.isEditable || !this.state.currentSlug) return false;
         const slug = this.state.currentSlug;
         this.state.unpromoting = true;
         try {
@@ -1348,34 +1386,28 @@ export class OptionsCodeComponent extends EnhancedComponent {
             try {
                 const dirty = await this.env.repoEditService.hasUncommittedChanges(slug);
                 const commits = await this.env.repoEditService.localCommitCount(slug);
-                question = this._exitEditingQuestion(dirty, commits);
+                question = this._lossQuestion(keys, dirty, commits);
             } catch (e) {
                 this.state.error = this.t("message.unpromote_failed", { error: errorText(e) });
-                return;
+                return false;
             }
-            if (question && !window.confirm(question)) return;
-            await this._unpromote(question !== null);
+            if (question && !window.confirm(question)) return false;
+            return await this._unpromote(question !== null);
         } finally {
             this.state.unpromoting = false;
         }
     }
 
     /**
-     * The confirmation asked before leaving edit mode: it names the local
-     * commits and the uncommitted edits that would be lost, or is null when
-     * there are neither.
+     * The confirmation asked before deleting the editable copy: it names
+     * the local commits and the uncommitted edits that would be lost, or is
+     * null when there are neither.
      */
-    private _exitEditingQuestion(dirty: boolean, commits: number): string | null {
-        if (commits === 0) return dirty ? this.t("dialog.exit_editing_confirm") : null;
+    private _lossQuestion(keys: LossQuestionKeys, dirty: boolean, commits: number): string | null {
+        if (commits === 0) return dirty ? this.t(keys.dirty) : null;
         const count = { count: commits };
-        if (dirty) {
-            return commits === 1
-                ? this.t("dialog.exit_editing_commits_dirty_one", count)
-                : this.t("dialog.exit_editing_commits_dirty_other", count);
-        }
-        return commits === 1
-            ? this.t("dialog.exit_editing_commits_one", count)
-            : this.t("dialog.exit_editing_commits_other", count);
+        if (dirty) return this.t(commits === 1 ? keys.dirtyOne : keys.dirtyOther, count);
+        return this.t(commits === 1 ? keys.one : keys.other, count);
     }
 
     /**
