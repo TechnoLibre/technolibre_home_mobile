@@ -391,7 +391,7 @@ describe("RepoExtractorService", () => {
     describe("pruneExcept", () => {
         const dir = (name: string) => ({ name, type: "directory" });
 
-        it("removes the Cache copies of unlisted slugs, never Documents", async () => {
+        it("removes the Cache copies of unlisted slugs, never the Data copies", async () => {
             mockFs.readdir.mockResolvedValue({ files: [dir("kept"), dir("gone"), dir("old")] });
             mockFs.rmdir.mockResolvedValue(undefined);
             expect(await makeSvc().pruneExcept(["kept"])).toEqual(["gone", "old"]);

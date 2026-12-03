@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// getRepoFs opens the Cache or Documents copy of a repo, getEditableRepoFs
-// the Documents copy of a slug; here they hand back whatever reader the test
+// getRepoFs opens the Cache or Data copy of a repo, getEditableRepoFs
+// the Data copy of a slug; here they hand back whatever reader the test
 // put in `readOnlyFs` and `editableFs`.
 const { factory } = vi.hoisted(() => ({
     factory: { readOnlyFs: null as unknown, editableFs: null as unknown },
@@ -228,7 +228,7 @@ describe("Code tool: editable repositories the shipped manifest no longer lists"
         expect(c.state.orphanSlugs).toEqual(["gone"]);
     });
 
-    it("connects to one in edit mode from its Documents copy, without a re-promotion offer", async () => {
+    it("connects to one in edit mode from its Data copy, without a re-promotion offer", async () => {
         const { c } = await setupAfterUpdate({ manifest: [PROJECT], editable: ["gone"] });
         c.onOrphanClick("gone");
         expect(c.connectDisabled).toBe(false);

@@ -45,7 +45,7 @@ describe("EditableCodeService", () => {
         Object.values(mockGit).forEach((f) => f.mockReset());
     });
 
-    it("writeFile persists to Documents", async () => {
+    it("writeFile persists to Data", async () => {
         mockFs.writeFile.mockResolvedValue(undefined);
         const svc = makeSvc();
         await svc.writeFile("README.md", "# updated");

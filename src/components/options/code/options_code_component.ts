@@ -281,7 +281,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
           <div class="code__empty"><t t-esc="t('message.no_bundled_repo')"/></div>
         </t>
 
-        <!-- Editable repos the shipped manifest no longer lists: their Documents copy -->
+        <!-- Editable repos the shipped manifest no longer lists: their Data copy -->
         <t t-if="state.orphanSlugs.length > 0">
           <div class="code-setup__label"><t t-esc="t('label.orphan_repos')"/></div>
           <div class="code-setup__hint"><t t-esc="t('hint.orphan_repos')"/></div>
@@ -1009,7 +1009,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             gitLoading: false,
             gitOutput: "",
 
-            // Edit-mode (manifest repo promoted to Documents + git baseline)
+            // Edit-mode (manifest repo promoted to Data + git baseline)
             currentSlug: "",
             currentArchiveUrl: "",
             isEditable: false,
@@ -1140,7 +1140,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
 
     /**
      * Removes the Cache extractions of slugs the shipped manifest does not
-     * list. They are regenerable; Documents copies are not touched.
+     * list. They are regenerable; Data copies are not touched.
      */
     private async _pruneUnlistedExtractions(): Promise<void> {
         try {
@@ -1243,7 +1243,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
 
     /**
      * Opens, in edit mode, an editable repository the shipped manifest no
-     * longer lists, from its Documents copy. It has no archive: no
+     * longer lists, from its Data copy. It has no archive: no
      * read-only view, no re-promotion on a new build.
      */
     private async _connectOrphan(slug: string): Promise<void> {
@@ -1543,7 +1543,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
         }
     }
 
-    // ── Edit-mode git ops (manifest repo promoted to Documents + git baseline) ─
+    // ── Edit-mode git ops (manifest repo promoted to Data + git baseline) ─
 
     private _editableSvc(): import("../../../services/editableCodeService").EditableCodeService {
         if (!this._repoFs || !("status" in (this._repoFs as object))) {
