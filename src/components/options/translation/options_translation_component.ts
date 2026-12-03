@@ -283,7 +283,7 @@ export class OptionsTranslationComponent extends EnhancedComponent {
                             t-att-disabled="state.isTesting"
                             t-on-click="runTest">
                         <t t-if="state.isTesting">…</t>
-                        <t t-else="">🧪 <t t-esc="t('button.test_three_sentences')"/></t>
+                        <t t-else=""><t t-esc="t('button.test_three_sentences')"/></t>
                     </button>
                     <pre t-if="state.testResult"
                          t-att-class="'tr-test__result'

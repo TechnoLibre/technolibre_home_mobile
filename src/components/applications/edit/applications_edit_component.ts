@@ -40,7 +40,7 @@ export class ApplicationsEditComponent extends EnhancedComponent {
         </t>
 
         <details class="app-edit__sync-section">
-            <summary class="app-edit__sync-summary">☁ <t t-esc="t('section.odoo_sync')"/></summary>
+            <summary class="app-edit__sync-summary"><t t-esc="t('section.odoo_sync')"/></summary>
 
             <div class="app-edit__form-group">
                 <label for="app-edit__database"><t t-esc="t('label.odoo_database')"/></label>
@@ -80,7 +80,7 @@ export class ApplicationsEditComponent extends EnhancedComponent {
             </t>
 
             <details class="app-edit__ntfy-section">
-                <summary class="app-edit__ntfy-summary">🔔 <t t-esc="t('section.ntfy_optional')"/></summary>
+                <summary class="app-edit__ntfy-summary"><t t-esc="t('section.ntfy_optional')"/></summary>
                 <div class="app-edit__form-group">
                     <label for="app-edit__ntfy_url"><t t-esc="t('label.ntfy_server_url')"/></label>
                     <input type="url" id="app-edit__ntfy_url" autocomplete="off"

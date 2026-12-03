@@ -3,7 +3,14 @@
 #options-code-component {
     display: flex;
     flex-direction: column;
+    max-width: 100%;
     min-height: 100%;
+    min-width: 0;
+    // Nothing in this view may widen the page: wide content (code lines,
+    // diffs, tables) scrolls inside its own box. `clip` rather than
+    // `hidden` keeps the sticky headers and footer working, since it does
+    // not turn the root into a scroll container.
+    overflow-x: clip;
     // Extra bottom clearance so the sticky footer never overlaps content when
     // the view is fully scrolled.
     padding-bottom: 6rem;
@@ -17,6 +24,9 @@
     cursor: pointer;
     font-size: 0.85rem;
     font-weight: 600;
+    // A long translation wraps inside the button instead of widening it.
+    max-width: 100%;
+    overflow-wrap: anywhere;
     padding: 0.5rem 0.9rem;
     transition: background-color 0.15s;
 
@@ -115,7 +125,6 @@
         color: var(--code-edit-btn-fg, #fff);
         font-size: 0.78rem;
         padding: 0.35rem 0.7rem;
-        margin-right: 0.4rem;
         &:not(:disabled):active {
             background-color: var(--code-edit-btn-hover, var(--btn-green-hover-color));
         }
@@ -126,7 +135,6 @@
         color: var(--code-unpromote-btn-fg, var(--text));
         font-size: 0.78rem;
         padding: 0.35rem 0.7rem;
-        margin-right: 0.4rem;
         &:not(:disabled):active {
             background-color: var(--code-unpromote-btn-hover, var(--surface-btn-active));
         }
@@ -218,6 +226,7 @@
 // ── Warning banners (baseline drift) ──────────────────────────────────────────
 
 .code__warning {
+    overflow-wrap: anywhere;
     background-color: var(--code-warning-bg, var(--status-warning-bg));
     border-left: 3px solid var(--code-warning-border, #d97706);
     border-radius: 0.25rem;
@@ -286,6 +295,8 @@
         color: var(--text-greyed-out);
         cursor: pointer;
         flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
         font-size: 0.82rem;
         font-weight: 600;
         padding: 0.55rem 0.4rem;
@@ -356,6 +367,7 @@
     &__workspace-icon { flex-shrink: 0; font-size: 0.95rem; }
 
     &__workspace-path {
+        min-width: 0;
         font-family: monospace;
         font-size: 0.82rem;
         overflow: hidden;
@@ -487,6 +499,7 @@
         cursor: pointer;
         display: flex;
         gap: 0.35rem;
+        max-width: 100%;
         padding: 0.35rem 0.75rem;
         transition: background-color 0.12s, border-color 0.12s;
 
@@ -504,6 +517,8 @@
     &__chip-name {
         font-size: 0.85rem;
         font-weight: 600;
+        min-width: 0;
+        overflow-wrap: anywhere;
     }
 
     &__chip-rev {
@@ -584,6 +599,7 @@
     }
 
     &__selected-name {
+        min-width: 0;
         color: var(--accent-color);
         font-family: monospace;
         font-size: 0.82rem;
@@ -597,34 +613,61 @@
 // ── Browser header ────────────────────────────────────────────────────────────
 
 .code-browser {
+    // Two stacked rows — what is open, then the actions — so the header
+    // never needs more width than the screen gives it.
     &__header {
-        align-items: center;
         background-color: var(--card-bg);
         border-bottom: 1px solid var(--section-border-color);
         display: flex;
-        justify-content: space-between;
+        flex-direction: column;
+        gap: 0.4rem;
         padding: 0.5rem 1rem;
     }
 
+    // Repo name, then its revision; the name gives way first.
     &__server-info {
+        align-items: baseline;
         display: flex;
-        flex-direction: column;
-        gap: 0.1rem;
+        gap: 0.5rem;
+        min-width: 0;
     }
 
     &__server-label {
+        flex: 1 1 auto;
         font-size: 0.8rem;
         font-weight: 600;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
 
     &__branch {
         background-color: var(--tag-bg);
         border-radius: 0.25rem;
         color: var(--tag-color);
+        flex: 0 1 auto;
         font-family: monospace;
         font-size: 0.72rem;
+        max-width: 60%;
+        min-width: 0;
+        overflow: hidden;
         padding: 0.1rem 0.4rem;
-        width: fit-content;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    // Buttons share the row and wrap onto a new one when they do not fit.
+    &__actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+
+        .code__btn {
+            flex: 1 1 auto;
+            min-width: 0;
+            padding: 0.4rem 0.6rem;
+        }
     }
 
     // Tab bar
@@ -643,6 +686,8 @@
         font-size: 0.85rem;
         font-weight: 600;
         margin-bottom: -2px;
+        min-width: 0;
+        overflow-wrap: anywhere;
         padding: 0.65rem;
         transition: color 0.15s, border-color 0.15s;
 
@@ -672,6 +717,8 @@
 
     &__path-text {
         color: var(--text-greyed-out);
+        flex: 1;
+        min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -698,6 +745,7 @@
     &__icon { font-size: 1rem; flex-shrink: 0; }
 
     &__name {
+        min-width: 0;
         font-family: monospace;
         font-size: 0.88rem;
         overflow: hidden;
@@ -723,6 +771,7 @@
         background-color: var(--card-bg);
         border-bottom: 1px solid var(--section-border-color);
         display: flex;
+        flex-wrap: wrap;
         gap: 0.5rem;
         padding: 0.5rem 0.75rem;
         position: sticky;
@@ -730,8 +779,11 @@
         z-index: 1;
     }
 
+    // A zero basis lets a long name shrink to an ellipsis rather than push
+    // the buttons onto a second row.
     &__filename {
-        flex: 1;
+        flex: 1 1 0;
+        min-width: 0;
         font-family: monospace;
         font-size: 0.85rem;
         font-weight: 600;
@@ -824,8 +876,11 @@
 
     // Markdown preview
     &__markdown {
-        max-width: 52rem;
+        max-width: min(52rem, 100%);
+        overflow-wrap: anywhere;
         padding: 1rem 1.25rem;
+
+        img { max-width: 100%; }
     }
 }
 
@@ -906,6 +961,7 @@
         border-radius: 0.2rem;
         color: var(--text);
         flex: 1;
+        min-width: 0;
         font-family: monospace;
         font-size: 0.82rem;
         margin: 0.2rem 0.3rem;
@@ -1052,6 +1108,7 @@
         align-items: center;
         color: var(--text);
         display: flex;
+        flex-wrap: wrap;
         font-size: 0.8rem;
         font-weight: 700;
         gap: 0.5rem;
@@ -1060,11 +1117,13 @@
         margin-bottom: 0.5rem;
         text-transform: uppercase;
 
+        > span { min-width: 0; overflow-wrap: anywhere; }
         em { text-transform: none; font-weight: 400; color: var(--accent-color); }
     }
 
     &__header-btns {
         display: flex;
+        flex-wrap: wrap;
         gap: 0.4rem;
     }
 
@@ -1097,6 +1156,7 @@
         align-items: center;
         border-radius: 0.25rem;
         display: flex;
+        gap: 0.5rem;
         justify-content: space-between;
         padding: 0.35rem 0.5rem;
 
@@ -1107,6 +1167,8 @@
     }
 
     &__branch-name {
+        min-width: 0;
+        overflow-wrap: anywhere;
         font-family: monospace;
         font-size: 0.85rem;
     }
@@ -1152,14 +1214,23 @@
     &__commit {
         background-color: var(--card-bg);
         border-radius: 0.25rem;
+        // The second `&__commit` rule below makes the item a flex row;
+        // wrapping lets `&__commit-top` take a line of its own.
+        flex-wrap: wrap;
         padding: 0.5rem 0.6rem;
     }
 
     &__commit-top {
         align-items: baseline;
         display: flex;
+        // A full line for hash and subject, the author, date and Checkout
+        // button on the next. The zero minimum lets the nowrap subject
+        // shrink to its ellipsis instead of widening the row past the
+        // clipped edge of the view.
+        flex: 1 0 100%;
         gap: 0.5rem;
         margin-bottom: 0.2rem;
+        min-width: 0;
     }
 
     &__commit-hash {
@@ -1173,6 +1244,7 @@
     }
 
     &__commit-subject {
+        min-width: 0;
         font-size: 0.85rem;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -1227,6 +1299,7 @@
         padding: 0.15rem 0.3rem;
         text-align: left;
         flex: 1;
+        min-width: 0;
         word-break: break-all;
 
         &:active { background: var(--surface-btn-active); }
@@ -1275,6 +1348,7 @@
 
     &__commit-msg {
         flex: 1;
+        min-width: 0;
         word-break: break-word;
     }
 
@@ -1295,6 +1369,7 @@
 
     &__header-btns {
         display: flex;
+        flex-wrap: wrap;
         gap: 0.4rem;
     }
 }

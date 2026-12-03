@@ -143,7 +143,7 @@ export class OptionsTranscriptionComponent extends EnhancedComponent {
 
                         <!-- ── Groq cloud (alternative to local whisper.cpp) ── -->
                         <div class="transcription-section">
-                            <p class="transcription-section__title">☁️ <t t-esc="t('label.groq_cloud')"/></p>
+                            <p class="transcription-section__title"><t t-esc="t('label.groq_cloud')"/></p>
                             <p class="transcription-section__hint">
                                 Si activé, les transcriptions sont envoyées à
                                 l'API Groq (whisper-large-v3) au lieu du modèle

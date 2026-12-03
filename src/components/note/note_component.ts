@@ -123,7 +123,7 @@ export class NoteComponent extends EnhancedComponent {
 								class="breadcrumb__options-item"
 								role="menuitem"
 								t-on-click.stop.prevent="onDebugClick"
-							>🐛 <t t-esc="t('button.debug')"/></button>
+							><t t-esc="t('button.debug')"/></button>
 						</div>
 					</div>
 				</div>
@@ -244,8 +244,8 @@ export class NoteComponent extends EnhancedComponent {
 				<p id="error-dialog-title" class="sr-only"><t t-esc="t('section.error_detail')"/></p>
 				<pre class="error-dialog__message" t-esc="state.errorDialog.message" />
 				<div class="error-dialog__actions">
-					<button type="button" class="error-dialog__btn error-dialog__btn--copy" t-on-click.stop.prevent="copyErrorMessage">📋 <t t-esc="t('button.copy')"/></button>
-					<button type="button" class="error-dialog__btn error-dialog__btn--note" t-on-click.stop.prevent="createErrorNote">📝 <t t-esc="t('button.create_note')"/></button>
+					<button type="button" class="error-dialog__btn error-dialog__btn--copy" t-on-click.stop.prevent="copyErrorMessage"><t t-esc="t('button.copy')"/></button>
+					<button type="button" class="error-dialog__btn error-dialog__btn--note" t-on-click.stop.prevent="createErrorNote"><t t-esc="t('button.create_note')"/></button>
 					<button type="button" class="error-dialog__btn error-dialog__btn--close" t-on-click.stop.prevent="closeErrorDialog"><t t-esc="t('button.close')"/></button>
 				</div>
 			</div>

@@ -90,7 +90,7 @@ export class ServersDeployComponent extends EnhancedComponent {
                   <summary>
                     Journaux (<t t-esc="step.logs.length" /> lignes)
                     <span class="deploy__log-lock-indicator"
-                          t-if="step.autoScroll">⬇ <t t-esc="t('button.follow_tail')"/></span>
+                          t-if="step.autoScroll"><t t-esc="t('button.follow_tail')"/></span>
                   </summary>
                   <div class="deploy__log-toolbar">
                     <button class="deploy__log-nav-btn"
