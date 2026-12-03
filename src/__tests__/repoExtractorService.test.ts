@@ -323,6 +323,52 @@ describe("RepoExtractorService", () => {
         });
     });
 
+    describe("aapt .gz fallback (Android strips .gz from asset names)", () => {
+        beforeEach(() => {
+            mockFs.stat.mockRejectedValue(new Error("ENOENT"));
+            mockFs.mkdir.mockResolvedValue(undefined);
+            mockFs.writeFile.mockResolvedValue(undefined);
+        });
+
+        it("fetches plain .tar when .gz returns 404 and extracts it", async () => {
+            // First fetch (.tar.gz) → 404; second fetch (.tar) → plain tar bytes.
+            mockFetch
+                .mockResolvedValueOnce(new Response(null, { status: 404 }))
+                .mockResolvedValueOnce(new Response(fixtureTar()));
+
+            await makeSvc().ensureExtracted("apk-slug", "/repos/apk-slug.tar.gz");
+
+            expect(mockFetch).toHaveBeenNthCalledWith(1, "/repos/apk-slug.tar.gz");
+            expect(mockFetch).toHaveBeenNthCalledWith(2, "/repos/apk-slug.tar");
+            const writtenPaths = mockFs.writeFile.mock.calls.map((c) => c[0].path);
+            expect(writtenPaths).toContain("repos/apk-slug/README.md");
+            expect(writtenPaths.some((p: string) => p.endsWith("/.extracted"))).toBe(true);
+        });
+
+        it("still gunzips when .tar.gz returns 200", async () => {
+            mockFetch.mockResolvedValueOnce(new Response(fixtureTarGz()));
+
+            await makeSvc().ensureExtracted("gz-ok", "/repos/gz-ok.tar.gz");
+
+            // Only one fetch, and the files are extracted correctly.
+            expect(mockFetch).toHaveBeenCalledTimes(1);
+            const writtenPaths = mockFs.writeFile.mock.calls.map((c) => c[0].path);
+            expect(writtenPaths).toContain("repos/gz-ok/README.md");
+        });
+
+        it("throws BundleNotShippedError when both .gz and .tar return 404", async () => {
+            mockFetch
+                .mockResolvedValueOnce(new Response(null, { status: 404 }))
+                .mockResolvedValueOnce(new Response(null, { status: 404 }));
+
+            const err = await makeSvc()
+                .ensureExtracted("gone2", "/repos/gone2.tar.gz")
+                .catch((e) => e);
+            expect(err).toBeInstanceOf(BundleNotShippedError);
+            expect(err.message).toContain("gone2");
+        });
+    });
+
     it("creates each directory once and writes in parallel batches of 16", async () => {
         const enc = new TextEncoder();
         const names = Array.from({ length: 40 }, (_, i) => `d${i % 3}/sub/f${i}.txt`);
