@@ -17,6 +17,7 @@
       "keystoreAlias": "${KEYSTORE_ALIAS}",
       "keystoreAliasPassword": "${KEYSTORE_ALIAS_PASSWORD}"
     },
-    "backgroundColor": "#00000000"
+    "backgroundColor": "#00000000",
+    "loggingBehavior": "none"
   }
 }

@@ -1,6 +1,7 @@
 package ca.erplibre.home;
 
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
@@ -49,6 +50,12 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(KeepAwakePlugin.class);
         registerPlugin(SmsGatewayPlugin.class);
         super.onCreate(savedInstanceState);
+        // android.loggingBehavior is "none", which also stops Capacitor
+        // forwarding the web console to logcat; on a debuggable build this
+        // client forwards it again, and nothing else. See ConsoleLogChromeClient.
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            getBridge().getWebView().setWebChromeClient(new ConsoleLogChromeClient(getBridge()));
+        }
         CastContext.getSharedInstance(this);
     }
 

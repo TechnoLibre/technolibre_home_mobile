@@ -3148,19 +3148,29 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "DatabaseService → runs migrations → spins up syncService, appService, "
                         + "intentService, notificationService, and finally mounts RootComponent "
                         + "on #app. Order matters because some services subscribe to events "
-                        + "emitted during others' init.",
+                        + "emitted during others' init. On Android, Capacitor's own logging is "
+                        + "off (plugin payloads stay out of logcat); ConsoleLogChromeClient "
+                        + "forwards the web console to logcat on debuggable builds.",
                     fr: "app.ts est l'entrée Vite : lit les VITE_* env, instancie "
                         + "DatabaseService → run les migrations → instancie syncService, "
                         + "appService, intentService, notificationService, puis monte "
                         + "RootComponent sur #app. L'ordre compte car certains services "
-                        + "s'abonnent à des events émis pendant l'init d'autres.",
+                        + "s'abonnent à des events émis pendant l'init d'autres. Sur Android, "
+                        + "la journalisation propre à Capacitor est coupée (les contenus des "
+                        + "appels de greffon restent hors de logcat) ; ConsoleLogChromeClient "
+                        + "renvoie la console web vers logcat sur les builds débogables.",
                 },
                 demo: NONE_PLUMBING,
                 files: [
                     "src/js/app.ts",
                     "src/js/helpers.ts",
+                    "capacitor.config.json",
+                    "android/app/src/main/java/ca/erplibre/home/ConsoleLogChromeClient.java",
                 ],
-                tests: ["src/__tests__/helpers.test.ts"],
+                tests: [
+                    "src/__tests__/helpers.test.ts",
+                    "src/__tests__/capacitorLogging.test.ts",
+                ],
             },
             {
                 id: "meta.build-id",
