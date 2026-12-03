@@ -395,10 +395,12 @@ describe("Code tool: browser header", () => {
         expect(c.branchLabel).toBe(`main ${c.t("label.editing_paren")}`);
     });
 
-    it("disables Disconnect while a promotion or an exit runs", () => {
+    it("disables Disconnect while a promotion, an exit or a re-extraction runs", () => {
         const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)),
             "../components/options/code/options_code_component.ts"), "utf-8");
-        expect(src).toMatch(/code__btn--disconnect"\s+t-att-disabled="state\.unpromoting or state\.promoting"/);
+        expect(src).toMatch(
+            /code__btn--disconnect"\s+t-att-disabled="state\.unpromoting or state\.promoting or state\.reextracting"/,
+        );
     });
 });
 

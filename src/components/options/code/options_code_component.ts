@@ -361,11 +361,11 @@ export class OptionsCodeComponent extends EnhancedComponent {
             <t t-else=""><t t-esc="t('button.exit_editing')"/></t>
           </button>
         </t>
-        <!-- Disabled while a promotion or an exit runs: both act on the
-             current slug, which a disconnect followed by another connect
-             would change under them. -->
+        <!-- Disabled while a promotion, an exit or a re-extraction runs:
+             each acts on the current slug and ends by reopening its copy,
+             which a disconnect followed by another connect would replace. -->
         <button class="code__btn code__btn--disconnect"
-                t-att-disabled="state.unpromoting or state.promoting"
+                t-att-disabled="state.unpromoting or state.promoting or state.reextracting"
                 t-on-click="() => this.onDisconnect()">
           <t t-esc="t('button.disconnect')"/>
         </button>
