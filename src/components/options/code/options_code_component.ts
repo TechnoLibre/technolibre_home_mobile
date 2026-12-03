@@ -316,8 +316,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
     <t t-if="state.baselineMismatch">
       <div class="code__warning code__warning--baseline">
         <strong><t t-esc="t('label.baseline_drifted')"/></strong> —
-        <t t-esc="t('message.baseline_rebuilt')"/> (<em t-esc="state.promotedBuildId" />)<t t-esc="t('label.baseline_new_is')"/>
-        <em t-esc="state.shippedBuildId" />.
+        <t t-esc="t('message.baseline_rebuilt')"/> (<em t-esc="state.promotedBuildId" />)<t t-esc="t('label.baseline_new_is')"/> <em t-esc="state.shippedBuildId" />.
         <button class="code__btn code__btn--baseline-update"
                 t-on-click="() => this.onRepromoteBaseline()">
           <t t-esc="t('button.baseline_reset')"/>
