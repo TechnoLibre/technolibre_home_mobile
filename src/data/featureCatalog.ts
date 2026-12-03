@@ -1680,11 +1680,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/options/code/repoGrouping.ts",
                     "src/components/options/code/syntax_highlight.ts",
                     "src/components/options/code/markdown.ts",
+                    "src/components/options/code/lineEdit.ts",
                 ],
                 tests: [
                     "src/__tests__/syntaxHighlight.test.ts",
                     "src/__tests__/markdown.test.ts",
                     "src/__tests__/repoFilter.test.ts",
+                    "src/__tests__/lineEdit.test.ts",
                     "src/__tests__/repoGrouping.test.ts",
                 ],
             },
