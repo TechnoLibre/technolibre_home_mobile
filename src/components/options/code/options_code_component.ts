@@ -10,7 +10,7 @@ import {
     detectFileLang, imageMime, supportsHighlight, highlightLine, FileLang,
 } from "./syntax_highlight";
 import { renderMarkdown } from "./markdown";
-import { replaceLine } from "./lineEdit";
+import { replaceLine, singleLine } from "./lineEdit";
 import { shortRevision } from "./revision";
 import { Server } from "../../../models/server";
 import { Workspace } from "../../../models/workspace";
@@ -433,12 +433,13 @@ export class OptionsCodeComponent extends EnhancedComponent {
               <t t-if="state.editingLineIndex === line_index">
                 <div class="code-line code-line--editing">
                   <span class="code-line__num" t-esc="line_index + 1" />
-                  <input class="code-line__input"
-                         t-att-id="'code-line-input-' + line_index"
-                         t-model="state.editLineValue"
-                         autocomplete="off" autocapitalize="none"
-                         autocorrect="off" spellcheck="false"
-                         t-on-keydown="(e) => this.onEditKeyDown(e, line_index)" />
+                  <textarea class="code-line__input" rows="1" enterkeyhint="done"
+                            t-att-id="'code-line-input-' + line_index"
+                            t-model="state.editLineValue"
+                            autocomplete="off" autocapitalize="none"
+                            autocorrect="off" spellcheck="false"
+                            t-on-input="(e) => this.fitLineEditor(e.target)"
+                            t-on-keydown="(e) => this.onEditKeyDown(e, line_index)" />
                   <div class="code-line__edit-btns">
                     <button class="code__btn code__btn--save"
                             t-att-disabled="state.editSaving"
@@ -1606,13 +1607,32 @@ export class OptionsCodeComponent extends EnhancedComponent {
         this.state.editLineValue = content;
         setTimeout(() => {
             const el = document.getElementById(`code-line-input-${lineIndex}`);
-            el?.focus();
-            if (el instanceof HTMLInputElement) el.setSelectionRange(content.length, content.length);
+            if (!(el instanceof HTMLTextAreaElement)) return;
+            this.fitLineEditor(el);
+            el.focus();
+            el.setSelectionRange(content.length, content.length);
         }, 40);
     }
 
+    /**
+     * Grows the line editor to the height of its wrapped text, so the
+     * whole line stays visible while it is edited.
+     */
+    fitLineEditor(el: EventTarget | null): void {
+        if (!(el instanceof HTMLTextAreaElement)) return;
+        el.style.height = "auto";
+        el.style.height = `${el.scrollHeight}px`;
+    }
+
+    /**
+     * Enter saves and Escape cancels. The editor holds one line, so Enter,
+     * with or without Shift, never inserts a newline into it.
+     */
     onEditKeyDown(e: KeyboardEvent, lineIndex: number): void {
-        if (e.key === "Enter") this.onSaveLine(lineIndex);
+        if (e.key === "Enter") {
+            e.preventDefault();
+            this.onSaveLine(lineIndex);
+        }
         if (e.key === "Escape") this.onCancelEdit();
     }
 
@@ -1622,12 +1642,14 @@ export class OptionsCodeComponent extends EnhancedComponent {
         if (overSsh ? !this._codeService : !this.state.isEditable) return;
         this.state.editSaving = true;
         this.state.error = "";
+        // A pasted newline would split the line into several.
+        const value = singleLine(this.state.editLineValue);
         try {
             if (overSsh) {
                 await this._codeService!.writeLine(
                     this.state.currentFilePath,
                     lineIndex + 1,
-                    this.state.editLineValue,
+                    value,
                 );
             } else {
                 // Re-read so the line lands on the file as stored (CRLF,
@@ -1635,13 +1657,13 @@ export class OptionsCodeComponent extends EnhancedComponent {
                 const svc = this._editableSvc();
                 const path = this.state.currentFilePath;
                 const content = await svc.readFile(path);
-                await svc.writeFile(path, replaceLine(content, lineIndex, this.state.editLineValue));
+                await svc.writeFile(path, replaceLine(content, lineIndex, value));
             }
-            this.state.fileLines[lineIndex] = this.state.editLineValue;
+            this.state.fileLines[lineIndex] = value;
             // Refresh highlight for the edited line
             if (this.state.fileHighlightedLines.length > 0) {
                 this.state.fileHighlightedLines[lineIndex] = markup(highlightLine(
-                    this.state.editLineValue, this.state.fileLang,
+                    value, this.state.fileLang,
                 ));
             }
             this.state.editingLineIndex = -1;

@@ -905,6 +905,7 @@
     &:active { background-color: var(--surface-btn); }
 
     &--editing {
+        align-items: flex-start;
         background-color: var(--status-warning-bg);
         border-left: 3px solid var(--btn-blue-color);
     }
@@ -963,18 +964,28 @@
         &:active { opacity: 1; }
     }
 
+    // Line editor: a textarea that wraps the whole line and grows to fit
+    // it (field-sizing where the WebView supports it, fitLineEditor
+    // otherwise).
     &__input {
         background-color: var(--input-bg);
         border: 1px solid var(--btn-blue-color);
         border-radius: 0.2rem;
+        box-sizing: border-box;
         color: var(--text);
+        field-sizing: content;
         flex: 1;
         min-width: 0;
         font-family: monospace;
         font-size: 0.82rem;
+        line-height: 1.4;
         margin: 0.2rem 0.3rem;
         outline: none;
+        overflow: hidden;
+        overflow-wrap: anywhere;
         padding: 0.2rem 0.4rem;
+        resize: none;
+        white-space: pre-wrap;
     }
 
     &__edit-btns {
