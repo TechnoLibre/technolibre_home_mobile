@@ -10,6 +10,7 @@ import {
     detectFileLang, imageMime, supportsHighlight, highlightLine, FileLang,
 } from "./syntax_highlight";
 import { renderMarkdown } from "./markdown";
+import { replaceLine } from "./lineEdit";
 import { Server } from "../../../models/server";
 import { Workspace } from "../../../models/workspace";
 import { Note } from "../../../models/note";
@@ -444,15 +445,15 @@ export class OptionsCodeComponent extends EnhancedComponent {
                   <!-- highlighted HTML -->
                   <span t-if="state.fileHighlightedLines.length > 0"
                         class="code-line__content"
-                        t-att-class="{ 'code-line__content--editable': state.mode === 'ssh-path' }"
+                        t-att-class="{ 'code-line__content--editable': this.canEditLines }"
                         t-out="state.fileHighlightedLines[line_index]"
-                        t-on-click="() => state.mode === 'ssh-path' and this.onEditLine(line_index, line)" />
+                        t-on-click="() => this.canEditLines and this.onEditLine(line_index, line)" />
                   <!-- plain text -->
                   <span t-else=""
                         class="code-line__content"
-                        t-att-class="{ 'code-line__content--editable': state.mode === 'ssh-path' }"
+                        t-att-class="{ 'code-line__content--editable': this.canEditLines }"
                         t-esc="line"
-                        t-on-click="() => state.mode === 'ssh-path' and this.onEditLine(line_index, line)" />
+                        t-on-click="() => this.canEditLines and this.onEditLine(line_index, line)" />
                   <button class="code-line__add-note"
                           t-att-title="t('button.note_from_line')"
                           t-on-click.stop="() => this.onAddNoteFromLine(line_index, line)">+</button>
@@ -736,6 +737,11 @@ export class OptionsCodeComponent extends EnhancedComponent {
         if (this.state.mode === "ssh-path") return this._codeService!;
         if (this._repoFs) return this._repoFs;
         return this._bundleService!;
+    }
+
+    /** Lines open for editing over SSH and in a promoted (editable) repo. */
+    get canEditLines(): boolean {
+        return this.state.mode === "ssh-path" || this.state.isEditable;
     }
 
     get canGoUp(): boolean {
@@ -1523,10 +1529,10 @@ export class OptionsCodeComponent extends EnhancedComponent {
         catch { /* ignore */ }
     }
 
-    // ── Line editing (ssh-path only) ──────────────────────────────────────────
+    // ── Line editing (ssh-path, or a promoted repo) ──────────────────────────────────────────
 
     onEditLine(lineIndex: number, content: string): void {
-        if (this.state.mode !== "ssh-path") return;
+        if (!this.canEditLines) return;
         if (this.state.editingLineIndex === lineIndex) return;
         this.state.editingLineIndex = lineIndex;
         this.state.editLineValue = content;
@@ -1543,15 +1549,26 @@ export class OptionsCodeComponent extends EnhancedComponent {
     }
 
     async onSaveLine(lineIndex: number): Promise<void> {
-        if (!this._codeService || this.state.editSaving) return;
+        if (this.state.editSaving) return;
+        const overSsh = this.state.mode === "ssh-path";
+        if (overSsh ? !this._codeService : !this.state.isEditable) return;
         this.state.editSaving = true;
         this.state.error = "";
         try {
-            await this._codeService.writeLine(
-                this.state.currentFilePath,
-                lineIndex + 1,
-                this.state.editLineValue,
-            );
+            if (overSsh) {
+                await this._codeService!.writeLine(
+                    this.state.currentFilePath,
+                    lineIndex + 1,
+                    this.state.editLineValue,
+                );
+            } else {
+                // Re-read so the line lands on the file as stored (CRLF,
+                // trailing newline), then write the whole file back.
+                const svc = this._editableSvc();
+                const path = this.state.currentFilePath;
+                const content = await svc.readFile(path);
+                await svc.writeFile(path, replaceLine(content, lineIndex, this.state.editLineValue));
+            }
             this.state.fileLines[lineIndex] = this.state.editLineValue;
             // Refresh highlight for the edited line
             if (this.state.fileHighlightedLines.length > 0) {
