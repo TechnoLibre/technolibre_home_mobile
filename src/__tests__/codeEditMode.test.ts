@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // getRepoFs opens the Cache or Documents copy of a repo; here it hands back
 // whatever reader the test put in `readOnlyFs`.
@@ -92,5 +95,126 @@ describe("Code tool: leaving edit mode", () => {
         await c.onUnpromote();
         expect(confirm.mock.calls[0][0]).toBe("Leave edit mode? All uncommitted changes will be lost.");
         expect(repoEditService.unpromote).toHaveBeenCalledWith("foo", { force: true });
+    });
+});
+
+/** The editable copy: a reader plus the git calls the Git tab makes. */
+function editable(files: Record<string, string>, committed: Record<string, string>) {
+    return {
+        ...reader(files),
+        status: vi.fn(async () => ({ modified: [], untracked: [], staged: [], deleted: [] })),
+        log: vi.fn(async () => []),
+        diff: vi.fn(async () => ""),
+        resetFile: vi.fn(async (p: string) => { files[p] = committed[p]; }),
+        resetAll: vi.fn(async () => {
+            for (const p of Object.keys(files)) {
+                if (p in committed) files[p] = committed[p];
+                else delete files[p];
+            }
+        }),
+    };
+}
+
+describe("Code tool: the open file follows the working copy", () => {
+    async function openIn(files: Record<string, string>, committed: Record<string, string>, open: string) {
+        const ctx = await make();
+        ctx.c._repoFs = editable(files, committed);
+        await ctx.c.onEntryClick({ type: "file", name: open, path: open });
+        // A line left open in the editor, holding the content about to go.
+        ctx.c.state.editingLineIndex = 0;
+        ctx.c.state.editLineValue = ctx.c.state.fileLines[0];
+        return ctx;
+    }
+
+    it("↶ on a file reloads its lines and cancels the line being edited", async () => {
+        const { c } = await openIn({ "a.txt": "edited\n" }, { "a.txt": "committed\n" }, "a.txt");
+        expect(c.state.fileLines).toEqual(["edited"]);
+        await c.onEditGitResetFile("a.txt");
+        expect(c.state.fileLines).toEqual(["committed"]);
+        expect(c.state.editingLineIndex).toBe(-1);
+        expect(c.state.editLineValue).toBe("");
+    });
+
+    it("discard all reloads the open file, and closes one that no longer exists", async () => {
+        const files = { "a.txt": "edited\n", "new.txt": "untracked\n" };
+        const { c } = await openIn(files, { "a.txt": "committed\n" }, "a.txt");
+        await c.onEditGitResetAll();
+        expect(c.state.fileLines).toEqual(["committed"]);
+
+        files["new.txt"] = "untracked\n";
+        await c.onEntryClick({ type: "file", name: "new.txt", path: "new.txt" });
+        await c.onEditGitResetAll();
+        expect(c.state.currentFilePath).toBe("");
+        expect(c.state.fileLines).toEqual([]);
+        expect(c.state.error).toBe("");
+    });
+
+    it("leaving edit mode shows the open file as shipped", async () => {
+        factory.readOnlyFs = reader({ "a.txt": "shipped\n" });
+        const { c } = await openIn({ "a.txt": "edited\n" }, { "a.txt": "edited\n" }, "a.txt");
+        await c.onUnpromote();
+        expect(c.state.isEditable).toBe(false);
+        expect(c.state.fileLines).toEqual(["shipped"]);
+        expect(c.state.editingLineIndex).toBe(-1);
+    });
+
+    it("leaving edit mode closes a file the shipped copy does not have", async () => {
+        factory.readOnlyFs = reader({});
+        const { c } = await openIn({ "a.txt": "edited\n" }, { "a.txt": "edited\n" }, "a.txt");
+        await c.onUnpromote();
+        expect(c.state.currentFilePath).toBe("");
+        expect(c.state.error).toBe("");
+    });
+});
+
+describe("Code tool: the view while and after leaving edit mode", () => {
+    it("leaving from the Git tab lands on the Files tab with the shipped tree", async () => {
+        factory.readOnlyFs = reader({ "a.txt": "shipped\n" });
+        const { c } = await make();
+        c.state.tab = "git";
+        await c.onUnpromote();
+        expect(c.state.tab).toBe("files");
+        expect(c.state.dirEntries.map((e: { path: string }) => e.path)).toEqual(["a.txt"]);
+    });
+
+    it("is busy from the click until the view is read-only, and ignores a second click", async () => {
+        factory.readOnlyFs = reader({});
+        const { c, repoEditService } = await make();
+        let finish!: () => void;
+        repoEditService.unpromote.mockReturnValue(new Promise<void>((r) => { finish = r; }));
+        expect(c.state.unpromoting).toBe(false);
+        const leaving = c.onUnpromote();
+        expect(c.state.unpromoting).toBe(true);
+        await vi.waitFor(() => expect(repoEditService.unpromote).toHaveBeenCalled());
+        await c.onUnpromote();
+        expect(repoEditService.hasUncommittedChanges).toHaveBeenCalledTimes(1);
+        finish();
+        await leaving;
+        expect(c.state.unpromoting).toBe(false);
+        expect(c.state.isEditable).toBe(false);
+    });
+
+    it("clears the busy state when the user keeps edit mode", async () => {
+        const { c } = await make({ dirty: true, confirm: false });
+        await c.onUnpromote();
+        expect(c.state.unpromoting).toBe(false);
+        expect(c.state.isEditable).toBe(true);
+    });
+
+    // Templates are not rendered in this suite: the binding is read from source.
+    it("shows the busy label on the disabled exit button", () => {
+        const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)),
+            "../components/options/code/options_code_component.ts"), "utf-8");
+        const button = src.slice(src.indexOf('code__btn--unpromote"'), src.indexOf("button.exit_editing"));
+        expect(button).toMatch(/t-att-disabled="state\.unpromoting/);
+        expect(button).toMatch(/t-if="state\.unpromoting"><t t-esc="t\('button\.unpromoting'\)"/);
+    });
+});
+
+describe("Code tool: browser header", () => {
+    it("disables Disconnect while a promotion or an exit runs", () => {
+        const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)),
+            "../components/options/code/options_code_component.ts"), "utf-8");
+        expect(src).toMatch(/code__btn--disconnect"\s+t-att-disabled="state\.unpromoting or state\.promoting"/);
     });
 });

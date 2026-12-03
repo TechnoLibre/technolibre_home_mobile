@@ -304,11 +304,18 @@ export class OptionsCodeComponent extends EnhancedComponent {
         </t>
         <t t-if="state.mode === 'ssh-url' and state.isEditable">
           <button class="code__btn code__btn--unpromote"
-                  t-on-click="() => this.onUnpromote()">
-            <t t-esc="t('button.exit_editing')"/>
+                  t-on-click="() => this.onUnpromote()"
+                  t-att-disabled="state.unpromoting or state.promoting">
+            <t t-if="state.unpromoting"><t t-esc="t('button.unpromoting')"/></t>
+            <t t-else=""><t t-esc="t('button.exit_editing')"/></t>
           </button>
         </t>
-        <button class="code__btn code__btn--disconnect" t-on-click="() => this.onDisconnect()">
+        <!-- Disabled while a promotion or an exit runs: both act on the
+             current slug, which a disconnect followed by another connect
+             would change under them. -->
+        <button class="code__btn code__btn--disconnect"
+                t-att-disabled="state.unpromoting or state.promoting"
+                t-on-click="() => this.onDisconnect()">
           <t t-esc="t('button.disconnect')"/>
         </button>
       </div>
@@ -942,6 +949,8 @@ export class OptionsCodeComponent extends EnhancedComponent {
             currentArchiveUrl: "",
             isEditable: false,
             promoting: false,
+            // Set from the click on "Exit editing" until the view is read-only again.
+            unpromoting: false,
             reextracting: false,
             // Last progress event of RepoExtractorService; total 0 hides the bar.
             extractProgress: { written: 0, total: 0 },
@@ -1234,19 +1243,24 @@ export class OptionsCodeComponent extends EnhancedComponent {
      * unpromote then deletes it with `force`; otherwise nothing is asked.
      */
     async onUnpromote(): Promise<void> {
-        if (!this.state.isEditable || !this.state.currentSlug) return;
+        if (this.state.unpromoting || !this.state.isEditable || !this.state.currentSlug) return;
         const slug = this.state.currentSlug;
-        let question: string | null;
+        this.state.unpromoting = true;
         try {
-            const dirty = await this.env.repoEditService.hasUncommittedChanges(slug);
-            const commits = await this.env.repoEditService.localCommitCount(slug);
-            question = this._exitEditingQuestion(dirty, commits);
-        } catch (e) {
-            this.state.error = this.t("message.unpromote_failed", { error: errorText(e) });
-            return;
+            let question: string | null;
+            try {
+                const dirty = await this.env.repoEditService.hasUncommittedChanges(slug);
+                const commits = await this.env.repoEditService.localCommitCount(slug);
+                question = this._exitEditingQuestion(dirty, commits);
+            } catch (e) {
+                this.state.error = this.t("message.unpromote_failed", { error: errorText(e) });
+                return;
+            }
+            if (question && !window.confirm(question)) return;
+            await this._unpromote(question !== null);
+        } finally {
+            this.state.unpromoting = false;
         }
-        if (question && !window.confirm(question)) return;
-        await this._unpromote(question !== null);
     }
 
     /**
@@ -1267,12 +1281,16 @@ export class OptionsCodeComponent extends EnhancedComponent {
             : this.t("dialog.exit_editing_commits_other", count);
     }
 
-    /** Runs the unpromotion and switches the view back to read-only; false on failure. */
+    /**
+     * Runs the unpromotion and switches the view back to read-only, on the
+     * Files tab since the Git tab exists only in edit mode; false on failure.
+     */
     private async _unpromote(force: boolean): Promise<boolean> {
         if (!this.state.isEditable || !this.state.currentSlug) return false;
         try {
             await this.env.repoEditService.unpromote(this.state.currentSlug, { force });
             this.state.isEditable = false;
+            this.state.tab = "files";
             const project = this.state.manifestProjects.find(
                 (p) => p.slug === this.state.currentSlug,
             );
@@ -1284,6 +1302,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
                 );
             }
             await this._loadDir(this.state.currentDirPath);
+            await this._reloadOpenFile();
             return true;
         } catch (e) {
             this.state.error = this.t("message.unpromote_failed", { error: errorText(e) });
@@ -1437,6 +1456,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
                 this.state.editGitDiff = "";
                 this.state.editGitDiffFile = "";
             }
+            await this._reloadOpenFile();
             await this.onEditGitRefresh();
         } catch (e) {
             this.state.error = this.t("message.reset_failed", { error: errorText(e) });
@@ -1450,6 +1470,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             await this._editableSvc().resetAll();
             this.state.editGitDiff = "";
             this.state.editGitDiffFile = "";
+            await this._reloadOpenFile();
             await this.onEditGitRefresh();
         } catch (e) {
             this.state.error = this.t("message.reset_all_failed", { error: errorText(e) });
@@ -1458,7 +1479,8 @@ export class OptionsCodeComponent extends EnhancedComponent {
 
     // ── File viewer ───────────────────────────────────────────────────────────
 
-    private async _loadFile(filePath: string, fileName: string): Promise<void> {
+    /** Opens a file in the viewer; false when it could not be read. */
+    private async _loadFile(filePath: string, fileName: string): Promise<boolean> {
         this.state.fileLoading = true;
         this.state.currentFilePath = filePath;
         this.state.currentFileName = fileName;
@@ -1500,11 +1522,26 @@ export class OptionsCodeComponent extends EnhancedComponent {
                     this.state.fileHighlightedLines = lines.map((l) => highlightLine(l, lang));
                 }
             }
+            return true;
         } catch (err: unknown) {
             this.state.error = err instanceof Error ? err.message : this.t("message.read_file_failed");
+            return false;
         } finally {
             this.state.fileLoading = false;
         }
+    }
+
+    /**
+     * Re-reads the file open in the viewer from the current reader, after an
+     * operation that rewrote the working copy or switched readers, so a line
+     * edit never writes back content that is gone. A line being edited is
+     * cancelled; a file the reader no longer has is closed.
+     */
+    private async _reloadOpenFile(): Promise<void> {
+        this.onCancelEdit();
+        const path = this.state.currentFilePath;
+        if (!path) return;
+        if (!(await this._loadFile(path, this.state.currentFileName))) this.onCloseFile();
     }
 
     onCloseFile(): void {

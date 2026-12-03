@@ -509,6 +509,7 @@ export const translations: Record<string, string> = {
   "button.code_mode_ssh_path": "🖥 SSH path",
   "button.code_mode_git_url": "🔗 Git URL",
   "button.exit_editing": "🔒 Exit editing",
+  "button.unpromoting": "⏳ Leaving…",
   "button.disconnect": "✕ Disconnect",
   "label.read_only_paren": "(read-only)",
   "label.editing_paren": "(editing)",
