@@ -1,6 +1,7 @@
 import { Filesystem, Directory } from "@capacitor/filesystem";
 import { createTwoFilesPatch } from "diff";
 import { capacitorFsAdapter } from "./git/capacitorFsAdapter";
+import { loadIsomorphicGit } from "./git/loadIsomorphicGit";
 import { GitStatus, GitCommit } from "../models/gitTypes";
 import { DirEntry } from "./codeService";
 import { DbLike, RepoNotEditableError, isEditableSlug } from "./editableRepoStore";
@@ -70,7 +71,7 @@ export class EditableCodeService {
     }
 
     async status(): Promise<GitStatus> {
-        const git = await import("isomorphic-git");
+        const git = await loadIsomorphicGit();
         const matrix = await git.statusMatrix({
             fs: capacitorFsAdapter,
             dir: `/${this._docsBase}`,
@@ -88,7 +89,7 @@ export class EditableCodeService {
     async diff(filepath?: string): Promise<string> {
         // isomorphic-git doesn't have a built-in unified diff; we compute it
         // from headTree vs workdir manually for the requested file (or all).
-        const git = await import("isomorphic-git");
+        const git = await loadIsomorphicGit();
         const status = await this.status();
         const targets = filepath
             ? [filepath]
@@ -129,7 +130,7 @@ export class EditableCodeService {
     }
 
     async log(opts?: { limit?: number }): Promise<GitCommit[]> {
-        const git = await import("isomorphic-git");
+        const git = await loadIsomorphicGit();
         const log = await git.log({
             fs: capacitorFsAdapter,
             dir: `/${this._docsBase}`,
@@ -146,7 +147,7 @@ export class EditableCodeService {
 
     async commit(message: string): Promise<string> {
         await this._assertEditable();
-        const git = await import("isomorphic-git");
+        const git = await loadIsomorphicGit();
         await git.add({
             fs: capacitorFsAdapter,
             dir: `/${this._docsBase}`,
@@ -166,7 +167,7 @@ export class EditableCodeService {
     }
 
     async resetFile(filepath: string): Promise<void> {
-        const git = await import("isomorphic-git");
+        const git = await loadIsomorphicGit();
         await git.checkout({
             fs: capacitorFsAdapter,
             dir: `/${this._docsBase}`,
@@ -177,7 +178,7 @@ export class EditableCodeService {
     }
 
     async resetAll(): Promise<void> {
-        const git = await import("isomorphic-git");
+        const git = await loadIsomorphicGit();
         await git.checkout({
             fs: capacitorFsAdapter,
             dir: `/${this._docsBase}`,

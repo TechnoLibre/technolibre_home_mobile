@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const { mockFs } = vi.hoisted(() => ({
     mockFs: {
@@ -14,6 +14,7 @@ vi.mock("@capacitor/filesystem", () => ({
 
 import * as git from "isomorphic-git";
 import { capacitorFsAdapter, toFsError } from "../services/git/capacitorFsAdapter";
+import { loadIsomorphicGit } from "../services/git/loadIsomorphicGit";
 
 describe("capacitorFsAdapter", () => {
     beforeEach(() => Object.values(mockFs).forEach((f) => f.mockReset()));
@@ -223,6 +224,50 @@ describe("isomorphic-git over the adapter", () => {
         await git.add({ fs, dir: "/repos/foo", filepath: "." });
         const suivis = (await git.statusMatrix({ fs, dir: "/repos/foo" })).map((r) => r[0]);
         expect(suivis).toEqual([".gitignore", "a.txt"]);
+    });
+});
+
+describe("isomorphic-git without a global Buffer, as in the Android WebView", () => {
+    const scope = globalThis as unknown as { Buffer?: unknown };
+    const nodeBuffer = scope.Buffer;
+
+    beforeEach(() => {
+        Object.values(mockFs).forEach((f) => f.mockReset());
+        installMemoryFs();
+        files.set("repos/foo", null);
+        files.set("repos/foo/a.txt", btoa("hello\n"));
+        delete scope.Buffer;
+    });
+    afterEach(() => {
+        scope.Buffer = nodeBuffer;
+    });
+
+    it("git.add throws when nothing provides Buffer", async () => {
+        const fs = capacitorFsAdapter;
+        await git.init({ fs, dir: "/repos/foo" });
+        await expect(git.add({ fs, dir: "/repos/foo", filepath: "." }))
+            .rejects.toThrow(/Buffer is not defined/);
+    });
+
+    it("loadIsomorphicGit provides Buffer, so init, add and commit succeed", async () => {
+        const g = await loadIsomorphicGit();
+        expect(scope.Buffer).toBeDefined();
+        const fs = capacitorFsAdapter;
+        await g.init({ fs, dir: "/repos/foo" });
+        await g.add({ fs, dir: "/repos/foo", filepath: "." });
+        const sha = await g.commit({
+            fs, dir: "/repos/foo", message: "baseline",
+            author: { name: "Test", email: "test@example.invalid", timestamp: 0, timezoneOffset: 0 },
+        });
+        expect(sha).toMatch(/^[0-9a-f]{40}$/);
+        expect(await g.statusMatrix({ fs, dir: "/repos/foo" })).toEqual([["a.txt", 1, 1, 1]]);
+    });
+
+    it("loadIsomorphicGit keeps a Buffer that already exists", async () => {
+        const existing = { marker: true };
+        scope.Buffer = existing;
+        await loadIsomorphicGit();
+        expect(scope.Buffer).toBe(existing);
     });
 });
 

@@ -1,5 +1,6 @@
 import { Filesystem, Directory } from "@capacitor/filesystem";
 import { capacitorFsAdapter } from "./git/capacitorFsAdapter";
+import { loadIsomorphicGit } from "./git/loadIsomorphicGit";
 import { RepoExtractorService, readShippedBuildId } from "./repoExtractorService";
 import { EditableCodeService } from "./editableCodeService";
 import { DbLike, isEditableSlug } from "./editableRepoStore";
@@ -86,8 +87,7 @@ export class RepoEditService {
             // Recursive copy Cache → Documents.
             await this._copyTree(cacheBase, docsBase);
 
-            // Lazy-import isomorphic-git so it does not weigh on startup.
-            const git = await import("isomorphic-git");
+            const git = await loadIsomorphicGit();
 
             await git.init({
                 fs: capacitorFsAdapter,
