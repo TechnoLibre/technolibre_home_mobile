@@ -212,6 +212,14 @@ describe("Code tool: the view while and after leaving edit mode", () => {
 });
 
 describe("Code tool: browser header", () => {
+    it("shortens a commit-hash revision so the access label stays visible", async () => {
+        const { c } = await make();
+        c.state.currentBranch = "0123456789abcdef0123456789abcdef01234567";
+        expect(c.branchLabel).toBe(`0123456789ab ${c.t("label.editing_paren")}`);
+        c.state.currentBranch = "main";
+        expect(c.branchLabel).toBe(`main ${c.t("label.editing_paren")}`);
+    });
+
     it("disables Disconnect while a promotion or an exit runs", () => {
         const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)),
             "../components/options/code/options_code_component.ts"), "utf-8");

@@ -11,6 +11,7 @@ import {
 } from "./syntax_highlight";
 import { renderMarkdown } from "./markdown";
 import { replaceLine } from "./lineEdit";
+import { shortRevision } from "./revision";
 import { Server } from "../../../models/server";
 import { Workspace } from "../../../models/workspace";
 import { Note } from "../../../models/note";
@@ -237,7 +238,8 @@ export class OptionsCodeComponent extends EnhancedComponent {
                         <t t-if="this.versionOf(proj)">
                           <span class="code-setup__chip-version" t-esc="this.versionOf(proj)"/>
                         </t>
-                        <span class="code-setup__chip-rev" t-esc="'@' + proj.revision" />
+                        <span class="code-setup__chip-rev" t-att-title="proj.revision"
+                              t-esc="'@' + this.shortRevision(proj.revision)" />
                       </button>
                     </t>
                   </div>
@@ -724,6 +726,8 @@ export class OptionsCodeComponent extends EnhancedComponent {
 
     get breadcrumbs() { return BREADCRUMBS; }
 
+    shortRevision(revision: string): string { return shortRevision(revision); }
+
     /**
      * The revision shown beside the repo name. A bundle and a manifest repo
      * also say whether they are read-only or editable; `state.currentBranch`
@@ -733,7 +737,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
         const { mode, currentBranch, isEditable } = this.state;
         if (mode === "ssh-path") return currentBranch;
         const access = this.t(isEditable ? "label.editing_paren" : "label.read_only_paren");
-        return currentBranch ? `${currentBranch} ${access}` : access;
+        return currentBranch ? `${shortRevision(currentBranch)} ${access}` : access;
     }
 
     private _codeService: CodeService | null = null;

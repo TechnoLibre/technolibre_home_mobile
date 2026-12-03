@@ -514,17 +514,25 @@
         }
     }
 
+    // The name keeps its width and wraps only when it alone is wider than
+    // the chip; the revision takes what is left and ends in an ellipsis.
     &__chip-name {
+        flex: 0 0 auto;
         font-size: 0.85rem;
         font-weight: 600;
-        min-width: 0;
+        max-width: 100%;
         overflow-wrap: anywhere;
     }
 
     &__chip-rev {
         color: var(--text-greyed-out);
+        flex: 0 1 auto;
         font-family: monospace;
         font-size: 0.72rem;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
 
     // Odoo version badge shown inside a chip (e.g. "18.0") and in the footer
