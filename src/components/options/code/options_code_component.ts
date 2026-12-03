@@ -1182,7 +1182,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             this._codeService = null;
         } finally {
             this.state.loading = false;
-            this.state.extractProgress = { written: 0, total: 0 };
+            this._clearExtractProgress();
         }
     }
 
@@ -1291,6 +1291,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             this.state.error = this.t("message.promote_failed", { error: errorText(e) });
         } finally {
             this.state.promoting = false;
+            this._clearExtractProgress();
         }
     }
 
@@ -1326,8 +1327,17 @@ export class OptionsCodeComponent extends EnhancedComponent {
             this.state.error = `${this.t("message.reextract_failed")} ${errorText(e)}`;
         } finally {
             this.state.reextracting = false;
-            this.state.extractProgress = { written: 0, total: 0 };
+            this._clearExtractProgress();
         }
+    }
+
+    /**
+     * Hides the extraction bar. Every action that may extract a copy calls
+     * it when it ends, failed or not: the last progress event stays in
+     * state, and a bar left at its total reads as work still going on.
+     */
+    private _clearExtractProgress(): void {
+        this.state.extractProgress = { written: 0, total: 0 };
     }
 
     /**
@@ -1395,6 +1405,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             return await this._unpromote(question !== null);
         } finally {
             this.state.unpromoting = false;
+            this._clearExtractProgress();
         }
     }
 
@@ -1477,6 +1488,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
         this.state.selectedSlug = "";
         this.state.isEditable = false;
         this.state.baselineMismatch = false;
+        this._clearExtractProgress();
         this.state.phase = "setup";
         this.state.error = "";
         this.state.currentFilePath = "";

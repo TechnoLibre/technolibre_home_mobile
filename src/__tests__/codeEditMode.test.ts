@@ -417,4 +417,31 @@ describe("Code tool: state left behind by edit mode", () => {
         expect(c.state.promotedBuildId).toBe("");
     });
 
+    const DONE = { written: 190, total: 190 };
+
+    it("hides the extraction bar once leaving edit mode is over", async () => {
+        const { c } = await make();
+        c.state.extractProgress = { ...DONE };
+        await c.onUnpromote();
+        expect(c.state.extractProgress).toEqual({ written: 0, total: 0 });
+    });
+
+    it("hides the extraction bar once a promotion is over, failed or not", async () => {
+        const { c, repoEditService } = await make();
+        Object.assign(repoEditService, {
+            promoteToEditable: vi.fn().mockRejectedValue(new Error("disk full")),
+        });
+        Object.assign(c.state, { isEditable: false, currentArchiveUrl: "/repos/foo.tar.gz" });
+        c.state.extractProgress = { ...DONE };
+        await c.onPromoteEdit();
+        expect(c.state.error).toContain("disk full");
+        expect(c.state.extractProgress).toEqual({ written: 0, total: 0 });
+    });
+
+    it("Disconnect hides the extraction bar", async () => {
+        const { c } = await make();
+        c.state.extractProgress = { ...DONE };
+        await c.onDisconnect();
+        expect(c.state.extractProgress).toEqual({ written: 0, total: 0 });
+    });
 });
