@@ -1421,6 +1421,8 @@ export class OptionsCodeComponent extends EnhancedComponent {
         try {
             await this.env.repoEditService.unpromote(this.state.currentSlug, { force });
             this.state.isEditable = false;
+            // A read-only copy has no baseline: the warning and its reset go.
+            await this._refreshBaselineStatus();
             this.state.tab = "files";
             const project = this.state.manifestProjects.find(
                 (p) => p.slug === this.state.currentSlug,

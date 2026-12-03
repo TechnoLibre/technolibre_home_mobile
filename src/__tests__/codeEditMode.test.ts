@@ -401,3 +401,20 @@ describe("Code tool: browser header", () => {
         expect(src).toMatch(/code__btn--disconnect"\s+t-att-disabled="state\.unpromoting or state\.promoting"/);
     });
 });
+
+describe("Code tool: state left behind by edit mode", () => {
+    beforeEach(() => { factory.readOnlyFs = reader({}); });
+
+    it("leaving edit mode hides the stale-baseline warning", async () => {
+        const { c } = await make();
+        Object.assign(c.state, {
+            currentArchiveUrl: "/repos/foo.tar.gz", baselineMismatch: true,
+            promotedBuildId: "old-build", shippedBuildId: "new-build",
+        });
+        await c.onUnpromote();
+        expect(c.state.isEditable).toBe(false);
+        expect(c.state.baselineMismatch).toBe(false);
+        expect(c.state.promotedBuildId).toBe("");
+    });
+
+});
