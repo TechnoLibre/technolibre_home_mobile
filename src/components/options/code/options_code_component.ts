@@ -30,6 +30,9 @@ function errorText(e: unknown): string {
 }
 
 type Mode = "bundle" | "ssh-path" | "ssh-url";
+const MODES: readonly Mode[] = ["bundle", "ssh-path", "ssh-url"];
+/** localStorage key of the last mode chosen, restored on the next opening. */
+const MODE_PREF_KEY = "options.code.mode";
 type Phase = "setup" | "browser";
 type BrowserTab = "files" | "git";
 type FileViewMode = "code" | "markdown" | "image";
@@ -958,7 +961,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
     async setup() {
         this.state = useState({
             phase: "setup" as Phase,
-            mode: "bundle" as Mode,
+            mode: this._readModePref(),
 
             servers: [] as Server[],
             selectedServerId: "",
@@ -1085,6 +1088,8 @@ export class OptionsCodeComponent extends EnhancedComponent {
 
     onModeChange(mode: Mode): void {
         this.state.mode = mode;
+        try { localStorage.setItem(MODE_PREF_KEY, mode); }
+        catch { /* storage unavailable: the choice lasts this opening only */ }
         this.state.error = "";
         this.state.repoPath = "";
         this.state.repoFilter = "";
@@ -1721,6 +1726,16 @@ export class OptionsCodeComponent extends EnhancedComponent {
     onToggleSoftWrap(): void {
         this.state.softWrap = !this.state.softWrap;
         this._writeSoftWrapPref(this.state.softWrap);
+    }
+
+    /** The last mode chosen, or "bundle" when none or an unknown one is stored. */
+    private _readModePref(): Mode {
+        try {
+            const stored = localStorage.getItem(MODE_PREF_KEY);
+            return MODES.find((m) => m === stored) ?? "bundle";
+        } catch {
+            return "bundle";
+        }
     }
 
     private _readSoftWrapPref(): boolean {

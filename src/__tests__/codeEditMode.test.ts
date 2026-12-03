@@ -452,3 +452,33 @@ describe("Code tool: state left behind by edit mode", () => {
         expect(c.state.extractProgress).toEqual({ written: 0, total: 0 });
     });
 });
+
+describe("Code tool: the chosen mode", () => {
+    async function fresh(store: Record<string, string>) {
+        vi.stubGlobal("localStorage", {
+            getItem: (k: string) => store[k] ?? null,
+            setItem: (k: string, v: string) => { store[k] = v; },
+            removeItem: (k: string) => { delete store[k]; },
+        });
+        vi.stubGlobal("window", { location: { search: "" }, confirm: vi.fn() });
+        vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+        const c = new (OptionsCodeComponent as any)();
+        c.env = { serverService: { getServers: async () => [] }, repoEditService: { listEditableSlugs: async () => [] } };
+        await c.setup();
+        return c;
+    }
+
+    it("is remembered from one opening of the tool to the next", async () => {
+        const store: Record<string, string> = { app_lang: "en" };
+        const first = await fresh(store);
+        expect(first.state.mode).toBe("bundle");
+        first.onModeChange("ssh-url");
+        const second = await fresh(store);
+        expect(second.state.mode).toBe("ssh-url");
+    });
+
+    it("falls back to the bundle mode on an unknown stored value", async () => {
+        const c = await fresh({ app_lang: "en", "options.code.mode": "ftp" });
+        expect(c.state.mode).toBe("bundle");
+    });
+});
