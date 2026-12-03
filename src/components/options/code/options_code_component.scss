@@ -632,7 +632,7 @@
         padding: 0.5rem 1rem;
     }
 
-    // Repo name, then its revision; the name gives way first.
+    // Repo name, then its revision.
     &__server-info {
         align-items: baseline;
         display: flex;
@@ -640,14 +640,14 @@
         min-width: 0;
     }
 
+    // Wraps rather than ellipsizes: a repository's name can be its only
+    // identification, as for an editable copy the APK no longer lists.
     &__server-label {
         flex: 1 1 auto;
         font-size: 0.8rem;
         font-weight: 600;
         min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+        overflow-wrap: anywhere;
     }
 
     &__branch {
@@ -1033,12 +1033,13 @@
 
     p.md-p { line-height: 1.6; margin: 0.3rem 0; }
 
-    // Le padding-left des puces est posé en ligne par le rendu, pour porter la
-    // profondeur d'imbrication ; ne pas le fixer ici, il l'écraserait.
+    // The renderer sets a list item's padding-left inline, for its nesting
+    // depth; a value here would override it.
     .md-li { line-height: 1.6; margin: 0.15rem 0; }
 
-    // Un tableau de documentation est plus large qu'un téléphone : il défile
-    // dans son propre cadre plutôt que d'élargir la page.
+    // A table takes the screen's width and its cells wrap their words; one
+    // whose words alone are wider scrolls in its own box instead of
+    // widening the page.
     .md-table-wrap {
         margin: 0.5rem 0;
         max-width: 100%;
@@ -1047,12 +1048,14 @@
     table.md-table {
         border-collapse: collapse;
         font-size: 0.85rem;
-        width: max-content;
-        min-width: 100%;
+        width: 100%;
     }
     .md-td {
         border: 1px solid var(--section-border-color);
         line-height: 1.5;
+        // break-word, not anywhere: a long word keeps the column's minimum
+        // width, so the box scrolls rather than splitting it letter by letter.
+        overflow-wrap: break-word;
         padding: 0.25rem 0.5rem;
         vertical-align: top;
     }
@@ -1137,7 +1140,8 @@
         text-transform: uppercase;
 
         > span { min-width: 0; overflow-wrap: anywhere; }
-        em { text-transform: none; font-weight: 400; color: var(--accent-color); }
+        // Owl drops the space between the title and the name after its dash.
+        em { text-transform: none; font-weight: 400; color: var(--accent-color); margin-left: 0.35em; }
     }
 
     &__header-btns {
@@ -1348,8 +1352,11 @@
         margin: 0;
         max-height: 24rem;
         overflow: auto;
+        // Wrapped: a change at the end of a long line stays in view, where
+        // a horizontal scroll gave no sign that anything was off screen.
+        overflow-wrap: anywhere;
         padding: 0.6rem;
-        white-space: pre;
+        white-space: pre-wrap;
     }
 
     &__commit {
