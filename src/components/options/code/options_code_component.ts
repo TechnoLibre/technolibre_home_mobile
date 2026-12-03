@@ -1,4 +1,4 @@
-import { onWillDestroy, useState, xml } from "@odoo/owl";
+import { markup, onWillDestroy, useState, xml } from "@odoo/owl";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { HeadingComponent } from "../../heading/heading_component";
 import { CodeService, DirEntry, GitBranch, GitCommit } from "../../../services/codeService";
@@ -32,6 +32,13 @@ type Mode = "bundle" | "ssh-path" | "ssh-url";
 type Phase = "setup" | "browser";
 type BrowserTab = "files" | "git";
 type FileViewMode = "code" | "markdown" | "image";
+
+/**
+ * HTML that `t-out` inserts as markup instead of escaping it. Only
+ * highlightLine and renderMarkdown produce it, and both escape the file's
+ * text before adding their own tags, so file content never becomes markup.
+ */
+type Html = ReturnType<typeof markup>;
 
 type ManifestProject = ManifestProjectModel;
 
@@ -927,9 +934,9 @@ export class OptionsCodeComponent extends EnhancedComponent {
             currentFileName: "",
             fileLang: "" as FileLang,
             fileLines: [] as string[],
-            fileHighlightedLines: [] as string[],
+            fileHighlightedLines: [] as Html[],
             fileViewMode: "code" as FileViewMode,
-            fileMarkdownHtml: "",
+            fileMarkdownHtml: null as Html | null,
             fileImageSrc: "",
             fileLoading: false,
 
@@ -1487,7 +1494,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
         this.state.fileLines = [];
         this.state.fileHighlightedLines = [];
         this.state.fileImageSrc = "";
-        this.state.fileMarkdownHtml = "";
+        this.state.fileMarkdownHtml = null;
         this.state.editingLineIndex = -1;
         this.state.error = "";
 
@@ -1517,9 +1524,9 @@ export class OptionsCodeComponent extends EnhancedComponent {
                 this.state.fileLines = lines;
 
                 if (lang === "markdown") {
-                    this.state.fileMarkdownHtml = renderMarkdown(content);
+                    this.state.fileMarkdownHtml = markup(renderMarkdown(content));
                 } else if (supportsHighlight(lang)) {
-                    this.state.fileHighlightedLines = lines.map((l) => highlightLine(l, lang));
+                    this.state.fileHighlightedLines = lines.map((l) => markup(highlightLine(l, lang)));
                 }
             }
             return true;
@@ -1557,7 +1564,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
         if (this.state.fileLang === "markdown") {
             this.state.fileViewMode = this.state.fileViewMode === "markdown" ? "code" : "markdown";
             if (this.state.fileViewMode === "markdown" && !this.state.fileMarkdownHtml) {
-                this.state.fileMarkdownHtml = renderMarkdown(this.state.fileLines.join("\n"));
+                this.state.fileMarkdownHtml = markup(renderMarkdown(this.state.fileLines.join("\n")));
             }
         } else if (this.state.fileLang === "image") {
             this.state.fileViewMode = this.state.fileViewMode === "image" ? "code" : "image";
@@ -1631,12 +1638,12 @@ export class OptionsCodeComponent extends EnhancedComponent {
             this.state.fileLines[lineIndex] = this.state.editLineValue;
             // Refresh highlight for the edited line
             if (this.state.fileHighlightedLines.length > 0) {
-                this.state.fileHighlightedLines[lineIndex] = highlightLine(
+                this.state.fileHighlightedLines[lineIndex] = markup(highlightLine(
                     this.state.editLineValue, this.state.fileLang,
-                );
+                ));
             }
             this.state.editingLineIndex = -1;
-            this.state.fileMarkdownHtml = "";
+            this.state.fileMarkdownHtml = null;
         } catch (err: unknown) {
             this.state.error = err instanceof Error ? err.message : this.t("message.save_failed");
         } finally {
