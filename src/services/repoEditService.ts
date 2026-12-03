@@ -14,6 +14,17 @@ export class UncommittedChangesError extends Error {
 }
 
 /**
+ * unpromote refused: the Documents copy holds `count` commits made after
+ * the baseline, which deleting the copy would destroy.
+ */
+export class LocalCommitsError extends Error {
+    constructor(slug: string, readonly count: number) {
+        super(`Repository ${slug} has ${count} local commit(s)`);
+        this.name = "LocalCommitsError";
+    }
+}
+
+/**
  * True when an editable repository's baseline comes from another build than
  * the one shipped: `meta` exists, the shipped id is known and they differ.
  * The UI then offers a re-promotion; nothing merges on its own.
@@ -136,14 +147,37 @@ export class RepoEditService {
     }
 
     /**
+     * Number of commits reachable from HEAD of the Documents copy that come
+     * after the baseline; 0 for a slug that is not editable. A history that
+     * does not contain the baseline counts every commit as local.
+     */
+    async localCommitCount(slug: string): Promise<number> {
+        const meta = await this.getEditableMeta(slug);
+        if (!meta) return 0;
+        const git = await loadIsomorphicGit();
+        const log = await git.log({
+            fs: capacitorFsAdapter,
+            dir: `/repos/${slug}`,
+            ref: "HEAD",
+        });
+        const i = log.findIndex((e) => e.oid === meta.baseline_sha);
+        return i === -1 ? log.length : i;
+    }
+
+    /**
      * Leaves edit mode: deletes the Documents copy and the editable_repos
-     * row. With uncommitted edits it rejects with UncommittedChangesError
-     * and deletes nothing, unless `force` is set.
+     * row. Unless `force` is set it deletes nothing and rejects with
+     * UncommittedChangesError when the copy holds uncommitted edits, else
+     * with LocalCommitsError when it holds commits after the baseline.
      */
     async unpromote(slug: string, opts: { force?: boolean } = {}): Promise<void> {
         if (!(await this.isEditable(slug))) return;
-        if (!opts.force && (await this.hasUncommittedChanges(slug))) {
-            throw new UncommittedChangesError(slug);
+        if (!opts.force) {
+            if (await this.hasUncommittedChanges(slug)) {
+                throw new UncommittedChangesError(slug);
+            }
+            const count = await this.localCommitCount(slug);
+            if (count > 0) throw new LocalCommitsError(slug, count);
         }
         await Filesystem.rmdir({
             path: `repos/${slug}`,

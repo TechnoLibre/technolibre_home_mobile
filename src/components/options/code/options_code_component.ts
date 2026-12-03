@@ -1229,20 +1229,42 @@ export class OptionsCodeComponent extends EnhancedComponent {
     }
 
     /**
-     * Leaves edit mode. A confirmation is asked only when the copy holds
-     * uncommitted edits, which unpromote then deletes with `force`.
+     * Leaves edit mode. When the copy holds uncommitted edits or commits
+     * after the baseline, one confirmation names what would be lost, and
+     * unpromote then deletes it with `force`; otherwise nothing is asked.
      */
     async onUnpromote(): Promise<void> {
         if (!this.state.isEditable || !this.state.currentSlug) return;
-        let dirty: boolean;
+        const slug = this.state.currentSlug;
+        let question: string | null;
         try {
-            dirty = await this.env.repoEditService.hasUncommittedChanges(this.state.currentSlug);
+            const dirty = await this.env.repoEditService.hasUncommittedChanges(slug);
+            const commits = await this.env.repoEditService.localCommitCount(slug);
+            question = this._exitEditingQuestion(dirty, commits);
         } catch (e) {
             this.state.error = this.t("message.unpromote_failed", { error: errorText(e) });
             return;
         }
-        if (dirty && !window.confirm(this.t("dialog.exit_editing_confirm"))) return;
-        await this._unpromote(dirty);
+        if (question && !window.confirm(question)) return;
+        await this._unpromote(question !== null);
+    }
+
+    /**
+     * The confirmation asked before leaving edit mode: it names the local
+     * commits and the uncommitted edits that would be lost, or is null when
+     * there are neither.
+     */
+    private _exitEditingQuestion(dirty: boolean, commits: number): string | null {
+        if (commits === 0) return dirty ? this.t("dialog.exit_editing_confirm") : null;
+        const count = { count: commits };
+        if (dirty) {
+            return commits === 1
+                ? this.t("dialog.exit_editing_commits_dirty_one", count)
+                : this.t("dialog.exit_editing_commits_dirty_other", count);
+        }
+        return commits === 1
+            ? this.t("dialog.exit_editing_commits_one", count)
+            : this.t("dialog.exit_editing_commits_other", count);
     }
 
     /** Runs the unpromotion and switches the view back to read-only; false on failure. */
