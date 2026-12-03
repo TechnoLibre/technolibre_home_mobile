@@ -3,7 +3,7 @@ import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { HeadingComponent } from "../../heading/heading_component";
 import { CodeService, DirEntry, GitBranch, GitCommit } from "../../../services/codeService";
 import { BundleCodeService } from "../../../services/bundleCodeService";
-import { RepoFs, getRepoFs } from "../../../services/repoFsFactory";
+import { RepoFs, getEditableRepoFs, getRepoFs } from "../../../services/repoFsFactory";
 import { isBaselineStale } from "../../../services/repoEditService";
 import { ManifestProject as ManifestProjectModel } from "../../../models/manifestProject";
 import {
@@ -252,6 +252,21 @@ export class OptionsCodeComponent extends EnhancedComponent {
           <div class="code__empty"><t t-esc="t('message.no_bundled_repo')"/></div>
         </t>
 
+        <!-- Editable repos the shipped manifest no longer lists: their Documents copy -->
+        <t t-if="state.orphanSlugs.length > 0">
+          <div class="code-setup__label"><t t-esc="t('label.orphan_repos')"/></div>
+          <div class="code-setup__hint"><t t-esc="t('hint.orphan_repos')"/></div>
+          <div class="code-setup__chips code-setup__chips--orphan">
+            <t t-foreach="state.orphanSlugs" t-as="slug" t-key="slug">
+              <button class="code-setup__chip"
+                      t-att-class="{ 'code-setup__chip--active': state.selectedSlug === slug }"
+                      t-on-click="() => this.onOrphanClick(slug)">
+                <span class="code-setup__chip-name" t-esc="slug" />
+              </button>
+            </t>
+          </div>
+        </t>
+
         <div class="code-setup__label"><t t-esc="t('label.git_url')"/></div>
         <input class="code-setup__input" type="text"
                t-model="state.repoPath"
@@ -262,7 +277,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
 
       <!-- Sticky footer: selected repo indicator + error + connect button -->
       <div class="code-setup__sticky-footer">
-        <t t-if="state.mode === 'ssh-url' and state.repoPath">
+        <t t-if="state.mode === 'ssh-url' and (state.repoPath or this.selectedOrphan)">
           <div class="code-setup__selected-repo">
             <span class="code-setup__selected-label"><t t-esc="t('label.selected_repo')"/></span>
             <span class="code-setup__selected-name" t-esc="this.selectedProjectName or state.repoPath"/>
@@ -768,7 +783,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
 
     get connectDisabled(): boolean {
         if (this.state.mode === "bundle") return false;
-        if (this.state.mode === "ssh-url") return !this.state.repoPath.trim();
+        if (this.state.mode === "ssh-url") return !this.selectedOrphan && !this.state.repoPath.trim();
         return !this.state.selectedServerId || !this.state.repoPath.trim();
     }
 
@@ -788,7 +803,16 @@ export class OptionsCodeComponent extends EnhancedComponent {
     get selectedProjectName(): string {
         if (!this.state.selectedSlug) return "";
         const p = this.state.manifestProjects.find((m) => m.slug === this.state.selectedSlug);
-        return p ? p.name : "";
+        return p ? p.name : this.selectedOrphan;
+    }
+
+    /**
+     * Slug of the selected editable repository the shipped manifest no
+     * longer lists, or "" when the selection is not one of them.
+     */
+    get selectedOrphan(): string {
+        const sel = this.state.selectedSlug;
+        return sel && this.state.orphanSlugs.includes(sel) ? sel : "";
     }
 
     /**
@@ -916,6 +940,8 @@ export class OptionsCodeComponent extends EnhancedComponent {
             serverWorkspaces: [] as Workspace[],
             workspacesLoading: false,
             manifestProjects: [] as ManifestProject[],
+            // Editable repos the shipped manifest does not list.
+            orphanSlugs: [] as string[],
             repoFilter: "",
             selectedSlug: "",
             versionFilter: "",
@@ -988,10 +1014,17 @@ export class OptionsCodeComponent extends EnhancedComponent {
 
         this.state.servers = await this.serverService.getServers();
 
+        let manifestLoaded = false;
         try {
             const res = await fetch("/repos/manifest.json");
-            if (res.ok) this.state.manifestProjects = await res.json();
+            if (res.ok) {
+                this.state.manifestProjects = await res.json();
+                manifestLoaded = true;
+            }
         } catch { /* dev server: no manifest */ }
+        await this._refreshOrphans();
+        // Without the manifest every Cache copy would look unlisted.
+        if (manifestLoaded) void this._pruneUnlistedExtractions();
 
         // Deep-link from /options/features (or any other caller):
         //   /options/code?target=mobile&path=src/services/foo.ts
@@ -1055,6 +1088,41 @@ export class OptionsCodeComponent extends EnhancedComponent {
         this.state.selectedSlug = "";
     }
 
+    /** Toggles the selection of an editable repository the manifest no longer lists. */
+    onOrphanClick(slug: string): void {
+        this.state.selectedSlug = this.state.selectedSlug === slug ? "" : slug;
+        this.state.repoPath = "";
+    }
+
+    /**
+     * Lists the editable repositories the shipped manifest does not list.
+     * They stay reachable from the Git URL setup, so edit mode can be left.
+     */
+    private async _refreshOrphans(): Promise<void> {
+        const listed = new Set(this.state.manifestProjects.map((p) => p.slug));
+        try {
+            const slugs: string[] = await this.env.repoEditService.listEditableSlugs();
+            this.state.orphanSlugs = slugs.filter((s) => !listed.has(s));
+        } catch (e) {
+            console.warn("[code] editable repositories not listed:", e);
+            this.state.orphanSlugs = [];
+        }
+    }
+
+    /**
+     * Removes the Cache extractions of slugs the shipped manifest does not
+     * list. They are regenerable; Documents copies are not touched.
+     */
+    private async _pruneUnlistedExtractions(): Promise<void> {
+        try {
+            await this.env.repoExtractorService?.pruneExcept(
+                this.state.manifestProjects.map((p) => p.slug),
+            );
+        } catch (e) {
+            console.warn("[code] Cache extractions not pruned:", e);
+        }
+    }
+
     async onServerChange(): Promise<void> {
         this.state.repoPath = "";
         this.state.serverWorkspaces = [];
@@ -1108,6 +1176,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
     }
 
     private async _connectSshUrl(): Promise<void> {
+        if (this.selectedOrphan) return this._connectOrphan(this.selectedOrphan);
         const url = this.state.repoPath.trim();
         let project: ManifestProject | undefined;
 
@@ -1139,6 +1208,23 @@ export class OptionsCodeComponent extends EnhancedComponent {
         await this._refreshBaselineStatus();
         this.state.serverLabel = project.name;
         this.state.currentBranch = project.revision;
+        await this._loadDir("");
+        this.state.phase = "browser";
+    }
+
+    /**
+     * Opens, in edit mode, an editable repository the shipped manifest no
+     * longer lists, from its Documents copy. It has no archive: no
+     * read-only view, no re-promotion on a new build.
+     */
+    private async _connectOrphan(slug: string): Promise<void> {
+        this._repoFs = await getEditableRepoFs(slug, this.env.repoEditService);
+        this.state.currentSlug = slug;
+        this.state.currentArchiveUrl = "";
+        this.state.isEditable = true;
+        await this._refreshBaselineStatus();
+        this.state.serverLabel = slug;
+        this.state.currentBranch = "";
         await this._loadDir("");
         this.state.phase = "browser";
     }
@@ -1218,10 +1304,11 @@ export class OptionsCodeComponent extends EnhancedComponent {
     /**
      * After loading or promotion, compare the stored editable baseline build_id
      * to the currently-shipped build_id. Sets state.baselineMismatch when the
-     * developer has rebuilt the app since the user promoted this repo.
+     * developer has rebuilt the app since the user promoted this repo. A repo
+     * without a shipped archive never mismatches: nothing could re-promote it.
      */
     private async _refreshBaselineStatus(): Promise<void> {
-        if (!this.state.isEditable || !this.state.currentSlug) {
+        if (!this.state.isEditable || !this.state.currentSlug || !this.state.currentArchiveUrl) {
             this.state.baselineMismatch = false;
             this.state.shippedBuildId = "";
             this.state.promotedBuildId = "";
@@ -1294,6 +1381,8 @@ export class OptionsCodeComponent extends EnhancedComponent {
     /**
      * Runs the unpromotion and switches the view back to read-only, on the
      * Files tab since the Git tab exists only in edit mode; false on failure.
+     * A repository the shipped manifest does not list has no read-only view:
+     * the tool returns to the setup, its slug gone from the orphan list.
      */
     private async _unpromote(force: boolean): Promise<boolean> {
         if (!this.state.isEditable || !this.state.currentSlug) return false;
@@ -1304,13 +1393,16 @@ export class OptionsCodeComponent extends EnhancedComponent {
             const project = this.state.manifestProjects.find(
                 (p) => p.slug === this.state.currentSlug,
             );
-            if (project) {
-                this._repoFs = await getRepoFs(
-                    project,
-                    this.env.repoExtractorService,
-                    this.env.repoEditService,
-                );
+            if (!project) {
+                await this.onDisconnect();
+                await this._refreshOrphans();
+                return true;
             }
+            this._repoFs = await getRepoFs(
+                project,
+                this.env.repoExtractorService,
+                this.env.repoEditService,
+            );
             await this._loadDir(this.state.currentDirPath);
             await this._reloadOpenFile();
             return true;

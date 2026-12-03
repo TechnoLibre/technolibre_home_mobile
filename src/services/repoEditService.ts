@@ -56,6 +56,14 @@ export class RepoEditService {
         return isEditableSlug(this.db, slug);
     }
 
+    /** Slugs of every editable_repos row, sorted, whatever the shipped manifest lists. */
+    async listEditableSlugs(): Promise<string[]> {
+        const rows = await this.db.all<{ slug: string }>(
+            "SELECT slug FROM editable_repos ORDER BY slug",
+        );
+        return rows.map((r) => r.slug);
+    }
+
     /**
      * Returns the stored editable_repos row for a slug, or null if not editable.
      * Used by the UI to detect baseline drift when the shipped build_id changes.

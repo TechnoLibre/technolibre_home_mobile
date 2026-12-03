@@ -3,14 +3,17 @@ import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// getRepoFs opens the Cache or Documents copy of a repo; here it hands back
-// whatever reader the test put in `readOnlyFs`.
+// getRepoFs opens the Cache or Documents copy of a repo, getEditableRepoFs
+// the Documents copy of a slug; here they hand back whatever reader the test
+// put in `readOnlyFs` and `editableFs`.
 const { factory } = vi.hoisted(() => ({
-    factory: { readOnlyFs: null as unknown },
+    factory: { readOnlyFs: null as unknown, editableFs: null as unknown },
 }));
 vi.mock("../services/repoFsFactory", () => ({
     getRepoFs: vi.fn(async () => factory.readOnlyFs),
+    getEditableRepoFs: vi.fn(async () => factory.editableFs),
 }));
+import { getEditableRepoFs } from "../services/repoFsFactory";
 
 import { OptionsCodeComponent } from "../components/options/code/options_code_component";
 
@@ -27,7 +30,7 @@ function reader(files: Record<string, string>) {
     };
 }
 
-function stubGlobals(confirm: (msg: string) => boolean) {
+function stubGlobals(confirm: (msg: string) => boolean, manifest?: unknown[]) {
     const store: Record<string, string> = { app_lang: "en" };
     vi.stubGlobal("localStorage", {
         getItem: (k: string) => store[k] ?? null,
@@ -35,7 +38,9 @@ function stubGlobals(confirm: (msg: string) => boolean) {
         removeItem: (k: string) => { delete store[k]; },
     });
     vi.stubGlobal("window", { location: { search: "" }, confirm: vi.fn(confirm) });
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    vi.stubGlobal("fetch", manifest
+        ? vi.fn(async () => new Response(JSON.stringify(manifest)))
+        : vi.fn().mockRejectedValue(new Error("offline")));
 }
 
 /**
@@ -114,6 +119,88 @@ function editable(files: Record<string, string>, committed: Record<string, strin
         }),
     };
 }
+
+/**
+ * A Code component on the setup screen, after an update: the shipped
+ * manifest lists `manifest`, editable_repos holds `editable`.
+ */
+async function setupAfterUpdate(opts: { manifest?: unknown[]; editable: string[] }) {
+    stubGlobals(() => true, opts.manifest);
+    const repoEditService = {
+        listEditableSlugs: vi.fn().mockResolvedValue(opts.editable),
+        hasUncommittedChanges: vi.fn().mockResolvedValue(false),
+        localCommitCount: vi.fn().mockResolvedValue(0),
+        unpromote: vi.fn().mockResolvedValue(undefined),
+        getEditableMeta: vi.fn().mockResolvedValue({ build_id: "older-build" }),
+        getShippedBuildId: vi.fn().mockResolvedValue("new-build"),
+    };
+    const repoExtractorService = { onProgress: () => () => {}, pruneExcept: vi.fn().mockResolvedValue([]) };
+    const c = new (OptionsCodeComponent as any)();
+    c.env = { serverService: { getServers: async () => [] }, repoEditService, repoExtractorService };
+    await c.setup();
+    c.state.mode = "ssh-url";
+    return { c, repoEditService, repoExtractorService };
+}
+
+describe("Code tool: editable repositories the shipped manifest no longer lists", () => {
+    beforeEach(() => { factory.editableFs = editable({ "a.txt": "edited\n" }, {}); });
+
+    it("lists them in the Git URL setup, and only them", async () => {
+        const { c } = await setupAfterUpdate({ manifest: [PROJECT], editable: ["foo", "gone"] });
+        expect(c.state.orphanSlugs).toEqual(["gone"]);
+    });
+
+    it("connects to one in edit mode from its Documents copy, without a re-promotion offer", async () => {
+        const { c } = await setupAfterUpdate({ manifest: [PROJECT], editable: ["gone"] });
+        c.onOrphanClick("gone");
+        expect(c.connectDisabled).toBe(false);
+        expect(c.selectedProjectName).toBe("gone");
+        await c.onConnect();
+        expect(c.state.error).toBe("");
+        expect(getEditableRepoFs).toHaveBeenCalledWith("gone", c.env.repoEditService);
+        expect(c.state.phase).toBe("browser");
+        expect(c.state.isEditable).toBe(true);
+        expect(c.state.currentSlug).toBe("gone");
+        expect(c.state.baselineMismatch).toBe(false);
+        expect(c.state.dirEntries.map((e: { path: string }) => e.path)).toEqual(["a.txt"]);
+    });
+
+    it("leaving edit mode deletes it through the usual question, then returns to the setup", async () => {
+        const { c, repoEditService } = await setupAfterUpdate({ manifest: [PROJECT], editable: ["gone"] });
+        repoEditService.localCommitCount.mockResolvedValue(1);
+        c.onOrphanClick("gone");
+        await c.onConnect();
+        repoEditService.listEditableSlugs.mockResolvedValue([]);
+        await c.onUnpromote();
+        const confirm = (globalThis as any).window.confirm;
+        expect(confirm.mock.calls[0][0]).toBe("Leave edit mode? 1 local commit will be lost.");
+        expect(repoEditService.unpromote).toHaveBeenCalledWith("gone", { force: true });
+        expect(c.state.phase).toBe("setup");
+        expect(c.state.error).toBe("");
+        expect(c.state.orphanSlugs).toEqual([]);
+    });
+
+    it("prunes the Cache extractions of unlisted slugs once the manifest is loaded", async () => {
+        const { repoExtractorService } = await setupAfterUpdate({ manifest: [PROJECT], editable: [] });
+        expect(repoExtractorService.pruneExcept).toHaveBeenCalledWith(["foo"]);
+    });
+
+    it("prunes nothing when the manifest could not be read", async () => {
+        const { repoExtractorService } = await setupAfterUpdate({ editable: [] });
+        expect(repoExtractorService.pruneExcept).not.toHaveBeenCalled();
+    });
+
+    it("renders the section from its translations", () => {
+        const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+        const component = readFileSync(
+            resolve(SRC, "components/options/code/options_code_component.ts"), "utf-8",
+        );
+        expect(component).toMatch(/t-if="state\.orphanSlugs\.length > 0"/);
+        expect(component).toContain("t('label.orphan_repos')");
+        expect(component).toContain("t('hint.orphan_repos')");
+        expect(component).toMatch(/t-on-click="\(\) => this\.onOrphanClick\(slug\)"/);
+    });
+});
 
 describe("Code tool: re-extraction", () => {
     it("counts the project's files as the progress total", async () => {

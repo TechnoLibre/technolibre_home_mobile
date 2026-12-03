@@ -487,6 +487,8 @@ export const translations: Record<string, string> = {
   "label.custom_path": "Chemin personnalisé",
   "placeholder.custom_path": "ex: ~/git/erplibre_mobile2/mobile/erplibre_home_mobile",
   "label.available_repos": "Dépôts disponibles",
+  "label.orphan_repos": "En édition, absents de cette APK",
+  "hint.orphan_repos": "Cette version de l'app ne livre plus ces dépôts. Leur copie éditable s'ouvre encore ici, et Sortir édition la supprime.",
   "placeholder.filter_repos": "Filtrer les dépôts…",
   "message.no_repo_match": "Aucun dépôt ne correspond à ce filtre.",
   "message.multiple_repos_same_url": "Plusieurs dépôts partagent cette URL — choisissez la version voulue dans la liste.",

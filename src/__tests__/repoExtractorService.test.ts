@@ -388,6 +388,44 @@ describe("RepoExtractorService", () => {
         });
     });
 
+    describe("pruneExcept", () => {
+        const dir = (name: string) => ({ name, type: "directory" });
+
+        it("removes the Cache copies of unlisted slugs, never Documents", async () => {
+            mockFs.readdir.mockResolvedValue({ files: [dir("kept"), dir("gone"), dir("old")] });
+            mockFs.rmdir.mockResolvedValue(undefined);
+            expect(await makeSvc().pruneExcept(["kept"])).toEqual(["gone", "old"]);
+            expect(mockFs.readdir).toHaveBeenCalledWith({ path: "repos", directory: "CACHE" });
+            expect(mockFs.rmdir.mock.calls.map((c) => c[0])).toEqual([
+                { path: "repos/gone", directory: "CACHE", recursive: true },
+                { path: "repos/old", directory: "CACHE", recursive: true },
+            ]);
+        });
+
+        it("spares a slug being extracted and leaves files alone", async () => {
+            const svc = makeSvc();
+            let release!: (r: Response) => void;
+            mockFs.readFile.mockRejectedValue(new Error("ENOENT"));
+            mockFetch.mockReturnValue(new Promise<Response>((r) => { release = r; }));
+            const extracting = svc.ensureExtracted("busy", "/repos/busy.tar.gz");
+            mockFs.readdir.mockResolvedValue({ files: [dir("busy"), { name: "stray", type: "file" }] });
+            await vi.waitFor(() => expect(mockFetch).toHaveBeenCalled());
+            const rmBefore = mockFs.rmdir.mock.calls.length;
+            expect(await svc.pruneExcept([])).toEqual([]);
+            expect(mockFs.rmdir.mock.calls.length).toBe(rmBefore);
+            release(new Response(null, { status: 404 }));
+            await extracting.catch(() => {});
+        });
+
+        it("does nothing when no copy was ever extracted, and keeps one that fails to go", async () => {
+            mockFs.readdir.mockRejectedValueOnce(new Error("ENOENT"));
+            expect(await makeSvc().pruneExcept([])).toEqual([]);
+            mockFs.readdir.mockResolvedValue({ files: [dir("stuck")] });
+            mockFs.rmdir.mockRejectedValue(new Error("EBUSY"));
+            expect(await makeSvc().pruneExcept([])).toEqual([]);
+        });
+    });
+
     it("creates each directory once and writes in parallel batches of 16", async () => {
         const enc = new TextEncoder();
         const names = Array.from({ length: 40 }, (_, i) => `d${i % 3}/sub/f${i}.txt`);

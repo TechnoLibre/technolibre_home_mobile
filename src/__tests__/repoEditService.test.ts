@@ -141,6 +141,16 @@ describe("RepoEditService", () => {
         expect(mockGit.init).not.toHaveBeenCalled();
     });
 
+    it("listEditableSlugs lists every editable_repos row by slug", async () => {
+        const db = {
+            run: vi.fn(),
+            all: vi.fn().mockResolvedValue([{ slug: "alpha" }, { slug: "gone" }]),
+        };
+        const svc = new RepoEditService({} as RepoExtractorService, db);
+        expect(await svc.listEditableSlugs()).toEqual(["alpha", "gone"]);
+        expect(db.all).toHaveBeenCalledWith("SELECT slug FROM editable_repos ORDER BY slug");
+    });
+
     it("unpromote removes Documents copy and SQLite row", async () => {
         const db = {
             run: vi.fn().mockResolvedValue(undefined),

@@ -253,6 +253,31 @@ export class RepoExtractorService {
     }
 
     /**
+     * Removes the Cache copy of every slug outside `keep`, the slugs the
+     * shipped manifest lists, sparing a slug being extracted. Only
+     * Directory.Cache is touched: a Documents copy (edit mode) stays. A copy
+     * that fails to go is left for the next call. Returns the slugs removed.
+     */
+    async pruneExcept(keep: Iterable<string>): Promise<string[]> {
+        const kept = new Set(keep);
+        let entries: { name: string; type: string }[];
+        try {
+            entries = (await Filesystem.readdir({ path: "repos", directory: Directory.Cache })).files;
+        } catch {
+            return [];
+        }
+        const removed: string[] = [];
+        for (const e of entries) {
+            if (e.type !== "directory" || kept.has(e.name) || this.inflight.has(e.name)) continue;
+            try {
+                await Filesystem.rmdir({ path: `repos/${e.name}`, directory: Directory.Cache, recursive: true });
+                removed.push(e.name);
+            } catch { /* left for the next prune */ }
+        }
+        return removed;
+    }
+
+    /**
      * Re-extract from scratch — the Code tool's Re-extract button, for a
      * Cache copy the user deems bad. `opts` as for ensureExtracted.
      */

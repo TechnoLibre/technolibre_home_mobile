@@ -1897,20 +1897,31 @@ export const FEATURE_TREE: FeatureNode[] = [
                     en: "Wraps the editable-overlay FS for one repo: writeFile / deleteFile / "
                         + "stat / listDir, all rooted at Directory.Data/repos/<repo>/. Used by "
                         + "code.viewer when promoting a read-only bundle to editable, and by "
-                        + "code.git for the working tree behind isomorphic-git.",
+                        + "code.git for the working tree behind isomorphic-git. A promoted repo "
+                        + "the shipped manifest no longer lists stays in the Git URL setup: it "
+                        + "opens from its Documents copy and can leave edit mode. Cache "
+                        + "extractions of unlisted slugs are pruned when the Code tool loads "
+                        + "the manifest.",
                     fr: "Enveloppe le FS overlay éditable pour un repo : writeFile / "
                         + "deleteFile / stat / listDir, tous racinés à "
                         + "Directory.Data/repos/<repo>/. Utilisé par code.viewer pour promouvoir "
                         + "un bundle read-only en éditable, et par code.git comme working tree "
-                        + "derrière isomorphic-git.",
+                        + "derrière isomorphic-git. Un repo promu que le manifeste livré ne "
+                        + "liste plus reste dans la configuration Git URL : il s'ouvre depuis sa "
+                        + "copie Documents et peut sortir du mode édition. Les extractions Cache "
+                        + "des slugs absents sont élaguées quand l'outil Code charge le manifeste.",
                 },
                 dependsOn: [
                     "repos.fs-factory",
                     "repos.extractor",
                 ],
                 demo: NONE_PLUMBING,
-                files: ["src/services/repoEditService.ts", "src/services/editableRepoStore.ts"],
-                tests: ["src/__tests__/repoEditService.test.ts"],
+                files: [
+                    "src/services/repoEditService.ts",
+                    "src/services/editableRepoStore.ts",
+                    "src/services/repoFsFactory.ts",
+                ],
+                tests: ["src/__tests__/repoEditService.test.ts", "src/__tests__/codeEditMode.test.ts"],
             },
             {
                 id: "repos.fs-factory",

@@ -72,6 +72,14 @@ slug. Reads/writes target Documents. Diffs come from `git.statusMatrix`
 | Editable promotion | `Data` (Documents) | Persistent across reinstall |
 | Build artifact | APK assets | Immutable until next build |
 
+An APK whose manifest no longer lists a promoted repo keeps its
+`editable_repos` row and its Documents copy. The Git URL setup lists such
+repos under "In edit mode, missing from this APK": they open from the
+Documents copy, and leaving edit mode deletes them after the usual
+confirmation. The Cache extractions of slugs the manifest does not list
+are removed when the Code tool loads the manifest; Documents is never
+pruned.
+
 ## Service map
 
 | Service | Responsibility |

@@ -487,6 +487,8 @@ export const translations: Record<string, string> = {
   "label.custom_path": "Custom path",
   "placeholder.custom_path": "e.g. ~/git/erplibre_mobile2/mobile/erplibre_home_mobile",
   "label.available_repos": "Available repositories",
+  "label.orphan_repos": "In edit mode, missing from this APK",
+  "hint.orphan_repos": "This version of the app no longer ships these repositories. Their editable copy still opens here, and Exit editing deletes it.",
   "placeholder.filter_repos": "Filter repositories…",
   "message.no_repo_match": "No repository matches this filter.",
   "message.multiple_repos_same_url": "Several repositories share this URL — pick the desired version from the list.",
