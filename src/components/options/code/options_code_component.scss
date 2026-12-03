@@ -1214,14 +1214,23 @@
     &__commit {
         background-color: var(--card-bg);
         border-radius: 0.25rem;
+        // The second `&__commit` rule below makes the item a flex row;
+        // wrapping lets `&__commit-top` take a line of its own.
+        flex-wrap: wrap;
         padding: 0.5rem 0.6rem;
     }
 
     &__commit-top {
         align-items: baseline;
         display: flex;
+        // A full line for hash and subject, the author, date and Checkout
+        // button on the next. The zero minimum lets the nowrap subject
+        // shrink to its ellipsis instead of widening the row past the
+        // clipped edge of the view.
+        flex: 1 0 100%;
         gap: 0.5rem;
         margin-bottom: 0.2rem;
+        min-width: 0;
     }
 
     &__commit-hash {
