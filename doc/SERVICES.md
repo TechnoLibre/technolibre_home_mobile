@@ -653,7 +653,7 @@ The slug is derived from the project's workspace path (`projectSlug` in `vite.co
 The `bundleSourcePlugin` in `vite.config.ts` produces the bundles at `buildStart`:
 
 1. **App source** → `src/public/repo/` + `src/public/repo/index.json`
-2. **Manifest projects** → `src/public/repos/{slug}.tar.gz` + `src/public/repos/{slug}.index.json` per project present on disk (`bundleManifestProject`), listed in `src/public/repos/manifest.json`. The archive also carries the `index.json`.
+2. **Manifest projects** → `src/public/repos/{slug}.tar.gz` + `src/public/repos/{slug}.index.json` per project present on disk (`bundleManifestProject`), listed in `src/public/repos/manifest.json`. The archive holds the repository's files only; the sidecar is the index. On the device the tree lands in `Cache/repos/{slug}/tree/`, its `.extracted` sentinel beside it.
 
 Files excluded from the manifest repository bundles:
 - Artefact directories: `android/`, `ios/`, `build/`, `.gradle/`, `__pycache__/`, `venv/`, `target/`, etc.

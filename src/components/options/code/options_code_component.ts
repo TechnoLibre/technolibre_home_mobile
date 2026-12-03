@@ -1193,11 +1193,11 @@ export class OptionsCodeComponent extends EnhancedComponent {
         this.state.reextracting = true;
         this.state.error = "";
         try {
-            // The archive holds the indexed files plus index.json itself.
+            // The archive holds exactly the project's files.
             await this.env.repoExtractorService.forceReextract(
                 this.state.currentSlug,
                 this.state.currentArchiveUrl,
-                { total: project ? project.fileCount + 1 : undefined },
+                { total: project?.fileCount },
             );
             if (project) {
                 this._repoFs = await getRepoFs(

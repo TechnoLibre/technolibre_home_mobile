@@ -101,18 +101,26 @@ describe("bundleManifestProject", () => {
 		expect(stages).toEqual([]);
 	});
 
-	it("ships index.json inside the archive, equal to the sidecar", async () => {
+	it("archives the repository's files only; the index ships beside it", async () => {
 		const entry = await bundleManifestProject(proj("alpha.git", "addons/alpha"), REMOTES, ws, out);
 		const archive = join(out, `${entry!.slug}.tar.gz`);
-		expect(tarList(archive)).toContain("./index.json");
-		const inside = JSON.parse(tarRead(archive, "./index.json"));
+		const files = tarList(archive).filter((m) => !m.endsWith("/")).sort();
+		expect(files).toEqual(["./README.md", "./sub/main.py"]);
 		const sidecar = JSON.parse(readFileSync(join(out, `${entry!.slug}.index.json`), "utf-8"));
-		expect(inside).toEqual(sidecar);
 		expect(sidecar).toEqual([
 			{ path: "README.md", type: "file" },
 			{ path: "sub", type: "dir" },
 			{ path: "sub/main.py", type: "file" },
 		]);
+		expect(entry!.fileCount).toBe(files.length);
+	});
+
+	it("ships a repository's own root index.json as it is", async () => {
+		writeFileSync(join(ws, "addons/alpha/index.json"), '{"own": true}\n');
+		const entry = await bundleManifestProject(proj("alpha.git", "addons/alpha"), REMOTES, ws, out);
+		expect(tarRead(join(out, `${entry!.slug}.tar.gz`), "./index.json")).toBe('{"own": true}\n');
+		const sidecar = JSON.parse(readFileSync(join(out, `${entry!.slug}.index.json`), "utf-8"));
+		expect(sidecar).toContainEqual({ path: "index.json", type: "file" });
 	});
 
 	it("returns the manifest.json entry with exactly the ManifestProject fields", async () => {
@@ -186,6 +194,17 @@ describe("bundleManifestProject", () => {
 			const second = await build();
 			expect(tarRead(join(out, `${second!.slug}.tar.gz`), "./README.md")).toBe("# alpha, edited\n");
 			expect(second!.uncompressedBytes).not.toBe(first!.uncompressedBytes);
+		});
+
+		it("rebuilds an archive whose stamp names no archive layout", async () => {
+			const first = await build();
+			const stampPath = join(stamps, `${first!.slug}.json`);
+			const { layout: _layout, ...older } = JSON.parse(readFileSync(stampPath, "utf-8"));
+			writeFileSync(stampPath, JSON.stringify(older));
+			// A kept archive would keep these bytes.
+			writeFileSync(join(out, `${first!.slug}.tar.gz`), "older layout");
+			await build();
+			expect(tarList(join(out, `${first!.slug}.tar.gz`))).toContain("./README.md");
 		});
 
 		it("rebuilds when the revision changes", async () => {

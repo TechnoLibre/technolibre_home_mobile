@@ -60,21 +60,32 @@ export interface ExtractOptions {
 }
 
 /**
+ * Sentinel line naming the Cache layout below. A sentinel without it was
+ * written over the tree itself, the layout before `tree/`.
+ */
+const LAYOUT_LINE = "layout=tree";
+
+/**
  * Extracts repo archives shipped under public assets into the device's
  * Capacitor Cache directory on first use. Subsequent calls for the same
  * slug short-circuit on a `.extracted` sentinel file, written last.
  *
- * The sentinel holds `extracted_at=<ms>` and `build_id=<id>`. The copy is
- * reused only while the sentinel names the shipped build and the directory
- * holds more than the sentinel; otherwise it is removed and re-extracted.
- * An app update keeps the Cache, so without the build id the files of the
- * previous build would be served under the new sidecar index. An unknown
- * shipped build id (dev server) keeps the copy.
+ * The sentinel holds `extracted_at=<ms>`, `build_id=<id>` and the layout
+ * line. The copy is reused only while the sentinel names the tree layout and
+ * the shipped build, and the tree holds at least one entry; otherwise the
+ * slug's directory is removed and the archive extracted again. An app update
+ * keeps the Cache, so without the build id the files of the previous build
+ * would be served under the new sidecar index. An unknown shipped build id
+ * (dev server) keeps the copy.
  *
  * Cache layout:
  *   Cache/repos/{slug}/.extracted
- *   Cache/repos/{slug}/index.json
- *   Cache/repos/{slug}/<original tree>
+ *   Cache/repos/{slug}/tree/<original tree>
+ *
+ * The tree holds the archive's entries and nothing else: the sentinel sits
+ * beside it, so a repository file of any name, `.extracted` included, is
+ * neither overwritten nor taken for bookkeeping, and a copy of the tree
+ * (promotion to edit mode) carries no file the repository lacks.
  */
 export class RepoExtractorService {
     private inflight = new Map<string, Promise<string>>();
@@ -102,18 +113,22 @@ export class RepoExtractorService {
         return p;
     }
 
+    /**
+     * Returns the Cache-relative path of the slug's extracted tree, which
+     * holds exactly the archive's entries.
+     */
     private async _doExtract(slug: string, archiveUrl: string, total?: number): Promise<string> {
-        const baseRel = `repos/${slug}`;
-        const sentinelRel = `${baseRel}/.extracted`;
+        const slugRel = `repos/${slug}`;
+        const baseRel = `${slugRel}/tree`;
+        const sentinelRel = `${slugRel}/.extracted`;
 
         const buildId = await this.readBuildId();
-        const copy = await this._cachedCopy(baseRel, sentinelRel, buildId);
-        if (copy === "valid") return baseRel;
-        if (copy === "stale") {
-            try {
-                await Filesystem.rmdir({ path: baseRel, directory: Directory.Cache, recursive: true });
-            } catch { /* already gone: the extraction below recreates it */ }
-        }
+        if (await this._isCopyValid(baseRel, sentinelRel, buildId)) return baseRel;
+        // A stale copy, or the leftovers of an extraction that never wrote
+        // its sentinel, goes before the new one lands.
+        try {
+            await Filesystem.rmdir({ path: slugRel, directory: Directory.Cache, recursive: true });
+        } catch { /* nothing there: the extraction below creates it */ }
 
         // Fetch archive.
         // Android's aapt strips ".gz" from asset filenames and stores the
@@ -193,47 +208,42 @@ export class RepoExtractorService {
         await Filesystem.writeFile({
             path: sentinelRel,
             directory: Directory.Cache,
-            data: btoa(`extracted_at=${Date.now()}\nbuild_id=${buildId}`),
+            data: btoa(`extracted_at=${Date.now()}\nbuild_id=${buildId}\n${LAYOUT_LINE}`),
         });
 
         return baseRel;
     }
 
     /**
-     * State of the Cache copy of a slug: "missing" without a sentinel,
-     * "stale" when the sentinel names another build than `buildId` (or none)
-     * or sits alone in its directory, "valid" otherwise.
+     * True when the Cache copy of a slug can be served: its sentinel names
+     * the tree layout and, unless `buildId` is "unknown", that build, and
+     * the tree at `baseRel` lists at least one entry.
      */
-    private async _cachedCopy(
+    private async _isCopyValid(
         baseRel: string,
         sentinelRel: string,
         buildId: string,
-    ): Promise<"missing" | "stale" | "valid"> {
+    ): Promise<boolean> {
+        let sentinel: string;
         try {
-            await Filesystem.stat({ path: sentinelRel, directory: Directory.Cache });
+            const r = await Filesystem.readFile({
+                path: sentinelRel,
+                directory: Directory.Cache,
+                encoding: Encoding.UTF8,
+            });
+            sentinel = typeof r.data === "string" ? r.data : "";
         } catch {
-            return "missing";
+            return false;
         }
-        if (buildId !== "unknown") {
-            let sentinel = "";
-            try {
-                const r = await Filesystem.readFile({
-                    path: sentinelRel,
-                    directory: Directory.Cache,
-                    encoding: Encoding.UTF8,
-                });
-                sentinel = typeof r.data === "string" ? r.data : "";
-            } catch { /* unreadable: treated as naming no build */ }
-            const m = sentinel.match(/^build_id=(.*)$/m);
-            if (!m || m[1] !== buildId) return "stale";
-        }
+        const lines = sentinel.split("\n");
+        if (!lines.includes(LAYOUT_LINE)) return false;
+        if (buildId !== "unknown" && !lines.includes(`build_id=${buildId}`)) return false;
         try {
             const r = await Filesystem.readdir({ path: baseRel, directory: Directory.Cache });
-            if (!r.files.some((f) => f.name !== ".extracted")) return "stale";
+            return r.files.length > 0;
         } catch {
-            return "stale";
+            return false;
         }
-        return "valid";
     }
 
     private _emitProgress(p: ExtractProgress): void {
@@ -251,10 +261,9 @@ export class RepoExtractorService {
         archiveUrl: string,
         opts: ExtractOptions = {},
     ): Promise<string> {
-        const baseRel = `repos/${slug}`;
         try {
             await Filesystem.rmdir({
-                path: baseRel,
+                path: `repos/${slug}`,
                 directory: Directory.Cache,
                 recursive: true,
             });

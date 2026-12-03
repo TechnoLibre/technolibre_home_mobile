@@ -115,6 +115,21 @@ function editable(files: Record<string, string>, committed: Record<string, strin
     };
 }
 
+describe("Code tool: re-extraction", () => {
+    it("counts the project's files as the progress total", async () => {
+        factory.readOnlyFs = reader({});
+        const { c } = await make();
+        const forceReextract = vi.fn().mockResolvedValue("repos/foo/tree");
+        c.env.repoExtractorService = { forceReextract };
+        Object.assign(c.state, {
+            isEditable: false, currentArchiveUrl: "/repos/foo.tar.gz",
+            manifestProjects: [{ ...PROJECT, fileCount: 190 }],
+        });
+        await c.onReextract();
+        expect(forceReextract).toHaveBeenCalledWith("foo", "/repos/foo.tar.gz", { total: 190 });
+    });
+});
+
 describe("Code tool: the open file follows the working copy", () => {
     async function openIn(files: Record<string, string>, committed: Record<string, string>, open: string) {
         const ctx = await make();

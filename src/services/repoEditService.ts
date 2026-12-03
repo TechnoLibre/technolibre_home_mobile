@@ -187,8 +187,12 @@ export class RepoEditService {
         await this.db.run("DELETE FROM editable_repos WHERE slug = ?", [slug]);
     }
 
+    /**
+     * Copies the Cache tree at `srcRel` to Documents at `dstRel`, every file
+     * byte for byte: the extractor keeps its bookkeeping outside the tree,
+     * so whatever the tree holds belongs to the repository.
+     */
     private async _copyTree(srcRel: string, dstRel: string): Promise<void> {
-        // Walk src recursively. Cache is the source.
         const stack: string[] = [""];
         while (stack.length > 0) {
             const rel = stack.pop()!;
@@ -208,7 +212,6 @@ export class RepoEditService {
                 if (f.type === "directory") {
                     stack.push(subRel);
                 } else {
-                    if (f.name === ".extracted") continue;
                     const data = (await Filesystem.readFile({
                         path: `${srcRel}/${subRel}`,
                         directory: Directory.Cache,

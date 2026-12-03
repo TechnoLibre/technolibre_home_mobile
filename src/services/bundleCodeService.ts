@@ -45,9 +45,9 @@ export class BundleCodeService {
             }
             this._index = await idxRes.json();
             // 2. Trigger extraction (or short-circuit on sentinel). The
-            //    archive holds every file of the index plus index.json
-            //    itself, which is the progress total.
-            const total = this._index.filter((e) => e.type === "file").length + 1;
+            //    archive holds exactly the files of the index, the
+            //    progress total.
+            const total = this._index.filter((e) => e.type === "file").length;
             this._cacheBase = await this._extractor.ensureExtracted(
                 this._archiveSpec.slug,
                 this._archiveSpec.archiveUrl,

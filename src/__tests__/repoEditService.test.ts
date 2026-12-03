@@ -80,14 +80,16 @@ describe("RepoEditService", () => {
         );
     });
 
-    it("promoteToEditable writes the copy to Directory.Data, skips .extracted, stages '.' and commits the baseline", async () => {
+    it("promoteToEditable writes the copy to Directory.Data, every file of the tree, stages '.' and commits the baseline", async () => {
         const extractor = {
-            ensureExtracted: vi.fn().mockResolvedValue("repos/foo"),
+            ensureExtracted: vi.fn().mockResolvedValue("repos/foo/tree"),
         } as unknown as RepoExtractorService;
+        // The repository's own files, named like the extractor's bookkeeping.
         mockFs.readdir
             .mockResolvedValueOnce({
                 files: [
                     { name: ".extracted", type: "file" },
+                    { name: "index.json", type: "file" },
                     { name: "README.md", type: "file" },
                     { name: "src", type: "directory" },
                 ],
@@ -104,13 +106,14 @@ describe("RepoEditService", () => {
 
         await new RepoEditService(extractor, db).promoteToEditable("foo", "/repos/foo.tar.gz");
 
-        // Read from Cache, written to Data, byte for byte, without the sentinel.
-        expect(mockFs.readFile.mock.calls.map((c) => c[0].directory)).toEqual(["CACHE", "CACHE"]);
-        expect(mockFs.writeFile.mock.calls.map((c) => c[0])).toEqual([
-            { path: "repos/foo/README.md", directory: "DATA", data: btoa("repos/foo/README.md"), recursive: true },
-            { path: "repos/foo/src/main.py", directory: "DATA", data: btoa("repos/foo/src/main.py"), recursive: true },
-        ]);
-        expect(mockFs.readFile.mock.calls.map((c) => c[0].path)).not.toContain("repos/foo/.extracted");
+        // Read from the Cache tree, written to Data, byte for byte, nothing left out.
+        expect(mockFs.readdir.mock.calls.map((c) => c[0].path)).toEqual(["repos/foo/tree", "repos/foo/tree/src"]);
+        expect(mockFs.readFile.mock.calls.map((c) => c[0].directory)).toEqual(["CACHE", "CACHE", "CACHE", "CACHE"]);
+        expect(mockFs.writeFile.mock.calls.map((c) => c[0])).toEqual(
+            [".extracted", "index.json", "README.md", "src/main.py"].map((f) => ({
+                path: `repos/foo/${f}`, directory: "DATA", data: btoa(`repos/foo/tree/${f}`), recursive: true,
+            })),
+        );
         for (const [arg] of mockFs.mkdir.mock.calls) expect(arg.directory).toBe("DATA");
 
         expect(mockGit.add).toHaveBeenCalledWith(expect.objectContaining({

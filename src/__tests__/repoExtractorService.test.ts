@@ -6,7 +6,6 @@ const { mockFs, mockFetch } = vi.hoisted(() => ({
         readFile: vi.fn(),
         writeFile: vi.fn(),
         mkdir: vi.fn(),
-        stat: vi.fn(),
         deleteFile: vi.fn(),
         readdir: vi.fn(),
         rmdir: vi.fn(),
@@ -51,11 +50,15 @@ function makeTarFile(name: string, content: Uint8Array): Uint8Array {
     return out;
 }
 
-/** The entries of fixtureTarGz(), in archive order. */
+/**
+ * The entries of fixtureTarGz(), in archive order. A repository may hold
+ * files named like the extractor's own bookkeeping.
+ */
 const FIXTURE_FILES: [string, string][] = [
     ["README.md", "# Hello"],
     ["src/main.py", 'print("hi")'],
-    ["index.json", '[{"path":"README.md","type":"file"}]'],
+    ["index.json", '{"own": true}'],
+    [".extracted", "a repository file"],
 ];
 
 function fixtureTar(): Uint8Array {
@@ -88,9 +91,14 @@ function makeSvc(shipped: string = SHIPPED): RepoExtractorService {
     return new RepoExtractorService(async () => shipped);
 }
 
-/** A Cache copy whose sentinel names `buildId` and whose directory lists `files`. */
+/** A path the extractor writes its sentinel to, beside a slug's tree. */
+const isSentinel = (p: string) => /^repos\/[^/]+\/\.extracted$/.test(p);
+
+/** A sentinel of the current layout naming `buildId`. */
+const sentinelOf = (buildId: string) => `extracted_at=1\nbuild_id=${buildId}\nlayout=tree`;
+
+/** A Cache copy whose sentinel reads `sentinel` and whose tree lists `files`. */
 function existingCopy(sentinel: string, files: string[]): void {
-    mockFs.stat.mockResolvedValue({ type: "file", size: 12, mtime: 0 });
     mockFs.readFile.mockResolvedValue({ data: sentinel });
     mockFs.readdir.mockResolvedValue({
         files: files.map((name) => ({ name, type: "file" })),
@@ -105,7 +113,7 @@ describe("RepoExtractorService", () => {
 
     it("extracts an archive on first call", async () => {
         // First call: sentinel doesn't exist.
-        mockFs.stat.mockRejectedValueOnce(new Error("ENOENT"));
+        mockFs.readFile.mockRejectedValueOnce(new Error("ENOENT"));
         mockFs.mkdir.mockResolvedValue(undefined);
         mockFs.writeFile.mockResolvedValue(undefined);
         mockFetch.mockResolvedValue(new Response(fixtureTarGz()));
@@ -113,13 +121,12 @@ describe("RepoExtractorService", () => {
         const svc = makeSvc();
         const dir = await svc.ensureExtracted("test-slug", "/repos/test-slug.tar.gz");
 
-        expect(dir).toContain("test-slug");
-        // README.md, src/main.py, index.json, .extracted sentinel
-        expect(mockFs.writeFile).toHaveBeenCalledTimes(4);
-        const writeCalls = mockFs.writeFile.mock.calls.map((c) => c[0].path);
-        expect(writeCalls).toContain("repos/test-slug/README.md");
-        expect(writeCalls).toContain("repos/test-slug/src/main.py");
-        expect(writeCalls.some((p: string) => p.endsWith("/.extracted"))).toBe(true);
+        expect(dir).toBe("repos/test-slug/tree");
+        // The archive's entries land in the tree, the sentinel beside it.
+        expect(mockFs.writeFile.mock.calls.map((c) => c[0].path)).toEqual([
+            ...FIXTURE_FILES.map(([name]) => `repos/test-slug/tree/${name}`),
+            "repos/test-slug/.extracted",
+        ]);
 
         // Everything lands in the Capacitor Cache, under repos/{slug}/.
         const under = (p: string) => p === "repos/test-slug" || p.startsWith("repos/test-slug/");
@@ -128,30 +135,33 @@ describe("RepoExtractorService", () => {
             expect(under(arg.path), arg.path).toBe(true);
         }
 
-        // Each entry's bytes reach writeFile intact, as base64.
+        // Each entry's bytes reach writeFile intact, as base64, the
+        // repository's own index.json and .extracted included.
         for (const [name, text] of FIXTURE_FILES) {
             const call = mockFs.writeFile.mock.calls
                 .map((c) => c[0])
-                .find((a) => a.path === `repos/test-slug/${name}`);
+                .find((a) => a.path === `repos/test-slug/tree/${name}`);
             expect(writtenText(call)).toBe(text);
         }
 
         // The sentinel is the very last write.
         const last = mockFs.writeFile.mock.calls.at(-1)![0];
         expect(last.path).toBe("repos/test-slug/.extracted");
-        expect(writtenText(last)).toMatch(new RegExp(`^extracted_at=\\d+\nbuild_id=${SHIPPED}$`));
+        expect(writtenText(last))
+            .toMatch(new RegExp(`^extracted_at=\\d+\nbuild_id=${SHIPPED}\nlayout=tree$`));
     });
 
     it("is idempotent on second call (sentinel hit)", async () => {
-        existingCopy(`extracted_at=1\nbuild_id=${SHIPPED}`, [".extracted", "README.md"]);
+        existingCopy(sentinelOf(SHIPPED), ["README.md"]);
         const svc = makeSvc();
-        expect(await svc.ensureExtracted("cached", "/repos/cached.tar.gz")).toBe("repos/cached");
+        expect(await svc.ensureExtracted("cached", "/repos/cached.tar.gz")).toBe("repos/cached/tree");
         expect(mockFetch).not.toHaveBeenCalled();
         expect(mockFs.writeFile).not.toHaveBeenCalled();
         expect(mockFs.rmdir).not.toHaveBeenCalled();
         expect(mockFs.readFile).toHaveBeenCalledWith(expect.objectContaining({
             path: "repos/cached/.extracted", directory: "CACHE",
         }));
+        expect(mockFs.readdir).toHaveBeenCalledWith({ path: "repos/cached/tree", directory: "CACHE" });
     });
 
     describe("a sentinel that no longer matches the Cache copy", () => {
@@ -175,23 +185,32 @@ describe("RepoExtractorService", () => {
             expect(writtenText(last)).toContain(`build_id=${SHIPPED}`);
         }
 
-        it("a sentinel over an otherwise empty directory counts as an eviction", async () => {
-            existingCopy(`extracted_at=1\nbuild_id=${SHIPPED}`, [".extracted"]);
+        it("a sentinel over an empty tree counts as an eviction", async () => {
+            existingCopy(sentinelOf(SHIPPED), []);
             await expectReextracted("evicted");
         });
 
         it("a sentinel from another build re-extracts the newly shipped archive", async () => {
-            existingCopy("extracted_at=1\nbuild_id=build-1", [".extracted", "README.md"]);
+            existingCopy(sentinelOf("build-1"), ["README.md"]);
             await expectReextracted("rebuilt");
         });
 
         it("a sentinel written before build ids were recorded re-extracts", async () => {
-            existingCopy("extracted_at=1", [".extracted", "README.md"]);
+            existingCopy("extracted_at=1\nlayout=tree", ["README.md"]);
             await expectReextracted("legacy");
         });
 
+        it("a copy laid out before tree/ re-extracts, even when the build id is unknown", async () => {
+            existingCopy("extracted_at=1\nbuild_id=build-1", ["README.md"]);
+            await makeSvc("unknown").ensureExtracted("flat", "/repos/flat.tar.gz");
+            expect(mockFs.rmdir).toHaveBeenCalledWith({
+                path: "repos/flat", directory: "CACHE", recursive: true,
+            });
+            expect(mockFetch).toHaveBeenCalledWith("/repos/flat.tar.gz");
+        });
+
         it("keeps the copy when the shipped build id is unknown", async () => {
-            existingCopy("extracted_at=1\nbuild_id=build-1", [".extracted", "README.md"]);
+            existingCopy(sentinelOf("build-1"), ["README.md"]);
             await makeSvc("unknown").ensureExtracted("dev", "/repos/dev.tar.gz");
             expect(mockFetch).not.toHaveBeenCalled();
             expect(mockFs.rmdir).not.toHaveBeenCalled();
@@ -200,7 +219,7 @@ describe("RepoExtractorService", () => {
 
     it("forceReextract removes the Cache copy, then fetches the archive again", async () => {
         mockFs.rmdir.mockResolvedValue(undefined);
-        mockFs.stat.mockRejectedValue(new Error("ENOENT"));
+        mockFs.readFile.mockRejectedValue(new Error("ENOENT"));
         mockFs.mkdir.mockResolvedValue(undefined);
         mockFs.writeFile.mockResolvedValue(undefined);
         mockFetch.mockResolvedValue(new Response(fixtureTarGz()));
@@ -208,8 +227,8 @@ describe("RepoExtractorService", () => {
         const svc = makeSvc();
         const totals: (number | undefined)[] = [];
         svc.onProgress((p) => totals.push(p.total));
-        expect(await svc.forceReextract("redo", "/repos/redo.tar.gz", { total: 3 })).toBe("repos/redo");
-        expect(totals).toEqual([3, 3, 3]);
+        expect(await svc.forceReextract("redo", "/repos/redo.tar.gz", { total: 4 })).toBe("repos/redo/tree");
+        expect(totals).toEqual([4, 4, 4, 4]);
         expect(mockFs.rmdir).toHaveBeenCalledWith({
             path: "repos/redo", directory: "CACHE", recursive: true,
         });
@@ -219,7 +238,7 @@ describe("RepoExtractorService", () => {
     });
 
     it("dedupes concurrent extractions for the same slug", async () => {
-        mockFs.stat.mockRejectedValue(new Error("ENOENT"));
+        mockFs.readFile.mockRejectedValue(new Error("ENOENT"));
         mockFs.mkdir.mockResolvedValue(undefined);
         mockFs.writeFile.mockResolvedValue(undefined);
         mockFetch.mockResolvedValue(new Response(fixtureTarGz()));
@@ -234,7 +253,7 @@ describe("RepoExtractorService", () => {
     });
 
     it("rejects when archive download fails", async () => {
-        mockFs.stat.mockRejectedValue(new Error("ENOENT"));
+        mockFs.readFile.mockRejectedValue(new Error("ENOENT"));
         mockFetch.mockResolvedValue(new Response(null, { status: 404 }));
         const svc = makeSvc();
         await expect(svc.ensureExtracted("missing", "/repos/missing.tar.gz"))
@@ -242,7 +261,7 @@ describe("RepoExtractorService", () => {
     });
 
     it("a missing archive tells the user to rebuild the app", async () => {
-        mockFs.stat.mockRejectedValue(new Error("ENOENT"));
+        mockFs.readFile.mockRejectedValue(new Error("ENOENT"));
         mockFetch.mockResolvedValue(new Response(null, { status: 404 }));
         const err = await makeSvc().ensureExtracted("gone", "/repos/gone.tar.gz").catch((e) => e);
         expect(err).toBeInstanceOf(BundleNotShippedError);
@@ -252,10 +271,10 @@ describe("RepoExtractorService", () => {
 
     describe("a failure mid-extraction never writes the sentinel", () => {
         const sentinelWrites = () => mockFs.writeFile.mock.calls
-            .filter((c) => c[0].path.endsWith("/.extracted"));
+            .filter((c) => isSentinel(c[0].path));
 
         beforeEach(() => {
-            mockFs.stat.mockRejectedValue(new Error("ENOENT"));
+            mockFs.readFile.mockRejectedValue(new Error("ENOENT"));
             mockFs.mkdir.mockResolvedValue(undefined);
             mockFs.writeFile.mockResolvedValue(undefined);
         });
@@ -292,7 +311,7 @@ describe("RepoExtractorService", () => {
     });
 
     it("emits one progress event per file with {slug, written, total, currentPath}", async () => {
-        mockFs.stat.mockRejectedValue(new Error("ENOENT"));
+        mockFs.readFile.mockRejectedValue(new Error("ENOENT"));
         mockFs.mkdir.mockResolvedValue(undefined);
         mockFs.writeFile.mockResolvedValue(undefined);
         mockFetch.mockResolvedValue(new Response(fixtureTarGz()));
@@ -300,16 +319,16 @@ describe("RepoExtractorService", () => {
         const events: unknown[] = [];
         const off = svc.onProgress((p) => events.push(p));
 
-        await svc.ensureExtracted("prog", "/repos/prog.tar.gz", { total: 3 });
+        await svc.ensureExtracted("prog", "/repos/prog.tar.gz", { total: FIXTURE_FILES.length });
         off();
 
         expect(events).toEqual(FIXTURE_FILES.map(([name], i) => ({
-            slug: "prog", written: i + 1, total: 3, currentPath: name,
+            slug: "prog", written: i + 1, total: FIXTURE_FILES.length, currentPath: name,
         })));
     });
 
     it("writes a zero-byte entry as an empty file", async () => {
-        mockFs.stat.mockRejectedValue(new Error("ENOENT"));
+        mockFs.readFile.mockRejectedValue(new Error("ENOENT"));
         mockFs.mkdir.mockResolvedValue(undefined);
         mockFs.writeFile.mockResolvedValue(undefined);
         const tar = new Uint8Array([
@@ -319,13 +338,13 @@ describe("RepoExtractorService", () => {
         mockFetch.mockResolvedValue(new Response(new Uint8Array(gzipSync(tar))));
         await makeSvc().ensureExtracted("z", "/repos/z.tar.gz");
         expect(mockFs.writeFile).toHaveBeenCalledWith({
-            path: "repos/z/pkg/__init__.py", directory: "CACHE", data: "",
+            path: "repos/z/tree/pkg/__init__.py", directory: "CACHE", data: "",
         });
     });
 
     describe("aapt .gz fallback (Android strips .gz from asset names)", () => {
         beforeEach(() => {
-            mockFs.stat.mockRejectedValue(new Error("ENOENT"));
+            mockFs.readFile.mockRejectedValue(new Error("ENOENT"));
             mockFs.mkdir.mockResolvedValue(undefined);
             mockFs.writeFile.mockResolvedValue(undefined);
         });
@@ -341,8 +360,8 @@ describe("RepoExtractorService", () => {
             expect(mockFetch).toHaveBeenNthCalledWith(1, "/repos/apk-slug.tar.gz");
             expect(mockFetch).toHaveBeenNthCalledWith(2, "/repos/apk-slug.tar");
             const writtenPaths = mockFs.writeFile.mock.calls.map((c) => c[0].path);
-            expect(writtenPaths).toContain("repos/apk-slug/README.md");
-            expect(writtenPaths.some((p: string) => p.endsWith("/.extracted"))).toBe(true);
+            expect(writtenPaths).toContain("repos/apk-slug/tree/README.md");
+            expect(writtenPaths.some(isSentinel)).toBe(true);
         });
 
         it("still gunzips when .tar.gz returns 200", async () => {
@@ -353,7 +372,7 @@ describe("RepoExtractorService", () => {
             // Only one fetch, and the files are extracted correctly.
             expect(mockFetch).toHaveBeenCalledTimes(1);
             const writtenPaths = mockFs.writeFile.mock.calls.map((c) => c[0].path);
-            expect(writtenPaths).toContain("repos/gz-ok/README.md");
+            expect(writtenPaths).toContain("repos/gz-ok/tree/README.md");
         });
 
         it("throws BundleNotShippedError when both .gz and .tar return 404", async () => {
@@ -377,13 +396,13 @@ describe("RepoExtractorService", () => {
             ...names.flatMap((n) => [...makeTarFile(n, enc.encode(n))]),
             ...new Uint8Array(1024),
         ]);
-        mockFs.stat.mockRejectedValue(new Error("ENOENT"));
+        mockFs.readFile.mockRejectedValue(new Error("ENOENT"));
         mockFs.mkdir.mockResolvedValue(undefined);
         let inFlight = 0;
         let peak = 0;
         const batches: number[] = [];
         mockFs.writeFile.mockImplementation(async (o: { path: string }) => {
-            if (o.path.endsWith("/.extracted")) return;
+            if (isSentinel(o.path)) return;
             if (inFlight === 0) batches.push(0);
             inFlight++;
             batches[batches.length - 1]++;
@@ -400,9 +419,9 @@ describe("RepoExtractorService", () => {
         const dirs = mockFs.mkdir.mock.calls.map((c) => c[0].path);
         expect(new Set(dirs).size).toBe(dirs.length);
         for (const n of names) {
-            const parent = `repos/many/${n.slice(0, n.lastIndexOf("/"))}`;
+            const parent = `repos/many/tree/${n.slice(0, n.lastIndexOf("/"))}`;
             const mk = mockFs.mkdir.mock.calls.findIndex((c) => c[0].path === parent);
-            const wr = mockFs.writeFile.mock.calls.findIndex((c) => c[0].path === `repos/many/${n}`);
+            const wr = mockFs.writeFile.mock.calls.findIndex((c) => c[0].path === `repos/many/tree/${n}`);
             expect(mk, parent).toBeGreaterThanOrEqual(0);
             expect(mockFs.mkdir.mock.invocationCallOrder[mk])
                 .toBeLessThan(mockFs.writeFile.mock.invocationCallOrder[wr]);
