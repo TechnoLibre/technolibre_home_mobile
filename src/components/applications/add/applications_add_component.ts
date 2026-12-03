@@ -30,7 +30,7 @@ export class ApplicationsAddComponent extends EnhancedComponent {
         </div>
 
         <details class="app-add__sync-section">
-          <summary class="app-add__sync-summary">☁ <t t-esc="t('section.odoo_sync_optional')"/></summary>
+          <summary class="app-add__sync-summary"><t t-esc="t('section.odoo_sync_optional')"/></summary>
 
           <div class="app-add__form-group">
             <label for="app-add__database"><t t-esc="t('label.odoo_database')"/></label>
@@ -70,7 +70,7 @@ export class ApplicationsAddComponent extends EnhancedComponent {
           </t>
 
           <details class="app-add__ntfy-section">
-            <summary class="app-add__ntfy-summary">🔔 <t t-esc="t('section.ntfy_optional')"/></summary>
+            <summary class="app-add__ntfy-summary"><t t-esc="t('section.ntfy_optional')"/></summary>
             <div class="app-add__form-group">
               <label for="app-add__ntfy_url"><t t-esc="t('label.ntfy_server_url')"/></label>
               <input type="url" id="app-add__ntfy_url" autocomplete="off"

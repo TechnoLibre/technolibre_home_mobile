@@ -28,7 +28,7 @@ export class ServersResourcesComponent extends EnhancedComponent {
             <t t-if="state.status === 'loading'">
               <span class="res__spinner">◌</span> Chargement…
             </t>
-            <t t-else="">↻ <t t-esc="t('button.refresh_resources')"/></t>
+            <t t-else=""><t t-esc="t('button.refresh_resources')"/></t>
           </button>
           <span class="res__updated" t-if="state.updatedAt">
             <t t-esc="state.updatedAt" />
@@ -153,11 +153,11 @@ export class ServersResourcesComponent extends EnhancedComponent {
               <div class="res__section-title"><t t-esc="t('section.network')"/></div>
               <t t-if="state.net">
                 <div class="res__net-row">
-                  <span class="res__net-label res__net-label--rx">↓ <t t-esc="t('label.download')"/></span>
+                  <span class="res__net-label res__net-label--rx"><t t-esc="t('label.download')"/></span>
                   <span class="res__net-val" t-esc="fmtSpeed(state.net.rxBytesPerSec)" />
                 </div>
                 <div class="res__net-row">
-                  <span class="res__net-label res__net-label--tx">↑ <t t-esc="t('label.upload')"/></span>
+                  <span class="res__net-label res__net-label--tx"><t t-esc="t('label.upload')"/></span>
                   <span class="res__net-val" t-esc="fmtSpeed(state.net.txBytesPerSec)" />
                 </div>
               </t>
@@ -174,7 +174,7 @@ export class ServersResourcesComponent extends EnhancedComponent {
                 <div class="res__disk">
                   <div class="res__disk-header">
                     <span class="res__disk-mount" t-esc="disk.mount" />
-                    <span t-if="disk.encrypted" class="res__disk-badge res__disk-badge--crypt">🔒 <t t-esc="t('label.encrypted_disk')"/></span>
+                    <span t-if="disk.encrypted" class="res__disk-badge res__disk-badge--crypt"><t t-esc="t('label.encrypted_disk')"/></span>
                     <span class="res__disk-fs" t-esc="disk.filesystem" />
                   </div>
                   <div class="res__bar-row">

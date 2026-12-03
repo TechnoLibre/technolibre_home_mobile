@@ -284,8 +284,8 @@ export class OptionsCodeComponent extends EnhancedComponent {
         <button class="code__btn code__btn--edit"
                 t-on-click="() => this.onPromoteEdit()"
                 t-att-disabled="state.promoting or state.reextracting">
-          <t t-if="state.promoting">⏳ <t t-esc="t('button.promoting')"/></t>
-          <t t-else="">✏️ <t t-esc="t('button.enable_editing')"/></t>
+          <t t-if="state.promoting"><t t-esc="t('button.promoting')"/></t>
+          <t t-else=""><t t-esc="t('button.enable_editing')"/></t>
         </button>
         <button class="code__btn code__btn--reextract"
                 t-on-click="() => this.onReextract()"
@@ -307,7 +307,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
 
     <t t-if="state.baselineMismatch">
       <div class="code__warning code__warning--baseline">
-        <strong>⚠ <t t-esc="t('label.baseline_drifted')"/></strong> —
+        <strong><t t-esc="t('label.baseline_drifted')"/></strong> —
         l'application a été recompilée depuis que tu as activé l'édition de ce repo.
         Ton historique git est basé sur l'ancien baseline (<em t-esc="state.promotedBuildId" />),
         le nouveau est <em t-esc="state.shippedBuildId" />.
@@ -321,11 +321,11 @@ export class OptionsCodeComponent extends EnhancedComponent {
     <div class="code-browser__tabs">
       <button class="code-browser__tab"
               t-att-class="{ 'code-browser__tab--active': state.tab === 'files' }"
-              t-on-click="() => this.onTabFiles()">📂 <t t-esc="t('tab.files')"/></button>
+              t-on-click="() => this.onTabFiles()"><t t-esc="t('tab.files')"/></button>
       <button class="code-browser__tab"
               t-if="state.mode === 'ssh-path' or state.isEditable"
               t-att-class="{ 'code-browser__tab--active': state.tab === 'git' }"
-              t-on-click="() => this.onTabGit()">🔀 <t t-esc="t('tab.git')"/></button>
+              t-on-click="() => this.onTabGit()"><t t-esc="t('tab.git')"/></button>
     </div>
 
     <t t-if="state.error">
@@ -349,14 +349,14 @@ export class OptionsCodeComponent extends EnhancedComponent {
           <t t-if="state.fileLang === 'markdown'">
             <button class="code__btn code__btn--mode" t-on-click="() => this.onToggleViewMode()">
               <t t-if="state.fileViewMode === 'markdown'">⌨ <t t-esc="t('aria.code')"/></t>
-              <t t-else="">👁 <t t-esc="t('tab.preview')"/></t>
+              <t t-else=""><t t-esc="t('tab.preview')"/></t>
             </button>
           </t>
           <!-- Image toggle -->
           <t t-if="state.fileLang === 'image'">
             <button class="code__btn code__btn--mode" t-on-click="() => this.onToggleViewMode()">
-              <t t-if="state.fileViewMode === 'image'">⌨ <t t-esc="t('tab.raw')"/></t>
-              <t t-else="">🖼 <t t-esc="t('tab.image')"/></t>
+              <t t-if="state.fileViewMode === 'image'"><t t-esc="t('tab.raw')"/></t>
+              <t t-else=""><t t-esc="t('tab.image')"/></t>
             </button>
           </t>
           <!-- Settings menu (gear) — far right -->
@@ -503,7 +503,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             <span><t t-esc="t('section.git_status')"/><em t-esc="state.currentBranch" /></span>
             <div class="code-git__header-btns">
               <button class="code__btn code__btn--refresh"
-                      t-on-click="() => this.onEditGitRefresh()">↻ <t t-esc="t('button.git_refresh')"/></button>
+                      t-on-click="() => this.onEditGitRefresh()"><t t-esc="t('button.git_refresh')"/></button>
               <button class="code__btn code__btn--reset-all"
                       t-on-click="() => this.onEditGitResetAll()"
                       t-att-disabled="state.editGitStatus.modified.length === 0 and state.editGitStatus.untracked.length === 0 and state.editGitStatus.deleted.length === 0">
@@ -622,7 +622,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             <div class="code-git__header-btns">
               <button class="code__btn code__btn--refresh"
                       t-att-disabled="state.gitLoading"
-                      t-on-click="() => this.onGitRefresh()">↻ <t t-esc="t('button.git_refresh')"/></button>
+                      t-on-click="() => this.onGitRefresh()"><t t-esc="t('button.git_refresh')"/></button>
             </div>
           </div>
           <t t-if="state.gitLoading and !state.gitStatus">
@@ -661,7 +661,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
           <button class="code__btn code__btn--primary"
                   t-att-disabled="state.gitLoading or !state.gitCommitMessage.trim()"
                   t-on-click="() => this.onGitCommit()">
-            <t t-if="state.gitLoading"><t t-esc="t('label.in_progress')"/></t><t t-else="">📦 <t t-esc="t('button.do_commit')"/></t>
+            <t t-if="state.gitLoading"><t t-esc="t('label.in_progress')"/></t><t t-else=""><t t-esc="t('button.do_commit')"/></t>
           </button>
         </div>
 

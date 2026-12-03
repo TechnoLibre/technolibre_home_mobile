@@ -146,12 +146,12 @@ export class OptionsResourcesComponent extends EnhancedComponent {
                         </div>
                         <div class="devres__net-row">
                             <div class="devres__net-col">
-                                <span class="devres__net-dir">↓ <t t-esc="t('label.download_short')"/></span>
+                                <span class="devres__net-dir"><t t-esc="t('label.download_short')"/></span>
                                 <span class="devres__net-val devres__net-val--rx"
                                       t-esc="fmtSpeed(state.netRx)" />
                             </div>
                             <div class="devres__net-col">
-                                <span class="devres__net-dir">↑ <t t-esc="t('label.upload')"/></span>
+                                <span class="devres__net-dir"><t t-esc="t('label.upload')"/></span>
                                 <span class="devres__net-val devres__net-val--tx"
                                       t-esc="fmtSpeed(state.netTx)" />
                             </div>

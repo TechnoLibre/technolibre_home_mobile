@@ -107,7 +107,7 @@ export class ServersWorkspaceComponent extends EnhancedComponent {
               ↑ Haut
             </button>
             <span class="workspace__terminal-lock-indicator"
-                  t-if="state.autoScroll">⬇ <t t-esc="t('button.follow_tail')"/></span>
+                  t-if="state.autoScroll"><t t-esc="t('button.follow_tail')"/></span>
             <button class="workspace__terminal-nav-btn workspace__terminal-nav-btn--bottom"
                     t-att-title="t('button.go_to_end')"
                     t-on-click="() => this.scrollTerminalToBottom()">
