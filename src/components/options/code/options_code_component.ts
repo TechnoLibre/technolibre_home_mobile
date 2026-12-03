@@ -13,6 +13,7 @@ import { renderMarkdown } from "./markdown";
 import { Server } from "../../../models/server";
 import { Workspace } from "../../../models/workspace";
 import { Note } from "../../../models/note";
+import { filterRepos } from "./repoFilter";
 
 type Mode = "bundle" | "ssh-path" | "ssh-url";
 type Phase = "setup" | "browser";
@@ -141,15 +142,28 @@ export class OptionsCodeComponent extends EnhancedComponent {
       <t t-if="state.mode === 'ssh-url'">
         <t t-if="state.manifestProjects.length > 0">
           <div class="code-setup__label"><t t-esc="t('label.available_repos')"/></div>
-          <div class="code-setup__chips">
-            <t t-foreach="state.manifestProjects" t-as="proj" t-key="proj.slug">
-              <button class="code-setup__chip"
-                      t-att-class="{ 'code-setup__chip--active': state.repoPath === proj.url }"
-                      t-on-click="() => state.repoPath = proj.url">
-                <span class="code-setup__chip-name" t-esc="proj.name" />
-                <span class="code-setup__chip-rev" t-esc="'@' + proj.revision" />
-              </button>
-            </t>
+          <input class="code-setup__input code-setup__filter-input"
+                 type="search"
+                 t-model="state.repoFilter"
+                 t-att-placeholder="t('placeholder.filter_repos')"
+                 autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" />
+          <div class="code-setup__repo-count">
+            <t t-esc="this.filteredProjects.length"/> / <t t-esc="state.manifestProjects.length"/>
+          </div>
+          <div class="code-setup__chips-scroll">
+            <div class="code-setup__chips">
+              <t t-foreach="this.filteredProjects" t-as="proj" t-key="proj.slug">
+                <button class="code-setup__chip"
+                        t-att-class="{ 'code-setup__chip--active': state.repoPath === proj.url }"
+                        t-on-click="() => state.repoPath = proj.url">
+                  <span class="code-setup__chip-name" t-esc="proj.name" />
+                  <span class="code-setup__chip-rev" t-esc="'@' + proj.revision" />
+                </button>
+              </t>
+              <div class="code-setup__chips-empty" t-if="this.filteredProjects.length === 0">
+                <t t-esc="t('message.no_repo_match')"/>
+              </div>
+            </div>
           </div>
         </t>
         <t t-else="">
@@ -163,17 +177,24 @@ export class OptionsCodeComponent extends EnhancedComponent {
                autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" />
       </t>
 
-      <!-- Error -->
-      <t t-if="state.error">
-        <div class="code__error" t-esc="state.error" />
-      </t>
-
-      <button class="code__btn code__btn--primary"
-              t-att-disabled="state.loading or this.connectDisabled"
-              t-on-click="() => this.onConnect()">
-        <t t-if="state.loading"><t t-esc="t('message.connecting_short')"/></t>
-        <t t-else=""><t t-esc="t('button.connect')"/></t>
-      </button>
+      <!-- Sticky footer: selected repo indicator + error + connect button -->
+      <div class="code-setup__sticky-footer">
+        <t t-if="state.mode === 'ssh-url' and state.repoPath">
+          <div class="code-setup__selected-repo">
+            <span class="code-setup__selected-label"><t t-esc="t('label.selected_repo')"/></span>
+            <span class="code-setup__selected-name" t-esc="this.selectedProjectName or state.repoPath"/>
+          </div>
+        </t>
+        <t t-if="state.error">
+          <div class="code__error" t-esc="state.error" />
+        </t>
+        <button class="code__btn code__btn--primary"
+                t-att-disabled="state.loading or this.connectDisabled"
+                t-on-click="() => this.onConnect()">
+          <t t-if="state.loading"><t t-esc="t('message.connecting_short')"/></t>
+          <t t-else=""><t t-esc="t('button.connect')"/></t>
+        </button>
+      </div>
 
     </div>
   </t>
@@ -637,6 +658,26 @@ export class OptionsCodeComponent extends EnhancedComponent {
         return !this.state.selectedServerId || !this.state.repoPath.trim();
     }
 
+    /** Manifest projects filtered by the current free-text query. */
+    get filteredProjects(): ManifestProject[] {
+        return filterRepos(
+            this.state.manifestProjects,
+            this.state.repoFilter,
+            this.state.repoPath,
+        );
+    }
+
+    /**
+     * Display name for the currently-selected manifest project.
+     * Returns an empty string when the selection is not from the manifest list
+     * (e.g. a manually-typed URL).
+     */
+    get selectedProjectName(): string {
+        if (!this.state.repoPath) return "";
+        const p = this.state.manifestProjects.find((m) => m.url === this.state.repoPath);
+        return p ? p.name : "";
+    }
+
     // ── Setup ─────────────────────────────────────────────────────────────────
 
     async setup() {
@@ -653,6 +694,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             serverWorkspaces: [] as Workspace[],
             workspacesLoading: false,
             manifestProjects: [] as ManifestProject[],
+            repoFilter: "",
             bundleTarget: "mobile" as "mobile" | "erplibre" | "test",
 
             tab: "files" as BrowserTab,
@@ -753,6 +795,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
         this.state.mode = mode;
         this.state.error = "";
         this.state.repoPath = "";
+        this.state.repoFilter = "";
         this.state.serverWorkspaces = [];
     }
 
