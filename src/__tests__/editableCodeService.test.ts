@@ -119,7 +119,7 @@ describe("EditableCodeService", () => {
         });
         const svc = makeSvc();
         const entries = await svc.listDir("");
-        expect(entries.map((e) => e.name)).toEqual(["README.md", "src"]);
+        expect(entries.map((e) => e.name)).toEqual(["src", "README.md"]);
     });
 
     it("readFile decodes base64 to UTF-8", async () => {

@@ -8,6 +8,21 @@ export interface DirEntry {
     path: string;
 }
 
+/**
+ * Orders a directory listing the way every Code reader returns it: folders
+ * first, then files, each alphabetically without regard to case (ties by
+ * exact name, so the order is total). Returns a new array.
+ */
+export function sortDirEntries(entries: DirEntry[]): DirEntry[] {
+    return [...entries].sort((a, b) => {
+        if (a.type !== b.type) return a.type === "dir" ? -1 : 1;
+        const al = a.name.toLowerCase();
+        const bl = b.name.toLowerCase();
+        if (al !== bl) return al < bl ? -1 : 1;
+        return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+    });
+}
+
 export interface GitCommit {
     hash: string;
     shortHash: string;
@@ -190,34 +205,31 @@ export class CodeService {
     // ── Filesystem ────────────────────────────────────────────────────────────
 
     /**
-     * List directory contents, excluding .git and node_modules.
-     * Returns dirs first, then files, both sorted alphabetically.
+     * List directory contents, excluding .git and node_modules, in
+     * sortDirEntries order.
      */
     async listDir(dirPath: string): Promise<DirEntry[]> {
         const cmd = [
             `find "${dirPath}" -maxdepth 1 -mindepth 1`,
             `! -name '.git' ! -name 'node_modules'`,
             `\\( -type f -printf 'f:%f\\n' -o -type d -printf 'd:%f\\n' \\)`,
-            `2>/dev/null | sort`,
+            `2>/dev/null`,
         ].join(" ");
         const { lines } = await this.collect(cmd);
-        const dirs: DirEntry[] = [];
-        const files: DirEntry[] = [];
+        const entries: DirEntry[] = [];
         for (const line of lines) {
             if (line.length < 3) continue;
             const isDir = line.startsWith("d:");
             const isFile = line.startsWith("f:");
             if (!isDir && !isFile) continue;
             const name = line.slice(2);
-            const entry: DirEntry = {
+            entries.push({
                 name,
                 type: isDir ? "dir" : "file",
                 path: `${dirPath}/${name}`,
-            };
-            if (isDir) dirs.push(entry);
-            else files.push(entry);
+            });
         }
-        return [...dirs, ...files];
+        return sortDirEntries(entries);
     }
 
     /**

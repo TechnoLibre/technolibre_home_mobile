@@ -1691,6 +1691,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/repoGrouping.test.ts",
                     "src/__tests__/revision.test.ts",
                     "src/__tests__/codeLineEditor.test.ts",
+                    "src/__tests__/dirEntrySort.test.ts",
                     "src/__tests__/codeViewerMarkup.test.ts",
                     "src/__tests__/codeExtractProgress.test.ts",
                 ],
