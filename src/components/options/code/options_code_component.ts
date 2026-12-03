@@ -22,6 +22,11 @@ function odooVersionOf(path: string): string {
     return m ? m[1] : "";
 }
 
+/** The text an error carries, whatever was thrown. */
+function errorText(e: unknown): string {
+    return e instanceof Error ? e.message : String(e);
+}
+
 type Mode = "bundle" | "ssh-path" | "ssh-url";
 type Phase = "setup" | "browser";
 type BrowserTab = "files" | "git";
@@ -59,17 +64,17 @@ export class OptionsCodeComponent extends EnhancedComponent {
         <button class="code-setup__mode-btn"
                 t-att-class="{ 'code-setup__mode-btn--active': state.mode === 'bundle' }"
                 t-on-click="() => this.onModeChange('bundle')">
-          📦 Bundle
+          <t t-esc="t('button.code_mode_bundle')"/>
         </button>
         <button class="code-setup__mode-btn"
                 t-att-class="{ 'code-setup__mode-btn--active': state.mode === 'ssh-path' }"
                 t-on-click="() => this.onModeChange('ssh-path')">
-          🖥 SSH Chemin
+          <t t-esc="t('button.code_mode_ssh_path')"/>
         </button>
         <button class="code-setup__mode-btn"
                 t-att-class="{ 'code-setup__mode-btn--active': state.mode === 'ssh-url' }"
                 t-on-click="() => this.onModeChange('ssh-url')">
-          🔗 Git URL
+          <t t-esc="t('button.code_mode_git_url')"/>
         </button>
       </div>
 
@@ -109,7 +114,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
         <select class="code-setup__select"
                 t-model="state.selectedServerId"
                 t-on-change="onServerChange">
-          <option value="">-- <t t-esc="t('label.pick_server')"/></option>
+          <option value="" t-esc="t('label.pick_server')"/>
           <t t-foreach="state.servers" t-as="srv" t-key="srv.host + '|' + srv.username">
             <option t-att-value="srv.host + '|' + srv.username"
                     t-esc="(srv.label || srv.host) + ' (' + srv.username + '@' + srv.host + ')'" />
@@ -275,45 +280,47 @@ export class OptionsCodeComponent extends EnhancedComponent {
   <!-- ══════════════════ BROWSER ══════════════════ -->
   <t t-if="state.phase === 'browser'">
 
+    <!-- Two rows: what is open, then the actions, which wrap on a narrow screen -->
     <div class="code-browser__header">
       <div class="code-browser__server-info">
-        <span class="code-browser__server-label" t-esc="state.serverLabel" />
-        <span class="code-browser__branch" t-esc="state.currentBranch" />
+        <span class="code-browser__server-label" t-esc="state.serverLabel" t-att-title="state.serverLabel" />
+        <span class="code-browser__branch" t-esc="this.branchLabel" t-att-title="this.branchLabel" />
       </div>
-      <t t-if="state.mode === 'ssh-url' and !state.isEditable">
-        <button class="code__btn code__btn--edit"
-                t-on-click="() => this.onPromoteEdit()"
-                t-att-disabled="state.promoting or state.reextracting">
-          <t t-if="state.promoting"><t t-esc="t('button.promoting')"/></t>
-          <t t-else=""><t t-esc="t('button.enable_editing')"/></t>
+      <div class="code-browser__actions">
+        <t t-if="state.mode === 'ssh-url' and !state.isEditable">
+          <button class="code__btn code__btn--edit"
+                  t-on-click="() => this.onPromoteEdit()"
+                  t-att-disabled="state.promoting or state.reextracting">
+            <t t-if="state.promoting"><t t-esc="t('button.promoting')"/></t>
+            <t t-else=""><t t-esc="t('button.enable_editing')"/></t>
+          </button>
+          <button class="code__btn code__btn--reextract"
+                  t-on-click="() => this.onReextract()"
+                  t-att-disabled="state.reextracting or state.promoting">
+            <t t-if="state.reextracting"><t t-esc="t('button.reextracting')"/></t>
+            <t t-else=""><t t-esc="t('button.reextract')"/></t>
+          </button>
+        </t>
+        <t t-if="state.mode === 'ssh-url' and state.isEditable">
+          <button class="code__btn code__btn--unpromote"
+                  t-on-click="() => this.onUnpromote()">
+            <t t-esc="t('button.exit_editing')"/>
+          </button>
+        </t>
+        <button class="code__btn code__btn--disconnect" t-on-click="() => this.onDisconnect()">
+          <t t-esc="t('button.disconnect')"/>
         </button>
-        <button class="code__btn code__btn--reextract"
-                t-on-click="() => this.onReextract()"
-                t-att-disabled="state.reextracting or state.promoting">
-          <t t-if="state.reextracting"><t t-esc="t('button.reextracting')"/></t>
-          <t t-else=""><t t-esc="t('button.reextract')"/></t>
-        </button>
-      </t>
-      <t t-if="state.mode === 'ssh-url' and state.isEditable">
-        <button class="code__btn code__btn--unpromote"
-                t-on-click="() => this.onUnpromote()">
-          🔒 Sortir édition
-        </button>
-      </t>
-      <button class="code__btn code__btn--disconnect" t-on-click="() => this.onDisconnect()">
-        ✕ Déconnecter
-      </button>
+      </div>
     </div>
 
     <t t-if="state.baselineMismatch">
       <div class="code__warning code__warning--baseline">
         <strong><t t-esc="t('label.baseline_drifted')"/></strong> —
-        l'application a été recompilée depuis que tu as activé l'édition de ce repo.
-        Ton historique git est basé sur l'ancien baseline (<em t-esc="state.promotedBuildId" />),
-        le nouveau est <em t-esc="state.shippedBuildId" />.
+        <t t-esc="t('message.baseline_rebuilt')"/> (<em t-esc="state.promotedBuildId" />)<t t-esc="t('label.baseline_new_is')"/>
+        <em t-esc="state.shippedBuildId" />.
         <button class="code__btn code__btn--baseline-update"
                 t-on-click="() => this.onRepromoteBaseline()">
-          🔄 Réinitialiser au nouveau baseline (perd les modifications)
+          <t t-esc="t('button.baseline_reset')"/>
         </button>
       </div>
     </t>
@@ -463,7 +470,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
       <t t-else="">
 
         <div class="code-tree__path-bar">
-          <span class="code-tree__path-text" t-esc="state.currentDirPath || '(racine)'" />
+          <span class="code-tree__path-text" t-esc="state.currentDirPath || t('label.root_dir')" />
           <button class="code__btn code__btn--up"
                   t-if="this.canGoUp"
                   t-on-click="() => this.onDirUp()">↑</button>
@@ -500,14 +507,14 @@ export class OptionsCodeComponent extends EnhancedComponent {
 
         <div class="code-git__section">
           <div class="code-git__section-header">
-            <span><t t-esc="t('section.git_status')"/><em t-esc="state.currentBranch" /></span>
+            <span><t t-esc="t('section.git_status')"/><em t-esc="this.branchLabel" /></span>
             <div class="code-git__header-btns">
               <button class="code__btn code__btn--refresh"
                       t-on-click="() => this.onEditGitRefresh()"><t t-esc="t('button.git_refresh')"/></button>
               <button class="code__btn code__btn--reset-all"
                       t-on-click="() => this.onEditGitResetAll()"
                       t-att-disabled="state.editGitStatus.modified.length === 0 and state.editGitStatus.untracked.length === 0 and state.editGitStatus.deleted.length === 0">
-                ⟲ Tout annuler
+                <t t-esc="t('button.discard_all')"/>
               </button>
             </div>
           </div>
@@ -590,7 +597,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
           <button class="code__btn code__btn--commit"
                   t-on-click="() => this.onEditGitCommit()"
                   t-att-disabled="!state.editGitCommitMessage.trim()">
-            ✓ Commit
+            <t t-esc="t('button.commit_edit')"/>
           </button>
         </div>
 
@@ -618,7 +625,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
 
         <div class="code-git__section">
           <div class="code-git__section-header">
-            <span><t t-esc="t('section.git_status')"/><em t-esc="state.currentBranch" /></span>
+            <span><t t-esc="t('section.git_status')"/><em t-esc="this.branchLabel" /></span>
             <div class="code-git__header-btns">
               <button class="code__btn code__btn--refresh"
                       t-att-disabled="state.gitLoading"
@@ -704,6 +711,18 @@ export class OptionsCodeComponent extends EnhancedComponent {
     static components = { HeadingComponent };
 
     get breadcrumbs() { return BREADCRUMBS; }
+
+    /**
+     * The revision shown beside the repo name. A bundle and a manifest repo
+     * also say whether they are read-only or editable; `state.currentBranch`
+     * holds the bare revision (empty for a bundle), or the branch over SSH.
+     */
+    get branchLabel(): string {
+        const { mode, currentBranch, isEditable } = this.state;
+        if (mode === "ssh-path") return currentBranch;
+        const access = this.t(isEditable ? "label.editing_paren" : "label.read_only_paren");
+        return currentBranch ? `${currentBranch} ${access}` : access;
+    }
 
     private _codeService: CodeService | null = null;
     private _bundleService: BundleCodeService | null = null;
@@ -1037,7 +1056,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             else if (this.state.mode === "ssh-url") await this._connectSshUrl();
             else                                await this._connectSshPath();
         } catch (err: unknown) {
-            this.state.error = err instanceof Error ? err.message : "Connexion échouée.";
+            this.state.error = err instanceof Error ? err.message : this.t("message.connect_failed");
             await this._codeService?.disconnect();
             this._codeService = null;
         } finally {
@@ -1059,7 +1078,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
         this._bundleService = new BundleCodeService(bundle.url);
         await this._bundleService.initialize();
         this.state.serverLabel = this.t(bundle.label);
-        this.state.currentBranch = "(lecture seule)";
+        this.state.currentBranch = "";
         await this._loadDir("");
         this.state.phase = "browser";
     }
@@ -1083,9 +1102,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
         }
 
         if (!project) {
-            throw new Error(
-                "URL non trouvée dans le bundle. Recompilez l'application ou choisissez un dépôt de la liste.",
-            );
+            throw new Error(this.t("message.url_not_in_bundle"));
         }
         this._repoFs = await getRepoFs(
             project,
@@ -1097,8 +1114,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
         this.state.isEditable = await this.env.repoEditService.isEditable(project.slug);
         await this._refreshBaselineStatus();
         this.state.serverLabel = project.name;
-        this.state.currentBranch = this.state.isEditable
-            ? `${project.revision} (édition)` : `${project.revision} (lecture seule)`;
+        this.state.currentBranch = project.revision;
         await this._loadDir("");
         this.state.phase = "browser";
     }
@@ -1108,7 +1124,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
     async onPromoteEdit(): Promise<void> {
         if (this.state.promoting || this.state.isEditable) return;
         if (!this.state.currentSlug || !this.state.currentArchiveUrl) {
-            this.state.error = "Cannot promote: no current repo.";
+            this.state.error = this.t("message.promote_no_repo");
             return;
         }
         this.state.promoting = true;
@@ -1131,12 +1147,9 @@ export class OptionsCodeComponent extends EnhancedComponent {
             }
             this.state.isEditable = true;
             await this._refreshBaselineStatus();
-            this.state.currentBranch = this.state.currentBranch.replace(
-                "(lecture seule)", "(édition)",
-            );
             await this._loadDir(this.state.currentDirPath);
         } catch (e) {
-            this.state.error = `Promotion échouée: ${e instanceof Error ? e.message : String(e)}`;
+            this.state.error = this.t("message.promote_failed", { error: errorText(e) });
         } finally {
             this.state.promoting = false;
         }
@@ -1171,7 +1184,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             }
             await this._loadDir(this.state.currentDirPath);
         } catch (e) {
-            this.state.error = `${this.t("message.reextract_failed")} ${e instanceof Error ? e.message : String(e)}`;
+            this.state.error = `${this.t("message.reextract_failed")} ${errorText(e)}`;
         } finally {
             this.state.reextracting = false;
             this.state.extractProgress = { written: 0, total: 0 };
@@ -1204,10 +1217,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
 
     /** User chose "re-promote" after baseline drift — drops edits + re-promotes. */
     async onRepromoteBaseline(): Promise<void> {
-        const ok = window.confirm(
-            "Réinitialiser ce repo au nouveau baseline? Toutes les modifications seront perdues. " +
-            "Conseille de commiter d'abord si tu veux garder un historique.",
-        );
+        const ok = window.confirm(this.t("dialog.baseline_reset_confirm"));
         if (!ok) return;
         if (!(await this._unpromote(true))) return;
         await this.onPromoteEdit();
@@ -1223,12 +1233,10 @@ export class OptionsCodeComponent extends EnhancedComponent {
         try {
             dirty = await this.env.repoEditService.hasUncommittedChanges(this.state.currentSlug);
         } catch (e) {
-            this.state.error = `Unpromote échoué: ${e instanceof Error ? e.message : String(e)}`;
+            this.state.error = this.t("message.unpromote_failed", { error: errorText(e) });
             return;
         }
-        if (dirty && !window.confirm(
-            "Annuler le mode édition? Toutes les modifications non commitées seront perdues.",
-        )) return;
+        if (dirty && !window.confirm(this.t("dialog.exit_editing_confirm"))) return;
         await this._unpromote(dirty);
     }
 
@@ -1238,9 +1246,6 @@ export class OptionsCodeComponent extends EnhancedComponent {
         try {
             await this.env.repoEditService.unpromote(this.state.currentSlug, { force });
             this.state.isEditable = false;
-            this.state.currentBranch = this.state.currentBranch.replace(
-                "(édition)", "(lecture seule)",
-            );
             const project = this.state.manifestProjects.find(
                 (p) => p.slug === this.state.currentSlug,
             );
@@ -1254,7 +1259,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             await this._loadDir(this.state.currentDirPath);
             return true;
         } catch (e) {
-            this.state.error = `Unpromote échoué: ${e instanceof Error ? e.message : String(e)}`;
+            this.state.error = this.t("message.unpromote_failed", { error: errorText(e) });
             return false;
         }
     }
@@ -1309,7 +1314,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             this.state.dirEntries = await this._reader.listDir(dirPath);
             this.state.currentDirPath = dirPath;
         } catch (err: unknown) {
-            this.state.error = err instanceof Error ? err.message : "Erreur lecture répertoire.";
+            this.state.error = err instanceof Error ? err.message : this.t("message.read_dir_failed");
         } finally {
             this.state.dirLoading = false;
         }
@@ -1348,7 +1353,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
 
     private _editableSvc(): import("../../../services/editableCodeService").EditableCodeService {
         if (!this._repoFs || !("status" in (this._repoFs as object))) {
-            throw new Error("Pas en mode édition");
+            throw new Error(this.t("message.not_in_edit_mode"));
         }
         return this._repoFs as import("../../../services/editableCodeService").EditableCodeService;
     }
@@ -1364,7 +1369,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
                 this.state.editGitDiff = await svc.diff(this.state.editGitDiffFile);
             }
         } catch (e) {
-            this.state.error = `Git refresh: ${e instanceof Error ? e.message : String(e)}`;
+            this.state.error = this.t("message.git_refresh_failed", { error: errorText(e) });
         }
     }
 
@@ -1373,14 +1378,14 @@ export class OptionsCodeComponent extends EnhancedComponent {
             this.state.editGitDiffFile = filepath;
             this.state.editGitDiff = await this._editableSvc().diff(filepath);
         } catch (e) {
-            this.state.error = `Git diff: ${e instanceof Error ? e.message : String(e)}`;
+            this.state.error = this.t("message.git_diff_failed", { error: errorText(e) });
         }
     }
 
     async onEditGitCommit(): Promise<void> {
         const msg = (this.state.editGitCommitMessage ?? "").trim();
         if (!msg) {
-            this.state.error = "Message de commit requis.";
+            this.state.error = this.t("message.commit_message_required");
             return;
         }
         try {
@@ -1392,12 +1397,12 @@ export class OptionsCodeComponent extends EnhancedComponent {
             console.log(`[code] commit ${sha.slice(0, 8)}: ${msg}`);
             await this.onEditGitRefresh();
         } catch (e) {
-            this.state.error = `Commit: ${e instanceof Error ? e.message : String(e)}`;
+            this.state.error = this.t("message.commit_error", { error: errorText(e) });
         }
     }
 
     async onEditGitResetFile(filepath: string): Promise<void> {
-        const ok = window.confirm(`Annuler les modifications de "${filepath}"?`);
+        const ok = window.confirm(this.t("dialog.discard_file_confirm", { file: filepath }));
         if (!ok) return;
         try {
             await this._editableSvc().resetFile(filepath);
@@ -1407,14 +1412,12 @@ export class OptionsCodeComponent extends EnhancedComponent {
             }
             await this.onEditGitRefresh();
         } catch (e) {
-            this.state.error = `Reset: ${e instanceof Error ? e.message : String(e)}`;
+            this.state.error = this.t("message.reset_failed", { error: errorText(e) });
         }
     }
 
     async onEditGitResetAll(): Promise<void> {
-        const ok = window.confirm(
-            "Annuler TOUTES les modifications non-commitées? Action irréversible.",
-        );
+        const ok = window.confirm(this.t("dialog.discard_all_confirm"));
         if (!ok) return;
         try {
             await this._editableSvc().resetAll();
@@ -1422,7 +1425,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             this.state.editGitDiffFile = "";
             await this.onEditGitRefresh();
         } catch (e) {
-            this.state.error = `Reset all: ${e instanceof Error ? e.message : String(e)}`;
+            this.state.error = this.t("message.reset_all_failed", { error: errorText(e) });
         }
     }
 
@@ -1471,7 +1474,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
                 }
             }
         } catch (err: unknown) {
-            this.state.error = err instanceof Error ? err.message : "Erreur lecture fichier.";
+            this.state.error = err instanceof Error ? err.message : this.t("message.read_file_failed");
         } finally {
             this.state.fileLoading = false;
         }
@@ -1560,7 +1563,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             this.state.editingLineIndex = -1;
             this.state.fileMarkdownHtml = "";
         } catch (err: unknown) {
-            this.state.error = err instanceof Error ? err.message : "Erreur sauvegarde.";
+            this.state.error = err instanceof Error ? err.message : this.t("message.save_failed");
         } finally {
             this.state.editSaving = false;
         }
@@ -1615,7 +1618,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             this.state.gitBranches = branches;
             this.state.currentBranch = branch;
         } catch (err: unknown) {
-            this.state.error = err instanceof Error ? err.message : "Erreur git.";
+            this.state.error = err instanceof Error ? err.message : this.t("message.git_failed");
         } finally {
             this.state.gitLoading = false;
         }
@@ -1636,10 +1639,10 @@ export class OptionsCodeComponent extends EnhancedComponent {
                     await this._loadFile(this.state.currentFilePath, this.state.currentFileName);
                 }
             } else {
-                this.state.error = `Checkout échoué (code ${exitCode}).`;
+                this.state.error = this.t("message.checkout_failed_code", { code: exitCode });
             }
         } catch (err: unknown) {
-            this.state.error = err instanceof Error ? err.message : "Erreur checkout.";
+            this.state.error = err instanceof Error ? err.message : this.t("message.checkout_failed");
         } finally {
             this.state.gitLoading = false;
         }
@@ -1659,10 +1662,10 @@ export class OptionsCodeComponent extends EnhancedComponent {
                 this.state.gitCommitMessage = "";
                 await this.onGitRefresh();
             } else {
-                this.state.error = `Commit échoué (code ${exitCode}).`;
+                this.state.error = this.t("message.commit_failed_code", { code: exitCode });
             }
         } catch (err: unknown) {
-            this.state.error = err instanceof Error ? err.message : "Erreur commit.";
+            this.state.error = err instanceof Error ? err.message : this.t("message.commit_failed");
         } finally {
             this.state.gitLoading = false;
         }
