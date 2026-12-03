@@ -1649,14 +1649,24 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "prefs. URL deep-link (?target=&path=) auto-opens a specific bundle "
                         + "and selects a file at boot. Markdown goes through markdown.ts, which "
                         + "renders tables, six heading levels and nested lists — the repo's own "
-                        + "documentation is made of tables.",
+                        + "documentation is made of tables. "
+                        + "In Git URL mode a text filter (repoFilter.ts) narrows the chip list by "
+                        + "name or URL; the selected project is never excluded from the results. "
+                        + "A sticky footer keeps the Connect button always visible regardless of "
+                        + "how many chips are shown; bottom clearance is adjusted via "
+                        + "env(safe-area-inset-bottom) for phones with gesture navigation.",
                     fr: "Page Owl arbre-à-gauche + contenu-à-droite. Le pane de droite appelle "
                         + "syntax_highlight.ts qui détecte la lang du fichier par extension et "
                         + "fait tourner Prism par ligne; soft-wrap et tab-width sont des prefs "
                         + "localStorage. Deep-link URL (?target=&path=) ouvre un bundle précis "
                         + "et sélectionne un fichier au boot. Le markdown passe par markdown.ts, "
                         + "qui rend les tableaux, six niveaux de titre et les listes imbriquées — "
-                        + "la documentation du dépôt est faite de tableaux.",
+                        + "la documentation du dépôt est faite de tableaux. "
+                        + "En mode Git URL, un champ de filtrage (repoFilter.ts) restreint la "
+                        + "liste de chips par nom ou URL; le projet sélectionné n'est jamais "
+                        + "exclu. Un pied de page sticky maintient le bouton Connecter toujours "
+                        + "visible; l'écart bas intègre env(safe-area-inset-bottom) pour les "
+                        + "téléphones à navigation gestuelle.",
                 },
                 dependsOn: [
                     "repos.bundle-code",
@@ -1666,12 +1676,16 @@ export const FEATURE_TREE: FeatureNode[] = [
                 files: [
                     "src/components/options/code/options_code_component.ts",
                     "src/components/options/code/options_code_component.scss",
+                    "src/components/options/code/repoFilter.ts",
+                    "src/components/options/code/repoGrouping.ts",
                     "src/components/options/code/syntax_highlight.ts",
                     "src/components/options/code/markdown.ts",
                 ],
                 tests: [
                     "src/__tests__/syntaxHighlight.test.ts",
                     "src/__tests__/markdown.test.ts",
+                    "src/__tests__/repoFilter.test.ts",
+                    "src/__tests__/repoGrouping.test.ts",
                 ],
             },
             {

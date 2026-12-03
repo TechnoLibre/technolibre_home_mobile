@@ -4,7 +4,9 @@
     display: flex;
     flex-direction: column;
     min-height: 100%;
-    padding-bottom: 2rem;
+    // Extra bottom clearance so the sticky footer never overlaps content when
+    // the view is fully scrolled.
+    padding-bottom: 6rem;
 }
 
 // ── Common buttons ────────────────────────────────────────────────────────────
@@ -361,6 +363,114 @@
         white-space: nowrap;
     }
 
+    // Filter input above the chip list (ssh-url mode)
+    &__filter-input {
+        // Inherits &__input rules; type="search" adds a clear button on some
+        // engines — allow it to show by not hiding the appearance entirely.
+        appearance: auto;
+    }
+
+    // Count badge: "N / total" shown between the filter input and the chips
+    &__repo-count {
+        color: var(--text-greyed-out);
+        font-size: 0.75rem;
+        text-align: right;
+    }
+
+    // Horizontal scrolling row of filter chips (version / org)
+    &__filter-row {
+        align-items: center;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.3rem;
+        margin-bottom: 0.15rem;
+    }
+
+    &__filter-row-label {
+        color: var(--text-greyed-out);
+        flex-shrink: 0;
+        font-size: 0.72rem;
+        font-weight: 600;
+        text-transform: uppercase;
+    }
+
+    // Small filter toggle chips (version / org row)
+    &__filter-chip {
+        background-color: var(--surface-btn);
+        border: 1px solid var(--section-border-color);
+        border-radius: 0.9rem;
+        color: var(--text-greyed-out);
+        cursor: pointer;
+        font-size: 0.75rem;
+        font-weight: 600;
+        padding: 0.2rem 0.6rem;
+        transition: background-color 0.12s, color 0.12s, border-color 0.12s;
+
+        &:active { background-color: var(--surface-btn-active); }
+
+        &--active {
+            background-color: var(--accent-color);
+            border-color: var(--accent-color);
+            color: #fff;
+        }
+    }
+
+    // Collapsible version group inside the chip scroll area
+    &__group {
+        border-bottom: 1px solid var(--section-border-color);
+        &:last-child { border-bottom: none; }
+    }
+
+    &__group-header {
+        align-items: center;
+        background: none;
+        border: none;
+        color: var(--text);
+        cursor: pointer;
+        display: flex;
+        font-size: 0.8rem;
+        font-weight: 700;
+        gap: 0.4rem;
+        padding: 0.5rem 0.4rem;
+        text-transform: uppercase;
+        width: 100%;
+
+        &:active { background-color: var(--surface-btn); }
+        &--open { color: var(--accent-color); }
+    }
+
+    &__group-title { flex: 1; text-align: left; }
+
+    &__group-count {
+        background-color: var(--tag-bg);
+        border-radius: 0.9rem;
+        color: var(--tag-color);
+        font-size: 0.68rem;
+        padding: 0.1rem 0.4rem;
+    }
+
+    &__group-caret { flex-shrink: 0; font-size: 0.75rem; }
+
+    // Scrollable bounding box for the chip list — keeps the page short when
+    // there are many repos so the sticky footer is always reachable.
+    &__chips-scroll {
+        border: 1px solid var(--section-border-color);
+        border-radius: 0.35rem;
+        max-height: 40vh;
+        overflow-y: auto;
+        padding: 0.5rem;
+    }
+
+    // "No match" placeholder inside the scrollable chip area
+    &__chips-empty {
+        color: var(--text-greyed-out);
+        font-size: 0.85rem;
+        font-style: italic;
+        padding: 0.5rem 0.25rem;
+        text-align: center;
+        width: 100%;
+    }
+
     // Manifest project chips (ssh-url)
     &__chips {
         display: flex;
@@ -402,6 +512,24 @@
         font-size: 0.72rem;
     }
 
+    // Odoo version badge shown inside a chip (e.g. "18.0") and in the footer
+    // next to the selected project name.
+    &__chip-version {
+        background-color: var(--code-version-badge-bg, rgba(99, 102, 241, 0.18));
+        border-radius: 0.25rem;
+        color: var(--code-version-badge-fg, var(--accent-color));
+        font-family: monospace;
+        font-size: 0.68rem;
+        font-weight: 700;
+        padding: 0.1rem 0.35rem;
+
+        // Invert colours on the active (blue) chip for legibility.
+        .code-setup__chip--active & {
+            background-color: rgba(255, 255, 255, 0.25);
+            color: #fff;
+        }
+    }
+
     &__select,
     &__input {
         appearance: none;
@@ -417,6 +545,52 @@
             border-color: var(--accent-color);
             outline: none;
         }
+    }
+
+    // ── Sticky footer ─────────────────────────────────────────────────────────
+    // Applies in all setup modes (Bundle, SSH path, Git URL) so the Connect
+    // button is always reachable without scrolling.
+
+    &__sticky-footer {
+        background-color: var(--card-bg);
+        border-top: 1px solid var(--section-border-color);
+        bottom: 0;
+        left: 0;
+        padding: 0.5rem 1rem;
+        // Safe-area inset for phones with home bar (Android gesture navigation)
+        padding-bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
+        position: sticky;
+        right: 0;
+        // A subtle shadow separates the footer from the scrolling content above.
+        box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.12);
+    }
+
+    // Selected repository indicator shown in the sticky footer when a chip or
+    // URL is active, so the user knows what will be connected.
+    &__selected-repo {
+        align-items: baseline;
+        display: flex;
+        gap: 0.4rem;
+        margin-bottom: 0.4rem;
+        overflow: hidden;
+    }
+
+    &__selected-label {
+        color: var(--text-greyed-out);
+        flex-shrink: 0;
+        font-size: 0.75rem;
+        font-weight: 600;
+        text-transform: uppercase;
+    }
+
+    &__selected-name {
+        color: var(--accent-color);
+        font-family: monospace;
+        font-size: 0.82rem;
+        font-weight: 600;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
 }
 

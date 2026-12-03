@@ -13,6 +13,14 @@ import { renderMarkdown } from "./markdown";
 import { Server } from "../../../models/server";
 import { Workspace } from "../../../models/workspace";
 import { Note } from "../../../models/note";
+import { filterRepos } from "./repoFilter";
+import { allVersions, allOrgs, groupByVersion, type RepoGroup } from "./repoGrouping";
+
+/** Extracts the Odoo version from a manifest path prefix, e.g. "odoo18.0/addons/…" → "18.0". */
+function odooVersionOf(path: string): string {
+    const m = path.match(/^odoo(\d+\.\d+)\//);
+    return m ? m[1] : "";
+}
 
 type Mode = "bundle" | "ssh-path" | "ssh-url";
 type Phase = "setup" | "browser";
@@ -141,14 +149,89 @@ export class OptionsCodeComponent extends EnhancedComponent {
       <t t-if="state.mode === 'ssh-url'">
         <t t-if="state.manifestProjects.length > 0">
           <div class="code-setup__label"><t t-esc="t('label.available_repos')"/></div>
-          <div class="code-setup__chips">
-            <t t-foreach="state.manifestProjects" t-as="proj" t-key="proj.slug">
-              <button class="code-setup__chip"
-                      t-att-class="{ 'code-setup__chip--active': state.repoPath === proj.url }"
-                      t-on-click="() => state.repoPath = proj.url">
-                <span class="code-setup__chip-name" t-esc="proj.name" />
-                <span class="code-setup__chip-rev" t-esc="'@' + proj.revision" />
+
+          <!-- Text filter + count -->
+          <input class="code-setup__input code-setup__filter-input"
+                 type="search"
+                 t-model="state.repoFilter"
+                 t-att-placeholder="t('placeholder.filter_repos')"
+                 autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" />
+          <div class="code-setup__repo-count">
+            <t t-esc="this.filteredProjectsAll.length"/> / <t t-esc="state.manifestProjects.length"/>
+          </div>
+
+          <!-- Version filter chips -->
+          <t t-if="this.availableVersions.length > 1">
+            <div class="code-setup__filter-row">
+              <span class="code-setup__filter-row-label"><t t-esc="t('label.filter_version')"/></span>
+              <button class="code-setup__filter-chip"
+                      t-att-class="{ 'code-setup__filter-chip--active': !state.versionFilter }"
+                      t-on-click="() => this.onVersionFilter('')">
+                <t t-esc="t('label.version_all')"/>
               </button>
+              <t t-foreach="this.availableVersions" t-as="ver" t-key="ver">
+                <button class="code-setup__filter-chip"
+                        t-att-class="{ 'code-setup__filter-chip--active': state.versionFilter === ver }"
+                        t-on-click="() => this.onVersionFilter(ver)">
+                  <t t-esc="ver"/>
+                </button>
+              </t>
+            </div>
+          </t>
+
+          <!-- Org filter chips (shown when >1 org) -->
+          <t t-if="this.availableOrgs.length > 1">
+            <div class="code-setup__filter-row">
+              <span class="code-setup__filter-row-label"><t t-esc="t('label.filter_org')"/></span>
+              <button class="code-setup__filter-chip"
+                      t-att-class="{ 'code-setup__filter-chip--active': !state.orgFilter }"
+                      t-on-click="() => this.onOrgFilter('')">
+                <t t-esc="t('label.org_all')"/>
+              </button>
+              <t t-foreach="this.availableOrgs" t-as="org" t-key="org">
+                <button class="code-setup__filter-chip"
+                        t-att-class="{ 'code-setup__filter-chip--active': state.orgFilter === org }"
+                        t-on-click="() => this.onOrgFilter(org)">
+                  <t t-esc="org"/>
+                </button>
+              </t>
+            </div>
+          </t>
+
+          <!-- Grouped collapsible chip list -->
+          <div class="code-setup__chips-scroll">
+            <t t-if="this.groupedRepos.length === 0">
+              <div class="code-setup__chips-empty"><t t-esc="t('message.no_repo_match')"/></div>
+            </t>
+            <t t-foreach="this.groupedRepos" t-as="grp" t-key="grp.key">
+              <div class="code-setup__group">
+                <button class="code-setup__group-header"
+                        t-att-class="{ 'code-setup__group-header--open': this.isGroupExpanded(grp.key) }"
+                        t-att-aria-label="t('aria.toggle_group')"
+                        t-on-click="() => this.onToggleGroup(grp.key)">
+                  <span class="code-setup__group-title">
+                    <t t-if="grp.key"><t t-esc="grp.key"/></t>
+                    <t t-else=""><t t-esc="t('label.group_other')"/></t>
+                  </span>
+                  <span class="code-setup__group-count"><t t-esc="grp.projects.length"/></span>
+                  <span class="code-setup__group-caret"><t t-if="this.isGroupExpanded(grp.key)">▾</t><t t-else="">▸</t></span>
+                </button>
+                <t t-if="this.isGroupExpanded(grp.key)">
+                  <div class="code-setup__chips">
+                    <t t-foreach="grp.projects" t-as="proj" t-key="proj.slug">
+                      <button class="code-setup__chip"
+                              t-att-class="{ 'code-setup__chip--active': state.selectedSlug === proj.slug }"
+                              t-on-click="() => this.onChipClick(proj)">
+                        <span class="code-setup__chip-name" t-esc="proj.name" />
+                        <t t-if="this.versionOf(proj)">
+                          <span class="code-setup__chip-version" t-esc="this.versionOf(proj)"/>
+                        </t>
+                        <span class="code-setup__chip-rev" t-esc="'@' + proj.revision" />
+                      </button>
+                    </t>
+                  </div>
+                </t>
+              </div>
             </t>
           </div>
         </t>
@@ -159,21 +242,32 @@ export class OptionsCodeComponent extends EnhancedComponent {
         <div class="code-setup__label"><t t-esc="t('label.git_url')"/></div>
         <input class="code-setup__input" type="text"
                t-model="state.repoPath"
+               t-on-input="onRepoUrlInput"
                placeholder="https://github.com/user/repo.git"
                autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" />
       </t>
 
-      <!-- Error -->
-      <t t-if="state.error">
-        <div class="code__error" t-esc="state.error" />
-      </t>
-
-      <button class="code__btn code__btn--primary"
-              t-att-disabled="state.loading or this.connectDisabled"
-              t-on-click="() => this.onConnect()">
-        <t t-if="state.loading"><t t-esc="t('message.connecting_short')"/></t>
-        <t t-else=""><t t-esc="t('button.connect')"/></t>
-      </button>
+      <!-- Sticky footer: selected repo indicator + error + connect button -->
+      <div class="code-setup__sticky-footer">
+        <t t-if="state.mode === 'ssh-url' and state.repoPath">
+          <div class="code-setup__selected-repo">
+            <span class="code-setup__selected-label"><t t-esc="t('label.selected_repo')"/></span>
+            <span class="code-setup__selected-name" t-esc="this.selectedProjectName or state.repoPath"/>
+            <t t-if="this.selectedProjectVersion">
+              <span class="code-setup__chip-version" t-esc="this.selectedProjectVersion"/>
+            </t>
+          </div>
+        </t>
+        <t t-if="state.error">
+          <div class="code__error" t-esc="state.error" />
+        </t>
+        <button class="code__btn code__btn--primary"
+                t-att-disabled="state.loading or this.connectDisabled"
+                t-on-click="() => this.onConnect()">
+          <t t-if="state.loading"><t t-esc="t('message.connecting_short')"/></t>
+          <t t-else=""><t t-esc="t('button.connect')"/></t>
+        </button>
+      </div>
 
     </div>
   </t>
@@ -637,6 +731,134 @@ export class OptionsCodeComponent extends EnhancedComponent {
         return !this.state.selectedServerId || !this.state.repoPath.trim();
     }
 
+    /**
+     * Manifest projects filtered by text query only (used for the N/total count
+     * before the version/org filters are applied).
+     * @deprecated Use filteredProjectsAll for the actual display list.
+     */
+    get filteredProjects(): ManifestProject[] {
+        return this.filteredProjectsAll;
+    }
+
+    /**
+     * Display name for the currently-selected manifest project.
+     * Returns an empty string when nothing is selected via a chip.
+     */
+    get selectedProjectName(): string {
+        if (!this.state.selectedSlug) return "";
+        const p = this.state.manifestProjects.find((m) => m.slug === this.state.selectedSlug);
+        return p ? p.name : "";
+    }
+
+    /**
+     * Odoo version of the currently-selected project (e.g. "18.0"), or "" if
+     * the project has no version prefix or nothing is selected.
+     */
+    get selectedProjectVersion(): string {
+        if (!this.state.selectedSlug) return "";
+        const p = this.state.manifestProjects.find((m) => m.slug === this.state.selectedSlug);
+        return p ? odooVersionOf(p.path) : "";
+    }
+
+    /** Odoo version of a project derived from its manifest path, for use in templates. */
+    versionOf(proj: ManifestProject): string {
+        return odooVersionOf(proj.path);
+    }
+
+    /**
+     * Projects after applying the text filter, version filter, and org filter.
+     * The selected project is never excluded regardless of active filters.
+     */
+    get filteredProjectsAll(): ManifestProject[] {
+        const sel = this.state.selectedSlug;
+        const vf = this.state.versionFilter;
+        const of_ = this.state.orgFilter;
+        // Text filter already keeps the selected project.
+        const textFiltered = filterRepos(
+            this.state.manifestProjects,
+            this.state.repoFilter,
+            sel,
+        );
+        return textFiltered.filter((p) => {
+            if (p.slug === sel) return true;
+            if (vf) {
+                const pv = odooVersionOf(p.path);
+                if (vf === "__other__" ? pv !== "" : pv !== vf) return false;
+            }
+            if (of_) {
+                try {
+                    const org = new URL(p.url).pathname.split("/").filter(Boolean)[0] ?? "";
+                    if (org !== of_) return false;
+                } catch { return false; }
+            }
+            return true;
+        });
+    }
+
+    /**
+     * Projects grouped by Odoo version for display. Only groups that contain
+     * at least one project (after all filters) are returned.
+     */
+    get groupedRepos(): RepoGroup[] {
+        return groupByVersion(this.filteredProjectsAll).filter((g) => g.projects.length > 0);
+    }
+
+    /**
+     * Sorted unique Odoo versions across ALL manifest projects (not filtered),
+     * used to populate the version filter chips so they never disappear mid-typing.
+     */
+    get availableVersions(): string[] {
+        return allVersions(this.state.manifestProjects);
+    }
+
+    /**
+     * Sorted unique organisations across ALL manifest projects (not filtered).
+     */
+    get availableOrgs(): string[] {
+        return allOrgs(this.state.manifestProjects);
+    }
+
+    /**
+     * Whether a group identified by `key` is currently expanded.
+     * Auto-rule: expand when any filter is active or when the group contains
+     * the selected project; the user can override via `onToggleGroup`.
+     */
+    isGroupExpanded(key: string): boolean {
+        const explicit = this.state.expandedGroups[key];
+        if (explicit !== undefined) return explicit;
+        // Auto: expand when any filter is active.
+        if (this.state.repoFilter || this.state.versionFilter || this.state.orgFilter) return true;
+        // Auto: expand when this group holds the selection.
+        if (this.state.selectedSlug) {
+            const p = this.state.manifestProjects.find(
+                (m) => m.slug === this.state.selectedSlug,
+            );
+            if (p) {
+                const pKey = odooVersionOf(p.path) || "";
+                if (pKey === key) return true;
+            }
+        }
+        return false;
+    }
+
+    onToggleGroup(key: string): void {
+        this.state.expandedGroups = {
+            ...this.state.expandedGroups,
+            [key]: !this.isGroupExpanded(key),
+        };
+    }
+
+    onVersionFilter(v: string): void {
+        this.state.versionFilter = this.state.versionFilter === v ? "" : v;
+        // Clear forced group states so auto-expand takes over.
+        this.state.expandedGroups = {};
+    }
+
+    onOrgFilter(o: string): void {
+        this.state.orgFilter = this.state.orgFilter === o ? "" : o;
+        this.state.expandedGroups = {};
+    }
+
     // ── Setup ─────────────────────────────────────────────────────────────────
 
     async setup() {
@@ -653,6 +875,13 @@ export class OptionsCodeComponent extends EnhancedComponent {
             serverWorkspaces: [] as Workspace[],
             workspacesLoading: false,
             manifestProjects: [] as ManifestProject[],
+            repoFilter: "",
+            selectedSlug: "",
+            versionFilter: "",
+            orgFilter: "",
+            // Tracks which groups have been explicitly toggled by the user.
+            // true = forced open, false = forced closed; absent = auto rule.
+            expandedGroups: {} as Record<string, boolean>,
             bundleTarget: "mobile" as "mobile" | "erplibre" | "test",
 
             tab: "files" as BrowserTab,
@@ -753,7 +982,34 @@ export class OptionsCodeComponent extends EnhancedComponent {
         this.state.mode = mode;
         this.state.error = "";
         this.state.repoPath = "";
+        this.state.repoFilter = "";
+        this.state.selectedSlug = "";
+        this.state.versionFilter = "";
+        this.state.orgFilter = "";
+        this.state.expandedGroups = {};
         this.state.serverWorkspaces = [];
+    }
+
+    /**
+     * Toggles chip selection. Clicking the active chip deselects it.
+     * Selecting a chip also sets `repoPath` to the project URL so the input
+     * reflects the selection and `connectDisabled` works without change.
+     */
+    onChipClick(proj: ManifestProject): void {
+        if (this.state.selectedSlug === proj.slug) {
+            this.state.selectedSlug = "";
+        } else {
+            this.state.selectedSlug = proj.slug;
+            this.state.repoPath = proj.url;
+        }
+    }
+
+    /**
+     * Called whenever the user edits the Git URL input directly.
+     * Clears the chip selection so the connection will use the typed URL.
+     */
+    onRepoUrlInput(): void {
+        this.state.selectedSlug = "";
     }
 
     async onServerChange(): Promise<void> {
@@ -810,7 +1066,22 @@ export class OptionsCodeComponent extends EnhancedComponent {
 
     private async _connectSshUrl(): Promise<void> {
         const url = this.state.repoPath.trim();
-        const project = this.state.manifestProjects.find((p) => p.url === url);
+        let project: ManifestProject | undefined;
+
+        if (this.state.selectedSlug) {
+            // User picked a chip: resolve by slug, which is always unique.
+            project = this.state.manifestProjects.find((p) => p.slug === this.state.selectedSlug);
+        } else {
+            // User typed a URL manually.
+            const matches = this.state.manifestProjects.filter((p) => p.url === url);
+            if (matches.length > 1) {
+                // Several Odoo-version variants share this URL; the user must
+                // pick the desired version via the chip list.
+                throw new Error(this.t("message.multiple_repos_same_url"));
+            }
+            project = matches[0];
+        }
+
         if (!project) {
             throw new Error(
                 "URL non trouvée dans le bundle. Recompilez l'application ou choisissez un dépôt de la liste.",
@@ -1016,6 +1287,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
         this._repoFs = null;
         this.state.currentSlug = "";
         this.state.currentArchiveUrl = "";
+        this.state.selectedSlug = "";
         this.state.isEditable = false;
         this.state.baselineMismatch = false;
         this.state.phase = "setup";

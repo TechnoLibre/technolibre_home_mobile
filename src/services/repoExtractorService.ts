@@ -116,7 +116,20 @@ export class RepoExtractorService {
         }
 
         // Fetch archive.
-        const res = await fetch(archiveUrl);
+        // Android's aapt strips ".gz" from asset filenames and stores the
+        // decompressed bytes verbatim, so a request for "<slug>.tar.gz" gets
+        // a 404 while "<slug>.tar" (plain tar, no gzip) returns 200. Try the
+        // plain-tar URL as a fallback when the gzip URL 404s.
+        let res = await fetch(archiveUrl);
+        let usePlainTar = false;
+        if ((!res.ok || !res.body) && archiveUrl.endsWith(".gz")) {
+            const plainUrl = archiveUrl.slice(0, -3);
+            const fallback = await fetch(plainUrl);
+            if (fallback.ok && fallback.body) {
+                res = fallback;
+                usePlainTar = true;
+            }
+        }
         if (!res.ok || !res.body) {
             throw new BundleNotShippedError(slug, res.status);
         }
@@ -134,7 +147,7 @@ export class RepoExtractorService {
         // Entries are written in batches of WRITE_BATCH files, the batch's
         // missing directories first, each created once per extraction. Any
         // failure, of the stream or of a write, aborts before the sentinel.
-        const ungz = gunzipStream(res.body);
+        const ungz = usePlainTar ? res.body : gunzipStream(res.body);
         const created = new Set<string>([baseRel]);
         let dirs: string[] = [];
         let files: TarEntry[] = [];
