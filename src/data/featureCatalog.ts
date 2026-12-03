@@ -1777,6 +1777,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 files: [
                     "src/services/codeService.ts",
                     "src/services/git/capacitorFsAdapter.ts",
+                    "src/services/git/loadIsomorphicGit.ts",
                     "src/models/gitTypes.ts",
                 ],
                 tests: [

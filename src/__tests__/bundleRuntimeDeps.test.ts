@@ -86,10 +86,8 @@ describe("bundle runtime dependencies", () => {
             if (/\bimport\(\s*["']isomorphic-git["']\s*\)/.test(text)) dynamicImports.push(rel(f));
         }
         expect(staticImports).toEqual([]);
-        expect(dynamicImports.sort()).toEqual([
-            "services/editableCodeService.ts",
-            "services/repoEditService.ts",
-        ]);
+        // The loader installs the Buffer global isomorphic-git needs first.
+        expect(dynamicImports.sort()).toEqual(["services/git/loadIsomorphicGit.ts"]);
     });
 });
 

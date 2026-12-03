@@ -45,6 +45,7 @@
     "@supernotes/capacitor-send-intent": "^7.0.0",
     "@types/diff": "^7.0.2",
     "air-datepicker": "^3.6.0",
+    "buffer": "^6.0.3",
     "capacitor-plugin-safe-area": "^5.0.0",
     "capacitor-secure-storage-plugin": "^0.13.0",
     "capacitor-voice-recorder": "^7.0.6",
