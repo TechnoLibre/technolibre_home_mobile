@@ -112,6 +112,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **L'extraction écrit par lots** — chaque dossier est créé une fois et les
   fichiers s'écrivent 16 à la fois ; hors d'un dépôt git, l'identifiant de
   compilation nomme la version du paquet
+- **L'outil Code rouvre dans le dernier mode choisi** — Bundle, SSH Chemin
+  ou Git URL est mémorisé d'une ouverture à l'autre
 
 ### Corrigé
 - **L'interface revient après chaque redémarrage** — un lancement sur deux
@@ -168,8 +170,27 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   La promotion réussit, les lignes d'un dépôt promu se modifient, et les
   règles `.gitignore` s'appliquent. Une promotion ratée ne laisse aucune
   copie partielle, le diff garde son en-tête `--- a/`, et sortir de
-  l'édition ne demande confirmation que s'il reste des modifications non
-  commitées
+  l'édition ou réinitialiser au nouveau baseline demande d'abord, en
+  nommant les commits locaux et les modifications non commitées perdus. Le
+  fichier ouvert suit la copie de travail après une réinitialisation ou
+  une sortie, la copie éditable ne contient que les fichiers du dépôt, et
+  un dépôt qu'une APK plus récente ne livre plus reste listé jusqu'à la
+  sortie de son mode édition. Déconnecter attend la fin d'une promotion,
+  d'une sortie ou d'une réextraction, et ni l'avertissement de baseline ni
+  la barre d'extraction ne survivent à l'action qui les a affichés
+- **Le lecteur de code se lit bien sur un téléphone** — la coloration et
+  le Markdown s'affichent comme balisage au lieu de montrer leurs balises,
+  un commentaire ou une docstring Python garde sa couleur sur toutes ses
+  lignes, les chiffres dans un mot en font partie, et les fichiers
+  `.js`/`.mjs`/`.cjs` sont étiquetés JavaScript. Le Markdown regroupe les
+  lignes coupées en paragraphes et ajuste ses tableaux à l'écran, le diff
+  et l'éditeur de ligne passent à la ligne, les dossiers viennent d'abord
+  dans chaque lecteur, et un long nom de dépôt ou hash de commit ne chasse
+  plus le libellé d'accès de l'en-tête
+- **Logcat ne porte plus le contenu des appels de plugins** — le pont
+  Capacitor journalisait chaque appel avec ses arguments, contenu de
+  fichiers compris ; la console web reste lisible en compilation debug
+  seulement
 - **Archives des dépôts trouvées et embarquées une seule fois** — un dépôt
   extrait une fois par version d'Odoo partageait un seul nom d'archive, et
   les compilations s'écrasaient ; le nom vient désormais du chemin dans le

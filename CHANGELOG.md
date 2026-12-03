@@ -102,6 +102,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Extraction writes in batches** — each directory is created once and
   files are written 16 at a time; the build id outside a git checkout
   names the package version
+- **The Code tool reopens in the last mode chosen** — Bundle, SSH path or
+  Git URL is remembered from one opening to the next
 
 ### Fixed
 - **The interface comes back after every restart** — one launch in two left the
@@ -154,8 +156,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
   Promotion now succeeds, lines of a promoted repository are editable, and
   `.gitignore` rules apply. A failed promotion leaves no partial copy, the
-  diff keeps its `--- a/` header, and leaving edit mode asks only when
-  edits are not committed
+  diff keeps its `--- a/` header, and leaving edit mode or resetting to a
+  new baseline asks first, naming the local commits and uncommitted edits
+  it would delete. The open file follows the working copy after a reset or
+  an exit, the editable copy holds only the repository's files, and a
+  repository a newer APK no longer ships stays listed until its edit mode
+  is left. Disconnect waits for a promotion, an exit or a re-extraction,
+  and neither the stale-baseline warning nor the extraction bar outlives
+  the action that showed it
+- **The code viewer reads well on a phone** — highlighting and Markdown
+  render as markup instead of showing their tags, a comment or Python
+  docstring keeps its colour over every line, digits inside a word stay
+  part of it, and `.js`/`.mjs`/`.cjs` files are labelled JavaScript.
+  Markdown joins hard-wrapped lines into paragraphs and fits its tables to
+  the screen, the diff and the line editor wrap, folders list first in
+  every reader, and a long repository name or commit hash no longer pushes
+  the access label out of the header
+- **Logcat no longer carries plugin payloads** — the Capacitor bridge
+  logged every call with its arguments, file contents included; the web
+  console stays readable in debug builds only
 - **Repository archives found and shipped once** — one repository checked
   out per Odoo version shared one archive name, so builds overwrote each
   other; the name now comes from the workspace path. Android packaging
