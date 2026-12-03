@@ -40,6 +40,13 @@ describe("capacitorFsAdapter", () => {
         expect(r).toBe("hi");
     });
 
+    it("readFile takes the encoding as a bare string too", async () => {
+        for (const encoding of ["utf8", "utf-8"]) {
+            mockFs.readFile.mockResolvedValue({ data: "aGk=" });
+            expect(await capacitorFsAdapter.promises.readFile("/x.txt", encoding)).toBe("hi");
+        }
+    });
+
     it("readdir flattens to file names", async () => {
         mockFs.readdir.mockResolvedValue({ files: [{ name: "a" }, { name: "b" }] });
         expect(await capacitorFsAdapter.promises.readdir("/d")).toEqual(["a", "b"]);
@@ -203,6 +210,19 @@ describe("isomorphic-git over the adapter", () => {
         });
         expect(sha).toMatch(/^[0-9a-f]{40}$/);
         expect(await git.statusMatrix({ fs, dir: "/repos/foo" })).toEqual([["a.txt", 1, 1, 1]]);
+    });
+
+    it("a .gitignore rule hides a file from add and status", async () => {
+        files.set("repos/foo", null);
+        files.set("repos/foo/.gitignore", btoa("*.log\n"));
+        files.set("repos/foo/a.txt", btoa("hello\n"));
+        files.set("repos/foo/debug.log", btoa("noise\n"));
+        const fs = capacitorFsAdapter;
+        await git.init({ fs, dir: "/repos/foo" });
+        expect(await git.isIgnored({ fs, dir: "/repos/foo", filepath: "debug.log" })).toBe(true);
+        await git.add({ fs, dir: "/repos/foo", filepath: "." });
+        const suivis = (await git.statusMatrix({ fs, dir: "/repos/foo" })).map((r) => r[0]);
+        expect(suivis).toEqual([".gitignore", "a.txt"]);
     });
 });
 

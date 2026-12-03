@@ -106,14 +106,20 @@ export const capacitorFsAdapter = {
     promises: {
         async readFile(
             path: string,
-            opts?: { encoding?: string },
+            opts?: string | { encoding?: string },
         ): Promise<Uint8Array | string> {
             const r = await call(() => Filesystem.readFile({
                 path: strip(path),
                 directory: Directory.Data,
             }));
             const data = r.data as string;
-            if (opts?.encoding === "utf8") {
+            // Node's readFile takes the encoding as an options object or as
+            // a bare string; isomorphic-git uses both (the .gitignore reader
+            // passes 'utf8'). Bytes answered to a string request reach the
+            // caller as a Buffer, and the ignore rules parsed from it are
+            // empty.
+            const encoding = typeof opts === "string" ? opts : opts?.encoding;
+            if (encoding === "utf8" || encoding === "utf-8") {
                 return new TextDecoder().decode(base64ToBytes(data));
             }
             return base64ToBytes(data);
