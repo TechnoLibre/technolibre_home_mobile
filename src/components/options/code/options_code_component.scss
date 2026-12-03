@@ -377,6 +377,80 @@
         text-align: right;
     }
 
+    // Horizontal scrolling row of filter chips (version / org)
+    &__filter-row {
+        align-items: center;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.3rem;
+        margin-bottom: 0.15rem;
+    }
+
+    &__filter-row-label {
+        color: var(--text-greyed-out);
+        flex-shrink: 0;
+        font-size: 0.72rem;
+        font-weight: 600;
+        text-transform: uppercase;
+    }
+
+    // Small filter toggle chips (version / org row)
+    &__filter-chip {
+        background-color: var(--surface-btn);
+        border: 1px solid var(--section-border-color);
+        border-radius: 0.9rem;
+        color: var(--text-greyed-out);
+        cursor: pointer;
+        font-size: 0.75rem;
+        font-weight: 600;
+        padding: 0.2rem 0.6rem;
+        transition: background-color 0.12s, color 0.12s, border-color 0.12s;
+
+        &:active { background-color: var(--surface-btn-active); }
+
+        &--active {
+            background-color: var(--accent-color);
+            border-color: var(--accent-color);
+            color: #fff;
+        }
+    }
+
+    // Collapsible version group inside the chip scroll area
+    &__group {
+        border-bottom: 1px solid var(--section-border-color);
+        &:last-child { border-bottom: none; }
+    }
+
+    &__group-header {
+        align-items: center;
+        background: none;
+        border: none;
+        color: var(--text);
+        cursor: pointer;
+        display: flex;
+        font-size: 0.8rem;
+        font-weight: 700;
+        gap: 0.4rem;
+        padding: 0.5rem 0.4rem;
+        text-transform: uppercase;
+        width: 100%;
+
+        &:active { background-color: var(--surface-btn); }
+        &--open { color: var(--accent-color); }
+    }
+
+    &__group-title { flex: 1; text-align: left; }
+
+    &__group-count {
+        background-color: var(--tag-bg);
+        border-radius: 0.9rem;
+        color: var(--tag-color);
+        font-size: 0.68rem;
+        padding: 0.1rem 0.4rem;
+    }
+
+    &__group-caret { flex-shrink: 0; font-size: 0.75rem; }
+
     // Scrollable bounding box for the chip list — keeps the page short when
     // there are many repos so the sticky footer is always reachable.
     &__chips-scroll {
