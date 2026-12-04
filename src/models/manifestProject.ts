@@ -14,7 +14,7 @@ export interface ManifestProject {
     /** Workspace-relative path where the source lived at build time. */
     path: string;
 
-    /** Filesystem-safe slug used as archive base name and as Documents/repos/{slug}/. */
+    /** Filesystem-safe slug used as archive base name and as Data repos/{slug}/. */
     slug: string;
 
     /** Git revision recorded in the manifest XML. */

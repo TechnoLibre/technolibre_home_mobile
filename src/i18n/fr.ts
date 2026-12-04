@@ -530,7 +530,7 @@ export const translations: Record<string, string> = {
   "dialog.baseline_reset_commits_other": "Réinitialiser ce repo au nouveau baseline? {count} commits locaux seront perdus.",
   "dialog.baseline_reset_commits_dirty_one": "Réinitialiser ce repo au nouveau baseline? {count} commit local et toutes les modifications non commitées seront perdus.",
   "dialog.baseline_reset_commits_dirty_other": "Réinitialiser ce repo au nouveau baseline? {count} commits locaux et toutes les modifications non commitées seront perdus.",
-  "dialog.exit_editing_confirm": "Annuler le mode édition? Toutes les modifications non commitées seront perdues.",
+  "dialog.exit_editing_confirm": "Sortir du mode édition? Toutes les modifications non commitées seront perdues.",
   "dialog.exit_editing_commits_one": "Sortir du mode édition? {count} commit local sera perdu.",
   "dialog.exit_editing_commits_other": "Sortir du mode édition? {count} commits locaux seront perdus.",
   "dialog.exit_editing_commits_dirty_one": "Sortir du mode édition? {count} commit local et toutes les modifications non commitées seront perdus.",

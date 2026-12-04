@@ -1,13 +1,10 @@
 /**
- * Rendu Markdown du lecteur de code : assez pour lire la documentation du
- * dépôt, pas une implémentation de CommonMark.
+ * Markdown rendering for the code viewer: enough to read a repository's
+ * documentation, not an implementation of CommonMark. It covers headings,
+ * paragraphs, lists, quotes, rules, fences and pipe tables.
  *
- * Les TABLEAUX étaient le manque qui comptait : chaque document de doc/ en est
- * fait, et sans eux le lecteur affichait des rangées de barres verticales comme
- * autant de paragraphes.
- *
- * Aucune dépendance : le HTML produit est déjà échappé, et les classes `md-*`
- * sont stylées dans options_code_component.scss.
+ * No dependency: the HTML produced is escaped first, and the `md-*` classes
+ * are styled in options_code_component.scss.
  */
 
 export function escHtml(s: string): string {
@@ -26,7 +23,7 @@ export function applyInline(s: string): string {
 		.replace(/\[([^\]]+)\]\([^)]+\)/g, '<span class="md-link">$1</span>');
 }
 
-/** `| a | b |` — une rangée, barres de bord facultatives. */
+/** `| a | b |` — one row, edge bars optional. */
 function splitRow(line: string): string[] {
 	let s = line.trim();
 	if (s.startsWith("|")) s = s.slice(1);
@@ -34,7 +31,7 @@ function splitRow(line: string): string[] {
 	return s.split("|").map((c) => c.trim());
 }
 
-/** `|---|:--:|---:|` — la rangée qui fait d'un tableau un tableau. */
+/** `|---|:--:|---:|` — the row that makes a table a table. */
 function alignments(line: string): string[] | null {
 	const cells = splitRow(line);
 	if (cells.length === 0) return null;
@@ -68,7 +65,7 @@ function renderTable(head: string[], align: string[], body: string[][]): string 
 	);
 }
 
-/** Profondeur d'imbrication d'une puce, deux espaces par niveau. */
+/** Nesting depth of a list item, two spaces per level. */
 function bulletDepth(raw: string): number {
 	const lead = raw.match(/^([ \t]*)/)?.[1] ?? "";
 	return Math.floor(lead.replace(/\t/g, "  ").length / 2);
@@ -83,17 +80,47 @@ const HEADINGS: Array<[string, number]> = [
 	["# ", 1],
 ];
 
+/**
+ * A block whose text may continue on the next lines: a paragraph or a list
+ * item. `text` holds the escaped lines, joined by a space when the block
+ * is written, so inline markup may span a line break.
+ */
+interface OpenBlock {
+	open: string;
+	close: string;
+	text: string[];
+}
+
+/** Indentation of a list item, two spaces per level. */
+function liOpen(raw: string, marker: string): string {
+	const depth = bulletDepth(raw);
+	return `<div class="md-li" style="padding-left:${0.3 + depth * 1.1}rem">${marker}&nbsp;`;
+}
+
+/**
+ * Renders Markdown to escaped HTML. Consecutive text lines form one
+ * paragraph, as in CommonMark: a blank line, a heading, a list item, a
+ * quote, a rule, a table or a fence ends it. A text line right after a list
+ * item continues that item.
+ */
 export function renderMarkdown(text: string): string {
 	const lines = text.split("\n");
 	const out: string[] = [];
 	let inCode = false;
 	let codeLines: string[] = [];
 	let codeLang = "";
+	let block: OpenBlock | null = null;
+
+	const flush = () => {
+		if (block) out.push(block.open + applyInline(block.text.join(" ")) + block.close);
+		block = null;
+	};
 
 	for (let i = 0; i < lines.length; i += 1) {
 		const raw = lines[i];
 
 		if (raw.startsWith("```")) {
+			flush();
 			if (inCode) {
 				out.push(
 					`<pre class="md-code-block" data-lang="${escHtml(codeLang)}">` +
@@ -113,8 +140,8 @@ export function renderMarkdown(text: string): string {
 			continue;
 		}
 
-		// Tableau : une rangée, puis la rangée d'alignement. Sans la seconde,
-		// la première n'est qu'un paragraphe qui contient des barres.
+		// Table: a row, then the alignment row. Without the second, the
+		// first is only a paragraph holding bars.
 		const trimmed = raw.trim();
 		if (trimmed.includes("|") && i + 1 < lines.length) {
 			const align = alignments(lines[i + 1]);
@@ -126,6 +153,7 @@ export function renderMarkdown(text: string): string {
 					body.push(splitRow(lines[j]));
 					j += 1;
 				}
+				flush();
 				out.push(renderTable(head, align, body));
 				i = j - 1;
 				continue;
@@ -135,6 +163,7 @@ export function renderMarkdown(text: string): string {
 		const l = escHtml(raw);
 		const heading = HEADINGS.find(([p]) => l.startsWith(p));
 		if (heading) {
+			flush();
 			const [prefix, level] = heading;
 			out.push(
 				`<h${level} class="md-h${level}">` +
@@ -143,34 +172,32 @@ export function renderMarkdown(text: string): string {
 			continue;
 		}
 		const bare = l.trim();
+		const numbered = bare.match(/^(\d+)\. (.*)/);
 		if (bare === "---" || bare === "***" || bare === "___") {
+			flush();
 			out.push('<hr class="md-hr" />');
 		} else if (/^[-*] /.test(bare)) {
-			const depth = bulletDepth(raw);
-			out.push(
-				`<div class="md-li" style="padding-left:${0.3 + depth * 1.1}rem">` +
-					`•&nbsp;${applyInline(bare.slice(2))}</div>`,
-			);
-		} else if (/^\d+\. /.test(bare)) {
-			const m = bare.match(/^(\d+)\. (.*)/);
-			const depth = bulletDepth(raw);
-			if (m) {
-				out.push(
-					`<div class="md-li" style="padding-left:${0.3 + depth * 1.1}rem">` +
-						`${m[1]}.&nbsp;${applyInline(m[2])}</div>`,
-				);
-			}
+			flush();
+			block = { open: liOpen(raw, "•"), close: "</div>", text: [bare.slice(2)] };
+		} else if (numbered) {
+			flush();
+			block = { open: liOpen(raw, `${numbered[1]}.`), close: "</div>", text: [numbered[2]] };
 		} else if (bare.startsWith("&gt; ")) {
+			flush();
 			out.push(
 				`<blockquote class="md-blockquote">` +
 					`${applyInline(bare.slice(5))}</blockquote>`,
 			);
 		} else if (bare === "") {
+			flush();
 			out.push('<div class="md-spacer"></div>');
+		} else if (block) {
+			block.text.push(bare);
 		} else {
-			out.push(`<p class="md-p">${applyInline(l)}</p>`);
+			block = { open: '<p class="md-p">', close: "</p>", text: [bare] };
 		}
 	}
+	flush();
 	if (inCode && codeLines.length > 0) {
 		out.push(
 			`<pre class="md-code-block"><code>` +

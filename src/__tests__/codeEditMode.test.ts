@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// getRepoFs opens the Cache or Documents copy of a repo, getEditableRepoFs
-// the Documents copy of a slug; here they hand back whatever reader the test
+// getRepoFs opens the Cache or Data copy of a repo, getEditableRepoFs
+// the Data copy of a slug; here they hand back whatever reader the test
 // put in `readOnlyFs` and `editableFs`.
 const { factory } = vi.hoisted(() => ({
     factory: { readOnlyFs: null as unknown, editableFs: null as unknown },
@@ -153,6 +153,8 @@ describe("Code tool: resetting to a new baseline", () => {
     // every variant of both actions must resolve to a translation, in both
     // languages, with its count filled in.
     it("every variant of both questions is translated", async () => {
+        // Every variant of one action opens on the same question.
+        const openings = new Map<string, Set<string>>();
         for (const lang of ["en", "fr"]) {
             for (const [dirty, commits] of [[true, 0], [false, 1], [false, 2], [true, 1], [true, 2]] as const) {
                 for (const action of ["onUnpromote", "onRepromoteBaseline"]) {
@@ -162,9 +164,12 @@ describe("Code tool: resetting to a new baseline", () => {
                     const question = confirm.mock.calls[0][0] as string;
                     expect(question, `${lang} ${action} ${dirty} ${commits}`).not.toMatch(/^dialog\./);
                     expect(question.includes(String(commits)), question).toBe(commits > 0);
+                    const key = `${lang} ${action}`;
+                    openings.set(key, (openings.get(key) ?? new Set()).add(question.split("?")[0]));
                 }
             }
         }
+        for (const [key, set] of openings) expect([...set], key).toHaveLength(1);
     });
 
     it("asks nothing when the copy holds nothing of the user's", async () => {
@@ -223,7 +228,7 @@ describe("Code tool: editable repositories the shipped manifest no longer lists"
         expect(c.state.orphanSlugs).toEqual(["gone"]);
     });
 
-    it("connects to one in edit mode from its Documents copy, without a re-promotion offer", async () => {
+    it("connects to one in edit mode from its Data copy, without a re-promotion offer", async () => {
         const { c } = await setupAfterUpdate({ manifest: [PROJECT], editable: ["gone"] });
         c.onOrphanClick("gone");
         expect(c.connectDisabled).toBe(false);
@@ -395,9 +400,85 @@ describe("Code tool: browser header", () => {
         expect(c.branchLabel).toBe(`main ${c.t("label.editing_paren")}`);
     });
 
-    it("disables Disconnect while a promotion or an exit runs", () => {
+    it("disables Disconnect while a promotion, an exit or a re-extraction runs", () => {
         const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)),
             "../components/options/code/options_code_component.ts"), "utf-8");
-        expect(src).toMatch(/code__btn--disconnect"\s+t-att-disabled="state\.unpromoting or state\.promoting"/);
+        expect(src).toMatch(
+            /code__btn--disconnect"\s+t-att-disabled="state\.unpromoting or state\.promoting or state\.reextracting"/,
+        );
+    });
+});
+
+describe("Code tool: state left behind by edit mode", () => {
+    beforeEach(() => { factory.readOnlyFs = reader({}); });
+
+    it("leaving edit mode hides the stale-baseline warning", async () => {
+        const { c } = await make();
+        Object.assign(c.state, {
+            currentArchiveUrl: "/repos/foo.tar.gz", baselineMismatch: true,
+            promotedBuildId: "old-build", shippedBuildId: "new-build",
+        });
+        await c.onUnpromote();
+        expect(c.state.isEditable).toBe(false);
+        expect(c.state.baselineMismatch).toBe(false);
+        expect(c.state.promotedBuildId).toBe("");
+    });
+
+    const DONE = { written: 190, total: 190 };
+
+    it("hides the extraction bar once leaving edit mode is over", async () => {
+        const { c } = await make();
+        c.state.extractProgress = { ...DONE };
+        await c.onUnpromote();
+        expect(c.state.extractProgress).toEqual({ written: 0, total: 0 });
+    });
+
+    it("hides the extraction bar once a promotion is over, failed or not", async () => {
+        const { c, repoEditService } = await make();
+        Object.assign(repoEditService, {
+            promoteToEditable: vi.fn().mockRejectedValue(new Error("disk full")),
+        });
+        Object.assign(c.state, { isEditable: false, currentArchiveUrl: "/repos/foo.tar.gz" });
+        c.state.extractProgress = { ...DONE };
+        await c.onPromoteEdit();
+        expect(c.state.error).toContain("disk full");
+        expect(c.state.extractProgress).toEqual({ written: 0, total: 0 });
+    });
+
+    it("Disconnect hides the extraction bar", async () => {
+        const { c } = await make();
+        c.state.extractProgress = { ...DONE };
+        await c.onDisconnect();
+        expect(c.state.extractProgress).toEqual({ written: 0, total: 0 });
+    });
+});
+
+describe("Code tool: the chosen mode", () => {
+    async function fresh(store: Record<string, string>) {
+        vi.stubGlobal("localStorage", {
+            getItem: (k: string) => store[k] ?? null,
+            setItem: (k: string, v: string) => { store[k] = v; },
+            removeItem: (k: string) => { delete store[k]; },
+        });
+        vi.stubGlobal("window", { location: { search: "" }, confirm: vi.fn() });
+        vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+        const c = new (OptionsCodeComponent as any)();
+        c.env = { serverService: { getServers: async () => [] }, repoEditService: { listEditableSlugs: async () => [] } };
+        await c.setup();
+        return c;
+    }
+
+    it("is remembered from one opening of the tool to the next", async () => {
+        const store: Record<string, string> = { app_lang: "en" };
+        const first = await fresh(store);
+        expect(first.state.mode).toBe("bundle");
+        first.onModeChange("ssh-url");
+        const second = await fresh(store);
+        expect(second.state.mode).toBe("ssh-url");
+    });
+
+    it("falls back to the bundle mode on an unknown stored value", async () => {
+        const c = await fresh({ app_lang: "en", "options.code.mode": "ftp" });
+        expect(c.state.mode).toBe("bundle");
     });
 });

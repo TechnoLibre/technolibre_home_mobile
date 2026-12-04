@@ -39,7 +39,7 @@ describe("RepoEditService", () => {
         mockFetch.mockReset();
     });
 
-    it("promoteToEditable copies Cache → Documents, runs git init+add+commit, persists row", async () => {
+    it("promoteToEditable copies Cache → Data, runs git init+add+commit, persists row", async () => {
         const extractor = {
             ensureExtracted: vi.fn().mockResolvedValue("repos/foo"),
         } as unknown as RepoExtractorService;
@@ -151,7 +151,7 @@ describe("RepoEditService", () => {
         expect(db.all).toHaveBeenCalledWith("SELECT slug FROM editable_repos ORDER BY slug");
     });
 
-    it("unpromote removes Documents copy and SQLite row", async () => {
+    it("unpromote removes the Data copy and SQLite row", async () => {
         const db = {
             run: vi.fn().mockResolvedValue(undefined),
             all: vi.fn().mockResolvedValue([{ slug: "foo", baseline_sha: "base" }]),
@@ -195,7 +195,7 @@ describe("RepoEditService", () => {
             path: "repos/foo", directory: "DATA", recursive: true,
         });
 
-        it("a write failing mid-copy removes the partial Documents copy", async () => {
+        it("a write failing mid-copy removes the partial Data copy", async () => {
             mockFs.writeFile
                 .mockResolvedValueOnce(undefined)
                 .mockRejectedValueOnce(new Error("ENOSPC"));
@@ -240,7 +240,7 @@ describe("RepoEditService", () => {
             ]);
         });
 
-        it("hasUncommittedChanges reads the git status of the Documents copy", async () => {
+        it("hasUncommittedChanges reads the git status of the Data copy", async () => {
             const svc = new RepoEditService(extractor, db());
             expect(await svc.hasUncommittedChanges("foo")).toBe(true);
             expect(mockGit.statusMatrix).toHaveBeenCalledWith(expect.objectContaining({ dir: "/repos/foo" }));

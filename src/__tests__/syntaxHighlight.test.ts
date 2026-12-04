@@ -4,6 +4,7 @@ import {
     imageMime,
     supportsHighlight,
     highlightLine,
+    highlightLines,
 } from "../components/options/code/syntax_highlight";
 
 // ── detectFileLang ────────────────────────────────────────────────────────────
@@ -354,5 +355,49 @@ describe("highlightLine — javascript", () => {
         const line = "export default class Ext { enable() { return 42; } } // note";
         expect(highlightLine(line, "javascript")).toBe(highlightLine(line, "typescript"));
         expect(highlightLine(line, "javascript")).toContain('class="hl-kw"');
+    });
+});
+
+// ── highlightLines: constructs spanning several lines ─────────────────────────
+
+describe("highlightLines", () => {
+    const C = (t: string) => `<span class="hl-comment">${t}</span>`;
+    const S = (t: string) => `<span class="hl-str">${t}</span>`;
+    const Q = "&quot;&quot;&quot;";
+
+    it("keeps every line of a /** */ comment a comment, then resumes code", () => {
+        const out = highlightLines(["/**", " * Doc 2", " */ const x = 1;"], "typescript");
+        expect(out[0]).toBe(C("/**"));
+        expect(out[1]).toBe(C(" * Doc 2"));
+        expect(out[2].startsWith(C(" */"))).toBe(true);
+        expect(out[2]).toContain('<span class="hl-kw">const</span>');
+    });
+
+    it("ignores a comment opener inside a string or after //", () => {
+        const out = highlightLines(['const a = "/*";', "// /* not open", "let b;"], "javascript");
+        expect(out[2]).toBe(highlightLine("let b;", "javascript"));
+    });
+
+    it("handles scss block comments", () => {
+        const out = highlightLines(["/* a", "b */", ".x {}"], "scss");
+        expect(out[1]).toBe(C("b */"));
+        expect(out[2]).toBe(highlightLine(".x {}", "scss"));
+    });
+
+    it("keeps a python docstring a string across lines", () => {
+        const out = highlightLines(["def f():", '    """Doc', "    more 1", '    """', "    return 1"], "python");
+        expect(out[2]).toBe(S("    more 1"));
+        expect(out[3]).toBe(S(`    ${Q}`));
+        expect(out[4]).toBe(highlightLine("    return 1", "python"));
+    });
+
+    it("leaves a one-line docstring and a # comment alone", () => {
+        const lines = ['"""one line"""', "# '''", "x = 1"];
+        expect(highlightLines(lines, "python")).toEqual(lines.map((l) => highlightLine(l, "python")));
+    });
+
+    it("matches highlightLine line by line for languages without blocks", () => {
+        const lines = ["echo /* not a comment", "ls"];
+        expect(highlightLines(lines, "shell")).toEqual(lines.map((l) => highlightLine(l, "shell")));
     });
 });

@@ -7,7 +7,7 @@ import { DirEntry, sortDirEntries } from "./codeService";
 import { DbLike, RepoNotEditableError, isEditableSlug } from "./editableRepoStore";
 
 /**
- * Read-write access to a promoted repository: the Documents copy under
+ * Read-write access to a promoted repository: the copy under
  * Directory.Data repos/{slug} and its git history.
  *
  * Writes, deletions and commits first check that the slug still has an

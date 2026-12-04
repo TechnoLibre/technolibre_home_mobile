@@ -7,7 +7,7 @@ import { RepoFs, getEditableRepoFs, getRepoFs } from "../../../services/repoFsFa
 import { isBaselineStale } from "../../../services/repoEditService";
 import { ManifestProject as ManifestProjectModel } from "../../../models/manifestProject";
 import {
-    detectFileLang, imageMime, supportsHighlight, highlightLine, FileLang,
+    detectFileLang, imageMime, supportsHighlight, highlightLines, FileLang,
 } from "./syntax_highlight";
 import { renderMarkdown } from "./markdown";
 import { replaceLine, singleLine } from "./lineEdit";
@@ -30,13 +30,16 @@ function errorText(e: unknown): string {
 }
 
 type Mode = "bundle" | "ssh-path" | "ssh-url";
+const MODES: readonly Mode[] = ["bundle", "ssh-path", "ssh-url"];
+/** localStorage key of the last mode chosen, restored on the next opening. */
+const MODE_PREF_KEY = "options.code.mode";
 type Phase = "setup" | "browser";
 type BrowserTab = "files" | "git";
 type FileViewMode = "code" | "markdown" | "image";
 
 /**
  * HTML that `t-out` inserts as markup instead of escaping it. Only
- * highlightLine and renderMarkdown produce it, and both escape the file's
+ * highlightLines and renderMarkdown produce it, and both escape the file's
  * text before adding their own tags, so file content never becomes markup.
  */
 type Html = ReturnType<typeof markup>;
@@ -281,7 +284,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
           <div class="code__empty"><t t-esc="t('message.no_bundled_repo')"/></div>
         </t>
 
-        <!-- Editable repos the shipped manifest no longer lists: their Documents copy -->
+        <!-- Editable repos the shipped manifest no longer lists: their Data copy -->
         <t t-if="state.orphanSlugs.length > 0">
           <div class="code-setup__label"><t t-esc="t('label.orphan_repos')"/></div>
           <div class="code-setup__hint"><t t-esc="t('hint.orphan_repos')"/></div>
@@ -361,11 +364,11 @@ export class OptionsCodeComponent extends EnhancedComponent {
             <t t-else=""><t t-esc="t('button.exit_editing')"/></t>
           </button>
         </t>
-        <!-- Disabled while a promotion or an exit runs: both act on the
-             current slug, which a disconnect followed by another connect
-             would change under them. -->
+        <!-- Disabled while a promotion, an exit or a re-extraction runs:
+             each acts on the current slug and ends by reopening its copy,
+             which a disconnect followed by another connect would replace. -->
         <button class="code__btn code__btn--disconnect"
-                t-att-disabled="state.unpromoting or state.promoting"
+                t-att-disabled="state.unpromoting or state.promoting or state.reextracting"
                 t-on-click="() => this.onDisconnect()">
           <t t-esc="t('button.disconnect')"/>
         </button>
@@ -958,7 +961,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
     async setup() {
         this.state = useState({
             phase: "setup" as Phase,
-            mode: "bundle" as Mode,
+            mode: this._readModePref(),
 
             servers: [] as Server[],
             selectedServerId: "",
@@ -1009,7 +1012,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             gitLoading: false,
             gitOutput: "",
 
-            // Edit-mode (manifest repo promoted to Documents + git baseline)
+            // Edit-mode (manifest repo promoted to Data + git baseline)
             currentSlug: "",
             currentArchiveUrl: "",
             isEditable: false,
@@ -1085,6 +1088,8 @@ export class OptionsCodeComponent extends EnhancedComponent {
 
     onModeChange(mode: Mode): void {
         this.state.mode = mode;
+        try { localStorage.setItem(MODE_PREF_KEY, mode); }
+        catch { /* storage unavailable: the choice lasts this opening only */ }
         this.state.error = "";
         this.state.repoPath = "";
         this.state.repoFilter = "";
@@ -1140,7 +1145,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
 
     /**
      * Removes the Cache extractions of slugs the shipped manifest does not
-     * list. They are regenerable; Documents copies are not touched.
+     * list. They are regenerable; Data copies are not touched.
      */
     private async _pruneUnlistedExtractions(): Promise<void> {
         try {
@@ -1182,7 +1187,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             this._codeService = null;
         } finally {
             this.state.loading = false;
-            this.state.extractProgress = { written: 0, total: 0 };
+            this._clearExtractProgress();
         }
     }
 
@@ -1243,7 +1248,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
 
     /**
      * Opens, in edit mode, an editable repository the shipped manifest no
-     * longer lists, from its Documents copy. It has no archive: no
+     * longer lists, from its Data copy. It has no archive: no
      * read-only view, no re-promotion on a new build.
      */
     private async _connectOrphan(slug: string): Promise<void> {
@@ -1291,6 +1296,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             this.state.error = this.t("message.promote_failed", { error: errorText(e) });
         } finally {
             this.state.promoting = false;
+            this._clearExtractProgress();
         }
     }
 
@@ -1326,8 +1332,17 @@ export class OptionsCodeComponent extends EnhancedComponent {
             this.state.error = `${this.t("message.reextract_failed")} ${errorText(e)}`;
         } finally {
             this.state.reextracting = false;
-            this.state.extractProgress = { written: 0, total: 0 };
+            this._clearExtractProgress();
         }
+    }
+
+    /**
+     * Hides the extraction bar. Every action that may extract a copy calls
+     * it when it ends, failed or not: the last progress event stays in
+     * state, and a bar left at its total reads as work still going on.
+     */
+    private _clearExtractProgress(): void {
+        this.state.extractProgress = { written: 0, total: 0 };
     }
 
     /**
@@ -1395,6 +1410,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             return await this._unpromote(question !== null);
         } finally {
             this.state.unpromoting = false;
+            this._clearExtractProgress();
         }
     }
 
@@ -1421,6 +1437,8 @@ export class OptionsCodeComponent extends EnhancedComponent {
         try {
             await this.env.repoEditService.unpromote(this.state.currentSlug, { force });
             this.state.isEditable = false;
+            // A read-only copy has no baseline: the warning and its reset go.
+            await this._refreshBaselineStatus();
             this.state.tab = "files";
             const project = this.state.manifestProjects.find(
                 (p) => p.slug === this.state.currentSlug,
@@ -1475,6 +1493,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
         this.state.selectedSlug = "";
         this.state.isEditable = false;
         this.state.baselineMismatch = false;
+        this._clearExtractProgress();
         this.state.phase = "setup";
         this.state.error = "";
         this.state.currentFilePath = "";
@@ -1529,7 +1548,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
         }
     }
 
-    // ── Edit-mode git ops (manifest repo promoted to Documents + git baseline) ─
+    // ── Edit-mode git ops (manifest repo promoted to Data + git baseline) ─
 
     private _editableSvc(): import("../../../services/editableCodeService").EditableCodeService {
         if (!this._repoFs || !("status" in (this._repoFs as object))) {
@@ -1653,7 +1672,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
                 if (lang === "markdown") {
                     this.state.fileMarkdownHtml = markup(renderMarkdown(content));
                 } else if (supportsHighlight(lang)) {
-                    this.state.fileHighlightedLines = lines.map((l) => markup(highlightLine(l, lang)));
+                    this.state.fileHighlightedLines = highlightLines(lines, lang).map((h) => markup(h));
                 }
             }
             return true;
@@ -1707,6 +1726,16 @@ export class OptionsCodeComponent extends EnhancedComponent {
     onToggleSoftWrap(): void {
         this.state.softWrap = !this.state.softWrap;
         this._writeSoftWrapPref(this.state.softWrap);
+    }
+
+    /** The last mode chosen, or "bundle" when none or an unknown one is stored. */
+    private _readModePref(): Mode {
+        try {
+            const stored = localStorage.getItem(MODE_PREF_KEY);
+            return MODES.find((m) => m === stored) ?? "bundle";
+        } catch {
+            return "bundle";
+        }
     }
 
     private _readSoftWrapPref(): boolean {
@@ -1784,11 +1813,12 @@ export class OptionsCodeComponent extends EnhancedComponent {
                 await svc.writeFile(path, replaceLine(content, lineIndex, value));
             }
             this.state.fileLines[lineIndex] = value;
-            // Refresh highlight for the edited line
+            // The whole file again: the edited line may open or close a
+            // comment that spans the lines after it.
             if (this.state.fileHighlightedLines.length > 0) {
-                this.state.fileHighlightedLines[lineIndex] = markup(highlightLine(
-                    value, this.state.fileLang,
-                ));
+                this.state.fileHighlightedLines = highlightLines(
+                    this.state.fileLines, this.state.fileLang,
+                ).map((h) => markup(h));
             }
             this.state.editingLineIndex = -1;
             this.state.fileMarkdownHtml = null;

@@ -38,7 +38,7 @@ export async function getRepoFs(
 }
 
 /**
- * Opens the Documents copy of an editable repository by slug alone, for one
+ * Opens the Data copy of an editable repository by slug alone, for one
  * the shipped manifest no longer lists: no archive is needed. Rejects with
  * RepoNotEditableError when the slug has no editable_repos row.
  */

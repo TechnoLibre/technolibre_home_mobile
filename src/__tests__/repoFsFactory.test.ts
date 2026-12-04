@@ -65,7 +65,7 @@ describe("getRepoFs", () => {
         expect(args[2]).toBe(extractor);
     });
 
-    it("getEditableRepoFs opens the Documents copy of an editable slug, without an archive", async () => {
+    it("getEditableRepoFs opens the Data copy of an editable slug, without an archive", async () => {
         const db = { run: vi.fn(), all: vi.fn() };
         const editor = { isEditable: vi.fn().mockResolvedValue(true), db } as any;
         const fs = await getEditableRepoFs("gone", editor) as any;

@@ -5,7 +5,7 @@ import { RepoExtractorService, readShippedBuildId } from "./repoExtractorService
 import { EditableCodeService } from "./editableCodeService";
 import { DbLike, isEditableSlug } from "./editableRepoStore";
 
-/** unpromote refused: the Documents copy holds edits that are not committed. */
+/** unpromote refused: the Data copy holds edits that are not committed. */
 export class UncommittedChangesError extends Error {
     constructor(slug: string) {
         super(`Repository ${slug} has uncommitted changes`);
@@ -14,7 +14,7 @@ export class UncommittedChangesError extends Error {
 }
 
 /**
- * unpromote refused: the Documents copy holds `count` commits made after
+ * unpromote refused: the Data copy holds `count` commits made after
  * the baseline, which deleting the copy would destroy.
  */
 export class LocalCommitsError extends Error {
@@ -37,10 +37,10 @@ export function isBaselineStale(
 }
 
 /**
- * Promotes a read-only Cache extraction to a persistent Documents copy
+ * Promotes a read-only Cache extraction to a persistent Data copy
  * with a baseline git commit. Idempotent: repromoting an already-editable
  * repo is a no-op (returns the existing baseline sha). A promotion that
- * fails removes its Documents copy, .git included, and inserts no row.
+ * fails removes its Data copy, .git included, and inserts no row.
  *
  * Triggered explicitly by the UI (Code tool's "Edit" button).
  */
@@ -103,7 +103,7 @@ export class RepoEditService {
         const docsBase = `repos/${slug}`;
 
         try {
-            // Recursive copy Cache → Documents.
+            // Recursive copy Cache → Data.
             await this._copyTree(cacheBase, docsBase);
 
             const git = await loadIsomorphicGit();
@@ -148,14 +148,14 @@ export class RepoEditService {
         }
     }
 
-    /** True when the Documents copy of `slug` differs from its last commit. */
+    /** True when the Data copy of `slug` differs from its last commit. */
     async hasUncommittedChanges(slug: string): Promise<boolean> {
         const s = await new EditableCodeService(slug, this.db).status();
         return s.modified.length + s.untracked.length + s.staged.length + s.deleted.length > 0;
     }
 
     /**
-     * Number of commits reachable from HEAD of the Documents copy that come
+     * Number of commits reachable from HEAD of the Data copy that come
      * after the baseline; 0 for a slug that is not editable. A history that
      * does not contain the baseline counts every commit as local.
      */
@@ -173,7 +173,7 @@ export class RepoEditService {
     }
 
     /**
-     * Leaves edit mode: deletes the Documents copy and the editable_repos
+     * Leaves edit mode: deletes the Data copy and the editable_repos
      * row. Unless `force` is set it deletes nothing and rejects with
      * UncommittedChangesError when the copy holds uncommitted edits, else
      * with LocalCommitsError when it holds commits after the baseline.
@@ -196,7 +196,7 @@ export class RepoEditService {
     }
 
     /**
-     * Copies the Cache tree at `srcRel` to Documents at `dstRel`, every file
+     * Copies the Cache tree at `srcRel` to Data at `dstRel`, every file
      * byte for byte: the extractor keeps its bookkeeping outside the tree,
      * so whatever the tree holds belongs to the repository.
      */

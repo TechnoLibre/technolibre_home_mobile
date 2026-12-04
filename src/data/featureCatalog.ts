@@ -1899,7 +1899,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "code.viewer when promoting a read-only bundle to editable, and by "
                         + "code.git for the working tree behind isomorphic-git. A promoted repo "
                         + "the shipped manifest no longer lists stays in the Git URL setup: it "
-                        + "opens from its Documents copy and can leave edit mode. Cache "
+                        + "opens from its Data copy and can leave edit mode. Cache "
                         + "extractions of unlisted slugs are pruned when the Code tool loads "
                         + "the manifest.",
                     fr: "Enveloppe le FS overlay éditable pour un repo : writeFile / "
@@ -1908,7 +1908,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "un bundle read-only en éditable, et par code.git comme working tree "
                         + "derrière isomorphic-git. Un repo promu que le manifeste livré ne "
                         + "liste plus reste dans la configuration Git URL : il s'ouvre depuis sa "
-                        + "copie Documents et peut sortir du mode édition. Les extractions Cache "
+                        + "copie Data et peut sortir du mode édition. Les extractions Cache "
                         + "des slugs absents sont élaguées quand l'outil Code charge le manifeste.",
                 },
                 dependsOn: [
@@ -1933,13 +1933,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                 status: "stable",
                 howItWorks: {
                     en: "Single entry point for everything that wants a repo FS handle. Picks "
-                        + "BundleFs (read-only tar) by default, swaps to EditableFs (Documents "
+                        + "BundleFs (read-only tar) by default, swaps to EditableFs (Data "
                         + "overlay) when the user has promoted the repo. Hides the choice from "
                         + "callers — both implementations expose the same readFile/listDir/stat "
                         + "surface.",
                     fr: "Point d'entrée unique pour tout ce qui veut un FS de repo. Pick "
                         + "BundleFs (tar read-only) par défaut, swap vers EditableFs (overlay "
-                        + "Documents) si l'user a promu le repo. Cache le choix aux appelants — "
+                        + "Data) si l'user a promu le repo. Cache le choix aux appelants — "
                         + "les deux implémentations exposent la même surface "
                         + "readFile/listDir/stat.",
                 },

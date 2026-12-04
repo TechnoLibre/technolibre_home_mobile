@@ -255,7 +255,7 @@ export class RepoExtractorService {
     /**
      * Removes the Cache copy of every slug outside `keep`, the slugs the
      * shipped manifest lists, sparing a slug being extracted. Only
-     * Directory.Cache is touched: a Documents copy (edit mode) stays. A copy
+     * Directory.Cache is touched: a Data copy (edit mode) stays. A copy
      * that fails to go is left for the next call. Returns the slugs removed.
      */
     async pruneExcept(keep: Iterable<string>): Promise<string[]> {
