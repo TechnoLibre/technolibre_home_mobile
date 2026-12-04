@@ -212,10 +212,10 @@ describe("BundleCodeService", () => {
                 extractor as never,
             );
             const entries = await svc.listDir("");
-            expect(entries.map((e) => e.path)).toEqual(["README.md", "src"]);
-            // total: the one file of the index, plus the index.json the archive carries.
+            expect(entries.map((e) => e.path)).toEqual(["src", "README.md"]);
+            // total: the one file of the index, all the archive holds.
             expect(extractor.ensureExtracted).toHaveBeenCalledWith(
-                "foo", "/repos/foo.tar.gz", { total: 2 },
+                "foo", "/repos/foo.tar.gz", { total: 1 },
             );
         });
 

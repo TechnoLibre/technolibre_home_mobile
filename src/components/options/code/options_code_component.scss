@@ -514,17 +514,25 @@
         }
     }
 
+    // The name keeps its width and wraps only when it alone is wider than
+    // the chip; the revision takes what is left and ends in an ellipsis.
     &__chip-name {
+        flex: 0 0 auto;
         font-size: 0.85rem;
         font-weight: 600;
-        min-width: 0;
+        max-width: 100%;
         overflow-wrap: anywhere;
     }
 
     &__chip-rev {
         color: var(--text-greyed-out);
+        flex: 0 1 auto;
         font-family: monospace;
         font-size: 0.72rem;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
 
     // Odoo version badge shown inside a chip (e.g. "18.0") and in the footer
@@ -897,6 +905,7 @@
     &:active { background-color: var(--surface-btn); }
 
     &--editing {
+        align-items: flex-start;
         background-color: var(--status-warning-bg);
         border-left: 3px solid var(--btn-blue-color);
     }
@@ -955,18 +964,28 @@
         &:active { opacity: 1; }
     }
 
+    // Line editor: a textarea that wraps the whole line and grows to fit
+    // it (field-sizing where the WebView supports it, fitLineEditor
+    // otherwise).
     &__input {
         background-color: var(--input-bg);
         border: 1px solid var(--btn-blue-color);
         border-radius: 0.2rem;
+        box-sizing: border-box;
         color: var(--text);
+        field-sizing: content;
         flex: 1;
         min-width: 0;
         font-family: monospace;
         font-size: 0.82rem;
+        line-height: 1.4;
         margin: 0.2rem 0.3rem;
         outline: none;
+        overflow: hidden;
+        overflow-wrap: anywhere;
         padding: 0.2rem 0.4rem;
+        resize: none;
+        white-space: pre-wrap;
     }
 
     &__edit-btns {

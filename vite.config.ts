@@ -367,9 +367,10 @@ export interface BundleManifestOptions {
     /** Gettext catalogues and raster images left out, summed across calls. */
     skipped?: { po: number; img: number };
     /**
-     * Directory of the {slug}.json stamps that record the revision and the
-     * content digest of each archive in reposOutDir. When set, an archive
-     * whose stamp matches both is kept instead of compressed again. Unset, no
+     * Directory of the {slug}.json stamps that record the revision, the
+     * content digest and the layout of each archive in reposOutDir. When
+     * set, an archive whose stamp matches all three is kept instead of
+     * compressed again. Unset, no
      * stamp is read or written.
      */
     stampDir?: string;
@@ -412,9 +413,18 @@ function stageDigest(stage: string, indexJson: string, index: BundleEntry[]): st
 }
 
 /**
+ * Layout of a manifest archive, recorded in its stamp: an archive stamped
+ * with another layout, or none, is rebuilt even when its content digest
+ * matches. Layout 2 holds the repository's files only, the index living in
+ * the sidecar alone.
+ */
+const ARCHIVE_LAYOUT = 2;
+
+/**
  * Bundle one manifest project into reposOutDir: {slug}.tar.gz, holding the
- * filtered tree and its index.json, and the {slug}.index.json sidecar the
- * runtime reads to draw the tree without extracting. Files are staged in an
+ * filtered tree and nothing else, and the {slug}.index.json sidecar the
+ * runtime reads to draw the tree without extracting. The archive carries no
+ * file of its own, so a repository's root index.json ships as it is. Files are staged in an
  * os.tmpdir() dir, removed before returning, even on failure. Returns the
  * manifest.json entry (src/models/manifestProject.ts), or null when proj.path
  * is absent from workspaceRoot, in which case nothing is written.
@@ -448,9 +458,7 @@ export async function bundleManifestProject(
             opts.excludeAbsPaths, MAX_BUNDLE_FILE_BYTES, projStats,
         );
 
-        // index.json inside the stage lands inside the archive.
         const indexJson = JSON.stringify(projIndex, null, 2);
-        writeFileSync(join(stage, "index.json"), indexJson);
 
         const uncompressedBytes = projIndex
             .filter((e) => e.type === "file")
@@ -466,7 +474,11 @@ export async function bundleManifestProject(
         const indexOutPath = join(reposOutDir, `${slug}.index.json`);
         const stampPath = opts.stampDir ? join(opts.stampDir, `${slug}.json`) : null;
         const stamp = stampPath
-            ? JSON.stringify({ revision: proj.revision, digest: stageDigest(stage, indexJson, projIndex) })
+            ? JSON.stringify({
+                revision: proj.revision,
+                digest: stageDigest(stage, indexJson, projIndex),
+                layout: ARCHIVE_LAYOUT,
+            })
             : null;
         const kept = stampPath !== null
             && existsSync(archivePath) && existsSync(indexOutPath)

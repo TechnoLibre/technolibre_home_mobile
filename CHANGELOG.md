@@ -56,6 +56,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   captures — from which the signal processor's echo cancellation strips back
   out whatever the device has just played, so quality is poor by
   construction
+- **Git URL list sized for a full manifest** (Options › Code › Git URL) —
+  a manifest of several hundred repositories pushed Connect far below the
+  list. Repositories are now grouped by Odoo version, with version,
+  organisation and text filters, and a sticky footer keeps the selection
+  and Connect in sight. One chip selects one repository, even when several
+  Odoo versions share its git URL; an ambiguous URL is refused
+- **Re-extract and extraction progress** — a read-only repository shows
+  ♻ Re-extract, which rebuilds its copy and reloads the tree; until now a
+  corrupt copy could only be cleared from the Android settings. A progress
+  bar follows each extraction, on connect or on re-extract
+- **Stream Deck power options** — showing the app over the lock screen, and
+  the wake lock and 700 ms heartbeat of an open deck, are options, off by
+  default. A key press wakes the screen only with the lock-screen option.
+  A session that closes itself while its deck stays plugged in reopens
+  after 2, 4 then 8 s, and stops at once on a missing permission
+- **SMS gateway warns that RCS hides inbound messages** — a message sent
+  over RCS never enters the SMS stack, and nothing reports the loss. No
+  public interface says whether RCS is on, so the warning is always shown
+- **Faster builds that keep unchanged archives** — `BUNDLE_PRESERVE_ARCHIVES=1`
+  keeps a manifest archive whose revision and file digest have not
+  changed instead of compressing it again. A build host without `tar`
+  writes the same archives through node-tar
 
 ### Changed
 - **Gettext catalogues leave the bundle** — 41 763 files and 857 MB, 33.5 %
@@ -65,6 +87,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   it dropped. `BUNDLE_KEEP_PO=1` brings them back, `BUNDLE_SKIP_IMG=1` drops
   the raster images too and takes archives to 115 MB. A side effect worth
   having: 41 763 fewer files takes the build from 43 s to 22 s
+- **SMS gateway settings read back** — the form shows the stored URL,
+  device identifier and SIM instead of starting empty. The key never
+  crosses back to the page: an empty key keeps the stored one.
+  Options › Permissions reads both SMS permissions and requests them,
+  noting that Android stops asking after two refusals
+- **The Code tool fits a phone screen** — the browser header stacks the
+  repository name over a row of actions that wraps, and long names, paths,
+  branches and commit subjects shrink or wrap instead of widening the
+  page. Every Code tool string is translated, and each label shows its
+  icon once: 31 templates repeated the icon their translation carries
+- **Stream Deck panels follow the app language** — the diagnostic, Sleep
+  and Camera panels showed French whatever the language
+- **Extraction writes in batches** — each directory is created once and
+  files are written 16 at a time; the build id outside a git checkout
+  names the package version
 
 ### Fixed
 - **The interface comes back after every restart** — one launch in two left the
@@ -108,6 +145,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   repository, eight megabytes specific to the builder's architecture, and
   `SPM_PROTOC_EXECUTABLE` names it. Nothing to do when
   `BUNDLE_SKIP_WHISPER=1` skips the native build altogether
+- **Edit mode works on the device** — Enable editing failed on a
+  phone and passed in tests:
+  - Capacitor 8 reports a missing path with its own error code, which
+    isomorphic-git did not read as "absent";
+  - the WebView has no `Buffer`, which isomorphic-git expects;
+  - a tap on a line opened the editor only over SSH.
+
+  Promotion now succeeds, lines of a promoted repository are editable, and
+  `.gitignore` rules apply. A failed promotion leaves no partial copy, the
+  diff keeps its `--- a/` header, and leaving edit mode asks only when
+  edits are not committed
+- **Repository archives found and shipped once** — one repository checked
+  out per Odoo version shared one archive name, so builds overwrote each
+  other; the name now comes from the workspace path. Android packaging
+  stores `.tar.gz` assets as plain `.tar`, which the extractor now reads,
+  and a manifest project is no longer shipped a second time under
+  `erplibre/`. An app update re-extracts instead of serving the previous
+  build's copy, and an empty file opens
+- **Stream Deck sessions that hold** — the USB reader kept one request
+  queued and no longer corrupts memory on idle, a deck has one session
+  announced once, three failed writes close it, and resume reopens only
+  the decks that need it. A replugged deck goes through Android's own
+  confirmation, presses wait until the page listens, and an attach on a
+  busy interface retries once after 500 ms. requestPermission asks the
+  system and reports each outcome
+- **Stream Deck models and images** — the XL v2 and Neo are recognised,
+  the Neo's keys no longer show upside down, key images use each model's
+  wire format, and an image or LCD JPEG larger than its target is refused
+  with its size
+- **No error on a plain launch** — a launch that is not a share no longer
+  logs an uncaught rejection
 
 ## [2026.08.24.01] - 2026-08-24
 

@@ -19,6 +19,10 @@ export function reactive<T extends object>(obj: T): T {
 }
 
 export const useState = reactive;
+
+/** Owl's trusted-HTML wrapper: a String that t-out inserts without escaping. */
+export class Markup extends String {}
+export function markup(value: string): Markup { return new Markup(value); }
 export function xml(_strings: TemplateStringsArray, ..._values: any[]): string { return ""; }
 
 // Lifecycle hooks: callable from a fake setup() invocation in tests so

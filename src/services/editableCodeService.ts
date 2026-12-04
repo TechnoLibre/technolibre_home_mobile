@@ -3,7 +3,7 @@ import { createTwoFilesPatch } from "diff";
 import { capacitorFsAdapter } from "./git/capacitorFsAdapter";
 import { loadIsomorphicGit } from "./git/loadIsomorphicGit";
 import { GitStatus, GitCommit } from "../models/gitTypes";
-import { DirEntry } from "./codeService";
+import { DirEntry, sortDirEntries } from "./codeService";
 import { DbLike, RepoNotEditableError, isEditableSlug } from "./editableRepoStore";
 
 /**
@@ -30,16 +30,17 @@ export class EditableCodeService {
         }
     }
 
+    /** Lists a directory of the working copy, without .git, in sortDirEntries order. */
     async listDir(dirPath: string): Promise<DirEntry[]> {
         const path = dirPath ? `${this._docsBase}/${dirPath}` : this._docsBase;
         const r = await Filesystem.readdir({ path, directory: Directory.Data });
-        return r.files
+        return sortDirEntries(r.files
             .filter((f) => f.name !== ".git")
-            .map((f) => ({
+            .map((f): DirEntry => ({
                 name: f.name,
                 type: f.type === "directory" ? "dir" : "file",
                 path: dirPath ? `${dirPath}/${f.name}` : f.name,
-            }));
+            })));
     }
 
     async readFile(filepath: string): Promise<string> {

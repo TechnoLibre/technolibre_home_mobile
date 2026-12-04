@@ -13,8 +13,10 @@ describe("detectFileLang", () => {
         ["app.py",   "python"],
         ["app.ts",   "typescript"],
         ["app.tsx",  "typescript"],
-        ["app.js",   "typescript"],
-        ["app.mjs",  "typescript"],
+        ["app.js",   "javascript"],
+        ["app.jsx",  "javascript"],
+        ["app.mjs",  "javascript"],
+        ["app.cjs",  "javascript"],
         ["app.json", "json"],
         ["app.scss", "scss"],
         ["app.css",  "scss"],
@@ -72,7 +74,7 @@ describe("imageMime", () => {
 
 describe("supportsHighlight", () => {
     it("returns true for supported languages", () => {
-        for (const lang of ["python", "typescript", "json", "scss", "shell"] as const) {
+        for (const lang of ["python", "typescript", "javascript", "json", "scss", "shell"] as const) {
             expect(supportsHighlight(lang)).toBe(true);
         }
     });
@@ -319,5 +321,38 @@ describe("highlightLine — unknown/empty lang", () => {
         const out = highlightLine("# heading", "markdown");
         expect(out).not.toContain("<span");
         expect(out).toBe("# heading");
+    });
+});
+
+// ── Numbers inside words ──────────────────────────────────────────────────────
+
+describe("highlightLine — a number is a standalone token", () => {
+    const numbers = (html: string) =>
+        [...html.matchAll(/<span class="hl-num">([^<]*)<\/span>/g)].map((m) => m[1]);
+
+    it.each([
+        ["json", "{ e2e-undo"],
+        ["json", "  v18 x2y_3"],
+        ["scss", "h2.e2e-undo, .col-2x { }"],
+        ["python", "e2e_undo = v18"],
+        ["typescript", "const e2e$2 = v18;"],
+        ["shell", "e2e-undo v18"],
+    ] as const)("%s: %s has no number", (lang, line) => {
+        expect(numbers(highlightLine(line, lang))).toEqual([]);
+    });
+
+    it("still highlights the numbers that stand alone", () => {
+        expect(numbers(highlightLine('{ "a": 12, "b": -3.5e2 }', "json"))).toEqual(["12", "-3.5e2"]);
+        expect(numbers(highlightLine("h2 { margin: 2px -4px; }", "scss"))).toEqual(["2px", "4px"]);
+    });
+});
+
+// ── JavaScript ────────────────────────────────────────────────────────────────
+
+describe("highlightLine — javascript", () => {
+    it("uses the TypeScript tokenizer", () => {
+        const line = "export default class Ext { enable() { return 42; } } // note";
+        expect(highlightLine(line, "javascript")).toBe(highlightLine(line, "typescript"));
+        expect(highlightLine(line, "javascript")).toContain('class="hl-kw"');
     });
 });

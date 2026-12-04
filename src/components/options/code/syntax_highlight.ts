@@ -9,6 +9,7 @@
 export type FileLang =
     | "python"
     | "typescript"
+    | "javascript"
     | "json"
     | "scss"
     | "shell"
@@ -23,8 +24,8 @@ export function detectFileLang(fileName: string): FileLang {
     const map: Record<string, FileLang> = {
         ".py": "python",
         ".ts": "typescript", ".tsx": "typescript",
-        ".js": "typescript", ".jsx": "typescript",
-        ".mjs": "typescript", ".cjs": "typescript",
+        ".js": "javascript", ".jsx": "javascript",
+        ".mjs": "javascript", ".cjs": "javascript",
         ".json": "json",
         ".scss": "scss", ".css": "scss",
         ".sh": "shell", ".bash": "shell", ".zsh": "shell",
@@ -53,7 +54,8 @@ export function imageMime(fileName: string): string {
 }
 
 export function supportsHighlight(lang: FileLang): boolean {
-    return lang === "python" || lang === "typescript" || lang === "json" ||
+    return lang === "python" || lang === "typescript" || lang === "javascript" ||
+           lang === "json" ||
            lang === "scss" || lang === "shell";
 }
 
@@ -401,6 +403,15 @@ function tokenizeJson(line: string): string {
         }
         if (found) continue;
 
+        // Bare word, consumed whole so its digits are not read as a number
+        if (/[a-zA-Z_$]/.test(ch)) {
+            let j = i;
+            while (j < n && /[a-zA-Z0-9_$\-]/.test(line[j])) j++;
+            out += esc(line.slice(i, j));
+            i = j;
+            continue;
+        }
+
         // Number (including negative)
         if (/[0-9\-]/.test(ch)) {
             let j = i;
@@ -496,6 +507,16 @@ function tokenizeScss(line: string): string {
             continue;
         }
 
+        // Identifier (property, selector, value keyword), consumed whole so
+        // its digits are not read as a number
+        if (/[a-zA-Z_]/.test(ch)) {
+            let j = i;
+            while (j < n && /[a-zA-Z0-9_\-]/.test(line[j])) j++;
+            out += esc(line.slice(i, j));
+            i = j;
+            continue;
+        }
+
         // Number with optional unit
         if (/[0-9]/.test(ch) || (ch === "." && /[0-9]/.test(line[i + 1] ?? ""))) {
             let j = i;
@@ -588,7 +609,8 @@ function tokenizeShell(line: string): string {
 export function highlightLine(line: string, lang: FileLang): string {
     switch (lang) {
         case "python":     return tokenizePython(line);
-        case "typescript": return tokenizeTypeScript(line);
+        case "typescript":
+        case "javascript": return tokenizeTypeScript(line);
         case "json":       return tokenizeJson(line);
         case "scss":       return tokenizeScss(line);
         case "shell":      return tokenizeShell(line);

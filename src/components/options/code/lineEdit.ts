@@ -14,3 +14,11 @@ export function replaceLine(content: string, lineIndex: number, value: string): 
     lines[lineIndex] = value + cr;
     return lines.join("\n");
 }
+
+/**
+ * The value with its line breaks removed, as a single-line text input keeps
+ * it: what the line editor saves stays one line of the file.
+ */
+export function singleLine(value: string): string {
+    return value.replace(/[\r\n]/g, "");
+}

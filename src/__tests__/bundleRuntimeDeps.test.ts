@@ -146,22 +146,29 @@ describe("promotion to edit mode is a user action only", () => {
     });
 });
 
-describe("leaving edit mode asks only when edits would be lost", () => {
+describe("leaving edit mode asks only when work would be lost", () => {
     const lines = readFileSync(join(SRC, CODE_COMPONENT), "utf-8").split("\n");
 
-    it("onUnpromote reads the git status first and confirms only when it is dirty", () => {
-        const body = memberBody(lines, "onUnpromote");
+    // The answers themselves are exercised in codeEditMode.test.ts.
+    it("_confirmAndUnpromote reads the git status and the local commits before its one confirm", () => {
+        const body = memberBody(lines, "_confirmAndUnpromote");
         const status = body.indexOf(".hasUncommittedChanges(");
+        const commits = body.indexOf(".localCommitCount(");
         expect(status).toBeGreaterThanOrEqual(0);
+        expect(commits).toBeGreaterThanOrEqual(0);
         expect(body.match(/window\.confirm\(/g)?.length).toBe(1);
-        expect(body).toMatch(/if \(dirty && !window\.confirm\(/);
-        expect(status).toBeLessThan(body.indexOf("window.confirm("));
-        expect(body).toContain("this._unpromote(dirty)");
+        expect(Math.max(status, commits)).toBeLessThan(body.indexOf("window.confirm("));
+        expect(body).toContain("this._unpromote(question !== null)");
+        expect(memberBody(lines, "_unpromote")).toContain("unpromote(this.state.currentSlug, { force })");
     });
 
-    it("onRepromoteBaseline, already confirmed, forces the unpromotion", () => {
-        expect(memberBody(lines, "onRepromoteBaseline")).toContain("this._unpromote(true)");
-        expect(memberBody(lines, "_unpromote")).toContain("unpromote(this.state.currentSlug, { force })");
+    it("leaving edit mode and resetting to a new baseline both ask through it", () => {
+        for (const name of ["onUnpromote", "onRepromoteBaseline"]) {
+            const body = memberBody(lines, name);
+            expect(body, name).toContain("this._confirmAndUnpromote(");
+            expect(body, name).not.toContain("window.confirm(");
+            expect(body, name).not.toContain("this._unpromote(");
+        }
     });
 });
 

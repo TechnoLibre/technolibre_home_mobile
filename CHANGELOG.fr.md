@@ -59,6 +59,32 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Reste le couplage acoustique — jouer sur le haut-parleur pendant que le
   micro capte — dont l'annulation d'écho du processeur de signal retire ce
   que l'appareil vient de jouer, d'où une qualité mauvaise par construction
+- **Liste Git URL à la taille d'un manifeste complet** (Options › Code ›
+  Git URL) — un manifeste de plusieurs centaines de dépôts renvoyait
+  Connecter loin sous la liste. Les dépôts se groupent par version d'Odoo,
+  avec des filtres de version, d'organisation et de texte, et un pied de
+  page fixe garde la sélection et Connecter en vue. Une puce choisit un
+  seul dépôt, même quand plusieurs versions d'Odoo partagent son URL git ;
+  une URL ambiguë est refusée
+- **Réextraire et progression de l'extraction** — un dépôt en lecture seule
+  montre ♻ Réextraire, qui refait sa copie et recharge l'arborescence ;
+  jusqu'ici, une copie corrompue ne s'effaçait que depuis les réglages
+  d'Android. Une barre suit chaque extraction, à la connexion ou à la
+  réextraction
+- **Options d'alimentation du Stream Deck** — afficher l'app par-dessus
+  l'écran verrouillé, et garder l'appareil éveillé avec un battement de
+  700 ms tant qu'un deck est ouvert, sont des options, désactivées par
+  défaut. Une touche ne réveille l'écran qu'avec l'option d'écran
+  verrouillé. Une session qui se ferme seule, deck toujours branché, se
+  rouvre après 2, 4 puis 8 s, et s'arrête aussitôt sans permission
+- **La passerelle SMS avertit que le RCS cache les messages entrants** — un
+  message RCS n'entre jamais dans la pile SMS, et rien ne signale la perte.
+  Aucune interface publique ne dit si le RCS est actif : l'avertissement
+  est donc toujours affiché
+- **Compilations plus rapides qui gardent les archives inchangées** —
+  `BUNDLE_PRESERVE_ARCHIVES=1` garde une archive du manifeste dont la
+  révision et l'empreinte des fichiers n'ont pas changé, au lieu de la
+  recompresser. Un hôte sans `tar` écrit les mêmes archives par node-tar
 
 ### Modifié
 - **Les catalogues gettext quittent le bundle** — 41 763 fichiers et 857 Mo,
@@ -69,6 +95,23 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `BUNDLE_SKIP_IMG=1` écarte aussi les images matricielles et amène les
   archives à 115 Mo. Effet de bord bienvenu : 41 763 fichiers de moins
   ramènent la compilation de 43 s à 22 s
+- **Réglages de la passerelle SMS relus** — le formulaire montre l'URL,
+  l'identifiant d'appareil et la SIM enregistrés au lieu de partir vide.
+  La clé ne revient jamais vers la page : une clé vide garde celle qui est
+  enregistrée. Options › Permissions lit les deux permissions SMS et les
+  demande, en précisant qu'Android cesse de demander après deux refus
+- **L'outil Code tient dans un écran de téléphone** — l'en-tête du
+  navigateur empile le nom du dépôt sur une rangée d'actions qui passe à
+  la ligne, et les noms, chemins, branches et sujets de commit longs
+  rétrécissent ou passent à la ligne au lieu d'élargir la page. Tout
+  l'outil Code est traduit, et chaque libellé montre son icône une fois :
+  31 gabarits répétaient l'icône que porte leur traduction
+- **Les panneaux Stream Deck suivent la langue de l'app** — les panneaux
+  Diagnostic, Veille et Caméra s'affichaient en français quelle que soit
+  la langue
+- **L'extraction écrit par lots** — chaque dossier est créé une fois et les
+  fichiers s'écrivent 16 à la fois ; hors d'un dépôt git, l'identifiant de
+  compilation nomme la version du paquet
 
 ### Corrigé
 - **L'interface revient après chaque redémarrage** — un lancement sur deux
@@ -115,6 +158,40 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   du dépôt, huit mégaoctets propres à l'architecture de qui compile, et
   `SPM_PROTOC_EXECUTABLE` le désigne. Rien à faire quand
   `BUNDLE_SKIP_WHISPER=1` saute la compilation native
+- **Le mode édition fonctionne sur l'appareil** — Activer édition échouait
+  sur un téléphone et passait en test :
+  - Capacitor 8 signale un chemin absent par son propre code d'erreur,
+    qu'isomorphic-git ne lisait pas comme « absent » ;
+  - la WebView n'a pas de `Buffer`, qu'isomorphic-git attend ;
+  - toucher une ligne n'ouvrait l'éditeur qu'en SSH.
+
+  La promotion réussit, les lignes d'un dépôt promu se modifient, et les
+  règles `.gitignore` s'appliquent. Une promotion ratée ne laisse aucune
+  copie partielle, le diff garde son en-tête `--- a/`, et sortir de
+  l'édition ne demande confirmation que s'il reste des modifications non
+  commitées
+- **Archives des dépôts trouvées et embarquées une seule fois** — un dépôt
+  extrait une fois par version d'Odoo partageait un seul nom d'archive, et
+  les compilations s'écrasaient ; le nom vient désormais du chemin dans le
+  workspace. L'empaquetage Android range les `.tar.gz` en `.tar` brut, que
+  l'extracteur lit désormais, et un projet du manifeste n'est plus
+  embarqué une seconde fois sous `erplibre/`. Une mise à jour de l'app
+  réextrait au lieu de servir la copie de la compilation précédente, et un
+  fichier vide s'ouvre
+- **Des sessions Stream Deck qui tiennent** — le lecteur USB garde une
+  seule requête en file et ne corrompt plus la mémoire au repos, un deck a
+  une seule session annoncée une fois, trois écritures ratées la ferment,
+  et le retour au premier plan ne rouvre que les decks qui en ont besoin.
+  Un deck rebranché passe par la confirmation d'Android, les appuis
+  attendent que la page écoute, et un attachement sur une interface
+  occupée réessaie une fois après 500 ms. requestPermission interroge le
+  système et rend chaque issue
+- **Modèles et images Stream Deck** — le XL v2 et le Neo sont reconnus, les
+  touches du Neo ne s'affichent plus à l'envers, les images de touche
+  suivent le format de chaque modèle, et une image ou un JPEG LCD plus
+  grand que sa cible est refusé avec sa taille
+- **Plus d'erreur à un lancement ordinaire** — un lancement qui n'est pas un
+  partage ne journalise plus de rejet non capturé
 
 ## [2026.08.24.01] - 2026-08-24
 

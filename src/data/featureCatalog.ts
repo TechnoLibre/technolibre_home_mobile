@@ -1681,6 +1681,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/options/code/syntax_highlight.ts",
                     "src/components/options/code/markdown.ts",
                     "src/components/options/code/lineEdit.ts",
+                    "src/components/options/code/revision.ts",
                 ],
                 tests: [
                     "src/__tests__/syntaxHighlight.test.ts",
@@ -1688,6 +1689,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/repoFilter.test.ts",
                     "src/__tests__/lineEdit.test.ts",
                     "src/__tests__/repoGrouping.test.ts",
+                    "src/__tests__/revision.test.ts",
+                    "src/__tests__/codeLineEditor.test.ts",
+                    "src/__tests__/dirEntrySort.test.ts",
+                    "src/__tests__/codeViewerMarkup.test.ts",
+                    "src/__tests__/codeExtractProgress.test.ts",
                 ],
             },
             {
@@ -1891,20 +1897,31 @@ export const FEATURE_TREE: FeatureNode[] = [
                     en: "Wraps the editable-overlay FS for one repo: writeFile / deleteFile / "
                         + "stat / listDir, all rooted at Directory.Data/repos/<repo>/. Used by "
                         + "code.viewer when promoting a read-only bundle to editable, and by "
-                        + "code.git for the working tree behind isomorphic-git.",
+                        + "code.git for the working tree behind isomorphic-git. A promoted repo "
+                        + "the shipped manifest no longer lists stays in the Git URL setup: it "
+                        + "opens from its Documents copy and can leave edit mode. Cache "
+                        + "extractions of unlisted slugs are pruned when the Code tool loads "
+                        + "the manifest.",
                     fr: "Enveloppe le FS overlay éditable pour un repo : writeFile / "
                         + "deleteFile / stat / listDir, tous racinés à "
                         + "Directory.Data/repos/<repo>/. Utilisé par code.viewer pour promouvoir "
                         + "un bundle read-only en éditable, et par code.git comme working tree "
-                        + "derrière isomorphic-git.",
+                        + "derrière isomorphic-git. Un repo promu que le manifeste livré ne "
+                        + "liste plus reste dans la configuration Git URL : il s'ouvre depuis sa "
+                        + "copie Documents et peut sortir du mode édition. Les extractions Cache "
+                        + "des slugs absents sont élaguées quand l'outil Code charge le manifeste.",
                 },
                 dependsOn: [
                     "repos.fs-factory",
                     "repos.extractor",
                 ],
                 demo: NONE_PLUMBING,
-                files: ["src/services/repoEditService.ts", "src/services/editableRepoStore.ts"],
-                tests: ["src/__tests__/repoEditService.test.ts"],
+                files: [
+                    "src/services/repoEditService.ts",
+                    "src/services/editableRepoStore.ts",
+                    "src/services/repoFsFactory.ts",
+                ],
+                tests: ["src/__tests__/repoEditService.test.ts", "src/__tests__/codeEditMode.test.ts"],
             },
             {
                 id: "repos.fs-factory",
@@ -3131,19 +3148,29 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "DatabaseService → runs migrations → spins up syncService, appService, "
                         + "intentService, notificationService, and finally mounts RootComponent "
                         + "on #app. Order matters because some services subscribe to events "
-                        + "emitted during others' init.",
+                        + "emitted during others' init. On Android, Capacitor's own logging is "
+                        + "off (plugin payloads stay out of logcat); ConsoleLogChromeClient "
+                        + "forwards the web console to logcat on debuggable builds.",
                     fr: "app.ts est l'entrée Vite : lit les VITE_* env, instancie "
                         + "DatabaseService → run les migrations → instancie syncService, "
                         + "appService, intentService, notificationService, puis monte "
                         + "RootComponent sur #app. L'ordre compte car certains services "
-                        + "s'abonnent à des events émis pendant l'init d'autres.",
+                        + "s'abonnent à des events émis pendant l'init d'autres. Sur Android, "
+                        + "la journalisation propre à Capacitor est coupée (les contenus des "
+                        + "appels de greffon restent hors de logcat) ; ConsoleLogChromeClient "
+                        + "renvoie la console web vers logcat sur les builds débogables.",
                 },
                 demo: NONE_PLUMBING,
                 files: [
                     "src/js/app.ts",
                     "src/js/helpers.ts",
+                    "capacitor.config.json",
+                    "android/app/src/main/java/ca/erplibre/home/ConsoleLogChromeClient.java",
                 ],
-                tests: ["src/__tests__/helpers.test.ts"],
+                tests: [
+                    "src/__tests__/helpers.test.ts",
+                    "src/__tests__/capacitorLogging.test.ts",
+                ],
             },
             {
                 id: "meta.build-id",

@@ -1,6 +1,6 @@
 import { Filesystem, Directory, Encoding } from "@capacitor/filesystem";
 import { BundleEntry } from "../models/manifestProject";
-import { DirEntry } from "./codeService";
+import { DirEntry, sortDirEntries } from "./codeService";
 import { RepoExtractorService } from "./repoExtractorService";
 
 /** A write aimed at a read-only bundle. */
@@ -45,9 +45,9 @@ export class BundleCodeService {
             }
             this._index = await idxRes.json();
             // 2. Trigger extraction (or short-circuit on sentinel). The
-            //    archive holds every file of the index plus index.json
-            //    itself, which is the progress total.
-            const total = this._index.filter((e) => e.type === "file").length + 1;
+            //    archive holds exactly the files of the index, the
+            //    progress total.
+            const total = this._index.filter((e) => e.type === "file").length;
             this._cacheBase = await this._extractor.ensureExtracted(
                 this._archiveSpec.slug,
                 this._archiveSpec.archiveUrl,
@@ -67,13 +67,13 @@ export class BundleCodeService {
     }
 
     /**
-     * List direct children of a directory path.
+     * List direct children of a directory path, in sortDirEntries order.
      * @param dirPath Relative path from bundle root, e.g. "" | "src" | "src/js"
      */
     async listDir(dirPath: string): Promise<DirEntry[]> {
         if (!this._loaded) await this.initialize();
 
-        return this._index
+        return sortDirEntries(this._index
             .filter((entry) => {
                 const parentPath = entry.path.includes("/")
                     ? entry.path.slice(0, entry.path.lastIndexOf("/"))
@@ -84,7 +84,7 @@ export class BundleCodeService {
                 name: entry.path.split("/").pop() ?? entry.path,
                 type: entry.type,
                 path: entry.path,
-            }));
+            })));
     }
 
     /**

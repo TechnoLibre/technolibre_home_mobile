@@ -10,6 +10,7 @@ const { mockFs, mockGit, mockFetch } = vi.hoisted(() => ({
         add: vi.fn(),
         commit: vi.fn(),
         statusMatrix: vi.fn(),
+        log: vi.fn(),
     },
     mockFetch: vi.fn(),
 }));
@@ -26,6 +27,7 @@ global.fetch = mockFetch as unknown as typeof fetch;
 import {
     RepoEditService,
     UncommittedChangesError,
+    LocalCommitsError,
     isBaselineStale,
 } from "../services/repoEditService";
 import { RepoExtractorService } from "../services/repoExtractorService";
@@ -78,14 +80,16 @@ describe("RepoEditService", () => {
         );
     });
 
-    it("promoteToEditable writes the copy to Directory.Data, skips .extracted, stages '.' and commits the baseline", async () => {
+    it("promoteToEditable writes the copy to Directory.Data, every file of the tree, stages '.' and commits the baseline", async () => {
         const extractor = {
-            ensureExtracted: vi.fn().mockResolvedValue("repos/foo"),
+            ensureExtracted: vi.fn().mockResolvedValue("repos/foo/tree"),
         } as unknown as RepoExtractorService;
+        // The repository's own files, named like the extractor's bookkeeping.
         mockFs.readdir
             .mockResolvedValueOnce({
                 files: [
                     { name: ".extracted", type: "file" },
+                    { name: "index.json", type: "file" },
                     { name: "README.md", type: "file" },
                     { name: "src", type: "directory" },
                 ],
@@ -102,13 +106,14 @@ describe("RepoEditService", () => {
 
         await new RepoEditService(extractor, db).promoteToEditable("foo", "/repos/foo.tar.gz");
 
-        // Read from Cache, written to Data, byte for byte, without the sentinel.
-        expect(mockFs.readFile.mock.calls.map((c) => c[0].directory)).toEqual(["CACHE", "CACHE"]);
-        expect(mockFs.writeFile.mock.calls.map((c) => c[0])).toEqual([
-            { path: "repos/foo/README.md", directory: "DATA", data: btoa("repos/foo/README.md"), recursive: true },
-            { path: "repos/foo/src/main.py", directory: "DATA", data: btoa("repos/foo/src/main.py"), recursive: true },
-        ]);
-        expect(mockFs.readFile.mock.calls.map((c) => c[0].path)).not.toContain("repos/foo/.extracted");
+        // Read from the Cache tree, written to Data, byte for byte, nothing left out.
+        expect(mockFs.readdir.mock.calls.map((c) => c[0].path)).toEqual(["repos/foo/tree", "repos/foo/tree/src"]);
+        expect(mockFs.readFile.mock.calls.map((c) => c[0].directory)).toEqual(["CACHE", "CACHE", "CACHE", "CACHE"]);
+        expect(mockFs.writeFile.mock.calls.map((c) => c[0])).toEqual(
+            [".extracted", "index.json", "README.md", "src/main.py"].map((f) => ({
+                path: `repos/foo/${f}`, directory: "DATA", data: btoa(`repos/foo/tree/${f}`), recursive: true,
+            })),
+        );
         for (const [arg] of mockFs.mkdir.mock.calls) expect(arg.directory).toBe("DATA");
 
         expect(mockGit.add).toHaveBeenCalledWith(expect.objectContaining({
@@ -136,12 +141,23 @@ describe("RepoEditService", () => {
         expect(mockGit.init).not.toHaveBeenCalled();
     });
 
+    it("listEditableSlugs lists every editable_repos row by slug", async () => {
+        const db = {
+            run: vi.fn(),
+            all: vi.fn().mockResolvedValue([{ slug: "alpha" }, { slug: "gone" }]),
+        };
+        const svc = new RepoEditService({} as RepoExtractorService, db);
+        expect(await svc.listEditableSlugs()).toEqual(["alpha", "gone"]);
+        expect(db.all).toHaveBeenCalledWith("SELECT slug FROM editable_repos ORDER BY slug");
+    });
+
     it("unpromote removes Documents copy and SQLite row", async () => {
         const db = {
             run: vi.fn().mockResolvedValue(undefined),
-            all: vi.fn().mockResolvedValue([{ slug: "foo" }]),
+            all: vi.fn().mockResolvedValue([{ slug: "foo", baseline_sha: "base" }]),
         };
         mockGit.statusMatrix.mockResolvedValue([["README.md", 1, 1, 1]]);
+        mockGit.log.mockResolvedValue([{ oid: "base" }]);
         mockFs.rmdir.mockResolvedValue(undefined);
         const extractor = { ensureExtracted: vi.fn() } as unknown as RepoExtractorService;
         const svc = new RepoEditService(extractor, db);
@@ -238,6 +254,65 @@ describe("RepoEditService", () => {
                 .rejects.toBeInstanceOf(UncommittedChangesError);
             expect(mockFs.rmdir).not.toHaveBeenCalled();
             expect(d.run).not.toHaveBeenCalled();
+        });
+
+        it("goes through with force", async () => {
+            const d = db();
+            await new RepoEditService(extractor, d).unpromote("foo", { force: true });
+            expect(mockFs.rmdir).toHaveBeenCalledWith(expect.objectContaining({
+                path: "repos/foo", directory: "DATA",
+            }));
+            expect(d.run).toHaveBeenCalledWith(expect.stringContaining("DELETE"), ["foo"]);
+        });
+    });
+
+    describe("unpromote with local commits", () => {
+        const db = () => ({
+            run: vi.fn().mockResolvedValue(undefined),
+            all: vi.fn().mockResolvedValue([{ slug: "foo", baseline_sha: "base" }]),
+        });
+        const extractor = { ensureExtracted: vi.fn() } as unknown as RepoExtractorService;
+
+        beforeEach(() => {
+            mockFs.rmdir.mockResolvedValue(undefined);
+            mockGit.statusMatrix.mockResolvedValue([["README.md", 1, 1, 1]]); // clean
+            mockGit.log.mockResolvedValue([{ oid: "c2" }, { oid: "c1" }, { oid: "base" }]);
+        });
+
+        it("localCommitCount counts the commits of HEAD above the baseline", async () => {
+            const svc = new RepoEditService(extractor, db());
+            expect(await svc.localCommitCount("foo")).toBe(2);
+            expect(mockGit.log).toHaveBeenCalledWith(expect.objectContaining({
+                dir: "/repos/foo", ref: "HEAD",
+            }));
+            mockGit.log.mockResolvedValue([{ oid: "base" }]);
+            expect(await svc.localCommitCount("foo")).toBe(0);
+        });
+
+        it("localCommitCount counts the whole history when the baseline is not in it", async () => {
+            mockGit.log.mockResolvedValue([{ oid: "x" }, { oid: "y" }]);
+            expect(await new RepoEditService(extractor, db()).localCommitCount("foo")).toBe(2);
+        });
+
+        it("localCommitCount is 0 for a slug that is not editable", async () => {
+            const d = { run: vi.fn(), all: vi.fn().mockResolvedValue([]) };
+            expect(await new RepoEditService(extractor, d).localCommitCount("foo")).toBe(0);
+            expect(mockGit.log).not.toHaveBeenCalled();
+        });
+
+        it("refuses a clean copy with commits, carries their count, deletes nothing", async () => {
+            const d = db();
+            const err = await new RepoEditService(extractor, d).unpromote("foo").catch((e) => e);
+            expect(err).toBeInstanceOf(LocalCommitsError);
+            expect(err.count).toBe(2);
+            expect(mockFs.rmdir).not.toHaveBeenCalled();
+            expect(d.run).not.toHaveBeenCalled();
+        });
+
+        it("reports uncommitted edits first when both apply", async () => {
+            mockGit.statusMatrix.mockResolvedValue([["README.md", 1, 2, 1]]);
+            await expect(new RepoEditService(extractor, db()).unpromote("foo"))
+                .rejects.toBeInstanceOf(UncommittedChangesError);
         });
 
         it("goes through with force", async () => {

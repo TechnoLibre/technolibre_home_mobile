@@ -654,7 +654,7 @@ Le slug est dérivé du chemin du projet dans l'espace de travail (`projectSlug`
 Le plugin `bundleSourcePlugin` dans `vite.config.ts` génère les bundles au `buildStart` :
 
 1. **App source** → `src/public/repo/` + `src/public/repo/index.json`
-2. **Projets du manifeste** → `src/public/repos/{slug}.tar.gz` + `src/public/repos/{slug}.index.json` par projet présent sur le disque (`bundleManifestProject`), listés dans `src/public/repos/manifest.json`. L'archive porte aussi l'`index.json`.
+2. **Projets du manifeste** → `src/public/repos/{slug}.tar.gz` + `src/public/repos/{slug}.index.json` par projet présent sur le disque (`bundleManifestProject`), listés dans `src/public/repos/manifest.json`. L'archive ne porte que les fichiers du dépôt ; l'index est le fichier à côté. Sur l'appareil, l'arbre est extrait dans `Cache/repos/{slug}/tree/`, sa sentinelle `.extracted` à côté.
 
 Fichiers exclus du bundle des dépôts manifeste :
 - Répertoires d'artefacts : `android/`, `ios/`, `build/`, `.gradle/`, `__pycache__/`, `venv/`, `target/`, etc.

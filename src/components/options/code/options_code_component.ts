@@ -1,16 +1,17 @@
-import { onWillDestroy, useState, xml } from "@odoo/owl";
+import { markup, onWillDestroy, useState, xml } from "@odoo/owl";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { HeadingComponent } from "../../heading/heading_component";
 import { CodeService, DirEntry, GitBranch, GitCommit } from "../../../services/codeService";
 import { BundleCodeService } from "../../../services/bundleCodeService";
-import { RepoFs, getRepoFs } from "../../../services/repoFsFactory";
+import { RepoFs, getEditableRepoFs, getRepoFs } from "../../../services/repoFsFactory";
 import { isBaselineStale } from "../../../services/repoEditService";
 import { ManifestProject as ManifestProjectModel } from "../../../models/manifestProject";
 import {
     detectFileLang, imageMime, supportsHighlight, highlightLine, FileLang,
 } from "./syntax_highlight";
 import { renderMarkdown } from "./markdown";
-import { replaceLine } from "./lineEdit";
+import { replaceLine, singleLine } from "./lineEdit";
+import { shortRevision } from "./revision";
 import { Server } from "../../../models/server";
 import { Workspace } from "../../../models/workspace";
 import { Note } from "../../../models/note";
@@ -33,7 +34,43 @@ type Phase = "setup" | "browser";
 type BrowserTab = "files" | "git";
 type FileViewMode = "code" | "markdown" | "image";
 
+/**
+ * HTML that `t-out` inserts as markup instead of escaping it. Only
+ * highlightLine and renderMarkdown produce it, and both escape the file's
+ * text before adding their own tags, so file content never becomes markup.
+ */
+type Html = ReturnType<typeof markup>;
+
 type ManifestProject = ManifestProjectModel;
+
+/**
+ * The confirmations of an action that deletes the editable copy, chosen by
+ * what the copy holds: uncommitted edits only, one or several commits after
+ * the baseline, or both.
+ */
+interface LossQuestionKeys {
+    dirty: string;
+    one: string;
+    other: string;
+    dirtyOne: string;
+    dirtyOther: string;
+}
+
+const EXIT_EDITING_KEYS: LossQuestionKeys = {
+    dirty: "dialog.exit_editing_confirm",
+    one: "dialog.exit_editing_commits_one",
+    other: "dialog.exit_editing_commits_other",
+    dirtyOne: "dialog.exit_editing_commits_dirty_one",
+    dirtyOther: "dialog.exit_editing_commits_dirty_other",
+};
+
+const BASELINE_RESET_KEYS: LossQuestionKeys = {
+    dirty: "dialog.baseline_reset_confirm",
+    one: "dialog.baseline_reset_commits_one",
+    other: "dialog.baseline_reset_commits_other",
+    dirtyOne: "dialog.baseline_reset_commits_dirty_one",
+    dirtyOther: "dialog.baseline_reset_commits_dirty_other",
+};
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
@@ -48,10 +85,8 @@ export class OptionsCodeComponent extends EnhancedComponent {
   <t t-if="state.extractProgress.total > 0">
     <div class="code__extract-progress">
       <progress t-att-max="state.extractProgress.total" t-att-value="state.extractProgress.written"/>
-      <span class="code__extract-progress-label">
-        <t t-esc="t('label.extracting')"/>
-        <t t-esc="state.extractProgress.written"/> / <t t-esc="state.extractProgress.total"/>
-      </span>
+      <span class="code__extract-progress-label"
+            t-esc="t('label.extract_progress', { written: state.extractProgress.written, total: state.extractProgress.total })"/>
     </div>
   </t>
 
@@ -232,7 +267,8 @@ export class OptionsCodeComponent extends EnhancedComponent {
                         <t t-if="this.versionOf(proj)">
                           <span class="code-setup__chip-version" t-esc="this.versionOf(proj)"/>
                         </t>
-                        <span class="code-setup__chip-rev" t-esc="'@' + proj.revision" />
+                        <span class="code-setup__chip-rev" t-att-title="proj.revision"
+                              t-esc="'@' + this.shortRevision(proj.revision)" />
                       </button>
                     </t>
                   </div>
@@ -245,6 +281,21 @@ export class OptionsCodeComponent extends EnhancedComponent {
           <div class="code__empty"><t t-esc="t('message.no_bundled_repo')"/></div>
         </t>
 
+        <!-- Editable repos the shipped manifest no longer lists: their Documents copy -->
+        <t t-if="state.orphanSlugs.length > 0">
+          <div class="code-setup__label"><t t-esc="t('label.orphan_repos')"/></div>
+          <div class="code-setup__hint"><t t-esc="t('hint.orphan_repos')"/></div>
+          <div class="code-setup__chips code-setup__chips--orphan">
+            <t t-foreach="state.orphanSlugs" t-as="slug" t-key="slug">
+              <button class="code-setup__chip"
+                      t-att-class="{ 'code-setup__chip--active': state.selectedSlug === slug }"
+                      t-on-click="() => this.onOrphanClick(slug)">
+                <span class="code-setup__chip-name" t-esc="slug" />
+              </button>
+            </t>
+          </div>
+        </t>
+
         <div class="code-setup__label"><t t-esc="t('label.git_url')"/></div>
         <input class="code-setup__input" type="text"
                t-model="state.repoPath"
@@ -255,7 +306,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
 
       <!-- Sticky footer: selected repo indicator + error + connect button -->
       <div class="code-setup__sticky-footer">
-        <t t-if="state.mode === 'ssh-url' and state.repoPath">
+        <t t-if="state.mode === 'ssh-url' and (state.repoPath or this.selectedOrphan)">
           <div class="code-setup__selected-repo">
             <span class="code-setup__selected-label"><t t-esc="t('label.selected_repo')"/></span>
             <span class="code-setup__selected-name" t-esc="this.selectedProjectName or state.repoPath"/>
@@ -304,11 +355,18 @@ export class OptionsCodeComponent extends EnhancedComponent {
         </t>
         <t t-if="state.mode === 'ssh-url' and state.isEditable">
           <button class="code__btn code__btn--unpromote"
-                  t-on-click="() => this.onUnpromote()">
-            <t t-esc="t('button.exit_editing')"/>
+                  t-on-click="() => this.onUnpromote()"
+                  t-att-disabled="state.unpromoting or state.promoting">
+            <t t-if="state.unpromoting"><t t-esc="t('button.unpromoting')"/></t>
+            <t t-else=""><t t-esc="t('button.exit_editing')"/></t>
           </button>
         </t>
-        <button class="code__btn code__btn--disconnect" t-on-click="() => this.onDisconnect()">
+        <!-- Disabled while a promotion or an exit runs: both act on the
+             current slug, which a disconnect followed by another connect
+             would change under them. -->
+        <button class="code__btn code__btn--disconnect"
+                t-att-disabled="state.unpromoting or state.promoting"
+                t-on-click="() => this.onDisconnect()">
           <t t-esc="t('button.disconnect')"/>
         </button>
       </div>
@@ -419,12 +477,13 @@ export class OptionsCodeComponent extends EnhancedComponent {
               <t t-if="state.editingLineIndex === line_index">
                 <div class="code-line code-line--editing">
                   <span class="code-line__num" t-esc="line_index + 1" />
-                  <input class="code-line__input"
-                         t-att-id="'code-line-input-' + line_index"
-                         t-model="state.editLineValue"
-                         autocomplete="off" autocapitalize="none"
-                         autocorrect="off" spellcheck="false"
-                         t-on-keydown="(e) => this.onEditKeyDown(e, line_index)" />
+                  <textarea class="code-line__input" rows="1" enterkeyhint="done"
+                            t-att-id="'code-line-input-' + line_index"
+                            t-model="state.editLineValue"
+                            autocomplete="off" autocapitalize="none"
+                            autocorrect="off" spellcheck="false"
+                            t-on-input="(e) => this.fitLineEditor(e.target)"
+                            t-on-keydown="(e) => this.onEditKeyDown(e, line_index)" />
                   <div class="code-line__edit-btns">
                     <button class="code__btn code__btn--save"
                             t-att-disabled="state.editSaving"
@@ -712,6 +771,8 @@ export class OptionsCodeComponent extends EnhancedComponent {
 
     get breadcrumbs() { return BREADCRUMBS; }
 
+    shortRevision(revision: string): string { return shortRevision(revision); }
+
     /**
      * The revision shown beside the repo name. A bundle and a manifest repo
      * also say whether they are read-only or editable; `state.currentBranch`
@@ -721,7 +782,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
         const { mode, currentBranch, isEditable } = this.state;
         if (mode === "ssh-path") return currentBranch;
         const access = this.t(isEditable ? "label.editing_paren" : "label.read_only_paren");
-        return currentBranch ? `${currentBranch} ${access}` : access;
+        return currentBranch ? `${shortRevision(currentBranch)} ${access}` : access;
     }
 
     private _codeService: CodeService | null = null;
@@ -751,7 +812,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
 
     get connectDisabled(): boolean {
         if (this.state.mode === "bundle") return false;
-        if (this.state.mode === "ssh-url") return !this.state.repoPath.trim();
+        if (this.state.mode === "ssh-url") return !this.selectedOrphan && !this.state.repoPath.trim();
         return !this.state.selectedServerId || !this.state.repoPath.trim();
     }
 
@@ -771,7 +832,16 @@ export class OptionsCodeComponent extends EnhancedComponent {
     get selectedProjectName(): string {
         if (!this.state.selectedSlug) return "";
         const p = this.state.manifestProjects.find((m) => m.slug === this.state.selectedSlug);
-        return p ? p.name : "";
+        return p ? p.name : this.selectedOrphan;
+    }
+
+    /**
+     * Slug of the selected editable repository the shipped manifest no
+     * longer lists, or "" when the selection is not one of them.
+     */
+    get selectedOrphan(): string {
+        const sel = this.state.selectedSlug;
+        return sel && this.state.orphanSlugs.includes(sel) ? sel : "";
     }
 
     /**
@@ -899,6 +969,8 @@ export class OptionsCodeComponent extends EnhancedComponent {
             serverWorkspaces: [] as Workspace[],
             workspacesLoading: false,
             manifestProjects: [] as ManifestProject[],
+            // Editable repos the shipped manifest does not list.
+            orphanSlugs: [] as string[],
             repoFilter: "",
             selectedSlug: "",
             versionFilter: "",
@@ -920,9 +992,9 @@ export class OptionsCodeComponent extends EnhancedComponent {
             currentFileName: "",
             fileLang: "" as FileLang,
             fileLines: [] as string[],
-            fileHighlightedLines: [] as string[],
+            fileHighlightedLines: [] as Html[],
             fileViewMode: "code" as FileViewMode,
-            fileMarkdownHtml: "",
+            fileMarkdownHtml: null as Html | null,
             fileImageSrc: "",
             fileLoading: false,
 
@@ -942,6 +1014,8 @@ export class OptionsCodeComponent extends EnhancedComponent {
             currentArchiveUrl: "",
             isEditable: false,
             promoting: false,
+            // Set from the click on "Exit editing" until the view is read-only again.
+            unpromoting: false,
             reextracting: false,
             // Last progress event of RepoExtractorService; total 0 hides the bar.
             extractProgress: { written: 0, total: 0 },
@@ -969,10 +1043,17 @@ export class OptionsCodeComponent extends EnhancedComponent {
 
         this.state.servers = await this.serverService.getServers();
 
+        let manifestLoaded = false;
         try {
             const res = await fetch("/repos/manifest.json");
-            if (res.ok) this.state.manifestProjects = await res.json();
+            if (res.ok) {
+                this.state.manifestProjects = await res.json();
+                manifestLoaded = true;
+            }
         } catch { /* dev server: no manifest */ }
+        await this._refreshOrphans();
+        // Without the manifest every Cache copy would look unlisted.
+        if (manifestLoaded) void this._pruneUnlistedExtractions();
 
         // Deep-link from /options/features (or any other caller):
         //   /options/code?target=mobile&path=src/services/foo.ts
@@ -1036,6 +1117,41 @@ export class OptionsCodeComponent extends EnhancedComponent {
         this.state.selectedSlug = "";
     }
 
+    /** Toggles the selection of an editable repository the manifest no longer lists. */
+    onOrphanClick(slug: string): void {
+        this.state.selectedSlug = this.state.selectedSlug === slug ? "" : slug;
+        this.state.repoPath = "";
+    }
+
+    /**
+     * Lists the editable repositories the shipped manifest does not list.
+     * They stay reachable from the Git URL setup, so edit mode can be left.
+     */
+    private async _refreshOrphans(): Promise<void> {
+        const listed = new Set(this.state.manifestProjects.map((p) => p.slug));
+        try {
+            const slugs: string[] = await this.env.repoEditService.listEditableSlugs();
+            this.state.orphanSlugs = slugs.filter((s) => !listed.has(s));
+        } catch (e) {
+            console.warn("[code] editable repositories not listed:", e);
+            this.state.orphanSlugs = [];
+        }
+    }
+
+    /**
+     * Removes the Cache extractions of slugs the shipped manifest does not
+     * list. They are regenerable; Documents copies are not touched.
+     */
+    private async _pruneUnlistedExtractions(): Promise<void> {
+        try {
+            await this.env.repoExtractorService?.pruneExcept(
+                this.state.manifestProjects.map((p) => p.slug),
+            );
+        } catch (e) {
+            console.warn("[code] Cache extractions not pruned:", e);
+        }
+    }
+
     async onServerChange(): Promise<void> {
         this.state.repoPath = "";
         this.state.serverWorkspaces = [];
@@ -1089,6 +1205,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
     }
 
     private async _connectSshUrl(): Promise<void> {
+        if (this.selectedOrphan) return this._connectOrphan(this.selectedOrphan);
         const url = this.state.repoPath.trim();
         let project: ManifestProject | undefined;
 
@@ -1120,6 +1237,23 @@ export class OptionsCodeComponent extends EnhancedComponent {
         await this._refreshBaselineStatus();
         this.state.serverLabel = project.name;
         this.state.currentBranch = project.revision;
+        await this._loadDir("");
+        this.state.phase = "browser";
+    }
+
+    /**
+     * Opens, in edit mode, an editable repository the shipped manifest no
+     * longer lists, from its Documents copy. It has no archive: no
+     * read-only view, no re-promotion on a new build.
+     */
+    private async _connectOrphan(slug: string): Promise<void> {
+        this._repoFs = await getEditableRepoFs(slug, this.env.repoEditService);
+        this.state.currentSlug = slug;
+        this.state.currentArchiveUrl = "";
+        this.state.isEditable = true;
+        await this._refreshBaselineStatus();
+        this.state.serverLabel = slug;
+        this.state.currentBranch = "";
         await this._loadDir("");
         this.state.phase = "browser";
     }
@@ -1174,11 +1308,11 @@ export class OptionsCodeComponent extends EnhancedComponent {
         this.state.reextracting = true;
         this.state.error = "";
         try {
-            // The archive holds the indexed files plus index.json itself.
+            // The archive holds exactly the project's files.
             await this.env.repoExtractorService.forceReextract(
                 this.state.currentSlug,
                 this.state.currentArchiveUrl,
-                { total: project ? project.fileCount + 1 : undefined },
+                { total: project?.fileCount },
             );
             if (project) {
                 this._repoFs = await getRepoFs(
@@ -1199,10 +1333,11 @@ export class OptionsCodeComponent extends EnhancedComponent {
     /**
      * After loading or promotion, compare the stored editable baseline build_id
      * to the currently-shipped build_id. Sets state.baselineMismatch when the
-     * developer has rebuilt the app since the user promoted this repo.
+     * developer has rebuilt the app since the user promoted this repo. A repo
+     * without a shipped archive never mismatches: nothing could re-promote it.
      */
     private async _refreshBaselineStatus(): Promise<void> {
-        if (!this.state.isEditable || !this.state.currentSlug) {
+        if (!this.state.isEditable || !this.state.currentSlug || !this.state.currentArchiveUrl) {
             this.state.baselineMismatch = false;
             this.state.shippedBuildId = "";
             this.state.promotedBuildId = "";
@@ -1220,48 +1355,88 @@ export class OptionsCodeComponent extends EnhancedComponent {
         }
     }
 
-    /** User chose "re-promote" after baseline drift — drops edits + re-promotes. */
+    /**
+     * Replaces the editable copy with one of the newly shipped baseline:
+     * deletes the copy, .git included, then promotes again. The deletion
+     * asks the same question as leaving edit mode, worded for the reset.
+     */
     async onRepromoteBaseline(): Promise<void> {
-        const ok = window.confirm(this.t("dialog.baseline_reset_confirm"));
-        if (!ok) return;
-        if (!(await this._unpromote(true))) return;
+        if (!(await this._confirmAndUnpromote(BASELINE_RESET_KEYS))) return;
         await this.onPromoteEdit();
     }
 
-    /**
-     * Leaves edit mode. A confirmation is asked only when the copy holds
-     * uncommitted edits, which unpromote then deletes with `force`.
-     */
+    /** Leaves edit mode, after the question of `_confirmAndUnpromote`. */
     async onUnpromote(): Promise<void> {
-        if (!this.state.isEditable || !this.state.currentSlug) return;
-        let dirty: boolean;
-        try {
-            dirty = await this.env.repoEditService.hasUncommittedChanges(this.state.currentSlug);
-        } catch (e) {
-            this.state.error = this.t("message.unpromote_failed", { error: errorText(e) });
-            return;
-        }
-        if (dirty && !window.confirm(this.t("dialog.exit_editing_confirm"))) return;
-        await this._unpromote(dirty);
+        await this._confirmAndUnpromote(EXIT_EDITING_KEYS);
     }
 
-    /** Runs the unpromotion and switches the view back to read-only; false on failure. */
+    /**
+     * Deletes the editable copy. When it holds uncommitted edits or commits
+     * after the baseline, one confirmation worded from `keys` names what
+     * would be lost, and unpromote then deletes it with `force`; otherwise
+     * nothing is asked. True once the copy is deleted; false when the user
+     * refuses, the copy cannot be read, or the deletion fails.
+     */
+    private async _confirmAndUnpromote(keys: LossQuestionKeys): Promise<boolean> {
+        if (this.state.unpromoting || !this.state.isEditable || !this.state.currentSlug) return false;
+        const slug = this.state.currentSlug;
+        this.state.unpromoting = true;
+        try {
+            let question: string | null;
+            try {
+                const dirty = await this.env.repoEditService.hasUncommittedChanges(slug);
+                const commits = await this.env.repoEditService.localCommitCount(slug);
+                question = this._lossQuestion(keys, dirty, commits);
+            } catch (e) {
+                this.state.error = this.t("message.unpromote_failed", { error: errorText(e) });
+                return false;
+            }
+            if (question && !window.confirm(question)) return false;
+            return await this._unpromote(question !== null);
+        } finally {
+            this.state.unpromoting = false;
+        }
+    }
+
+    /**
+     * The confirmation asked before deleting the editable copy: it names
+     * the local commits and the uncommitted edits that would be lost, or is
+     * null when there are neither.
+     */
+    private _lossQuestion(keys: LossQuestionKeys, dirty: boolean, commits: number): string | null {
+        if (commits === 0) return dirty ? this.t(keys.dirty) : null;
+        const count = { count: commits };
+        if (dirty) return this.t(commits === 1 ? keys.dirtyOne : keys.dirtyOther, count);
+        return this.t(commits === 1 ? keys.one : keys.other, count);
+    }
+
+    /**
+     * Runs the unpromotion and switches the view back to read-only, on the
+     * Files tab since the Git tab exists only in edit mode; false on failure.
+     * A repository the shipped manifest does not list has no read-only view:
+     * the tool returns to the setup, its slug gone from the orphan list.
+     */
     private async _unpromote(force: boolean): Promise<boolean> {
         if (!this.state.isEditable || !this.state.currentSlug) return false;
         try {
             await this.env.repoEditService.unpromote(this.state.currentSlug, { force });
             this.state.isEditable = false;
+            this.state.tab = "files";
             const project = this.state.manifestProjects.find(
                 (p) => p.slug === this.state.currentSlug,
             );
-            if (project) {
-                this._repoFs = await getRepoFs(
-                    project,
-                    this.env.repoExtractorService,
-                    this.env.repoEditService,
-                );
+            if (!project) {
+                await this.onDisconnect();
+                await this._refreshOrphans();
+                return true;
             }
+            this._repoFs = await getRepoFs(
+                project,
+                this.env.repoExtractorService,
+                this.env.repoEditService,
+            );
             await this._loadDir(this.state.currentDirPath);
+            await this._reloadOpenFile();
             return true;
         } catch (e) {
             this.state.error = this.t("message.unpromote_failed", { error: errorText(e) });
@@ -1415,6 +1590,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
                 this.state.editGitDiff = "";
                 this.state.editGitDiffFile = "";
             }
+            await this._reloadOpenFile();
             await this.onEditGitRefresh();
         } catch (e) {
             this.state.error = this.t("message.reset_failed", { error: errorText(e) });
@@ -1428,6 +1604,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             await this._editableSvc().resetAll();
             this.state.editGitDiff = "";
             this.state.editGitDiffFile = "";
+            await this._reloadOpenFile();
             await this.onEditGitRefresh();
         } catch (e) {
             this.state.error = this.t("message.reset_all_failed", { error: errorText(e) });
@@ -1436,14 +1613,15 @@ export class OptionsCodeComponent extends EnhancedComponent {
 
     // ── File viewer ───────────────────────────────────────────────────────────
 
-    private async _loadFile(filePath: string, fileName: string): Promise<void> {
+    /** Opens a file in the viewer; false when it could not be read. */
+    private async _loadFile(filePath: string, fileName: string): Promise<boolean> {
         this.state.fileLoading = true;
         this.state.currentFilePath = filePath;
         this.state.currentFileName = fileName;
         this.state.fileLines = [];
         this.state.fileHighlightedLines = [];
         this.state.fileImageSrc = "";
-        this.state.fileMarkdownHtml = "";
+        this.state.fileMarkdownHtml = null;
         this.state.editingLineIndex = -1;
         this.state.error = "";
 
@@ -1473,16 +1651,31 @@ export class OptionsCodeComponent extends EnhancedComponent {
                 this.state.fileLines = lines;
 
                 if (lang === "markdown") {
-                    this.state.fileMarkdownHtml = renderMarkdown(content);
+                    this.state.fileMarkdownHtml = markup(renderMarkdown(content));
                 } else if (supportsHighlight(lang)) {
-                    this.state.fileHighlightedLines = lines.map((l) => highlightLine(l, lang));
+                    this.state.fileHighlightedLines = lines.map((l) => markup(highlightLine(l, lang)));
                 }
             }
+            return true;
         } catch (err: unknown) {
             this.state.error = err instanceof Error ? err.message : this.t("message.read_file_failed");
+            return false;
         } finally {
             this.state.fileLoading = false;
         }
+    }
+
+    /**
+     * Re-reads the file open in the viewer from the current reader, after an
+     * operation that rewrote the working copy or switched readers, so a line
+     * edit never writes back content that is gone. A line being edited is
+     * cancelled; a file the reader no longer has is closed.
+     */
+    private async _reloadOpenFile(): Promise<void> {
+        this.onCancelEdit();
+        const path = this.state.currentFilePath;
+        if (!path) return;
+        if (!(await this._loadFile(path, this.state.currentFileName))) this.onCloseFile();
     }
 
     onCloseFile(): void {
@@ -1498,7 +1691,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
         if (this.state.fileLang === "markdown") {
             this.state.fileViewMode = this.state.fileViewMode === "markdown" ? "code" : "markdown";
             if (this.state.fileViewMode === "markdown" && !this.state.fileMarkdownHtml) {
-                this.state.fileMarkdownHtml = renderMarkdown(this.state.fileLines.join("\n"));
+                this.state.fileMarkdownHtml = markup(renderMarkdown(this.state.fileLines.join("\n")));
             }
         } else if (this.state.fileLang === "image") {
             this.state.fileViewMode = this.state.fileViewMode === "image" ? "code" : "image";
@@ -1538,13 +1731,32 @@ export class OptionsCodeComponent extends EnhancedComponent {
         this.state.editLineValue = content;
         setTimeout(() => {
             const el = document.getElementById(`code-line-input-${lineIndex}`);
-            el?.focus();
-            if (el instanceof HTMLInputElement) el.setSelectionRange(content.length, content.length);
+            if (!(el instanceof HTMLTextAreaElement)) return;
+            this.fitLineEditor(el);
+            el.focus();
+            el.setSelectionRange(content.length, content.length);
         }, 40);
     }
 
+    /**
+     * Grows the line editor to the height of its wrapped text, so the
+     * whole line stays visible while it is edited.
+     */
+    fitLineEditor(el: EventTarget | null): void {
+        if (!(el instanceof HTMLTextAreaElement)) return;
+        el.style.height = "auto";
+        el.style.height = `${el.scrollHeight}px`;
+    }
+
+    /**
+     * Enter saves and Escape cancels. The editor holds one line, so Enter,
+     * with or without Shift, never inserts a newline into it.
+     */
     onEditKeyDown(e: KeyboardEvent, lineIndex: number): void {
-        if (e.key === "Enter") this.onSaveLine(lineIndex);
+        if (e.key === "Enter") {
+            e.preventDefault();
+            this.onSaveLine(lineIndex);
+        }
         if (e.key === "Escape") this.onCancelEdit();
     }
 
@@ -1554,12 +1766,14 @@ export class OptionsCodeComponent extends EnhancedComponent {
         if (overSsh ? !this._codeService : !this.state.isEditable) return;
         this.state.editSaving = true;
         this.state.error = "";
+        // A pasted newline would split the line into several.
+        const value = singleLine(this.state.editLineValue);
         try {
             if (overSsh) {
                 await this._codeService!.writeLine(
                     this.state.currentFilePath,
                     lineIndex + 1,
-                    this.state.editLineValue,
+                    value,
                 );
             } else {
                 // Re-read so the line lands on the file as stored (CRLF,
@@ -1567,17 +1781,17 @@ export class OptionsCodeComponent extends EnhancedComponent {
                 const svc = this._editableSvc();
                 const path = this.state.currentFilePath;
                 const content = await svc.readFile(path);
-                await svc.writeFile(path, replaceLine(content, lineIndex, this.state.editLineValue));
+                await svc.writeFile(path, replaceLine(content, lineIndex, value));
             }
-            this.state.fileLines[lineIndex] = this.state.editLineValue;
+            this.state.fileLines[lineIndex] = value;
             // Refresh highlight for the edited line
             if (this.state.fileHighlightedLines.length > 0) {
-                this.state.fileHighlightedLines[lineIndex] = highlightLine(
-                    this.state.editLineValue, this.state.fileLang,
-                );
+                this.state.fileHighlightedLines[lineIndex] = markup(highlightLine(
+                    value, this.state.fileLang,
+                ));
             }
             this.state.editingLineIndex = -1;
-            this.state.fileMarkdownHtml = "";
+            this.state.fileMarkdownHtml = null;
         } catch (err: unknown) {
             this.state.error = err instanceof Error ? err.message : this.t("message.save_failed");
         } finally {

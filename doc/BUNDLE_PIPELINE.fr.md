@@ -75,6 +75,14 @@ lectures et écritures visent Documents. Les diffs viennent de
 | Promotion en éditable | `Data` (Documents) | Persiste à travers une réinstallation |
 | Artéfact de compilation | ressources de l'APK | Immuable jusqu'à la compilation suivante |
 
+Une APK dont le manifeste ne liste plus un dépôt promu garde sa ligne
+`editable_repos` et sa copie Documents. La configuration Git URL liste ces
+dépôts sous « En édition, absents de cette APK » : ils s'ouvrent depuis la
+copie Documents, et sortir du mode édition les supprime après la
+confirmation habituelle. Les extractions Cache des slugs que le manifeste
+ne liste pas sont retirées quand l'outil Code charge le manifeste ;
+Documents n'est jamais élagué.
+
 ## Carte des services
 
 | Service | Responsabilité |
