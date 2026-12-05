@@ -1,10 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import { BiometricAuth } from "@aparajita/capacitor-biometric-auth";
 import { Application, PASSWORD_MODE } from "../models/application";
 import { AppService } from "../services/appService";
 import { DatabaseService } from "../services/databaseService";
 import { SyncService, syncSessionKey } from "../services/syncService";
+import { InsecureHttpError, setHttpAllowed } from "../services/odoo/httpPolicy";
 import type { PairingClient } from "../services/pairing/pairingClient";
 import type { PromptRequest, PromptService } from "../services/pairing/promptService";
 import {
@@ -17,6 +18,7 @@ import {
 import { InvalidPairingQrError } from "../services/pairing/pairingUri";
 import { PairingService, pairingErrorText } from "../services/pairing/pairingService";
 import type { WebPasswordCheck } from "../services/pairing/webPasswordCheck";
+import { CleartextNotConfirmedError } from "../services/pairing/serverIdentity";
 import { translations as fr } from "../i18n/fr";
 import { translations as en } from "../i18n/en";
 
@@ -28,6 +30,26 @@ const DEVICE_UUID = "3f0c2a8e-6d1b-4c55-9a47-0b5e2d7c9f10";
 const QR =
   "erplibre://pair?v=1&url=https%3A%2F%2Fodoo.example.org&db=demo_db" +
   "&code=CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC&exp=1796385600";
+const HTTP_URL = "http://odoo.example.org:8069";
+
+/** Sets the app-wide « allow http » option (httpPolicy) over an in-memory localStorage. */
+function httpOption(allowed: boolean): void {
+  const store = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => { store.set(k, v); },
+    removeItem: (k: string) => { store.delete(k); },
+  });
+  setHttpAllowed(allowed);
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+const HTTP_QR =
+  "erplibre://pair?v=1&url=http%3A%2F%2Fodoo.example.org%3A8069&db=demo_db" +
+  "&code=CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC&exp=1796385600";
+const SERVER = { host: "odoo.example.org", database: "demo_db", login: LOGIN, cleartext: false };
 const FACTS = { phoneModel: "Example Phone", appVersion: "1.2.3", hardwareId: "hw-example-1" };
 
 /** The pairing response of the HTTP contract, decoded. */
@@ -198,6 +220,35 @@ describe("PairingService", () => {
     expect(client.claim.mock.calls[0][1].deviceUuid).toBeUndefined();
   });
 
+  it("claim over https asks no cleartext confirmation", async () => {
+    const confirm = vi.fn(() => true);
+    await service().claimQr(QR, { confirmCleartext: confirm });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(client.claim).toHaveBeenCalledTimes(1);
+  });
+
+  it("claim over http refused by the app-wide option asks nothing and sends nothing", async () => {
+    httpOption(false);
+    const confirm = vi.fn(() => true);
+    await expect(service().claimQr(HTTP_QR, { confirmCleartext: confirm })).rejects.toBeInstanceOf(InsecureHttpError);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(client.claim).not.toHaveBeenCalled();
+  });
+
+  it("claim over an allowed http server sends the code only once the user confirms", async () => {
+    httpOption(true);
+    const refuse = vi.fn(async () => false);
+    await expect(service().claimQr(HTTP_QR, { confirmCleartext: refuse }))
+      .rejects.toBeInstanceOf(CleartextNotConfirmedError);
+    expect(refuse).toHaveBeenCalledWith({ host: "odoo.example.org:8069", database: "demo_db", login: "", cleartext: true });
+    await expect(service().claimQr(HTTP_QR)).rejects.toBeInstanceOf(CleartextNotConfirmedError);
+    expect(client.claim).not.toHaveBeenCalled();
+    expect(await apps.getApps()).toEqual([]);
+
+    await service().claimQr(HTTP_QR, { confirmCleartext: () => true });
+    expect(client.claim).toHaveBeenCalledWith(HTTP_URL, expect.objectContaining({ db: "demo_db" }));
+  });
+
   it("login sends hardware_id, phone_model, app_version, device_name", async () => {
     const longName = "n".repeat(70);
     await service().loginPair({
@@ -221,9 +272,53 @@ describe("PairingService", () => {
     prompts = fakePrompts(async () => "123456");
     await service().loginPair({ url: URL, db: "demo_db", login: LOGIN, password: PASSWORD });
     expect(prompts.ask).toHaveBeenCalledTimes(1);
-    expect(prompts.ask.mock.calls[0][0]).toMatchObject({ kind: "totp", sendCode: undefined });
+    expect(prompts.ask.mock.calls[0][0]).toMatchObject({
+      kind: "totp",
+      sendCode: undefined,
+      server: SERVER,
+    });
     expect(client.login.mock.calls[1][1]).toMatchObject({ totpCode: "123456" });
     expect((await stored()).authMode).toBe("apikey");
+  });
+
+  it("login over http is refused while the app-wide option refuses http, confirmed or not", async () => {
+    httpOption(false);
+    const input = { url: HTTP_URL, db: "demo_db", login: LOGIN, password: PASSWORD };
+    await expect(service().loginPair(input)).rejects.toBeInstanceOf(InsecureHttpError);
+    await expect(service().loginPair({ ...input, cleartextConfirmed: true }))
+      .rejects.toBeInstanceOf(InsecureHttpError);
+    expect(client.login).not.toHaveBeenCalled();
+    expect(client.info).not.toHaveBeenCalled();
+    expect(pairingErrorText(new InsecureHttpError("refused"))).toBe(fr["pairing.cleartext.blocked"]);
+    expect(await apps.getApps()).toEqual([]);
+  });
+
+  it("login over http sends nothing until the user confirms cleartext", async () => {
+    httpOption(true);
+    const input = { url: HTTP_URL, db: "demo_db", login: LOGIN, password: PASSWORD };
+    await expect(service().loginPair(input)).rejects.toBeInstanceOf(CleartextNotConfirmedError);
+    await expect(service().loginPair({ ...input, cleartextConfirmed: false }))
+      .rejects.toBeInstanceOf(CleartextNotConfirmedError);
+    expect(client.login).not.toHaveBeenCalled();
+    expect(client.info).not.toHaveBeenCalled();
+    expect(client.mailCode).not.toHaveBeenCalled();
+    expect(await apps.getApps()).toEqual([]);
+  });
+
+  it("confirmed login over http carries the consent into the code prompt", async () => {
+    httpOption(true);
+    client.login.mockImplementationOnce(async () => {
+      throw new PairingError("totp_required", 401, { mfaType: "totp" });
+    });
+    prompts = fakePrompts(async () => "123456");
+    await service().loginPair({
+      url: HTTP_URL, db: "demo_db", login: LOGIN, password: PASSWORD, cleartextConfirmed: true,
+    });
+    expect(client.login).toHaveBeenCalledTimes(2);
+    expect(prompts.ask.mock.calls[0][0]).toMatchObject({
+      server: { host: "odoo.example.org:8069", database: "demo_db", login: LOGIN, cleartext: true },
+      cleartextConsented: true,
+    });
   });
 
   it("login throws the TOTP demand when the code prompt is cancelled", async () => {
@@ -409,7 +504,7 @@ describe("chat password after a scan", () => {
   });
 
   /** The service and the record a QR claim stored, without a password. */
-  async function claimed(): Promise<{ svc: PairingService; app: Application }> {
+  async function claimed(qr: string = QR): Promise<{ svc: PairingService; app: Application }> {
     const svc = new PairingService(
       fakeClient() as unknown as PairingClient,
       apps,
@@ -418,7 +513,7 @@ describe("chat password after a scan", () => {
       async () => FACTS,
       web as unknown as WebPasswordCheck
     );
-    const app = await svc.claimQr(QR);
+    const app = await svc.claimQr(qr, { confirmCleartext: () => true });
     expect(app.password).toBe("");
     return { svc, app };
   }
@@ -460,6 +555,7 @@ describe("chat password after a scan", () => {
       kind: "totp",
       title: fr["pairing.chat_password.code_title"],
       message: fr["pairing.chat_password.code_message"],
+      server: SERVER,
       error: undefined,
     });
     expect(web.completeTotp).toHaveBeenCalledWith(URL, "pre-example-1", "123456");
@@ -506,6 +602,43 @@ describe("chat password after a scan", () => {
     expect(await svc.checkAndStoreChatPassword(app, PASSWORD)).toBe("cancelled");
     expect(web.completeTotp).not.toHaveBeenCalled();
     expect(await password()).toBe("");
+  });
+
+  it("an http server refused by the app-wide option gets no password, confirmed or not", async () => {
+    httpOption(true);
+    const { svc, app } = await claimed(HTTP_QR);
+    // Paired while http was allowed, then the option turned off
+    setHttpAllowed(false);
+    await expect(svc.checkAndStoreChatPassword(app, PASSWORD, { cleartextConfirmed: true }))
+      .rejects.toBeInstanceOf(InsecureHttpError);
+    expect(web.login).not.toHaveBeenCalled();
+    expect((await apps.findByUrlAndUser(HTTP_URL, LOGIN))!.password).toBe("");
+  });
+
+  it("an http server gets no password until the user confirms cleartext", async () => {
+    httpOption(true);
+    const { svc, app } = await claimed(HTTP_QR);
+    expect(app.url).toBe(HTTP_URL);
+    await expect(svc.checkAndStoreChatPassword(app, PASSWORD))
+      .rejects.toBeInstanceOf(CleartextNotConfirmedError);
+    await expect(svc.checkAndStoreChatPassword(app, PASSWORD, { cleartextConfirmed: false }))
+      .rejects.toBeInstanceOf(CleartextNotConfirmedError);
+    expect(web.login).not.toHaveBeenCalled();
+    expect(web.completeTotp).not.toHaveBeenCalled();
+    expect((await apps.findByUrlAndUser(HTTP_URL, LOGIN))!.password).toBe("");
+  });
+
+  it("a confirmed http check names the server in its code prompt", async () => {
+    httpOption(true);
+    web.login.mockResolvedValue({ kind: "totp", preSessionId: "pre-example-1" });
+    const { svc, app } = await claimed(HTTP_QR);
+    expect(await svc.checkAndStoreChatPassword(app, PASSWORD, { cleartextConfirmed: true }))
+      .toBe("stored");
+    expect(web.login).toHaveBeenCalledWith(HTTP_URL, "demo_db", LOGIN, PASSWORD);
+    expect(prompts.ask.mock.calls[0][0]).toMatchObject({
+      server: { host: "odoo.example.org:8069", database: "demo_db", login: LOGIN, cleartext: true },
+      cleartextConsented: true,
+    });
   });
 
   it("unreachable server stores nothing", async () => {
@@ -567,6 +700,8 @@ describe("pairingErrorText", () => {
     expect(pairingErrorText(new ServerUnavailableError())).toBe(fr["pairing.error.unreachable"]);
     expect(pairingErrorText(new InvalidPairingQrError("version")))
       .toBe(fr["pairing.error.qr_version"]);
+    expect(pairingErrorText(new CleartextNotConfirmedError()))
+      .toBe(fr["pairing.cleartext.not_confirmed"]);
     expect(pairingErrorText(new Error("boom"))).toBe(fr["pairing.error.unexpected"]);
   });
 });

@@ -19,6 +19,41 @@
 		margin: 0.35em 0 0;
 	}
 
+	.app-pair__server {
+		border-left: 3px solid var(--btn-blue-color);
+		margin: 0 0 0.75em;
+		padding-left: 0.6em;
+	}
+
+	.app-pair__server-check,
+	.app-pair__account {
+		color: var(--text-greyed-out);
+		font-size: 0.9em;
+		margin: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.app-pair__host {
+		font-size: 1.2em;
+		font-weight: bold;
+		margin: 0.2em 0;
+		overflow-wrap: anywhere;
+	}
+
+	.app-pair__cleartext {
+		color: var(--btn-red-color);
+		font-size: 0.9em;
+		font-weight: bold;
+	}
+
+	.app-pair__confirm {
+		align-items: flex-start;
+		display: flex;
+		font-size: 0.9em;
+		gap: 0.5em;
+		margin: 0 0 0.75em;
+	}
+
 	.app-pair__error {
 		color: var(--btn-red-color);
 		font-size: 0.9em;

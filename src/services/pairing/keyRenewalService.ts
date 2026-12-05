@@ -14,6 +14,7 @@ import {
   ServerUnavailableError,
 } from "./pairingTypes";
 import type { PromptService } from "./promptService";
+import { serverIdentity } from "./serverIdentity";
 
 /** What one renewal attempt ended in. */
 export type RenewOutcome =
@@ -178,7 +179,7 @@ export class KeyRenewalService implements KeyGuard {
       interactive ? this.prompts : null,
       {
         title: t("pairing.prompt.renew_title"),
-        message: `${app.username} · ${app.url}`,
+        server: serverIdentity(app.url, app.database, app.username),
         sendCode: (mfaType) => sendCodeAction(this.client, app.url, account, mfaType),
       },
       async (totpCode) => {

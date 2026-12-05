@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { PromptService, PromptRequest } from "../services/pairing/promptService";
+import { PromptService, PromptRequest, promptMaySend } from "../services/pairing/promptService";
 
 const PASSWORD_REQ: PromptRequest = { kind: "password", title: "Password" };
 const TOTP_REQ: PromptRequest = { kind: "totp", title: "Code" };
@@ -65,5 +65,29 @@ describe("PromptService", () => {
     svc.answer("pw-example");
     expect(listener).not.toHaveBeenCalled();
     expect(svc.current()).toBeNull();
+  });
+});
+
+describe("promptMaySend", () => {
+  const server = (cleartext: boolean) => ({
+    host: "odoo.example.org",
+    database: "demo_db",
+    login: "tester",
+    cleartext,
+  });
+
+  it("a prompt without server, or over https, may send", () => {
+    expect(promptMaySend(TOTP_REQ, false)).toBe(true);
+    expect(promptMaySend({ ...TOTP_REQ, server: server(false) }, false)).toBe(true);
+  });
+
+  it("an http server waits for the confirmation in the prompt", () => {
+    const req: PromptRequest = { ...TOTP_REQ, server: server(true) };
+    expect(promptMaySend(req, false)).toBe(false);
+    expect(promptMaySend(req, true)).toBe(true);
+  });
+
+  it("an earlier consent for the exchange is enough", () => {
+    expect(promptMaySend({ ...TOTP_REQ, server: server(true), cleartextConsented: true }, false)).toBe(true);
   });
 });

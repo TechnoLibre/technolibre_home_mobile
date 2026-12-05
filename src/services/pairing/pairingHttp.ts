@@ -1,6 +1,7 @@
 import { Capacitor } from "@capacitor/core";
 
 import { RawHttp } from "../../plugins/rawHttpPlugin";
+import { assertUrlAllowed } from "../odoo/httpPolicy";
 
 /** One HTTP exchange of the pairing routes. `followRedirects` defaults to `true`. */
 export interface HttpRequest {
@@ -28,14 +29,18 @@ export interface PairingHttp {
 }
 
 /**
- * Sends through `RawHttp.request` on a native platform, where the WebView
- * would block a cross-origin `fetch` and hide `Set-Cookie`. On the web it
+ * Refuses an http:// url while the app-wide option refuses http
+ * (`assertUrlAllowed`, `InsecureHttpError` before any request), as the
+ * Odoo RPC transport does. Sends through `RawHttp.request` on a native
+ * platform, where the WebView would block a cross-origin `fetch` and hide
+ * `Set-Cookie`. On the web it
  * falls back to `fetch`: `redirect: "manual"` when `followRedirects` is
  * `false`, and `setCookies` stays empty because a browser never exposes
  * `Set-Cookie` to scripts, so a database binding works on native only.
  */
 export const nativePairingHttp: PairingHttp = {
   async request(req: HttpRequest): Promise<HttpResponse> {
+    assertUrlAllowed(req.url);
     if (Capacitor.isNativePlatform()) {
       return RawHttp.request(req);
     }

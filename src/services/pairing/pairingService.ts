@@ -2,6 +2,7 @@ import { Application, ApplicationID, ApplicationPairing } from "../../models/app
 import { t } from "../../i18n";
 import { BiometryUtils } from "../../utils/biometryUtils";
 import { normalizeOdooUrl } from "../../utils/odooUrl";
+import { assertUrlAllowed } from "../odoo/httpPolicy";
 import type { AppService } from "../appService";
 import type { SyncService } from "../syncService";
 import { askCodeUntil, MAX_CODE_ATTEMPTS, sendCodeAction } from "./codePrompt";
@@ -13,6 +14,7 @@ import { nativePairingHttp } from "./pairingHttp";
 import { DeviceFields, PairingResponse, ServerUnavailableError } from "./pairingTypes";
 import { parsePairingUri } from "./pairingUri";
 import type { PromptService } from "./promptService";
+import { requireCleartextConsent, ServerIdentity, serverIdentity } from "./serverIdentity";
 import { WebPasswordCheck } from "./webPasswordCheck";
 
 export { pairingErrorText } from "./pairingErrorText";
@@ -30,6 +32,8 @@ interface LoginRequest {
   password: string;
   deviceName?: string;
   deviceUuid?: string;
+  /** The user confirmed sending to an http:// server. */
+  cleartextConsented?: boolean;
 }
 
 /** The value cut to `max` characters; undefined when empty. */
@@ -66,27 +70,48 @@ export class PairingService {
    * `device_uuid` of the single key-mode record of the same server and
    * database, so the server re-pairs that device; none when zero or several
    * records match. Stores no password. Throws `InvalidPairingQrError`
-   * before any request when the text is not a pairing URI.
+   * before any request when the text is not a pairing URI. For an http://
+   * server, where the one-time code goes and the API key comes back
+   * unencrypted, the app-wide option is checked first (`InsecureHttpError`,
+   * nothing asked); then `opts.confirmCleartext` is asked with the
+   * server's identity, and anything but true throws
+   * `CleartextNotConfirmedError` before any request.
    */
-  async claimQr(text: string, deviceName?: string): Promise<Application> {
+  async claimQr(
+    text: string,
+    opts: {
+      deviceName?: string;
+      confirmCleartext?: (server: ServerIdentity) => boolean | Promise<boolean>;
+    } = {}
+  ): Promise<Application> {
     const qr = parsePairingUri(text);
+    assertUrlAllowed(normalizeOdooUrl(qr.url));
+    const server = serverIdentity(qr.url, qr.db, "");
+    const confirmed = !server.cleartext || (await opts.confirmCleartext?.(server)) === true;
+    requireCleartextConsent(qr.url, confirmed);
     const res = await this.client.claim(qr.url, {
       db: qr.db,
       code: qr.code,
-      ...(await this.deviceFields(deviceName)),
+      ...(await this.deviceFields(opts.deviceName)),
       deviceUuid: await this.knownDeviceUuid(qr.url, qr.db),
     });
     return this.storePairing(res, { reachedUrl: qr.url, password: null });
   }
 
-  /** Pairs with a login and stores the password it was given. */
+  /**
+   * Pairs with a login and stores the password it was given. For an
+   * http:// URL, throws `CleartextNotConfirmedError` before any request
+   * unless `cleartextConfirmed`; the code prompt then carries that consent.
+   */
   async loginPair(input: {
     url: string;
     db: string;
     login: string;
     password: string;
     deviceName?: string;
+    cleartextConfirmed?: boolean;
   }): Promise<Application> {
+    requireCleartextConsent(input.url, input.cleartextConfirmed);
     const existing = await this.apps.findByUrlAndUser(input.url, input.login);
     const res = await this.loginWithCode(input.url, {
       db: input.db,
@@ -94,6 +119,7 @@ export class PairingService {
       password: input.password,
       deviceName: input.deviceName,
       deviceUuid: existing?.deviceUuid || undefined,
+      cleartextConsented: input.cleartextConfirmed,
     });
     return this.storePairing(res, { reachedUrl: input.url, password: input.password });
   }
@@ -152,18 +178,24 @@ export class PairingService {
    * `MAX_CODE_ATTEMPTS` codes in all. An expired pre-session restarts the
    * login once. The password is stored only after Odoo accepts it; `refused`
    * and `cancelled` (prompt cancelled, codes used up, a second expiry)
-   * store nothing. `ServerUnavailableError` propagates.
+   * store nothing. `ServerUnavailableError` propagates. For an http://
+   * record, throws `CleartextNotConfirmedError` before any request unless
+   * `opts.cleartextConfirmed`.
    */
   async checkAndStoreChatPassword(
     app: Application,
-    password: string
+    password: string,
+    opts: { cleartextConfirmed?: boolean } = {}
   ): Promise<"stored" | "refused" | "cancelled"> {
+    requireCleartextConsent(app.url, opts.cleartextConfirmed);
     const codes = { asked: 0, error: undefined as string | undefined };
     for (let run = 0; run < 2; run++) {
       const res = await this.webCheck.login(app.url, app.database, app.username, password);
       if (res.kind === "refused") return "refused";
       const outcome =
-        res.kind === "ok" ? "ok" : await this.answerWebTotp(app.url, res.preSessionId, codes);
+        res.kind === "ok"
+          ? "ok"
+          : await this.answerWebTotp(app, res.preSessionId, codes, opts.cleartextConfirmed);
       if (outcome === "ok") {
         await this.storeChatPassword(app, password);
         return "stored";
@@ -283,23 +315,27 @@ export class PairingService {
    * Asks codes for the pre-session until Odoo accepts one, the pre-session
    * expires, or `codes.asked` reaches `MAX_CODE_ATTEMPTS`. `codes` is
    * shared across a restarted login, so the limit counts every code; the
-   * "code refused" text follows a refused code only.
+   * "code refused" text follows a refused code only. The prompt names the
+   * record's server, database and login.
    */
   private async answerWebTotp(
-    url: string,
+    app: Application,
     preSessionId: string,
-    codes: { asked: number; error: string | undefined }
+    codes: { asked: number; error: string | undefined },
+    cleartextConsented: boolean | undefined
   ): Promise<"ok" | "expired" | "cancelled"> {
     while (codes.asked < MAX_CODE_ATTEMPTS) {
       const code = await this.prompts.ask({
         kind: "totp",
         title: t("pairing.chat_password.code_title"),
         message: t("pairing.chat_password.code_message"),
+        server: serverIdentity(app.url, app.database, app.username),
+        cleartextConsented,
         error: codes.error,
       });
       if (code === null) return "cancelled";
       codes.asked++;
-      const result = await this.webCheck.completeTotp(url, preSessionId, code);
+      const result = await this.webCheck.completeTotp(app.url, preSessionId, code);
       if (result !== "refused") {
         codes.error = undefined;
         return result;
@@ -345,7 +381,8 @@ export class PairingService {
       this.prompts,
       {
         title: t("pairing.prompt.pair_title"),
-        message: `${req.login} · ${url}`,
+        server: serverIdentity(url, req.db, req.login),
+        cleartextConsented: req.cleartextConsented,
         sendCode: (mfaType) => sendCodeAction(this.client, url, account, mfaType),
       },
       (totpCode) => this.client.login(url, { ...account, totpCode, ...fields }),

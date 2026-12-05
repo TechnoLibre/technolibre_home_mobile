@@ -26,6 +26,39 @@
 		margin: 0;
 	}
 
+	&__server {
+		border-left: 3px solid var(--btn-blue-color);
+		padding-left: 0.5rem;
+	}
+
+	&__host {
+		font-size: 1.05rem;
+		font-weight: bold;
+		margin: 0;
+		overflow-wrap: anywhere;
+	}
+
+	&__account {
+		color: var(--text-greyed-out);
+		font-size: 0.85rem;
+		margin: 0;
+		overflow-wrap: anywhere;
+	}
+
+	&__cleartext {
+		color: var(--btn-red-color);
+		font-size: 0.9rem;
+		font-weight: bold;
+		margin: 0;
+	}
+
+	&__confirm {
+		align-items: flex-start;
+		display: flex;
+		font-size: 0.9rem;
+		gap: 0.5rem;
+	}
+
 	&__message,
 	&__warning,
 	&__sent,

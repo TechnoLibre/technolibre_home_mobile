@@ -208,6 +208,13 @@ describe("KeyRenewalService", () => {
     const req = prompts.ask.mock.calls[0][0];
     expect(req.kind).toBe("totp");
     expect(req.sendCode).toBeUndefined();
+    expect(req.server).toEqual({
+      host: "odoo.example.org",
+      database: "demo_db",
+      login: "tester",
+      cleartext: false,
+    });
+    expect(req.cleartextConsented).toBeUndefined();
     expect(client.renew.mock.calls[1][1].totpCode).toBe("123456");
     expect(apps.get().keyState).toBe("");
   });

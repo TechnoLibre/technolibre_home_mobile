@@ -3,6 +3,7 @@ import type { PairingClient } from "./pairingClient";
 import { pairingErrorText } from "./pairingErrorText";
 import { PairingError } from "./pairingTypes";
 import type { PromptRequest, PromptService } from "./promptService";
+import type { ServerIdentity } from "./serverIdentity";
 
 /** Codes the user may type for one exchange before it gives up. */
 export const MAX_CODE_ATTEMPTS = 3;
@@ -11,7 +12,11 @@ export const MAX_CODE_ATTEMPTS = 3;
 export interface CodePrompt {
   /** Already translated. */
   title: string;
-  message: string;
+  message?: string;
+  /** The server the code is sent to, shown in the prompt. */
+  server?: ServerIdentity;
+  /** The user already confirmed cleartext for this exchange. */
+  cleartextConsented?: boolean;
   /** The "Send me a code" action for a 2FA of this type; undefined offers none. */
   sendCode: (mfaType: string) => Promise<PromptRequest["sendCode"]>;
 }
@@ -48,6 +53,8 @@ export async function askCodeUntil<T>(
         kind: "totp",
         title: prompt.title,
         message: prompt.message,
+        server: prompt.server,
+        cleartextConsented: prompt.cleartextConsented,
         sendCode: await sendCode,
         error: totpCode === undefined ? undefined : t("pairing.prompt.code_invalid"),
       });

@@ -1,13 +1,17 @@
 import { onWillDestroy, useEffect, useRef, useState, xml } from "@odoo/owl";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
-import { PromptRequest, TOTP_PATTERN } from "../../../services/pairing/promptService";
+import { promptMaySend, PromptRequest, TOTP_PATTERN } from "../../../services/pairing/promptService";
 
 /**
  * Modal that answers the prompt at the head of the PromptService queue.
  * It renders nothing while no prompt is pending. Every change of the
  * current prompt clears the field and the send-code state, so a typed
- * secret never carries over to the next prompt.
+ * secret never carries over to the next prompt. A request that names its
+ * server shows the host, the database and the login above the field; an
+ * http:// server adds a cleartext warning and, unless the request carries
+ * an earlier consent, a confirmation box that both the answer and "Send
+ * me a code" wait for.
  */
 export class PairingPromptComponent extends EnhancedComponent {
 	static template = xml`
@@ -15,7 +19,19 @@ export class PairingPromptComponent extends EnhancedComponent {
 			<div class="pairing-prompt" role="dialog" aria-modal="true" aria-labelledby="pairing-prompt__title">
 				<form class="pairing-prompt__box" t-on-submit.prevent="onSubmit">
 					<h2 id="pairing-prompt__title" class="pairing-prompt__title" t-esc="state.req.title"/>
+					<div t-if="state.req.server" class="pairing-prompt__server">
+						<p class="pairing-prompt__host" t-esc="state.req.server.host"/>
+						<p class="pairing-prompt__account"
+						   t-esc="t('pairing.server.account', { database: state.req.server.database, login: state.req.server.login })"/>
+					</div>
 					<p t-if="state.req.message" class="pairing-prompt__message" t-esc="state.req.message"/>
+					<t t-if="state.req.server and state.req.server.cleartext">
+						<p class="pairing-prompt__cleartext" role="alert" t-esc="t('pairing.cleartext.warning')"/>
+						<label t-if="!state.req.cleartextConsented" class="pairing-prompt__confirm">
+							<input type="checkbox" class="pairing-prompt__confirm-input" t-model="state.cleartextOk"/>
+							<span t-esc="t('pairing.cleartext.confirm', { host: state.req.server.host })"/>
+						</label>
+					</t>
 					<label class="pairing-prompt__label" for="pairing-prompt__input">
 						<t t-if="state.req.kind === 'totp'"><t t-esc="t('pairing.prompt.code_label')"/></t>
 						<t t-else=""><t t-esc="t('pairing.prompt.password_label')"/></t>
@@ -50,7 +66,7 @@ export class PairingPromptComponent extends EnhancedComponent {
 						<button
 							type="button"
 							class="pairing-prompt__send"
-							t-att-disabled="state.sending"
+							t-att-disabled="state.sending or !maySend()"
 							t-on-click="onSendCode"
 						><t t-esc="t('pairing.prompt.send_code')"/></button>
 					</t>
@@ -76,6 +92,7 @@ export class PairingPromptComponent extends EnhancedComponent {
 			sending: false,
 			codeSent: false,
 			sendError: "",
+			cleartextOk: false,
 		});
 		const sync = () => {
 			this.state.req = this.promptService.current();
@@ -91,10 +108,16 @@ export class PairingPromptComponent extends EnhancedComponent {
 		);
 	}
 
+	/** False while an http:// server waits for the cleartext confirmation. */
+	maySend(): boolean {
+		const req = this.state.req;
+		return req !== null && promptMaySend(req, this.state.cleartextOk);
+	}
+
 	/** A TOTP code needs six digits; a password needs at least one character. */
 	canSubmit(): boolean {
 		const req = this.state.req;
-		if (!req) return false;
+		if (!req || !this.maySend()) return false;
 		if (req.kind === "totp") return TOTP_PATTERN.test(this.state.value);
 		return this.state.value !== "";
 	}
@@ -114,7 +137,7 @@ export class PairingPromptComponent extends EnhancedComponent {
 	/** Runs the request's sendCode; the button stays disabled until it settles. */
 	async onSendCode() {
 		const req = this.state.req;
-		if (!req?.sendCode || this.state.sending) return;
+		if (!req?.sendCode || this.state.sending || !this.maySend()) return;
 		this.state.sending = true;
 		this.state.codeSent = false;
 		this.state.sendError = "";
@@ -133,5 +156,6 @@ export class PairingPromptComponent extends EnhancedComponent {
 		this.state.sending = false;
 		this.state.codeSent = false;
 		this.state.sendError = "";
+		this.state.cleartextOk = false;
 	}
 }

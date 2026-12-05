@@ -11,6 +11,12 @@ import {
 } from "../../../plugins/qrScanPlugin";
 import { getDeviceFacts } from "../../../services/pairing/deviceFacts";
 import { pairingErrorText } from "../../../services/pairing/pairingService";
+import {
+	cleartextConsented,
+	ServerIdentity,
+	serverIdentity,
+} from "../../../services/pairing/serverIdentity";
+import { isHttpAllowed } from "../../../services/odoo/httpPolicy";
 
 import { HeadingComponent } from "../../heading/heading_component";
 
@@ -39,8 +45,12 @@ const SHORT_ROUTE = "/applications/pair/:mode";
  * or by login (`/applications/pair/login`, whose long form pre-fills the URL
  * and the username). After a scan, the record holds a key but no password:
  * the `chat_password` step offers to store one, checked by Odoo first, or to
- * skip. Every secret field is emptied when its step is left, and the claimed
- * record is dropped when the screen is.
+ * skip. That step names the server the QR pointed to (parsed host, database,
+ * login) before anything is typed. An http:// server refused by the app-wide
+ * option (httpPolicy) gets nothing, and the step says so; one it allows gets
+ * a password only once the user ticks the cleartext box for that very host,
+ * on this step and on the login step alike. Every secret field is emptied when its step is
+ * left, and the claimed record is dropped when the screen is.
  */
 export class ApplicationsPairComponent extends EnhancedComponent {
 	static template = xml`
@@ -82,7 +92,26 @@ export class ApplicationsPairComponent extends EnhancedComponent {
       <t t-elif="state.step === 'chat_password'">
         <form id="app-pair__form" t-on-submit.prevent="onChatPasswordSave">
           <h2 class="app-pair__subtitle" t-esc="t('pairing.chat_password.title')"/>
+          <div t-if="state.server" class="app-pair__server">
+            <p class="app-pair__server-check" t-esc="t('pairing.server.check')"/>
+            <p class="app-pair__host" t-esc="state.server.host"/>
+            <p class="app-pair__account"
+               t-esc="t('pairing.server.account', { database: state.server.database, login: state.server.login })"/>
+          </div>
           <p class="app-pair__hint" t-esc="t('pairing.chat_password.explain')"/>
+          <t t-set="server" t-value="state.server"/>
+          <t t-if="server and server.cleartext">
+            <p t-if="httpBlocked()" class="app-pair__cleartext" role="alert" t-esc="t('pairing.cleartext.blocked')"/>
+            <t t-else="">
+              <p class="app-pair__cleartext" role="alert" t-esc="t('pairing.cleartext.warning')"/>
+              <label class="app-pair__confirm">
+                <input type="checkbox" class="app-pair__confirm-input"
+                       t-att-checked="state.cleartextHost === server.host"
+                       t-on-change="onCleartextChange"/>
+                <span t-esc="t('pairing.cleartext.confirm', { host: server.host })"/>
+              </label>
+            </t>
+          </t>
           <div class="app-pair__form-group">
             <label for="app-pair__chat_password"><t t-esc="t('label.password')"/></label>
             <input type="password" id="app-pair__chat_password" autocomplete="off"
@@ -94,7 +123,7 @@ export class ApplicationsPairComponent extends EnhancedComponent {
           <p t-if="state.error" class="app-pair__error" role="alert" t-esc="state.error"/>
           <div class="app-pair__form-group app-pair__form-actions">
             <input type="submit" id="app-pair__submit" t-att-value="t('pairing.chat_password.save')"
-                   t-att-disabled="state.busy || !state.password"/>
+                   t-att-disabled="state.busy || !state.password || !sendAllowed()"/>
             <button type="button" id="app-pair__cancel" t-att-disabled="state.busy" t-on-click="onChatPasswordSkip">
               <t t-esc="t('pairing.chat_password.skip')"/>
             </button>
@@ -137,11 +166,24 @@ export class ApplicationsPairComponent extends EnhancedComponent {
             <label for="app-pair__device_name"><t t-esc="t('pairing.login.device_name')"/></label>
             <input type="text" id="app-pair__device_name" autocomplete="off" t-model="state.login.deviceName"/>
           </div>
+          <t t-set="server" t-value="currentServer()"/>
+          <t t-if="server and server.cleartext">
+            <p t-if="httpBlocked()" class="app-pair__cleartext" role="alert" t-esc="t('pairing.cleartext.blocked')"/>
+            <t t-else="">
+              <p class="app-pair__cleartext" role="alert" t-esc="t('pairing.cleartext.warning')"/>
+              <label class="app-pair__confirm">
+                <input type="checkbox" class="app-pair__confirm-input"
+                       t-att-checked="state.cleartextHost === server.host"
+                       t-on-change="onCleartextChange"/>
+                <span t-esc="t('pairing.cleartext.confirm', { host: server.host })"/>
+              </label>
+            </t>
+          </t>
           <p t-if="state.busy" class="app-pair__status" role="status" t-esc="t('pairing.login.working')"/>
           <p t-if="state.error" class="app-pair__error" role="alert" t-esc="state.error"/>
           <div class="app-pair__form-group app-pair__form-actions">
             <input type="submit" id="app-pair__submit" t-att-value="t('pairing.login.submit')"
-                   t-att-disabled="state.busy"/>
+                   t-att-disabled="state.busy || !sendAllowed()"/>
           </div>
         </form>
       </t>
@@ -170,6 +212,10 @@ export class ApplicationsPairComponent extends EnhancedComponent {
 			pasted: "",
 			password: "",
 			isLoadingDb: false,
+			/** The claimed record's server, shown on the `chat_password` step. */
+			server: null as ServerIdentity | null,
+			/** Host the user accepted to send to in clear; "" when none. */
+			cleartextHost: "",
 			login: {
 				url: params.get("url") ?? "",
 				database: "",
@@ -232,11 +278,15 @@ export class ApplicationsPairComponent extends EnhancedComponent {
 	 * `refused` empties the field; `cancelled` and a failure keep the step.
 	 */
 	async onChatPasswordSave(): Promise<void> {
-		if (!this.claimed || !this.state.password || this.state.busy) return;
+		if (!this.claimed || !this.state.password || this.state.busy || !this.sendAllowed()) return;
 		this.state.busy = true;
 		this.state.error = "";
 		try {
-			const outcome = await this.pairingService.checkAndStoreChatPassword(this.claimed, this.state.password);
+			const outcome = await this.pairingService.checkAndStoreChatPassword(
+				this.claimed,
+				this.state.password,
+				{ cleartextConfirmed: this.sendAllowed() }
+			);
 			if (outcome === "stored") {
 				this.leave();
 				return;
@@ -261,6 +311,7 @@ export class ApplicationsPairComponent extends EnhancedComponent {
 	async onLoginSubmit(): Promise<void> {
 		const f = this.state.login;
 		if (this.state.busy || !f.url || !f.database || !f.username || !f.password) return;
+		if (!this.sendAllowed()) return;
 		this.state.busy = true;
 		this.state.error = "";
 		try {
@@ -270,6 +321,7 @@ export class ApplicationsPairComponent extends EnhancedComponent {
 				login: f.username.trim(),
 				password: f.password,
 				deviceName: f.deviceName.trim() || undefined,
+				cleartextConfirmed: this.sendAllowed(),
 			});
 			this.leave();
 		} catch (e: unknown) {
@@ -277,6 +329,42 @@ export class ApplicationsPairComponent extends EnhancedComponent {
 		} finally {
 			this.state.busy = false;
 		}
+	}
+
+	/**
+	 * The server a password of the current step goes to: the claimed record's
+	 * on `chat_password`, the typed URL's on `login`; null otherwise.
+	 */
+	currentServer(): ServerIdentity | null {
+		if (this.state.step === "chat_password") return this.state.server;
+		if (this.state.step !== "login") return null;
+		const f = this.state.login;
+		const url = f.url.trim();
+		return url ? serverIdentity(url, f.database.trim(), f.username.trim()) : null;
+	}
+
+	/**
+	 * True when the current step's server is reached over http:// while the
+	 * app-wide option refuses http (httpPolicy): nothing can be sent there,
+	 * whatever the cleartext box.
+	 */
+	httpBlocked(): boolean {
+		return this.currentServer()?.cleartext === true && !isHttpAllowed();
+	}
+
+	/**
+	 * False while an http:// server is refused by the app-wide option, or
+	 * waits for its cleartext confirmation.
+	 */
+	sendAllowed(): boolean {
+		return !this.httpBlocked() && cleartextConsented(this.currentServer(), this.state.cleartextHost);
+	}
+
+	/** Ticking the box accepts cleartext for the host shown, and that host only. */
+	onCleartextChange(ev: Event): void {
+		const server = this.currentServer();
+		const checked = (ev.target as HTMLInputElement).checked;
+		this.state.cleartextHost = checked && server ? server.host : "";
 	}
 
 	/**
@@ -315,8 +403,12 @@ export class ApplicationsPairComponent extends EnhancedComponent {
 		this.state.step = "claiming";
 		this.state.error = "";
 		try {
-			this.claimed = await this.pairingService.claimQr(text);
+			this.claimed = await this.pairingService.claimQr(text, {
+				confirmCleartext: (server) => window.confirm(this.t("pairing.cleartext.claim_confirm", { host: server.host })),
+			});
 			this.state.pasted = "";
+			this.state.server = serverIdentity(this.claimed.url, this.claimed.database, this.claimed.username);
+			this.state.cleartextHost = "";
 			this.state.step = "chat_password";
 		} catch (e: unknown) {
 			this.state.error = pairingErrorText(e);
@@ -336,6 +428,8 @@ export class ApplicationsPairComponent extends EnhancedComponent {
 
 	private clearSecrets(): void {
 		this.claimed = null;
+		this.state.server = null;
+		this.state.cleartextHost = "";
 		this.state.pasted = "";
 		this.state.password = "";
 		this.state.login.password = "";

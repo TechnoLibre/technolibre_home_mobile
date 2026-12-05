@@ -3549,11 +3549,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/services/pairing/deviceFacts.ts",
                             "src/services/pairing/codePrompt.ts",
                             "src/services/pairing/pairingErrorText.ts",
+                            "src/services/pairing/serverIdentity.ts",
                         ],
                         tests: [
                             "src/__tests__/pairingUri.test.ts",
                             "src/__tests__/pairingClient.test.ts",
                             "src/__tests__/codePrompt.test.ts",
+                            "src/__tests__/serverIdentity.test.ts",
                         ],
                     },
                     {

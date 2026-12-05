@@ -1,8 +1,17 @@
+import type { ServerIdentity } from "./serverIdentity";
+
 export interface PromptRequest {
   kind: "password" | "totp";
   /** Already translated. */
   title: string;
   message?: string;
+  /** The server the answer is sent to, shown above the field. */
+  server?: ServerIdentity;
+  /**
+   * The user already confirmed cleartext for this exchange; otherwise an
+   * http:// `server` needs the prompt's own confirmation.
+   */
+  cleartextConsented?: boolean;
   /** Shown under a password field: the password will be stored encrypted. */
   storageWarning?: boolean;
   /**
@@ -16,6 +25,15 @@ export interface PromptRequest {
 
 /** A TOTP answer is exactly six digits. */
 export const TOTP_PATTERN = /^[0-9]{6}$/;
+
+/**
+ * True when the prompt may send its answer or its "Send me a code": the
+ * server is not reached over http://, or cleartext was confirmed before
+ * the prompt or in it (`confirmedHere`).
+ */
+export function promptMaySend(req: PromptRequest, confirmedHere: boolean): boolean {
+  return !req.server?.cleartext || req.cleartextConsented === true || confirmedHere;
+}
 
 interface Pending {
   req: PromptRequest;
