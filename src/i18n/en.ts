@@ -2228,4 +2228,8 @@ export const translations: Record<string, string> = {
   "note_file.not_persisted": "This provider does not allow a lasting link to the file.",
   "transcription.groq_too_big": "Too large for Groq ({size}, limit 25 MB): use local Whisper.",
   "transcription.groq_size_unknown": "Size unknown: not sent to Groq (limit 25 MB). Use local Whisper.",
+
+  // Maps
+  "map.no_webgl": "The map needs WebGL, which this device does not provide.",
+  "map.view_error": "The map cannot be shown.",
 };

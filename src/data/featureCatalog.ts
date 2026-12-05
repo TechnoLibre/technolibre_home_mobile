@@ -8219,6 +8219,29 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/test/java/ca/erplibre/home/map/MapTilesPluginTest.java",
                 ],
             },
+            {
+                id: "map.view",
+                label: { en: "Map view", fr: "Vue carte" },
+                description: {
+                    en: "MapLibre map showing track lines and the current position, stored tiles first.",
+                    fr: "Carte MapLibre qui montre les traces et la position courante, tuiles stockées d'abord.",
+                },
+                howItWorks: {
+                    en: "MapLibre GL JS is imported on first display, in its own chunk. A source that allows downloads has its style rewritten to erplibre-tiles://, a protocol that reads files/map_tiles through convertFileSrc and fetches the original URL when the file is missing; an empty file is a tile the server does not have. Lines and the position dot with its accuracy circle are GeoJSON layers; the camera follows the position until the user drags the map.",
+                    fr: "MapLibre GL JS est importé au premier affichage, dans son propre fragment. Une source qui permet les téléchargements voit son style réécrit vers erplibre-tiles://, un protocole qui lit files/map_tiles par convertFileSrc et récupère l'URL d'origine quand le fichier manque ; un fichier vide est une tuile que le serveur n'a pas. Les traces et le point de position avec son cercle de précision sont des couches GeoJSON ; la caméra suit la position jusqu'à ce que l'utilisateur déplace la carte.",
+                },
+                permissions: ["internet"],
+                status: "experimental",
+                files: [
+                    "src/components/map/map_view/map_view_component.ts",
+                    "src/components/map/map_view/map_view_component.scss",
+                    "src/services/map/offlineProtocol.ts",
+                ],
+                tests: [
+                    "src/__tests__/mapOfflineProtocol.test.ts",
+                    "src/__tests__/mapViewCamera.test.ts",
+                ],
+            },
         ],
     },
 ];

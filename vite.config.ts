@@ -1050,6 +1050,7 @@ export default defineConfig(({ mode }) => ({
                     // Lazy-loaded heavy deps — keep them out of the vendor chunk
                     // so dynamic import() boundaries are preserved.
                     if (id.includes("isomorphic-git")) return undefined;
+                    if (id.includes("maplibre-gl")) return undefined;
                     if (id.includes("@capacitor/") || id.includes("@capacitor-community/") ||
                         id.includes("capacitor-") || id.includes("@capawesome") ||
                         id.includes("@capgo")) {
