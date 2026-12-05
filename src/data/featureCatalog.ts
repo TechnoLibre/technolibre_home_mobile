@@ -8242,23 +8242,49 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "map.zones",
                 label: { en: "Offline zones", fr: "Zones hors ligne" },
                 description: {
-                    en: "Downloads map tiles and style assets to the phone for use without network.",
-                    fr: "Télécharge les tuiles et les ressources de style sur le téléphone pour un usage sans réseau.",
+                    en: "Downloads the framed area of the map, tiles and style assets, for use without network, within the source's terms.",
+                    fr: "Télécharge la région cadrée de la carte, tuiles et ressources de style, pour un usage sans réseau, dans les conditions de la source.",
                 },
                 howItWorks: {
-                    en: "The MapTiles plugin fetches tiles with HttpURLConnection and the app's own User-Agent, a fixed pool of the source's parallel limit, into files/map_tiles/<dir>/<z>/<x>/<y>. Each body is written to a temporary file then renamed, so a tile on disk is complete and skipped on resume; HTTP 204/404 leaves an empty file. Paths climbing out of the root are refused.",
-                    fr: "Le plugin MapTiles récupère les tuiles par HttpURLConnection avec le User-Agent de l'application, dans un pool fixe à la limite de parallélisme de la source, vers files/map_tiles/<dir>/<z>/<x>/<y>. Chaque réponse est écrite dans un fichier temporaire puis renommée : une tuile sur disque est complète et sautée à la reprise ; HTTP 204/404 laisse un fichier vide. Les chemins qui sortent de la racine sont refusés.",
+                    en: "The zone is the map view's bbox over the chosen zooms, for every tiled source of the style, each clamped to its own max zoom. The source's limits cut it into parts (by zoom, then by area) that the user starts one by one, at most 50 per zone (a larger zone cannot be created and its parts are never built); the first part of a vector source also stores the resolved style, the sprite and two glyph ranges per font stack. The MapTiles plugin fetches with the app's own User-Agent (ERPLibre-mobile/<version>) into files/map_tiles/<source>/tiles/<layer>/<z>/<x>/<y>, a temporary file renamed once complete, so a resumed part skips what is on disk; HTTP 204/404 leaves an empty file. Deleting a zone deletes only the tiles no other zone of the source covers.",
+                    fr: "La zone est la bbox de la vue de la carte sur les zooms choisis, pour chaque source tuilée du style, chacune bornée à son propre zoom maximal. Les limites de la source la découpent en parties (par zoom, puis par surface) que l'utilisateur lance une à une, 50 au plus par zone (une zone plus grande ne peut être créée et ses parties ne sont jamais construites) ; la première partie d'une source vectorielle stocke aussi le style résolu, le sprite et deux plages de glyphes par pile de polices. Le plugin MapTiles télécharge avec le User-Agent de l'application (ERPLibre-mobile/<version>) vers files/map_tiles/<source>/tiles/<couche>/<z>/<x>/<y>, un fichier temporaire renommé une fois complet : une partie reprise saute ce qui est sur disque ; HTTP 204/404 laisse un fichier vide. Supprimer une zone ne supprime que les tuiles qu'aucune autre zone de la source ne couvre.",
                 },
                 permissions: ["internet"],
                 status: "experimental",
+                demo: { kind: "route", url: "/map/zones" },
                 files: [
+                    "src/components/map/zones/map_zones_component.ts",
+                    "src/components/map/zones/map_zones_component.scss",
+                    "src/services/map/zoneFiles.ts",
                     "src/plugins/mapTilesPlugin.ts",
                     "android/app/src/main/java/ca/erplibre/home/map/MapTilesPlugin.java",
                     "android/app/src/main/java/ca/erplibre/home/map/TileUrl.java",
                 ],
                 tests: [
+                    "src/__tests__/mapZoneFiles.test.ts",
                     "android/app/src/test/java/ca/erplibre/home/map/TileUrlTest.java",
                     "android/app/src/test/java/ca/erplibre/home/map/MapTilesPluginTest.java",
+                ],
+            },
+            {
+                id: "map.sources",
+                label: { en: "Map sources", fr: "Sources de carte" },
+                description: {
+                    en: "Chooses the active map source; adds, edits and deletes the user's own vector or raster sources.",
+                    fr: "Choisit la source de carte active ; ajoute, modifie et supprime les sources vectorielles ou matricielles de l'utilisateur.",
+                },
+                howItWorks: {
+                    en: "Presets are code and stay read-only; a user source is checked by validateSource (https only, z/x/y template for raster, zoom 0 to 22, positive limits) and stored in map_sources. Deleting a user source deletes its zones and its directory under the tile root, and so does saving a new url or kind after a confirmation, since stored files are served before the network; the default source becomes active when it was the active one.",
+                    fr: "Les sources prédéfinies sont du code et restent en lecture seule ; une source de l'utilisateur est vérifiée par validateSource (https seulement, gabarit z/x/y en matriciel, zoom de 0 à 22, limites positives) et stockée dans map_sources. Supprimer une source de l'utilisateur supprime ses zones et son répertoire sous la racine des tuiles, comme enregistrer une nouvelle adresse ou un nouveau type après confirmation, puisque les fichiers stockés passent avant le réseau ; la source par défaut devient active quand c'était l'active.",
+                },
+                status: "experimental",
+                demo: { kind: "route", url: "/map/sources" },
+                files: [
+                    "src/components/map/sources/map_sources_component.ts",
+                    "src/components/map/sources/map_sources_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/mapSources.test.ts",
                 ],
             },
             {

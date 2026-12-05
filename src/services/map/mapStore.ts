@@ -14,6 +14,18 @@ import { ZonePart } from "./tiles";
 
 const ACTIVE_SOURCE_PREF = "map.active_source";
 
+/**
+ * One download of a zone: the tiles of one layer (a tiled source of the
+ * style, see zoneFiles) over the part's bbox and zooms.
+ */
+export type MapZonePart = ZonePart & {
+    layer: string;
+    state: "pending" | "done" | "partial";
+    /** Tiles on disk after the last run; `failed` those it could not fetch. */
+    done: number;
+    failed: number;
+};
+
 /** An offline zone, its download split into parts the user starts one by one. */
 export interface MapZone {
     id: string;
@@ -22,7 +34,13 @@ export interface MapZone {
     bbox: Bbox;
     minZ: number;
     maxZ: number;
-    parts: Array<ZonePart & { state: "pending" | "done" | "partial"; done: number; failed: number }>;
+    parts: MapZonePart[];
+    /**
+     * Outcome of the last download of the source's style files (style,
+     * sprite, glyphs) for this zone; absent until one ran. Only a vector
+     * source has style files.
+     */
+    assets?: { failed: number };
     /** ISO 8601. */
     createdAt: string;
 }

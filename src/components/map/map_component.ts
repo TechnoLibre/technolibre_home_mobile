@@ -20,6 +20,7 @@ import {
 import { Note, NoteEntry, NoteEntryTrackParams } from "../../models/note";
 import { DEFAULT_SOURCE_ID, MapSource } from "../../services/map/mapSources";
 import { rasterStyle, resolveVectorStyle } from "../../services/map/mapStyle";
+import { STYLE_ASSET_PATH } from "../../services/map/zoneFiles";
 import { ownTrack } from "../../services/map/trackReconcile";
 import { drainJournal, TrackSession } from "../../services/map/trackSession";
 import { toMultiLineString, TrackPoint } from "../../services/map/trackStats";
@@ -124,12 +125,17 @@ async function fetchJson(url: string): Promise<any> {
     return res.json();
 }
 
+/** Drops the style kept for a source, so an edited source is resolved again. */
+export function forgetSourceStyle(sourceId: string): void {
+    STYLES.delete(sourceId);
+}
+
 /**
  * Style of a source. A vector style is resolved from the network first,
  * then read from `<tile root>/<sourceId>/style/style.json`, where an
  * offline zone download stores it; rejects when neither answers.
  */
-async function sourceStyle(source: MapSource): Promise<object> {
+export async function sourceStyle(source: MapSource): Promise<object> {
     const cached = STYLES.get(source.id);
     if (cached) return cached;
     let style: object;
@@ -140,7 +146,7 @@ async function sourceStyle(source: MapSource): Promise<object> {
             style = await resolveVectorStyle(source.url, fetchJson);
         } catch (networkError) {
             const { path } = await MapTiles.getRoot();
-            style = await fetchJson(Capacitor.convertFileSrc(`${path}/${source.id}/style/style.json`))
+            style = await fetchJson(Capacitor.convertFileSrc(`${path}/${source.id}/${STYLE_ASSET_PATH}`))
                 .catch(() => {
                     throw networkError;
                 });

@@ -7,6 +7,8 @@ import { MapTiles } from "../../../plugins/mapTilesPlugin";
 import type { MapSource } from "../../../services/map/mapSources";
 import { OFFLINE_SCHEME, offlineStyle } from "../../../services/map/mapStyle";
 import { createOfflineHandler } from "../../../services/map/offlineProtocol";
+import type { Bbox } from "../../../services/map/trackStats";
+import { viewBbox } from "../../../services/map/zoneFiles";
 
 type MapLibre = typeof import("maplibre-gl");
 
@@ -15,6 +17,12 @@ export interface MapViewLine {
     geojson: object;
     /** A line still being recorded, drawn in its own colour. */
     live?: boolean;
+}
+
+/** What an interactive map shows, sent to `onMove`. */
+export interface MapViewFrame {
+    bbox: Bbox;
+    zoom: number;
 }
 
 export interface MapViewPosition {
@@ -43,6 +51,12 @@ const METRES_PER_DEGREE = 111_320;
  * protocol handler reads this object at each request.
  */
 const TEMPLATES: Record<string, string> = {};
+
+/**
+ * Camera of the last interactive map, recorded at each move: a map created
+ * without a position starts there instead of on the whole world.
+ */
+let lastCamera: { center: [number, number]; zoom: number } | null = null;
 
 /** Resolves true once `erplibre-tiles://` is registered, false without a tile root. */
 let protocolReady: Promise<boolean> | null = null;
@@ -180,9 +194,10 @@ function linesBounds(lines: MapViewLine[]): [[number, number], [number, number]]
  * before the network. Lines and the position are GeoJSON sources re-added
  * after each style load. With `follow`, the camera tracks the position; a
  * drag by the user calls `onUserPan`. Without `follow`, the camera fits the
- * lines whenever the set of line ids changes. A failure that leaves the
- * map unable to draw (see `isFatalMapError`), or a failure to create it,
- * is shown over the frame; the next `style.load` clears it.
+ * lines whenever the set of line ids changes. An interactive map reports
+ * its frame to `onMove` once loaded and after each move. A failure that
+ * leaves the map unable to draw (see `isFatalMapError`), or a failure to
+ * create it, is shown over the frame; the next `style.load` clears it.
  */
 export class MapViewComponent extends EnhancedComponent {
     static template = xml`
@@ -257,11 +272,14 @@ export class MapViewComponent extends EnhancedComponent {
         if (this.destroyed || !this.mapRef.el) return;
 
         const p: MapViewPosition | null = this.props.position;
+        const start = p
+            ? { center: [p.lon, p.lat] as [number, number], zoom: FOLLOW_ZOOM }
+            : lastCamera ?? { center: [0, 0] as [number, number], zoom: 1 };
         const map = new lib.Map({
             container: this.mapRef.el as HTMLElement,
             style: this.styleFor(this.props.style, this.props.source),
-            center: p ? [p.lon, p.lat] : [0, 0],
-            zoom: p ? FOLLOW_ZOOM : 1,
+            center: start.center,
+            zoom: start.zoom,
             interactive: this.props.interactive !== false,
             attributionControl: { compact: true },
         });
@@ -269,7 +287,18 @@ export class MapViewComponent extends EnhancedComponent {
         map.on("error", (e) => this.onMapError(e as MapErrorEvent));
         map.on("style.load", () => this.onStyleLoad(map));
         map.on("dragstart", () => this.props.onUserPan?.());
+        map.on("load", () => this.reportFrame(map));
+        map.on("moveend", () => this.reportFrame(map));
         this.map = map;
+    }
+
+    private reportFrame(map: MapLibreMap): void {
+        if (this.destroyed || this.props.interactive === false) return;
+        const c = map.getCenter();
+        const zoom = map.getZoom();
+        lastCamera = { center: [c.lng, c.lat], zoom };
+        const b = map.getBounds();
+        this.props.onMove?.({ bbox: viewBbox(b.getWest(), b.getSouth(), b.getEast(), b.getNorth()), zoom });
     }
 
     private styleFor(style: object, source: MapSource): StyleSpecification {

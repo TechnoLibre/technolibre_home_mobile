@@ -58,7 +58,16 @@ export const PRESET_SOURCES: MapSource[] = [
     },
 ];
 
-const isPositiveInt = (n: number): boolean => Number.isInteger(n) && n > 0;
+/**
+ * True when `after` serves other data than `before`: its `url` or its
+ * `kind` differs. The tiles, style and zones stored under the source's id
+ * then describe the old data and no longer match it.
+ */
+export function sourceDataChanged(before: MapSource, after: MapSource): boolean {
+    return before.url !== after.url || before.kind !== after.kind;
+}
+
+const isPositiveInt =(n: number): boolean => Number.isInteger(n) && n > 0;
 
 /** Checks a source; the first failing rule is reported. */
 export function validateSource(s: MapSource): { ok: true } | { ok: false; error: SourceError } {

@@ -37,6 +37,8 @@ import { OptionsQrComponent } from "../components/options/qr/options_qr_componen
 import { TagNotesComponent } from "../components/tags/tag_notes_component";
 import { PhoneDialerComponent } from "../components/phone/phone_dialer_component";
 import { MapComponent } from "../components/map/map_component";
+import { MapZonesComponent } from "../components/map/zones/map_zones_component";
+import { MapSourcesComponent } from "../components/map/sources/map_sources_component";
 
 export interface Route {
 	pathname: string;
@@ -76,6 +78,8 @@ export const routes: Route[] = [
 	{ pathname: "/nfc/received", component: NfcReceivedComponent },
 	{ pathname: "/options/qr", component: OptionsQrComponent },
 	{ pathname: "/phone", component: PhoneDialerComponent },
+	{ pathname: "/map/zones", component: MapZonesComponent },
+	{ pathname: "/map/sources", component: MapSourcesComponent },
 	{ pathname: "/map/track/:entryId", component: MapComponent },
 	{ pathname: "/map", component: MapComponent },
 	{ pathname: "/options/database", component: OptionsDatabaseComponent },

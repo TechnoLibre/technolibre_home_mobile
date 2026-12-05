@@ -3,6 +3,7 @@ import {
     DEFAULT_CUSTOM_LIMITS,
     DEFAULT_SOURCE_ID,
     PRESET_SOURCES,
+    sourceDataChanged,
     validateSource,
     type MapSource,
 } from "../services/map/mapSources";
@@ -206,5 +207,19 @@ describe("offlineStyle", () => {
         expect(templates["erplibre-tiles://osm/tiles/raster/"]).toBe(
             "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
         );
+    });
+});
+
+describe("sourceDataChanged", () => {
+    it("is true for a new url or kind, false for name, attribution, zoom or limits", () => {
+        const before = custom();
+        expect(sourceDataChanged(before, custom({ url: "https://example.org/other/{z}/{x}/{y}.png" }))).toBe(true);
+        expect(sourceDataChanged(before, custom({ kind: "vector" }))).toBe(true);
+        expect(sourceDataChanged(before, custom({
+            name: "Renamed",
+            attribution: "y",
+            maxZoom: 12,
+            download: null,
+        }))).toBe(false);
     });
 });
