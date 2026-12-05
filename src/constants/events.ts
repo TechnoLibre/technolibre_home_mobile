@@ -23,6 +23,8 @@ export const Events: Record<string, string> = {
 	ADD_TRANSCRIPTION_TEXT: "add_transcription_text",
 	SET_ENTRY_TRANSCRIPTION: "set_entry_transcription",
 	SET_ENTRY_TRANSLATION: "set_entry_translation",
+	/** `{ entryId, params }`: new params of a track entry, for the note showing it. */
+	SET_TRACK_PARAMS: "set_track_params",
 	NOTE_TAGS_UPDATED: "note_tags_updated",
 	TAGS_UPDATED: "tags_updated",
 	STREAMDECK_NOTE_PAGE_ACTIVE: "streamdeck_note_page_active",

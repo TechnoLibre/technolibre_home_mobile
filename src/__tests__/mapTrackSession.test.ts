@@ -12,6 +12,7 @@ vi.mock("@capacitor/geolocation", () => ({
 import { TrackSession, drainJournal } from "../services/map/trackSession";
 import { TrackPoint } from "../services/map/trackStats";
 import { startRecording, TrackPermissionError } from "../components/map/map_component";
+import { isTrackOwned } from "../services/map/trackReconcile";
 import { Note, NoteEntry } from "../models/note";
 
 const point = (seq: number, overrides: Partial<TrackPoint> = {}): TrackPoint => ({
@@ -174,6 +175,32 @@ describe("startRecording", () => {
         expect(note.entries[0].type).toBe("track");
         expect((note.entries[0].params as any).name).toBe(note.title);
         expect(d.recorder.start).toHaveBeenCalledWith({ entryId });
+    });
+
+    it("owns the entry from before the note is saved until the recorder has started", async () => {
+        const d = deps();
+        const entryId = "66666666-7777-4888-8999-000000000000";
+        const owned: boolean[] = [];
+        d.noteService.crud.add.mockImplementationOnce(async (n: Note) => {
+            owned.push(isTrackOwned(entryId));
+            d.notes.push(n);
+            return true;
+        });
+        d.recorder.start.mockImplementationOnce(async () => {
+            owned.push(isTrackOwned(entryId));
+        });
+
+        await startRecording(d as any);
+
+        expect(owned).toEqual([true, true]);
+        expect(isTrackOwned(entryId)).toBe(false);
+    });
+
+    it("lets the entry go when the recorder does not start", async () => {
+        const d = deps();
+        d.recorder.start.mockRejectedValueOnce(new Error("already_recording"));
+        await expect(startRecording(d as any)).rejects.toThrow("already_recording");
+        expect(isTrackOwned("66666666-7777-4888-8999-000000000000")).toBe(false);
     });
 
     it("refuses without location permission and creates nothing", async () => {

@@ -448,6 +448,29 @@ export const FEATURE_TREE: FeatureNode[] = [
                         files: ["src/components/note_entry/geolocation/note_entry_geolocation_component.ts"],
                     },
                     {
+                        id: "notes.entries.track",
+                        label: { en: "GPS track", fr: "Trace GPS" },
+                        description: {
+                            en: "A recorded GPS track inside a note: map preview, statistics and recording controls.",
+                            fr: "Une trace GPS enregistrée dans une note : aperçu sur la carte, statistiques et commandes d'enregistrement.",
+                        },
+                        permissions: ["location", "notifications"],
+                        status: "experimental",
+                        howItWorks: {
+                            en: "The Track button asks for location and notification permissions, adds a track entry and starts the native recorder on it. The entry shows its line on a static map of the active source, distance, elapsed and moving time and pace, and Pause / Resume / Stop until it is done; tapping the map opens /map/track/<entry>. At startup and on each return to the foreground, every open track entry not drained by the Maps screen is reconciled, the one still recording included: its journal points are stored, the journal acknowledged, the summary rewritten, and an entry the recorder no longer records is closed at its last point. While the entry is shown, it is also reconciled on its first point, every 10 points and when the recorder stops. Deleting the entry or its note stops its recording and deletes its journal and points; at startup, a recording whose entry no longer exists is stopped and discarded.",
+                            fr: "Le bouton Trace demande les permissions de localisation et de notifications, ajoute une entrée trace et démarre l'enregistreur natif sur elle. L'entrée montre sa ligne sur une carte statique de la source active, la distance, les durées totale et en mouvement et l'allure, et Pause / Reprendre / Arrêter tant qu'elle n'est pas terminée ; toucher la carte ouvre /map/track/<entrée>. Au démarrage et à chaque retour au premier plan, chaque entrée trace ouverte que l'écran Cartes ne vide pas est réconciliée, celle en cours d'enregistrement comprise : les points de son journal sont stockés, le journal acquitté, le résumé réécrit, et une entrée que l'enregistreur n'enregistre plus est close à son dernier point. Tant que l'entrée est affichée, elle est aussi réconciliée à son premier point, tous les 10 points et à l'arrêt de l'enregistreur. Supprimer l'entrée ou sa note arrête son enregistrement et efface son journal et ses points ; au démarrage, un enregistrement dont l'entrée n'existe plus est arrêté et effacé.",
+                        },
+                        dependsOn: ["notes.entries.framework", "map.recorder", "map.view"],
+                        demo: { kind: "route", url: "/note/demo" },
+                        files: [
+                            "src/components/note_entry/track/note_entry_track_component.ts",
+                            "src/components/note_entry/track/note_entry_track_component.scss",
+                            "src/services/map/trackReconcile.ts",
+                            "src/assets/icon/track.svg",
+                        ],
+                        tests: ["src/__tests__/mapTrackReconcile.test.ts", "src/__tests__/noteService.test.ts"],
+                    },
+                    {
                         id: "notes.entries.framework",
                         label: { en: "Framework (drag, delete)", fr: "Cadre commun (drag, delete)" },
                         description: {

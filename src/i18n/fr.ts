@@ -2249,6 +2249,11 @@ export const translations: Record<string, string> = {
   "map.no_tracks": "Aucune trace enregistrée.",
   "map.track_live": "en cours",
   "track.default_title": "Trajet {date}",
+  "track.label": "Trace",
+  "track.add": "Enregistrer une trace GPS",
+  "track.open_map": "Ouvrir la trace sur la carte",
+  "track.no_points": "Aucun point enregistré.",
+  "track.stats": "{distance} km · {elapsed} · {moving} en mouvement · {pace} /km",
   "map.no_webgl": "La carte exige WebGL, que cet appareil ne fournit pas.",
   "map.view_error": "La carte ne peut pas être affichée.",
 };

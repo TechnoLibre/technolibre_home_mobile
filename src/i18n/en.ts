@@ -2249,6 +2249,11 @@ export const translations: Record<string, string> = {
   "map.no_tracks": "No recorded track.",
   "map.track_live": "in progress",
   "track.default_title": "Trip {date}",
+  "track.label": "Track",
+  "track.add": "Record a GPS track",
+  "track.open_map": "Open the track on the map",
+  "track.no_points": "No point recorded.",
+  "track.stats": "{distance} km · {elapsed} · {moving} moving · {pace} /km",
   "map.no_webgl": "The map needs WebGL, which this device does not provide.",
   "map.view_error": "The map cannot be shown.",
 };

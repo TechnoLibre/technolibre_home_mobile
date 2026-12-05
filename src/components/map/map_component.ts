@@ -20,12 +20,14 @@ import {
 import { Note, NoteEntry, NoteEntryTrackParams } from "../../models/note";
 import { DEFAULT_SOURCE_ID, MapSource } from "../../services/map/mapSources";
 import { rasterStyle, resolveVectorStyle } from "../../services/map/mapStyle";
+import { ownTrack } from "../../services/map/trackReconcile";
 import { drainJournal, TrackSession } from "../../services/map/trackSession";
 import { toMultiLineString, TrackPoint } from "../../services/map/trackStats";
 import { summarize } from "../../services/map/trackStore";
+import type { MapStore } from "../../services/map/mapStore";
 
 /** The entry summary is written each time this many new points are stored. */
-const SUMMARY_EVERY = 10;
+export const SUMMARY_EVERY = 10;
 
 /** Location or notification permission refused: recording cannot start. */
 export class TrackPermissionError extends Error {
@@ -50,33 +52,56 @@ export interface StartRecordingDeps {
 }
 
 /**
+ * Asks for location and notification permissions; rejects with
+ * TrackPermissionError when either is refused.
+ */
+export async function requestTrackPermissions(
+    deps: Pick<StartRecordingDeps, "geolocation" | "notifications">,
+): Promise<void> {
+    const { location } = await deps.geolocation.requestPermissions();
+    const { display } = await deps.notifications.requestPermissions();
+    if (location !== "granted" || display !== "granted") throw new TrackPermissionError();
+}
+
+/** `track.default_title` for a recording started at `now`. */
+export function trackTitle(now: Date): string {
+    const date = now.toLocaleString(getCurrentLocale(), { dateStyle: "medium", timeStyle: "short" });
+    return t("track.default_title", { date });
+}
+
+/**
  * Asks for location and notification permissions, creates a note titled
  * `track.default_title` holding one track entry, then starts the native
  * recorder on that entry. Rejects with TrackPermissionError when either
  * permission is refused, before anything is created; when the recorder
  * refuses to start, the note is deleted and the recorder's error rethrown.
- * Resolves to the id of the track entry.
+ * The entry is owned (`ownTrack`) from before the note is saved until the
+ * start settles, so no reconciliation closes it in between. Resolves to the
+ * id of the track entry.
  */
 export async function startRecording(deps: StartRecordingDeps): Promise<string> {
-    const { location } = await deps.geolocation.requestPermissions();
-    const { display } = await deps.notifications.requestPermissions();
-    if (location !== "granted" || display !== "granted") throw new TrackPermissionError();
+    await requestTrackPermissions(deps);
 
     const now = deps.now ?? new Date();
-    const date = now.toLocaleString(getCurrentLocale(), { dateStyle: "medium", timeStyle: "short" });
-    const title = t("track.default_title", { date });
+    const title = trackTitle(now);
     const ns = deps.noteService;
     const note = ns.getNewNote(ns.getNewId());
     const entry = ns.entry.getNewTrackEntry(title);
     note.title = title;
     note.date = now.toISOString();
     note.entries = [entry];
-    await ns.crud.add(note);
+    // Owned until the recorder runs it: see `ownTrack`.
+    const release = ownTrack(entry.id);
     try {
-        await deps.recorder.start({ entryId: entry.id });
-    } catch (e) {
-        await ns.crud.delete(note.id).catch(() => undefined);
-        throw e;
+        await ns.crud.add(note);
+        try {
+            await deps.recorder.start({ entryId: entry.id });
+        } catch (e) {
+            await ns.crud.delete(note.id).catch(() => undefined);
+            throw e;
+        }
+    } finally {
+        release();
     }
     return entry.id;
 }
@@ -125,19 +150,32 @@ async function sourceStyle(source: MapSource): Promise<object> {
     return style;
 }
 
+/**
+ * The active source of `mapStore` (the default source when the active one
+ * is gone) and its style.
+ */
+export async function activeMap(
+    mapStore: Pick<MapStore, "getActiveSourceId" | "listSources">,
+): Promise<{ source: MapSource; style: object }> {
+    const [activeId, sources] = await Promise.all([mapStore.getActiveSourceId(), mapStore.listSources()]);
+    const source = sources.find((s) => s.id === activeId)
+        ?? sources.find((s) => s.id === DEFAULT_SOURCE_ID)!;
+    return { source, style: await sourceStyle(source) };
+}
+
 /** A Feature holding one line per segment of the points. */
-function trackFeature(points: TrackPoint[]): object {
+export function trackFeature(points: TrackPoint[]): object {
     return { type: "Feature", properties: {}, geometry: toMultiLineString(points) };
 }
 
 /** Whole seconds as h:mm:ss. */
-function formatDuration(totalS: number): string {
+export function formatDuration(totalS: number): string {
     const s = Math.max(0, Math.round(totalS));
     const pad = (n: number) => String(n).padStart(2, "0");
     return `${Math.floor(s / 3600)}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
 }
 
-function formatKm(metres: number): string {
+export function formatKm(metres: number): string {
     return (metres / 1000).toFixed(2);
 }
 
@@ -173,7 +211,9 @@ interface MapState {
  * `stateChanged` events. While it records an entry, that entry is the live
  * session: each `point` event drains the native journal into the session
  * and `track_points`, so a point missed live or delivered twice is stored
- * once. Writes run one after the other on `chain`. The source, the style
+ * once. The session owns its entry (`ownTrack`) until it finishes or the
+ * screen unmounts, so the reconciliation on resume leaves that journal to
+ * it. Writes run one after the other on `chain`. The source, the style
  * and the lines stay outside the reactive state, because MapLibre posts
  * them to its worker and a reactive proxy cannot be cloned there.
  */
@@ -271,6 +311,8 @@ export class MapComponent extends EnhancedComponent {
     private liveLine: MapViewLine | null = null;
     private selectedLine: MapViewLine | null = null;
     private session: TrackSession | null = null;
+    /** Ends the live session's ownership of its entry. */
+    private releaseOwner: (() => void) | null = null;
     /** New points stored since the entry summary was last written. */
     private unsaved = 0;
     private chain: Promise<void> = Promise.resolve();
@@ -344,6 +386,7 @@ export class MapComponent extends EnhancedComponent {
 
     private teardown(): void {
         this.destroyed = true;
+        this.releaseSession();
         document.removeEventListener("visibilitychange", this.onVisibility);
         this.stopWatch();
         this.removeListeners();
@@ -360,13 +403,7 @@ export class MapComponent extends EnhancedComponent {
 
     private async loadSource(): Promise<void> {
         try {
-            const [activeId, sources] = await Promise.all([
-                this.mapStore.getActiveSourceId(),
-                this.mapStore.listSources(),
-            ]);
-            const source = sources.find((s) => s.id === activeId)
-                ?? sources.find((s) => s.id === DEFAULT_SOURCE_ID)!;
-            const style = await sourceStyle(source);
+            const { source, style } = await activeMap(this.mapStore);
             if (this.destroyed) return;
             this.source = source;
             this.style = style;
@@ -443,8 +480,10 @@ export class MapComponent extends EnhancedComponent {
 
     /** Makes `entryId` the live session: its stored points, then its journal. */
     private openSession(entryId: string): void {
+        this.releaseSession();
         const session = new TrackSession(entryId, []);
         this.session = session;
+        this.releaseOwner = ownTrack(entryId);
         this.unsaved = 0;
         if (this.state.selectedId === entryId) this.selectedLine = null;
         this.enqueue(async () => {
@@ -514,6 +553,16 @@ export class MapComponent extends EnhancedComponent {
         if (changed) await this.noteService.crud.edit(note.id, { ...note, entries });
     }
 
+    /**
+     * Gives up the ownership of the live entry once the writes queued so far
+     * on `chain` are done, so no reconciliation reads its journal meanwhile.
+     */
+    private releaseSession(): void {
+        const release = this.releaseOwner;
+        this.releaseOwner = null;
+        if (release) void this.chain.then(release);
+    }
+
     /** The recorder went idle: last drain, final summary, entry `done`, line kept selected. */
     private finish(session: TrackSession): void {
         this.session = null;
@@ -528,6 +577,7 @@ export class MapComponent extends EnhancedComponent {
             this.state.selectedId = null;
             await this.selectTrack(session.entryId);
         });
+        this.releaseSession();
     }
 
     async onRecord(): Promise<void> {

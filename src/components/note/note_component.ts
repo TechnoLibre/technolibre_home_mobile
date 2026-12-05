@@ -5,13 +5,17 @@ import { Camera, CameraResultType, CameraSource } from "@capacitor/camera";
 import { Dialog } from "@capacitor/dialog";
 import { Directory, Filesystem } from "@capacitor/filesystem";
 import { Geolocation, PermissionStatus, Position } from "@capacitor/geolocation";
+import { LocalNotifications } from "@capacitor/local-notifications";
 import { BiometryUtils } from "../../utils/biometryUtils";
 import { generateVideoThumbnail } from "../../utils/videoThumbnailUtils";
 import { EnhancedComponent } from "../../js/enhancedComponent";
 import { ErrorMessages } from "../../constants/errorMessages";
 import { NoNoteEntryMatchError, NoNoteMatchError, NoteKeyNotFoundError, UndefinedNoteListError } from "../../js/errors";
 import { Events } from "../../constants/events";
-import { Note, NoteEntry, NoteEntryAudioParams, NoteEntryDateParams, NoteEntryPhotoParams, NoteEntryTextParams, NoteEntryVideoParams } from "../../models/note";
+import { Note, NoteEntry, NoteEntryAudioParams, NoteEntryDateParams, NoteEntryPhotoParams, NoteEntryTextParams, NoteEntryTrackParams, NoteEntryVideoParams } from "../../models/note";
+import { TrackRecorder } from "../../plugins/trackRecorderPlugin";
+import { discardTrack, ownTrack } from "../../services/map/trackReconcile";
+import { requestTrackPermissions, trackTitle, TrackPermissionError } from "../map/map_component";
 import {
 	ACTIVITY_CREATE,
 	AttachedKind,
@@ -29,7 +33,7 @@ import {
 	USER_MODEL,
 } from "../../services/syncService";
 import { credentialsOf } from "../../services/odoo/odooRpcClient";
-import { getCurrentLocale } from "../../i18n";
+import { getCurrentLocale, t } from "../../i18n";
 import { mergeLocalEdit } from "../../services/note/noteEditMerge";
 import { attachFromPicker, probeFileEntries, relinkFromPicker, setAppFilePath, sheetKinds } from "../../services/note/noteFileEntry";
 import type { AttachDeps } from "../../services/note/noteFileEntry";
@@ -646,6 +650,7 @@ export class NoteComponent extends EnhancedComponent {
 			<NoteBottomControlsComponent
 				addAudio.bind="addAudio"
 				addLocation.bind="addLocation"
+				addTrack.bind="addTrack"
 				addText.bind="addText"
 				addDateEntry.bind="addDateEntry"
 				addPhoto.bind="addPhoto"
@@ -2139,6 +2144,41 @@ export class NoteComponent extends EnhancedComponent {
 		this.scrollToLastEntry();
 	}
 
+	/**
+	 * Asks for the track permissions, adds a track entry and starts the
+	 * recorder on it. A refused permission adds nothing; a recorder that
+	 * refuses to start (already recording, for one) removes the entry again.
+	 * The entry is owned (`ownTrack`) until the start settles, so the
+	 * reconciliation a permission dialog's resume triggers does not close it.
+	 */
+	async addTrack() {
+		try {
+			await requestTrackPermissions({ geolocation: Geolocation, notifications: LocalNotifications });
+		} catch (e) {
+			Dialog.alert({ message: e instanceof TrackPermissionError ? t("map.permission_denied") : String(e) });
+			return;
+		}
+
+		const newEntry = this.noteService.entry.getNewTrackEntry(trackTitle(new Date()));
+		// Owned until the recorder runs it: see `ownTrack`.
+		const release = ownTrack(newEntry.id);
+		try {
+			this.state.note.entries.push(newEntry);
+			await this.saveNoteData();
+			await TrackRecorder.start({ entryId: newEntry.id });
+		} catch (e) {
+			const entries: Array<NoteEntry> = this.state.note.entries;
+			const index = entries.findIndex(entry => entry.id === newEntry.id);
+			if (index !== -1) entries.splice(index, 1);
+			this.saveNoteData();
+			Dialog.alert({ message: t("map.recorder_error", { error: e instanceof Error ? e.message : String(e) }) });
+			return;
+		} finally {
+			release();
+		}
+		this.scrollToLastEntry();
+	}
+
 	async addPhoto() {
 		const newEntry = this.noteService.entry.getNewPhotoEntry();
 		this.state.note.entries.push(newEntry);
@@ -2279,8 +2319,12 @@ export class NoteComponent extends EnhancedComponent {
 			return;
 		}
 
-		entries.splice(entryIndex, 1);
+		const [removed] = entries.splice(entryIndex, 1);
 		this.saveNoteData();
+		if (removed.type === "track") {
+			discardTrack(entryId, { recorder: TrackRecorder, store: this.trackStore })
+				.catch((e) => console.warn("[note] track points not discarded:", e));
+		}
 	}
 
 	toggleEditMode() {
@@ -2492,6 +2536,7 @@ export class NoteComponent extends EnhancedComponent {
 		const onTranscription  = this.addTranscriptionText.bind(this);
 		const onSetTranscript  = this.setEntryTranscription.bind(this);
 		const onSetTranslation = this.setEntryTranslation.bind(this);
+		const onTrackParams    = this.setTrackParams.bind(this);
 		const onTagsUpdated    = (e: any) => {
 			if (e?.detail?.noteId === this.state.noteId) {
 				this.state.note.tags = e?.detail?.tagIds ?? [];
@@ -2526,6 +2571,7 @@ export class NoteComponent extends EnhancedComponent {
 		this.eventBus.addEventListener(Events.NOTE_TAGS_UPDATED,       onTagsUpdated);
 		this.eventBus.addEventListener(Events.NOTE_PULLED,             onNotePulled);
 		this.eventBus.addEventListener(Events.RELOAD_NOTES,            onNotesReloaded);
+		this.eventBus.addEventListener(Events.SET_TRACK_PARAMS,        onTrackParams);
 		this.eventBus.addEventListener(Events.STREAMDECK_ADD_VIDEO,    onDeckAddVideo);
 		this.eventBus.addEventListener(Events.STREAMDECK_ADD_AUDIO,    onDeckAddAudio);
 		this.eventBus.addEventListener(Events.STREAMDECK_ADD_LOCATION, onDeckAddLocation);
@@ -2545,12 +2591,23 @@ export class NoteComponent extends EnhancedComponent {
 			this.eventBus.removeEventListener(Events.NOTE_TAGS_UPDATED,       onTagsUpdated);
 			this.eventBus.removeEventListener(Events.NOTE_PULLED,             onNotePulled);
 			this.eventBus.removeEventListener(Events.RELOAD_NOTES,            onNotesReloaded);
+			this.eventBus.removeEventListener(Events.SET_TRACK_PARAMS,        onTrackParams);
 			this.eventBus.removeEventListener(Events.STREAMDECK_ADD_VIDEO,    onDeckAddVideo);
 			this.eventBus.removeEventListener(Events.STREAMDECK_ADD_AUDIO,    onDeckAddAudio);
 			this.eventBus.removeEventListener(Events.STREAMDECK_ADD_LOCATION, onDeckAddLocation);
 			this.eventBus.removeEventListener(Events.RELINK_ENTRY,            onRelink);
 			this.eventBus.trigger(Events.STREAMDECK_NOTE_PAGE_ACTIVE, { active: false });
 		});
+	}
+
+	/** Writes `{ entryId, params }` into the track entry of this note, if it holds it. */
+	private setTrackParams(event: any) {
+		const { entryId, params } = event?.detail ?? {};
+		if (!entryId || !params) return;
+		const entry = this.state.note.entries.find((e: NoteEntry) => e.id === entryId);
+		if (!entry || entry.type !== "track") return;
+		entry.params = params as NoteEntryTrackParams;
+		this.saveNoteData();
 	}
 
 	private addTranscriptionText(event: any) {

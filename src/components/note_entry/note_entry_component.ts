@@ -8,6 +8,7 @@ import { NoteEntryFileComponent } from "./file/note_entry_file_component";
 import { NoteEntryGeolocationComponent } from "./geolocation/note_entry_geolocation_component";
 import { NoteEntryPhotoComponent } from "./photo/note_entry_photo_component";
 import { NoteEntryTextComponent } from "./text/note_entry_text_component";
+import { NoteEntryTrackComponent } from "./track/note_entry_track_component";
 import { NoteEntryVideoComponent } from "./video/note_entry_video_component";
 import { NoteEntryDragComponent } from "./drag/note_entry_drag_component";
 import { NoteEntryDeleteComponent } from "./delete/note_entry_delete_component";
@@ -45,6 +46,7 @@ export class NoteEntryComponent extends EnhancedComponent {
 		NoteEntryGeolocationComponent,
 		NoteEntryPhotoComponent,
 		NoteEntryTextComponent,
+		NoteEntryTrackComponent,
 		NoteEntryVideoComponent
 	};
 
@@ -62,6 +64,8 @@ export class NoteEntryComponent extends EnhancedComponent {
 				return NoteEntryPhotoComponent;
 			case "text":
 				return NoteEntryTextComponent;
+			case "track":
+				return NoteEntryTrackComponent;
 			case "video":
 				return NoteEntryVideoComponent;
 		}

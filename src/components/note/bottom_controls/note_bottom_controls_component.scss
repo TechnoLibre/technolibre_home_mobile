@@ -10,13 +10,13 @@
 	}
 }
 
-// Expanded: 8 buttons (7 entry types + …). Two rows of four on
+// Expanded: 9 buttons (8 entry types + …). Three rows of three on
 // portrait; one wide row on desktop.
 #note__bottom-controls--expanded {
-	grid-template-columns: repeat(4, 1fr) !important;
-	grid-template-rows: repeat(2, 1fr) !important;
+	grid-template-columns: repeat(3, 1fr) !important;
+	grid-template-rows: repeat(3, 1fr) !important;
 	@media only screen and (min-width: 48rem) {
-		grid-template-columns: repeat(8, auto) !important;
+		grid-template-columns: repeat(9, auto) !important;
 		grid-template-rows: 1fr !important;
 	}
 }
@@ -43,6 +43,12 @@
 	background: rgba(77, 208, 225, 0.12);
 	span { color: #4dd0e1; }
 	&:hover { background: rgba(77, 208, 225, 0.22); }
+}
+
+#note__control__track {
+	background: rgba(129, 199, 132, 0.12);
+	span { color: #81c784; }
+	&:hover { background: rgba(129, 199, 132, 0.22); }
 }
 
 #note__control__video {
@@ -89,6 +95,7 @@
 	#note__control__text span,
 	#note__control__date span,
 	#note__control__location span,
+	#note__control__track span,
 	#note__control__video span,
 	#note__control__photo span,
 	#note__control__file span {

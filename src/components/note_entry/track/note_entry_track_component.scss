@@ -1,0 +1,60 @@
+.note-entry-track {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	width: 100%;
+}
+
+.note-entry-track__preview {
+	position: relative;
+	height: 10rem;
+	border-radius: 0.5rem;
+	overflow: hidden;
+	cursor: pointer;
+	background: rgba(128, 128, 128, 0.12);
+
+	.map-view-component {
+		min-height: 0;
+	}
+}
+
+.note-entry-track__empty {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	height: 100%;
+	opacity: 0.7;
+}
+
+.note-entry-track__name {
+	margin: 0;
+	font-weight: 600;
+}
+
+.note-entry-track__stats,
+.note-entry-track__message {
+	margin: 0;
+	font-size: 0.875rem;
+}
+
+.note-entry-track__controls {
+	display: flex;
+	gap: 0.5rem;
+}
+
+.note-entry-track__btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 44px;
+	padding: 0 16px;
+	border: 1px solid rgba(128, 128, 128, 0.35);
+	border-radius: 10px;
+	background: transparent;
+	color: inherit;
+	cursor: pointer;
+
+	&--stop {
+		color: #dc2626;
+	}
+}
