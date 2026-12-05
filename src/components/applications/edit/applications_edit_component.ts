@@ -47,6 +47,7 @@ export class ApplicationsEditComponent extends EnhancedComponent {
                 <label for="app-edit__password"><t t-esc="t('label.password')"/></label>
                 <input type="password" name="password" id="app-edit__password" autocomplete="off" t-att-placeholder="t('placeholder.password')"
                        required="true" t-model="state.app.password"/>
+                <p class="app-edit__warning" t-esc="t('pairing.password_warning')"/>
             </div>
         </t>
 

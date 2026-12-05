@@ -3596,17 +3596,21 @@ export const FEATURE_TREE: FeatureNode[] = [
                         id: "deployment.pairing.screens",
                         label: { en: "Pairing screens and prompt", fr: "Écrans et invite d'appariement" },
                         description: {
-                            en: "Claim, login, switch and forget, and the code prompt.",
-                            fr: "Réclamation, connexion, bascule et oubli, et invite de code.",
+                            en: "Pair screen and the code prompt.",
+                            fr: "Écran d'appariement et invite de code.",
                         },
                         files: [
                             "src/services/pairing/pairingService.ts",
+                            "src/services/pairing/webPasswordCheck.ts",
                             "src/services/pairing/promptService.ts",
                             "src/components/pairing/prompt/pairing_prompt_component.ts",
+                            "src/components/applications/pair/applications_pair_component.ts",
                         ],
                         tests: [
                             "src/__tests__/pairingService.test.ts",
+                            "src/__tests__/webPasswordCheck.test.ts",
                             "src/__tests__/promptService.test.ts",
+                            "src/__tests__/applicationsPair.test.ts",
                         ],
                     },
                     {

@@ -10,6 +10,7 @@ import { ChatNewComponent } from "../components/chat/chat_new_component";
 import { ChatThreadComponent } from "../components/chat/chat_thread_component";
 import { ApplicationsAddComponent } from "../components/applications/add/applications_add_component";
 import { ApplicationsEditComponent } from "../components/applications/edit/applications_edit_component";
+import { ApplicationsPairComponent } from "../components/applications/pair/applications_pair_component";
 import { IntentComponent } from "../components/intent/intent_component";
 import { NoteListComponent } from "../components/note_list/note_list_component";
 import { NoteComponent } from "../components/note/note_component";
@@ -43,6 +44,8 @@ export interface Route {
 export const routes: Route[] = [
 	{ pathname: "/", component: HomeComponent },
 	{ pathname: "/applications/edit/:url/:username", component: ApplicationsEditComponent },
+	{ pathname: "/applications/pair/:mode/:url/:username", component: ApplicationsPairComponent },
+	{ pathname: "/applications/pair/:mode", component: ApplicationsPairComponent },
 	{ pathname: "/applications/add", component: ApplicationsAddComponent },
 	{ pathname: "/applications/gallery", component: ApplicationsGalleryComponent },
 	{ pathname: "/applications", component: ApplicationsComponent },

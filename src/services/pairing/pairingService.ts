@@ -4,14 +4,16 @@ import { BiometryUtils } from "../../utils/biometryUtils";
 import { normalizeOdooUrl } from "../../utils/odooUrl";
 import type { AppService } from "../appService";
 import type { SyncService } from "../syncService";
-import { askCodeUntil, sendCodeAction } from "./codePrompt";
+import { askCodeUntil, MAX_CODE_ATTEMPTS, sendCodeAction } from "./codePrompt";
 import type { DeviceFacts } from "./deviceFacts";
 import { idOf, pairingOf } from "./keyRenewalService";
 import { keyStatus } from "./keyStatus";
 import type { PairingClient } from "./pairingClient";
+import { nativePairingHttp } from "./pairingHttp";
 import { DeviceFields, PairingResponse, ServerUnavailableError } from "./pairingTypes";
 import { parsePairingUri } from "./pairingUri";
 import type { PromptService } from "./promptService";
+import { WebPasswordCheck } from "./webPasswordCheck";
 
 export { pairingErrorText } from "./pairingErrorText";
 
@@ -55,7 +57,8 @@ export class PairingService {
     private readonly apps: AppService,
     private readonly prompts: PromptService,
     private readonly sync: SyncService,
-    private readonly facts: () => Promise<DeviceFacts>
+    private readonly facts: () => Promise<DeviceFacts>,
+    private readonly webCheck: WebPasswordCheck = new WebPasswordCheck(nativePairingHttp)
   ) {}
 
   /**
@@ -141,6 +144,33 @@ export class PairingService {
   async storeChatPassword(id: ApplicationID, password: string): Promise<void> {
     await this.apps.setPassword(idOf(id), password);
     this.onStored?.();
+  }
+
+  /**
+   * Has Odoo's web login check `password` for the record, then stores it.
+   * A 2FA user is asked the 6-digit code; a wrong code is asked again, up to
+   * `MAX_CODE_ATTEMPTS` codes in all. An expired pre-session restarts the
+   * login once. The password is stored only after Odoo accepts it; `refused`
+   * and `cancelled` (prompt cancelled, codes used up, a second expiry)
+   * store nothing. `ServerUnavailableError` propagates.
+   */
+  async checkAndStoreChatPassword(
+    app: Application,
+    password: string
+  ): Promise<"stored" | "refused" | "cancelled"> {
+    const codes = { asked: 0, error: undefined as string | undefined };
+    for (let run = 0; run < 2; run++) {
+      const res = await this.webCheck.login(app.url, app.database, app.username, password);
+      if (res.kind === "refused") return "refused";
+      const outcome =
+        res.kind === "ok" ? "ok" : await this.answerWebTotp(app.url, res.preSessionId, codes);
+      if (outcome === "ok") {
+        await this.storeChatPassword(app, password);
+        return "stored";
+      }
+      if (outcome === "cancelled") return "cancelled";
+    }
+    return "cancelled";
   }
 
   /**
@@ -247,6 +277,36 @@ export class PairingService {
     }
     this.onStored?.();
     return app;
+  }
+
+  /**
+   * Asks codes for the pre-session until Odoo accepts one, the pre-session
+   * expires, or `codes.asked` reaches `MAX_CODE_ATTEMPTS`. `codes` is
+   * shared across a restarted login, so the limit counts every code; the
+   * "code refused" text follows a refused code only.
+   */
+  private async answerWebTotp(
+    url: string,
+    preSessionId: string,
+    codes: { asked: number; error: string | undefined }
+  ): Promise<"ok" | "expired" | "cancelled"> {
+    while (codes.asked < MAX_CODE_ATTEMPTS) {
+      const code = await this.prompts.ask({
+        kind: "totp",
+        title: t("pairing.chat_password.code_title"),
+        message: t("pairing.chat_password.code_message"),
+        error: codes.error,
+      });
+      if (code === null) return "cancelled";
+      codes.asked++;
+      const result = await this.webCheck.completeTotp(url, preSessionId, code);
+      if (result !== "refused") {
+        codes.error = undefined;
+        return result;
+      }
+      codes.error = t("pairing.chat_password.code_refused");
+    }
+    return "cancelled";
   }
 
   /** The device facts and the given name, each cut to the server's limit. */

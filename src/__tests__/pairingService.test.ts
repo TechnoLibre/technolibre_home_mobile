@@ -16,6 +16,7 @@ import {
 } from "../services/pairing/pairingTypes";
 import { InvalidPairingQrError } from "../services/pairing/pairingUri";
 import { PairingService, pairingErrorText } from "../services/pairing/pairingService";
+import type { WebPasswordCheck } from "../services/pairing/webPasswordCheck";
 import { translations as fr } from "../i18n/fr";
 import { translations as en } from "../i18n/en";
 
@@ -383,6 +384,136 @@ describe("PairingService", () => {
     const svc = service();
     expect(await svc.supportsPairing({ url: URL, database: "demo_db" })).toBe(false);
     expect(await svc.supportsPairing({ url: URL, database: "demo_db" })).toBe(true);
+  });
+});
+
+describe("chat password after a scan", () => {
+  let apps: AppService;
+  let prompts: ReturnType<typeof fakePrompts>;
+  let web: {
+    login: ReturnType<typeof vi.fn>;
+    completeTotp: ReturnType<typeof vi.fn>;
+  };
+
+  beforeEach(async () => {
+    SecureStoragePlugin._store.clear();
+    (BiometricAuth as any)._reset();
+    const db = new DatabaseService();
+    await db.initialize();
+    apps = new AppService(db);
+    prompts = fakePrompts(async () => "123456");
+    web = {
+      login: vi.fn(async () => ({ kind: "ok" })),
+      completeTotp: vi.fn(async () => "ok"),
+    };
+  });
+
+  /** The service and the record a QR claim stored, without a password. */
+  async function claimed(): Promise<{ svc: PairingService; app: Application }> {
+    const svc = new PairingService(
+      fakeClient() as unknown as PairingClient,
+      apps,
+      prompts as unknown as PromptService,
+      new SyncService(new DatabaseService()),
+      async () => FACTS,
+      web as unknown as WebPasswordCheck
+    );
+    const app = await svc.claimQr(QR);
+    expect(app.password).toBe("");
+    return { svc, app };
+  }
+
+  async function password(): Promise<string> {
+    return (await apps.findByUrlAndUser(URL, LOGIN))!.password;
+  }
+
+  it("accepted chat password is stored", async () => {
+    const { svc, app } = await claimed();
+    expect(await svc.checkAndStoreChatPassword(app, PASSWORD)).toBe("stored");
+    expect(web.login).toHaveBeenCalledWith(URL, "demo_db", LOGIN, PASSWORD);
+    expect(await password()).toBe(PASSWORD);
+  });
+
+  it("refused chat password is never stored", async () => {
+    web.login.mockResolvedValue({ kind: "refused" });
+    const { svc, app } = await claimed();
+    expect(await svc.checkAndStoreChatPassword(app, PASSWORD)).toBe("refused");
+    expect(prompts.ask).not.toHaveBeenCalled();
+    expect(await password()).toBe("");
+  });
+
+  it("2FA: code asked, then stored", async () => {
+    web.login.mockResolvedValue({ kind: "totp", preSessionId: "pre-example-1" });
+    let release!: () => void;
+    web.completeTotp.mockImplementation(async () => {
+      await new Promise<void>((resolve) => (release = resolve));
+      return "ok";
+    });
+    const { svc, app } = await claimed();
+    const outcome = svc.checkAndStoreChatPassword(app, PASSWORD);
+    await vi.waitFor(() => expect(web.completeTotp).toHaveBeenCalled());
+    expect(await password()).toBe("");
+    release();
+    expect(await outcome).toBe("stored");
+    expect(prompts.ask).toHaveBeenCalledTimes(1);
+    expect(prompts.ask.mock.calls[0][0]).toMatchObject({
+      kind: "totp",
+      title: fr["pairing.chat_password.code_title"],
+      message: fr["pairing.chat_password.code_message"],
+      error: undefined,
+    });
+    expect(web.completeTotp).toHaveBeenCalledWith(URL, "pre-example-1", "123456");
+    expect(await password()).toBe(PASSWORD);
+  });
+
+  it("wrong code re-asked at most 3 times, nothing stored", async () => {
+    web.login.mockResolvedValue({ kind: "totp", preSessionId: "pre-example-1" });
+    web.completeTotp.mockResolvedValue("refused");
+    const { svc, app } = await claimed();
+    expect(await svc.checkAndStoreChatPassword(app, PASSWORD)).toBe("cancelled");
+    expect(prompts.ask).toHaveBeenCalledTimes(3);
+    expect(web.completeTotp).toHaveBeenCalledTimes(3);
+    expect(prompts.ask.mock.calls[1][0].error).toBe(fr["pairing.chat_password.code_refused"]);
+    expect(prompts.ask.mock.calls[2][0].error).toBe(fr["pairing.chat_password.code_refused"]);
+    expect(await password()).toBe("");
+  });
+
+  it("expired pre-session restarts the login once", async () => {
+    web.login
+      .mockResolvedValueOnce({ kind: "totp", preSessionId: "pre-example-1" })
+      .mockResolvedValueOnce({ kind: "totp", preSessionId: "pre-example-2" });
+    web.completeTotp.mockResolvedValueOnce("expired").mockResolvedValueOnce("ok");
+    const { svc, app } = await claimed();
+    expect(await svc.checkAndStoreChatPassword(app, PASSWORD)).toBe("stored");
+    expect(web.login).toHaveBeenCalledTimes(2);
+    expect(web.completeTotp).toHaveBeenLastCalledWith(URL, "pre-example-2", "123456");
+    expect(await password()).toBe(PASSWORD);
+  });
+
+  it("a second expiry gives up without storing", async () => {
+    web.login.mockResolvedValue({ kind: "totp", preSessionId: "pre-example-1" });
+    web.completeTotp.mockResolvedValue("expired");
+    const { svc, app } = await claimed();
+    expect(await svc.checkAndStoreChatPassword(app, PASSWORD)).toBe("cancelled");
+    expect(web.login).toHaveBeenCalledTimes(2);
+    expect(await password()).toBe("");
+  });
+
+  it("cancelled code prompt stores nothing", async () => {
+    web.login.mockResolvedValue({ kind: "totp", preSessionId: "pre-example-1" });
+    prompts.ask.mockResolvedValue(null);
+    const { svc, app } = await claimed();
+    expect(await svc.checkAndStoreChatPassword(app, PASSWORD)).toBe("cancelled");
+    expect(web.completeTotp).not.toHaveBeenCalled();
+    expect(await password()).toBe("");
+  });
+
+  it("unreachable server stores nothing", async () => {
+    web.login.mockRejectedValue(new ServerUnavailableError());
+    const { svc, app } = await claimed();
+    await expect(svc.checkAndStoreChatPassword(app, PASSWORD))
+      .rejects.toBeInstanceOf(ServerUnavailableError);
+    expect(await password()).toBe("");
   });
 });
 

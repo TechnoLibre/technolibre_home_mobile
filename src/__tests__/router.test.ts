@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { SimpleRouter } from "../js/router";
+import { ApplicationsPairComponent } from "../components/applications/pair/applications_pair_component";
 
 describe("SimpleRouter", () => {
     let router: SimpleRouter;
@@ -176,6 +177,18 @@ describe("SimpleRouter", () => {
             expect(router.getMatchingRoute("/servers/edit?host=192.168.1.5&username=")).toBe(
                 "/servers/edit"
             );
+        });
+
+        it("pair routes resolve mode and prefill", () => {
+            const path =
+                "/applications/pair/login/https%3A%2F%2Fodoo.example.org/pair_a%40example.org";
+            expect(router.getComponent(path).component).toBe(ApplicationsPairComponent);
+            const params = router.getRouteParams(path, "/applications/pair/:mode/:url/:username");
+            expect(params.get("mode")).toBe("login");
+            expect(params.get("url")).toBe("https://odoo.example.org");
+            expect(params.get("username")).toBe("pair_a@example.org");
+            expect(router.getComponent("/applications/pair/scan").component)
+                .toBe(ApplicationsPairComponent);
         });
 
         it("returns the wildcard component for an unknown route", () => {

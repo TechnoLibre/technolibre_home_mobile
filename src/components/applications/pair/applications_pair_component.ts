@@ -1,0 +1,343 @@
+import { onWillUnmount, useState, xml } from "@odoo/owl";
+
+import { EnhancedComponent } from "../../../js/enhancedComponent";
+import type { Application } from "../../../models/application";
+import { t } from "../../../i18n";
+import {
+	openQrScanSettings,
+	QrScanPermissionError,
+	QrScanUnavailableError,
+	scanQrCode,
+} from "../../../plugins/qrScanPlugin";
+import { getDeviceFacts } from "../../../services/pairing/deviceFacts";
+import { pairingErrorText } from "../../../services/pairing/pairingService";
+
+import { HeadingComponent } from "../../heading/heading_component";
+
+/** `scan` and `login` are entered from the route; the others follow a scan. */
+type PairStep = "scan" | "claiming" | "chat_password" | "login";
+
+/**
+ * The text of a failed scan: a refused camera asks to scan again and allow
+ * it, or, when Android no longer asks, to allow it in the app settings; a
+ * scanner that cannot run offers the pasted link; anything else reads as a
+ * pairing failure.
+ */
+export function scanErrorText(e: unknown): string {
+	if (e instanceof QrScanPermissionError) {
+		return t(e.blocked ? "pairing.scan.camera_blocked" : "pairing.scan.camera_denied");
+	}
+	if (e instanceof QrScanUnavailableError) return t("pairing.scan.unavailable");
+	return pairingErrorText(e);
+}
+
+const LONG_ROUTE = "/applications/pair/:mode/:url/:username";
+const SHORT_ROUTE = "/applications/pair/:mode";
+
+/**
+ * Pairs the phone with an Odoo server, by QR code (`/applications/pair/scan`)
+ * or by login (`/applications/pair/login`, whose long form pre-fills the URL
+ * and the username). After a scan, the record holds a key but no password:
+ * the `chat_password` step offers to store one, checked by Odoo first, or to
+ * skip. Every secret field is emptied when its step is left, and the claimed
+ * record is dropped when the screen is.
+ */
+export class ApplicationsPairComponent extends EnhancedComponent {
+	static template = xml`
+    <div id="applications-pair-component">
+      <HeadingComponent title="state.mode === 'login' ? t('pairing.login.title') : t('pairing.scan.title')" />
+
+      <t t-if="state.step === 'scan'">
+        <form id="app-pair__form" t-on-submit.prevent="onPasteSubmit">
+          <p class="app-pair__hint" t-esc="t('pairing.scan.hint')"/>
+          <div class="app-pair__form-group">
+            <button type="button" id="app-pair__scan" t-att-disabled="state.busy" t-on-click="onScanClick">
+              <t t-esc="t('pairing.scan.button')"/>
+            </button>
+          </div>
+          <div class="app-pair__form-group">
+            <label for="app-pair__paste"><t t-esc="t('pairing.scan.paste_label')"/></label>
+            <input type="text" id="app-pair__paste" autocomplete="off" autocapitalize="off"
+                   t-model="state.pasted"/>
+          </div>
+          <p t-if="state.error" class="app-pair__error" role="alert" t-esc="state.error"/>
+          <div t-if="state.cameraBlocked" class="app-pair__form-group">
+            <button type="button" id="app-pair__camera-settings" t-on-click="onCameraSettingsClick">
+              <t t-esc="t('pairing.scan.open_settings')"/>
+            </button>
+          </div>
+          <div class="app-pair__form-group app-pair__form-actions">
+            <input type="submit" id="app-pair__submit" t-att-value="t('pairing.scan.paste_submit')"
+                   t-att-disabled="state.busy || !state.pasted.trim()"/>
+          </div>
+        </form>
+      </t>
+
+      <t t-elif="state.step === 'claiming'">
+        <div id="app-pair__form">
+          <p class="app-pair__status" role="status" t-esc="t('pairing.scan.claiming')"/>
+        </div>
+      </t>
+
+      <t t-elif="state.step === 'chat_password'">
+        <form id="app-pair__form" t-on-submit.prevent="onChatPasswordSave">
+          <h2 class="app-pair__subtitle" t-esc="t('pairing.chat_password.title')"/>
+          <p class="app-pair__hint" t-esc="t('pairing.chat_password.explain')"/>
+          <div class="app-pair__form-group">
+            <label for="app-pair__chat_password"><t t-esc="t('label.password')"/></label>
+            <input type="password" id="app-pair__chat_password" autocomplete="off"
+                   t-att-placeholder="t('placeholder.password')" t-model="state.password"
+                   t-att-disabled="state.busy"/>
+            <p class="app-pair__warning" t-esc="t('pairing.password_warning')"/>
+          </div>
+          <p t-if="state.busy" class="app-pair__status" role="status" t-esc="t('pairing.chat_password.checking')"/>
+          <p t-if="state.error" class="app-pair__error" role="alert" t-esc="state.error"/>
+          <div class="app-pair__form-group app-pair__form-actions">
+            <input type="submit" id="app-pair__submit" t-att-value="t('pairing.chat_password.save')"
+                   t-att-disabled="state.busy || !state.password"/>
+            <button type="button" id="app-pair__cancel" t-att-disabled="state.busy" t-on-click="onChatPasswordSkip">
+              <t t-esc="t('pairing.chat_password.skip')"/>
+            </button>
+          </div>
+        </form>
+      </t>
+
+      <t t-elif="state.step === 'login'">
+        <form id="app-pair__form" t-on-submit.prevent="onLoginSubmit">
+          <div class="app-pair__form-group">
+            <label for="app-pair__url"><t t-esc="t('label.website_address')"/></label>
+            <input type="text" id="app-pair__url" autocomplete="off" autocapitalize="off" required="true"
+                   t-att-placeholder="t('placeholder.example_url')" t-model="state.login.url"/>
+          </div>
+          <div class="app-pair__form-group">
+            <label for="app-pair__database"><t t-esc="t('label.odoo_database')"/></label>
+            <div class="app-pair__db-row">
+              <input type="text" id="app-pair__database" autocomplete="off" autocapitalize="off" required="true"
+                     t-att-placeholder="t('placeholder.database')" t-model="state.login.database"/>
+              <button type="button" class="app-pair__autocomplete-btn"
+                      t-on-click="autocompleteDatabase"
+                      t-att-disabled="state.isLoadingDb || !state.login.url">
+                <t t-if="state.isLoadingDb">…</t>
+                <t t-else=""><t t-esc="t('button.autocomplete')"/></t>
+              </button>
+            </div>
+          </div>
+          <div class="app-pair__form-group">
+            <label for="app-pair__username"><t t-esc="t('label.username')"/></label>
+            <input type="text" id="app-pair__username" autocomplete="off" autocapitalize="off" required="true"
+                   t-att-placeholder="t('placeholder.username')" t-model="state.login.username"/>
+          </div>
+          <div class="app-pair__form-group">
+            <label for="app-pair__password"><t t-esc="t('label.password')"/></label>
+            <input type="password" id="app-pair__password" autocomplete="off" required="true"
+                   t-att-placeholder="t('placeholder.password')" t-model="state.login.password"/>
+            <p class="app-pair__warning" t-esc="t('pairing.password_warning')"/>
+          </div>
+          <div class="app-pair__form-group">
+            <label for="app-pair__device_name"><t t-esc="t('pairing.login.device_name')"/></label>
+            <input type="text" id="app-pair__device_name" autocomplete="off" t-model="state.login.deviceName"/>
+          </div>
+          <p t-if="state.busy" class="app-pair__status" role="status" t-esc="t('pairing.login.working')"/>
+          <p t-if="state.error" class="app-pair__error" role="alert" t-esc="state.error"/>
+          <div class="app-pair__form-group app-pair__form-actions">
+            <input type="submit" id="app-pair__submit" t-att-value="t('pairing.login.submit')"
+                   t-att-disabled="state.busy"/>
+          </div>
+        </form>
+      </t>
+    </div>
+  `;
+
+	static components = { HeadingComponent };
+
+	/** The record the scan created; kept out of the reactive state. */
+	private claimed: Application | null = null;
+
+	setup() {
+		const path = window.location.pathname;
+		const params = this.router.getRouteParams(
+			path,
+			this.router.doRoutesMatch(path, LONG_ROUTE) ? LONG_ROUTE : SHORT_ROUTE
+		);
+		const mode = params.get("mode") === "login" ? "login" : "scan";
+		this.state = useState({
+			mode,
+			step: mode as PairStep,
+			error: "",
+			busy: false,
+			/** The camera permission is refused for good: the settings button shows. */
+			cameraBlocked: false,
+			pasted: "",
+			password: "",
+			isLoadingDb: false,
+			login: {
+				url: params.get("url") ?? "",
+				database: "",
+				username: params.get("username") ?? "",
+				password: "",
+				deviceName: "",
+			},
+		});
+		if (mode === "login") this.prefillDeviceName();
+		onWillUnmount(() => this.clearSecrets());
+	}
+
+	/**
+	 * Opens the scanner and claims what it reads. `busy` covers the scanner
+	 * and the claim, so a second tap while the scanner opens starts neither a
+	 * second scanner nor a second claim of the same one-time code.
+	 */
+	async onScanClick(): Promise<void> {
+		if (this.state.busy) return;
+		this.state.busy = true;
+		this.state.error = "";
+		try {
+			let text: string | null;
+			try {
+				text = await scanQrCode();
+			} catch (e: unknown) {
+				this.state.error = scanErrorText(e);
+				this.state.cameraBlocked = e instanceof QrScanPermissionError && e.blocked;
+				return;
+			}
+			this.state.cameraBlocked = false;
+			if (text !== null) await this.claim(text);
+		} finally {
+			this.state.busy = false;
+		}
+	}
+
+	/** Opens the app's system settings, where a camera refused for good is allowed again. */
+	async onCameraSettingsClick(): Promise<void> {
+		try {
+			await openQrScanSettings();
+		} catch {
+			this.state.error = this.t("pairing.scan.settings_unavailable");
+		}
+	}
+
+	async onPasteSubmit(): Promise<void> {
+		const text = this.state.pasted.trim();
+		if (!text || this.state.busy) return;
+		this.state.busy = true;
+		try {
+			await this.claim(text);
+		} finally {
+			this.state.busy = false;
+		}
+	}
+
+	/**
+	 * Has Odoo check the typed password, storing it on `stored` and leaving.
+	 * `refused` empties the field; `cancelled` and a failure keep the step.
+	 */
+	async onChatPasswordSave(): Promise<void> {
+		if (!this.claimed || !this.state.password || this.state.busy) return;
+		this.state.busy = true;
+		this.state.error = "";
+		try {
+			const outcome = await this.pairingService.checkAndStoreChatPassword(this.claimed, this.state.password);
+			if (outcome === "stored") {
+				this.leave();
+				return;
+			}
+			if (outcome === "refused") {
+				this.state.password = "";
+				this.state.error = this.t("pairing.chat_password.refused");
+			}
+		} catch (e: unknown) {
+			this.state.error = pairingErrorText(e);
+		} finally {
+			this.state.busy = false;
+		}
+	}
+
+	/** Leaves the record without a password; the chat asks for it later. */
+	onChatPasswordSkip(): void {
+		if (this.state.busy) return;
+		this.leave();
+	}
+
+	async onLoginSubmit(): Promise<void> {
+		const f = this.state.login;
+		if (this.state.busy || !f.url || !f.database || !f.username || !f.password) return;
+		this.state.busy = true;
+		this.state.error = "";
+		try {
+			await this.pairingService.loginPair({
+				url: f.url.trim(),
+				db: f.database.trim(),
+				login: f.username.trim(),
+				password: f.password,
+				deviceName: f.deviceName.trim() || undefined,
+			});
+			this.leave();
+		} catch (e: unknown) {
+			this.state.error = pairingErrorText(e);
+		} finally {
+			this.state.busy = false;
+		}
+	}
+
+	/**
+	 * Fills the database from the server's list: the only one directly, one
+	 * of several by number or name through a prompt.
+	 */
+	async autocompleteDatabase(): Promise<void> {
+		const url = this.state.login.url;
+		if (!url) return;
+		this.state.isLoadingDb = true;
+		this.state.error = "";
+		try {
+			const databases = await this.syncService.listDatabases(url);
+			if (databases.length === 1) {
+				this.state.login.database = databases[0];
+			} else if (databases.length > 1) {
+				const list = databases.map((db, i) => `${i + 1}. ${db}`).join("\n");
+				const choice = window.prompt(`${this.t("label.odoo_database")}\n${list}`);
+				const idx = parseInt(choice ?? "", 10);
+				if (idx >= 1 && idx <= databases.length) this.state.login.database = databases[idx - 1];
+				else if (choice && databases.includes(choice)) this.state.login.database = choice;
+			}
+		} catch (e: unknown) {
+			this.state.error = pairingErrorText(e);
+		} finally {
+			this.state.isLoadingDb = false;
+		}
+	}
+
+	/**
+	 * Trades a scanned or pasted pairing link for a key. On success the link
+	 * is emptied and the `chat_password` step opens; on failure the `scan`
+	 * step comes back with the error.
+	 */
+	private async claim(text: string): Promise<void> {
+		this.state.step = "claiming";
+		this.state.error = "";
+		try {
+			this.claimed = await this.pairingService.claimQr(text);
+			this.state.pasted = "";
+			this.state.step = "chat_password";
+		} catch (e: unknown) {
+			this.state.error = pairingErrorText(e);
+			this.state.step = "scan";
+		}
+	}
+
+	private async prefillDeviceName(): Promise<void> {
+		const facts = await getDeviceFacts();
+		if (!this.state.login.deviceName) this.state.login.deviceName = facts.phoneModel;
+	}
+
+	private leave(): void {
+		this.clearSecrets();
+		this.navigate("/applications");
+	}
+
+	private clearSecrets(): void {
+		this.claimed = null;
+		this.state.pasted = "";
+		this.state.password = "";
+		this.state.login.password = "";
+	}
+}

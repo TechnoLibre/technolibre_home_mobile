@@ -20,7 +20,7 @@ export class NavbarComponent extends EnhancedComponent {
 					displayName="t('nav.services')"
 					currentRoute="state.currentRoute"
 					path="'/applications'"
-					subpaths="['/applications/add', '/applications/edit/:url/:username', '/applications/gallery']"
+					subpaths="['/applications/add', '/applications/edit/:url/:username', '/applications/gallery', '/applications/pair/:mode', '/applications/pair/:mode/:url/:username']"
 					onItemClick.bind="onNavListItemClick"
 				/>
 				<NavbarItemComponent
