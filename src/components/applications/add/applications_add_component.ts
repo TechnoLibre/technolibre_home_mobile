@@ -7,6 +7,7 @@ import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { ErrorMessages } from "../../../constants/errorMessages";
 
 import { HeadingComponent } from "../../heading/heading_component";
+import { PASSWORD_MODE } from "../../../models/application";
 
 export class ApplicationsAddComponent extends EnhancedComponent {
 	static template = xml`
@@ -109,6 +110,7 @@ export class ApplicationsAddComponent extends EnhancedComponent {
 				pollIntervalMinutes: 5,
 				ntfyUrl: "",
 				ntfyTopic: "",
+				...PASSWORD_MODE,
 			},
 			isLoadingDb: false,
 			detectedVersion: "",

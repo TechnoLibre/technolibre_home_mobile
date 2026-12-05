@@ -1,5 +1,6 @@
-import { Application, ApplicationID } from "../models/application";
+import { Application, ApplicationID, ApplicationPairing } from "../models/application";
 import { AppAlreadyExistsError, NoAppMatchError } from "../js/errors";
+import { normalizeOdooUrl } from "../utils/odooUrl";
 import { DatabaseService } from "./databaseService";
 import { sameServerUrl, syncConfigIdFor } from "../models/syncConfig";
 
@@ -188,7 +189,9 @@ export class AppService {
   }
 
   /**
-   * Edits an app.
+   * Edits an app. The new version is merged over the stored record, so the
+   * fields the caller does not carry (the pairing fields of the edit form)
+   * keep their stored values.
    *
    * @param appID - The id of the target app
    *
@@ -213,8 +216,9 @@ export class AppService {
       throw new NoAppMatchError();
     }
 
+    newApp = { ...appToEdit, ...newApp };
     if (options?.ignorePassword) {
-      newApp = Object.assign({}, newApp, { password: appToEdit.password });
+      newApp.password = appToEdit.password;
     }
     const renames = appID.username === newApp.username && sameServerUrl(appID.url, newApp.url)
       && appToEdit.database === newApp.database;
@@ -272,6 +276,28 @@ export class AppService {
     } finally {
       await hook(this.afterRename);
     }
+  }
+
+  /** Writes the pairing fields of an app, leaving its other fields untouched. */
+  public async setPairing(appID: ApplicationID, p: ApplicationPairing): Promise<void> {
+    await this._db.setApplicationPairing(appID.url, appID.username, p);
+  }
+
+  /** Writes the password of an app; "" leaves it with no stored password. */
+  public async setPassword(appID: ApplicationID, password: string): Promise<void> {
+    await this._db.setApplicationPassword(appID.url, appID.username, password);
+  }
+
+  /**
+   * Returns the app for this user whose URL designates the same server once
+   * both URLs pass through normalizeOdooUrl, or null when none does.
+   */
+  public async findByUrlAndUser(url: string, username: string): Promise<Application | null> {
+    const target = normalizeOdooUrl(url);
+    const apps = await this.getApps();
+    return apps.find(
+      (app) => app.username === username && normalizeOdooUrl(app.url) === target
+    ) ?? null;
   }
 
   /**

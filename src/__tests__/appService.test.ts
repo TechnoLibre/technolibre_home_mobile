@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { AppService, editLeavesConfigId } from "../services/appService";
 import { DatabaseService } from "../services/databaseService";
-import { Application } from "../models/application";
+import { Application, ApplicationPairing, PASSWORD_MODE } from "../models/application";
 import { NoAppMatchError } from "../js/errors";
 import { ChatLifecycle } from "../services/chat/chatLifecycle";
 
@@ -16,6 +16,7 @@ const baseApp = (overrides: Partial<Application> = {}): Application => ({
   ntfyUrl: "",
   ntfyTopic: "",
   ntfyToken: "",
+  ...PASSWORD_MODE,
   ...overrides,
 });
 
@@ -368,6 +369,46 @@ describe("AppService with SQLite", () => {
       expect(result).toBe(true);
       const apps = await appService.getApps();
       expect(apps).toEqual([]);
+    });
+  });
+
+  describe("pairing", () => {
+    const keyApp = baseApp({ url: "https://odoo.example.org", username: "tester", password: "" });
+    const pairing: ApplicationPairing = {
+      authMode: "apikey",
+      uid: 7,
+      apiKey: "test-api-key-0123456789",
+      keyExpiry: "2027-01-03T12:00:00Z",
+      reconfirmDeadline: "2027-03-04T12:00:00Z",
+      deviceUuid: "00000000-0000-4000-8000-000000000001",
+      deviceName: "Test phone",
+      keyState: "",
+    };
+    const keyAppID = { url: keyApp.url, username: keyApp.username };
+
+    it("edit keeps the pairing fields the form does not carry", async () => {
+      await appService.add(keyApp);
+      await appService.setPairing(keyAppID, pairing);
+
+      await appService.edit(keyAppID, {
+        url: keyApp.url, username: keyApp.username, password: "",
+        database: keyApp.database, odooVersion: keyApp.odooVersion,
+        autoSync: true, pollIntervalMinutes: 15,
+        ntfyUrl: "", ntfyTopic: "", ntfyToken: "",
+      } as any, { ignorePassword: true });
+
+      const app = await appService.getMatch(keyAppID);
+      expect(app.authMode).toBe("apikey");
+      expect(app.apiKey).toBe(pairing.apiKey);
+      expect(app.autoSync).toBe(true);
+    });
+
+    it("findByUrlAndUser matches a URL without scheme or with a trailing slash", async () => {
+      await appService.add(keyApp);
+
+      const found = await appService.findByUrlAndUser("odoo.example.org/", "tester");
+      expect(found?.url).toBe("https://odoo.example.org");
+      expect(await appService.findByUrlAndUser("odoo.example.org/", "other")).toBeNull();
     });
   });
 });

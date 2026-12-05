@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { DatabaseService } from "../services/databaseService";
-import { Application } from "../models/application";
+import { Application, ApplicationPairing, PASSWORD_MODE } from "../models/application";
 import { Note } from "../models/note";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import { StorageConstants } from "../constants/storage";
@@ -79,6 +79,7 @@ describe("DatabaseService", () => {
       ntfyUrl: "",
       ntfyTopic: "",
       ntfyToken: "",
+      ...PASSWORD_MODE,
     };
 
     it("should return an empty list initially", async () => {
@@ -105,6 +106,7 @@ describe("DatabaseService", () => {
         ntfyUrl: "",
         ntfyTopic: "",
         ntfyToken: "",
+        ...PASSWORD_MODE,
       };
       await db.addApplication(app);
       await db.addApplication(app2);
@@ -131,6 +133,7 @@ describe("DatabaseService", () => {
         ntfyUrl: "",
         ntfyTopic: "",
         ntfyToken: "",
+        ...PASSWORD_MODE,
       };
       await db.addApplication(app);
       await db.addApplication(app2);
@@ -153,6 +156,7 @@ describe("DatabaseService", () => {
         ntfyUrl: "",
         ntfyTopic: "",
         ntfyToken: "",
+        ...PASSWORD_MODE,
       };
       await db.updateApplication(app.url, app.username, updated);
       const apps = await db.getAllApplications();
@@ -491,6 +495,7 @@ describe("DatabaseService", () => {
       ntfyUrl: "",
       ntfyTopic: "",
       ntfyToken: "",
+      ...PASSWORD_MODE,
     };
 
     it("addOdooVersionToApplications is idempotent", async () => {
@@ -510,6 +515,78 @@ describe("DatabaseService", () => {
       await db.addApplication({ ...app, odooVersion: "18.0" });
       const apps = await db.getAllApplications();
       expect(apps[0].odooVersion).toBe("18.0");
+    });
+  });
+
+  // ── Pairing columns on applications (migration 2026121101) ──
+
+  describe("application pairing columns", () => {
+    const app: Application = {
+      url: "https://odoo.example.org",
+      username: "tester",
+      password: "secret",
+      database: "testdb",
+      odooVersion: "18.0",
+      autoSync: false,
+      pollIntervalMinutes: 5,
+      ntfyUrl: "",
+      ntfyTopic: "",
+      ntfyToken: "",
+      ...PASSWORD_MODE,
+    };
+    const pairing: ApplicationPairing = {
+      authMode: "apikey",
+      uid: 7,
+      apiKey: "test-api-key-0123456789",
+      keyExpiry: "2027-01-03T12:00:00Z",
+      reconfirmDeadline: "2027-03-04T12:00:00Z",
+      deviceUuid: "00000000-0000-4000-8000-000000000001",
+      deviceName: "Test phone",
+      keyState: "",
+    };
+
+    it("existing rows read back in password mode", async () => {
+      await db.rawRun(
+        `INSERT INTO applications
+          (url, username, password, database, odoo_version, auto_sync, poll_interval_minutes, ntfy_url, ntfy_topic, ntfy_token)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [app.url, app.username, "secret", "testdb", "18.0", 0, 5, "", "", ""]
+      );
+      await db.addPairingColumnsToApplications();
+      await db.addPairingColumnsToApplications();
+
+      const apps = await db.getAllApplications();
+      expect(apps).toHaveLength(1);
+      expect(apps[0].authMode).toBe("password");
+      expect(apps[0].uid).toBe(0);
+      expect(apps[0].apiKey).toBe("");
+      expect(apps[0].keyState).toBe("");
+      expect(apps[0].password).toBe("secret");
+    });
+
+    it("stores the api key encrypted and reads it back", async () => {
+      await db.addPairingColumnsToApplications();
+      await db.addApplication(app);
+      await db.setApplicationPairing(app.url, app.username, pairing);
+
+      const raw = await db.rawQuery("SELECT * FROM applications");
+      expect(raw[0].api_key.startsWith("enc:")).toBe(true);
+      expect(raw[0].api_key).not.toBe(pairing.apiKey);
+
+      const apps = await db.getAllApplications();
+      expect(apps[0].apiKey).toBe(pairing.apiKey);
+      expect(apps[0]).toEqual({ ...app, ...pairing });
+    });
+
+    it("setApplicationPassword(\"\") leaves password empty and the pairing intact", async () => {
+      await db.addPairingColumnsToApplications();
+      await db.addApplication(app);
+      await db.setApplicationPairing(app.url, app.username, pairing);
+      await db.setApplicationPassword(app.url, app.username, "");
+
+      const apps = await db.getAllApplications();
+      expect(apps[0].password).toBe("");
+      expect(apps[0]).toEqual({ ...app, ...pairing, password: "" });
     });
   });
 

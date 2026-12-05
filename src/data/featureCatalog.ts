@@ -3476,6 +3476,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 tests: [
                     "src/__tests__/appService.test.ts",
                     "src/__tests__/migrations.test.ts",
+                    "src/__tests__/databaseService.test.ts",
                 ],
                 description: {
                     en: "Manage Odoo instances (URL, version, sync flags).",
@@ -3486,12 +3487,17 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "version. Sync flags (autoSync, pollIntervalMinutes, ntfyTopic, "
                         + "selectedSyncConfigIds) live here so multiple instances on the same "
                         + "server stay independent. addOdooVersionToApplications migration "
-                        + "backfills the version column.",
+                        + "backfills the version column. Each Application signs in with its "
+                        + "password or, once paired, with a per-device API key stored encrypted "
+                        + "(addApplicationPairingColumns adds the pairing columns).",
                     fr: "Une Application lie un Server à une URL Odoo + database + version "
                         + "précise. Les flags sync (autoSync, pollIntervalMinutes, ntfyTopic, "
                         + "selectedSyncConfigIds) vivent ici pour que plusieurs instances sur le "
                         + "même serveur restent indépendantes. Migration "
-                        + "addOdooVersionToApplications backfille la colonne version.",
+                        + "addOdooVersionToApplications backfille la colonne version. Chaque "
+                        + "Application se connecte par son mot de passe ou, une fois appariée, par "
+                        + "une clé API propre à l'appareil, stockée chiffrée "
+                        + "(addApplicationPairingColumns ajoute les colonnes d'appariement).",
                 },
                 dependsOn: ["deployment.servers"],
                 demo: { kind: "route", url: "/applications" },
@@ -3504,6 +3510,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/models/application.ts",
                     "src/services/migrations/addApplicationSyncFields.ts",
                     "src/services/migrations/addOdooVersionToApplications.ts",
+                    "src/services/migrations/addApplicationPairingColumns.ts",
+                    "src/utils/odooUrl.ts",
                 ],
             },
         ],

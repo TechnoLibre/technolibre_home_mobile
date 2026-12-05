@@ -42,6 +42,7 @@ import { addChatPush } from "./addChatPush";
 import { addChatPushPrefs } from "./addChatPushPrefs";
 import { addChatProfiles } from "./addChatProfiles";
 import { addNfcTables } from "./addNfcTables";
+import { addApplicationPairingColumns } from "./addApplicationPairingColumns";
 
 /**
  * The app's database migrations, in version order: runMigrations runs at
@@ -267,5 +268,10 @@ export const APP_MIGRATIONS: Migration[] = [
 		version: 2026120701,
 		description: "Tables nfc_templates et nfc_reads de l'outil NFC",
 		run: addNfcTables,
+	},
+	{
+		version: 2026121101,
+		description: "Colonnes d'appariement par clé API sur les applications",
+		run: addApplicationPairingColumns,
 	},
 ];

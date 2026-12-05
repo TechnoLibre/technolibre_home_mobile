@@ -42,6 +42,8 @@ import { addChatPush } from "../services/migrations/addChatPush";
 import { addChatPushPrefs } from "../services/migrations/addChatPushPrefs";
 import { APP_MIGRATIONS } from "../services/migrations";
 import { DatabaseService } from "../services/databaseService";
+import { addApplicationPairingColumns }
+    from "../services/migrations/addApplicationPairingColumns";
 
 // Each migration is a thin wrapper that delegates to one DatabaseService
 // method and returns { counts: {} }. The contract under test is that
@@ -86,6 +88,9 @@ const cases: Array<{
     { name: "addChatPush",             migration: addChatPush,             method: "addChatPush" },
     { name: "addChatPushPrefs",        migration: addChatPushPrefs,        method: "addChatPushPrefs" },
     { name: "addChatProfiles",         migration: addChatProfiles,         method: "addChatProfiles" },
+    { name: "addApplicationPairingColumns",
+                                          migration: addApplicationPairingColumns,
+                                          method: "addPairingColumnsToApplications" },
 ];
 
 describe("schema migrations (one-method wrappers)", () => {
