@@ -3394,19 +3394,28 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "trust store rejects, RawHttpPlugin uses Java's HttpsURLConnection "
                         + "with a custom TrustManager that accepts the user-provided cert. Used "
                         + "only for healthchecks and pin-then-trust workflows — main sync still "
-                        + "uses the WebView's regular fetch.",
+                        + "uses the WebView's regular fetch. request() sends a GET or a POST, "
+                        + "can leave a redirect unfollowed and returns every Set-Cookie "
+                        + "directive; pairingHttp.ts wraps it for pairing, with fetch on the web.",
                     fr: "Pour les endpoints Odoo derrière TLS self-signed que le trust store "
                         + "Android rejette, RawHttpPlugin utilise HttpsURLConnection Java avec "
                         + "un TrustManager custom qui accepte le cert fourni par l'user. Utilisé "
                         + "seulement pour healthchecks et workflows pin-then-trust — la sync "
-                        + "principale passe par le fetch normal.",
+                        + "principale passe par le fetch normal. request() envoie un GET ou un "
+                        + "POST, peut ne pas suivre une redirection et rend toutes les directives "
+                        + "Set-Cookie ; pairingHttp.ts l'enveloppe pour l'appariement, avec fetch "
+                        + "sur le web.",
                 },
                 demo: NONE_BG,
                 files: [
                     "android/app/src/main/java/ca/erplibre/home/RawHttpPlugin.java",
                     "src/plugins/rawHttpPlugin.ts",
+                    "src/services/pairing/pairingHttp.ts",
                 ],
-                tests: ["src/__tests__/rawHttpPlugin.test.ts"],
+                tests: [
+                    "src/__tests__/rawHttpPlugin.test.ts",
+                    "src/__tests__/pairingHttp.test.ts",
+                ],
             },
             {
                 id: "deployment.deploy-ui",
