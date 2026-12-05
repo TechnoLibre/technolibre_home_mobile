@@ -1,0 +1,108 @@
+/** Error codes of the pairing routes, as sent in the `error` field. */
+export type PairingErrorCode =
+  | "bad_request"
+  | "database_mismatch"
+  | "code_invalid"
+  | "credentials_invalid"
+  | "totp_required"
+  | "totp_invalid"
+  | "mfa_unsupported"
+  | "user_not_allowed"
+  | "hardware_blocked"
+  | "device_unknown"
+  | "device_revoked"
+  | "key_invalid"
+  | "reconfirm_required"
+  | "rate_limited"
+  | "mail_unavailable";
+
+/** Extra fields an error body may carry, decoded to camelCase. */
+export interface PairingErrorExtra {
+  field?: string;
+  database?: string;
+  mfaType?: string;
+  reconfirmDeadline?: string;
+  retryAfter?: number;
+}
+
+/**
+ * A JSON error answer of a pairing route. The message is built from `code`
+ * and `status` only, so it never carries a password, key or TOTP code, and
+ * the server's own message is not copied.
+ */
+export class PairingError extends Error {
+  constructor(
+    readonly code: PairingErrorCode,
+    readonly status: number,
+    readonly extra: PairingErrorExtra = {}
+  ) {
+    super(`pairing failed: ${code} (${status})`);
+    this.name = "PairingError";
+  }
+}
+
+/** The module's routes answer a non-JSON 404 even after the database binding. */
+export class ModuleAbsentError extends Error {
+  constructor() {
+    super("pairing module absent");
+    this.name = "ModuleAbsentError";
+  }
+}
+
+/** Any other non-JSON answer, or no connection at all. */
+export class ServerUnavailableError extends Error {
+  constructor(message = "pairing server unavailable") {
+    super(message);
+    this.name = "ServerUnavailableError";
+  }
+}
+
+export interface PairInfo {
+  database: string;
+  features: { qr: boolean; login: boolean; totpMail: boolean };
+  keyLifetimeDays: number;
+  reconfirmDays: number;
+}
+
+export interface PairCredentials {
+  uid: number;
+  key: string;
+  keyExpiry: string;
+  reconfirmDeadline: string;
+}
+
+export interface PairApplication {
+  url: string;
+  database: string;
+  username: string;
+  odooVersion: string;
+  deviceUuid: string;
+  deviceName: string;
+  autoSync: boolean;
+  pollIntervalMinutes: number;
+  ntfyUrl: string;
+  ntfyTopic: string;
+  ntfyToken: string;
+}
+
+export interface PairingResponse {
+  application: PairApplication;
+  credentials: PairCredentials;
+}
+
+/** Optional facts about the phone, sent by `claim` and `login`. */
+export interface DeviceFields {
+  deviceName?: string;
+  phoneModel?: string;
+  appVersion?: string;
+  hardwareId?: string;
+  deviceUuid?: string;
+}
+
+/** The content of a pairing QR code. */
+export interface PairingQr {
+  url: string;
+  db: string;
+  code: string;
+  exp: number;
+}

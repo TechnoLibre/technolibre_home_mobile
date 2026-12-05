@@ -3,6 +3,7 @@ import { RAW_HTTP_UNSENT, RawHttp } from "../../plugins/rawHttpPlugin";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import { StorageConstants } from "../../constants/storage";
 import { assertUrlAllowed } from "./httpPolicy";
+import { normalizeOdooUrl } from "../../utils/odooUrl";
 import { odooNotifyOf, type OdooNotify } from "../../models/chat";
 
 export interface SyncCredentials {
@@ -708,9 +709,7 @@ export class OdooRpcClient {
 
   /** Ensures the URL has an http(s) scheme; defaults to https. */
   normalizeUrl(url: string): string {
-    const trimmed = url.trim().replace(/\/+$/, "");
-    if (/^https?:\/\//i.test(trimmed)) return trimmed;
-    return `https://${trimmed}`;
+    return normalizeOdooUrl(url);
   }
 
   /**

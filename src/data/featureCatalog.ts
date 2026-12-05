@@ -3523,6 +3523,37 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/utils/odooUrl.ts",
                 ],
             },
+            {
+                id: "deployment.pairing",
+                label: { en: "Pairing by API key", fr: "Appariement par clé API" },
+                status: "experimental",
+                description: {
+                    en: "Pair an Odoo application with a per-device API key, by QR code or login.",
+                    fr: "Apparier une application Odoo avec une clé API propre à l'appareil, "
+                        + "par code QR ou connexion.",
+                },
+                dependsOn: ["deployment.applications", "deployment.raw-http"],
+                demo: { kind: "route", url: "/applications/add" },
+                children: [
+                    {
+                        id: "deployment.pairing.client",
+                        label: { en: "Pairing routes client", fr: "Client des routes d'appariement" },
+                        description: {
+                            en: "QR URI parser and client of the server's pairing routes.",
+                            fr: "Analyse de l'URI du QR et client des routes d'appariement du serveur.",
+                        },
+                        files: [
+                            "src/services/pairing/pairingTypes.ts",
+                            "src/services/pairing/pairingUri.ts",
+                            "src/services/pairing/pairingClient.ts",
+                        ],
+                        tests: [
+                            "src/__tests__/pairingUri.test.ts",
+                            "src/__tests__/pairingClient.test.ts",
+                        ],
+                    },
+                ],
+            },
         ],
     },
     {
