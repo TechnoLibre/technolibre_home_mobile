@@ -8135,4 +8135,22 @@ export const FEATURE_TREE: FeatureNode[] = [
             },
         ],
     },
+    {
+        id: "map",
+        label: { en: "Maps", fr: "Cartes" },
+        description: {
+            en: "Maps and recorded GPS tracks.",
+            fr: "Cartes et traces GPS enregistrées.",
+        },
+        status: "experimental",
+        demo: {
+            kind: "none",
+            reason: {
+                en: "No screen yet.",
+                fr: "Pas encore d'écran.",
+            },
+        },
+        files: ["src/services/map/trackStats.ts"],
+        tests: ["src/__tests__/mapTrackStats.test.ts"],
+    },
 ];
