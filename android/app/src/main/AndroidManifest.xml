@@ -285,7 +285,14 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
-        
+
+        <!-- QR scan screen, started by QrScanPlugin for a result. -->
+        <activity
+            android:name=".QrScanActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/AppTheme.NoActionBar" />
+
         <meta-data
             android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
             android:value="com.google.android.exoplayer2.ext.cast.DefaultCastOptionsProvider" />
@@ -315,6 +322,11 @@
          tapped, to read the whole contact picked; refused, the picker
          still gives the name and one number. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+
+    <!-- QR scan screen: asked at the first scan. Phones without a camera
+         can still install; the scan then offers the pasted link. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- CapacitorVoiceRecorder Plugin -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />

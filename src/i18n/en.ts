@@ -1953,6 +1953,12 @@ export const translations: Record<string, string> = {
   "chat.push_why_battery_not_exempt": "battery optimisation may cut the connection",
   "chat.push_why_unknown": "unexpected answer",
 
+  // QR scan screen
+  "qrscan.hint": "Place the QR code inside the frame",
+  "qrscan.cancel": "Cancel",
+  "qrscan.torch_on": "Turn on the light",
+  "qrscan.torch_off": "Turn off the light",
+
   // Note sharing
   "note_share.dialog_title": "Share the note",
   "note_share.all": "All",

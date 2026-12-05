@@ -3609,6 +3609,32 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/__tests__/promptService.test.ts",
                         ],
                     },
+                    {
+                        id: "deployment.pairing.qr-scan",
+                        label: { en: "QR scan", fr: "Lecture de code QR" },
+                        description: {
+                            en: "The app's own QR scan screen: camera preview and the ML Kit decoder bundled in the APK, offline, nothing downloaded from Google Play.",
+                            fr: "Écran de lecture QR propre à l'app : aperçu caméra et décodeur ML Kit inclus dans l'APK, hors ligne, rien de téléchargé de Google Play.",
+                        },
+                        howItWorks: {
+                            en: "QrScanPlugin asks for the camera permission at the first scan, then starts QrScanActivity: a CameraX preview and an analysis keeping the latest frame, decoded by ML Kit barcode-scanning limited to QR codes. The first non-empty value wins once (QrScanGate) and closes the screen. Cancel or Back gives null; a refused permission says to scan again, or, once Android no longer asks, to allow it in the app settings; no camera reads as unavailable and offers the pasted link. The torch shows when the camera has a flash.",
+                            fr: "QrScanPlugin demande la permission caméra au premier scan, puis lance QrScanActivity : un aperçu CameraX et une analyse qui garde la dernière image, décodée par ML Kit barcode-scanning limité aux codes QR. La première valeur non vide l'emporte une seule fois (QrScanGate) et ferme l'écran. Annuler ou Retour donne null ; une permission refusée invite à scanner de nouveau ou, quand Android ne la demande plus, à l'autoriser dans les réglages de l'app ; sans caméra, le scan est indisponible et propose le lien collé. La lampe s'affiche quand la caméra a un flash.",
+                        },
+                        permissions: ["camera"],
+                        files: [
+                            "android/app/src/main/java/ca/erplibre/home/QrScanPlugin.java",
+                            "android/app/src/main/java/ca/erplibre/home/QrScanActivity.java",
+                            "android/app/src/main/java/ca/erplibre/home/QrScanGate.java",
+                            "android/app/src/main/java/ca/erplibre/home/QrViewfinderView.java",
+                            "android/app/src/main/res/layout/activity_qr_scan.xml",
+                            "src/plugins/qrScanPlugin.ts",
+                        ],
+                        tests: [
+                            "src/__tests__/qrScanPlugin.test.ts",
+                            "android/app/src/test/java/ca/erplibre/home/QrScanGateTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/QrScanPluginTest.java",
+                        ],
+                    },
                 ],
             },
         ],
