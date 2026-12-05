@@ -14,6 +14,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 <!-- [en] -->
 ### Added
+- **Maps and GPS tracks** — a Maps screen with a MapLibre view, and a track
+  entry type in notes. Recording runs in a `location` foreground service
+  that keeps going with the screen off, writes every point to an encrypted
+  journal before the app sees it, and recovers it after the app is killed;
+  pause and resume draw two pieces. Sources are presets (OpenFreeMap,
+  OpenStreetMap) or custom raster and vector ones; a map that cannot draw
+  says so in its frame instead of staying black. Offline zones download
+  through a native plugin with the app's User-Agent, are split into parts
+  within each source's limits, and OpenStreetMap refuses bulk download; a
+  failed tile is logged under the `MapTiles` tag.
+  Migration 2026121201
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,
@@ -1080,6 +1091,18 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 <!-- [fr] -->
 ### Ajouté
+- **Cartes et traces GPS** — un écran Cartes avec une vue MapLibre, et un
+  type d'entrée trace dans les notes. L'enregistrement tourne dans un
+  service de premier plan `location` qui continue écran éteint, écrit
+  chaque point dans un journal chiffré avant que l'application ne le voie,
+  et le retrouve après la mort de l'application ; pause et reprise dessinent
+  deux morceaux. Les sources sont des préréglages (OpenFreeMap,
+  OpenStreetMap) ou des sources raster et vectorielles personnalisées ; une
+  carte qui ne peut pas se dessiner le dit dans son cadre au lieu de rester
+  noire. Les zones hors ligne se téléchargent par un plugin natif avec le
+  User-Agent de l'application, se découpent en parties selon les limites de
+  chaque source, et OpenStreetMap refuse le téléchargement en masse ; une
+  tuile en échec est journalisée sous l'étiquette `MapTiles`. Migration 2026121201
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :

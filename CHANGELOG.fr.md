@@ -8,6 +8,18 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Non publié]
 
 ### Ajouté
+- **Cartes et traces GPS** — un écran Cartes avec une vue MapLibre, et un
+  type d'entrée trace dans les notes. L'enregistrement tourne dans un
+  service de premier plan `location` qui continue écran éteint, écrit
+  chaque point dans un journal chiffré avant que l'application ne le voie,
+  et le retrouve après la mort de l'application ; pause et reprise dessinent
+  deux morceaux. Les sources sont des préréglages (OpenFreeMap,
+  OpenStreetMap) ou des sources raster et vectorielles personnalisées ; une
+  carte qui ne peut pas se dessiner le dit dans son cadre au lieu de rester
+  noire. Les zones hors ligne se téléchargent par un plugin natif avec le
+  User-Agent de l'application, se découpent en parties selon les limites de
+  chaque source, et OpenStreetMap refuse le téléchargement en masse ; une
+  tuile en échec est journalisée sous l'étiquette `MapTiles`. Migration 2026121201
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :

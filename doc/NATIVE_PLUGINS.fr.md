@@ -212,6 +212,93 @@ interface DeviceStats {
 ---
 
 
+## TrackRecorderPlugin
+
+**Fichiers :**
+- Bridge TS : `src/plugins/trackRecorderPlugin.ts`
+- Implémentation Java : `android/app/src/main/java/ca/erplibre/home/track/TrackRecorderPlugin.java`
+  et `TrackRecorderService.java`
+
+Enregistre une trace GPS dans un service de premier plan `location` : l'enregistrement
+continue écran éteint ou application en arrière-plan.
+
+### API
+
+| Méthode | Description |
+|---------|-------------|
+| `start({ entryId })` | Démarre l'enregistrement pour une entrée de note. Rejette `no_location_permission`, `already_recording`, `invalid_entry_id`, ou `keystore_unavailable` si le journal ne peut être ouvert. |
+| `pause()` / `resume()` | Ferme et ouvre un segment ; la ligne dessinée se coupe à la pause. |
+| `stop()` | Termine l'enregistrement et le service de premier plan. |
+| `status()` | Retourne `{ state, entryId, seq, distanceM, journalError }` ; `state` vaut `idle`, `recording` ou `paused`. |
+| `readJournal({ entryId })` | Retourne les points encore dans le journal. |
+| `ackJournal({ entryId, upToSeq })` | Supprime les points dont `seq <= upToSeq`. |
+| `addListener("point", fn)` | Un événement par point conservé, tant que l'application écoute ; `journaled` vaut false pour un point que le journal a refusé. |
+| `addListener("stateChanged", fn)` | Se déclenche à chaque transition, y compris l'action Stop de la notification, et une fois de plus avec `journalError` quand le journal refuse un premier point. |
+
+### Permissions
+
+`ACCESS_FINE_LOCATION` (vérifiée par `start` ; l'application la demande), `FOREGROUND_SERVICE_LOCATION`
+et `POST_NOTIFICATIONS` pour la notification permanente, qui porte une action Stop.
+
+### Journal et reprise
+
+Chaque point conservé est d'abord ajouté à un journal par entrée, chiffré en
+AES-256-GCM (IV de 12 octets, étiquette de 128 bits), puis émis en `point`. La clé de
+données est rangée dans `filesDir/track_journal.key`, scellée par une clé détenue dans
+l'Android Keystore (alias `erplibre_track_journal`), et descellée une fois par
+processus : une ligne ne coûte aucun appel au Keystore. Chaque ligne est
+`<seq> <base64>`, le `seq` en clair, si bien que `ackJournal` ne déchiffre rien. Une
+entrée du Keystore devenue inutilisable est générée à nouveau ; les lignes scellées
+avant sont alors perdues.
+
+L'application range les points dans la note et appelle `ackJournal` ; après la mort du
+processus, `readJournal` retourne ce que l'application n'a pas encore rangé : aucun
+point ne se perd entre le journal et le stockage. Quand le journal refuse un point, le
+point est tout de même émis avec `journaled: false`, et la notification demande de
+garder l'application ouverte : un point émis sans personne à l'écoute est perdu.
+
+### Filtre
+
+Un relevé est écarté si sa précision horizontale dépasse 30 m, ou s'il se trouve à moins
+de 5 m du dernier point conservé du même segment. Les requêtes GPS tournent à 1 s
+d'intervalle ; le texte de la notification se rafraîchit toutes les 10 s.
+
+---
+
+## MapTilesPlugin
+
+**Fichiers :**
+- Bridge TS : `src/plugins/mapTilesPlugin.ts`
+- Implémentation Java : `android/app/src/main/java/ca/erplibre/home/map/MapTilesPlugin.java`
+
+Télécharge les tuiles de carte et les ressources de style dans `filesDir/map_tiles` avec le
+User-Agent propre à l'application (celui du WebView serait refusé par les serveurs de tuiles
+qui exigent un client identifié). L'arborescence hors ligne est `<sourceId>/tiles/<sourceStyle>/<z>/<x>/<y>`,
+`<sourceId>/glyphs/...`, `<sourceId>/sprite/...` et `<sourceId>/style/style.json`.
+
+### API
+
+| Méthode | Description |
+|---------|-------------|
+| `getRoot()` | Chemin absolu de la racine, pour `Capacitor.convertFileSrc`. |
+| `download({ downloadId, dir, urlTemplate, tiles, userAgent, maxParallel })` | Résout aussitôt et télécharge en arrière-plan. Une tuile déjà sur disque est sautée : relancer un téléchargement le reprend. Un HTTP 204/404 écrit un fichier vide. Rejette `already_running`. |
+| `downloadFile({ url, path, userAgent })` | Récupère une ressource (style, TileJSON, plage de glyphes, sprite) ; écrite seulement pour un statut 2xx. Résout `{ status }`. |
+| `cancel({ downloadId })` | Arrête un téléchargement ; `finished` suit. |
+| `deleteTiles({ dir, tiles })` / `deleteDir({ dir })` | Supprime des tuiles ou un répertoire entier sous la racine. |
+| `addListener("progress" \| "finished", fn)` | `fn` reçoit `{ downloadId, done, failed, bytes }` ; `progress` est limité à un événement par 250 ms. |
+
+### Limites
+
+- Tout `dir` et `path` est relatif à la racine ; un chemin qui en sort est rejeté (`invalid_arguments`).
+- Les URL doivent être en `https://`.
+- Au plus 16 tuiles en parallèle ; délai de 30 s par requête.
+- Une source déclare ses propres limites. Le préréglage OpenFreeMap autorise 3 000 tuiles
+  et 50 Mo par partie de téléchargement : une zone plus grande est découpée en parties.
+  La source OpenStreetMap refuse les téléchargements, sa politique d'usage des tuiles
+  interdisant la récupération en masse.
+
+---
+
 ## MarianPlugin
 
 **Fichiers :**
