@@ -1,4 +1,4 @@
-import { Application, ApplicationID, ApplicationPairing } from "../models/application";
+import { Application, ApplicationID, ApplicationPairing, pairingOf } from "../models/application";
 import { AppAlreadyExistsError, NoAppMatchError } from "../js/errors";
 import { normalizeOdooUrl } from "../utils/odooUrl";
 import { DatabaseService } from "./databaseService";
@@ -191,7 +191,8 @@ export class AppService {
   /**
    * Edits an app. The new version is merged over the stored record, so the
    * fields the caller does not carry (the pairing fields of the edit form)
-   * keep their stored values.
+   * keep their stored values. A new non-empty password clears a
+   * `needs_login` key state, as `setPassword` does.
    *
    * @param appID - The id of the target app
    *
@@ -219,6 +220,9 @@ export class AppService {
     newApp = { ...appToEdit, ...newApp };
     if (options?.ignorePassword) {
       newApp.password = appToEdit.password;
+    }
+    if (newApp.keyState === "needs_login" && newApp.password && newApp.password !== appToEdit.password) {
+      newApp.keyState = "";
     }
     const renames = appID.username === newApp.username && sameServerUrl(appID.url, newApp.url)
       && appToEdit.database === newApp.database;
@@ -284,14 +288,19 @@ export class AppService {
   }
 
   /**
-   * Writes the password of an app; "" leaves it with no stored password. A
+   * Writes the password of an app; "" leaves it with no stored password.
+   * A non-empty password clears a `needs_login` key state, so the renewal
+   * tries the new password once instead of waiting for a new pairing. A
    * paired application without a password has no chat (it opens no
    * session), so the change is announced as an edit touching the
    * connection: its chat bus stops or starts.
    */
   public async setPassword(appID: ApplicationID, password: string): Promise<void> {
     await this._db.setApplicationPassword(appID.url, appID.username, password);
-    const app = (await this.getApps()).find((a) => this.matchesID(appID, a));
+    const app = (await this.matches(appID))[0];
+    if (password && app?.keyState === "needs_login") {
+      await this.setPairing(appID, { ...pairingOf(app), keyState: "" });
+    }
     const configId = app ? configIdOf(app) : null;
     await this.notify({ kind: "edit", configId, realtimeRelevant: configId !== null });
   }

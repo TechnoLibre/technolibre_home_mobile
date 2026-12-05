@@ -419,6 +419,43 @@ describe("AppService with SQLite", () => {
       ]);
     });
 
+    it("a new stored password clears needs_login, an empty one does not", async () => {
+      await appService.add(keyApp);
+      await appService.setPairing(keyAppID, { ...pairing, keyState: "needs_login" });
+
+      await appService.setPassword(keyAppID, "");
+      expect((await appService.getMatch(keyAppID)).keyState).toBe("needs_login");
+
+      await appService.setPassword(keyAppID, "new-secret-example");
+      const app = await appService.getMatch(keyAppID);
+      expect(app.keyState).toBe("");
+      expect(app.password).toBe("new-secret-example");
+      expect(app.apiKey).toBe(pairing.apiKey);
+    });
+
+    it("setPassword leaves needs_code alone", async () => {
+      await appService.add(keyApp);
+      await appService.setPairing(keyAppID, { ...pairing, keyState: "needs_code" });
+      await appService.setPassword(keyAppID, "new-secret-example");
+      expect((await appService.getMatch(keyAppID)).keyState).toBe("needs_code");
+    });
+
+    it("an edit that changes the password clears needs_login", async () => {
+      await appService.add({ ...keyApp, password: "old-secret-example" });
+      await appService.setPairing(keyAppID, { ...pairing, keyState: "needs_login" });
+      const form = {
+        url: keyApp.url, username: keyApp.username, password: "old-secret-example",
+        database: keyApp.database, odooVersion: "", autoSync: false, pollIntervalMinutes: 5,
+        ntfyUrl: "", ntfyTopic: "", ntfyToken: "",
+      } as any;
+
+      await appService.edit(keyAppID, form);
+      expect((await appService.getMatch(keyAppID)).keyState).toBe("needs_login");
+
+      await appService.edit(keyAppID, { ...form, password: "new-secret-example" });
+      expect((await appService.getMatch(keyAppID)).keyState).toBe("");
+    });
+
     it("findByUrlAndUser matches a URL without scheme or with a trailing slash", async () => {
       await appService.add(keyApp);
 

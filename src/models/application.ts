@@ -46,3 +46,17 @@ export const PASSWORD_MODE: ApplicationPairing = {
 };
 
 export type ApplicationID = Pick<Application, "url" | "username">;
+
+/** The pairing fields of a record, without its other fields. */
+export function pairingOf(app: ApplicationPairing): ApplicationPairing {
+	return {
+		authMode: app.authMode,
+		uid: app.uid,
+		apiKey: app.apiKey,
+		keyExpiry: app.keyExpiry,
+		reconfirmDeadline: app.reconfirmDeadline,
+		deviceUuid: app.deviceUuid,
+		deviceName: app.deviceName,
+		keyState: app.keyState,
+	};
+}

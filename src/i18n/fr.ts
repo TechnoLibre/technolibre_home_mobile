@@ -1992,4 +1992,13 @@ export const translations: Record<string, string> = {
   "pairing.prompt.code_label": "Code à 6 chiffres",
   "pairing.prompt.password_label": "Mot de passe",
   "pairing.password_warning": "Ce mot de passe sera conservé chiffré sur ce téléphone. Vous pouvez l'oublier depuis la fiche de l'application.",
+  "pairing.prompt.renew_title": "Renouveler la clé API",
+  "pairing.prompt.code_invalid": "Code erroné ou expiré. Réessayez.",
+  "pairing.status.password_mode": "Mot de passe",
+  "pairing.status.valid": "Clé valide",
+  "pairing.status.renew_due": "Clé à renouveler",
+  "pairing.status.expired": "Clé expirée",
+  "pairing.status.needs_code": "Code requis pour renouveler la clé",
+  "pairing.status.needs_login": "Connexion requise pour renouveler la clé",
+  "pairing.status.revoked": "Appareil révoqué",
 };

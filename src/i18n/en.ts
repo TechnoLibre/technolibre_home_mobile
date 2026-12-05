@@ -1992,4 +1992,13 @@ export const translations: Record<string, string> = {
   "pairing.prompt.code_label": "6-digit code",
   "pairing.prompt.password_label": "Password",
   "pairing.password_warning": "This password will be stored encrypted on this phone. You can forget it from the application record.",
+  "pairing.prompt.renew_title": "Renew the API key",
+  "pairing.prompt.code_invalid": "Wrong or expired code. Try again.",
+  "pairing.status.password_mode": "Password",
+  "pairing.status.valid": "Key valid",
+  "pairing.status.renew_due": "Key to renew",
+  "pairing.status.expired": "Key expired",
+  "pairing.status.needs_code": "Code needed to renew the key",
+  "pairing.status.needs_login": "Login needed to renew the key",
+  "pairing.status.revoked": "Device revoked",
 };

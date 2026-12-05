@@ -3546,6 +3546,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/services/pairing/pairingTypes.ts",
                             "src/services/pairing/pairingUri.ts",
                             "src/services/pairing/pairingClient.ts",
+                            "src/services/pairing/deviceFacts.ts",
                         ],
                         tests: [
                             "src/__tests__/pairingUri.test.ts",
@@ -3570,6 +3571,22 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/__tests__/syncService.test.ts",
                             "src/__tests__/chatService.test.ts",
                             "src/__tests__/pairingHttp.test.ts",
+                        ],
+                    },
+                    {
+                        id: "deployment.pairing.renewal",
+                        label: { en: "Key renewal", fr: "Renouvellement de la clé" },
+                        description: {
+                            en: "Key status and renewal before expiry, by key or by password.",
+                            fr: "État de la clé et renouvellement avant expiration, par clé ou par mot de passe.",
+                        },
+                        files: [
+                            "src/services/pairing/keyStatus.ts",
+                            "src/services/pairing/keyRenewalService.ts",
+                        ],
+                        tests: [
+                            "src/__tests__/keyStatus.test.ts",
+                            "src/__tests__/keyRenewalService.test.ts",
                         ],
                     },
                     {
