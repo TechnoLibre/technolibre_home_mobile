@@ -3532,6 +3532,57 @@ export const FEATURE_TREE: FeatureNode[] = [
                     fr: "Apparier une application Odoo avec une clé API propre à l'appareil, "
                         + "par code QR ou connexion.",
                 },
+                howItWorks: {
+                    en: "The pairing URI of a QR code, or a login with password and optional "
+                        + "TOTP code, makes the server issue a key bound to this device, stored "
+                        + "encrypted. A login pairing keeps the password it was given; after a "
+                        + "scan, the chat password can be stored once Odoo accepts it, and the "
+                        + "record always says whether a password is stored. Before a password or "
+                        + "a code is sent, the pair screen and the code prompt show the parsed "
+                        + "host, the database and the login; an http:// server is refused while "
+                        + "the app-wide « Allow http » option is off, and otherwise needs a "
+                        + "cleartext confirmation for that host. Transport by mode: a paired "
+                        + "record sends the key as the credential of every model call, on "
+                        + "/jsonrpc, and never through a session; Discuss chat, its bus and the "
+                        + "other session routes open a session with the stored password only, "
+                        + "and a paired record without one has no chat. A password record keeps "
+                        + "the session. Renewal: a key "
+                        + "close to its expiry is replaced with the key itself; past expiry or "
+                        + "after the re-confirmation period, with the stored password. A refused "
+                        + "password (needs_login) or a 2FA demand (needs_code) is never resent "
+                        + "in the background: needs_code waits for an interactive run, "
+                        + "needs_login for a new password or a new pairing. A revoked device "
+                        + "stops syncing until the user pairs it again; the app never does it on "
+                        + "its own. A key never follows a record whose server, account or "
+                        + "database is edited. Showing a stored password requires a "
+                        + "device-credential unlock.",
+                    fr: "L'URI d'appariement d'un code QR, ou une connexion par mot de passe et "
+                        + "code TOTP facultatif, fait émettre par le serveur une clé liée à cet "
+                        + "appareil, stockée chiffrée. Un appariement par connexion garde le mot "
+                        + "de passe reçu ; après un scan, le mot de passe du clavardage peut être "
+                        + "stocké une fois accepté par Odoo, et la fiche dit toujours si un mot de "
+                        + "passe est stocké. Avant l'envoi d'un mot de passe ou d'un code, l'écran "
+                        + "d'appariement et l'invite de code montrent l'hôte analysé, la base et "
+                        + "l'identifiant ; un serveur http:// est refusé tant que l'option globale "
+                        + "« Autoriser http » est désactivée, et exige sinon une confirmation de "
+                        + "l'envoi en clair pour cet hôte. Transport selon le mode : une fiche "
+                        + "appariée envoie la clé comme identifiant de chaque appel de modèle, "
+                        + "sur /jsonrpc, jamais par une session ; le clavardage Discuss, son bus "
+                        + "et les autres routes à session n'en ouvrent une qu'avec le mot de "
+                        + "passe stocké, et une fiche appariée sans mot de passe n'a pas de "
+                        + "clavardage. Une fiche à mot de passe garde la session. "
+                        + "Renouvellement : une clé proche de son expiration est remplacée par la "
+                        + "clé elle-même ; une fois expirée ou la période de reconfirmation "
+                        + "passée, par le mot de passe stocké. Un mot de passe refusé "
+                        + "(needs_login) ou une demande de 2FA (needs_code) n'est jamais renvoyé "
+                        + "en arrière-plan : needs_code attend une exécution interactive, "
+                        + "needs_login un nouveau mot de passe ou un nouvel appariement. Un "
+                        + "appareil révoqué cesse de synchroniser jusqu'à ce que l'utilisateur "
+                        + "l'apparie de nouveau ; l'application ne le fait jamais d'elle-même. "
+                        + "Une clé ne suit jamais une fiche dont le serveur, le compte ou la base "
+                        + "est modifié. Afficher un mot de passe stocké exige un déverrouillage "
+                        + "par identifiant de l'appareil.",
+                },
                 dependsOn: ["deployment.applications", "deployment.raw-http"],
                 demo: { kind: "route", url: "/applications/add" },
                 children: [
@@ -3598,8 +3649,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         id: "deployment.pairing.screens",
                         label: { en: "Pairing screens and prompt", fr: "Écrans et invite d'appariement" },
                         description: {
-                            en: "Pair screen and the code prompt.",
-                            fr: "Écran d'appariement et invite de code.",
+                            en: "Pair screen, pairing block of a record and the code prompt.",
+                            fr: "Écran d'appariement, bloc d'appariement d'une fiche et invite de code.",
                         },
                         files: [
                             "src/services/pairing/pairingService.ts",
@@ -3607,11 +3658,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/services/pairing/promptService.ts",
                             "src/components/pairing/prompt/pairing_prompt_component.ts",
                             "src/components/applications/pair/applications_pair_component.ts",
+                            "src/components/applications/pairing/applications_pairing_section_component.ts",
                         ],
                         tests: [
                             "src/__tests__/pairingService.test.ts",
                             "src/__tests__/webPasswordCheck.test.ts",
                             "src/__tests__/promptService.test.ts",
+                            "src/__tests__/applicationsPairingSection.test.ts",
                             "src/__tests__/applicationsPair.test.ts",
                         ],
                     },

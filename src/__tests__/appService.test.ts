@@ -456,6 +456,50 @@ describe("AppService with SQLite", () => {
       expect((await appService.getMatch(keyAppID)).keyState).toBe("");
     });
 
+    describe("a key never follows a changed server", () => {
+      const form = (over: Partial<Application> = {}) => ({
+        url: keyApp.url, username: keyApp.username, password: "kept-secret-example",
+        database: "demo_db", odooVersion: "", autoSync: false, pollIntervalMinutes: 5,
+        ntfyUrl: "", ntfyTopic: "", ntfyToken: "",
+        ...over,
+      }) as any;
+
+      beforeEach(async () => {
+        await appService.add({ ...keyApp, password: "kept-secret-example", database: "demo_db" });
+        await appService.setPairing(keyAppID, { ...pairing, authMode: "password" });
+      });
+
+      it.each([
+        ["url", { url: "https://other.example.net" }],
+        ["username", { username: "someone-else" }],
+        ["database", { database: "other_db" }],
+      ])("editing the %s of a paired record leaves no key on it", async (_field, over) => {
+        await appService.edit(keyAppID, form(over));
+
+        const [app] = await appService.getApps();
+        expect(app).toMatchObject({ ...PASSWORD_MODE, password: "kept-secret-example", ...over });
+      });
+
+      it("the same server spelled differently keeps the key", async () => {
+        await appService.edit(keyAppID, form({ url: "odoo.example.org/" }));
+
+        const [app] = await appService.getApps();
+        expect(app.apiKey).toBe(pairing.apiKey);
+        expect(app.deviceUuid).toBe(pairing.deviceUuid);
+      });
+
+      it("a new key brought by a pairing is kept with its new database", async () => {
+        await appService.edit(keyAppID, form({
+          ...pairing, apiKey: "new-api-key-example", database: "other_db",
+        }));
+
+        const app = await appService.getMatch(keyAppID);
+        expect(app.apiKey).toBe("new-api-key-example");
+        expect(app.database).toBe("other_db");
+        expect(app.authMode).toBe("apikey");
+      });
+    });
+
     it("findByUrlAndUser matches a URL without scheme or with a trailing slash", async () => {
       await appService.add(keyApp);
 

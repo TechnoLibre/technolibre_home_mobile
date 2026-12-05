@@ -1,4 +1,4 @@
-import { Application, ApplicationID, ApplicationPairing, pairingOf } from "../models/application";
+import { Application, ApplicationID, ApplicationPairing, pairingOf, PASSWORD_MODE } from "../models/application";
 import { AppAlreadyExistsError, NoAppMatchError } from "../js/errors";
 import { normalizeOdooUrl } from "../utils/odooUrl";
 import { DatabaseService } from "./databaseService";
@@ -52,6 +52,15 @@ export function editLeavesConfigId(before: Application, after: Application): str
 
 /** A hook around renameSyncConfigId, given both config ids. */
 type RenameHook = (oldConfigId: string, newConfigId: string) => Promise<void> | void;
+
+/** Same server once normalized, same username, same database. */
+function sameServerAndAccount(a: Application, b: Application): boolean {
+  return (
+    normalizeOdooUrl(a.url) === normalizeOdooUrl(b.url) &&
+    a.username === b.username &&
+    (a.database ?? "") === (b.database ?? "")
+  );
+}
 
 export class AppService {
   private _db: DatabaseService;
@@ -192,7 +201,11 @@ export class AppService {
    * Edits an app. The new version is merged over the stored record, so the
    * fields the caller does not carry (the pairing fields of the edit form)
    * keep their stored values. A new non-empty password clears a
-   * `needs_login` key state, as `setPassword` does.
+   * `needs_login` key state, as `setPassword` does. A key is only ever
+   * sent to the server, account and database that issued it: an edit that
+   * changes the URL (once normalized), the username or the database of a
+   * record holding a key, without bringing a new key, returns the record to
+   * `PASSWORD_MODE` and keeps its password.
    *
    * @param appID - The id of the target app
    *
@@ -223,6 +236,13 @@ export class AppService {
     }
     if (newApp.keyState === "needs_login" && newApp.password && newApp.password !== appToEdit.password) {
       newApp.keyState = "";
+    }
+    if (
+      appToEdit.apiKey !== "" &&
+      newApp.apiKey === appToEdit.apiKey &&
+      !sameServerAndAccount(appToEdit, newApp)
+    ) {
+      newApp = { ...newApp, ...PASSWORD_MODE };
     }
     const renames = appID.username === newApp.username && sameServerUrl(appID.url, newApp.url)
       && appToEdit.database === newApp.database;

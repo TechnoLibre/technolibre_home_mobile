@@ -1,0 +1,92 @@
+#app-pairing {
+	background-color: var(--options__item__background-color);
+	border-radius: 0.25em;
+	color: var(--options__item__color);
+	margin: 0 auto 1em;
+	max-width: 46rem;
+	padding: 1em;
+	width: calc(100% - 2rem);
+
+	.app-pairing__title {
+		font-size: 1.1em;
+		margin: 0 0 0.5em;
+	}
+
+	.app-pairing__mode {
+		font-weight: 700;
+		margin: 0 0 0.35em;
+	}
+
+	.app-pairing__line {
+		color: var(--text-greyed-out);
+		font-size: 0.9em;
+		margin: 0.2em 0;
+	}
+
+	.app-pairing__status {
+		font-weight: 700;
+		margin: 0.5em 0;
+	}
+
+	.app-pairing__status--expired,
+	.app-pairing__status--needs_code,
+	.app-pairing__status--needs_login,
+	.app-pairing__status--revoked {
+		color: var(--btn-red-color);
+	}
+
+	.app-pairing__password {
+		margin-top: 0.75em;
+	}
+
+	.app-pairing__revealed {
+		font-family: monospace;
+		margin: 0.35em 0;
+		user-select: all;
+		word-break: break-all;
+	}
+
+	.app-pairing__toggle {
+		align-items: center;
+		display: flex;
+		gap: 0.5em;
+		margin-top: 0.75em;
+	}
+
+	.app-pairing__actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5em;
+		margin-top: 0.5em;
+	}
+
+	.app-pairing__btn {
+		background-color: var(--btn-grey-color);
+		border: none;
+		border-radius: 0.25em;
+		color: var(--btn-on-color-text);
+		cursor: pointer;
+		font-size: 0.95em;
+		padding: 0.6em 0.9em;
+		&:hover:not(:disabled) {
+			background-color: var(--btn-grey-hover-color);
+		}
+		&:disabled {
+			cursor: default;
+			opacity: 0.5;
+		}
+	}
+
+	.app-pairing__btn--main {
+		background-color: var(--btn-blue-color);
+		&:hover:not(:disabled) {
+			background-color: var(--btn-blue-hover-color);
+		}
+	}
+
+	.app-pairing__message {
+		color: var(--btn-red-color);
+		font-size: 0.9em;
+		margin: 0.5em 0 0;
+	}
+}

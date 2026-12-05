@@ -14,6 +14,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 <!-- [en] -->
 ### Added
+- **Pairing by API key** — a QR code shown by the server, or a login with
+  a password and optional TOTP code, gives the phone its own Odoo API key,
+  stored encrypted and sent as the credential of every JSON-RPC call of a
+  paired record (never the session): sync and every model call go through
+  it. Chat, which needs Odoo's web session, opens one with the stored
+  password only; a paired record without a password has no chat, and the
+  chat list says to sign in with a password. A login pairing keeps the
+  password it was given, and after a scan the chat password can be stored
+  once Odoo accepts it; the record always says whether a password is
+  stored, and showing it needs the phone's unlock. Before a password or a
+  code leaves the phone, the screen names the server's host, database and
+  login; an http:// server is refused while « Allow http (unencrypted) »
+  is off, and otherwise needs an explicit cleartext confirmation. The key
+  renews itself before it expires, and with the stored password once the
+  re-confirmation period is over; a refused password or a code request
+  waits for the user instead of being retried in the background. A revoked
+  device stops syncing until the user pairs it again with a new QR code or
+  a login. The QR scan runs on the app's own camera screen with the ML Kit
+  decoder bundled in the APK: nothing is downloaded, it works offline, and
+  the camera permission is asked at the first scan. Migration 2026121101
 - **Share a note** — Share, in a note's top bar in options mode, opens a
   share sheet: every element of the note checked, the options (tags, map
   link, transcriptions, translations, Odoo task link), plain text or
@@ -979,6 +999,30 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 <!-- [fr] -->
 ### Ajouté
+- **Appariement par clé API** — un code QR affiché par le serveur, ou une
+  connexion par mot de passe et code TOTP facultatif, donne au téléphone
+  sa propre clé API Odoo, stockée chiffrée et envoyée comme identifiant de
+  chaque appel JSON-RPC d'une fiche appariée (jamais la session) : la
+  synchro et tout appel de modèle passent par elle. Le clavardage, qui
+  demande la session web d'Odoo, n'en ouvre une qu'avec le mot de passe
+  stocké ; une fiche appariée sans mot de passe n'a pas de clavardage, et
+  la liste des conversations invite à se connecter avec un mot de passe.
+  Un appariement par connexion garde le mot de passe reçu, et après un
+  scan le mot de passe du clavardage peut être stocké une fois accepté par
+  Odoo ; la fiche dit toujours si un mot de passe est stocké, et
+  l'afficher exige le déverrouillage du téléphone. Avant qu'un mot de
+  passe ou un code quitte le téléphone, l'écran nomme l'hôte, la base et
+  l'identifiant du serveur ; un serveur http:// est refusé tant que
+  « Autoriser http (non chiffré) » est désactivé, et exige sinon une
+  confirmation explicite de l'envoi en clair. La clé se renouvelle avant
+  son expiration, et par le mot de passe stocké une fois la période de
+  reconfirmation passée ; un mot de passe refusé ou une demande de code
+  attend l'utilisateur au lieu d'être réessayé en arrière-plan. Un
+  appareil révoqué cesse de synchroniser jusqu'à ce que l'utilisateur
+  l'apparie de nouveau par un nouveau code QR ou une connexion. Le scan du
+  QR passe par l'écran caméra de l'app et le décodeur ML Kit inclus dans
+  l'APK : rien n'est téléchargé, il fonctionne hors ligne, et la permission
+  caméra est demandée au premier scan. Migration 2026121101
 - **Partager une note** — Partager, dans la barre du haut d'une note en mode
   options, ouvre une fenêtre de partage : tous les éléments de la note
   cochés, les options (étiquettes, lien carte, transcriptions, traductions,

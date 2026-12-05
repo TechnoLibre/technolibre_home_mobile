@@ -8,6 +8,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Pairing by API key** — a QR code shown by the server, or a login with
+  a password and optional TOTP code, gives the phone its own Odoo API key,
+  stored encrypted and sent as the credential of every JSON-RPC call of a
+  paired record (never the session): sync and every model call go through
+  it. Chat, which needs Odoo's web session, opens one with the stored
+  password only; a paired record without a password has no chat, and the
+  chat list says to sign in with a password. A login pairing keeps the
+  password it was given, and after a scan the chat password can be stored
+  once Odoo accepts it; the record always says whether a password is
+  stored, and showing it needs the phone's unlock. Before a password or a
+  code leaves the phone, the screen names the server's host, database and
+  login; an http:// server is refused while « Allow http (unencrypted) »
+  is off, and otherwise needs an explicit cleartext confirmation. The key
+  renews itself before it expires, and with the stored password once the
+  re-confirmation period is over; a refused password or a code request
+  waits for the user instead of being retried in the background. A revoked
+  device stops syncing until the user pairs it again with a new QR code or
+  a login. The QR scan runs on the app's own camera screen with the ML Kit
+  decoder bundled in the APK: nothing is downloaded, it works offline, and
+  the camera permission is asked at the first scan. Migration 2026121101
 - **Share a note** — Share, in a note's top bar in options mode, opens a
   share sheet: every element of the note checked, the options (tags, map
   link, transcriptions, translations, Odoo task link), plain text or

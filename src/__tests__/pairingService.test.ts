@@ -462,6 +462,19 @@ describe("PairingService", () => {
     expect((await stored()).authMode).toBe("apikey");
   });
 
+  it("a record moved to another server cannot go back to its key", async () => {
+    await apps.add(keyRecord());
+    await service().usePassword(await stored());
+    const moved = "https://other.example.net";
+    await apps.edit({ url: URL, username: LOGIN }, { ...(await stored()), url: moved });
+
+    const app = (await apps.findByUrlAndUser(moved, LOGIN))!;
+    expect(app.apiKey).toBe("");
+    expect(app.password).toBe(PASSWORD);
+    expect(await service().useKeyAgain(app)).toBe(false);
+    expect((await apps.findByUrlAndUser(moved, LOGIN))!.authMode).toBe("password");
+  });
+
   it("supportsPairing asks info once per server and database", async () => {
     client.info.mockResolvedValue({ database: "demo_db" });
     const svc = service();
