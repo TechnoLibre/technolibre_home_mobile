@@ -8150,10 +8150,16 @@ export const FEATURE_TREE: FeatureNode[] = [
                 fr: "Pas encore d'écran.",
             },
         },
-        files: ["src/services/map/trackStats.ts", "src/services/map/tiles.ts"],
+        files: [
+            "src/services/map/trackStats.ts",
+            "src/services/map/tiles.ts",
+            "src/services/map/mapSources.ts",
+            "src/services/map/mapStyle.ts",
+        ],
         tests: [
             "src/__tests__/mapTrackStats.test.ts",
             "src/__tests__/mapTiles.test.ts",
+            "src/__tests__/mapSources.test.ts",
         ],
     },
 ];
