@@ -88,6 +88,25 @@ export class NoteEntrySubservice {
 		return { id, type: "file", params: { ...ref, name: picked.name, mimeType: picked.mimeType } };
 	}
 
+	/** A track entry about to record: state "recording", no points yet. */
+	public getNewTrackEntry(name: string): NoteEntry {
+		return {
+			id: this._noteService.getNewId(),
+			type: "track",
+			params: {
+				name,
+				state: "recording",
+				startedAt: Date.now(),
+				endedAt: null,
+				distanceM: 0,
+				elapsedS: 0,
+				movingS: 0,
+				pointCount: 0,
+				bbox: null,
+			}
+		};
+	}
+
 	public getNewGeolocationEntry(): NoteEntry {
 		return {
 			id: this._noteService.getNewId(),

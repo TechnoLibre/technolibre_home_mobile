@@ -224,6 +224,55 @@ describe("SyncService.buildHtml", () => {
     expect(html).toContain("<p>🎙️ Enregistrement audio</p>");
   });
 
+  it("renders a track entry as one paragraph with name, km and elapsed time", () => {
+    const entries: NoteEntry[] = [
+      {
+        id: "e1",
+        type: "track",
+        params: {
+          name: "Trajet <matin>",
+          state: "done",
+          startedAt: 1_000,
+          endedAt: 3_726_000,
+          distanceM: 12_345.6,
+          elapsedS: 3725,
+          movingS: 3600,
+          pointCount: 900,
+          bbox: [20, 10, 20.1, 10.1],
+        },
+      },
+    ];
+    const html = svc.buildHtml(entries);
+    expect(html.match(/<p>/g)).toHaveLength(1);
+    expect(html).toMatch(/^<p>.*<\/p>$/);
+    expect(html).toContain("Trajet &lt;matin&gt;");
+    expect(html).toContain("12.35 km");
+    expect(html).toContain("1:02:05");
+  });
+
+  it("pads minutes and seconds of a short track", () => {
+    const entries: NoteEntry[] = [
+      {
+        id: "e1",
+        type: "track",
+        params: {
+          name: "Court",
+          state: "recording",
+          startedAt: 1_000,
+          endedAt: null,
+          distanceM: 0,
+          elapsedS: 65,
+          movingS: 60,
+          pointCount: 3,
+          bbox: null,
+        },
+      },
+    ];
+    const html = svc.buildHtml(entries);
+    expect(html).toContain("0.00 km");
+    expect(html).toContain("0:01:05");
+  });
+
   it("renders mixed entries in order", () => {
     const entries: NoteEntry[] = [
       { id: "e1", type: "text", params: { text: "First", readonly: false } },

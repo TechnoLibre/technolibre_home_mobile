@@ -563,9 +563,10 @@ export class DatabaseService {
     return result.values ?? [];
   }
 
-  /** Direct write access for migrations. */
-  async rawRun(sql: string, values: any[] = []): Promise<void> {
-    await this.db.run(sql, values);
+  /** Direct write access. Resolves to the number of rows changed. */
+  async rawRun(sql: string, values: any[] = []): Promise<number> {
+    const result = await this.db.run(sql, values);
+    return result?.changes?.changes ?? 0;
   }
 
   /** Several writes in one call and one transaction: all applied, or none. */
@@ -2850,6 +2851,44 @@ export class DatabaseService {
       result:       row.result ?? undefined,
       debugLog,
     };
+  }
+
+  // Maps
+
+  /**
+   * Tables of the maps feature: the points of each track entry (one row per
+   * kept fix, keyed by entry and sequence number), the user's own map
+   * sources and the offline zones, the last two stored as JSON documents.
+   */
+  async createMapTables(): Promise<void> {
+    await this.db.execute(`
+      CREATE TABLE IF NOT EXISTS track_points (
+        entry_id TEXT NOT NULL,
+        seq      INTEGER NOT NULL,
+        t        INTEGER NOT NULL,
+        lat      REAL NOT NULL,
+        lon      REAL NOT NULL,
+        alt      REAL,
+        acc      REAL NOT NULL,
+        speed    REAL,
+        segment  INTEGER NOT NULL,
+        PRIMARY KEY (entry_id, seq)
+      )
+    `);
+    await this.db.execute(`
+      CREATE TABLE IF NOT EXISTS map_sources (
+        id   TEXT PRIMARY KEY,
+        json TEXT NOT NULL
+      )
+    `);
+    await this.db.execute(`
+      CREATE TABLE IF NOT EXISTS map_zones (
+        id         TEXT PRIMARY KEY,
+        source_id  TEXT NOT NULL,
+        json       TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      )
+    `);
   }
 
   // Tags

@@ -26,6 +26,7 @@ import {
   NoteEntryGeolocationParams,
   NoteEntryTextParams,
   NoteEntryDateParams,
+  NoteEntryTrackParams,
 } from "../models/note";
 import { syncConfigIdFor } from "../models/syncConfig";
 import { fitPartnerValues, PHONE_MIN_DIGITS, phoneDigits, samePhone, type PartnerValues } from "./nfc/contactToPartner";
@@ -1150,9 +1151,22 @@ export class SyncService {
         case "file":
           parts.push(this.fileHtml("📎 Fichier", files?.[entry.id]));
           break;
+        case "track": {
+          const p = entry.params as NoteEntryTrackParams;
+          const km = (p.distanceM / 1000).toFixed(2);
+          parts.push(`<p>🗺️ Trace : ${this.escapeHtml(p.name)} — ${km} km — ${this.formatHms(p.elapsedS)}</p>`);
+          break;
+        }
       }
     }
     return parts.join("\n");
+  }
+
+  /** Whole seconds as h:mm:ss, hours unpadded. */
+  private formatHms(totalS: number): string {
+    const s = Math.max(0, Math.round(totalS));
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${Math.floor(s / 3600)}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
   }
 
   /**

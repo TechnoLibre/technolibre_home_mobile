@@ -8155,11 +8155,15 @@ export const FEATURE_TREE: FeatureNode[] = [
             "src/services/map/tiles.ts",
             "src/services/map/mapSources.ts",
             "src/services/map/mapStyle.ts",
+            "src/services/map/trackStore.ts",
+            "src/services/map/mapStore.ts",
+            "src/services/migrations/addMapTables.ts",
         ],
         tests: [
             "src/__tests__/mapTrackStats.test.ts",
             "src/__tests__/mapTiles.test.ts",
             "src/__tests__/mapSources.test.ts",
+            "src/__tests__/mapStores.test.ts",
         ],
     },
 ];
