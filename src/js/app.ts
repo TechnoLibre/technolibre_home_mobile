@@ -41,6 +41,7 @@ import { PairingClient } from "../services/pairing/pairingClient";
 import { nativePairingHttp } from "../services/pairing/pairingHttp";
 import { KeyRenewalService } from "../services/pairing/keyRenewalService";
 import { getDeviceFacts } from "../services/pairing/deviceFacts";
+import { PairingService } from "../services/pairing/pairingService";
 import { DEFAULT_GRAPHIC_PREFS, FONT_SIZE_STEPS, applyGraphicPrefs } from "../models/graphicPrefs";
 import type { FontFamily, ColorTheme } from "../models/graphicPrefs";
 import { SyncService } from "../services/syncService";
@@ -220,6 +221,19 @@ async function startApp() {
 	void deviceFacts.then((facts) => {
 		syncService.appVersion = facts.appVersion;
 	});
+	const pairingService = new PairingService(
+		pairingClient,
+		appService,
+		promptService,
+		syncService,
+		() => deviceFacts,
+	);
+	// Polling timers hold copies of the records: a changed pairing restarts them.
+	pairingService.onStored = () => {
+		void notificationService.reload().catch((e) =>
+			console.warn("[pairing] notification reload failed:", e instanceof Error ? e.name : typeof e),
+		);
+	};
 
 	// Service-level transcription persistence — survives the audio
 	// component (or its parent note) being unmounted. The audio
@@ -325,7 +339,7 @@ async function startApp() {
 		console.warn("[boot] fillChatSearchText failed:", e)
 	);
 
-	const env = { eventBus, router, appService, tagService, noteService, intentService, databaseService: db, syncService, notificationService, serverService, deploymentService, transcriptionService, translationService, marianService, processService, promptService, pairingClient, keyRenewalService, repoExtractorService, repoEditService, codeStyleService, streamDeckController, streamDeckCameraStreamer, streamDeckLcdTextRenderer };
+	const env = { eventBus, router, appService, tagService, noteService, intentService, databaseService: db, syncService, notificationService, serverService, deploymentService, transcriptionService, translationService, marianService, processService, promptService, pairingClient, keyRenewalService, pairingService, repoExtractorService, repoEditService, codeStyleService, streamDeckController, streamDeckCameraStreamer, streamDeckLcdTextRenderer };
 
 	if (import.meta.env.MODE === "development") {
 		// ERPLibre's device tests set the app up through it; absent from a production build

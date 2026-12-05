@@ -3547,10 +3547,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/services/pairing/pairingUri.ts",
                             "src/services/pairing/pairingClient.ts",
                             "src/services/pairing/deviceFacts.ts",
+                            "src/services/pairing/codePrompt.ts",
+                            "src/services/pairing/pairingErrorText.ts",
                         ],
                         tests: [
                             "src/__tests__/pairingUri.test.ts",
                             "src/__tests__/pairingClient.test.ts",
+                            "src/__tests__/codePrompt.test.ts",
                         ],
                     },
                     {
@@ -3593,14 +3596,16 @@ export const FEATURE_TREE: FeatureNode[] = [
                         id: "deployment.pairing.screens",
                         label: { en: "Pairing screens and prompt", fr: "Écrans et invite d'appariement" },
                         description: {
-                            en: "Password and code prompt, device-credential unlock.",
-                            fr: "Invite de mot de passe et de code, déverrouillage par identifiant de l'appareil.",
+                            en: "Claim, login, switch and forget, and the code prompt.",
+                            fr: "Réclamation, connexion, bascule et oubli, et invite de code.",
                         },
                         files: [
+                            "src/services/pairing/pairingService.ts",
                             "src/services/pairing/promptService.ts",
                             "src/components/pairing/prompt/pairing_prompt_component.ts",
                         ],
                         tests: [
+                            "src/__tests__/pairingService.test.ts",
                             "src/__tests__/promptService.test.ts",
                         ],
                     },

@@ -1,0 +1,297 @@
+import { Application, ApplicationID, ApplicationPairing } from "../../models/application";
+import { t } from "../../i18n";
+import { BiometryUtils } from "../../utils/biometryUtils";
+import { normalizeOdooUrl } from "../../utils/odooUrl";
+import type { AppService } from "../appService";
+import type { SyncService } from "../syncService";
+import { askCodeUntil, sendCodeAction } from "./codePrompt";
+import type { DeviceFacts } from "./deviceFacts";
+import { idOf, pairingOf } from "./keyRenewalService";
+import { keyStatus } from "./keyStatus";
+import type { PairingClient } from "./pairingClient";
+import { DeviceFields, PairingResponse, ServerUnavailableError } from "./pairingTypes";
+import { parsePairingUri } from "./pairingUri";
+import type { PromptService } from "./promptService";
+
+export { pairingErrorText } from "./pairingErrorText";
+
+/** Longest values the server accepts; longer ones are cut, never sent whole. */
+const MAX_DEVICE_NAME = 64;
+const MAX_PHONE_MODEL = 128;
+const MAX_APP_VERSION = 32;
+const MAX_HARDWARE_ID = 128;
+
+/** What `login` needs besides the device facts. */
+interface LoginRequest {
+  db: string;
+  login: string;
+  password: string;
+  deviceName?: string;
+  deviceUuid?: string;
+}
+
+/** The value cut to `max` characters; undefined when empty. */
+function clip(value: string | undefined, max: number): string | undefined {
+  const trimmed = value?.trim() ?? "";
+  return trimmed ? trimmed.slice(0, max) : undefined;
+}
+
+/**
+ * The pairing flows of the app: a QR claim, a login, the switch of a
+ * password record to a key, and what the user does with a stored password.
+ * A pairing ends in `storePairing`, which writes a key-mode record or
+ * updates the matching one. Every write to a record's credentials runs
+ * `onStored`, so services holding a copy of the records reload them.
+ */
+export class PairingService {
+  /** Runs after each write to a record's credentials; set by the app. */
+  onStored: (() => void) | null = null;
+
+  /** Answer of `info` per `normalized url|database`, kept for the app's life. */
+  private readonly support = new Map<string, Promise<boolean>>();
+
+  constructor(
+    private readonly client: PairingClient,
+    private readonly apps: AppService,
+    private readonly prompts: PromptService,
+    private readonly sync: SyncService,
+    private readonly facts: () => Promise<DeviceFacts>
+  ) {}
+
+  /**
+   * Parses a scanned text and trades its code for a key. Sends the
+   * `device_uuid` of the single key-mode record of the same server and
+   * database, so the server re-pairs that device; none when zero or several
+   * records match. Stores no password. Throws `InvalidPairingQrError`
+   * before any request when the text is not a pairing URI.
+   */
+  async claimQr(text: string, deviceName?: string): Promise<Application> {
+    const qr = parsePairingUri(text);
+    const res = await this.client.claim(qr.url, {
+      db: qr.db,
+      code: qr.code,
+      ...(await this.deviceFields(deviceName)),
+      deviceUuid: await this.knownDeviceUuid(qr.url, qr.db),
+    });
+    return this.storePairing(res, { reachedUrl: qr.url, password: null });
+  }
+
+  /** Pairs with a login and stores the password it was given. */
+  async loginPair(input: {
+    url: string;
+    db: string;
+    login: string;
+    password: string;
+    deviceName?: string;
+  }): Promise<Application> {
+    const existing = await this.apps.findByUrlAndUser(input.url, input.login);
+    const res = await this.loginWithCode(input.url, {
+      db: input.db,
+      login: input.login,
+      password: input.password,
+      deviceName: input.deviceName,
+      deviceUuid: existing?.deviceUuid || undefined,
+    });
+    return this.storePairing(res, { reachedUrl: input.url, password: input.password });
+  }
+
+  /**
+   * Pairs a record with its stored password through `login`, sending the
+   * record's own device uuid and name when it has them. Throws when the
+   * record holds no password.
+   */
+  async switchToKey(app: Application): Promise<Application> {
+    const current = await this.apps.getMatch(idOf(app));
+    if (!current.password) throw new Error("no stored password to pair with");
+    const res = await this.loginWithCode(current.url, {
+      db: current.database,
+      login: current.username,
+      password: current.password,
+      deviceName: current.deviceName || undefined,
+      deviceUuid: current.deviceUuid || undefined,
+    });
+    return this.storePairing(res, { reachedUrl: current.url, password: null });
+  }
+
+  /**
+   * Puts a record in password mode. The key fields stay, so `useKeyAgain`
+   * can return to the key. Throws when no password is stored.
+   */
+  async usePassword(app: Application): Promise<void> {
+    const current = await this.apps.getMatch(idOf(app));
+    if (!current.password) throw new Error("no stored password to sign in with");
+    await this.apps.setPairing(idOf(current), { ...pairingOf(current), authMode: "password" });
+    this.onStored?.();
+  }
+
+  /**
+   * Puts a record back in key mode when its key is `valid` or `renew_due`;
+   * returns false, changing nothing, for an expired, revoked or blocked key.
+   */
+  async useKeyAgain(app: Application): Promise<boolean> {
+    const current = await this.apps.getMatch(idOf(app));
+    const status = keyStatus({ ...current, authMode: "apikey" }, new Date());
+    if (status !== "valid" && status !== "renew_due") return false;
+    await this.apps.setPairing(idOf(current), { ...pairingOf(current), authMode: "apikey" });
+    this.onStored?.();
+    return true;
+  }
+
+  /** Stores a password the caller has had accepted by Odoo. */
+  async storeChatPassword(id: ApplicationID, password: string): Promise<void> {
+    await this.apps.setPassword(idOf(id), password);
+    this.onStored?.();
+  }
+
+  /**
+   * Empties the stored password of a key-mode record and drops its password
+   * session. Throws in password mode, where the password is the only
+   * credential.
+   */
+  async forgetPassword(app: Application): Promise<void> {
+    const current = await this.apps.getMatch(idOf(app));
+    if (current.authMode !== "apikey") {
+      throw new Error("password mode: the password is the only credential");
+    }
+    await this.apps.setPassword(idOf(current), "");
+    await this.sync.forgetSession({ odooUrl: current.url, username: current.username, database: current.database });
+    this.onStored?.();
+  }
+
+  /**
+   * Returns the stored password once the phone's own lock is passed; a
+   * phone without a lock, or a cancelled unlock, gets no password.
+   */
+  async revealPassword(
+    app: Application
+  ): Promise<{ password: string } | { refused: "no_lock" | "failed" }> {
+    const unlock = await BiometryUtils.unlockWithDeviceCredential(t("pairing.reveal_reason"));
+    if (unlock !== "ok") return { refused: unlock };
+    const current = await this.apps.getMatch(idOf(app));
+    return { password: current.password };
+  }
+
+  /**
+   * True when the server's `info` route answers for this database. An
+   * answer, or a module found absent, is kept for the app's life; an
+   * unreachable server gives false and is asked again next time.
+   */
+  supportsPairing(app: Pick<Application, "url" | "database">): Promise<boolean> {
+    const id = `${normalizeOdooUrl(app.url)}|${app.database}`;
+    const cached = this.support.get(id);
+    if (cached) return cached;
+    const probe = this.client.info(app.url, app.database || undefined).then(
+      () => true,
+      (e: unknown) => {
+        if (e instanceof ServerUnavailableError) this.support.delete(id);
+        return false;
+      }
+    );
+    this.support.set(id, probe);
+    return probe;
+  }
+
+  /**
+   * Writes a pairing response to the record of `reachedUrl` and the
+   * returned username, matched by normalized URL. A new record takes every
+   * field of the payload, the URL the server was reached with, key mode and
+   * `opts.password ?? ""`. An existing record keeps its URL, `autoSync` and
+   * `pollIntervalMinutes`; its credentials, device and ntfy fields (the
+   * topic belongs to this device), database and Odoo version are replaced,
+   * and its password only when `opts.password` is not null.
+   */
+  async storePairing(
+    res: PairingResponse,
+    opts: { reachedUrl: string; password: string | null }
+  ): Promise<Application> {
+    const a = res.application;
+    const c = res.credentials;
+    const pairing: ApplicationPairing = {
+      authMode: "apikey",
+      uid: c.uid,
+      apiKey: c.key,
+      keyExpiry: c.keyExpiry,
+      reconfirmDeadline: c.reconfirmDeadline,
+      deviceUuid: a.deviceUuid,
+      deviceName: a.deviceName,
+      keyState: "",
+    };
+    const fromServer = {
+      database: a.database,
+      odooVersion: a.odooVersion,
+      ntfyUrl: a.ntfyUrl,
+      ntfyTopic: a.ntfyTopic,
+      ntfyToken: a.ntfyToken,
+    };
+    const existing = await this.apps.findByUrlAndUser(opts.reachedUrl, a.username);
+    let app: Application;
+    if (existing) {
+      app = {
+        ...existing,
+        ...fromServer,
+        ...pairing,
+        password: opts.password ?? existing.password,
+      };
+      await this.apps.edit(idOf(existing), app);
+    } else {
+      app = {
+        url: opts.reachedUrl,
+        username: a.username,
+        password: opts.password ?? "",
+        autoSync: a.autoSync,
+        pollIntervalMinutes: a.pollIntervalMinutes,
+        ...fromServer,
+        ...pairing,
+      };
+      await this.apps.add(app);
+    }
+    this.onStored?.();
+    return app;
+  }
+
+  /** The device facts and the given name, each cut to the server's limit. */
+  private async deviceFields(deviceName?: string): Promise<DeviceFields> {
+    const f = await this.facts();
+    return {
+      deviceName: clip(deviceName, MAX_DEVICE_NAME),
+      phoneModel: clip(f.phoneModel, MAX_PHONE_MODEL),
+      appVersion: clip(f.appVersion, MAX_APP_VERSION),
+      hardwareId: clip(f.hardwareId, MAX_HARDWARE_ID),
+    };
+  }
+
+  /** The device uuid of the single key-mode record of this server and database. */
+  private async knownDeviceUuid(url: string, db: string): Promise<string | undefined> {
+    const target = normalizeOdooUrl(url);
+    const matches = (await this.apps.getApps()).filter(
+      (app) =>
+        app.authMode === "apikey" &&
+        app.deviceUuid !== "" &&
+        app.database === db &&
+        normalizeOdooUrl(app.url) === target
+    );
+    return matches.length === 1 ? matches[0].deviceUuid : undefined;
+  }
+
+  /**
+   * Runs `login` and answers a TOTP demand through `askCodeUntil`, as the
+   * renewal does. A cancel, or one code too many, throws the last
+   * `PairingError`.
+   */
+  private async loginWithCode(url: string, req: LoginRequest): Promise<PairingResponse> {
+    const fields = { ...(await this.deviceFields(req.deviceName)), deviceUuid: req.deviceUuid };
+    const account = { db: req.db, login: req.login, password: req.password };
+    return askCodeUntil(
+      this.prompts,
+      {
+        title: t("pairing.prompt.pair_title"),
+        message: `${req.login} · ${url}`,
+        sendCode: (mfaType) => sendCodeAction(this.client, url, account, mfaType),
+      },
+      (totpCode) => this.client.login(url, { ...account, totpCode, ...fields }),
+      async (e) => {
+        throw e;
+      }
+    );
+  }
+}

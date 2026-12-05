@@ -30,6 +30,7 @@ function makeWired() {
         promptService: { _: "prompt" },
         pairingClient: { _: "pairingClient" },
         keyRenewalService: { _: "keyRenewal" },
+        pairingService: { _: "pairing" },
     };
     c.env = env;
     return { c, env };
@@ -54,6 +55,7 @@ describe("EnhancedComponent", () => {
         expect(c.promptService).toBe(env.promptService);
         expect(c.pairingClient).toBe(env.pairingClient);
         expect(c.keyRenewalService).toBe(env.keyRenewalService);
+        expect(c.pairingService).toBe(env.pairingService);
     });
 
     describe("navigate", () => {

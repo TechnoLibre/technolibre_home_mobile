@@ -938,6 +938,11 @@ export class SyncService {
     return this.rpc.authenticate(creds);
   }
 
+  /** Drops the stored password session of creds' record; see OdooRpcClient.forgetSession. */
+  forgetSession(creds: Pick<SyncCredentials, "odooUrl" | "username" | "database">): Promise<void> {
+    return this.rpc.forgetSession(creds);
+  }
+
   /** Sets the guard that key-mode calls ask for a usable key (OdooRpcClient.setKeyGuard). */
   setKeyGuard(guard: KeyGuard | null): void {
     this.rpc.setKeyGuard(guard);

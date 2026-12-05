@@ -375,6 +375,23 @@ export class OdooRpcClient {
   }
 
   /**
+   * Removes the session stored for creds' url, user and database, and the
+   * sessionInfo answer read through it, so the next session call logs in
+   * again. A missing session is no error. Odoo is asked to end the session
+   * (/web/session/destroy) without waiting for its answer: a failure, an
+   * unreachable server or http refused leaves the local removal as it is.
+   */
+  async forgetSession(creds: Pick<SyncCredentials, "odooUrl" | "username" | "database">): Promise<void> {
+    const stored = await this.storedSession({ ...creds, password: "" });
+    if (stored) {
+      this.jsonRoute(creds.odooUrl, stored.sessionId, "/web/session/destroy", {}).catch((e) =>
+        console.warn("[sync] session not ended on the server:", e instanceof Error ? e.name : e));
+    }
+    await SecureStoragePlugin.remove({ key: syncSessionKey({ ...creds, password: "" }) }).catch(() => {});
+    this._sessions.delete(`${creds.odooUrl}|${creds.username}|${creds.database}`);
+  }
+
+  /**
    * Called by authenticate once the new session is in SecureStorage, with
    * the credentials it was opened for; the native chat push copies it from
    * there. Synchronous: a listener with work to do queues it.

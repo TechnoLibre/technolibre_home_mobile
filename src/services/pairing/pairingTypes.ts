@@ -41,6 +41,14 @@ export class PairingError extends Error {
   }
 }
 
+/** Block assumed for a `rate_limited` answer that carries no `retry_after`. */
+export const DEFAULT_RETRY_AFTER_S = 60;
+
+/** Seconds a `rate_limited` answer asks to wait, `DEFAULT_RETRY_AFTER_S` when unsaid. */
+export function retryAfterSeconds(e: PairingError): number {
+  return e.extra.retryAfter ?? DEFAULT_RETRY_AFTER_S;
+}
+
 /** The module's routes answer a non-JSON 404 even after the database binding. */
 export class ModuleAbsentError extends Error {
   constructor() {

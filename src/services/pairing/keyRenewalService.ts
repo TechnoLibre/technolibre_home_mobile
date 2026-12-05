@@ -2,11 +2,18 @@ import { Application, ApplicationID, KeyState, pairingOf } from "../../models/ap
 import { t } from "../../i18n";
 import type { AppService } from "../appService";
 import type { KeyGuard, PingResult, SyncCredentials } from "../syncService";
+import { askCodeUntil, sendCodeAction } from "./codePrompt";
 import type { DeviceFacts } from "./deviceFacts";
 import { expiryTime, keyStatus } from "./keyStatus";
 import type { PairingClient } from "./pairingClient";
-import { ModuleAbsentError, PairCredentials, PairingError, ServerUnavailableError } from "./pairingTypes";
-import type { PromptRequest, PromptService } from "./promptService";
+import {
+  ModuleAbsentError,
+  PairCredentials,
+  PairingError,
+  retryAfterSeconds,
+  ServerUnavailableError,
+} from "./pairingTypes";
+import type { PromptService } from "./promptService";
 
 /** What one renewal attempt ended in. */
 export type RenewOutcome =
@@ -19,18 +26,13 @@ export type RenewOutcome =
   | "rate_limited"
   | "unreachable";
 
-/** Codes the user may type for one renewal before it gives up. */
-const MAX_CODE_ATTEMPTS = 3;
-
-/** Block applied to a `rate_limited` answer that carries no `retry_after`. */
-const DEFAULT_RETRY_AFTER_S = 60;
-
 /** Key of a record in the maps of this service and of `checkAll`'s result. */
 function configId(app: ApplicationID): string {
   return `${app.url}|${app.username}`;
 }
 
-function idOf(app: Application): ApplicationID {
+/** The key of a record in `AppService`: its URL and username only. */
+export function idOf(app: ApplicationID): ApplicationID {
   return { url: app.url, username: app.username };
 }
 
@@ -165,71 +167,30 @@ export class KeyRenewalService implements KeyGuard {
   /**
    * The password path: without a stored password the record needs a login.
    * A TOTP demand marks `needs_code` in the background; in front it asks
-   * the code, up to `MAX_CODE_ATTEMPTS` codes, and a cancel marks
-   * `needs_code` too.
+   * the code through `askCodeUntil`, and a cancel or one code too many
+   * marks `needs_code` too.
    */
   private async renewWithPassword(app: Application, interactive: boolean): Promise<RenewOutcome> {
     if (!app.password) return this.mark(app, "needs_login");
     const { phoneModel, appVersion } = await this.facts();
-    let totpCode: string | undefined;
-    let attempts = 0;
-    let mfaType = "";
-    let sendCode: Promise<PromptRequest["sendCode"]> | null = null;
-    for (;;) {
-      try {
+    const account = { db: app.database, login: app.username, password: app.password };
+    return askCodeUntil(
+      interactive ? this.prompts : null,
+      {
+        title: t("pairing.prompt.renew_title"),
+        message: `${app.username} · ${app.url}`,
+        sendCode: (mfaType) => sendCodeAction(this.client, app.url, account, mfaType),
+      },
+      async (totpCode) => {
         const creds = await this.client.renew(
           app.url,
-          {
-            db: app.database,
-            deviceUuid: app.deviceUuid,
-            login: app.username,
-            password: app.password,
-            totpCode,
-          },
+          { ...account, deviceUuid: app.deviceUuid, totpCode },
           { phoneModel, appVersion }
         );
-        return await this.store(app, creds);
-      } catch (e) {
-        if (!(e instanceof PairingError)) throw e;
-        if (e.code !== "totp_required" && e.code !== "totp_invalid") throw e;
-        mfaType = e.extra.mfaType ?? mfaType;
-        if (!interactive || !this.prompts || attempts >= MAX_CODE_ATTEMPTS) {
-          return this.mark(app, "needs_code");
-        }
-        sendCode ??= this.sendCodeFor(app, mfaType);
-        const answer = await this.prompts.ask({
-          kind: "totp",
-          title: t("pairing.prompt.renew_title"),
-          message: `${app.username} · ${app.url}`,
-          sendCode: await sendCode,
-          error: totpCode === undefined ? undefined : t("pairing.prompt.code_invalid"),
-        });
-        if (answer === null) return this.mark(app, "needs_code");
-        totpCode = answer;
-        attempts++;
-      }
-    }
-  }
-
-  /**
-   * The "Send me a code" action, offered when the 2FA is by email and the
-   * server's `info` says it can mail a code; undefined otherwise, or when
-   * `info` fails.
-   */
-  private async sendCodeFor(app: Application, mfaType: string): Promise<PromptRequest["sendCode"]> {
-    if (mfaType !== "totp_mail") return undefined;
-    try {
-      const info = await this.client.info(app.url, app.database);
-      if (!info.features.totpMail) return undefined;
-    } catch {
-      return undefined;
-    }
-    return () =>
-      this.client.mailCode(app.url, {
-        db: app.database,
-        login: app.username,
-        password: app.password,
-      });
+        return this.store(app, creds);
+      },
+      () => this.mark(app, "needs_code")
+    );
   }
 
   /** Maps a failed exchange to its outcome and stores what it says about the record. */
@@ -240,8 +201,7 @@ export class KeyRenewalService implements KeyGuard {
         case "device_unknown":
           return this.mark(app, "revoked");
         case "rate_limited": {
-          const seconds = e.extra.retryAfter ?? DEFAULT_RETRY_AFTER_S;
-          this.blockedUntil.set(configId(app), this.now().getTime() + seconds * 1000);
+          this.blockedUntil.set(configId(app), this.now().getTime() + retryAfterSeconds(e) * 1000);
           return "rate_limited";
         }
         case "credentials_invalid":

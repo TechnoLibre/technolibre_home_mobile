@@ -5,7 +5,10 @@ export interface PromptRequest {
   message?: string;
   /** Shown under a password field: the password will be stored encrypted. */
   storageWarning?: boolean;
-  /** Offers "Send me a code"; resolves when the mail is sent, rejects with its error. */
+  /**
+   * Offers "Send me a code"; resolves when the mail is sent, rejects with an
+   * `Error` whose message is already translated and shown as is.
+   */
   sendCode?: () => Promise<void>;
   /** Error text of the previous attempt (wrong code). */
   error?: string;
