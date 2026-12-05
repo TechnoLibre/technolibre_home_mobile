@@ -36,6 +36,7 @@ import { TranscriptionService } from "../services/transcriptionService";
 import { TranslationService } from "../services/translationService";
 import { MarianService } from "../services/marianService";
 import { ProcessService } from "../services/processService";
+import { PromptService } from "../services/pairing/promptService";
 import { DEFAULT_GRAPHIC_PREFS, FONT_SIZE_STEPS, applyGraphicPrefs } from "../models/graphicPrefs";
 import type { FontFamily, ColorTheme } from "../models/graphicPrefs";
 import { SyncService } from "../services/syncService";
@@ -201,6 +202,7 @@ async function startApp() {
 	const transcriptionService = new TranscriptionService(db, processService, eventBus);
 	const translationService = new TranslationService(db);
 	const marianService = new MarianService();
+	const promptService = new PromptService();
 
 	// Service-level transcription persistence — survives the audio
 	// component (or its parent note) being unmounted. The audio
@@ -306,7 +308,7 @@ async function startApp() {
 		console.warn("[boot] fillChatSearchText failed:", e)
 	);
 
-	const env = { eventBus, router, appService, tagService, noteService, intentService, databaseService: db, syncService, notificationService, serverService, deploymentService, transcriptionService, translationService, marianService, processService, repoExtractorService, repoEditService, codeStyleService, streamDeckController, streamDeckCameraStreamer, streamDeckLcdTextRenderer };
+	const env = { eventBus, router, appService, tagService, noteService, intentService, databaseService: db, syncService, notificationService, serverService, deploymentService, transcriptionService, translationService, marianService, processService, promptService, repoExtractorService, repoEditService, codeStyleService, streamDeckController, streamDeckCameraStreamer, streamDeckLcdTextRenderer };
 
 	if (import.meta.env.MODE === "development") {
 		// ERPLibre's device tests set the app up through it; absent from a production build

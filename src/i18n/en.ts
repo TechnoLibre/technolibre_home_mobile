@@ -1983,4 +1983,13 @@ export const translations: Record<string, string> = {
   "note_list.selected_count": "{count} selected",
   "note_list.share_selected": "Share",
   "note_list.cancel_selection": "Cancel",
+
+  // Pairing prompt
+  "pairing.prompt.submit": "Confirm",
+  "pairing.prompt.cancel": "Cancel",
+  "pairing.prompt.send_code": "Send me a code",
+  "pairing.prompt.code_sent": "A code has been sent by email.",
+  "pairing.prompt.code_label": "6-digit code",
+  "pairing.prompt.password_label": "Password",
+  "pairing.password_warning": "This password will be stored encrypted on this phone. You can forget it from the application record.",
 };

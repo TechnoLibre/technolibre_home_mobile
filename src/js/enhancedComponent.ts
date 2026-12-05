@@ -15,6 +15,7 @@ import { TranslationService } from "../services/translationService";
 import { MarianService } from "../services/marianService";
 import { ProcessService } from "../services/processService";
 import { TagService } from "../services/tagService";
+import { PromptService } from "../services/pairing/promptService";
 import { Events } from "../constants/events";
 
 export abstract class EnhancedComponent extends Component {
@@ -82,6 +83,10 @@ export abstract class EnhancedComponent extends Component {
 
 	public get tagService(): TagService {
 		return this.env.tagService;
+	}
+
+	public get promptService(): PromptService {
+		return this.env.promptService;
 	}
 
 	/** Translation function — call as `t("key")` in templates and code. */

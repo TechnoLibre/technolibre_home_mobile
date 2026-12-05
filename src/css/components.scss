@@ -20,6 +20,8 @@
 
 @use "../components/intent/intent_component.scss";
 
+@use "../components/pairing/prompt/pairing_prompt_component.scss";
+
 @use "../components/intent-handler/note/image/note_image_intent_handler_component.scss";
 @use "../components/intent-handler/note/text/note_text_intent_handler_component.scss";
 @use "../components/intent-handler/note/video/note_video_intent_handler_component.scss";

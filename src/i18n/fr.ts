@@ -1983,4 +1983,13 @@ export const translations: Record<string, string> = {
   "note_list.selected_count": "{count} sélectionnée(s)",
   "note_list.share_selected": "Partager",
   "note_list.cancel_selection": "Annuler",
+
+  // Pairing prompt
+  "pairing.prompt.submit": "Confirmer",
+  "pairing.prompt.cancel": "Annuler",
+  "pairing.prompt.send_code": "M'envoyer un code",
+  "pairing.prompt.code_sent": "Un code a été envoyé par courriel.",
+  "pairing.prompt.code_label": "Code à 6 chiffres",
+  "pairing.prompt.password_label": "Mot de passe",
+  "pairing.password_warning": "Ce mot de passe sera conservé chiffré sur ce téléphone. Vous pouvez l'oublier depuis la fiche de l'application.",
 };

@@ -27,6 +27,7 @@ function makeWired() {
         transcriptionService: { _: "trans" },
         processService: { _: "proc" },
         tagService: { _: "tag" },
+        promptService: { _: "prompt" },
     };
     c.env = env;
     return { c, env };
@@ -48,6 +49,7 @@ describe("EnhancedComponent", () => {
         expect(c.transcriptionService).toBe(env.transcriptionService);
         expect(c.processService).toBe(env.processService);
         expect(c.tagService).toBe(env.tagService);
+        expect(c.promptService).toBe(env.promptService);
     });
 
     describe("navigate", () => {

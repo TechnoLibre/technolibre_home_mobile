@@ -3572,6 +3572,21 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/__tests__/pairingHttp.test.ts",
                         ],
                     },
+                    {
+                        id: "deployment.pairing.screens",
+                        label: { en: "Pairing screens and prompt", fr: "Écrans et invite d'appariement" },
+                        description: {
+                            en: "Password and code prompt, device-credential unlock.",
+                            fr: "Invite de mot de passe et de code, déverrouillage par identifiant de l'appareil.",
+                        },
+                        files: [
+                            "src/services/pairing/promptService.ts",
+                            "src/components/pairing/prompt/pairing_prompt_component.ts",
+                        ],
+                        tests: [
+                            "src/__tests__/promptService.test.ts",
+                        ],
+                    },
                 ],
             },
         ],
