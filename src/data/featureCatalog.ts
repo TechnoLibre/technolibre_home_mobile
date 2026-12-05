@@ -8196,6 +8196,29 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/test/java/ca/erplibre/home/track/TrackRecorderServiceTest.java",
                 ],
             },
+            {
+                id: "map.zones",
+                label: { en: "Offline zones", fr: "Zones hors ligne" },
+                description: {
+                    en: "Downloads map tiles and style assets to the phone for use without network.",
+                    fr: "Télécharge les tuiles et les ressources de style sur le téléphone pour un usage sans réseau.",
+                },
+                howItWorks: {
+                    en: "The MapTiles plugin fetches tiles with HttpURLConnection and the app's own User-Agent, a fixed pool of the source's parallel limit, into files/map_tiles/<dir>/<z>/<x>/<y>. Each body is written to a temporary file then renamed, so a tile on disk is complete and skipped on resume; HTTP 204/404 leaves an empty file. Paths climbing out of the root are refused.",
+                    fr: "Le plugin MapTiles récupère les tuiles par HttpURLConnection avec le User-Agent de l'application, dans un pool fixe à la limite de parallélisme de la source, vers files/map_tiles/<dir>/<z>/<x>/<y>. Chaque réponse est écrite dans un fichier temporaire puis renommée : une tuile sur disque est complète et sautée à la reprise ; HTTP 204/404 laisse un fichier vide. Les chemins qui sortent de la racine sont refusés.",
+                },
+                permissions: ["internet"],
+                status: "experimental",
+                files: [
+                    "src/plugins/mapTilesPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/map/MapTilesPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/map/TileUrl.java",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/map/TileUrlTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/map/MapTilesPluginTest.java",
+                ],
+            },
         ],
     },
 ];
