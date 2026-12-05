@@ -8165,5 +8165,37 @@ export const FEATURE_TREE: FeatureNode[] = [
             "src/__tests__/mapSources.test.ts",
             "src/__tests__/mapStores.test.ts",
         ],
+        children: [
+            {
+                id: "map.recorder",
+                label: { en: "Track recorder", fr: "Enregistreur de trace" },
+                description: {
+                    en: "Records GPS points in a foreground service, screen off included.",
+                    fr: "Enregistre les points GPS dans un service au premier plan, écran éteint compris.",
+                },
+                howItWorks: {
+                    en: "LocationManager GPS fixes at 1 s; fixes over 30 m accuracy or within 5 m of the last kept one are dropped. Kept points go to a per-entry journal sealed with AES-GCM under an Android Keystore key, then to the app as events; the app acknowledges what it stored.",
+                    fr: "Positions GPS de LocationManager à 1 s ; celles de plus de 30 m de précision ou à moins de 5 m du dernier point gardé sont écartées. Les points gardés vont dans un journal par entrée scellé en AES-GCM sous une clé du Keystore Android, puis à l'application en événements ; l'application acquitte ce qu'elle a stocké.",
+                },
+                permissions: ["location", "notifications"],
+                status: "experimental",
+                demo: NONE_BG,
+                files: [
+                    "src/plugins/trackRecorderPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/track/TrackRecorderPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/track/TrackRecorderService.java",
+                    "android/app/src/main/java/ca/erplibre/home/track/TrackFilter.java",
+                    "android/app/src/main/java/ca/erplibre/home/track/TrackJournal.java",
+                    "android/app/src/main/java/ca/erplibre/home/track/JournalCipher.java",
+                    "android/app/src/main/java/ca/erplibre/home/track/KeystoreJournalCipher.java",
+                    "android/app/src/main/java/ca/erplibre/home/track/JournalBase64.java",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/track/TrackFilterTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/track/TrackJournalTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/track/TrackRecorderServiceTest.java",
+                ],
+            },
+        ],
     },
 ];

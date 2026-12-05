@@ -23,6 +23,7 @@ import ca.erplibre.home.notefile.NoteFilePlugin;
 import ca.erplibre.home.share.NoteSharePlugin;
 import ca.erplibre.home.streamdeck.DeckPowerOptions;
 import ca.erplibre.home.streamdeck.StreamDeckPlugin;
+import ca.erplibre.home.track.TrackRecorderPlugin;
 
 public class MainActivity extends BridgeActivity {
     @Override
@@ -63,6 +64,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(QrScanPlugin.class);
         registerPlugin(CardActionsPlugin.class);
         registerPlugin(NoteFilePlugin.class);
+        registerPlugin(TrackRecorderPlugin.class);
         // A shared vCard goes to the NFC plugin only; see claimSharedContact.
         NfcPlugin.claimSharedContact(getIntent());
         // An activity rebuilt from saved state gets its original intent

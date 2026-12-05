@@ -16,6 +16,9 @@ const LOGICAL_TO_ANDROID: Record<string, string[]> = {
     location:      [
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION",
+        // Recording a track with the screen off: a foreground service of
+        // type location (API 34+), claimed by the feature that records.
+        "android.permission.FOREGROUND_SERVICE_LOCATION",
     ],
     internet:      ["android.permission.INTERNET"],
     notifications: ["android.permission.POST_NOTIFICATIONS"],

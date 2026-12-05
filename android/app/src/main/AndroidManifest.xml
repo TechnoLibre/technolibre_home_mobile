@@ -131,6 +131,13 @@
             android:exported="false"
             android:stopWithTask="false" />
 
+        <!-- GPS track recorder: started while the app is visible, so the
+             while-in-use location permission is enough. -->
+        <service
+            android:name=".track.TrackRecorderService"
+            android:foregroundServiceType="location"
+            android:exported="false" />
+
         <!-- Passerelle SMS.
 
              Le type est "specialUse" et non "dataSync" : Android 15 plafonne
@@ -335,6 +342,8 @@
     <!-- Geolocation Plugin -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- API 34+: foreground service of type location (track recorder). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <!-- Stream Deck USB Host -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
