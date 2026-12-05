@@ -8143,13 +8143,7 @@ export const FEATURE_TREE: FeatureNode[] = [
             fr: "Cartes et traces GPS enregistrées.",
         },
         status: "experimental",
-        demo: {
-            kind: "none",
-            reason: {
-                en: "No screen yet.",
-                fr: "Pas encore d'écran.",
-            },
-        },
+        demo: { kind: "route", url: "/map" },
         files: [
             "src/services/map/trackStats.ts",
             "src/services/map/tiles.ts",
@@ -8166,6 +8160,31 @@ export const FEATURE_TREE: FeatureNode[] = [
             "src/__tests__/mapStores.test.ts",
         ],
         children: [
+            {
+                id: "map.screen",
+                label: { en: "Maps screen", fr: "Écran Cartes" },
+                description: {
+                    en: "Map of the active source, current position, live track recording and the list of recorded tracks.",
+                    fr: "Carte de la source active, position courante, enregistrement de trace en direct et liste des traces enregistrées.",
+                },
+                howItWorks: {
+                    en: "Record asks for location and notification permissions, creates a note holding one track entry and starts the native recorder on it. Each point event drains the encrypted journal into a session that remembers every seq, so a point received live and again from the journal is drawn and stored once; the journal is acknowledged only after the points are stored. The entry summary is rewritten every 10 new points, at each pause or resume and on stop. The position is watched only while the screen is visible.",
+                    fr: "Enregistrer demande les permissions de localisation et de notifications, crée une note portant une entrée trace et démarre l'enregistreur natif sur elle. Chaque événement de point vide le journal chiffré dans une session qui retient chaque seq : un point reçu en direct puis du journal est dessiné et stocké une fois ; le journal n'est acquitté qu'une fois les points stockés. Le résumé de l'entrée est réécrit tous les 10 nouveaux points, à chaque pause ou reprise et à l'arrêt. La position n'est suivie que lorsque l'écran est visible.",
+                },
+                permissions: ["location", "notifications"],
+                status: "experimental",
+                demo: { kind: "route", url: "/map" },
+                files: [
+                    "src/components/map/map_component.ts",
+                    "src/components/map/map_component.scss",
+                    "src/services/map/trackSession.ts",
+                    "src/components/home/home_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/mapTrackSession.test.ts",
+                    "src/__tests__/mapPositionWatch.test.ts",
+                ],
+            },
             {
                 id: "map.recorder",
                 label: { en: "Track recorder", fr: "Enregistreur de trace" },

@@ -109,6 +109,11 @@ export class HomeComponent extends EnhancedComponent {
           <span class="home-action-card__icon" aria-hidden="true">📅</span>
           <span class="home-action-card__label" t-esc="t('label.calendar')"/>
         </button>
+        <button class="home-action-card" role="listitem" t-on-click="onMapClick"
+                t-att-aria-label="t('map.title')">
+          <span class="home-action-card__icon" aria-hidden="true">🗺️</span>
+          <span class="home-action-card__label" t-esc="t('map.title')"/>
+        </button>
         <button class="home-action-card" role="listitem" t-on-click="onServersClick"
                 t-att-aria-label="t('label.servers')">
           <span class="home-action-card__icon" aria-hidden="true">🖥️</span>
@@ -360,6 +365,10 @@ export class HomeComponent extends EnhancedComponent {
 
     onPhoneClick() {
         this.eventBus.trigger(Events.ROUTER_NAVIGATION, {url: "/phone"});
+    }
+
+    onMapClick() {
+        this.eventBus.trigger(Events.ROUTER_NAVIGATION, {url: "/map"});
     }
 
     onApplicationsClick() {
