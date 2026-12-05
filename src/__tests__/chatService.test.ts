@@ -599,7 +599,7 @@ describe("ChatService", () => {
     const sources = await chat.sources({ online: true });
     expect(sources.map((s) => s.configId)).toEqual([env.configIds[0], env.configIds[2]]);
     expect(sources.map((s) => s.label)).toEqual(["odoo", "saas"]);
-    expect(sources[0].creds).toEqual(env.creds[0]);
+    expect(sources[0].creds).toEqual({ ...env.creds[0], authMode: "password" });
     expect(odoo.calls).toHaveLength(0);
   });
 

@@ -10,8 +10,10 @@ vi.mock("@capacitor/app", () => ({ App: mockApp }));
 // notificationService ne s'abonne au cycle de vie que sur une plateforme
 // native (garde ajoute cote main). Sans ce mock, addListener n'est jamais
 // appele et le test attend une fonction qui n'a pas ete enregistree.
+// registerPlugin sert aux plugins que charge syncService (credentialsFrom).
 vi.mock("@capacitor/core", () => ({
     Capacitor: { isNativePlatform: () => true },
+    registerPlugin: () => ({}),
 }));
 vi.mock("../plugins/chatSocketPlugin", () => ({ nativeTransport: vi.fn() }));
 vi.mock("../services/pendingSyncNotice", () => ({ publishPending }));

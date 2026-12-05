@@ -1433,6 +1433,7 @@ export const translations: Record<string, string> = {
   "streamdeck.log_no_usb_device": "⚠️ no USB device — OTG inactive or cable faulty",
   "label.chat": "Chat",
   "chat.all": "All",
+  "odoo.session_required": "This device is paired with this server by an API key and keeps no password: this action needs a sign-in with a password.",
   "chat.unavailable": "Chat needs an Odoo 18 server to be configured.",
   "chat.add_server": "Add a server",
   "chat.search_placeholder": "Search messages, people, files",

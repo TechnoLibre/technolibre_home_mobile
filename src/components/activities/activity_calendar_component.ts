@@ -6,7 +6,7 @@ import { Events } from "../../constants/events";
 import type { CalendarActivity } from "../../services/databaseService";
 import type { SyncConfig } from "../../models/syncConfig";
 import { loadSyncConfigs } from "../../models/syncConfig";
-import type { SyncCredentials } from "../../services/odoo/odooRpcClient";
+import { credentialsOf, type SyncCredentials } from "../../services/odoo/odooRpcClient";
 import { networkService } from "../../services/networkService";
 import { CalendarUser } from "../../services/activityCalendarService";
 import {
@@ -292,7 +292,7 @@ export class ActivityCalendarComponent extends EnhancedComponent {
 		const apps = await this.appService.getApps();
 		const app = apps.find((a) => a.url === cfg.appUrl && a.username === cfg.appUsername);
 		if (!app) throw new Error("Application Odoo introuvable.");
-		return { odooUrl: cfg.appUrl, username: app.username, password: app.password, database: cfg.database };
+		return credentialsOf(app, cfg.database);
 	}
 
 	/**

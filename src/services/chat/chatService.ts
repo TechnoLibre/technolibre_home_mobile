@@ -9,7 +9,7 @@ import type { DatabaseService, OutboxOp } from "../databaseService";
 import { networkService } from "../networkService";
 import { openRecordInApp } from "../../utils/openRecordInApp";
 import type { CapabilityService } from "../odoo/capabilityService";
-import { OdooRpcError, RequestNotSentError, type OdooRpcClient, type SyncCredentials } from "../odoo/odooRpcClient";
+import { credentialsOf, OdooRpcError, RequestNotSentError, type OdooRpcClient, type SyncCredentials } from "../odoo/odooRpcClient";
 import type { OutboxService } from "../outboxService";
 import { nativeChatHttp } from "../../plugins/chatFilePlugin";
 import type { ChatPushNative } from "../../plugins/chatPushPlugin";
@@ -66,12 +66,8 @@ export const RELOAD_WINDOW_MS = 10000;
 
 const CHANNEL_MODEL = "discuss.channel";
 
-const credsOf = (app: Application): SyncCredentials => ({
-  odooUrl: app.url,
-  username: app.username,
-  password: app.password,
-  database: app.database,
-});
+/** The account's credentials: a paired record's carry its key (credentialsOf). */
+const credsOf = (app: Application): SyncCredentials => credentialsOf(app, app.database);
 
 const configOf = (app: Application): string => syncConfigIdFor(app.url, app.username, app.database);
 

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import { Capacitor, __clearPluginMocks, __setPluginMock } from "@capacitor/core";
-import { OdooRpcClient, OdooRpcError, RequestNotSentError, SyncCredentials, syncSessionKey } from "../services/odoo/odooRpcClient";
+import { OdooRpcClient, OdooRpcError, RequestNotSentError, SessionRequiredError, SyncCredentials, syncSessionKey } from "../services/odoo/odooRpcClient";
 
 const CREDS: SyncCredentials = { odooUrl: "https://odoo.example.com", username: "u", password: "p", database: "db" };
 
@@ -138,6 +138,16 @@ describe("OdooRpcClient session hooks", () => {
     });
     expect(await rpc.storedSession(CREDS)).toBeNull();
     expect(calls).toEqual([]);
+  });
+
+  it("getSession refuses a key-mode record without a password, even with a session stored", async () => {
+    const calls = server(() => ({ result: { uid: 2, session_id: "sid-new", server_version_info: [18, 0, 0, "final", 0] } }));
+    const rpc = new OdooRpcClient();
+    await storeSession(18);
+    const keyed: SyncCredentials = { ...CREDS, password: "", authMode: "apikey", key: { uid: 2, key: "k-example", deviceUuid: "d-example" } };
+    await expect(rpc.getSession(keyed)).rejects.toBeInstanceOf(SessionRequiredError);
+    expect(calls).toEqual([]);
+    expect(await rpc.getSession({ ...keyed, password: "p" })).toMatchObject({ sessionId: "sid" });
   });
 });
 

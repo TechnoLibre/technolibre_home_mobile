@@ -1433,6 +1433,7 @@ export const translations: Record<string, string> = {
   "streamdeck.log_no_usb_device": "⚠️ aucun device USB — OTG inactif ou câble HS",
   "label.chat": "Clavardage",
   "chat.all": "Tous",
+  "odoo.session_required": "Cet appareil est apparié à ce serveur par clé API sans mot de passe : cette action demande une connexion avec un mot de passe.",
   "chat.unavailable": "Le clavardage demande un serveur Odoo 18 configuré.",
   "chat.add_server": "Ajouter un serveur",
   "chat.search_placeholder": "Rechercher messages, personnes, fichiers",

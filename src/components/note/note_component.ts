@@ -28,6 +28,7 @@ import {
 	TARGET_KINDS,
 	USER_MODEL,
 } from "../../services/syncService";
+import { credentialsOf } from "../../services/odoo/odooRpcClient";
 import { getCurrentLocale } from "../../i18n";
 import { mergeLocalEdit } from "../../services/note/noteEditMerge";
 
@@ -1409,12 +1410,7 @@ export class NoteComponent extends EnhancedComponent {
 		const apps = await this.appService.getApps();
 		const app = apps.find((a) => a.url === cfg.appUrl && a.username === cfg.appUsername);
 		if (!app) throw new Error("Application Odoo introuvable.");
-		return {
-			odooUrl: cfg.appUrl,
-			username: app.username,
-			password: app.password,
-			database: cfg.database,
-		};
+		return credentialsOf(app, cfg.database);
 	}
 
 	/** Close whichever overlay is open when the user presses Escape. */

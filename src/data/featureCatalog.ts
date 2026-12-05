@@ -3552,6 +3552,26 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/__tests__/pairingClient.test.ts",
                         ],
                     },
+                    {
+                        id: "deployment.pairing.transport",
+                        label: { en: "Key transport", fr: "Transport par clé" },
+                        description: {
+                            en: "Model calls of a paired record on /jsonrpc with its key; session only for chat.",
+                            fr: "Appels de modèle d'une fiche appariée sur /jsonrpc avec sa clé ; session pour le clavardage seulement.",
+                        },
+                        files: [
+                            "src/services/odoo/odooRpcClient.ts",
+                            "src/services/syncService.ts",
+                            "src/services/chat/chatService.ts",
+                            "src/services/pairing/pairingHttp.ts",
+                            "src/services/odoo/httpPolicy.ts",
+                        ],
+                        tests: [
+                            "src/__tests__/syncService.test.ts",
+                            "src/__tests__/chatService.test.ts",
+                            "src/__tests__/pairingHttp.test.ts",
+                        ],
+                    },
                 ],
             },
         ],

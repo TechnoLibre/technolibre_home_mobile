@@ -5,12 +5,102 @@ import { StorageConstants } from "../../constants/storage";
 import { assertUrlAllowed } from "./httpPolicy";
 import { normalizeOdooUrl } from "../../utils/odooUrl";
 import { odooNotifyOf, type OdooNotify } from "../../models/chat";
+import type { Application, AuthMode } from "../../models/application";
+import { t } from "../../i18n";
 
+/** What a paired record signs its `/jsonrpc` calls with. */
+export interface KeyCredentials {
+  uid: number;
+  key: string;
+  deviceUuid: string;
+}
+
+/**
+ * Credentials of one record. `authMode` "apikey" (key mode) sends every
+ * model call to `/jsonrpc` with `key`; a web session, which only the
+ * session routes need, is then opened with `password`, and refused when it
+ * is empty. Any other value (or none) uses the password session for all.
+ */
 export interface SyncCredentials {
   odooUrl: string;
   username: string;
   password: string;
   database: string;
+  authMode?: AuthMode;
+  key?: KeyCredentials;
+}
+
+/** The server's answer to the activity ping, in the app's field names. */
+export interface PingResult {
+  state: "active" | "unknown";
+  keyExpiry?: string;
+  reconfirmDeadline?: string;
+}
+
+/** Keeps the key of a paired record usable; OdooRpcClient asks it before each key-mode call. */
+export interface KeyGuard {
+  /** Usable key creds for creds' record, renewed first when due; null when the record must stop. */
+  fresh(creds: SyncCredentials, opts: { refused?: boolean }): Promise<SyncCredentials | null>;
+  noteServerState(creds: SyncCredentials, ping: PingResult): Promise<void>;
+}
+
+/** The server refused the key of a `/jsonrpc` call (Odoo AccessDenied). */
+export class KeyRefusedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "KeyRefusedError";
+  }
+}
+
+/** A key-mode record has no usable key: the guard is absent or says stop. */
+export class KeyUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "KeyUnavailableError";
+  }
+}
+
+/**
+ * A web session was needed (chat, bus, a `/mail/*` or `/web/session/*`
+ * route) for a key-mode record that keeps no password. Raised before any
+ * request; the message, translated, asks to sign in with a password.
+ */
+export class SessionRequiredError extends Error {
+  constructor() {
+    super(t("odoo.session_required"));
+    this.name = "SessionRequiredError";
+  }
+}
+
+/** Odoo version assumed in key mode, where no session reports the server's. */
+export const KEY_MODE_ODOO_VERSION = 18;
+
+const ACCESS_DENIED = "odoo.exceptions.AccessDenied";
+
+/** Prefix of the key handles callWithRpc hands out in place of a session id. */
+const KEY_HANDLE_PREFIX = "apikey:";
+
+/** True for the credentials of a key-mode (paired) record. */
+export function isKeyMode(creds: Pick<SyncCredentials, "authMode">): boolean {
+  return creds.authMode === "apikey";
+}
+
+/**
+ * The credentials of an application for one database. `key` is set only in
+ * key mode, so password-mode credentials never carry the API key.
+ */
+export function credentialsOf(app: Application, database: string): SyncCredentials {
+  const creds: SyncCredentials = {
+    odooUrl: app.url,
+    username: app.username,
+    password: app.password,
+    database,
+    authMode: app.authMode,
+  };
+  if (app.authMode === "apikey") {
+    creds.key = { uid: app.uid, key: app.apiKey, deviceUuid: app.deviceUuid };
+  }
+  return creds;
 }
 
 export interface StoredSession {
@@ -130,15 +220,22 @@ export function syncSessionKey(creds: SyncCredentials): string {
 
 /**
  * JSON-RPC transport to Odoo 16 to 18 through the standard routes only:
- * /web/session/authenticate, /web/dataset/call_kw and the public
+ * /web/session/authenticate, /web/dataset/call_kw, /jsonrpc and the public
  * database and version routes. Keeps one session per url, user and
  * database in SecureStorage and re-authenticates once when the server
  * reports it expired.
  *
+ * A key-mode record (isKeyMode) makes its model calls on /jsonrpc with its
+ * API key and never through a session: callWithRpc, callKw and the typed
+ * helpers, sessionInfo without a stored password, userCompanies. A web
+ * session is opened only by what needs one (callWithAuth, jsonRoute,
+ * getSession, authenticate), with the record's stored password; without
+ * one they throw SessionRequiredError before any request.
+ *
  * The typed helpers (searchRead, nameSearch, fieldsGet, defaultGet,
  * checkAccess, messagePost) each run in their own authenticated call; a
- * caller chaining several calls on one session uses callWithAuth and
- * jsonRpc directly.
+ * caller chaining several model calls uses callWithRpc and jsonRpc
+ * directly, and one that needs the session itself callWithAuth.
  */
 export class OdooRpcClient {
   /** Diagnostic trail of the last authenticate() call — shown in retry errors. */
@@ -149,6 +246,7 @@ export class OdooRpcClient {
    * SecureStorage. Returns the session ID.
    */
   async authenticate(creds: SyncCredentials): Promise<StoredSession> {
+    if (isKeyMode(creds) && !creds.password) throw new SessionRequiredError();
     const baseUrl = this.normalizeUrl(creds.odooUrl);
     const endpoint = `${baseUrl}/web/session/authenticate`;
     const diag: string[] = [`→ POST ${endpoint}`];
@@ -306,9 +404,11 @@ export class OdooRpcClient {
   /**
    * Returns the stored session (storedSession). If missing, expired or in
    * the old plain-string format, re-authenticates so the Odoo version is
-   * also captured.
+   * also captured. A key-mode record without a stored password throws
+   * SessionRequiredError, even with a session still stored.
    */
   async getSession(creds: SyncCredentials): Promise<StoredSession> {
+    if (isKeyMode(creds) && !creds.password) throw new SessionRequiredError();
     return (await this.storedSession(creds)) ?? this.authenticate(creds);
   }
 
@@ -321,11 +421,15 @@ export class OdooRpcClient {
    * reach the caller unwrapped, so it can still test their type; a plain
    * Error (HTTP status, unreadable answer) is wrapped with the session
    * diagnostic.
+   *
+   * Always a web session: a key-mode record gets the one its stored
+   * password opens, and SessionRequiredError when it keeps none.
    */
   async callWithAuth<T>(
     creds: SyncCredentials,
     fn: (sessionId: string, odooVersion: number) => Promise<T>
   ): Promise<T> {
+    if (isKeyMode(creds) && !creds.password) throw new SessionRequiredError();
     const session = await this.getSession(creds);
     const sid = session.sessionId.slice(0, 8);
     try {
@@ -358,6 +462,124 @@ export class OdooRpcClient {
     }
   }
 
+  /** Sets the guard that key-mode calls ask for a usable key; null makes them fail. */
+  setKeyGuard(guard: KeyGuard | null): void {
+    this.keyGuard = guard;
+  }
+
+  private keyGuard: KeyGuard | null = null;
+
+  /** The key-mode creds each key handle stands for, by handle. */
+  private _keyHandles = new Map<string, SyncCredentials>();
+
+  /**
+   * Runs fn with a call token for model calls through jsonRpc.
+   *
+   * Password mode: the session id of callWithAuth, with its re-auth retry.
+   * Key mode: a key handle, one per record, that jsonRpc sends to
+   * `/jsonrpc` with the key the guard hands out, never through a session.
+   * The handle is no cookie: fn passes it to jsonRpc and jsonRoute only
+   * (jsonRoute then runs on the password session, see there). No guard, or
+   * a guard answering null, throws KeyUnavailableError. A key the server
+   * refuses asks the guard once with `{ refused: true }` and reruns fn with
+   * the renewed key; a null answer there is KeyUnavailableError too. In key
+   * mode fn receives KEY_MODE_ODOO_VERSION as the Odoo version.
+   */
+  async callWithRpc<T>(
+    creds: SyncCredentials,
+    fn: (token: string, odooVersion: number) => Promise<T>
+  ): Promise<T> {
+    if (!isKeyMode(creds)) return this.callWithAuth(creds, fn);
+    const handle = KEY_HANDLE_PREFIX + `${creds.odooUrl}|${creds.username}|${creds.database}`;
+    this._keyHandles.set(handle, await this.freshKeyCreds(creds, {}));
+    try {
+      return await fn(handle, KEY_MODE_ODOO_VERSION);
+    } catch (e: unknown) {
+      if (!(e instanceof KeyRefusedError)) throw e;
+      this._keyHandles.set(handle, await this.freshKeyCreds(creds, { refused: true }));
+      return fn(handle, KEY_MODE_ODOO_VERSION);
+    }
+  }
+
+  /** The guard's creds for a key-mode call; KeyUnavailableError when it has none. */
+  private async freshKeyCreds(
+    creds: SyncCredentials,
+    opts: { refused?: boolean }
+  ): Promise<SyncCredentials> {
+    const fresh = this.keyGuard ? await this.keyGuard.fresh(creds, opts) : null;
+    if (!fresh?.key) {
+      throw new KeyUnavailableError("API key unavailable: this record's calls are stopped");
+    }
+    return fresh;
+  }
+
+  /** Sends the activity ping of a key-mode record and hands the decoded answer to the guard. */
+  async ping(creds: SyncCredentials, appVersion: string): Promise<void> {
+    const kwargs = appVersion ? { app_version: appVersion } : {};
+    const raw = await this.callKw(creds, "erplibre.mobile.device", "mobile_ping", [creds.key?.deviceUuid], kwargs);
+    const ping: PingResult = { state: raw?.state === "active" ? "active" : "unknown" };
+    if (typeof raw?.key_expiry === "string") ping.keyExpiry = raw.key_expiry;
+    if (typeof raw?.reconfirm_deadline === "string") ping.reconfirmDeadline = raw.reconfirm_deadline;
+    await this.keyGuard?.noteServerState(creds, ping);
+  }
+
+  /**
+   * Calls `object.execute_kw` on `{url}/jsonrpc` with creds.key. An error whose
+   * `data.name` is Odoo's AccessDenied throws KeyRefusedError; every other
+   * failure throws an Error whose message has the key masked, since a server
+   * or proxy may echo the request back. A request that never left
+   * (RequestNotSentError) keeps its class.
+   */
+  private async keyRpc(
+    creds: SyncCredentials,
+    model: string,
+    method: string,
+    args: any[],
+    kwargs: Record<string, any> = {}
+  ): Promise<any> {
+    const { uid, key } = creds.key!;
+    const endpoint = `${this.normalizeUrl(creds.odooUrl)}/jsonrpc`;
+    const mask = (text: string) => (key ? text.split(key).join("***") : text);
+
+    let status: number;
+    let json: any;
+    try {
+      const resp = await this.rawPost(
+        endpoint,
+        { "Content-Type": "application/json" },
+        {
+          jsonrpc: "2.0", method: "call", id: Date.now(),
+          params: {
+            service: "object", method: "execute_kw",
+            args: [creds.database, uid, key, model, method, args, kwargs],
+          },
+        }
+      );
+      status = resp.status;
+      json = this.parseNativeResponse(resp, endpoint);
+    } catch (e: unknown) {
+      if (isTypedError(e)) throw e;
+      throw new Error(mask(e instanceof Error ? e.message : String(e)));
+    }
+
+    if (json.error) {
+      if (json.error.data?.name === ACCESS_DENIED) {
+        throw new KeyRefusedError(`RPC ${model}.${method}: API key refused`);
+      }
+      const errMsg = json.error.data?.message ?? json.error.message ?? "Unknown RPC error";
+      const errCode = json.error.code ?? "?";
+      throw new OdooRpcError(
+        mask(`RPC ${model}.${method} (HTTP ${status}, code ${errCode}): ${errMsg}`),
+        json.error.data?.name ?? null
+      );
+    }
+    return json.result;
+  }
+
+  /**
+   * model.method on the server. `sessionId` is a session id or a key handle
+   * of callWithRpc; a handle sends the call to `/jsonrpc` with the key.
+   */
   async jsonRpc(
     odooUrl: string,
     sessionId: string,
@@ -366,6 +588,8 @@ export class OdooRpcClient {
     args: any[],
     kwargs: Record<string, any> = {}
   ): Promise<any> {
+    const keyed = this._keyHandles.get(sessionId);
+    if (keyed) return this.keyRpc(keyed, model, method, args, kwargs);
     const baseUrl = this.normalizeUrl(odooUrl);
     const endpoint = `${baseUrl}/web/dataset/call_kw`;
 
@@ -395,16 +619,67 @@ export class OdooRpcClient {
    * server and database for the app's lifetime.
    */
   async currentUid(creds: SyncCredentials): Promise<number> {
+    if (isKeyMode(creds) && creds.key?.uid) return creds.key.uid;
     return (await this.sessionInfo(creds)).uid;
+  }
+
+  /**
+   * The companies the user may work in, the current one first. A key-mode
+   * record reads them with its key (keySessionInfo), never through a
+   * session; any other through sessionInfo.
+   */
+  async userCompanies(creds: SyncCredentials): Promise<Array<{ id: number; name: string }>> {
+    if (isKeyMode(creds)) return (await this.keySessionInfo(creds)).companies;
+    return (await this.sessionInfo(creds)).companies;
+  }
+
+  /**
+   * sessionInfo's answer read with the key of a key-mode record: the user
+   * (`res.users`) gives the uid, the partner and the companies, named from
+   * `res.company`. What only a session reports keeps its default: no bus
+   * version, not system, the server's default upload limit.
+   */
+  private async keySessionInfo(creds: SyncCredentials): Promise<SessionInfo> {
+    const key = `${creds.odooUrl}|${creds.username}|${creds.database}|key`;
+    const known = this._sessions.get(key);
+    if (known) return known;
+    const uid = Number(creds.key?.uid);
+    const [user] = await this.callKw(creds, "res.users", "read", [[uid], ["partner_id", "company_id", "company_ids"]]);
+    if (!user) throw new Error(`Utilisateur inconnu sur ${creds.odooUrl}.`);
+    const ids: number[] = Array.isArray(user.company_ids) ? user.company_ids.map(Number) : [];
+    const current = Array.isArray(user.company_id) ? Number(user.company_id[0]) || null : null;
+    const rows: Array<{ id: number; name: string }> = ids.length === 0 ? [] : await this.callKw(
+      creds, "res.company", "search_read", [], { domain: [["id", "in", ids]], fields: ["name"] });
+    const companies = rows
+      .map((c) => ({ id: Number(c.id), name: String(c.name ?? `#${c.id}`) }))
+      .sort((a, b) => Number(b.id === current) - Number(a.id === current));
+    const result: SessionInfo = {
+      uid,
+      companies,
+      currentCompany: current,
+      partnerId: Array.isArray(user.partner_id) ? Number(user.partner_id[0]) || 0 : 0,
+      isSystem: false,
+      websocketWorkerVersion: null,
+      internalUserGroupId: null,
+      globalMuteUntil: null,
+      channelNotifications: null,
+      isInternalUser: false,
+      notificationType: null,
+      maxUploadSize: DEFAULT_MAX_UPLOAD_SIZE,
+    };
+    this._sessions.set(key, result);
+    return result;
   }
 
   /**
    * The user the credentials log in as and the companies they may work in
    * (user_companies of /web/session/get_session_info, an authenticated
    * route; current first), read once per server and database for the
-   * app's lifetime.
+   * app's lifetime. A key-mode record without a stored password, which
+   * opens no session, gets keySessionInfo's answer.
    */
   async sessionInfo(creds: SyncCredentials, opts: { fresh?: boolean } = {}): Promise<SessionInfo> {
+    if (isKeyMode(creds) && !creds.password) return this.keySessionInfo(creds);
     const key = `${creds.odooUrl}|${creds.username}|${creds.database}`;
     const known = this._sessions.get(key);
     if (known && !opts.fresh) return known;
@@ -455,7 +730,9 @@ export class OdooRpcClient {
    * /mail/message/update_content, with the session cookie. Errors are
    * raised as jsonRpc raises them; a route answering NotFound (record gone,
    * or not the user's to change) gives odooName
-   * "werkzeug.exceptions.NotFound".
+   * "werkzeug.exceptions.NotFound". A key handle of callWithRpc in place of
+   * the session runs the route on the record's password session
+   * (callWithAuth), and throws SessionRequiredError when it keeps none.
    */
   async jsonRoute(
     odooUrl: string,
@@ -463,6 +740,8 @@ export class OdooRpcClient {
     path: string,
     params: Record<string, any>
   ): Promise<any> {
+    const keyed = this._keyHandles.get(sessionId);
+    if (keyed) return this.callWithAuth(keyed, (sid) => this.jsonRoute(odooUrl, sid, path, params));
     const endpoint = `${this.normalizeUrl(odooUrl)}${path}`;
     const resp = await this.rawPost(
       endpoint,
@@ -516,12 +795,16 @@ export class OdooRpcClient {
 
   // ─── Typed helpers ────────────────────────────────────────────────────────
 
-  /** Major version of the server, from the stored session (logs in if none). */
+  /**
+   * Major version of the server, from the stored session (logs in if none);
+   * KEY_MODE_ODOO_VERSION for a key-mode record, which opens no session.
+   */
   async odooVersion(creds: SyncCredentials): Promise<number> {
+    if (isKeyMode(creds)) return KEY_MODE_ODOO_VERSION;
     return (await this.getSession(creds)).odooMajorVersion;
   }
 
-  /** model.method(*args, **kwargs) through call_kw, authenticated. */
+  /** model.method(*args, **kwargs), authenticated: call_kw, or `/jsonrpc` in key mode (callWithRpc). */
   async callKw<T = any>(
     creds: SyncCredentials,
     model: string,
@@ -529,7 +812,7 @@ export class OdooRpcClient {
     args: any[] = [],
     kwargs: Record<string, any> = {}
   ): Promise<T> {
-    return this.callWithAuth(creds, (sessionId) =>
+    return this.callWithRpc(creds, (sessionId) =>
       this.jsonRpc(creds.odooUrl, sessionId, model, method, args, kwargs)
     );
   }
