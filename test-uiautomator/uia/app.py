@@ -1,0 +1,523 @@
+"""The ERPLibre Home screens, as uiautomator sees them, and the steps across them.
+
+Every label below is the French text of the app (the phone is in French),
+with the source that renders it. What the WebView exposes was read on a
+device dump, and differs from the HTML in three ways the helpers rely on:
+
+- a ``<button>`` or ``role="button"`` keeps its ``aria-label`` as
+  content-desc, but an element with ``role="listitem"`` loses it: the home
+  cards only expose their visible text, upper-cased by the CSS
+  (``NOTES``, ``NOUVELLE``);
+- a ``<label>`` that WRAPS a checkbox exposes neither its text nor the
+  checkbox's state: the CheckBox node has no text, ``checkable="false"`` and
+  ``checked="false"`` even when ticked. A ``<label for=…>`` keeps its text;
+- an HTML ``id`` becomes the node's resource-id (``note__title``,
+  ``config-picker-title``, ``sync-project-0``).
+
+So the sync panel is read by position and by what a ticked box makes the
+app render: a server is selected when its kind boxes follow it, the Task
+kind is ticked when "Projet de la nouvelle tâche" shows under it.
+
+Nothing here taps a destructive control: no delete, archive, uninstall,
+"Réinitialiser navigateur", nor the positive button of an unknown dialog.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+from dataclasses import dataclass
+
+from .device import Device
+from .errors import UiError, UiTimeout
+from .nodes import Node, find_all
+
+KEYCODE_MOVE_END = 123
+
+# ── Labels (src/i18n/fr.ts unless stated) ────────────────────────────────
+
+NAV_HOME = "Accueil"  # nav.home, NavbarComponent
+NAV_OPTIONS = "Options"  # nav.options
+HOME_NOTES_CARD = re.compile(r"(?i)^notes$")  # home card, text upper-cased by CSS
+NOTES_ADD_ID = "notes-add"  # NoteListComponent, aria-label button.new_note
+NOTES_ADD_DESC = "Nouvelle note"  # button.new_note
+OPEN_NOTE_DESC = "Ouvrir la note : {title}"  # aria.open_note_named
+NOTE_TITLE_ID = "note__title"  # NoteContentComponent textarea
+NOTE_BACK_DESC = "Retour à la liste des notes"  # aria.back_to_notes
+NOTE_MENU_TEXT = "⋮"  # NoteComponent breadcrumb__options-btn
+NOTE_MENU_SYNC_TARGETS = "☁ Cibles et activités…"  # "☁ " + button.sync_targets
+NAV_ID = "nav"  # NavbarComponent <nav id="nav">: taps above its top only
+
+# NoteComponent.syncTitle: the breadcrumb sync button's aria-label per status
+SYNC_TITLE_RE = re.compile(
+    r"^(Pousser vers Odoo|Synchronisé|Erreur de sync|Modifications en attente|Conflit|Sync en cours)"
+)
+SYNC_STATUS_BY_PREFIX = {
+    "Pousser vers Odoo": "none",
+    "Synchronisé": "synced",
+    "Erreur de sync": "error",
+    "Modifications en attente": "pending",
+    "Conflit": "conflict",
+    "Sync en cours": "syncing",
+}
+
+# Sync panel (NoteComponent template, breadcrumb__config-picker)
+PANEL_TITLE_ID = "config-picker-title"  # label.sync_with "Synchroniser avec :"
+PANEL_LOADING = "Vérification du serveur…"  # label.sync_target_loading
+PANEL_CONFIRM = "Synchroniser"  # button.synchronise
+PANEL_CANCEL = "Annuler"  # button.cancel
+PANEL_ACTIVITIES = "Activités et messages"  # label.sync_kind_attached
+PANEL_COMPANY = "Société des nouveaux enregistrements"  # label.sync_company
+PANEL_TASK_PROJECT = "Projet de la nouvelle tâche"  # label.sync_target_project
+PANEL_LEAD_PARTNER = "Client de l'opportunité"  # label.sync_target_partner
+PANEL_INVOICE_PARTNER = "Client ou fournisseur"  # label.sync_invoice_partner
+PANEL_QUEUED = "En attente d'envoi."  # label.sync_target_queued
+PANEL_LATER = "Choisir plus tard (en ligne)"  # label.sync_target_later
+PANEL_NO_PROJECT = "Sans projet (tâche personnelle)"  # label.sync_target_no_project
+PANEL_LINKED_RE = re.compile(r"^Lié à #(\d+)$")  # label.sync_target_linked
+PANEL_UNUSABLE = (
+    "Ce module n'est pas installé sur ce serveur.",  # label.sync_target_unusable_missing_model
+    "Vous ne pouvez pas créer ces enregistrements sur ce serveur.",  # …_no_access
+)
+# PICKER_KINDS in src/services/targetPicker.ts: the order of the kind boxes
+KINDS = ("task", "lead", "invoice")
+KIND_SHOWN_WHEN_TICKED = {
+    "task": PANEL_TASK_PROJECT,
+    "lead": PANEL_LEAD_PARTNER,
+    "invoice": PANEL_INVOICE_PARTNER,
+}
+
+# Options page (OptionsComponent and its children)
+OPTIONS_MIGRATION_HISTORY = "🗃️ Historique migrations"  # OptionsMigrationHistoryComponent
+MIGRATION_DIALOG_TITLE = "Historique migrations"  # its Dialog.alert title
+BOOT_ERROR_RE = re.compile(r"^Erreur : ")  # boot.error
+
+
+# ── Navigation ────────────────────────────────────────────────────────────
+
+
+def safe_bottom(d: Device, nodes: list[Node]) -> int:
+    """The lowest y a tap may reach: the top of the bottom navigation, else the screen."""
+    nav = find_all(nodes, resource_id=NAV_ID)
+    if nav and nav[0].visible:
+        return nav[0].bounds[1]
+    return d.screen_size()[1]
+
+
+def tap_in_view(d: Device, max_swipes: int = 8, **criteria) -> Node:
+    """Taps the first node meeting the criteria once its centre is clear of the navigation bar.
+
+    A node hidden under the bottom navigation (or below the screen) is
+    brought up by short swipes first: tapping its centre as reported would
+    touch the navigation instead. Raises UiError after max_swipes.
+    """
+    width, height = d.screen_size()
+    for _ in range(max_swipes + 1):
+        nodes = d.dump()
+        found = [n for n in find_all(nodes, **criteria) if n.visible]
+        if found:
+            node = found[0]
+            if 0 < node.center[1] < safe_bottom(d, nodes) - 10:
+                d.tap(node)
+                return node
+        # A short swipe: from 60 % to 40 % of the height, in the middle
+        d.shell("input", "swipe", str(width // 2), str(height * 6 // 10), str(width // 2), str(height * 4 // 10), "400")
+        time.sleep(0.6)
+    raise UiError(f"pas atteignable sans défiler davantage / not reachable: {criteria}")
+
+
+def reset_to_home(d: Device, timeout: float = 30) -> None:
+    """Brings the app to the front and on its home screen.
+
+    Closes what may stand in the way, and nothing else: the in-app web view
+    (its native close button), a native dialog (back, which cancels it),
+    the sync panel (its "Annuler", which records nothing), the soft
+    keyboard. Raises UiError on a screen it does not know, rather
+    than tapping at random.
+    """
+    d.launch()
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        nodes = d.dump()
+        boot_error = find_all(nodes, regex=BOOT_ERROR_RE)
+        if boot_error:
+            raise UiError(f"erreur au démarrage / boot error: {boot_error[0].label}")
+        home = find_all(nodes, text=NAV_HOME, class_name="TextView")
+        if find_all(nodes, resource_id="android:id/alertTitle") or find_all(nodes, resource_id="android:id/message"):
+            d.back()
+        elif find_all(nodes, resource_id=PANEL_TITLE_ID):
+            # The sync panel is aria-modal: the navigation is hidden behind it
+            cancel_panel(d)
+        elif find_all(nodes, resource_id="closeButton", class_name="ImageButton"):
+            d.tap(find_all(nodes, resource_id="closeButton", class_name="ImageButton")[0])
+        elif home:
+            d.tap(home[0])
+            d.wait_for(timeout=10, regex=HOME_NOTES_CARD)
+            return
+        elif d.keyboard_shown():
+            d.back()
+        time.sleep(1)
+    raise UiTimeout("accueil introuvable / home screen not reached (barre « Accueil » absente)")
+
+
+def open_notes_list(d: Device) -> None:
+    """From the home screen, opens the note list (its "Nouvelle note" button shows)."""
+    d.tap(d.wait_for(timeout=10, regex=HOME_NOTES_CARD))
+    d.wait_for(timeout=10, resource_id=NOTES_ADD_ID)
+
+
+def open_note(d: Device, title: str) -> None:
+    """From the note list, opens the note named title (its list button's aria-label)."""
+    tap_in_view(d, desc=OPEN_NOTE_DESC.format(title=title))
+    d.wait_for(timeout=10, resource_id=NOTE_TITLE_ID)
+
+
+def create_note(d: Device, title: str) -> None:
+    """Creates a note titled title from the note list, and waits until it is stored.
+
+    The app stores a new note at its first keystroke; the sync button stays
+    disabled until then, so its becoming enabled is the proof of the save.
+    title must be ASCII (see textinput).
+    """
+    add = d.wait_for(timeout=10, resource_id=NOTES_ADD_ID, desc=NOTES_ADD_DESC)
+    d.tap(add)
+    field = d.wait_for(timeout=10, resource_id=NOTE_TITLE_ID)
+    d.tap(field)
+    time.sleep(0.5)
+    d.type_text(title)
+    d.wait_for(timeout=10, resource_id=NOTE_TITLE_ID, text=title)
+    d.hide_keyboard()
+    deadline = time.monotonic() + 15
+    while True:
+        button = sync_button(d)
+        if button is not None and button.enabled:
+            return
+        if time.monotonic() > deadline:
+            raise UiTimeout("la note n'a pas été enregistrée (bouton de synchro désactivé) / note not saved")
+        time.sleep(0.5)
+
+
+def append_to_title(d: Device, suffix: str) -> str:
+    """Appends suffix (ASCII) to the open note's title; returns the new title once shown."""
+    field = d.wait_for(timeout=10, resource_id=NOTE_TITLE_ID)
+    expected = field.text + suffix
+    d.tap(field)
+    time.sleep(0.4)
+    d.keyevent(KEYCODE_MOVE_END)
+    d.type_text(suffix)
+    d.wait_for(timeout=10, resource_id=NOTE_TITLE_ID, text=expected)
+    d.hide_keyboard()
+    return expected
+
+
+# ── Sync status ───────────────────────────────────────────────────────────
+
+
+def sync_button(d: Device, nodes: list[Node] | None = None) -> Node | None:
+    """The breadcrumb sync button of the open note, or None."""
+    nodes = d.dump() if nodes is None else nodes
+    found = find_all(nodes, class_name="Button", regex=SYNC_TITLE_RE)
+    found = [n for n in found if SYNC_TITLE_RE.match(n.content_desc)]
+    return found[0] if found else None
+
+
+def sync_status(d: Device, nodes: list[Node] | None = None) -> tuple[str, str]:
+    """(status, label) of the open note: status is one of SYNC_STATUS_BY_PREFIX's values."""
+    button = sync_button(d, nodes)
+    if button is None:
+        raise UiError("bouton de synchro introuvable / sync button not found (note ouverte ?)")
+    for prefix, status in SYNC_STATUS_BY_PREFIX.items():
+        if button.content_desc.startswith(prefix):
+            return status, button.content_desc
+    raise UiError(f"statut inconnu / unknown status: {button.content_desc!r}")
+
+
+def wait_sync_settled(d: Device, timeout: float = 90) -> tuple[str, str]:
+    """Waits until the note's status is no longer "syncing"; returns (status, label)."""
+    deadline = time.monotonic() + timeout
+    while True:
+        status, label = sync_status(d)
+        if status != "syncing":
+            return status, label
+        if time.monotonic() > deadline:
+            raise UiTimeout(f"synchro toujours en cours après {timeout:.0f}s / still syncing")
+        time.sleep(1)
+
+
+def wait_sync_status(d: Device, wanted: set[str], timeout: float = 90) -> tuple[str, str]:
+    """Waits until the note's status is in wanted; returns (status, label) or raises UiTimeout."""
+    deadline = time.monotonic() + timeout
+    last = ("", "")
+    while True:
+        last = sync_status(d)
+        if last[0] in wanted:
+            return last
+        if time.monotonic() > deadline:
+            raise UiTimeout(f"statut attendu {sorted(wanted)}, lu / read {last[1]!r} après {timeout:.0f}s")
+        time.sleep(1)
+
+
+# ── Sync panel ────────────────────────────────────────────────────────────
+
+
+@dataclass
+class PanelServer:
+    """One server row of the panel and what follows it, up to the next server."""
+
+    label: str
+    checkbox: Node
+    selected: bool
+    kind_boxes: list[Node]
+    texts: list[str]
+    project_select: Node | None
+
+
+def open_panel(d: Device) -> None:
+    """Opens the sync panel of the open note through ⋮ › Cibles et activités…
+
+    The menu entry opens the panel without pushing, where a short tap on
+    the sync button would push a note that already has its targets.
+    """
+    d.tap(d.wait_for(timeout=10, text=NOTE_MENU_TEXT, class_name="Button"))
+    d.tap(d.wait_for(timeout=10, text=NOTE_MENU_SYNC_TARGETS))
+    d.wait_for(timeout=15, resource_id=PANEL_TITLE_ID)
+
+
+def panel_servers(nodes: list[Node]) -> list[PanelServer]:
+    """The servers of the open panel, in their order.
+
+    A server row is a CheckBox directly followed by the TextView of its
+    label, on the same line and to its right; the kind boxes are the other CheckBoxes up to
+    the next server row. A server is selected when kind boxes, the
+    activities section or the company choice follow it (the app renders
+    them for selected servers only).
+    """
+    panel = find_all(nodes, resource_id=PANEL_TITLE_ID)
+    if not panel:
+        raise UiError("panneau de synchro fermé / sync panel not open")
+    confirm = [n for n in find_all(nodes, text=PANEL_CONFIRM, class_name="Button") if n.index > panel[0].index]
+    end = confirm[0].index if confirm else len(nodes)
+    body = [n for n in nodes if panel[0].index < n.index < end]
+    starts: list[int] = []
+    for i, node in enumerate(body[:-1]):
+        nxt = body[i + 1]
+        same_line = abs(nxt.center[1] - node.center[1]) < (node.bounds[3] - node.bounds[1])
+        right_of = nxt.bounds[0] >= node.bounds[2]
+        if (
+            node.class_name.endswith("CheckBox")
+            and nxt.class_name.endswith("TextView")
+            and nxt.text
+            and same_line
+            and right_of
+        ):
+            starts.append(i)
+    servers: list[PanelServer] = []
+    for k, start in enumerate(starts):
+        stop = starts[k + 1] if k + 1 < len(starts) else len(body)
+        segment = body[start + 2 : stop]
+        boxes = [n for n in segment if n.class_name.endswith("CheckBox")]
+        texts = [n.text for n in segment if n.text]
+        selects = [n for n in segment if n.resource_id.startswith("sync-project-")]
+        selected = bool(boxes) or PANEL_ACTIVITIES in texts or PANEL_COMPANY in texts
+        servers.append(
+            PanelServer(
+                body[start + 1].text, body[start], selected, boxes[: len(KINDS)], texts, selects[0] if selects else None
+            )
+        )
+    return servers
+
+
+def wait_panel_loaded(d: Device, timeout: float = 45) -> list[Node]:
+    """Waits until no row of the panel reads "Vérification du serveur…"; returns that dump."""
+    deadline = time.monotonic() + timeout
+    while True:
+        nodes = d.dump()
+        if not find_all(nodes, text=PANEL_LOADING):
+            return nodes
+        if time.monotonic() > deadline:
+            raise UiTimeout(f"le panneau charge encore après {timeout:.0f}s / panel still loading")
+        time.sleep(1)
+
+
+def find_server(servers: list[PanelServer], url: str) -> PanelServer:
+    """The one server whose label is url (trailing slash ignored); raises UiError otherwise."""
+    wanted = url.rstrip("/")
+    found = [s for s in servers if s.label.rstrip("/") == wanted]
+    if not found:
+        shown = ", ".join(s.label for s in servers) or "aucun / none"
+        raise UiError(f"serveur absent du panneau / server not in panel: {url} (affichés / shown: {shown})")
+    if len(found) > 1:
+        raise UiError(f"plusieurs applications pour / several applications for {url}: le choix serait ambigu")
+    return found[0]
+
+
+def select_only_server(d: Device, url: str, attempts: int = 6) -> PanelServer:
+    """Leaves only the server url selected in the open panel; returns its row, loaded.
+
+    Each tap is followed by a fresh dump: the rows move when a server is
+    selected or not.
+    """
+    for _ in range(attempts):
+        nodes = wait_panel_loaded(d)
+        servers = panel_servers(nodes)
+        target = find_server(servers, url)
+        others = [s for s in servers if s is not target and s.selected]
+        if others:
+            d.tap(others[0].checkbox)
+        elif not target.selected:
+            d.tap(target.checkbox)
+        else:
+            return target
+        time.sleep(0.8)
+    raise UiError(f"impossible de ne garder que / could not keep only {url} sélectionné")
+
+
+def tick_only_task(d: Device, url: str, attempts: int = 6) -> PanelServer:
+    """Ticks the Task kind of server url and unticks the opportunity and the invoice.
+
+    A kind is known ticked by the field the app shows under it (see
+    KIND_SHOWN_WHEN_TICKED). Raises UiError when the Task kind cannot be
+    used on the server (module missing, no create right).
+    """
+    for _ in range(attempts):
+        target = find_server(panel_servers(wait_panel_loaded(d)), url)
+        for reason in PANEL_UNUSABLE:
+            if reason in target.texts:
+                raise UiError(f"cible inutilisable sur / target unusable on {url}: {reason}")
+        if len(target.kind_boxes) < len(KINDS):
+            raise UiError(f"cases de types incomplètes / kind boxes missing: {len(target.kind_boxes)}")
+        ticked = {kind: KIND_SHOWN_WHEN_TICKED[kind] in target.texts for kind in KINDS}
+        wrong = [k for k in KINDS if ticked[k] != (k == "task")]
+        if not wrong:
+            return target
+        box = target.kind_boxes[KINDS.index(wrong[0])]
+        if not box.enabled:
+            raise UiError(f"case « {wrong[0]} » désactivée / disabled: déjà liée ou en file ?")
+        d.tap(box)
+        time.sleep(0.8)
+    raise UiError("impossible de ne cocher que Tâche / could not tick Task only")
+
+
+def choose_project(d: Device, server: PanelServer, project: str) -> None:
+    """Chooses project in the Task row's select (a native list opens on tap)."""
+    if server.project_select is None:
+        raise UiError("liste des projets absente / project select not shown")
+    d.tap(server.project_select)
+    item = d.scroll_to(max_swipes=10, text=project)
+    d.tap(item)
+    d.wait_for(timeout=10, resource_id=PANEL_TITLE_ID)
+
+
+def confirm_panel(d: Device, timeout: float = 30) -> None:
+    """Taps the panel's "Synchroniser" once it is enabled, and waits for the panel to close.
+
+    The breadcrumb's own sync button carries "Synchroniser" as content-desc,
+    never as text: matching on text keeps it out.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        nodes = d.dump()
+        panel = find_all(nodes, resource_id=PANEL_TITLE_ID)
+        buttons = [
+            n for n in find_all(nodes, text=PANEL_CONFIRM, class_name="Button") if panel and n.index > panel[0].index
+        ]
+        if buttons and buttons[0].enabled:
+            d.tap(buttons[0])
+            break
+        if time.monotonic() > deadline:
+            raise UiTimeout("bouton Synchroniser du panneau jamais actif / panel confirm never enabled")
+        time.sleep(1)
+    d.wait_gone(timeout=timeout, resource_id=PANEL_TITLE_ID)
+
+
+def cancel_panel(d: Device) -> None:
+    """Closes the panel with its "Annuler" button (nothing is recorded)."""
+    nodes = d.dump()
+    panel = find_all(nodes, resource_id=PANEL_TITLE_ID)
+    if not panel:
+        return
+    cancel = [n for n in find_all(nodes, text=PANEL_CANCEL, class_name="Button") if n.index > panel[0].index]
+    if not cancel:
+        raise UiError("bouton Annuler du panneau introuvable / panel cancel not found")
+    d.tap(cancel[0])
+    d.wait_gone(timeout=10, resource_id=PANEL_TITLE_ID)
+
+
+def linked_ids(server: PanelServer) -> list[int]:
+    """The record ids the panel reads as "Lié à #N" for server, in kind order."""
+    ids = []
+    for text in server.texts:
+        m = PANEL_LINKED_RE.match(text)
+        if m:
+            ids.append(int(m.group(1)))
+    return ids
+
+
+def create_and_sync_task(d: Device, url: str, title: str, project: str = "") -> tuple[str, str]:
+    """Creates a note titled title and sends it as a task to server url; returns the final status.
+
+    Starts from anywhere in the app, ends on the note with its status
+    settled (synced, pending, error or conflict, never "syncing").
+    """
+    reset_to_home(d)
+    open_notes_list(d)
+    create_note(d, title)
+    open_panel(d)
+    select_only_server(d, url)
+    server = tick_only_task(d, url)
+    if project:
+        choose_project(d, server, project)
+    confirm_panel(d)
+    return wait_sync_settled(d)
+
+
+# ── Migration history ─────────────────────────────────────────────────────
+
+
+def read_migration_history(d: Device) -> str:
+    """Opens Options › Historique migrations, returns the dialog's text and closes it with back.
+
+    The history is a native Dialog.alert: its whole text is in
+    ``android:id/message``, scrolled or not.
+    """
+    reset_to_home(d)
+    d.tap(d.wait_for(timeout=10, text=NAV_OPTIONS, class_name="TextView"))
+    tap_in_view(d, desc=OPTIONS_MIGRATION_HISTORY)
+    d.wait_for(timeout=10, resource_id="android:id/alertTitle", text=MIGRATION_DIALOG_TITLE)
+    message = d.wait_for(timeout=10, resource_id="android:id/message").text
+    d.back()
+    d.wait_gone(timeout=10, resource_id="android:id/alertTitle")
+    return message
+
+
+HISTORY_ENTRY_RE = re.compile(r"^\s*\d+\. v(\d+) → v(\d+)\s*$")
+HISTORY_DATE_RE = re.compile(r"^Le \d")  # "Le " + toLocaleDateString("fr-FR")
+
+
+@dataclass
+class HistoryEntry:
+    """One entry of the migration history dialog."""
+
+    from_version: int
+    version: int
+    description: str
+
+
+def history_entries(message: str) -> list[HistoryEntry]:
+    """The entries of the history text, in the order shown.
+
+    OptionsMigrationHistoryComponent writes each entry as a header
+    ``N. vFROM → vTO`` then, indented, the description, the date, the
+    duration and per-table counts; the description is the line right
+    after the header (empty when the migration has none).
+    """
+    lines = message.splitlines()
+    entries: list[HistoryEntry] = []
+    for i, line in enumerate(lines):
+        m = HISTORY_ENTRY_RE.match(line)
+        if not m:
+            continue
+        nxt = lines[i + 1].strip() if i + 1 < len(lines) else ""
+        description = "" if (HISTORY_DATE_RE.match(nxt) or HISTORY_ENTRY_RE.match(nxt)) else nxt
+        entries.append(HistoryEntry(int(m.group(1)), int(m.group(2)), description))
+    return entries
