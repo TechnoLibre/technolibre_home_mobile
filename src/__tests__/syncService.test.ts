@@ -170,6 +170,42 @@ describe("SyncService.buildHtml", () => {
     expect(html).toContain("🎥");
   });
 
+  it("shows the files the record has: a photo as its image, an audio or video as a download link", () => {
+    const entries: NoteEntry[] = [
+      { id: "p", type: "photo", params: { path: "/IMG_1.jpg" } },
+      { id: "a", type: "audio", params: { path: "/rec.m4a" } },
+      { id: "v", type: "video", params: { path: "/clip.mp4" } },
+      { id: "q", type: "photo", params: { path: "/IMG_2.jpg" } },
+    ];
+    const files = { p: { id: 41, name: "IMG_1.jpg" }, a: { id: 42, name: "rec.m4a" }, v: { id: 43, name: "clip.mp4" } };
+    expect(svc.buildHtml(entries, files).split("\n")).toEqual([
+      '<p><img src="/web/image/41" alt="IMG_1.jpg" style="max-width:100%"></p>',
+      '<p>🎙️ Enregistrement audio : <a href="/web/content/42?download=true">rec.m4a</a></p>',
+      '<p>🎥 Vidéo : <a href="/web/content/43?download=true">clip.mp4</a></p>',
+      "<p>📷 Photo</p>",
+    ]);
+    // Without files, every entry keeps its placeholder
+    expect(svc.buildHtml(entries)).toBe("<p>📷 Photo</p>\n<p>🎙️ Enregistrement audio</p>\n<p>🎥 Vidéo</p>\n<p>📷 Photo</p>");
+  });
+
+  it("escapes a file's name and puts only a numeric id in a URL", () => {
+    const entries: NoteEntry[] = [
+      { id: "p", type: "photo", params: { path: "/x.jpg" } },
+      { id: "a", type: "audio", params: { path: "/y.m4a" } },
+      { id: "b", type: "audio", params: { path: "/z.m4a" } },
+    ];
+    const html = svc.buildHtml(entries, {
+      p: { id: 7, name: '"><script>x</script>.jpg' },
+      a: { id: 8, name: "<b>&.m4a" },
+      b: { id: "9\" onclick=\"x" as any, name: "z.m4a" },
+    });
+    expect(html).toContain('alt="&quot;&gt;&lt;script&gt;x&lt;/script&gt;.jpg"');
+    expect(html).toContain(">&lt;b&gt;&amp;.m4a</a>");
+    expect(html).not.toContain("<script>");
+    expect(html).not.toContain("onclick");
+    expect(html).toContain("<p>🎙️ Enregistrement audio</p>");
+  });
+
   it("renders mixed entries in order", () => {
     const entries: NoteEntry[] = [
       { id: "e1", type: "text", params: { text: "First", readonly: false } },
@@ -4416,5 +4452,188 @@ describe("SyncService — attachments", () => {
     expect(link.params!.attachmentError).toContain("no");
     expect(link.params!.attachments).toEqual({});
     expect(link.params!.attachmentsSkipped).toEqual({ p1: "refused" });
+  });
+});
+
+describe("SyncService — files shown in the record's body", () => {
+  let svc: SyncService;
+  let db: DatabaseService;
+  let storage: Map<string, string>;
+
+  beforeEach(async () => {
+    SecureStoragePlugin._store.clear();
+    storage = new Map();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => { storage.set(k, String(v)); },
+      removeItem: (k: string) => { storage.delete(k); },
+    });
+    db = new DatabaseService();
+    await db.initialize();
+    await prepareSyncDb(db);
+    await db.addParamsToNoteLinks();
+    svc = new SyncService(db);
+    svc.attachmentIO = { size: async () => 1000, read: async () => "QUJD", onWifi: async () => true };
+    await SecureStoragePlugin.set({
+      key: syncSessionKey(CREDS),
+      value: JSON.stringify({ sessionId: "fake-session", odooMajorVersion: 17 }),
+    });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** A small Odoo keeping its tasks and leads: create and write change them, search_read reads them back. */
+  function odoo() {
+    const records: Record<string, Map<number, any>> = { "project.task": new Map(), "crm.lead": new Map() };
+    let nextId = 900;
+    let nextFile = 300;
+    let clock = 0;
+    const stamp = () => `2099-01-01 00:00:${String(++clock).padStart(2, "0")}`;
+    const fetchMock = routeFetch((_url, body) => {
+      const { model, method, args } = body.params as any;
+      const kwargs = (body.params as any).kwargs ?? {};
+      const domain: any[] = kwargs.domain ?? [];
+      if (method === "fields_get") return { result: { name: {}, message_ids: {}, activity_ids: {} } };
+      if (model === "ir.attachment") return { result: method === "create" ? nextFile++ : [] };
+      if (model in records) {
+        const table = records[model];
+        if (method === "create") {
+          const id = nextId++;
+          table.set(id, { id, state: "01_in_progress", active: true, ...args[0], tag_ids: [], write_date: stamp() });
+          return { result: id };
+        }
+        if (method === "write") {
+          for (const id of args[0]) {
+            const { tag_ids: _tags, ...rest } = args[1];
+            if (table.has(id)) Object.assign(table.get(id), rest, { write_date: stamp() });
+          }
+          return { result: true };
+        }
+        if (method === "search_read") {
+          let rows = [...table.values()];
+          for (const [field, op, value] of domain) {
+            if (field === "id" && op === "=") rows = rows.filter((r) => r.id === value);
+            if (field === "id" && op === "in") rows = rows.filter((r) => value.includes(r.id));
+            if (field === "id" && op === "not in") rows = rows.filter((r) => !value.includes(r.id));
+            if (field === "write_date") rows = rows.filter((r) => r.write_date >= value);
+            if (op === "ilike") rows = [];
+          }
+          return { result: rows.map((r) => ({ ...r })) };
+        }
+      }
+      return { result: method === "search_read" ? [] : true };
+    });
+    const edit = (model: string, id: number, values: any) =>
+      Object.assign(records[model].get(id), values, { write_date: stamp() });
+    return { fetchMock, records, edit };
+  }
+
+  const writes = (fetchMock: ReturnType<typeof routeFetch>, model: string) =>
+    rpcCalls(fetchMock).filter((c) => c.body.params.model === model && c.body.params.method === "write")
+      .map((c) => c.body.params.args![1]);
+  const text = (t: string) => ({ id: `t-${t}`, type: "text", params: { text: t, readonly: false } } as any);
+  const photo = (id = "p1") => ({ id, type: "photo", params: { path: `file:///data/${id}.jpg` } } as any);
+  const audio = (id = "r1") => ({ id, type: "audio", params: { path: `file:///data/${id}.m4a` } } as any);
+
+  /** A note with entries pushed once as a new task. */
+  async function sentTask(server: ReturnType<typeof odoo>, id: string, entries: NoteEntry[]) {
+    await db.addNote(makeNote({ id, entries }));
+    vi.stubGlobal("fetch", server.fetchMock);
+    await svc.setTarget(id, CONFIG_ID, "task", { projectId: null });
+    await svc.pushNote(CREDS, id, { userInitiated: true });
+    return (await db.findNoteLink(id, CONFIG_ID, "project.task", "create"))!;
+  }
+
+  it("writes a new task's description again with the photo sent, then nothing at the next push or pull", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "img-1", [text("Hello"), photo()]);
+    const [write] = writes(server.fetchMock, "project.task");
+    expect(writes(server.fetchMock, "project.task")).toHaveLength(1);
+    expect(Object.keys(write)).toEqual(["description"]);
+    expect(write.description).toContain('<p><img src="/web/image/300" alt="p1.jpg" style="max-width:100%"></p>');
+    expect(write.description).not.toContain("📷 Photo");
+    expect(write.description).toContain("erplibre-mobile:");
+    expect(server.records["project.task"].get(link.resId).description).toBe(write.description);
+    expect(link.params!.base.local).toMatchObject({ text: "Hello", media: "erplibre-file:300" });
+    expect(link.params!.base.remote).toMatchObject({ text: "Hello", media: "erplibre-file:300" });
+
+    server.fetchMock.mockClear();
+    await svc.pushNote(CREDS, "img-1", { userInitiated: true });
+    expect(writes(server.fetchMock, "project.task")).toEqual([]);
+    expect(rpcCalls(server.fetchMock).some((c) => c.body.params.model === "ir.attachment")).toBe(false);
+
+    const entries = (await db.getNoteById("img-1"))!.entries;
+    expect(await svc.pullNotes(CREDS, new Date(0))).toBe(0);
+    const after = (await db.findNoteLink("img-1", CONFIG_ID, "project.task", "create"))!;
+    expect(after.params!.conflict ?? null).toBeNull();
+    expect((await db.getNoteById("img-1"))!.entries).toEqual(entries);
+    expect((await db.getNotePerServerStatus("img-1"))[CONFIG_ID]).toBe("synced");
+  });
+
+  it("keeps the placeholder for a photo waiting for Wi-Fi, then shows it in the push that sends it", async () => {
+    storage.set("options.sync.attachments", JSON.stringify({ wifiOnly: true, maxMb: null }));
+    svc.attachmentIO = { ...svc.attachmentIO, onWifi: async () => false };
+    const server = odoo();
+    const link = await sentTask(server, "img-2", [text("Hello"), photo()]);
+    expect(writes(server.fetchMock, "project.task")).toEqual([]);
+    expect(server.records["project.task"].get(link.resId).description).toContain("<p>📷 Photo</p>");
+    expect((await db.getNotePerServerStatus("img-2"))[CONFIG_ID]).toBe("pending");
+
+    svc.attachmentIO = { ...svc.attachmentIO, onWifi: async () => true };
+    server.fetchMock.mockClear();
+    await svc.pushNote(CREDS, "img-2");
+    const sent = writes(server.fetchMock, "project.task");
+    expect(sent).toHaveLength(1);
+    expect(sent[0].description).toContain('<img src="/web/image/300"');
+    expect((await db.getNotePerServerStatus("img-2"))[CONFIG_ID]).toBe("synced");
+    server.fetchMock.mockClear();
+    await svc.pushNote(CREDS, "img-2", { userInitiated: true });
+    expect(writes(server.fetchMock, "project.task")).toEqual([]);
+  });
+
+  it("reads an image Odoo reworked as the note's photo, and one removed on the server leaves the photo in the note", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "img-3", [text("Hello"), photo()]);
+    server.edit("project.task", link.resId, {
+      description: '<p>Hello again</p><p>See <img class="img-fluid" alt="p1.jpg" src="/web/image/300-1a2b3c/p1.jpg?access_token=x"> here</p>',
+    });
+    expect(await svc.pullNotes(CREDS, new Date(0))).toBe(1);
+    let note = (await db.getNoteById("img-3"))!;
+    expect(note.entries.filter((e) => e.type === "text").map((e) => (e.params as any).text)).toEqual(["Hello again", "See here"]);
+    expect(note.entries.filter((e) => e.type === "photo")).toHaveLength(1);
+
+    // Removed on the server: as a placeholder line removed there, never read back
+    server.edit("project.task", link.resId, { description: "<p>Hello again</p><p>See here</p>" });
+    expect(await svc.pullNotes(CREDS, new Date(0))).toBe(0);
+    note = (await db.getNoteById("img-3"))!;
+    expect(note.entries.filter((e) => e.type === "photo")).toHaveLength(1);
+    const after = (await db.findNoteLink("img-3", CONFIG_ID, "project.task", "create"))!;
+    expect(after.params!.conflict ?? null).toBeNull();
+  });
+
+  it("links an audio sent, and reads its link moved apart by Odoo as the entry; another file's link stays text", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "aud-1", [text("Call"), audio()]);
+    const [write] = writes(server.fetchMock, "project.task");
+    expect(write.description).toContain('<p>🎙️ Enregistrement audio : <a href="/web/content/300?download=true">r1.m4a</a></p>');
+    server.edit("project.task", link.resId, {
+      description: '<p>Call back</p><p>🎙️ Enregistrement audio :</p><p><a href="/web/content/300?download=true">r1.m4a</a></p>'
+        + '<p><a href="/web/content/999">quote.pdf</a></p>',
+    });
+    await svc.pullNotes(CREDS, new Date(0));
+    const note = (await db.getNoteById("aud-1"))!;
+    expect(note.entries.filter((e) => e.type === "text").map((e) => (e.params as any).text)).toEqual(["Call back", "quote.pdf"]);
+    expect(note.entries.filter((e) => e.type === "audio")).toHaveLength(1);
+  });
+
+  it("shows the photo in a new opportunity's description too", async () => {
+    const server = odoo();
+    await db.addNote(makeNote({ id: "ld-img", entries: [photo()] }));
+    vi.stubGlobal("fetch", server.fetchMock);
+    await svc.setTarget("ld-img", CONFIG_ID, "lead", { partnerId: null });
+    await svc.pushNote(CREDS, "ld-img", { userInitiated: true });
+    const sent = writes(server.fetchMock, "crm.lead");
+    expect(sent).toHaveLength(1);
+    expect(sent[0].description).toContain('<img src="/web/image/300" alt="p1.jpg"');
   });
 });

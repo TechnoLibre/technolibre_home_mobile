@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
-  applyValues, changedFields, htmlToParagraphs, isAppLine, localValues, mergeFields, mirrorFields, remoteDay, titledValues,
+  applyValues, changedFields, htmlToParagraphs, isAppLine, localValues, mediaOf, mergeFields, mirrorFields, remoteDay,
+  tagFileRefs, textOf, titledValues,
 } from "../services/noteMirror";
 import type { Note } from "../models/note";
 
@@ -102,5 +103,40 @@ describe("applyValues", () => {
     const moved = applyValues(withDate, { date: "2026-12-01" }, newId);
     expect(moved.entries).toHaveLength(1);
     expect(applyValues(moved, { date: null }, newId).entries).toHaveLength(0);
+  });
+});
+
+describe("file references in a body", () => {
+  it("tags the images and links of known attachments only, a link's text included", () => {
+    const html = '<p><img src="/web/image/12" alt="a.jpg"></p><p><a href="/web/content/13?download=true">b.m4a</a></p>'
+      + '<p><a href="/web/content/14">c.pdf</a></p>';
+    expect(htmlToParagraphs(tagFileRefs(html, new Set([12, 13])))).toEqual(["erplibre-file:12", "erplibre-file:13", "c.pdf"]);
+    expect(htmlToParagraphs(tagFileRefs(html))).toEqual(["erplibre-file:12", "erplibre-file:13", "erplibre-file:14"]);
+    expect(tagFileRefs('<img src="/web/image/120">', new Set([12]))).toBe('<img src="/web/image/120">');
+  });
+
+  it("leaves a file token out of the text and keeps it among the app lines", () => {
+    const paragraphs = ["Hello erplibre-file:3 world", "erplibre-file:4", "🎙️ Enregistrement audio : erplibre-file:5", "erplibre-mobile:x"];
+    expect(textOf(paragraphs)).toBe("Hello world");
+    expect(mediaOf(paragraphs)).toBe("erplibre-file:3\nerplibre-file:4\n🎙️ Enregistrement audio : erplibre-file:5");
+  });
+
+  it("reads a note's own images as its media, never as text", () => {
+    const values = localValues(note({ entries: [] }), '<p>Hi</p>\n<p><img src="/web/image/9" alt="x.jpg"></p>');
+    expect(values).toMatchObject({ text: "Hi", media: "erplibre-file:9" });
+  });
+});
+
+describe("tagFileRefs on a hostile description", () => {
+  it("stays linear on many unclosed attachment links", () => {
+    const html = '<a href="/web/content/1">x'.repeat(32000);
+    const started = performance.now();
+    tagFileRefs(html, new Set([1]));
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it("still tags a closed link that follows an unclosed one", () => {
+    const html = '<a href="/web/content/1">broken <a href="/web/content/2">clip.m4a</a>';
+    expect(tagFileRefs(html, new Set([2]))).toContain("erplibre-file:2");
   });
 });

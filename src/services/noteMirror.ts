@@ -50,6 +50,35 @@ export function isAppLine(line: string): boolean {
   return APP_LINE.test(line);
 }
 
+/**
+ * The text a file the app shows in a record body reads as once tagged
+ * (see tagFileRefs): one token per attachment, never written to a server.
+ */
+const FILE_TOKEN = /erplibre-file:\d+/g;
+
+/** An image of an attachment, as <img src="/web/image/<id>…">; the origin may be absolute. */
+const IMAGE_REF = /<img\b[^>]*?\bsrc\s*=\s*["'](?:https?:\/\/[^/"']+)?\/web\/image\/(\d+)(?!\d)[^>]*>/gi;
+
+/**
+ * A link to an attachment, <a href="/web/content/<id>…">…</a>, its text
+ * included. The text stops at the next "<a": an unclosed link never scans
+ * past the following one, which keeps a hostile description linear.
+ */
+const LINK_REF = /<a\b[^>]*?\bhref\s*=\s*["'](?:https?:\/\/[^/"']+)?\/web\/content\/(\d+)(?!\d)[^>]*>(?:(?!<a\b|<\/a>)[\s\S])*<\/a>/gi;
+
+/**
+ * html with each image of /web/image/<id> and each link to
+ * /web/content/<id> (its text included) replaced by the token
+ * erplibre-file:<id>, when known holds id; every one when known is
+ * omitted. A token stays inside its paragraph: textOf leaves it out of
+ * the text, mediaOf keeps it among the app lines, so a file the app put
+ * in a body reads as its entry, never as text.
+ */
+export function tagFileRefs(html: string, known?: ReadonlySet<number>): string {
+  const tag = (ref: string, id: string) => (!known || known.has(Number(id)) ? ` erplibre-file:${id} ` : ref);
+  return html.replace(LINK_REF, tag).replace(IMAGE_REF, tag);
+}
+
 function decodeEntities(text: string): string {
   return text
     .replace(/&nbsp;/g, " ")
@@ -76,14 +105,31 @@ export function htmlToParagraphs(html: string | false | null | undefined): strin
     .filter(Boolean);
 }
 
-/** The text form of paragraphs: the user's, one per line (app lines and the marker left out). */
+/**
+ * The text form of paragraphs: the user's, one per line (app lines, the
+ * marker and file tokens left out, see tagFileRefs).
+ */
 export function textOf(paragraphs: string[]): string {
-  return paragraphs.filter((p) => !isAppLine(p)).join("\n");
+  return paragraphs
+    .filter((p) => !isAppLine(p))
+    .map((p) => p.replace(FILE_TOKEN, " ").replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .join("\n");
 }
 
-/** The app lines of paragraphs (media, date, position), one per line, the marker left out. */
+/**
+ * The app lines of paragraphs (media, date, position), one per line, the
+ * marker left out; a file token in a line of the user's counts as a line
+ * of its own.
+ */
 export function mediaOf(paragraphs: string[]): string {
-  return paragraphs.filter((p) => isAppLine(p) && !p.includes("erplibre-mobile:")).join("\n");
+  const lines: string[] = [];
+  for (const p of paragraphs) {
+    if (p.includes("erplibre-mobile:")) continue;
+    if (isAppLine(p)) lines.push(p);
+    else lines.push(...(p.match(FILE_TOKEN) ?? []));
+  }
+  return lines.join("\n");
 }
 
 /** A title as both sides compare it: spaces collapsed, trimmed. */
@@ -112,10 +158,14 @@ export function remoteDay(value: string | false | null | undefined): string | nu
   return localDayOfIso(`${text.replace(" ", "T")}Z`);
 }
 
-/** The note's mirrored values; html renders its entries as the app sends them. */
+/**
+ * The note's mirrored values; html renders its entries as the app sends
+ * them. Every file reference in it is the app's own (see tagFileRefs):
+ * a user's text reaches html escaped, never as a tag.
+ */
 export function localValues(note: Note, html: string): MirrorValues {
   const first = note.entries.find((e) => e.type === "date");
-  const paragraphs = htmlToParagraphs(html);
+  const paragraphs = htmlToParagraphs(tagFileRefs(html));
   return {
     title: titleOf(note.title),
     text: textOf(paragraphs),

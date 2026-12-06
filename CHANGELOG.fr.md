@@ -10,15 +10,17 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Ajouté
 - **Notes synchronisées vers plusieurs serveurs Odoo** — une note garde un
   lien par serveur et par compte (url, usager, base) : un envoi au second
-  serveur n'écrit plus sur la tâche du premier. En plus d'une tâche, une
-  note devient opportunité CRM, activités sur des fiches choisies, note
-  interne dans leur fil ou facture brouillon ; photos, enregistrements et
-  vidéos suivent en pièces jointes, une fois par fiche, 90 Mo au plus, en
-  Wi-Fi seulement si « Envoyer photos, enregistrements et vidéos en Wi-Fi
-  seulement » est coché. Un create dont la réponse se perd est repris
-  depuis une file d'envoi et ne crée jamais de seconde fiche ; un échec est
-  retenté de 30 s à 1 h. Un usager de plusieurs sociétés en choisit une à
-  chaque envoi. Migrations 2026102201 à 2026102302
+  serveur n'écrit plus sur la tâche du premier. En plus d'une tâche, une note
+  devient opportunité CRM, activités sur des fiches choisies, note interne
+  dans leur fil ou facture brouillon ; photos, enregistrements et vidéos
+  suivent en pièces jointes, une fois par fiche, 90 Mo au plus, en Wi-Fi
+  seulement si « Envoyer photos, enregistrements et vidéos en Wi-Fi seulement
+  » est coché. La description d'une tâche ou d'une opportunité montre chaque
+  photo envoyée et donne le lien de chaque enregistrement et vidéo. Un create
+  dont la réponse se perd est repris depuis une file d'envoi et ne crée jamais
+  de seconde fiche ; un échec est retenté de 30 s à 1 h. Un usager de
+  plusieurs sociétés en choisit une à chaque envoi. Migrations 2026102201 à
+  2026102302
 - **Synchronisation bidirectionnelle** — les changements du serveur
   reviennent dans la note : chaque pull et chaque envoi fusionnent à trois
   voies avec le dernier échange, et un champ changé des deux côtés attend

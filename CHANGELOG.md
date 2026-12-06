@@ -11,13 +11,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Notes sync to several Odoo servers** — a note keeps one link per server
   and account (url, user, database), so a push to a second server no longer
   writes over the first one's task. Besides a task, a note becomes a CRM
-  opportunity, activities on chosen records, a logged note in their chatter
-  or a draft invoice; photos, recordings and videos follow as attachments,
-  once per record, up to 90 MB, on Wi-Fi only if « Send photos, recordings
-  and videos on Wi-Fi only » is on. A create whose answer is lost is retried
-  from an outbox and never yields a second record; failures back off from
-  30 s to 1 h. A user of several companies picks one per send. Migrations
-  2026102201 to 2026102302
+  opportunity, activities on chosen records, a logged note in their chatter or
+  a draft invoice; photos, recordings and videos follow as attachments, once
+  per record, up to 90 MB, on Wi-Fi only if « Send photos, recordings and
+  videos on Wi-Fi only » is on. A task's or opportunity's description shows
+  each photo sent, and links each recording and video. A create whose answer
+  is lost is retried from an outbox and never yields a second record; failures
+  back off from 30 s to 1 h. A user of several companies picks one per send.
+  Migrations 2026102201 to 2026102302
 - **Two-way sync** — server changes come back into the note: every pull and
   push merges three ways against the last exchange, and a field changed on
   both sides waits for the user in a diff dialog. A date changed on the

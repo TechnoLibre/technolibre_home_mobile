@@ -1997,7 +1997,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "once per record; a removed one stays on the server; a refusal is kept "
                         + "and never fails the push. Activities take none. A file left out "
                         + "(too big, missing, refused) is named on the note, with why, until sent; "
-                        + "so are those held for Wi-Fi while off it, and going onto Wi-Fi syncs.",
+                        + "so are those held for Wi-Fi while off it, and going onto Wi-Fi syncs. "
+                        + "A task's or opportunity's description then shows each photo sent "
+                        + "(/web/image/<id>) and links each recording and video "
+                        + "(/web/content/<id>), written again in the same push; read back, "
+                        + "those tags count as their entries, never as text.",
                     fr: "Après chaque création ou écriture de la tâche, de l'opportunité ou de la "
                         + "facture d'une note, et de chaque message qu'elle a posté, ses fichiers "
                         + "pas encore envoyés à ce record en deviennent des ir.attachment (un "
@@ -2008,11 +2012,15 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "serveur ; un refus est noté sans faire échouer l'envoi. Les activités "
                         + "n'en prennent pas. Un fichier laissé de côté (trop gros, introuvable, "
                         + "refusé) est nommé sur la note, avec la raison, jusqu'à son envoi ; de "
-                        + "même ceux retenus pour le Wi-Fi hors Wi-Fi, et passer au Wi-Fi synchronise.",
+                        + "même ceux retenus pour le Wi-Fi hors Wi-Fi, et passer au Wi-Fi synchronise. "
+                        + "La description d'une tâche ou d'une opportunité montre ensuite chaque "
+                        + "photo envoyée (/web/image/<id>) et donne le lien de chaque "
+                        + "enregistrement et vidéo (/web/content/<id>), réécrite dans le même "
+                        + "envoi ; relues, ces balises comptent comme leurs entrées, jamais comme texte.",
                 },
                 dependsOn: ["sync.task-project", "sync.message"],
                 demo: { kind: "options", sectionId: "sync" },
-                files: ["src/services/attachmentService.ts"],
+                files: ["src/services/attachmentService.ts", "src/services/noteMirror.ts"],
             },
             {
                 id: "sync.http-policy",

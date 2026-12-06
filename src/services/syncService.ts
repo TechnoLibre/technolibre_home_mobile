@@ -9,7 +9,8 @@ import { InvoiceFormService } from "./odoo/invoiceForm";
 import { ActivityCalendarService } from "./activityCalendarService";
 import {
   applyValues, changedFields, htmlToParagraphs, localValues, mediaOf, MergeResult, mergeFields, MirrorBase,
-  MirrorField, mirrorFields, MirrorKind, MirrorValues, PULL_ONLY, PUSH_ONLY, remoteDay, textOf, titledValues, titleOf,
+  MirrorField, mirrorFields, MirrorKind, MirrorValues, PULL_ONLY, PUSH_ONLY, remoteDay, tagFileRefs, textOf, titledValues,
+  titleOf,
 } from "./noteMirror";
 import type { Tag } from "../models/tag";
 import { AttachmentIO, attachmentSettings, deviceAttachmentIO, fileVerdict, mediaFiles } from "./attachmentService";
@@ -349,9 +350,17 @@ const TASK_STATE_DONE = "1_done";
 /** Kinds of record pulled back into notes, in pull order. */
 const MIRROR_KINDS: MirrorKind[] = ["task", "lead", "invoice", "activity"];
 
-/** A record's text and app lines, as noteMirror compares them (see MirrorField). */
-function remoteBody(html: string | false | null | undefined): { text: string; media: string } {
-  const paragraphs = htmlToParagraphs(html);
+/**
+ * A record's text and app lines, as noteMirror compares them (see
+ * MirrorField). An image or link of an attachment in files (the link's
+ * sent files, see knownFileIds) reads as the app line of its entry, as
+ * the app's own rendering does (see tagFileRefs), never as text.
+ */
+function remoteBody(
+  html: string | false | null | undefined,
+  files: ReadonlySet<number> = new Set()
+): { text: string; media: string } {
+  const paragraphs = htmlToParagraphs(html ? tagFileRefs(String(html), files) : html);
   return { text: textOf(paragraphs), media: mediaOf(paragraphs) };
 }
 
@@ -371,13 +380,13 @@ const MIRROR_SPECS: Record<MirrorKind, {
   linkKind: NoteLinkKind;
   tagModel: string | null;
   fields: (odooVersion: number) => string[];
-  values: (row: any, tagNames: Map<number, string>, odooVersion: number) => MirrorValues;
+  values: (row: any, tagNames: Map<number, string>, odooVersion: number, files: ReadonlySet<number>) => MirrorValues;
 }> = {
   task: {
     model: "project.task", linkKind: "create", tagModel: "project.tags",
     fields: (v) => ["name", "description", "priority", "active", "tag_ids", "date_deadline", ...(v >= 17 ? ["state"] : [])],
-    values: (row, names, v) => ({
-      title: titleOf(row.name), ...remoteBody(row.description), tags: rowTags(row, names),
+    values: (row, names, v, files) => ({
+      title: titleOf(row.name), ...remoteBody(row.description, files), tags: rowTags(row, names),
       date: remoteDay(row.date_deadline), archived: row.active === false, pinned: row.priority === "1",
       ...(v >= 17 ? { done: row.state === TASK_STATE_DONE } : {}),
     }),
@@ -385,8 +394,9 @@ const MIRROR_SPECS: Record<MirrorKind, {
   lead: {
     model: LEAD_MODEL, linkKind: "create", tagModel: "crm.tag",
     fields: () => ["name", "description", "tag_ids", "date_deadline"],
-    values: (row, names) => ({
-      title: titleOf(row.name), ...remoteBody(row.description), tags: rowTags(row, names), date: remoteDay(row.date_deadline),
+    values: (row, names, _v, files) => ({
+      title: titleOf(row.name), ...remoteBody(row.description, files), tags: rowTags(row, names),
+      date: remoteDay(row.date_deadline),
     }),
   },
   invoice: {
@@ -452,6 +462,37 @@ function sentAttachments(link: NoteLink): Record<string, { id: number; path: str
     else if (value && typeof (value as any).id === "number") sent[entryId] = { id: (value as any).id, path: (value as any).path ?? null };
   }
   return sent;
+}
+
+/** A file of a note shown in a record body: its attachment there and its name (see SyncService.buildHtml). */
+export interface FileRef {
+  id: number;
+  name: string;
+}
+
+/** Kinds of record whose body shows the files sent to it, an image or a link per entry. */
+const INLINE_FILE_KINDS: readonly MirrorKind[] = ["task", "lead"];
+
+/**
+ * The note's files the link's record holds, by entry id, for a kind whose
+ * body shows them (see INLINE_FILE_KINDS): a file counts once sent to it
+ * as it is now (same path, or sent before paths were kept). undefined for
+ * another kind: its body keeps the placeholders.
+ */
+function fileRefsOf(kind: MirrorKind, note: Note, link: NoteLink): Record<string, FileRef> | undefined {
+  if (!INLINE_FILE_KINDS.includes(kind)) return undefined;
+  const sent = sentAttachments(link);
+  const refs: Record<string, FileRef> = {};
+  for (const file of mediaFiles(note)) {
+    const prev = sent[file.entryId];
+    if (prev && (prev.path === null || prev.path === file.path)) refs[file.entryId] = { id: prev.id, name: file.name };
+  }
+  return refs;
+}
+
+/** The attachment ids of a link's sent files: those its record's body may show (see remoteBody). */
+function knownFileIds(link: NoteLink): Set<number> {
+  return new Set(Object.values(sentAttachments(link)).map((r) => r.id));
 }
 
 /** A note's tags by name, its own tags table resolving the ids note.tags holds. */
@@ -1014,9 +1055,13 @@ export class SyncService {
 
   /**
    * Converts note entries to an HTML description for Odoo.
-   * Each entry becomes one or more <p> tags.
+   * Each entry becomes one or more <p> tags. files (see fileRefsOf) holds
+   * the photo, audio and video entries whose file the record has: a photo
+   * shows as its image, an audio or video as a link to download it; an
+   * entry not in files keeps its placeholder line. Without files, every
+   * entry does.
    */
-  buildHtml(entries: NoteEntry[]): string {
+  buildHtml(entries: NoteEntry[], files?: Record<string, FileRef>): string {
     const parts: string[] = [];
     for (const entry of entries) {
       switch (entry.type) {
@@ -1039,17 +1084,31 @@ export class SyncService {
         // No time: the entries store none, and the HTML of an unchanged
         // note must stay the same from one push to the next
         case "audio":
-          parts.push("<p>🎙️ Enregistrement audio</p>");
+          parts.push(this.fileHtml("🎙️ Enregistrement audio", files?.[entry.id]));
           break;
-        case "photo":
-          parts.push("<p>📷 Photo</p>");
+        case "photo": {
+          const ref = files?.[entry.id];
+          parts.push(ref && Number.isInteger(ref.id) && ref.id > 0
+            ? `<p><img src="/web/image/${ref.id}" alt="${this.escapeHtml(ref.name)}" style="max-width:100%"></p>`
+            : "<p>📷 Photo</p>");
           break;
+        }
         case "video":
-          parts.push("<p>🎥 Vidéo</p>");
+          parts.push(this.fileHtml("🎥 Vidéo", files?.[entry.id]));
           break;
       }
     }
     return parts.join("\n");
+  }
+
+  /**
+   * The line of an audio or video entry: label alone, or followed by a
+   * link to download its attachment once the record has it. Only the
+   * numeric id goes in the URL.
+   */
+  private fileHtml(label: string, ref: FileRef | undefined): string {
+    if (!ref || !Number.isInteger(ref.id) || ref.id <= 0) return `<p>${label}</p>`;
+    return `<p>${label} : <a href="/web/content/${ref.id}?download=true">${this.escapeHtml(ref.name)}</a></p>`;
   }
 
   /**
@@ -1264,8 +1323,14 @@ export class SyncService {
       await this.db.refreshNoteSyncStatus(noteId);
       const created = await this.db.findNoteLink(noteId, configId, def.model, "create");
       if (created) {
-        const files = await this.callWithAuth(creds, async (sessionId) =>
-          this.sendAttachments(creds, sessionId, created.id, def.model, created.resId, await this.named(note)));
+        const files = await this.callWithAuth(creds, async (sessionId) => {
+          // The note as the create read it back, not as this push began:
+          // an edit in between must not travel in the description rewrite
+          const named = await this.named((await this.db.getNoteById(noteId)) ?? note);
+          const result = await this.sendAttachments(creds, sessionId, created.id, def.model, created.resId, named);
+          await this.writeFileRefs(creds, sessionId, created.id, kind, named);
+          return result;
+        });
         await this.keepPendingFor(noteId, configId, files.held);
       }
       return;
@@ -1303,8 +1368,9 @@ export class SyncService {
       }
       const current = await this.named((await this.db.getNoteById(noteId)) ?? note);
       const fresh = (await this.db.getNoteLinks(noteId)).find((l) => l.id === link.id) ?? link;
-      const full = await this.payloadFor(kind, creds, sessionId, current, odooVersion, link.clientUuid ?? null);
-      const local = localValues(current, this.buildHtml(current.entries));
+      const refs = fileRefsOf(kind, current, fresh);
+      const full = await this.payloadFor(kind, creds, sessionId, current, odooVersion, link.clientUuid ?? null, refs);
+      const local = localValues(current, this.buildHtml(current.entries, refs));
       const fields = pushFields(kind, odooVersion);
       const base = baseOf(fresh);
       const changed = base && state !== "unread" ? changedFields(fields, base, local) : fields;
@@ -1322,12 +1388,50 @@ export class SyncService {
       }
       await this.db.setNoteLinkParams(fresh.id, { ...(fresh.params ?? {}), base: advanceBase(base, local, sent, fields) });
       const files = await this.sendAttachments(creds, sessionId, link.id, def.model, link.resId, current);
+      try {
+        await this.writeFileRefs(creds, sessionId, link.id, kind, current);
+      } catch (e: unknown) {
+        if (!(e instanceof OdooRpcError) || e.odooName !== "odoo.exceptions.MissingError") throw e;
+        throw await gone();
+      }
       const now = new Date().toISOString();
       await this.db.setNoteLinkSyncedAt(link.id, now);
       // The fingerprint of the push's start: a change since, the pull's included, stays to send
       await this.settlePush(noteId, configId, fingerprint, now, null);
       await this.keepPendingFor(noteId, configId, files.held);
     });
+  }
+
+  /**
+   * After sendAttachments: writes the record's body again when the files
+   * it now holds change how the body shows them (see buildHtml), so a photo
+   * sent by this push shows in it at once; the attachment ids exist only
+   * once the record does, after its create or write. The body goes whole,
+   * so the link's base takes the note's text and media as written, and the
+   * next push and pull find nothing changed. Nothing is written when no
+   * new file changed the media, for a kind whose body shows no files, for
+   * a link with no base (its next push writes it all) or with a conflict.
+   */
+  private async writeFileRefs(
+    creds: SyncCredentials,
+    sessionId: string,
+    linkId: string,
+    kind: TargetKind,
+    note: Note
+  ): Promise<void> {
+    const link = (await this.db.getNoteLinks(note.id)).find((l) => l.id === linkId);
+    const base = link ? baseOf(link) : null;
+    if (!link || !base || link.remoteState !== "ok" || link.params?.conflict) return;
+    const refs = fileRefsOf(kind, note, link);
+    if (!refs) return;
+    const html = this.buildHtml(note.entries, refs);
+    const local = localValues(note, html);
+    if (changedFields(["media"], base, local).length === 0) return;
+    await this.jsonRpc(creds.odooUrl, sessionId, KINDS[kind].model, "write", [
+      [link.resId], { description: this.withMarker(html, link.clientUuid ?? null) },
+    ]);
+    const written = changedFields(["text", "media"], base, local);
+    await this.db.setNoteLinkParams(link.id, { ...(link.params ?? {}), base: advanceBase(base, local, written, written) });
   }
 
   /**
@@ -1361,7 +1465,7 @@ export class SyncService {
     if (kind === "activity" && odooVersion >= 17 && rows[0].active === false) return "archived";
     if (legacy) return "ok";
     const tagNames = spec.tagModel ? await this.tagNames(creds, sessionId, spec.tagModel, rows) : new Map<number, string>();
-    await this.applyPulled(link, kind, spec.values(rows[0], tagNames, odooVersion), odooVersion);
+    await this.applyPulled(link, kind, spec.values(rows[0], tagNames, odooVersion, knownFileIds(link)), odooVersion);
     const fresh = (await this.db.getNoteLinks(link.noteId)).find((l) => l.id === link.id);
     return fresh?.params?.conflict ? "conflict" : "ok";
   }
@@ -1912,7 +2016,7 @@ export class SyncService {
 
   /**
    * The values a note's record of a kind is written with; a create adds
-   * createValues.
+   * createValues. files: those the record holds (see buildHtml).
    */
   private async payloadFor(
     kind: TargetKind,
@@ -1920,12 +2024,13 @@ export class SyncService {
     sessionId: string,
     note: Note,
     odooVersion: number,
-    clientUuid: string | null
+    clientUuid: string | null,
+    files?: Record<string, FileRef>
   ): Promise<Record<string, any>> {
-    if (kind === "task") return this.taskPayloadFor(creds, sessionId, note, odooVersion, clientUuid);
+    if (kind === "task") return this.taskPayloadFor(creds, sessionId, note, odooVersion, clientUuid, files);
     if (kind === "invoice") return this.buildInvoicePayload(note, clientUuid);
     const tagIds = await this.resolveTags(creds, sessionId, note.tags, KINDS.lead.tagModel!);
-    return this.buildLeadPayload(note, tagIds, clientUuid);
+    return this.buildLeadPayload(note, tagIds, clientUuid, files);
   }
 
   /** The project.task values of a note, tags resolved, geo probed. */
@@ -1934,12 +2039,13 @@ export class SyncService {
     sessionId: string,
     note: Note,
     odooVersion: number,
-    clientUuid: string | null
+    clientUuid: string | null,
+    files?: Record<string, FileRef>
   ): Promise<Record<string, any>> {
     const tagIds = await this.resolveTags(creds, sessionId, note.tags);
     const geoPoint = this.buildGeoMultiPoint(note.entries);
     const withGeo = geoPoint !== null && await this.hasTaskGeoField(creds, sessionId);
-    return this.buildTaskPayload(note, tagIds, odooVersion, withGeo ? geoPoint : null, clientUuid);
+    return this.buildTaskPayload(note, tagIds, odooVersion, withGeo ? geoPoint : null, clientUuid, files);
   }
 
   /**
@@ -2675,7 +2781,7 @@ export class SyncService {
             await this.db.setNoteLinkDone(link.id);
             continue;
           }
-          const remote = spec.values(row, tagNames, odooVersion);
+          const remote = spec.values(row, tagNames, odooVersion, knownFileIds(link));
           if (await this.applyPulled(link, kind, remote, odooVersion)) updated++;
         }
         if (rows.length < PULL_PAGE_SIZE) break;
@@ -2743,7 +2849,9 @@ export class SyncService {
       if (!note || !fresh || fresh.remoteState !== "ok") return;
       const status = perServer[link.configId];
       const named = await this.named(note);
-      const local = localValues(named, this.buildHtml(named.entries));
+      // The same files as the push renders (see fileRefsOf): an unchanged note reads as such
+      const refs = fileRefsOf(kind, named, fresh);
+      const local = localValues(named, this.buildHtml(named.entries, refs));
       const waiting = status === "pending" || status === "error" || status === "conflict";
       const legacy = !baseOf(fresh);
       const base: MirrorBase = baseOf(fresh) ?? (waiting
@@ -2770,7 +2878,7 @@ export class SyncService {
           ...next, tags: "tags" in merge.apply ? await this.tagIdsFor(next.tags) : note.tags,
         });
       }
-      const nextLocal = localValues(next, this.buildHtml(next.entries));
+      const nextLocal = localValues(next, this.buildHtml(next.entries, refs));
       const settled = [...Object.keys(merge.apply), ...merge.agreed] as MirrorField[];
       // One-way fields: the app's side never counts as a change (pull-only), the server's neither (push-only)
       const pullOnly = PULL_ONLY[kind] ?? [];
@@ -2923,7 +3031,8 @@ export class SyncService {
       if (Object.keys(theirs).length > 0) {
         await this.db.updateNote(noteId, { ...next, tags: "tags" in theirs ? await this.tagIdsFor(next.tags) : note.tags });
       }
-      const nextLocal = localValues(next, this.buildHtml(next.entries));
+      const kind = mirrorKindOf(link);
+      const nextLocal = localValues(next, this.buildHtml(next.entries, kind ? fileRefsOf(kind, next, link) : undefined));
       const base = baseOf(link) ?? { local: {}, remote: {} };
       const nextBase: MirrorBase = {
         local: { ...base.local, ...remote, ...pick(nextLocal, Object.keys(theirs) as MirrorField[]) },
@@ -3163,21 +3272,20 @@ export class SyncService {
    * which only a create sets (see createTask): a task moved to another
    * project on the server stays there. With clientUuid,
    * the description ends with its marker (see clientMarker), kept on every
-   * write so the task stays findable.
+   * write so the task stays findable. files: the task's files its
+   * description shows (see buildHtml).
    */
   private buildTaskPayload(
     note: Note,
     tagIds: number[],
     odooVersion: number,
     geoPoint: string | null,
-    clientUuid: string | null = null
+    clientUuid: string | null = null,
+    files?: Record<string, FileRef>
   ): Record<string, any> {
-    const html = this.buildHtml(note.entries);
     const payload: Record<string, any> = {
       name: note.title,
-      description: clientUuid
-        ? [html, `<p><small>${clientMarker(clientUuid)}</small></p>`].filter(Boolean).join("\n")
-        : html,
+      description: this.withMarker(this.buildHtml(note.entries, files), clientUuid),
       priority: note.pinned ? "1" : "0",
       active: !note.archived,
       tag_ids: [[6, 0, tagIds]],
@@ -3208,14 +3316,16 @@ export class SyncService {
    * marked lost (archived) on the server. done and pinned do not map to
    * an opportunity.
    */
-  private buildLeadPayload(note: Note, tagIds: number[], clientUuid: string | null): Record<string, any> {
-    const html = this.buildHtml(note.entries);
+  private buildLeadPayload(
+    note: Note,
+    tagIds: number[],
+    clientUuid: string | null,
+    files?: Record<string, FileRef>
+  ): Record<string, any> {
     const day = localDay(this.getFirstDate(note.entries));
     return {
       name: note.title,
-      description: clientUuid
-        ? [html, `<p><small>${clientMarker(clientUuid)}</small></p>`].filter(Boolean).join("\n")
-        : html,
+      description: this.withMarker(this.buildHtml(note.entries, files), clientUuid),
       tag_ids: [[6, 0, tagIds]],
       // false clears it: a date removed in the app goes too
       date_deadline: day ?? false,
