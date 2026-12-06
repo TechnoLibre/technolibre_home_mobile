@@ -3217,21 +3217,33 @@ export class SyncService {
   // ─── Odoo explorer ───────────────────────────────────────────────────────
 
   /**
-   * Fetches the Odoo major version and the full list of installed models.
+   * Fetches the Odoo major version and the list of installed models.
+   *
+   * Odoo lets only Administration › Access Rights read `ir.model`: for any
+   * other user the list comes back empty with `modelsRefused` true, and the
+   * version still shows. Every other server error is thrown.
    */
   async getOdooExplorer(creds: SyncCredentials): Promise<{
     version: string;
     models: Array<{ name: string; model: string }>;
+    modelsRefused: boolean;
   }> {
     return this.callWithAuth(creds, async (sessionId, odooVersion) => {
-      const rows: Array<{ name: string; model: string }> = await this.jsonRpc(
-        creds.odooUrl, sessionId, "ir.model", "search_read",
-        [],
-        { domain: [], fields: ["name", "model"], order: "model asc", limit: 500 }
-      );
+      let rows: Array<{ name: string; model: string }>;
+      try {
+        rows = await this.jsonRpc(
+          creds.odooUrl, sessionId, "ir.model", "search_read",
+          [],
+          { domain: [], fields: ["name", "model"], order: "model asc", limit: 500 }
+        );
+      } catch (e: unknown) {
+        if (!(e instanceof OdooRpcError) || e.odooName !== "odoo.exceptions.AccessError") throw e;
+        return { version: `Odoo ${odooVersion}`, models: [], modelsRefused: true };
+      }
       return {
         version: `Odoo ${odooVersion}`,
         models: rows.map((r) => ({ name: r.name, model: r.model })),
+        modelsRefused: false,
       };
     });
   }

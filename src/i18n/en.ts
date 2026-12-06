@@ -346,6 +346,8 @@ export const translations: Record<string, string> = {
   "placeholder.database": "e.g.: my_database",
   "placeholder.ntfy_url": "e.g.: https://ntfy.sh",
   "placeholder.ntfy_topic": "e.g.: erplibre-mycompany",
+  "app_info.models_count": "{n} models",
+  "app_info.models_refused": "Only administrators (Administration › Access Rights) may list this server's models.",
   "placeholder.filter_models": "Filter models…",
   "placeholder.reminder_message": "e.g.: Drink a glass of water",
   "placeholder.search_or_create_tag": "Search or create a tag…",

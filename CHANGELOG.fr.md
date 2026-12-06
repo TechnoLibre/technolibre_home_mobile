@@ -445,6 +445,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ou Git URL est mémorisé d'une ouverture à l'autre
 
 ### Corrigé
+- **La fenêtre ℹ d'une application affiche la version pour tout utilisateur**
+  — Odoo ne laisse lire `ir.model` qu'à Administration › Droits d'accès : pour
+  tout autre utilisateur, la fenêtre ne montrait qu'une erreur. Elle montre
+  désormais la version du serveur et dit que la liste des modèles est
+  réservée aux administrateurs ; toute autre erreur s'affiche comme avant
 - **Boutons du clavardage assez grands pour le doigt** — les petits
   boutons du clavardage prenaient un toucher sur 18 px à peine : Retirer,
   Reprendre, les pastilles de serveur et de vue d'une nouvelle conversation,

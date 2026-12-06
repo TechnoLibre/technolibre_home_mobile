@@ -713,6 +713,32 @@ describe("SyncService.getOdooExplorer", () => {
     vi.stubGlobal("fetch", mockFetch({ result: [] }));
     const explorer = await svc.getOdooExplorer(CREDS);
     expect(explorer.models).toHaveLength(0);
+    expect(explorer.modelsRefused).toBe(false);
+  });
+
+  it("keeps the version when a user without admin rights is refused the model list", async () => {
+    vi.stubGlobal(
+      "fetch",
+      mockFetch({
+        error: {
+          code: 200,
+          message: "Odoo Server Error",
+          data: { name: "odoo.exceptions.AccessError", message: "You are not allowed to access 'Models' (ir.model) records." },
+        },
+      })
+    );
+    const explorer = await svc.getOdooExplorer(CREDS);
+    expect(explorer.version).toBe("Odoo 18");
+    expect(explorer.models).toEqual([]);
+    expect(explorer.modelsRefused).toBe(true);
+  });
+
+  it("still throws any other server error", async () => {
+    vi.stubGlobal(
+      "fetch",
+      mockFetch({ error: { code: 200, message: "Odoo Server Error", data: { name: "builtins.ValueError", message: "boom" } } })
+    );
+    await expect(svc.getOdooExplorer(CREDS)).rejects.toThrow(/boom/);
   });
 });
 

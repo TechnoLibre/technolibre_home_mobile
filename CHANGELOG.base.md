@@ -404,6 +404,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Git URL is remembered from one opening to the next
 
 ### Fixed
+- **An application's ℹ dialog shows the version to every user** — Odoo lets
+  only Administration › Access Rights read `ir.model`: for any other user
+  the dialog showed an error only. It now shows the server's version and
+  says the model list is for administrators; any other error shows as
+  before
 - **Chat buttons big enough to tap** — the chat's small buttons took a tap
   on as little as 18 px: Dismiss, Resume, the server and view chips of a new
   conversation, the composer's 📎 😊 🎤 ➤, a voice message's ▶ and the ✕ of
@@ -1252,6 +1257,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ou Git URL est mémorisé d'une ouverture à l'autre
 
 ### Corrigé
+- **La fenêtre ℹ d'une application affiche la version pour tout utilisateur**
+  — Odoo ne laisse lire `ir.model` qu'à Administration › Droits d'accès : pour
+  tout autre utilisateur, la fenêtre ne montrait qu'une erreur. Elle montre
+  désormais la version du serveur et dit que la liste des modèles est
+  réservée aux administrateurs ; toute autre erreur s'affiche comme avant
 - **Boutons du clavardage assez grands pour le doigt** — les petits
   boutons du clavardage prenaient un toucher sur 18 px à peine : Retirer,
   Reprendre, les pastilles de serveur et de vue d'une nouvelle conversation,
