@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 
 vi.mock("@capacitor/app", () => ({ App: { addListener: vi.fn() } }));
 vi.mock("@capacitor/camera", () => ({ Camera: {} }));
@@ -13,7 +13,8 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Events } from "../constants/events";
-import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import { Capacitor, __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import { __emitKeyboard, __keyboardListeners, __resetKeyboard } from "@capacitor/keyboard";
 import { App } from "@capacitor/app";
 import { Dialog } from "@capacitor/dialog";
 import { LONG_PRESS_MS } from "../components/chat/chatLongPress";
@@ -187,6 +188,93 @@ const fileRow = (id: number | null, p: any = {}) => ({
 afterEach(() => vi.unstubAllGlobals());
 
 describe("ChatThreadComponent", () => {
+    describe("soft keyboard", () => {
+        /** A thread mounted on a native platform: its root ends 56 px above the bottom of an 800 px viewport. */
+        async function mounted(scroll = { scrollTop: 700, scrollHeight: 1000, clientHeight: 300 }) {
+            __resetKeyboard();
+            vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+            vi.stubGlobal("innerHeight", 800);
+            const c = make(fakeChat([msg(10)]));
+            const root = document.createElement("div");
+            root.getBoundingClientRect = () => ({ bottom: 744 } as DOMRect);
+            c.root = { el: root };
+            c.scroller = { el: scroll };
+            c.keyboard.start();
+            return { c, root, scroll };
+        }
+
+        afterEach(() => vi.restoreAllMocks());
+
+        it("lifts the composer by the height the keyboard covers, and lowers it when the keyboard closes", async () => {
+            const { c, root } = await mounted();
+            __emitKeyboard("keyboardDidShow", { keyboardHeight: 300 });
+            expect(root.style.getPropertyValue("--chat-keyboard-inset")).toBe("244px");
+            __emitKeyboard("keyboardDidHide");
+            expect(root.style.getPropertyValue("--chat-keyboard-inset")).toBe("");
+            c.teardown();
+        });
+
+        it("the last message in view stays in view as the list shrinks", async () => {
+            vi.useFakeTimers();
+            try {
+                const { c, scroll } = await mounted({ scrollTop: 700, scrollHeight: 1000, clientHeight: 300 });
+                __emitKeyboard("keyboardWillShow", { keyboardHeight: 300 });
+                scroll.clientHeight = 100;
+                await vi.runOnlyPendingTimersAsync();
+                expect(scroll.scrollTop).toBe(1000);
+                c.teardown();
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        it("a list read higher up stays where it is", async () => {
+            vi.useFakeTimers();
+            try {
+                const { c, scroll } = await mounted({ scrollTop: 100, scrollHeight: 1000, clientHeight: 300 });
+                __emitKeyboard("keyboardWillShow", { keyboardHeight: 300 });
+                await vi.runOnlyPendingTimersAsync();
+                expect(scroll.scrollTop).toBe(100);
+                c.teardown();
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        it("leaving the conversation removes the keyboard listeners", async () => {
+            const { c, root } = await mounted();
+            expect(__keyboardListeners()).toBe(4);
+            __emitKeyboard("keyboardDidShow", { keyboardHeight: 300 });
+            c.teardown();
+            for (let i = 0; i < 5; i++) await Promise.resolve();
+            expect(__keyboardListeners()).toBe(0);
+            expect(root.style.getPropertyValue("--chat-keyboard-inset")).toBe("");
+        });
+
+        it("a field that grows by a line keeps the last message in view", async () => {
+            vi.useFakeTimers();
+            try {
+                const { c, scroll } = await mounted({ scrollTop: 700, scrollHeight: 1000, clientHeight: 300 });
+                c.setText("one\ntwo");
+                scroll.clientHeight = 280;
+                await vi.runOnlyPendingTimersAsync();
+                expect(c.state.inputRows).toBe(2);
+                expect(scroll.scrollTop).toBe(1000);
+                c.teardown();
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        it("adds no listener off a native platform", async () => {
+            __resetKeyboard();
+            const c = make(fakeChat([msg(10)]));
+            c.keyboard.start();
+            expect(__keyboardListeners()).toBe(0);
+            c.teardown();
+        });
+    });
+
     it("the header opens the information screen of the conversation, temporary id included", async () => {
         const c = make(fakeChat([msg(10)]), [], "-3");
         c.navigate = vi.fn();
@@ -1392,7 +1480,7 @@ describe("ChatThreadComponent message actions", () => {
         expect(bubble).toMatch(/t-on-pointerdown="\(ev\) => this.onPressDown\(row, ev\)"/);
         expect(bubble).not.toMatch(/t-on-pointerdown\.prevent/);
         expect(bubble).toMatch(/t-on-contextmenu\.prevent=""/);
-        expect(source).toMatch(/<div id="chat-thread" t-on-pointerdown\.capture="onThreadPointer" t-on-click\.capture="onThreadClick">/);
+        expect(source).toMatch(/<div id="chat-thread" t-ref="root" t-on-pointerdown\.capture="onThreadPointer" t-on-click\.capture="onThreadClick">/);
     });
 
     it("what the menu offers follows Odoo: another's message no edit or delete, a notification nothing", async () => {
@@ -2569,6 +2657,143 @@ describe("ChatThreadComponent mention suggestions", () => {
     it("the suggestion list sits beside the attachments, above the composer row", () => {
         const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "..", "components", "chat", "chat_thread_component.ts"), "utf8");
         expect(source).toMatch(/<ChatComposerAttachComponent attach="attach"\/>\s*<\/div>\s*<ChatSuggestionsComponent t-if="state\.suggestions\.length" items="state\.suggestions" onPick\.bind="onSuggestion"\/>/);
+    });
+});
+
+describe("ChatThreadComponent follows the bottom", () => {
+    /**
+     * A list as the browser holds it: scrollTop stays within
+     * [0, scrollHeight - clientHeight], and a change of it is a scroll
+     * event, delivered to onScroll by `events()` (the browser sends them
+     * at the next frame, not at the assignment).
+     */
+    function list(scrollHeight: number, clientHeight: number) {
+        let top = scrollHeight - clientHeight;
+        let moved = false;
+        const el = {
+            scrollHeight,
+            clientHeight,
+            get scrollTop() { return top; },
+            set scrollTop(v: number) {
+                const next = Math.max(0, Math.min(v, el.scrollHeight - el.clientHeight));
+                if (next !== top) moved = true;
+                top = next;
+            },
+            querySelectorAll: () => [],
+        };
+        return { el, events: async (c: any) => { if (moved) { moved = false; await c.onScroll(); } } };
+    }
+    const bottomGap = (el: any) => el.scrollHeight - el.scrollTop - el.clientHeight;
+
+    /** A thread opened at its bottom on a native platform, its keyboard listeners on, the timers faked. */
+    async function opened() {
+        __resetKeyboard();
+        vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+        vi.stubGlobal("innerHeight", 800);
+        const messages: any[] = [msg(10)];
+        const ch = channel({ lastMessageId: 10 });
+        const chat = fakeChat(messages, undefined, ch);
+        const c = make(chat);
+        const root = document.createElement("div");
+        root.getBoundingClientRect = () => ({ bottom: 744 } as DOMRect);
+        c.root = { el: root };
+        const l = list(1000, 300);
+        c.scroller = { el: l.el };
+        c.keyboard.start();
+        await c.open();
+        await vi.runOnlyPendingTimersAsync();
+        await l.events(c);
+        /** A message from the other person reaches the cache and the screen refreshes; the DOM is not patched yet. */
+        const receive = async (id: number) => {
+            messages.push(msg(id, { authorPartnerId: 7 }));
+            ch.lastMessageId = id;
+            await c.refresh();
+        };
+        return { c, chat, el: l.el, events: () => l.events(c), receive };
+    }
+
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+    });
+
+    it("keyboard open, at the bottom: a message received scrolls to it, the patch landing after the queued scroll", async () => {
+        const { c, el, events, receive } = await opened();
+        // The keyboard opens: the list shrinks and goes back to its bottom
+        __emitKeyboard("keyboardWillShow", { keyboardHeight: 300 });
+        el.clientHeight = 100;
+        __emitKeyboard("keyboardDidShow", { keyboardHeight: 300 });
+        await vi.runOnlyPendingTimersAsync();
+        await events();
+        expect(bottomGap(el)).toBe(0);
+        // A line shows below the list (the other's typing notice, the composer's suggestions): no scroll event
+        el.clientHeight = 52;
+        expect(bottomGap(el)).toBe(48);
+        await receive(11);
+        // Owl patches in an animation frame: the queued scroll runs first, at the old height
+        await vi.runOnlyPendingTimersAsync();
+        await events();
+        el.scrollHeight = 1080;
+        c.patched();
+        await events();
+        expect(bottomGap(el)).toBe(0);
+        c.teardown();
+    });
+
+    it("keyboard closed, at the bottom: a message whose row lands after the queued scroll is scrolled to", async () => {
+        const { c, el, events, receive } = await opened();
+        await receive(11);
+        await vi.runOnlyPendingTimersAsync();
+        await events();
+        el.scrollHeight = 1080;
+        c.patched();
+        expect(bottomGap(el)).toBe(0);
+        c.teardown();
+    });
+
+    it("reading higher up: a message received moves nothing, keyboard open or not", async () => {
+        for (const keyboard of [false, true]) {
+            const { c, el, events, receive } = await opened();
+            if (keyboard) {
+                __emitKeyboard("keyboardDidShow", { keyboardHeight: 300 });
+                el.clientHeight = 100;
+                await vi.runOnlyPendingTimersAsync();
+                await events();
+            }
+            el.scrollTop = 200;
+            await events();
+            await receive(11);
+            await vi.runOnlyPendingTimersAsync();
+            el.scrollHeight += 80;
+            c.patched();
+            await events();
+            expect(el.scrollTop).toBe(200);
+            c.teardown();
+        }
+    });
+
+    it("a scroll back down to the bottom follows it again", async () => {
+        const { c, el, events, receive } = await opened();
+        el.scrollTop = 200;
+        await events();
+        el.scrollTop = el.scrollHeight;
+        await events();
+        await receive(11);
+        await vi.runOnlyPendingTimersAsync();
+        el.scrollHeight = 1080;
+        c.patched();
+        expect(bottomGap(el)).toBe(0);
+        c.teardown();
+    });
+
+    it("a tap on a quote leaves the bottom: the patch that follows does not bring it back", async () => {
+        const { c, el } = await opened();
+        c.scrollToKey("m10");
+        el.scrollTop = 100;
+        c.patched();
+        expect(el.scrollTop).toBe(100);
+        c.teardown();
     });
 });
 

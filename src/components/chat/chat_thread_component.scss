@@ -1,6 +1,10 @@
 // The screen fills the router cell above the navbar, as #note-component: the
 // messages take the height left by the header, the banners and the composer,
-// so the composer stays in view whatever the cell's height (keyboard open).
+// so the composer stays in view whatever the cell's height. The keyboard
+// opens over the app without changing that height (adjustNothing): while it
+// shows, --chat-keyboard-inset (KeyboardInset) is the height it covers of
+// this screen, added to the bottom padding, so the composer, its banners and
+// the suggestions sit right above the keyboard and the messages shrink.
 #chat-thread {
 	// The sheets over the thread (message menu, who reacted) cover this cell
 	position: relative;
@@ -10,7 +14,7 @@
 	height: 100%;
 	min-height: 0;
 	box-sizing: border-box;
-	padding: 0 var(--page-gutter, 0.75rem) 0.5rem;
+	padding: 0 var(--page-gutter, 0.75rem) calc(0.5rem + var(--chat-keyboard-inset, 0px));
 }
 
 .chat-thread__header {

@@ -369,6 +369,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ou Git URL est mémorisé d'une ouverture à l'autre
 
 ### Corrigé
+- **La zone de saisie du clavardage reste au-dessus du clavier** — dans une
+  conversation, le clavier cachait le champ du message et le texte tapé. Le
+  champ, ses bandeaux et ses suggestions se placent maintenant juste
+  au-dessus du clavier et le dernier message reste visible ; les autres
+  écrans gardent le clavier par-dessus, sans bouger.
 - **La boîte de réception reçoit le commentaire qu'un chargement a devancé** —
   quand un chargement de la boîte survenait entre l'annonce d'un commentaire
   d'un enregistrement suivi et sa livraison, la livraison était prise pour un

@@ -5524,6 +5524,61 @@ export const FEATURE_TREE: FeatureNode[] = [
                 tests: ["src/__tests__/chatThreadComponent.test.ts"],
             },
             {
+                id: "chat.thread-keyboard",
+                label: { en: "Composer above the keyboard", fr: "Zone de saisie au-dessus du clavier" },
+                description: {
+                    en: "In a conversation, the message field, its banners and suggestions sit right above the soft keyboard and the last message stays in view.",
+                    fr: "Dans une conversation, le champ de message, ses bandeaux et ses suggestions se placent juste au-dessus du clavier et le dernier message reste visible.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "The app shows the keyboard as an overlay that never moves the layout (adjustNothing and "
+                        + "MainActivity's insets listener), so the other screens stay still. The conversation screen "
+                        + "alone follows the keyboard plugin's show and hide events: it sets --chat-keyboard-inset "
+                        + "to the height the keyboard covers of it (how far the keyboard rises over the WebView, "
+                        + "less the band below the screen) and pads its bottom by it; the list of messages shrinks, "
+                        + "and scrolls back to the last message when it showed it as the keyboard opened. How far the "
+                        + "keyboard rises comes from MainActivity (ImeOverlap: the keyboard's top against the "
+                        + "WebView's bottom, sent at each insets change, an emoji panel or a suggestion strip "
+                        + "included); the plugin's height, which counts the navigation bar, serves only until it "
+                        + "arrives. A list that follows its bottom keeps following it through a field that grows, a "
+                        + "line shown below it and the messages received, keyboard open or not. The listeners live "
+                        + "from mount to unmount; off a native platform nothing is added.",
+                    fr: "L'application montre le clavier par-dessus, sans jamais déplacer la mise en page "
+                        + "(adjustNothing et l'écouteur d'encarts de MainActivity) : les autres écrans ne bougent "
+                        + "pas. Seul l'écran de conversation suit les événements d'ouverture et de fermeture du "
+                        + "greffon du clavier : il règle --chat-keyboard-inset à la hauteur que le clavier couvre de "
+                        + "lui (de combien le clavier monte sur la WebView, moins la bande sous l'écran) et rembourre "
+                        + "son bas d'autant ; la liste des messages rétrécit et revient au dernier message quand elle "
+                        + "le montrait à l'ouverture du clavier. De combien le clavier monte vient de MainActivity "
+                        + "(ImeOverlap : le haut du clavier contre le bas de la WebView, envoyé à chaque changement "
+                        + "d'encarts, panneau d'émojis ou bande de suggestions compris) ; la hauteur du greffon, qui "
+                        + "compte la barre de navigation, ne sert que tant qu'elle n'est pas arrivée. Une liste qui "
+                        + "suit son bas continue de le suivre quand le champ grandit, qu'une ligne s'affiche sous "
+                        + "elle et que des messages arrivent, clavier ouvert ou non. Les écouteurs vivent du montage "
+                        + "au démontage ; hors plateforme native, aucun n'est ajouté.",
+                },
+                demo: {
+                    kind: "none",
+                    reason: {
+                        en: "Needs a phone's soft keyboard, in a conversation.",
+                        fr: "Demande le clavier d'un téléphone, dans une conversation.",
+                    },
+                },
+                files: [
+                    "src/components/chat/chatKeyboardInset.ts",
+                    "src/components/chat/chat_thread_component.ts",
+                    "src/components/chat/chat_thread_component.scss",
+                    "android/app/src/main/java/ca/erplibre/home/MainActivity.java",
+                    "android/app/src/main/java/ca/erplibre/home/ImeOverlap.java",
+                ],
+                tests: [
+                    "src/__tests__/chatKeyboardInset.test.ts",
+                    "src/__tests__/chatThreadComponent.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/ImeOverlapTest.java",
+                ],
+            },
+            {
                 id: "chat.drafts",
                 label: { en: "Conversation drafts", fr: "Brouillons des conversations" },
                 description: {

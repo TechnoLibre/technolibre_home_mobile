@@ -332,6 +332,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Git URL is remembered from one opening to the next
 
 ### Fixed
+- **The chat composer stays above the keyboard** — in a conversation, the
+  keyboard covered the message field and what was typed. The field, its
+  banners and suggestions now sit right above the keyboard and the last
+  message stays in view; the other screens keep the keyboard over them,
+  unmoved.
 - **The inbox gets the comment a load overtook** — when a load of the inbox
   came between the announcement of a followed record's comment and its
   delivery, the delivery was taken for a replay and wrote nothing: of two

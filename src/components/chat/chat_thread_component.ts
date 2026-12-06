@@ -48,6 +48,7 @@ import { ChatSuggestionsComponent } from "./chat_suggestions_component";
 import { MentionField, composerRows } from "./mentionField";
 import { ChatAvatarComponent, ThreadAvatars, type AuthorView } from "./chat_avatar_component";
 import { avatarHue } from "../../services/chat/chatAvatars";
+import { KeyboardInset } from "./chatKeyboardInset";
 
 /** Quiet period that folds a burst of CHAT_CHANGED into one refresh. */
 const CHANGE_DEBOUNCE_MS = 150;
@@ -338,7 +339,7 @@ export class ChatThreadComponent extends EnhancedComponent {
     };
 
     static template = xml`
-    <div id="chat-thread" t-on-pointerdown.capture="onThreadPointer" t-on-click.capture="onThreadClick">
+    <div id="chat-thread" t-ref="root" t-on-pointerdown.capture="onThreadPointer" t-on-click.capture="onThreadClick">
       <HeadingComponent title="state.title"/>
       <div class="chat-thread__header">
         <button class="chat-thread__info" t-att-aria-label="t('chat.info')" t-on-click="onInfo">
@@ -502,6 +503,10 @@ export class ChatThreadComponent extends EnhancedComponent {
         const el = this.input.el;
         if (el && el === document.activeElement) this.onCaret();
     };
+    /** The thread's root, padded at its bottom by the keyboard's height (KeyboardInset). */
+    root!: { el: HTMLElement | null };
+    /** Keeps the composer above the soft keyboard while it shows, from mount to teardown. */
+    keyboard!: KeyboardInset;
     /** The appStateChange listener that stores the draft text when the app leaves the front. */
     private _appState: Promise<{ remove: () => Promise<void> }> | undefined;
     /** The files of the shown messages: their views, previews, opening and polling. */
@@ -565,6 +570,15 @@ export class ChatThreadComponent extends EnhancedComponent {
 
     setup() {
         this.scroller = useRef("scroller") as { el: HTMLElement | null };
+        this.root = useRef("root") as { el: HTMLElement | null };
+        this.keyboard = new KeyboardInset({
+            root: () => this.root.el,
+            atBottom: () => {
+                const el = this.scroller.el as HTMLElement | null;
+                return !el || this.sticks(el);
+            },
+            toBottom: () => this.scrollToBottomSoon(),
+        });
         this.state = useState<ThreadState>({
             title: "",
             serverLabel: "",
@@ -669,10 +683,11 @@ export class ChatThreadComponent extends EnhancedComponent {
             root: () => this.scroller.el,
         });
         onMounted(async () => {
+            this.keyboard.start();
             this.eventBus.addEventListener(Events.CHAT_CHANGED, this._onChanged);
             await this.open();
         });
-        onPatched(() => this.scrollToQuoted());
+        onPatched(() => this.patched());
         onWillUnmount(() => this.teardown());
     }
 
@@ -687,6 +702,7 @@ export class ChatThreadComponent extends EnhancedComponent {
         this.draftText.flush();
         this.editText.flush();
         void Promise.resolve(this._appState).then((h) => h?.remove()).catch(() => {});
+        this.keyboard.dispose();
         void this.attach.dispose();
         this.attachments.dispose();
         this.avatars.dispose();
@@ -849,7 +865,7 @@ export class ChatThreadComponent extends EnhancedComponent {
         this._internal = !!st.isInternalUser;
         this.refreshTyping();
         const el = this.scroller.el as HTMLElement | null;
-        const stick = !el || this.atBottom(el);
+        const stick = !el || this.sticks(el);
         const before = el ? el.scrollHeight - el.scrollTop : 0;
         this._metaBase.clear();
         const quotes = this.quotesOf(messages, cachedMessages, outside, deleting, names, self, floor, channel.historyComplete);
@@ -951,7 +967,7 @@ export class ChatThreadComponent extends EnhancedComponent {
         if (sig !== this._sig) {
             // A preview that lands makes its row taller: the bottom in view stays in view
             const el = this.scroller.el as HTMLElement | null;
-            const stick = !!el && this.atBottom(el);
+            const stick = !!el && this.sticks(el);
             this._sig = sig;
             this._rows = rows;
             this.state.rows = rows;
@@ -1224,9 +1240,25 @@ export class ChatThreadComponent extends EnhancedComponent {
         return el.scrollHeight - el.scrollTop - el.clientHeight <= EDGE_PX;
     }
 
+    /**
+     * Whether the list follows its bottom: set by scrollToBottom and by a
+     * scroll event that ends within EDGE_PX of the bottom, cleared by one
+     * that ends above it and by a jump to a message (scrollToKey). Only a
+     * scroll changes it: a list that shrinks or grows under a still
+     * scrollTop (the keyboard's padding, the typing notice, the composer's
+     * suggestions or banners, a row patched in) keeps what the user chose.
+     */
+    private _follow = false;
+
+    /** Whether a change of the list keeps it at its bottom: it shows the bottom now, or follows it (_follow). */
+    private sticks(el: HTMLElement): boolean {
+        return this.atBottom(el) || this._follow;
+    }
+
     private scrollToBottom(): void {
         const el = this.scroller.el as HTMLElement | null;
         if (!el) return;
+        this._follow = true;
         // Its scroll event, when it moves, is the screen's, not the user's (onScroll)
         if (el.scrollTop < el.scrollHeight - el.clientHeight) this._ownScroll = true;
         el.scrollTop = el.scrollHeight;
@@ -1238,7 +1270,12 @@ export class ChatThreadComponent extends EnhancedComponent {
         await this.markRead();
     }
 
-    /** After the DOM patched with the new rows. */
+    /**
+     * Soon after the rows changed. Owl patches the DOM in an animation
+     * frame, which may come after this timer: the scroll then lands on the
+     * old bottom, and patched() scrolls again once the rows are in, the
+     * list still following its bottom.
+     */
     private scrollToBottomSoon(): void {
         this.deferScroll(() => this.scrollToBottom());
     }
@@ -1291,6 +1328,8 @@ export class ChatThreadComponent extends EnhancedComponent {
         if (this._ownScroll) this._ownScroll = false;
         else if (this.state.notice) this.clearNotice();
         const el = this.scroller.el as HTMLElement | null;
+        // Where the scroll ends says whether the list follows its bottom; a jump to a message passing through it does not
+        if (el) this._follow = this.atBottom(el) && !this._target;
         if (!el || !this.source) return;
         if (el.scrollTop <= EDGE_PX) await this.loadOlder();
         // While a jump to a message runs (`_target`), the bottom a layout passes through is not the user's
@@ -1781,6 +1820,7 @@ export class ChatThreadComponent extends EnhancedComponent {
     scrollToKey(key: string): boolean {
         if (!this._rows.some((r) => r.key === key)) return false;
         this.cancelDeferredScroll();
+        this._follow = false;
         this._quoted = key;
         this.scrollToQuoted();
         return true;
@@ -1853,6 +1893,17 @@ export class ChatThreadComponent extends EnhancedComponent {
         this._window = Math.max(this._window, from + THREAD_PAGE);
         await this.refresh();
         return !this.destroyed && this.scrollToKey(key) ? "shown" : "gone";
+    }
+
+    /**
+     * After each patch of the screen: a list that follows its bottom
+     * (_follow) goes back to it, the rows a refresh queued now in the DOM;
+     * then the original a quote tap asked for is scrolled to. A jump to a
+     * message (`_target`, `_quoted`) clears the following first.
+     */
+    patched(): void {
+        if (this._follow && !this._target && this._quoted === null) this.scrollToBottom();
+        this.scrollToQuoted();
     }
 
     /** Scrolls to the original a quote tap asked for and highlights it, once its bubble is in the DOM. */
@@ -2005,10 +2056,17 @@ export class ChatThreadComponent extends EnhancedComponent {
         this.mention.close();
     }
 
-    /** Shows a text in the field, its height following its lines. */
+    /**
+     * Shows a text in the field, its height following its lines. A field
+     * that grows or shrinks changes the list's height: a list showing its
+     * last message keeps showing it.
+     */
     private showValue(text: string): void {
+        const rows = composerRows(text);
+        const el = this.scroller.el as HTMLElement | null;
+        if (rows !== this.state.inputRows && el && this.sticks(el)) this.scrollToBottomSoon();
         this.state.text = text;
-        this.state.inputRows = composerRows(text);
+        this.state.inputRows = rows;
     }
 
     private focusInput(): void {

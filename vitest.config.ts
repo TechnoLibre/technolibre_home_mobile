@@ -57,6 +57,10 @@ export default defineConfig({
         replacement: resolve(__dirname, "src/__mocks__/@capacitor/network.ts"),
       },
       {
+        find: "@capacitor/keyboard",
+        replacement: resolve(__dirname, "src/__mocks__/@capacitor/keyboard.ts"),
+      },
+      {
         find: "@capacitor/local-notifications",
         replacement: resolve(__dirname, "src/__mocks__/@capacitor/local-notifications.ts"),
       },
