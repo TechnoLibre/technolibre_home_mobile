@@ -293,7 +293,8 @@ function searchFiles(rows: ServerFile[], kwargs: any): any[] {
  * creates one pending attachment per call; the module's returns the one its
  * client_uuid already made. `drop` makes the next uploads create their row
  * and lose the answer; `status` answers the next one with that HTTP status
- * and creates nothing; `hold` keeps the nth upload call on the wire
+ * and creates nothing; `hold` keeps the nth upload call (or each of a
+ * list of them) on the wire
  * ("before" or "after" its row is made) until `release()` or a cancel;
  * `notFound` answers 404 to the module route ("module", a module gone) or
  * to every upload ("all", a conversation the server no longer shows).
@@ -304,7 +305,7 @@ function fileServer(odoo: ReturnType<typeof fakeOdoo>, now: () => Date) {
   const files = memoryChatFiles();
   const state = {
     nextId: 900, drop: 0, status: null as number | null,
-    hold: null as null | { nth: number; when: "before" | "after" },
+    hold: null as null | { nth: number | number[]; when: "before" | "after" },
     notFound: null as null | "module" | "all",
     resize: false,
   };
@@ -314,7 +315,7 @@ function fileServer(odoo: ReturnType<typeof fakeOdoo>, now: () => Date) {
     getText: () => ({ status: 200, headers: {}, data: '<input type="hidden" name="csrf_token" value="tok1"/>' }),
     upload: async (r) => {
       count++;
-      const hold = state.hold?.nth === count ? state.hold.when : null;
+      const hold = state.hold && [state.hold.nth].flat().includes(count) ? state.hold.when : null;
       const wait = () => new Promise<void>((resolve, reject) => { held.set(r.id, { resolve, reject }); });
       if (state.status !== null) {
         const status = state.status;
@@ -5285,6 +5286,111 @@ describe("ChatService", () => {
       expect((await chat.repo.attachmentsOf(config, GROUP, [5000], [])).get("m5000")!.map((a) => a.attachmentId)).toEqual([900]);
     });
 
+    describe("retry now", () => {
+      /** A text post queued offline whose first attempt failed offline: it waits out its retry delay. */
+      const failedOffline = async (texts: string[]) => {
+        offline();
+        for (const text of texts) await chat.send(src, GROUP, text);
+        await chat.queue.flush(src.creds);
+        online();
+        const posted = await ops("chat.post");
+        return texts.map((text) => posted.find((o) => o.params.text === text)!);
+      };
+
+      it("a post waiting for its retry goes out at once", async () => {
+        const [op] = await failedOffline(["later"]);
+        expect(op).toMatchObject({ status: "failed", nextAttemptAt: new Date(clock.getTime() + 30_000).toISOString() });
+        expect(await chat.queue.retryNow(src.creds, op.id)).toEqual({ kind: "done" });
+        expect(posts()).toHaveLength(1);
+        expect(await ops()).toEqual([]);
+      });
+
+      it("a post queued behind one waiting for its retry runs that one, then itself", async () => {
+        const [first, second] = await failedOffline(["one", "two"]);
+        expect(second).toMatchObject({ status: "queued", dependsOn: first.id });
+        expect(await chat.queue.retryNow(src.creds, second.id)).toEqual({ kind: "done" });
+        expect(posts().map((c) => c.params.post_data.body)).toEqual([
+          expect.stringContaining("one"), expect.stringContaining("two"),
+        ]);
+        expect(await ops()).toEqual([]);
+      });
+
+      it("a post in doubt inside its quiet window is not posted again; after it, it is found and not posted", async () => {
+        searchPosted();
+        let lose = true;
+        odoo.state.onPosted = async () => {
+          if (lose) { lose = false; throw new TypeError("Failed to fetch"); }
+        };
+        await chat.send(src, GROUP, "doubt");
+        const [op] = await ops("chat.post");
+        expect(op.status).toBe("failed");
+        const until = new Date(new Date(op.params.createSentAt).getTime() + CREATE_QUIET_WINDOW_MS).toISOString();
+        expect(await chat.queue.retryNow(src.creds, op.id)).toEqual({ kind: "quiet", until });
+        // Asked again in the window: the wait it recorded answers, with no request
+        const before = odoo.calls.length;
+        expect(await chat.queue.retryNow(src.creds, op.id)).toEqual({ kind: "quiet", until });
+        expect(odoo.calls.length).toBe(before);
+        expect(posts()).toHaveLength(1);
+        expect(mailSearches()).toEqual([]);
+        advance(CREATE_QUIET_WINDOW_MS + 1);
+        expect(await chat.queue.retryNow(src.creds, op.id)).toEqual({ kind: "done" });
+        expect(posts()).toHaveLength(1);
+        expect(await ops()).toEqual([]);
+      });
+
+      it("a post failing again tells when its next attempt is", async () => {
+        const [op] = await failedOffline(["later"]);
+        offline();
+        advance(1_000);
+        const out = await chat.queue.retryNow(src.creds, op.id);
+        expect(out).toEqual({ kind: "waiting", until: new Date(clock.getTime() + 60_000).toISOString() });
+        expect(posts()).toEqual([]);
+      });
+
+      it("a post waiting behind its failed upload runs the upload, with no failure reported at the time of the press", async () => {
+        offline();
+        await chat.send(src, GROUP, "voice", [stage("a.jpg")]);
+        await chat.queue.flush(src.creds);
+        await idle();
+        online();
+        const [up] = await ops("chat.upload");
+        expect(up).toMatchObject({ status: "failed" });
+        expect(up.nextAttemptAt! > clock.toISOString()).toBe(true);
+        const [post] = await ops("chat.post");
+        const out = await chat.queue.retryNow(src.creds, post.id);
+        expect(out.kind === "waiting" && out.until !== null && out.until <= clock.toISOString()).toBe(false);
+        await idle();
+        expect(server.uploads()).toHaveLength(1);
+        expect(posts().map((p) => p.params.post_data.attachment_ids)).toEqual([[900]]);
+        expect(await ops()).toEqual([]);
+      });
+
+      it("an op already gone answers done; a blocked one is left to its own Retry", async () => {
+        expect(await chat.queue.retryNow(src.creds, "gone")).toEqual({ kind: "done" });
+        const [op] = await failedOffline(["later"]);
+        await env.db.updateOutboxOp(op.id, { status: "blocked", nextAttemptAt: null, updatedAt: clock.toISOString() });
+        expect(await chat.queue.retryNow(src.creds, op.id)).toEqual({ kind: "blocked" });
+        expect(posts()).toEqual([]);
+      });
+
+      it("the forced flush of an open sends a post whose retry is still ahead, never one in its quiet window", async () => {
+        const [waiting] = await failedOffline(["later"]);
+        expect(waiting.nextAttemptAt! > clock.toISOString()).toBe(true);
+        await chat.flushAll({ force: true });
+        expect(posts()).toHaveLength(1);
+        expect(await ops()).toEqual([]);
+        searchPosted();
+        odoo.state.onPosted = async () => { odoo.state.onPosted = undefined; throw new TypeError("Failed to fetch"); };
+        await chat.send(src, GROUP, "doubt");
+        expect(posts()).toHaveLength(2);
+        const searched = mailSearches().length;
+        await chat.flushAll({ force: true });
+        expect(posts()).toHaveLength(2);
+        expect(mailSearches()).toHaveLength(searched);
+        expect((await ops("chat.post"))[0].params.notBefore).toBeTruthy();
+      });
+    });
+
     it("the module route sends client_uuid", async () => {
       await chat.repo.setSourceState({ configId: config, moduleState: "installed", moduleLevel: "1.2" });
       await chat.send(src, GROUP, "", [stage("a.jpg")]);
@@ -5502,6 +5608,66 @@ describe("ChatService", () => {
         [GENERAL, null], [GROUP, [900]], [GROUP, null],
       ]);
       expect(await chat.queue.pendingUploadCount(config)).toBe(0);
+    });
+
+    it("a failed upload waiting for a free lane slot is left out of the retry time, then runs once a slot frees", async () => {
+      const outbox = (chat.queue as any).outbox as OutboxService;
+      server.state.status = 503;
+      await chat.send(src, CHAT, "first", [stage("a.jpg")]);
+      await idle();
+      const [failed] = await ops("chat.upload");
+      expect(failed).toMatchObject({ status: "failed" });
+      expect(await outbox.nextRetryAt(config)).toBe(failed.nextAttemptAt);
+      // Two uploads of other conversations fill the lane
+      server.state.hold = { nth: [2, 3], when: "before" };
+      await chat.send(src, GROUP, "", [stage("b.jpg")]);
+      await chat.send(src, GENERAL, "", [stage("c.jpg")]);
+      await vi.waitFor(() => expect(server.uploads()).toHaveLength(3));
+      // Past its retry time and the quiet window of its send in doubt: due, yet no slot is free
+      advance(3 * 60_000 + 1);
+      expect(await outbox.nextRetryAt(config)).toBeNull();
+      server.release();
+      await idle();
+      expect(server.uploads()).toHaveLength(4);
+      expect(posts().map((p) => p.params.thread_id).sort()).toEqual([CHAT, GROUP, GENERAL]);
+      expect(await ops()).toEqual([]);
+    });
+
+    it("a failed upload whose time is still ahead keeps it behind a full lane, and runs at that time", async () => {
+      const outbox = (chat.queue as any).outbox as OutboxService;
+      server.state.status = 503;
+      await chat.send(src, CHAT, "first", [stage("a.jpg")]);
+      await idle();
+      const [failed] = await ops("chat.upload");
+      const at = await outbox.nextRetryAt(config);
+      expect(at).not.toBeNull();
+      expect(at! > clock.toISOString()).toBe(true);
+      server.state.hold = { nth: [2, 3], when: "before" };
+      await chat.send(src, GROUP, "", [stage("b.jpg")]);
+      await chat.send(src, GENERAL, "", [stage("c.jpg")]);
+      await vi.waitFor(() => expect(server.uploads()).toHaveLength(3));
+      // The lane is full: the time still ahead stays the timer's
+      expect(await outbox.nextRetryAt(config)).toBe(at);
+      // Freed before that time, the lane starts nothing: the upload is not due
+      server.release();
+      await idle();
+      expect(server.uploads()).toHaveLength(3);
+      expect(await ops("chat.upload")).toEqual([expect.objectContaining({ id: failed.id, status: "failed" })]);
+      expect(await outbox.nextRetryAt(config)).toBe(at);
+      // At that time, the flush the timer runs takes it up: its send in doubt
+      // waits out its quiet window, the next time the timer is armed for
+      clock = new Date(new Date(at!).getTime() + 1_000);
+      await chat.flushAll();
+      await idle();
+      const [quiet] = await ops("chat.upload");
+      expect(quiet.params.notBefore > clock.toISOString()).toBe(true);
+      expect(await outbox.nextRetryAt(config)).toBe(quiet.params.notBefore);
+      clock = new Date(new Date(quiet.params.notBefore).getTime() + 1_000);
+      await chat.flushAll();
+      await idle();
+      expect(server.uploads()).toHaveLength(4);
+      expect(posts().map((p) => p.params.thread_id).sort()).toEqual([CHAT, GROUP, GENERAL]);
+      expect(await ops()).toEqual([]);
     });
 
     it("upload progress follows the transfer of the file", async () => {

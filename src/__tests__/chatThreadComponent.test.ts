@@ -6,7 +6,7 @@ vi.mock("@capacitor/camera", () => ({ Camera: {} }));
 vi.mock("@capacitor/filesystem", () => ({ Filesystem: {}, Directory: { Data: "DATA", External: "EXTERNAL" } }));
 vi.mock("capacitor-voice-recorder", () => ({ VoiceRecorder: {} }));
 
-import { ChatThreadComponent, NOTICE_MS, THREAD_PAGE, THREAD_WINDOW, isSquashed, typingLine } from "../components/chat/chat_thread_component";
+import { ChatThreadComponent, NOTICE_MS, THREAD_PAGE, THREAD_WINDOW, formatRetryTime, isSquashed, typingLine } from "../components/chat/chat_thread_component";
 import { avatarHue } from "../services/chat/chatAvatars";
 import { EventBus } from "@odoo/owl";
 import { readFileSync } from "node:fs";
@@ -511,6 +511,115 @@ describe("ChatThreadComponent", () => {
         await c.onRetry(c.state.rows[0]);
         expect(c.outbox.retry).toHaveBeenCalledWith("o1");
         expect(chat.queue.flush).toHaveBeenCalled();
+    });
+
+    describe("retry visibility", () => {
+        const inMinutes = (m: number) => new Date(Date.now() + m * 60_000).toISOString();
+
+        it("an own post waiting for its retry shows the time of the next attempt and Retry now", async () => {
+            const at = inMinutes(4);
+            const ops = [{ id: "o1", dependsOn: null, status: "failed", nextAttemptAt: at, params: {} }];
+            const chat = fakeChat([msg(null, { outboxOpId: "o1" })]);
+            const c = make(chat, ops);
+            await c.open();
+            const [row] = c.state.rows;
+            expect(row.meta).toBe("retry");
+            expect(row.retry).toEqual({ opId: "o1", at: formatRetryTime(at) });
+            expect(formatRetryTime(at)).toMatch(/\d{1,2}\D+\d{2}/);
+        });
+
+        it("the wait of one of its uploads counts as the post's", async () => {
+            const at = inMinutes(2);
+            const ops = [
+                { id: "u1", kind: "chat.upload", dependsOn: null, status: "failed", nextAttemptAt: at, params: {} },
+                { id: "o1", kind: "chat.post", dependsOn: "u1", status: "queued", params: {} },
+            ];
+            const c = make(fakeChat([msg(null, { outboxOpId: "o1" })]), ops);
+            await c.open();
+            expect(c.state.rows[0].meta).toBe("retry");
+            expect(c.state.rows[0].retry).toEqual({ opId: "u1", at: formatRetryTime(at) });
+        });
+
+        it("a post queued or running with no delay keeps « Sending… » and no button", async () => {
+            const ops = [{ id: "o1", dependsOn: null, status: "queued", nextAttemptAt: null, params: {} }];
+            const c = make(fakeChat([msg(null, { outboxOpId: "o1" })]), ops);
+            await c.open();
+            expect(c.state.rows[0].meta).toBe("pending");
+            expect(c.state.rows[0].retry).toBeNull();
+        });
+
+        it("a failed post already due offers Retry now without a time", async () => {
+            const ops = [{ id: "o1", dependsOn: null, status: "failed", nextAttemptAt: inMinutes(-1), params: {} }];
+            const c = make(fakeChat([msg(null, { outboxOpId: "o1" })]), ops);
+            await c.open();
+            expect(c.state.rows[0].meta).toBe("pending");
+            expect(c.state.rows[0].retry).toEqual({ opId: "o1", at: null });
+        });
+
+        it("a post waiting for the previous one offers Retry now for the one that holds it", async () => {
+            const ops = [
+                { id: "o1", kind: "chat.post", dependsOn: null, status: "failed", nextAttemptAt: inMinutes(8), params: {} },
+                { id: "o2", kind: "chat.post", dependsOn: "o1", status: "queued", params: {} },
+            ];
+            const chat = fakeChat([msg(null, { outboxOpId: "o1" }), msg(null, { outboxOpId: "o2" })]);
+            const c = make(chat, ops);
+            await c.open();
+            expect(c.state.rows.map((r: any) => [r.meta, r.retry?.opId])).toEqual([["retry", "o1"], ["waiting", "o1"]]);
+        });
+
+        it("a post behind a blocked one gets no Retry now: the blocked one has its own Retry", async () => {
+            const ops = [
+                { id: "o1", kind: "chat.post", dependsOn: null, status: "blocked", params: {} },
+                { id: "o2", kind: "chat.post", dependsOn: "o1", status: "queued", params: {} },
+            ];
+            const c = make(fakeChat([msg(null, { outboxOpId: "o1", status: "failed" }), msg(null, { outboxOpId: "o2" })]), ops);
+            await c.open();
+            expect(c.state.rows.map((r: any) => [r.meta, r.retry])).toEqual([["failed", null], ["waiting", null]]);
+        });
+
+        it("Retry now runs the op that holds the message, then reads the screen again", async () => {
+            const ops: any[] = [
+                { id: "o1", kind: "chat.post", dependsOn: null, status: "failed", nextAttemptAt: inMinutes(8), params: {} },
+                { id: "o2", kind: "chat.post", dependsOn: "o1", status: "queued", params: {} },
+            ];
+            const chat: any = fakeChat([msg(null, { outboxOpId: "o1" }), msg(null, { outboxOpId: "o2" })]);
+            chat.queue.retryNow = vi.fn(async () => { ops.length = 0; return { kind: "done" }; });
+            const c = make(chat, ops);
+            await c.open();
+            await c.onRetryNow(c.state.rows[1]);
+            expect(chat.queue.retryNow).toHaveBeenCalledWith(expect.anything(), "o1");
+            expect(c.state.flash).toBe("");
+            expect(c.state.rows.map((r: any) => r.retry)).toEqual([null, null]);
+        });
+
+        it("Retry now inside the quiet window of a send in doubt says so", async () => {
+            const until = inMinutes(3);
+            const ops = [{ id: "o1", dependsOn: null, status: "failed", nextAttemptAt: until, params: { notBefore: until } }];
+            const chat: any = fakeChat([msg(null, { outboxOpId: "o1" })]);
+            chat.queue.retryNow = vi.fn(async () => ({ kind: "quiet", until }));
+            const c = make(chat, ops);
+            await c.open();
+            await c.onRetryNow(c.state.rows[0]);
+            expect(c.state.flash).toBe(`The previous send may still be in progress: next attempt at ${formatRetryTime(until)}, so it is never sent twice.`);
+            c.teardown();
+        });
+
+        it("Retry now that fails again tells the next attempt", async () => {
+            const until = inMinutes(1);
+            const chat: any = fakeChat([msg(null, { outboxOpId: "o1" })]);
+            chat.queue.retryNow = vi.fn(async () => ({ kind: "waiting", until }));
+            const c = make(chat, [{ id: "o1", dependsOn: null, status: "failed", nextAttemptAt: until, params: {} }]);
+            await c.open();
+            await c.onRetryNow(c.state.rows[0]);
+            expect(c.state.flash).toBe(`Still not sent: next attempt at ${formatRetryTime(until)}.`);
+            c.teardown();
+        });
+
+        it("the template shows the time and the button", () => {
+            const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "..", "components", "chat", "chat_thread_component.ts"), "utf8");
+            expect(source).toMatch(/row\.meta === 'retry'.*t\('chat\.retry_at', \{time: row\.retry\.at\}\)/);
+            expect(source).toMatch(/t-if="row\.retry" .*onRetryNow\(row\).*t\('chat\.retry_now'\)/);
+        });
     });
 
     it("load all reports progress", async () => {

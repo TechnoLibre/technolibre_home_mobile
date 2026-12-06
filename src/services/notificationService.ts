@@ -14,6 +14,12 @@ import { publishPending } from "./pendingSyncNotice";
 
 /** Margin past a row's retry time before the timer fires, so it is due. */
 const RETRY_TIMER_SLACK_MS = 1000;
+/**
+ * Shortest delay of the retry timer: a row that stays failed with a time
+ * already past (one the flush cannot start) re-arms it at this pace, not
+ * once a second.
+ */
+const RETRY_TIMER_MIN_MS = 5000;
 
 /**
  * Polls Odoo periodically for changes while the app is in the foreground.
@@ -64,7 +70,9 @@ export class NotificationService {
   /**
    * Registers app lifecycle listeners and starts polling if configured.
    * Listens to network reconnection to flush the offline queue, and
-   * flushes what is due now. Call once at app startup.
+   * flushes what is due now. The launch (an APK update ends with one) and
+   * each return to the foreground flush with the chat's retry delays
+   * skipped (flushDue). Call once at app startup.
    */
   start(): void {
     if (Capacitor.isNativePlatform()) {
@@ -75,7 +83,7 @@ export class NotificationService {
         if (isActive) {
           this.startPolling();
           this.startNtfy();
-          void this.flushDue();
+          void this.flushDue(true);
         } else {
           this.stopPolling();
           this.ntfyService.disconnect();
@@ -98,7 +106,7 @@ export class NotificationService {
     // Start immediately (app is active at boot)
     this.startPolling();
     this.startNtfy();
-    void this.flushDue();
+    void this.flushDue(true);
   }
 
   /**
@@ -110,27 +118,39 @@ export class NotificationService {
    * is synced again when it has pending notes it did not have right after
    * its own sync, at most one pass more than there are servers; one still
    * pending for its own reason (a file held for Wi-Fi) is not.
+   *
+   * chatForce makes the chat's failed rows due at once, their retry delay
+   * skipped (ChatService.flushAll force): a send left failing while the
+   * app was closed or in the background goes out as soon as the user is
+   * back, not at its doubled delay. The quiet window of a send that may
+   * have reached the server still holds (params.notBefore, and the post's
+   * own check), so this never posts a message twice.
    */
-  private flushDue(): Promise<void> {
-    // One flush at a time: a call during one runs once more after it, not beside it
+  private flushDue(chatForce = false): Promise<void> {
+    // One flush at a time: calls during one run once more after it, not beside it, forced if any was
     if (this._flushing) {
       this._flushAgain = true;
+      this._againForce ||= chatForce;
       return this._flushing;
     }
     this._flushing = (async () => {
+      let force = chatForce;
       do {
         this._flushAgain = false;
-        await this.flushDueNow();
+        this._againForce = false;
+        await this.flushDueNow(force);
+        force = this._againForce;
       } while (this._flushAgain);
     })().finally(() => { this._flushing = null; });
     return this._flushing;
   }
 
-  /** The flush in progress (see flushDue), and whether a call came during it. */
+  /** The flush in progress (see flushDue), whether a call came during it, and whether one of those was forced. */
   private _flushing: Promise<void> | null = null;
   private _flushAgain = false;
+  private _againForce = false;
 
-  private async flushDueNow(): Promise<void> {
+  private async flushDueNow(chatForce: boolean): Promise<void> {
     try {
       if (!(await this.network.isOnline())) return;
       const apps = (await this.appService.getApps()).filter((a) => a.database);
@@ -156,7 +176,7 @@ export class NotificationService {
       }
       if (synced) this.eventBus.trigger(Events.RELOAD_NOTES);
       // Chat rows have their own drain; SyncService.hasDueWork leaves them out
-      await this.syncService.chat.flushAll()
+      await this.syncService.chat.flushAll({ force: chatForce })
         .catch((e) => console.warn("[NotificationService] chat flush failed:", e));
       await this.scheduleRetry();
     } catch (e) {
@@ -170,7 +190,8 @@ export class NotificationService {
    * wait, app open and network up, for the next resume or reconnect.
    * Re-armed each time a row fails (SyncService.onRetryScheduled); the
    * delay is capped at RETRY_MAX_MS, beyond which setTimeout would
-   * overflow. Never armed in the background, and cleared on going there.
+   * overflow, and is never under RETRY_TIMER_MIN_MS. Never armed in the
+   * background, and cleared on going there.
    */
   private async scheduleRetry(): Promise<void> {
     const generation = ++this.retryGeneration;
@@ -185,10 +206,10 @@ export class NotificationService {
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = null;
     if (!earliest) return;
-    const delay = Math.min(
-      Math.max(0, new Date(earliest).getTime() - Date.now()),
-      RETRY_MAX_MS
-    ) + RETRY_TIMER_SLACK_MS;
+    const delay = Math.max(
+      RETRY_TIMER_MIN_MS,
+      Math.min(Math.max(0, new Date(earliest).getTime() - Date.now()), RETRY_MAX_MS) + RETRY_TIMER_SLACK_MS
+    );
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
       void this.flushDue();

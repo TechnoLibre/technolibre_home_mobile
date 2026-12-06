@@ -98,6 +98,45 @@ export function dependencyOrder(ops: OutboxOp[]): OutboxOp[] {
   return ordered;
 }
 
+/**
+ * The operation at the start of op's dependency chain among ops: the
+ * one op waits for, through every operation in between, that waits for
+ * none still in the list. op itself when it waits for nothing; a cycle
+ * stops where the walk meets it again.
+ */
+export function chainHead<T extends { id: string; dependsOn: string | null }>(op: T, ops: T[]): T {
+  const byId = new Map(ops.map((o) => [o.id, o]));
+  const seen = new Set([op.id]);
+  let head = op;
+  for (let next = head.dependsOn ? byId.get(head.dependsOn) : undefined; next && !seen.has(next.id);
+    next = head.dependsOn ? byId.get(head.dependsOn) : undefined) {
+    seen.add(next.id);
+    head = next;
+  }
+  return head;
+}
+
+/**
+ * When a "failed" operation runs again by itself: the later of its
+ * next_attempt_at and params.notBefore still ahead of now, or null when
+ * it is due (or not failed). A time more than RETRY_MAX_MS ahead counts
+ * as due, as isDue counts it.
+ */
+export function retryAtOf(
+  op: { status?: string; nextAttemptAt?: string | null; params?: Record<string, any> },
+  now: number,
+): string | null {
+  if (op.status !== "failed") return null;
+  const ahead = [op.nextAttemptAt, op.params?.notBefore]
+    .filter((at): at is string => typeof at === "string" && !!at)
+    .filter((at) => {
+      const t = new Date(at).getTime();
+      return t > now && t - now <= RETRY_MAX_MS;
+    })
+    .sort();
+  return ahead.at(-1) ?? null;
+}
+
 /** Delay before the retry that follows the given number of attempts. */
 export function retryDelayMs(attempts: number): number {
   return Math.min(RETRY_BASE_MS * 2 ** Math.max(0, attempts - 1), RETRY_MAX_MS);
@@ -117,6 +156,8 @@ export function retryDelayMs(attempts: number): number {
  */
 export class OutboxService {
   private handlers = new Map<string, OutboxHandler>();
+  /** Per kind, whether a row waits for a free slot rather than a time (registerSlotWait). */
+  private slotWaits = new Map<string, (op: OutboxOp) => boolean>();
   /** In-flight attempt per operation id: two runs of one operation never overlap. */
   private inFlight = new Map<string, Promise<void>>();
   /** Called with next_attempt_at each time a row turns failed. */
@@ -126,6 +167,16 @@ export class OutboxService {
 
   registerHandler(kind: string, handler: OutboxHandler): void {
     this.handlers.set(kind, handler);
+  }
+
+  /**
+   * Declares that a row of this kind cannot start while `waits` says so,
+   * whatever its retry time: once due, it runs when a slot of its own
+   * frees (an upload lane at its cap), which starts it without a timer.
+   * nextRetryAt leaves such a row out once it is due.
+   */
+  registerSlotWait(kind: string, waits: (op: OutboxOp) => boolean): void {
+    this.slotWaits.set(kind, waits);
   }
 
   /**
@@ -222,6 +273,21 @@ export class OutboxService {
     await this.db.updateOutboxOp(opId, {
       status: "queued", nextAttemptAt: null, updatedAt: this.now().toISOString(),
     });
+  }
+
+  /**
+   * Makes a "failed" operation due now (next_attempt_at set to now), its
+   * status and attempts kept: the next drain runs it as the retry it is.
+   * params.notBefore is left as it is, so a send that may still be
+   * running on the server keeps its wait (isDue). Any other status is left
+   * untouched: a blocked or incomplete row waits for the user (retry,
+   * complete), a queued or running one has no delay to clear.
+   */
+  async dueNow(opId: string): Promise<void> {
+    const op = await this.db.getOutboxOp(opId);
+    if (!op || op.status !== "failed") return;
+    const at = this.now().toISOString();
+    await this.db.updateOutboxOp(opId, { nextAttemptAt: at, updatedAt: at });
   }
 
   async cancel(opId: string): Promise<void> {
@@ -411,13 +477,31 @@ export class OutboxService {
 
   /**
    * Earliest next_attempt_at among the failed rows of one server that wait
-   * out a retry delay, or null: when an automatic retry is next due.
+   * out a retry delay, or null: when an automatic retry is next due. A row
+   * not yet due gives the time it becomes due (retryAtOf: the later of
+   * next_attempt_at and params.notBefore), whatever else it waits for: a
+   * dependency or slot freed before that time starts nothing, and only
+   * the timer reaches it then. A row already due is left out when its
+   * dependency is still in the outbox, as drain does not run it before
+   * that one ends, or when its kind says it waits for a free slot
+   * (registerSlotWait): what frees it starts it, and its past time would
+   * fire the timer with nothing to run.
    */
   async nextRetryAt(configId: string): Promise<string | null> {
-    const latest = new Date(this.now().getTime() + RETRY_MAX_MS).toISOString();
-    return (await this.db.getOutboxOpsForConfig(configId))
+    const now = this.now().getTime();
+    const latest = new Date(now + RETRY_MAX_MS).toISOString();
+    const ops = await this.db.getOutboxOpsForConfig(configId);
+    const queued = new Set(ops.map((op) => op.id));
+    const waits = (op: OutboxOp) => (op.dependsOn && queued.has(op.dependsOn)) || this.slotWaits.get(op.kind)?.(op);
+    return ops
       .filter((op) => op.status === "failed" && op.nextAttemptAt)
-      .map((op) => (op.nextAttemptAt! > latest ? latest : op.nextAttemptAt!))
+      .map((op) => {
+        const ahead = retryAtOf(op, now);
+        if (ahead) return ahead;
+        if (waits(op)) return null;
+        return op.nextAttemptAt! > latest ? latest : op.nextAttemptAt!;
+      })
+      .filter((at): at is string => at !== null)
       .sort()
       .at(0) ?? null;
   }

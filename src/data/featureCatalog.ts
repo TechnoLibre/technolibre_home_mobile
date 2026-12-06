@@ -2104,7 +2104,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "NotificationService syncs every server on an offline → online "
                         + "transition, retry delays ignored, and the servers with due work at "
                         + "startup, on each return to the foreground and when a timer reaches "
-                        + "the earliest retry time. The plugin's own connected flag needs a "
+                        + "the earliest retry time. That time leaves out a row already due that "
+                        + "waits for its dependency or for a free slot of its kind (a full upload "
+                        + "lane); a row not yet due keeps its time, the later of its retry and its "
+                        + "quiet window. The timer waits at least 5 s. The plugin's own connected flag needs a "
                         + "validated internet link, so any Wi-Fi or cellular link counts as "
                         + "connected (Ethernet and tethering report \"unknown\"): a server on "
                         + "a LAN without internet stays reachable.",
@@ -2114,7 +2117,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "NotificationService synchronise chaque serveur au passage hors "
                         + "ligne → en ligne, sans attendre les délais, et les serveurs qui ont "
                         + "du travail dû au démarrage, à chaque retour au premier plan et "
-                        + "quand une minuterie atteint la prochaine heure de reprise. Le "
+                        + "quand une minuterie atteint la prochaine heure de reprise. Cette "
+                        + "heure ignore une ligne déjà due qui attend sa dépendance ou une place "
+                        + "libre de son type (voie d'envoi de fichiers pleine) ; une ligne pas "
+                        + "encore due garde son heure, la plus tardive de son essai et de sa "
+                        + "fenêtre de silence. La minuterie attend au moins 5 s. Le "
                         + "« connected » du plugin exige un lien internet validé : tout lien "
                         + "Wi-Fi ou cellulaire compte donc comme connecté (Ethernet et partage "
                         + "de connexion donnent « unknown »), et un serveur sur un réseau "
@@ -5576,6 +5583,52 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/chatKeyboardInset.test.ts",
                     "src/__tests__/chatThreadComponent.test.ts",
                     "android/app/src/test/java/ca/erplibre/home/ImeOverlapTest.java",
+                ],
+            },
+            {
+                id: "chat.retry-now",
+                label: { en: "Next attempt and « Retry now »", fr: "Prochain essai et « Réessayer maintenant »" },
+                description: {
+                    en: "A message whose send waits for a retry shows the time of the next attempt and « Retry now », as does a message waiting behind it; the queue runs again at each opening of the app.",
+                    fr: "Un message dont l'envoi attend un nouvel essai montre l'heure du prochain essai et « Réessayer maintenant », comme un message qui attend derrière lui ; la file repart à chaque ouverture de l'application.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "The conversation follows each queued message's outbox chain to the op at its start (its "
+                        + "own post, one of its uploads, or an earlier post it waits behind). When that op failed, "
+                        + "the message offers « Retry now », and its own line reads « Next attempt at HH:MM » while "
+                        + "the retry is ahead. « Retry now » makes that op due now and flushes the account; a send "
+                        + "that may still be running on the server keeps its quiet window, and the screen says until "
+                        + "when instead of posting, so nothing is sent twice. The launch of the app, an update "
+                        + "included, and each return to the foreground flush the chat outbox of every account with "
+                        + "the retry delays skipped, the quiet windows kept.",
+                    fr: "La conversation suit la chaîne de la boîte d'envoi de chaque message en file jusqu'à "
+                        + "l'opération en tête (son propre envoi, un de ses fichiers, ou un envoi plus ancien qu'il "
+                        + "attend). Quand cette opération a échoué, le message offre « Réessayer maintenant », et sa "
+                        + "ligne lit « Nouvel essai à HH:MM » tant que l'essai est à venir. « Réessayer maintenant » "
+                        + "rend cette opération due tout de suite et vide la file du compte ; un envoi peut-être "
+                        + "encore en cours sur le serveur garde sa fenêtre de silence, et l'écran dit jusqu'à quand "
+                        + "plutôt que d'envoyer : rien ne part deux fois. Le lancement de l'application, une mise à "
+                        + "jour comprise, et chaque retour au premier plan vident la file du clavardage de chaque "
+                        + "compte sans les délais d'essai, en gardant les fenêtres de silence.",
+                },
+                demo: {
+                    kind: "none",
+                    reason: {
+                        en: "Needs a send that failed, in a conversation.",
+                        fr: "Demande un envoi en échec, dans une conversation.",
+                    },
+                },
+                files: [
+                    "src/components/chat/chat_thread_component.ts",
+                    "src/services/chat/chatOutbox.ts",
+                    "src/services/outboxService.ts",
+                    "src/services/notificationService.ts",
+                ],
+                tests: [
+                    "src/__tests__/chatThreadComponent.test.ts",
+                    "src/__tests__/chatService.test.ts",
+                    "src/__tests__/notificationService.test.ts",
                 ],
             },
             {

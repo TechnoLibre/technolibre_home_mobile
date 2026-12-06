@@ -20,6 +20,7 @@ import {
 import type { ChatDraft } from "../../services/chat/chatRepository";
 import { quickReactions } from "../../services/chat/chatEmoji";
 import { CHAT_DELETE, CHAT_UPLOAD, sameTarget, targetOf } from "../../services/chat/chatOutbox";
+import { chainHead, retryAtOf } from "../../services/outboxService";
 import { DraftText, joinDraftText } from "../../services/chat/chatDraft";
 import { ChatFile } from "../../plugins/chatFilePlugin";
 import { RequestNotSentError } from "../../services/odoo/odooRpcClient";
@@ -64,10 +65,27 @@ export const THREAD_WINDOW = 100;
 export const THREAD_PAGE = 50;
 
 type MetaKind =
-    | "none" | "sent" | "seen" | "pending" | "waiting" | "waiting_create" | "waiting_wifi" | "ambiguous" | "failed" | "left";
+    | "none" | "sent" | "seen" | "pending" | "retry" | "waiting" | "waiting_create" | "waiting_wifi" | "ambiguous" | "failed" | "left";
 
 /** The outbox ops a build reads, for the pending rows' marks and the deletes still queued. */
-type RowOp = { id: string; kind?: string; dependsOn: string | null; status?: string; params?: Record<string, any> };
+type RowOp = {
+    id: string; kind?: string; dependsOn: string | null; status?: string; nextAttemptAt?: string | null; params?: Record<string, any>;
+};
+
+/**
+ * « Retry now » of an own queued message: opId is the op at the start of
+ * its chain (chainHead), failed and waiting for its retry; at is the local
+ * time of that op's next attempt (formatRetryTime), null when it is due.
+ */
+export interface RetryView {
+    opId: string;
+    at: string | null;
+}
+
+/** The local hour and minute of an ISO time, as a message's own time shows. */
+export function formatRetryTime(iso: string): string {
+    return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
 
 /**
  * The message a reply quotes, as Odoo's `MessageInReply` shows it: its
@@ -103,6 +121,8 @@ export interface ThreadRow {
     time: string;
     meta: MetaKind;
     opId: string | null;
+    /** Set while the message's chain holds on a failed op (retryOf): the « Retry now » button. */
+    retry: RetryView | null;
     /** The message's files, in pick order (ThreadAttachments.views). */
     attachments: AttachmentView[];
     /** The message's key among its account's rows (messageKeyOf), which its reactions are stored under. */
@@ -403,8 +423,10 @@ export class ChatThreadComponent extends EnhancedComponent {
             <span t-if="row.meta === 'ambiguous'" class="chat-thread__failed" t-esc="'⚠️ ' + t('chat.create_ambiguous')"/>
             <span t-if="row.meta === 'failed'" class="chat-thread__failed" t-esc="'⚠️ ' + t('chat.failed')"/>
             <span t-if="row.meta === 'left'" class="chat-thread__failed" t-esc="'⚠️ ' + t('chat.left_conversation')"/>
+            <span t-if="row.meta === 'retry'" t-esc="'⏳ ' + t('chat.retry_at', {time: row.retry.at})"/>
             <button t-if="row.meta === 'failed' and row.opId" class="chat-thread__retry"
                     t-on-click="() => this.onRetry(row)" t-esc="t('chat.retry')"/>
+            <button t-if="row.retry" type="button" class="chat-thread__retry" t-on-click="() => this.onRetryNow(row)" t-esc="t('chat.retry_now')"/>
           </div>
         </div>
         <div t-if="state.preparing" class="chat-thread__bubble chat-thread__bubble--own chat-thread__bubble--preparing">
@@ -916,7 +938,8 @@ export class ChatThreadComponent extends EnhancedComponent {
 
     /** The rows' signature: what a render shows of each, the files' state and the author's avatar included. */
     private sigOf(base: string[], rows: ThreadRow[]): string {
-        return rows.map((r, i) => base[i] + "|" + r.meta + "|" + viewSig(r.attachments) + "|" + (r.author?.avatar ?? "")).join("\n");
+        return rows.map((r, i) => base[i] + "|" + r.meta + "|" + (r.retry ? r.retry.opId + "@" + r.retry.at : "")
+            + "|" + viewSig(r.attachments) + "|" + (r.author?.avatar ?? "")).join("\n");
     }
 
     /**
@@ -1048,6 +1071,7 @@ export class ChatThreadComponent extends EnhancedComponent {
         const own = self !== null && m.authorPartnerId === self;
         const key = this.keyOf(m);
         let meta: MetaKind = "none";
+        let retry: RetryView | null = null;
         if (own) {
             if (m.status === "failed") meta = channel?.leftUnsent ? "left" : "failed";
             else if (m.status === "pending") {
@@ -1056,7 +1080,8 @@ export class ChatThreadComponent extends EnhancedComponent {
                 if (create?.status === "blocked" && create.params?.blockedReason === "ambiguous") meta = "ambiguous";
                 else if (create) meta = "waiting_create";
                 else {
-                    meta = this.waitsForEarlier(op, ops) ? "waiting" : "pending";
+                    retry = this.retryOf(op, ops);
+                    meta = this.waitsForEarlier(op, ops) ? "waiting" : retry?.at ? "retry" : "pending";
                     this._metaBase.set(key, meta);
                     if (this.attachments.heldForWifi(key)) meta = "waiting_wifi";
                 }
@@ -1081,6 +1106,7 @@ export class ChatThreadComponent extends EnhancedComponent {
             time: formatListTime(m.date),
             meta,
             opId: m.outboxOpId,
+            retry,
             attachments: this.attachments.views(key),
             messageKey: messageKeyOf(m),
             target: { messageId: m.messageId, clientUuid: m.clientUuid },
@@ -1194,6 +1220,22 @@ export class ChatThreadComponent extends EnhancedComponent {
         const cached = texts?.get(k) ?? this._quoteText.get(k) ?? { text: bodyPreview(p.body), edited: isEdited(p.body) };
         texts?.set(k, cached);
         return { key, author, text: cached.text, edited: cached.edited, state: "text" };
+    }
+
+    /**
+     * The « Retry now » of a queued message whose chain holds on a failed
+     * op: the op itself, one of its uploads, or an earlier op it waits
+     * behind (chainHead), with the time that op runs again by itself
+     * (retryAtOf). Null when the head is not failed: queued or running it
+     * needs no push, blocked or incomplete it waits for the user (a blocked
+     * post shows its own Retry).
+     */
+    private retryOf(op: RowOp | undefined, ops: RowOp[]): RetryView | null {
+        if (!op) return null;
+        const head = chainHead(op, ops);
+        if (head.status !== "failed") return null;
+        const at = retryAtOf(head, Date.now());
+        return { opId: head.id, at: at ? formatRetryTime(at) : null };
     }
 
     /**
@@ -2678,6 +2720,28 @@ export class ChatThreadComponent extends EnhancedComponent {
             return;
         }
         this.navigate("/chat");
+    }
+
+    /**
+     * « Retry now » on a queued message: the op that holds it runs now
+     * (ChatOutbox.retryNow), then the screen reads the outbox again. A send
+     * that may still be running on the server is not sent again: the flash
+     * says when its quiet window ends; a send that fails again says its
+     * next attempt.
+     */
+    async onRetryNow(row: ThreadRow): Promise<void> {
+        const retry = row.retry;
+        if (!retry || !this.source) return;
+        this.state.error = "";
+        try {
+            const out = await this.chatService.queue.retryNow(this.source.creds, retry.opId);
+            if (this.destroyed) return;
+            if (out.kind === "quiet") this.showFlash(t("chat.retry_quiet", { time: formatRetryTime(out.until) }));
+            else if (out.kind === "waiting" && out.until) this.showFlash(t("chat.retry_still", { time: formatRetryTime(out.until) }));
+        } catch {
+            this.state.error = t("chat.send_error");
+        }
+        await this.refresh();
     }
 
     /** Puts a failed post back in the outbox and drains it. */

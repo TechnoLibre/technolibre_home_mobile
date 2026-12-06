@@ -355,6 +355,56 @@ describe("OutboxService", () => {
     expect(await outbox.nextRetryAt(CONFIG)).toBe(new Date(clock.getTime() + RETRY_MAX_MS).toISOString());
   });
 
+  it("nextRetryAt leaves out a failed row whose dependency is still queued", async () => {
+    const first = await outbox.enqueue({ noteId: "n1", configId: CONFIG, kind: "k" });
+    const second = await outbox.enqueue({ noteId: "n1", configId: CONFIG, kind: "k", dependsOn: first.id });
+    // The dependent row was retried at once and failed: due now, it still cannot run before its dependency
+    await db.updateOutboxOp(second.id, { status: "failed", nextAttemptAt: clock.toISOString(), updatedAt: clock.toISOString() });
+    expect(await outbox.nextRetryAt(CONFIG)).toBeNull();
+    const later = new Date(clock.getTime() + 60_000).toISOString();
+    await db.updateOutboxOp(first.id, { status: "failed", nextAttemptAt: later, updatedAt: clock.toISOString() });
+    expect(await outbox.nextRetryAt(CONFIG)).toBe(later);
+    await outbox.cancel(first.id);
+    expect(await outbox.nextRetryAt(CONFIG)).toBe(clock.toISOString());
+  });
+
+  it("nextRetryAt leaves out a failed row its kind says waits for a free slot", async () => {
+    let full = true;
+    outbox.registerSlotWait("slow", () => full);
+    const op = await outbox.enqueue({ noteId: "n1", configId: CONFIG, kind: "slow" });
+    await db.updateOutboxOp(op.id, { status: "failed", nextAttemptAt: clock.toISOString(), updatedAt: clock.toISOString() });
+    expect(await outbox.nextRetryAt(CONFIG)).toBeNull();
+    full = false;
+    expect(await outbox.nextRetryAt(CONFIG)).toBe(clock.toISOString());
+  });
+
+  it("nextRetryAt keeps the time still ahead of a row waiting for its dependency or a slot", async () => {
+    outbox.registerSlotWait("slow", () => true);
+    const first = await outbox.enqueue({ noteId: "n1", configId: CONFIG, kind: "k" });
+    const second = await outbox.enqueue({ noteId: "n1", configId: CONFIG, kind: "k", dependsOn: first.id });
+    const slow = await outbox.enqueue({ noteId: "n2", configId: CONFIG, kind: "slow" });
+    const soon = new Date(clock.getTime() + 30_000).toISOString();
+    const later = new Date(clock.getTime() + 60_000).toISOString();
+    await db.updateOutboxOp(second.id, { status: "failed", nextAttemptAt: later, updatedAt: clock.toISOString() });
+    await db.updateOutboxOp(slow.id, { status: "failed", nextAttemptAt: soon, updatedAt: clock.toISOString() });
+    // Freed before that time, neither starts: only the timer reaches them
+    expect(await outbox.nextRetryAt(CONFIG)).toBe(soon);
+    await outbox.cancel(slow.id);
+    expect(await outbox.nextRetryAt(CONFIG)).toBe(later);
+    // Once due, the row still behind its dependency is left out
+    advance(60_000);
+    expect(await outbox.nextRetryAt(CONFIG)).toBeNull();
+  });
+
+  it("nextRetryAt gives a row's notBefore when it is later than its next attempt", async () => {
+    const op = await outbox.enqueue({ noteId: "n1", configId: CONFIG, kind: "k" });
+    const quiet = new Date(clock.getTime() + 180_000).toISOString();
+    await db.updateOutboxOp(op.id, {
+      status: "failed", nextAttemptAt: clock.toISOString(), params: { notBefore: quiet }, updatedAt: clock.toISOString(),
+    });
+    expect(await outbox.nextRetryAt(CONFIG)).toBe(quiet);
+  });
+
   it("reports each newly scheduled retry", async () => {
     const seen: string[] = [];
     outbox.onRetryScheduled = (at) => seen.push(at);
@@ -376,6 +426,28 @@ describe("OutboxService", () => {
     await outbox.attempt(op.id, async () => { throw new OutboxBlockedError("no", "x"); }).catch(() => {});
     await outbox.retry(op.id);
     expect(outbox.isDue((await db.getOutboxOp(op.id))!)).toBe(true);
+  });
+
+  it("dueNow makes a failed row due at once, its status and attempts kept", async () => {
+    const op = await outbox.enqueue({ noteId: "n1", configId: CONFIG, kind: "k" });
+    await outbox.attempt(op.id, async () => { throw new Error("x"); }).catch(() => {});
+    expect(outbox.isDue((await db.getOutboxOp(op.id))!)).toBe(false);
+    await outbox.dueNow(op.id);
+    const stored = await db.getOutboxOp(op.id);
+    expect(stored).toMatchObject({ status: "failed", attempts: 1, nextAttemptAt: clock.toISOString() });
+    expect(outbox.isDue(stored!)).toBe(true);
+  });
+
+  it("dueNow leaves the wait of a send in doubt (notBefore) and a blocked row as they are", async () => {
+    const quiet = await outbox.enqueue({ noteId: "n1", configId: CONFIG, kind: "k" });
+    const until = new Date(clock.getTime() + 120_000).toISOString();
+    await outbox.attempt(quiet.id, async () => { throw new OutboxRetryLaterError("wait", until); }).catch(() => {});
+    await outbox.dueNow(quiet.id);
+    expect(outbox.isDue((await db.getOutboxOp(quiet.id))!)).toBe(false);
+    const blocked = await outbox.enqueue({ noteId: "n1", configId: CONFIG, kind: "k" });
+    await outbox.attempt(blocked.id, async () => { throw new OutboxBlockedError("no", "x"); }).catch(() => {});
+    await outbox.dueNow(blocked.id);
+    expect(await db.getOutboxOp(blocked.id)).toMatchObject({ status: "blocked", nextAttemptAt: null });
   });
 
   it("turns rows left running by a killed app into failed rows, due now, attempts kept", async () => {

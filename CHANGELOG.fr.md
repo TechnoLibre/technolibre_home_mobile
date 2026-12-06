@@ -163,6 +163,19 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   téléphone par compte (comptés et vidés avec le cache du clavardage), et des
   initiales les remplacent le temps du chargement ou hors ligne. Migration
   2026102705.
+- **Clavardage : prochain essai et « Réessayer maintenant »** — un message
+  envoyé dont l'envoi a échoué et attend un nouvel essai affiche « ⏳ Nouvel
+  essai à 09:20 » avec un bouton « Réessayer maintenant » ; un message « En
+  attente du message précédent » offre le même bouton, qui relance l'envoi
+  qu'il attend. Un envoi peut-être encore en cours sur le serveur garde sa
+  fenêtre de silence : le bouton dit alors jusqu'à quand au lieu d'envoyer,
+  et rien ne part deux fois. Le lancement de l'app (une mise à jour comprise)
+  et chaque retour au premier plan envoient aussitôt les messages en attente
+  de chaque compte, sans attendre leur délai d'essai. App ouverte, la
+  minuterie d'essai attend au moins 5 s et ignore un envoi déjà dû qui attend
+  un autre envoi ou une place libre pour téléverser : un fichier retenu pour
+  le Wi-Fi ou deux longs envois ne réveillent plus l'app chaque seconde ; un
+  envoi pas encore dû garde son heure et part à cette heure.
 - **Points d'entrée des tests de synchro** — `src/testing/syncTestKit.ts`
   (versionné par `HARNESS_API`) prépare le code de synchro pour les tests
   d'intégration d'ERPLibre contre de vrais Odoo ; une construction de

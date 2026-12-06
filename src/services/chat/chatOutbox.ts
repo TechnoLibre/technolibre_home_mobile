@@ -12,7 +12,10 @@ import {
   OutboxBlockedError,
   OutboxHeldError,
   OutboxRetryLaterError,
+  RETRY_MAX_MS,
+  chainHead,
   dependencyOrder,
+  retryAtOf,
   type DrainResult,
   type OutboxService,
 } from "../outboxService";
@@ -488,6 +491,13 @@ const emptyDelta = (): StoreDelta => ({
 export const muteDt = (until: string | null): string | null =>
   until === "forever" ? MUTE_FOREVER_DT : until ? odooDate(new Date(until)) : null;
 
+/** What ChatOutbox.retryNow did: see there. */
+export type RetryNowOutcome =
+  | { kind: "done" }
+  | { kind: "quiet"; until: string }
+  | { kind: "waiting"; until: string | null }
+  | { kind: "blocked" };
+
 /**
  * The chat's own outbox: posts and reads queued in sync_outbox under the
  * pseudo note CHAT_NOTE, drained by flush() and never by the note sync.
@@ -584,6 +594,9 @@ export class ChatOutbox {
     outbox.registerHandler(CHAT_CREATE, (creds, op) => this.runCreate(creds, op));
     outbox.registerHandler(CHAT_JOIN, (creds, op) => this.runJoin(creds, op));
     outbox.registerHandler(CHAT_UPLOAD, (creds, op) => this.runUpload(creds, op));
+    // A lane at its cap starts the next upload as one of its own ends (laneRun), not at a retry time
+    outbox.registerSlotWait(CHAT_UPLOAD, (op) =>
+      op.noteId === CHAT_NOTE && (this.lane.get(op.configId)?.size ?? 0) >= CHAT_UPLOADS_AT_ONCE);
     for (const kind of ACTION_KINDS) outbox.registerHandler(kind, (creds, op) => this.runAction(creds, op));
     for (const kind of MESSAGE_KINDS) outbox.registerHandler(kind, (creds, op) => this.runMessageAction(creds, op));
     for (const kind of MAILBOX_KINDS) outbox.registerHandler(kind, (creds, op) => this.runMailboxAction(creds, op));
@@ -2409,6 +2422,54 @@ export class ChatOutbox {
     });
     this.pumpUploads(creds, configId, !!opts.force);
     return result;
+  }
+
+  /**
+   * The user's « Retry now » on a queued message: the op at the start of
+   * its chain (chainHead: the op itself, one of its uploads, or an earlier
+   * op of the conversation it waits behind) is made due now
+   * (OutboxService.dueNow) and the account is flushed, without force: the
+   * other ops keep their delays, and the head's dependents follow it in
+   * the same drain. A head inside the quiet window of a send that may
+   * have reached the server (params.notBefore ahead) is not run: the
+   * answer is "quiet" with the end of that window. A head the flush ran
+   * passes its own checks first (a post already on the server only
+   * settles), and one that finds its window still open records it and
+   * answers "quiet" the same way, with no request; so this never posts a
+   * message twice. After the flush: "done" once the head left the
+   * outbox (its dependents are then run or due), "waiting" with its next
+   * attempt when it failed again, and with null when no retry lies ahead
+   * of now. An upload head runs in the lane flush() starts without
+   * awaiting it: the read that follows the flush can still see the row
+   * failed with the next_attempt_at dueNow set to now, so only a time
+   * still ahead (retryAtOf) counts as a new failure. "blocked" for a
+   * head that waits for the user (blocked,
+   * incomplete), "done" for an op no longer queued.
+   */
+  async retryNow(creds: SyncCredentials, opId: string): Promise<RetryNowOutcome> {
+    const configId = syncConfigIdFor(creds.odooUrl, creds.username, creds.database);
+    const ops = await this.db.getOutboxOpsForConfig(configId);
+    const op = ops.find((o) => o.id === opId);
+    if (!op) return { kind: "done" };
+    const head = chainHead(op, ops);
+    if (head.status === "blocked" || head.status === "incomplete") return { kind: "blocked" };
+    const quiet = this.quietUntil(head);
+    if (quiet) return { kind: "quiet", until: quiet };
+    await this.outbox.dueNow(head.id);
+    await this.flush(creds);
+    const after = await this.db.getOutboxOp(head.id);
+    if (!after) return { kind: "done" };
+    const until = this.quietUntil(after);
+    if (until) return { kind: "quiet", until };
+    return { kind: "waiting", until: retryAtOf(after, this.now().getTime()) };
+  }
+
+  /** params.notBefore of an op, while ahead of now (and within RETRY_MAX_MS, as isDue counts it); else null. */
+  private quietUntil(op: OutboxOp): string | null {
+    const at: unknown = op.params.notBefore;
+    if (typeof at !== "string" || !at) return null;
+    const ahead = new Date(at).getTime() - this.now().getTime();
+    return ahead > 0 && ahead <= RETRY_MAX_MS ? at : null;
   }
 
   /** Runs `work` as part of the account's lane, so whenIdle waits for it. */

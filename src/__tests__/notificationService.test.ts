@@ -423,6 +423,51 @@ describe("NotificationService", () => {
         });
     });
 
+    describe("chat outbox at open", () => {
+        it("the launch flushes the chat outbox once, its retry delays skipped", async () => {
+            const { appService, syncService, bus } = makeServices([fakeApp({ database: "a" })]);
+            new NotificationService(syncService, appService, bus, network).start();
+            for (let i = 0; i < 20; i++) await Promise.resolve();
+            expect(syncService.chat.flushAll).toHaveBeenCalledTimes(1);
+            expect(syncService.chat.flushAll).toHaveBeenCalledWith({ force: true });
+        });
+
+        it("coming back to the foreground flushes the chat outbox, its retry delays skipped", async () => {
+            const { appService, syncService, bus } = makeServices([fakeApp({ database: "a" })]);
+            new NotificationService(syncService, appService, bus, network).start();
+            for (let i = 0; i < 20; i++) await Promise.resolve();
+            appStateCb!({ isActive: false });
+            syncService.chat.flushAll.mockClear();
+            appStateCb!({ isActive: true });
+            for (let i = 0; i < 20; i++) await Promise.resolve();
+            expect(syncService.chat.flushAll).toHaveBeenCalledTimes(1);
+            expect(syncService.chat.flushAll).toHaveBeenCalledWith({ force: true });
+        });
+
+        it("a resume during the launch's flush runs one forced flush after it, not a third", async () => {
+            const { appService, syncService, bus } = makeServices([fakeApp({ database: "a" })]);
+            let release!: () => void;
+            syncService.chat.flushAll.mockImplementationOnce(() => new Promise<void>((r) => { release = r; }));
+            new NotificationService(syncService, appService, bus, network).start();
+            for (let i = 0; i < 20; i++) await Promise.resolve();
+            appStateCb!({ isActive: true });
+            appStateCb!({ isActive: true });
+            release();
+            for (let i = 0; i < 40; i++) await Promise.resolve();
+            expect(syncService.chat.flushAll.mock.calls).toEqual([[{ force: true }], [{ force: true }]]);
+        });
+
+        it("the retry timer and Wi-Fi keep the retry delays", async () => {
+            const { appService, syncService, bus } = makeServices([fakeApp({ database: "a" })]);
+            new NotificationService(syncService, appService, bus, network).start();
+            for (let i = 0; i < 20; i++) await Promise.resolve();
+            syncService.chat.flushAll.mockClear();
+            wifiCb!();
+            for (let i = 0; i < 20; i++) await Promise.resolve();
+            expect(syncService.chat.flushAll.mock.calls).toEqual([[{ force: false }]]);
+        });
+    });
+
     describe("ChatLifecycle", () => {
         const fakeChat = () => ({
             startRealtime: vi.fn().mockResolvedValue(undefined),
@@ -523,6 +568,21 @@ describe("NotificationService", () => {
             syncService.nextRetryAt.mockResolvedValue(null);
             await vi.advanceTimersByTimeAsync(31_500);
             expect(syncService.syncAll).toHaveBeenCalledTimes(1);
+        });
+
+        it("a retry time already past arms the timer no sooner than 5 s: no flush every second", async () => {
+            const { appService, syncService, bus } = makeServices([fakeApp({ database: "a" })]);
+            // A row the flush cannot start stays failed with a time already past
+            syncService.nextRetryAt.mockImplementation(async () => new Date(Date.now() - 1_000).toISOString());
+            new NotificationService(syncService, appService, bus, network).start();
+            for (let i = 0; i < 20; i++) await Promise.resolve();
+            syncService.chat.flushAll.mockClear();
+            await vi.advanceTimersByTimeAsync(4_900);
+            expect(syncService.chat.flushAll).not.toHaveBeenCalled();
+            await vi.advanceTimersByTimeAsync(5_100);
+            expect(syncService.chat.flushAll).toHaveBeenCalledTimes(2);
+            await vi.advanceTimersByTimeAsync(20_000);
+            expect(syncService.chat.flushAll).toHaveBeenCalledTimes(6);
         });
 
         it("arms no timer when the app went to the background while it was computed", async () => {
