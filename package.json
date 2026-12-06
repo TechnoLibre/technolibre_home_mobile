@@ -22,10 +22,10 @@
     "@aparajita/capacitor-biometric-auth": "^10.0.0",
     "@capacitor-community/sqlite": "^8.0.0",
     "@capacitor-community/video-recorder": "^7.5.0",
-    "@capacitor/android": "^8.0.0",
+    "@capacitor/android": "^8.6.3",
     "@capacitor/app": "^8.0.0",
     "@capacitor/camera": "^8.0.0",
-    "@capacitor/core": "^8.0.0",
+    "@capacitor/core": "^8.6.3",
     "@capacitor/device": "^8.0.0",
     "@capacitor/dialog": "^8.0.0",
     "@capacitor/filesystem": "^8.0.0",
@@ -57,7 +57,7 @@
     "uuid": "^14.0.0"
   },
   "devDependencies": {
-    "@capacitor/cli": "^8.0.0",
+    "@capacitor/cli": "^8.6.3",
     "esbuild": "^0.28.0",
     "sass-embedded": "^1.93.2",
     "tar": "^7.5.13",
