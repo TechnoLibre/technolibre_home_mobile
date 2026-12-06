@@ -52,6 +52,19 @@ android {
         if (lanCleartext) {
             logger.warn("lanCleartext : APK de demonstration, HTTP en clair tolere par le systeme")
         }
+        // `-PtrustUserCa` produit l'APK du banc d'essai mobile d'ERPLibre :
+        // network_security_config_bench.xml tolere le clair comme la variante
+        // _lan et fait en plus confiance aux autorites que l'utilisateur
+        // installe sur l'appareil (l'autorite de test du banc). La propriete
+        // l'emporte sur `-PlanCleartext`, que le banc passe aussi. Sans elle,
+        // les placeholders ne dependent que de `-PlanCleartext` : un APK de
+        // production ou de demonstration ne fait confiance qu'au systeme.
+        // `<debug-overrides>` ferait confiance aux autorites utilisateur dans
+        // TOUTES les versions debug ; une propriete explicite le limite au banc.
+        def trustUserCa = project.hasProperty('trustUserCa')
+        if (trustUserCa) {
+            logger.warn("trustUserCa : APK du banc, autorites utilisateur acceptees, HTTP en clair tolere")
+        }
         // `-PsyncTest` produit l'app des tests de synchro d'ERPLibre
         // (long_test/mobile_sync_device.py) : un autre paquet, donc d'autres
         // donnees, a cote de l'app de l'utilisateur, qu'il ne touche pas.
@@ -60,9 +73,10 @@ android {
             applicationIdSuffix ".synctest"
         }
         manifestPlaceholders = [
-            netSecConfig    : lanCleartext ? "network_security_config_lan"
+            netSecConfig    : trustUserCa ? "network_security_config_bench"
+                            : lanCleartext ? "network_security_config_lan"
                                            : "network_security_config",
-            cleartextAllowed: lanCleartext ? "true" : "false",
+            cleartextAllowed: (lanCleartext || trustUserCa) ? "true" : "false",
             appLabel        : syncTest ? "ERPLibre (test)" : "@string/app_name",
             mainLabel       : syncTest ? "ERPLibre (test)" : "@string/title_activity_main",
         ]
