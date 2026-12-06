@@ -228,6 +228,16 @@ const SEARCH_INDEX_TRIGGERS: Record<string, string> = {
     "CREATE TRIGGER IF NOT EXISTS chat_search_fts_au AFTER UPDATE OF search_text ON chat_messages BEGIN INSERT INTO chat_search_fts(chat_search_fts, rowid, search_text) VALUES ('delete', old.rowid, old.search_text); INSERT INTO chat_search_fts(rowid, search_text) VALUES (new.rowid, new.search_text); END",
 };
 
+/**
+ * The chat tables whose rows belong to one config id, moved together by
+ * renameChatRows: every one has a `config_id` column; all but
+ * chat_sources and chat_push are keyed `configId#…`.
+ */
+const CHAT_RENAMED_TABLES = [
+  "chat_channels", "chat_messages", "chat_members", "chat_partners", "chat_temp_ids", "chat_attachments",
+  "chat_drafts", "chat_reactions", "chat_mailbox", "chat_on_top", "chat_avatars", "chat_sources", "chat_push",
+];
+
 /** The schema objects of the search index: the virtual table and its triggers. */
 const SEARCH_INDEX_PARTS = ["chat_search_fts", ...Object.keys(SEARCH_INDEX_TRIGGERS)];
 
@@ -1183,7 +1193,9 @@ export class DatabaseService {
    * config, remembered selections, per-server statuses, remembered
    * targets (sync_target_prefs) and the calendar's activities; its probes
    * and cached records are dropped and fetched again. Without it the next push finds no
-   * link under the new id and creates a duplicate remote record.
+   * link under the new id and creates a duplicate remote record. The
+   * chat cache moves last, in one transaction (renameChatRows): when it
+   * fails, the error is thrown with the chat rows whole under the old id.
    */
   async renameSyncConfigId(oldId: string, newId: string): Promise<void> {
     if (oldId === newId) return;
@@ -1202,7 +1214,6 @@ export class DatabaseService {
         [`${newId}#${row.kind}`, newId, row.kind, row.params_json, row.updated_at]
       );
     }
-    await this.renameChatRows(oldId, newId);
     const cursor = await this.getSyncPullCursor(oldId);
     if (cursor) {
       await this.setSyncPullCursor(newId, cursor);
@@ -1224,6 +1235,7 @@ export class DatabaseService {
         delete perServer[oldId];
       });
     }
+    await this.renameChatRows(oldId, newId);
   }
 
   // Chat cache
@@ -1924,29 +1936,37 @@ export class DatabaseService {
   }
 
   /**
-   * Moves the chat rows of one config id under another: the `config_id`
-   * column, and the `configId#` prefix of the key in a table keyed so
-   * (chat_sources and chat_push are keyed by the config id). A table not
-   * created yet is skipped.
+   * Moves the chat rows of one config id under another, in one transaction:
+   * all of them move, or none and the error is thrown. Each table takes
+   * one UPDATE of its `config_id` column and of the `configId#` prefix of
+   * its key (chat_sources and chat_push are keyed by the config id and
+   * take the column alone); the prefix is cut by SQLite's length of the
+   * old id, in characters as its substr counts. A row the new id already
+   * holds under the same key gives way to the moved one: it is deleted
+   * first by a plain DELETE, whose trigger takes it out of the search
+   * index (a REPLACE conflict would not fire it). The UPDATE keeps each
+   * rowid and leaves search_text alone, so the index needs no change. A
+   * table not created yet is skipped.
    */
   private async renameChatRows(oldId: string, newId: string): Promise<void> {
-    for (const table of ["chat_channels", "chat_messages", "chat_members", "chat_partners", "chat_temp_ids", "chat_attachments", "chat_drafts", "chat_reactions", "chat_mailbox", "chat_on_top", "chat_avatars", "chat_sources", "chat_push"]) {
-      try {
-        const keyed = table !== "chat_sources" && table !== "chat_push";
-        const key = keyed ? "id" : "config_id";
-        const result = await this.db.query(`SELECT * FROM ${table} WHERE config_id = ?`, [oldId]);
-        for (const row of result.values ?? []) {
-          const next: Record<string, any> = { ...row, config_id: newId };
-          if (keyed) next.id = newId + String(row.id).slice(oldId.length);
-          await this.db.run(`DELETE FROM ${table} WHERE ${key} = ?`, [row[key]]);
-          const cols = Object.keys(next);
-          await this.db.run(
-            `INSERT OR REPLACE INTO ${table} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`,
-            cols.map((c) => next[c])
-          );
-        }
-      } catch { /* table absent on a database not migrated yet */ }
+    const set: { statement: string; values: any[] }[] = [];
+    for (const table of CHAT_RENAMED_TABLES) {
+      const cols = await this.db.query(`PRAGMA table_info(${table})`);
+      if ((cols.values ?? []).length === 0) continue;
+      if (table === "chat_sources" || table === "chat_push") {
+        set.push({ statement: `UPDATE OR REPLACE ${table} SET config_id = ? WHERE config_id = ?`, values: [newId, oldId] });
+        continue;
+      }
+      const moved = "? || substr(id, length(?) + 1)";
+      set.push(
+        {
+          statement: `DELETE FROM ${table} WHERE config_id = ? AND id IN (SELECT ${moved} FROM ${table} WHERE config_id = ?)`,
+          values: [newId, newId, oldId, oldId],
+        },
+        { statement: `UPDATE ${table} SET config_id = ?, id = ${moved} WHERE config_id = ?`, values: [newId, newId, oldId, oldId] },
+      );
     }
+    await this.rawRunSet(set);
   }
 
   // Pull cursors

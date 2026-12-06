@@ -311,6 +311,9 @@ const ACTION_KINDS = [
 /** The actions of the whole account: no conversation to find, so never given up as vanished. */
 const ACCOUNT_KINDS = new Set([CHAT_GLOBAL_MUTE, CHAT_GLOBAL_NOTIFY]);
 
+/** The actions on a message a delete of that message makes moot: one given up then leaves without a notice (blockedOf). */
+const DELETED_WITH = [CHAT_EDIT, CHAT_REACTION, CHAT_PIN, CHAT_STAR];
+
 /** The kinds whose blocked rows are notices. */
 const NOTICE_KINDS = [...ACTION_KINDS, ...MESSAGE_KINDS, ...MAILBOX_KINDS, CHAT_DROPPED, CHAT_FILE_REFUSED, CHAT_RECORD_POST];
 
@@ -1806,7 +1809,9 @@ export class ChatOutbox {
    * go (dropPendingMessage), and null is returned. Otherwise the edits,
    * reactions, pins and stars of the message still waiting are cancelled,
    * and one delete waits for what still runs on it (an edit, a reaction, a
-   * pin, a star, its post). A star cancelled shows the server's flag again
+   * pin, a star, its post); that action given up leaves without a notice
+   * (blockedOf), so the delete never waits for one to be dismissed. A star
+   * cancelled shows the server's flag again
    * (its base), the counter following, unless one of its ops runs or may
    * have reached the server (sentAt); an accepted delete clears it on the
    * server, which sends the starred box without it (_cleanup_side_records).
@@ -3135,8 +3140,33 @@ export class ChatOutbox {
     }
   }
 
+  /**
+   * Runs a reply on a record (sendRecordPost). A reply blocked as it runs
+   * holds nothing back (passOver): the next reply of its record, or that
+   * reply's first upload, no longer waits for the notice to be dismissed.
+   */
   private runRecordPost(creds: SyncCredentials, op: OutboxOp): Promise<void> {
-    return this.outbox.attempt(op.id, (running) => this.sendRecordPost(creds, running));
+    return this.outbox.attempt(op.id, async (running) => {
+      try {
+        await this.sendRecordPost(creds, running);
+      } catch (e: unknown) {
+        if (e instanceof OutboxBlockedError) await this.passOver(running.configId, running.id);
+        throw e;
+      }
+    });
+  }
+
+  /**
+   * Points every op that waits for the op `id` (dependsOn) at what that op
+   * waits for, read fresh: a blocked op leaves the chain it held without
+   * changing the order of the rest.
+   */
+  private async passOver(configId: string, id: string): Promise<void> {
+    const all = await this.db.getOutboxOpsForConfig(configId);
+    const before = all.find((o) => o.id === id)?.dependsOn ?? null;
+    for (const o of all.filter((x) => x.dependsOn === id)) {
+      await this.db.updateOutboxOp(o.id, { dependsOn: before, updatedAt: this.now().toISOString() });
+    }
   }
 
   /**
@@ -4204,6 +4234,13 @@ export class ChatOutbox {
     return this.giveUp(op, reason, message);
   }
 
+  /** Whether a delete (CHAT_DELETE) not given up of the message `op` names (targetOf) is queued. */
+  private async deleteQueued(op: OutboxOp): Promise<boolean> {
+    const target = targetOf(op);
+    return (await this.db.getOutboxOpsForConfig(op.configId))
+      .some((o) => o.id !== op.id && o.kind === CHAT_DELETE && o.status !== "blocked" && sameTarget(targetOf(o), target));
+  }
+
   /** Whether an op of the same key (targetKey) other than `op`, not given up, is queued. */
   private async laterOfKey(op: OutboxOp): Promise<boolean> {
     const key = targetKey(op);
@@ -4232,8 +4269,9 @@ export class ChatOutbox {
   /**
    * Gives an action up: blocked with its reason, as a notice, unless a
    * later op of its key (targetKey: the same action, conversation, person
-   * removed, message and content) is queued, which supersedes it, or the
-   * conversation is being left: then it simply leaves the outbox. A notice
+   * removed, message and content) is queued, which supersedes it, a
+   * delete of its message is queued (an edit, a reaction, a pin, a star),
+   * or the conversation is being left: then it simply leaves the outbox. A notice
    * of the key (blocked, e.g. a refused edit kept for « Reprendre »)
    * supersedes nothing: this op becomes a notice of its own.
    */
@@ -4243,9 +4281,16 @@ export class ChatOutbox {
     if (blocked) throw blocked;
   }
 
-  /** The error giveUp throws for `op`; null when a later op of its key supersedes it or its conversation is being left. */
+  /**
+   * The error giveUp throws for `op`; null when a later op of its key
+   * supersedes it, when it is an edit, a reaction, a pin or a star of a
+   * message whose delete is queued (deleteQueued), or when its
+   * conversation is being left.
+   */
   private async blockedOf(op: OutboxOp, reason: ChatNotice["reason"], message: string): Promise<OutboxBlockedError | null> {
     if (await this.laterOfKey(op)) return null;
+    // The delete waits for the action that ran when it was queued (dependsOn): a notice would hold it until dismissed
+    if (DELETED_WITH.includes(op.kind) && (await this.deleteQueued(op))) return null;
     // An action of a conversation being left goes with it: a blocked one would hold the leave back
     if (op.kind !== CHAT_LEAVE && op.params.channelId != null && (await this.leaving(op.configId, op.params.channelId))) return null;
     return new OutboxBlockedError(message, reason, [], op.kind, op.id);

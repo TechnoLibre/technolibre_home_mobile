@@ -356,6 +356,16 @@ function memberFromRow(r: Row): ChatMember {
   };
 }
 
+function partnerFromRow(r: Row): ChatPartner {
+  return {
+    configId: r.config_id,
+    partnerId: r.partner_id,
+    name: r.name,
+    imStatus: r.im_status ?? null,
+    writeDate: r.write_date ?? null,
+  };
+}
+
 const LOCK_SCREENS: LockScreen[] = ["hidden_locked", "never", "always"];
 const PHONE_FILTERS: PhoneFilter[] = ["all", "mentions_dm", "none"];
 const ODOO_NOTIFY: OdooNotify[] = ["all", "mentions", "no_notif"];
@@ -1621,13 +1631,13 @@ export class ChatRepository {
   }
 
   async partners(configId: string): Promise<ChatPartner[]> {
-    return (await this.rows("chat_partners", { config_id: configId })).map((r) => ({
-      configId: r.config_id,
-      partnerId: r.partner_id,
-      name: r.name,
-      imStatus: r.im_status ?? null,
-      writeDate: r.write_date ?? null,
-    }));
+    return (await this.rows("chat_partners", { config_id: configId })).map(partnerFromRow);
+  }
+
+  /** One partner of an account, read by its key alone; null when not stored. */
+  async partner(configId: string, partnerId: number): Promise<ChatPartner | null> {
+    const row = await this.row("chat_partners", key(configId, partnerId));
+    return row ? partnerFromRow(row) : null;
   }
 
   /** The sync state of one account; defaults while nothing is stored. */

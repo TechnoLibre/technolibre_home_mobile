@@ -292,6 +292,9 @@ describe("ChatRepository", () => {
       members: [{ memberId: 1, channelId: 7, partnerId: 3, isTyping: true }],
     }));
     expect(await repo.partners(A)).toEqual([{ configId: A, partnerId: 3, name: "Zoe", imStatus: "online", writeDate: null }]);
+    expect(await repo.partner(A, 3)).toEqual({ configId: A, partnerId: 3, name: "Zoe", imStatus: "online", writeDate: null });
+    expect(await repo.partner(A, 4)).toBeNull();
+    expect(await repo.partner(B, 3)).toBeNull();
     expect((await repo.members(A, 7))[0]).toMatchObject({ memberId: 1, partnerId: 3, isTyping: true });
   });
 

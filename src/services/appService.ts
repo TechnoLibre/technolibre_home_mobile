@@ -18,18 +18,36 @@ export interface GetMatchesResult extends GetAppListResult {
  * without a database); for an edit that renamed it, the id before;
  * and whether the change touches the connection a chat bus runs on (the
  * address, user, password, database or Odoo version, or an application
- * added or deleted), which autoSync, the poll interval and the ntfy fields
- * do not.
+ * added or deleted) or the id it runs under (a url spelled differently),
+ * which autoSync, the poll interval and the ntfy fields do not. previousLeft is true on an edit whose id before is no
+ * application's any more (another login, database or server; see
+ * editLeavesConfigId): the rows under it belong to no account.
  */
 export interface ApplicationsChange {
   kind: "add" | "edit" | "delete";
   configId: string | null;
   previousConfigId?: string;
+  previousLeft?: boolean;
   realtimeRelevant: boolean;
 }
 
 const configIdOf = (app: Application): string | null =>
   app.database ? syncConfigIdFor(app.url, app.username, app.database) : null;
+
+/**
+ * The sync config id an edit leaves behind, or null when it keeps it or
+ * moves it: an application with a database edited to another login,
+ * database or server. A url merely spelled differently (scheme, letter
+ * case, trailing slash) renames the id, its rows following
+ * (renameSyncConfigId), so it leaves nothing.
+ */
+export function editLeavesConfigId(before: Application, after: Application): string | null {
+  const id = configIdOf(before);
+  if (id === null || id === configIdOf(after)) return null;
+  const renames = before.username === after.username && sameServerUrl(before.url, after.url)
+    && before.database === after.database;
+  return renames ? null : id;
+}
 
 /** A hook around renameSyncConfigId, given both config ids. */
 type RenameHook = (oldConfigId: string, newConfigId: string) => Promise<void> | void;
@@ -58,10 +76,11 @@ export class AppService {
   /**
    * Awaited before an application's sync config id goes, with that id:
    * its row deleted (delete and clear), or an edit that leaves the id
-   * with no application (another login, database or server; a url merely
-   * spelled differently renames instead). The chat push unregisters the
-   * phone from that server while it still has the credentials. A hook
-   * that fails is logged and the change goes on.
+   * with no application (another login, database or server, and no other
+   * application keeping the id; a url merely spelled differently renames
+   * instead). The chat push unregisters the phone from that server while
+   * it still has the credentials. A hook that fails is logged and the
+   * change goes on.
    */
   beforeDelete: ((configId: string) => Promise<void>) | null = null;
 
@@ -199,7 +218,11 @@ export class AppService {
     }
     const renames = appID.username === newApp.username && sameServerUrl(appID.url, newApp.url)
       && appToEdit.database === newApp.database;
-    if (!renames && configIdOf(appToEdit) !== configIdOf(newApp)) await this.runBeforeDelete(appToEdit);
+    // The id left behind counts only when no other application keeps it
+    const leaves = editLeavesConfigId(appToEdit, newApp);
+    const left = leaves !== null
+      && !(await this.getApps()).some((a) => !this.matchesID(appID, a) && configIdOf(a) === leaves);
+    if (left) await this.runBeforeDelete(appToEdit);
 
     await this._db.updateApplication(
       appID.url,
@@ -226,7 +249,10 @@ export class AppService {
       kind: "edit",
       configId: after,
       ...(before !== null && before !== after ? { previousConfigId: before } : {}),
-      realtimeRelevant: (before !== null || after !== null) && connectionChanged,
+      ...(left ? { previousLeft: true } : {}),
+      // A respelled url renames the id with nothing else changed: the bus
+      // of the old id stops (beforeRename) and starts here under the new one
+      realtimeRelevant: (before !== null || after !== null) && (connectionChanged || before !== after),
     });
     return true;
   }

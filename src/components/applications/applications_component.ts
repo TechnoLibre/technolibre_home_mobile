@@ -15,6 +15,8 @@ import {WebViewUtils} from "../../utils/webViewUtils";
 import {assertUrlAllowed} from "../../services/odoo/httpPolicy";
 import {NetworkScanPlugin} from "../../plugins/networkScanPlugin";
 import type {ScannedHost} from "../../plugins/networkScanPlugin";
+import {unsentChat, unsentChatLines} from "../../services/chat/unsentChat";
+import type {UnsentChat} from "../../services/chat/unsentChat";
 
 import {ApplicationsItemComponent} from "./item/applications_item_component";
 import {ServersItemComponent} from "../servers/item/servers_item_component";
@@ -527,14 +529,11 @@ export class ApplicationsComponent extends EnhancedComponent {
     }
 
     /** Chat posts and files of the application not sent yet (the outbox's and the drafts'); 0 each when it cannot be told. */
-    private async unsentChat(appID: ApplicationID): Promise<{ posts: number; files: number }> {
+    private async unsentChat(appID: ApplicationID): Promise<UnsentChat> {
         try {
             const app = await this.appService.getMatch(appID);
             if (!app.database) return { posts: 0, files: 0 };
-            const configId = syncConfigIdFor(app.url, app.username, app.database);
-            const { queue, repo } = this.syncService.chat;
-            const files = (await queue.pendingUploadCount(configId)) + (await repo.draftFileCount(configId));
-            return { posts: await queue.pendingPostCount(configId), files };
+            return await unsentChat(this.syncService.chat, syncConfigIdFor(app.url, app.username, app.database));
         } catch {
             return { posts: 0, files: 0 };
         }
@@ -545,8 +544,7 @@ export class ApplicationsComponent extends EnhancedComponent {
         const unsent = await this.unsentChat(appID);
         const deleteConfirmed = confirm(
             this.t("dialog.confirm_delete_app", { url: appID.url, username: appID.username })
-            + (unsent.posts > 0 ? "\n\n" + this.t("dialog.confirm_delete_app_chat", { count: unsent.posts }) : "")
-            + (unsent.files > 0 ? "\n\n" + this.t("dialog.confirm_delete_app_chat_files", { count: unsent.files }) : "")
+            + unsentChatLines(unsent, "dialog.confirm_delete_app_chat")
         );
 
         if (!deleteConfirmed) {

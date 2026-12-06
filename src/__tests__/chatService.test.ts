@@ -1487,6 +1487,26 @@ describe("ChatService", () => {
     await chat.applyBus(config, [bus(1006, "discuss.channel/joined", { channel: { id: 16, model: "discuss.channel" } })]);
     expect(odoo.on("/mail/data")).toHaveLength(loads + 1);
   });
+  it("a presence change redraws only when a known partner's status changes", async () => {
+    fakeOdoo();
+    await chat.load(await source());
+    const changes: any[] = [];
+    chat.onChange = (c, ch) => changes.push([c, ch]);
+    const before = (await chat.repo.partner(config, BOB))!.imStatus;
+    // Unknown partner, unchanged status, missing status: nothing written, no screen rebuilt
+    await chat.applyBus(config, [
+      bus(1101, "bus.bus/im_status_updated", { partner_id: 999, im_status: "online" }),
+      bus(1102, "bus.bus/im_status_updated", { partner_id: BOB, im_status: before }),
+      bus(1103, "bus.bus/im_status_updated", { partner_id: BOB }),
+    ]);
+    expect(changes).toEqual([]);
+    expect(await chat.repo.partner(config, 999)).toBeNull();
+    const next = before === "away" ? "online" : "away";
+    await chat.applyBus(config, [bus(1104, "bus.bus/im_status_updated", { partner_id: BOB, im_status: next })]);
+    expect(changes).toEqual([[config, null]]);
+    expect((await chat.repo.partner(config, BOB))!.imStatus).toBe(next);
+  });
+
   it("forgetSource erases one account's chat and its outbox rows, not another's", async () => {
     fakeOdoo();
     await build([TARGET, { ...TARGET, username: "bob" }]);

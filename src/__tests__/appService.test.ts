@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { AppService } from "../services/appService";
+import { AppService, editLeavesConfigId } from "../services/appService";
 import { DatabaseService } from "../services/databaseService";
 import { Application } from "../models/application";
 import { NoAppMatchError } from "../js/errors";
+import { ChatLifecycle } from "../services/chat/chatLifecycle";
 
 const baseApp = (overrides: Partial<Application> = {}): Application => ({
   url: "https://erp.example.com",
@@ -185,7 +186,7 @@ describe("AppService with SQLite", () => {
       await appService.add(baseApp({ username: "nodb" }));
       expect(changes).toEqual([
         { kind: "add", configId: "https://erp.example.com|admin|db1", realtimeRelevant: true },
-        { kind: "edit", configId: "https://erp.example.com|admin|db2", previousConfigId: "https://erp.example.com|admin|db1", realtimeRelevant: true },
+        { kind: "edit", configId: "https://erp.example.com|admin|db2", previousConfigId: "https://erp.example.com|admin|db1", previousLeft: true, realtimeRelevant: true },
         { kind: "delete", configId: "https://erp.example.com|admin|db2", realtimeRelevant: true },
         { kind: "add", configId: null, realtimeRelevant: false },
       ]);
@@ -218,6 +219,41 @@ describe("AppService with SQLite", () => {
       await appService.edit(id, { ...app, url: "https://erp.example.com/" });
       await appService.edit({ url: "https://erp.example.com/", username: app.username }, { ...app, url: "https://erp.example.com/", password: "x" });
       expect(seen).toEqual([["https://erp.example.com|admin|db1", "https://erp.example.com/|admin|db1", 0]]);
+    });
+
+    it("an edit that only respells the url is relevant to realtime: the bus moves to the new id", async () => {
+      const app = baseApp({ database: "db1" });
+      await appService.add(app);
+      const changes: any[] = [];
+      appService.onChanged = async (c) => { changes.push(c); };
+      await appService.edit({ url: app.url, username: app.username }, { ...app, url: "https://ERP.example.com/" });
+      expect(changes).toEqual([{
+        kind: "edit",
+        configId: "https://ERP.example.com/|admin|db1",
+        previousConfigId: "https://erp.example.com|admin|db1",
+        realtimeRelevant: true,
+      }]);
+    });
+
+    it("a respelled url ends with the bus started under the new id", async () => {
+      const app = baseApp({ database: "db1" });
+      await appService.add(app);
+      const chat = {
+        push: { rekey: vi.fn().mockResolvedValue(undefined), forget: vi.fn() },
+        stopSourceRealtime: vi.fn(),
+        startSourceRealtime: vi.fn().mockResolvedValue(undefined),
+        pauseUploads: vi.fn().mockResolvedValue(undefined),
+        resumeUploads: vi.fn().mockResolvedValue(undefined),
+        forgetSource: vi.fn().mockResolvedValue(undefined),
+      } as any;
+      const lifecycle = new ChatLifecycle(chat);
+      Object.assign(lifecycle, { native: true, active: true });
+      lifecycle.followApplications(appService);
+      await appService.edit({ url: app.url, username: app.username }, { ...app, url: "https://ERP.example.com/" });
+      expect(chat.stopSourceRealtime).toHaveBeenCalledWith("https://erp.example.com|admin|db1");
+      expect(chat.startSourceRealtime).toHaveBeenCalledWith("https://ERP.example.com/|admin|db1");
+      expect(chat.startSourceRealtime).toHaveBeenCalledTimes(1);
+      expect(chat.forgetSource).not.toHaveBeenCalled();
     });
 
     it("a failing beforeRename does not stop the rename", async () => {
@@ -272,6 +308,49 @@ describe("AppService with SQLite", () => {
       rename.mockRejectedValueOnce(new Error("disk"));
       await expect(appService.edit({ url: "https://erp.example.com/", username: app.username }, { ...app, url: "https://erp.example.com" })).rejects.toThrow("disk");
       expect(seen).toHaveLength(2);
+    });
+
+    it("an edit to another login, database or server leaves its id behind, a respelled url does not", async () => {
+      const app = baseApp({ database: "db1" });
+      await appService.add(app);
+      const changes: any[] = [];
+      const forgotten: string[] = [];
+      appService.onChanged = async (c) => { changes.push(c); };
+      appService.beforeDelete = async (configId) => { forgotten.push(configId); };
+      let id = { url: app.url, username: app.username };
+      await appService.edit(id, { ...app, url: "https://ERP.example.com/" });
+      id = { url: "https://ERP.example.com/", username: app.username };
+      await appService.edit(id, { ...app, url: "https://ERP.example.com/", username: "bob" });
+      id = { url: "https://ERP.example.com/", username: "bob" };
+      await appService.edit(id, { ...app, url: "https://other.example.com", username: "bob" });
+      await appService.edit({ url: "https://other.example.com", username: "bob" }, { ...app, url: "https://other.example.com", username: "bob", database: "" });
+      expect(changes.map((c) => [c.previousConfigId, c.previousLeft])).toEqual([
+        ["https://erp.example.com|admin|db1", undefined],
+        ["https://ERP.example.com/|admin|db1", true],
+        ["https://ERP.example.com/|bob|db1", true],
+        ["https://other.example.com|bob|db1", true],
+      ]);
+      expect(forgotten).toEqual(["https://ERP.example.com/|admin|db1", "https://ERP.example.com/|bob|db1", "https://other.example.com|bob|db1"]);
+    });
+
+    it("an id another application still holds is not left behind", async () => {
+      const app = baseApp({ database: "db1" });
+      await appService.add(app);
+      // Two applications never share an id through the screens; a second holder is simulated
+      const holder = { ...app };
+      const read = appService.getApps.bind(appService);
+      vi.spyOn(appService, "getApps").mockImplementation(async () => [...(await read()), holder]);
+      const real = (appService as any).matchesID.bind(appService);
+      vi.spyOn(appService as any, "matchesID").mockImplementation((id: any, a: any) => a !== holder && real(id, a));
+      const changes: any[] = [];
+      const forgotten: string[] = [];
+      appService.onChanged = async (c) => { changes.push(c); };
+      appService.beforeDelete = async (configId) => { forgotten.push(configId); };
+      expect(editLeavesConfigId(app, { ...app, database: "db2" })).toBe("https://erp.example.com|admin|db1");
+      await appService.edit({ url: app.url, username: app.username }, { ...app, database: "db2" });
+      expect(changes[0].previousConfigId).toBe("https://erp.example.com|admin|db1");
+      expect(changes[0].previousLeft).toBeUndefined();
+      expect(forgotten).toEqual([]);
     });
 
     it("a failing listener does not fail the change", async () => {

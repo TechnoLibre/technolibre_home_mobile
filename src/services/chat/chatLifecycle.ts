@@ -64,16 +64,20 @@ export class ChatLifecycle {
 
   /**
    * Hooks the chat to the application list: each change reaches
-   * applicationsChanged; an edit that renames the account holds its
-   * uploads while the rows move, then the closed-app notifications move
-   * to the new id (ChatPush.rekey, queued, not awaited, also when resuming
-   * fails); a delete, or an edit to another login, database or server,
-   * lets them go (ChatPush.forget) while the application still holds its
-   * credentials.
+   * applicationsChanged; an edit that renames the account stops the bus
+   * of the old id and holds its uploads while the rows move, so no bus
+   * event writes under an id its rows are leaving, then the closed-app
+   * notifications move to the new id (ChatPush.rekey, queued, not
+   * awaited, also when resuming fails); a delete, or an edit to another
+   * login, database or server, lets them go (ChatPush.forget) while the
+   * application still holds its credentials.
    */
   followApplications(apps: AppService): void {
     apps.onChanged = (change) => this.applicationsChanged(change);
-    apps.beforeRename = (oldConfigId, newConfigId) => this.chat.pauseUploads(oldConfigId, newConfigId);
+    apps.beforeRename = (oldConfigId, newConfigId) => {
+      this.chat.stopSourceRealtime(oldConfigId);
+      return this.chat.pauseUploads(oldConfigId, newConfigId);
+    };
     apps.afterRename = async (oldConfigId, newConfigId) => {
       try {
         await this.chat.resumeUploads(oldConfigId, newConfigId);
@@ -86,11 +90,13 @@ export class ChatLifecycle {
 
   /**
    * After a change of the application list: a change that leaves the
-   * connection as it was (realtimeRelevant false) does nothing. Otherwise
-   * the bus of the account stops (the one it had before an edit that
-   * renamed it), a deleted application's chat data is erased
-   * (ChatService.forgetSource), and the bus of the account starts again
-   * when the app is active.
+   * connection and its id as they were (realtimeRelevant false) does
+   * nothing; a url only respelled counts, since it renames the id.
+   * Otherwise the bus of the account stops (the one it had before an edit
+   * that renamed it, already stopped by beforeRename), the chat data of a deleted application, or of the id an
+   * edit left behind (previousLeft: another login, database or server),
+   * is erased (ChatService.forgetSource), and the bus of the account
+   * starts again when the app is active.
    */
   async applicationsChanged(change: ApplicationsChange): Promise<void> {
     if (!change.realtimeRelevant) return;
@@ -100,7 +106,8 @@ export class ChatLifecycle {
       return;
     }
     const before = previousConfigId ?? configId;
-    if (before && kind === "edit") this.chat.stopSourceRealtime(before);
+    if (previousConfigId && change.previousLeft) await this.chat.forgetSource(previousConfigId);
+    else if (before && kind === "edit") this.chat.stopSourceRealtime(before);
     if (configId && this.native && this.active) this.startSource(configId);
   }
 

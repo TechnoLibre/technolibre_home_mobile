@@ -2296,10 +2296,13 @@ export class ChatService {
       case "mail.message/mark_as_read":
         return this.applyMarkAsRead(configId, p, busId, fresh);
       case "bus.bus/im_status_updated": {
-        const partner = (await this.repo.partners(configId)).find((x) => x.partnerId === p.partner_id);
-        if (partner && typeof p.im_status === "string") {
-          await this.repo.applyDelta(configId, { ...emptyDelta(), partners: [{ ...partner, imStatus: p.im_status }] });
-        }
+        // Presence events arrive for every watched partner: one not stored, or a status already held,
+        // changes nothing shown and returns undefined, so no screen of the account is rebuilt
+        const partnerId = Number(p.partner_id);
+        if (!Number.isInteger(partnerId) || typeof p.im_status !== "string") return undefined;
+        const partner = await this.repo.partner(configId, partnerId);
+        if (!partner || partner.imStatus === p.im_status) return undefined;
+        await this.repo.applyDelta(configId, { ...emptyDelta(), partners: [{ ...partner, imStatus: p.im_status }] });
         return null;
       }
       default:

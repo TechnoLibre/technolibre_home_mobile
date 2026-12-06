@@ -1687,6 +1687,52 @@ describe("ChatOutbox", () => {
       expect(await chat.notices([CONFIG])).toEqual([expect.objectContaining({ kind: CHAT_EDIT, reason: "refused" })]);
     });
 
+    /**
+     * Refuses (AccessError) the first request `hit` names, the delete of
+     * message 40 queued while that request runs; every other request goes
+     * to the fake Odoo.
+     */
+    const deletedWhileRefused = (hit: (path: string, params: any) => boolean) => {
+      const inner = globalThis.fetch;
+      let refused = false;
+      vi.stubGlobal("fetch", async (url: string, init: { body: string }) => {
+        const path = new URL(url).pathname;
+        if (refused || !hit(path, JSON.parse(init.body).params)) return inner(url, init as RequestInit);
+        refused = true;
+        await chat.queueDelete(CONFIG, CHANNEL, SENT);
+        return {
+          ok: true, status: 200, headers: { forEach: () => {} },
+          text: async () => JSON.stringify({
+            jsonrpc: "2.0", id: 1, error: { code: 200, message: "Odoo Server Error", data: { name: "odoo.exceptions.AccessError", message: "refused" } },
+          }),
+        } as unknown as Response;
+      });
+    };
+    const isKw = (method: string) => (path: string, params: any) => path === "/web/dataset/call_kw" && params.method === method;
+
+    it.each([
+      ["an edit", (path: string) => path.endsWith("/update_content"), () => {
+        // The guarded route: the edit's first request is its write
+        chat.editGuard = async () => true;
+        return chat.queueEdit(CONFIG, CHANNEL, SENT, "Réunion jeudi", EMPTY_MENTIONS);
+      }],
+      ["a reaction", (path: string) => path === "/mail/message/reaction", () => chat.queueReaction(CONFIG, CHANNEL, SENT, "👍", true)],
+      ["a pin", isKw("set_message_pin"), () => chat.queuePin(CONFIG, CHANNEL, SENT, true)],
+      ["a star", isKw("toggle_message_starred"), () => chat.queueStar(CONFIG, 40, true, CHANNEL)],
+    ])("%s refused while a delete of its message waits for it goes silently, and the delete leaves", async (_name, hit, queue) => {
+      const odoo = chatOdoo();
+      deletedWhileRefused(hit);
+      await queue();
+      await chat.flush(CREDS);
+      const [del] = await db.getOutboxOpsForConfig(CONFIG);
+      expect(del).toMatchObject({ kind: CHAT_DELETE, status: "queued" });
+      expect(await chat.notices([CONFIG])).toEqual([]);
+      expect(await chat.flush(CREDS)).toMatchObject({ done: 1, blocked: 0 });
+      expect(odoo.calls.filter((c) => c.path.endsWith("/update_content")).map((c) => c.params.body)).toEqual([""]);
+      expect(await db.getOutboxOpsForConfig(CONFIG)).toEqual([]);
+      expect(await body()).toBe("");
+    });
+
     it("a load landing while a refused delete is given up keeps the original body", async () => {
       await chat.queueDelete(CONFIG, CHANNEL, SENT);
       expect(await body()).toBe("");

@@ -50,7 +50,8 @@ const odooDate = (d: Date) => d.toISOString().slice(0, 19).replace("T", " ");
  * A fake Odoo 18 for replies on a record. /mail/message/post stores the
  * message on its thread (the module dedups by erplibre_client_uuid on any
  * model when `module`), refuses a post naming an attachment it does not
- * hold, answers `postError` as a JSON-RPC error, and `dropPost` makes the
+ * hold, answers `postError` as a JSON-RPC error (the next post only with
+ * `postErrorOnce`), and `dropPost` makes the
  * next posts run and lose their answer. search_read of mail.message and
  * ir.attachment filter the stored rows by their "=", ">=", "<=" and
  * "ilike" terms. The upload routes go through fakeChatHttp: Odoo's makes a
@@ -65,7 +66,7 @@ function recordOdoo(now: () => Date, opts: { module?: boolean } = {}) {
   const attachments: ServerFile[] = [];
   const state = {
     nextId: 5000, nextFile: 900, dropPost: 0, dropUpload: 0,
-    postError: null as string | null, uploadStatus: null as number | null,
+    postError: null as string | null, postErrorOnce: false, uploadStatus: null as number | null,
   };
   const ok = (result: unknown) => ({
     ok: true, status: 200, text: async () => JSON.stringify({ jsonrpc: "2.0", id: 1, result }), headers: { forEach: () => {} },
@@ -85,7 +86,11 @@ function recordOdoo(now: () => Date, opts: { module?: boolean } = {}) {
     if (path === "/web/session/authenticate") return ok({ uid: 2, session_id: "sid", server_version_info: [18, 0, 0, "final", 0, ""] });
     if (path === "/web/session/get_session_info") return ok({ uid: 2, partner_id: SELF, is_internal_user: true });
     if (path === "/mail/message/post") {
-      if (state.postError) return rpcError(state.postError);
+      if (state.postError) {
+        const name = state.postError;
+        if (state.postErrorOnce) state.postError = null;
+        return rpcError(name);
+      }
       const ids: number[] = params.post_data.attachment_ids ?? [];
       if (ids.some((i) => !attachments.some((a) => a.id === i))) return rpcError("odoo.exceptions.UserError");
       const uuid: string | null = params.post_data.erplibre_client_uuid ?? null;
@@ -372,6 +377,28 @@ describe("record replies", () => {
       (await body("Refusé")) + chatMarker(first.clientUuid), (await body("Accepté")) + chatMarker(second.clientUuid),
     ]);
     expect((await ops()).map((o) => o.id)).toEqual([first.id]);
+  });
+
+  it("a reply queued behind one refused later goes, its photo too, without waiting for the notice", async () => {
+    offline();
+    const first = await chat.replyOnRecord(src, item(config), "Refusé", EMPTY_MENTIONS, [], true);
+    const photo = stage("photo.jpg");
+    const second = await chat.replyOnRecord(src, item(config), "Accepté", EMPTY_MENTIONS, [photo], true);
+    const [upload] = await ops(CHAT_UPLOAD);
+    expect(upload.dependsOn).toBe(first.id);
+    // Refused only once queued: the second reply's chain already waits for it
+    odoo.state.postError = "odoo.exceptions.AccessError";
+    odoo.state.postErrorOnce = true;
+    online();
+    await chat.flushAll();
+    await idle();
+    expect(odoo.posts().map((c) => c.params.post_data.body)).toEqual([
+      (await body("Refusé")) + chatMarker(first.clientUuid), (await body("Accepté")) + chatMarker(second.clientUuid),
+    ]);
+    expect(odoo.posts()[1].params.post_data.attachment_ids).toEqual([900]);
+    expect((await ops()).map((o) => [o.id, o.status])).toEqual([[first.id, "blocked"]]);
+    expect(await chat.notices([config])).toEqual([expect.objectContaining({ id: first.id, reason: "refused" })]);
+    expect(await chat.pendingRecordReplies(config)).toEqual(new Map());
   });
 
   it("a reply whose upload the record refuses keeps its text and files, and posts nothing", async () => {

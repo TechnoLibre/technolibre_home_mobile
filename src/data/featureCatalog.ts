@@ -4894,7 +4894,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "A retry finds the reply by its marker on the record before posting again; a lost upload "
                         + "answer is found as the user's pending attachment. A refusal (no right to post, record gone, "
                         + "its file refused) blocks the reply as a notice that keeps its text and files until "
-                        + "dismissed. Its files and draft rows carry the record (thread_model, thread_id) and "
+                        + "dismissed; the next reply on the record, and its files, then wait for what the refused "
+                        + "one waited for, not for the notice. Its files and draft rows carry the record (thread_model, thread_id) and "
                         + "channel_id 0, so no conversation's draft, list or space counts them. The composer "
                         + "(ChatRecordReplyComponent, offered on record items only, not on mentions nor "
                         + "assignments) is the conversation's in its pieces: ComposerAttach over the record's draft "
@@ -4912,7 +4913,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "avant de publier à nouveau ; une réponse de téléversement perdue est retrouvée comme pièce "
                         + "jointe en attente de l'utilisateur. Un refus (pas le droit de publier, fiche disparue, son "
                         + "fichier refusé) bloque la réponse en avis qui garde son texte et ses fichiers jusqu'à ce "
-                        + "qu'il soit fermé. Ses lignes de fichiers et de brouillon portent la fiche (thread_model, "
+                        + "qu'il soit fermé ; la réponse suivante sur la fiche, et ses fichiers, attendent alors ce "
+                        + "qu'attendait la réponse refusée, pas l'avis. Ses lignes de fichiers et de brouillon portent la fiche (thread_model, "
                         + "thread_id) et channel_id 0 : aucun brouillon, aucune liste ni aucun espace de conversation "
                         + "ne les compte. Le compositeur (ChatRecordReplyComponent, offert sur les éléments de fiche "
                         + "seulement, ni sur les mentions ni sur les assignations) est celui d'une conversation en ses "
@@ -5278,7 +5280,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "opened least recently, then the previews, until the files are back under the "
                         + "limit. At 80 % of the limit the options and the conversation list warn, the list "
                         + "reading it once per rebuild, not per render. Deleting an application erases its "
-                        + "chat and the confirmation counts the messages and files not sent yet.",
+                        + "chat and the confirmation counts the messages and files not sent yet; editing it to "
+                        + "another login, database or server erases the chat of the account it leaves, asking "
+                        + "first when something is not sent yet. An address merely respelled moves the chat to "
+                        + "it in one transaction, its realtime stopped first and started again after.",
                     fr: "Options › Clavardage montre chaque octet du clavardage sur le téléphone (fichiers en "
                         + "attente d'envoi compris), « Retirer tous les fichiers téléchargés » retire les fichiers téléchargés de "
                         + "toutes les conversations, et l'écran d'information d'une conversation fait de "
@@ -5290,7 +5295,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "limite. À 80 % de la limite, les options et la liste des conversations avertissent, "
                         + "la liste le lisant à chaque reconstruction, non à chaque rendu. Supprimer une "
                         + "application efface son clavardage et la confirmation compte les messages et "
-                        + "fichiers pas encore envoyés.",
+                        + "fichiers pas encore envoyés ; la modifier vers un autre identifiant, une autre base "
+                        + "ou un autre serveur efface le clavardage du compte quitté, en demandant d'abord quand "
+                        + "quelque chose n'est pas encore envoyé. Une adresse seulement écrite autrement y "
+                        + "déplace le clavardage en une transaction, son temps réel arrêté d'abord puis relancé.",
                 },
                 demo: { kind: "options", sectionId: "chat" },
                 files: [
@@ -5300,6 +5308,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/chat/chat_list_component.ts",
                     "src/components/chat/chat_list_component.scss",
                     "src/components/applications/applications_component.ts",
+                    "src/components/applications/edit/applications_edit_component.ts",
+                    "src/services/chat/unsentChat.ts",
                     "src/services/chat/chatLifecycle.ts",
                     "src/services/chat/chatAttachmentCache.ts",
                     "src/services/chat/chatSettings.ts",
@@ -5310,6 +5320,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/chatListComponent.test.ts",
                     "src/__tests__/chatLifecycle.test.ts",
                     "src/__tests__/applicationsDelete.test.ts",
+                    "src/__tests__/applicationsEditChatLeft.test.ts",
+                    "src/__tests__/chatRenameSqlite.test.ts",
                     "src/__tests__/chatAttachmentCache.test.ts",
                 ],
             },
@@ -5343,6 +5355,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "An edit or a delete of one's own message shows at once; an edit of a message "
                         + "not sent yet rewrites its post, a delete of it cancels the post and its files, "
                         + "what waited for them then waiting for what the post waited for. "
+                        + "A delete waits for the edit, reaction, pin or star of its message still running; "
+                        + "that action refused then leaves without a notice, so the delete goes at once. "
                         + "An edit is made against the body read when it was queued: the module 1.3 "
                         + "writes only over that body's fingerprint, without it the body is read again "
                         + "just before; a newer body refuses the edit and its notice keeps the text "
@@ -5370,7 +5384,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "copie en cache de la conversation. Une modification ou une suppression de "
                         + "son propre message s'affiche tout de suite ; modifier un message pas encore "
                         + "envoyé réécrit son envoi, le supprimer annule l'envoi et ses fichiers, ce qui "
-                        + "les attendait attendant alors ce qu'attendait l'envoi. Une "
+                        + "les attendait attendant alors ce qu'attendait l'envoi. Une suppression attend la "
+                        + "modification, la réaction, l'épingle ou le favori de son message encore en cours ; "
+                        + "cette action refusée part alors sans avis, et la suppression part aussitôt. Une "
                         + "modification vaut contre le corps lu à sa mise en file : le module 1.3 n'écrit "
                         + "que sur l'empreinte de ce corps, sans lui le corps est relu juste avant ; un "
                         + "corps plus récent refuse la modification et son avis garde le texte pour "

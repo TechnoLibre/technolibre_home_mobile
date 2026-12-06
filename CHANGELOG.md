@@ -85,7 +85,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the cache space, a purge of the oldest-opened files (off by default, 2048
   MB, warned at 80 %) and clears the cache; a conversation's information screen
   shows its own space and clears it. Deleting an application counts the
-  messages and the files not sent yet. A file picked but not sent reads as
+  messages and the files not sent yet; so does an edit to another login,
+  database or server, which erases the chat of the account it leaves. An
+  address merely respelled moves the chat in one transaction. A file picked but not sent reads as
   waiting for ➤, not as a transfer: its chip shows a thumbnail of the photo
   (an icon for a sound, a video or another file), the line « Not sent yet ·
   tap ➤ to send » sits above the chips, and ➤ wears a ring until it is
@@ -106,7 +108,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   removed before it left sends nothing, and an edit or a delete whose answer
   was lost counts as done when the server shows it. Deleting a message not
   sent yet leaves the next one waiting for the one before it, so a message
-  still to be retried is never overtaken. A reply shows a quote
+  still to be retried is never overtaken. A delete waiting for an edit,
+  reaction, pin or star of its message that the server then refuses goes at
+  once: the refused action leaves without a notice. A reply shows a quote
   of the original, which a tap scrolls to; an edited message shows « (modifié) »;
   a deleted one disappears, and a reply quoting it says the original is
   deleted. An edit is refused rather than overwriting a message changed or
@@ -143,7 +147,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the record's note in the app, or the record's page. A reply in a record's
   chatter takes text, photos, files, voice and mentions, is an internal note
   unless one confirms « Envoyer comme message aux abonnés », and waits offline
-  like any message. A user whose Odoo notifies by email, who therefore has an
+  like any message; one the server refuses no longer holds back the next
+  reply on the same record. A user whose Odoo notifies by email, who therefore has an
   empty inbox, is told why and can switch to « Recevoir mes notifications dans
   Odoo » with one tap (online). Needs the server module 1.4 to be fully safe
   against doubles; without it the app falls back to searching before it

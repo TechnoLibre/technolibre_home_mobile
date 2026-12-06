@@ -78,4 +78,32 @@ describe("ChatLifecycle purge schedule", () => {
         await expect(apps.afterRename("old", "new")).rejects.toThrow("disk");
         expect(chat.push.rekey).toHaveBeenCalledWith("old", "new");
     });
+
+    it("a rename stops the old id's bus before the uploads are held, so none runs while the rows move", async () => {
+        const order: string[] = [];
+        const chat = {
+            ...fake(),
+            stopSourceRealtime: vi.fn((id: string) => { order.push("stop " + id); }),
+            pauseUploads: vi.fn(async (from: string, to: string) => { order.push(`pause ${from} ${to}`); }),
+        } as any;
+        const apps: any = {};
+        new ChatLifecycle(chat).followApplications(apps);
+        await apps.beforeRename("old", "new");
+        expect(order).toEqual(["stop old", "pause old new"]);
+    });
+
+    it("an edit that leaves its id behind erases that id's chat; a rename only stops its bus", async () => {
+        const chat = {
+            ...fake(),
+            forgetSource: vi.fn().mockResolvedValue(undefined),
+            stopSourceRealtime: vi.fn(),
+            startSourceRealtime: vi.fn().mockResolvedValue(undefined),
+        } as any;
+        const lifecycle = new ChatLifecycle(chat);
+        await lifecycle.applicationsChanged({ kind: "edit", configId: "new", previousConfigId: "old", previousLeft: true, realtimeRelevant: true });
+        expect(chat.forgetSource).toHaveBeenCalledWith("old");
+        await lifecycle.applicationsChanged({ kind: "edit", configId: "moved", previousConfigId: "new", realtimeRelevant: true });
+        expect(chat.forgetSource).toHaveBeenCalledTimes(1);
+        expect(chat.stopSourceRealtime).toHaveBeenCalledWith("new");
+    });
 });

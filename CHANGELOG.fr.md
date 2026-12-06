@@ -95,7 +95,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   par défaut, 2048 Mo, avertissement à 80 %) et vide le cache ; l'écran
   d'information d'une conversation montre son propre espace et le libère.
   Supprimer une application compte les messages et les fichiers pas encore
-  envoyés. Un fichier choisi mais pas envoyé se lit comme en attente de ➤,
+  envoyés ; une modification vers un autre identifiant, une autre base ou un
+  autre serveur aussi, et elle efface le clavardage du compte quitté. Une
+  adresse seulement écrite autrement déplace le clavardage en une
+  transaction. Un fichier choisi mais pas envoyé se lit comme en attente de ➤,
   pas comme un transfert : sa pastille montre une vignette de la photo (une
   icône pour un son, une vidéo ou un autre fichier), la ligne « Pas encore
   envoyé · touchez ➤ pour envoyer » surmonte les pastilles, et ➤ porte un
@@ -119,8 +122,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   une suppression dont la réponse s'est perdue compte comme faite quand le
   serveur la montre. Supprimer un message pas encore envoyé laisse le suivant
   attendre celui d'avant : un message encore à réessayer n'est jamais
-  devancé. Une réponse montre une citation de l'original, vers
-  laquelle un appui défile ; un message modifié montre « (modifié) » ; un
+  devancé. Une suppression qui attend une modification, une réaction, une
+  épingle ou un favori de son message que le serveur refuse ensuite part
+  aussitôt : l'action refusée part sans avis. Une réponse montre une
+  citation de l'original, vers laquelle un appui défile ; un message modifié montre « (modifié) » ; un
   message supprimé disparaît, et une réponse qui le cite dit que l'original
   est supprimé. Une modification est refusée plutôt que d'écraser un message
   changé ou supprimé entre-temps dans le navigateur (avec le module serveur
@@ -159,7 +164,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   l'enregistrement. Une réponse dans le fil d'un enregistrement accepte texte,
   photos, fichiers, voix et mentions, est une note interne sauf si l'on
   confirme « Envoyer comme message aux abonnés », et attend hors ligne comme
-  tout message. Un utilisateur dont Odoo notifie par courriel, et dont la boîte
+  tout message ; celle que le serveur refuse ne retient plus la réponse
+  suivante sur le même enregistrement. Un utilisateur dont Odoo notifie par courriel, et dont la boîte
   est donc vide, apprend pourquoi et peut passer à « Recevoir mes notifications
   dans Odoo » d'un appui (en ligne). Le module serveur 1.4 évite tout doublon ;
   sans lui, l'app cherche avant d'envoyer. Migrations 2026102701 à 2026102704 ;

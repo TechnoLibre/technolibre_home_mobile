@@ -9,6 +9,9 @@ import { ErrorMessages } from "../../../constants/errorMessages";
 import { SyncService } from "../../../services/syncService";
 import { networkService } from "../../../services/networkService";
 import { syncConfigIdFor } from "../../../models/syncConfig";
+import type { Application } from "../../../models/application";
+import { editLeavesConfigId } from "../../../services/appService";
+import { unsentChat, unsentChatLines } from "../../../services/chat/unsentChat";
 import { CHAT_MAJOR, parseOdooMajor } from "../../../services/chat/chatSources";
 import { installModule, moduleState, upgradeModule } from "../../../services/chat/chatModule";
 import type { SyncCredentials } from "../../../services/odoo/odooRpcClient";
@@ -212,6 +215,8 @@ export class ApplicationsEditComponent extends EnhancedComponent {
             return;
         }
 
+        if (!(await this.confirmChatLeft())) return;
+
         const isBiometricAuthSuccessful: boolean = await BiometryUtils.authenticateIfAvailable();
 
         if (!isBiometricAuthSuccessful) {
@@ -242,6 +247,27 @@ export class ApplicationsEditComponent extends EnhancedComponent {
         this.notificationService.reload();
         this.clearFormFields();
         window.history.back();
+    }
+
+    /**
+     * An edit to another login, database or server erases the chat of the
+     * id it leaves (editLeavesConfigId): when posts or files of that chat
+     * are not sent yet, they are announced as on a delete and the save
+     * waits for a yes. True to go on, also when the stored application
+     * cannot be read.
+     */
+    private async confirmChatLeft(): Promise<boolean> {
+        let stored: Application;
+        try {
+            stored = await this.appService.getMatch(this.state.originalAppID);
+        } catch {
+            return true;
+        }
+        const left = editLeavesConfigId(stored, this.state.app as unknown as Application);
+        if (left === null) return true;
+        const unsent = await unsentChat(this.syncService.chat, left);
+        if (unsent.posts === 0 && unsent.files === 0) return true;
+        return confirm(this.t("dialog.confirm_edit_app_chat") + unsentChatLines(unsent, "dialog.confirm_edit_app_chat_posts"));
     }
 
     onCancelClick(): void {

@@ -7,8 +7,10 @@
  * `col LIKE ? ESCAPE '\'`, `col IS NULL` and `(a = 1 OR b = 1 …)` (integer
  * literals) conditions joined by AND, then
  * an optional `ORDER BY col [ASC|DESC][, col [ASC|DESC]]…` (`rowid` is the row's
- * place in the table) and `LIMIT n` or `LIMIT ?`. Anything else (a
- * virtual table, a trigger, sqlite_master) is accepted and does nothing.
+ * place in the table) and `LIMIT n` or `LIMIT ?`. The DELETE and UPDATE
+ * that move a config id's rows under another (`? || substr(id, length(?)
+ * + 1)`) are read as such. Anything else (a virtual table, a trigger,
+ * sqlite_master) is accepted and does nothing.
  */
 
 /**
@@ -136,6 +138,36 @@ class MockDBConnection {
       return { changes: { changes: 1 } };
     }
 
+    // A key moved to another prefix: `? || substr(id, length(?) + 1)`, the prefix then the key past the old one
+    const moved = String.raw`\?\s*\|\|\s*substr\(id,\s*length\(\?\)\s*\+\s*1\)`;
+    const movedKey = (row: Row, prefix: string, old: string) => prefix + String(row.id).slice(old.length);
+    const deleteMoved = sql.match(new RegExp(
+      String.raw`^DELETE FROM\s+(\w+)\s+WHERE\s+config_id\s*=\s*\?\s+AND\s+id\s+IN\s*\(SELECT\s+${moved}\s+FROM\s+\1\s+WHERE\s+config_id\s*=\s*\?\)$`, "i"
+    ));
+    if (deleteMoved && values) {
+      const table = deleteMoved[1];
+      const rows = this.tables.get(table) || [];
+      const [target, prefix, old, from] = values;
+      const taken = new Set(rows.filter((r) => r.config_id === from).map((r) => movedKey(r, prefix, old)));
+      const kept = rows.filter((r) => !(r.config_id === target && taken.has(r.id)));
+      this.tables.set(table, kept);
+      return { changes: { changes: rows.length - kept.length } };
+    }
+    const updateMoved = sql.match(new RegExp(
+      String.raw`^UPDATE\s+(\w+)\s+SET\s+config_id\s*=\s*\?,\s*id\s*=\s*${moved}\s+WHERE\s+config_id\s*=\s*\?$`, "i"
+    ));
+    if (updateMoved && values) {
+      const [target, prefix, old, from] = values;
+      let changes = 0;
+      for (const row of this.tables.get(updateMoved[1]) || []) {
+        if (row.config_id !== from) continue;
+        row.id = movedKey(row, prefix, old);
+        row.config_id = target;
+        changes++;
+      }
+      return { changes: { changes } };
+    }
+
     const deleteMatch = sql.match(
       /DELETE FROM\s+(\w+)\s*WHERE\s+(.+)/i
     );
@@ -169,11 +201,12 @@ class MockDBConnection {
       const setValues = values.slice(0, setCols.length);
       let rows = this.tables.get(table) || [];
       let changes = 0;
-      // OR REPLACE: a row holding the new primary key, other than the updated one, is removed
-      const idAt = setCols.indexOf("id");
-      if (orReplace && idAt >= 0) {
+      // OR REPLACE: a row holding the new primary key (the table's first column), other than the updated one, is removed
+      const pk = (this.columns.get(table) ?? [])[0];
+      const pkAt = setCols.indexOf(pk);
+      if (orReplace && pkAt >= 0) {
         const kept = rows.filter(
-          (row) => row.id !== setValues[idAt] || whereCols.every((col, i) => row[col] === whereValues[i])
+          (row) => row[pk] !== setValues[pkAt] || whereCols.every((col, i) => row[col] === whereValues[i])
         );
         this.tables.set(table, kept);
         rows = kept;
@@ -195,10 +228,19 @@ class MockDBConnection {
     return { changes: { changes: 0 } };
   }
 
-  /** Each statement of the set run in order, as one transaction would. */
+  /**
+   * Each statement of the set run in order, as one transaction: a
+   * statement that throws restores every table as it was before the set.
+   */
   async executeSet(set: { statement: string; values?: any[] }[], _transaction?: boolean) {
+    const before = new Map([...this.tables].map(([t, rows]) => [t, rows.map((r) => ({ ...r }))]));
     let changes = 0;
-    for (const s of set) changes += (await this.run(s.statement, s.values ?? [])).changes.changes;
+    try {
+      for (const s of set) changes += (await this.run(s.statement, s.values ?? [])).changes.changes;
+    } catch (e) {
+      this.tables = before;
+      throw e;
+    }
     return { changes: { changes } };
   }
 

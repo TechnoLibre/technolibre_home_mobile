@@ -365,6 +365,8 @@ export const translations: Record<string, string> = {
   "dialog.confirm_delete_app": "Are you sure you want to delete the application {url} for account {username}?",
   "dialog.confirm_delete_app_chat": "Its chat goes too: {count} message(s) not sent yet will be lost.",
   "dialog.confirm_delete_app_chat_files": "{count} file(s) not sent yet will be lost too.",
+  "dialog.confirm_edit_app_chat": "Save with another login, database or server? The chat of this account is erased from the phone.",
+  "dialog.confirm_edit_app_chat_posts": "{count} message(s) not sent yet will be lost.",
   "dialog.confirm_delete_entry": "Delete this {label} entry?",
   "dialog.confirm_reset_browser": "Do you want to reset the embedded browser?",
   "dialog.biometry_info": "This application uses biometric authentication to ensure only you have access to secured information.",
