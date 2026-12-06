@@ -100,11 +100,17 @@ def row_entry(row: list[Node]) -> tuple[str, str] | None:
     half above or below it holds one of its two texts only. Reading such a
     row would pair its lone text with the next row's, and every pair after
     it would shift: only a row holding exactly its two texts counts. The
-    dialog holds the close button ✕ and is never read as a row.
+    dialog holds the close button ✕ and is never read as a row. Buttons and
+    images are left out: a WebView names an <img> without alt after its
+    src, so a data: URI icon reads as a text such as "svg%3e".
     """
     if any(n.class_name.endswith("Button") and n.text == INFO_CLOSE for n in row):
         return None
-    texts = [n.text for n in row if n.text.strip() and not n.class_name.endswith("Button")]
+    texts = [
+        n.text
+        for n in row
+        if n.text.strip() and not n.class_name.endswith(("Button", "Image"))
+    ]
     return (texts[0], texts[1]) if len(texts) == 2 else None
 
 

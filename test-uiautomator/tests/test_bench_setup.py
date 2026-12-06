@@ -89,6 +89,18 @@ class FindEntryTest(unittest.TestCase):
         # The servers section below the list never counts as an application
         self.assertFalse(applications.find_entry(LIST_XML, "https://192.0.2.20:18443", "bench_phone"))
 
+    def test_icon_image_with_text_is_not_a_row_text(self):
+        # A WebView names an <img> without alt after its src: a data: URI
+        # icon then reads "svg%3e", as an Image node next to the texts.
+        icon = '<node text="svg%3e" resource-id="" class="android.widget.Image" package="ca.erplibre.home" content-desc="" bounds="[60,260][110,300]" />'
+        with_icons = LIST_XML.replace(
+            '<node text="bench_phone" resource-id="" class="android.widget.TextView"',
+            icon + '<node text="bench_phone" resource-id="" class="android.widget.TextView"',
+        )
+        self.assertIn("svg%3e", with_icons)
+        self.assertTrue(applications.find_entry(with_icons, "https://192.0.2.10:18443", "bench_phone"))
+        self.assertEqual(applications.entries(parse_dump(with_icons)), applications.entries(parse_dump(LIST_XML)))
+
     def test_folded_list_holds_no_entry(self):
         folded = dump(node("Afficher (3)", cls="android.widget.Button"), node("https://odoo.example.com"))
         self.assertFalse(applications.find_entry(folded, "https://odoo.example.com", "bench_phone"))
