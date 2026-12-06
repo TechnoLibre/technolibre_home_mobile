@@ -60,6 +60,27 @@
 	font-size: 0.85rem;
 }
 
+// A picked image's own file, drawn small: the chip reads as a photo waiting, not a transfer
+.chat-attach__chip-thumb {
+	flex: none;
+	width: 2rem;
+	height: 2rem;
+	margin-left: -0.4rem;
+	border-radius: 0.5rem;
+	object-fit: cover;
+}
+
+.chat-attach__chip-icon {
+	flex: none;
+}
+
+// Says the chips wait for ➤: picking a file sends nothing by itself
+.chat-attach__waiting {
+	margin: 0;
+	font-size: 0.85rem;
+	font-weight: 600;
+}
+
 .chat-attach__chip-name {
 	min-width: 0;
 	overflow: hidden;

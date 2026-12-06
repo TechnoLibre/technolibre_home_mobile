@@ -11,11 +11,14 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Dialog } from "@capacitor/dialog";
 import {
+    CHIP_THUMBS,
+    chipIcon,
     ComposerAttach,
     countdownLine,
     deviceComposerDeps,
     limitLine,
     newComposerAttachState,
+    waitsForSend,
     type ComposerAttachDeps,
 } from "../components/chat/chat_composer_attach_component";
 import { outgoingPath } from "../services/chat/chatFiles";
@@ -61,7 +64,9 @@ function deferred<T>() {
  * stage writes them to memory files (or answers what stageAs returns), the
  * recorder records until stop() gives a voice file.
  */
-function harness(opts: { askCompress?: boolean; limit?: number | null; confirm?: boolean } = {}) {
+function harness(opts: {
+    askCompress?: boolean; limit?: number | null; confirm?: boolean; preview?: ComposerAttachDeps["preview"];
+} = {}) {
     const files = memoryChatFiles();
     const order: string[] = [];
     let picked: File[] = [];
@@ -110,6 +115,7 @@ function harness(opts: { askCompress?: boolean; limit?: number | null; confirm?:
         askCompress: () => opts.askCompress ?? false,
         confirm,
         send,
+        ...(opts.preview ? { preview: opts.preview } : {}),
     };
     const state = newComposerAttachState();
     const attach = new ComposerAttach(state, deps);
@@ -649,6 +655,104 @@ describe("ComposerAttach", () => {
         expect(h.state.chips).toEqual([]);
         expect([...h.drafts.keys()]).toEqual([staged!.localUuid]);
         expect(h.files.bytes(staged!.path)).toBeDefined();
+    });
+});
+
+describe("ComposerAttach chips waiting for ➤", () => {
+    it("the first image chips get their staged file's address, the others their kind's icon", async () => {
+        const preview = vi.fn(async (f: OutgoingFile) => "web://" + f.path);
+        const h = harness({ preview, limit: null });
+        await h.attach.start();
+        h.pickNext([
+            file("IMG_1.jpg", 10), file("IMG_2.png", 10, "image/png"), file("clip.mp4", 10, "video/mp4"),
+            file("IMG_3.webp", 10, "image/webp"), file("IMG_4.jpg", 10), file("IMG_5.heic", 10, "image/heic"),
+            file("song.mp3", 10, "audio/mpeg"), file("report.pdf", 10, "application/pdf"),
+        ]);
+        await h.attach.pick(h.input, "gallery");
+        await flush();
+        expect(CHIP_THUMBS).toBe(3);
+        expect(preview.mock.calls.map(([f]) => f.name)).toEqual(["IMG_1.jpg", "IMG_2.png", "IMG_3.webp"]);
+        expect(h.state.chips.map((c) => [c.file.name, c.thumb === null ? chipIcon(c) : "thumb"])).toEqual([
+            ["IMG_1.jpg", "thumb"], ["IMG_2.png", "thumb"], ["clip.mp4", "🎬"], ["IMG_3.webp", "thumb"],
+            ["IMG_4.jpg", "🖼️"], ["IMG_5.heic", "🖼️"], ["song.mp3", "🎵"], ["report.pdf", "📄"],
+        ]);
+        expect(h.state.chips[0].thumb).toBe("web://" + h.state.chips[0].file.path);
+        // A chip that goes frees its place: the next image chip is drawn
+        await h.attach.remove(h.state.chips[0]);
+        await flush();
+        expect(preview.mock.calls.map(([f]) => f.name)).toEqual(["IMG_1.jpg", "IMG_2.png", "IMG_3.webp", "IMG_4.jpg"]);
+        expect(h.state.chips.find((c) => c.file.name === "IMG_4.jpg")!.thumb).not.toBeNull();
+        expect(chipIcon({ origin: "voice", file: { ...h.state.chips[0].file, mimetype: "audio/mpeg" } })).toBe("🎤");
+    });
+
+    it("an address that comes back after its chip went is dropped, and a send takes the thumbnails with the chips", async () => {
+        const asked: { name: string; resolve: (url: string) => void }[] = [];
+        const preview = vi.fn((f: OutgoingFile) => new Promise<string>((resolve) => { asked.push({ name: f.name, resolve }); }));
+        const h = harness({ preview, limit: null });
+        await h.attach.start();
+        h.pickNext([file("a.jpg", 10), file("b.jpg", 10)]);
+        await h.attach.pick(h.input, "camera");
+        const [a] = h.state.chips;
+        await h.attach.remove(a);
+        asked[0].resolve("web://a");
+        await flush();
+        expect(a.thumb).toBeNull();
+        const taken = h.attach.take();
+        asked[1].resolve("web://b");
+        await flush();
+        expect(taken[0].thumb).toBeNull();
+        expect(h.state.chips).toEqual([]);
+        // Picked again after the send: asked anew, not taken for already shown
+        h.pickNext([file("c.jpg", 10)]);
+        await h.attach.pick(h.input, "camera");
+        expect(preview).toHaveBeenCalledTimes(3);
+    });
+
+    it("a chip restored from the draft gets its thumbnail too; the screen gone, a late address is dropped", async () => {
+        const gate = deferred<string>();
+        const h = harness({ preview: vi.fn(() => gate.promise), limit: null });
+        await h.attach.start();
+        const photo = stagedOf(h.files, "IMG_20261026_101500.jpg", 10, "image/jpeg");
+        h.attach.restore([{ file: photo, seq: 0, origin: "camera" }]);
+        expect(h.state.chips).toHaveLength(1);
+        await h.attach.dispose();
+        gate.resolve("web://late");
+        await flush();
+        expect(h.state.chips[0].thumb).toBeNull();
+    });
+
+    it("a refused address keeps the icon; without preview no address is asked", async () => {
+        const h = harness({ preview: vi.fn(async () => { throw new Error("no root"); }), limit: null });
+        await h.attach.start();
+        h.pickNext([file("a.jpg", 10)]);
+        await h.attach.pick(h.input, "camera");
+        await flush();
+        expect(h.state.chips[0].thumb).toBeNull();
+        const plain = harness({ limit: null });
+        await plain.attach.start();
+        plain.pickNext([file("b.jpg", 10)]);
+        await plain.attach.pick(plain.input, "camera");
+        expect(plain.state.chips[0].thumb).toBeNull();
+    });
+
+    it("➤ wears its waiting ring while chips wait, in the thread (not while editing) and on a record; still with reduced motion", () => {
+        const here = dirname(fileURLToPath(import.meta.url));
+        const read = (...p: string[]) => readFileSync(resolve(here, "..", "components", "chat", ...p), "utf8");
+        expect(read("chat_thread_component.ts")).toContain(
+            `<button class="chat-thread__send" t-att-class="{'chat-thread__send--waiting': attachState.chips.length and !state.sending and state.mode.kind !== 'edit'}"`);
+        expect(read("chat_record_reply_component.ts")).toContain(
+            `<button class="chat-thread__send" t-att-class="{'chat-thread__send--waiting': attachState.chips.length and !state.sending}"`);
+        const scss = read("chat_thread_component.scss");
+        expect(scss).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.chat-thread__send--waiting:not\(:disabled\) \{\s*animation: none;/);
+    });
+
+    it("the chips wait for ➤ only while nothing is staged or prepared", () => {
+        const chip = { key: "c", file: { localUuid: "u", path: "p", name: "a.jpg", mimetype: "image/jpeg", size: 1, voice: false }, origin: "camera" as const, seq: 0, thumb: null };
+        expect(waitsForSend({ chips: [], staging: 0, voice: "idle" })).toBe(false);
+        expect(waitsForSend({ chips: [chip], staging: 0, voice: "idle" })).toBe(true);
+        expect(waitsForSend({ chips: [chip], staging: 0, voice: "recording" })).toBe(true);
+        expect(waitsForSend({ chips: [chip], staging: 1, voice: "idle" })).toBe(false);
+        expect(waitsForSend({ chips: [chip], staging: 0, voice: "preparing" })).toBe(false);
     });
 });
 

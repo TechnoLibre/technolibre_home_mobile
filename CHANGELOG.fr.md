@@ -93,7 +93,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   par défaut, 2048 Mo, avertissement à 80 %) et vide le cache ; l'écran
   d'information d'une conversation montre son propre espace et le libère.
   Supprimer une application compte les messages et les fichiers pas encore
-  envoyés. L'app embarque
+  envoyés. Un fichier choisi mais pas envoyé se lit comme en attente de ➤,
+  pas comme un transfert : sa pastille montre une vignette de la photo (une
+  icône pour un son, une vidéo ou un autre fichier), la ligne « Pas encore
+  envoyé · touchez ➤ pour envoyer » surmonte les pastilles, et ➤ porte un
+  anneau jusqu'à ce qu'on le touche. L'app embarque
   l'encodeur MP3 @breezystack/lamejs, sous licence LGPL-3.0 : Options ›
   Licences tierces le nomme, lie son code source et reproduit le texte de la
   licence.

@@ -1241,6 +1241,8 @@ export const translations: Record<string, string> = {
   "chat.attach_limit": "Server limit: {size} per file",
   "chat.attach_remove": "Remove {name}",
   "chat.attach_staging": "Preparing the files…",
+  "chat.attach_waiting": "Not sent yet · tap ➤ to send",
+  "chat.attach_chip_waiting": "not sent yet",
   "chat.preparing_photos": "Preparing the photos…",
   "chat.preparing_files": "Preparing the files…",
   "chat.attach_failed": "“{name}” could not be attached.",

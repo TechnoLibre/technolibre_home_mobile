@@ -83,7 +83,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the cache space, a purge of the oldest-opened files (off by default, 2048
   MB, warned at 80 %) and clears the cache; a conversation's information screen
   shows its own space and clears it. Deleting an application counts the
-  messages and the files not sent yet. The app bundles the MP3 encoder
+  messages and the files not sent yet. A file picked but not sent reads as
+  waiting for ➤, not as a transfer: its chip shows a thumbnail of the photo
+  (an icon for a sound, a video or another file), the line « Not sent yet ·
+  tap ➤ to send » sits above the chips, and ➤ wears a ring until it is
+  tapped. The app bundles the MP3 encoder
   @breezystack/lamejs, licensed LGPL-3.0: Options › Third-party licenses
   names it, links its source and reproduces the licence text.
 - **Chat, lot 4: actions and writing** — a long press on a message opens a

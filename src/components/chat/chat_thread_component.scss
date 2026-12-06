@@ -387,6 +387,7 @@
 }
 
 // While editing, the new message's chips and the 📎 sheet wait out of sight; the attach component stays mounted.
+.chat-thread__attach-slot--editing .chat-attach__waiting,
 .chat-thread__attach-slot--editing .chat-attach__chips,
 .chat-thread__attach-slot--editing .chat-attach__sheet {
 	display: none;
@@ -457,6 +458,24 @@
 
 .chat-thread__send:disabled {
 	opacity: 0.5;
+}
+
+// ➤ while picked files wait for it: a ring, which pulses unless motion is reduced
+.chat-thread__send--waiting:not(:disabled) {
+	box-shadow: 0 0 0 0.2rem rgba(46, 158, 79, 0.45);
+	animation: chat-send-waiting 1.6s ease-in-out infinite;
+}
+
+@keyframes chat-send-waiting {
+	50% {
+		box-shadow: 0 0 0 0.45rem rgba(46, 158, 79, 0.15);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.chat-thread__send--waiting:not(:disabled) {
+		animation: none;
+	}
 }
 
 .chat-thread__attach,

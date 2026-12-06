@@ -19,6 +19,8 @@ export interface ComposerChip {
     origin: ChipOrigin;
     /** Position among the conversation's draft files (ChatAttachment.seq of its draft row). */
     seq: number;
+    /** The web view's address of its staged image once known (ComposerAttachDeps.preview); null shows its kind's icon. */
+    thumb: string | null;
 }
 
 /**
@@ -91,6 +93,11 @@ export interface ComposerAttachDeps {
      * files stay the composer's.
      */
     send: (extra: OutgoingFile[]) => Promise<boolean | void>;
+    /**
+     * The address the web view draws a staged file from (ChatFiles.webUrl
+     * of its path); absent, every chip shows its kind's icon.
+     */
+    preview?: (file: OutgoingFile) => Promise<string>;
 }
 
 /** Countdown refresh while recording, ms. */
@@ -98,6 +105,35 @@ const TICK_MS = 250;
 
 /** Images compress() reduces: the « ask to compress » question is only for these. */
 const PHOTO = /^image\/(jpeg|png|hei[cf])$/;
+
+/** Images the web view draws from their staged file (not a HEIC kept as it is). */
+export const SHOWN_IMAGE = /^image\/(jpeg|png|gif|webp)$/;
+
+/**
+ * Chips drawn with a thumbnail at most, the first image chips; the others
+ * show the image icon. A staged photo is the full-size original, and the
+ * web view decodes each one it draws, however small the box.
+ */
+export const CHIP_THUMBS = 3;
+
+/** The icon before a chip's name when it shows no thumbnail: voice, image, sound, video, any other file. */
+export function chipIcon(chip: Pick<ComposerChip, "origin" | "file">): string {
+    if (chip.origin === "voice") return "🎤";
+    const type = chip.file.mimetype;
+    if (type.startsWith("image/")) return "🖼️";
+    if (type.startsWith("audio/")) return "🎵";
+    if (type.startsWith("video/")) return "🎬";
+    return "📄";
+}
+
+/**
+ * Whether the composer says its chips wait for ➤: chips are shown and
+ * nothing is being staged or prepared (a send takes the chips at its tap,
+ * so none are left while it runs).
+ */
+export function waitsForSend(state: Pick<ComposerAttachState, "chips" | "staging" | "voice">): boolean {
+    return state.chips.length > 0 && state.staging === 0 && state.voice !== "preparing";
+}
 
 export function newComposerAttachState(): ComposerAttachState {
     return { ready: false, sheet: false, chips: [], voice: "idle", remainingMs: 0, limit: null, notices: [], staging: 0 };
@@ -146,6 +182,8 @@ export class ComposerAttach {
     /** The chip position the next draft file takes. */
     private nextSeq = 0;
     private tick: ReturnType<typeof setInterval> | null = null;
+    /** Keys of the chips whose thumbnail address is asked or given (showThumbs). */
+    private thumbed = new Set<string>();
     private readonly autoStop = () => {
         if (this.state.voice === "recording") void this.stopAndSend();
     };
@@ -255,6 +293,8 @@ export class ComposerAttach {
     /** Takes the chip off, out of the draft, and deletes its staged file. */
     async remove(chip: ComposerChip): Promise<void> {
         this.state.chips = this.state.chips.filter((c) => c.key !== chip.key);
+        this.thumbed.delete(chip.key);
+        this.showThumbs();
         await this.deps.draft.drop(chip.file).catch((e) => console.warn("chat: draft file not removed", e));
     }
 
@@ -269,6 +309,7 @@ export class ComposerAttach {
         const chips = this.state.chips;
         this.state.chips = [];
         this.state.notices = [];
+        this.thumbed.clear();
         return chips;
     }
 
@@ -298,6 +339,7 @@ export class ComposerAttach {
                 void this.keepDraft(chip.file, chip.seq, chip.origin);
             }
             this.state.chips = [...back, ...this.state.chips];
+            this.showThumbs();
         }
         for (const name of lost) this.notice(t("chat.draft_file_lost", { name }));
     }
@@ -440,11 +482,36 @@ export class ComposerAttach {
     }
 
     private chipOf(file: OutgoingFile, origin: ChipOrigin, seq: number): ComposerChip {
-        return { key: "c" + ++chipSeq, file, origin, seq };
+        return { key: "c" + ++chipSeq, file, origin, seq, thumb: null };
     }
 
     private addChip(file: OutgoingFile, origin: ChipOrigin, seq: number): void {
         this.state.chips = [...this.state.chips, this.chipOf(file, origin, seq)];
+        this.showThumbs();
+    }
+
+    /**
+     * Asks deps.preview for the address of the first CHIP_THUMBS image
+     * chips (SHOWN_IMAGE) not asked yet; an address that comes back is
+     * given to its chip while it is still shown, and dropped otherwise (a
+     * chip removed, sent, or the screen gone). A chip that goes frees its
+     * place for the next image chip. A refused address leaves the icon.
+     * The address is the staged file's own (no object URL): the image
+     * leaves memory with the chip's <img>.
+     */
+    private showThumbs(): void {
+        const preview = this.deps.preview;
+        if (!preview || this.disposed) return;
+        const images = this.state.chips.filter((c) => c.origin !== "voice" && SHOWN_IMAGE.test(c.file.mimetype));
+        for (const chip of images.slice(0, CHIP_THUMBS)) {
+            if (this.thumbed.has(chip.key)) continue;
+            const key = chip.key;
+            this.thumbed.add(key);
+            preview(chip.file).then((url) => {
+                const shown = this.disposed ? undefined : this.state.chips.find((c) => c.key === key);
+                if (shown) shown.thumb = url;
+            }).catch(() => {});
+        }
     }
 
     private notice(text: string): void {
@@ -459,7 +526,7 @@ export class ComposerAttach {
 
 /** The device's dependencies of a composer, around its screen's own (account, send, draft): a thread's or a record reply's. */
 export function deviceComposerDeps(
-    own: Pick<ComposerAttachDeps, "fileDir" | "uploadLimit" | "send" | "draft">,
+    own: Pick<ComposerAttachDeps, "fileDir" | "uploadLimit" | "send" | "draft" | "preview">,
 ): ComposerAttachDeps {
     return {
         capture: new ChatCapture(),
@@ -479,8 +546,10 @@ export function deviceComposerDeps(
 /**
  * What the composer shows of its attachments, above the text field: the
  * camera / gallery / file sheet with the server's limit under it, the
- * chips (name, size, ✕ removing it from the draft), the recording's countdown and ✕, and the
- * notices. The hidden file input the picks go through lives here. The
+ * chips (thumbnail or icon, name, size, ✕ removing it from the draft), the
+ * line saying they wait for ➤, the recording's countdown and ✕, and the
+ * notices. A chip's thumbnail is decorative (alt=""); its name read
+ * aloud ends with « not sent yet ». The hidden file input the picks go through lives here. The
  * 📎 and 🎤 buttons sit in the thread's composer row and drive the same
  * ComposerAttach.
  *
@@ -512,11 +581,14 @@ export class ChatComposerAttachComponent extends EnhancedComponent {
         </button>
         <p t-if="limitText()" class="chat-attach__limit" t-esc="limitText()"/>
       </div>
+      <p t-if="waiting()" class="chat-attach__waiting" role="status" t-esc="t('chat.attach_waiting')"/>
       <ul t-if="state.chips.length" class="chat-attach__chips">
         <li t-foreach="state.chips" t-as="chip" t-key="chip.key" class="chat-attach__chip">
-          <span t-if="chip.origin === 'voice'" aria-hidden="true">🎤</span>
+          <img t-if="chip.thumb" class="chat-attach__chip-thumb" t-att-src="chip.thumb" alt="" decoding="async" width="32" height="32"/>
+          <span t-else="" class="chat-attach__chip-icon" aria-hidden="true" t-esc="iconOf(chip)"/>
           <span class="chat-attach__chip-name" t-esc="chip.file.name"/>
           <span class="chat-attach__chip-size" t-esc="sizeText(chip)"/>
+          <span class="sr-only" t-esc="', ' + t('chat.attach_chip_waiting')"/>
           <button class="chat-attach__chip-remove" t-att-aria-label="t('chat.attach_remove', {name: chip.file.name})"
                   t-on-click="() => this.attach.remove(chip)">✕</button>
         </li>
@@ -552,6 +624,15 @@ export class ChatComposerAttachComponent extends EnhancedComponent {
 
     sizeText(chip: ComposerChip): string {
         return formatBytes(chip.file.size, getCurrentLocale());
+    }
+
+    iconOf(chip: ComposerChip): string {
+        return chipIcon(chip);
+    }
+
+    /** « Not sent yet · tap ➤ to send »: shown while chips wait and nothing is staged or prepared. */
+    waiting(): boolean {
+        return waitsForSend(this.state);
     }
 
     /** A sheet item: the picker opens within this tap. */

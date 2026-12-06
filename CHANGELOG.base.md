@@ -89,7 +89,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the cache space, a purge of the oldest-opened files (off by default, 2048
   MB, warned at 80 %) and clears the cache; a conversation's information screen
   shows its own space and clears it. Deleting an application counts the
-  messages and the files not sent yet. The app bundles the MP3 encoder
+  messages and the files not sent yet. A file picked but not sent reads as
+  waiting for ➤, not as a transfer: its chip shows a thumbnail of the photo
+  (an icon for a sound, a video or another file), the line « Not sent yet ·
+  tap ➤ to send » sits above the chips, and ➤ wears a ring until it is
+  tapped. The app bundles the MP3 encoder
   @breezystack/lamejs, licensed LGPL-3.0: Options › Third-party licenses
   names it, links its source and reproduces the licence text.
 - **Chat, lot 4: actions and writing** — a long press on a message opens a
@@ -828,7 +832,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   par défaut, 2048 Mo, avertissement à 80 %) et vide le cache ; l'écran
   d'information d'une conversation montre son propre espace et le libère.
   Supprimer une application compte les messages et les fichiers pas encore
-  envoyés. L'app embarque
+  envoyés. Un fichier choisi mais pas envoyé se lit comme en attente de ➤,
+  pas comme un transfert : sa pastille montre une vignette de la photo (une
+  icône pour un son, une vidéo ou un autre fichier), la ligne « Pas encore
+  envoyé · touchez ➤ pour envoyer » surmonte les pastilles, et ➤ porte un
+  anneau jusqu'à ce qu'on le touche. L'app embarque
   l'encodeur MP3 @breezystack/lamejs, sous licence LGPL-3.0 : Options ›
   Licences tierces le nomme, lie son code source et reproduit le texte de la
   licence.

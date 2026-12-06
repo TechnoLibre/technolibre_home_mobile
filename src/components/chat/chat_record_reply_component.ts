@@ -100,7 +100,8 @@ export class ChatRecordReplyComponent extends EnhancedComponent {
                 t-on-mousedown.prevent="" t-on-click="() => this.attach.mic()">
           <t t-esc="attachState.voice === 'recording' ? '⏹' : '🎤'"/>
         </button>
-        <button class="chat-thread__send" t-att-aria-label="t('chat.send')" t-att-disabled="attach.busy() or state.sending"
+        <button class="chat-thread__send" t-att-class="{'chat-thread__send--waiting': attachState.chips.length and !state.sending}"
+                t-att-aria-label="t('chat.send')" t-att-disabled="attach.busy() or state.sending"
                 t-on-mousedown.prevent="" t-on-click="() => this.onSend()">➤</button>
       </div>
     </section>`;
@@ -160,6 +161,7 @@ export class ChatRecordReplyComponent extends EnhancedComponent {
             fileDir: () => this.chatService.fileDirOf(configId),
             uploadLimit: () => this.chatService.uploadLimit(this.src()),
             send: (extra) => this.onSend(extra),
+            preview: async (file) => this.chatService.queue.files.webUrl(file.path),
             draft: {
                 keep: (file, seq, origin) => this.chatService.keepRecordDraftFile(configId, this.thread, file, seq, origin),
                 drop: (file) => this.chatService.dropDraftFile(configId, file),

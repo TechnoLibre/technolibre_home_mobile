@@ -30,6 +30,7 @@ import {
     ComposerAttach,
     deviceComposerDeps,
     newComposerAttachState,
+    SHOWN_IMAGE,
     type ComposerAttachState,
 } from "./chat_composer_attach_component";
 import {
@@ -218,8 +219,6 @@ interface PreparingBubble {
     files: { key: string; name: string; image: boolean; url: string | null }[];
 }
 
-/** Images the web view shows from their staged file in a preparing bubble. */
-const SHOWN_IMAGE = /^image\/(jpeg|png|gif|webp)$/;
 /**
  * Images a preparing bubble shows at most, the others by name: a staged
  * photo is the full-size original, and the web view decodes each one shown.
@@ -476,7 +475,8 @@ export class ChatThreadComponent extends EnhancedComponent {
                   t-on-mousedown.prevent="" t-on-click="() => this.attach.mic()">
             <t t-esc="attachState.voice === 'recording' ? '⏹' : '🎤'"/>
           </button>
-          <button class="chat-thread__send" t-att-aria-label="t('chat.send')" t-att-disabled="attach.busy() or state.sending"
+          <button class="chat-thread__send" t-att-class="{'chat-thread__send--waiting': attachState.chips.length and !state.sending and state.mode.kind !== 'edit'}"
+                  t-att-aria-label="t('chat.send')" t-att-disabled="attach.busy() or state.sending"
                   t-on-mousedown.prevent="" t-on-click="() => this.onSend()">➤</button>
         </div>
       </t>
@@ -670,6 +670,7 @@ export class ChatThreadComponent extends EnhancedComponent {
             fileDir: () => this.chatService.fileDirOf(this.configId),
             uploadLimit: async () => (this.source ? this.chatService.uploadLimit(this.source) : null),
             send: (extra) => this.onSend(extra),
+            preview: async (file) => this.chatService.queue.files.webUrl(file.path),
             draft: {
                 keep: (file, seq, origin) => this.chatService.keepDraftFile(this.configId, this.channelId, file, seq, origin),
                 drop: (file) => this.chatService.dropDraftFile(this.configId, file),

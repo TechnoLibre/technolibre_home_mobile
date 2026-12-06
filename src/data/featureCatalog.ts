@@ -5106,6 +5106,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "128 kbit/s, Voice-<date>-<n>.mp3, voice=true); it stops by itself at 60 s, and when the "
                         + "app goes to the background it stops and stays unsent. In the composer, each pick is "
                         + "staged one after another and shown as a chip (name, size, ✕ deletes the staged file); a "
+                        + "chip waits for ➤: the first three image chips draw their staged file as a thumbnail "
+                        + "(the web view's address of the file, no copy), the others an icon of their kind, a "
+                        + "line « Not sent yet · tap ➤ to send » sits above them and ➤ wears a ring (still with "
+                        + "reduced motion); a screen reader hears « not sent yet » after each chip's name. A "
                         + "tap on 🎤 starts, the countdown shows the time left, a second tap stops and sends with "
                         + "the text and the chips, ✕ discards; « ask to compress » asks before sending a camera or "
                         + "gallery photo. One recorder serves the whole app.",
@@ -5130,7 +5134,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "Voice-<date>-<n>.mp3, voice=true) ; il s'arrête seul à 60 s et, quand l'application passe "
                         + "en arrière-plan, il s'arrête et reste non envoyé. Dans le composeur, chaque choix est "
                         + "préparé l'un après l'autre et montré comme une puce (nom, taille, ✕ supprime le fichier "
-                        + "préparé) ; un toucher sur 🎤 démarre, le compte à rebours montre le temps restant, un "
+                        + "préparé) ; une puce attend ➤ : les trois premières puces d'image dessinent leur fichier "
+                        + "préparé en vignette (l'adresse du fichier dans la vue web, sans copie), les autres une "
+                        + "icône de leur type, une ligne « Pas encore envoyé · touchez ➤ pour envoyer » les "
+                        + "surmonte et ➤ porte un anneau (fixe si les animations sont réduites) ; un lecteur "
+                        + "d'écran entend « pas encore envoyé » après le nom de chaque puce. Un toucher sur 🎤 démarre, le compte à rebours montre le temps restant, un "
                         + "second toucher arrête et envoie avec le texte et les puces, ✕ abandonne ; « demander de "
                         + "compresser » pose la question avant d'envoyer une photo de l'appareil ou de la galerie. "
                         + "Un seul enregistreur sert toute l'application.",
@@ -5166,6 +5174,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/chatMp3.test.ts",
                     "android/app/src/test/java/ca/erplibre/home/ChatImageSizeTest.java",
                     "src/__tests__/chatComposerAttach.test.ts",
+                    "src/__tests__/chatComposerAttachMount.test.ts",
                     "src/__tests__/formatBytes.test.ts",
                 ],
             },
