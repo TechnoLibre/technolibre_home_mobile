@@ -12,6 +12,7 @@ import {
 } from "../services/chat/chatService";
 import { CHAT_READ, MODULE_EDIT_ROUTE } from "../services/chat/chatOutbox";
 import { MODULE_SEARCH_ROUTE, SERVER_PAGE } from "../services/chat/chatSearch";
+import { GALLERY_PAGE } from "../services/chat/chatGallery";
 import { composeBody, type Mentions } from "../services/chat/chatCompose";
 import { emojiConversions } from "../services/chat/chatEmoji";
 import { createHash } from "node:crypto";
@@ -3390,6 +3391,34 @@ describe("ChatService", () => {
       expect(r).toMatchObject({ hits: [], count: 0, more: false, offline: false });
     });
 
+    it("inside one conversation, the domain names that conversation alone, with the module too, and asks no names", async () => {
+      await withModule();
+      rows = [row(502, GROUP, "<p>Pas dans le texte</p>", { attachment_ids: [] }), row(501, GROUP, "<p>l'eau &amp; co</p>")];
+      count = 2;
+      const r = await chat.search.serverIn(src, GROUP, ` ${TERM} `);
+      expect(odoo.on(MODULE_SEARCH_ROUTE)).toEqual([]);
+      expect(memberReads()).toEqual([]);
+      expect(odoo.kw("im_search")).toEqual([]);
+      const domain = [
+        ["model", "=", "discuss.channel"], ["res_id", "in", [GROUP]], ["message_type", "!=", "user_notification"],
+        "|", "|", ["body", "ilike", HTML], ["subject", "ilike", RAW], ["attachment_ids.name", "ilike", RAW],
+      ];
+      expect(messageReads().map((c) => c.params.kwargs.domain)).toEqual([domain]);
+      // The message whose text does not hold the term is left out, the page counted as read
+      expect(r).toMatchObject({ count: 2, scanned: 2, dropped: 1, oldestId: 501, more: false, offline: false, people: [], joinable: [] });
+      expect(r.hits.map((h) => [h.channelId, h.messageId, h.snippet])).toEqual([[GROUP, 501, "l'eau & co"]]);
+      await chat.search.serverIn(src, GROUP, TERM, 501);
+      expect(messageReads()[1].params.kwargs.domain).toEqual([...domain, ["id", "<", 501]]);
+      markedNothing();
+      // Offline, or a term too short: nothing is asked
+      const calls = odoo.calls.length;
+      expect(await chat.search.serverIn(src, GROUP, " a ")).toMatchObject({ hits: [], offline: false, count: null });
+      offline();
+      expect(await chat.search.serverIn(src, GROUP, TERM)).toMatchObject({ hits: [], offline: true });
+      online();
+      expect(odoo.calls.length).toBe(calls);
+    });
+
     it("a short page with a larger count offers more", async () => {
       // Odoo filters the rows the user may read after its limit: a page short of SERVER_PAGE is not the end
       rows = [row(520, GROUP, "<p>l'eau &amp; co 1</p>"), row(510, GROUP, "<p>l'eau &amp; co 2</p>")];
@@ -3530,6 +3559,106 @@ describe("ChatService", () => {
       await Promise.all(queued);
       expect(odoo.on("/discuss/channel/messages").length).toBeGreaterThan(0);
       expect((await chat.repo.message(config, 70))?.starred).toBe(true);
+    });
+  });
+
+  describe("conversation gallery", () => {
+    let odoo: ReturnType<typeof fakeOdoo>;
+    let src: ChatSource;
+    /** The channel's ir.attachment records /discuss/channel/attachments pages over (id desc, `before`, `limit`). */
+    let files: any[];
+    /** What the search_read of the files' messages answers. */
+    let owners: any[] | { __error: string };
+    const file = (id: number, p: any = {}) => ({
+      id, name: "f" + id + ".jpg", filename: "f" + id + ".jpg", mimetype: "image/jpeg", size: 100 + id, checksum: "c" + id,
+      voice: false, thread: { id: GROUP, model: "discuss.channel" }, ...p,
+    });
+    const ownersRead = () => odoo.kw("search_read").filter((c) => c.params.model === "mail.message"
+      && c.params.kwargs.domain.some((d: any[]) => d[0] === "attachment_ids"));
+
+    beforeEach(async () => {
+      odoo = fakeOdoo();
+      files = [];
+      owners = [];
+      odoo.state.onRoute = async (path, params) => {
+        if (path !== "/discuss/channel/attachments") return undefined;
+        const page = files.filter((f) => params.before == null || f.id < params.before).sort((a, b) => b.id - a.id);
+        return { "ir.attachment": page.slice(0, params.limit) };
+      };
+      odoo.state.onKw = async (params) => (params.model === "mail.message" && params.method === "search_read"
+        && params.kwargs.domain.some((d: any[]) => d[0] === "attachment_ids") ? owners : undefined);
+      src = await source();
+      await chat.load(src);
+    });
+
+    it("writes the server's pages of files and links each to its message, its author cached", async () => {
+      files = Array.from({ length: 35 }, (_, i) => file(101 + i));
+      files.push(file(136, { name: "notes.pdf", mimetype: "application/pdf", voice: false }));
+      owners = [{ id: 590, date: "2026-10-24 08:00:00", author_id: [77, "Carole Démo"], attachment_ids: [136, 135, 999] }];
+      const first = await chat.channelFiles(src, GROUP, null);
+      expect(odoo.on("/discuss/channel/attachments").map((c) => c.params)).toEqual([{ channel_id: GROUP, limit: GALLERY_PAGE }]);
+      expect(first).toEqual({
+        links: [
+          { attachmentId: 136, messageId: 590, date: "2026-10-24 08:00:00", authorPartnerId: 77 },
+          { attachmentId: 135, messageId: 590, date: "2026-10-24 08:00:00", authorPartnerId: 77 },
+        ],
+        more: true, oldestId: 107, offline: false,
+      });
+      // The messages are asked for this page's files, in this conversation only
+      const domain = ownersRead()[0].params.kwargs.domain;
+      expect(domain.slice(0, 2)).toEqual([["model", "=", "discuss.channel"], ["res_id", "=", GROUP]]);
+      expect(domain[2][0]).toBe("attachment_ids");
+      expect(domain[2][2]).toHaveLength(GALLERY_PAGE);
+      expect(await chat.repo.attachment(config, 136)).toMatchObject({
+        channelId: GROUP, messageId: 590, name: "notes.pdf", mimetype: "application/pdf", size: 236, checksum: "c136",
+      });
+      expect(await chat.repo.attachment(config, 120)).toMatchObject({ channelId: GROUP, messageId: null });
+      expect(await chat.repo.attachment(config, 106)).toBeNull();
+      expect((await chat.repo.partners(config)).find((p) => p.partnerId === 77)?.name).toBe("Carole Démo");
+      // The next page starts below the oldest file received, and is the last
+      owners = [];
+      const next = await chat.channelFiles(src, GROUP, first.oldestId);
+      expect(odoo.on("/discuss/channel/attachments")[1].params).toEqual({ channel_id: GROUP, limit: GALLERY_PAGE, before: 107 });
+      expect(next).toMatchObject({ links: [], more: false, oldestId: 101, offline: false });
+      expect(await chat.repo.attachment(config, 101)).not.toBeNull();
+      // Nothing of it marks read
+      expect(odoo.on("/discuss/channel/mark_as_read")).toEqual([]);
+      expect(odoo.on("/discuss/channel/set_last_seen_message")).toEqual([]);
+    });
+
+    it("a file already in a cached message keeps that message; an empty conversation asks no message", async () => {
+      expect(await chat.channelFiles(src, GROUP, null)).toEqual({ links: [], more: false, oldestId: null, offline: false });
+      expect(ownersRead()).toEqual([]);
+      await chat.repo.applyDelta(config, parseStore({ "mail.message": [{ ...msg(600, GROUP), attachment_ids: [140] }] }, config, SELF));
+      files = [file(140)];
+      owners = [{ id: 610, date: "2026-10-24 08:00:00", author_id: false, attachment_ids: [140] }];
+      const page = await chat.channelFiles(src, GROUP, null);
+      expect(page.links).toEqual([{ attachmentId: 140, messageId: 610, date: "2026-10-24 08:00:00", authorPartnerId: null }]);
+      expect(await chat.repo.attachment(config, 140)).toMatchObject({ messageId: 600, name: "f140.jpg" });
+    });
+
+    it("a refused read of the messages leaves the page without links, its files written", async () => {
+      files = [file(150)];
+      owners = { __error: "odoo.exceptions.AccessError" };
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const page = await chat.channelFiles(src, GROUP, null);
+      warn.mockRestore();
+      expect(page).toEqual({ links: [], more: false, oldestId: 150, offline: false });
+      expect(await chat.repo.attachment(config, 150)).toMatchObject({ messageId: null });
+    });
+
+    it("offline, or a request that never left: said offline, nothing written", async () => {
+      files = [file(160)];
+      offline();
+      expect(await chat.channelFiles(src, GROUP, null)).toEqual({ links: [], more: false, oldestId: null, offline: true });
+      expect(odoo.on("/discuss/channel/attachments")).toEqual([]);
+      online();
+      odoo.state.onRoute = async () => { throw new RequestNotSentError("RawHttp error: connection refused"); };
+      expect((await chat.channelFiles(src, GROUP, null)).offline).toBe(true);
+      expect(await chat.repo.attachment(config, 160)).toBeNull();
+      // Any other failure is the caller's
+      odoo.state.onRoute = async () => ({ __error: "werkzeug.exceptions.NotFound" });
+      await expect(chat.channelFiles(src, GROUP, null)).rejects.toThrow();
     });
   });
 

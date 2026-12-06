@@ -13,6 +13,12 @@
 	border-bottom: 1px solid var(--text-greyed-out);
 }
 
+// The notification settings a header action opened the screen at
+.chat-info__section--asked {
+	border-left: 3px solid #2e9e4f;
+	padding-left: 0.5rem;
+}
+
 .chat-info__name,
 .chat-info__title {
 	margin: 0;
@@ -84,8 +90,16 @@
 	gap: 0.5rem;
 }
 
+// A button: a tap opens the member's card; 44 px tall, the minimum touch target
 .chat-info__member-name {
 	flex: 1;
+	min-height: 44px;
+	padding: 0;
+	border: none;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: left;
 }
 
 .chat-info__you {

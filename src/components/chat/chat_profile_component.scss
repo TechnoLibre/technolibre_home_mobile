@@ -1,0 +1,140 @@
+// « Ouvrir le profil »: a person's card, a sheet (.chat-sheet) over the
+// thread, or over the whole window from the information screen.
+.chat-sheet.chat-sheet--fixed {
+	position: fixed;
+	z-index: 1000;
+}
+
+.chat-profile__head {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+	margin: 0.3rem 0 0.5rem;
+}
+
+.chat-profile__avatar {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 4rem;
+	height: 4rem;
+	overflow: hidden;
+	border-radius: 50%;
+	color: #fff;
+	font-size: 1.3rem;
+	font-weight: 600;
+}
+
+.chat-profile__img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+.chat-profile__who {
+	min-width: 0;
+}
+
+.chat-profile__name {
+	margin: 0;
+	font-size: 1.15rem;
+	overflow-wrap: anywhere;
+}
+
+.chat-profile__you {
+	font-size: 0.85rem;
+	font-weight: normal;
+	opacity: 0.6;
+}
+
+.chat-profile__job,
+.chat-profile__presence {
+	margin: 0.15rem 0 0;
+	font-size: 0.85rem;
+	opacity: 0.8;
+}
+
+.chat-profile__presence {
+	display: flex;
+	align-items: center;
+	gap: 0.35rem;
+}
+
+.chat-profile__dot {
+	width: 0.6rem;
+	height: 0.6rem;
+	border-radius: 50%;
+	background: var(--text-greyed-out);
+}
+
+.chat-profile__dot--online {
+	background: #22c55e;
+}
+
+.chat-profile__dot--away {
+	background: #f59e0b;
+}
+
+.chat-profile__offline,
+.chat-profile__none {
+	margin: 0.2rem 0 0.4rem;
+	font-size: 0.85rem;
+	opacity: 0.75;
+}
+
+.chat-profile__error {
+	margin: 0.2rem 0 0.4rem;
+	color: #c0392b;
+	font-size: 0.85rem;
+}
+
+.chat-profile__lines {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	gap: 0 0.75rem;
+	align-items: center;
+	margin: 0.2rem 0 0.5rem;
+}
+
+.chat-profile__label {
+	font-size: 0.8rem;
+	opacity: 0.7;
+}
+
+.chat-profile__value {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+// A contact link takes a tap on 44 px of height, the minimum touch target
+.chat-profile__link {
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
+	color: inherit;
+}
+
+.chat-profile__actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	margin: 0.3rem 0 0.4rem;
+}
+
+.chat-profile__btn {
+	min-width: 44px;
+	min-height: 44px;
+	padding: 0.3rem 0.9rem;
+	border: 1px solid var(--text-greyed-out);
+	border-radius: 999px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+}
+
+.chat-profile__write {
+	border-color: #2e9e4f;
+	background: #2e9e4f;
+	color: #fff;
+}

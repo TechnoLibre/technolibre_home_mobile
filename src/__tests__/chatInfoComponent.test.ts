@@ -429,6 +429,44 @@ describe("ChatInfoComponent", () => {
     });
 });
 
+describe("ChatInfoComponent opened at a part", () => {
+    afterEach(() => window.history.replaceState({}, "", "/"));
+
+    it("?s=invite opens the invite once, and the query leaves the history entry", async () => {
+        window.history.replaceState({ k: 1 }, "", "/chat/a/5/info?s=invite");
+        const chat = fakeChat();
+        const c = await opened(chat);
+        expect(c.state.inviting).toBe(true);
+        expect(c.state.asked).toBe("invite");
+        expect(chat.people.inviteCandidates).toHaveBeenCalledTimes(1);
+        expect(window.location.pathname + window.location.search).toBe("/chat/a/5/info");
+        expect(window.history.state).toEqual({ k: 1 });
+        // Taken once: a refresh opens nothing again
+        c.onInviteClose();
+        await c.refresh();
+        await c.openAsked();
+        expect(c.state.inviting).toBe(false);
+    });
+
+    it("?s=invite opens nothing where the user may not invite", async () => {
+        window.history.replaceState({}, "", "/chat/a/5/info?s=invite");
+        const c = await opened(fakeChat(channel({ isMember: false })));
+        expect(c.state.inviting).toBe(false);
+        expect(c.state.asked).toBe("");
+    });
+
+    it("?s=notify marks the notification settings; an unknown part is ignored", async () => {
+        window.history.replaceState({}, "", "/chat/a/5/info?s=notify");
+        const c = await opened(fakeChat(channel({ channelType: "channel" })));
+        expect(c.state.asked).toBe("notify");
+        expect(c.state.inviting).toBe(false);
+        window.history.replaceState({}, "", "/chat/a/5/info?s=delete");
+        const other = await opened(fakeChat());
+        expect(other.state.asked).toBe("");
+        expect(window.location.search).toBe("?s=delete");
+    });
+});
+
 describe("ChatInfoComponent attachment space", () => {
     function withCache(bytes: number) {
         const chat: any = fakeChat();
@@ -464,12 +502,89 @@ describe("ChatInfoComponent attachment space", () => {
     });
 });
 
+describe("ChatInfoComponent member card", () => {
+    const withProfiles = (chat: any) => {
+        chat.profiles = {
+            cached: vi.fn(async () => null), read: vi.fn(async () => ({ profile: null, offline: false })), avatarUrl: vi.fn(async () => null),
+        };
+        chat.startDirect = vi.fn(async () => ({ configId: "a", channelId: 40 }));
+        return chat;
+    };
+
+    it("a member's name opens their card, the user's own as self; one card at a time", async () => {
+        const chat = withProfiles(fakeChat());
+        const c = await opened(chat);
+        const alice = c.state.members.find((m: any) => m.partnerId === 7);
+        c.openProfile(alice);
+        expect(c.state.profile).toEqual({ configId: "a", partnerId: 7, name: "Alice Roy", self: false });
+        await c.profileSheet.read();
+        expect(chat.profiles.read).toHaveBeenCalledWith(expect.objectContaining({ configId: "a" }), 7);
+        c.openProfile(c.state.members.find((m: any) => m.isSelf));
+        expect(c.state.profile.partnerId).toBe(7);
+        c.closeProfile();
+        c.openProfile(c.state.members.find((m: any) => m.isSelf));
+        expect(c.state.profile).toMatchObject({ partnerId: 1, self: true });
+        // No message to oneself
+        await c.onProfileWrite();
+        expect(chat.startDirect).not.toHaveBeenCalled();
+        expect(c.calls).toBe(false);
+    });
+
+    it("« Écrire un message » opens the person's direct chat; a refusal shows the notice", async () => {
+        const chat = withProfiles(fakeChat());
+        const c = await opened(chat);
+        c.openProfile(c.state.members.find((m: any) => m.partnerId === 8));
+        await c.onProfileWrite();
+        expect(chat.startDirect).toHaveBeenCalledWith(expect.objectContaining({ configId: "a" }), 8, { background: true });
+        expect(c.state.profile).toBeNull();
+        expect(c.navigate).toHaveBeenCalledWith("/chat/a/40");
+        chat.startDirect.mockRejectedValueOnce(new Error("refused"));
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        c.openProfile(c.state.members.find((m: any) => m.partnerId === 8));
+        await c.onProfileWrite();
+        expect(c.state.profile).not.toBeNull();
+        expect(c.state.error).toBe("Could not do it. Try again.");
+    });
+});
+
 describe("ChatInfoComponent mounted", () => {
     // The suite's Owl stub renders nothing: this block imports the screen again over the real Owl
     afterEach(() => {
         document.body.innerHTML = "";
         vi.doUnmock("@odoo/owl");
         vi.resetModules();
+    });
+
+    it("?s=notify scrolls to the first notification setting shown and marks the settings", async () => {
+        vi.doMock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+        vi.resetModules();
+        const owl = await import("@odoo/owl");
+        const { ChatInfoComponent: Mounted } = await import("../components/chat/chat_info_component");
+        stubLocale();
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        const scrolled: string[] = [];
+        (Element.prototype as any).scrollIntoView = function () { scrolled.push(this.className); };
+        window.history.replaceState({}, "", "/chat/a/5/info?s=notify");
+        const chat: any = fakeChat(channel({ channelType: "channel" }));
+        chat.attachments = { space: vi.fn(async () => 0), clear: vi.fn() };
+        const host = document.createElement("div");
+        document.body.appendChild(host);
+        const env = {
+            eventBus: new owl.EventBus(),
+            router: { getRouteParams: () => new Map([["source", "a"], ["channelId", "5"]]) },
+            databaseService: { getOutboxOpsForConfig: vi.fn().mockResolvedValue([]) },
+            syncService: { chat },
+        };
+        const c: any = await owl.mount(Mounted as any, host, { env } as any);
+        await vi.waitFor(() => expect(scrolled).toHaveLength(1));
+        const asked = [...host.querySelectorAll<HTMLElement>(".chat-info__section--asked")];
+        // The mute (first) and Odoo's setting of the channel
+        expect(asked.map((e) => e.querySelector(".chat-info__title")?.textContent)).toEqual(["Notifications", "This channel (Odoo's setting)"]);
+        expect(scrolled[0]).toContain("chat-info__section--asked");
+        expect(host.querySelector("[data-anchor=notify]")).toBe(asked[0]);
+        c.__owl__.app.destroy();
+        delete (Element.prototype as any).scrollIntoView;
+        window.history.replaceState({}, "", "/");
     });
 
     it("the conversation chooser marks the channel's value on screen and follows a change", async () => {
@@ -508,5 +623,41 @@ describe("ChatInfoComponent mounted", () => {
         await c.refresh();
         await vi.waitFor(() => expect(marked().map((m) => m[1])).toEqual([true, false, false, false]));
         c.__owl__.app.destroy();
+    });
+    it("a member's name is a button that opens their card over the window", async () => {
+        vi.doMock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+        vi.resetModules();
+        const owl = await import("@odoo/owl");
+        const { ChatInfoComponent: Mounted } = await import("../components/chat/chat_info_component");
+        stubLocale();
+        window.history.replaceState({}, "", "/chat/a/5/info");
+        const chat: any = fakeChat();
+        chat.attachments = { space: vi.fn(async () => 0), clear: vi.fn() };
+        chat.profiles = {
+            cached: vi.fn(async () => ({ partnerId: 8, name: "Bob", imStatus: "away", details: null })),
+            read: vi.fn(async () => ({ profile: null, offline: true })),
+            avatarUrl: vi.fn(async () => null),
+        };
+        const host = document.createElement("div");
+        document.body.appendChild(host);
+        const env = {
+            eventBus: new owl.EventBus(),
+            router: { getRouteParams: () => new Map([["source", "a"], ["channelId", "5"]]) },
+            databaseService: { getOutboxOpsForConfig: vi.fn().mockResolvedValue([]) },
+            syncService: { chat },
+        };
+        const c: any = await owl.mount(Mounted as any, host, { env } as any);
+        const names = await vi.waitFor(() => {
+            const all = [...host.querySelectorAll<HTMLButtonElement>("button.chat-info__member-name")];
+            expect(all).toHaveLength(3);
+            return all;
+        });
+        expect(names[2].getAttribute("aria-label")).toBe("Open the profile of Bob");
+        names[2].click();
+        await vi.waitFor(() => expect(host.querySelector(".chat-sheet--fixed .chat-profile__offline")).not.toBeNull());
+        expect(host.querySelector(".chat-profile__presence")!.textContent!.trim()).toBe("Away");
+        expect(host.querySelector(".chat-profile__write")).not.toBeNull();
+        c.__owl__.app.destroy();
+        window.history.replaceState({}, "", "/");
     });
 });

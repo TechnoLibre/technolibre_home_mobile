@@ -1,0 +1,149 @@
+// « Pièces jointes »: a sheet over the thread (.chat-sheet), taller than the
+// others, its files as a grid of square tiles under filters by type.
+.chat-sheet__panel.chat-gallery {
+	max-height: 90%;
+}
+
+.chat-gallery__title {
+	margin: 0.2rem 0 0.4rem;
+	font-size: 1.1rem;
+}
+
+.chat-gallery__filters {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.35rem;
+	margin-bottom: 0.4rem;
+}
+
+// Each filter takes a tap on 44 px at least, as the other small buttons.
+.chat-gallery__filter {
+	min-height: 44px;
+	padding: 0.2rem 0.7rem;
+	border: 1px solid var(--text-greyed-out);
+	border-radius: 1.2rem;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	font-size: 0.85rem;
+}
+
+.chat-gallery__filter--on {
+	border-color: #2e9e4f;
+	background: rgba(46, 158, 79, 0.2);
+	font-weight: 600;
+}
+
+.chat-gallery__note,
+.chat-gallery__none {
+	margin: 0.2rem 0 0.5rem;
+	font-size: 0.85rem;
+	opacity: 0.75;
+}
+
+.chat-gallery__heading {
+	margin: 0.6rem 0 0.3rem;
+	font-size: 0.95rem;
+}
+
+.chat-gallery__grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+	gap: 0.5rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.chat-gallery__cell {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.chat-gallery__tile {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	aspect-ratio: 1;
+	padding: 0;
+	overflow: hidden;
+	border: 1px solid var(--text-greyed-out);
+	border-radius: 0.5rem;
+	background: rgba(127, 127, 127, 0.12);
+	color: inherit;
+}
+
+.chat-gallery__img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+.chat-gallery__icon {
+	font-size: 2rem;
+}
+
+.chat-gallery__badge {
+	position: absolute;
+	right: 0.25rem;
+	bottom: 0.25rem;
+	padding: 0 0.3rem;
+	border-radius: 0.5rem;
+	background: rgba(0, 0, 0, 0.6);
+	color: #fff;
+	font-size: 0.75rem;
+}
+
+.chat-gallery__caption {
+	display: flex;
+	align-items: center;
+	gap: 0.2rem;
+	min-width: 0;
+}
+
+.chat-gallery__name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 0.8rem;
+}
+
+.chat-gallery__goto {
+	flex: none;
+	min-width: 44px;
+	min-height: 44px;
+	border: none;
+	background: transparent;
+	color: inherit;
+	font-size: 1.1rem;
+}
+
+.chat-gallery__date {
+	font-size: 0.7rem;
+	opacity: 0.7;
+}
+
+.chat-gallery__anyway {
+	min-height: 44px;
+	margin-top: 0.2rem;
+	border: 1px solid var(--text-greyed-out);
+	border-radius: 0.4rem;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	font-size: 0.75rem;
+}
+
+.chat-gallery__error {
+	font-size: 0.75rem;
+	color: #c0392b;
+}
+
+.chat-gallery__more {
+	margin-top: 0.5rem;
+}

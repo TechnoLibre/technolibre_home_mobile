@@ -249,6 +249,29 @@ describe("ChatSearch.local", () => {
     expect((await search.local([A], "devis")).messages.map((h) => h.configId)).toEqual([A]);
   });
 
+  it("inside one conversation: its messages and its files by name, newest first, one hit per message", async () => {
+    await repo.applyDelta(A, delta({
+      messages: [
+        sent(60, "<p>Le devis</p>", { attachmentIds: [90] } as any),
+        sent(61, "<p>voici</p>", { attachmentIds: [91] } as any),
+        sent(62, "<p>autre devis</p>", { channelId: 8 }),
+        sent(63, "<p>sans rapport</p>"),
+      ],
+      attachments: [
+        { attachmentId: 90, channelId: 7, name: "devis.pdf", mimetype: "application/pdf" },
+        { attachmentId: 91, channelId: 7, name: "Devis signé.pdf", mimetype: "application/pdf" },
+      ],
+    }));
+    const hits = await search.localIn(A, 7, "devis");
+    expect(hits.map((h) => [h.channelId, h.messageId, h.snippet, h.fileName])).toEqual([
+      [7, 61, "Devis signé.pdf", "Devis signé.pdf"],
+      [7, 60, "Le devis", null],
+    ]);
+    expect(await search.localIn(A, 8, "devis")).toEqual([expect.objectContaining({ channelId: 8, messageId: 62 })]);
+    expect(await search.localIn(A, 7, " d ")).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
   it("a term under SEARCH_MIN finds nothing", async () => {
     await repo.applyDelta(A, delta({ messages: [sent(60, "<p>a</p>")] }));
     const r = await search.local([A], " a ");

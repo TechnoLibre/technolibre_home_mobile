@@ -18,7 +18,7 @@ import {
     viewSig,
     type ThreadAttachmentDeps,
 } from "../components/chat/chat_attachments_component";
-import { ChatImageViewerComponent } from "../components/chat/chat_image_viewer_component";
+import { ChatImageViewerComponent, viewerMedia } from "../components/chat/chat_image_viewer_component";
 import { ChatAttachmentCache } from "../services/chat/chatAttachmentCache";
 import type { ChatAttachment } from "../models/chat";
 
@@ -413,6 +413,14 @@ describe("ChatImageViewerComponent", () => {
         v.setup();
         return { v, onClose };
     }
+
+    it("shows a file as an image, a video or an audio player by its view", () => {
+        expect(viewerMedia({ kind: "image", mimetype: "image/png" })).toBe("image");
+        expect(viewerMedia({ kind: "voice", mimetype: "audio/mpeg" })).toBe("audio");
+        expect(viewerMedia({ kind: "file", mimetype: "Video/MP4" })).toBe("video");
+        expect(viewerMedia({ kind: "file", mimetype: "application/pdf" })).toBe("image");
+        expect(viewerMedia(null)).toBe("image");
+    });
 
     it("shows the preview at once, then the original", async () => {
         stubLocale();

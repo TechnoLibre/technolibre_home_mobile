@@ -1,5 +1,5 @@
 import { getCurrentLocale } from "../../i18n";
-import type { ChatChannel, ChatMailboxItem, ChatMessage, ChatPartner } from "../../models/chat";
+import { messageKeyOf, type ChatChannel, type ChatMailboxItem, type ChatMessage, type ChatPartner } from "../../models/chat";
 import { RequestNotSentError, type OdooRpcClient } from "../odoo/odooRpcClient";
 import { foldText, searchableText } from "./chatBody";
 import { displayNameOf } from "./chatNames";
@@ -19,6 +19,9 @@ export const MODULE_SEARCH_ROUTE = "/erplibre_mobile_chat/message/search";
 
 /** Messages one server page asks for. */
 export const SERVER_PAGE = 30;
+
+/** The most cached messages a search inside one conversation gives. */
+export const IN_CHANNEL_MAX = 200;
 
 /** The most people and channels to join one server answer adds. */
 const SERVER_NAMES_MAX = 10;
@@ -323,6 +326,64 @@ export class ChatSearch {
   }
 
   /**
+   * The cache's answer inside one conversation, newest first: its
+   * messages whose text holds the term and its files found by name, each
+   * a hit on its message (a failed post, a draft or refused file left
+   * out), a message found by both shown once, by its text. A term under
+   * SEARCH_MIN finds nothing.
+   */
+  async localIn(configId: string, channelId: number, term: string): Promise<SearchHit[]> {
+    if (!isSearchTerm(term)) return [];
+    const hits: SearchHit[] = [];
+    const seen = new Set<string>();
+    for (const m of await this.repo.searchMessages(configId, term, IN_CHANNEL_MAX, channelId)) {
+      seen.add(messageKeyOf(m));
+      hits.push(hitOf(m, snippetOf(searchableText(m.body), term), null));
+    }
+    for (const a of await this.repo.sourceAttachments(configId)) {
+      if (a.channelId !== channelId || a.threadModel) continue;
+      if (a.state === "draft" || a.state === "refused" || !matchesTerm(foldText(a.name), term)) continue;
+      const m = a.messageId !== null
+        ? await this.repo.message(configId, a.messageId)
+        : a.postClientUuid ? await this.repo.messageByClientUuid(configId, a.postClientUuid) : null;
+      if (!m || m.status === "failed" || seen.has(messageKeyOf(m))) continue;
+      seen.add(messageKeyOf(m));
+      hits.push(hitOf(m, snippetOf(a.name, term), a.name));
+    }
+    return hits.sort(newestFirst);
+  }
+
+  /**
+   * One page of the server's matches inside one conversation, newest
+   * first, `before` bounding it to lower ids: the search_read of
+   * server() restricted to the conversation, whatever the module (its
+   * route searches every member channel and takes no conversation). The
+   * same filter keeps a message only when its shown text, a file's name
+   * or its subject holds the term. No people nor channels are asked.
+   * Offline, or a request that never left: nothing, `offline` true.
+   */
+  async serverIn(src: ChatSource, channelId: number, term: string, before?: number): Promise<ServerResults> {
+    const q = term.trim();
+    const answer = (p: Partial<ServerResults>): ServerResults => ({
+      hits: [], joinable: [], people: [], count: null, more: false, oldestId: null, scanned: 0, dropped: 0, offline: false, ...p,
+    });
+    if (!isSearchTerm(q)) return answer({});
+    if (!(await this.isOnline())) return answer({ offline: true });
+    try {
+      const page = await this.viaDomain(src, q, before, [channelId]);
+      const hits = page.messages.filter((m) => holdsTerm(m, q)).map((m) => serverHit(src.configId, m, q));
+      const scanned = page.ids.length;
+      return answer({
+        hits, count: page.count, more: scanned > 0 && scanned < page.count,
+        oldestId: scanned > 0 ? Math.min(...page.ids) : null, scanned, dropped: scanned - hits.length,
+      });
+    } catch (e) {
+      if (e instanceof RequestNotSentError) return answer({ offline: true });
+      throw e;
+    }
+  }
+
+  /**
    * One page of the account's server matches for a term, newest first,
    * `before` bounding it to lower ids. With module 1.4 (serverSearch) the
    * module's route takes the term as typed and escapes it; a plain 404 of
@@ -436,11 +497,11 @@ export class ChatSearch {
     return { messages, ids, count: Number(result?.count) || 0 };
   }
 
-  /** The search_read page over the member channels, with its count. */
-  private async viaDomain(src: ChatSource, q: string, before?: number): Promise<ServerPage> {
+  /** The search_read page over the member channels, or over `only` when given, with its count. */
+  private async viaDomain(src: ChatSource, q: string, before?: number, only?: number[]): Promise<ServerPage> {
     const { configId, creds } = src;
-    const channels = await this.rpc.searchRead<{ id: number }>(creds, "discuss.channel", [["is_member", "=", true]], ["id"]);
-    const ids = channels.map((c) => c.id);
+    const ids = only
+      ?? (await this.rpc.searchRead<{ id: number }>(creds, "discuss.channel", [["is_member", "=", true]], ["id"])).map((c) => c.id);
     if (ids.length === 0) return { messages: [], ids: [], count: 0 };
     const domain: any[] = [
       ["model", "=", "discuss.channel"],

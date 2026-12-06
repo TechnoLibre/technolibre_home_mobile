@@ -235,7 +235,7 @@ const SEARCH_INDEX_TRIGGERS: Record<string, string> = {
  */
 const CHAT_RENAMED_TABLES = [
   "chat_channels", "chat_messages", "chat_members", "chat_partners", "chat_temp_ids", "chat_attachments",
-  "chat_drafts", "chat_reactions", "chat_mailbox", "chat_on_top", "chat_avatars", "chat_sources", "chat_push",
+  "chat_drafts", "chat_reactions", "chat_mailbox", "chat_on_top", "chat_avatars", "chat_profiles", "chat_sources", "chat_push",
 ];
 
 /** The schema objects of the search index: the virtual table and its triggers. */
@@ -1367,6 +1367,7 @@ export class DatabaseService {
     await this.createChatReactionsTable();
     await this.createChatAvatarsTable();
     await this.createChatPushTable();
+    await this.createChatProfilesTable();
     for (const [table, col] of [
       ["chat_channels", "config_id"],
       ["chat_messages", "config_id, channel_id"],
@@ -1645,6 +1646,35 @@ export class DatabaseService {
       )
     `);
     await this.db.execute("CREATE INDEX IF NOT EXISTS idx_chat_avatars_config ON chat_avatars(config_id)");
+  }
+
+  /**
+   * What the server let the user read of a person, for the profile card
+   * offline: one row per partner and account, keyed `configId#p<partnerId>`,
+   * with the email, phone, mobile and job title ("" for a field empty or
+   * not readable) and the moment of the read. The name and the presence
+   * stay in chat_partners. The IF NOT EXISTS makes it safe to call from the
+   * migration and from createChatTables.
+   */
+  async createChatProfilesTable(): Promise<void> {
+    await this.db.execute(`
+      CREATE TABLE IF NOT EXISTS chat_profiles (
+        id         TEXT PRIMARY KEY NOT NULL,
+        config_id  TEXT NOT NULL,
+        partner_id INTEGER NOT NULL,
+        email      TEXT NOT NULL,
+        phone      TEXT NOT NULL,
+        mobile     TEXT NOT NULL,
+        job        TEXT NOT NULL,
+        read_at    TEXT NOT NULL
+      )
+    `);
+    await this.db.execute("CREATE INDEX IF NOT EXISTS idx_chat_profiles_config ON chat_profiles(config_id)");
+  }
+
+  /** Migration 2026120601: the chat_profiles table, made once (createChatProfilesTable). */
+  async addChatProfiles(): Promise<void> {
+    await this.createChatProfilesTable();
   }
 
   /**

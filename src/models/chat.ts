@@ -158,6 +158,22 @@ export interface ChatPartner {
 }
 
 /**
+ * What the server let the user read of a person (res.partner), as the
+ * profile card shows it and keeps it for offline use: "" for a field that
+ * is empty or that the server did not give. `readAt` is the moment of the
+ * read (ISO).
+ */
+export interface ChatProfile {
+  configId: string;
+  partnerId: number;
+  email: string;
+  phone: string;
+  mobile: string;
+  job: string;
+  readAt: string;
+}
+
+/**
  * A partner's avatar cached on the phone (`/web/image/res.partner/<id>/avatar_128`),
  * one per partner and account: the `unique` key it was fetched with, its
  * file (relative to Directory.Data) and its size.

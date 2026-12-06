@@ -8,6 +8,7 @@ import type {
   ChatMember,
   ChatMessage,
   ChatPartner,
+  ChatProfile,
   ChatPushRow,
   ChatReaction,
   ChatSourceState,
@@ -1439,19 +1440,23 @@ export class ChatRepository {
    * in the same query and matchesTerm keep exactly the LIKE's rows, so
    * the limit counts the same rows either way. Shorter words alone take
    * the LIKE, and so does a MATCH that fails. The term reaches SQL only
-   * as bound parameters.
+   * as bound parameters. `channelId` keeps the rows of that conversation
+   * only.
    */
-  async searchMessages(configId: string, term: string, limit = 50): Promise<ChatMessage[]> {
+  async searchMessages(configId: string, term: string, limit = 50, channelId?: number): Promise<ChatMessage[]> {
     const words = termWords(term);
     if (words.length === 0) return [];
     const pattern = likePattern(term);
+    const inChannel = channelId === undefined ? "" : " AND channel_id = ?";
+    const channel = channelId === undefined ? [] : [channelId];
     const indexed = words.filter((w) => Array.from(w).length >= TRIGRAM);
     if (indexed.length > 0 && (await this.db.chatSearchEngine()) === "fts5") {
       const match = indexed.map((w) => '"' + w.replace(/"/g, '""') + '"').join(" ");
       try {
         const rows = await this.db.rawQuery(
-          "SELECT * FROM chat_messages WHERE rowid IN (SELECT rowid FROM chat_search_fts WHERE chat_search_fts MATCH ?) AND config_id = ? AND status != ? AND search_text LIKE ? ESCAPE '\\' ORDER BY date DESC, rowid DESC LIMIT ?",
-          [match, configId, "failed", pattern, limit],
+          "SELECT * FROM chat_messages WHERE rowid IN (SELECT rowid FROM chat_search_fts WHERE chat_search_fts MATCH ?) AND config_id = ?"
+            + inChannel + " AND status != ? AND search_text LIKE ? ESCAPE '\\' ORDER BY date DESC, rowid DESC LIMIT ?",
+          [match, configId, ...channel, "failed", pattern, limit],
         );
         return rows.filter((r) => matchesTerm(r.search_text ?? "", term)).map(messageFromRow);
       } catch (e) {
@@ -1459,8 +1464,9 @@ export class ChatRepository {
       }
     }
     const rows = await this.db.rawQuery(
-      "SELECT * FROM chat_messages WHERE config_id = ? AND status != ? AND search_text LIKE ? ESCAPE '\\' ORDER BY date DESC, rowid DESC LIMIT ?",
-      [configId, "failed", pattern, limit],
+      "SELECT * FROM chat_messages WHERE config_id = ?" + inChannel
+        + " AND status != ? AND search_text LIKE ? ESCAPE '\\' ORDER BY date DESC, rowid DESC LIMIT ?",
+      [configId, ...channel, "failed", pattern, limit],
     );
     return rows.map(messageFromRow);
   }
@@ -1638,6 +1644,50 @@ export class ChatRepository {
   async partner(configId: string, partnerId: number): Promise<ChatPartner | null> {
     const row = await this.row("chat_partners", key(configId, partnerId));
     return row ? partnerFromRow(row) : null;
+  }
+
+  /** The contact details of a person the server last let the user read; null when none is stored. */
+  async profile(configId: string, partnerId: number): Promise<ChatProfile | null> {
+    const r = await this.row("chat_profiles", `${configId}#p${partnerId}`);
+    if (!r) return null;
+    return {
+      configId: r.config_id,
+      partnerId: r.partner_id,
+      email: r.email ?? "",
+      phone: r.phone ?? "",
+      mobile: r.mobile ?? "",
+      job: r.job ?? "",
+      readAt: r.read_at ?? "",
+    };
+  }
+
+  /**
+   * Stores a read of a person: the name (kept when "") and the presence
+   * (kept when undefined) go to the partner, as a Store's partner would,
+   * the contact details to chat_profiles in place of the ones before.
+   */
+  async saveProfile(p: ChatProfile & { name: string; imStatus?: string | null }): Promise<void> {
+    const { configId, partnerId } = p;
+    await this.upsertPartner(configId, {
+      partnerId,
+      ...(p.name ? { name: p.name } : {}),
+      ...(p.imStatus !== undefined ? { imStatus: p.imStatus } : {}),
+    });
+    await this.put("chat_profiles", {
+      id: `${configId}#p${partnerId}`,
+      config_id: configId,
+      partner_id: partnerId,
+      email: p.email,
+      phone: p.phone,
+      mobile: p.mobile,
+      job: p.job,
+      read_at: p.readAt,
+    });
+  }
+
+  /** Forgets a person's contact details: the server no longer lets the user read them. */
+  async dropProfile(configId: string, partnerId: number): Promise<void> {
+    await this.del("chat_profiles", { id: `${configId}#p${partnerId}` });
   }
 
   /** The sync state of one account; defaults while nothing is stored. */
@@ -1846,6 +1896,24 @@ export class ChatRepository {
   /** Every attachment row of the account, whatever its state, in pick order. */
   async sourceAttachments(configId: string): Promise<ChatAttachment[]> {
     return (await this.rows("chat_attachments", { config_id: configId })).map(attachmentFromRow).sort(bySeq);
+  }
+
+  /** Every attachment row of one conversation, whatever its state, in pick order. */
+  async channelAttachments(configId: string, channelId: number): Promise<ChatAttachment[]> {
+    return (await this.rows("chat_attachments", { config_id: configId, channel_id: channelId })).map(attachmentFromRow).sort(bySeq);
+  }
+
+  /**
+   * Gives each cached server attachment (`a<id>`) without a message the
+   * message the server names for it; a row already linked keeps its
+   * message, and an attachment not cached is skipped.
+   */
+  async linkFiles(configId: string, links: { attachmentId: number; messageId: number }[]): Promise<void> {
+    for (const l of links) {
+      const row = await this.row("chat_attachments", key(configId, `a${l.attachmentId}`));
+      if (!row || row.message_id != null) continue;
+      await this.putChanged("chat_attachments", { ...row, message_id: l.messageId }, row);
+    }
   }
 
   /** The row of a server attachment (`a<id>`), or null when it is not cached. */
@@ -2094,7 +2162,7 @@ export class ChatRepository {
   async dropSource(configId: string): Promise<void> {
     await this.dropAttachmentRows({ config_id: configId });
     await this.clearAvatars(configId);
-    for (const t of ["chat_channels", "chat_messages", "chat_members", "chat_partners", "chat_temp_ids", "chat_drafts", "chat_reactions", "chat_mailbox", "chat_on_top", "chat_sources", "chat_push"]) {
+    for (const t of ["chat_channels", "chat_messages", "chat_members", "chat_partners", "chat_profiles", "chat_temp_ids", "chat_drafts", "chat_reactions", "chat_mailbox", "chat_on_top", "chat_sources", "chat_push"]) {
       await this.del(t, { config_id: configId });
     }
   }

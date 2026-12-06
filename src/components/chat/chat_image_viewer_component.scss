@@ -52,3 +52,33 @@
 	color: #fff;
 	font: inherit;
 }
+
+// A video fits the screen as an image does; an audio file is its name over the player.
+.chat-viewer__video {
+	max-width: 100%;
+	max-height: calc(100% - 7rem);
+	background: #000;
+}
+
+.chat-viewer__audio {
+	width: min(100%, 28rem);
+}
+
+.chat-viewer__name {
+	margin: 0 0 0.8rem;
+	max-width: 100%;
+	overflow-wrap: anywhere;
+	text-align: center;
+}
+
+// « Aller au message » of the gallery, at the bottom; 44 px tall at least, as the other small buttons.
+.chat-viewer__jump {
+	min-height: 44px;
+	margin-top: 1rem;
+	padding: 0.4rem 1rem;
+	border: 1px solid rgba(255, 255, 255, 0.6);
+	border-radius: 0.4rem;
+	background: rgba(255, 255, 255, 0.12);
+	color: #fff;
+	font: inherit;
+}

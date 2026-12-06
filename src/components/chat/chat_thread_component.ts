@@ -52,6 +52,13 @@ import { MentionField, composerRows } from "./mentionField";
 import { ChatAvatarComponent, ThreadAvatars, type AuthorView } from "./chat_avatar_component";
 import { avatarHue } from "../../services/chat/chatAvatars";
 import { KeyboardInset } from "./chatKeyboardInset";
+import { CHAT_CALLS_ENABLED, WIDE_QUERY, headerActions, headerLayout, type HeaderAction, type HeaderActionId } from "./chatHeaderActions";
+import { ChatThreadSearchComponent, type ThreadSearch } from "./chat_thread_search_component";
+import { ChatGalleryComponent, type ThreadGallery } from "./chat_gallery_component";
+import type { GalleryTarget } from "../../services/chat/chatGallery";
+import type { SearchHit } from "../../services/chat/chatSearch";
+import { ChatProfileComponent, openProfileInOdoo, profileSheetOf, type ProfilePerson, type ProfileSheet } from "./chat_profile_component";
+import { BackEntry } from "./chatBackEntry";
 
 /** Quiet period that folds a burst of CHAT_CHANGED into one refresh. */
 const CHANGE_DEBOUNCE_MS = 150;
@@ -197,6 +204,18 @@ interface ThreadState {
     notice: string;
     /** « Messages épinglés » as its panel shows it; null when it is closed. */
     pinned: { items: PinnedItem[]; offline: boolean } | null;
+    /** « Pièces jointes », the gallery of the conversation's files, is open. */
+    files: boolean;
+    /** « Rechercher des messages » is open. */
+    searching: boolean;
+    /** The person whose card « Ouvrir le profil » shows; null when it is closed. */
+    profile: ProfilePerson | null;
+    /** The screen is WIDE_QUERY wide or more: every header action is an icon (headerLayout). */
+    wide: boolean;
+    /** The user is a member of the conversation, neither refused nor left: its settings and invites apply. */
+    member: boolean;
+    /** A direct chat whose correspondent is known: « Ouvrir le profil » is offered. */
+    direct: boolean;
     /** From the ➤ tap until the post is queued: the text takes no input, 📎, 🎤 and ➤ are off. */
     sending: boolean;
     /** The bubble of a send with files, from the tap until its post is queued; null otherwise. */
@@ -356,7 +375,9 @@ export function typingLine(
  * which comes back when the edit is sent or given up. Typing @ or # lists
  * the people or channels to mention (ChatSuggestionsComponent over
  * ChatMentions); a pick is followed by its place in the text and goes
- * with ➤ while its text is whole.
+ * with ➤ while its text is whole. The header offers Odoo Discuss's actions
+ * (chatHeaderActions): the ⋮ menu's items on a phone-width screen, an icon
+ * bar from WIDE_QUERY, the width followed from setup to teardown.
  */
 export class ChatThreadComponent extends EnhancedComponent {
     state!: ThreadState;
@@ -365,7 +386,8 @@ export class ChatThreadComponent extends EnhancedComponent {
     static components = {
         HeadingComponent, ChatComposerAttachComponent, ChatAttachmentsComponent, ChatImageViewerComponent, ChatEmojiPickerComponent,
         ChatMessageMenuComponent, ChatReactionsComponent, ChatReactionWhoComponent, ChatComposerBannerComponent,
-        ChatSuggestionsComponent, ChatPinnedComponent, ChatAvatarComponent,
+        ChatSuggestionsComponent, ChatPinnedComponent, ChatAvatarComponent, ChatThreadSearchComponent, ChatGalleryComponent,
+        ChatProfileComponent,
     };
 
     static template = xml`
@@ -378,13 +400,23 @@ export class ChatThreadComponent extends EnhancedComponent {
         <span class="chat-thread__server" t-esc="state.serverLabel"/>
         <span t-if="state.presence" class="chat-thread__presence" t-att-class="'chat-thread__presence--' + state.presence"
               t-att-title="t('chat.presence_' + state.presence)" t-att-aria-label="t('chat.presence_' + state.presence)"/>
-        <button class="chat-thread__menu-btn" t-att-aria-label="t('nav.options')" t-on-click="onToggleMenu">⋮</button>
+        <t t-set="layout" t-value="headerLayout()"/>
+        <div t-if="layout.bar.length" class="chat-thread__bar" role="toolbar" t-att-aria-label="t('chat.actions_bar')">
+          <button t-foreach="layout.bar" t-as="a" t-key="a.id" type="button" class="chat-thread__bar-btn"
+                  t-att-class="'chat-thread__action--' + a.id" t-att-title="t(a.label)" t-att-aria-label="t(a.label)"
+                  t-on-click="() => this.onHeaderAction(a.id)" t-esc="a.icon"/>
+        </div>
+        <button class="chat-thread__menu-btn" t-att-aria-label="t('nav.options')" t-att-aria-expanded="state.menu ? 'true' : 'false'"
+                aria-haspopup="menu" t-on-click="onToggleMenu">⋮</button>
         <div t-if="state.menu" class="chat-thread__menu" role="menu">
-          <button role="menuitem" class="chat-thread__menu-item" t-on-click="onInfo" t-esc="t('chat.info')"/>
+          <button t-foreach="layout.menu" t-as="a" t-key="a.id" role="menuitem" class="chat-thread__menu-item"
+                  t-att-class="'chat-thread__action--' + a.id" t-on-click="() => this.onHeaderAction(a.id)">
+            <span class="chat-thread__menu-icon" aria-hidden="true" t-esc="a.icon"/>
+            <t t-esc="t(a.label)"/>
+          </button>
+          <hr t-if="layout.menu.length" class="chat-thread__menu-sep"/>
           <button role="menuitem" class="chat-thread__menu-item" t-on-click="onToggleOnTop"
                   t-esc="state.onTop ? t('chat.on_top_remove') : t('chat.on_top_add')"/>
-          <button role="menuitem" class="chat-thread__menu-item chat-thread__pinned-menu" t-on-click="onPinnedMenu"
-                  t-esc="t('chat.pinned_messages')"/>
           <p t-if="state.historyComplete" class="chat-thread__menu-note" t-esc="t('chat.history_complete')"/>
           <button t-else="" role="menuitem" class="chat-thread__menu-item" t-on-click="onLoadAll">
             <t t-if="state.loadingAll === null" t-esc="t('chat.load_all')"/>
@@ -408,8 +440,11 @@ export class ChatThreadComponent extends EnhancedComponent {
              t-on-pointerup="onPressUp" t-on-pointercancel="onPressCancel"
              t-on-contextmenu.prevent="">
           <t t-if="row.author">
-            <ChatAvatarComponent author="row.author" avatars="avatars"/>
-            <span class="chat-thread__author-name" t-esc="row.author.name"/>
+            <ChatAvatarComponent author="row.author" avatars="avatars" onTap="() => this.openAuthor(row.author)"/>
+            <button t-if="row.author.partnerId !== null" type="button" class="chat-thread__author-name"
+                    t-att-aria-label="t('chat.profile_of', {name: row.author.name})"
+                    t-on-click="() => this.openAuthor(row.author)" t-esc="row.author.name"/>
+            <span t-else="" class="chat-thread__author-name" t-esc="row.author.name"/>
           </t>
           <button t-if="row.quote" type="button" class="chat-thread__quote" t-att-class="'chat-thread__quote--' + row.quote.state"
                   t-att-aria-disabled="row.quote.key ? null : 'true'" t-att-tabindex="row.quote.key ? null : '-1'"
@@ -505,6 +540,13 @@ export class ChatThreadComponent extends EnhancedComponent {
                                 onClose.bind="closeActions"/>
       <ChatPinnedComponent t-if="state.pinned" items="state.pinned.items" offline="state.pinned.offline"
                            onOpen.bind="onPinnedOpen" onClose.bind="closePinned"/>
+      <ChatProfileComponent t-if="state.profile" t-key="state.profile.partnerId" person="state.profile" sheet="profileSheet"
+                            calls="calls" onWrite.bind="onProfileWrite" onCall.bind="onProfileCall"
+                            onOdoo.bind="onProfileOdoo" onClose.bind="closeProfile"/>
+      <ChatGalleryComponent t-if="state.files" gallery="gallery" author.bind="authorName"
+                            onJump.bind="onGalleryJump" onClose.bind="closeFiles"/>
+      <ChatThreadSearchComponent t-if="state.searching" search="threadSearch" author.bind="authorName"
+                                 onOpen.bind="onSearchHit" onClose.bind="closeSearch"/>
       <ChatReactionWhoComponent t-if="state.who" reaction="state.who" onClose.bind="closeWho"/>
       <ChatImageViewerComponent t-if="state.viewer" ta="attachments" attKey="state.viewer" onClose.bind="closeViewer"/>
     </div>`;
@@ -655,6 +697,12 @@ export class ChatThreadComponent extends EnhancedComponent {
             highlight: null,
             notice: "",
             pinned: null,
+            files: false,
+            searching: false,
+            profile: null,
+            wide: false,
+            member: false,
+            direct: false,
             sending: false,
             preparing: null,
             mode: { kind: "new" },
@@ -735,6 +783,7 @@ export class ChatThreadComponent extends EnhancedComponent {
             onTick: () => this.retick(),
             root: () => this.scroller.el,
         });
+        this.watchWidth();
         onMounted(async () => {
             this.keyboard.start();
             this.eventBus.addEventListener(Events.CHAT_CHANGED, this._onChanged);
@@ -773,7 +822,23 @@ export class ChatThreadComponent extends EnhancedComponent {
         if (this._highlightTimer !== null) clearTimeout(this._highlightTimer);
         if (this._noticeTimer !== null) clearTimeout(this._noticeTimer);
         this.press.cancel();
+        this._width?.removeEventListener("change", this._onWidth);
+        this._width = null;
         if (this.source) this.chatService.typing(this.source, this.channelId, false).catch(() => {});
+    }
+
+    /** The screen's width query (WIDE_QUERY); null where the web view has no matchMedia. */
+    private _width: MediaQueryList | null = null;
+    private _onWidth = (ev: MediaQueryListEvent) => {
+        this.state.wide = ev.matches;
+    };
+
+    /** Follows WIDE_QUERY from setup to teardown: the header's layout changes with the width (a rotation, a split screen). */
+    private watchWidth(): void {
+        if (typeof window.matchMedia !== "function") return;
+        this._width = window.matchMedia(WIDE_QUERY);
+        this.state.wide = this._width.matches;
+        this._width.addEventListener("change", this._onWidth);
     }
 
     /**
@@ -861,6 +926,8 @@ export class ChatThreadComponent extends EnhancedComponent {
         if (!channel) {
             // Left or deleted: what was still to post stays shown, as not sent
             this.state.found = false;
+            this.state.member = false;
+            this.state.direct = false;
             const self = (await repo.sourceState(this.configId)).selfPartnerId;
             const kept = (await this.chatService.messages(this.configId, this.channelId))
                 .filter((m) => m.messageId === null);
@@ -927,6 +994,8 @@ export class ChatThreadComponent extends EnhancedComponent {
         this._lastSeen = channel.lastMessageId;
         this.state.historyComplete = channel.historyComplete;
         this.state.onTop = channel.onTop === true;
+        this.state.member = channel.isMember === true && !channel.createFailed && !channel.leftUnsent;
+        this.state.direct = channel.channelType === "chat" && channel.correspondentPartnerId != null;
         if (JSON.stringify(resumes) !== JSON.stringify(this.state.resumes)) this.state.resumes = resumes;
         this.fillHeader(channel, partners, members, st.selfPartnerId);
         this._members = members;
@@ -1542,6 +1611,232 @@ export class ChatThreadComponent extends EnhancedComponent {
         this.state.menu = !this.state.menu;
     }
 
+    /** The header's actions this conversation offers (headerActions), in Odoo Discuss's order. */
+    headerItems(): HeaderAction[] {
+        return headerActions({
+            calls: this.calls,
+            found: this.state.found,
+            member: this.state.member,
+            direct: this.state.direct,
+        });
+    }
+
+    /** The icons of the header and the actions of the ⋮ menu, for the screen's width. */
+    headerLayout(): { bar: HeaderAction[]; menu: HeaderAction[] } {
+        return headerLayout(this.headerItems(), this.state.wide);
+    }
+
+    /**
+     * Runs a header action, from its icon or the ⋮ menu (which closes):
+     * the notification settings and the invite open the information
+     * screen at that part (`?s=notify`, `?s=invite`), the search, the
+     * files and the pinned messages open their sheet over the thread, the
+     * profile opens the correspondent's card (openProfile). A call
+     * action does nothing while calls are off (it is not shown then).
+     */
+    async onHeaderAction(id: HeaderActionId): Promise<void> {
+        this.state.menu = false;
+        const info = "/chat/" + encodeURIComponent(this.configId) + "/" + this.channelId + "/info";
+        switch (id) {
+            case "notifications":
+                this.navigate(info + "?s=notify");
+                return;
+            case "invite":
+                this.navigate(info + "?s=invite");
+                return;
+            case "search":
+                this.openSearch();
+                return;
+            case "attachments":
+                this.openFiles();
+                return;
+            case "pinned":
+                await this.openPinned();
+                return;
+            case "profile":
+                await this.openProfile();
+                return;
+            case "info":
+                this.onInfo();
+                return;
+            default:
+                return;
+        }
+    }
+
+    /** Whether a sheet is open over the thread: no other opens over it. */
+    private sheetOpen(): boolean {
+        const s = this.state;
+        return !!s.pinned || !!s.files || s.searching || !!s.profile || s.actions !== null || !!s.who || !!s.viewer;
+    }
+
+    /** The searches of this conversation the search sheet runs: the phone's cache, then its server's pages. */
+    threadSearch: ThreadSearch = {
+        local: (term) => this.chatService.search.localIn(this.configId, this.channelId, term),
+        server: (term, before) => {
+            const source = this.source;
+            // A conversation not yet on the server has nothing there to find
+            if (!source || this.channelId < 0) return Promise.resolve({
+                hits: [], joinable: [], people: [], count: null, more: false, oldestId: null, scanned: 0, dropped: 0, offline: false,
+            });
+            return this.chatService.search.serverIn(source, this.channelId, term, before);
+        },
+    };
+
+    /** The name of a hit's author: the cached name, « You » for the user, « Someone » when unknown. */
+    authorName(partnerId: number | null): string {
+        if (partnerId === null) return t("chat.someone");
+        if (partnerId === this._self) return t("chat.you");
+        return this._names.get(partnerId) || t("chat.someone");
+    }
+
+    /** Opens « Rechercher des messages », unless another sheet is open. */
+    openSearch(): void {
+        if (this.sheetOpen()) return;
+        this.state.searching = true;
+    }
+
+    /** The search sheet went (its history entry with it). */
+    closeSearch(): void {
+        this.state.searching = false;
+    }
+
+    /** A hit tapped: the screen goes to its message (jumpTo, staying where it is when that fails); the sheet closes itself. */
+    onSearchHit(hit: SearchHit): void {
+        if (hit.messageId !== null) void this.jumpTo({ messageId: hit.messageId, clientUuid: null }, true);
+        else if (hit.clientUuid) void this.jumpTo({ messageId: null, clientUuid: hit.clientUuid }, true);
+    }
+
+    /** Opens « Pièces jointes », the gallery of the conversation's files, unless another sheet is open. */
+    openFiles(): void {
+        if (this.sheetOpen()) return;
+        this.state.files = true;
+    }
+
+    /** The gallery went (its history entry with it). */
+    closeFiles(): void {
+        this.state.files = false;
+    }
+
+    /**
+     * What the gallery reads: the conversation's attachment rows and cached
+     * messages, its server's pages (none for a conversation not yet on the
+     * server, or without a source), and the files over the thread's own
+     * helpers (cache, phone files, « Ouvrir avec »).
+     */
+    gallery: ThreadGallery = {
+        cached: async () => {
+            const [rows, messages] = await Promise.all([
+                this.chatService.repo.channelAttachments(this.configId, this.channelId),
+                this.chatService.messages(this.configId, this.channelId),
+            ]);
+            return { rows, messages };
+        },
+        page: (before) => {
+            const source = this.source;
+            if (!source || this.channelId < 0) return null;
+            return this.chatService.channelFiles(source, this.channelId, before);
+        },
+        attachments: (hooks) => {
+            const ta = new ThreadAttachments({
+                cache: () => this.chatService.attachments,
+                files: () => this.chatService.queue.files,
+                uploadProgress: (localUuid) => this.chatService.queue.uploadProgress(localUuid),
+                openWith: (uri, mimetype) => ChatFile.openWith({ uri, mimetype, title: t("chat.open_with") }),
+                ...hooks,
+            });
+            ta.source = this.source;
+            return ta;
+        },
+    };
+
+    /** « Aller au message » of the gallery: the screen goes to the file's message (jumpTo); the gallery closes itself. */
+    onGalleryJump(target: GalleryTarget): void {
+        void this.jumpTo(target, true);
+    }
+
+    /** Whether the app places calls: « Appeler » of a card shows with it (CHAT_CALLS_ENABLED). */
+    calls = CHAT_CALLS_ENABLED;
+
+    /** What the open card reads (profileSheetOf), made when it opens. */
+    profileSheet: ProfileSheet | null = null;
+
+    /** « Ouvrir le profil » of a direct chat: the correspondent's card. */
+    async openProfile(): Promise<void> {
+        const partnerId = this._channel?.channelType === "chat" ? this._channel.correspondentPartnerId : null;
+        if (partnerId == null) return;
+        this.openProfileOf(partnerId, this._names.get(partnerId) || this.state.title);
+    }
+
+    /** A tap on an author's avatar or name: that person's card; nothing for an author the phone has no partner of. */
+    openAuthor(author: AuthorView): void {
+        if (author.partnerId !== null) this.openProfileOf(author.partnerId, author.name);
+    }
+
+    /** Opens a person's card, unless another sheet is open. */
+    openProfileOf(partnerId: number, name: string): void {
+        if (this.sheetOpen()) return;
+        const person: ProfilePerson = { configId: this.configId, partnerId, name, self: partnerId === this._self };
+        this.profileSheet = profileSheetOf(this.chatService.profiles, this.source, person);
+        this.state.profile = person;
+    }
+
+    /** The card went (its history entry with it). */
+    closeProfile(): void {
+        this.state.profile = null;
+    }
+
+    /** Whether the card's person is the correspondent of this direct chat. */
+    private profileIsHere(p: ProfilePerson): boolean {
+        return this._channel?.channelType === "chat" && this._channel.correspondentPartnerId === p.partnerId;
+    }
+
+    /**
+     * « Écrire un message » of the card: this direct chat when it is the
+     * person's, where the card just closes; else the person's direct chat,
+     * found or created (ChatService.startDirect), opened in place of the
+     * card's history entry (BackEntry.leaveAll), so one back comes here.
+     */
+    async onProfileWrite(): Promise<void> {
+        const p = this.state.profile;
+        const source = this.source;
+        if (!p || !source) return;
+        if (this.profileIsHere(p)) {
+            this.state.profile = null;
+            BackEntry.leaveAll(() => {});
+            return;
+        }
+        try {
+            const r = await this.chatService.startDirect(source, p.partnerId, { background: true });
+            if (this.destroyed) return;
+            this.state.profile = null;
+            BackEntry.leaveAll(() => this.openConversation(r));
+        } catch (e) {
+            console.warn("chat thread: direct chat not opened", e);
+            this.state.error = t("chat.action_error");
+        }
+    }
+
+    /**
+     * « Appeler » of the card (shown only while calls are on): the call
+     * belongs to the person's direct chat. In theirs, the card closes and
+     * the header's « Démarrer un appel » runs; elsewhere, their direct chat
+     * opens, whose header places it.
+     */
+    async onProfileCall(): Promise<void> {
+        const p = this.state.profile;
+        if (!p) return;
+        const here = this.profileIsHere(p);
+        await this.onProfileWrite();
+        if (here) await this.onHeaderAction("voice_call");
+    }
+
+    /** « Ouvrir dans Odoo » of the card: the person's form in the web view; the card stays under it. */
+    async onProfileOdoo(): Promise<void> {
+        const p = this.state.profile;
+        if (p) await openProfileInOdoo(this.source, p);
+    }
+
     /** Opens the information screen of this conversation. */
     onInfo(): void {
         this.state.menu = false;
@@ -1855,7 +2150,7 @@ export class ChatThreadComponent extends EnhancedComponent {
      */
     async openPinned(): Promise<void> {
         const source = this.source;
-        if (!source || this.state.pinned || this.state.actions !== null || this.state.who || this.state.viewer) return;
+        if (!source || this.sheetOpen()) return;
         try {
             const { messages, offline } = await this.chatService.pinnedMessages(source, this.channelId);
             if (this.destroyed) return;

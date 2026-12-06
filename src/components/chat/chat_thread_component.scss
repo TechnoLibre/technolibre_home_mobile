@@ -67,10 +67,30 @@
 }
 
 .chat-thread__menu-btn {
+	min-width: 44px;
+	min-height: 44px;
 	border: none;
 	background: transparent;
 	color: inherit;
 	font-size: 1.2rem;
+}
+
+// The header's icon actions (chatHeaderActions): the call buttons on a
+// phone-width screen, every action from 48rem, as Odoo Discuss's bar
+.chat-thread__bar {
+	display: flex;
+	align-items: center;
+	gap: 0.1rem;
+}
+
+.chat-thread__bar-btn {
+	min-width: 44px;
+	min-height: 44px;
+	border: none;
+	border-radius: 0.4rem;
+	background: transparent;
+	color: inherit;
+	font-size: 1.1rem;
 }
 
 .chat-thread__menu {
@@ -85,9 +105,26 @@
 }
 
 .chat-thread__menu-item {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	width: 100%;
+	min-height: 44px;
 	border: none;
 	background: transparent;
 	color: inherit;
+	text-align: left;
+}
+
+.chat-thread__menu-icon {
+	width: 1.4rem;
+	text-align: center;
+}
+
+.chat-thread__menu-sep {
+	margin: 0.2rem 0;
+	border: none;
+	border-top: 1px solid var(--text-greyed-out);
 }
 
 .chat-thread__menu-note {
@@ -184,7 +221,14 @@
 	object-fit: cover;
 }
 
+// A button: a tap opens the author's card
 .chat-thread__author-name {
+	padding: 0;
+	border: none;
+	background: transparent;
+	color: inherit;
+	font-family: inherit;
+	text-align: left;
 	position: absolute;
 	bottom: 100%;
 	left: 0.6rem;

@@ -40,6 +40,7 @@ import { addChatRecordThreads } from "./addChatRecordThreads";
 import { addChatAvatars } from "./addChatAvatars";
 import { addChatPush } from "./addChatPush";
 import { addChatPushPrefs } from "./addChatPushPrefs";
+import { addChatProfiles } from "./addChatProfiles";
 
 /**
  * The app's database migrations, in version order: runMigrations runs at
@@ -255,5 +256,10 @@ export const APP_MIGRATIONS: Migration[] = [
 		version: 2026103001,
 		description: "Clavardage : préférences de notification",
 		run: addChatPushPrefs,
+	},
+	{
+		version: 2026120601,
+		description: "Clavardage : coordonnées des personnes",
+		run: addChatProfiles,
 	},
 ];

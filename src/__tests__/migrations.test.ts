@@ -35,6 +35,7 @@ import { addChatMessageSearch } from "../services/migrations/addChatMessageSearc
 import { addChatMailbox } from "../services/migrations/addChatMailbox";
 import { addChatOnTop } from "../services/migrations/addChatOnTop";
 import { addChatRecordThreads } from "../services/migrations/addChatRecordThreads";
+import { addChatProfiles } from "../services/migrations/addChatProfiles";
 import { addChatAvatars } from "../services/migrations/addChatAvatars";
 import { addChatPush } from "../services/migrations/addChatPush";
 import { addChatPushPrefs } from "../services/migrations/addChatPushPrefs";
@@ -82,6 +83,7 @@ const cases: Array<{
     { name: "addChatAvatars",          migration: addChatAvatars,          method: "addChatAvatars" },
     { name: "addChatPush",             migration: addChatPush,             method: "addChatPush" },
     { name: "addChatPushPrefs",        migration: addChatPushPrefs,        method: "addChatPushPrefs" },
+    { name: "addChatProfiles",         migration: addChatProfiles,         method: "addChatProfiles" },
 ];
 
 describe("schema migrations (one-method wrappers)", () => {
@@ -120,7 +122,7 @@ describe("2026103001 push preferences", () => {
     it("2026103001 adds the push preference columns with their defaults", async () => {
         const versions = APP_MIGRATIONS.map((m) => m.version);
         expect(versions[versions.indexOf(2026103001) - 1]).toBe(2026102801);
-        expect(versions[versions.length - 1]).toBe(2026103001);
+        expect(versions[versions.indexOf(2026103001) + 1]).toBe(2026120601);
         expect(migration().description).toBe("Clavardage : préférences de notification");
         // The tables as migration 2026102801 and the chat tables before it left them
         const raw = (db as any).db;

@@ -1940,6 +1940,19 @@ describe("ChatRepository search", () => {
     expect(await repo.searchMessages(A, "   ")).toEqual([]);
   });
 
+  it("searchMessages with a channel keeps that conversation's rows only, with the index or without", async () => {
+    await repo.applyDelta(A, delta({ messages: [
+      msg(60, "<p>café</p>", "2026-10-26 08:00:00"), { ...msg(61, "<p>café</p>", "2026-10-26 09:00:00"), channelId: 8 },
+    ] }));
+    expect((await repo.searchMessages(A, "cafe", 50, 8)).map((m) => m.messageId)).toEqual([61]);
+    expect((await repo.searchMessages(A, "cafe", 50, 7)).map((m) => m.messageId)).toEqual([60]);
+    vi.spyOn(db, "chatSearchEngine").mockResolvedValue("fts5");
+    const raw = vi.spyOn(db, "rawQuery").mockResolvedValue([]);
+    await repo.searchMessages(A, "cafe", 9, 8);
+    expect(raw.mock.calls[0][0]).toBe("SELECT * FROM chat_messages WHERE rowid IN (SELECT rowid FROM chat_search_fts WHERE chat_search_fts MATCH ?) AND config_id = ? AND channel_id = ? AND status != ? AND search_text LIKE ? ESCAPE '\\' ORDER BY date DESC, rowid DESC LIMIT ?");
+    expect(raw.mock.calls[0][1]).toEqual(['"cafe"', A, 8, "failed", "%cafe%", 9]);
+  });
+
   it("a failed post takes no place under the limit, and one date orders the last written first", async () => {
     await repo.applyDelta(A, delta({ messages: [
       msg(60, "<p>cafe un</p>", "2026-10-26 08:00:00"), msg(61, "<p>cafe deux</p>", "2026-10-26 08:00:00"),

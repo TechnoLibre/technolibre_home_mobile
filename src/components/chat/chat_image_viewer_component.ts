@@ -14,6 +14,18 @@ interface ViewerState {
     stage: ViewerStage;
     /** Percent of the original received, null while unknown. */
     progress: number | null;
+    /** The web view could not play the video or the audio: « Ouvrir avec » is offered. */
+    unplayable: boolean;
+}
+
+/** What the viewer shows a file as: an image, a video or an audio player. */
+export type ViewerMedia = "image" | "video" | "audio";
+
+/** The media of a file by its view: an image, video/*, a voice message or audio/*; an image otherwise. */
+export function viewerMedia(v: { kind: string; mimetype: string } | null): ViewerMedia {
+    if (!v || v.kind === "image") return "image";
+    if (v.kind === "voice") return "audio";
+    return (v.mimetype || "").toLowerCase().startsWith("video/") ? "video" : "image";
 }
 
 /**
@@ -26,14 +38,32 @@ interface ViewerState {
  * The viewer holds its own history entry (BackEntry, mark chatViewer), so
  * Android's back closes it rather than the conversation; ✕ goes back over
  * that entry.
+ *
+ * A video or an audio file (viewerMedia) plays in the web view's own
+ * player once its original is on the phone; one the web view cannot play
+ * offers « Ouvrir avec » (ThreadAttachments.openFile). With `onJump` (the
+ * gallery), « Aller au message » calls it; the caller closes the viewer.
  */
 export class ChatImageViewerComponent extends EnhancedComponent {
-    static props = { ta: Object, attKey: String, onClose: Function };
+    static props = { ta: Object, attKey: String, onClose: Function, onJump: { type: Function, optional: true } };
 
     static template = xml`
     <div class="chat-viewer" role="dialog" aria-modal="true" t-att-aria-label="name()">
       <button class="chat-viewer__close" t-att-aria-label="t('chat.viewer_close')" t-on-click="() => this.onClose()">✕</button>
-      <img t-if="state.url" class="chat-viewer__img" t-att-src="state.url" t-att-alt="name()"/>
+      <t t-set="media" t-value="mediaOf()"/>
+      <img t-if="state.url and media === 'image'" class="chat-viewer__img" t-att-src="state.url" t-att-alt="name()"/>
+      <video t-if="state.url and media === 'video' and state.stage === 'ready'" class="chat-viewer__video" t-att-src="state.url"
+             controls="" autoplay="" playsinline="" t-on-error="() => this.onMediaError()"/>
+      <t t-if="media === 'audio'">
+        <p class="chat-viewer__name" t-esc="'🎵 ' + name()"/>
+        <audio t-if="state.url and state.stage === 'ready'" class="chat-viewer__audio" t-att-src="state.url"
+               controls="" autoplay="" t-on-error="() => this.onMediaError()"/>
+      </t>
+      <p t-if="media === 'video' and state.stage !== 'ready'" class="chat-viewer__name" t-esc="'🎬 ' + name()"/>
+      <div t-if="state.unplayable" class="chat-viewer__status" role="alert">
+        <span t-esc="t('chat.att_play_failed')"/>
+        <button class="chat-viewer__anyway" t-on-click="() => this.onOpenWith()" t-esc="t('chat.open_with')"/>
+      </div>
       <p t-if="state.stage === 'loading'" class="chat-viewer__status" role="status" t-esc="loadingText()"/>
       <div t-if="state.stage === 'waiting_wifi'" class="chat-viewer__status" role="status">
         <span t-esc="'⏳ ' + t('chat.waiting_wifi')"/>
@@ -44,6 +74,7 @@ export class ChatImageViewerComponent extends EnhancedComponent {
         <span t-esc="t('chat.att_failed')"/>
         <button class="chat-viewer__anyway" t-on-click="() => this.load()" t-esc="t('chat.retry')"/>
       </div>
+      <button t-if="props.onJump" class="chat-viewer__jump" t-on-click="() => this.props.onJump()" t-esc="t('chat.gallery_goto')"/>
     </div>`;
 
     state!: ViewerState;
@@ -56,6 +87,7 @@ export class ChatImageViewerComponent extends EnhancedComponent {
             url: this.ta.view(this.props.attKey)?.src ?? null,
             stage: "loading",
             progress: null,
+            unplayable: false,
         });
         this.entry = new BackEntry("chatViewer", () => this.props.onClose());
         onMounted(() => this.onOpened());
@@ -86,6 +118,20 @@ export class ChatImageViewerComponent extends EnhancedComponent {
 
     name(): string {
         return this.ta.view(this.props.attKey)?.name ?? "";
+    }
+
+    mediaOf(): ViewerMedia {
+        return viewerMedia(this.ta.view(this.props.attKey));
+    }
+
+    /** The web view could not decode the video or the audio: the player gives way to « Ouvrir avec ». */
+    onMediaError(): void {
+        this.state.unplayable = true;
+    }
+
+    /** « Ouvrir avec »: the original goes to another app of the phone. */
+    onOpenWith(): Promise<void> {
+        return this.ta.openFile(this.props.attKey);
     }
 
     loadingText(): string {

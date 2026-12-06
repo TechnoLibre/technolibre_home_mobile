@@ -5628,6 +5628,180 @@ export const FEATURE_TREE: FeatureNode[] = [
                 tests: ["src/__tests__/chatThreadComponent.test.ts"],
             },
             {
+                id: "chat.thread-header",
+                label: { en: "Conversation header actions", fr: "Actions de l'en-tête de conversation" },
+                description: {
+                    en: "Odoo Discuss's header actions in its order: notification settings, invite people, search messages, attachments, pinned messages, open profile and info; the call buttons stay hidden until calls exist.",
+                    fr: "Les actions de l'en-tête d'Odoo Discussion dans son ordre : paramètres de notification, inviter des gens, rechercher des messages, pièces jointes, messages épinglés, ouvrir le profil et infos ; les boutons d'appel restent cachés tant que les appels n'existent pas.",
+                },
+                status: "experimental",
+                dependsOn: ["chat.thread", "chat.search", "chat.pins", "chat.info"],
+                howItWorks: {
+                    en: "chatHeaderActions lists the actions in Odoo's order and keeps those the conversation "
+                        + "offers: notification settings and invite for a member, the profile for a direct chat. "
+                        + "Below 48rem the two call buttons are icons and the others the ⋮ menu's items; from "
+                        + "48rem every action is an icon of the bar, and the layout follows a change of width. "
+                        + "The calls, their buttons and « Call settings », hang on CHAT_CALLS_ENABLED, false "
+                        + "until the calls project turns it on. Notification settings and invite open the info "
+                        + "screen at that part (`?s=notify`, `?s=invite`). « Search messages » is a sheet that "
+                        + "searches this conversation only: the phone's cache (messages, files by name) at "
+                        + "once, then the server's search_read restricted to it, page by page; a hit goes to "
+                        + "its message. « Attachments » opens the gallery (chat.gallery). « Open profile » opens the "
+                        + "person's card (chat.profile).",
+                    fr: "chatHeaderActions liste les actions dans l'ordre d'Odoo et garde celles que la "
+                        + "conversation offre : paramètres de notification et invitation pour un membre, profil "
+                        + "pour une conversation directe. Sous 48rem, les deux boutons d'appel sont des icônes et "
+                        + "les autres les entrées du menu ⋮ ; dès 48rem, chaque action est une icône de la "
+                        + "barre, et la disposition suit un changement de largeur. Les appels, leurs boutons et "
+                        + "« Paramètres de l'appel », dépendent de CHAT_CALLS_ENABLED, faux tant que le projet "
+                        + "des appels ne l'active pas. Paramètres de notification et invitation ouvrent l'écran "
+                        + "d'infos à cette partie (`?s=notify`, `?s=invite`). « Rechercher des messages » est "
+                        + "un panneau qui cherche dans cette seule conversation : le cache du téléphone "
+                        + "(messages, fichiers par nom) tout de suite, puis le search_read du serveur restreint "
+                        + "à elle, page par page ; un résultat mène à son message. « Pièces jointes » ouvre "
+                        + "la galerie (chat.gallery). « Ouvrir le profil » ouvre la fiche de la personne "
+                        + "(chat.profile).",
+                },
+                demo: {
+                    kind: "none",
+                    reason: {
+                        en: "In a conversation opened from the list: the icons and the ⋮ menu of its header.",
+                        fr: "Dans une conversation ouverte depuis la liste : les icônes et le menu ⋮ de son en-tête.",
+                    },
+                },
+                files: [
+                    "src/components/chat/chatHeaderActions.ts",
+                    "src/components/chat/chat_thread_component.ts",
+                    "src/components/chat/chat_thread_component.scss",
+                    "src/components/chat/chat_thread_search_component.ts",
+                    "src/components/chat/chat_thread_search_component.scss",
+                    "src/components/chat/chat_pinned_component.ts",
+                    "src/components/chat/chat_info_component.ts",
+                    "src/services/chat/chatSearch.ts",
+                ],
+                tests: [
+                    "src/__tests__/chatThreadHeader.test.ts",
+                    "src/__tests__/chatThreadSearch.test.ts",
+                    "src/__tests__/chatThreadComponent.test.ts",
+                    "src/__tests__/chatInfoComponent.test.ts",
+                ],
+            },
+            {
+                id: "chat.gallery",
+                label: { en: "Attachment gallery of a conversation", fr: "Galerie des pièces jointes d'une conversation" },
+                description: {
+                    en: "« Attachments » shows a conversation's files as a grid of photos, videos, audio and documents, from the phone and its server, each opening in the app or going to its message.",
+                    fr: "« Pièces jointes » montre les fichiers d'une conversation en grille de photos, vidéos, audio et documents, du téléphone et de son serveur, chacun s'ouvrant dans l'app ou menant à son message.",
+                },
+                status: "experimental",
+                dependsOn: ["chat.thread-header"],
+                howItWorks: {
+                    en: "The sheet lists the conversation's attachment rows at once (galleryItems: drafts, "
+                        + "refused files and failed posts left out), then asks Odoo 18 Discuss's "
+                        + "/discuss/channel/attachments page by page (30 files, `before` the oldest id), as "
+                        + "Odoo's attachment panel does; ChatService.channelFiles writes the files as rows and "
+                        + "reads their messages with a search_read of mail.message restricted to the "
+                        + "conversation. Offline, what is on the phone is listed and said to be so. Filters "
+                        + "keep one group (galleryKind by mimetype). A photo's preview is asked once its tile "
+                        + "is on screen; a tap opens the viewer, which also plays a video or an audio file "
+                        + "once its original is on the phone (« Open with » when the web view cannot), and a "
+                        + "document goes to « Open with ». « Go to message », on a tile or in the viewer, "
+                        + "jumps to the message, loading the history down to it.",
+                    fr: "Le panneau liste tout de suite les fichiers de la conversation gardés sur le "
+                        + "téléphone (galleryItems : brouillons, fichiers refusés et envois échoués exclus), "
+                        + "puis demande /discuss/channel/attachments de Discussion d'Odoo 18 page par page "
+                        + "(30 fichiers, `before` le plus ancien), comme le panneau de pièces jointes d'Odoo ; "
+                        + "ChatService.channelFiles écrit les fichiers et lit leurs messages par un "
+                        + "search_read de mail.message restreint à la conversation. Hors ligne, ce qui est sur "
+                        + "le téléphone est listé et dit comme tel. Les filtres gardent un groupe (galleryKind "
+                        + "selon le type MIME). L'aperçu d'une photo est demandé quand sa tuile est à l'écran ; "
+                        + "une touche ouvre la visionneuse, qui lit aussi une vidéo ou un audio une fois "
+                        + "l'original sur le téléphone (« Ouvrir avec » si la vue web ne le peut pas), et un "
+                        + "document passe à « Ouvrir avec ». « Aller au message », sur une tuile ou dans la "
+                        + "visionneuse, mène au message en chargeant l'historique jusqu'à lui.",
+                },
+                demo: {
+                    kind: "none",
+                    reason: {
+                        en: "In a conversation: « Attachments » in the ⋮ menu or the icon bar of its header.",
+                        fr: "Dans une conversation : « Pièces jointes » dans le menu ⋮ ou la barre d'icônes de son en-tête.",
+                    },
+                },
+                files: [
+                    "src/services/chat/chatGallery.ts",
+                    "src/components/chat/chat_gallery_component.ts",
+                    "src/components/chat/chat_gallery_component.scss",
+                    "src/components/chat/chat_image_viewer_component.ts",
+                    "src/services/chat/chatService.ts",
+                    "src/services/chat/chatRepository.ts",
+                    "src/components/chat/chat_thread_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/chatGallery.test.ts",
+                    "src/__tests__/chatGalleryComponent.test.ts",
+                    "src/__tests__/chatService.test.ts",
+                    "src/__tests__/chatThreadComponent.test.ts",
+                    "src/__tests__/chatAttachmentsComponent.test.ts",
+                ],
+            },
+            {
+                id: "chat.profile",
+                label: { en: "Profile card of a person", fr: "Fiche d'une personne" },
+                description: {
+                    en: "« Open profile », an author's avatar or name, or a member in Info shows the person's card: avatar, name, presence, email and phone the server lets the user read, kept for offline use, with « Write a message » and « Open in Odoo ».",
+                    fr: "« Ouvrir le profil », l'avatar ou le nom d'un auteur, ou un membre dans Infos montre la fiche de la personne : avatar, nom, présence, courriel et téléphone que le serveur laisse lire, gardés hors ligne, avec « Écrire un message » et « Ouvrir dans Odoo ».",
+                },
+                status: "experimental",
+                dependsOn: ["chat.thread-header", "chat.info"],
+                howItWorks: {
+                    en: "The card shows the phone's copy at once (chat_partners for the name and presence, "
+                        + "chat_profiles for the last read), then ChatProfiles.read asks a search_read of "
+                        + "res.partner (name, email, phone, mobile, job title, im_status, archived included) "
+                        + "and stores the answer; no row or an AccessError forgets the stored details, as the "
+                        + "server decides what the user may read. Offline it says the details are the phone's "
+                        + "or that none was read yet. Email and phones are mailto: and tel: links. « Write a "
+                        + "message » opens or creates the direct chat (startDirect) in place of the card's "
+                        + "history entry; « Call » shows only with CHAT_CALLS_ENABLED; « Open in Odoo » opens "
+                        + "the contact form in the web view, logged in (openRecordInApp). Migration 2026120601 "
+                        + "adds chat_profiles.",
+                    fr: "La fiche montre tout de suite la copie du téléphone (chat_partners pour le nom et la "
+                        + "présence, chat_profiles pour la dernière lecture), puis ChatProfiles.read fait un "
+                        + "search_read de res.partner (nom, courriel, téléphone, mobile, poste, im_status, "
+                        + "archivés compris) et garde la réponse ; aucune ligne ou une AccessError oublie les "
+                        + "coordonnées gardées, le serveur décidant de ce que l'utilisateur peut lire. Hors "
+                        + "ligne, elle dit que les coordonnées sont celles du téléphone, ou qu'aucune n'a été "
+                        + "lue. Courriel et téléphones sont des liens mailto: et tel:. « Écrire un message » "
+                        + "ouvre ou crée la conversation directe (startDirect) à la place de l'entrée "
+                        + "d'historique de la fiche ; « Appeler » n'apparaît qu'avec CHAT_CALLS_ENABLED ; "
+                        + "« Ouvrir dans Odoo » ouvre la fiche contact dans la vue web, connecté "
+                        + "(openRecordInApp). La migration 2026120601 ajoute chat_profiles.",
+                },
+                demo: {
+                    kind: "none",
+                    reason: {
+                        en: "In a direct chat: « Open profile » in its header; in a group: an author's avatar or name; in Info: a member's name.",
+                        fr: "Dans une conversation directe : « Ouvrir le profil » de l'en-tête ; dans un groupe : l'avatar ou le nom d'un auteur ; dans Infos : le nom d'un membre.",
+                    },
+                },
+                files: [
+                    "src/services/chat/chatProfile.ts",
+                    "src/components/chat/chat_profile_component.ts",
+                    "src/components/chat/chat_profile_component.scss",
+                    "src/services/chat/chatRepository.ts",
+                    "src/services/migrations/addChatProfiles.ts",
+                    "src/components/chat/chat_thread_component.ts",
+                    "src/components/chat/chat_info_component.ts",
+                    "src/components/chat/chat_avatar_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/chatProfile.test.ts",
+                    "src/__tests__/chatProfileComponent.test.ts",
+                    "src/__tests__/chatThreadHeader.test.ts",
+                    "src/__tests__/chatThreadComponent.test.ts",
+                    "src/__tests__/chatInfoComponent.test.ts",
+                ],
+            },
+            {
                 id: "chat.thread-keyboard",
                 label: { en: "Composer above the keyboard", fr: "Zone de saisie au-dessus du clavier" },
                 description: {

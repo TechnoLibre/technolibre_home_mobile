@@ -1,4 +1,4 @@
-import { onMounted, onWillUnmount, useState, xml } from "@odoo/owl";
+import { onMounted, onPatched, onWillUnmount, useState, xml } from "@odoo/owl";
 
 import { EnhancedComponent } from "../../js/enhancedComponent";
 import { HeadingComponent } from "../heading/heading_component";
@@ -11,6 +11,9 @@ import { CHAT_JOIN } from "../../services/chat/chatOutbox";
 import type { ChatSource } from "../../services/chat/chatSources";
 import type { ChatChannel, ChatMember, ChatPartner, OdooNotify } from "../../models/chat";
 import { SEARCH_DEBOUNCE_MS } from "./chat_new_component";
+import { CHAT_CALLS_ENABLED } from "./chatHeaderActions";
+import { BackEntry } from "./chatBackEntry";
+import { ChatProfileComponent, openProfileInOdoo, profileSheetOf, type ProfilePerson, type ProfileSheet } from "./chat_profile_component";
 
 export { MUTE_CHOICES };
 
@@ -69,6 +72,10 @@ interface InfoState {
     canCancelCreate: boolean;
     /** The conversation's files on the phone, as the user reads the size; "" until read. */
     spaceText: string;
+    /** The part the header asked the screen to open at, marked while the screen shows; "" for none. */
+    asked: "" | "notify" | "invite";
+    /** The member whose card « Ouvrir le profil » shows; null when it is closed. */
+    profile: ProfilePerson | null;
     busy: boolean;
     error: string;
 }
@@ -85,12 +92,15 @@ interface InfoState {
  * it. Its creator may rename it and change its description; a create not on
  * the wire, blocked or refused can be given up. It renders from the cache
  * and refreshes on CHAT_CHANGED; every service call that fails shows a
- * notice.
+ * notice. The conversation header's actions open it at a part (`?s=`):
+ * `notify` scrolls to the first notification setting shown, `invite`
+ * opens the invite when the user may invite (openAsked). A member's name
+ * opens their card (ChatProfileComponent) over the whole window.
  */
 export class ChatInfoComponent extends EnhancedComponent {
     state!: InfoState;
 
-    static components = { HeadingComponent };
+    static components = { HeadingComponent, ChatProfileComponent };
 
     static template = xml`
     <div id="chat-info">
@@ -133,14 +143,15 @@ export class ChatInfoComponent extends EnhancedComponent {
             <li t-foreach="state.members" t-as="m" t-key="m.partnerId" class="chat-info__member">
               <span class="chat-info__presence" t-att-class="'chat-info__presence--' + m.presence"
                     t-att-title="t('chat.presence_' + m.presence)" t-att-aria-label="t('chat.presence_' + m.presence)"/>
-              <span class="chat-info__member-name" t-esc="m.name"/>
+              <button type="button" class="chat-info__member-name" t-att-aria-label="t('chat.profile_of', {name: m.name})"
+                      t-on-click="() => this.openProfile(m)" t-esc="m.name"/>
               <span t-if="m.isSelf" class="chat-info__you" t-esc="t('chat.info_you')"/>
               <button t-if="m.canRemove" class="chat-info__btn chat-info__btn--danger"
                       t-on-click="() => this.onRemove(m)" t-esc="t('chat.info_remove')"/>
             </li>
           </ul>
           <button t-if="state.canInvite and !state.inviting" class="chat-info__btn" t-on-click="onInviteOpen" t-esc="t('chat.info_invite')"/>
-          <div t-if="state.inviting" class="chat-info__invite">
+          <div t-if="state.inviting" class="chat-info__invite" data-anchor="invite">
             <input class="chat-info__input" type="search" t-att-placeholder="t('chat.new_search')"
                    t-att-value="state.inviteQuery" t-on-input="onInviteQuery"/>
             <p t-if="state.inviteOffline" class="chat-info__hint" t-esc="t('chat.info_invite_offline')"/>
@@ -156,10 +167,12 @@ export class ChatInfoComponent extends EnhancedComponent {
           </div>
         </section>
 
-        <section t-if="state.globalMuteLabel" class="chat-info__section">
+        <section t-if="state.globalMuteLabel" class="chat-info__section" data-anchor="notify"
+                 t-att-class="{'chat-info__section--asked': state.asked === 'notify'}">
           <p class="chat-info__text" t-esc="state.globalMuteLabel"/>
         </section>
-        <section t-if="state.canMute" class="chat-info__section">
+        <section t-if="state.canMute" class="chat-info__section" data-anchor="notify"
+                 t-att-class="{'chat-info__section--asked': state.asked === 'notify'}">
           <h3 class="chat-info__title" t-esc="t('chat.info_mute')"/>
           <p class="chat-info__text" t-esc="state.muteLabel"/>
           <div class="chat-info__mutes">
@@ -168,7 +181,8 @@ export class ChatInfoComponent extends EnhancedComponent {
             <button t-if="state.muted" class="chat-info__btn" t-att-disabled="state.busy" t-on-click="onUnmute" t-esc="t('chat.info_unmute')"/>
           </div>
         </section>
-        <section t-if="state.canNotify" class="chat-info__section">
+        <section t-if="state.canNotify" class="chat-info__section" data-anchor="notify"
+                 t-att-class="{'chat-info__section--asked': state.asked === 'notify'}">
           <h3 class="chat-info__title" t-esc="t('chat.notify_channel')"/>
           <div class="chat-info__mutes" role="radiogroup" t-att-aria-label="t('chat.notify_channel')">
             <button t-foreach="notifyChoices" t-as="n" t-key="n_index" class="chat-info__btn" role="radio"
@@ -190,6 +204,9 @@ export class ChatInfoComponent extends EnhancedComponent {
                   t-on-click="onHide" t-esc="t('chat.info_hide')"/>
         </section>
       </t>
+      <ChatProfileComponent t-if="state.profile" t-key="state.profile.partnerId" person="state.profile" sheet="profileSheet"
+                            calls="calls" fixed="true" onWrite.bind="onProfileWrite" onCall.bind="onProfileWrite"
+                            onOdoo.bind="onProfileOdoo" onClose.bind="closeProfile"/>
     </div>`;
 
     muteChoices = MUTE_CHOICES;
@@ -204,6 +221,10 @@ export class ChatInfoComponent extends EnhancedComponent {
     private _members: ChatMember[] = [];
     private _debounce: ReturnType<typeof setTimeout> | null = null;
     private _searchTimer: ReturnType<typeof setTimeout> | null = null;
+    /** The part the route asks for (`?s=notify` or `?s=invite`); null once taken or when none is. */
+    private _asked: "notify" | "invite" | null = null;
+    /** The anchor (`data-anchor`) the next patch scrolls to; null when none is waiting. */
+    private _scrollTo: string | null = null;
     /** Bumped by every keystroke or close; a candidate search answered under an older value is dropped. */
     private _searchGen = 0;
     private _onChanged = (ev: Event) => {
@@ -249,16 +270,21 @@ export class ChatInfoComponent extends EnhancedComponent {
             create: "",
             canCancelCreate: false,
             spaceText: "",
+            asked: "",
+            profile: null,
             busy: false,
             error: "",
         });
         const params = this.router.getRouteParams(window.location.pathname, "/chat/:source/:channelId/info");
         this.configId = params.get("source") ?? "";
         this.channelId = Number(params.get("channelId"));
+        const asked = new URLSearchParams(window.location.search).get("s");
+        this._asked = asked === "notify" || asked === "invite" ? asked : null;
         onMounted(async () => {
             this.eventBus.addEventListener(Events.CHAT_CHANGED, this._onChanged);
             await this.open();
         });
+        onPatched(() => this.patched());
         onWillUnmount(() => this.teardown());
     }
 
@@ -277,6 +303,7 @@ export class ChatInfoComponent extends EnhancedComponent {
             this.source = sources.find((s) => s.configId === this.configId) ?? null;
             if (this.destroyed) return;
             await this.refresh();
+            await this.openAsked();
             if (this.source && this.channelId > 0 && this.state.found) {
                 await this.chatService.members(this.source, this.channelId);
                 if (!this.destroyed) await this.refresh();
@@ -284,6 +311,85 @@ export class ChatInfoComponent extends EnhancedComponent {
         } catch (e) {
             this.fail(e);
         }
+    }
+
+    /**
+     * Takes the part the route asked for, once: the query leaves the
+     * history entry, so coming back to the screen opens it at its top;
+     * `invite` opens the invite when the user may invite, `notify` scrolls
+     * to the first notification setting shown at the next patch.
+     */
+    async openAsked(): Promise<void> {
+        const asked = this._asked;
+        this._asked = null;
+        if (!asked || this.destroyed) return;
+        if (window.location.search && decodeURIComponent(window.location.pathname) === "/chat/" + this.configId + "/" + this.channelId + "/info") {
+            window.history.replaceState(window.history.state, "", window.location.pathname);
+        }
+        // The mark changes the state, so a patch follows and scrolls
+        if (asked === "notify") {
+            this._scrollTo = "notify";
+            this.state.asked = "notify";
+        } else if (this.state.canInvite) {
+            this._scrollTo = "invite";
+            this.state.asked = "invite";
+            await this.onInviteOpen();
+        }
+    }
+
+    /** After each patch: the part asked for, once in the DOM, scrolls into view. */
+    patched(): void {
+        const anchor = this._scrollTo;
+        if (anchor === null) return;
+        const el = document.querySelector<HTMLElement>(`#chat-info [data-anchor="${anchor}"]`);
+        if (!el) return;
+        this._scrollTo = null;
+        el.scrollIntoView?.({ block: "start", behavior: "smooth" });
+    }
+
+    /** Whether the app places calls: « Appeler » of a card shows with it (CHAT_CALLS_ENABLED). */
+    calls = CHAT_CALLS_ENABLED;
+
+    /** What the open card reads (profileSheetOf), made when it opens. */
+    profileSheet: ProfileSheet | null = null;
+
+    /** A member's name tapped: that person's card over the screen, the user's own included. */
+    openProfile(m: InfoMember): void {
+        if (this.state.profile) return;
+        const person: ProfilePerson = { configId: this.configId, partnerId: m.partnerId, name: m.name, self: m.isSelf };
+        this.profileSheet = profileSheetOf(this.chatService.profiles, this.source, person);
+        this.state.profile = person;
+    }
+
+    /** The card went (its history entry with it). */
+    closeProfile(): void {
+        this.state.profile = null;
+    }
+
+    /**
+     * « Écrire un message » of a card, and its « Appeler » (shown only while
+     * calls are on, placed from the direct chat's header): the person's
+     * direct chat, found or created (ChatService.startDirect), opened in
+     * place of the card's history entry (BackEntry.leaveAll).
+     */
+    async onProfileWrite(): Promise<void> {
+        const p = this.state.profile;
+        const source = this.source;
+        if (!p || !source || p.self) return;
+        try {
+            const r = await this.chatService.startDirect(source, p.partnerId, { background: true });
+            if (this.destroyed) return;
+            this.state.profile = null;
+            BackEntry.leaveAll(() => this.navigate("/chat/" + encodeURIComponent(r.configId) + "/" + r.channelId));
+        } catch (e) {
+            this.fail(e);
+        }
+    }
+
+    /** « Ouvrir dans Odoo » of a card: the person's form in the web view; the card stays under it. */
+    async onProfileOdoo(): Promise<void> {
+        const p = this.state.profile;
+        if (p) await openProfileInOdoo(this.source, p);
     }
 
     private fail(e: unknown): void {

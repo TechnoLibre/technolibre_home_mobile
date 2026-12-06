@@ -5,6 +5,7 @@ vi.mock("@capacitor/app", () => ({ App: { addListener: vi.fn() } }));
 vi.mock("@capacitor/camera", () => ({ Camera: {} }));
 vi.mock("@capacitor/filesystem", () => ({ Filesystem: {}, Directory: { Data: "DATA", External: "EXTERNAL" } }));
 vi.mock("capacitor-voice-recorder", () => ({ VoiceRecorder: {} }));
+vi.mock("../utils/openRecordInApp", () => ({ openRecordInApp: vi.fn(async () => {}) }));
 
 import { ChatThreadComponent, NOTICE_MS, THREAD_PAGE, THREAD_WINDOW, formatRetryTime, isSquashed, typingLine } from "../components/chat/chat_thread_component";
 import { avatarHue } from "../services/chat/chatAvatars";
@@ -19,6 +20,7 @@ import { App } from "@capacitor/app";
 import { Dialog } from "@capacitor/dialog";
 import { LONG_PRESS_MS } from "../components/chat/chatLongPress";
 import { t } from "../i18n";
+import { openRecordInApp } from "../utils/openRecordInApp";
 
 function stubLocale() {
     const store: Record<string, string> = { app_lang: "en" };
@@ -3634,11 +3636,229 @@ describe("ChatThreadComponent authors", () => {
         c.teardown();
     });
 
-    it("the template hides the avatar from readers and gives the name as text", () => {
+    it("the template hides the avatar from readers and gives the name as a button to the card, as text for a guest", () => {
         const dir = resolve(dirname(fileURLToPath(import.meta.url)), "..", "components", "chat");
         const thread = readFileSync(resolve(dir, "chat_thread_component.ts"), "utf8");
         const avatar = readFileSync(resolve(dir, "chat_avatar_component.ts"), "utf8");
-        expect(thread).toMatch(/<span class="chat-thread__author-name" t-esc="row\.author\.name"\/>/);
+        expect(thread).toMatch(/<button t-if="row\.author\.partnerId !== null" type="button" class="chat-thread__author-name"/);
+        expect(thread).toMatch(/t-on-click="\(\) => this\.openAuthor\(row\.author\)" t-esc="row\.author\.name"\/>/);
+        expect(thread).toMatch(/<span t-else="" class="chat-thread__author-name" t-esc="row\.author\.name"\/>/);
         expect(avatar).toMatch(/class="chat-thread__author-avatar" aria-hidden="true"/);
+    });
+
+    describe("header actions", () => {
+        it("notification settings and invite open the information screen at that part; « Infos » at its top", async () => {
+            const c = make(fakeChat([msg(10)]));
+            await c.open();
+            c.navigate = vi.fn();
+            c.state.menu = true;
+            await c.onHeaderAction("notifications");
+            expect(c.navigate).toHaveBeenLastCalledWith("/chat/a/5/info?s=notify");
+            expect(c.state.menu).toBe(false);
+            await c.onHeaderAction("invite");
+            expect(c.navigate).toHaveBeenLastCalledWith("/chat/a/5/info?s=invite");
+            await c.onHeaderAction("info");
+            expect(c.navigate).toHaveBeenLastCalledWith("/chat/a/5/info");
+            // A call action does nothing while calls are off
+            await c.onHeaderAction("video_call");
+            expect(c.navigate).toHaveBeenCalledTimes(3);
+            c.teardown();
+        });
+
+        it("the build says whether the user is a member and whether the chat names one person", async () => {
+            const c = make(fakeChat([msg(10)], undefined, channel({ isMember: true })));
+            await c.open();
+            expect([c.state.member, c.state.direct]).toEqual([true, true]);
+            expect(c.headerItems().map((a: any) => a.id)).toEqual(["notifications", "invite", "search", "attachments", "pinned", "profile", "info"]);
+            c.teardown();
+            const left = make(fakeChat([msg(10)], undefined, channel({ channelType: "group", isMember: true, leftUnsent: true })));
+            await left.open();
+            expect([left.state.member, left.state.direct]).toEqual([false, false]);
+            expect(left.headerItems().map((a: any) => a.id)).toEqual(["search", "attachments", "pinned", "info"]);
+            left.teardown();
+        });
+
+        it("« Rechercher des messages » searches this conversation, and a hit goes to its message", async () => {
+            const chat: any = fakeChat([msg(10)]);
+            chat.search = { localIn: vi.fn(async () => []), serverIn: vi.fn(async () => ({ hits: [] })) };
+            const c = make(chat);
+            await c.open();
+            await c.onHeaderAction("search");
+            expect(c.state.searching).toBe(true);
+            await c.threadSearch.local("café");
+            expect(chat.search.localIn).toHaveBeenCalledWith("a", 5, "café");
+            await c.threadSearch.server("café", 40);
+            expect(chat.search.serverIn).toHaveBeenCalledWith(expect.objectContaining({ configId: "a" }), 5, "café", 40);
+            // No second sheet over this one
+            await c.onHeaderAction("pinned");
+            expect(c.state.pinned).toBeNull();
+            const jump = vi.spyOn(c, "jumpTo").mockResolvedValue(undefined);
+            c.onSearchHit({ messageId: 9, clientUuid: null });
+            expect(jump).toHaveBeenLastCalledWith({ messageId: 9, clientUuid: null }, true);
+            c.onSearchHit({ messageId: null, clientUuid: "q1" });
+            expect(jump).toHaveBeenLastCalledWith({ messageId: null, clientUuid: "q1" }, true);
+            c.closeSearch();
+            expect(c.state.searching).toBe(false);
+            expect(c.authorName(7)).toBe("Alice Roy");
+            expect(c.authorName(1)).toBe("You");
+            expect(c.authorName(null)).toBe("Someone");
+            c.teardown();
+        });
+
+        it("a conversation not yet on the server asks its server nothing", async () => {
+            const chat: any = fakeChat([msg(10)]);
+            chat.search = { localIn: vi.fn(async () => []), serverIn: vi.fn() };
+            const c = make(chat, [], "-3");
+            await c.open();
+            expect(await c.threadSearch.server("café")).toMatchObject({ hits: [], offline: false, more: false });
+            expect(chat.search.serverIn).not.toHaveBeenCalled();
+            c.teardown();
+        });
+
+        it("« Pièces jointes » opens the gallery over the conversation's own files, cache then server pages", async () => {
+            const list = [msg(10, { date: "2020-01-01 10:00:00", authorPartnerId: 7 })];
+            const chat: any = fakeChat(list);
+            const rows = [fileRow(1, { messageId: 10, name: "plan.pdf", mimetype: "application/pdf" })];
+            chat.repo.channelAttachments = vi.fn(async () => rows);
+            const page = { links: [], more: false, oldestId: 1, offline: false };
+            chat.channelFiles = vi.fn(async () => page);
+            const c = make(chat);
+            await c.open();
+            await c.onHeaderAction("attachments");
+            expect(c.state.files).toBe(true);
+            // No second sheet over it
+            await c.onHeaderAction("search");
+            expect(c.state.searching).toBe(false);
+            expect(await c.gallery.cached()).toEqual({ rows, messages: list });
+            expect(chat.repo.channelAttachments).toHaveBeenCalledWith("a", 5);
+            expect(await c.gallery.page(40)).toBe(page);
+            expect(chat.channelFiles).toHaveBeenCalledWith(expect.objectContaining({ configId: "a" }), 5, 40);
+            // The files go through the thread's cache and « Ouvrir avec », with the gallery's hooks
+            const onTick = vi.fn();
+            const ta = c.gallery.attachments({ onTick, onReload: vi.fn(), root: () => null });
+            expect(ta.source).toMatchObject({ configId: "a" });
+            await ta.load(new Map([["a1", [rows[0]]]]), { pendingRows: new Set(), heldUploads: new Set() });
+            await ta.open("a1");
+            expect(chat.attachments.open).toHaveBeenCalledWith(expect.objectContaining({ configId: "a" }), rows[0], {});
+            expect(onTick).toHaveBeenCalled();
+            ta.dispose();
+            const jump = vi.spyOn(c, "jumpTo").mockResolvedValue(undefined);
+            c.onGalleryJump({ messageId: null, clientUuid: "q1" });
+            expect(jump).toHaveBeenLastCalledWith({ messageId: null, clientUuid: "q1" }, true);
+            c.closeFiles();
+            expect(c.state.files).toBe(false);
+            c.teardown();
+        });
+
+        it("the gallery of a conversation not yet on the server asks its server nothing", async () => {
+            const chat: any = fakeChat([msg(10)]);
+            chat.channelFiles = vi.fn();
+            const c = make(chat, [], "-3");
+            await c.open();
+            expect(c.gallery.page(null)).toBeNull();
+            expect(chat.channelFiles).not.toHaveBeenCalled();
+            c.teardown();
+        });
+
+        it("« Ouvrir le profil » opens the correspondent's card, unless another sheet is open", async () => {
+            const chat: any = fakeChat([msg(10)]);
+            chat.profiles = {
+                cached: vi.fn(async () => null), read: vi.fn(async () => ({ profile: null, offline: false })), avatarUrl: vi.fn(async () => null),
+            };
+            const c = make(chat);
+            await c.open();
+            await c.onHeaderAction("profile");
+            expect(c.state.profile).toEqual({ configId: "a", partnerId: 7, name: "Alice Roy", self: false });
+            // The card reads that person through the thread's source
+            await c.profileSheet.read();
+            expect(chat.profiles.read).toHaveBeenCalledWith(expect.objectContaining({ configId: "a" }), 7);
+            await c.onHeaderAction("search");
+            expect(c.state.searching).toBe(false);
+            c.closeProfile();
+            expect(c.state.profile).toBeNull();
+            c.openFiles();
+            c.openAuthor({ partnerId: 8, name: "Bob", initials: "B", hue: 0, avatar: null });
+            expect(c.state.profile).toBeNull();
+            c.teardown();
+        });
+
+        it("an author's avatar or name opens their card; a guest has none", async () => {
+            const c = make(fakeChat([msg(10)]));
+            await c.open();
+            c.openAuthor({ partnerId: null, name: "Someone", initials: "S", hue: 0, avatar: null });
+            expect(c.state.profile).toBeNull();
+            c.openAuthor({ partnerId: 8, name: "Bob", initials: "B", hue: 0, avatar: null });
+            expect(c.state.profile).toEqual({ configId: "a", partnerId: 8, name: "Bob", self: false });
+            c.closeProfile();
+            // The user's own card
+            c.openProfileOf(1, "Me");
+            expect(c.state.profile.self).toBe(true);
+            c.teardown();
+        });
+
+        it("« Écrire un message » closes the card over this chat when it is the person's, else opens their chat", async () => {
+            const chat: any = fakeChat([msg(10)]);
+            const c = make(chat);
+            c.navigate = vi.fn();
+            await c.open();
+            await c.onHeaderAction("profile");
+            await c.onProfileWrite();
+            expect(c.state.profile).toBeNull();
+            expect(chat.startDirect).not.toHaveBeenCalled();
+            expect(c.navigate).not.toHaveBeenCalled();
+            c.openAuthor({ partnerId: 8, name: "Bob", initials: "B", hue: 0, avatar: null });
+            await c.onProfileWrite();
+            expect(chat.startDirect).toHaveBeenCalledWith(expect.objectContaining({ configId: "a" }), 8, { background: true });
+            expect(c.state.profile).toBeNull();
+            expect(c.navigate).toHaveBeenCalledWith("/chat/a/40");
+            // A start the service refuses keeps the card and says so
+            chat.startDirect.mockRejectedValueOnce(new Error("refused"));
+            c.openAuthor({ partnerId: 8, name: "Bob", initials: "B", hue: 0, avatar: null });
+            await c.onProfileWrite();
+            expect(c.state.profile).not.toBeNull();
+            expect(c.state.error).toBe(t("chat.action_error"));
+            c.teardown();
+        });
+
+        it("« Appeler » runs the header's call in the person's chat; the card hides it while calls are off", async () => {
+            const c = make(fakeChat([msg(10)]));
+            expect(c.calls).toBe(false);
+            await c.open();
+            await c.onHeaderAction("profile");
+            const action = vi.spyOn(c, "onHeaderAction");
+            await c.onProfileCall();
+            expect(action).toHaveBeenCalledWith("voice_call");
+            expect(c.state.profile).toBeNull();
+            c.teardown();
+        });
+
+        it("« Ouvrir dans Odoo » opens the person's contact form in the web view, logged in", async () => {
+            const chat: any = fakeChat([msg(10)]);
+            chat.sources.mockResolvedValue([{ configId: "a", label: "Srv", creds: {}, app: { url: "https://odoo.example.com", username: "u", password: "p" } }]);
+            const c = make(chat);
+            await c.open();
+            await c.onHeaderAction("profile");
+            await c.onProfileOdoo();
+            expect(openRecordInApp).toHaveBeenCalledWith({
+                label: "Alice Roy", appUrl: "https://odoo.example.com", username: "u", password: "p", model: "res.partner", resId: 7,
+            });
+            expect(c.state.profile).not.toBeNull();
+            c.teardown();
+        });
+
+        it("follows the width of the screen, and lets go of it at teardown", async () => {
+            const listeners = new Set<(ev: any) => void>();
+            vi.stubGlobal("matchMedia", vi.fn(() => ({
+                matches: true,
+                addEventListener: (_: string, fn: any) => listeners.add(fn),
+                removeEventListener: (_: string, fn: any) => listeners.delete(fn),
+            })));
+            const c = make(fakeChat([msg(10)]));
+            expect(c.state.wide).toBe(true);
+            for (const fn of listeners) fn({ matches: false });
+            expect(c.state.wide).toBe(false);
+            c.teardown();
+            expect(listeners.size).toBe(0);
+        });
     });
 });

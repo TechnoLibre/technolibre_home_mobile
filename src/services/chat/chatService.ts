@@ -26,10 +26,12 @@ import { ChatModuleLevel, effectiveLevel, levelAtLeast, moduleProbe } from "./ch
 import { CHAT_DELETE, CHAT_EDIT, CHAT_STAR, ChatOutbox, sameTarget, targetOf, type CreateMode } from "./chatOutbox";
 import { ChatInbox } from "./chatInbox";
 import { ChatMentions } from "./chatMentions";
+import { ChatProfiles } from "./chatProfile";
 import { ChatPeople } from "./chatPeople";
 import { ChatPush } from "./chatPush";
 import { ChatPushActions } from "./chatPushActions";
 import { ChatRepository, type ChatDraft, type DraftThread } from "./chatRepository";
+import { GALLERY_PAGE, type GalleryLink, type GalleryPage } from "./chatGallery";
 import { ChatSearch } from "./chatSearch";
 import { chatSettings } from "./chatSettings";
 import { CHAT_MAJOR, parseOdooMajor, sourceLabels, type ChatSource } from "./chatSources";
@@ -213,6 +215,9 @@ export class ChatService {
   /** The authors' avatars on the phone (made by useFileIO). */
   avatars!: ChatAvatars;
 
+  /** The profile card's person: name, presence and contact details, from the phone then the server. */
+  readonly profiles: ChatProfiles;
+
   /**
    * The closed-app notifications over the native side given at
    * construction (none: every method does nothing); each load registers
@@ -240,6 +245,7 @@ export class ChatService {
     this.push.conversations = (configId) => this.conversations([configId]);
     this.pushActions = new ChatPushActions(this, opts.native ?? null, now);
     this.people = new ChatPeople(rpc, this.repo, () => this.isOnline());
+    this.profiles = new ChatProfiles(this.repo, rpc, () => this.isOnline(), () => this.avatars, () => this.queue.files, now);
     this.mentions = new ChatMentions(this.repo, rpc, this.people, () => this.isOnline());
     this.search = new ChatSearch(this.repo, this.people, rpc, (configId) => this.features(configId), () => this.isOnline());
     this.search.conversations = (configIds) => this.conversations(configIds);
@@ -1429,6 +1435,72 @@ export class ChatService {
     shown.sort((a, b) => Number(unreadPin(b, seen)) - Number(unreadPin(a, seen))
       || (a.pinnedAt === b.pinnedAt ? a.messageId! - b.messageId! : a.pinnedAt! < b.pinnedAt! ? 1 : -1));
     return { messages: shown, offline };
+  }
+
+  /**
+   * One page of a conversation's attachments from its server, newest
+   * first, for the gallery: Odoo 18 Discuss's /discuss/channel/attachments
+   * (GALLERY_PAGE files, `before` an attachment id bounding it to older
+   * ones), the files written as attachment rows of the conversation (a file
+   * the phone holds as on its way, the same upload, is not written again).
+   * The messages of the page's files then come from a search_read of
+   * mail.message restricted to the conversation: each row without a message
+   * gets the one named, and their authors' names are cached; a refusal of
+   * that read leaves the page without links. Nothing of it marks read.
+   * Offline, or a request that never left: `offline`, nothing written.
+   * Other errors propagate.
+   */
+  async channelFiles(src: ChatSource, channelId: number, before: number | null): Promise<GalleryPage> {
+    const { configId, creds } = src;
+    const empty: GalleryPage = { links: [], more: false, oldestId: null, offline: false };
+    if (!(await this.isOnline())) return { ...empty, offline: true };
+    try {
+      return await this.serial(configId, async () => {
+        const erased = this.erasedSince(configId);
+        const result = await this.rpc.callWithAuth(creds, (sessionId) =>
+          this.rpc.jsonRoute(creds.odooUrl, sessionId, "/discuss/channel/attachments", {
+            channel_id: channelId, limit: GALLERY_PAGE, ...(before !== null ? { before } : {}),
+          }));
+        if (erased()) return empty;
+        const self = (await this.repo.sourceState(configId)).selfPartnerId;
+        const files = parseStore(result, configId, self).attachments.filter((a) => a.channelId === channelId);
+        const ids = files.map((a) => a.attachmentId);
+        if (ids.length === 0) return empty;
+        const outgoing = new Set((await this.repo.channelAttachments(configId, channelId))
+          .filter((a) => a.attachmentId !== null && a.localUuid !== null && a.state !== "posted")
+          .map((a) => a.attachmentId));
+        const delta = parseStore({}, configId, self);
+        delta.attachments = files.filter((a) => !outgoing.has(a.attachmentId));
+        await this.repo.applyDelta(configId, delta);
+        const page = new Set(ids);
+        const links: GalleryLink[] = [];
+        try {
+          const rows = await this.rpc.searchRead<any>(creds, "mail.message", [
+            ["model", "=", "discuss.channel"],
+            ["res_id", "=", channelId],
+            ["attachment_ids", "in", ids],
+          ], ["id", "date", "author_id", "attachment_ids"]);
+          const authors: StoreDelta["partners"] = [];
+          for (const r of rows) {
+            const author = Array.isArray(r.author_id) && typeof r.author_id[0] === "number" ? (r.author_id[0] as number) : null;
+            if (author !== null) authors.push({ partnerId: author, name: String(r.author_id[1] ?? "") });
+            for (const a of Array.isArray(r.attachment_ids) ? r.attachment_ids : []) {
+              if (page.has(a)) links.push({ attachmentId: a, messageId: r.id, date: r.date || "", authorPartnerId: author });
+            }
+          }
+          if (erased()) return empty;
+          await this.repo.linkFiles(configId, links);
+          if (authors.length > 0) await this.repo.applyDelta(configId, { ...parseStore({}, configId, self), partners: authors });
+        } catch (e: unknown) {
+          if (e instanceof RequestNotSentError) throw e;
+          console.warn("chat: the messages of the attachments were not read", e);
+        }
+        return { links, more: ids.length >= GALLERY_PAGE, oldestId: Math.min(...ids), offline: false };
+      });
+    } catch (e: unknown) {
+      if (e instanceof RequestNotSentError) return { ...empty, offline: true };
+      throw e;
+    }
   }
 
   /**

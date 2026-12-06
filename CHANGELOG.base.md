@@ -183,6 +183,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   for Wi-Fi or two long uploads no longer wake the app every second; a send
   not yet due keeps its time and still runs at it. Offline, a waiting message
   reads « ⏳ Waiting for the network », with neither a time nor the button.
+- **Chat: conversation header as in Odoo Discuss** — a conversation's header
+  offers Odoo's actions in its order: « Notification settings », « Invite
+  people », « Search messages », « Attachments », « Pinned messages », « Open
+  profile » for a direct chat, then « Info ». On a phone they are the ⋮ menu's
+  items; from 48rem wide, a tablet or a phone turned sideways, they are an
+  icon bar. « Search messages » searches this conversation only, the phone
+  first, then its server page by page, and a hit goes to the message;
+  « Attachments » opens its gallery. The call buttons and « Call settings »
+  stay hidden until calls exist.
+- **Chat: attachment gallery** — « Attachments » shows a conversation's files
+  as a grid, under filters that count its photos, videos, audio and
+  documents. The files on the phone show at once, then its server's, as Odoo
+  Discuss lists them, 30 at a time with « Load more »; offline, the phone's
+  files are listed and said to be so. A photo opens in the viewer, which now
+  also plays a video or an audio file; a document opens with another app.
+  « Go to message », on a file or in the viewer, goes to the message it came
+  with.
+- **Chat: a person's profile card** — « Open profile » of a direct chat, an
+  author's avatar or name in a group, or a member's name in Info opens the
+  person's card: avatar, name, presence, job title, and the email and phones
+  their Odoo server lets the user read, as links to write or dial. The card
+  shows the phone's copy at once, then the server's, and keeps it for
+  offline use. « Write a message » opens or starts the direct chat; « Open
+  in Odoo » opens the contact in the app's browser, logged in; « Call »
+  stays hidden until calls exist. Migration 2026120601
 - **Sync test entry points** — `src/testing/syncTestKit.ts` (versioned by
   `HARNESS_API`) sets the sync code up for ERPLibre's integration tests
   against real Odoo servers; a development build also exposes
@@ -972,6 +997,36 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   le Wi-Fi ou deux longs envois ne réveillent plus l'app chaque seconde ; un
   envoi pas encore dû garde son heure et part à cette heure. Hors ligne, un
   message en attente lit « ⏳ En attente du réseau », sans heure ni bouton.
+- **Clavardage : en-tête de conversation comme dans Discussion d'Odoo** —
+  l'en-tête d'une conversation offre les actions d'Odoo dans son ordre :
+  « Paramètres de notification », « Inviter des gens », « Rechercher des
+  messages », « Pièces jointes », « Messages épinglés », « Ouvrir le profil »
+  pour une conversation directe, puis « Infos ». Sur un téléphone, ce sont
+  les entrées du menu ⋮ ; dès 48rem de large, une tablette ou un téléphone
+  tourné, une barre d'icônes. « Rechercher des messages » cherche dans cette
+  seule conversation, le téléphone d'abord, puis son serveur page par page,
+  et un résultat mène au message ; « Pièces jointes » ouvre sa galerie. Les
+  boutons d'appel et « Paramètres de l'appel » restent cachés tant que les
+  appels n'existent pas.
+- **Clavardage : galerie des pièces jointes** — « Pièces jointes » montre les
+  fichiers d'une conversation en grille, sous des filtres qui comptent ses
+  photos, vidéos, audio et documents. Les fichiers du téléphone s'affichent
+  tout de suite, puis ceux de son serveur, comme Discussion d'Odoo les liste,
+  30 à la fois avec « Charger plus » ; hors ligne, les fichiers du téléphone
+  sont listés et dits comme tels. Une photo s'ouvre dans la visionneuse, qui
+  lit maintenant aussi une vidéo ou un audio ; un document s'ouvre avec une
+  autre app. « Aller au message », sur un fichier ou dans la visionneuse, mène
+  au message qui l'a apporté.
+- **Clavardage : fiche d'une personne** — « Ouvrir le profil » d'une
+  conversation directe, l'avatar ou le nom d'un auteur dans un groupe, ou le
+  nom d'un membre dans Infos ouvre la fiche de la personne : avatar, nom,
+  présence, poste, et le courriel et les téléphones que son serveur Odoo
+  laisse lire, en liens pour écrire ou composer. La fiche montre tout de
+  suite la copie du téléphone, puis celle du serveur, et la garde hors
+  ligne. « Écrire un message » ouvre ou démarre la conversation directe ;
+  « Ouvrir dans Odoo » ouvre le contact dans le navigateur de l'app,
+  connecté ; « Appeler » reste caché tant que les appels n'existent pas.
+  Migration 2026120601
 - **Points d'entrée des tests de synchro** — `src/testing/syncTestKit.ts`
   (versionné par `HARNESS_API`) prépare le code de synchro pour les tests
   d'intégration d'ERPLibre contre de vrais Odoo ; une construction de

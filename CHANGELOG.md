@@ -177,6 +177,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   for Wi-Fi or two long uploads no longer wake the app every second; a send
   not yet due keeps its time and still runs at it. Offline, a waiting message
   reads « ⏳ Waiting for the network », with neither a time nor the button.
+- **Chat: conversation header as in Odoo Discuss** — a conversation's header
+  offers Odoo's actions in its order: « Notification settings », « Invite
+  people », « Search messages », « Attachments », « Pinned messages », « Open
+  profile » for a direct chat, then « Info ». On a phone they are the ⋮ menu's
+  items; from 48rem wide, a tablet or a phone turned sideways, they are an
+  icon bar. « Search messages » searches this conversation only, the phone
+  first, then its server page by page, and a hit goes to the message;
+  « Attachments » opens its gallery. The call buttons and « Call settings »
+  stay hidden until calls exist.
+- **Chat: attachment gallery** — « Attachments » shows a conversation's files
+  as a grid, under filters that count its photos, videos, audio and
+  documents. The files on the phone show at once, then its server's, as Odoo
+  Discuss lists them, 30 at a time with « Load more »; offline, the phone's
+  files are listed and said to be so. A photo opens in the viewer, which now
+  also plays a video or an audio file; a document opens with another app.
+  « Go to message », on a file or in the viewer, goes to the message it came
+  with.
+- **Chat: a person's profile card** — « Open profile » of a direct chat, an
+  author's avatar or name in a group, or a member's name in Info opens the
+  person's card: avatar, name, presence, job title, and the email and phones
+  their Odoo server lets the user read, as links to write or dial. The card
+  shows the phone's copy at once, then the server's, and keeps it for
+  offline use. « Write a message » opens or starts the direct chat; « Open
+  in Odoo » opens the contact in the app's browser, logged in; « Call »
+  stays hidden until calls exist. Migration 2026120601
 - **Sync test entry points** — `src/testing/syncTestKit.ts` (versioned by
   `HARNESS_API`) sets the sync code up for ERPLibre's integration tests
   against real Odoo servers; a development build also exposes

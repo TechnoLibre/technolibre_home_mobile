@@ -175,12 +175,14 @@ export class ThreadAvatars {
 /**
  * The round avatar of a run's author: the cached image, else the initials
  * on the partner's hue. Hidden from screen readers: the name beside it is
- * the text. Asks ThreadAvatars for the image once on screen.
+ * the text. Asks ThreadAvatars for the image once on screen. A tap calls
+ * `onTap` when given; the name beside it is the button that reaches the
+ * same for a keyboard or a screen reader.
  */
 export class ChatAvatarComponent extends EnhancedComponent {
     static template = xml`
     <span class="chat-thread__author-avatar" aria-hidden="true" t-ref="root"
-          t-att-style="'background-color: hsl(' + props.author.hue + ', 40%, 42%)'">
+          t-att-style="'background-color: hsl(' + props.author.hue + ', 40%, 42%)'" t-on-click="onTap">
       <img t-if="props.author.avatar" class="chat-thread__author-img" t-att-src="props.author.avatar" alt=""
            decoding="async" width="32" height="32" t-on-error="onError"/>
       <t t-else="" t-esc="props.author.initials"/>
@@ -202,6 +204,11 @@ export class ChatAvatarComponent extends EnhancedComponent {
 
     get avatars(): ThreadAvatars {
         return this.props.avatars as ThreadAvatars;
+    }
+
+    /** A tap on the avatar: the host's onTap (the author's card), when it gave one. */
+    onTap(): void {
+        this.props.onTap?.();
     }
 
     onError(): void {
