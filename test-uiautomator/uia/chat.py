@@ -8,9 +8,11 @@ key in the comment. Native constants come from the Java package
   (0x43485054) with a tag ``chat:<configId>:<channelId>`` on the channel
   ``chat.<12 hex>`` of its server; the summary of an account without ntfy
   under ``summary:<configId>`` on the same channel;
-- the permanent notification is ``PermanentNotice.ID`` 9101 on the channel
-  ``erplibre_permanent``, held by ``chatpush.realtime.ChatPushService`` at
-  levels 1 and 2 (and by the SMS gateway when it runs);
+- the foreground notification of ``chatpush.realtime.ChatPushService``
+  (levels 1 and 2) is ``RealtimeNotice.ID`` 9103 on its own channel
+  ``erplibre_chat_realtime``, titled with the channel's name; the SMS
+  gateway holds its own, 9101 on ``erplibre_sms_gateway``, which the chat
+  checks never count as the chat service's;
 - the periodic run is the JobScheduler job ``ChatPushJob.JOB_ID`` 4823,
   scheduled at levels 1 to 4 and cancelled at level 5. At level 4 a run
   polls an ntfy only when its last poll is 60 minutes old or more
@@ -39,8 +41,10 @@ from .nodes import Node, find_all
 # ── Native constants ─────────────────────────────────────────────────────
 
 CHAT_NOTIFICATION_ID = 0x43485054  # ChatNotifier.ID
-PERMANENT_ID = 9101  # PermanentNotice.ID
-PERMANENT_CHANNEL = "erplibre_permanent"  # PermanentNotice.CHANNEL
+REALTIME_ID = 9103  # RealtimeNotice.ID
+REALTIME_CHANNEL = "erplibre_chat_realtime"  # RealtimeNotice.CHANNEL_ID
+SMS_GATEWAY_ID = 9101  # SmsGatewayService.NOTIF_ID
+SMS_GATEWAY_CHANNEL = "erplibre_sms_gateway"  # SmsGatewayService.CHANNEL
 JOB_ID = 4823  # ChatPushJob.JOB_ID
 SERVICE = f"{PACKAGE}/{PACKAGE}.chatpush.realtime.ChatPushService"  # RealtimeHost.SERVICE_CLASS
 SYSTEMUI = "com.android.systemui"
@@ -74,8 +78,9 @@ NEW_MESSAGE = "Nouveau message"  # chat.push_new_message
 NEW_MESSAGE_SERVER = "Nouveau message — {server}"  # chat.push_new_message_server
 # chat.push_summary_one "1 nouveau message — {server}", chat.push_summary "{n} nouveaux messages — {server}"
 SUMMARY_RE = re.compile(r"^(?:(1) nouveau message|(\d+) nouveaux messages) — (.+)$")
+REALTIME_TITLE = "Clavardage en temps réel"  # chat.push_channel_realtime, title of the realtime notification
 # chat.push_permanent_listening_one, chat.push_permanent_listening, …_waiting, …_polling
-PERMANENT_LINES = (
+REALTIME_LINES = (
     "À l'écoute d'un serveur",
     "À l'écoute de ",
     "En attente du réseau",
@@ -466,12 +471,48 @@ def chat_service(d: Device) -> notifications.ServiceRecord | None:
     return notifications.service_running(notifications.parse_services(out), SERVICE)
 
 
-def permanent_notification(records: list[notifications.NotificationRecord]) -> notifications.NotificationRecord | None:
-    """The permanent notification among the app's records: id 9101 on channel erplibre_permanent."""
+def realtime_notification(records: list[notifications.NotificationRecord]) -> notifications.NotificationRecord | None:
+    """The chat service's foreground notification among the app's records: id 9103 on erplibre_chat_realtime.
+
+    Both the id and the channel must match: the SMS gateway's notification
+    (9101 on erplibre_sms_gateway) is never returned.
+    """
     for r in records:
-        if r.id == PERMANENT_ID and r.channel == PERMANENT_CHANNEL:
+        if r.id == REALTIME_ID and r.channel == REALTIME_CHANNEL:
             return r
     return None
+
+
+def sms_gateway_notification(
+    records: list[notifications.NotificationRecord],
+) -> notifications.NotificationRecord | None:
+    """The SMS gateway's foreground notification (9101 on erplibre_sms_gateway), or None."""
+    for r in records:
+        if r.id == SMS_GATEWAY_ID and r.channel == SMS_GATEWAY_CHANNEL:
+            return r
+    return None
+
+
+def wait_realtime_notification(
+    d: Device, present: bool, timeout: float = 15, poll: float = 2.0
+) -> notifications.NotificationRecord | None:
+    """Reads the app's notifications until the realtime one is shown (present) or gone (not present).
+
+    Returns the record when present, None when gone; raises UiTimeout when
+    the state is not reached within timeout seconds.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        found = realtime_notification(app_notifications(d))
+        if (found is not None) == present:
+            return found
+        if time.monotonic() >= deadline:
+            raise UiTimeout(
+                f"notification temps réel {'absente' if present else 'toujours affichée'} / realtime notification "
+                f"{'missing' if present else 'still shown'} ({REALTIME_ID}, {REALTIME_CHANNEL})"
+                f" après / after {timeout:.0f} s"
+            )
+        time.sleep(poll)
 
 
 def wait_state(d: Device, spec: LevelSpec, timeout: float = 30) -> None:

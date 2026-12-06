@@ -132,7 +132,7 @@ elle a besoin et peut échouer seule.
 | Vérification | Ce qui est prouvé |
 |--------------|-------------------|
 | `niveau4`, `niveau1`, `niveau2`, `niveau3`, `niveau5` (dans cet ordre) | le niveau choisi dans Options › Notifications du clavardage ; job 4823 et `ChatPushService` comme le niveau le veut ; le message notifié dans le délai du niveau (1, 2 : 60 s ; 3, 4 : 90 s après un run forcé), aucune notification en 45 s au niveau 5 |
-| `service_permanent` | niveau 1 : `ChatPushService` au premier plan et la notification permanente (id 9101, canal `erplibre_permanent`) ; niveau 3 : plus de `ChatPushService` |
+| `service_permanent` | niveau 1 : `ChatPushService` au premier plan sous sa propre notification (id 9103, canal `erplibre_chat_realtime`, « Clavardage en temps réel »), affichée ; niveau 3 : plus de `ChatPushService` ni de cette notification. Celle de la passerelle SMS (id 9101, canal `erplibre_sms_gateway`), présente quand la passerelle tourne, est journalisée et ignorée : elle ne compte jamais pour le clavardage |
 | `action_repondre` | « Répondre » dans le volet, texte ASCII tapé : la réponse postée **une seule fois** |
 | `action_pouce` | « 👍 » : la réaction ajoutée une seule fois sur le message, puis retirée (ignorée sans le module `erplibre_mobile_chat` 1.5) |
 | `action_marquer_lu` | « Marquer lu » : la conversation lue jusqu'au message, 0 non lu |
@@ -150,7 +150,7 @@ adb shell input keyevent 224 ; adb shell wm dismiss-keyguard # réveiller, écar
 adb shell dumpsys notification --noredact                    # notifications de l'app, texte en clair
 adb shell cmd jobscheduler run -f ca.erplibre.home 4823      # forcer le run périodique (ChatPushJob)
 adb shell dumpsys jobscheduler ca.erplibre.home              # job 4823 présent ou non
-adb shell dumpsys activity services ca.erplibre.home         # ChatPushService, premier plan, id 9101
+adb shell dumpsys activity services ca.erplibre.home         # ChatPushService, premier plan, id 9103
 adb shell cmd statusbar expand-notifications                 # ouvrir le volet (puis uiautomator dump)
 adb shell cmd statusbar collapse                             # le refermer
 adb shell dumpsys deviceidle whitelist                       # exemption de batterie (niveaux 1 et 2)

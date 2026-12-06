@@ -22,7 +22,7 @@ from scenarios import chat_push  # noqa: E402
 from uia import chat, notifications  # noqa: E402
 from uia.config import KNOWN_KEYS, chat_config  # noqa: E402
 from uia.device import Device  # noqa: E402
-from uia.errors import ScenarioSkipped, UiError  # noqa: E402
+from uia.errors import ScenarioSkipped, UiError, UiTimeout  # noqa: E402
 from uia.nodes import parse_dump  # noqa: E402
 from uia.odoo import (  # noqa: E402
     OdooClient,
@@ -74,12 +74,12 @@ second line)
           }
       stats=SingleNotificationStats{posttimeElapsedMs=1}
       mChannel=NotificationChannel{mId='chat.0a1b2c3d4e5f', mName=Clavardage, mImportance=4}
-    NotificationRecord(0x0b1b2c3d: pkg=ca.erplibre.home user=UserHandle{0} id=9101 tag=null importance=1 key=0|ca.erplibre.home|9101|null|10999: Notification(channel=erplibre_permanent shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x62 color=0x00000000 vis=PUBLIC))
+    NotificationRecord(0x0b1b2c3d: pkg=ca.erplibre.home user=UserHandle{0} id=9103 tag=null importance=2 key=0|ca.erplibre.home|9103|null|10999: Notification(channel=erplibre_chat_realtime shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x62 color=0x00000000 category=service vis=PUBLIC))
       uid=10999 userId=0
       flags=ONGOING_EVENT|NO_CLEAR|FOREGROUND_SERVICE
       notification=
           extras={
-              android.title=String (ERPLibre)
+              android.title=String (Clavardage en temps réel)
               android.text=String (À l'écoute d'un serveur)
           }
       publicNotification=
@@ -103,6 +103,13 @@ second line)
           extras={
               android.text=String (uia-L1-101500-1 quoted elsewhere)
           }
+    NotificationRecord(0x0e2b2c3d: pkg=ca.erplibre.home user=UserHandle{0} id=9101 tag=null importance=2 key=0|ca.erplibre.home|9101|null|10999: Notification(channel=erplibre_sms_gateway shortcut=null contentView=null vibrate=null sound=null defaults=0x0 flags=0x62 color=0x00000000 vis=PUBLIC))
+      flags=ONGOING_EVENT|NO_CLEAR|FOREGROUND_SERVICE
+      notification=
+          extras={
+              android.title=String (Passerelle SMS ERPLibre)
+              android.text=String (En service)
+          }
   Snoozed notifications:
     NotificationRecord(0x0f1b2c3d: pkg=ca.erplibre.home user=UserHandle{0} id=1 tag=chat:cfg-7:99 importance=4 key=x: Notification(channel=chat.0a1b2c3d4e5f vis=PUBLIC))
 """
@@ -113,10 +120,10 @@ ACTIVITY MANAGER SERVICES (dumpsys activity services)
   * ServiceRecord{1a2b3c u0 ca.erplibre.home/.chatpush.realtime.ChatPushService c:ca.erplibre.home}
     intent={cmp=ca.erplibre.home/.chatpush.realtime.ChatPushService}
     packageName=ca.erplibre.home
-    isForeground=true foregroundId=9101 types=0x40000000 foregroundNoti=Notification(channel=erplibre_permanent shortcut=null vis=PUBLIC)
+    isForeground=true foregroundId=9103 types=0x40000000 foregroundNoti=Notification(channel=erplibre_chat_realtime shortcut=null vis=PUBLIC)
     createTime=-5m2s startingBgTimeout=--
   * ServiceRecord{4d5e6f u0 ca.erplibre.home/ca.erplibre.home.SmsGatewayService}
-    isForeground=false foregroundId=0 foregroundNoti=null
+    isForeground=true foregroundId=9101 types=0x40000000 foregroundNoti=Notification(channel=erplibre_sms_gateway shortcut=null vis=PUBLIC)
 """
 
 JOBS_DUMP = """\
@@ -134,6 +141,22 @@ def fixture(name: str) -> str:
     return (FIXTURES / name).read_text(encoding="utf-8")
 
 
+def notification(nid: int, channel: str, title: str = "", text: str = "") -> notifications.NotificationRecord:
+    """A posted notification of the app with nid on channel, its title and text in the extras."""
+    extras = {k: v for k, v in (("android.title", title), ("android.text", text)) if v}
+    return notifications.NotificationRecord(
+        package=chat.PACKAGE,
+        id=nid,
+        tag=None,
+        channel=channel,
+        importance=2,
+        visibility="PUBLIC",
+        has_public_version=False,
+        flags="ONGOING_EVENT|NO_CLEAR|FOREGROUND_SERVICE",
+        extras=extras,
+    )
+
+
 # ── dumpsys notification ─────────────────────────────────────────────────
 
 
@@ -142,8 +165,8 @@ class NotificationParseTest(unittest.TestCase):
         self.records = notifications.parse_notifications(NOTIFICATIONS_DUMP)
 
     def test_records_of_the_active_list_only(self):
-        self.assertEqual(len(self.records), 5)  # the snoozed section is left out
-        self.assertEqual(len(notifications.of_package(self.records, "ca.erplibre.home")), 4)
+        self.assertEqual(len(self.records), 6)  # the snoozed section is left out
+        self.assertEqual(len(notifications.of_package(self.records, "ca.erplibre.home")), 5)
 
     def test_header_fields(self):
         r = self.records[0]
@@ -173,11 +196,28 @@ class NotificationParseTest(unittest.TestCase):
         self.assertNotIn("Nouveau message — bureau", r.private_text)
 
     def test_no_public_version(self):
-        permanent = self.records[1]
-        self.assertFalse(permanent.has_public_version)
-        self.assertEqual(permanent.visibility, "PUBLIC")
-        self.assertIn("FOREGROUND_SERVICE", permanent.flags)
-        self.assertIs(chat.permanent_notification(self.records), permanent)
+        realtime = self.records[1]
+        self.assertFalse(realtime.has_public_version)
+        self.assertEqual(realtime.visibility, "PUBLIC")
+        self.assertIn("FOREGROUND_SERVICE", realtime.flags)
+
+    def test_realtime_notification_apart_from_the_sms_gateway(self):
+        realtime, sms = self.records[1], self.records[5]
+        self.assertIs(chat.realtime_notification(self.records), realtime)
+        self.assertEqual(realtime.title, chat.REALTIME_TITLE)
+        self.assertTrue(any(line in realtime.text for line in chat.REALTIME_LINES))
+        self.assertIs(chat.sms_gateway_notification(self.records), sms)
+        self.assertEqual((sms.id, sms.channel), (chat.SMS_GATEWAY_ID, chat.SMS_GATEWAY_CHANNEL))
+        self.assertIsNone(chat.realtime_notification([sms]))
+        self.assertIsNone(chat.sms_gateway_notification([realtime]))
+        self.assertNotIn(sms, chat.chat_records(self.records))
+        self.assertNotIn(realtime, chat.chat_records(self.records))
+
+    def test_realtime_needs_both_id_and_channel(self):
+        other_channel = notification(chat.REALTIME_ID, chat.SMS_GATEWAY_CHANNEL)
+        other_id = notification(chat.SMS_GATEWAY_ID, chat.REALTIME_CHANNEL)
+        self.assertIsNone(chat.realtime_notification([other_channel, other_id]))
+        self.assertIsNone(chat.sms_gateway_notification([other_channel, other_id]))
 
     def test_visibility_from_the_body_integer(self):
         self.assertEqual(self.records[3].visibility, "SECRET")
@@ -229,10 +269,11 @@ class ServicesAndJobsTest(unittest.TestCase):
         push = notifications.service_running(services, chat.SERVICE)
         self.assertIsNotNone(push)
         self.assertTrue(push.foreground)
-        self.assertEqual(push.foreground_id, chat.PERMANENT_ID)
-        self.assertEqual(push.foreground_channel, chat.PERMANENT_CHANNEL)
+        self.assertEqual(push.foreground_id, chat.REALTIME_ID)
+        self.assertEqual(push.foreground_channel, chat.REALTIME_CHANNEL)
         sms = notifications.service_running(services, "ca.erplibre.home/ca.erplibre.home.SmsGatewayService")
-        self.assertFalse(sms.foreground)
+        self.assertTrue(sms.foreground)
+        self.assertEqual((sms.foreground_id, sms.foreground_channel), (chat.SMS_GATEWAY_ID, chat.SMS_GATEWAY_CHANNEL))
         self.assertIsNone(notifications.service_running(notifications.parse_services("(nothing)"), chat.SERVICE))
 
     def test_jobs(self):
@@ -894,6 +935,84 @@ class CheckLevelOrderTest(unittest.TestCase):
 
     def test_level_3_posts_after_choosing_it(self):
         self.assertEqual(self.run_level(3), ["level3", "home", "post", "job"])
+
+
+class LevelRun(FakeRun):
+    """A FakeRun that remembers the level last chosen, for fakes that answer by level."""
+
+    def __init__(self):
+        super().__init__()
+        self.level = None
+
+    def set_level(self, level):
+        super().set_level(level)
+        self.level = level
+
+
+class CheckRealtimeServiceTest(unittest.TestCase):
+    """check_permanent_service: the chat service's own notification at level 1, gone at level 3."""
+
+    REALTIME = notification(chat.REALTIME_ID, chat.REALTIME_CHANNEL, chat.REALTIME_TITLE, "À l'écoute d'un serveur")
+    SMS = notification(chat.SMS_GATEWAY_ID, chat.SMS_GATEWAY_CHANNEL, "Passerelle SMS ERPLibre", "En service")
+
+    def run_check(self, shown: dict[int, list], service_at_1: notifications.ServiceRecord | None = None) -> LevelRun:
+        """Runs the check with the records shown at each level; the clock jumps 10 s per read, sleeps do nothing."""
+        run = LevelRun()
+        if service_at_1 is None:
+            service_at_1 = notifications.ServiceRecord(chat.SERVICE, True, chat.REALTIME_ID, chat.REALTIME_CHANNEL)
+        clock = iter(range(0, 10_000, 10))
+        with (
+            mock.patch.object(chat, "chat_service", lambda d: service_at_1 if run.level == 1 else None),
+            mock.patch.object(chat, "app_notifications", lambda d: list(shown[run.level])),
+            mock.patch.object(chat.time, "monotonic", lambda: next(clock)),
+            mock.patch.object(chat.time, "sleep", lambda s: None),
+        ):
+            chat_push.check_permanent_service(run)
+        return run
+
+    def logged(self, run: LevelRun) -> str:
+        return "\n".join(str(c.args[0]) for c in run.ctx.log.call_args_list)
+
+    def test_alone(self):
+        run = self.run_check({1: [self.REALTIME], 3: []})
+        self.assertEqual(run.steps, ["level1", "level3"])
+        self.assertNotIn("passerelle SMS", self.logged(run))
+        self.assertNotIn("INFO", self.logged(run))
+
+    def test_sms_gateway_notification_ignored(self):
+        run = self.run_check({1: [self.SMS, self.REALTIME], 3: [self.SMS]})
+        self.assertEqual(self.logged(run).count("SMS gateway notification ignored"), 2)
+
+    def test_sms_gateway_notification_never_stands_for_the_chat_service(self):
+        with self.assertRaises(UiTimeout) as cm:
+            self.run_check({1: [self.SMS], 3: [self.SMS]})
+        self.assertIn("missing", str(cm.exception))
+        self.assertIn(str(chat.REALTIME_ID), str(cm.exception))
+
+    def test_foreground_under_the_sms_gateway_id_fails(self):
+        service = notifications.ServiceRecord(chat.SERVICE, True, chat.SMS_GATEWAY_ID, chat.SMS_GATEWAY_CHANNEL)
+        with self.assertRaises(UiError) as cm:
+            self.run_check({1: [self.SMS, self.REALTIME], 3: []}, service)
+        self.assertIn(str(chat.SMS_GATEWAY_ID), str(cm.exception))
+
+    def test_foreground_on_another_channel_fails(self):
+        service = notifications.ServiceRecord(chat.SERVICE, True, chat.REALTIME_ID, chat.SMS_GATEWAY_CHANNEL)
+        with self.assertRaises(UiError) as cm:
+            self.run_check({1: [self.REALTIME], 3: []}, service)
+        self.assertIn(chat.SMS_GATEWAY_CHANNEL, str(cm.exception))
+
+    def test_dump_without_id_nor_channel_is_accepted(self):
+        self.run_check({1: [self.REALTIME], 3: []}, notifications.ServiceRecord(chat.SERVICE, True, None, ""))
+
+    def test_still_shown_at_level_3_fails(self):
+        with self.assertRaises(UiTimeout) as cm:
+            self.run_check({1: [self.REALTIME], 3: [self.REALTIME]})
+        self.assertIn("still shown", str(cm.exception))
+
+    def test_unexpected_title_is_logged_only(self):
+        other = notification(chat.REALTIME_ID, chat.REALTIME_CHANNEL, "Realtime chat", "Listening to one server")
+        run = self.run_check({1: [other], 3: []})
+        self.assertIn("INFO: titre", self.logged(run))
 
 
 if __name__ == "__main__":

@@ -22,8 +22,12 @@ Checks:
   the forced run: the check is skipped unless UIA_CHAT_WAIT_HOURLY=1,
   which forces the job every 5 minutes for up to 65 minutes;
 - ``service_permanent``: level 1 runs ChatPushService in the foreground
-  and the permanent notification (9101, channel erplibre_permanent)
-  shows; level 3 runs no ChatPushService;
+  under its own notification (9103 on its own channel
+  erplibre_chat_realtime) and that notification shows; level 3 runs no
+  ChatPushService and the notification is gone. The SMS gateway's
+  notification (9101 on erplibre_sms_gateway), shown when the gateway
+  runs, is logged and otherwise ignored: it never stands for the chat
+  service's;
 - ``action_repondre``, ``action_pouce``, ``action_marquer_lu``,
   ``action_muet``: the button tapped in the shade
   (``cmd statusbar expand-notifications``), its effect read on the
@@ -475,22 +479,38 @@ def check_permanent_service(run: ChatRun) -> None:
     service = chat.chat_service(d)
     if service is None or not service.foreground:
         raise UiError(f"niveau 1 : ChatPushService pas au premier plan / not in the foreground: {service}")
-    if service.foreground_id not in (None, chat.PERMANENT_ID):
-        raise UiError(f"notification de premier plan inattendue / unexpected foreground id: {service.foreground_id}")
-    notice = chat.permanent_notification(chat.app_notifications(d))
-    if notice is None:
-        raise UiError(f"notification permanente absente / permanent notification missing ({chat.PERMANENT_ID})")
-    run.ctx.log(f"niveau 1 : {notice.short()} — « {notice.text} »")
-    if notice.text and not any(line in notice.text for line in chat.PERMANENT_LINES):
-        run.ctx.log("INFO: texte de la notification permanente sans ligne du clavardage / no chat line in its text")
+    if service.foreground_id not in (None, chat.REALTIME_ID):
+        raise UiError(
+            f"niveau 1 : ChatPushService au premier plan sous l'id / in the foreground under id {service.foreground_id}"
+            f", attendu / expected {chat.REALTIME_ID}"
+        )
+    if service.foreground_channel and service.foreground_channel != chat.REALTIME_CHANNEL:
+        raise UiError(
+            f"niveau 1 : ChatPushService sur le canal / on channel {service.foreground_channel}"
+            f", attendu / expected {chat.REALTIME_CHANNEL}"
+        )
+    notice = chat.wait_realtime_notification(d, present=True)
+    run.ctx.log(f"niveau 1 : {notice.short()} — « {notice.title} » « {notice.text} »")
+    if notice.title and notice.title != chat.REALTIME_TITLE:
+        run.ctx.log(f"INFO: titre / title « {notice.title} », attendu / expected « {chat.REALTIME_TITLE} »")
+    if notice.text and not any(line in notice.text for line in chat.REALTIME_LINES):
+        run.ctx.log("INFO: texte de la notification temps réel sans état d'écoute / no listening state in its text")
+    _log_sms_gateway(run, "niveau 1")
     run.set_level(3)
     if chat.chat_service(d) is not None:
         raise UiError("niveau 3 : ChatPushService tourne encore / still running")
-    remaining = chat.permanent_notification(chat.app_notifications(d))
-    run.ctx.log(
-        "niveau 3 : pas de ChatPushService"
-        + (" (notification permanente gardée par la passerelle SMS / kept by the SMS gateway)" if remaining else "")
-    )
+    chat.wait_realtime_notification(d, present=False)
+    run.ctx.log("niveau 3 : pas de ChatPushService, notification temps réel retirée / realtime notification removed")
+    _log_sms_gateway(run, "niveau 3")
+
+
+def _log_sms_gateway(run: ChatRun, step: str) -> None:
+    """Logs the SMS gateway's notification when it shows; it is no part of the check."""
+    sms = chat.sms_gateway_notification(chat.app_notifications(run.d))
+    if sms is not None:
+        run.ctx.log(
+            f"{step} : notification de la passerelle SMS ignorée / SMS gateway notification ignored ({sms.short()})"
+        )
 
 
 # ── Actions ──────────────────────────────────────────────────────────────
