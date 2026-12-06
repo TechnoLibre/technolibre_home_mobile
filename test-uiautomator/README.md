@@ -55,6 +55,25 @@ Sans `UIA_SYNC_SERVER`, les vérifications qui synchronisent sont
 **ignorées** avec un message qui le dit ; `migration_history` tourne
 toujours.
 
+Pour `chat_push` (notifications du clavardage), en plus :
+
+```bash
+UIA_CHAT_SERVER=https://odoo.example.com   # facultatif : UIA_SYNC_SERVER par défaut
+UIA_CHAT_DB=base_de_test                   # la base, pour les connexions JSON-RPC du PC
+UIA_SELF_LOGIN=utilisateur_du_telephone    # le compte de l'app sur ce serveur
+UIA_SELF_PASSWORD=…
+UIA_PEER_LOGIN=second_utilisateur          # celui qui écrit au téléphone
+UIA_PEER_PASSWORD=…
+UIA_CHAT_CHANNEL=                          # facultatif : id du discuss.channel ; défaut : la conversation directe des deux
+UIA_CHAT_LABEL=                            # facultatif : nom du compte dans l'app s'il n'est pas le 1er label DNS de l'hôte
+UIA_ALLOW_HTTP=                            # 1 : accepter un serveur http:// (sinon https seulement)
+UIA_CHAT_WAIT_HOURLY=                      # 1 : niveau 4, attendre jusqu'à 65 min le relevé horaire
+```
+
+Une clé obligatoire absente rend chaque vérification **ignorée** en la
+nommant. Les mots de passe ne servent qu'aux connexions du PC ; ils ne
+sont jamais affichés.
+
 ## Les scénarios
 
 ### `migration_history` — lecture seule
@@ -100,10 +119,102 @@ APK, sans second serveur ni sans regarder ou modifier le serveur : ⭐2
 l'entrée 2026102201, le côté Odoo des ⭐3, 4 et 6, ⭐5 (deux serveurs), ⭐7
 (conflit), ⭐8 (photo, audio, vidéo joints).
 
+### `chat_push` — notifications du clavardage app fermée
+
+Un second utilisateur Odoo (le « pair ») écrit depuis le PC, en
+JSON-RPC (`/mail/message/post`), dans une conversation avec l'utilisateur
+du téléphone ; l'app, renvoyée en arrière-plan par la touche Accueil
+(jamais arrêtée de force), doit le notifier. Ce que le téléphone fait
+depuis la notification est vérifié **sur le serveur**, avec la session
+JSON-RPC de l'utilisateur du téléphone. Chaque vérification règle ce dont
+elle a besoin et peut échouer seule.
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `niveau4`, `niveau1`, `niveau2`, `niveau3`, `niveau5` (dans cet ordre) | le niveau choisi dans Options › Notifications du clavardage ; job 4823 et `ChatPushService` comme le niveau le veut ; le message notifié dans le délai du niveau (1, 2 : 60 s ; 3, 4 : 90 s après un run forcé), aucune notification en 45 s au niveau 5 |
+| `service_permanent` | niveau 1 : `ChatPushService` au premier plan et la notification permanente (id 9101, canal `erplibre_permanent`) ; niveau 3 : plus de `ChatPushService` |
+| `action_repondre` | « Répondre » dans le volet, texte ASCII tapé : la réponse postée **une seule fois** |
+| `action_pouce` | « 👍 » : la réaction ajoutée une seule fois sur le message, puis retirée (ignorée sans le module `erplibre_mobile_chat` 1.5) |
+| `action_marquer_lu` | « Marquer lu » : la conversation lue jusqu'au message, 0 non lu |
+| `action_muet` | « Muet 1 h » (après un 👍 quand le module 1.5 le met en 3e place) : en sourdine environ 60 min, puis sourdine levée |
+| `masque_quand_verrouille` | « Masqué quand verrouillé » : notification PRIVATE avec version écran verrouillé « Nouveau message — <serveur> » si Android masque le contenu sensible, SECRET sinon ; la version écran verrouillé ne contient jamais le message. L'écran n'est jamais verrouillé : un téléphone sans code (le seul que le test saurait déverrouiller) n'entre jamais dans le mode public de SystemUI et affiche tout, quelle que soit la visibilité ; la preuve est la version lue dans `dumpsys notification` |
+| `sommaire_sans_ntfy` | compte sans ntfy, niveau 3, run forcé : un seul sommaire « n nouveaux messages — <serveur> », n compté comme l'app sur `/mail/data` ; rien marqué lu sur le serveur |
+| `restaurer_niveau` | le niveau lu au départ remis (sinon `MANUAL:`) |
+
+Les commandes adb qu'il emploie :
+
+```bash
+adb shell input keyevent 3                                   # Accueil : l'app passe en arrière-plan
+adb shell dumpsys power ; adb shell dumpsys window           # écran allumé, écran de verrouillage affiché
+adb shell input keyevent 224 ; adb shell wm dismiss-keyguard # réveiller, écarter un verrouillage sans code
+adb shell dumpsys notification --noredact                    # notifications de l'app, texte en clair
+adb shell cmd jobscheduler run -f ca.erplibre.home 4823      # forcer le run périodique (ChatPushJob)
+adb shell dumpsys jobscheduler ca.erplibre.home              # job 4823 présent ou non
+adb shell dumpsys activity services ca.erplibre.home         # ChatPushService, premier plan, id 9101
+adb shell cmd statusbar expand-notifications                 # ouvrir le volet (puis uiautomator dump)
+adb shell cmd statusbar collapse                             # le refermer
+adb shell dumpsys deviceidle whitelist                       # exemption de batterie (niveaux 1 et 2)
+adb shell dumpsys battery                                    # branché ou non (niveau 2)
+adb shell settings get secure lock_screen_show_notifications           # masquage Android
+adb shell settings get secure lock_screen_allow_private_notifications
+```
+
+Au niveau 4, un run ne relève ntfy que si le dernier relevé a une heure ou
+plus, et tout run au niveau 3 (ou au niveau 2 hors Wi-Fi et débranché)
+enregistre un relevé : `niveau4` passe donc **en premier**. Quitter le
+niveau 1 ou 2 pour le 4 relève aussitôt, avant que le message n'existe :
+`niveau4` poste son message au niveau 5, qui ne lance rien, puis choisit
+le niveau 4 et force le run. Un relevé dans l'heure précédente malgré tout
+(téléphone laissé au niveau 3, **scénario relancé** moins d'une heure
+après) fait que le run forcé ne dessine rien : la vérification est alors
+**ignorée**, sauf avec `UIA_CHAT_WAIT_HOURLY=1` (run forcé toutes les
+5 min, 65 min au plus).
+
+Les attentes (45 à 90 s, jusqu'à 65 min) dépassent le délai de mise en
+veille de l'écran : avant chaque étape qui touche l'écran (Options, le
+volet), le test réveille le téléphone et écarte un écran de verrouillage
+**sans code**. Avec un code PIN, un schéma ou un mot de passe, garder
+l'écran allumé pendant le lancement (`adb shell settings put global
+stay_on_while_plugged_in 7`, téléphone branché, à remettre ensuite à la
+valeur lue par `settings get global stay_on_while_plugged_in`) ; sinon ces
+étapes échouent en nommant l'écran verrouillé. Au niveau 2, le téléphone branché en USB écoute en temps réel ;
+sinon un run forcé suit.
+
+Avant de lancer (le test ne le fait pas) : l'application Odoo 18 de
+`UIA_CHAT_SERVER` existe dans l'app, connectée en `UIA_SELF_LOGIN` ; ntfy
+est réglé pour ce compte (sauf pour `sommaire_sans_ntfy`, qui demande un
+compte **sans** ntfy : relancer avec `UIA_CHAT_SERVER` pointant un tel
+compte) ; les notifications sont permises à l'app ; pour les niveaux 1 et
+2, l'exemption de batterie est accordée (choisir le niveau 1 une fois à la
+main et accepter) ; aucun navigateur de l'utilisateur du téléphone n'est
+ouvert sur le serveur (ou « Sonner tout de suite ») ; le choix d'écran
+verrouillé du compte n'est pas « Jamais affiché ».
+
+Écrit sur le serveur : un message `uia-…` du pair par vérification
+(gardé) ; la conversation directe, par `channel_get`, si elle n'existait
+pas et que `UIA_CHAT_CHANNEL` est vide ; depuis le téléphone, une réponse
+`uia-reply-…` (gardée), un 👍, la lecture jusqu'au message, une sourdine
+d'une heure ; depuis le PC, pour défaire : le 👍 retiré
+(`/mail/message/reaction`), la sourdine levée (`/discuss/settings/mute`,
+0 minute) ; un retrait qui échoue laisse une ligne `MANUAL:` qui nomme le
+message ou la conversation.
+
+Les lectures faites au nom de l'utilisateur du téléphone ne marquent rien
+lu : le 👍 se compte dans le Store de `/discuss/channel/messages` appelé
+avec `around` (le modèle `mail.message.reaction` n'est lisible que par
+`base.group_system`).
+
+Remis en place : le niveau, le choix d'écran verrouillé, le 👍, la
+sourdine, le volet. Pas remis : les messages et la
+lecture faite par « Marquer lu ». `action_muet` est ignorée si la
+conversation est déjà en sourdine (sa date ne pourrait être remise).
+
 ### Ce que les tests ne touchent jamais
 
 Supprimer, archiver, désinstaller, `pm clear`, « Réinitialiser
-navigateur », le bouton positif d'un dialogue inconnu. Un dialogue natif se
+navigateur », « Retirer ntfy », quitter une conversation, le bouton
+positif d'un dialogue inconnu, ni le dialogue d'exemption de batterie
+d'Android. Un dialogue natif se
 ferme par la touche retour (annuler), le panneau de synchro par
 « Annuler », la vue web intégrée par sa croix.
 
@@ -115,7 +226,11 @@ python3 -m unittest discover -s mobile/erplibre_home_mobile/test-uiautomator/tes
 
 Sans téléphone : analyse du XML, centre des bornes, recherche, échappement
 pour `input text`, configuration, lecture du panneau de synchro et de
-l'historique. Les fixtures de `tests/fixtures/` sont **inventées** ; un dump
+l'historique ; pour `chat_push`, l'analyse de `dumpsys notification`
+(canal, texte, version écran verrouillé, boutons), des services et des
+jobs, l'écran des options et le volet, la table niveau → délai, le
+compte des non-lus, et le client JSON-RPC contre un faux serveur HTTP
+local (connexion, cookie de session, erreurs, redirection refusée). Les fixtures de `tests/fixtures/` sont **inventées** ; un dump
 réel n'y va jamais (il porte les notes et les serveurs du téléphone).
 
 ## Limites
@@ -156,6 +271,24 @@ Python standard library only, nothing installed on the phone.
   (new `uia-…` note sent as a task, must read "Synchronisé" and "Lié à
   #N"), `sync_stars` (the checklist ⭐ a phone alone can prove; the others
   printed as `MANUAL:`).
+- `chat_push`: chat notifications with the app closed. A peer Odoo user
+  posts over JSON-RPC from the PC; checks per level 1-5 (job 4823 and
+  `ChatPushService` as the level wants, delivery time, level 3/4 forced
+  with `adb shell cmd jobscheduler run -f ca.erplibre.home 4823`, silence
+  at 5), the permanent service, the shade actions Reply / 👍 / Mark read /
+  Mute asserted on the server, « Masqué quand verrouillé » through
+  `dumpsys notification --noredact` (public version never holds the
+  text), the summary of an account without ntfy (count matches
+  `/mail/data`, nothing marked read). Keys: `UIA_CHAT_SERVER`,
+  `UIA_CHAT_DB`, `UIA_SELF_LOGIN`/`UIA_SELF_PASSWORD`,
+  `UIA_PEER_LOGIN`/`UIA_PEER_PASSWORD`, optional `UIA_CHAT_CHANNEL`,
+  `UIA_CHAT_LABEL`, `UIA_ALLOW_HTTP`, `UIA_CHAT_WAIT_HOURLY`; a missing key skips. It writes peer messages, a
+  reply, a reaction, a read and a mute; it removes the reaction, lifts
+  the mute and restores the level and the lock-screen choice. Level 4
+  runs first and posts its message at level 5: any level-3 run, or a
+  rerun within the hour, records an ntfy poll and makes it skip. The
+  screen is woken and a lock screen without code dismissed before each
+  step that taps; with a PIN, keep the screen on while plugged in.
 - Failures save a screenshot and the dump under `out/` (gitignored).
 - Offline helper tests: `python3 -m unittest discover -s tests`.
 - Limits: 1–2 s per screen read; `input text` types printable ASCII only;

@@ -1,0 +1,41 @@
+<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<!-- Invented screen: Options › Notifications du clavardage, two accounts (example.com hosts). -->
+<hierarchy rotation="0">
+  <node text="" resource-id="" class="android.widget.FrameLayout" package="ca.erplibre.home" content-desc="" bounds="[0,0][1000,2000]">
+    <node text="" resource-id="" class="android.webkit.WebView" package="ca.erplibre.home" content-desc="" bounds="[0,0][1000,2000]">
+      <node text="Notifications du clavardage" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[40,40][900,100]" />
+      <node text="Niveau" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[40,110][900,160]" />
+      <node text="" resource-id="" class="android.widget.RadioButton" package="ca.erplibre.home" content-desc="" checkable="true" checked="false" clickable="true" bounds="[40,170][960,250]">
+        <node text="1 · Temps réel" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[50,175][900,205]" />
+        <node text="Connexion permanente : les messages arrivent aussitôt." resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[50,210][900,245]" />
+      </node>
+      <node text="" resource-id="" class="android.widget.RadioButton" package="ca.erplibre.home" content-desc="" checkable="true" checked="false" clickable="true" bounds="[40,260][960,340]">
+        <node text="2 · Temps réel sur Wi-Fi ou en charge" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[50,265][900,295]" />
+      </node>
+      <node text="3 · Aux 15 minutes Une vérification aux 15 minutes, sans service permanent." resource-id="" class="android.widget.RadioButton" package="ca.erplibre.home" content-desc="" checkable="true" checked="true" clickable="true" bounds="[40,350][960,430]" />
+      <node text="" resource-id="" class="android.widget.RadioButton" package="ca.erplibre.home" content-desc="" checkable="true" checked="false" clickable="true" bounds="[40,440][960,520]">
+        <node text="4 · Chaque heure" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[50,445][900,475]" />
+      </node>
+      <node text="" resource-id="" class="android.widget.RadioButton" package="ca.erplibre.home" content-desc="" checkable="true" checked="false" clickable="true" bounds="[40,530][960,610]">
+        <node text="5 · Désactivé" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[50,535][900,565]" />
+      </node>
+      <node text="bureau" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[40,700][900,750]" />
+      <node text="ntfy : https://ntfy.example.com" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[40,760][900,800]" />
+      <node text="Enregistré auprès d'Odoo." resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[40,810][900,850]" />
+      <node text="Retirer ntfy" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="" clickable="true" bounds="[40,860][400,920]" />
+      <node text="Sur l'écran verrouillé" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[40,930][900,970]" />
+      <node text="Masqué quand verrouillé" resource-id="" class="android.widget.RadioButton" package="ca.erplibre.home" content-desc="" checkable="true" checked="false" clickable="true" bounds="[40,980][330,1040]" />
+      <node text="Jamais affiché" resource-id="" class="android.widget.RadioButton" package="ca.erplibre.home" content-desc="" checkable="true" checked="false" clickable="true" bounds="[340,980][630,1040]" />
+      <node text="Toujours affiché" resource-id="" class="android.widget.RadioButton" package="ca.erplibre.home" content-desc="" checkable="true" checked="true" clickable="true" bounds="[640,980][960,1040]" />
+      <node text="atelier" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[40,1100][900,1150]" />
+      <node text="ntfy : aucun" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[40,1160][900,1200]" />
+      <node text="Masqué quand verrouillé" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="" clickable="true" bounds="[40,1220][330,1280]" />
+      <node text="Jamais affiché" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="" clickable="true" bounds="[340,1220][630,1280]" />
+      <node text="Toujours affiché" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="" clickable="true" bounds="[640,1220][960,1280]" />
+      <node text="État de l'écoute" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[40,1350][900,1400]" />
+      <node text="ntfy https://ntfy.example.com : connecté" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[40,1410][900,1450]" />
+      <node text="Masqué quand verrouillé" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[40,1460][900,1500]" />
+    </node>
+    <node text="" resource-id="nav" class="android.view.View" package="ca.erplibre.home" content-desc="" bounds="[0,1850][1000,2000]" />
+  </node>
+</hierarchy>
