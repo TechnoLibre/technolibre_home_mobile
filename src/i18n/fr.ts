@@ -93,6 +93,7 @@ export const translations: Record<string, string> = {
   "button.edit_mode": "Mode édition",
   "button.open_in_app": "Ouvrir dans app",
   "button.open_in_app_long": "Ouvrir dans l'application",
+  "button.open_record": "Ouvrir {record}",
   "button.sort_by_priority": "Trier par priorité",
   "button.show_archived": "Afficher les notes archivées",
 
@@ -433,6 +434,7 @@ export const translations: Record<string, string> = {
   "label.sync_date_record_project_task": "la tâche #{id}",
   "label.sync_date_record_crm_lead": "l'opportunité #{id}",
   "label.sync_date_record_mail_activity": "l'activité #{id}",
+  "label.sync_date_record_account_move": "la facture #{id}",
   "label.sync_date_changed": "La date de {record} a changé sur {server} : {to}.",
   "label.sync_date_removed": "La date de {record} a été retirée sur {server}.",
   "label.sync_date_note_is": "La note est au {from}.",

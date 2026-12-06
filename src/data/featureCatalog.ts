@@ -1543,6 +1543,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 dependsOn: ["deployment.applications"],
                 demo: NONE_BG,
                 files: [
+                    "src/utils/syncLabels.ts",
                     "src/services/syncService.ts",
                     "src/models/syncConfig.ts",
                 ],

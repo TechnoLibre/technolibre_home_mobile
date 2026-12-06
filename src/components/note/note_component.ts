@@ -86,6 +86,7 @@ import { NoteBottomControlsComponent } from "./bottom_controls/note_bottom_contr
 import { NoteContentComponent } from "./content/note_content_component";
 import { NoteTopControlsComponent } from "./top_controls/note_top_controls_component";
 import { TagManagerComponent } from "./tag_manager/tag_manager_component";
+import { recordName, serverShortName } from "../../utils/syncLabels";
 
 /** One conflicted link in the conflict dialog: its fields, each with both values and the choice. */
 interface ConflictItem {
@@ -612,6 +613,7 @@ export class NoteComponent extends EnhancedComponent {
 				onSyncClick.bind="pushToOdoo"
 			onSyncLongPress.bind="openSyncPicker"
 			onOpenInAppClick.bind="onOpenInAppClick"
+			openRecordLabel="state.openRecordLabel"
 			onPriorityClick.bind="onPriorityClick"
 			/>
 			<p t-if="state.skippedFiles.length" class="note__sync-warning" role="status" t-esc="skippedFilesText"/>
@@ -819,6 +821,7 @@ export class NoteComponent extends EnhancedComponent {
 			/** The note's conflicts, per link, with the user's choice per field. */
 			conflictDialog: { visible: false, saving: false, items: [] as ConflictItem[] },
 			openInApp: { visible: false, apps: [] as OpenInAppItem[] },
+			openRecordLabel: "",
 			priorityPicker: { visible: false },
 			syncAnnouncement: "",
 			/** The note's files some servers did not get (too big, missing, refused). */
@@ -901,7 +904,7 @@ export class NoteComponent extends EnhancedComponent {
 		if (this.state.isSyncing) return "Sync…";
 		const cfg = this.state.syncConfigs.find((c) => c.id === this.state.syncConfigId);
 		switch (this.state.syncStatus) {
-			case "synced":  return cfg?.name || cfg?.appUrl || "Synchronisé";
+			case "synced":  return serverShortName(cfg?.name || cfg?.appUrl || "") || "Synchronisé";
 			case "error":   return "Erreur";
 			case "pending": return "En attente";
 			case "conflict": return "Conflit";
@@ -1661,7 +1664,22 @@ export class NoteComponent extends EnhancedComponent {
 	private async refreshSyncStatusFromDb(): Promise<string> {
 		const { syncStatus } = await this.databaseService.getNoteSyncInfo(this.state.noteId);
 		this.state.syncStatus = syncStatus;
+		await this.loadOpenRecordLabel();
 		return syncStatus;
+	}
+
+	/**
+	 * Names the open-in-app button after the record it opens ("Ouvrir la
+	 * tâche #61") when the note created exactly one record on a server;
+	 * "" keeps the generic label, whose tap lists the records to choose from.
+	 */
+	private async loadOpenRecordLabel(): Promise<void> {
+		if (!this.state.noteId) { this.state.openRecordLabel = ""; return; }
+		const links = (await this.databaseService.getNoteLinks(this.state.noteId).catch(() => []))
+			.filter((l) => l.kind === "create" && l.remoteState === "ok");
+		this.state.openRecordLabel = links.length === 1
+			? this.t("button.open_record", { record: recordName(this.t, links[0].model, links[0].resId) })
+			: "";
 	}
 
 	/**
@@ -2276,6 +2294,7 @@ export class NoteComponent extends EnhancedComponent {
 		const info = await this.databaseService.getNoteSyncInfo(this.state.noteId);
 		this.state.syncStatus = info.syncStatus;
 		this.state.syncConfigId = info.syncConfigId;
+		await this.loadOpenRecordLabel();
 		await this.loadSyncNotices();
 		this.state.syncConfigs = await loadSyncConfigs(this.appService);
 		if (info.selectedSyncConfigIds && info.selectedSyncConfigIds.length > 0) {

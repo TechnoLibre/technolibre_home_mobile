@@ -1,14 +1,14 @@
 #note__top-controls__wrapper #note__top-controls {
 	grid-template-areas: "edit option";
-	grid-template-columns: repeat(2, 1fr);
+	grid-template-columns: repeat(2, minmax(0, 1fr));
 	&.options--active {
 		grid-template-areas: "edit option" "tags archive" "pin done";
-		grid-template-columns: repeat(2, 1fr);
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 	@media only screen and (min-width: 32rem) {
 		&.options--active {
 			grid-template-areas: "edit edit option option" "tags archive pin done";
-			grid-template-columns: repeat(4, 1fr);
+			grid-template-columns: repeat(4, minmax(0, 1fr));
 		}
 	}
 	@media only screen and (min-width: 48rem) {
