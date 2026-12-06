@@ -254,10 +254,12 @@ session.
    1 realtime (a permanent connection), 2 realtime on Wi-Fi or while charging
    and every 15 minutes otherwise, 3 every 15 minutes, 4 every hour, 5 off.
    Levels 1 and 2 ask Android to leave the app out of battery optimisation; if
-   the user refuses, the app says so and offers level 3. One permanent
-   notification, shared with the SMS gateway (its former « Passerelle SMS »
-   channel is replaced) and at the minimum priority, shows while a permanent
-   connection runs. The app may climb to a more economical level by itself
+   the user refuses, the app says so and offers level 3. While a permanent
+   connection runs, a low-priority notification of its own shows on its own
+   channel, « Realtime chat » (« Clavardage en temps réel » in French). The
+   SMS gateway keeps its own notification on its « Passerelle SMS » channel:
+   the two are independent, and turning one off in Android's settings leaves
+   the other. The app may climb to a more economical level by itself
    (« Save battery automatically », below).
 5. **The lock screen**, per server: « Hidden when locked » (the default) is a
    guarantee. When Android hides sensitive content on the lock screen, the

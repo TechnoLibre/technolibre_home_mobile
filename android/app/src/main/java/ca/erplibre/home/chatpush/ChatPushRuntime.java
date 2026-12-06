@@ -265,8 +265,10 @@ public final class ChatPushRuntime {
      * strings and the accounts, each {configId, label, lockScreen, module,
      * channels: [{id, name, type}]} plus the AccountPrefs keys, module the
      * level of erplibre_mobile_chat a post uses ("" or absent: none). The
-     * channels follow the accounts. JSONException on an account without
-     * configId or a channel without a numeric id.
+     * channels follow the accounts, and each account's notifications already
+     * drawn follow its lock-screen choice at once (ChatNotifier.relock).
+     * JSONException on an account without configId or a channel without a
+     * numeric id.
      */
     public synchronized void publishSettings(int level, boolean allowHttp, PhonePrefs prefs,
             Map<String, String> strings, JSONArray accounts) throws JSONException {
@@ -289,6 +291,7 @@ public final class ChatPushRuntime {
         }
         settings.put(level, allowHttp, prefs, strings, views);
         notifier.syncChannels(views, settings.strings());
+        for (AccountView v : views) notifier.relock(v.configId);
         engine.onSettingsChanged();
     }
 

@@ -1109,6 +1109,8 @@ export class ChatThreadComponent extends EnhancedComponent {
                 const create = channel?.createOpId ? ops.find((o) => o.id === channel.createOpId) : undefined;
                 if (create?.status === "blocked" && create.params?.blockedReason === "ambiguous") meta = "ambiguous";
                 else if (create) meta = "waiting_create";
+                // Its own op given up while the row stayed pending: not sent, with the Retry that queues the op again
+                else if (op?.status === "blocked") meta = "failed";
                 else {
                     retry = this.retryOf(op, ops);
                     meta = this.waitsForEarlier(op, ops) ? "waiting" : retry?.at ? "retry" : "pending";
@@ -1258,8 +1260,9 @@ export class ChatThreadComponent extends EnhancedComponent {
      * op: the op itself, one of its uploads, or an earlier op it waits
      * behind (chainHead), with the time that op runs again by itself
      * (retryAtOf). Null when the head is not failed: queued or running it
-     * needs no push, blocked or incomplete it waits for the user (a blocked
-     * post shows its own Retry).
+     * needs no push, blocked or incomplete it waits for the user. A blocked
+     * post reads as not sent with its own Retry (rowOf), so the posts
+     * behind it say they wait for the previous one.
      */
     private retryOf(op: RowOp | undefined, ops: RowOp[]): RetryView | null {
         if (!op) return null;

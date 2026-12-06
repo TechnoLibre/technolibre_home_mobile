@@ -387,4 +387,106 @@ public class NotificationModelTest {
             assertEquals(null, n.groupId);
         }
     }
+
+    @Test
+    public void aContentShownRecordsTheLockScreenChoiceItWasBuiltFor() throws Exception {
+        PushPayload p = payload("Alice Martin", "Secret", "discuss.channel", 4, "x");
+        for (LockScreenMode mode : LockScreenMode.values()) {
+            assertEquals(mode, NotificationModel.chat(account(mode), p, FR).lockScreen);
+            assertEquals(mode, NotificationModel.inbox(account(mode), p, FR).lockScreen);
+        }
+        // the notifications without a message follow no lock-screen choice
+        assertEquals(null, NotificationModel.summary(account(LockScreenMode.ALWAYS), 2, FR).lockScreen);
+        assertEquals(null, NotificationModel.unsent(account(LockScreenMode.ALWAYS), FR).lockScreen);
+    }
+
+    @Test
+    public void aRepostTakesItsVisibilityFromTheModeNowNotFromHowItWasDrawn() {
+        for (NotificationModel.Redaction r : NotificationModel.Redaction.values()) {
+            NotificationModel.Visibility hidden = r == NotificationModel.Redaction.HIDDEN
+                    ? NotificationModel.Visibility.PRIVATE : NotificationModel.Visibility.SECRET;
+            for (boolean generic : new boolean[] {false, true}) {
+                assertEquals(hidden, NotificationModel.repostVisibility(LockScreenMode.HIDDEN_LOCKED, generic, r));
+                assertEquals(NotificationModel.Visibility.PUBLIC,
+                        NotificationModel.repostVisibility(LockScreenMode.ALWAYS, generic, r));
+                // an account no longer mirrored counts as « Masqué quand verrouillé »
+                assertEquals(hidden, NotificationModel.repostVisibility(null, generic, r));
+            }
+            // « Jamais affiché »: a generic notification stays public, one showing its text goes
+            assertEquals(NotificationModel.Visibility.PUBLIC,
+                    NotificationModel.repostVisibility(LockScreenMode.NEVER, true, r));
+            assertEquals(null, NotificationModel.repostVisibility(LockScreenMode.NEVER, false, r));
+        }
+    }
+
+    private static Map<String, NotificationModel.Drawn> drawnUnderAlways() {
+        Map<String, NotificationModel.Drawn> drawn = new HashMap<>();
+        NotificationModel.Drawn always = new NotificationModel.Drawn(LockScreenMode.ALWAYS, false,
+                NotificationModel.Visibility.PUBLIC);
+        drawn.put("chat:" + CONFIG + ":4", always);
+        drawn.put("chat:" + CONFIG + ":5", always);
+        drawn.put("inbox:" + CONFIG + ":res.partner:3", always);
+        // drawn by an earlier version: no choice recorded
+        drawn.put("chat:" + CONFIG + ":6", new NotificationModel.Drawn(null, false, NotificationModel.Visibility.PUBLIC));
+        drawn.put("chat:" + CONFIG + ":7", new NotificationModel.Drawn(LockScreenMode.NEVER, true,
+                NotificationModel.Visibility.PUBLIC));
+        drawn.put("summary:" + CONFIG, always);
+        drawn.put("status:" + CONFIG, always);
+        drawn.put("handoff:" + CONFIG, always);
+        drawn.put("chat:other:4", always);
+        return drawn;
+    }
+
+    @Test
+    public void switchingToHiddenWhenLockedMakesEveryShownNotificationOfTheAccountPrivate() {
+        for (NotificationModel.Redaction r : NotificationModel.Redaction.values()) {
+            NotificationModel.Relock plan = NotificationModel.relock(CONFIG, LockScreenMode.HIDDEN_LOCKED, r,
+                    drawnUnderAlways());
+            NotificationModel.Visibility hidden = r == NotificationModel.Redaction.HIDDEN
+                    ? NotificationModel.Visibility.PRIVATE : NotificationModel.Visibility.SECRET;
+            Map<String, NotificationModel.Visibility> expected = new HashMap<>();
+            for (String tag : new String[] {"chat:" + CONFIG + ":4", "chat:" + CONFIG + ":5",
+                    "chat:" + CONFIG + ":6", "chat:" + CONFIG + ":7", "inbox:" + CONFIG + ":res.partner:3"}) {
+                expected.put(tag, hidden);
+            }
+            assertEquals(expected, plan.repost);
+            assertTrue(plan.cancel.isEmpty());
+        }
+    }
+
+    @Test
+    public void switchingToNeverRemovesEveryNotificationThatShowsItsText() {
+        NotificationModel.Relock plan = NotificationModel.relock(CONFIG, LockScreenMode.NEVER,
+                NotificationModel.Redaction.ALLOWED, drawnUnderAlways());
+        assertEquals(new java.util.TreeSet<>(Arrays.asList("chat:" + CONFIG + ":4", "chat:" + CONFIG + ":5",
+                "chat:" + CONFIG + ":6", "inbox:" + CONFIG + ":res.partner:3")), plan.cancel);
+        // the generic one already drawn under « Jamais affiché » is right as it is
+        assertTrue(plan.repost.isEmpty());
+    }
+
+    @Test
+    public void switchingToAlwaysMakesThePrivateOnesPublicAndLeavesTheRightOnesAlone() {
+        Map<String, NotificationModel.Drawn> drawn = new HashMap<>();
+        drawn.put("chat:" + CONFIG + ":4", new NotificationModel.Drawn(LockScreenMode.HIDDEN_LOCKED, false,
+                NotificationModel.Visibility.PRIVATE));
+        drawn.put("chat:" + CONFIG + ":5", new NotificationModel.Drawn(LockScreenMode.ALWAYS, false,
+                NotificationModel.Visibility.PUBLIC));
+        NotificationModel.Relock plan = NotificationModel.relock(CONFIG, LockScreenMode.ALWAYS,
+                NotificationModel.Redaction.HIDDEN, drawn);
+        assertEquals(Collections.singletonMap("chat:" + CONFIG + ":4", NotificationModel.Visibility.PUBLIC),
+                plan.repost);
+        assertTrue(plan.cancel.isEmpty());
+    }
+
+    @Test
+    public void aChoiceUnchangedStillRepostsWhatAndroidNowRedactsDifferently() {
+        Map<String, NotificationModel.Drawn> drawn = new HashMap<>();
+        drawn.put("chat:" + CONFIG + ":4", new NotificationModel.Drawn(LockScreenMode.HIDDEN_LOCKED, false,
+                NotificationModel.Visibility.SECRET));
+        assertEquals(Collections.singletonMap("chat:" + CONFIG + ":4", NotificationModel.Visibility.PRIVATE),
+                NotificationModel.relock(CONFIG, LockScreenMode.HIDDEN_LOCKED, NotificationModel.Redaction.HIDDEN,
+                        drawn).repost);
+        assertTrue(NotificationModel.relock(CONFIG, LockScreenMode.HIDDEN_LOCKED, NotificationModel.Redaction.UNKNOWN,
+                drawn).repost.isEmpty());
+    }
 }

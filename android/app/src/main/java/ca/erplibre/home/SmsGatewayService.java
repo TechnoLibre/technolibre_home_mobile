@@ -1,5 +1,7 @@
 package ca.erplibre.home;
 
+import android.app.Notification;
+import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.AlarmManager;
 import android.app.Service;
@@ -19,7 +21,7 @@ import android.telephony.SmsManager;
 import android.telephony.TelephonyManager;
 import android.util.Log;
 
-import ca.erplibre.home.chatpush.PermanentNotice;
+import androidx.core.app.NotificationCompat;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -84,6 +86,12 @@ public class SmsGatewayService extends Service {
 
     private static final String TAG = "SmsGatewayService";
 
+    private static final int NOTIF_ID = 9101;
+    /** Le canal de la passerelle, à elle seule ; Android garde les réglages que l'utilisatrice y a changés. */
+    static final ForegroundNotice.Channel CHANNEL = new ForegroundNotice.Channel(
+            "erplibre_sms_gateway", "Passerelle SMS", "Maintient l'envoi des SMS du studio.",
+            NotificationManager.IMPORTANCE_LOW);
+
     public static final String ACTION_STOP = "ca.erplibre.home.SMS_GATEWAY_STOP";
     public static final String ACTION_KICK = "ca.erplibre.home.SMS_GATEWAY_KICK";
     /** Action interne de l'alarme qui cadence les cycles. */
@@ -119,6 +127,8 @@ public class SmsGatewayService extends Service {
     private PowerManager powerManager;
     private BroadcastReceiver cycleReceiver;
     private ConnectivityManager.NetworkCallback networkCallback;
+    /** La notification au premier plan de la passerelle, créée dans onCreate. */
+    private ForegroundNotice notice;
     private long lastSendAt = 0L;
     private int consecutiveFailures = 0;
 
@@ -155,6 +165,7 @@ public class SmsGatewayService extends Service {
         powerManager = getSystemService(PowerManager.class);
         worker = Executors.newSingleThreadExecutor();
         calls = new PhoneCalls(this);
+        notice = new ForegroundNotice(this, NOTIF_ID);
         registerCallListener();
     }
 
@@ -266,7 +277,9 @@ public class SmsGatewayService extends Service {
             worker.shutdownNow();
             worker = null;
         }
-        PermanentNotice.release(this, PermanentNotice.Holder.SMS);
+        if (notice != null) {
+            notice.stop();
+        }
         super.onDestroy();
     }
 
@@ -291,25 +304,39 @@ public class SmsGatewayService extends Service {
     // Notification
     // ------------------------------------------------------------------
     /**
-     * La notification permanente est partagée avec les notifications du
-     * clavardage (PermanentNotice) : un seul avis, dont la passerelle tient
-     * une ligne, avec son action « Arrêter » tant qu'elle le tient. Faux
-     * quand Android refuse le premier plan.
+     * Met le service au premier plan avec sa propre notification, sur son
+     * propre canal : indépendante de celle du clavardage. Faux quand Android
+     * refuse le premier plan.
      */
     private boolean startForegroundCompat() {
-        return PermanentNotice.hold(this, PermanentNotice.Holder.SMS, statusLine());
+        return notice.start(CHANNEL, buildNotification());
     }
 
-    private String statusLine() {
+    private Notification buildNotification() {
         int pending = outbox.countPending();
-        return connected
+        String text = connected
                 ? (pending == 0 ? "En service" : pending + " SMS en attente d'envoi")
                 : "Serveur injoignable…";
+
+        Intent stopIntent = new Intent(this, SmsGatewayService.class).setAction(ACTION_STOP);
+        PendingIntent stopPending = PendingIntent.getService(
+                this, 1, stopIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+        return new NotificationCompat.Builder(this, CHANNEL.id)
+                .setContentTitle("Passerelle SMS ERPLibre")
+                .setContentText(text)
+                .setSmallIcon(android.R.drawable.stat_sys_upload)
+                .setOngoing(true)
+                .setSilent(true)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Arrêter", stopPending)
+                .build();
     }
 
-    /** Sans effet une fois la notification rendue : un cycle qui finit après l'arrêt ne la ranime pas. */
+    /** Sans effet une fois la notification retirée : un cycle qui finit après l'arrêt ne la ranime pas. */
     private void refreshNotification() {
-        PermanentNotice.update(this, PermanentNotice.Holder.SMS, statusLine());
+        notice.update(buildNotification());
     }
 
     // ------------------------------------------------------------------

@@ -44,6 +44,12 @@ import java.util.function.Consumer;
  * read and 👍 target the newest stacked message that has an id: the
  * user's own reply on top has none. Every re-post keeps the when of the
  * send time it was drawn with: inbox_done compares it.
+ *
+ * A chat or inbox notification records the server's lock-screen choice it
+ * was last posted under (EXTRA_LOCK) and whether it was drawn generic
+ * (EXTRA_GENERIC). A re-post decides its visibility from the server's
+ * choice now (NotificationModel.repostVisibility), and relock applies a
+ * changed choice to every notification of the server already drawn.
  */
 final class ChatNotifier implements PushEngine.Notifier {
 
@@ -91,6 +97,12 @@ final class ChatNotifier implements PushEngine.Notifier {
 
     /** String[]: the ActionKind names a chat notification offers, so a re-post offers them again. */
     static final String EXTRA_ACTIONS = "erplibre.actions";
+
+    /** String: the LockScreenMode key a chat or inbox notification was last posted under. */
+    static final String EXTRA_LOCK = "erplibre.lock_screen";
+
+    /** boolean: a chat or inbox notification drawn under NEVER, without its message; kept by every re-post. */
+    static final String EXTRA_GENERIC = "erplibre.generic";
 
     private final Context context;
     private final NotificationManager manager;
@@ -208,6 +220,10 @@ final class ChatNotifier implements PushEngine.Notifier {
         if (chat) {
             b.getExtras().putLongArray(EXTRA_MESSAGE_IDS, ids);
             setActions(b, n.tag, ids, when, n.actions);
+        }
+        if (n.lockScreen != null) {
+            b.getExtras().putString(EXTRA_LOCK, n.lockScreen.key);
+            b.getExtras().putBoolean(EXTRA_GENERIC, n.lockScreen == LockScreenMode.NEVER);
         }
         if (n.privateVisibility) {
             b.setPublicVersion(new NotificationCompat.Builder(context, n.channelId)
@@ -361,22 +377,87 @@ final class ChatNotifier implements PushEngine.Notifier {
     }
 
     /**
+     * Applies the lock-screen choice of the server configId now to its chat
+     * and inbox notifications drawn or just posted, as
+     * NotificationModel.relock decides: re-posted silently with the
+     * visibility and buttons of that choice, or cancelled. Nothing for a
+     * server no longer mirrored: the engine cancels its notifications.
+     */
+    synchronized void relock(String configId) {
+        if (manager == null) return;
+        AccountView a = settings.account(configId);
+        if (a == null) return;
+        Set<String> tags = shownTags();
+        tags.addAll(posted.tags());
+        Map<String, Notification> olds = new HashMap<>();
+        Map<String, NotificationModel.Drawn> drawn = new HashMap<>();
+        for (String tag : tags) {
+            if (!NotificationModel.isContentOf(tag, configId)) continue;
+            Notification old = drawn(tag);
+            if (old == null) continue;
+            olds.put(tag, old);
+            String key = old.extras.getString(EXTRA_LOCK);
+            drawn.put(tag, new NotificationModel.Drawn(key == null ? null : LockScreenMode.fromKey(key),
+                    old.extras.getBoolean(EXTRA_GENERIC, false), visibilityOf(old)));
+        }
+        NotificationModel.Relock plan = NotificationModel.relock(configId, a.lockScreen, redaction(), drawn);
+        for (String tag : plan.cancel) cancel(tag);
+        for (String tag : plan.repost.keySet()) {
+            Notification old = olds.get(tag);
+            long[] ids = old.extras.getLongArray(EXTRA_MESSAGE_IDS);
+            long[] same = ids == null ? new long[0] : ids;
+            repost(tag, old, null, same, offered(old, same));
+        }
+    }
+
+    private static NotificationModel.Visibility visibilityOf(Notification n) {
+        if (n.visibility == Notification.VISIBILITY_PUBLIC) return NotificationModel.Visibility.PUBLIC;
+        if (n.visibility == Notification.VISIBILITY_SECRET) return NotificationModel.Visibility.SECRET;
+        return NotificationModel.Visibility.PRIVATE;
+    }
+
+    /**
      * Posts old again under tag, silently: style when given (else old's), ids
      * as its message ids, the actions of kinds rebuilt for the newest id, its
-     * when kept, its lock-screen visibility decided again for the redaction
-     * read now.
+     * when kept. Its lock-screen visibility comes from its server's choice
+     * now and the redaction read now (NotificationModel.repostVisibility),
+     * whatever old was drawn with; a private one gets the server's public
+     * line. One showing its message on a server now « Jamais affiché » is
+     * cancelled instead.
      */
     private void repost(String tag, Notification old, NotificationCompat.Style style, long[] ids,
             EnumSet<ActionKind> kinds) {
+        AccountView a = settings.account(accountOf(tag));
+        LockScreenMode now = a == null ? null : a.lockScreen;
+        boolean generic = old.extras.getBoolean(EXTRA_GENERIC, false);
+        NotificationModel.Visibility v = NotificationModel.repostVisibility(now, generic, redaction());
+        if (v == null) {
+            cancel(tag);
+            return;
+        }
         NotificationCompat.Builder b = new NotificationCompat.Builder(context, old);
         if (style != null) b.setStyle(style);
         b.setWhen(old.when).setShowWhen(true);
         b.getExtras().putLongArray(EXTRA_MESSAGE_IDS, ids);
+        b.getExtras().putBoolean(EXTRA_GENERIC, generic);
+        if (now != null) b.getExtras().putString(EXTRA_LOCK, now.key);
         setActions(b, tag, ids, old.when, kinds);
-        if (old.visibility != Notification.VISIBILITY_PUBLIC) {
-            boolean shownPublic = old.publicVersion != null
-                    && redaction() == NotificationModel.Redaction.HIDDEN;
-            b.setVisibility(shownPublic ? NotificationCompat.VISIBILITY_PRIVATE : NotificationCompat.VISIBILITY_SECRET);
+        switch (v) {
+            case PRIVATE:
+                b.setVisibility(NotificationCompat.VISIBILITY_PRIVATE);
+                break;
+            case SECRET:
+                b.setVisibility(NotificationCompat.VISIBILITY_SECRET);
+                break;
+            default:
+                b.setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
+                break;
+        }
+        if (v != NotificationModel.Visibility.PUBLIC && a != null) {
+            b.setPublicVersion(new NotificationCompat.Builder(context, NotificationCompat.getChannelId(old))
+                    .setSmallIcon(android.R.drawable.stat_notify_chat)
+                    .setContentTitle(NotificationModel.hiddenTitle(a, settings.strings()))
+                    .build());
         }
         b.setOnlyAlertOnce(true).setSilent(true);
         post(tag, b.build());
@@ -497,6 +578,19 @@ final class ChatNotifier implements PushEngine.Notifier {
         }
         t.at = when;
         return t;
+    }
+
+    /**
+     * The configId of a chat tag (configOf) or of an
+     * "inbox:&lt;configId&gt;:&lt;model&gt;:&lt;resId&gt;" tag, or null.
+     */
+    static String accountOf(String tag) {
+        if (tag == null) return null;
+        if (tag.startsWith("chat:")) return configOf(tag);
+        if (!tag.startsWith("inbox:")) return null;
+        int last = tag.lastIndexOf(':');
+        int model = last < 0 ? -1 : tag.lastIndexOf(':', last - 1);
+        return model <= 6 ? null : tag.substring(6, model);
     }
 
     /** The configId of a "chat:&lt;configId&gt;:&lt;channelId&gt;" tag, or null. */

@@ -1421,7 +1421,7 @@ export const translations: Record<string, string> = {
   "chat.push_channel_chat": "Chat",
   "chat.push_channel_inbox": "Inbox",
   "chat.push_channel_status": "Notification status",
-  "chat.push_channel_permanent": "Permanent services",
+  "chat.push_channel_realtime": "Realtime chat",
   "chat.push_permanent_listening_one": "Listening to one server",
   "chat.push_permanent_listening": "Listening to {n} servers",
   "chat.push_permanent_waiting": "Waiting for the network",

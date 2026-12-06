@@ -3002,8 +3002,11 @@ export class ChatOutbox {
    * message on `thread` (a channel, or the record a reply goes to) that
    * carries this op's marker comment exactly, or null. The search is by
    * author and the hit is checked on the whole comment, so another
-   * member's message that quotes the uuid is never taken for the post. Two
-   * hits block the op.
+   * member's message that quotes the uuid is never taken for the post.
+   * The marker is this op's alone, so several hits are this post sent more
+   * than once (a send in doubt that the server ran late, then again): the
+   * oldest (lowest id) is taken, and the op settles on it instead of
+   * holding every later send of the conversation behind it.
    *
    * Without a marker hit, a post with files (`attachmentIds`, the server
    * ids its uploads gave) is looked for by them: the server may store an
@@ -3011,7 +3014,7 @@ export class ChatOutbox {
    * post of files without text may keep no marker. Those pending attachments
    * belong to this op alone, so every message of the user on the thread
    * linking one of them is this post, sent more than once when there are
-   * several: the oldest is taken.
+   * several: the oldest is taken the same way.
    */
   private async findSent(
     creds: SyncCredentials,
@@ -3031,17 +3034,9 @@ export class ChatOutbox {
         ["body", "ilike", clientMarker(op.clientUuid)],
       ],
       ["id", "body", "parent_id"],
-      { limit: 2 },
+      // No limit: a hit that only quotes the uuid is dropped below, and must not hide an exact one
+      { order: "id asc" },
     )).filter((m) => bodyHasMarker(m.body ?? "", op.clientUuid));
-    if (found.length > 1) {
-      throw new OutboxBlockedError(
-        `Two messages carry the marker of ${op.clientUuid}.`,
-        "ambiguous",
-        found.map((m) => m.id),
-        op.kind,
-        op.id,
-      );
-    }
     if (found.length === 0 && attachmentIds.length > 0) {
       found.push(...await this.rpc.searchRead<{ id: number; body: string; parent_id: [number, string] | false }>(
         creds,

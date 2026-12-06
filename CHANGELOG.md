@@ -42,7 +42,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   websocket, which reconnects by itself and reloads what it cannot replay.
   A message written offline waits in a queue, in order, and a post whose
   answer was lost is found again by a hidden marker in its body instead of
-  being posted twice; with the optional `erplibre_mobile_chat` server
+  being posted twice; a post the server holds twice settles on the oldest
+  copy, and the messages after it are sent; with the optional
+  `erplibre_mobile_chat` server
   module, installed from « Edit an application » by a system user, the
   server recognises it too. Options › Chat turns off the read receipts and
   the typing indicator sent to the server.
@@ -257,15 +259,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the conversation. Five levels:
   realtime, realtime on Wi-Fi or charging, every 15 minutes (the default for an
   install that never chose), every hour, off; the first two keep a permanent
-  connection behind one minimal notification shared with the SMS gateway
-  (its « Passerelle SMS » channel is replaced) and ask Android for the battery
-  exemption. A phone silent longer than the ntfy cache, and an account without
+  connection behind their own low-priority notification on its own channel,
+  « Realtime chat », apart from the SMS gateway's, whose
+  « Passerelle SMS » channel and notification stay as they are; they ask
+  Android for the battery exemption. A phone silent longer than the ntfy cache, and an account without
   ntfy, get one summary per server counted from Odoo's unread counters;
   nothing is marked read. The lock-screen choice is per server and
   « Hidden when locked » is guaranteed: when Android hides sensitive content
   the notification shows « Nouveau message — <server> », and when Android shows
   all content or the setting cannot be read the notification stays off the lock
-  screen. `-PnoChatRealtime` builds without the permanent service. Works with
+  screen. A new choice applies at once to the server's notifications already
+  shown: they are redrawn with its visibility and buttons, and under « Never
+  shown » those that show their message are removed. `-PnoChatRealtime` builds without the permanent service. Works with
   `erplibre_mobile_chat` 1.4 or without the module; migration 2026102801 adds
   the table `chat_push`
 - **Chat notification actions** — a chat notification offers « Reply » and

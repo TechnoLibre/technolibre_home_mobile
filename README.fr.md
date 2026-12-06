@@ -257,9 +257,12 @@ d'Odoo, sous sa propre session.
    en charge et aux 15 minutes sinon, 3 aux 15 minutes, 4 chaque heure,
    5 désactivé. Les niveaux 1 et 2 demandent à Android de laisser l'app hors de
    l'optimisation de la batterie ; si l'utilisateur refuse, l'app le dit et
-   propose le niveau 3. Une seule notification permanente, partagée avec la
-   passerelle SMS (son ancien canal « Passerelle SMS » est remplacé) et à la
-   priorité minimale, s'affiche tant qu'une connexion permanente tourne.
+   propose le niveau 3. Tant qu'une connexion permanente tourne, une
+   notification discrète bien à elle s'affiche sur son propre canal,
+   « Clavardage en temps réel ». La passerelle SMS garde sa propre
+   notification sur son canal « Passerelle SMS » : les deux sont
+   indépendantes, et en couper une dans les réglages d'Android laisse
+   l'autre.
    L'app peut monter d'elle-même à un niveau plus économe (« Économiser
    automatiquement », plus bas).
 5. **L'écran verrouillé**, par serveur : « Masqué quand verrouillé » (le défaut)

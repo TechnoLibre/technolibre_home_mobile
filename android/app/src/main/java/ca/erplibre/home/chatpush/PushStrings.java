@@ -22,7 +22,7 @@ final class PushStrings {
         FALLBACK.put("channel_chat", "Clavardage");
         FALLBACK.put("channel_inbox", "Boîte de réception");
         FALLBACK.put("channel_status", "État des notifications");
-        FALLBACK.put("channel_permanent", "Services permanents");
+        FALLBACK.put("channel_realtime", "Clavardage en temps réel");
         FALLBACK.put("permanent_listening_one", "À l'écoute d'un serveur");
         FALLBACK.put("permanent_listening", "À l'écoute de {n} serveurs");
         FALLBACK.put("permanent_waiting", "En attente du réseau");

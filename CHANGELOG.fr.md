@@ -46,7 +46,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   serveur, qui se reconnecte seul et recharge ce qu'il ne peut pas rejouer.
   Un message écrit hors ligne attend dans une file, dans l'ordre, et un envoi
   dont la réponse s'est perdue est retrouvé par un marqueur caché dans son
-  corps au lieu d'être posté deux fois ; avec le module serveur facultatif
+  corps au lieu d'être posté deux fois ; un envoi que le serveur détient en
+  double s'arrête sur la plus ancienne copie, et les messages qui suivent
+  partent ; avec le module serveur facultatif
   `erplibre_mobile_chat`, installé depuis « Modifier une application » par
   un utilisateur système, le serveur le reconnaît aussi. Options ›
   Clavardage coupe les accusés de lecture et l'indicateur de frappe envoyés
@@ -284,15 +286,19 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ouvre la conversation. Cinq niveaux : temps réel, temps réel sur Wi-Fi ou en
   charge, aux 15 minutes (le défaut d'une installation qui n'a jamais choisi),
   chaque heure, désactivé ; les deux premiers gardent une connexion permanente
-  derrière une notification minimale partagée avec la passerelle SMS (son canal
-  « Passerelle SMS » est remplacé) et demandent à Android l'exemption de
-  batterie. Un téléphone muet plus longtemps que le cache de ntfy, et un compte
+  derrière leur propre notification discrète sur leur propre canal,
+  « Clavardage en temps réel », à part de celle de la passerelle SMS, dont le
+  canal « Passerelle SMS » et la notification restent tels quels ; ils
+  demandent à Android l'exemption de batterie. Un téléphone muet plus longtemps que le cache de ntfy, et un compte
   sans ntfy, reçoivent un sommaire par serveur compté sur les compteurs de non
   lus d'Odoo ; rien n'est marqué lu. Le choix de l'écran verrouillé est par
   serveur et « Masqué quand verrouillé » est garanti : quand Android masque le
   contenu sensible la notification montre « Nouveau message — <serveur> », et
   quand Android montre tout ou que le réglage est illisible la notification
-  reste hors de l'écran verrouillé. `-PnoChatRealtime` construit sans le service
+  reste hors de l'écran verrouillé. Un nouveau choix s'applique aussitôt aux
+  notifications du serveur déjà affichées : elles sont redessinées avec sa
+  visibilité et ses boutons, et sous « Jamais affiché » celles qui montrent
+  leur message sont retirées. `-PnoChatRealtime` construit sans le service
   permanent. Fonctionne avec `erplibre_mobile_chat` 1.4 ou sans le module ; la
   migration 2026102801 ajoute la table `chat_push`
 - **Actions des notifications de clavardage** — une notification de

@@ -12,23 +12,25 @@ import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.util.Log;
+import ca.erplibre.home.ForegroundNotice;
 import ca.erplibre.home.chatpush.ChatPushRuntime;
-import ca.erplibre.home.chatpush.PermanentNotice;
 import ca.erplibre.home.chatpush.PolicyReread;
+import ca.erplibre.home.chatpush.RealtimeNotice;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 
 /**
  * The permanent service of chat push levels 1 and 2: it keeps the process
- * in the foreground so the ntfy streams stay open with the app closed, and
- * holds the shared permanent notification (PermanentNotice, holder CHAT)
- * whose line says the listening state.
+ * in the foreground so the ntfy streams stay open with the app closed,
+ * behind its own notification on its own channel (RealtimeNotice), whose
+ * text says the listening state. The SMS gateway holds a notification of
+ * its own; neither touches the other's.
  *
  * Type specialUse, not dataSync: Android 15 caps dataSync at six hours per
  * twenty-four, and the connection must stay open.
  *
- * Each start holds the notice first, before the runtime is built, so the
+ * Each start puts the notification up first, before the runtime is built, so the
  * foreground deadline is met; a start Android refuses (app in the
  * background) stops the service without a sticky restart, and health then
  * reports it dead; so does a runtime that cannot be built, rather than a
@@ -60,19 +62,28 @@ public class ChatPushService extends Service {
     private final PolicyReread reread = new PolicyReread();
     /** Whether the default network was wifi or ethernet at the last callback; null before the first. */
     private Boolean onWifi;
+    private ForegroundNotice notice;
+    /** The text drawn last, so an unchanged state does not re-post; guarded by notice. */
+    private String drawnLine;
 
     @Override
     public void onCreate() {
         super.onCreate();
         worker = Executors.newSingleThreadExecutor();
+        notice = new ForegroundNotice(this, RealtimeNotice.ID);
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         reread.started(startId);
-        // the first start holds with an empty line: the runtime is built after the deadline is met
+        // the first start shows the title alone: the runtime is built after the deadline is met
         String line = runtime == null ? "" : runtime.permanentLine();
-        if (!PermanentNotice.hold(this, PermanentNotice.Holder.CHAT, line)) {
+        boolean held;
+        synchronized (notice) {
+            held = notice.start(RealtimeNotice.channel(this), RealtimeNotice.build(this, line));
+            drawnLine = line;
+        }
+        if (!held) {
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -85,11 +96,11 @@ public class ChatPushService extends Service {
                 stopSelf();
                 return START_NOT_STICKY;
             }
-            PermanentNotice.update(this, PermanentNotice.Holder.CHAT, runtime.permanentLine());
+            show(runtime.permanentLine());
         }
         if (!started) {
             started = true;
-            runtime.serviceStarted(next -> PermanentNotice.update(this, PermanentNotice.Holder.CHAT, next));
+            runtime.serviceStarted(this::show);
             registerNetworkCallback();
             registerPowerReceiver();
         }
@@ -117,7 +128,7 @@ public class ChatPushService extends Service {
             powerReceiver = null;
         }
         if (started) runtime.serviceStopped();
-        PermanentNotice.release(this, PermanentNotice.Holder.CHAT);
+        notice.stop();
         worker.shutdownNow();
         super.onDestroy();
     }
@@ -125,6 +136,16 @@ public class ChatPushService extends Service {
     @Override
     public IBinder onBind(Intent intent) {
         return null;
+    }
+
+    /** Re-draws the notification with line when it differs from the one shown; nothing once stopped. */
+    private void show(String line) {
+        String l = line == null ? "" : line;
+        synchronized (notice) {
+            if (l.equals(drawnLine)) return;
+            drawnLine = l;
+            notice.update(RealtimeNotice.build(this, l));
+        }
     }
 
     /**

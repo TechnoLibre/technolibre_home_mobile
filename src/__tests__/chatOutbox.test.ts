@@ -125,9 +125,10 @@ function chatOdoo(opts: { module?: boolean } = {}) {
         const needle = (kwargs.domain.find((d: any[]) => d[1] === "ilike") ?? [])[2] as string;
         const resId = kwargs.domain.find((d: any[]) => d[0] === "res_id")[2];
         const author = (kwargs.domain.find((d: any[]) => d[0] === "author_id") ?? [])[2];
-        const rows = messages
-          .filter((m) => m.res_id === resId && m.body.includes(needle) && (author === undefined || m.author === author))
-          .map((m) => ({ id: m.id, body: m.body, parent_id: m.parent ? [m.parent, "m" + m.parent] : false }));
+        const hits = messages.filter((m) => m.res_id === resId && m.body.includes(needle) && (author === undefined || m.author === author));
+        // Stored order unless the search asks for ids ascending
+        if (kwargs.order === "id asc") hits.sort((a, b) => a.id - b.id);
+        const rows = hits.map((m) => ({ id: m.id, body: m.body, parent_id: m.parent ? [m.parent, "m" + m.parent] : false }));
         return ok(rows.slice(0, kwargs.limit ?? rows.length));
       }
       if (method === "set_message_pin" && state.pinError) return rpcError(state.pinError);
@@ -589,18 +590,28 @@ describe("ChatOutbox", () => {
     expect(odoo.messages).toHaveLength(1);
   });
 
-  it("two messages carrying the marker block the post as ambiguous", async () => {
+  it("two messages carrying the marker settle the post on the oldest, and later posts flow", async () => {
     const odoo = chatOdoo();
     odoo.state.dropResponses = 1;
     const m = await chat.queuePost(CONFIG, CHANNEL, "hello", false);
-    await chat.flush(CREDS);
-    odoo.messages.push({ id: 900, model: "discuss.channel", res_id: CHANNEL, body: "x" + chatMarker(m.clientUuid!), uuid: null, author: 3 });
+    const later = await chat.queuePost(CONFIG, CHANNEL, "after", false);
+    expect(await chat.flush(CREDS)).toMatchObject({ failed: 1 });
+    // The same post stored twice; the newer copy comes first in the stored order
+    odoo.messages.unshift({ id: 900, model: "discuss.channel", res_id: CHANNEL, body: "x" + chatMarker(m.clientUuid!), uuid: null, author: 3 });
     advance(CREATE_QUIET_WINDOW_MS);
-    const res = await chat.flush(CREDS, { force: true });
-    expect(res.blocked).toBe(1);
-    const [op] = await db.getOutboxOpsForConfig(CONFIG);
-    expect(op).toMatchObject({ status: "blocked", params: { blockedReason: "ambiguous" } });
-    expect(odoo.posts()).toHaveLength(1);
+    expect(await chat.flush(CREDS, { force: true })).toMatchObject({ done: 2, failed: 0, blocked: 0 });
+    const search = odoo.calls.find((c) => c.path === "/web/dataset/call_kw" && c.params.model === "mail.message")!;
+    expect(search.params.kwargs.order).toBe("id asc");
+    expect(odoo.posts().map((c) => c.params.post_data.body)).toEqual([
+      expect.stringContaining(chatMarker(m.clientUuid!)),
+      expect.stringContaining(chatMarker(later.clientUuid!)),
+    ]);
+    const rows = await repo.messages(CONFIG, CHANNEL);
+    expect(rows.map((x) => [x.clientUuid, x.messageId, x.status])).toEqual([
+      [m.clientUuid, 500, "sent"],
+      [later.clientUuid, 501, "sent"],
+    ]);
+    expect(await db.getOutboxOpsForConfig(CONFIG)).toEqual([]);
   });
 
   it("lost response with module waits the quiet window then adopts", async () => {

@@ -59,8 +59,9 @@ Play may refuse it; the build without realtime is the fallback.
 ## Kept in every build
 
 - **`POST_NOTIFICATIONS`**: the chat notifications, the inbox notifications,
-  the summary and the minimal permanent notification. On Android 13 and later
-  it is a runtime permission; refused, the options say that nothing can ring.
+  the summary and the realtime service's notification, on its own channel
+  « Realtime chat ». On Android 13 and later it is a runtime permission;
+  refused, the options say that nothing can ring.
 - **The boot receiver** (`RECEIVE_BOOT_COMPLETED`): `ChatPushBootReceiver`
   re-applies the notification level after a restart or an update, because an
   update stops the permanent service without starting it again, and

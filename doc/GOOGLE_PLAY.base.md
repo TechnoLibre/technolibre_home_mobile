@@ -64,8 +64,9 @@ Play may refuse it; the build without realtime is the fallback.
 ## Kept in every build
 
 - **`POST_NOTIFICATIONS`**: the chat notifications, the inbox notifications,
-  the summary and the minimal permanent notification. On Android 13 and later
-  it is a runtime permission; refused, the options say that nothing can ring.
+  the summary and the realtime service's notification, on its own channel
+  « Realtime chat ». On Android 13 and later it is a runtime permission;
+  refused, the options say that nothing can ring.
 - **The boot receiver** (`RECEIVE_BOOT_COMPLETED`): `ChatPushBootReceiver`
   re-applies the notification level after a restart or an update, because an
   update stops the permanent service without starting it again, and
@@ -184,9 +185,10 @@ repli.
 ## Gardé dans toute construction
 
 - **`POST_NOTIFICATIONS`** : les notifications du clavardage, celles de la
-  boîte de réception, le sommaire et la notification permanente minimale. Sur
-  Android 13 et suivants c'est une permission demandée à l'exécution ;
-  refusée, les options disent que rien ne peut sonner.
+  boîte de réception, le sommaire et la notification du service temps réel,
+  sur son propre canal « Clavardage en temps réel ». Sur Android 13 et
+  suivants c'est une permission demandée à l'exécution ; refusée, les options
+  disent que rien ne peut sonner.
 - **Le récepteur de démarrage** (`RECEIVE_BOOT_COMPLETED`) :
   `ChatPushBootReceiver` réapplique le niveau des notifications après un
   redémarrage ou une mise à jour, car une mise à jour arrête le service

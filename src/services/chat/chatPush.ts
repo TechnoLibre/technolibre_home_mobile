@@ -19,7 +19,7 @@ import { isMuted, unreadOf } from "./chatUnread";
  */
 export const PUSH_STRING_KEYS = [
   "new_message", "you", "new_message_server", "summary_one", "summary",
-  "channel_chat", "channel_inbox", "channel_status", "channel_permanent",
+  "channel_chat", "channel_inbox", "channel_status", "channel_realtime",
   "permanent_listening_one", "permanent_listening", "permanent_waiting", "permanent_polling", "permanent_failing",
   "status_not_listening", "status_session_expired",
   "reason_unauthorized", "reason_forbidden", "reason_unreachable", "reason_odoo_unreachable", "reason_rate_limited",

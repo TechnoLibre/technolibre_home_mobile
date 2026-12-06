@@ -4044,6 +4044,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/main/java/ca/erplibre/home/SmsResultReceiver.java",
                     "android/app/src/main/java/ca/erplibre/home/SmsInboundReceiver.java",
                     "android/app/src/main/java/ca/erplibre/home/SmsBootReceiver.java",
+                    "android/app/src/main/java/ca/erplibre/home/ForegroundNotice.java",
                 ],
             },
             {
@@ -5324,7 +5325,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                     en: "A post is stored as a pending message and an outbox row before any request. "
                         + "With the server module the client uuid travels in the post and the server "
                         + "answers a repeat with the message it holds; without it the body ends with "
-                        + "a hidden comment that a retry searches for and adopts. Posts of one channel "
+                        + "a hidden comment that a retry searches for and adopts; found more than once "
+                        + "(a send in doubt that the server ran twice), the oldest copy is adopted and "
+                        + "the posts behind it go on. Posts of one channel "
                         + "wait for each other; reads merge to the highest message id. A conversation "
                         + "created offline lives under a negative temporary id, swapped for the server's "
                         + "when its create settles; posts written into it wait for the create. A lost "
@@ -5348,7 +5351,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "avant toute requête. Avec le module serveur, l'uuid du client voyage dans "
                         + "l'envoi et le serveur répond à une répétition par le message qu'il détient ; "
                         + "sans lui, le corps se termine par un commentaire caché qu'un nouvel essai "
-                        + "cherche et adopte. Les envois d'un canal s'attendent ; les lectures "
+                        + "cherche et adopte ; trouvé plus d'une fois (un envoi incertain que le serveur "
+                        + "a fait deux fois), la plus ancienne copie est adoptée et les envois suivants "
+                        + "partent. Les envois d'un canal s'attendent ; les lectures "
                         + "fusionnent vers le plus haut id de message. Une conversation créée hors "
                         + "ligne vit sous un id temporaire négatif, remplacé par celui du serveur quand "
                         + "sa création aboutit ; les envois écrits dedans attendent la création. Une "
@@ -5826,8 +5831,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         id: "chat.notifications.native",
                         label: { en: "Native ntfy client", fr: "Client ntfy natif" },
                         description: {
-                            en: "Java side of the closed-app chat push: Web Push decryption, sealed keys, and the ntfy client (live stream, poll from a cursor, read check, message and push parsing, de-duplication), the mirror of the phone and per-server preferences (climbing thresholds, browser mode, filter, inbox, quiet hours, Odoo's channel setting), and the engine: one connection per ntfy, reconnect backoff, the phone-side filter and inbox switch, silent posts in quiet hours, the browser-active hold (a chat push sent while a browser is active waits 10 s for its read, kept as ciphertext so a restart never loses it), Odoo-direct summary following Odoo's channel settings, status and health; then the Android side: per-server channels, conversation notifications, tap to open, the reply, mark read, mute and 👍 buttons with their retry job and handoff notification, the plugin and QR decoding; the automatic climbing of the level on battery saver and low battery with its job waiting for the charger, and the permanent service of levels 1 and 2 (left out by -PnoChatRealtime), its 15-minute job, the boot restart, and one permanent notification shared with the SMS gateway.",
-                            fr: "Côté Java de la poussée du clavardage app fermée : déchiffrement Web Push, clés scellées et client ntfy (flux continu, relève depuis un curseur, vérification de lecture, analyse des messages et des poussées, dédoublonnage), le miroir des préférences du téléphone et de chaque serveur (seuils de montée, mode navigateur, filtre, boîte de réception, heures calmes, réglage des canaux d'Odoo), et le moteur : une connexion par ntfy, reconnexion espacée, le filtre côté téléphone et l'interrupteur de la boîte de réception, notifications silencieuses pendant les heures calmes, l'attente du navigateur actif (une poussée de discussion envoyée pendant qu'un navigateur est actif attend 10 s sa lecture, gardée chiffrée pour qu'un redémarrage ne la perde jamais), sommaire direct d'Odoo qui suit les réglages des canaux d'Odoo, état et santé ; puis le côté Android : canaux par serveur, notifications de conversation, ouverture au toucher, les boutons répondre, marquer lu, muet et 👍 avec leur tâche de reprise et leur notification de relais, le plugin et le décodage de QR ; la montée automatique du niveau sur économiseur et batterie faible avec sa tâche qui attend le branchement, et le service permanent des niveaux 1 et 2 (retiré par -PnoChatRealtime), sa tâche aux 15 minutes, la relance au démarrage et une seule notification permanente partagée avec la passerelle SMS.",
+                            en: "Java side of the closed-app chat push: Web Push decryption, sealed keys, and the ntfy client (live stream, poll from a cursor, read check, message and push parsing, de-duplication), the mirror of the phone and per-server preferences (climbing thresholds, browser mode, filter, inbox, quiet hours, Odoo's channel setting), and the engine: one connection per ntfy, reconnect backoff, the phone-side filter and inbox switch, silent posts in quiet hours, the browser-active hold (a chat push sent while a browser is active waits 10 s for its read, kept as ciphertext so a restart never loses it), Odoo-direct summary following Odoo's channel settings, status and health; then the Android side: per-server channels, conversation notifications, a lock-screen choice applied at once to the notifications already shown, tap to open, the reply, mark read, mute and 👍 buttons with their retry job and handoff notification, the plugin and QR decoding; the automatic climbing of the level on battery saver and low battery with its job waiting for the charger, and the permanent service of levels 1 and 2 (left out by -PnoChatRealtime), its 15-minute job, the boot restart, and its own low-priority notification on its own « Realtime chat » channel, independent of the SMS gateway's.",
+                            fr: "Côté Java de la poussée du clavardage app fermée : déchiffrement Web Push, clés scellées et client ntfy (flux continu, relève depuis un curseur, vérification de lecture, analyse des messages et des poussées, dédoublonnage), le miroir des préférences du téléphone et de chaque serveur (seuils de montée, mode navigateur, filtre, boîte de réception, heures calmes, réglage des canaux d'Odoo), et le moteur : une connexion par ntfy, reconnexion espacée, le filtre côté téléphone et l'interrupteur de la boîte de réception, notifications silencieuses pendant les heures calmes, l'attente du navigateur actif (une poussée de discussion envoyée pendant qu'un navigateur est actif attend 10 s sa lecture, gardée chiffrée pour qu'un redémarrage ne la perde jamais), sommaire direct d'Odoo qui suit les réglages des canaux d'Odoo, état et santé ; puis le côté Android : canaux par serveur, notifications de conversation, un choix d'écran verrouillé appliqué aussitôt aux notifications déjà affichées, ouverture au toucher, les boutons répondre, marquer lu, muet et 👍 avec leur tâche de reprise et leur notification de relais, le plugin et le décodage de QR ; la montée automatique du niveau sur économiseur et batterie faible avec sa tâche qui attend le branchement, et le service permanent des niveaux 1 et 2 (retiré par -PnoChatRealtime), sa tâche aux 15 minutes, la relance au démarrage et sa propre notification discrète sur son propre canal « Clavardage en temps réel », indépendante de celle de la passerelle SMS.",
                         },
                         status: "experimental",
                         howItWorks: {
@@ -5902,7 +5907,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "android/app/src/main/java/ca/erplibre/home/chatpush/ChatPushRuntime.java",
                             "android/app/src/main/java/ca/erplibre/home/ChatPushPlugin.java",
                             "android/app/src/main/java/ca/erplibre/home/BatteryExemption.java",
-                            "android/app/src/main/java/ca/erplibre/home/chatpush/PermanentNotice.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/RealtimeNotice.java",
+                            "android/app/src/main/java/ca/erplibre/home/ForegroundNotice.java",
                             "android/app/src/main/java/ca/erplibre/home/chatpush/RealtimeHost.java",
                             "android/app/src/main/java/ca/erplibre/home/chatpush/PolicyReread.java",
                             "android/app/src/main/java/ca/erplibre/home/chatpush/ChatPushJob.java",

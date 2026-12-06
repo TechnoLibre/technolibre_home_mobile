@@ -66,9 +66,10 @@ repli.
 ## Gardé dans toute construction
 
 - **`POST_NOTIFICATIONS`** : les notifications du clavardage, celles de la
-  boîte de réception, le sommaire et la notification permanente minimale. Sur
-  Android 13 et suivants c'est une permission demandée à l'exécution ;
-  refusée, les options disent que rien ne peut sonner.
+  boîte de réception, le sommaire et la notification du service temps réel,
+  sur son propre canal « Clavardage en temps réel ». Sur Android 13 et
+  suivants c'est une permission demandée à l'exécution ; refusée, les options
+  disent que rien ne peut sonner.
 - **Le récepteur de démarrage** (`RECEIVE_BOOT_COMPLETED`) :
   `ChatPushBootReceiver` réapplique le niveau des notifications après un
   redémarrage ou une mise à jour, car une mise à jour arrête le service

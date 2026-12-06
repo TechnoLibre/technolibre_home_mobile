@@ -7,6 +7,10 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 
 /**
  * What a push becomes on screen, decided without Android: the channel and
@@ -47,6 +51,11 @@ final class NotificationModel {
         long messageId;
         /** The action buttons offered; only a chat notification has any. */
         EnumSet<ActionKind> actions = EnumSet.noneOf(ActionKind.class);
+        /**
+         * The server's lock-screen choice the texts were built for (chat and
+         * inbox); null for a notification that carries no message.
+         */
+        LockScreenMode lockScreen;
     }
 
     /**
@@ -142,6 +151,75 @@ final class NotificationModel {
     static Visibility visibility(Shown n, Redaction r) {
         if (!n.privateVisibility) return Visibility.PUBLIC;
         return r == Redaction.HIDDEN ? Visibility.PRIVATE : Visibility.SECRET;
+    }
+
+    /**
+     * The visibility a chat or inbox notification is re-posted with, from
+     * its server's choice now and the redaction read now, never from how it
+     * was drawn: ALWAYS is PUBLIC, HIDDEN_LOCKED PRIVATE or SECRET as
+     * visibility decides, NEVER PUBLIC for a generic notification (drawn
+     * under NEVER, without the message). null: the notification is cancelled
+     * instead, as one showing its message under NEVER, which never shows it.
+     * A null choice (server no longer mirrored) counts as HIDDEN_LOCKED.
+     */
+    static Visibility repostVisibility(LockScreenMode now, boolean generic, Redaction r) {
+        if (now == LockScreenMode.ALWAYS) return Visibility.PUBLIC;
+        if (now == LockScreenMode.NEVER) return generic ? Visibility.PUBLIC : null;
+        return r == Redaction.HIDDEN ? Visibility.PRIVATE : Visibility.SECRET;
+    }
+
+    /**
+     * One drawn chat or inbox notification as relock reads it: the choice
+     * it was last posted under (null when it records none), whether it is
+     * generic, and the visibility Android holds for it.
+     */
+    static final class Drawn {
+        final LockScreenMode lockScreen;
+        final boolean generic;
+        final Visibility visibility;
+
+        Drawn(LockScreenMode lockScreen, boolean generic, Visibility visibility) {
+            this.lockScreen = lockScreen;
+            this.generic = generic;
+            this.visibility = visibility;
+        }
+    }
+
+    /** What relock does: the tags to re-post with their visibility, and the tags to cancel. */
+    static final class Relock {
+        final Map<String, Visibility> repost = new TreeMap<>();
+        final Set<String> cancel = new TreeSet<>();
+    }
+
+    /** Whether tag names a chat or inbox notification of the server configId. */
+    static boolean isContentOf(String tag, String configId) {
+        return tag.startsWith("chat:" + configId + ":") || tag.startsWith("inbox:" + configId + ":");
+    }
+
+    /**
+     * The server configId's choice now applied to its drawn chat and inbox
+     * notifications (drawn may hold other tags, left alone): a notification
+     * repostVisibility answers null for is cancelled; one posted under
+     * another choice, or under none recorded, or whose visibility differs
+     * from the answer (the redaction changed) is re-posted; the others are
+     * right as they are. Summary, status, handoff and unsent carry no
+     * message and are never touched.
+     */
+    static Relock relock(String configId, LockScreenMode now, Redaction r, Map<String, Drawn> drawn) {
+        Relock out = new Relock();
+        for (Map.Entry<String, Drawn> e : drawn.entrySet()) {
+            if (!isContentOf(e.getKey(), configId)) continue;
+            Drawn d = e.getValue();
+            Visibility v = repostVisibility(now, d.generic, r);
+            if (v == null) out.cancel.add(e.getKey());
+            else if (d.lockScreen != now || d.visibility != v) out.repost.put(e.getKey(), v);
+        }
+        return out;
+    }
+
+    /** The lock-screen line of a server's « Masqué quand verrouillé » notification. */
+    static String hiddenTitle(AccountView a, PushStrings s) {
+        return s.format("new_message_server", Collections.singletonMap("server", a.label));
     }
 
     /** The channel shared by every server's status notifications. */
@@ -336,6 +414,7 @@ final class NotificationModel {
     }
 
     private static void applyLockScreen(Shown out, AccountView a, PushStrings s) {
+        out.lockScreen = a.lockScreen;
         switch (a.lockScreen) {
             case NEVER:
                 String generic = s.get("new_message");
@@ -351,7 +430,7 @@ final class NotificationModel {
                 out.privateVisibility = false;
                 break;
             default:
-                out.publicTitle = s.format("new_message_server", Collections.singletonMap("server", a.label));
+                out.publicTitle = hiddenTitle(a, s);
                 out.privateVisibility = true;
                 break;
         }

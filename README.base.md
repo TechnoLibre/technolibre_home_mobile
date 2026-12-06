@@ -465,10 +465,12 @@ session.
    1 realtime (a permanent connection), 2 realtime on Wi-Fi or while charging
    and every 15 minutes otherwise, 3 every 15 minutes, 4 every hour, 5 off.
    Levels 1 and 2 ask Android to leave the app out of battery optimisation; if
-   the user refuses, the app says so and offers level 3. One permanent
-   notification, shared with the SMS gateway (its former « Passerelle SMS »
-   channel is replaced) and at the minimum priority, shows while a permanent
-   connection runs. The app may climb to a more economical level by itself
+   the user refuses, the app says so and offers level 3. While a permanent
+   connection runs, a low-priority notification of its own shows on its own
+   channel, « Realtime chat » (« Clavardage en temps réel » in French). The
+   SMS gateway keeps its own notification on its « Passerelle SMS » channel:
+   the two are independent, and turning one off in Android's settings leaves
+   the other. The app may climb to a more economical level by itself
    (« Save battery automatically », below).
 5. **The lock screen**, per server: « Hidden when locked » (the default) is a
    guarantee. When Android hides sensitive content on the lock screen, the
@@ -667,9 +669,12 @@ d'Odoo, sous sa propre session.
    en charge et aux 15 minutes sinon, 3 aux 15 minutes, 4 chaque heure,
    5 désactivé. Les niveaux 1 et 2 demandent à Android de laisser l'app hors de
    l'optimisation de la batterie ; si l'utilisateur refuse, l'app le dit et
-   propose le niveau 3. Une seule notification permanente, partagée avec la
-   passerelle SMS (son ancien canal « Passerelle SMS » est remplacé) et à la
-   priorité minimale, s'affiche tant qu'une connexion permanente tourne.
+   propose le niveau 3. Tant qu'une connexion permanente tourne, une
+   notification discrète bien à elle s'affiche sur son propre canal,
+   « Clavardage en temps réel ». La passerelle SMS garde sa propre
+   notification sur son canal « Passerelle SMS » : les deux sont
+   indépendantes, et en couper une dans les réglages d'Android laisse
+   l'autre.
    L'app peut monter d'elle-même à un niveau plus économe (« Économiser
    automatiquement », plus bas).
 5. **L'écran verrouillé**, par serveur : « Masqué quand verrouillé » (le défaut)

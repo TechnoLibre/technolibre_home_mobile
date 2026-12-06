@@ -122,4 +122,14 @@ public class ChatNotifierTest {
         assertArrayEquals(new long[] {9}, ChatNotifier.keptIds(new long[] {0, 7, 9}, 7));
         assertArrayEquals(new long[] {}, ChatNotifier.keptIds(new long[] {0, 3}, 7));
     }
+
+    @Test
+    public void theAccountOfAChatOrInboxTagIsReadFromIt() {
+        assertEquals("cfg1", ChatNotifier.accountOf("chat:cfg1:4"));
+        assertEquals("cfg1", ChatNotifier.accountOf("inbox:cfg1:res.partner:3"));
+        assertNull(ChatNotifier.accountOf("summary:cfg1"));
+        assertNull(ChatNotifier.accountOf("inbox:cfg1"));
+        assertNull(ChatNotifier.accountOf(null));
+    }
 }
+

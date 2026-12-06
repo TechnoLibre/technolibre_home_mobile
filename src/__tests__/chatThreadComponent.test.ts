@@ -578,6 +578,20 @@ describe("ChatThreadComponent", () => {
             expect(c.state.rows.map((r: any) => [r.meta, r.retry])).toEqual([["failed", null], ["waiting", null]]);
         });
 
+        it("a post whose own op is blocked while its row is pending reads as not sent, with its own Retry", async () => {
+            const ops = [
+                { id: "o1", kind: "chat.post", dependsOn: null, status: "blocked", params: { blockedReason: "refused" } },
+                { id: "o2", kind: "chat.post", dependsOn: "o1", status: "queued", params: {} },
+            ];
+            const chat = fakeChat([msg(null, { outboxOpId: "o1" }), msg(null, { outboxOpId: "o2" })]);
+            const c = make(chat, ops);
+            await c.open();
+            expect(c.state.rows.map((r: any) => [r.meta, r.opId, r.retry])).toEqual([["failed", "o1", null], ["waiting", "o2", null]]);
+            await c.onRetry(c.state.rows[0]);
+            expect(c.outbox.retry).toHaveBeenCalledWith("o1");
+            expect(chat.queue.flush).toHaveBeenCalled();
+        });
+
         it("Retry now runs the op that holds the message, then reads the screen again", async () => {
             const ops: any[] = [
                 { id: "o1", kind: "chat.post", dependsOn: null, status: "failed", nextAttemptAt: inMinutes(8), params: {} },
