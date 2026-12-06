@@ -213,6 +213,14 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   grand que sa cible est refusé avec sa taille
 - **Plus d'erreur à un lancement ordinaire** — un lancement qui n'est pas un
   partage ne journalise plus de rejet non capturé
+- **Plus d'erreur `triggerEvent` quand un intent arrive pendant le
+  chargement** — un intent (une carte NFC, un partage) qui atteint
+  l'application pendant le chargement de sa page met l'activité en pause
+  puis la reprend, et chacun de ces événements levait une `TypeError` parce
+  que `window.Capacitor` n'était pas encore défini. Capacitor passe à 8.6.3
+  (android, core et cli ensemble), dont le pont saute l'événement tant que
+  la page n'est pas prête ; un test tient le plancher 8.6.1 dans
+  `package.json` et vérifie la garde dans la source installée
 
 ## [2026.08.24.01] - 2026-08-24
 
