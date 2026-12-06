@@ -4,6 +4,13 @@ Every call is a separate ``adb`` process. Reading the screen costs one
 ``uiautomator dump`` (about 1 to 2 s, the screen must be idle) plus one
 ``exec-out cat``; wait_for polls with that cost, so a timeout of 15 s
 means about ten reads, not a hundred.
+
+Secrets (a password, the ntfy setup link) are typed with
+``type_text(..., secret=True)`` or registered with ``redactor.add``: the
+command lines printed by verbose, the messages of AdbError and UiError and
+the dumps save_failure writes all carry MASK in their place (see redact).
+A secret is never a search criterion: a criterion is named in the timeout
+message, and a criterion masked there tells nothing anyway.
 """
 
 from __future__ import annotations
@@ -16,7 +23,8 @@ from pathlib import Path
 
 from .errors import AdbError, UiError, UiTimeout
 from .nodes import Node, describe, find_all, parse_dump
-from .textinput import escape_input_text
+from .redact import MASK, Redactor, mask_fields
+from .textinput import UnsupportedText, escape_input_text
 
 PACKAGE = "ca.erplibre.home"
 ACTIVITY = f"{PACKAGE}/.MainActivity"
@@ -32,7 +40,9 @@ class Device:
     """One phone, by adb serial (None: the only one plugged).
 
     ``last_xml`` holds the latest dump read, so a failure can be saved with
-    the screen it was judged on.
+    the screen it was judged on. ``redactor`` holds the secrets of the run;
+    ``secret_typed`` turns true once a secret is typed and stays so until
+    the caller clears it (the runner does, at the start of each check).
     """
 
     def __init__(self, serial: str | None = None, adb: str = "adb", out_dir: Path = OUT_DIR):
@@ -41,26 +51,35 @@ class Device:
         self.out_dir = Path(out_dir)
         self.last_xml = ""
         self.verbose = False
+        self.redactor = Redactor()
+        self.secret_typed = False
+
+    def redact(self, text: str) -> str:
+        """text with every registered secret masked (see redact.Redactor)."""
+        return self.redactor.redact(text)
 
     # ── adb ───────────────────────────────────────────────────────────────
 
     def adb(self, *args: str, timeout: float = 30, check: bool = True) -> bytes:
         """Runs ``adb [-s serial] args`` and returns its stdout as bytes.
 
-        Raises AdbError on a non-zero exit (when check) or a timeout.
+        Raises AdbError on a non-zero exit (when check) or a timeout. The
+        verbose line and the error message show an argument that holds a
+        registered secret as MASK, and the error's stderr masked.
         """
         cmd = [self.adb_path] + (["-s", self.serial] if self.serial else []) + list(args)
+        shown = " ".join(MASK if self.redactor.holds(a) else a for a in args)
         if self.verbose:
-            print("    $ " + " ".join(shlex.quote(c) for c in cmd))
+            print("    $ " + " ".join(MASK if self.redactor.holds(c) else shlex.quote(c) for c in cmd))
         try:
             proc = subprocess.run(cmd, capture_output=True, timeout=timeout)
-        except subprocess.TimeoutExpired as exc:
-            raise AdbError(f"adb trop long / timed out ({timeout}s): {' '.join(args)}") from exc
+        except subprocess.TimeoutExpired:
+            raise AdbError(f"adb trop long / timed out ({timeout}s): {shown}") from None
         except FileNotFoundError as exc:
             raise AdbError("adb introuvable dans le PATH / adb not found in PATH") from exc
         if check and proc.returncode != 0:
-            err = (proc.stderr or proc.stdout).decode("utf-8", "replace").strip()
-            raise AdbError(f"adb {' '.join(args)} → {proc.returncode}: {err}")
+            err = self.redact((proc.stderr or proc.stdout).decode("utf-8", "replace").strip())
+            raise AdbError(f"adb {shown} → {proc.returncode}: {err}")
         return proc.stdout
 
     def shell(self, *args: str, timeout: float = 30, check: bool = True) -> str:
@@ -104,7 +123,7 @@ class Device:
                 return parse_dump(xml)
             last_error = out.strip()
             time.sleep(0.5)
-        raise AdbError(f"uiautomator dump: {last_error}")
+        raise AdbError(f"uiautomator dump: {self.redact(last_error)}")
 
     def find_all(self, nodes: list[Node] | None = None, **criteria) -> list[Node]:
         """Nodes meeting the criteria (see nodes.matches), from nodes or a fresh dump."""
@@ -127,7 +146,8 @@ class Device:
             if node is not None:
                 return node
             if time.monotonic() >= deadline:
-                raise UiTimeout(f"introuvable après / not found after {timeout:.0f}s: {describe(criteria)}")
+                wanted = describe(criteria)
+                raise UiTimeout(self.redact(f"introuvable après / not found after {timeout:.0f}s: {wanted}"))
             time.sleep(0.3)
 
     def wait_any(self, choices: dict[str, dict], timeout: float = 15) -> tuple[str, Node]:
@@ -145,7 +165,7 @@ class Device:
                     return name, found[0]
             if time.monotonic() >= deadline:
                 wanted = " | ".join(f"{k}: {describe(v)}" for k, v in choices.items())
-                raise UiTimeout(f"aucun après / none after {timeout:.0f}s: {wanted}")
+                raise UiTimeout(self.redact(f"aucun après / none after {timeout:.0f}s: {wanted}"))
             time.sleep(0.3)
 
     def wait_gone(self, timeout: float = 15, **criteria) -> None:
@@ -155,14 +175,16 @@ class Device:
             if self.find(**criteria) is None:
                 return
             if time.monotonic() >= deadline:
-                raise UiTimeout(f"toujours présent après / still shown after {timeout:.0f}s: {describe(criteria)}")
+                raise UiTimeout(
+                    self.redact(f"toujours présent après / still shown after {timeout:.0f}s: {describe(criteria)}")
+                )
             time.sleep(0.3)
 
     def require(self, nodes: list[Node] | None = None, **criteria) -> Node:
         """find(), raising UiError instead of returning None."""
         node = self.find(nodes, **criteria)
         if node is None:
-            raise UiError(f"introuvable / not found: {describe(criteria)}")
+            raise UiError(self.redact(f"introuvable / not found: {describe(criteria)}"))
         return node
 
     # ── acting ────────────────────────────────────────────────────────────
@@ -191,11 +213,26 @@ class Device:
                 return node
             self.swipe_up()
             time.sleep(0.4)
-        raise UiError(f"introuvable même en défilant / not found while scrolling: {describe(criteria)}")
+        raise UiError(self.redact(f"introuvable même en défilant / not found while scrolling: {describe(criteria)}"))
 
-    def type_text(self, text: str) -> None:
-        """Types text into the focused field (ASCII only, see textinput)."""
-        self.shell("input", "text", escape_input_text(text))
+    def type_text(self, text: str, secret: bool = False) -> None:
+        """Types text into the focused field (ASCII only, see textinput).
+
+        With secret, text is registered with the redactor before anything
+        runs, secret_typed turns true, and an untypable text raises
+        UnsupportedText naming no character of it. The caller reads back
+        no secret field by its text: a field is found by its id or place.
+        """
+        if not secret:
+            self.shell("input", "text", escape_input_text(text))
+            return
+        self.redactor.add(text)
+        self.secret_typed = True
+        try:
+            arg = escape_input_text(text, secret=True)
+        except UnsupportedText as exc:
+            raise UnsupportedText(self.redact(str(exc))) from None
+        self.shell("input", "text", arg)
 
     def keyevent(self, code: int) -> None:
         """Sends one key code (``input keyevent``)."""
@@ -304,25 +341,32 @@ class Device:
         return path
 
     def save_failure(self, name: str) -> list[Path]:
-        """Saves the screen as PNG and a fresh dump (else the last one) under out_dir.
+        """Saves a fresh dump (else the last one) and the screen as PNG under out_dir.
 
-        Returns the files written; a capture that fails is skipped, so the
-        original failure stays the one reported.
+        The dump is written with the registered secrets and the patterns
+        of one masked (see redact); once a secret was typed (secret_typed),
+        the text of every editable field is masked too, since a field may
+        hold the secret misspelled. A PNG cannot be masked, so none is
+        taken once a secret was typed or while the dump shows one: the
+        dump stays the evidence. Returns the files written; a capture that
+        fails is skipped, so the original failure stays the one reported.
         """
         stamp = time.strftime("%Y%m%d-%H%M%S")
         base = self.out_dir / f"{stamp}_{re.sub(r'[^A-Za-z0-9_.-]+', '_', name)}"
         written: list[Path] = []
         try:
-            written.append(self.screenshot(base.with_suffix(".png")))
+            self.dump()
         except Exception:  # noqa: BLE001 — evidence is best effort
             pass
-        try:
-            self.dump()
-        except Exception:  # noqa: BLE001
-            pass
+        if not self.secret_typed and not self.redactor.holds(self.last_xml):
+            try:
+                written.append(self.screenshot(base.with_suffix(".png")))
+            except Exception:  # noqa: BLE001
+                pass
         if self.last_xml:
             xml_path = base.with_suffix(".xml")
             xml_path.parent.mkdir(parents=True, exist_ok=True)
-            xml_path.write_text(self.last_xml, encoding="utf-8")
+            xml = mask_fields(self.last_xml) if self.secret_typed else self.last_xml
+            xml_path.write_text(self.redact(xml), encoding="utf-8")
             written.append(xml_path)
         return written

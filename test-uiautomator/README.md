@@ -22,6 +22,14 @@ inconnu, aucun téléphone, écran verrouillé).
 À chaque échec, une capture d'écran (`.png`) et le dump (`.xml`) vont dans
 `out/` (ignoré par git : ils contiennent les données réelles du téléphone).
 
+Les secrets de la configuration (`UIA_SELF_PASSWORD`, `UIA_PEER_PASSWORD`,
+`UIA_NTFY_LINK` et son jeton) sont masqués en `***` partout où le test
+écrit : lignes `--verbose`, messages d'erreur, résumé, dumps de `out/`. Un
+secret n'est jamais un critère de recherche : le champ se retrouve par son
+id ou sa place. Une capture d'écran ne se masque pas : une vérification qui
+tape un secret (`application_du_banc`, `lien_ntfy`), ou dont l'écran en
+montre un, ne garde que le dump.
+
 ## Avant de lancer
 
 - Téléphone branché, `adb devices` le montre en `device`, app
@@ -359,7 +367,10 @@ Python standard library only, nothing installed on the phone.
   exposes no state fails the check before anything is applied, and the
   link is then pasted by hand with the box unticked. A check
   is skipped after an earlier failure. Other rows are never tapped.
-- Failures save a screenshot and the dump under `out/` (gitignored).
+- Failures save a screenshot and the dump under `out/` (gitignored). The
+  passwords and `UIA_NTFY_LINK` (and its token) read `***` in every
+  verbose line, error, summary and dump; a check that types a secret, or
+  whose screen shows one, saves the dump only, since a PNG cannot be masked.
 - Offline helper tests: `python3 -m unittest discover -s tests`.
 - Limits: 1–2 s per screen read; `input text` types printable ASCII only;
   WebView checkboxes expose no label nor state, so the sync panel is read by

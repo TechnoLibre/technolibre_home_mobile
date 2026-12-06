@@ -53,6 +53,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .redact import link_secrets
+
 # uia → test-uiautomator → erplibre_home_mobile → mobile → repository root
 REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_CONFIG_PATH = REPO_ROOT / "private" / "mobile" / "uiautomator.env"
@@ -84,6 +86,16 @@ CHAT_REQUIRED = (
     "UIA_PEER_LOGIN",
     "UIA_PEER_PASSWORD",
 )
+
+#: The keys whose value is a secret: masked in every line, error and dump of the run.
+SECRET_KEYS = ("UIA_SELF_PASSWORD", "UIA_PEER_PASSWORD", "UIA_NTFY_LINK")
+
+
+def secret_values(config: dict[str, str]) -> list[str]:
+    """The secrets of a configuration: the SECRET_KEYS values, and the token of the ntfy link."""
+    values = [config.get(key, "") for key in SECRET_KEYS]
+    values += link_secrets(config.get("UIA_NTFY_LINK", ""))
+    return [v for v in values if v]
 
 
 def parse_env_file(text: str) -> dict[str, str]:

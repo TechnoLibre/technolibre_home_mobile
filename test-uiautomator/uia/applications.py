@@ -11,7 +11,8 @@ add_application types the URL, the username, the password and the
 database into the add form and submits it. The app may then ask for the
 biometric prompt (BiometryUtils.authenticateIfAvailable): a person must
 touch the sensor, and add_application waits for it up to BIOMETRIC_WAIT
-seconds.
+seconds. The password is typed as a secret (Device.type_text) and never
+read back: the check that adds the application keeps no screenshot.
 """
 
 from __future__ import annotations
@@ -234,12 +235,16 @@ def list_entries(d: Device, max_swipes: int = 8) -> list[tuple[str, str]]:
     raise UiError("fin de la liste des applications non atteinte / end of the application list not reached")
 
 
-def _type_into(d: Device, resource_id: str, value: str, shown: bool = True) -> None:
-    """Taps the field resource_id, types value, and checks it reads value when shown."""
+def _type_into(d: Device, resource_id: str, value: str, secret: bool = False) -> None:
+    """Taps the field resource_id, types value, and checks the field reads value.
+
+    A secret is typed with Device.type_text(secret=True) and not read back:
+    a criterion would carry it into the timeout message.
+    """
     app.tap_in_view(d, resource_id=resource_id)
     time.sleep(0.4)
-    d.type_text(value)
-    if shown:
+    d.type_text(value, secret=secret)
+    if not secret:
         d.wait_for(timeout=10, resource_id=resource_id, text=value)
     d.hide_keyboard()
 
@@ -267,7 +272,7 @@ def add_application(ctx, method: str = "ui") -> None:
     d.wait_for(timeout=10, resource_id=URL_ID)
     _type_into(d, URL_ID, url)
     _type_into(d, USERNAME_ID, username)
-    _type_into(d, PASSWORD_ID, password, shown=False)
+    _type_into(d, PASSWORD_ID, password, secret=True)
     for _ in range(2):
         if d.find(resource_id=DATABASE_ID) is not None:
             break

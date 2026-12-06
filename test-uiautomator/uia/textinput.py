@@ -22,28 +22,31 @@ class UnsupportedText(ValueError):
     """The text holds a character ``input text`` cannot type."""
 
 
-def check_typable(text: str) -> None:
+def check_typable(text: str, secret: bool = False) -> None:
     """Raises UnsupportedText unless every character is printable ASCII.
 
     A literal ``%s`` is refused too: ``input text`` would type a space.
+    With secret, the message names no character of text.
     """
     for ch in text:
         if not (32 <= ord(ch) < 127):
+            shown = "(secret)" if secret else repr(ch)
             raise UnsupportedText(
-                f"caractère non tapable par « input text » / not typable: {ch!r} "
+                f"caractère non tapable par « input text » / not typable: {shown} "
                 "(ASCII imprimable seulement / printable ASCII only)"
             )
     if "%s" in text:
         raise UnsupportedText("« %s » serait tapé comme une espace / would type a space")
 
 
-def escape_input_text(text: str) -> str:
+def escape_input_text(text: str, secret: bool = False) -> str:
     """The single argument to pass after ``input text`` through ``adb shell``.
 
     Raises UnsupportedText for text check_typable refuses, and for an empty
-    string (``input text ''`` fails on the phone).
+    string (``input text ''`` fails on the phone); with secret, the message
+    names no character of text.
     """
     if text == "":
         raise UnsupportedText("texte vide / empty text")
-    check_typable(text)
+    check_typable(text, secret=secret)
     return shlex.quote(text.replace(" ", "%s"))

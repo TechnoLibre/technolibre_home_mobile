@@ -34,6 +34,14 @@ Checks, in order, each one idempotent:
   accounts are read again afterwards and a link that reached another one
   fails the check.
 
+The password and UIA_NTFY_LINK are secrets: typed with
+``type_text(secret=True)``, never used as a search criterion, masked in
+every line, error and saved dump. The typed link is read back from the
+card's field, found by its place, and a mismatch is reported by the ntfy
+URL the field holds, never by the field's text. ``application_du_banc``
+and ``lien_ntfy`` type a secret, so their failures keep the dump only, no
+screenshot.
+
 Each check after the first runs only when no earlier one failed.
 
 Writes: the application, the http option, the account's ntfy. The other
@@ -173,6 +181,24 @@ def link_ntfy_url(link: str) -> str:
     return values["url"][0]
 
 
+def read_link(text: str | None) -> str:
+    """What a link field holds, told without its text: the ntfy URL of a setup link, else its kind.
+
+    The text may be the setup link, whose token is a secret: only the
+    ``url`` of a link starting with LINK_PREFIX is shown.
+    """
+    if text is None:
+        return "champ introuvable / field not found"
+    if not text:
+        return "champ vide / empty field"
+    if not text.startswith(LINK_PREFIX):
+        return f"pas un lien {LINK_PREFIX}… / not a setup link"
+    try:
+        return f"lien vers / link to {link_ntfy_url(text)}"
+    except ValueError:
+        return "lien sans url / link without url"
+
+
 def shared_names(url: str, db: str, login: str, apps: list[tuple[str, str]]) -> set[str]:
     """The names of label_candidates(url, db, login) that another application may carry too.
 
@@ -250,6 +276,26 @@ def choose_label(seen: dict[str, list[str]], candidates: list[str], shared: set[
 
 
 # ── Steps on the phone ───────────────────────────────────────────────────
+
+
+def wait_link_typed(d, label: str, link: str, timeout: float = 10) -> None:
+    """Dumps until the link field of the card label reads link; UiError after timeout.
+
+    The field is found by its place in the card (card_control), never by
+    the link as a criterion; the error tells read_link() of the last text.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        field = card_control(d.dump(), label, "field")
+        text = field.text if field is not None else None
+        if text == link:
+            return
+        if time.monotonic() >= deadline:
+            raise UiError(
+                f"le champ du lien ne lit pas le lien tapé / the link field does not read the typed link "
+                f"({label}): {read_link(text)}"
+            )
+        time.sleep(0.3)
 
 
 def section_cards(d, max_swipes: int = 12) -> dict[str, list[str]]:
@@ -424,7 +470,7 @@ class BenchRun:
         link = ctx.require_config("UIA_NTFY_LINK", "lien erplibre-ntfy:setup du banc / the bench's setup link")
         try:
             expected = link_ntfy_url(link)
-            check_typable(link)
+            check_typable(link, secret=True)
         except (ValueError, UnsupportedText) as exc:
             raise UiError(f"UIA_NTFY_LINK: {exc}") from None
         label, seen = self.find_label()
@@ -440,8 +486,8 @@ class BenchRun:
         time.sleep(0.8)
         d.tap(applications.reach(d, lambda nodes: card_control(nodes, label, "field"), f"champ du lien ({label})"))
         time.sleep(0.4)
-        d.type_text(link)
-        d.wait_for(timeout=10, text=link)
+        d.type_text(link, secret=True)
+        wait_link_typed(d, label, link)
         d.hide_keyboard()
         d.tap(applications.reach(d, lambda nodes: card_control(nodes, label, "apply"), f"{PUSH_APPLY} ({label})"))
         name, node = d.wait_any(

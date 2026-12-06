@@ -5,6 +5,11 @@ A scenario module exposes ``NAME``, ``TITLE`` (French / English), and
 ``ctx.check(name, fn)``: a failing check is recorded with its screenshot
 and dump, and the next check still runs. A scenario that calls no check
 is counted as one check, run by the runner itself.
+
+The secrets of the configuration (config.SECRET_KEYS, and the token of
+the ntfy link) are registered with the device's redactor when the Context
+is made: every line the Context prints and every detail it records goes
+through it, as do the device's messages and saved dumps.
 """
 
 from __future__ import annotations
@@ -13,6 +18,7 @@ import traceback
 from dataclasses import dataclass, field
 from typing import Callable
 
+from .config import secret_values
 from .device import Device
 from .errors import AdbError, ScenarioSkipped
 
@@ -40,13 +46,19 @@ class Context:
         self.verbose = verbose
         self.results: list[CheckResult] = []
         self.manual_items: list[str] = []
+        device.redactor.add(*secret_values(config))
+
+    def redact(self, text: str) -> str:
+        """text with the run's secrets masked."""
+        return self.device.redact(text)
 
     def log(self, message: str) -> None:
-        """Prints one progress line, indented under the scenario."""
-        print(f"    {message}", flush=True)
+        """Prints one progress line, indented under the scenario, secrets masked."""
+        print(f"    {self.redact(message)}", flush=True)
 
     def manual(self, item: str) -> None:
         """Prints a check left to a person (``MANUAL: …``) and keeps it for the summary."""
+        item = self.redact(item)
         self.manual_items.append(item)
         print(f"    MANUAL: {item}", flush=True)
 
@@ -63,9 +75,12 @@ class Context:
 
         AssertionError (UiError included) and AdbError make it FAIL with
         evidence saved; ScenarioSkipped makes it SKIP; any other exception
-        is a FAIL with its traceback, as a bug of the scenario.
+        is a FAIL with its traceback, as a bug of the scenario. The detail is
+        recorded with the run's secrets masked; the device's secret_typed is
+        cleared first, so only a check that types a secret loses its PNG.
         """
         print(f"  ▸ {name}", flush=True)
+        self.device.secret_typed = False
         try:
             fn()
             result = CheckResult(self.scenario, name, PASS)
@@ -78,6 +93,7 @@ class Context:
             if self.verbose:
                 detail += "\n" + traceback.format_exc()
             result = CheckResult(self.scenario, name, FAIL, detail)
+        result.detail = self.redact(result.detail)
         if result.status == FAIL:
             try:
                 awake, locked = self.device.screen_state()
