@@ -579,7 +579,16 @@ export class OdooRpcClient {
     if (Capacitor.isNativePlatform()) {
       try {
         const resp = await RawHttp.post({ url, headers, body: JSON.stringify(body) });
-        return { status: resp.status, headers: resp.headers, data: resp.data };
+        // headers holds one value per field; setCookies holds every
+        // Set-Cookie, so a session_id that follows another cookie is kept
+        const respHeaders: Record<string, string | string[]> = { ...resp.headers };
+        if (resp.setCookies?.length) {
+          for (const key of Object.keys(respHeaders)) {
+            if (key.toLowerCase() === "set-cookie") delete respHeaders[key];
+          }
+          respHeaders["set-cookie"] = resp.setCookies;
+        }
+        return { status: resp.status, headers: respHeaders, data: resp.data };
       } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : String(e);
         if (msg.toLowerCase().includes("not implement")) {

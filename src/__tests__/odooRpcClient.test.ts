@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { Capacitor, __setPluginMock, __clearPluginMocks } from "@capacitor/core";
 import { OdooRpcClient, OdooRpcError, SyncCredentials, syncSessionKey } from "../services/odoo/odooRpcClient";
 
 const CREDS: SyncCredentials = { odooUrl: "https://odoo.example.com", username: "u", password: "p", database: "db" };
@@ -48,6 +49,61 @@ describe("OdooRpcClient authenticate over fetch", () => {
     }));
     const session = await new OdooRpcClient().authenticate(CREDS);
     expect(session.sessionId).toBe("NEWSESSION");
+  });
+});
+
+describe("OdooRpcClient authenticate on the device", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    __clearPluginMocks();
+    SecureStoragePlugin._store.clear();
+  });
+
+  it("finds session_id after other cookies the server sets first", async () => {
+    vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+    // RawHttp keeps one value per field in headers: only setCookies carries
+    // the session when the server sets color_scheme and frontend_lang first.
+    __setPluginMock("RawHttp", {
+      post: vi.fn(async ({ url }: { url: string }) => {
+        const authenticate = url.endsWith("/web/session/authenticate");
+        const result = authenticate
+          ? { uid: 2, server_version_info: [18, 0, 0, "final", 0] }
+          : { server_version_info: [18, 0, 0, "final", 0] };
+        return {
+          status: 200,
+          headers: authenticate ? { "set-cookie": "color_scheme=light; Path=/" } : {},
+          setCookies: authenticate
+            ? [
+                "color_scheme=light; Path=/",
+                "frontend_lang=fr_CA; Path=/",
+                "session_id=NEWSESSION; Max-Age=604800; HttpOnly; Path=/",
+              ]
+            : [],
+          data: JSON.stringify({ jsonrpc: "2.0", id: 1, result }),
+        };
+      }),
+    });
+    const session = await new OdooRpcClient().authenticate(CREDS);
+    expect(session.sessionId).toBe("NEWSESSION");
+  });
+
+  it("still reads the headers of an APK that sends no setCookies", async () => {
+    vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+    __setPluginMock("RawHttp", {
+      post: vi.fn(async ({ url }: { url: string }) => {
+        const authenticate = url.endsWith("/web/session/authenticate");
+        const result = authenticate
+          ? { uid: 2, server_version_info: [18, 0, 0, "final", 0] }
+          : { server_version_info: [18, 0, 0, "final", 0] };
+        return {
+          status: 200,
+          headers: authenticate ? { "set-cookie": "session_id=ONLYONE; Path=/" } : {},
+          data: JSON.stringify({ jsonrpc: "2.0", id: 1, result }),
+        };
+      }),
+    });
+    const session = await new OdooRpcClient().authenticate(CREDS);
+    expect(session.sessionId).toBe("ONLYONE");
   });
 });
 

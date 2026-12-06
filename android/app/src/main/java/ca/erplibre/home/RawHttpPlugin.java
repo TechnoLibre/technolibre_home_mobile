@@ -1,5 +1,6 @@
 package ca.erplibre.home;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -172,17 +173,28 @@ public class RawHttpPlugin extends Plugin {
                 }
             }
 
-            // Collect response headers
+            // Collect response headers. headers keeps the first value of each
+            // field; setCookies keeps every Set-Cookie directive in the order
+            // received, the field name matched without regard to case: a
+            // server that sets other cookies before session_id would
+            // otherwise hide the session.
             JSObject respHeaders = new JSObject();
+            JSArray setCookies = new JSArray();
             for (Map.Entry<String, List<String>> entry : conn.getHeaderFields().entrySet()) {
                 if (entry.getKey() != null && entry.getValue() != null && !entry.getValue().isEmpty()) {
                     respHeaders.put(entry.getKey().toLowerCase(), entry.getValue().get(0));
+                    if (entry.getKey().equalsIgnoreCase("Set-Cookie")) {
+                        for (String value : entry.getValue()) {
+                            setCookies.put(value);
+                        }
+                    }
                 }
             }
 
             JSObject result = new JSObject();
             result.put("status", status);
             result.put("headers", respHeaders);
+            result.put("setCookies", setCookies);
             result.put("data", sb.toString().trim());
             call.resolve(result);
 
