@@ -8,6 +8,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Notes sync to several Odoo servers** — a note keeps one link per server
+  and account (url, user, database), so a push to a second server no longer
+  writes over the first one's task. Besides a task, a note becomes a CRM
+  opportunity, activities on chosen records, a logged note in their chatter
+  or a draft invoice; photos, recordings and videos follow as attachments,
+  once per record, up to 90 MB, on Wi-Fi only if « Send photos, recordings
+  and videos on Wi-Fi only » is on. A create whose answer is lost is retried
+  from an outbox and never yields a second record; failures back off from
+  30 s to 1 h. A user of several companies picks one per send. Migrations
+  2026102201 to 2026102302
+- **Two-way sync** — server changes come back into the note: every pull and
+  push merges three ways against the last exchange, and a field changed on
+  both sides waits for the user in a diff dialog. A date changed on the
+  server is proposed on the note instead of moving its other records. Saves
+  made while typing are queued and merged with a pull, so neither a
+  keystroke nor a server change is lost. With the application closed,
+  `NoteSyncJob` sends waiting notes every 15 minutes, and no note or
+  credential is stored on the native side
+- **Calendar** — a month of the activities of every sync server, the user's
+  and those of chosen users or the sales team, kept for offline use. An
+  activity opens, is marked done or rescheduled; offline, the change waits
+  in the outbox, and one the server refuses is undone with its reason.
+  Reminders are planned again at start, since an update or a forced stop
+  cancels their alarms
 - **Sync test entry points** — `src/testing/syncTestKit.ts` (versioned by
   `HARNESS_API`) sets the sync code up for ERPLibre's integration tests
   against real Odoo servers; a development build also exposes
@@ -85,6 +109,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   writes the same archives through node-tar
 
 ### Changed
+- **An http Odoo server needs consent before sync** — sync refuses a server
+  reached over `http://` until « Allow http (unencrypted) » is on in the sync
+  options, since the password and session would cross the network in clear
+  text. An application set up over http before this version stops syncing
+  until then; Android itself lets http through only in a `-PlanCleartext`
+  build
 - **Gettext catalogues leave the bundle** — 41 763 files and 857 MB, 33.5 %
   of the files and 58.7 % of the payload, against 603 MB for everything
   else. Weblate and the OCA bots maintain them and nobody reads a catalogue
