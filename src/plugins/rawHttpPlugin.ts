@@ -16,7 +16,13 @@ export interface RawHttpPlugin {
     certPin?: string;
   }): Promise<{
     status: number;
+    /** The first value of each header only. */
     headers: Record<string, string>;
+    /**
+     * Every `Set-Cookie` directive, in the order received. Absent from an
+     * APK built before the field existed.
+     */
+    setCookies?: string[];
     data: string;
   }>;
   /** Returns the SHA-256 fingerprint of a server's leaf certificate. */

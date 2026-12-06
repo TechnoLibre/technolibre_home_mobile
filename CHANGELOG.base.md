@@ -14,6 +14,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 <!-- [en] -->
 ### Added
+- **Notes sync to several Odoo servers** — a note keeps one link per server
+  and account (url, user, database), so a push to a second server no longer
+  writes over the first one's task. Besides a task, a note becomes a CRM
+  opportunity, activities on chosen records, a logged note in their chatter or
+  a draft invoice; photos, recordings and videos follow as attachments, once
+  per record, up to 90 MB, on Wi-Fi only if « Send photos, recordings and
+  videos on Wi-Fi only » is on. A task's or opportunity's description shows
+  each photo sent, and links each recording and video. A create whose answer
+  is lost is retried from an outbox and never yields a second record; failures
+  back off from 30 s to 1 h. A user of several companies picks one per send.
+  Migrations 2026102201 to 2026102302
+- **Two-way sync** — server changes come back into the note: every pull and
+  push merges three ways against the last exchange, and a field changed on
+  both sides waits for the user in a diff dialog. A date changed on the
+  server is proposed on the note instead of moving its other records. Saves
+  made while typing are queued and merged with a pull, so neither a
+  keystroke nor a server change is lost. With the application closed,
+  `NoteSyncJob` sends waiting notes every 15 minutes, and no note or
+  credential is stored on the native side
+- **Calendar** — a month of the activities of every sync server, the user's
+  and those of chosen users or the sales team, kept for offline use. An
+  activity opens, is marked done or rescheduled; offline, the change waits
+  in the outbox, and one the server refuses is undone with its reason.
+  Reminders are planned again at start, since an update or a forced stop
+  cancels their alarms
+- **Sync test entry points** — `src/testing/syncTestKit.ts` (versioned by
+  `HARNESS_API`) sets the sync code up for ERPLibre's integration tests
+  against real Odoo servers; a development build also exposes
+  `window.__erplibreTest` to its device tests, and `-PsyncTest` builds the
+  app as `ca.erplibre.home.synctest`, beside the user's own.
 - **Test bundle** — a third target in Options › Code, after Mobile and
   ERPLibre. 52 display fixtures under 400 KB: PNG in colour, alpha and
   greyscale plus the 1×1 degenerate case, BMP, static and animated GIF,
@@ -86,6 +116,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   writes the same archives through node-tar
 
 ### Changed
+- **An http Odoo server needs consent before sync** — sync refuses a server
+  reached over `http://` until « Allow http (unencrypted) » is on in the sync
+  options, since the password and session would cross the network in clear
+  text. An application set up over http before this version stops syncing
+  until then; Android itself lets http through only in a `-PlanCleartext`
+  build
 - **Gettext catalogues leave the bundle** — 41 763 files and 857 MB, 33.5 %
   of the files and 58.7 % of the payload, against 603 MB for everything
   else. Weblate and the OCA bots maintain them and nobody reads a catalogue
@@ -495,6 +531,40 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 <!-- [fr] -->
 ### Ajouté
+- **Notes synchronisées vers plusieurs serveurs Odoo** — une note garde un
+  lien par serveur et par compte (url, usager, base) : un envoi au second
+  serveur n'écrit plus sur la tâche du premier. En plus d'une tâche, une note
+  devient opportunité CRM, activités sur des fiches choisies, note interne
+  dans leur fil ou facture brouillon ; photos, enregistrements et vidéos
+  suivent en pièces jointes, une fois par fiche, 90 Mo au plus, en Wi-Fi
+  seulement si « Envoyer photos, enregistrements et vidéos en Wi-Fi seulement
+  » est coché. La description d'une tâche ou d'une opportunité montre chaque
+  photo envoyée et donne le lien de chaque enregistrement et vidéo. Un create
+  dont la réponse se perd est repris depuis une file d'envoi et ne crée jamais
+  de seconde fiche ; un échec est retenté de 30 s à 1 h. Un usager de
+  plusieurs sociétés en choisit une à chaque envoi. Migrations 2026102201 à
+  2026102302
+- **Synchronisation bidirectionnelle** — les changements du serveur
+  reviennent dans la note : chaque pull et chaque envoi fusionnent à trois
+  voies avec le dernier échange, et un champ changé des deux côtés attend
+  l'usager dans un écran de comparaison. Une date changée sur le serveur est
+  proposée sur la note au lieu de déplacer ses autres fiches. Les
+  sauvegardes faites en tapant passent en file et fusionnent avec un pull :
+  ni une touche ni un changement du serveur ne se perd. Application fermée,
+  `NoteSyncJob` envoie les notes en attente toutes les 15 minutes, sans
+  garder de note ni d'identifiant côté natif
+- **Calendrier** — un mois des activités de tous les serveurs synchronisés,
+  celles de l'usager et d'usagers choisis ou de l'équipe commerciale,
+  gardées pour le hors-ligne. Une activité s'ouvre, se marque faite ou se
+  reporte ; hors ligne, le changement attend dans la file d'envoi, et un
+  refus du serveur est annulé avec sa raison. Les rappels sont replanifiés
+  au démarrage, car une mise à jour ou un arrêt forcé annule leurs alarmes
+- **Points d'entrée des tests de synchro** — `src/testing/syncTestKit.ts`
+  (versionné par `HARNESS_API`) prépare le code de synchro pour les tests
+  d'intégration d'ERPLibre contre de vrais Odoo ; une construction de
+  développement expose aussi `window.__erplibreTest` à ses tests appareil, et
+  `-PsyncTest` construit l'app sous `ca.erplibre.home.synctest`, à côté de
+  celle de l'utilisateur.
 - **Bundle de test** — une troisième cible dans Options › Code, après Mobile
   et ERPLibre. 52 fixtures d'affichage sous 400 Ko : PNG en couleur, avec
   alpha et en niveaux de gris, plus le cas dégénéré 1×1, BMP, GIF fixe et
@@ -574,6 +644,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   recompresser. Un hôte sans `tar` écrit les mêmes archives par node-tar
 
 ### Modifié
+- **Un serveur Odoo en http demande un accord avant la synchro** — la
+  synchro refuse un serveur joint en `http://` tant que « Autoriser http
+  (non chiffré) » n'est pas coché dans ses options, car le mot de passe et
+  la session passeraient en clair sur le réseau. Une application configurée
+  en http avant cette version cesse de se synchroniser jusque-là ; Android
+  ne laisse passer le http que dans une construction `-PlanCleartext`
 - **Les catalogues gettext quittent le bundle** — 41 763 fichiers et 857 Mo,
   33,5 % des fichiers et 58,7 % de la charge, contre 603 Mo pour tout le
   reste. Weblate et les robots OCA les maintiennent, et personne n'en lit un

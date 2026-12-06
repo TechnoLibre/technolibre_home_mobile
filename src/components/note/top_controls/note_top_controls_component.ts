@@ -162,11 +162,11 @@ export class NoteTopControlsComponent extends EnhancedComponent {
 			class="note__control"
 			href="#"
 			role="button"
-			t-att-aria-label="t('button.open_in_app_long')"
+			t-att-aria-label="props.openRecordLabel or t('button.open_in_app_long')"
 			t-on-click.stop.prevent="props.onOpenInAppClick"
 			t-if="props.optionMode"
 		>
-			<p t-esc="t('button.open_in_app')"/>
+			<p t-esc="props.openRecordLabel or t('button.open_in_app')"/>
 		</a>
 		<a
 			id="note__control__priority"
