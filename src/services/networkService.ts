@@ -90,6 +90,34 @@ export class NetworkService {
   }
 
   /**
+   * Calls cb with the new state each time the device goes offline or comes
+   * back online; a change of link that stays connected calls nothing.
+   * Without the plugin, the window's offline and online events stand for
+   * it. Returns a function that stops listening.
+   */
+  async onChange(cb: (connected: boolean) => void): Promise<() => void> {
+    let connected = (await this.status()).connected;
+    try {
+      const handle = await this.adapter.addListener("networkStatusChange", (status) => {
+        const was = connected;
+        connected = this.normalize(status).connected;
+        if (was !== connected) cb(connected);
+      });
+      return () => { void handle.remove(); };
+    } catch {
+      if (typeof window === "undefined") return () => {};
+      const online = () => cb(true);
+      const offline = () => cb(false);
+      window.addEventListener("online", online);
+      window.addEventListener("offline", offline);
+      return () => {
+        window.removeEventListener("online", online);
+        window.removeEventListener("offline", offline);
+      };
+    }
+  }
+
+  /**
    * Calls cb each time the device, online, moves onto Wi-Fi from another
    * link (files held back for Wi-Fi can go then); a return from offline is
    * onReconnect's. Returns a function that stops listening; none where the

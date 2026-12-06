@@ -12,8 +12,11 @@
 	overflow-x: auto;
 }
 
+// 44 px each way at least, the minimum touch target, the label centred in it
 .chat-new__chip,
 .chat-new__tab {
+	min-width: 44px;
+	min-height: 44px;
 	border: 1px solid var(--text-greyed-out);
 	border-radius: 999px;
 	background: transparent;

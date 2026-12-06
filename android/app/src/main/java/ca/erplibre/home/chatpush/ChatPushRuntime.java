@@ -27,6 +27,7 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import okhttp3.OkHttpClient;
 import org.json.JSONArray;
@@ -87,7 +88,7 @@ public final class ChatPushRuntime {
     /** Set while a permanent service of this process runs, between serviceStarted and serviceStopped. */
     private static volatile boolean serviceRunning;
     /** Told after every action run; set by the plugin while the app runs, null otherwise. */
-    private static volatile Runnable actionsListener;
+    private static final AtomicReference<Runnable> actionsListener = new AtomicReference<>();
 
     private final Context context;
     private final PushStore store;
@@ -130,7 +131,10 @@ public final class ChatPushRuntime {
                 new ExecutorScheduler(), new HeldStore(new PrefsKeyValue(context, HELD_FILE), clock::now),
                 REALTIME_BUILD);
         engine.setWake(new MessageWake(context));
-        engine.setHoldWake(new HoldWake(context));
+        engine.setHoldWake(new TimedWake(context, "erplibre:chat-hold",
+                PushEngine.HOLD_MS + PushEngine.HOLD_WAKE_EXTRA_MS));
+        engine.setReconnectWake(new TimedWake(context, "erplibre:chat-reconnect",
+                PushEngine.RECONNECT_WAKE_EXTRA_MS));
         engine.setHoldTimer(new ExecutorHoldTimer());
         engine.setLocalTime(new ZoneTime());
         actions = new ActionStore(new PrefsKeyValue(context, ACTIONS_FILE), box, clock::now);
@@ -176,12 +180,20 @@ public final class ChatPushRuntime {
 
     /** Sets who is told after each action run (the plugin's « actions » event); null drops it. */
     public static void setActionsListener(Runnable listener) {
-        actionsListener = listener;
+        actionsListener.set(listener);
+    }
+
+    /**
+     * Drops listener only while it is still the one set: a plugin destroyed
+     * after the next one set its own leaves that one in place.
+     */
+    public static void clearActionsListener(Runnable listener) {
+        actionsListener.compareAndSet(listener, null);
     }
 
     /** Tells the actions listener, if any; its failure stays its own. */
     static void announceActions() {
-        Runnable l = actionsListener;
+        Runnable l = actionsListener.get();
         if (l == null) return;
         try {
             l.run();
@@ -637,24 +649,27 @@ public final class ChatPushRuntime {
     }
 
     /**
-     * The partial wakelock of the browser-active hold, apart from the
-     * message wakelock (whose release at the end of each message would drop
-     * it): each acquire replaces the timeout, which the engine only ever
-     * moves later; release lets it go once nothing is held.
+     * A partial wakelock that the engine keeps until a time it sets: the
+     * browser-active hold's and the reconnect's, each its own, apart from
+     * the message wakelock (whose release at the end of each message would
+     * drop them). Each acquire replaces the timeout; release lets it go.
+     * acquire() without a timeout holds it for defaultMs.
      */
-    private static final class HoldWake implements PushEngine.Wake {
+    private static final class TimedWake implements PushEngine.Wake {
 
         private final PowerManager.WakeLock lock;
+        private final long defaultMs;
 
-        HoldWake(Context c) {
+        TimedWake(Context c, String tag, long defaultMs) {
+            this.defaultMs = defaultMs;
             PowerManager pm = c.getSystemService(PowerManager.class);
-            lock = pm == null ? null : pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "erplibre:chat-hold");
+            lock = pm == null ? null : pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, tag);
             if (lock != null) lock.setReferenceCounted(false);
         }
 
         @Override
         public void acquire() {
-            acquire(PushEngine.HOLD_MS + PushEngine.HOLD_WAKE_EXTRA_MS);
+            acquire(defaultMs);
         }
 
         @Override

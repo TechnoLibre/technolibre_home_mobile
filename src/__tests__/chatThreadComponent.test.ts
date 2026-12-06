@@ -541,6 +541,75 @@ describe("ChatThreadComponent", () => {
             expect(c.state.rows[0].retry).toEqual({ opId: "u1", at: formatRetryTime(at) });
         });
 
+        it("offline, a queued post reads « waiting for the network », not « Sending… »", async () => {
+            const ops = [{ id: "o1", dependsOn: null, status: "queued", nextAttemptAt: null, params: {} }];
+            const chat: any = fakeChat([msg(null, { outboxOpId: "o1" })]);
+            chat.isOnline = vi.fn(async () => false);
+            const c = make(chat, ops);
+            await c.open();
+            expect(c.state.rows[0].meta).toBe("offline");
+            expect(c.state.rows[0].retry).toBeNull();
+            c.teardown();
+        });
+
+        it("offline, a post waiting for its retry shows neither the time, passed or not, nor Retry now", async () => {
+            for (const at of [inMinutes(4), inMinutes(-3)]) {
+                const ops = [{ id: "o1", dependsOn: null, status: "failed", nextAttemptAt: at, params: {} }];
+                const chat: any = fakeChat([msg(null, { outboxOpId: "o1" })]);
+                chat.isOnline = vi.fn(async () => false);
+                const c = make(chat, ops);
+                await c.open();
+                expect(c.state.rows[0].meta).toBe("offline");
+                expect(c.state.rows[0].retry).toBeNull();
+                c.teardown();
+            }
+        });
+
+        it("offline beats « waiting for Wi-Fi », at the build and at a files tick", async () => {
+            const pending = msg(null, { clientUuid: "P1", outboxOpId: "op9" });
+            const chat: any = fakeChat([pending]);
+            chat.isOnline = vi.fn(async () => false);
+            chat.repo.attachmentsOf.mockResolvedValue(new Map([["uP1", [
+                fileRow(null, { localUuid: "lu1", state: "queued", postClientUuid: "P1", originalPath: "chat/d/out/lu1/IMG_1.jpg" }),
+            ]]]));
+            const c = make(chat, [
+                { id: "op9", kind: "chat.post", dependsOn: "op8", status: "queued", params: {} },
+                { id: "op8", kind: "chat.upload", dependsOn: null, status: "queued", params: { localUuid: "lu1", heldFor: "wifi" } },
+            ]);
+            await c.open();
+            expect(c.state.rows[0].meta).toBe("offline");
+            c.retick();
+            expect(c.state.rows[0].meta).toBe("offline");
+            c.teardown();
+        });
+
+        it("the marks follow the network: lost, then found again", async () => {
+            const ops = [{ id: "o1", dependsOn: null, status: "queued", nextAttemptAt: null, params: {} }];
+            const chat: any = fakeChat([msg(null, { outboxOpId: "o1" })]);
+            const c = make(chat, ops);
+            let changed: (connected: boolean) => void = () => {};
+            const stop = vi.fn();
+            c.network = { onChange: vi.fn(async (cb: (connected: boolean) => void) => { changed = cb; return stop; }) };
+            c.watchNetwork();
+            c.watchNetwork();
+            expect(c.network.onChange).toHaveBeenCalledTimes(1);
+            await c.open();
+            expect(c.state.rows[0].meta).toBe("pending");
+            chat.isOnline = vi.fn(async () => false);
+            changed(false);
+            await vi.waitFor(() => expect(c.state.rows[0].meta).toBe("offline"));
+            chat.isOnline = vi.fn(async () => true);
+            changed(true);
+            await vi.waitFor(() => expect(c.state.rows[0].meta).toBe("pending"));
+            c.teardown();
+            await vi.waitFor(() => expect(stop).toHaveBeenCalled());
+        });
+
+        it("the template words the offline mark", () => {
+            const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "..", "components", "chat", "chat_thread_component.ts"), "utf8");
+            expect(source).toMatch(/row\.meta === 'offline'.*t\('chat\.waiting_network'\)/);
+        });
+
         it("a post queued or running with no delay keeps « Sending… » and no button", async () => {
             const ops = [{ id: "o1", dependsOn: null, status: "queued", nextAttemptAt: null, params: {} }];
             const c = make(fakeChat([msg(null, { outboxOpId: "o1" })]), ops);

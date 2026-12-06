@@ -26,7 +26,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   made while typing are queued and merged with a pull, so neither a
   keystroke nor a server change is lost. With the application closed,
   `NoteSyncJob` sends waiting notes every 15 minutes, and no note or
-  credential is stored on the native side
+  credential is stored on the native side. Its notice counts the chat
+  messages that can leave now, not one behind a file held for Wi-Fi; when
+  they are all that waits, it has a channel of its own and opens the chat
 - **Calendar** — a month of the activities of every sync server, the user's
   and those of chosen users or the sales team, kept for offline use. An
   activity opens, is marked done or rescheduled; offline, the change waits
@@ -83,7 +85,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   viewer opens a photo, the player plays a voice message, and « open with »
   hands a file to another app. Options › Chat sets the compression question,
   the cache space, a purge of the oldest-opened files (off by default, 2048
-  MB, warned at 80 %) and clears the cache; a conversation's information screen
+  MB, warned at 80 %; past the limit it frees files down under 80 %, so the
+  warning goes) and clears the cache; a conversation's information screen
   shows its own space and clears it. Deleting an application counts the
   messages and the files not sent yet; so does an edit to another login,
   database or server, which erases the chat of the account it leaves. An
@@ -172,7 +175,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   App open, the retry timer waits at least 5 s and skips a send already due
   that waits behind another one or for a free upload slot, so a file held
   for Wi-Fi or two long uploads no longer wake the app every second; a send
-  not yet due keeps its time and still runs at it.
+  not yet due keeps its time and still runs at it. Offline, a waiting message
+  reads « ⏳ Waiting for the network », with neither a time nor the button.
 - **Sync test entry points** — `src/testing/syncTestKit.ts` (versioned by
   `HARNESS_API`) sets the sync code up for ERPLibre's integration tests
   against real Odoo servers; a development build also exposes
@@ -362,6 +366,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Git URL is remembered from one opening to the next
 
 ### Fixed
+- **Chat buttons big enough to tap** — the chat's small buttons took a tap
+  on as little as 18 px: Dismiss, Resume, the server and view chips of a new
+  conversation, the composer's 📎 😊 🎤 ➤, a voice message's ▶ and the ✕ of
+  a picked file or a recording. Each now takes it on 44 × 44 px at least; the
+  round buttons keep their drawn size and are tapped around it
+- **Chat notifications resume soon after an ntfy restart, screen off** — a
+  closed stream waited for its reconnect on a clock that stops while the
+  phone sleeps, so it reopened at the next wake of the device: a quarter of
+  an hour or more in Doze. The first four waits after a close
+  (5 s to 60 s) now keep the device awake with a partial wakelock bounded to
+  each wait and its connection. Past those four, an outage holds none, however
+  many periodic runs it lasts, until a stream proves alive or the network
+  comes back; a refused stream holds none.
+- **Leaving the application closes its Odoo bus websocket** — after Back,
+  with the permanent chat service keeping the process alive, the socket
+  stayed open and kept pinging with the session cookie, and a relaunch
+  opened a second one. The activity's destroy now cancels every socket, and
+  only the notification actions listener of that activity is dropped.
 - **The chat composer stays above the keyboard** — in a conversation, the
   keyboard covered the message field and what was typed. The field, its
   banners and suggestions now sit right above the keyboard and the last

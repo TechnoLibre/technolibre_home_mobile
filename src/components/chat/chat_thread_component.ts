@@ -8,6 +8,7 @@ import { Events } from "../../constants/events";
 import { getCurrentLocale, t } from "../../i18n";
 import { bodyPreview, bodyText, isEdited, isEmptyBody, isEmptyMessage, renderBody } from "../../services/chat/chatBody";
 import { messageLink, unreadPin, type ChatSource } from "../../services/chat/chatService";
+import { networkService } from "../../services/networkService";
 import { displayNameOf } from "../../services/chat/chatNames";
 import { messageKeyOf } from "../../models/chat";
 import type {
@@ -66,7 +67,8 @@ export const THREAD_WINDOW = 100;
 export const THREAD_PAGE = 50;
 
 type MetaKind =
-    | "none" | "sent" | "seen" | "pending" | "retry" | "waiting" | "waiting_create" | "waiting_wifi" | "ambiguous" | "failed" | "left";
+    | "none" | "sent" | "seen" | "pending" | "retry" | "waiting" | "waiting_create" | "waiting_wifi" | "offline" | "ambiguous"
+    | "failed" | "left";
 
 /** The outbox ops a build reads, for the pending rows' marks and the deletes still queued. */
 type RowOp = {
@@ -432,6 +434,7 @@ export class ChatThreadComponent extends EnhancedComponent {
             <span t-if="row.meta === 'waiting'" t-esc="'⏳ ' + t('chat.waiting_previous')"/>
             <span t-if="row.meta === 'waiting_create'" t-esc="'⏳ ' + t('chat.waiting_create')"/>
             <span t-if="row.meta === 'waiting_wifi'" t-esc="'⏳ ' + t('chat.waiting_wifi')"/>
+            <span t-if="row.meta === 'offline'" t-esc="'⏳ ' + t('chat.waiting_network')"/>
             <span t-if="row.meta === 'ambiguous'" class="chat-thread__failed" t-esc="'⚠️ ' + t('chat.create_ambiguous')"/>
             <span t-if="row.meta === 'failed'" class="chat-thread__failed" t-esc="'⚠️ ' + t('chat.failed')"/>
             <span t-if="row.meta === 'left'" class="chat-thread__failed" t-esc="'⚠️ ' + t('chat.left_conversation')"/>
@@ -580,6 +583,11 @@ export class ChatThreadComponent extends EnhancedComponent {
     private _base: string[] = [];
     /** Mark of an own queued row before the Wi-Fi hold is considered, by row key. */
     private _metaBase = new Map<string, MetaKind>();
+    /** Whether the phone had a network at the last build that showed a queued row: offline, they read « waiting for the network ». */
+    private _online = true;
+    /** The network's change callbacks; tests give their own. */
+    network: Pick<typeof networkService, "onChange"> = networkService;
+    private _unwatchNetwork: Promise<() => void> | null = null;
     private _members: ChatMember[] = [];
     private _names = new Map<number, string>();
     private _self: number | null = null;
@@ -730,6 +738,7 @@ export class ChatThreadComponent extends EnhancedComponent {
         onMounted(async () => {
             this.keyboard.start();
             this.eventBus.addEventListener(Events.CHAT_CHANGED, this._onChanged);
+            this.watchNetwork();
             await this.open();
         });
         onPatched(() => this.patched());
@@ -752,6 +761,9 @@ export class ChatThreadComponent extends EnhancedComponent {
         this.attachments.dispose();
         this.avatars.dispose();
         this.eventBus.removeEventListener(Events.CHAT_CHANGED, this._onChanged);
+        const unwatch = this._unwatchNetwork;
+        this._unwatchNetwork = null;
+        void unwatch?.then((stop) => stop()).catch(() => {});
         if (this._debounce !== null) clearTimeout(this._debounce);
         if (this._typingTimer !== null) clearTimeout(this._typingTimer);
         this.mention.dispose();
@@ -793,6 +805,17 @@ export class ChatThreadComponent extends EnhancedComponent {
         } else await this.toBottom();
         await draft;
         await this.resumeAsked();
+    }
+
+    /**
+     * Rebuilds the rows each time the phone loses or finds the network: the
+     * queued rows' marks follow it. Once per screen; teardown stops it.
+     */
+    watchNetwork(): void {
+        if (this.destroyed) return;
+        this._unwatchNetwork ??= this.network.onChange(() => {
+            if (!this.destroyed) void this.refresh();
+        }).catch(() => () => {});
     }
 
     /** Rebuilds the view from the cache; one build runs at a time, calls made meanwhile fold into one rerun. */
@@ -842,6 +865,7 @@ export class ChatThreadComponent extends EnhancedComponent {
             const kept = (await this.chatService.messages(this.configId, this.channelId))
                 .filter((m) => m.messageId === null);
             await this.loadAttachments(kept, []);
+            if (kept.some((m) => m.status === "pending")) this._online = await this.chatService.isOnline();
             if (this.destroyed) return;
             this._metaBase.clear();
             this._sig = "";
@@ -867,6 +891,7 @@ export class ChatThreadComponent extends EnhancedComponent {
         // Outbox ops matter to pending rows and to emptied ones (a delete queued empties its body at once), once per build
         const opsRead = cachedMessages.some((m) => m.status === "pending" || isEmptyBody(m.body));
         const ops: RowOp[] = opsRead ? await this.databaseService.getOutboxOpsForConfig(this.configId) : [];
+        if (cachedMessages.some((m) => m.status === "pending")) this._online = await this.chatService.isOnline();
         const keys = inRange.filter((m) => m.messageId !== null || m.clientUuid).map(messageKeyOf);
         // Authors show in groups and channels; a direct chat's header names the person
         const grouped = channel.channelType !== "chat";
@@ -1029,11 +1054,15 @@ export class ChatThreadComponent extends EnhancedComponent {
         this.attachments.watch();
     }
 
-    /** An own queued row reads « waiting for Wi-Fi » while one of its uploads is held, its own mark otherwise. */
+    /**
+     * An own queued row reads « waiting for Wi-Fi » while one of its uploads
+     * is held, its own mark otherwise; offline, « waiting for the network »
+     * stays, the truer of the two.
+     */
     private wifiMeta(key: string, meta: MetaKind): MetaKind {
         const base = this._metaBase.get(key);
         if (base === undefined) return meta;
-        return this.attachments.heldForWifi(key) ? "waiting_wifi" : base;
+        return base !== "offline" && this.attachments.heldForWifi(key) ? "waiting_wifi" : base;
     }
 
     private keyOf(m: ChatMessage): string {
@@ -1114,8 +1143,13 @@ export class ChatThreadComponent extends EnhancedComponent {
                 else {
                     retry = this.retryOf(op, ops);
                     meta = this.waitsForEarlier(op, ops) ? "waiting" : retry?.at ? "retry" : "pending";
+                    // Offline nothing leaves: no « Sending… », no retry time that comes and goes, no Retry now
+                    if (!this._online) {
+                        if (meta !== "waiting") meta = "offline";
+                        retry = null;
+                    }
                     this._metaBase.set(key, meta);
-                    if (this.attachments.heldForWifi(key)) meta = "waiting_wifi";
+                    if (meta !== "offline" && this.attachments.heldForWifi(key)) meta = "waiting_wifi";
                 }
             } else if (m.messageId !== null) {
                 const others = members.filter((x) => x.partnerId !== self);

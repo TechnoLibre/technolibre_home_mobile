@@ -45,7 +45,8 @@
 	margin: 0;
 	padding: 0;
 	list-style: none;
-	max-height: 5.5rem;
+	// Two rows of chips (44 px ✕ and a 1 px border above and below) show before it scrolls
+	max-height: calc(2 * (44px + 2px) + 0.3rem);
 	overflow-y: auto;
 }
 
@@ -54,9 +55,10 @@
 	align-items: center;
 	gap: 0.3rem;
 	max-width: 100%;
-	padding: 0.15rem 0.2rem 0.15rem 0.6rem;
+	// No padding above, below or after: the ✕ fills the chip's height and end
+	padding: 0 0 0 0.6rem;
 	border: 1px solid var(--text-greyed-out);
-	border-radius: 1rem;
+	border-radius: 1.4rem;
 	font-size: 0.85rem;
 }
 
@@ -93,14 +95,17 @@
 	opacity: 0.7;
 }
 
+// Borderless ✕ buttons: 44 px each way, the minimum touch target, though only
+// their glyph shows. The chips list and the voice line are not clipped
+// sideways, so the whole box stays in flow rather than overflowing them.
 .chat-attach__chip-remove,
 .chat-attach__voice-discard {
 	flex: none;
 	border: none;
 	background: transparent;
 	color: inherit;
-	min-width: 2rem;
-	min-height: 2rem;
+	min-width: 44px;
+	min-height: 44px;
 }
 
 .chat-attach__voice {

@@ -29,7 +29,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sauvegardes faites en tapant passent en file et fusionnent avec un pull :
   ni une touche ni un changement du serveur ne se perd. Application fermée,
   `NoteSyncJob` envoie les notes en attente toutes les 15 minutes, sans
-  garder de note ni d'identifiant côté natif
+  garder de note ni d'identifiant côté natif. Son avis compte les messages
+  de clavardage qui peuvent partir maintenant, pas un message derrière un
+  fichier retenu pour le Wi-Fi ; quand ils sont seuls à attendre, il a son
+  propre canal et ouvre le clavardage
 - **Calendrier** — un mois des activités de tous les serveurs synchronisés,
   celles de l'usager et d'usagers choisis ou de l'équipe commerciale,
   gardées pour le hors-ligne. Une activité s'ouvre, se marque faite ou se
@@ -92,7 +95,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   lecteur joue un message vocal, et « ouvrir avec » confie un fichier à une
   autre app. Options › Clavardage règle la question de compression, l'espace
   du cache, un nettoyage des fichiers ouverts le moins récemment (désactivé
-  par défaut, 2048 Mo, avertissement à 80 %) et vide le cache ; l'écran
+  par défaut, 2048 Mo, avertissement à 80 % ; passé la limite, il libère des
+  fichiers jusque sous 80 %, et l'avertissement part) et vide le cache ; l'écran
   d'information d'une conversation montre son propre espace et le libère.
   Supprimer une application compte les messages et les fichiers pas encore
   envoyés ; une modification vers un autre identifiant, une autre base ou un
@@ -191,7 +195,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   minuterie d'essai attend au moins 5 s et ignore un envoi déjà dû qui attend
   un autre envoi ou une place libre pour téléverser : un fichier retenu pour
   le Wi-Fi ou deux longs envois ne réveillent plus l'app chaque seconde ; un
-  envoi pas encore dû garde son heure et part à cette heure.
+  envoi pas encore dû garde son heure et part à cette heure. Hors ligne, un
+  message en attente lit « ⏳ En attente du réseau », sans heure ni bouton.
 - **Points d'entrée des tests de synchro** — `src/testing/syncTestKit.ts`
   (versionné par `HARNESS_API`) prépare le code de synchro pour les tests
   d'intégration d'ERPLibre contre de vrais Odoo ; une construction de
@@ -402,6 +407,29 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ou Git URL est mémorisé d'une ouverture à l'autre
 
 ### Corrigé
+- **Boutons du clavardage assez grands pour le doigt** — les petits
+  boutons du clavardage prenaient un toucher sur 18 px à peine : Retirer,
+  Reprendre, les pastilles de serveur et de vue d'une nouvelle conversation,
+  les 📎 😊 🎤 ➤ du composeur, le ▶ d'un message vocal et le ✕ d'un fichier
+  choisi ou d'un enregistrement. Chacun le prend désormais sur 44 × 44 px au
+  moins ; les boutons ronds gardent leur taille dessinée et se touchent
+  autour
+- **Les notifications du clavardage reprennent peu après un redémarrage de
+  ntfy, écran éteint** — un flux fermé attendait sa reconnexion sur une
+  horloge qui s'arrête quand le téléphone dort : il rouvrait au prochain
+  réveil de l'appareil, un quart d'heure ou plus en Doze. Les quatre
+  premières attentes après une fermeture (5 s à 60 s) gardent maintenant
+  l'appareil éveillé par un wakelock partiel borné à l'attente et à sa
+  connexion. Passé ces quatre, une panne n'en tient plus, quel que soit le
+  nombre de passes périodiques qu'elle dure, tant qu'un flux ne prouve pas
+  qu'il vit ou que le réseau ne revient pas ; un flux refusé n'en tient
+  aucun.
+- **Quitter l'application ferme son websocket du bus d'Odoo** — après
+  Retour, le service permanent du clavardage gardant le processus en vie,
+  le socket restait ouvert et continuait de pinguer avec le cookie de
+  session, et une relance en ouvrait un second. La destruction de
+  l'activité annule maintenant chaque socket, et seul l'écouteur des
+  actions des notifications de cette activité est retiré.
 - **La zone de saisie du clavardage reste au-dessus du clavier** — dans une
   conversation, le clavier cachait le champ du message et le texte tapé. Le
   champ, ses bandeaux et ses suggestions se placent maintenant juste

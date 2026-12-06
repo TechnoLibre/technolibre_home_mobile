@@ -173,6 +173,19 @@ final class PushEngine {
 
     /** Up to this fraction of the wait is added at random, so phones do not reconnect in step. */
     static final double JITTER = 0.2;
+    /**
+     * The reconnect wakelock covers this many waits in a row, the short ones
+     * of RECONNECT_MS (5 s to 60 s): a restart of ntfy or of its proxy is
+     * caught within a minute or two, screen off. The count starts again once
+     * a stream proves alive (a keepalive or a message), and on a reopen the
+     * user, the configuration or a network change asks for (freshReopen).
+     * The reopens of the periodic runs keep it: an outage, or a server that
+     * accepts and drops every stream at once, keeps no wakelock past its
+     * first waits, however many runs it lasts.
+     */
+    static final int RECONNECT_WAKE_WAITS = 4;
+    /** The reconnect wakelock lasts this long past the wait: the stream's connection (15 s at most). */
+    static final long RECONNECT_WAKE_EXTRA_MS = 20_000;
     static final long POLL_60_MS = 60L * 60 * 1000;
     /** A keepalive saves the contact time at most this often (each save is a durable write). */
     static final long CONTACT_SAVE_MS = 5L * 60 * 1000;
@@ -211,6 +224,10 @@ final class PushEngine {
         int attempt;
         /** A reconnect is scheduled. */
         boolean waiting;
+        /** Waits covered by the reconnect wakelock since the stream last proved alive or freshReopen ran. */
+        int wokenWaits;
+        /** Until when this link needs the reconnect wakelock, epoch ms; 0 for no need. */
+        long wakeUntil;
         LinkState state = LinkState.OFF;
         NtfyException.Kind reason;
         /** The last close was a refusal no retry fixes; the reason stays until onStoresChanged. */
@@ -252,6 +269,7 @@ final class PushEngine {
     private final boolean realtimeBuild;
     private volatile Wake wake = NO_WAKE;
     private volatile Wake holdWake = NO_WAKE;
+    private volatile Wake reconnectWake = NO_WAKE;
     /** NO_HOLD_TIMER until setHoldTimer: held messages then wait for the next catch-up or run. */
     private volatile HoldTimer holdTimer = NO_HOLD_TIMER;
     private volatile Sleeper sleeper = Thread::sleep;
@@ -274,6 +292,8 @@ final class PushEngine {
     private int heldLost;
     /** When the hold's wakelock lapses, epoch ms; 0 when it is not held. */
     private long holdWakeUntil;
+    /** When the reconnect wakelock lapses, epoch ms; 0 when it is not held. */
+    private long reconnectWakeUntil;
 
     PushEngine(PushStore store, PushSettingsStore settings, NativeSessions sessions, NtfyClient ntfy,
             OdooDirect odoo, Notifier notifier, Clock clock, Scheduler scheduler, HeldStore held) {
@@ -326,6 +346,16 @@ final class PushEngine {
         holdWake = w == null ? NO_WAKE : w;
     }
 
+    /**
+     * Sets the wakelock that keeps the device awake through the first waits
+     * before a closed stream reopens (RECONNECT_WAKE_WAITS); null takes
+     * none, and a wait then lasts until the device wakes up. Called with
+     * acquire(timeoutMs) and release(), the monitor held.
+     */
+    void setReconnectWake(Wake w) {
+        reconnectWake = w == null ? NO_WAKE : w;
+    }
+
     /** Sets the timer that releases held messages when due; null leaves them to the next catch-up or run. */
     void setHoldTimer(HoldTimer t) {
         holdTimer = t == null ? NO_HOLD_TIMER : t;
@@ -344,7 +374,7 @@ final class PushEngine {
             realtime = true;
             syncLinks(false);
             for (Link l : links.values()) {
-                if (l.call == null && !l.waiting) reopen(l);
+                if (l.call == null && !l.waiting) freshReopen(l);
             }
             publishStatus();
         }
@@ -387,7 +417,7 @@ final class PushEngine {
      * entries held (a stream stopped inside a hold leaves them). REALTIME
      * with the streams open reopens every stream waiting for its backoff
      * and every connected one silent for STALE_CONTACT_MS, except those
-     * refused for good. When the policy asks Odoo directly, every mirrored
+     * refused for good, each keeping its count of woken waits. When the policy asks Odoo directly, every mirrored
      * account without ntfy is checked, after any check a silence left owed.
      * The polls' held messages are released before the checks
      * (releaseAfterPolls). Then the pending unregisters are sent. When
@@ -446,7 +476,7 @@ final class PushEngine {
         synchronized (lock) {
             if (!realtime) return;
             for (Link l : links.values()) {
-                if (l.call == null && l.waiting && !l.fatal) reopen(l);
+                if (l.call == null && l.waiting && !l.fatal) freshReopen(l);
             }
         }
     }
@@ -536,7 +566,7 @@ final class PushEngine {
             Set<Link> reopened = syncLinks(httpChanged);
             if (realtime) {
                 for (Link l : lifted) {
-                    if (!reopened.contains(l) && links.get(l.url) == l) reopen(l);
+                    if (!reopened.contains(l) && links.get(l.url) == l) freshReopen(l);
                 }
             }
             for (String id : now) refreshStatus(id);
@@ -591,6 +621,8 @@ final class PushEngine {
                 if (silentTooLong(link, now)) oweChecks(link.configIds);
                 link.state = LinkState.CONNECTED;
                 link.attempt = 0;
+                link.wakeUntil = 0;
+                armReconnectWake();
                 link.reason = null;
                 link.fatal = false;
                 touch(link, now, true);
@@ -609,6 +641,7 @@ final class PushEngine {
             try {
                 synchronized (lock) {
                     if (stale()) return;
+                    link.wokenWaits = 0;
                     if (handle(link, m, clock.now() + HOLD_MS)) armHold();
                 }
             } finally {
@@ -620,6 +653,7 @@ final class PushEngine {
         public void onKeepalive() {
             synchronized (lock) {
                 if (stale()) return;
+                link.wokenWaits = 0;
                 touch(link, clock.now(), false);
             }
         }
@@ -650,15 +684,27 @@ final class PushEngine {
         }
     }
 
-    /** Cancels the link's stream and its scheduled reconnect; the next stream catches up again. Monitor held. */
+    /**
+     * Cancels the link's stream and its scheduled reconnect, which no longer
+     * needs the reconnect wakelock; the next stream catches up again.
+     * Monitor held.
+     */
     private void stop(Link l) {
         l.generation++;
         if (l.call != null) l.call.cancel();
         l.call = null;
         l.waiting = false;
         l.caughtUp = false;
+        l.wakeUntil = 0;
+        armReconnectWake();
     }
 
+    /**
+     * Reopens the link's stream at once, the backoff back to its first wait.
+     * The count of woken waits stays: a periodic run reopens a waiting link
+     * every time, and resetting it there would renew the reconnect wakelock
+     * at each run of an outage. Monitor held.
+     */
     private void reopen(Link l) {
         stop(l);
         l.attempt = 0;
@@ -666,11 +712,22 @@ final class PushEngine {
     }
 
     /**
+     * reopen with the count of woken waits started again: for a stream the
+     * user starts, a changed configuration, a lifted refusal or a network
+     * back, each an event outside the outage's own retries. Monitor held.
+     */
+    private void freshReopen(Link l) {
+        l.wokenWaits = 0;
+        reopen(l);
+    }
+
+    /**
      * Schedules the reconnect of a closed stream: RECONNECT_MS[attempt] plus
      * jitter, attempt growing to the last value. A refusal no retry fixes
      * (token refused, access denied, cleartext refused here or by the
      * platform) waits the last value every time. The next stream catches
-     * up again before the hold timer releases. Monitor held.
+     * up again before the hold timer releases. The reconnect wakelock covers
+     * the wait as reconnectWakeMs decides. Monitor held.
      */
     private void closed(Link l, NtfyException.Kind kind) {
         l.caughtUp = false;
@@ -685,6 +742,10 @@ final class PushEngine {
         l.attempt = Math.min(l.attempt + 1, last);
         l.waiting = true;
         l.generation++;
+        long wakeMs = reconnectWakeMs(delay, l.wokenWaits, l.fatal);
+        if (wakeMs > 0) l.wokenWaits++;
+        l.wakeUntil = wakeMs > 0 ? clock.now() + wakeMs : 0;
+        armReconnectWake();
         final Link link = l;
         final int generation = l.generation;
         scheduler.schedule(new Runnable() {
@@ -696,6 +757,44 @@ final class PushEngine {
                 }
             }
         }, delay);
+    }
+
+    /**
+     * How long the reconnect wakelock covers a wait of delayMs, 0 for not
+     * at all. The scheduler's delay runs on the monotonic clock, which stops
+     * while the device sleeps: without a wakelock, a wait that starts screen
+     * off ends at the next wake of the device, a periodic run in Doze's
+     * maintenance window. A partial wakelock of a process running a
+     * foreground service (the permanent service carries every stream) holds
+     * in Doze, and its network stays open; an alarm allowed while idle does
+     * not fit, Doze firing at most one per app every nine minutes, and an
+     * expedited job takes no initial delay. So the first
+     * RECONNECT_WAKE_WAITS waits since the stream last proved alive or
+     * freshReopen ran are covered, each with RECONNECT_WAKE_EXTRA_MS for its
+     * connection; a later wait, or the wait after a refusal no retry fixes,
+     * is not.
+     */
+    static long reconnectWakeMs(long delayMs, int wokenWaits, boolean fatal) {
+        if (fatal || wokenWaits >= RECONNECT_WAKE_WAITS) return 0;
+        return delayMs + RECONNECT_WAKE_EXTRA_MS;
+    }
+
+    /**
+     * Keeps the reconnect wakelock until the latest wakeUntil still ahead
+     * among the links, replacing its timeout when that changes, or lets it
+     * go when no link needs it: the open of one stream never drops the wait
+     * of another. Monitor held.
+     */
+    private void armReconnectWake() {
+        long now = clock.now();
+        long until = 0;
+        for (Link l : links.values()) {
+            if (l.wakeUntil > now) until = Math.max(until, l.wakeUntil);
+        }
+        if (until == reconnectWakeUntil) return;
+        reconnectWakeUntil = until;
+        if (until == 0) reconnectWake.release();
+        else reconnectWake.acquire(until - now);
     }
 
     /** RECONNECT_MS[attempt], the last value past its end, plus up to JITTER of it. Monitor held. */
@@ -1413,7 +1512,7 @@ final class PushEngine {
             if (!links.containsKey(url)) release(url, true);
         }
         releaseHoldWakeIfEmpty();
-        for (Link l : toOpen) reopen(l);
+        for (Link l : toOpen) freshReopen(l);
         return new HashSet<>(toOpen);
     }
 

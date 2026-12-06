@@ -507,6 +507,35 @@ describe("ChatAttachmentCache", () => {
     expect(await chat.attachments.warning()).toBe(true);
   });
 
+  it("a purge goes under the warning line, so the warning clears after it", async () => {
+    setChatSettings({ ...chatSettings(), cachePurge: true, cacheLimitMb: 10 });
+    for (const [id, day] of [[91, 19], [92, 20], [93, 21], [94, 22]] as const) {
+      await stored(id);
+      await cached(id, { original: 3 * MB, opened: `2026-10-${day}T00:00:00.000Z` });
+    }
+    expect(await chat.attachments.warning()).toBe(true);
+    // 12 MB over a 10 MB limit: the two least recently opened go, 6 MB under the 8 MB line
+    expect(await chat.attachments.purge()).toEqual({ freed: 6 * MB });
+    expect(await chat.attachments.warning()).toBe(false);
+  });
+
+  it("under the limit, the purge frees nothing even past the warning line", async () => {
+    setChatSettings({ ...chatSettings(), cachePurge: true, cacheLimitMb: 10 });
+    await stored(95);
+    await cached(95, { original: 9 * MB });
+    expect(await chat.attachments.warning()).toBe(true);
+    expect(await chat.attachments.purge()).toEqual({ freed: 0 });
+  });
+
+  it("the warning weighs what the purge weighs: the avatars aside", async () => {
+    setChatSettings({ ...chatSettings(), cachePurge: true, cacheLimitMb: 10 });
+    await stored(96);
+    await cached(96, { original: 5 * MB });
+    await chat.repo.putAvatar({ configId: config, partnerId: 7, uniqueKey: "k7", path: "chat/avatar-7.png", bytes: 4 * MB, fetchedAt: "2026-10-20T00:00:00.000Z" });
+    expect(await chat.attachments.space()).toBe(9 * MB);
+    expect(await chat.attachments.warning()).toBe(false);
+  });
+
   it("erasing an account removes its directory", async () => {
     const other = env.configIds[1];
     await stored(81);

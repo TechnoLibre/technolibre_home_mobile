@@ -1,3 +1,5 @@
+@use "../../css/mixins.scss";
+
 // The files of one message, under its body: a single image in a 240 px
 // box, several as 75 px tiles (Odoo's tile size); voice rows and file
 // chips stack below.
@@ -89,7 +91,10 @@
 	font: inherit;
 }
 
+// Drawn 2rem round, tapped on 44 px (touch-target): the row's 0.4rem gap
+// keeps its neighbours out of that area.
 .chat-att__play {
+	@include mixins.touch-target;
 	width: 2rem;
 	height: 2rem;
 	border-radius: 50%;

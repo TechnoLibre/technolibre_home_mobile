@@ -63,6 +63,18 @@ public final class ChatPushOpen {
         return PendingIntent.getActivity(c, 0, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
+    /** The chat list's path, which allowedPath accepts. */
+    public static final String CHAT_LIST = "/chat";
+
+    /**
+     * The content intent of a notice outside chat push that opens the chat
+     * list (NoteSyncJob's, when chat posts are all that waits): the same
+     * intent as a chat notification opening CHAT_LIST.
+     */
+    public static PendingIntent chatList(Context c) {
+        return intent(c, CHAT_LIST);
+    }
+
     /**
      * ACTION_PREFIX followed by the SHA-256 of url in hex. The system logs
      * an activity start with its action (logcat, dumpsys), so the action

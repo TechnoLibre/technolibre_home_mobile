@@ -1,3 +1,5 @@
+@use "../../css/mixins.scss";
+
 // The screen fills the router cell above the navbar, as #note-component: the
 // messages take the height left by the header, the banners and the composer,
 // so the composer stays in view whatever the cell's height. The keyboard
@@ -350,6 +352,8 @@
 }
 
 .chat-thread__dismiss {
+	min-width: 44px;
+	min-height: 44px;
 	border: 1px solid currentColor;
 	border-radius: 0.4rem;
 	background: transparent;
@@ -465,7 +469,10 @@
 	font: inherit;
 }
 
+// The composer's round buttons stay 2.4rem wide; each takes a tap on 44 px
+// (touch-target), which the 0.4rem gap between them holds without overlap.
 .chat-thread__send {
+	@include mixins.touch-target;
 	border: none;
 	border-radius: 50%;
 	width: 2.4rem;
@@ -499,6 +506,7 @@
 .chat-thread__attach,
 .chat-thread__emoji,
 .chat-thread__mic {
+	@include mixins.touch-target;
 	flex: none;
 	border: none;
 	border-radius: 50%;

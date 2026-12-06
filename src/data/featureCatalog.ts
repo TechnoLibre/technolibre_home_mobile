@@ -1922,7 +1922,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 status: "experimental",
                 permissions: ["notifications"],
-                tests: ["src/__tests__/pendingSyncNotice.test.ts", "src/__tests__/notificationService.test.ts"],
+                tests: [
+                    "src/__tests__/pendingSyncNotice.test.ts",
+                    "src/__tests__/notificationService.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/NoteSyncJobTest.java",
+                ],
                 howItWorks: {
                     en: "The sync runs only in the app, its logic and encrypted data being in the "
                         + "web view. Going to the background, the app publishes to the native "
@@ -1930,8 +1934,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "calendar's changes) and how many are in conflict, with the texts in its "
                         + "language. NoteSyncJob, a persisted periodic job (15 minutes, network "
                         + "required, apart from the SMS gateway's), shows them while the app is "
-                        + "closed; a tap opens the app, whose resume syncs what is due. Coming back "
-                        + "to the foreground clears the notice.",
+                        + "closed; a tap opens the app, whose resume syncs what is due. The chat posts "
+                        + "count only when they can leave now: one behind an upload held for Wi-Fi, or "
+                        + "behind a blocked op, does not. When chat posts are all that waits, the notice "
+                        + "goes on a channel of its own and the tap opens the chat. Coming back to the "
+                        + "foreground clears the notice.",
                     fr: "La synchronisation ne tourne que dans l'app, sa logique et ses données "
                         + "chiffrées étant dans la vue web. En passant en arrière-plan, l'app publie "
                         + "au NoteSyncPlugin natif le nombre de notes en attente (à envoyer ou en "
@@ -1939,7 +1946,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "textes dans sa langue. NoteSyncJob, un travail périodique persistant "
                         + "(15 minutes, réseau requis, distinct de celui de la passerelle SMS), les "
                         + "affiche app fermée ; un appui ouvre l'app, dont la reprise synchronise ce "
-                        + "qui est dû. Le retour au premier plan retire l'avis.",
+                        + "qui est dû. Les messages de clavardage ne comptent que s'ils peuvent partir "
+                        + "maintenant : un message derrière un fichier retenu pour le Wi-Fi, ou derrière "
+                        + "une opération bloquée, ne compte pas. Quand seuls des messages attendent, "
+                        + "l'avis passe sur un canal à lui et l'appui ouvre le clavardage. Le retour au "
+                        + "premier plan retire l'avis.",
                 },
                 dependsOn: ["sync.outbox"],
                 demo: NONE_BG,
@@ -1948,6 +1959,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/plugins/noteSyncPlugin.ts",
                     "android/app/src/main/java/ca/erplibre/home/NoteSyncJob.java",
                     "android/app/src/main/java/ca/erplibre/home/NoteSyncPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/chatpush/ChatPushOpen.java",
                 ],
             },
             {
@@ -4434,6 +4446,36 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "chat.touch-targets",
+                label: { en: "Touch targets", fr: "Cibles tactiles" },
+                description: {
+                    en: "Every small chat button takes a tap on 44 × 44 px at least.",
+                    fr: "Chaque petit bouton du clavardage prend un toucher sur 44 × 44 px au moins.",
+                },
+                howItWorks: {
+                    en: "Text buttons (Dismiss, Resume, the chips of a new conversation) and the ✕ of a picked "
+                        + "file are 44 px each way at least. The composer's round buttons and a voice message's ▶ "
+                        + "keep their drawn size: the touch-target mixin centres a transparent ::after of 44 px "
+                        + "on them, which takes the taps around them.",
+                    fr: "Les boutons texte (Retirer, Reprendre, les pastilles d'une nouvelle conversation) et le ✕ "
+                        + "d'un fichier choisi font 44 px au moins dans chaque sens. Les boutons ronds du "
+                        + "composeur et le ▶ d'un message vocal gardent leur taille dessinée : le mixin "
+                        + "touch-target centre sur eux un ::after transparent de 44 px, qui prend les touchers "
+                        + "autour.",
+                },
+                status: "experimental",
+                demo: { kind: "route", url: "/chat" },
+                files: [
+                    "src/css/mixins.scss",
+                    "src/components/chat/chat_thread_component.scss",
+                    "src/components/chat/chat_composer_attach_component.scss",
+                    "src/components/chat/chat_list_component.scss",
+                    "src/components/chat/chat_new_component.scss",
+                    "src/components/chat/chat_attachments_component.scss",
+                    "src/__tests__/chatTouchTargets.test.ts",
+                ],
+            },
+            {
                 id: "chat.settings",
                 label: { en: "Chat settings", fr: "Réglages du clavardage" },
                 description: {
@@ -5092,13 +5134,14 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "chat.socket",
                 label: { en: "Native websocket", fr: "Websocket natif" },
                 description: {
-                    en: "OkHttp websocket plugin carrying the session cookie and the server's own Origin, with a transport adapter for the bus client.",
-                    fr: "Plugin websocket OkHttp portant le cookie de session et l'Origin propre du serveur, avec un adaptateur de transport pour le client du bus.",
+                    en: "OkHttp websocket plugin carrying the session cookie and the server's own Origin, with a transport adapter for the bus client; the activity's destroy cancels every socket, so none outlives the app's screen.",
+                    fr: "Plugin websocket OkHttp portant le cookie de session et l'Origin propre du serveur, avec un adaptateur de transport pour le client du bus ; la destruction de l'activité annule chaque socket, pour qu'aucun ne survive à l'écran de l'app.",
                 },
                 status: "experimental",
                 demo: NONE_PLUMBING,
                 files: [
                     "android/app/src/main/java/ca/erplibre/home/ChatSocketPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/ChatSockets.java",
                     "src/plugins/chatSocketPlugin.ts",
                 ],
                 tests: ["src/__tests__/chatSocketPlugin.test.ts"],
@@ -5277,9 +5320,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "are kept. The purge is off until the user turns it on; its limit is typed in MB "
                         + "(2048 by default; 0, negative or not a number is refused). On, it runs when the "
                         + "app comes to the foreground and at most once a day, removing the originals "
-                        + "opened least recently, then the previews, until the files are back under the "
-                        + "limit. At 80 % of the limit the options and the conversation list warn, the list "
-                        + "reading it once per rebuild, not per render. Deleting an application erases its "
+                        + "opened least recently, then the previews, once the files pass the limit and until "
+                        + "they are back under 80 % of it. At 80 % of the limit the options and the "
+                        + "conversation list warn, weighing the files as the purge does (avatars aside), so a "
+                        + "purge clears the warning; the list reads it once per rebuild, not per render. Deleting an application erases its "
                         + "chat and the confirmation counts the messages and files not sent yet; editing it to "
                         + "another login, database or server erases the chat of the account it leaves, asking "
                         + "first when something is not sent yet. An address merely respelled moves the chat to "
@@ -5291,9 +5335,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "éteinte jusqu'à ce que l'utilisateur l'allume ; sa limite se tape en Mo (2048 "
                         + "par défaut ; 0, négatif ou pas un nombre est refusé). Allumée, elle passe quand "
                         + "l'application revient au premier plan et au plus une fois par jour, retirant les "
-                        + "originaux ouverts le moins récemment, puis les aperçus, jusqu'à repasser sous la "
-                        + "limite. À 80 % de la limite, les options et la liste des conversations avertissent, "
-                        + "la liste le lisant à chaque reconstruction, non à chaque rendu. Supprimer une "
+                        + "originaux ouverts le moins récemment, puis les aperçus, une fois la limite dépassée "
+                        + "et jusqu'à repasser sous 80 % de celle-ci. À 80 % de la limite, les options et la "
+                        + "liste des conversations avertissent, en pesant les fichiers comme la purge (avatars "
+                        + "à part), si bien qu'une purge retire l'avertissement ; la liste le lit à chaque "
+                        + "reconstruction, non à chaque rendu. Supprimer une "
                         + "application efface son clavardage et la confirmation compte les messages et "
                         + "fichiers pas encore envoyés ; la modifier vers un autre identifiant, une autre base "
                         + "ou un autre serveur efface le clavardage du compte quitté, en demandant d'abord quand "
@@ -5648,7 +5694,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                     en: "The conversation follows each queued message's outbox chain to the op at its start (its "
                         + "own post, one of its uploads, or an earlier post it waits behind). When that op failed, "
                         + "the message offers « Retry now », and its own line reads « Next attempt at HH:MM » while "
-                        + "the retry is ahead. « Retry now » makes that op due now and flushes the account; a send "
+                        + "the retry is ahead. Offline, a queued message reads « Waiting for the network », with "
+                        + "neither a time nor « Retry now », and the marks follow the network as it goes and comes "
+                        + "back. « Retry now » makes that op due now and flushes the account; a send "
                         + "that may still be running on the server keeps its quiet window, and the screen says until "
                         + "when instead of posting, so nothing is sent twice. The launch of the app, an update "
                         + "included, and each return to the foreground flush the chat outbox of every account with "
@@ -5656,7 +5704,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                     fr: "La conversation suit la chaîne de la boîte d'envoi de chaque message en file jusqu'à "
                         + "l'opération en tête (son propre envoi, un de ses fichiers, ou un envoi plus ancien qu'il "
                         + "attend). Quand cette opération a échoué, le message offre « Réessayer maintenant », et sa "
-                        + "ligne lit « Nouvel essai à HH:MM » tant que l'essai est à venir. « Réessayer maintenant » "
+                        + "ligne lit « Nouvel essai à HH:MM » tant que l'essai est à venir. Hors ligne, un message "
+                        + "en file lit « En attente du réseau », sans heure ni « Réessayer maintenant », et les "
+                        + "mentions suivent le réseau quand il part et revient. « Réessayer maintenant » "
                         + "rend cette opération due tout de suite et vide la file du compte ; un envoi peut-être "
                         + "encore en cours sur le serveur garde sa fenêtre de silence, et l'écran dit jusqu'à quand "
                         + "plutôt que d'envoyer : rien ne part deux fois. Le lancement de l'application, une mise à "
@@ -5675,11 +5725,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/chat/chatOutbox.ts",
                     "src/services/outboxService.ts",
                     "src/services/notificationService.ts",
+                    "src/services/networkService.ts",
                 ],
                 tests: [
                     "src/__tests__/chatThreadComponent.test.ts",
                     "src/__tests__/chatService.test.ts",
                     "src/__tests__/notificationService.test.ts",
+                    "src/__tests__/networkService.test.ts",
                 ],
             },
             {
@@ -5847,8 +5899,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         id: "chat.notifications.native",
                         label: { en: "Native ntfy client", fr: "Client ntfy natif" },
                         description: {
-                            en: "Java side of the closed-app chat push: Web Push decryption, sealed keys, and the ntfy client (live stream, poll from a cursor, read check, message and push parsing, de-duplication), the mirror of the phone and per-server preferences (climbing thresholds, browser mode, filter, inbox, quiet hours, Odoo's channel setting), and the engine: one connection per ntfy, reconnect backoff, the phone-side filter and inbox switch, silent posts in quiet hours, the browser-active hold (a chat push sent while a browser is active waits 10 s for its read, kept as ciphertext so a restart never loses it), Odoo-direct summary following Odoo's channel settings, status and health; then the Android side: per-server channels, conversation notifications, a lock-screen choice applied at once to the notifications already shown, tap to open, the reply, mark read, mute and 👍 buttons with their retry job and handoff notification, the plugin and QR decoding; the automatic climbing of the level on battery saver and low battery with its job waiting for the charger, and the permanent service of levels 1 and 2 (left out by -PnoChatRealtime), its 15-minute job, the boot restart, and its own low-priority notification on its own « Realtime chat » channel, independent of the SMS gateway's.",
-                            fr: "Côté Java de la poussée du clavardage app fermée : déchiffrement Web Push, clés scellées et client ntfy (flux continu, relève depuis un curseur, vérification de lecture, analyse des messages et des poussées, dédoublonnage), le miroir des préférences du téléphone et de chaque serveur (seuils de montée, mode navigateur, filtre, boîte de réception, heures calmes, réglage des canaux d'Odoo), et le moteur : une connexion par ntfy, reconnexion espacée, le filtre côté téléphone et l'interrupteur de la boîte de réception, notifications silencieuses pendant les heures calmes, l'attente du navigateur actif (une poussée de discussion envoyée pendant qu'un navigateur est actif attend 10 s sa lecture, gardée chiffrée pour qu'un redémarrage ne la perde jamais), sommaire direct d'Odoo qui suit les réglages des canaux d'Odoo, état et santé ; puis le côté Android : canaux par serveur, notifications de conversation, un choix d'écran verrouillé appliqué aussitôt aux notifications déjà affichées, ouverture au toucher, les boutons répondre, marquer lu, muet et 👍 avec leur tâche de reprise et leur notification de relais, le plugin et le décodage de QR ; la montée automatique du niveau sur économiseur et batterie faible avec sa tâche qui attend le branchement, et le service permanent des niveaux 1 et 2 (retiré par -PnoChatRealtime), sa tâche aux 15 minutes, la relance au démarrage et sa propre notification discrète sur son propre canal « Clavardage en temps réel », indépendante de celle de la passerelle SMS.",
+                            en: "Java side of the closed-app chat push: Web Push decryption, sealed keys, and the ntfy client (live stream, poll from a cursor, read check, message and push parsing, de-duplication), the mirror of the phone and per-server preferences (climbing thresholds, browser mode, filter, inbox, quiet hours, Odoo's channel setting), and the engine: one connection per ntfy, reconnect backoff whose first waits keep the device awake with a bounded wakelock (screen off and in Doze), the phone-side filter and inbox switch, silent posts in quiet hours, the browser-active hold (a chat push sent while a browser is active waits 10 s for its read, kept as ciphertext so a restart never loses it), Odoo-direct summary following Odoo's channel settings, status and health; then the Android side: per-server channels, conversation notifications, a lock-screen choice applied at once to the notifications already shown, tap to open, the reply, mark read, mute and 👍 buttons with their retry job and handoff notification, the plugin and QR decoding; the automatic climbing of the level on battery saver and low battery with its job waiting for the charger, and the permanent service of levels 1 and 2 (left out by -PnoChatRealtime), its 15-minute job, the boot restart, and its own low-priority notification on its own « Realtime chat » channel, independent of the SMS gateway's.",
+                            fr: "Côté Java de la poussée du clavardage app fermée : déchiffrement Web Push, clés scellées et client ntfy (flux continu, relève depuis un curseur, vérification de lecture, analyse des messages et des poussées, dédoublonnage), le miroir des préférences du téléphone et de chaque serveur (seuils de montée, mode navigateur, filtre, boîte de réception, heures calmes, réglage des canaux d'Odoo), et le moteur : une connexion par ntfy, reconnexion espacée dont les premières attentes gardent l'appareil éveillé par un wakelock borné (écran éteint et en Doze), le filtre côté téléphone et l'interrupteur de la boîte de réception, notifications silencieuses pendant les heures calmes, l'attente du navigateur actif (une poussée de discussion envoyée pendant qu'un navigateur est actif attend 10 s sa lecture, gardée chiffrée pour qu'un redémarrage ne la perde jamais), sommaire direct d'Odoo qui suit les réglages des canaux d'Odoo, état et santé ; puis le côté Android : canaux par serveur, notifications de conversation, un choix d'écran verrouillé appliqué aussitôt aux notifications déjà affichées, ouverture au toucher, les boutons répondre, marquer lu, muet et 👍 avec leur tâche de reprise et leur notification de relais, le plugin et le décodage de QR ; la montée automatique du niveau sur économiseur et batterie faible avec sa tâche qui attend le branchement, et le service permanent des niveaux 1 et 2 (retiré par -PnoChatRealtime), sa tâche aux 15 minutes, la relance au démarrage et sa propre notification discrète sur son propre canal « Clavardage en temps réel », indépendante de celle de la passerelle SMS.",
                         },
                         status: "experimental",
                         howItWorks: {

@@ -32,7 +32,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   made while typing are queued and merged with a pull, so neither a
   keystroke nor a server change is lost. With the application closed,
   `NoteSyncJob` sends waiting notes every 15 minutes, and no note or
-  credential is stored on the native side
+  credential is stored on the native side. Its notice counts the chat
+  messages that can leave now, not one behind a file held for Wi-Fi; when
+  they are all that waits, it has a channel of its own and opens the chat
 - **Calendar** — a month of the activities of every sync server, the user's
   and those of chosen users or the sales team, kept for offline use. An
   activity opens, is marked done or rescheduled; offline, the change waits
@@ -89,7 +91,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   viewer opens a photo, the player plays a voice message, and « open with »
   hands a file to another app. Options › Chat sets the compression question,
   the cache space, a purge of the oldest-opened files (off by default, 2048
-  MB, warned at 80 %) and clears the cache; a conversation's information screen
+  MB, warned at 80 %; past the limit it frees files down under 80 %, so the
+  warning goes) and clears the cache; a conversation's information screen
   shows its own space and clears it. Deleting an application counts the
   messages and the files not sent yet; so does an edit to another login,
   database or server, which erases the chat of the account it leaves. An
@@ -178,7 +181,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   App open, the retry timer waits at least 5 s and skips a send already due
   that waits behind another one or for a free upload slot, so a file held
   for Wi-Fi or two long uploads no longer wake the app every second; a send
-  not yet due keeps its time and still runs at it.
+  not yet due keeps its time and still runs at it. Offline, a waiting message
+  reads « ⏳ Waiting for the network », with neither a time nor the button.
 - **Sync test entry points** — `src/testing/syncTestKit.ts` (versioned by
   `HARNESS_API`) sets the sync code up for ERPLibre's integration tests
   against real Odoo servers; a development build also exposes
@@ -368,6 +372,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Git URL is remembered from one opening to the next
 
 ### Fixed
+- **Chat buttons big enough to tap** — the chat's small buttons took a tap
+  on as little as 18 px: Dismiss, Resume, the server and view chips of a new
+  conversation, the composer's 📎 😊 🎤 ➤, a voice message's ▶ and the ✕ of
+  a picked file or a recording. Each now takes it on 44 × 44 px at least; the
+  round buttons keep their drawn size and are tapped around it
+- **Chat notifications resume soon after an ntfy restart, screen off** — a
+  closed stream waited for its reconnect on a clock that stops while the
+  phone sleeps, so it reopened at the next wake of the device: a quarter of
+  an hour or more in Doze. The first four waits after a close
+  (5 s to 60 s) now keep the device awake with a partial wakelock bounded to
+  each wait and its connection. Past those four, an outage holds none, however
+  many periodic runs it lasts, until a stream proves alive or the network
+  comes back; a refused stream holds none.
+- **Leaving the application closes its Odoo bus websocket** — after Back,
+  with the permanent chat service keeping the process alive, the socket
+  stayed open and kept pinging with the session cookie, and a relaunch
+  opened a second one. The activity's destroy now cancels every socket, and
+  only the notification actions listener of that activity is dropped.
 - **The chat composer stays above the keyboard** — in a conversation, the
   keyboard covered the message field and what was typed. The field, its
   banners and suggestions now sit right above the keyboard and the last
@@ -782,7 +804,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sauvegardes faites en tapant passent en file et fusionnent avec un pull :
   ni une touche ni un changement du serveur ne se perd. Application fermée,
   `NoteSyncJob` envoie les notes en attente toutes les 15 minutes, sans
-  garder de note ni d'identifiant côté natif
+  garder de note ni d'identifiant côté natif. Son avis compte les messages
+  de clavardage qui peuvent partir maintenant, pas un message derrière un
+  fichier retenu pour le Wi-Fi ; quand ils sont seuls à attendre, il a son
+  propre canal et ouvre le clavardage
 - **Calendrier** — un mois des activités de tous les serveurs synchronisés,
   celles de l'usager et d'usagers choisis ou de l'équipe commerciale,
   gardées pour le hors-ligne. Une activité s'ouvre, se marque faite ou se
@@ -845,7 +870,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   lecteur joue un message vocal, et « ouvrir avec » confie un fichier à une
   autre app. Options › Clavardage règle la question de compression, l'espace
   du cache, un nettoyage des fichiers ouverts le moins récemment (désactivé
-  par défaut, 2048 Mo, avertissement à 80 %) et vide le cache ; l'écran
+  par défaut, 2048 Mo, avertissement à 80 % ; passé la limite, il libère des
+  fichiers jusque sous 80 %, et l'avertissement part) et vide le cache ; l'écran
   d'information d'une conversation montre son propre espace et le libère.
   Supprimer une application compte les messages et les fichiers pas encore
   envoyés ; une modification vers un autre identifiant, une autre base ou un
@@ -944,7 +970,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   minuterie d'essai attend au moins 5 s et ignore un envoi déjà dû qui attend
   un autre envoi ou une place libre pour téléverser : un fichier retenu pour
   le Wi-Fi ou deux longs envois ne réveillent plus l'app chaque seconde ; un
-  envoi pas encore dû garde son heure et part à cette heure.
+  envoi pas encore dû garde son heure et part à cette heure. Hors ligne, un
+  message en attente lit « ⏳ En attente du réseau », sans heure ni bouton.
 - **Points d'entrée des tests de synchro** — `src/testing/syncTestKit.ts`
   (versionné par `HARNESS_API`) prépare le code de synchro pour les tests
   d'intégration d'ERPLibre contre de vrais Odoo ; une construction de
@@ -1155,6 +1182,29 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ou Git URL est mémorisé d'une ouverture à l'autre
 
 ### Corrigé
+- **Boutons du clavardage assez grands pour le doigt** — les petits
+  boutons du clavardage prenaient un toucher sur 18 px à peine : Retirer,
+  Reprendre, les pastilles de serveur et de vue d'une nouvelle conversation,
+  les 📎 😊 🎤 ➤ du composeur, le ▶ d'un message vocal et le ✕ d'un fichier
+  choisi ou d'un enregistrement. Chacun le prend désormais sur 44 × 44 px au
+  moins ; les boutons ronds gardent leur taille dessinée et se touchent
+  autour
+- **Les notifications du clavardage reprennent peu après un redémarrage de
+  ntfy, écran éteint** — un flux fermé attendait sa reconnexion sur une
+  horloge qui s'arrête quand le téléphone dort : il rouvrait au prochain
+  réveil de l'appareil, un quart d'heure ou plus en Doze. Les quatre
+  premières attentes après une fermeture (5 s à 60 s) gardent maintenant
+  l'appareil éveillé par un wakelock partiel borné à l'attente et à sa
+  connexion. Passé ces quatre, une panne n'en tient plus, quel que soit le
+  nombre de passes périodiques qu'elle dure, tant qu'un flux ne prouve pas
+  qu'il vit ou que le réseau ne revient pas ; un flux refusé n'en tient
+  aucun.
+- **Quitter l'application ferme son websocket du bus d'Odoo** — après
+  Retour, le service permanent du clavardage gardant le processus en vie,
+  le socket restait ouvert et continuait de pinguer avec le cookie de
+  session, et une relance en ouvrait un second. La destruction de
+  l'activité annule maintenant chaque socket, et seul l'écouteur des
+  actions des notifications de cette activité est retiré.
 - **La zone de saisie du clavardage reste au-dessus du clavier** — dans une
   conversation, le clavier cachait le champ du message et le texte tapé. Le
   champ, ses bandeaux et ses suggestions se placent maintenant juste

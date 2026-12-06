@@ -753,6 +753,207 @@ public class PushEngineTest {
         await(() -> ntfyServer.getRequestCount() == 1, "the stream reopened with http allowed");
     }
 
+    // ---- the reconnect wakelock ----
+
+    /** A Wake that records its calls: "acquire:<timeoutMs>", "acquire", "release". */
+    static final class LogWake implements PushEngine.Wake {
+        final List<String> log = new CopyOnWriteArrayList<>();
+
+        public void acquire() { log.add("acquire"); }
+        public void acquire(long timeoutMs) { log.add("acquire:" + timeoutMs); }
+        public void release() { log.add("release"); }
+
+        String last() { return log.isEmpty() ? null : log.get(log.size() - 1); }
+    }
+
+    @Test
+    public void theReconnectWakeCoversTheFirstWaitsAndTheirConnection() {
+        long extra = PushEngine.RECONNECT_WAKE_EXTRA_MS;
+        assertEquals(5_000 + extra, PushEngine.reconnectWakeMs(5_000, 0, false));
+        assertEquals(72_000 + extra,
+                PushEngine.reconnectWakeMs(72_000, PushEngine.RECONNECT_WAKE_WAITS - 1, false));
+        // past the first waits the stream waits for the next wake of the device
+        assertEquals(0, PushEngine.reconnectWakeMs(120_000, PushEngine.RECONNECT_WAKE_WAITS, false));
+        // a refusal no retry fixes is never woken for
+        assertEquals(0, PushEngine.reconnectWakeMs(300_000, 0, true));
+        // the woken waits are the short ones: the wakelock of one outage lasts minutes at most
+        long sum = 0;
+        for (int i = 0; i < PushEngine.RECONNECT_WAKE_WAITS; i++) {
+            sum += PushEngine.reconnectWakeMs(
+                    (long) (PushEngine.RECONNECT_MS[i] * (1 + PushEngine.JITTER)), i, false);
+        }
+        assertTrue(sum + " ms", sum > 0 && sum <= 4 * 60_000L);
+    }
+
+    @Test
+    public void aClosedStreamKeepsTheDeviceAwakeThroughItsWait() throws Exception {
+        mirror(1, true, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        store.subscribe("cfg1", n.url, false);
+        ntfyServer.enqueue(new MockResponse().setResponseCode(503));
+        LogWake w = new LogWake();
+        engine().setReconnectWake(w);
+        engine.startRealtime();
+        awaitClosed(1);
+        assertEquals(Arrays.asList("acquire:" + (scheduler.last().delay + PushEngine.RECONNECT_WAKE_EXTRA_MS)),
+                w.log);
+
+        engine.stopRealtime();
+        assertEquals("release", w.last());
+    }
+
+    @Test
+    public void theReconnectWakeLapsesAfterTheFirstWaitsUntilAKeepalive() throws Exception {
+        mirror(1, true, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        ntfyServer.enqueue(new MockResponse().setResponseCode(503));
+        // a stream that opens and drops at once proves nothing: its wait counts
+        ntfyServer.enqueue(new MockResponse().setBody(open(a.topic)));
+        for (int i = 3; i <= PushEngine.RECONNECT_WAKE_WAITS + 1; i++) {
+            ntfyServer.enqueue(new MockResponse().setResponseCode(503));
+        }
+        ntfyServer.enqueue(new MockResponse().setBody(open(a.topic) + event("k1", "keepalive", a.topic)));
+        LogWake w = new LogWake();
+        engine().setReconnectWake(w);
+        engine.startRealtime();
+        for (int i = 1; i <= PushEngine.RECONNECT_WAKE_WAITS; i++) {
+            awaitClosed(1);
+            assertTrue(i + ": " + w.log, w.last().startsWith("acquire:"));
+            scheduler.runAll();
+        }
+        awaitClosed(1);
+        assertEquals(w.log.toString(), "release", w.last());
+
+        // a keepalive proves the stream alive: its close is woken for again
+        scheduler.runAll();
+        awaitClosed(1);
+        assertTrue(w.log.toString(), w.last().startsWith("acquire:"));
+    }
+
+    /** Exhausts the woken waits of a link that only gets 503; returns the acquire calls logged. */
+    private long exhaustWokenWaits(LogWake w) throws Exception {
+        for (int i = 1; i <= PushEngine.RECONNECT_WAKE_WAITS; i++) {
+            awaitClosed(1);
+            scheduler.runAll();
+        }
+        awaitClosed(1);
+        assertEquals(w.log.toString(), "release", w.last());
+        long acquires = acquires(w);
+        assertEquals(PushEngine.RECONNECT_WAKE_WAITS, acquires);
+        return acquires;
+    }
+
+    private static long acquires(LogWake w) {
+        return w.log.stream().filter(c -> c.startsWith("acquire:")).count();
+    }
+
+    @Test
+    public void aPeriodicRunDoesNotRenewTheWokenWaitsOfAnOutage() throws Exception {
+        mirror(1, true, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        store.subscribe("cfg1", n.url, false);
+        for (int i = 0; i < PushEngine.RECONNECT_WAKE_WAITS + 3; i++) {
+            ntfyServer.enqueue(new MockResponse().setResponseCode(503));
+        }
+        LogWake w = new LogWake();
+        engine().setReconnectWake(w);
+        engine.startRealtime();
+        long acquires = exhaustWokenWaits(w);
+        PushLevelPolicy.Effective rt = level(1);
+        assertEquals(PushLevelPolicy.Mode.REALTIME, rt.mode);
+
+        // each run of the outage reopens the waiting stream; its close takes no wakelock
+        for (int run = 1; run <= 2; run++) {
+            scheduler.tasks.clear();
+            engine.runDue(rt);
+            awaitClosed(1);
+        }
+        assertEquals(PushEngine.RECONNECT_WAKE_WAITS + 3, ntfyServer.getRequestCount());
+        assertEquals(w.log.toString(), acquires, acquires(w));
+    }
+
+    @Test
+    public void aNetworkBackStartsTheWokenWaitsAgain() throws Exception {
+        mirror(1, true, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        store.subscribe("cfg1", n.url, false);
+        for (int i = 0; i < PushEngine.RECONNECT_WAKE_WAITS + 2; i++) {
+            ntfyServer.enqueue(new MockResponse().setResponseCode(503));
+        }
+        LogWake w = new LogWake();
+        engine().setReconnectWake(w);
+        engine.startRealtime();
+        long acquires = exhaustWokenWaits(w);
+
+        scheduler.tasks.clear();
+        engine.onNetworkAvailable();
+        awaitClosed(1);
+        assertEquals(w.log.toString(), acquires + 1, acquires(w));
+        assertTrue(w.log.toString(), w.last().startsWith("acquire:"));
+    }
+
+    @Test
+    public void anOpenedStreamLetsTheReconnectWakeGo() throws Exception {
+        mirror(1, true, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        Subscription a = store.subscribe("cfg1", n.url, false);
+        LogWake w = new LogWake();
+        engine = pipeEngine();
+        engine.setReconnectWake(w);
+        engine.startRealtime();
+        pipeWrite(0, open(a.topic));
+        pipes.get(0).close();
+        awaitClosed(1);
+        assertEquals(1, w.log.size());
+        assertTrue(w.log.toString(), w.last().startsWith("acquire:"));
+
+        scheduler.runAll();
+        pipeWrite(1, open(a.topic));
+        await(() -> "release".equals(w.last()), "the wakelock let go on open");
+    }
+
+    @Test
+    public void aRefusedStreamTakesNoReconnectWake() throws Exception {
+        mirror(1, true, account("cfg1", "Serveur A"));
+        NtfyServer n = addNtfy(ntfyServer, CACHE);
+        store.subscribe("cfg1", n.url, false);
+        ntfyServer.enqueue(new MockResponse().setResponseCode(401));
+        LogWake w = new LogWake();
+        engine().setReconnectWake(w);
+        engine.startRealtime();
+        awaitClosed(1);
+        assertTrue(w.log.toString(), w.log.isEmpty());
+    }
+
+    @Test
+    public void aStreamThatOpensKeepsTheWakeOfAnotherStillWaiting() throws Exception {
+        MockWebServer other = new MockWebServer();
+        other.start();
+        try {
+            mirror(1, true, account("cfg1", "Serveur A"), account("cfg2", "Serveur B"));
+            store.subscribe("cfg1", addNtfy(ntfyServer, CACHE).url, false);
+            Subscription b = store.subscribe("cfg2", addNtfy(other, CACHE).url, false);
+            ntfyServer.enqueue(new MockResponse().setResponseCode(503));
+            ntfyServer.enqueue(new MockResponse().setResponseCode(503));
+            other.enqueue(new MockResponse().setResponseCode(503));
+            other.enqueue(new MockResponse().setBody(open(b.topic)));
+            LogWake w = new LogWake();
+            engine().setReconnectWake(w);
+            engine.startRealtime();
+            awaitClosed(2);
+            scheduler.runAll();
+            awaitClosed(2);
+            // the open of one stream never lets go a wakelock the other's wait still needs
+            assertEquals(2, other.getRequestCount());
+            assertFalse(w.log.toString(), w.log.contains("release"));
+            assertTrue(w.log.toString(), w.last().startsWith("acquire:"));
+        } finally {
+            if (engine != null) engine.stopRealtime();
+            other.shutdown();
+        }
+    }
+
     // ---- Odoo-direct summary ----
 
     @Test

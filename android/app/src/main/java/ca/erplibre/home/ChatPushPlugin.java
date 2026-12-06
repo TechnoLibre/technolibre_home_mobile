@@ -65,10 +65,13 @@ public class ChatPushPlugin extends Plugin {
     private final ExecutorService serial = Executors.newSingleThreadExecutor();
     private final ExecutorService work = Executors.newSingleThreadExecutor();
 
+    /** This instance's « actions » listener, so its destroy drops only its own. */
+    private final Runnable actionsListener = () -> notifyListeners("actions", new JSObject());
+
     @Override
     public void load() {
         super.load();
-        ChatPushRuntime.setActionsListener(() -> notifyListeners("actions", new JSObject()));
+        ChatPushRuntime.setActionsListener(actionsListener);
     }
 
     @Override
@@ -102,7 +105,7 @@ public class ChatPushPlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
-        ChatPushRuntime.setActionsListener(null);
+        ChatPushRuntime.clearActionsListener(actionsListener);
         serial.shutdown();
         work.shutdown();
         super.handleOnDestroy();

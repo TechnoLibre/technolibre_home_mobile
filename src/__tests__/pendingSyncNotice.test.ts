@@ -8,7 +8,7 @@ vi.mock("@capacitor/core", () => ({
 import { DatabaseService } from "../services/databaseService";
 import { noticeTexts, pendingCounts, publishPending } from "../services/pendingSyncNotice";
 import { CALENDAR_NOTE } from "../services/activityCalendarService";
-import { CHAT_NOTE, CHAT_POST, CHAT_READ } from "../services/chat/chatOutbox";
+import { CHAT_NOTE, CHAT_POST, CHAT_READ, CHAT_RECORD_POST, CHAT_UPLOAD } from "../services/chat/chatOutbox";
 import { t } from "../i18n";
 
 describe("pending sync notice", () => {
@@ -27,9 +27,12 @@ describe("pending sync notice", () => {
     } as any);
   });
 
-  const op = (id: string, configId: string, status = "queued", noteId = CALENDAR_NOTE, kind = "calendar.done") => db.addOutboxOp({
-    id, clientUuid: id, noteId, configId, kind, params: {},
-    status: status as any, attempts: 0, nextAttemptAt: null, lastError: null, dependsOn: null, createdAt: "t", updatedAt: "t",
+  const op = (
+    id: string, configId: string, status = "queued", noteId = CALENDAR_NOTE, kind = "calendar.done",
+    more: { params?: Record<string, any>; dependsOn?: string | null } = {},
+  ) => db.addOutboxOp({
+    id, clientUuid: id, noteId, configId, kind, params: more.params ?? {},
+    status: status as any, attempts: 0, nextAttemptAt: null, lastError: null, dependsOn: more.dependsOn ?? null, createdAt: "t", updatedAt: "t",
   });
 
   const note = (id: string, syncStatus: string) => db.addNote({
@@ -56,6 +59,34 @@ describe("pending sync notice", () => {
     await op("r1", live, "queued", CHAT_NOTE, CHAT_READ);
     await op("p4", "https://gone.example.com|u|db", "queued", CHAT_NOTE, CHAT_POST);
     expect(await pendingCounts(db)).toEqual({ pending: 0, conflicts: 0, messages: 2 });
+  });
+
+  it("leaves out the chat posts behind an upload held for Wi-Fi, or behind a blocked post", async () => {
+    const live = "https://odoo.example.com|u|db";
+    // u1 held for Wi-Fi: its post, and the next post of the conversation behind it, cannot leave now
+    await op("u1", live, "queued", CHAT_NOTE, CHAT_UPLOAD, { params: { heldFor: "wifi" } });
+    await op("p1", live, "queued", CHAT_NOTE, CHAT_POST, { dependsOn: "u1" });
+    await op("p2", live, "queued", CHAT_NOTE, CHAT_POST, { dependsOn: "p1" });
+    // An upload not held: its post can leave
+    await op("u2", live, "queued", CHAT_NOTE, CHAT_UPLOAD);
+    await op("p3", live, "queued", CHAT_NOTE, CHAT_POST, { dependsOn: "u2" });
+    await op("u3", live, "failed", CHAT_NOTE, CHAT_UPLOAD, { params: { heldFor: "wifi" } });
+    await op("r1", live, "queued", CHAT_NOTE, CHAT_RECORD_POST, { dependsOn: "u3" });
+    await op("b1", live, "blocked", CHAT_NOTE, CHAT_POST);
+    await op("p4", live, "queued", CHAT_NOTE, CHAT_POST, { dependsOn: "b1" });
+    // Its dependency already done (gone from the outbox): free to leave
+    await op("p5", live, "queued", CHAT_NOTE, CHAT_POST, { dependsOn: "done-before" });
+    expect(await pendingCounts(db)).toEqual({ pending: 0, conflicts: 0, messages: 2 });
+  });
+
+  it("publishes the chat messages apart, with the chat channel's name, for the job to post them on it", async () => {
+    await op("p1", "https://odoo.example.com|u|db", "queued", CHAT_NOTE, CHAT_POST);
+    await note("a", "pending");
+    const plugin = { publish: vi.fn(async () => {}) };
+    await publishPending(db, false, plugin as any);
+    expect(plugin.publish).toHaveBeenCalledWith(expect.objectContaining({
+      pending: 2, messages: 1, chatChannel: t("sync.background_channel_messages"),
+    }));
   });
 
   it("says messages wait when only chat posts do, and both when both do", () => {

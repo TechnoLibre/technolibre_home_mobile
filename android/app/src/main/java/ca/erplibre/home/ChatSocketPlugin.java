@@ -25,8 +25,9 @@ import okhttp3.WebSocketListener;
  * One socket per id (the account's configId). Events carry the id:
  * chatSocketOpen {id}, chatSocketMessage {id, text},
  * chatSocketClose {id, code, reason}. A socket replaced or closed by the
- * app emits nothing further: every callback first checks that its socket is
- * still the one registered under its id.
+ * app, or cancelled when the activity is destroyed, emits nothing further:
+ * every callback first checks that its socket is still the one registered
+ * under its id.
  */
 @CapacitorPlugin(name = "ChatSocket")
 public class ChatSocketPlugin extends Plugin {
@@ -169,5 +170,17 @@ public class ChatSocketPlugin extends Plugin {
         WebSocket ws = id == null ? null : sockets.remove(id);
         if (ws != null) ws.close(1000, "");
         call.resolve();
+    }
+
+    /**
+     * The activity goes away while the process may live on (a permanent
+     * service keeps it): every socket is cancelled, so none keeps pinging
+     * the bus with the session cookie, and the next activity's plugin opens
+     * the only connection. The sockets emit nothing more.
+     */
+    @Override
+    protected void handleOnDestroy() {
+        ChatSockets.cancelAll(sockets, lock);
+        super.handleOnDestroy();
     }
 }

@@ -194,6 +194,14 @@
 	text-align: left;
 }
 
+// A notice's and a failed row's buttons are 44 px each way at least, the
+// minimum touch target: their label sits centred in that box.
+.chat-list__resume,
+.chat-list__dismiss {
+	min-width: 44px;
+	min-height: 44px;
+}
+
 .chat-list__resume {
 	border: 1px solid #2e9e4f;
 	border-radius: 0.4rem;

@@ -55,6 +55,9 @@ interface Download {
   total: number | null;
 }
 
+/** The bytes from which the chat's files warn (CACHE_WARN_RATIO of the limit set), and under which a purge stops. */
+const warnLine = (): number => CACHE_WARN_RATIO * chatSettings().cacheLimitMb * MB;
+
 const refKey = (a: AttachmentRef): string => `${a.configId}#${a.attachmentId}`;
 
 /** A channel id names a conversation only with its account: channel ids repeat across accounts. */
@@ -424,9 +427,14 @@ export class ChatAttachmentCache {
     return channelId === undefined ? files + (await this.repo.avatarBytes(configId)) : files;
   }
 
-  /** Whether the chat's files reach CACHE_WARN_RATIO of the limit, the purge on or off. */
+  /**
+   * Whether the chat's files reach CACHE_WARN_RATIO of the limit, the purge
+   * on or off. It weighs what the purge weighs (the avatars aside), and the
+   * purge goes below the same line: a purge that could free enough clears
+   * the warning.
+   */
   async warning(): Promise<boolean> {
-    return (await this.space()) >= CACHE_WARN_RATIO * chatSettings().cacheLimitMb * MB;
+    return (await this.repo.attachmentBytes()) >= warnLine();
   }
 
   /**
@@ -449,7 +457,8 @@ export class ChatAttachmentCache {
    * With cachePurge on and the chat's files (avatars aside: never freed
    * here, they are not weighed) over cacheLimitMb: removes cached
    * originals, least recently opened first, then previews in the same
-   * order, until they are back at the limit. Stamps LAST_PURGE_KEY.
+   * order, until they are back under the warning line (CACHE_WARN_RATIO of
+   * the limit), so the warning goes with them. Stamps LAST_PURGE_KEY.
    * Returns the bytes freed (0 with the purge off). A call made while a
    * purge runs joins it and gets its result.
    */
@@ -466,13 +475,15 @@ export class ChatAttachmentCache {
     const settings = chatSettings();
     if (!settings.cachePurge) return { freed: 0 };
     const limit = settings.cacheLimitMb * MB;
+    const below = warnLine();
     // The files it may free: the avatars, which it never frees, would only make it free every file
     let total = await this.repo.attachmentBytes();
     let freed = 0;
-    const rows = await this.repo.cachedRows();
+    // Under the limit, nothing goes: the warning alone tells the files near it
+    const rows = total > limit ? await this.repo.cachedRows() : [];
     for (const what of ["original", "preview"] as const) {
       for (const a of rows) {
-        if (total <= limit) break;
+        if (total < below) break;
         const bytes = what === "original" ? a.originalBytes : a.thumbBytes;
         if (bytes <= 0) continue;
         await this.repo.clearFiles([attachmentKey(a.configId, a.attachmentId!)], what);
