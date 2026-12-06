@@ -395,6 +395,14 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   l'ouverture du navigateur. La migration 2026103001 ajoute les colonnes de
   préférences de `chat_push` et `chat_sources` ; `doc/GOOGLE_PLAY.md` consigne
   les justifications et les écarts pour Play
+- **L'écran de démarrage demande de mettre à jour une WebView trop ancienne**
+  — sur un Android System WebView antérieur à 111, le Chrome de la cible de
+  build du bundle, l'app restait sur « Démarrage… » pour de bon. Quand le
+  bundle ne se lit pas, ou n'a pas démarré après 10 s, l'écran donne
+  maintenant la version de la WebView et le minimum, dans la langue du
+  téléphone, avec un bouton vers sa page du Play Store. Une WebView plus
+  récente n'est jamais invitée à se mettre à jour ; `doc/BUILD.fr.md` donne
+  le minimum
 
 ### Modifié
 - **Un serveur Odoo en http demande un accord avant la synchro** — la

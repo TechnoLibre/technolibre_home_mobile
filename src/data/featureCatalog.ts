@@ -3037,6 +3037,36 @@ export const FEATURE_TREE: FeatureNode[] = [
                 tests: ["src/__tests__/deviceStatsPlugin.test.ts"],
             },
             {
+                id: "system.webview-check",
+                label: { en: "WebView too old at boot", fr: "WebView trop ancienne au démarrage" },
+                description: {
+                    en: "The boot screen asks to update Android System WebView when the bundle cannot run on it.",
+                    fr: "L'écran de démarrage demande de mettre à jour Android System WebView quand le bundle n'y tourne pas.",
+                },
+                status: "stable",
+                howItWorks: {
+                    en: "An ES5 inline script of index.html, before the bundle, reads the Chrome major of "
+                        + "navigator.userAgent. Under MIN_CHROME (the Chrome of Vite's build target), a "
+                        + "SyntaxError or 10 s without app.ts calling __bootWatchdog.started() replaces "
+                        + "« Démarrage… » with the message, in the phone's language, and a button to the "
+                        + "Play Store (market://, then the web page).",
+                    fr: "Un script en ligne ES5 d'index.html, avant le bundle, lit le Chrome majeur de "
+                        + "navigator.userAgent. Sous MIN_CHROME (le Chrome de la cible de build de Vite), une "
+                        + "SyntaxError ou 10 s sans appel de __bootWatchdog.started() par app.ts remplacent "
+                        + "« Démarrage… » par le message, dans la langue du téléphone, et un bouton vers le "
+                        + "Play Store (market://, puis la page web).",
+                },
+                demo: {
+                    kind: "none",
+                    reason: {
+                        en: "Shows only on a WebView older than the build target.",
+                        fr: "Ne paraît que sur une WebView plus ancienne que la cible de build.",
+                    },
+                },
+                files: ["src/index.html", "src/js/app.ts"],
+                tests: ["src/__tests__/bootWatchdog.test.ts"],
+            },
+            {
                 id: "system.network-scan",
                 label: { en: "LAN network scan", fr: "Scan réseau local" },
                 description: {

@@ -353,6 +353,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the browser opens. Migration 2026103001 adds
   the preference columns of `chat_push` and `chat_sources`;
   `doc/GOOGLE_PLAY.md` writes down the Play justifications and gaps
+- **The boot screen tells a WebView too old to update** — on an Android
+  System WebView older than 111, the Chrome of the bundle's build target, the
+  app stayed on « Démarrage… » for good. When the bundle does not parse, or
+  has not started after 10 s, the screen now says the WebView's version and
+  the minimum, in the phone's language, with a button to its Play Store
+  page. A newer WebView is never told to update; `doc/BUILD.md` lists the
+  minimum
 
 ### Changed
 - **An http Odoo server needs consent before sync** — sync refuses a server

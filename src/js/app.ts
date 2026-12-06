@@ -44,6 +44,9 @@ import { loadSyncConfigs } from "../models/syncConfig";
 import { chatPushNative } from "../plugins/chatPushPlugin";
 import { wirePushOpen } from "../services/chat/chatPushOpen";
 
+// The bundle parsed and runs: index.html's boot watchdog (WebView too old) stands down
+(window as { __bootWatchdog?: { started(): void } }).__bootWatchdog?.started();
+
 const eventBus = new EventBus();
 
 eventBus.addEventListener(Events.ROUTER_NAVIGATION, (event: any) => {
