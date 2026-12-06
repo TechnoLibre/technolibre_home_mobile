@@ -104,8 +104,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Clavardage, lot 4 : actions et écriture** — un appui long sur un message
   ouvre un menu : une barre de six réactions (👍 ❤️ 😂 😮 😢 🙏 au début, puis
   celles dont l'utilisateur se sert le plus), un bouton vers le sélecteur
-  d'émojis complet, Répondre, Copier (le message entier) et, sur ses propres
-  messages, Modifier et Supprimer. Les réactions s'affichent en pastilles
+  d'émojis complet, Répondre, Copier (le message entier), Copier le lien
+  (l'adresse Odoo du message, `/mail/message/<id>`), Marquer comme non lu et,
+  sur ses propres messages, Modifier et Supprimer. Marquer comme non lu passe
+  par la route d'Odoo 18 elle-même, en file hors ligne après les lectures de
+  la conversation : la liste montre aussitôt la conversation non lue et le fil
+  place « Nouveaux messages » au-dessus du message. Les réactions s'affichent en pastilles
   sous le message ; un appui ajoute ou retire la sienne, un appui long
   indique qui a réagi. Tout se met en file hors ligne et n'est jamais appliqué
   deux fois : une réaction part en ajout ou en retrait explicite, celle

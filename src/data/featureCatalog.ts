@@ -4568,8 +4568,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "chat.message-actions",
                 label: { en: "Message actions", fr: "Actions sur un message" },
                 description: {
-                    en: "A long press on a message opens its menu: six emojis in one touch and « … » for the picker, reply, copy, edit and delete; reaction chips under the message toggle and tell who reacted.",
-                    fr: "Un appui long sur un message ouvre son menu : six émojis d'une touche et « … » pour le sélecteur, répondre, copier, modifier et supprimer ; les pastilles de réaction sous le message basculent et disent qui a réagi.",
+                    en: "A long press on a message opens its menu: six emojis in one touch and « … » for the picker, reply, copy, copy link, pin, mark as unread, edit and delete; reaction chips under the message toggle and tell who reacted.",
+                    fr: "Un appui long sur un message ouvre son menu : six émojis d'une touche et « … » pour le sélecteur, répondre, copier, copier le lien, épingler, marquer comme non lu, modifier et supprimer ; les pastilles de réaction sous le message basculent et disent qui a réagi.",
                 },
                 status: "experimental",
                 dependsOn: ["chat.reactions", "chat.emoji"],
@@ -4600,7 +4600,15 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "edit's « Reprendre » (list or thread) brings its text back in edit mode, or into "
                         + "the new message when the message was deleted; its text is stored in the draft before "
                         + "its notice goes. Leaving an edit typed into for a reply or another edit asks first "
-                        + "(Abandon or Keep; a kept edit takes the reply under it); ✕ asks nothing.",
+                        + "(Abandon or Keep; a kept edit takes the reply under it); ✕ asks nothing. "
+                        + "« Copy link » (a sent message) copies <server>/mail/message/<id>, the address Odoo's "
+                        + "Copy Link builds, and shows « Link copied ». « Mark as unread » (a sent message of a "
+                        + "conversation the user is a member of) queues a chat.unread op chained after the "
+                        + "conversation's reads, sent as Odoo 18's /discuss/channel/mark_as_unread; the list shows "
+                        + "the conversation unread at once (separator at the message, the cached messages from it "
+                        + "counted) and the thread puts « New messages » above it. The screen keeps that "
+                        + "separator for the visit, as it keeps the one the conversation had when it opened, and "
+                        + "marks read again only for a newer message or a post.",
                     fr: "chatLongPress.ts lance une minuterie de 500 ms au pointerdown, arrêtée par un "
                         + "déplacement de plus de 10 px, le relâchement, un pointercancel ou un défilement ; il "
                         + "n'appelle aucun preventDefault, donc la liste défile. Le contextmenu de la bulle est "
@@ -4631,7 +4639,16 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "modification, ou dans le nouveau message quand le message a été supprimé ; son texte "
                         + "est enregistré dans le brouillon avant que son avis parte. Quitter une modification "
                         + "déjà retouchée pour une réponse ou une autre modification demande d'abord (Abandonner "
-                        + "ou Garder ; une modification gardée prend la réponse sous elle) ; ✕ ne demande rien.",
+                        + "ou Garder ; une modification gardée prend la réponse sous elle) ; ✕ ne demande rien. "
+                        + "« Copier le lien » (message envoyé) copie <serveur>/mail/message/<id>, l'adresse que "
+                        + "construit « Copier le lien » d'Odoo, et affiche « Lien copié ». « Marquer comme non lu » "
+                        + "(message envoyé d'une conversation dont l'utilisateur est membre) met en file une "
+                        + "opération chat.unread chaînée après les lectures de la conversation, envoyée par la route "
+                        + "/discuss/channel/mark_as_unread d'Odoo 18 ; la liste montre aussitôt la conversation non "
+                        + "lue (séparateur au message, les messages en cache à partir de lui comptés) et la "
+                        + "conversation place « Nouveaux messages » au-dessus. L'écran garde ce séparateur pour la "
+                        + "visite, comme celui que la conversation avait à l'ouverture, et ne marque lu de nouveau "
+                        + "que pour un message plus récent ou un envoi.",
                 },
                 files: [
                     "src/components/chat/chatLongPress.ts",
@@ -4643,6 +4660,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/chat/chat_composer_banner_component.scss",
                     "src/components/chat/chat_thread_component.ts",
                     "src/components/chat/chat_list_component.ts",
+                    "src/services/chat/chatOutbox.ts",
+                    "src/services/chat/chatService.ts",
                 ],
                 tests: [
                     "src/__tests__/chatLongPress.test.ts",
@@ -4651,6 +4670,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/chatComposerBanner.test.ts",
                     "src/__tests__/chatThreadComponent.test.ts",
                     "src/__tests__/chatListComponent.test.ts",
+                    "src/__tests__/chatOutbox.test.ts",
+                    "src/__tests__/chatService.test.ts",
                 ],
             },
             {

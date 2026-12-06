@@ -18,6 +18,7 @@ import { __emitKeyboard, __keyboardListeners, __resetKeyboard } from "@capacitor
 import { App } from "@capacitor/app";
 import { Dialog } from "@capacitor/dialog";
 import { LONG_PRESS_MS } from "../components/chat/chatLongPress";
+import { t } from "../i18n";
 
 function stubLocale() {
     const store: Record<string, string> = { app_lang: "en" };
@@ -1604,16 +1605,113 @@ describe("ChatThreadComponent message actions", () => {
         const c = make(chat);
         await c.open();
         expect(c.state.rows.map((r: any) => r.can)).toEqual([
-            { react: true, reply: true, copy: true, edit: true, delete: true, pin: true, star: true },
-            { react: true, reply: true, copy: true, edit: false, delete: false, pin: true, star: true },
-            { react: false, reply: false, copy: false, edit: false, delete: false, pin: false, star: false },
-            { react: true, reply: true, copy: false, edit: true, delete: true, pin: true, star: true },
-            { react: false, reply: false, copy: true, edit: false, delete: true, pin: false, star: false },
+            { react: true, reply: true, copy: true, edit: true, delete: true, pin: true, star: true, unread: false, link: true },
+            { react: true, reply: true, copy: true, edit: false, delete: false, pin: true, star: true, unread: false, link: true },
+            { react: false, reply: false, copy: false, edit: false, delete: false, pin: false, star: false, unread: false, link: false },
+            { react: true, reply: true, copy: false, edit: true, delete: true, pin: true, star: true, unread: false, link: true },
+            { react: false, reply: false, copy: true, edit: false, delete: true, pin: false, star: false, unread: false, link: false },
         ]);
         expect(c.state.rows[0].target).toEqual({ messageId: 10, clientUuid: null });
         expect(c.state.rows[4].target).toEqual({ messageId: null, clientUuid: "F1" });
         c.openActions("m11");
         expect(c.menuCan()).toMatchObject({ react: true, copy: true, edit: false, delete: false });
+        c.teardown();
+    });
+
+    it("mark as unread is offered on a sent message of a conversation the user is a member of, copy link on any sent one", async () => {
+        const chat = fakeChat([
+            msg(10),
+            msg(11, { authorPartnerId: 7 }),
+            msg(12, { messageType: "notification", authorPartnerId: 7 }),
+            msg(null, { clientUuid: "P1" }),
+            msg(null, { clientUuid: "F1", status: "failed", outboxOpId: "op1" }),
+        ], undefined, channel({ isMember: true }));
+        const c = make(chat);
+        await c.open();
+        expect(c.state.rows.map((r: any) => [r.key, r.can.unread, r.can.link, r.can.pin])).toEqual([
+            ["m10", true, true, true],
+            ["m11", true, true, true],
+            ["m12", false, false, false],
+            ["uP1", false, false, false],
+            ["uF1", false, false, false],
+        ]);
+        c.teardown();
+        // Not a member (a channel read without joining it), or a conversation left with texts unsent: no unread
+        for (const ch of [channel({ isMember: false }), channel({ isMember: true, leftUnsent: true })]) {
+            const other = make(fakeChat([msg(11, { authorPartnerId: 7 })], undefined, ch));
+            await other.open();
+            expect(other.state.rows[0].can).toMatchObject({ unread: false, link: true });
+            other.teardown();
+        }
+    });
+
+    it("Marquer comme non lu sends the message's id, puts « New messages » above it and keeps the bottom from marking it read", async () => {
+        const chat: any = fakeChat([msg(10), msg(11, { authorPartnerId: 7 }), msg(12, { authorPartnerId: 7 })], undefined, channel({ isMember: true }));
+        chat.markUnread = vi.fn(async () => {});
+        const c = make(chat);
+        await c.open();
+        expect(c.state.rows.some((r: any) => r.newFrom)).toBe(false);
+        expect(chat.markRead).toHaveBeenCalledTimes(1);
+        c.openActions("m11");
+        await c.onMenuUnread();
+        expect(chat.markUnread).toHaveBeenCalledWith(expect.objectContaining({ configId: "a" }), 5, 11);
+        expect(c.state.rows.map((r: any) => [r.key, r.newFrom])).toEqual([["m10", false], ["m11", true], ["m12", false]]);
+        expect(c.state.flash).toBe("Marked as unread");
+        // The bottom in view leaves it unread until a newer message comes
+        await c.markRead();
+        expect(chat.markRead).toHaveBeenCalledTimes(1);
+        // A failure says so
+        chat.markUnread.mockRejectedValueOnce(new Error("refused"));
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        c.openActions("m12");
+        await c.onMenuUnread();
+        warn.mockRestore();
+        expect(c.state.error).toBe(t("chat.action_error"));
+        c.teardown();
+    });
+
+    it("« New messages » shows where the conversation was unread when the screen opened, and goes once the user posts", async () => {
+        const list = [msg(10, { authorPartnerId: 7 }), msg(11, { authorPartnerId: 7 }), msg(12, { authorPartnerId: 7 })];
+        const ch = channel({ isMember: true, unreadCounter: 2, newMessageSeparator: 11 });
+        const chat = fakeChat(list, undefined, ch);
+        const c = make(chat);
+        await c.open();
+        expect(c.state.rows.map((r: any) => r.newFrom)).toEqual([false, true, false]);
+        // Marked read meanwhile: the separator stays where it was for this visit
+        chat.repo.channel.mockResolvedValue({ ...ch, unreadCounter: 0, newMessageSeparator: 13 });
+        await c.refresh();
+        expect(c.state.rows.map((r: any) => r.newFrom)).toEqual([false, true, false]);
+        c.state.text = "ok";
+        await c.onSend();
+        await c.refresh();
+        expect(c.state.rows.some((r: any) => r.newFrom)).toBe(false);
+        c.teardown();
+        // A conversation read when opened shows none
+        const read = make(fakeChat(list, undefined, channel({ unreadCounter: 0, newMessageSeparator: 13 })));
+        await read.open();
+        expect(read.state.rows.some((r: any) => r.newFrom)).toBe(false);
+        read.teardown();
+    });
+
+    it("the separator is a row of its own above the bubble, named for a screen reader", () => {
+        const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "..", "components", "chat", "chat_thread_component.ts"), "utf8");
+        expect(source).toMatch(/<t t-foreach="state.rows" t-as="row" t-key="row.key">\s*<p t-if="row.newFrom" class="chat-thread__new-sep" role="separator" t-att-aria-label="t\('chat.new_messages'\)">/);
+    });
+
+    it("Copier le lien copies the message's address on its server and says « Link copied »", async () => {
+        const writeText = vi.fn(async (_t: string) => {});
+        vi.stubGlobal("navigator", { clipboard: { writeText } });
+        const chat = fakeChat([msg(10), msg(11, { authorPartnerId: 7 })]);
+        chat.sources.mockResolvedValue([{ configId: "a", label: "Srv", creds: { odooUrl: "https://odoo.example.com/" } }]);
+        const c = make(chat);
+        await c.open();
+        c.openActions("m11");
+        await c.onMenuCopyLink();
+        expect(writeText).toHaveBeenCalledWith("https://odoo.example.com/mail/message/11");
+        expect(c.state.flash).toBe("Link copied");
+        writeText.mockRejectedValueOnce(new Error("denied"));
+        await c.onMenuCopyLink();
+        expect(c.state.flash).toBe("Could not copy the text");
         c.teardown();
     });
 

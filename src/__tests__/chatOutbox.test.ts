@@ -7,7 +7,7 @@ import { SyncService, syncConfigIdOf, CREATE_QUIET_WINDOW_MS, clientMarker } fro
 import { addChatTables } from "../services/migrations/addChatTables";
 import { ChatRepository } from "../services/chat/chatRepository";
 import {
-  CHAT_DELETE, CHAT_EDIT, CHAT_GLOBAL_NOTIFY, CHAT_INBOX_ALL, CHAT_INBOX_DONE, CHAT_NOTE, CHAT_NOTIFY, CHAT_PIN, CHAT_POST, CHAT_REACTION, CHAT_READ, CHAT_RECORD_POST, CHAT_STAR, CHAT_UPLOAD, ChatOutbox,
+  CHAT_DELETE, CHAT_EDIT, CHAT_GLOBAL_NOTIFY, CHAT_INBOX_ALL, CHAT_INBOX_DONE, CHAT_NOTE, CHAT_NOTIFY, CHAT_PIN, CHAT_POST, CHAT_REACTION, CHAT_READ, CHAT_RECORD_POST, CHAT_STAR, CHAT_UNREAD, CHAT_UPLOAD, ChatOutbox,
   bodyFingerprint, sameTarget,
   targetKey,
 } from "../services/chat/chatOutbox";
@@ -1077,6 +1077,85 @@ describe("ChatOutbox", () => {
       { channel_id: 9, last_message_id: 5 },
     ]);
     expect(await db.getOutboxOpsForConfig(CONFIG)).toHaveLength(0);
+  });
+
+  describe("mark as unread", () => {
+    /** The channel's messages 36 to 40: 38 a notification, the others comments. */
+    async function seedMessages() {
+      await repo.applyDelta(CONFIG, {
+        channels: [], deletedChannelIds: [], members: [], deletedMemberIds: [], attachments: [], deletedAttachmentIds: [],
+        partners: [], inboxCounter: null, selfPartnerId: null,
+        messages: [36, 37, 38, 39, 40].map((id) => ({
+          messageId: id, channelId: CHANNEL, authorPartnerId: id === 39 ? 3 : 9, body: "<p>m" + id + "</p>",
+          date: "2026-10-25 09:00:00", messageType: id === 38 ? "notification" : "comment",
+        })),
+      });
+    }
+
+    it("shows the conversation unread from the message at once and sends Odoo's mark_as_unread", async () => {
+      await seedMessages();
+      const odoo = chatOdoo();
+      await chat.queueUnread(CONFIG, CHANNEL, 37);
+      const channel = (await repo.channel(CONFIG, CHANNEL))!;
+      // 37, 39 (the user's own counts, as Odoo's counter) and 40; the notification does not
+      expect([channel.newMessageSeparator, channel.unreadCounter, channel.seenMessageId]).toEqual([37, 3, 30]);
+      const [op] = await db.getOutboxOpsForConfig(CONFIG);
+      expect([op.kind, op.params]).toEqual([CHAT_UNREAD, { channelId: CHANNEL, messageId: 37 }]);
+      await chat.flush(CREDS);
+      expect(odoo.calls.filter((c) => c.path === "/discuss/channel/mark_as_unread").map((c) => c.params))
+        .toEqual([{ channel_id: CHANNEL, message_id: 37 }]);
+      expect(await db.getOutboxOpsForConfig(CONFIG)).toHaveLength(0);
+    });
+
+    it("runs after a read queued before it, a later read after it; two unreads in a row send the last", async () => {
+      await seedMessages();
+      const odoo = chatOdoo();
+      await chat.queueRead(CONFIG, CHANNEL, 40, false);
+      await chat.queueUnread(CONFIG, CHANNEL, 39);
+      await chat.queueUnread(CONFIG, CHANNEL, 37);
+      // Queued in the same millisecond: the chain gives the order
+      const chain = async () => {
+        const all = await db.getOutboxOpsForConfig(CONFIG);
+        const out = [all.find((o) => o.dependsOn === null)!];
+        for (let next = all.find((o) => o.dependsOn === out.at(-1)!.id); next; next = all.find((o) => o.dependsOn === out.at(-1)!.id)) out.push(next);
+        expect(out).toHaveLength(all.length);
+        return out;
+      };
+      let ops = await chain();
+      expect(ops.map((o) => o.kind)).toEqual([CHAT_READ, CHAT_UNREAD]);
+      expect(ops[1].params.messageId).toBe(37);
+      // A read after the unread is not folded into the read before it
+      await chat.queueRead(CONFIG, CHANNEL, 40, false);
+      ops = await chain();
+      expect(ops.map((o) => o.kind)).toEqual([CHAT_READ, CHAT_UNREAD, CHAT_READ]);
+      await chat.flush(CREDS);
+      expect(odoo.calls.filter((c) => c.path.startsWith("/discuss/channel/mark_as_")).map((c) => [c.path, c.params])).toEqual([
+        ["/discuss/channel/mark_as_read", { channel_id: CHANNEL, last_message_id: 40 }],
+        ["/discuss/channel/mark_as_unread", { channel_id: CHANNEL, message_id: 37 }],
+        ["/discuss/channel/mark_as_read", { channel_id: CHANNEL, last_message_id: 40 }],
+      ]);
+    });
+
+    it("an unread running already sends its value: a new one waits behind it", async () => {
+      await seedMessages();
+      await chat.queueUnread(CONFIG, CHANNEL, 39);
+      const [first] = await db.getOutboxOpsForConfig(CONFIG);
+      await db.updateOutboxOp(first.id, { status: "running", updatedAt: clock.toISOString() });
+      await chat.queueUnread(CONFIG, CHANNEL, 37);
+      const ops = await db.getOutboxOpsForConfig(CONFIG);
+      expect(ops.map((o) => [o.params.messageId, o.dependsOn]).sort()).toEqual([[37, first.id], [39, null]]);
+    });
+
+    it("a conversation the server refuses leaves the outbox without a notice", async () => {
+      await seedMessages();
+      vi.stubGlobal("fetch", vi.fn(async () => ({
+        ok: true, status: 200, headers: { forEach: () => {} },
+        text: async () => JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: 404, message: "Not Found", data: { name: "werkzeug.exceptions.NotFound", message: "" } } }),
+      })));
+      await chat.queueUnread(CONFIG, CHANNEL, 37);
+      await chat.flush(CREDS);
+      expect(await db.getOutboxOpsForConfig(CONFIG)).toHaveLength(0);
+    });
   });
 
   it("read with mentions also calls mark_all_as_read, bounded to the message read", async () => {

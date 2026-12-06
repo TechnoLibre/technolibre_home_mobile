@@ -39,6 +39,16 @@ import { sortConversations, totalUnread } from "./chatUnread";
 
 export type { ChatSource } from "./chatSources";
 
+/**
+ * The address of a message on its server, as Odoo's « Copy Link » builds
+ * it: /mail/message/<id>, which Odoo opens in Discuss on the message (or
+ * on its record). A server address without a scheme is taken as https.
+ */
+export function messageLink(serverUrl: string, messageId: number): string {
+  const base = /^https?:\/\//i.test(serverUrl) ? serverUrl : "https://" + serverUrl;
+  return base.replace(/\/+$/, "") + "/mail/message/" + messageId;
+}
+
 /** Older messages one history page brings. */
 export const CHAT_PAGE = 30;
 /** Older messages per request when the whole history is fetched. */
@@ -1816,6 +1826,19 @@ export class ChatService {
     } catch (e: unknown) {
       console.warn("chat: sweep of unsent files failed", e);
     }
+  }
+
+  /**
+   * Marks the conversation unread from one of its sent messages on, as
+   * Odoo's « Mark as Unread » (ChatOutbox.queueUnread): shown at once in
+   * the list (the counter, the conversation in bold) and the thread (its
+   * new-message separator), sent when online, queued behind the reads
+   * queued before it. It goes even with sendRead off: the user asked for
+   * it. Odoo 18's own route, no server module needed.
+   */
+  async markUnread(src: ChatSource, channelId: number, messageId: number): Promise<void> {
+    await this.queue.queueUnread(src.configId, channelId, messageId);
+    await this.afterAction(src, channelId);
   }
 
   /**

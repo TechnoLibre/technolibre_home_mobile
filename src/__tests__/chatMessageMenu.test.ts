@@ -17,8 +17,8 @@ function stubStorage(lang = "fr") {
 }
 
 const QUICK = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
-const OWN: MessageCan = { react: true, reply: true, copy: true, edit: true, delete: true, pin: false, star: false };
-const OTHERS: MessageCan = { react: true, reply: true, copy: true, edit: false, delete: false, pin: false, star: false };
+const OWN: MessageCan = { react: true, reply: true, copy: true, edit: true, delete: true, pin: false, star: false, unread: false, link: false };
+const OTHERS: MessageCan = { react: true, reply: true, copy: true, edit: false, delete: false, pin: false, star: false, unread: false, link: false };
 
 describe("ChatMessageMenuComponent", () => {
     let back: ReturnType<typeof vi.spyOn>;
@@ -30,7 +30,7 @@ describe("ChatMessageMenuComponent", () => {
         document.body.appendChild(host);
         const props = {
             quick: QUICK, active, can, pinned, starred,
-            onReact: vi.fn(), onMore: vi.fn(), onReply: vi.fn(), onCopy: vi.fn(),
+            onReact: vi.fn(), onMore: vi.fn(), onReply: vi.fn(), onCopy: vi.fn(), onCopyLink: vi.fn(), onUnread: vi.fn(),
             onEdit: vi.fn(), onDelete: vi.fn(), onPin: vi.fn(), onStar: vi.fn(), onClose: vi.fn(),
         };
         const component = await mount(ChatMessageMenuComponent as any, host, { props, env: {} } as any);
@@ -131,8 +131,28 @@ describe("ChatMessageMenuComponent", () => {
         none.app.destroy();
     });
 
+    it("offers Copier le lien and Marquer comme non lu on a sent message, in Odoo's order, each calling its prop", async () => {
+        const labels = (h: HTMLElement) => [...h.querySelectorAll(".chat-menu__item")].map((b) => b.textContent);
+        const sent = await mounted({ ...OTHERS, pin: true, star: true, unread: true, link: true });
+        expect(labels(sent.host)).toEqual(["Répondre", "Copier", "Copier le lien", "Épingler", "Marquer comme non lu", "Favori", "Fermer"]);
+        sent.host.querySelector<HTMLElement>(".chat-menu__link")!.click();
+        expect(sent.props.onCopyLink).toHaveBeenCalledTimes(1);
+        expect(back).toHaveBeenCalledTimes(1);
+        sent.app.destroy();
+        const own = await mounted({ ...OWN, pin: true, unread: true, link: true }, [], true);
+        expect(labels(own.host)).toEqual(["Répondre", "Copier", "Copier le lien", "Désépingler", "Marquer comme non lu", "Modifier", "Supprimer", "Fermer"]);
+        own.host.querySelector<HTMLElement>(".chat-menu__unread")!.click();
+        expect(own.props.onUnread).toHaveBeenCalledTimes(1);
+        own.app.destroy();
+        // A message not sent yet: neither
+        const pending = await mounted(OWN);
+        expect(pending.host.querySelector(".chat-menu__link")).toBeNull();
+        expect(pending.host.querySelector(".chat-menu__unread")).toBeNull();
+        pending.app.destroy();
+    });
+
     it("without react, no quick bar; copy alone stays for a notification", async () => {
-        const { host, app } = await mounted({ react: false, reply: false, copy: true, edit: false, delete: false, pin: false, star: false });
+        const { host, app } = await mounted({ react: false, reply: false, copy: true, edit: false, delete: false, pin: false, star: false, unread: false, link: false });
         expect(host.querySelector(".chat-menu__quick")).toBeNull();
         expect([...host.querySelectorAll(".chat-menu__item")].map((b) => b.textContent)).toEqual(["Copier", "Fermer"]);
         app.destroy();

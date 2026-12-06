@@ -9,7 +9,8 @@ import { SheetFocus } from "./chatSheetFocus";
  * `comment` message, edit and delete on the user's own `comment` messages
  * (sent or still queued), copy on any message whose body has text, pin on
  * a sent `comment` message of a conversation the user writes in, star on a
- * sent message for an internal user.
+ * sent message for an internal user, mark as unread on a sent message of a
+ * conversation the user is a member of, copy link on a sent message.
  */
 export interface MessageCan {
     react: boolean;
@@ -19,15 +20,18 @@ export interface MessageCan {
     delete: boolean;
     pin: boolean;
     star: boolean;
+    unread: boolean;
+    link: boolean;
 }
 
 /**
  * The menu of a long-pressed message, a sheet at the bottom of the
  * thread: the six quick reactions (quickReactions) and « … » for the
- * whole picker, then Reply, Copy, Pin (Unpin when `pinned`), Favori
- * (Retirer des favoris when `starred`), Edit and Delete as `can` allows. The quick emojis the user already put on the
+ * whole picker, then Reply, Copy, Copy link, Pin (Unpin when `pinned`),
+ * Mark as unread, Favori (Retirer des favoris when `starred`), Edit and
+ * Delete as `can` allows. The quick emojis the user already put on the
  * message are pressed (`active`).
- * A choice calls its prop at once (copy stays inside the tap, as the
+ * A choice calls its prop at once (a copy stays inside the tap, as the
  * clipboard asks), then the menu closes over its own history entry, so
  * Android's back closes it too; onClose comes with the popstate. A tap on
  * the shade around the sheet closes it, when the press started there: the
@@ -45,6 +49,8 @@ export class ChatMessageMenuComponent extends EnhancedComponent {
         onMore: Function,
         onReply: Function,
         onCopy: Function,
+        onCopyLink: Function,
+        onUnread: Function,
         onEdit: Function,
         onDelete: Function,
         onPin: Function,
@@ -67,8 +73,12 @@ export class ChatMessageMenuComponent extends EnhancedComponent {
                 t-on-click="() => this.choose('onReply')" t-esc="t('chat.reply')"/>
         <button t-if="props.can.copy" type="button" class="chat-menu__item chat-menu__copy"
                 t-on-click="() => this.choose('onCopy')" t-esc="t('chat.copy')"/>
+        <button t-if="props.can.link" type="button" class="chat-menu__item chat-menu__link"
+                t-on-click="() => this.choose('onCopyLink')" t-esc="t('chat.copy_link')"/>
         <button t-if="props.can.pin" type="button" class="chat-menu__item chat-menu__pin"
                 t-on-click="() => this.choose('onPin')" t-esc="props.pinned ? t('chat.unpin') : t('chat.pin')"/>
+        <button t-if="props.can.unread" type="button" class="chat-menu__item chat-menu__unread"
+                t-on-click="() => this.choose('onUnread')" t-esc="t('chat.mark_unread')"/>
         <button t-if="props.can.star" type="button" class="chat-menu__item chat-menu__star"
                 t-on-click="() => this.choose('onStar')" t-esc="props.starred ? t('chat.unstar') : t('chat.star')"/>
         <button t-if="props.can.edit" type="button" class="chat-menu__item chat-menu__edit"
@@ -117,8 +127,8 @@ export class ChatMessageMenuComponent extends EnhancedComponent {
         this.close();
     }
 
-    /** Reply, Copy, Pin, Favori, Edit or Delete: the prop is called, then the menu closes. */
-    choose(action: "onReply" | "onCopy" | "onPin" | "onStar" | "onEdit" | "onDelete"): void {
+    /** Reply, Copy, Copy link, Pin, Mark as unread, Favori, Edit or Delete: the prop is called, then the menu closes. */
+    choose(action: "onReply" | "onCopy" | "onCopyLink" | "onPin" | "onUnread" | "onStar" | "onEdit" | "onDelete"): void {
         this.props[action]();
         this.close();
     }

@@ -93,7 +93,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Chat, lot 4: actions and writing** — a long press on a message opens a
   menu: a bar of six reactions (👍 ❤️ 😂 😮 😢 🙏 at first, then the ones the
   user reacts with most), a button for the full emoji picker, Reply, Copy
-  (the whole message), and, on one's own messages, Edit and Delete. Reactions
+  (the whole message), Copy link (the message's Odoo address,
+  `/mail/message/<id>`), Mark as unread, and, on one's own messages, Edit and
+  Delete. Mark as unread uses Odoo 18's own route, queued offline after the
+  conversation's reads: the list shows the conversation unread at once and
+  the thread puts « New messages » above the message. Reactions
   show as chips under the message; a tap adds or removes one's own, a long
   press lists who reacted. Everything queues offline and is never applied
   twice: a reaction is sent as an explicit add or remove, one added then

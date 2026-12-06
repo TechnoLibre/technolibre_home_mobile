@@ -8,7 +8,7 @@ import { OdooRpcClient, RequestNotSentError } from "../services/odoo/odooRpcClie
 import { OutboxService } from "../services/outboxService";
 import { CapabilityService } from "../services/odoo/capabilityService";
 import {
-  CHAT_PAGE, ChatService, PRESENCE_CAP, RELOAD_WINDOW_MS, TYPING_RESEND_MS, TYPING_STOP_MS, type ChatSource,
+  CHAT_PAGE, ChatService, PRESENCE_CAP, RELOAD_WINDOW_MS, TYPING_RESEND_MS, TYPING_STOP_MS, messageLink, type ChatSource,
 } from "../services/chat/chatService";
 import { CHAT_READ, MODULE_EDIT_ROUTE } from "../services/chat/chatOutbox";
 import { MODULE_SEARCH_ROUTE, SERVER_PAGE } from "../services/chat/chatSearch";
@@ -1019,6 +1019,31 @@ describe("ChatService", () => {
     await chat.markRead(src, GENERAL);
     expect(odoo.kw("mark_all_as_read")).toHaveLength(1);
     expect(odoo.kw("channel_fetched")).toHaveLength(1);
+  });
+
+  it("markUnread shows the conversation unread at once, queued offline, sent online even with sendRead off", async () => {
+    const odoo = fakeOdoo();
+    const src = await source();
+    await chat.load(src);
+    const last = (await chat.repo.channel(config, CHAT))!.lastMessageId!;
+    setChatSettings({ sendRead: false, sendTyping: true });
+    offline();
+    await chat.markUnread(src, CHAT, last);
+    const shown = (await chat.repo.channel(config, CHAT))!;
+    expect([shown.newMessageSeparator, shown.unreadCounter]).toEqual([last, 1]);
+    expect(odoo.on("/discuss/channel/mark_as_unread")).toEqual([]);
+    expect((await env.db.getOutboxOpsForConfig(config)).map((o) => [o.kind, o.params])).toEqual([["chat.unread", { channelId: CHAT, messageId: last }]]);
+    online();
+    await chat.queue.flush(src.creds);
+    expect(odoo.on("/discuss/channel/mark_as_unread").map((c) => c.params)).toEqual([{ channel_id: CHAT, message_id: last }]);
+    expect(await env.db.getOutboxOpsForConfig(config)).toHaveLength(0);
+  });
+
+  it("messageLink is the message's /mail/message/<id> on its server, as Odoo's Copy Link", () => {
+    expect(messageLink("https://odoo.example.com", 42)).toBe("https://odoo.example.com/mail/message/42");
+    expect(messageLink("https://odoo.example.com/", 42)).toBe("https://odoo.example.com/mail/message/42");
+    expect(messageLink("odoo.example.com", 42)).toBe("https://odoo.example.com/mail/message/42");
+    expect(messageLink("http://odoo.test:8069//", 7)).toBe("http://odoo.test:8069/mail/message/7");
   });
 
   it("markRead does nothing when sendRead is off", async () => {

@@ -105,6 +105,13 @@ export const CHAT_UPLOADS_AT_ONCE = 2;
  */
 export const CHAT_READ = "chat.read";
 /**
+ * params { channelId, messageId }: the conversation unread from messageId
+ * on, as Odoo's « Mark as Unread » (/discuss/channel/mark_as_unread: the
+ * member's new_message_separator set to messageId, seen_message_id kept).
+ * Reads and unreads of one conversation run in the order queued.
+ */
+export const CHAT_UNREAD = "chat.unread";
+/**
  * params { channelId, mode: "dm"|"group"|"channel", partnerIds, name,
  * groupId: number|false, useModule, createSentAt? }. channelId is the
  * temporary (negative) id until the create settles; a direct message
@@ -591,6 +598,7 @@ export class ChatOutbox {
     outbox.registerHandler(CHAT_POST, (creds, op) => this.runPost(creds, op));
     outbox.registerHandler(CHAT_RECORD_POST, (creds, op) => this.runRecordPost(creds, op));
     outbox.registerHandler(CHAT_READ, (creds, op) => this.runRead(creds, op));
+    outbox.registerHandler(CHAT_UNREAD, (creds, op) => this.runUnread(creds, op));
     outbox.registerHandler(CHAT_CREATE, (creds, op) => this.runCreate(creds, op));
     outbox.registerHandler(CHAT_JOIN, (creds, op) => this.runJoin(creds, op));
     outbox.registerHandler(CHAT_UPLOAD, (creds, op) => this.runUpload(creds, op));
@@ -1087,22 +1095,21 @@ export class ChatOutbox {
   }
 
   /**
-   * Queues "read up to lastMessageId" for a channel. One op waits per
-   * channel: a later call raises its message id (never lowers it) and
-   * keeps mentions once set. An op already running has sent its values, so
-   * a call meanwhile queues a second op behind it.
+   * Queues "read up to lastMessageId" for a channel. The last read or
+   * unread queued for the channel, when it is a read not running yet,
+   * takes the call: its message id is raised (never lowered) and mentions
+   * kept once set. Otherwise (none, an unread, or a read running, which
+   * has sent its values) a new read is queued behind it.
    */
   async queueRead(configId: string, channelId: number, lastMessageId: number, mentions: boolean): Promise<void> {
-    const same = (await this.outbox.findAll(CHAT_NOTE, configId, CHAT_READ))
-      .filter((o) => o.params.channelId === channelId);
-    const waiting = same.find((o) => o.status !== "running");
-    if (waiting) {
-      await this.outbox.setParams(waiting.id, {
-        lastMessageId: Math.max(waiting.params.lastMessageId ?? 0, lastMessageId),
-        mentions: !!waiting.params.mentions || mentions,
+    const last = await this.lastMarkOf(configId, channelId);
+    if (last?.kind === CHAT_READ && last.status !== "running") {
+      await this.outbox.setParams(last.id, {
+        lastMessageId: Math.max(last.params.lastMessageId ?? 0, lastMessageId),
+        mentions: !!last.params.mentions || mentions,
       });
       // The row may have started or finished between the lookup and the write
-      const now = await this.db.getOutboxOp(waiting.id);
+      const now = await this.db.getOutboxOp(last.id);
       if (now && now.status !== "running") return;
       await this.outbox.enqueue({
         noteId: CHAT_NOTE,
@@ -1118,8 +1125,61 @@ export class ChatOutbox {
       configId,
       kind: CHAT_READ,
       params: { channelId, lastMessageId, mentions },
-      dependsOn: same.at(-1)?.id ?? null,
+      dependsOn: last?.id ?? null,
     });
+  }
+
+  /**
+   * The last of the reads and unreads queued for a channel: they form one
+   * chain (each depends on the one queued before it), whose end no other
+   * depends on. Two ops queued in the same millisecond sort by their
+   * random ids, so the chain, not the creation time, tells the order.
+   */
+  private async lastMarkOf(configId: string, channelId: number): Promise<OutboxOp | undefined> {
+    const marks = (await this.db.getOutboxOpsForNote(CHAT_NOTE)).filter((o) =>
+      o.configId === configId && (o.kind === CHAT_READ || o.kind === CHAT_UNREAD) && o.params.channelId === channelId);
+    return marks.filter((o) => !marks.some((x) => x.dependsOn === o.id)).at(-1);
+  }
+
+  /**
+   * Queues the channel unread from messageId on (CHAT_UNREAD) and shows it
+   * at once (showUnread). The last read or unread queued for the channel,
+   * when it is an unread not running yet, takes the new message id: the
+   * last choice wins. Otherwise the unread is queued behind it, so a read
+   * queued before it never undoes it on the server.
+   */
+  async queueUnread(configId: string, channelId: number, messageId: number): Promise<void> {
+    const last = await this.lastMarkOf(configId, channelId);
+    let after = last?.id ?? null;
+    let merged = false;
+    if (last?.kind === CHAT_UNREAD && last.status !== "running") {
+      await this.outbox.setParams(last.id, { messageId });
+      // The row may have started or finished between the lookup and the write
+      const now = await this.db.getOutboxOp(last.id);
+      merged = !!now && now.status !== "running";
+      after = now?.id ?? null;
+    }
+    if (!merged) {
+      await this.outbox.enqueue({
+        noteId: CHAT_NOTE, configId, kind: CHAT_UNREAD, params: { channelId, messageId }, dependsOn: after,
+      });
+    }
+    await this.serial(configId, () => this.showUnread(configId, channelId, messageId));
+  }
+
+  /**
+   * Shows the channel unread from messageId on, as Odoo computes it: the
+   * new-message separator at messageId, and the unread counter the cached
+   * messages from it on that are not notifications. The seen message
+   * stays; the server's answer (its bus Store, or the next load) then
+   * gives its own counter.
+   */
+  private async showUnread(configId: string, channelId: number, messageId: number): Promise<void> {
+    const messages = await this.repo.messages(configId, channelId);
+    const unreadCounter = messages.filter((m) =>
+      m.messageId !== null && m.messageId >= messageId
+      && m.messageType !== "notification" && m.messageType !== "user_notification").length;
+    await this.repo.patchChannel(configId, channelId, { newMessageSeparator: messageId, unreadCounter });
   }
 
   /**
@@ -4194,6 +4254,26 @@ export class ChatOutbox {
     // An action of a conversation being left goes with it: a blocked one would hold the leave back
     if (op.kind !== CHAT_LEAVE && op.params.channelId != null && (await this.leaving(op.configId, op.params.channelId))) return null;
     return new OutboxBlockedError(message, reason, [], op.kind, op.id);
+  }
+
+  /**
+   * Sends a CHAT_UNREAD with the message id stored at the start of the
+   * run. A conversation the user cannot reach any more, or a message gone
+   * from it, has nothing left to mark: the op leaves the outbox.
+   */
+  private runUnread(creds: SyncCredentials, op: OutboxOp): Promise<void> {
+    return this.outbox.attempt(op.id, async (running) => {
+      const params = (await this.db.getOutboxOp(running.id))?.params ?? running.params;
+      try {
+        await this.rpc.callWithAuth(creds, (sessionId) =>
+          this.rpc.jsonRoute(creds.odooUrl, sessionId, "/discuss/channel/mark_as_unread", {
+            channel_id: params.channelId,
+            message_id: params.messageId,
+          }));
+      } catch (e: unknown) {
+        if (!isRefused(e)) throw e;
+      }
+    });
   }
 
   private runRead(creds: SyncCredentials, op: OutboxOp): Promise<void> {

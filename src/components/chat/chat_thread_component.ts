@@ -7,7 +7,7 @@ import { HeadingComponent } from "../heading/heading_component";
 import { Events } from "../../constants/events";
 import { getCurrentLocale, t } from "../../i18n";
 import { bodyPreview, bodyText, isEdited, isEmptyBody, isEmptyMessage, renderBody } from "../../services/chat/chatBody";
-import { unreadPin, type ChatSource } from "../../services/chat/chatService";
+import { messageLink, unreadPin, type ChatSource } from "../../services/chat/chatService";
 import { displayNameOf } from "../../services/chat/chatNames";
 import { messageKeyOf } from "../../models/chat";
 import type {
@@ -150,6 +150,8 @@ export interface ThreadRow {
     author: AuthorView | null;
     /** A later bubble of such a run: no author, the avatar's indent. */
     indent: boolean;
+    /** The first message the screen shows as new: « New messages » sits above it (unreadFrom). */
+    newFrom: boolean;
 }
 
 interface ThreadState {
@@ -262,11 +264,15 @@ function utcMs(dt: string | null | undefined): number {
  * on a sent one (a server id), anyone's, as Odoo offers it to any partner
  * of a channel; star on a sent one for an internal user (`internal`), as
  * Odoo's canToggleStar, in any conversation; copy on any message whose
- * text (bodyText) is not blank. A notification offers nothing.
+ * text (bodyText) is not blank; mark as unread on a sent one, anyone's,
+ * of a conversation the user writes in and is a member of (`member`), as
+ * Odoo's mark-as-unread needs the user's own member; copy link on a sent
+ * one, as Odoo's copy-link. A notification offers nothing.
  */
-export function canOf(m: ChatMessage, own: boolean, writable: boolean, text: string, internal = false): MessageCan {
+export function canOf(m: ChatMessage, own: boolean, writable: boolean, text: string, internal = false, member = false): MessageCan {
     const live = writable && m.messageType === "comment";
     const failed = m.status === "failed";
+    const sent = m.messageId !== null && m.messageType !== "notification";
     return {
         react: live && !failed,
         reply: live && !failed,
@@ -275,6 +281,8 @@ export function canOf(m: ChatMessage, own: boolean, writable: boolean, text: str
         delete: live && own,
         pin: live && !failed && m.messageId !== null,
         star: internal && m.messageType !== "notification" && m.messageId !== null,
+        unread: writable && member && sent,
+        link: sent,
     };
 }
 
@@ -296,7 +304,8 @@ export function isSquashed(msg: ChatMessage, prev: ChatMessage | null, prevFiles
 
 /** The part of a row's signature its chips, menu, pin, star, kind, quote and author add: a change repaints the row. */
 function actionsSig(r: ThreadRow): string {
-    const can = [r.can.react, r.can.reply, r.can.copy, r.can.edit, r.can.delete, r.can.pin, r.can.star, r.pinned, r.starred, r.system, r.indent]
+    const can = [r.can.react, r.can.reply, r.can.copy, r.can.edit, r.can.delete, r.can.pin, r.can.star, r.can.unread, r.can.link,
+        r.pinned, r.starred, r.system, r.indent, r.newFrom]
         .map(Number).join("");
     const q = r.quote;
     const quote = q ? [q.key ?? "", q.author, q.text, q.state, Number(q.edited)].join(":") : "";
@@ -387,7 +396,11 @@ export class ChatThreadComponent extends EnhancedComponent {
         <button class="chat-thread__dismiss" t-on-click="onDismiss" t-esc="t('chat.dismiss')"/>
       </div>
       <div class="chat-thread__scroll" t-ref="scroller" t-on-scroll="onScroll">
-        <div t-foreach="state.rows" t-as="row" t-key="row.key" class="chat-thread__bubble" t-att-data-key="row.key"
+        <t t-foreach="state.rows" t-as="row" t-key="row.key">
+        <p t-if="row.newFrom" class="chat-thread__new-sep" role="separator" t-att-aria-label="t('chat.new_messages')">
+          <span t-esc="t('chat.new_messages')"/>
+        </p>
+        <div class="chat-thread__bubble" t-att-data-key="row.key"
              t-att-class="{'chat-thread__bubble--own': row.own and !row.system, 'chat-thread__bubble--system': row.system, 'chat-thread__bubble--pressed': state.actions === row.key, 'chat-thread__bubble--highlight': state.highlight === row.key, 'chat-thread__bubble--head': !!row.author, 'chat-thread__bubble--indent': row.indent}"
              t-on-pointerdown="(ev) => this.onPressDown(row, ev)" t-on-pointermove="onPressMove"
              t-on-pointerup="onPressUp" t-on-pointercancel="onPressCancel"
@@ -428,6 +441,7 @@ export class ChatThreadComponent extends EnhancedComponent {
             <button t-if="row.retry" type="button" class="chat-thread__retry" t-on-click="() => this.onRetryNow(row)" t-esc="t('chat.retry_now')"/>
           </div>
         </div>
+        </t>
         <div t-if="state.preparing" class="chat-thread__bubble chat-thread__bubble--own chat-thread__bubble--preparing">
           <div t-if="state.preparing.text" class="chat-thread__body" t-esc="state.preparing.text"/>
           <ul class="chat-thread__preparing-files">
@@ -483,6 +497,7 @@ export class ChatThreadComponent extends EnhancedComponent {
       <ChatMessageMenuComponent t-if="state.actions" quick="quick()" active="activeOf()" can="menuCan()" pinned="menuPinned()"
                                 starred="menuStarred()"
                                 onReact.bind="onMenuReact" onMore.bind="onMenuMore" onReply.bind="onMenuReply" onCopy.bind="onMenuCopy"
+                                onCopyLink.bind="onMenuCopyLink" onUnread.bind="onMenuUnread"
                                 onEdit.bind="onMenuEdit" onDelete.bind="onMenuDelete" onPin.bind="onMenuPin" onStar.bind="onMenuStar"
                                 onClose.bind="closeActions"/>
       <ChatPinnedComponent t-if="state.pinned" items="state.pinned.items" offline="state.pinned.offline"
@@ -546,6 +561,13 @@ export class ChatThreadComponent extends EnhancedComponent {
     destroyed = false;
     /** lastMessageId last sent to markRead, and whether a call is running. */
     private _markedUpTo: number | null = null;
+    /**
+     * The id from which the screen shows messages as new (« New messages »
+     * above the first): the conversation's separator when it had unread
+     * messages at the first build, then the message marked unread; null for
+     * none, undefined until the first build.
+     */
+    private _unreadFrom: number | null | undefined = undefined;
     private _marking = false;
     private _markAgain = false;
     /** Rendered body per message version: renderBody runs for new or edited messages only. */
@@ -894,6 +916,13 @@ export class ChatThreadComponent extends EnhancedComponent {
         const quotes = this.quotesOf(messages, cachedMessages, outside, deleting, names, self, floor, channel.historyComplete);
         const rows = messages.map((m, i) => this.rowOf(m, channel!, members, self, ops, groups, names, quotes[i]));
         if (grouped) this.markRuns(rows, messages, names);
+        if (this._unreadFrom === undefined) {
+            // Read once per visit, before the screen marks the conversation read: the separator stays where it was
+            this._unreadFrom = channel.unreadCounter > 0 && channel.newMessageSeparator > 0 ? channel.newMessageSeparator : null;
+        }
+        const from = this._unreadFrom;
+        const newRow = from === null ? undefined : rows.find((r) => r.target.messageId !== null && r.target.messageId >= from);
+        if (newRow) newRow.newFrom = true;
         // A change of members or typing alone leaves the rows, and the DOM, untouched
         const base = rows.map((r, i) => [r.key, r.time, r.opId, this.htmlKey(messages[i]), actionsSig(r)].join("|"));
         const sig = this.sigOf(base, rows);
@@ -1112,13 +1141,14 @@ export class ChatThreadComponent extends EnhancedComponent {
             messageKey: messageKeyOf(m),
             target: { messageId: m.messageId, clientUuid: m.clientUuid },
             reactions: named ? reactionViews(groups.get(messageKeyOf(m)) ?? [], names, self) : [],
-            can: canOf(m, own, writable, body.text, this._internal),
+            can: canOf(m, own, writable, body.text, this._internal, channel?.isMember === true),
             quote,
             pinned: !!m.pinnedAt,
             starred: !!m.starred,
             system: m.messageType === "notification",
             author: null,
             indent: false,
+            newFrom: false,
         };
     }
 
@@ -1593,7 +1623,7 @@ export class ChatThreadComponent extends EnhancedComponent {
     /** What the open menu offers; nothing once its row is gone. */
     menuCan(): MessageCan {
         const row = this.rowAt(this.state.actions);
-        return row ? row.can : { react: false, reply: false, copy: false, edit: false, delete: false, pin: false, star: false };
+        return row ? row.can : { react: false, reply: false, copy: false, edit: false, delete: false, pin: false, star: false, unread: false, link: false };
     }
 
     /** Whether the open menu's message is pinned: its pin choice reads Désépingler. */
@@ -1664,6 +1694,48 @@ export class ChatThreadComponent extends EnhancedComponent {
             console.warn("chat thread: copy refused", e);
             this.showFlash(t("chat.copy_failed"));
         }
+    }
+
+    /**
+     * Copies the message's address on its server (messageLink), then shows
+     * « Link copied » for FLASH_MS, or that the copy failed. The write
+     * starts inside the tap, as the clipboard asks.
+     */
+    async onMenuCopyLink(): Promise<void> {
+        const row = this.rowAt(this.state.actions);
+        const id = row?.target.messageId ?? null;
+        if (!row?.can.link || id === null || !this.source) return;
+        try {
+            await navigator.clipboard.writeText(messageLink(this.source.creds.odooUrl, id));
+            this.showFlash(t("chat.link_copied"));
+        } catch (e) {
+            console.warn("chat thread: copy refused", e);
+            this.showFlash(t("chat.copy_failed"));
+        }
+    }
+
+    /**
+     * Marks the conversation unread from the menu's message on
+     * (ChatService.markUnread): « New messages » moves above it, and the
+     * bottom in view marks the conversation read again only once a newer
+     * message arrives, as Odoo's open thread does.
+     */
+    async onMenuUnread(): Promise<void> {
+        const row = this.rowAt(this.state.actions);
+        const source = this.source;
+        const id = row?.target.messageId ?? null;
+        if (!row?.can.unread || id === null || !source) return;
+        const last = this._channel?.lastMessageId ?? null;
+        if (last !== null) this._markedUpTo = Math.max(this._markedUpTo ?? last, last);
+        this._unreadFrom = id;
+        try {
+            await this.chatService.markUnread(source, this.channelId, id);
+            if (!this.destroyed) this.showFlash(t("chat.marked_unread"));
+        } catch (e) {
+            console.warn("chat thread: mark unread", e);
+            this.state.error = t("chat.action_error");
+        }
+        await this.refresh();
     }
 
     /** Deletes the message as Odoo does, after the user confirms. */
@@ -2526,6 +2598,11 @@ export class ChatThreadComponent extends EnhancedComponent {
         const text = this.state.text.trim();
         if (!text && extra.length === 0 && this.attachState.chips.length === 0) return false;
         this.state.sending = true;
+        // The user answers: nothing above the post is new any more, as Odoo's post moves its separator
+        if (this._unreadFrom) {
+            this._unreadFrom = null;
+            void this.refresh();
+        }
         this.state.emoji = false;
         this.state.reactTo = null;
         // A second screen of this conversation reads its draft once this post is queued
