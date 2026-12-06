@@ -353,6 +353,17 @@ class OptionsScreenTest(unittest.TestCase):
         self.assertEqual(chat.label_candidates("https://Bureau.Example.com"), ["bureau", "bureau.example.com"])
         self.assertEqual(chat.label_candidates("pas une adresse"), [])
 
+    def test_label_host_keeps_the_port_as_the_app_does(self):
+        self.assertEqual(
+            chat.label_candidates("https://192.0.2.10:18443", "base_test", "role_user"),
+            ["192", "192.0.2.10:18443", "192.0.2.10:18443/base_test", "192 · role_user"],
+        )
+        self.assertEqual(chat.label_host("https://bureau.example.com:443/"), "bureau.example.com")
+        self.assertEqual(chat.label_host("http://bureau.example.com:80"), "bureau.example.com")
+        self.assertEqual(chat.label_host("http://[2001:db8::1]:8069"), "[2001:db8::1]:8069")
+        # A host without a dot keeps its port in its first label
+        self.assertEqual(chat.label_candidates("http://localhost:8069")[0], "localhost:8069")
+
 
 class ShadeTest(unittest.TestCase):
     def setUp(self):

@@ -35,6 +35,16 @@ Keys of the chat_push scenario (read by chat_config):
   ``http://`` server; https only otherwise.
 - ``UIA_CHAT_WAIT_HOURLY``: ``1`` lets the level 4 check wait up to an hour
   for the hourly poll when the last one is too recent.
+
+Keys of the bench_setup scenario, which the ERPLibre mobile test bench
+writes with the chat_push keys above (UIA_CHAT_SERVER, UIA_CHAT_DB,
+UIA_SELF_LOGIN, UIA_SELF_PASSWORD, UIA_ALLOW_HTTP):
+
+- ``UIA_BENCH_SETUP``: ``1`` lets bench_setup act; without it every check
+  is skipped. bench_setup is the one scenario that types a server, a user
+  and a password into the app.
+- ``UIA_NTFY_LINK``: the ``erplibre-ntfy:setup?…`` link bench_setup pastes
+  into the bench account's notification options.
 """
 
 from __future__ import annotations
@@ -61,6 +71,8 @@ KNOWN_KEYS = (
     "UIA_CHAT_LABEL",
     "UIA_ALLOW_HTTP",
     "UIA_CHAT_WAIT_HOURLY",
+    "UIA_BENCH_SETUP",
+    "UIA_NTFY_LINK",
 )
 
 #: The keys chat_config cannot do without, in the order they are reported.

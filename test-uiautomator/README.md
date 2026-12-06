@@ -36,6 +36,8 @@ inconnu, aucun téléphone, écran verrouillé).
   Le test ne tape **jamais** d'URL, d'utilisateur ni de mot de passe :
   l'application Odoo existe dans Applications, avec sa base (crayon de
   l'application), et Options › ☁️ Synchronisation Odoo est réglé.
+  Seul `bench_setup` tape une application, et seulement pour le banc
+  d'essai (voir plus bas).
 
 ## Configuration
 
@@ -68,6 +70,15 @@ UIA_CHAT_CHANNEL=                          # facultatif : id du discuss.channel 
 UIA_CHAT_LABEL=                            # facultatif : nom du compte dans l'app s'il n'est pas le 1er label DNS de l'hôte
 UIA_ALLOW_HTTP=                            # 1 : accepter un serveur http:// (sinon https seulement)
 UIA_CHAT_WAIT_HOURLY=                      # 1 : niveau 4, attendre jusqu'à 65 min le relevé horaire
+```
+
+Pour `bench_setup`, le banc d'essai mobile d'ERPLibre (TODO › Exécuter ›
+Mobile) écrit lui-même ces clés avec les précédentes, dans son propre
+fichier passé par `UIA_CONFIG` :
+
+```bash
+UIA_BENCH_SETUP=1                          # sans lui, bench_setup ne fait rien
+UIA_NTFY_LINK=erplibre-ntfy:setup?v=1&…    # le lien ntfy à coller pour le compte du banc
 ```
 
 Une clé obligatoire absente rend chaque vérification **ignorée** en la
@@ -209,6 +220,50 @@ sourdine, le volet. Pas remis : les messages et la
 lecture faite par « Marquer lu ». `action_muet` est ignorée si la
 conversation est déjà en sourdine (sa date ne pourrait être remise).
 
+### `bench_setup` — ajoute l'application du banc d'essai
+
+Lancé par le banc d'essai mobile d'ERPLibre ; sans `UIA_BENCH_SETUP=1`,
+chaque vérification est **ignorée** (« seul le banc lance bench_setup »),
+de sorte qu'un lancement de tous les scénarios contre un autre serveur
+n'ajoute rien. Chaque vérification est idempotente :
+
+- `application_du_banc` : si Services › Applications n'a pas déjà
+  (`UIA_CHAT_SERVER`, `UIA_SELF_LOGIN`), le formulaire d'ajout est rempli
+  (adresse, utilisateur, mot de passe et, sous « Synchronisation Odoo »,
+  `UIA_CHAT_DB`) puis envoyé. Si l'app demande la biométrie, **toucher le
+  capteur** : l'attente dure 60 s, puis la vérification échoue.
+- `option_http` : pour un serveur `http://` avec `UIA_ALLOW_HTTP=1`, le
+  dialogue ℹ de l'application dit si l'app refuse http ; alors seulement,
+  Options › Synchronisation Odoo › « Autoriser http » est coché, une fois.
+  L'option vaut pour toute l'app.
+- `serveur_joignable` : le dialogue ℹ affiche la version du serveur, preuve
+  que l'app le joint (en https : qu'elle fait confiance à l'autorité du
+  banc).
+- `lien_ntfy` : ne tourne que si `serveur_joignable` a réussi. La liste
+  du clavardage s'ouvre d'abord, pour que l'app demande la version du banc
+  et le compte parmi ses comptes de clavardage. La carte du compte du banc
+  se trouve ensuite par les noms que l'app peut lui donner (premier label
+  DNS, hôte avec son port, hôte/base, « label · utilisateur ») ; un nom
+  qu'une autre application de la liste peut porter aussi est refusé, et
+  la vérification échoue (« plusieurs applications partagent le nom du
+  banc ») plutôt que de coller le lien sur le compte d'un autre.
+  `UIA_NTFY_LINK` est tapé dans Options › Notifications du clavardage ›
+  « Coller le lien » de cette carte. Si un autre compte n'a pas de ntfy,
+  « Appliquer aussi aux comptes sans ntfy » (coché à chaque ouverture de
+  la section) doit se lire décoché avant « Appliquer » : une case qui
+  expose son état est décochée puis relue ; une case qui n'en expose
+  aucun (un `<label>` qui l'enveloppe) fait échouer la vérification avant
+  toute application, et le lien se pose alors **à la main** : décocher la
+  case, coller `UIA_NTFY_LINK` sur la carte du banc, Appliquer. Les
+  comptes sont relus ensuite et un lien arrivé ailleurs fait échouer la
+  vérification.
+
+Chaque vérification après la première est ignorée si une précédente a
+échoué. Les autres applications sont seulement lues : aucun bouton de leur
+ligne n'est touché, et sur celle du banc, seul ℹ. Deux cartes sous le même
+nom du banc font échouer `lien_ntfy` plutôt que de choisir ; l'une des deux
+applications se retire à la main.
+
 ### Ce que les tests ne touchent jamais
 
 Supprimer, archiver, désinstaller, `pm clear`, « Réinitialiser
@@ -289,6 +344,21 @@ Python standard library only, nothing installed on the phone.
   rerun within the hour, records an ntfy poll and makes it skip. The
   screen is woken and a lock screen without code dismissed before each
   step that taps; with a PIN, keep the screen on while plugged in.
+- `bench_setup`: run by ERPLibre's mobile test bench, skipped without
+  `UIA_BENCH_SETUP=1`. Adds the application (`UIA_CHAT_SERVER`,
+  `UIA_SELF_LOGIN`, `UIA_SELF_PASSWORD`, `UIA_CHAT_DB`) when missing,
+  waiting up to 60 s for a touch on the biometric sensor; for an `http://`
+  server ticks « Autoriser http » only after the ℹ dialog shows the app
+  refusing http; asserts through ℹ that the app reaches the server; then,
+  only if it does, opens the chat list so the bench becomes a chat
+  account, finds its card by a name no other listed application may carry
+  (else fails: several applications share the bench's name), types
+  `UIA_NTFY_LINK` into that card, and fails if the link reached another
+  account. When another account has no ntfy, « Appliquer aussi aux
+  comptes sans ntfy » must read unticked before « Appliquer »; a box that
+  exposes no state fails the check before anything is applied, and the
+  link is then pasted by hand with the box unticked. A check
+  is skipped after an earlier failure. Other rows are never tapped.
 - Failures save a screenshot and the dump under `out/` (gitignored).
 - Offline helper tests: `python3 -m unittest discover -s tests`.
 - Limits: 1–2 s per screen read; `input text` types printable ASCII only;

@@ -1,0 +1,34 @@
+<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<!-- Invented screen: the application list after a swipe. The first row's URL is above the screen, so the dump leaves it out; its username and buttons remain. Reserved example.com and 192.0.2.0/24 hosts. -->
+<hierarchy rotation="0">
+  <node text="" resource-id="" class="android.widget.FrameLayout" package="ca.erplibre.home" content-desc="" bounds="[0,0][1000,2000]">
+    <node text="" resource-id="" class="android.webkit.WebView" package="ca.erplibre.home" content-desc="" bounds="[0,0][1000,2000]">
+      <node text="" resource-id="applications-list" class="android.widget.ListView" package="ca.erplibre.home" content-desc="" bounds="[40,0][960,660]">
+        <node text="" resource-id="" class="android.view.View" package="ca.erplibre.home" content-desc="" bounds="[40,0][960,200]">
+          <node text="bench_phone" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[120,40][900,80]" />
+          <node text="" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="" clickable="true" bounds="[60,100][200,180]" />
+          <node text="ℹ" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="Informations Odoo" clickable="true" bounds="[220,100][360,180]" />
+          <node text="" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="" clickable="true" bounds="[380,100][520,180]" />
+          <node text="" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="" clickable="true" bounds="[540,100][680,180]" />
+        </node>
+        <node text="" resource-id="" class="android.view.View" package="ca.erplibre.home" content-desc="" bounds="[40,210][960,420]">
+          <node text="https://192.0.2.10:18443" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[60,220][900,260]" />
+          <node text="bench_phone" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[120,270][900,310]" />
+          <node text="" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="" clickable="true" bounds="[60,330][200,410]" />
+          <node text="ℹ" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="Informations Odoo" clickable="true" bounds="[220,330][360,410]" />
+          <node text="" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="" clickable="true" bounds="[380,330][520,410]" />
+          <node text="" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="" clickable="true" bounds="[540,330][680,410]" />
+        </node>
+        <node text="" resource-id="" class="android.view.View" package="ca.erplibre.home" content-desc="" bounds="[40,430][960,640]">
+          <node text="http://192.0.2.50:8069" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[60,440][900,480]" />
+          <node text="own_user" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[120,490][900,530]" />
+          <node text="" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="" clickable="true" bounds="[60,550][200,630]" />
+          <node text="ℹ" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="Informations Odoo" clickable="true" bounds="[220,550][360,630]" />
+          <node text="" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="" clickable="true" bounds="[380,550][520,630]" />
+          <node text="" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="" clickable="true" bounds="[540,550][680,630]" />
+        </node>
+      </node>
+      <node text="" resource-id="servers-options" class="android.view.View" package="ca.erplibre.home" content-desc="" bounds="[40,700][960,780]" />
+    </node>
+  </node>
+</hierarchy>

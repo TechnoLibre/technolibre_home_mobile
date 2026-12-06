@@ -125,14 +125,32 @@ LEVELS = {
 # ── Account label (src/services/chat/chatSources.ts, sourceLabels) ───────
 
 
+def label_host(url: str) -> str:
+    """The host of url as the app's hostOf reads it (URL.host): lower case, with
+    its port unless it is the scheme's default, an IPv6 address in brackets;
+    "" when url has no host."""
+    parts = urlsplit(url.strip())
+    host = (parts.hostname or "").lower()
+    if not host:
+        return ""
+    if ":" in host:
+        host = f"[{host}]"
+    try:
+        port = parts.port
+    except ValueError:
+        return ""
+    default = {"http": 80, "https": 443}.get(parts.scheme.lower())
+    return host if port is None or port == default else f"{host}:{port}"
+
+
 def label_candidates(url: str, db: str = "", login: str = "") -> list[str]:
     """The names the app may give the account of url, from the shortest.
 
-    sourceLabels starts with the first DNS label of the host and widens a
-    name two accounts share: the host, then host/database, then
-    "label · user".
+    sourceLabels starts with the first DNS label of the host (port
+    included, so "192.0.2.10:8069" gives "192") and widens a name two
+    accounts share: the host, then host/database, then "label · user".
     """
-    host = (urlsplit(url).hostname or "").lower()
+    host = label_host(url)
     if not host:
         return []
     first = host.split(".")[0]

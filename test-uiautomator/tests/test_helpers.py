@@ -277,7 +277,9 @@ class DeviceTest(unittest.TestCase):
 
 class ScenarioRegistryTest(unittest.TestCase):
     def test_modules_expose_the_runner_interface(self):
-        self.assertEqual(list(SCENARIOS), ["migration_history", "create_and_sync", "sync_stars", "chat_push"])
+        self.assertEqual(
+            list(SCENARIOS), ["bench_setup", "migration_history", "create_and_sync", "sync_stars", "chat_push"]
+        )
         for name, module in SCENARIOS.items():
             self.assertEqual(module.NAME, name)
             self.assertTrue(module.TITLE)
