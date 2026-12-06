@@ -152,6 +152,15 @@ function fakeOdoo(opts: { version?: number; sessionMute?: string | false } = {})
     parents: {} as Record<number, number>,
     /** Extra keys of each record a messages page answers (its `reactions`, say). */
     pageRecord: null as null | ((id: number) => Record<string, any>),
+    /** Every message a post created, with the body stored and the attachment ids it links. */
+    posted: [] as { id: number; threadId: number; body: string; attachmentIds: number[] }[],
+    /**
+     * Stores "" for a body whose only content is the client marker comment,
+     * as Odoo 18 does for a post of files without text.
+     */
+    dropLoneMarker: false,
+    /** Runs once a post is stored (`posted`), before its answer leaves: a bus echo, a lost answer. */
+    onPosted: null as null | ((params: any, id: number, body: string) => Promise<void>),
   };
   const rpcError = (name: string, code = 200) => ({
     ok: true, status: 200,
@@ -218,8 +227,12 @@ function fakeOdoo(opts: { version?: number; sessionMute?: string | false } = {})
         const linked = ids.map((i) => state.attachments.find((a) => a.id === i));
         if (linked.some((a) => !a)) return rpcError("odoo.exceptions.UserError");
         for (const a of linked as ServerFile[]) { a.res_model = "discuss.channel"; a.res_id = params.thread_id; }
+        const given: string = params.post_data.body;
+        const body = state.dropLoneMarker && given.replace(/<!--[\s\S]*?-->/g, "").trim() === "" ? "" : given;
+        state.posted.push({ id, threadId: params.thread_id, body, attachmentIds: ids });
+        if (state.onPosted) await state.onPosted(params, id, body);
         const posted = {
-          ...msg(id, params.thread_id, SELF, params.post_data.body), date: "2026-10-25 10:00:05",
+          ...msg(id, params.thread_id, SELF, body), date: "2026-10-25 10:00:05",
           parentMessage: params.post_data.parent_id ?? false,
         };
         if (ids.length === 0) return ok({ "mail.message": [posted] });
@@ -5132,6 +5145,144 @@ describe("ChatService", () => {
       await idle();
       expect(server.uploads()[0].fields).toEqual({ ...fields(GROUP), voice: "true" });
       expect(posts()[0].params.post_data.attachment_ids).toEqual([900]);
+    });
+
+    /** The bus echo of a post, with its stored body and its files, as Odoo sends it to the author. */
+    const echoOf = (params: any, id: number, body: string, busId: number) => {
+      const ids: number[] = params.post_data.attachment_ids ?? [];
+      return bus(busId, "discuss.channel/new_message", {
+        id: params.thread_id,
+        temporary_id: params.context.temporary_id,
+        data: {
+          "mail.message": [{ ...msg(id, params.thread_id, SELF, body), attachment_ids: ids }],
+          "ir.attachment": odoo.state.attachments.filter((a) => ids.includes(a.id)).map(attachmentRecord),
+        },
+      });
+    };
+
+    it("a voice message echoed before its answer, its body stored empty, settles once without error", async () => {
+      odoo.state.dropLoneMarker = true;
+      odoo.state.onPosted = async (params, id, body) => { await chat.applyBus(config, [echoOf(params, id, body, 1001)]); };
+      const sent = await chat.send(src, GROUP, "", [stage("Voice-1.mp3", 4, "audio/mpeg", true)]);
+      await idle();
+      expect(posts()).toHaveLength(1);
+      expect(await ops()).toEqual([]);
+      const mine = (await chat.messages(config, GROUP)).filter((m) => m.clientUuid === sent.clientUuid || m.messageId === 5000);
+      expect(mine).toEqual([expect.objectContaining({ messageId: 5000, clientUuid: sent.clientUuid, status: "sent", body: "" })]);
+    });
+
+    /**
+     * mail.message search_read over the fake's `posted`, as Odoo evaluates
+     * the domains of findSent: model, res_id, author_id (every post is
+     * SELF's), body ilike and attachment_ids in.
+     */
+    const searchPosted = () => {
+      odoo.state.onKw = async (params) => {
+        if (params.model !== "mail.message" || params.method !== "search_read") return undefined;
+        const hit = (m: (typeof odoo.state.posted)[number]) => (params.kwargs.domain as any[][]).every(([f, op, v]) =>
+          f === "model" ? v === "discuss.channel" : f === "res_id" ? m.threadId === v : f === "author_id" ? v === SELF
+            : f === "body" && op === "ilike" ? m.body.includes(v)
+              : f === "attachment_ids" && op === "in" ? m.attachmentIds.some((i) => v.includes(i)) : false);
+        const rows = odoo.state.posted.filter(hit).sort((a, b) => a.id - b.id)
+          .map((m) => ({ id: m.id, body: m.body, parent_id: false, attachment_ids: m.attachmentIds }));
+        return rows.slice(0, params.kwargs.limit ?? rows.length);
+      };
+    };
+    const mailSearches = () => odoo.kw("search_read").filter((c) => c.params.model === "mail.message");
+
+    it("a post whose settle fails after the answer is settled on that answer, never posted again", async () => {
+      searchPosted();
+      const settle = vi.spyOn(chat.repo, "settlePending").mockRejectedValueOnce(new Error("disk busy"));
+      const sent = await chat.send(src, GROUP, "once");
+      await idle();
+      const [op] = await ops("chat.post");
+      expect(op).toMatchObject({ status: "failed", params: { postedMessageId: 5000 } });
+      settle.mockRestore();
+      // The answer is the proof: the retry, due before the quiet window ends, neither searches nor posts
+      advance(60_000);
+      await chat.flushAll({ force: true });
+      await idle();
+      expect(posts()).toHaveLength(1);
+      expect(mailSearches()).toEqual([]);
+      expect(await ops()).toEqual([]);
+      expect((await chat.messages(config, GROUP)).find((m) => m.clientUuid === sent.clientUuid))
+        .toMatchObject({ messageId: 5000, status: "sent" });
+    });
+
+    it("a post of files only whose answer was lost is found by its attachments, never posted again", async () => {
+      odoo.state.dropLoneMarker = true;
+      searchPosted();
+      let lose = true;
+      odoo.state.onPosted = async () => {
+        if (lose) { lose = false; throw new TypeError("Failed to fetch"); }
+      };
+      const sent = await chat.send(src, GROUP, "", [stage("Voice-1.mp3", 4, "audio/mpeg", true)]);
+      await idle();
+      expect(odoo.state.posted.map((m) => [m.id, m.body, m.attachmentIds])).toEqual([[5000, "", [900]]]);
+      expect(await ops("chat.post")).toEqual([expect.objectContaining({ status: "failed" })]);
+      advance(CREATE_QUIET_WINDOW_MS + 1);
+      await chat.flushAll({ force: true });
+      await idle();
+      expect(posts()).toHaveLength(1);
+      expect(mailSearches().map((c) => c.params.kwargs.domain.at(-1))).toEqual([
+        ["body", "ilike", expect.any(String)], ["attachment_ids", "in", [900]],
+      ]);
+      expect(await ops()).toEqual([]);
+      expect((await chat.messages(config, GROUP)).find((m) => m.clientUuid === sent.clientUuid))
+        .toMatchObject({ messageId: 5000, status: "sent", body: "" });
+      expect((await chat.repo.attachmentsOf(config, GROUP, [5000], [])).get("m5000")!.map((a) => a.attachmentId)).toEqual([900]);
+    });
+
+    it("a file-only post in doubt whose files several messages link settles on the oldest, never posted again", async () => {
+      odoo.state.dropLoneMarker = true;
+      searchPosted();
+      let lose = true;
+      odoo.state.onPosted = async () => {
+        if (lose) { lose = false; throw new TypeError("Failed to fetch"); }
+      };
+      const sent = await chat.send(src, GROUP, "", [stage("Voice-1.mp3", 4, "audio/mpeg", true)]);
+      await idle();
+      // A retry of an earlier version posted it once more
+      odoo.state.posted.push({ id: 5001, threadId: GROUP, body: "", attachmentIds: [900] });
+      advance(CREATE_QUIET_WINDOW_MS + 1);
+      await chat.flushAll({ force: true });
+      await idle();
+      expect(posts()).toHaveLength(1);
+      expect(await ops()).toEqual([]);
+      expect((await chat.messages(config, GROUP)).filter((m) => m.clientUuid === sent.clientUuid))
+        .toEqual([expect.objectContaining({ messageId: 5000, status: "sent" })]);
+    });
+
+    it("a file-only post left failed after its echo settled it is settled on the echoed row, without a request", async () => {
+      odoo.state.dropLoneMarker = true;
+      odoo.state.onPosted = async (params, id, body) => { await chat.applyBus(config, [echoOf(params, id, body, 1001)]); };
+      // The state an earlier version left: the settle threw after the echo, the op failed with its send stamp
+      const real = chat.repo.settlePending.bind(chat.repo);
+      let settles = 0;
+      const settle = vi.spyOn(chat.repo, "settlePending").mockImplementation(async (...args) => {
+        // The echo settles first; the post's own settle is the second
+        if (++settles === 2) throw new TypeError("Cannot read properties of undefined (reading 'replace')");
+        return real(...args);
+      });
+      const sent = await chat.send(src, GROUP, "", [stage("Voice-1.mp3", 4, "audio/mpeg", true)]);
+      await idle();
+      settle.mockRestore();
+      const [op] = await ops("chat.post");
+      expect(op.status).toBe("failed");
+      const { postedMessageId: _p, ...params } = op.params;
+      await env.db.updateOutboxOp(op.id, { params: { ...params, createSentAt: clock.toISOString() }, updatedAt: clock.toISOString() });
+      // The server holds the message, twice by a retry of that version, and finds neither by marker
+      odoo.state.posted.push({ id: 5001, threadId: GROUP, body: "", attachmentIds: [900] });
+      searchPosted();
+      advance(CREATE_QUIET_WINDOW_MS + 1);
+      const before = odoo.calls.length;
+      await chat.flushAll({ force: true });
+      await idle();
+      expect(odoo.calls.slice(before).filter((c) => c.path === "/mail/message/post" || c.params?.model === "mail.message")).toEqual([]);
+      expect(await ops()).toEqual([]);
+      const mine = (await chat.messages(config, GROUP)).filter((m) => m.clientUuid === sent.clientUuid);
+      expect(mine).toEqual([expect.objectContaining({ messageId: 5000, status: "sent", body: "" })]);
+      expect((await chat.repo.attachmentsOf(config, GROUP, [5000], [])).get("m5000")!.map((a) => a.attachmentId)).toEqual([900]);
     });
 
     it("the module route sends client_uuid", async () => {

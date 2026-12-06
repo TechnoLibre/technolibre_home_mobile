@@ -196,6 +196,17 @@ describe("ChatRepository", () => {
     expect(rows[0]).toMatchObject({ messageId: 42, status: "sent", writeDate: "w" });
   });
 
+  it("settlePending after the echo settled the row keeps every field of the echoed row, an empty body included", async () => {
+    await repo.putPending({ ...pending(A, "u1"), body: "" });
+    // The echo of a post of files only: the server stored an empty body
+    await repo.applyDelta(A, delta({ messages: [{ messageId: 42, channelId: 7, clientUuid: "u1", body: "", authorPartnerId: 3 }] }));
+    const echoed = await repo.message(A, 42);
+    await repo.settlePending(A, "u1", 42);
+    const rows = await repo.messages(A, 7);
+    expect(rows).toEqual([echoed]);
+    expect(rows[0]).toMatchObject({ messageId: 42, clientUuid: "u1", body: "", status: "sent", outboxOpId: null });
+  });
+
   it("a bare bus record never blanks the queued text on settle", async () => {
     await repo.putPending(pending(A, "u1"));
     // Without its channel the record of an uncached message is left out

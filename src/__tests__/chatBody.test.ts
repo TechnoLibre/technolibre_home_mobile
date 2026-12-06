@@ -103,6 +103,11 @@ describe("foldText and searchTextOf", () => {
     expect(searchTextOf("<p>Café <b>crème</b></p>")).toBe("cafe creme");
   });
 
+  it("searchTextOf of a missing body is empty", () => {
+    expect(searchTextOf(undefined)).toBe("");
+    expect(searchTextOf(null)).toBe("");
+  });
+
   it("searchTextOf reads the marker comment and the edited span as nothing", () => {
     expect(searchTextOf(`<p>Réunion ${MENTION}</p>${chatMarker("u1")}<span class="${EDITED_CLASS}"></span>`))
       .toBe("reunion @alice martin");

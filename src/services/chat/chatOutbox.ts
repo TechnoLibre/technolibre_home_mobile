@@ -44,7 +44,9 @@ export const CHAT_NOTE = "chat";
 /**
  * params { channelId, text, mentions: Mentions, parent: MessageTarget|null,
  * useModule: boolean, createSentAt?, maybeSent?, plainText?, files?,
- * idempotentUpload?, reuploaded? }. maybeSent: a send of the post may have
+ * idempotentUpload?, reuploaded?, postedMessageId? }. postedMessageId: the
+ * id the server gave the message, kept before the settle, so a retry
+ * settles on it and never posts again. maybeSent: a send of the post may have
  * reached Odoo before the op existed (a notification's reply handed over
  * by native code), so its first attempt already looks for the marker.
  * plainText: the body converts no emoticon, as native code's. mentions:
@@ -283,8 +285,12 @@ const uploadsByModule = (post: OutboxOp): boolean =>
 /** The record of a reply's op, as its draft is keyed. */
 const draftThreadOf = (op: OutboxOp): DraftThread => ({ model: op.params.thread?.model, resId: op.params.thread?.resId });
 
-/** Whether a post may be on the server already: running, or sent once without the proof that nothing left (createSentAt). */
-const postStarted = (op: OutboxOp): boolean => op.status === "running" || !!op.params.createSentAt;
+/**
+ * Whether a post may be on the server already: running, sent once without
+ * the proof that nothing left (createSentAt), or answered (postedMessageId).
+ */
+const postStarted = (op: OutboxOp): boolean =>
+  op.status === "running" || !!op.params.createSentAt || typeof op.params.postedMessageId === "number";
 
 /** The actions handled by runAction, each a target state of one conversation (or of the account). */
 const ACTION_KINDS = [
@@ -2683,6 +2689,12 @@ export class ChatOutbox {
    */
   private async sendPost(creds: SyncCredentials, op: OutboxOp): Promise<void> {
     const { channelId, text } = op.params;
+    const posted = await this.postedIdOf(op);
+    if (posted !== null) {
+      // On the server already: the retry only settles, with no request and no quiet window
+      await this.settle(op, posted, null);
+      return;
+    }
     if (await this.leaving(op.configId, channelId)) {
       // Left while this post was on the wire or waiting for its retry: never sent after the leave
       await this.repo.failQueued(op.configId, op.clientUuid);
@@ -2711,7 +2723,7 @@ export class ChatOutbox {
       if (!(await this.isOnline())) throw new RequestNotSentError("Offline: the post waits for the network.");
       // A retry, or a post handed over by native code whose send may have reached Odoo, looks for its marker first
       const searchFirst = op.attempts > 1 || !!op.params.maybeSent;
-      const found = searchFirst ? await this.findSent(creds, op, { model: CHANNEL_MODEL, resId: channelId }) : null;
+      const found = searchFirst ? await this.findSent(creds, op, { model: CHANNEL_MODEL, resId: channelId }, ids) : null;
       if (found) {
         messageId = found.id;
         // The body and parent the server holds, so the message settles on them and not on the pending ones
@@ -2769,7 +2781,22 @@ export class ChatOutbox {
       throw new OutboxBlockedError((e as Error).message, "refused", [], op.kind, op.id);
     }
 
+    // Kept before the settle: a settle that fails leaves a retry that settles on this id and posts nothing
+    await this.outbox.setParams(op.id, { postedMessageId: messageId });
     await this.settle(op, messageId, result);
+  }
+
+  /**
+   * The server id of a post already on the server, read without a
+   * request: the answer kept on the op (postedMessageId), else, for a
+   * post that may have been sent before (a retry, or maybeSent), a cached
+   * message carrying the op's client uuid, which only a settle writes (the
+   * bus echo of the post, or its answer); null otherwise.
+   */
+  private async postedIdOf(op: OutboxOp): Promise<number | null> {
+    if (typeof op.params.postedMessageId === "number") return op.params.postedMessageId;
+    if (op.attempts <= 1 && !op.params.maybeSent) return null;
+    return this.repo.sentIdOf(op.configId, op.clientUuid);
   }
 
   /**
@@ -2856,11 +2883,20 @@ export class ChatOutbox {
    * author and the hit is checked on the whole comment, so another
    * member's message that quotes the uuid is never taken for the post. Two
    * hits block the op.
+   *
+   * Without a marker hit, a post with files (`attachmentIds`, the server
+   * ids its uploads gave) is looked for by them: the server may store an
+   * empty body when the marker comment is the body's only content, so a
+   * post of files without text may keep no marker. Those pending attachments
+   * belong to this op alone, so every message of the user on the thread
+   * linking one of them is this post, sent more than once when there are
+   * several: the oldest is taken.
    */
   private async findSent(
     creds: SyncCredentials,
     op: OutboxOp,
     thread: { model: string; resId: number },
+    attachmentIds: number[] = [],
   ): Promise<{ id: number; body: string; parentId: number | null } | null> {
     const partnerId = (await this.rpc.sessionInfo(creds)).partnerId;
     if (!partnerId) throw new Error("The author partner of the session is unknown.");
@@ -2885,9 +2921,23 @@ export class ChatOutbox {
         op.id,
       );
     }
+    if (found.length === 0 && attachmentIds.length > 0) {
+      found.push(...await this.rpc.searchRead<{ id: number; body: string; parent_id: [number, string] | false }>(
+        creds,
+        "mail.message",
+        [
+          ["model", "=", thread.model],
+          ["res_id", "=", thread.resId],
+          ["author_id", "=", partnerId],
+          ["attachment_ids", "in", attachmentIds],
+        ],
+        ["id", "body", "parent_id"],
+        { order: "id asc", limit: 1 },
+      ));
+    }
     if (found.length === 0) return null;
     const parent = found[0].parent_id;
-    return { id: found[0].id, body: found[0].body ?? "", parentId: Array.isArray(parent) ? parent[0] : null };
+    return { id: found[0].id, body: found[0].body || "", parentId: Array.isArray(parent) ? parent[0] : null };
   }
 
   /**
@@ -3015,7 +3065,7 @@ export class ChatOutbox {
     const sentAt = await this.quietStamp(creds, op);
     try {
       if (!(await this.isOnline())) throw new RequestNotSentError("Offline: the reply waits for the network.");
-      const found = op.attempts > 1 ? await this.findSent(creds, op, thread) : null;
+      const found = op.attempts > 1 ? await this.findSent(creds, op, thread, ids) : null;
       if (!found) {
         await this.outbox.setParams(op.id, { createSentAt: this.now().toISOString() });
         const postData: Record<string, any> = {

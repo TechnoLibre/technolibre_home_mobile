@@ -186,9 +186,12 @@ export function searchableText(body: string): string {
   return bodyText(body).replace(MARKER_TEXT, "");
 }
 
-/** The searchable text of a body (chat_messages.search_text): searchableText folded by foldText. */
-export function searchTextOf(body: string): string {
-  return foldText(searchableText(body));
+/**
+ * The searchable text of a body (chat_messages.search_text): searchableText
+ * folded by foldText; "" for a missing body (null, undefined).
+ */
+export function searchTextOf(body: string | null | undefined): string {
+  return body ? foldText(searchableText(body)) : "";
 }
 
 /** True when the body carries Odoo's edited span. */

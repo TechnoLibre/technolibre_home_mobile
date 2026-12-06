@@ -599,8 +599,10 @@ export class ChatRepository {
   /**
    * The row of a message. Every message write goes through here, so
    * search_text always holds the folded text of the body it is written with.
+   * A message without a body is written with "".
    */
   private messageRow(m: ChatMessage): Row {
+    const body = m.body ?? "";
     return {
       id: key(m.configId, messageKeyOf(m)),
       config_id: m.configId,
@@ -608,7 +610,7 @@ export class ChatRepository {
       message_id: m.messageId,
       client_uuid: m.clientUuid,
       author_partner_id: m.authorPartnerId,
-      body: m.body,
+      body,
       date: m.date,
       message_type: m.messageType,
       status: m.status,
@@ -617,7 +619,7 @@ export class ChatRepository {
       parent_id: m.parentId ?? null,
       parent_client_uuid: m.parentClientUuid ?? null,
       recipient_ids: JSON.stringify(m.recipientIds ?? []),
-      search_text: searchTextOf(m.body),
+      search_text: searchTextOf(body),
       pinned_at: m.pinnedAt ?? null,
       starred: flag(!!m.starred),
       is_note: flag(!!m.isNote),
@@ -1134,7 +1136,9 @@ export class ChatRepository {
    * The one final state of a queued post that reached the server: a single
    * sent row, client uuid kept, no outbox op. The queued row supplies what the
    * user typed; the server's row overlays only the values it really carries,
-   * so a bus record without a body never blanks the text. A patch that
+   * so a bus record without a body never blanks the text. Without a queued
+   * row (the echo settled it first) the server's row is the whole base, its
+   * empty values kept: the body of a post of files only is "". A patch that
    * carries the server's parent (`parentId`, null for none) replaces the
    * queued one, its client uuid included.
    */
@@ -1147,8 +1151,8 @@ export class ChatRepository {
     clientUuid: string,
   ): ChatMessage {
     return {
-      ...(queued ?? {}),
-      ...(echoed ? meaningful(echoed) : {}),
+      ...(queued ?? echoed ?? {}),
+      ...(queued && echoed ? meaningful(echoed) : {}),
       ...(patch.parentId !== undefined ? { parentClientUuid: null } : {}),
       ...defined(patch),
       configId,
@@ -1367,6 +1371,19 @@ export class ChatRepository {
     if (queued) await this.del("chat_messages", { id: queuedId });
     await this.put("chat_messages", this.messageRow(merged));
     await this.rekeyReactions(configId, clientUuid, messageId);
+  }
+
+  /**
+   * The server id of the cached message settled from the post of
+   * `clientUuid` (a row with a message id carrying that client uuid), or
+   * null while the post is still queued or unknown.
+   */
+  async sentIdOf(configId: string, clientUuid: string): Promise<number | null> {
+    const rows = await this.db.rawQuery(
+      "SELECT message_id FROM chat_messages WHERE config_id = ? AND client_uuid = ? AND message_id IS NOT NULL ORDER BY message_id LIMIT 1",
+      [configId, clientUuid],
+    );
+    return typeof rows[0]?.message_id === "number" ? rows[0].message_id : null;
   }
 
   /** Turns every queued message of a channel into a failed one, detached from the outbox. */
