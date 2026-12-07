@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .device import Device
 from .errors import UiError, UiTimeout
@@ -270,6 +270,7 @@ class PanelServer:
     kind_boxes: list[Node]
     texts: list[str]
     project_select: Node | None
+    kind_texts: dict[str, list[str]] = field(default_factory=dict)
 
 
 def open_panel(d: Device) -> None:
@@ -291,6 +292,10 @@ def panel_servers(nodes: list[Node]) -> list[PanelServer]:
     the next server row. A server is selected when kind boxes, the
     activities section or the company choice follow it (the app renders
     them for selected servers only).
+
+    Each kind box is followed by what the app renders for that kind alone
+    (its reason, its link, its fields), up to the next kind box: those
+    texts are its kind_texts. "Activités et messages" ends the last kind.
     """
     panel = find_all(nodes, resource_id=PANEL_TITLE_ID)
     if not panel:
@@ -319,12 +324,42 @@ def panel_servers(nodes: list[Node]) -> list[PanelServer]:
         texts = [n.text for n in segment if n.text]
         selects = [n for n in segment if n.resource_id.startswith("sync-project-")]
         selected = bool(boxes) or PANEL_ACTIVITIES in texts or PANEL_COMPANY in texts
+        kind_boxes = boxes[: len(KINDS)]
         servers.append(
             PanelServer(
-                body[start + 1].text, body[start], selected, boxes[: len(KINDS)], texts, selects[0] if selects else None
+                body[start + 1].text,
+                body[start],
+                selected,
+                kind_boxes,
+                texts,
+                selects[0] if selects else None,
+                _kind_texts(segment, kind_boxes),
             )
         )
     return servers
+
+
+def _kind_texts(segment: list[Node], kind_boxes: list[Node]) -> dict[str, list[str]]:
+    """The texts after each kind box, up to the next one; the activities label ends the last."""
+    result: dict[str, list[str]] = {}
+    kind = None
+    for node in segment:
+        if any(node is box for box in kind_boxes):
+            kind = KINDS[len(result)]
+            result[kind] = []
+        elif node.text == PANEL_ACTIVITIES:
+            break
+        elif kind is not None and node.text:
+            result[kind].append(node.text)
+    return result
+
+
+def kind_unusable(server: PanelServer, kind: str) -> str | None:
+    """The reason the panel gives under that kind's box for not using it, else None."""
+    for reason in PANEL_UNUSABLE:
+        if reason in server.kind_texts.get(kind, []):
+            return reason
+    return None
 
 
 def wait_panel_loaded(d: Device, timeout: float = 45) -> list[Node]:
@@ -377,13 +412,14 @@ def tick_only_task(d: Device, url: str, attempts: int = 6) -> PanelServer:
 
     A kind is known ticked by the field the app shows under it (see
     KIND_SHOWN_WHEN_TICKED). Raises UiError when the Task kind cannot be
-    used on the server (module missing, no create right).
+    used on the server (module missing, no create right). Another kind
+    that cannot be used has its box disabled and unticked: it is left so.
     """
     for _ in range(attempts):
         target = find_server(panel_servers(wait_panel_loaded(d)), url)
-        for reason in PANEL_UNUSABLE:
-            if reason in target.texts:
-                raise UiError(f"cible inutilisable sur / target unusable on {url}: {reason}")
+        reason = kind_unusable(target, "task")
+        if reason:
+            raise UiError(f"cible inutilisable sur / target unusable on {url}: {reason}")
         if len(target.kind_boxes) < len(KINDS):
             raise UiError(f"cases de types incomplètes / kind boxes missing: {len(target.kind_boxes)}")
         ticked = {kind: KIND_SHOWN_WHEN_TICKED[kind] in target.texts for kind in KINDS}

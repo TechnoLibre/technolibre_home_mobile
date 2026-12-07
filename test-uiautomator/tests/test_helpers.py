@@ -20,7 +20,7 @@ from scenarios.migration_history import SYNC_FIRST, SYNC_LAST, source_migrations
 from uia import app  # noqa: E402
 from uia.config import load_config, parse_env_file  # noqa: E402
 from uia.device import Device  # noqa: E402
-from uia.errors import UiTimeout  # noqa: E402
+from uia.errors import UiError, UiTimeout  # noqa: E402
 from uia.nodes import find_all, parse_bounds, parse_dump  # noqa: E402
 from uia.textinput import UnsupportedText, escape_input_text  # noqa: E402
 
@@ -182,6 +182,13 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(first.project_select.text, app.PANEL_NO_PROJECT)
         self.assertEqual(self.servers[1].kind_boxes, [])
 
+    def test_kind_texts_stop_at_the_activities(self):
+        first = self.servers[0]
+        self.assertEqual(first.kind_texts["task"], [app.PANEL_TASK_PROJECT, app.PANEL_NO_PROJECT])
+        self.assertEqual(first.kind_texts["lead"], [])
+        self.assertEqual(first.kind_texts["invoice"], ["Lié à #42"])
+        self.assertEqual(self.servers[1].kind_texts, {})
+
     def test_find_server(self):
         self.assertIs(app.find_server(self.servers, "https://other.example.com/"), self.servers[1])
         with self.assertRaises(AssertionError):
@@ -273,6 +280,47 @@ class DeviceTest(unittest.TestCase):
         tcp = FakeDevice([""])
         tcp.serial = "phone.example.com:5555"
         self.assertTrue(tcp.is_tcp)
+
+
+class KindUnusableTest(unittest.TestCase):
+    """A reason under one kind box concerns that kind only; tick_only_task stops on the Task's."""
+
+    NO_ACCESS, MISSING = app.PANEL_UNUSABLE[1], app.PANEL_UNUSABLE[0]
+
+    def taps(self, d: FakeDevice) -> list[tuple[str, ...]]:
+        return [c for c in d.calls if c[:3] == ("shell", "input", "tap")]
+
+    def test_reason_belongs_to_its_kind(self):
+        server = app.panel_servers(parse_dump(fixture("sync_panel_lead_no_access.xml")))[0]
+        self.assertIsNone(app.kind_unusable(server, "task"))
+        self.assertEqual(app.kind_unusable(server, "lead"), self.NO_ACCESS)
+        self.assertEqual(app.kind_unusable(server, "invoice"), self.MISSING)
+
+    def test_unusable_lead_leaves_the_task_tickable(self):
+        d = FakeDevice([fixture("sync_panel_lead_no_access.xml")])
+        server = app.tick_only_task(d, "https://erp.example.com")
+        self.assertEqual(server.project_select.text, app.PANEL_NO_PROJECT)
+        self.assertEqual(self.taps(d), [])
+
+    def test_unusable_task_raises(self):
+        d = FakeDevice([fixture("sync_panel_task_no_access.xml")])
+        with self.assertRaisesRegex(UiError, "target unusable"):
+            app.tick_only_task(d, "https://erp.example.com")
+        self.assertEqual(self.taps(d), [])
+
+    def test_bench_shape(self):
+        """A device dump: two servers, the second selected, its opportunity refused."""
+        nodes = parse_dump(fixture("sync_panel_kind_no_access.xml"))
+        servers = app.panel_servers(nodes)
+        self.assertEqual([s.selected for s in servers], [False, True])
+        target = servers[1]
+        self.assertEqual(len(target.kind_boxes), 3)
+        self.assertIsNone(app.kind_unusable(target, "task"))
+        self.assertEqual(app.kind_unusable(target, "lead"), self.NO_ACCESS)
+        self.assertIsNone(app.kind_unusable(target, "invoice"))
+        d = FakeDevice([fixture("sync_panel_kind_no_access.xml")])
+        self.assertEqual(app.tick_only_task(d, "https://erp.example.com:8443").label, target.label)
+        self.assertEqual(self.taps(d), [])
 
 
 class ScenarioRegistryTest(unittest.TestCase):
