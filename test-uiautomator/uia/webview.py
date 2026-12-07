@@ -7,16 +7,17 @@ debuggable WebView (a debug APK: Capacitor turns WebView debugging on for
 those) serves it over the DevTools protocol on an abstract unix socket
 named ``webview_devtools_remote_<pid>``.
 
-checkbox_state() finds that socket in ``/proc/net/unix``, forwards it to a
-free local TCP port with ``adb forward tcp:0``, lists the targets at
-``/json``, opens the page target's websocket and sends one
-``Runtime.evaluate`` of READ_EXPRESSION, then removes the forward. A
-release build has no such socket: the answer is then None, as for any
-failure on the way.
+checkbox_state() and choice_index() find that socket in
+``/proc/net/unix``, forward it to a free local TCP port with ``adb
+forward tcp:0``, list the targets at ``/json``, open the page target's
+websocket and send one ``Runtime.evaluate`` of their expression, then
+remove the forward. A release build has no such socket: the answer is
+then None, as for any failure on the way.
 
-Only reads: READ_EXPRESSION is fixed, it queries the DOM and returns a
-value. The label it looks for reaches it as a JSON string literal, never
-pasted into the code, so no label text can turn into a statement.
+Only reads: READ_EXPRESSION and CHOICE_EXPRESSION are fixed, they query
+the DOM and return a value. What they look for reaches them as a JSON
+literal, never pasted into the code, so no label text can turn into a
+statement.
 
 Standard library only, as the rest of the toolkit: the websocket client
 below is the minimal RFC 6455 client the protocol needs (handshake,
@@ -42,6 +43,7 @@ WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"  # RFC 6455, section 1.3
 OP_CONT, OP_TEXT, OP_BINARY, OP_CLOSE, OP_PING, OP_PONG = 0x0, 0x1, 0x2, 0x8, 0x9, 0xA
 MAX_MESSAGE = 8 * 1024 * 1024  # a reply larger than this is refused, not buffered
 LABEL_SLOT = "__LABEL_JSON__"
+ARGS_SLOT = "__ARGS_JSON__"
 
 # The checked state of the one <input type=checkbox> wrapped by the one
 # <label> whose text, whitespace collapsed, is the label sought; null when
@@ -54,6 +56,38 @@ READ_EXPRESSION = (
     " if (hits.length !== 1) return null;"
     " const boxes = hits[0].querySelectorAll('input[type=checkbox]');"
     " return boxes.length === 1 ? boxes[0].checked : null;"
+    " })()"
+)
+
+# The index, in args.choices, of the one checked choice of the one
+# radiogroup whose aria-label reads args.group; with args.scope, only the
+# groups inside a <section> that has a heading child reading args.scope
+# count. A choice is an element with role=radio whose aria-checked is
+# "true", or an <input type=radio> that is checked; its text is its own
+# text, else its aria-label, else its <label>'s. The choice whose text
+# equals or starts with it gives the index (a level button holds its name,
+# then its description). null when no single group, no single checked
+# choice or no single matching text. Only reads the DOM.
+CHOICE_EXPRESSION = (
+    "(() => {"
+    " const args = __ARGS_JSON__;"
+    " const norm = (s) => (s || '').replace(/\\s+/g, ' ').trim();"
+    " const heads = ':scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > h6';"
+    " const inScope = (g) => {"
+    " if (args.scope === null) return true;"
+    " const box = g.closest('section');"
+    " return box !== null && Array.from(box.querySelectorAll(heads)).some((h) => norm(h.textContent) === args.scope);"
+    " };"
+    " const groups = Array.from(document.querySelectorAll('[role=radiogroup]'))"
+    ".filter((g) => norm(g.getAttribute('aria-label')) === args.group && inScope(g));"
+    " if (groups.length !== 1) return null;"
+    " const on = Array.from(groups[0].querySelectorAll('[role=radio], input[type=radio]'))"
+    ".filter((r) => r.getAttribute('aria-checked') === 'true' || r.checked === true);"
+    " if (on.length !== 1) return null;"
+    " const own = on[0].labels && on[0].labels.length === 1 ? on[0].labels[0].textContent : '';"
+    " const text = norm(on[0].textContent) || norm(on[0].getAttribute('aria-label')) || norm(own);"
+    " const hits = args.choices.map((c, i) => [c, i]).filter((p) => text === p[0] || text.startsWith(p[0]));"
+    " return hits.length === 1 ? hits[0][1] : null;"
     " })()"
 )
 
@@ -77,6 +111,20 @@ def read_expression(label_text: str) -> str:
     included, so the literal is valid JavaScript whatever the label holds.
     """
     return READ_EXPRESSION.replace(LABEL_SLOT, json.dumps(normalize_label(label_text), ensure_ascii=True))
+
+
+def choice_expression(group: str, choices: list[str], scope: str | None = None) -> str:
+    """CHOICE_EXPRESSION for the radiogroup named group, its choices and its scope, passed as one JSON object.
+
+    Every text is normalized as the expression reads the DOM; the literal
+    is ASCII (``ensure_ascii``), valid JavaScript whatever the texts hold.
+    """
+    args = {
+        "group": normalize_label(group),
+        "choices": [normalize_label(c) for c in choices],
+        "scope": normalize_label(scope) if scope is not None else None,
+    }
+    return CHOICE_EXPRESSION.replace(ARGS_SLOT, json.dumps(args, ensure_ascii=True))
 
 
 def parse_pids(pidof_output: str) -> list[int]:
@@ -129,15 +177,28 @@ def choose_target(targets: list[dict]) -> str | None:
     return parts.path + (f"?{parts.query}" if parts.query else "")
 
 
-def evaluate_value(reply: dict) -> bool | None:
-    """The boolean a Runtime.evaluate reply carries; None for null, an exception, an error or any other type."""
+def evaluate_result(reply: dict) -> object:
+    """The value a Runtime.evaluate reply carries, as JSON decoded it; None for null, an exception or an error."""
     if not isinstance(reply, dict) or "error" in reply:
         return None
     result = reply.get("result")
     if not isinstance(result, dict) or "exceptionDetails" in result:
         return None
-    value = result.get("result", {}).get("value") if isinstance(result.get("result"), dict) else None
+    return result.get("result", {}).get("value") if isinstance(result.get("result"), dict) else None
+
+
+def evaluate_value(reply: dict) -> bool | None:
+    """The boolean a Runtime.evaluate reply carries; None for null, an exception, an error or any other type."""
+    value = evaluate_result(reply)
     return value if isinstance(value, bool) else None
+
+
+def evaluate_index(reply: dict, count: int) -> int | None:
+    """The integer in range(count) a Runtime.evaluate reply carries; None for anything else, a boolean included."""
+    value = evaluate_result(reply)
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < count else None
 
 
 # ── RFC 6455 framing ─────────────────────────────────────────────────────
@@ -299,11 +360,12 @@ def _get_json(port: int, path: str, timeout: float) -> object:
         return json.loads(resp.read(MAX_MESSAGE).decode("utf-8"))
 
 
-def evaluate_read(port: int, ws_path: str, expression: str, timeout: float = 5.0) -> bool | None:
-    """Sends one Runtime.evaluate of expression on the page at ws_path; its boolean value, else None.
+def evaluate_read(port: int, ws_path: str, expression: str, timeout: float = 5.0, parse=evaluate_value):
+    """Sends one Runtime.evaluate of expression on the page at ws_path; parse(reply), else None.
 
-    No domain is enabled, so the only reply expected is the one to id 1;
-    any other message is skipped.
+    parse turns the reply into the value (evaluate_value: a boolean). No
+    domain is enabled, so the only reply expected is the one to id 1; any
+    other message is skipped.
     """
     ws = WebSocket("127.0.0.1", port, ws_path, timeout=timeout)
     try:
@@ -316,7 +378,7 @@ def evaluate_read(port: int, ws_path: str, expression: str, timeout: float = 5.0
         for _ in range(100):
             reply = json.loads(ws.recv_text())
             if isinstance(reply, dict) and reply.get("id") == 1:
-                return evaluate_value(reply)
+                return parse(reply)
         return None
     finally:
         ws.close()
@@ -329,6 +391,26 @@ def checkbox_state(d, label_text: str, timeout: float = 5.0) -> bool | None:
     the app runs no debuggable WebView, when no single label and box
     match, or when any step fails (adb, the forward, the HTTP list, the
     websocket). The adb forward it creates is removed before returning.
+    """
+    return _read_page(d, read_expression(label_text), evaluate_value, timeout)
+
+
+def choice_index(d, group: str, choices: list[str], scope: str | None = None, timeout: float = 5.0) -> int | None:
+    """The index in choices of the checked choice of the radiogroup named group, from the DOM.
+
+    group is the group's aria-label, choices the texts its choices start
+    with, scope the heading of the <section> holding the group when the
+    same group repeats (one per account card). Returns None in every case
+    checkbox_state() does, and when no single group, checked choice or
+    matching text is found (see CHOICE_EXPRESSION).
+    """
+    return _read_page(d, choice_expression(group, choices, scope), lambda r: evaluate_index(r, len(choices)), timeout)
+
+
+def _read_page(d, expression: str, parse, timeout: float):
+    """parse() of one Runtime.evaluate of expression on the app's page; None when any step fails.
+
+    The adb forward it creates is removed before returning.
     """
     try:
         pids = parse_pids(d.shell("pidof", PACKAGE, check=False))
@@ -347,7 +429,7 @@ def checkbox_state(d, label_text: str, timeout: float = 5.0) -> bool | None:
         ws_path = choose_target(targets if isinstance(targets, list) else [])
         if ws_path is None:
             return None
-        return evaluate_read(port, ws_path, read_expression(label_text), timeout=timeout)
+        return evaluate_read(port, ws_path, expression, timeout=timeout, parse=parse)
     except (OSError, ValueError, UnicodeDecodeError):
         return None
     finally:
