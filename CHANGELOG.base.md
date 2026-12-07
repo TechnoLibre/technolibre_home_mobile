@@ -423,6 +423,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Git URL is remembered from one opening to the next
 
 ### Fixed
+- **The app starts again on Android 7 and 8 (API 24 to 27)** — it closed at
+  launch with `NoClassDefFoundError: android.graphics.ImageDecoder`:
+  Capacitor reads every method of a plugin when it registers it, and the
+  chat's JPEG conversion named the Android 9 decoder in one of them. That
+  decoder now lives in a class of its own, loaded on Android 9+ only, and a
+  JUnit test fails when a plugin's method names an Android class newer than
+  minSdk. The app still needs Android System WebView 111 or later, which an
+  Android 7 or 8 image without the Play Store cannot install
 - **An application's ℹ dialog shows the version to every user** — Odoo lets
   only Administration › Access Rights read `ir.model`: for any other user
   the dialog showed an error only. It now shows the server's version and
@@ -1296,6 +1304,15 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ou Git URL est mémorisé d'une ouverture à l'autre
 
 ### Corrigé
+- **L'application démarre de nouveau sur Android 7 et 8 (API 24 à 27)** —
+  elle se fermait au lancement sur `NoClassDefFoundError:
+  android.graphics.ImageDecoder` : Capacitor lit toutes les méthodes d'un
+  plugin quand il l'enregistre, et la conversion JPEG du clavardage nommait
+  le décodeur d'Android 9 dans l'une d'elles. Ce décodeur vit désormais dans
+  une classe à part, chargée sur Android 9+ seulement, et un test JUnit
+  échoue quand une méthode d'un plugin nomme une classe Android plus récente
+  que le minSdk. L'app exige toujours Android System WebView 111 ou plus,
+  qu'une image Android 7 ou 8 sans Play Store ne peut pas installer
 - **La fenêtre ℹ d'une application affiche la version pour tout utilisateur**
   — Odoo ne laisse lire `ir.model` qu'à Administration › Droits d'accès : pour
   tout autre utilisateur, la fenêtre ne montrait qu'une erreur. Elle montre

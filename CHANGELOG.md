@@ -417,6 +417,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Git URL is remembered from one opening to the next
 
 ### Fixed
+- **The app starts again on Android 7 and 8 (API 24 to 27)** — it closed at
+  launch with `NoClassDefFoundError: android.graphics.ImageDecoder`:
+  Capacitor reads every method of a plugin when it registers it, and the
+  chat's JPEG conversion named the Android 9 decoder in one of them. That
+  decoder now lives in a class of its own, loaded on Android 9+ only, and a
+  JUnit test fails when a plugin's method names an Android class newer than
+  minSdk. The app still needs Android System WebView 111 or later, which an
+  Android 7 or 8 image without the Play Store cannot install
 - **An application's ℹ dialog shows the version to every user** — Odoo lets
   only Administration › Access Rights read `ir.model`: for any other user
   the dialog showed an error only. It now shows the server's version and

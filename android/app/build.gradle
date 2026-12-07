@@ -161,6 +161,16 @@ android {
             }
         }
     }
+    // PluginApiLevelTest lit le niveau d'API d'apparition de chaque classe
+    // Android dans l'api-versions.xml de la plateforme de compilation, et le
+    // compare au minSdk.
+    testOptions {
+        unitTests.all {
+            systemProperty 'erplibre.apiVersionsXml',
+                "${android.sdkDirectory}/platforms/android-${rootProject.ext.compileSdkVersion}/data/api-versions.xml"
+            systemProperty 'erplibre.minSdk', "${rootProject.ext.minSdkVersion}"
+        }
+    }
     buildTypes {
         release {
             minifyEnabled true

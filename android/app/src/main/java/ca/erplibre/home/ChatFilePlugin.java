@@ -6,7 +6,6 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.ImageDecoder;
 import android.graphics.Matrix;
 import android.media.ExifInterface;
 import android.net.Uri;
@@ -251,14 +250,14 @@ public class ChatFilePlugin extends Plugin {
         worker.shutdownNow();
     }
 
-    /** The image at source, upright and fitted to maxPx (ChatImageSize.fit). */
+    /**
+     * The image at source, upright and fitted to maxPx (ChatImageSize.fit).
+     * No method of this class names an API 28 type: Capacitor resolves
+     * them all when it registers the plugin (see ChatImageDecoderP).
+     */
     private static Bitmap decodeFitted(File source, int maxPx) throws IOException {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            return ImageDecoder.decodeBitmap(ImageDecoder.createSource(source), (decoder, info, src) -> {
-                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
-                int[] fit = ChatImageSize.fit(info.getSize().getWidth(), info.getSize().getHeight(), maxPx);
-                decoder.setTargetSize(fit[0], fit[1]);
-            });
+            return ChatImageDecoderP.decode(source, maxPx);
         }
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;

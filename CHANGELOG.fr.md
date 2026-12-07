@@ -465,6 +465,15 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ou Git URL est mémorisé d'une ouverture à l'autre
 
 ### Corrigé
+- **L'application démarre de nouveau sur Android 7 et 8 (API 24 à 27)** —
+  elle se fermait au lancement sur `NoClassDefFoundError:
+  android.graphics.ImageDecoder` : Capacitor lit toutes les méthodes d'un
+  plugin quand il l'enregistre, et la conversion JPEG du clavardage nommait
+  le décodeur d'Android 9 dans l'une d'elles. Ce décodeur vit désormais dans
+  une classe à part, chargée sur Android 9+ seulement, et un test JUnit
+  échoue quand une méthode d'un plugin nomme une classe Android plus récente
+  que le minSdk. L'app exige toujours Android System WebView 111 ou plus,
+  qu'une image Android 7 ou 8 sans Play Store ne peut pas installer
 - **La fenêtre ℹ d'une application affiche la version pour tout utilisateur**
   — Odoo ne laisse lire `ir.model` qu'à Administration › Droits d'accès : pour
   tout autre utilisateur, la fenêtre ne montrait qu'une erreur. Elle montre
