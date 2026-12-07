@@ -1,0 +1,72 @@
+{
+  "kind": "rpc",
+  "url": "/mail/rtc/channel/join_call",
+  "request": {
+    "id": 6,
+    "jsonrpc": "2.0",
+    "method": "call",
+    "params": {
+      "camera": false,
+      "channel_id": 3,
+      "check_rtc_session_ids": []
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 6,
+    "result": {
+      "Rtc": {
+        "iceServers": [
+          {
+            "urls": "stun:192.0.2.100:3478"
+          }
+        ],
+        "selfSession": 4,
+        "serverInfo": null
+      },
+      "discuss.channel": [
+        {
+          "id": 3,
+          "rtcSessions": [
+            [
+              "ADD",
+              [
+                4
+              ]
+            ],
+            [
+              "DELETE",
+              []
+            ]
+          ]
+        }
+      ],
+      "discuss.channel.member": [
+        {
+          "id": 6,
+          "persona": {
+            "id": 8,
+            "type": "partner"
+          },
+          "thread": {
+            "id": 3,
+            "model": "discuss.channel"
+          }
+        }
+      ],
+      "discuss.channel.rtc.session": [
+        {
+          "channelMember": 6,
+          "id": 4
+        }
+      ],
+      "res.partner": [
+        {
+          "id": 8,
+          "im_status": "offline",
+          "name": "Bench peer"
+        }
+      ]
+    }
+  }
+}

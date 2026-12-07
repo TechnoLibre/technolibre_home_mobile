@@ -1,0 +1,38 @@
+{
+  "kind": "rpc",
+  "url": "/mail/rtc/session/notify_call_members",
+  "request": {
+    "id": 9,
+    "jsonrpc": "2.0",
+    "method": "call",
+    "params": {
+      "peer_notifications": [
+        [
+          4,
+          [
+            5
+          ],
+          "{\"event\":\"answer\",\"channelId\":3,\"payload\":{\"sdp\":{\"type\":\"answer\",\"sdp\":\"v=0\\r\\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\\r\\na=mid:0\\r\\na=sctp-port:5000\\r\\n\"}}}"
+        ],
+        [
+          4,
+          [
+            5
+          ],
+          "{\"event\":\"ice-candidate\",\"channelId\":3,\"payload\":{\"candidate\":{\"candidate\":\"candidate:3229320884 1 udp 2122260223 192.0.2.100 48233 typ host generation 0 ufrag Vrtj network-id 1 network-cost 10\",\"sdpMid\":\"0\",\"sdpMLineIndex\":0,\"usernameFragment\":\"Vrtj\"}}}"
+        ],
+        [
+          4,
+          [
+            5
+          ],
+          "{\"event\":\"offer\",\"channelId\":3,\"payload\":{\"sdp\":{\"type\":\"offer\",\"sdp\":\"v=0\\r\\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\\r\\na=mid:0\\r\\na=sctp-port:5000\\r\\nm=audio 9 UDP/TLS/RTP/SAVPF 111 63 9 0 8 13 110 126\\r\\na=mid:1\\r\\na=sendrecv\\r\\nm=video 9 UDP/TLS/RTP/SAVPF 96 97 98 99 100 101 35 36 37 38 102 103 104 107 108 109 114 115 116 117 39 40 41 42 43 44 45 46 47 48 118 119 120 49\\r\\na=mid:2\\r\\na=recvonly\\r\\nm=video 9 UDP/TLS/RTP/SAVPF 96 97 98 99 100 101 35 36 37 38 102 103 104 107 108 109 114 115 116 117 39 40 41 42 43 44 45 46 47 48 118 119 120 49\\r\\na=mid:3\\r\\na=recvonly\\r\\n\"},\"sequence\":1}}"
+        ]
+      ]
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 9
+  }
+}

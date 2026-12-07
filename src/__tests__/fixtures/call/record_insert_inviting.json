@@ -1,0 +1,42 @@
+{
+  "kind": "bus",
+  "type": "mail.record/insert",
+  "payload": {
+    "discuss.channel": [
+      {
+        "id": 3,
+        "rtcInvitingSession": 4
+      }
+    ],
+    "discuss.channel.member": [
+      {
+        "id": 6,
+        "persona": {
+          "id": 8,
+          "type": "partner"
+        },
+        "thread": {
+          "id": 3,
+          "model": "discuss.channel"
+        }
+      }
+    ],
+    "discuss.channel.rtc.session": [
+      {
+        "channelMember": 6,
+        "id": 4,
+        "isCameraOn": false,
+        "isDeaf": false,
+        "isScreenSharingOn": false,
+        "isSelfMuted": false
+      }
+    ],
+    "res.partner": [
+      {
+        "id": 8,
+        "im_status": "offline",
+        "name": "Bench peer"
+      }
+    ]
+  }
+}

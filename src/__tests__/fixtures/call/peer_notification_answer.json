@@ -1,0 +1,10 @@
+{
+  "kind": "bus",
+  "type": "discuss.channel.rtc.session/peer_notification",
+  "payload": {
+    "sender": 5,
+    "notifications": [
+      "{\"event\":\"answer\",\"channelId\":3,\"payload\":{\"sdp\":{\"type\":\"answer\",\"sdp\":\"v=0\\r\\nm=application 36276 UDP/DTLS/SCTP webrtc-datachannel\\r\\na=mid:0\\r\\na=sctp-port:5000\\r\\nm=audio 9 UDP/TLS/RTP/SAVPF 111 63 9 0 8 13 110 126\\r\\na=mid:1\\r\\na=sendrecv\\r\\nm=video 9 UDP/TLS/RTP/SAVPF 96 97 98 99 100 101 102 103 104 107 108 109 114 115 116 117 39 40 45 46 118 119 120\\r\\na=mid:2\\r\\na=inactive\\r\\nm=video 9 UDP/TLS/RTP/SAVPF 96 97 98 99 100 101 102 103 104 107 108 109 114 115 116 117 39 40 45 46 118 119 120\\r\\na=mid:3\\r\\na=inactive\\r\\n\"}}}"
+    ]
+  }
+}

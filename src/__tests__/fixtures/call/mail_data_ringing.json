@@ -1,0 +1,544 @@
+{
+  "Store": {
+    "inbox": {
+      "counter": 0,
+      "counter_bus_id": 120,
+      "id": "inbox",
+      "model": "mail.box"
+    },
+    "initChannelsUnreadCounter": 1,
+    "starred": {
+      "counter": 0,
+      "counter_bus_id": 120,
+      "id": "starred",
+      "model": "mail.box"
+    }
+  },
+  "discuss.channel": [
+    {
+      "allow_public_upload": false,
+      "authorizedGroupFullName": false,
+      "avatarCacheKey": "no-avatar",
+      "channel_type": "chat",
+      "create_uid": 7,
+      "custom_channel_name": false,
+      "custom_notifications": false,
+      "defaultDisplayMode": false,
+      "description": false,
+      "fetchChannelInfoState": "fetched",
+      "from_message_id": false,
+      "group_based_subscription": false,
+      "group_public_id": false,
+      "id": 5,
+      "invitedMembers": [
+        [
+          "ADD",
+          [
+            11
+          ]
+        ],
+        [
+          "ADD",
+          [
+            11
+          ]
+        ]
+      ],
+      "is_editable": true,
+      "is_pinned": true,
+      "last_interest_dt": "2026-12-07 02:22:18",
+      "memberCount": 2,
+      "message_needaction_counter": 0,
+      "message_needaction_counter_bus_id": 120,
+      "mute_until_dt": false,
+      "name": "Bench emulator, Bench peer",
+      "parent_channel_id": false,
+      "rtcInvitingSession": 6,
+      "rtcSessions": [
+        [
+          "ADD",
+          [
+            6
+          ]
+        ],
+        [
+          "ADD",
+          [
+            6
+          ]
+        ]
+      ],
+      "state": "closed",
+      "uuid": "<redacted>"
+    },
+    {
+      "allow_public_upload": false,
+      "authorizedGroupFullName": "User types / Internal User",
+      "avatarCacheKey": "659f30b2f595aed2baab52ebea545ffed0c3e11714d4886ce367d3017e3422774dc5fd3a7242cb90f851d4bed9fd6d45e51cf7da34eab360caad7e62f92e73ec",
+      "channel_type": "channel",
+      "create_uid": 1,
+      "custom_channel_name": false,
+      "custom_notifications": false,
+      "defaultDisplayMode": false,
+      "description": "General announcements for all employees.",
+      "fetchChannelInfoState": "fetched",
+      "from_message_id": false,
+      "group_based_subscription": true,
+      "group_public_id": 1,
+      "id": 1,
+      "invitedMembers": [
+        [
+          "ADD",
+          []
+        ]
+      ],
+      "is_editable": true,
+      "is_pinned": true,
+      "last_interest_dt": false,
+      "memberCount": 4,
+      "message_needaction_counter": 0,
+      "message_needaction_counter_bus_id": 120,
+      "mute_until_dt": false,
+      "name": "general",
+      "parent_channel_id": false,
+      "rtcSessions": [
+        [
+          "ADD",
+          []
+        ]
+      ],
+      "state": "closed",
+      "uuid": "<redacted>"
+    },
+    {
+      "allow_public_upload": false,
+      "authorizedGroupFullName": false,
+      "avatarCacheKey": "37ef3f7e1010d878b784249b7ff2b4bd17edbea9815fbe398518784003084cf9542c750ac3ab9e7945e7c601de70db72ebbc5ddb9ef8fb1c8cbc2eaa2e8f7127",
+      "channel_type": "group",
+      "create_uid": 7,
+      "custom_channel_name": false,
+      "custom_notifications": false,
+      "defaultDisplayMode": false,
+      "description": false,
+      "fetchChannelInfoState": "fetched",
+      "from_message_id": false,
+      "group_based_subscription": false,
+      "group_public_id": false,
+      "id": 3,
+      "invitedMembers": [
+        [
+          "ADD",
+          []
+        ]
+      ],
+      "is_editable": true,
+      "is_pinned": true,
+      "last_interest_dt": "2026-12-07 02:21:46",
+      "memberCount": 3,
+      "message_needaction_counter": 0,
+      "message_needaction_counter_bus_id": 120,
+      "mute_until_dt": false,
+      "name": "Bench chat",
+      "parent_channel_id": false,
+      "rtcSessions": [
+        [
+          "ADD",
+          []
+        ]
+      ],
+      "state": "closed",
+      "uuid": "<redacted>"
+    },
+    {
+      "allow_public_upload": false,
+      "authorizedGroupFullName": false,
+      "avatarCacheKey": "b6c0a533284343ad0fada2e71eee2f9ebcbdd331f959f34b5e556581580be93f5141aea0ee3824495680b88c511867487b3ff21ae31af830e78e0e3f3840b9db",
+      "channel_type": "channel",
+      "create_uid": 7,
+      "custom_channel_name": false,
+      "custom_notifications": false,
+      "defaultDisplayMode": false,
+      "description": false,
+      "fetchChannelInfoState": "fetched",
+      "from_message_id": false,
+      "group_based_subscription": false,
+      "group_public_id": false,
+      "id": 6,
+      "invitedMembers": [
+        [
+          "ADD",
+          []
+        ]
+      ],
+      "is_editable": true,
+      "is_pinned": true,
+      "last_interest_dt": "2026-12-07 02:18:54",
+      "memberCount": 3,
+      "message_needaction_counter": 0,
+      "message_needaction_counter_bus_id": 120,
+      "mute_until_dt": false,
+      "name": "Bench channel",
+      "parent_channel_id": false,
+      "rtcSessions": [
+        [
+          "ADD",
+          []
+        ]
+      ],
+      "state": "closed",
+      "uuid": "<redacted>"
+    }
+  ],
+  "discuss.channel.member": [
+    {
+      "create_date": "2026-12-07 02:18:54",
+      "fetched_message_id": 17,
+      "id": 11,
+      "last_interest_dt": "2026-12-07 02:18:24",
+      "last_seen_dt": false,
+      "message_unread_counter": 0,
+      "message_unread_counter_bus_id": 120,
+      "new_message_separator": 0,
+      "persona": {
+        "id": 9,
+        "type": "partner"
+      },
+      "seen_message_id": false,
+      "thread": {
+        "id": 5,
+        "model": "discuss.channel"
+      }
+    },
+    {
+      "create_date": "2026-12-07 02:18:54",
+      "fetched_message_id": 17,
+      "id": 12,
+      "last_seen_dt": "2026-12-07 02:22:18",
+      "persona": {
+        "id": 8,
+        "type": "partner"
+      },
+      "seen_message_id": 17,
+      "thread": {
+        "id": 5,
+        "model": "discuss.channel"
+      }
+    },
+    {
+      "create_date": "2026-12-07 02:18:54",
+      "fetched_message_id": false,
+      "id": 5,
+      "last_interest_dt": "2026-12-07 02:18:54",
+      "last_seen_dt": false,
+      "message_unread_counter": 1,
+      "message_unread_counter_bus_id": 120,
+      "new_message_separator": 0,
+      "persona": {
+        "id": 9,
+        "type": "partner"
+      },
+      "seen_message_id": false,
+      "thread": {
+        "id": 1,
+        "model": "discuss.channel"
+      }
+    },
+    {
+      "create_date": "2026-12-07 02:18:54",
+      "fetched_message_id": false,
+      "id": 7,
+      "last_interest_dt": "2026-12-07 02:18:54",
+      "last_seen_dt": false,
+      "message_unread_counter": 0,
+      "message_unread_counter_bus_id": 120,
+      "new_message_separator": 0,
+      "persona": {
+        "id": 9,
+        "type": "partner"
+      },
+      "seen_message_id": false,
+      "thread": {
+        "id": 3,
+        "model": "discuss.channel"
+      }
+    },
+    {
+      "create_date": "2026-12-07 02:18:54",
+      "fetched_message_id": 16,
+      "id": 6,
+      "last_seen_dt": "2026-12-07 02:21:46",
+      "persona": {
+        "id": 8,
+        "type": "partner"
+      },
+      "seen_message_id": 16,
+      "thread": {
+        "id": 3,
+        "model": "discuss.channel"
+      }
+    },
+    {
+      "create_date": "2026-12-07 02:18:54",
+      "fetched_message_id": false,
+      "id": 8,
+      "last_seen_dt": false,
+      "persona": {
+        "id": 7,
+        "type": "partner"
+      },
+      "seen_message_id": false,
+      "thread": {
+        "id": 3,
+        "model": "discuss.channel"
+      }
+    },
+    {
+      "create_date": "2026-12-07 02:18:54",
+      "fetched_message_id": false,
+      "id": 15,
+      "last_interest_dt": "2026-12-07 02:18:54",
+      "last_seen_dt": false,
+      "message_unread_counter": 0,
+      "message_unread_counter_bus_id": 120,
+      "new_message_separator": 0,
+      "persona": {
+        "id": 9,
+        "type": "partner"
+      },
+      "seen_message_id": false,
+      "thread": {
+        "id": 6,
+        "model": "discuss.channel"
+      }
+    }
+  ],
+  "discuss.channel.rtc.session": [
+    {
+      "channelMember": 12,
+      "id": 6,
+      "isCameraOn": false,
+      "isDeaf": false,
+      "isScreenSharingOn": false,
+      "isSelfMuted": true
+    }
+  ],
+  "mail.message": [
+    {
+      "attachment_ids": [],
+      "author": {
+        "id": 2,
+        "type": "partner"
+      },
+      "body": "<p>Welcome to the #general channel.</p>\n            <p>This channel is accessible to all users to <b>easily share company information</b>.</p>",
+      "create_date": "2026-12-07 02:18:45",
+      "date": "2026-12-07 02:18:47",
+      "default_subject": "general",
+      "email_from": "\"OdooBot\" <odoobot@example.com>",
+      "id": 1,
+      "is_discussion": true,
+      "is_note": false,
+      "linkPreviews": [],
+      "message_type": "email",
+      "model": "discuss.channel",
+      "needaction": false,
+      "notifications": [],
+      "parentMessage": false,
+      "pinned_at": false,
+      "rating_id": false,
+      "reactions": [],
+      "recipients": [],
+      "record_name": "general",
+      "res_id": 1,
+      "scheduledDatetime": false,
+      "starred": false,
+      "subject": "Welcome to Odoo!",
+      "subtype_description": false,
+      "thread": {
+        "id": 1,
+        "model": "discuss.channel"
+      },
+      "trackingValues": [],
+      "write_date": "2026-12-07 02:18:45"
+    },
+    {
+      "attachment_ids": [],
+      "author": {
+        "id": 8,
+        "type": "partner"
+      },
+      "body": "<p>Bench peer started a live conference</p>",
+      "create_date": "2026-12-07 02:21:46",
+      "date": "2026-12-07 02:21:46",
+      "default_subject": "Bench chat",
+      "email_from": false,
+      "id": 16,
+      "is_discussion": false,
+      "is_note": true,
+      "linkPreviews": [],
+      "message_type": "notification",
+      "model": "discuss.channel",
+      "needaction": false,
+      "notifications": [],
+      "parentMessage": false,
+      "pinned_at": false,
+      "rating_id": false,
+      "reactions": [],
+      "recipients": [],
+      "record_name": "Bench chat",
+      "res_id": 3,
+      "scheduledDatetime": false,
+      "starred": false,
+      "subject": false,
+      "subtype_description": false,
+      "thread": {
+        "id": 3,
+        "model": "discuss.channel"
+      },
+      "trackingValues": [],
+      "write_date": "2026-12-07 02:21:46"
+    },
+    {
+      "attachment_ids": [],
+      "author": {
+        "id": 8,
+        "type": "partner"
+      },
+      "body": "<p>Bench peer started a live conference</p>",
+      "create_date": "2026-12-07 02:22:18",
+      "date": "2026-12-07 02:22:18",
+      "default_subject": "Bench emulator, Bench peer",
+      "email_from": false,
+      "id": 17,
+      "is_discussion": false,
+      "is_note": true,
+      "linkPreviews": [],
+      "message_type": "notification",
+      "model": "discuss.channel",
+      "needaction": false,
+      "notifications": [],
+      "parentMessage": false,
+      "pinned_at": false,
+      "rating_id": false,
+      "reactions": [],
+      "recipients": [],
+      "record_name": "Bench emulator, Bench peer",
+      "res_id": 5,
+      "scheduledDatetime": false,
+      "starred": false,
+      "subject": false,
+      "subtype_description": false,
+      "thread": {
+        "id": 5,
+        "model": "discuss.channel"
+      },
+      "trackingValues": [],
+      "write_date": "2026-12-07 02:22:18"
+    },
+    {
+      "attachment_ids": [],
+      "author": {
+        "id": 8,
+        "type": "partner"
+      },
+      "body": "<div class=\"o_mail_notification\">invited <a href=\"#\" data-oe-model=\"res.partner\" data-oe-id=\"9\">@Bench emulator</a> to the channel</div>",
+      "create_date": "2026-12-07 02:18:54",
+      "date": "2026-12-07 02:18:54",
+      "default_subject": "Bench channel",
+      "email_from": false,
+      "id": 12,
+      "is_discussion": true,
+      "is_note": false,
+      "linkPreviews": [],
+      "message_type": "notification",
+      "model": "discuss.channel",
+      "needaction": false,
+      "notifications": [],
+      "parentMessage": false,
+      "pinned_at": false,
+      "rating_id": false,
+      "reactions": [],
+      "recipients": [],
+      "record_name": "Bench channel",
+      "res_id": 6,
+      "scheduledDatetime": false,
+      "starred": false,
+      "subject": false,
+      "subtype_description": false,
+      "thread": {
+        "id": 6,
+        "model": "discuss.channel"
+      },
+      "trackingValues": [],
+      "write_date": "2026-12-07 02:18:54"
+    }
+  ],
+  "mail.thread": [
+    {
+      "id": 1,
+      "model": "discuss.channel",
+      "module_icon": "/mail/static/description/icon.png"
+    },
+    {
+      "id": 3,
+      "model": "discuss.channel",
+      "module_icon": "/mail/static/description/icon.png"
+    },
+    {
+      "id": 5,
+      "model": "discuss.channel",
+      "module_icon": "/mail/static/description/icon.png"
+    },
+    {
+      "id": 6,
+      "model": "discuss.channel",
+      "module_icon": "/mail/static/description/icon.png"
+    }
+  ],
+  "res.partner": [
+    {
+      "active": true,
+      "avatar_128_access_token": "<redacted>",
+      "email": false,
+      "id": 9,
+      "im_status": "online",
+      "isInternalUser": true,
+      "is_company": false,
+      "name": "Bench emulator",
+      "userId": 8,
+      "write_date": "2026-12-07 02:19:23"
+    },
+    {
+      "active": true,
+      "avatar_128_access_token": "<redacted>",
+      "email": false,
+      "id": 8,
+      "im_status": "online",
+      "isInternalUser": true,
+      "is_company": false,
+      "name": "Bench peer",
+      "userId": 7,
+      "write_date": "2026-12-07 02:19:20"
+    },
+    {
+      "active": true,
+      "avatar_128_access_token": "<redacted>",
+      "email": false,
+      "id": 7,
+      "im_status": "offline",
+      "isInternalUser": true,
+      "is_company": false,
+      "name": "Bench phone",
+      "userId": 6,
+      "write_date": "2026-12-07 02:18:54"
+    },
+    {
+      "avatar_128_access_token": "<redacted>",
+      "id": 2,
+      "isInternalUser": true,
+      "is_company": false,
+      "name": "OdooBot",
+      "userId": 1,
+      "write_date": "2026-12-07 02:18:51"
+    }
+  ]
+}

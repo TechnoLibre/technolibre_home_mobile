@@ -1,0 +1,10 @@
+{
+  "kind": "bus",
+  "type": "discuss.channel.rtc.session/peer_notification",
+  "payload": {
+    "sender": 5,
+    "notifications": [
+      "{\"event\":\"ice-candidate\",\"channelId\":3,\"payload\":{\"candidate\":{\"candidate\":\"candidate:698719657 1 tcp 1518280447 192.0.2.100 9 typ host tcptype active generation 0 ufrag lgRQ network-id 1 network-cost 10\",\"sdpMid\":\"0\",\"sdpMLineIndex\":0,\"usernameFragment\":\"lgRQ\"}}}"
+    ]
+  }
+}

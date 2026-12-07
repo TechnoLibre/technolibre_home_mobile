@@ -1,0 +1,11 @@
+{
+  "kind": "dc_send",
+  "label": "notifications",
+  "data": {
+    "event": "broadcast",
+    "channelId": 3,
+    "payload": {
+      "sequence": 1
+    }
+  }
+}
