@@ -320,6 +320,13 @@ réel n'y va jamais (il porte les notes et les serveurs du téléphone).
   caractères lus et autant d'effacements vers l'avant, puis CTRL+A si le
   champ n'est pas vide. Le mot de passe n'est pas relu : Android masque son
   texte dans le dump.
+- **Retour à l'accueil** : `run.py` ramène l'app à l'accueil avant chaque
+  scénario, et chaque vérification y repart (`app.reset_to_home`). Le
+  clavier est fermé d'abord : il couvre la barre du bas, et une touche
+  visant « Accueil » tomberait dans le champ ouvert. Un écran sans la
+  barre, ou qui ignore « Accueil », reçoit Retour (quatre fois au plus) ;
+  l'écran de démarrage est attendu. Rien ne ferme l'app ni n'efface ses
+  données.
 - **Nœuds de la WebView** : `aria-label` → content-desc, `id` HTML →
   resource-id, texte visible → text. Mais une case à cocher enveloppée dans
   son `<label>` n'expose ni son libellé ni son état (`checked="false"`

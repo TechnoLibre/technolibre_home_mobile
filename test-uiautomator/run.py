@@ -3,9 +3,10 @@
 
     python3 run.py [scenario ...] [--serial S] [--list] [--verbose]
 
-Without a scenario name, all run in the order of scenarios.SCENARIOS.
-Exit code: 0 when nothing failed (skipped checks do not fail), 1 when a
-check failed, 2 when the run could not start (unknown scenario, no phone).
+Without a scenario name, all run in the order of scenarios.SCENARIOS,
+each from the app's home screen (start_from_home). Exit code: 0 when
+nothing failed (skipped checks do not fail), 1 when a check failed, 2 when
+the run could not start (unknown scenario, no phone).
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from scenarios import SCENARIOS  # noqa: E402
+from uia import app  # noqa: E402
 from uia.config import load_config  # noqa: E402
 from uia.device import Device  # noqa: E402
 from uia.errors import AdbError  # noqa: E402
@@ -26,6 +28,19 @@ from uia.runner import FAIL, PASS, SKIP, Context  # noqa: E402
 
 def first_line(text: str | None) -> str:
     return (text or "").strip().splitlines()[0] if text else ""
+
+
+def start_from_home(device: Device) -> None:
+    """Brings the app to its home screen before a scenario (app.reset_to_home).
+
+    The screen a scenario leaves (an editor, the keyboard up) is no
+    business of the next one. A failure is printed and the scenario runs
+    anyway: its own first step reaches home or fails with evidence.
+    """
+    try:
+        app.reset_to_home(device)
+    except (AdbError, AssertionError) as exc:
+        print(f"    accueil non atteint / home not reached: {device.redact(str(exc))}", flush=True)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -80,6 +95,7 @@ def main(argv: list[str] | None = None) -> int:
         module = SCENARIOS[name]
         print(f"\n== {name} — {module.TITLE}")
         ctx = Context(name, device, config, verbose=args.verbose)
+        start_from_home(device)
         module.run(ctx)
         if not ctx.results:
             print("    (aucune vérification / no check ran)")

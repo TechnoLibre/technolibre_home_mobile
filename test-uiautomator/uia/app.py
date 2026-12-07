@@ -28,7 +28,7 @@ import re
 import time
 from dataclasses import dataclass, field
 
-from .device import Device
+from .device import PACKAGE, Device
 from .errors import UiError, UiTimeout
 from .nodes import Node, find_all
 
@@ -37,6 +37,9 @@ from .nodes import Node, find_all
 NAV_HOME = "Accueil"  # nav.home, NavbarComponent
 NAV_OPTIONS = "Options"  # nav.options
 HOME_NOTES_CARD = re.compile(r"(?i)^notes$")  # home card, text upper-cased by CSS
+HOME_ID = "home-component"  # HomeComponent root <div id="home-component">
+CONTENT_ID = "content-component"  # ContentComponent, the routed page of the mounted app
+BOOT_SCREEN_ID = "boot-screen"  # src/index.html, shown until the interface mounts
 NOTES_ADD_ID = "notes-add"  # NoteListComponent, aria-label button.new_note
 NOTES_ADD_DESC = "Nouvelle note"  # button.new_note
 OPEN_NOTE_DESC = "Ouvrir la note : {title}"  # aria.open_note_named
@@ -124,36 +127,71 @@ def tap_in_view(d: Device, max_swipes: int = 8, **criteria) -> Node:
     raise UiError(f"pas atteignable sans défiler davantage / not reachable: {criteria}")
 
 
-def reset_to_home(d: Device, timeout: float = 30) -> None:
-    """Brings the app to the front and on its home screen.
+def at_home(nodes: list[Node]) -> bool:
+    """Whether the dump is the home screen: its component, or its Notes card without the note list or editor.
 
-    Closes what may stand in the way, and nothing else: the in-app web view
-    (its native close button), a native dialog (back, which cancels it),
-    the sync panel (its "Annuler", which records nothing), the soft
-    keyboard. Raises UiError on a screen it does not know, rather
-    than tapping at random.
+    The note list's heading also reads "Notes": its add button and the
+    editor's title field tell it apart.
+    """
+    if find_all(nodes, resource_id=HOME_ID):
+        return True
+    return bool(
+        [n for n in find_all(nodes, regex=HOME_NOTES_CARD) if n.visible]
+        and not find_all(nodes, resource_id=NOTES_ADD_ID)
+        and not find_all(nodes, resource_id=NOTE_TITLE_ID)
+    )
+
+
+def mounted(nodes: list[Node]) -> bool:
+    """Whether the app's interface is mounted: its content root shows and the boot screen does not."""
+    booting = [n for n in find_all(nodes, resource_id=BOOT_SCREEN_ID) if n.visible]
+    return bool(find_all(nodes, resource_id=CONTENT_ID)) and not booting
+
+
+def reset_to_home(d: Device, timeout: float = 30, max_backs: int = 4) -> None:
+    """Brings the app to the front and on its home screen; every scenario starts here.
+
+    Each round first hides the soft keyboard: it covers the bottom
+    navigation, and a tap meant for "Accueil" would type into the focused
+    field instead. Then, from a fresh dump: another app in front is
+    answered by launch; a native dialog by back, which cancels it; the
+    sync panel by its "Annuler", which records nothing; the in-app web
+    view by its native close button; any other screen by a tap on
+    "Accueil". A mounted screen (see mounted) without the navigation, or
+    still there after two taps on "Accueil" (an editor, a modal), gets
+    back, at most max_backs times in all; a back that leaves the app is
+    answered by launch. The boot screen is waited for, never backed out
+    of. Nothing closes the app or clears its data. Raises UiError on a
+    boot error, UiTimeout after timeout seconds.
     """
     d.launch()
+    backs = taps = 0
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        d.hide_keyboard()
         nodes = d.dump()
         boot_error = find_all(nodes, regex=BOOT_ERROR_RE)
         if boot_error:
             raise UiError(f"erreur au démarrage / boot error: {boot_error[0].label}")
-        home = find_all(nodes, text=NAV_HOME, class_name="TextView")
-        if find_all(nodes, resource_id="android:id/alertTitle") or find_all(nodes, resource_id="android:id/message"):
+        home = [n for n in find_all(nodes, text=NAV_HOME, class_name="TextView") if n.visible]
+        if nodes and not any(n.package == PACKAGE for n in nodes):
+            d.launch()
+        elif find_all(nodes, resource_id="android:id/alertTitle") or find_all(nodes, resource_id="android:id/message"):
             d.back()
         elif find_all(nodes, resource_id=PANEL_TITLE_ID):
             # The sync panel is aria-modal: the navigation is hidden behind it
             cancel_panel(d)
         elif find_all(nodes, resource_id="closeButton", class_name="ImageButton"):
             d.tap(find_all(nodes, resource_id="closeButton", class_name="ImageButton")[0])
-        elif home:
-            d.tap(home[0])
-            d.wait_for(timeout=10, regex=HOME_NOTES_CARD)
+        elif at_home(nodes):
             return
-        elif d.keyboard_shown():
+        elif home and taps < 2:
+            d.tap(home[0])
+            taps += 1
+        elif backs < max_backs and mounted(nodes):
             d.back()
+            backs += 1
+            taps = 0
         time.sleep(1)
     raise UiTimeout("accueil introuvable / home screen not reached (barre « Accueil » absente)")
 
