@@ -1,0 +1,81 @@
+// « Rechercher des messages »: a sheet over the thread (.chat-sheet), a field and one button per hit.
+// Its field opens the keyboard: the sheet's bottom sits above it, as the composer does.
+.chat-sheet--search {
+	padding-bottom: var(--chat-keyboard-inset, 0px);
+}
+
+.chat-thread-search__title {
+	margin: 0.2rem 0 0.4rem;
+	font-size: 1.1rem;
+}
+
+.chat-thread-search__input {
+	box-sizing: border-box;
+	width: 100%;
+	min-height: 44px;
+	padding: 0.3rem 0.6rem;
+	border: 1px solid var(--text-greyed-out);
+	border-radius: 0.4rem;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+}
+
+.chat-thread-search__status,
+.chat-thread-search__none {
+	margin: 0.4rem 0;
+	font-size: 0.85rem;
+	opacity: 0.75;
+}
+
+.chat-thread-search__list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.chat-thread-search__hit {
+	display: flex;
+	flex-direction: column;
+	gap: 0.15rem;
+	width: 100%;
+	min-height: 44px;
+	padding: 0.5rem 0.25rem;
+	border: none;
+	border-bottom: 1px solid var(--text-greyed-out);
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+}
+
+.chat-thread-search__meta {
+	display: flex;
+	align-items: baseline;
+	gap: 0.5rem;
+	font-size: 0.8rem;
+}
+
+.chat-thread-search__author {
+	font-weight: 600;
+}
+
+.chat-thread-search__date {
+	margin-left: auto;
+	opacity: 0.7;
+}
+
+.chat-thread-search__snippet {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.chat-thread-search__more {
+	min-height: 44px;
+	margin-top: 0.4rem;
+	border: 1px solid currentColor;
+	border-radius: 0.4rem;
+	background: transparent;
+	color: inherit;
+}

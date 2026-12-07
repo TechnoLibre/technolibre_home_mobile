@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeEach } from "vitest";
-import { AppService } from "../services/appService";
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { AppService, editLeavesConfigId } from "../services/appService";
 import { DatabaseService } from "../services/databaseService";
 import { Application } from "../models/application";
 import { NoAppMatchError } from "../js/errors";
+import { ChatLifecycle } from "../services/chat/chatLifecycle";
 
 const baseApp = (overrides: Partial<Application> = {}): Application => ({
   url: "https://erp.example.com",
@@ -171,6 +172,191 @@ describe("AppService with SQLite", () => {
         username: "nope",
       });
       expect(result).toEqual([]);
+    });
+  });
+
+  describe("onChanged", () => {
+    it("tells each add, edit and delete with the config id after the change and the one before", async () => {
+      const changes: any[] = [];
+      appService.onChanged = async (c) => { changes.push(c); };
+      const app = baseApp({ database: "db1" });
+      await appService.add(app);
+      await appService.edit({ url: app.url, username: app.username }, { ...app, database: "db2" });
+      await appService.delete({ url: app.url, username: app.username });
+      await appService.add(baseApp({ username: "nodb" }));
+      expect(changes).toEqual([
+        { kind: "add", configId: "https://erp.example.com|admin|db1", realtimeRelevant: true },
+        { kind: "edit", configId: "https://erp.example.com|admin|db2", previousConfigId: "https://erp.example.com|admin|db1", previousLeft: true, realtimeRelevant: true },
+        { kind: "delete", configId: "https://erp.example.com|admin|db2", realtimeRelevant: true },
+        { kind: "add", configId: null, realtimeRelevant: false },
+      ]);
+    });
+
+    it("an edit of autoSync, poll interval or ntfy is not relevant to realtime, one of the password is", async () => {
+      const changes: any[] = [];
+      const app = baseApp({ database: "db1" });
+      await appService.add(app);
+      appService.onChanged = async (c) => { changes.push(c); };
+      const id = { url: app.url, username: app.username };
+      await appService.edit(id, { ...app, autoSync: !app.autoSync, pollIntervalMinutes: 99, ntfyUrl: "https://ntfy.example.com", ntfyTopic: "t", ntfyToken: "k" });
+      await appService.edit(id, { ...app, password: "other" });
+      await appService.edit(id, { ...app, password: "other", odooVersion: "17.0" });
+      expect(changes.map((c) => [c.configId, c.realtimeRelevant])).toEqual([
+        ["https://erp.example.com|admin|db1", false],
+        ["https://erp.example.com|admin|db1", true],
+        ["https://erp.example.com|admin|db1", true],
+      ]);
+      expect(changes.every((c) => c.previousConfigId === undefined)).toBe(true);
+    });
+
+    it("beforeRename runs before the sync rows move to the new config id, only when the id changes", async () => {
+      const app = baseApp({ database: "db1" });
+      await appService.add(app);
+      const seen: any[] = [];
+      const rename = vi.spyOn(db, "renameSyncConfigId");
+      appService.beforeRename = async (from, to) => { seen.push([from, to, rename.mock.calls.length]); };
+      const id = { url: app.url, username: app.username };
+      await appService.edit(id, { ...app, url: "https://erp.example.com/" });
+      await appService.edit({ url: "https://erp.example.com/", username: app.username }, { ...app, url: "https://erp.example.com/", password: "x" });
+      expect(seen).toEqual([["https://erp.example.com|admin|db1", "https://erp.example.com/|admin|db1", 0]]);
+    });
+
+    it("an edit that only respells the url is relevant to realtime: the bus moves to the new id", async () => {
+      const app = baseApp({ database: "db1" });
+      await appService.add(app);
+      const changes: any[] = [];
+      appService.onChanged = async (c) => { changes.push(c); };
+      await appService.edit({ url: app.url, username: app.username }, { ...app, url: "https://ERP.example.com/" });
+      expect(changes).toEqual([{
+        kind: "edit",
+        configId: "https://ERP.example.com/|admin|db1",
+        previousConfigId: "https://erp.example.com|admin|db1",
+        realtimeRelevant: true,
+      }]);
+    });
+
+    it("a respelled url ends with the bus started under the new id", async () => {
+      const app = baseApp({ database: "db1" });
+      await appService.add(app);
+      const chat = {
+        push: { rekey: vi.fn().mockResolvedValue(undefined), forget: vi.fn() },
+        stopSourceRealtime: vi.fn(),
+        startSourceRealtime: vi.fn().mockResolvedValue(undefined),
+        pauseUploads: vi.fn().mockResolvedValue(undefined),
+        resumeUploads: vi.fn().mockResolvedValue(undefined),
+        forgetSource: vi.fn().mockResolvedValue(undefined),
+      } as any;
+      const lifecycle = new ChatLifecycle(chat);
+      Object.assign(lifecycle, { native: true, active: true });
+      lifecycle.followApplications(appService);
+      await appService.edit({ url: app.url, username: app.username }, { ...app, url: "https://ERP.example.com/" });
+      expect(chat.stopSourceRealtime).toHaveBeenCalledWith("https://erp.example.com|admin|db1");
+      expect(chat.startSourceRealtime).toHaveBeenCalledWith("https://ERP.example.com/|admin|db1");
+      expect(chat.startSourceRealtime).toHaveBeenCalledTimes(1);
+      expect(chat.forgetSource).not.toHaveBeenCalled();
+    });
+
+    it("a failing beforeRename does not stop the rename", async () => {
+      const app = baseApp({ database: "db1" });
+      await appService.add(app);
+      appService.beforeRename = async () => { throw new Error("hook"); };
+      const rename = vi.spyOn(db, "renameSyncConfigId");
+      await expect(appService.edit({ url: app.url, username: app.username }, { ...app, url: "https://erp.example.com/" })).resolves.toBe(true);
+      expect(rename).toHaveBeenCalledTimes(1);
+    });
+
+    it("beforeDelete runs before the application row goes, in delete and in clear", async () => {
+      const app = baseApp({ database: "db1" });
+      const other = baseApp({ url: "https://bureau.exemple.test", database: "db2" });
+      await appService.add(app);
+      await appService.add(other);
+      const seen: any[] = [];
+      const remove = vi.spyOn(db, "deleteApplication");
+      appService.beforeDelete = async (configId) => {
+        seen.push([configId, remove.mock.calls.length, (await appService.getApps()).length]);
+      };
+      await appService.delete({ url: app.url, username: app.username });
+      expect(seen).toEqual([["https://erp.example.com|admin|db1", 0, 2]]);
+      await appService.clear();
+      expect(seen[1]).toEqual(["https://bureau.exemple.test|admin|db2", 1, 1]);
+      expect(await appService.getApps()).toEqual([]);
+    });
+
+    it("a failing beforeDelete is logged and the delete goes on; no hook for an app without a database", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const hook = vi.fn(async () => { throw new Error("hook"); });
+      appService.beforeDelete = hook;
+      await appService.add(baseApp({ database: "db1" }));
+      await appService.add(baseApp({ url: "https://bureau.exemple.test", database: "" }));
+      await expect(appService.delete({ url: baseApp().url, username: baseApp().username })).resolves.toBe(true);
+      await appService.clear();
+      expect(hook).toHaveBeenCalledTimes(1);
+      expect(await appService.getApps()).toEqual([]);
+    });
+
+    it("afterRename runs once the sync rows moved, a failed move included, and its failure does not fail the edit", async () => {
+      const app = baseApp({ database: "db1" });
+      await appService.add(app);
+      const seen: any[] = [];
+      const rename = vi.spyOn(db, "renameSyncConfigId");
+      appService.afterRename = async (from, to) => {
+        seen.push([from, to, rename.mock.calls.length]);
+        throw new Error("hook");
+      };
+      await expect(appService.edit({ url: app.url, username: app.username }, { ...app, url: "https://erp.example.com/" })).resolves.toBe(true);
+      expect(seen).toEqual([["https://erp.example.com|admin|db1", "https://erp.example.com/|admin|db1", 1]]);
+      rename.mockRejectedValueOnce(new Error("disk"));
+      await expect(appService.edit({ url: "https://erp.example.com/", username: app.username }, { ...app, url: "https://erp.example.com" })).rejects.toThrow("disk");
+      expect(seen).toHaveLength(2);
+    });
+
+    it("an edit to another login, database or server leaves its id behind, a respelled url does not", async () => {
+      const app = baseApp({ database: "db1" });
+      await appService.add(app);
+      const changes: any[] = [];
+      const forgotten: string[] = [];
+      appService.onChanged = async (c) => { changes.push(c); };
+      appService.beforeDelete = async (configId) => { forgotten.push(configId); };
+      let id = { url: app.url, username: app.username };
+      await appService.edit(id, { ...app, url: "https://ERP.example.com/" });
+      id = { url: "https://ERP.example.com/", username: app.username };
+      await appService.edit(id, { ...app, url: "https://ERP.example.com/", username: "bob" });
+      id = { url: "https://ERP.example.com/", username: "bob" };
+      await appService.edit(id, { ...app, url: "https://other.example.com", username: "bob" });
+      await appService.edit({ url: "https://other.example.com", username: "bob" }, { ...app, url: "https://other.example.com", username: "bob", database: "" });
+      expect(changes.map((c) => [c.previousConfigId, c.previousLeft])).toEqual([
+        ["https://erp.example.com|admin|db1", undefined],
+        ["https://ERP.example.com/|admin|db1", true],
+        ["https://ERP.example.com/|bob|db1", true],
+        ["https://other.example.com|bob|db1", true],
+      ]);
+      expect(forgotten).toEqual(["https://ERP.example.com/|admin|db1", "https://ERP.example.com/|bob|db1", "https://other.example.com|bob|db1"]);
+    });
+
+    it("an id another application still holds is not left behind", async () => {
+      const app = baseApp({ database: "db1" });
+      await appService.add(app);
+      // Two applications never share an id through the screens; a second holder is simulated
+      const holder = { ...app };
+      const read = appService.getApps.bind(appService);
+      vi.spyOn(appService, "getApps").mockImplementation(async () => [...(await read()), holder]);
+      const real = (appService as any).matchesID.bind(appService);
+      vi.spyOn(appService as any, "matchesID").mockImplementation((id: any, a: any) => a !== holder && real(id, a));
+      const changes: any[] = [];
+      const forgotten: string[] = [];
+      appService.onChanged = async (c) => { changes.push(c); };
+      appService.beforeDelete = async (configId) => { forgotten.push(configId); };
+      expect(editLeavesConfigId(app, { ...app, database: "db2" })).toBe("https://erp.example.com|admin|db1");
+      await appService.edit({ url: app.url, username: app.username }, { ...app, database: "db2" });
+      expect(changes[0].previousConfigId).toBe("https://erp.example.com|admin|db1");
+      expect(changes[0].previousLeft).toBeUndefined();
+      expect(forgotten).toEqual([]);
+    });
+
+    it("a failing listener does not fail the change", async () => {
+      appService.onChanged = async () => { throw new Error("listener"); };
+      await expect(appService.add(baseApp())).resolves.toBe(true);
+      expect(await appService.getApps()).toHaveLength(1);
     });
   });
 

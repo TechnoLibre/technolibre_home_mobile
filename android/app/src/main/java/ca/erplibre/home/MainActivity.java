@@ -26,6 +26,8 @@ public class MainActivity extends BridgeActivity {
         applyLockScreenPolicy(getIntent());
         registerPlugin(RawHttpPlugin.class);
         registerPlugin(SshPlugin.class);
+        registerPlugin(ChatSocketPlugin.class);
+        registerPlugin(ChatFilePlugin.class);
         // Whisper plugin pulls in libwhisper_jni.so / libggml.so. When the
         // dev fast-path BUNDLE_SKIP_WHISPER=1 build was used, those libs
         // are absent — registering the plugin would crash on the static
@@ -50,6 +52,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(KeepAwakePlugin.class);
         registerPlugin(SmsGatewayPlugin.class);
         registerPlugin(NoteSyncPlugin.class);
+        registerPlugin(ChatPushPlugin.class);
         super.onCreate(savedInstanceState);
         // android.loggingBehavior is "none", which also stops Capacitor
         // forwarding the web console to logcat; on a debuggable build this
@@ -132,6 +135,22 @@ public class MainActivity extends BridgeActivity {
         applyKeyboardOverlayInsetsListener();
     }
 
+    /**
+     * Sets the WebView's margins from the system bar insets it receives and
+     * sends the page the keyboard's overlap on it (publishImeOverlap).
+     *
+     * Under adjustNothing, Capacitor's SystemBars listener on the decor view
+     * hands its children insets whose IME is hidden and empty, so
+     * keyboardVisible is false here and the bottom margin stays while the
+     * keyboard shows; the branch only matters with SystemBars' insets
+     * handling disabled. The overlap reads the root insets instead, which
+     * keep the IME, and measures the WebView where it lies: it holds with
+     * or without that margin. Each insets dispatch (the IME shown, hidden
+     * or resized) sends it at once and again after the layout that follows;
+     * a change of the WebView's bounds sends it when it differs. The page
+     * takes it in whichever order it comes with the keyboard plugin's
+     * events (KeyboardInset).
+     */
     private void applyKeyboardOverlayInsetsListener() {
         View webView = getBridge().getWebView();
         ViewCompat.setOnApplyWindowInsetsListener(webView, (v, windowInsets) -> {
@@ -143,10 +162,46 @@ public class MainActivity extends BridgeActivity {
             mlp.topMargin = systemBarsInsets.top;
             mlp.leftMargin = systemBarsInsets.left;
             mlp.rightMargin = systemBarsInsets.right;
-            // When keyboard is visible it covers the nav bar area — no bottom margin needed.
             mlp.bottomMargin = keyboardVisible ? 0 : systemBarsInsets.bottom;
             v.setLayoutParams(mlp);
+            publishImeOverlap(v, true);
+            v.post(() -> publishImeOverlap(v, false));
             return WindowInsetsCompat.CONSUMED;
         });
+        if (!imeOverlapLayoutListener) {
+            imeOverlapLayoutListener = true;
+            webView.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                if (t != ot || b != ob) publishImeOverlap(v, false);
+            });
+        }
+    }
+
+    /** The overlap last sent to the page, -1 before the first. */
+    private int lastImeOverlap = -1;
+    /** Whether the WebView's layout listener of publishImeOverlap is added (once per activity). */
+    private boolean imeOverlapLayoutListener = false;
+
+    /**
+     * Sends the page the height, in CSS px, of the WebView's bottom the IME
+     * covers (ImeOverlap.overlapCssPx: the root insets' IME against the
+     * WebView's bottom in window coordinates), 0 while it is hidden, as
+     * ImeOverlap.script. Unless forced, a value equal to the last one sent
+     * is not sent again.
+     */
+    private void publishImeOverlap(View webView, boolean force) {
+        WindowInsetsCompat root = ViewCompat.getRootWindowInsets(webView);
+        View window = getWindow().getDecorView();
+        int[] at = new int[2];
+        webView.getLocationInWindow(at);
+        int overlap = ImeOverlap.overlapCssPx(
+            at[1] + webView.getHeight(),
+            window.getHeight(),
+            root != null ? root.getInsets(WindowInsetsCompat.Type.ime()).bottom : 0,
+            root != null && root.isVisible(WindowInsetsCompat.Type.ime()),
+            getResources().getDisplayMetrics().density
+        );
+        if (!force && overlap == lastImeOverlap) return;
+        lastImeOverlap = overlap;
+        getBridge().getWebView().evaluateJavascript(ImeOverlap.script(overlap), null);
     }
 }

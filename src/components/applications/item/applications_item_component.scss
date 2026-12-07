@@ -237,6 +237,12 @@
 		font-size: 0.8rem;
 	}
 
+	&__note {
+		color: var(--text-greyed-out);
+		font-size: 0.85rem;
+		margin: 0;
+	}
+
 	&__filter {
 		background: var(--card-bg);
 		border: 1px solid var(--surface-subtle);

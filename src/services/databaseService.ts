@@ -13,6 +13,7 @@ import type { ProcessRecord, ProcessType, ProcessStatus } from "../models/proces
 import { StorageConstants } from "../constants/storage";
 import { encryptCredential, decryptCredential } from "../utils/cryptoUtils";
 import { sameServerUrl, syncConfigIdFor } from "../models/syncConfig";
+import { searchTextOf } from "./chat/chatBody";
 
 export type SyncStatus = "local" | "pending" | "synced" | "conflict" | "error";
 
@@ -191,6 +192,54 @@ export interface NoteSyncInfo {
 }
 
 const DB_NAME = "erplibre_mobile";
+
+/** Rows of chat_messages read per query when fillChatSearchText fills search_text. */
+const SEARCH_FILL_ROUND = 500;
+
+/**
+ * The push preference columns of chat_push and their definitions: the
+ * phone filter, the inbox switches, the quiet hours (minutes from local
+ * midnight, 22:00 to 07:00 by default).
+ */
+const CHAT_PUSH_PREFS = [
+  ["phone_filter", "TEXT NOT NULL DEFAULT 'all'"],
+  ["inbox_notify", "INTEGER NOT NULL DEFAULT 1"],
+  ["inbox_mentions", "INTEGER NOT NULL DEFAULT 0"],
+  ["quiet_on", "INTEGER NOT NULL DEFAULT 0"],
+  ["quiet_from", "INTEGER NOT NULL DEFAULT 1320"],
+  ["quiet_to", "INTEGER NOT NULL DEFAULT 420"],
+] as const;
+
+/**
+ * The triggers that keep chat_search_fts in step with chat_messages, by
+ * name. An INSERT OR REPLACE over an existing id deletes the old row
+ * without firing delete triggers (recursive_triggers is off), so the
+ * before-insert trigger removes the old row's entry first: without it the
+ * index keeps text it no longer matches and reads as corrupt.
+ */
+const SEARCH_INDEX_TRIGGERS: Record<string, string> = {
+  chat_search_fts_bi:
+    "CREATE TRIGGER IF NOT EXISTS chat_search_fts_bi BEFORE INSERT ON chat_messages BEGIN INSERT INTO chat_search_fts(chat_search_fts, rowid, search_text) SELECT 'delete', rowid, search_text FROM chat_messages WHERE id = new.id; END",
+  chat_search_fts_ai:
+    "CREATE TRIGGER IF NOT EXISTS chat_search_fts_ai AFTER INSERT ON chat_messages BEGIN INSERT INTO chat_search_fts(rowid, search_text) VALUES (new.rowid, new.search_text); END",
+  chat_search_fts_ad:
+    "CREATE TRIGGER IF NOT EXISTS chat_search_fts_ad AFTER DELETE ON chat_messages BEGIN INSERT INTO chat_search_fts(chat_search_fts, rowid, search_text) VALUES ('delete', old.rowid, old.search_text); END",
+  chat_search_fts_au:
+    "CREATE TRIGGER IF NOT EXISTS chat_search_fts_au AFTER UPDATE OF search_text ON chat_messages BEGIN INSERT INTO chat_search_fts(chat_search_fts, rowid, search_text) VALUES ('delete', old.rowid, old.search_text); INSERT INTO chat_search_fts(rowid, search_text) VALUES (new.rowid, new.search_text); END",
+};
+
+/**
+ * The chat tables whose rows belong to one config id, moved together by
+ * renameChatRows: every one has a `config_id` column; all but
+ * chat_sources and chat_push are keyed `configId#…`.
+ */
+const CHAT_RENAMED_TABLES = [
+  "chat_channels", "chat_messages", "chat_members", "chat_partners", "chat_temp_ids", "chat_attachments",
+  "chat_drafts", "chat_reactions", "chat_mailbox", "chat_on_top", "chat_avatars", "chat_profiles", "chat_sources", "chat_push",
+];
+
+/** The schema objects of the search index: the virtual table and its triggers. */
+const SEARCH_INDEX_PARTS = ["chat_search_fts", ...Object.keys(SEARCH_INDEX_TRIGGERS)];
 
 export class DatabaseService {
   private sqlite: SQLiteConnection;
@@ -511,6 +560,11 @@ export class DatabaseService {
   /** Direct write access for migrations. */
   async rawRun(sql: string, values: any[] = []): Promise<void> {
     await this.db.run(sql, values);
+  }
+
+  /** Several writes in one call and one transaction: all applied, or none. */
+  async rawRunSet(set: { statement: string; values: any[] }[]): Promise<void> {
+    if (set.length > 0) await this.db.executeSet(set, true);
   }
 
   async addNtfyTokenColumn(): Promise<void> {
@@ -1139,7 +1193,9 @@ export class DatabaseService {
    * config, remembered selections, per-server statuses, remembered
    * targets (sync_target_prefs) and the calendar's activities; its probes
    * and cached records are dropped and fetched again. Without it the next push finds no
-   * link under the new id and creates a duplicate remote record.
+   * link under the new id and creates a duplicate remote record. The
+   * chat cache moves last, in one transaction (renameChatRows): when it
+   * fails, the error is thrown with the chat rows whole under the old id.
    */
   async renameSyncConfigId(oldId: string, newId: string): Promise<void> {
     if (oldId === newId) return;
@@ -1179,6 +1235,768 @@ export class DatabaseService {
         delete perServer[oldId];
       });
     }
+    await this.renameChatRows(oldId, newId);
+  }
+
+  // Chat cache
+
+  /**
+   * Chat cache: one row per channel, message, member and partner, keyed
+   * `configId#<id>` so two accounts on one server never share a row (a
+   * message not yet known to the server is `configId#u<clientUuid>`), plus one
+   * sync-state row per source. The text key is the first column of each table.
+   */
+  async createChatTables(): Promise<void> {
+    await this.db.execute(`
+      CREATE TABLE IF NOT EXISTS chat_channels (
+        id                        TEXT PRIMARY KEY NOT NULL,
+        config_id                 TEXT NOT NULL,
+        channel_id                INTEGER NOT NULL,
+        channel_type              TEXT NOT NULL,
+        name                      TEXT NOT NULL,
+        description               TEXT NOT NULL,
+        last_interest_dt          TEXT,
+        unread_counter            INTEGER NOT NULL,
+        needaction_counter        INTEGER NOT NULL,
+        new_message_separator     INTEGER NOT NULL,
+        seen_message_id           INTEGER,
+        mute_until_dt             TEXT,
+        custom_notifications      TEXT,
+        is_member                 INTEGER NOT NULL,
+        local_pinned              INTEGER NOT NULL,
+        last_message_id           INTEGER,
+        oldest_loaded_id          INTEGER,
+        history_complete          INTEGER NOT NULL,
+        correspondent_partner_id  INTEGER,
+        updated_at                TEXT NOT NULL,
+        unread_counter_bus_id     INTEGER NOT NULL DEFAULT 0,
+        needaction_counter_bus_id INTEGER NOT NULL DEFAULT 0,
+        is_pinned                 INTEGER NOT NULL DEFAULT 1,
+        is_editable               INTEGER,
+        custom_channel_name       TEXT,
+        member_count              INTEGER,
+        group_public_id           INTEGER,
+        authorized_group_full_name TEXT,
+        create_uid                INTEGER,
+        group_based_subscription  INTEGER NOT NULL DEFAULT 0,
+        parent_channel_id         INTEGER,
+        create_op_id              TEXT,
+        create_failed             INTEGER NOT NULL DEFAULT 0,
+        left_unsent               INTEGER NOT NULL DEFAULT 0
+      )
+    `);
+    await this.db.execute(`
+      CREATE TABLE IF NOT EXISTS chat_messages (
+        id                TEXT PRIMARY KEY NOT NULL,
+        config_id         TEXT NOT NULL,
+        channel_id        INTEGER NOT NULL,
+        message_id        INTEGER,
+        client_uuid       TEXT,
+        author_partner_id INTEGER,
+        body              TEXT NOT NULL,
+        date              TEXT NOT NULL,
+        message_type      TEXT NOT NULL,
+        status            TEXT NOT NULL,
+        outbox_op_id      TEXT,
+        write_date        TEXT,
+        parent_id         INTEGER,
+        parent_client_uuid TEXT,
+        recipient_ids     TEXT,
+        search_text       TEXT NOT NULL DEFAULT '',
+        pinned_at         TEXT,
+        starred           INTEGER NOT NULL DEFAULT 0,
+        is_note           INTEGER NOT NULL DEFAULT 0
+      )
+    `);
+    await this.db.execute(
+      "CREATE INDEX IF NOT EXISTS chat_messages_channel ON chat_messages (config_id, channel_id)",
+    );
+    await this.db.execute(`
+      CREATE TABLE IF NOT EXISTS chat_members (
+        id                 TEXT PRIMARY KEY NOT NULL,
+        config_id          TEXT NOT NULL,
+        channel_id         INTEGER NOT NULL,
+        member_id          INTEGER NOT NULL,
+        partner_id         INTEGER NOT NULL,
+        seen_message_id    INTEGER,
+        fetched_message_id INTEGER,
+        is_typing          INTEGER NOT NULL,
+        typing_at          TEXT,
+        create_date        TEXT
+      )
+    `);
+    await this.db.execute(`
+      CREATE TABLE IF NOT EXISTS chat_partners (
+        id         TEXT PRIMARY KEY NOT NULL,
+        config_id  TEXT NOT NULL,
+        partner_id INTEGER NOT NULL,
+        name       TEXT NOT NULL,
+        im_status  TEXT,
+        write_date TEXT
+      )
+    `);
+    await this.db.execute(`
+      CREATE TABLE IF NOT EXISTS chat_sources (
+        config_id       TEXT PRIMARY KEY NOT NULL,
+        self_partner_id INTEGER,
+        last_bus_id     INTEGER NOT NULL,
+        bus_seen_at     TEXT,
+        ws_version      TEXT,
+        is_system       INTEGER NOT NULL,
+        module_state    TEXT NOT NULL,
+        inbox_counter   INTEGER NOT NULL,
+        loaded_at       TEXT,
+        counter_bus_id  INTEGER NOT NULL DEFAULT 0,
+        internal_user_group_id INTEGER,
+        global_mute_until      TEXT,
+        global_mute_at         TEXT,
+        is_internal_user       INTEGER NOT NULL DEFAULT 0,
+        file_dir               TEXT,
+        module_level           TEXT,
+        starred_counter        INTEGER NOT NULL DEFAULT 0,
+        notification_type      TEXT,
+        channel_notifications    TEXT,
+        channel_notifications_at TEXT
+      )
+    `);
+    await this.createChatMailboxTable();
+    await this.createChatOnTopTable();
+    await this.createChatTempIdsTable();
+    await this.createChatAttachmentsTable();
+    await this.createChatDraftsTable();
+    await this.createChatReactionsTable();
+    await this.createChatAvatarsTable();
+    await this.createChatPushTable();
+    await this.createChatProfilesTable();
+    for (const [table, col] of [
+      ["chat_channels", "config_id"],
+      ["chat_messages", "config_id, channel_id"],
+      ["chat_members", "config_id, channel_id"],
+      ["chat_partners", "config_id"],
+    ]) {
+      await this.db.execute(`CREATE INDEX IF NOT EXISTS idx_${table}_cfg ON ${table}(${col})`);
+    }
+    await this.createChatSearchIndex();
+  }
+
+  /**
+   * Adds the conversation management columns (pin, edit right, naming,
+   * access group, membership, a create still running or refused, the
+   * session's group and global mute) to the chat tables of migration
+   * 2026102501, and the table of temporary ids. Each column is added only
+   * when PRAGMA table_info does not list it, so a fresh install
+   * (createChatTables already has them) and a second run change nothing.
+   */
+  async addChatLot2Columns(): Promise<void> {
+    const columns: Record<string, [string, string][]> = {
+      chat_channels: [
+        ["is_pinned", "INTEGER NOT NULL DEFAULT 1"],
+        ["is_editable", "INTEGER"],
+        ["custom_channel_name", "TEXT"],
+        ["member_count", "INTEGER"],
+        ["group_public_id", "INTEGER"],
+        ["authorized_group_full_name", "TEXT"],
+        ["create_uid", "INTEGER"],
+        ["group_based_subscription", "INTEGER NOT NULL DEFAULT 0"],
+        ["parent_channel_id", "INTEGER"],
+        ["create_op_id", "TEXT"],
+        ["create_failed", "INTEGER NOT NULL DEFAULT 0"],
+      ],
+      chat_members: [["create_date", "TEXT"]],
+      chat_sources: [
+        ["internal_user_group_id", "INTEGER"],
+        ["global_mute_until", "TEXT"],
+        ["global_mute_at", "TEXT"],
+        ["is_internal_user", "INTEGER NOT NULL DEFAULT 0"],
+      ],
+    };
+    for (const [table, wanted] of Object.entries(columns)) {
+      const existing = await this.db.query(`PRAGMA table_info(${table})`);
+      const names = (existing.values ?? []).map((r: any) => r.name as string);
+      for (const [col, def] of wanted) {
+        if (!names.includes(col)) await this.db.execute(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+      }
+    }
+    await this.createChatTempIdsTable();
+  }
+
+  /**
+   * Adds the flag of a conversation left with texts still queued
+   * (chat_channels.left_unsent) to tables created before it, when PRAGMA
+   * table_info does not list it; a fresh install (createChatTables already
+   * has it) and a second run change nothing.
+   */
+  async addChatLeftUnsent(): Promise<void> {
+    const existing = await this.db.query("PRAGMA table_info(chat_channels)");
+    const names = (existing.values ?? []).map((r: any) => r.name as string);
+    if (!names.includes("left_unsent")) {
+      await this.db.execute("ALTER TABLE chat_channels ADD COLUMN left_unsent INTEGER NOT NULL DEFAULT 0");
+    }
+  }
+
+  /**
+   * Adds the attachments table and the two columns of chat_sources (the
+   * account's random file directory, the server module level) to tables
+   * created before them. Each piece is added only when it is absent, so a
+   * fresh install (createChatTables already has them) and a second run
+   * change nothing.
+   */
+  async addChatAttachments(): Promise<void> {
+    const existing = await this.db.query("PRAGMA table_info(chat_sources)");
+    const names = (existing.values ?? []).map((r: any) => r.name as string);
+    if (names.length > 0) {
+      for (const col of ["file_dir", "module_level"]) {
+        if (!names.includes(col)) await this.db.execute(`ALTER TABLE chat_sources ADD COLUMN ${col} TEXT`);
+      }
+    }
+    await this.createChatAttachmentsTable();
+  }
+
+  /**
+   * Adds the drafts table to tables created before it. CREATE TABLE IF NOT
+   * EXISTS: a fresh install (createChatTables already has it) and a second
+   * run change nothing.
+   */
+  async addChatDrafts(): Promise<void> {
+    await this.createChatDraftsTable();
+  }
+
+  /**
+   * Adds chat_attachments.origin (where a draft file was taken) to a table
+   * created before it, when PRAGMA table_info does not list it; a fresh
+   * install (the table already has it), a second run and a database
+   * without the chat tables change nothing.
+   */
+  async addChatDraftOrigin(): Promise<void> {
+    const existing = await this.db.query("PRAGMA table_info(chat_attachments)");
+    const names = (existing.values ?? []).map((r: any) => r.name as string);
+    if (names.length > 0 && !names.includes("origin")) {
+      await this.db.execute("ALTER TABLE chat_attachments ADD COLUMN origin TEXT");
+    }
+  }
+
+  /**
+   * Adds the reactions table and the reply and mention columns of
+   * chat_messages (parent_id, parent_client_uuid, recipient_ids) to tables
+   * created before them. A column is added only when PRAGMA table_info
+   * does not list it, and only to an existing chat_messages; the table is
+   * CREATE TABLE IF NOT EXISTS. A fresh install (createChatTables already
+   * has them) and a second run change nothing.
+   */
+  async addChatActions(): Promise<void> {
+    const existing = await this.db.query("PRAGMA table_info(chat_messages)");
+    const names = (existing.values ?? []).map((r: any) => r.name as string);
+    if (names.length > 0) {
+      for (const [col, def] of [["parent_id", "INTEGER"], ["parent_client_uuid", "TEXT"], ["recipient_ids", "TEXT"]]) {
+        if (!names.includes(col)) await this.db.execute(`ALTER TABLE chat_messages ADD COLUMN ${col} ${def}`);
+      }
+    }
+    await this.createChatReactionsTable();
+  }
+
+  /**
+   * Adds the reply target, the edit in progress and the mention picks of
+   * chat_drafts (reply_to, edit_of, edit_text, mentions) to a table created
+   * before them. A column is added only when PRAGMA table_info does not
+   * list it, and only to an existing chat_drafts: a fresh install
+   * (createChatDraftsTable already has them), a second run and a database
+   * without the chat tables change nothing.
+   */
+  async addChatDraftModes(): Promise<void> {
+    const existing = await this.db.query("PRAGMA table_info(chat_drafts)");
+    const names = (existing.values ?? []).map((r: any) => r.name as string);
+    if (names.length === 0) return;
+    for (const col of ["reply_to", "edit_of", "edit_text", "mentions"]) {
+      if (!names.includes(col)) await this.db.execute(`ALTER TABLE chat_drafts ADD COLUMN ${col} TEXT`);
+    }
+  }
+
+  /**
+   * Adds the searchable text, the pin date and the starred flag of
+   * chat_messages (search_text, pinned_at, starred) and
+   * chat_sources.starred_counter to tables created before them, then
+   * creates the search index. A column is added only when PRAGMA
+   * table_info does not list it, and only to an existing table: a fresh
+   * install (createChatTables already has them), a second run and a
+   * database without the chat tables change nothing. The rows already
+   * cached keep an empty search_text here; fillChatSearchText gives it to
+   * them after start, so the size of the cache never holds the boot.
+   */
+  async addChatMessageSearch(): Promise<void> {
+    const names = async (table: string) =>
+      ((await this.db.query(`PRAGMA table_info(${table})`)).values ?? []).map((r: any) => r.name as string);
+    const sources = await names("chat_sources");
+    if (sources.length > 0 && !sources.includes("starred_counter")) {
+      await this.db.execute("ALTER TABLE chat_sources ADD COLUMN starred_counter INTEGER NOT NULL DEFAULT 0");
+    }
+    const messages = await names("chat_messages");
+    if (messages.length === 0) return;
+    for (const [col, def] of [
+      ["search_text", "TEXT NOT NULL DEFAULT ''"],
+      ["pinned_at", "TEXT"],
+      ["starred", "INTEGER NOT NULL DEFAULT 0"],
+    ]) {
+      if (!messages.includes(col)) await this.db.execute(`ALTER TABLE chat_messages ADD COLUMN ${col} ${def}`);
+    }
+    await this.createChatSearchIndex();
+  }
+
+  /**
+   * The mailbox cache: one row per message the inbox, history and starred
+   * boxes show, of any model, keyed `configId#m<messageId>`; the flags say
+   * which boxes hold it and search_text is the folded record name and
+   * body. The IF NOT EXISTS makes it safe to call from the migration and
+   * from createChatTables.
+   */
+  async createChatMailboxTable(): Promise<void> {
+    await this.db.execute(`
+      CREATE TABLE IF NOT EXISTS chat_mailbox (
+        id                TEXT PRIMARY KEY NOT NULL,
+        config_id         TEXT NOT NULL,
+        message_id        INTEGER NOT NULL,
+        thread_model      TEXT NOT NULL,
+        thread_id         INTEGER NOT NULL,
+        record_name       TEXT NOT NULL DEFAULT '',
+        author_partner_id INTEGER,
+        body              TEXT NOT NULL DEFAULT '',
+        date              TEXT,
+        message_type      TEXT,
+        needaction        INTEGER NOT NULL DEFAULT 0,
+        starred           INTEGER NOT NULL DEFAULT 0,
+        history           INTEGER NOT NULL DEFAULT 0,
+        search_text       TEXT NOT NULL DEFAULT ''
+      )
+    `);
+    await this.db.execute("CREATE INDEX IF NOT EXISTS idx_chat_mailbox_needaction ON chat_mailbox(config_id, needaction)");
+    await this.db.execute("CREATE INDEX IF NOT EXISTS idx_chat_mailbox_starred ON chat_mailbox(config_id, starred)");
+  }
+
+  /**
+   * Creates the mailbox table and adds chat_sources.notification_type to
+   * a table created before it. The column is added only when PRAGMA
+   * table_info does not list it and only to an existing table: a fresh
+   * install (createChatTables already has it), a second run and a
+   * database without chat_sources change nothing more.
+   */
+  async addChatMailbox(): Promise<void> {
+    await this.createChatMailboxTable();
+    const sources = ((await this.db.query("PRAGMA table_info(chat_sources)")).values ?? []).map((r: any) => r.name as string);
+    if (sources.length > 0 && !sources.includes("notification_type")) {
+      await this.db.execute("ALTER TABLE chat_sources ADD COLUMN notification_type TEXT");
+    }
+  }
+
+  /**
+   * The conversations kept on top of the list: one row per conversation,
+   * keyed `configId#channelId`, with the moment it was put there. Local to
+   * the phone, never sent to the server.
+   */
+  async createChatOnTopTable(): Promise<void> {
+    await this.db.execute(`
+      CREATE TABLE IF NOT EXISTS chat_on_top (
+        id         TEXT PRIMARY KEY NOT NULL,
+        config_id  TEXT NOT NULL,
+        channel_id INTEGER NOT NULL,
+        since      TEXT NOT NULL
+      )
+    `);
+    await this.db.execute("CREATE INDEX IF NOT EXISTS idx_chat_on_top_config ON chat_on_top(config_id)");
+  }
+
+  /** Creates the on-top table; a second run changes nothing. */
+  async addChatOnTop(): Promise<void> {
+    await this.createChatOnTopTable();
+  }
+
+  /**
+   * Adds the record of a reply on a record (thread_model, thread_id) to
+   * chat_attachments and chat_drafts created before them; a conversation's
+   * rows keep null there. A column is added only when PRAGMA table_info
+   * does not list it, and only to an existing table: a fresh install (the
+   * tables already have them), a second run and a database without the
+   * chat tables change nothing.
+   */
+  async addChatRecordThreads(): Promise<void> {
+    for (const table of ["chat_attachments", "chat_drafts"]) {
+      const names = ((await this.db.query(`PRAGMA table_info(${table})`)).values ?? []).map((r: any) => r.name as string);
+      if (names.length === 0) continue;
+      for (const [col, def] of [["thread_model", "TEXT"], ["thread_id", "INTEGER"]]) {
+        if (!names.includes(col)) await this.db.execute(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+      }
+    }
+  }
+
+  /**
+   * The authors' avatars cached on the phone: one row per partner and
+   * account, keyed `configId#p<partnerId>`, with the `unique` key the file
+   * was fetched with, its path under the account's chat directory and its
+   * bytes. The IF NOT EXISTS makes it safe to call from the migration and
+   * from createChatTables.
+   */
+  async createChatAvatarsTable(): Promise<void> {
+    await this.db.execute(`
+      CREATE TABLE IF NOT EXISTS chat_avatars (
+        id         TEXT PRIMARY KEY NOT NULL,
+        config_id  TEXT NOT NULL,
+        partner_id INTEGER NOT NULL,
+        unique_key TEXT NOT NULL,
+        path       TEXT NOT NULL,
+        bytes      INTEGER NOT NULL,
+        fetched_at TEXT NOT NULL
+      )
+    `);
+    await this.db.execute("CREATE INDEX IF NOT EXISTS idx_chat_avatars_config ON chat_avatars(config_id)");
+  }
+
+  /**
+   * What the server let the user read of a person, for the profile card
+   * offline: one row per partner and account, keyed `configId#p<partnerId>`,
+   * with the email, phone, mobile and job title ("" for a field empty or
+   * not readable) and the moment of the read. The name and the presence
+   * stay in chat_partners. The IF NOT EXISTS makes it safe to call from the
+   * migration and from createChatTables.
+   */
+  async createChatProfilesTable(): Promise<void> {
+    await this.db.execute(`
+      CREATE TABLE IF NOT EXISTS chat_profiles (
+        id         TEXT PRIMARY KEY NOT NULL,
+        config_id  TEXT NOT NULL,
+        partner_id INTEGER NOT NULL,
+        email      TEXT NOT NULL,
+        phone      TEXT NOT NULL,
+        mobile     TEXT NOT NULL,
+        job        TEXT NOT NULL,
+        read_at    TEXT NOT NULL
+      )
+    `);
+    await this.db.execute("CREATE INDEX IF NOT EXISTS idx_chat_profiles_config ON chat_profiles(config_id)");
+  }
+
+  /** Migration 2026120601: the chat_profiles table, made once (createChatProfilesTable). */
+  async addChatProfiles(): Promise<void> {
+    await this.createChatProfilesTable();
+  }
+
+  /**
+   * The closed-app notifications of each account (ChatPushRow): one row
+   * per config id with its ntfy, its Web Push subscription's public key
+   * and auth secret, the endpoint registered with Odoo, the endpoints left
+   * to unregister (a JSON array) and the lock-screen choice. The private
+   * key and the ntfy token stay in native code. The IF NOT EXISTS makes it
+   * safe to call from the migration and from createChatTables.
+   */
+  async createChatPushTable(): Promise<void> {
+    await this.db.execute(`
+      CREATE TABLE IF NOT EXISTS chat_push (
+        config_id       TEXT PRIMARY KEY NOT NULL,
+        ntfy_url        TEXT,
+        odoo_ntfy_url   TEXT,
+        prefix          TEXT,
+        topic           TEXT,
+        endpoint        TEXT,
+        p256dh          TEXT,
+        auth            TEXT,
+        vapid_key       TEXT,
+        registered_at   TEXT,
+        stale_endpoints TEXT NOT NULL DEFAULT '[]',
+        lock_screen     TEXT NOT NULL DEFAULT 'hidden_locked',
+        ${CHAT_PUSH_PREFS.map(([col, def]) => `${col} ${def}`).join(",\n        ")}
+      )
+    `);
+  }
+
+  /** Migration 2026102801: the chat_push table, made once (createChatPushTable). */
+  async addChatPush(): Promise<void> {
+    await this.createChatPushTable();
+  }
+
+  /**
+   * Migration 2026103001: adds the push preferences (CHAT_PUSH_PREFS) to
+   * chat_push and Odoo's general channel setting with its stale guard
+   * (channel_notifications, channel_notifications_at) to chat_sources. A
+   * column is added only when PRAGMA table_info does not list it, and only
+   * to an existing table: a fresh install (createChatTables already has
+   * them), a second run and a database without the chat tables change
+   * nothing.
+   */
+  async addChatPushPrefs(): Promise<void> {
+    const columns: Record<string, (readonly [string, string])[]> = {
+      chat_push: CHAT_PUSH_PREFS,
+      chat_sources: [
+        ["channel_notifications", "TEXT"],
+        ["channel_notifications_at", "TEXT"],
+      ],
+    };
+    for (const [table, wanted] of Object.entries(columns)) {
+      const names = ((await this.db.query(`PRAGMA table_info(${table})`)).values ?? []).map((r: any) => r.name as string);
+      if (names.length === 0) continue;
+      for (const [col, def] of wanted) {
+        if (!names.includes(col)) await this.db.execute(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+      }
+    }
+  }
+
+  /**
+   * Creates the avatars table and adds chat_partners.write_date and
+   * chat_messages.is_note to tables created before them. A column is added
+   * only when PRAGMA table_info does not list it, and only to an existing
+   * table: a fresh install (createChatTables already has them), a second
+   * run and a database without the chat tables change nothing more.
+   */
+  async addChatAvatars(): Promise<void> {
+    await this.createChatAvatarsTable();
+    for (const [table, col, def] of [
+      ["chat_partners", "write_date", "TEXT"],
+      // No backfill: a note cached before the column reads as a message, so it may join a run, until it is read again
+      ["chat_messages", "is_note", "INTEGER NOT NULL DEFAULT 0"],
+    ]) {
+      const names = ((await this.db.query(`PRAGMA table_info(${table})`)).values ?? []).map((r: any) => r.name as string);
+      if (names.length > 0 && !names.includes(col)) await this.db.execute(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+    }
+  }
+
+  /**
+   * Gives search_text (searchTextOf of the body) to the cached messages
+   * that have a body and an empty search_text: the rows cached before the
+   * column existed. Reads SEARCH_FILL_ROUND rows per query, in id order
+   * from the last one read, and writes each round in one transaction; a
+   * body whose text is empty is read once per call, never looped on. A
+   * write applies only while the row still holds the body it was computed
+   * from, so a message rewritten meanwhile keeps the text of its new body.
+   * A database without search_text is left as it is.
+   */
+  async fillChatSearchText(): Promise<void> {
+    const cols = ((await this.db.query("PRAGMA table_info(chat_messages)")).values ?? []).map((r: any) => r.name);
+    if (!cols.includes("search_text")) return;
+    let after = "";
+    for (;;) {
+      const rows = await this.rawQuery(
+        `SELECT id, body FROM chat_messages WHERE id > ? AND search_text = ? AND body != ? ORDER BY id LIMIT ${SEARCH_FILL_ROUND}`,
+        [after, "", ""],
+      );
+      await this.rawRunSet(rows.map((r) => ({
+        statement: "UPDATE chat_messages SET search_text = ? WHERE id = ? AND body = ?",
+        values: [searchTextOf(r.body), r.id, r.body],
+      })));
+      if (rows.length < SEARCH_FILL_ROUND) return;
+      after = rows[rows.length - 1].id;
+    }
+  }
+
+  /** Memo of chatSearchEngine; createChatSearchIndex clears it. */
+  private searchEngine: Promise<"fts5" | "like"> | null = null;
+
+  /**
+   * Creates chat_search_fts, an FTS5 index of chat_messages.search_text
+   * with the trigram tokenizer (any substring of three characters or
+   * more), when the SQLite build has FTS5 and that tokenizer (SQLite 3.34
+   * and later): the virtual table reads its text from chat_messages by
+   * rowid, the triggers of SEARCH_INDEX_TRIGGERS keep it in step.
+   *
+   * A complete index (all of SEARCH_INDEX_PARTS) is left as it is. Any
+   * other state is made again in this order: the table, a rebuild that
+   * indexes every row, then the triggers. The last trigger is what marks
+   * the index complete, so an app stopped at any step leaves a part
+   * missing and the next call rebuilds; each start makes that call after
+   * the migrations, before any chat write. A row is therefore indexed
+   * before a trigger can delete its entry: deleting an entry the index
+   * never held corrupts an external-content FTS5 index. The plugin splits
+   * statements on a semicolon followed by a line end, so each statement
+   * goes alone, on one line. Any failure leaves no part of the index behind, and
+   * search keeps the LIKE over search_text. A database without
+   * search_text gets nothing.
+   */
+  async createChatSearchIndex(): Promise<void> {
+    this.searchEngine = null;
+    const cols = ((await this.db.query("PRAGMA table_info(chat_messages)")).values ?? []).map((r: any) => r.name);
+    if (!cols.includes("search_text")) return;
+    if ((await this.searchIndexParts()) === SEARCH_INDEX_PARTS.length) return;
+    try {
+      await this.db.execute(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS chat_search_fts USING fts5(search_text, content='chat_messages', content_rowid='rowid', tokenize='trigram')",
+      );
+      await this.db.execute("INSERT INTO chat_search_fts(chat_search_fts) VALUES ('rebuild')");
+      for (const sql of Object.values(SEARCH_INDEX_TRIGGERS)) await this.db.execute(sql);
+    } catch (e) {
+      console.warn(`[chat] search index not created, search uses LIKE: ${e instanceof Error ? e.message : e}`);
+      for (const name of Object.keys(SEARCH_INDEX_TRIGGERS)) {
+        try { await this.db.execute(`DROP TRIGGER IF EXISTS ${name}`); } catch { /* absent */ }
+      }
+      try { await this.db.execute("DROP TABLE IF EXISTS chat_search_fts"); } catch { /* absent */ }
+    }
+  }
+
+  /** How many of SEARCH_INDEX_PARTS the schema holds. */
+  private async searchIndexParts(): Promise<number> {
+    const names = new Set((await this.rawQuery("SELECT name FROM sqlite_master")).map((r) => r.name));
+    return SEARCH_INDEX_PARTS.filter((n) => names.has(n)).length;
+  }
+
+  /**
+   * How message search runs on this database: "fts5" when chat_search_fts
+   * and all its triggers exist, else "like" (a LIKE over search_text).
+   * Read once, then memoized; the first read logs `[chat] search engine:`.
+   */
+  chatSearchEngine(): Promise<"fts5" | "like"> {
+    if (!this.searchEngine) {
+      this.searchEngine = this.searchIndexParts().then((n) => {
+        const engine = n === SEARCH_INDEX_PARTS.length ? "fts5" : "like";
+        console.log(`[chat] search engine: ${engine}`);
+        return engine;
+      });
+    }
+    return this.searchEngine;
+  }
+
+  /**
+   * One row per reaction group of a message, keyed
+   * `configId#<messageKey>#<content>`: `message_key` is `m<messageId>`, or
+   * `u<clientUuid>` for a message still queued. `partner_ids` is a JSON
+   * list in the server's order; guests are only counted.
+   */
+  private async createChatReactionsTable(): Promise<void> {
+    await this.db.execute(`
+      CREATE TABLE IF NOT EXISTS chat_reactions (
+        id           TEXT PRIMARY KEY NOT NULL,
+        config_id    TEXT NOT NULL,
+        channel_id   INTEGER NOT NULL,
+        message_key  TEXT NOT NULL,
+        message_id   INTEGER,
+        content      TEXT NOT NULL,
+        count        INTEGER NOT NULL,
+        self_reacted INTEGER NOT NULL,
+        partner_ids  TEXT NOT NULL,
+        guest_count  INTEGER NOT NULL DEFAULT 0,
+        sequence     INTEGER NOT NULL
+      )
+    `);
+    await this.db.execute("CREATE INDEX IF NOT EXISTS chat_reactions_channel ON chat_reactions (config_id, channel_id)");
+  }
+
+  /**
+   * The text typed in a conversation's composer and not sent yet, one row
+   * per conversation keyed `configId#channelId`. Its files are the
+   * conversation's chat_attachments rows in the "draft" state. `reply_to`
+   * is the message the text answers and `edit_of` the message being edited
+   * (each a JSON MessageTarget, null for none), `edit_text` the edit's text
+   * and `mentions` the people and channels picked in either text (JSON
+   * Mentions). The draft of a reply on a record is keyed
+   * `configId#r<model>#<resId>`, with channel_id 0 and the record in
+   * thread_model / thread_id (null for a conversation's).
+   */
+  private async createChatDraftsTable(): Promise<void> {
+    await this.db.execute(`
+      CREATE TABLE IF NOT EXISTS chat_drafts (
+        id         TEXT PRIMARY KEY NOT NULL,
+        config_id  TEXT NOT NULL,
+        channel_id INTEGER NOT NULL,
+        text       TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL,
+        reply_to   TEXT,
+        edit_of    TEXT,
+        edit_text  TEXT,
+        mentions   TEXT,
+        thread_model TEXT,
+        thread_id  INTEGER
+      )
+    `);
+    await this.db.execute("CREATE INDEX IF NOT EXISTS chat_drafts_config ON chat_drafts (config_id)");
+  }
+
+  /**
+   * One row per file of a message, keyed `configId#a<attachmentId>` or
+   * `configId#l<localUuid>` (see ChatAttachment). The paths and byte
+   * counts describe the files cached on the phone. thread_model /
+   * thread_id name the record of a reply's file (channel_id 0 then), null
+   * for a conversation's.
+   */
+  private async createChatAttachmentsTable(): Promise<void> {
+    await this.db.execute(`
+      CREATE TABLE IF NOT EXISTS chat_attachments (
+        id               TEXT PRIMARY KEY NOT NULL,
+        config_id        TEXT NOT NULL,
+        channel_id       INTEGER NOT NULL,
+        message_id       INTEGER,
+        attachment_id    INTEGER,
+        local_uuid       TEXT,
+        post_client_uuid TEXT,
+        seq              INTEGER NOT NULL DEFAULT 0,
+        name             TEXT NOT NULL,
+        mimetype         TEXT NOT NULL,
+        size             INTEGER NOT NULL,
+        checksum         TEXT,
+        voice            INTEGER NOT NULL DEFAULT 0,
+        thumb_path       TEXT,
+        thumb_bytes      INTEGER NOT NULL DEFAULT 0,
+        original_path    TEXT,
+        original_bytes   INTEGER NOT NULL DEFAULT 0,
+        state            TEXT NOT NULL,
+        error            TEXT,
+        last_opened_at   TEXT,
+        created_at       TEXT NOT NULL,
+        origin           TEXT,
+        thread_model     TEXT,
+        thread_id        INTEGER
+      )
+    `);
+    for (const [name, cols] of [
+      ["channel", "config_id, channel_id"],
+      ["message", "config_id, message_id"],
+      ["post", "config_id, post_client_uuid"],
+    ]) {
+      await this.db.execute(`CREATE INDEX IF NOT EXISTS chat_attachments_${name} ON chat_attachments (${cols})`);
+    }
+  }
+
+  /**
+   * The server id each conversation created on the phone was given, by its
+   * temporary id (row key `configId#<tempId>`): a screen or a route still
+   * naming the temporary id finds the conversation, and a fingerprint
+   * search never adopts a conversation another create already took.
+   */
+  private async createChatTempIdsTable(): Promise<void> {
+    await this.db.execute(`
+      CREATE TABLE IF NOT EXISTS chat_temp_ids (
+        id        TEXT PRIMARY KEY NOT NULL,
+        config_id TEXT NOT NULL,
+        temp_id   INTEGER NOT NULL,
+        real_id   INTEGER NOT NULL
+      )
+    `);
+  }
+
+  /**
+   * Moves the chat rows of one config id under another, in one transaction:
+   * all of them move, or none and the error is thrown. Each table takes
+   * one UPDATE of its `config_id` column and of the `configId#` prefix of
+   * its key (chat_sources and chat_push are keyed by the config id and
+   * take the column alone); the prefix is cut by SQLite's length of the
+   * old id, in characters as its substr counts. A row the new id already
+   * holds under the same key gives way to the moved one: it is deleted
+   * first by a plain DELETE, whose trigger takes it out of the search
+   * index (a REPLACE conflict would not fire it). The UPDATE keeps each
+   * rowid and leaves search_text alone, so the index needs no change. A
+   * table not created yet is skipped.
+   */
+  private async renameChatRows(oldId: string, newId: string): Promise<void> {
+    const set: { statement: string; values: any[] }[] = [];
+    for (const table of CHAT_RENAMED_TABLES) {
+      const cols = await this.db.query(`PRAGMA table_info(${table})`);
+      if ((cols.values ?? []).length === 0) continue;
+      if (table === "chat_sources" || table === "chat_push") {
+        set.push({ statement: `UPDATE OR REPLACE ${table} SET config_id = ? WHERE config_id = ?`, values: [newId, oldId] });
+        continue;
+      }
+      const moved = "? || substr(id, length(?) + 1)";
+      set.push(
+        {
+          statement: `DELETE FROM ${table} WHERE config_id = ? AND id IN (SELECT ${moved} FROM ${table} WHERE config_id = ?)`,
+          values: [newId, newId, oldId, oldId],
+        },
+        { statement: `UPDATE ${table} SET config_id = ?, id = ${moved} WHERE config_id = ?`, values: [newId, newId, oldId, oldId] },
+      );
+    }
+    await this.rawRunSet(set);
   }
 
   // Pull cursors

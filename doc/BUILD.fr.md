@@ -7,6 +7,20 @@
 - Android SDK + ADB
 - Appareil Android connecté ou émulateur actif
 
+### Sur le téléphone
+
+- Android 7.0 (API 24, `minSdkVersion`) ou plus récent
+- **Android System WebView 111 ou plus récent**. 111 est le Chrome de la
+  cible de build par défaut de Vite (`baseline-widely-available`, chrome111
+  dans Vite 8) : le bundle contient une syntaxe qu'une WebView plus ancienne
+  ne sait pas lire, comme `?.` et `??`. Sur une telle WebView, l'écran de
+  démarrage remplace « Démarrage… » par une demande, dans la langue du
+  téléphone, de mettre à jour Android System WebView, avec un bouton vers sa
+  page du Play Store. Le garde est en ligne dans `src/index.html`, en ES5 ;
+  `src/__tests__/bootWatchdog.test.ts` vérifie que son `MIN_CHROME` suit la
+  cible de Vite et qu'aucun script en ligne de la page n'a de syntaxe
+  ES2015+
+
 ## Commandes npm
 
 | Commande | Description |

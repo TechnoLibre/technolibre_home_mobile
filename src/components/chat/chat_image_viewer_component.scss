@@ -1,0 +1,84 @@
+// The viewer covers the whole screen, above the thread, the navbar and the
+// sync banner (z-index 100); the image fits it whole, the status line sits
+// at the bottom.
+.chat-viewer {
+	position: fixed;
+	inset: 0;
+	z-index: 1000;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	padding: 1rem;
+	box-sizing: border-box;
+	background: rgba(0, 0, 0, 0.92);
+	color: #fff;
+}
+
+.chat-viewer__img {
+	max-width: 100%;
+	max-height: calc(100% - 4rem);
+	object-fit: contain;
+}
+
+.chat-viewer__close {
+	position: absolute;
+	top: 0.5rem;
+	right: 0.5rem;
+	width: 2.5rem;
+	height: 2.5rem;
+	border: none;
+	border-radius: 50%;
+	background: rgba(255, 255, 255, 0.15);
+	color: #fff;
+	font-size: 1.2rem;
+}
+
+.chat-viewer__status {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: 0.6rem;
+	margin: 0.8rem 0 0;
+	font-size: 0.9rem;
+}
+
+.chat-viewer__anyway {
+	padding: 0.4rem 0.8rem;
+	border: 1px solid rgba(255, 255, 255, 0.6);
+	border-radius: 0.4rem;
+	background: transparent;
+	color: #fff;
+	font: inherit;
+}
+
+// A video fits the screen as an image does; an audio file is its name over the player.
+.chat-viewer__video {
+	max-width: 100%;
+	max-height: calc(100% - 7rem);
+	background: #000;
+}
+
+.chat-viewer__audio {
+	width: min(100%, 28rem);
+}
+
+.chat-viewer__name {
+	margin: 0 0 0.8rem;
+	max-width: 100%;
+	overflow-wrap: anywhere;
+	text-align: center;
+}
+
+// « Aller au message » of the gallery, at the bottom; 44 px tall at least, as the other small buttons.
+.chat-viewer__jump {
+	min-height: 44px;
+	margin-top: 1rem;
+	padding: 0.4rem 1rem;
+	border: 1px solid rgba(255, 255, 255, 0.6);
+	border-radius: 0.4rem;
+	background: rgba(255, 255, 255, 0.12);
+	color: #fff;
+	font: inherit;
+}

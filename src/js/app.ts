@@ -33,6 +33,7 @@ import { ProcessService } from "../services/processService";
 import { DEFAULT_GRAPHIC_PREFS, FONT_SIZE_STEPS, applyGraphicPrefs } from "../models/graphicPrefs";
 import type { FontFamily, ColorTheme } from "../models/graphicPrefs";
 import { SyncService } from "../services/syncService";
+import { ChatLifecycle } from "../services/chat/chatLifecycle";
 import { NotificationService } from "../services/notificationService";
 import { ReminderService } from "../services/reminderService";
 import { BiometryUtils } from "../utils/biometryUtils";
@@ -40,6 +41,11 @@ import { Events } from "../constants/events";
 import { t } from "../i18n";
 import { replanFromCache } from "../services/calendarReminders";
 import { loadSyncConfigs } from "../models/syncConfig";
+import { chatPushNative } from "../plugins/chatPushPlugin";
+import { wirePushOpen } from "../services/chat/chatPushOpen";
+
+// The bundle parsed and runs: index.html's boot watchdog (WebView too old) stands down
+(window as { __bootWatchdog?: { started(): void } }).__bootWatchdog?.started();
 
 const eventBus = new EventBus();
 
@@ -104,6 +110,12 @@ async function startApp() {
 
 	setBootStep(t("boot.checking_migrations"));
 	await runMigrations(db, APP_MIGRATIONS, setBootNote);
+	// The search index is made by several statements, which a stop can split. A migration stopped midway runs again,
+	// except the two versionFirst ones, but a database migrated while every version was written before its run may hold
+	// an index a stop left incomplete: whatever part is missing is made here, before any chat write
+	await db.createChatSearchIndex().catch((e) =>
+		console.warn("[boot] createChatSearchIndex failed:", e)
+	);
 
 	setBootStep(t("boot.loading_graphic_prefs"));
 	{
@@ -131,6 +143,8 @@ async function startApp() {
 	if (isNative) {
 		await syncService.outbox.recoverInterrupted().catch((e) =>
 			console.warn("[boot] outbox recovery failed:", e));
+		await syncService.chat.recover().catch((e) =>
+			console.warn("[boot] chat outbox recovery failed:", e));
 		// An update or a forced stop cancels the reminders' alarms: schedule them again from the cache
 		void loadSyncConfigs(appService)
 			.then((configs) => replanFromCache(syncService.calendar, configs.map((c) => c.id)))
@@ -234,10 +248,20 @@ async function startApp() {
 		streamDeckEventLog.add(`raw[${ev.len}]: ${ev.bytes}`),
 	).catch(() => {});
 	notificationService.start();
+	syncService.chat.onChange = (configId, channelId) =>
+		eventBus.trigger(Events.CHAT_CHANGED, { configId, channelId });
+	const chatLifecycle = new ChatLifecycle(syncService.chat);
+	chatLifecycle.followApplications(appService);
+	void chatLifecycle.start();
 
 	// Re-schedule any reminders whose notification batch is expiring
 	reminderService.rebatchExpiring().catch((e) =>
 		console.warn("[boot] rebatchExpiring failed:", e)
+	);
+
+	// Messages cached before search_text existed get it in the background: a large cache never holds the boot
+	db.fillChatSearchText().catch((e) =>
+		console.warn("[boot] fillChatSearchText failed:", e)
 	);
 
 	const env = { eventBus, router, appService, tagService, noteService, intentService, databaseService: db, syncService, notificationService, serverService, deploymentService, transcriptionService, translationService, marianService, processService, repoExtractorService, repoEditService, codeStyleService, streamDeckController, streamDeckCameraStreamer, streamDeckLcdTextRenderer };
@@ -250,6 +274,10 @@ async function startApp() {
 
 	setBootStep(t("boot.mounting_interface"));
 	await mount(RootComponent, document.body, { env });
+	// The tap that launched the app, and those that follow, once the routes are mounted
+	wirePushOpen(chatPushNative, (url) => eventBus.trigger(Events.ROUTER_NAVIGATION, { url })).catch((e) =>
+		console.warn("[boot] notification taps not followed:", e)
+	);
 	defineCustomElements(window);
 	hideBootScreen();
 }

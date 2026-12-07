@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
-import { Capacitor, __setPluginMock, __clearPluginMocks } from "@capacitor/core";
-import { OdooRpcClient, OdooRpcError, SyncCredentials, syncSessionKey } from "../services/odoo/odooRpcClient";
+import { Capacitor, __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import { OdooRpcClient, OdooRpcError, RequestNotSentError, SyncCredentials, syncSessionKey } from "../services/odoo/odooRpcClient";
 
 const CREDS: SyncCredentials = { odooUrl: "https://odoo.example.com", username: "u", password: "p", database: "db" };
 
@@ -104,6 +104,40 @@ describe("OdooRpcClient authenticate on the device", () => {
     });
     const session = await new OdooRpcClient().authenticate(CREDS);
     expect(session.sessionId).toBe("ONLYONE");
+  });
+});
+
+describe("OdooRpcClient session hooks", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    SecureStoragePlugin._store.clear();
+  });
+
+  it("onSessionStored gets the credentials and the session once SecureStorage holds it", async () => {
+    server(() => ({ result: { uid: 2, session_id: "sid-new", server_version_info: [18, 0, 0, "final", 0] } }));
+    const rpc = new OdooRpcClient();
+    const seen: any[] = [];
+    rpc.onSessionStored = (creds, stored) => {
+      seen.push([creds, stored.sessionId, stored.odooMajorVersion, SecureStoragePlugin._store.has(syncSessionKey(creds))]);
+    };
+    await rpc.authenticate(CREDS);
+    expect(seen).toEqual([[CREDS, "sid-new", 18, true]]);
+  });
+
+  it("storedSession reads the stored session without logging in, null when absent, stale or expired", async () => {
+    const calls = server(() => ({ result: { uid: 2, session_id: "sid-new", server_version_info: [18, 0, 0, "final", 0] } }));
+    const rpc = new OdooRpcClient();
+    expect(await rpc.storedSession(CREDS)).toBeNull();
+    await storeSession(18);
+    expect(await rpc.storedSession(CREDS)).toMatchObject({ sessionId: "sid", odooMajorVersion: 18 });
+    await SecureStoragePlugin.set({ key: syncSessionKey(CREDS), value: "plain-sid" });
+    expect(await rpc.storedSession(CREDS)).toBeNull();
+    await SecureStoragePlugin.set({
+      key: syncSessionKey(CREDS),
+      value: JSON.stringify({ sessionId: "sid", odooMajorVersion: 18, createdAt: new Date(Date.now() - 25 * 3600 * 1000).toISOString() }),
+    });
+    expect(await rpc.storedSession(CREDS)).toBeNull();
+    expect(calls).toEqual([]);
   });
 });
 
@@ -211,8 +245,127 @@ describe("OdooRpcClient helpers", () => {
     expect(calls[0].params.kwargs).not.toHaveProperty("body_is_html");
   });
 
+  it("sessionInfo returns partner id, system flag and websocket version", async () => {
+    const calls = server(() => ({
+      result: {
+        uid: 7, partner_id: 42, is_system: true, websocket_worker_version: "18.0-7",
+        user_companies: { allowed_companies: { 1: { id: 1, name: "Main" } }, current_company: 1 },
+      },
+    }));
+    expect(await rpc.sessionInfo(CREDS)).toEqual({
+      uid: 7, companies: [{ id: 1, name: "Main" }], currentCompany: 1,
+      partnerId: 42, isSystem: true, websocketWorkerVersion: "18.0-7",
+      internalUserGroupId: null, globalMuteUntil: null, channelNotifications: null, isInternalUser: false, notificationType: null,
+      maxUploadSize: 134217728,
+    });
+    await rpc.sessionInfo(CREDS);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("sessionInfo reads the internal group, the global mute and the internal-user flag", async () => {
+    server(() => ({
+      result: {
+        uid: 7, is_internal_user: true,
+        storeData: { Store: { internalUserGroupId: 11, settings: { mute_until_dt: "2026-02-01 10:00:00" } } },
+      },
+    }));
+    expect(await rpc.sessionInfo(CREDS)).toMatchObject({
+      internalUserGroupId: 11, globalMuteUntil: "2026-02-01 10:00:00", isInternalUser: true,
+    });
+  });
+
+  it("sessionInfo reads notification_preference", async () => {
+    let pref: string = "email";
+    const calls = server(() => ({
+      result: {
+        uid: 7, partner_id: 42,
+        storeData: { "res.partner": [{ id: 9, notification_preference: "inbox" }, { id: 42, notification_preference: pref }] },
+      },
+    }));
+    expect((await rpc.sessionInfo(CREDS)).notificationType).toBe("email");
+    pref = "inbox";
+    // The cached answer holds until a fresh read, which renews it with the mute and the limit
+    expect((await rpc.sessionInfo(CREDS)).notificationType).toBe("email");
+    expect((await rpc.sessionInfo(CREDS, { fresh: true })).notificationType).toBe("inbox");
+    expect((await rpc.sessionInfo(CREDS)).notificationType).toBe("inbox");
+    expect(calls).toHaveLength(2);
+  });
+
+  it("sessionInfo leaves the notification type unknown when the row or the value is missing", async () => {
+    server(() => ({ result: { uid: 7, partner_id: 42, storeData: { "res.partner": [{ id: 42, notification_preference: "sms" }] } } }));
+    expect((await rpc.sessionInfo(CREDS)).notificationType).toBeNull();
+  });
+
+  it("sessionInfo fresh renews only the global mute", async () => {
+    let mute: string | false = false;
+    const calls = server(() => ({
+      result: { uid: 7, partner_id: 42, storeData: { Store: { internalUserGroupId: 11, settings: { mute_until_dt: mute } } } },
+    }));
+    expect((await rpc.sessionInfo(CREDS)).globalMuteUntil).toBeNull();
+    mute = "2026-02-01 10:00:00";
+    expect((await rpc.sessionInfo(CREDS)).globalMuteUntil).toBeNull();
+    expect(await rpc.sessionInfo(CREDS, { fresh: true })).toMatchObject({ globalMuteUntil: mute, partnerId: 42 });
+    expect((await rpc.sessionInfo(CREDS)).globalMuteUntil).toBe(mute);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("sessionInfo reads max_file_upload_size, else Odoo's 128 MiB default", async () => {
+    server(() => ({ result: { uid: 7, max_file_upload_size: 26214400 } }));
+    expect((await rpc.sessionInfo(CREDS)).maxUploadSize).toBe(26214400);
+    const other = new OdooRpcClient();
+    server(() => ({ result: { uid: 7, max_file_upload_size: "junk" } }));
+    expect((await other.sessionInfo(CREDS)).maxUploadSize).toBe(134217728);
+  });
+
+  it("sessionInfo fresh renews the upload limit with the global mute", async () => {
+    let limit = 26214400;
+    server(() => ({ result: { uid: 7, partner_id: 42, max_file_upload_size: limit } }));
+    expect((await rpc.sessionInfo(CREDS)).maxUploadSize).toBe(26214400);
+    limit = 10485760;
+    expect((await rpc.sessionInfo(CREDS)).maxUploadSize).toBe(26214400);
+    expect((await rpc.sessionInfo(CREDS, { fresh: true })).maxUploadSize).toBe(10485760);
+    expect((await rpc.sessionInfo(CREDS)).maxUploadSize).toBe(10485760);
+  });
+
+  it("sessionInfo falls back when the server omits the new keys", async () => {
+    server(() => ({ result: { uid: 7 } }));
+    expect(await rpc.sessionInfo(CREDS)).toMatchObject({
+      partnerId: 0, isSystem: false, websocketWorkerVersion: null,
+      internalUserGroupId: null, globalMuteUntil: null, channelNotifications: null, isInternalUser: false,
+    });
+  });
+
   it("odooVersion reads the stored session", async () => {
     await storeSession(16);
     expect(await rpc.odooVersion(CREDS)).toBe(16);
+  });
+});
+
+describe("OdooRpcClient over the native RawHttp", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    __clearPluginMocks();
+  });
+
+  const nativeRejecting = (error: unknown) => {
+    vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+    __setPluginMock("RawHttp", { post: vi.fn(async () => { throw error; }) });
+  };
+
+  it("a connection that never opened is a RequestNotSentError, through callWithAuth too", async () => {
+    nativeRejecting(Object.assign(new Error("RawHttp error: Connection refused"), { code: "UNSENT" }));
+    await storeSession(18);
+    const rpc = new OdooRpcClient();
+    await expect(rpc.callWithAuth(CREDS, (sid) => rpc.jsonRoute(CREDS.odooUrl, sid, "/mail/message/post", {})))
+      .rejects.toBeInstanceOf(RequestNotSentError);
+  });
+
+  it("any other failure, a read timeout among them, is not", async () => {
+    nativeRejecting(new Error("RawHttp error: Read timed out"));
+    await storeSession(18);
+    const rpc = new OdooRpcClient();
+    const failure = rpc.callWithAuth(CREDS, (sid) => rpc.jsonRoute(CREDS.odooUrl, sid, "/mail/message/post", {}));
+    await expect(failure).rejects.toThrow("Read timed out");
+    await expect(failure).rejects.not.toBeInstanceOf(RequestNotSentError);
   });
 });

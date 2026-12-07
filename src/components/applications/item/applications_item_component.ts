@@ -85,9 +85,10 @@ export class ApplicationsItemComponent extends EnhancedComponent {
         <div t-else="" class="app-info-dialog__body">
           <div class="app-info-dialog__meta">
             <span class="app-info-dialog__version" t-esc="state.dialog.version" />
-            <span class="app-info-dialog__model-total"><t t-esc="state.dialog.models.length" /> modèles</span>
+            <span t-if="!state.dialog.modelsRefused" class="app-info-dialog__model-total" t-esc="t('app_info.models_count', { n: state.dialog.models.length })" />
           </div>
-          <input
+          <p t-if="state.dialog.modelsRefused" class="app-info-dialog__note" t-esc="t('app_info.models_refused')" />
+          <input t-if="!state.dialog.modelsRefused"
             type="text"
             class="app-info-dialog__filter"
             t-att-placeholder="t('placeholder.filter_models')"
@@ -146,6 +147,7 @@ export class ApplicationsItemComponent extends EnhancedComponent {
 				version: "",
 				filter: "",
 				models: [] as Array<{ name: string; model: string }>,
+				modelsRefused: false,
 				expanded: {} as Record<string, boolean>,
 				modelData: {} as Record<string, ModelData>,
 			},
@@ -175,6 +177,7 @@ export class ApplicationsItemComponent extends EnhancedComponent {
 		this.state.dialog.loading = true;
 		this.state.dialog.error = "";
 		this.state.dialog.models = [];
+		this.state.dialog.modelsRefused = false;
 		this.state.dialog.version = "";
 		this.state.dialog.filter = "";
 		this.state.dialog.expanded = {};
@@ -183,6 +186,7 @@ export class ApplicationsItemComponent extends EnhancedComponent {
 			const result = await this.syncService.getOdooExplorer(this.creds);
 			this.state.dialog.version = result.version;
 			this.state.dialog.models = result.models;
+			this.state.dialog.modelsRefused = result.modelsRefused;
 		} catch (e: unknown) {
 			this.state.dialog.error = e instanceof Error ? e.message : String(e);
 		} finally {

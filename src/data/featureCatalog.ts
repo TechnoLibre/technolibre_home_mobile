@@ -1922,7 +1922,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 status: "experimental",
                 permissions: ["notifications"],
-                tests: ["src/__tests__/pendingSyncNotice.test.ts", "src/__tests__/notificationService.test.ts"],
+                tests: [
+                    "src/__tests__/pendingSyncNotice.test.ts",
+                    "src/__tests__/notificationService.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/NoteSyncJobTest.java",
+                ],
                 howItWorks: {
                     en: "The sync runs only in the app, its logic and encrypted data being in the "
                         + "web view. Going to the background, the app publishes to the native "
@@ -1930,8 +1934,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "calendar's changes) and how many are in conflict, with the texts in its "
                         + "language. NoteSyncJob, a persisted periodic job (15 minutes, network "
                         + "required, apart from the SMS gateway's), shows them while the app is "
-                        + "closed; a tap opens the app, whose resume syncs what is due. Coming back "
-                        + "to the foreground clears the notice.",
+                        + "closed; a tap opens the app, whose resume syncs what is due. The chat posts "
+                        + "count only when they can leave now: one behind an upload held for Wi-Fi, or "
+                        + "behind a blocked op, does not. When chat posts are all that waits, the notice "
+                        + "goes on a channel of its own and the tap opens the chat. Coming back to the "
+                        + "foreground clears the notice.",
                     fr: "La synchronisation ne tourne que dans l'app, sa logique et ses données "
                         + "chiffrées étant dans la vue web. En passant en arrière-plan, l'app publie "
                         + "au NoteSyncPlugin natif le nombre de notes en attente (à envoyer ou en "
@@ -1939,7 +1946,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "textes dans sa langue. NoteSyncJob, un travail périodique persistant "
                         + "(15 minutes, réseau requis, distinct de celui de la passerelle SMS), les "
                         + "affiche app fermée ; un appui ouvre l'app, dont la reprise synchronise ce "
-                        + "qui est dû. Le retour au premier plan retire l'avis.",
+                        + "qui est dû. Les messages de clavardage ne comptent que s'ils peuvent partir "
+                        + "maintenant : un message derrière un fichier retenu pour le Wi-Fi, ou derrière "
+                        + "une opération bloquée, ne compte pas. Quand seuls des messages attendent, "
+                        + "l'avis passe sur un canal à lui et l'appui ouvre le clavardage. Le retour au "
+                        + "premier plan retire l'avis.",
                 },
                 dependsOn: ["sync.outbox"],
                 demo: NONE_BG,
@@ -1948,6 +1959,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/plugins/noteSyncPlugin.ts",
                     "android/app/src/main/java/ca/erplibre/home/NoteSyncJob.java",
                     "android/app/src/main/java/ca/erplibre/home/NoteSyncPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/chatpush/ChatPushOpen.java",
                 ],
             },
             {
@@ -2104,7 +2116,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "NotificationService syncs every server on an offline → online "
                         + "transition, retry delays ignored, and the servers with due work at "
                         + "startup, on each return to the foreground and when a timer reaches "
-                        + "the earliest retry time. The plugin's own connected flag needs a "
+                        + "the earliest retry time. That time leaves out a row already due that "
+                        + "waits for its dependency or for a free slot of its kind (a full upload "
+                        + "lane); a row not yet due keeps its time, the later of its retry and its "
+                        + "quiet window. The timer waits at least 5 s. The plugin's own connected flag needs a "
                         + "validated internet link, so any Wi-Fi or cellular link counts as "
                         + "connected (Ethernet and tethering report \"unknown\"): a server on "
                         + "a LAN without internet stays reachable.",
@@ -2114,7 +2129,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "NotificationService synchronise chaque serveur au passage hors "
                         + "ligne → en ligne, sans attendre les délais, et les serveurs qui ont "
                         + "du travail dû au démarrage, à chaque retour au premier plan et "
-                        + "quand une minuterie atteint la prochaine heure de reprise. Le "
+                        + "quand une minuterie atteint la prochaine heure de reprise. Cette "
+                        + "heure ignore une ligne déjà due qui attend sa dépendance ou une place "
+                        + "libre de son type (voie d'envoi de fichiers pleine) ; une ligne pas "
+                        + "encore due garde son heure, la plus tardive de son essai et de sa "
+                        + "fenêtre de silence. La minuterie attend au moins 5 s. Le "
                         + "« connected » du plugin exige un lien internet validé : tout lien "
                         + "Wi-Fi ou cellulaire compte donc comme connecté (Ethernet et partage "
                         + "de connexion donnent « unknown »), et un serveur sur un réseau "
@@ -2471,16 +2490,25 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "tars each project (parallel pool sized to nproc) "
                         + "and writes them to src/public/repos/ alongside a "
                         + "manifest.json. Build flags BUNDLE_SKIP_REPOS and "
-                        + "BUNDLE_SKIP_ERPLIBRE shave APK size for dev loops.",
+                        + "BUNDLE_SKIP_ERPLIBRE shave APK size for dev loops. "
+                        + "The workspace bundle (src/public/erplibre/) carries "
+                        + "only the files git tracks: ignored or unversioned "
+                        + "paths such as tasks/ never reach the APK, and "
+                        + "without git to list them it is left out.",
                     fr: "Plugin Vite custom : lit le manifest Google-Repo, "
                         + "tar chaque projet (pool parallèle = nproc) et "
                         + "écrit dans src/public/repos/ avec un manifest.json. "
                         + "Flags BUNDLE_SKIP_REPOS et BUNDLE_SKIP_ERPLIBRE "
-                        + "réduisent la taille APK en dev.",
+                        + "réduisent la taille APK en dev. Le bundle de "
+                        + "l'espace de travail (src/public/erplibre/) ne porte "
+                        + "que les fichiers que git suit : un chemin ignoré ou "
+                        + "non versionné, comme tasks/, n'atteint jamais l'APK, "
+                        + "et sans git pour les lister il est omis.",
                 },
                 status: "stable",
                 demo: NONE_BG,
                 files: ["vite.config.ts"],
+                tests: ["src/__tests__/bundleWorkspaceFilter.test.ts"],
             },
             {
                 id: "repos.bundle-code",
@@ -3007,6 +3035,36 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/plugins/deviceStatsPlugin.ts",
                 ],
                 tests: ["src/__tests__/deviceStatsPlugin.test.ts"],
+            },
+            {
+                id: "system.webview-check",
+                label: { en: "WebView too old at boot", fr: "WebView trop ancienne au démarrage" },
+                description: {
+                    en: "The boot screen asks to update Android System WebView when the bundle cannot run on it.",
+                    fr: "L'écran de démarrage demande de mettre à jour Android System WebView quand le bundle n'y tourne pas.",
+                },
+                status: "stable",
+                howItWorks: {
+                    en: "An ES5 inline script of index.html, before the bundle, reads the Chrome major of "
+                        + "navigator.userAgent. Under MIN_CHROME (the Chrome of Vite's build target), a "
+                        + "SyntaxError or 10 s without app.ts calling __bootWatchdog.started() replaces "
+                        + "« Démarrage… » with the message, in the phone's language, and a button to the "
+                        + "Play Store (market://, then the web page).",
+                    fr: "Un script en ligne ES5 d'index.html, avant le bundle, lit le Chrome majeur de "
+                        + "navigator.userAgent. Sous MIN_CHROME (le Chrome de la cible de build de Vite), une "
+                        + "SyntaxError ou 10 s sans appel de __bootWatchdog.started() par app.ts remplacent "
+                        + "« Démarrage… » par le message, dans la langue du téléphone, et un bouton vers le "
+                        + "Play Store (market://, puis la page web).",
+                },
+                demo: {
+                    kind: "none",
+                    reason: {
+                        en: "Shows only on a WebView older than the build target.",
+                        fr: "Ne paraît que sur une WebView plus ancienne que la cible de build.",
+                    },
+                },
+                files: ["src/index.html", "src/js/app.ts"],
+                tests: ["src/__tests__/bootWatchdog.test.ts"],
             },
             {
                 id: "system.network-scan",
@@ -3701,6 +3759,39 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "meta.licenses",
+                label: { en: "Third-party licenses", fr: "Licences tierces" },
+                description: {
+                    en: "Names the bundled libraries whose license asks for a notice, with the license text and a link to the source.",
+                    fr: "Nomme les bibliothèques embarquées dont la licence exige une mention, avec le texte de la licence et un lien vers le code source.",
+                },
+                status: "stable",
+                howItWorks: {
+                    en: "An expandable Options entry lists THIRD_PARTY_NOTICES: for the MP3 encoder "
+                        + "@breezystack/lamejs (LGPL-3.0) it shows its version, a sentence on what the app "
+                        + "uses it for, the link to its source and the LICENSE text the package ships, "
+                        + "bundled as a text asset. The chat's emoji data follows, under the Unicode licence "
+                        + "of CLDR, with the Odoo 18 web module (LGPL-3.0) it is converted from; an entry "
+                        + "without a base licence shows no button for one.",
+                    fr: "Une entrée dépliable des Options liste THIRD_PARTY_NOTICES : pour l'encodeur MP3 "
+                        + "@breezystack/lamejs (LGPL-3.0), elle montre sa version, une phrase sur l'usage "
+                        + "qu'en fait l'application, le lien vers son code source et le texte LICENSE "
+                        + "livré par le paquet, embarqué comme ressource texte. Les données d'émojis du "
+                        + "clavardage suivent, sous la licence Unicode de CLDR, avec le module web d'Odoo 18 "
+                        + "(LGPL-3.0) dont elles sont converties ; une entrée sans licence de base ne montre "
+                        + "aucun bouton pour en afficher une.",
+                },
+                demo: { kind: "options", sectionId: "licenses" },
+                files: [
+                    "src/components/options/licenses/options_licenses_component.ts",
+                    "src/components/options/licenses/options_licenses_component.scss",
+                    "src/assets/licenses/breezystack-lamejs.LICENSE.txt",
+                    "src/assets/licenses/LGPL-3.0.txt",
+                    "src/assets/licenses/GPL-3.0.txt",
+                    "src/assets/licenses/unicode-cldr.LICENSE.txt",
+                ],
+            },
+            {
                 id: "meta.erplibre",
                 label: { en: "Open ERPLibre source", fr: "Ouvrir source ERPLibre" },
                 description: {
@@ -3995,6 +4086,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/main/java/ca/erplibre/home/SmsResultReceiver.java",
                     "android/app/src/main/java/ca/erplibre/home/SmsInboundReceiver.java",
                     "android/app/src/main/java/ca/erplibre/home/SmsBootReceiver.java",
+                    "android/app/src/main/java/ca/erplibre/home/ForegroundNotice.java",
                 ],
             },
             {
@@ -4038,6 +4130,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/options/sms_gateway/options_sms_gateway_component.ts",
                     "src/components/options/sms_gateway/options_sms_gateway_component.scss",
                     "android/app/src/main/java/ca/erplibre/home/SmsGatewayPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/BatteryExemption.java",
                     "android/app/src/main/java/ca/erplibre/home/SmsGatewayConfig.java",
                 ],
             },
@@ -4267,6 +4360,1915 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/main/java/ca/erplibre/home/CallAudio.java",
                     "android/app/src/main/java/ca/erplibre/home/PhoneCalls.java",
                     "android/app/src/main/res/raw/demo_musique.wav",
+                ],
+            },
+        ],
+    },
+    {
+        id: "chat",
+        label: { en: "Chat", fr: "Clavardage" },
+        description: {
+            en: "Odoo 18 Discuss conversations on the phone, from the local cache.",
+            fr: "Conversations Discuss d'Odoo 18 sur le téléphone, depuis le cache local.",
+        },
+        status: "experimental",
+        howItWorks: {
+            en: "Only Odoo 18 servers are chat sources. Each account is its own "
+                + "source with its own cache. Pure helpers decide the unread "
+                + "count, the sort, the message body and the settings, so the "
+                + "rules are the same on every screen.",
+            fr: "Seuls les serveurs Odoo 18 sont des sources de clavardage. "
+                + "Chaque compte est sa propre source, avec son propre cache. "
+                + "Des fonctions pures décident du compte de non lus, du tri, "
+                + "du corps des messages et des réglages, donc les règles sont "
+                + "les mêmes sur tous les écrans.",
+        },
+        demo: NONE_PLUMBING,
+        children: [
+            {
+                id: "chat.sources",
+                label: { en: "Chat sources", fr: "Sources de clavardage" },
+                description: {
+                    en: "Which servers are chat sources, how to choose one, their labels.",
+                    fr: "Quels serveurs sont des sources, comment en choisir une, leurs étiquettes.",
+                },
+                status: "experimental",
+                demo: NONE_PLUMBING,
+                files: [
+                    "src/models/chat.ts",
+                    "src/services/chat/chatSources.ts",
+                ],
+            },
+            {
+                id: "chat.unread",
+                label: { en: "Unread rules", fr: "Règles des non lus" },
+                description: {
+                    en: "Unread counts, muting and the conversation sort.",
+                    fr: "Comptes de non lus, sourdine et tri des conversations.",
+                },
+                status: "experimental",
+                demo: NONE_PLUMBING,
+                files: [
+                    "src/services/chat/chatUnread.ts",
+                    "src/services/chat/chatMute.ts",
+                ],
+            },
+            {
+                id: "chat.names",
+                label: { en: "Conversation names", fr: "Noms des conversations" },
+                description: {
+                    en: "The name a chat, group or channel is shown under, as Odoo.",
+                    fr: "Le nom sous lequel une discussion, un groupe ou un canal s'affiche, comme Odoo.",
+                },
+                status: "experimental",
+                demo: NONE_PLUMBING,
+                files: [
+                    "src/services/chat/chatNames.ts",
+                ],
+            },
+            {
+                id: "chat.authors",
+                label: { en: "Message authors", fr: "Auteurs des messages" },
+                description: {
+                    en: "In a group or a channel, others' bubbles show their author's name and avatar, as the browser.",
+                    fr: "Dans un groupe ou un canal, les bulles des autres montrent le nom et l'avatar de leur auteur, comme le navigateur.",
+                },
+                status: "experimental",
+                demo: { kind: "route", url: "/chat" },
+                howItWorks: {
+                    en: "A run of messages follows Odoo 18's isSquashed (same author, the previous one not a "
+                        + "notification, not a note, under 5 minutes; emptied messages are not shown, so they never "
+                        + "end a run): its first bubble has the name above "
+                        + "and the round avatar on the left, its others the same indent. The avatar is Odoo's "
+                        + "/web/image/res.partner/<id>/avatar_128, its write date as unique, fetched with the session "
+                        + "once on screen and online, two at a time, Wi-Fi or not, and cached under the account's chat "
+                        + "directory with its bytes in SQLite; until then, or when it fails, the initials show on a "
+                        + "colour of the partner id. It counts in the chat's space (not in what the purge weighs, as it never "
+                        + "removes it) and goes with « Remove all downloaded files ».",
+                    fr: "Une suite de messages suit isSquashed d'Odoo 18 (même auteur, le précédent pas une "
+                        + "notification, pas une note, moins de 5 minutes ; un message vidé n'est pas affiché, il "
+                        + "n'interrompt donc jamais une suite) : sa première bulle porte le nom "
+                        + "au-dessus et l'avatar rond à gauche, les autres le même retrait. L'avatar est "
+                        + "/web/image/res.partner/<id>/avatar_128 d'Odoo, sa date d'écriture en unique, téléchargé "
+                        + "avec la session une fois à l'écran et en ligne, deux à la fois, en Wi-Fi ou non, et gardé dans "
+                        + "le répertoire de clavardage du compte avec ses octets dans SQLite ; d'ici là, ou en cas "
+                        + "d'échec, les initiales s'affichent sur une couleur tirée de l'id du partenaire. Il compte "
+                        + "dans l'espace du clavardage (pas dans ce que la purge pèse : elle ne le retire jamais) et part "
+                        + "avec « Retirer tous les fichiers téléchargés ».",
+                },
+                files: [
+                    "src/services/chat/chatAvatars.ts",
+                    "src/components/chat/chat_avatar_component.ts",
+                    "src/services/migrations/addChatAvatars.ts",
+                ],
+            },
+            {
+                id: "chat.body",
+                label: { en: "Message body", fr: "Corps des messages" },
+                description: {
+                    en: "Text to body, safe rendering of a received body, previews.",
+                    fr: "Texte vers corps, rendu sûr d'un corps reçu, aperçus.",
+                },
+                status: "experimental",
+                demo: NONE_PLUMBING,
+                files: [
+                    "src/services/chat/chatBody.ts",
+                ],
+            },
+            {
+                id: "chat.touch-targets",
+                label: { en: "Touch targets", fr: "Cibles tactiles" },
+                description: {
+                    en: "Every small chat button takes a tap on 44 × 44 px at least.",
+                    fr: "Chaque petit bouton du clavardage prend un toucher sur 44 × 44 px au moins.",
+                },
+                howItWorks: {
+                    en: "Text buttons (Dismiss, Resume, the chips of a new conversation) and the ✕ of a picked "
+                        + "file are 44 px each way at least. The composer's round buttons and a voice message's ▶ "
+                        + "keep their drawn size: the touch-target mixin centres a transparent ::after of 44 px "
+                        + "on them, which takes the taps around them.",
+                    fr: "Les boutons texte (Retirer, Reprendre, les pastilles d'une nouvelle conversation) et le ✕ "
+                        + "d'un fichier choisi font 44 px au moins dans chaque sens. Les boutons ronds du "
+                        + "composeur et le ▶ d'un message vocal gardent leur taille dessinée : le mixin "
+                        + "touch-target centre sur eux un ::after transparent de 44 px, qui prend les touchers "
+                        + "autour.",
+                },
+                status: "experimental",
+                demo: { kind: "route", url: "/chat" },
+                files: [
+                    "src/css/mixins.scss",
+                    "src/components/chat/chat_thread_component.scss",
+                    "src/components/chat/chat_composer_attach_component.scss",
+                    "src/components/chat/chat_list_component.scss",
+                    "src/components/chat/chat_new_component.scss",
+                    "src/components/chat/chat_attachments_component.scss",
+                    "src/__tests__/chatTouchTargets.test.ts",
+                ],
+            },
+            {
+                id: "chat.settings",
+                label: { en: "Chat settings", fr: "Réglages du clavardage" },
+                description: {
+                    en: "Whether read and typing are sent to the server, the attachment cache's purge and limit, and asking before compressing photos.",
+                    fr: "Si la lecture et la frappe sont envoyées au serveur, la purge et la limite du cache des pièces jointes, et la question avant de compresser les photos.",
+                },
+                status: "experimental",
+                demo: NONE_PLUMBING,
+                files: [
+                    "src/services/chat/chatSettings.ts",
+                ],
+            },
+            {
+                id: "chat.on-top",
+                label: { en: "Conversations on top", fr: "Conversations en haut de la liste" },
+                description: {
+                    en: "Conversations kept on top of the list, local to the phone, and the list order setting (pinned first or unread first).",
+                    fr: "Conversations gardées en haut de la liste, propres au téléphone, et le réglage de l'ordre de la liste (épinglées d'abord ou non lues d'abord).",
+                },
+                status: "experimental",
+                dependsOn: ["chat.settings", "chat.unread"],
+                demo: { kind: "options", sectionId: "chat" },
+                files: [
+                    "src/services/migrations/addChatOnTop.ts",
+                    "src/services/chat/chatUnread.ts",
+                    "src/services/chat/chatSettings.ts",
+                ],
+            },
+            {
+                id: "chat.options",
+                label: { en: "Chat options", fr: "Options du clavardage" },
+                description: {
+                    en: "Options section with the send read and send typing switches, the global mute and Odoo's general channel setting per server.",
+                    fr: "Section des options avec les interrupteurs d'envoi de « lu » et de « écrit… », la sourdine globale et le réglage général des canaux d'Odoo par serveur.",
+                },
+                status: "experimental",
+                dependsOn: ["chat.settings"],
+                demo: { kind: "options", sectionId: "chat" },
+                files: [
+                    "src/components/options/chat/options_chat_component.ts",
+                ],
+                tests: ["src/__tests__/optionsChatComponent.test.ts"],
+            },
+            {
+                id: "chat.store",
+                label: { en: "Odoo Store parser", fr: "Analyseur du Store Odoo" },
+                description: {
+                    en: "Turns an Odoo 18 Discuss Store result into partial cache records.",
+                    fr: "Transforme un résultat Store de Discuss d'Odoo 18 en enregistrements partiels du cache.",
+                },
+                status: "experimental",
+                demo: NONE_PLUMBING,
+                files: [
+                    "src/services/chat/chatStore.ts",
+                ],
+            },
+            {
+                id: "chat.cache",
+                label: { en: "Chat cache", fr: "Cache du clavardage" },
+                description: {
+                    en: "SQLite tables and repository holding channels, messages, members and pending posts per account.",
+                    fr: "Tables SQLite et dépôt des canaux, messages, membres et envois en attente, par compte.",
+                },
+                status: "experimental",
+                demo: NONE_PLUMBING,
+                files: [
+                    "src/services/migrations/addChatTables.ts",
+                    "src/services/migrations/addChatLot2Columns.ts",
+                    "src/services/migrations/addChatCreateFailed.ts",
+                    "src/services/migrations/addChatLeftUnsent.ts",
+                    "src/services/migrations/addChatAttachments.ts",
+                    "src/services/migrations/addChatActions.ts",
+                    "src/services/migrations/addChatMessageSearch.ts",
+                    "src/services/migrations/addChatMailbox.ts",
+                    "src/services/chat/chatRepository.ts",
+                ],
+            },
+            {
+                id: "chat.reactions",
+                label: { en: "Message reactions", fr: "Réactions aux messages" },
+                description: {
+                    en: "Reaction groups, reply parents and mentioned partners of the messages, read from the server and cached per account.",
+                    fr: "Groupes de réactions, messages d'origine des réponses et partenaires mentionnés, lus du serveur et gardés en cache par compte.",
+                },
+                status: "experimental",
+                dependsOn: ["chat.store", "chat.cache"],
+                demo: NONE_PLUMBING,
+                howItWorks: {
+                    en: "The Store's MessageReactions give one group per (message, emoji): count, partners in the "
+                        + "server's order, guests counted, and whether the user is among them. A plain reactions list "
+                        + "on a message is its full set (groups it does not name go); DELETE, as one object or a list, "
+                        + "removes a group. Groups live in chat_reactions keyed by the message's m<id>, or u<uuid> "
+                        + "while it is queued, and move to m<id> when the post settles. A message the server deletes "
+                        + "(bus mail.message/delete) leaves with its reactions and its files. The user's own "
+                        + "reaction is queued as a target state per (message, emoji): add and remove are explicit, a "
+                        + "later tap rewrites the op waiting, and one that brings the server back where it stood "
+                        + "sends nothing. A reaction on a message not sent yet waits for its post and names it by "
+                        + "its client uuid. Until sent, the reaction is laid over what a load, a history page or "
+                        + "the bus brings; a message gone or emptied drops it with a notice.",
+                    fr: "Les MessageReactions du Store donnent un groupe par (message, émoji) : le nombre, les "
+                        + "partenaires dans l'ordre du serveur, les invités comptés, et si l'utilisateur en est. Une "
+                        + "liste simple de réactions sur un message en est l'ensemble complet (les groupes qu'elle ne "
+                        + "nomme pas partent) ; DELETE, objet seul ou liste, retire un groupe. Les groupes vivent dans "
+                        + "chat_reactions sous la clé m<id> du message, ou u<uuid> tant qu'il est en file, et passent à "
+                        + "m<id> quand l'envoi aboutit. Un message que le serveur supprime (bus mail.message/delete) "
+                        + "part avec ses réactions et ses fichiers. La réaction de l'utilisateur est mise en file "
+                        + "comme état visé par (message, émoji) : ajout et retrait sont explicites, une touche "
+                        + "suivante réécrit l'opération en attente, et celle qui ramène le serveur où il en était "
+                        + "n'envoie rien. Une réaction à un message pas encore envoyé attend son envoi et le nomme "
+                        + "par son uuid client. Tant qu'elle n'est pas envoyée, elle recouvre ce qu'apportent un "
+                        + "chargement, une page d'historique ou le bus ; un message disparu ou vidé la retire avec "
+                        + "un avis.",
+                },
+                files: [
+                    "src/services/chat/chatStore.ts",
+                    "src/services/chat/chatRepository.ts",
+                    "src/services/chat/chatService.ts",
+                    "src/services/chat/chatOutbox.ts",
+                    "src/services/migrations/addChatActions.ts",
+                    "src/components/chat/chat_reactions_component.ts",
+                    "src/components/chat/chat_reactions_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/chatStore.test.ts",
+                    "src/__tests__/chatRepository.test.ts",
+                    "src/__tests__/chatService.test.ts",
+                    "src/__tests__/chatOutbox.test.ts",
+                    "src/__tests__/chatListComponent.test.ts",
+                    "src/__tests__/chatReactionsComponent.test.ts",
+                ],
+            },
+            {
+                id: "chat.message-actions",
+                label: { en: "Message actions", fr: "Actions sur un message" },
+                description: {
+                    en: "A long press on a message opens its menu: six emojis in one touch and « … » for the picker, reply, copy, copy link, pin, mark as unread, edit and delete; reaction chips under the message toggle and tell who reacted.",
+                    fr: "Un appui long sur un message ouvre son menu : six émojis d'une touche et « … » pour le sélecteur, répondre, copier, copier le lien, épingler, marquer comme non lu, modifier et supprimer ; les pastilles de réaction sous le message basculent et disent qui a réagi.",
+                },
+                status: "experimental",
+                dependsOn: ["chat.reactions", "chat.emoji"],
+                demo: { kind: "route", url: "/chat" },
+                howItWorks: {
+                    en: "chatLongPress.ts runs a 500 ms timer from pointerdown, stopped by a move beyond 10 px, "
+                        + "the release, a pointercancel or a scroll; it calls no preventDefault, so the list "
+                        + "scrolls. The bubble's contextmenu is prevented: a long press opens the menu, never a "
+                        + "native text selection, and « Copy » copies the whole message. "
+                        + "The click that ends a long press is swallowed. The menu offers what Odoo's message "
+                        + "actions do: react on comment messages, delete on the user's own (a failed one is "
+                        + "dropped), copy on any message with text; a notification offers nothing. A quick emoji the user already put on comes "
+                        + "off; a pick in the picker opened by « … » only adds, as Odoo's. Copy writes "
+                        + "bodyText through navigator.clipboard and shows « Copied » for 1.5 s; delete asks "
+                        + "first. A chip tap toggles the user's reaction; a long press lists the partners by "
+                        + "cached name (the user by theirs, else « You ») and one « Guest » per guest. A "
+                        + "« Message actions » button on each bubble, out of sight until the keyboard focuses "
+                        + "it, opens the menu without a long press. Each layer (picker, menu, who reacted, "
+                        + "image viewer) takes a history entry (chatBackEntry.ts), so back closes it; a "
+                        + "popstate landing on an entry still carrying its mark is a layer above it going back. "
+                        + "The menu and the who-reacted sheet give the focus back on close (chatSheetFocus.ts); "
+                        + "a composer that held it keeps it, its keyboard open. A tap on a quote whose original "
+                        + "is older than the rendered rows renders more of the cached history, then scrolls to it. "
+                        + "Reply and Edit put the composer in their mode, with a banner (the quote, ✕) above it, "
+                        + "both kept in the draft: a reply posts with its parent; an edit fills the composer "
+                        + "with the message's text, keeps the new message's text apart for after, and ➤ queues "
+                        + "the edit; an emptied edit of a message without files asks to delete it. A refused "
+                        + "edit's « Reprendre » (list or thread) brings its text back in edit mode, or into "
+                        + "the new message when the message was deleted; its text is stored in the draft before "
+                        + "its notice goes. Leaving an edit typed into for a reply or another edit asks first "
+                        + "(Abandon or Keep; a kept edit takes the reply under it); ✕ asks nothing. "
+                        + "« Copy link » (a sent message) copies <server>/mail/message/<id>, the address Odoo's "
+                        + "Copy Link builds, and shows « Link copied ». « Mark as unread » (a sent message of a "
+                        + "conversation the user is a member of) queues a chat.unread op chained after the "
+                        + "conversation's reads, sent as Odoo 18's /discuss/channel/mark_as_unread; the list shows "
+                        + "the conversation unread at once (separator at the message, the cached messages from it "
+                        + "counted) and the thread puts « New messages » above it. The screen keeps that "
+                        + "separator for the visit, as it keeps the one the conversation had when it opened, and "
+                        + "marks read again only for a newer message or a post.",
+                    fr: "chatLongPress.ts lance une minuterie de 500 ms au pointerdown, arrêtée par un "
+                        + "déplacement de plus de 10 px, le relâchement, un pointercancel ou un défilement ; il "
+                        + "n'appelle aucun preventDefault, donc la liste défile. Le contextmenu de la bulle est "
+                        + "empêché : un appui long ouvre le menu, jamais une sélection de texte native, et "
+                        + "« Copier » copie le message entier. Le clic qui termine un appui long "
+                        + "est avalé. Le menu offre ce qu'offrent les actions de message d'Odoo : réagir sur les "
+                        + "messages comment, supprimer les siens (un échoué est abandonné), copier tout message "
+                        + "qui a du texte ; une notification n'offre rien. Un émoji rapide déjà mis par l'utilisateur s'enlève ; un choix dans "
+                        + "le sélecteur ouvert par « … » ne fait qu'ajouter, comme celui d'Odoo. Copier écrit "
+                        + "bodyText par navigator.clipboard et affiche « Copié » 1,5 s ; supprimer demande "
+                        + "d'abord. Une touche sur une pastille bascule la réaction de l'utilisateur ; un appui "
+                        + "long liste les partenaires par leur nom en cache (l'utilisateur par le sien, sinon "
+                        + "« Vous ») et un « Invité » par invité. Un bouton « Actions du message » sur chaque "
+                        + "bulle, hors de vue tant que le clavier ne le sélectionne pas, ouvre le menu sans appui "
+                        + "long. Chaque couche (sélecteur, menu, qui a réagi, visionneuse d'images) prend une "
+                        + "entrée d'historique (chatBackEntry.ts), donc retour la ferme ; un popstate qui arrive "
+                        + "sur une entrée portant encore sa marque est une couche au-dessus qui se referme. "
+                        + "Le menu et la feuille « qui a réagi » rendent le focus à la fermeture "
+                        + "(chatSheetFocus.ts) ; un composeur qui l'avait le garde, clavier ouvert. Toucher une "
+                        + "citation dont l'original est plus ancien que les bulles affichées affiche plus de "
+                        + "l'historique en cache, puis y défile. "
+                        + "Répondre et Modifier mettent le composeur dans leur mode, avec un bandeau (la "
+                        + "citation, ✕) au-dessus, tous deux gardés dans le brouillon : une réponse part avec "
+                        + "son parent ; une modification remplit le composeur du texte du message, met de côté "
+                        + "le texte du nouveau message pour après, et ➤ met la modification en file ; une "
+                        + "modification vidée d'un message sans fichier demande de le supprimer. « Reprendre » "
+                        + "sur une modification refusée (liste ou conversation) ramène son texte en "
+                        + "modification, ou dans le nouveau message quand le message a été supprimé ; son texte "
+                        + "est enregistré dans le brouillon avant que son avis parte. Quitter une modification "
+                        + "déjà retouchée pour une réponse ou une autre modification demande d'abord (Abandonner "
+                        + "ou Garder ; une modification gardée prend la réponse sous elle) ; ✕ ne demande rien. "
+                        + "« Copier le lien » (message envoyé) copie <serveur>/mail/message/<id>, l'adresse que "
+                        + "construit « Copier le lien » d'Odoo, et affiche « Lien copié ». « Marquer comme non lu » "
+                        + "(message envoyé d'une conversation dont l'utilisateur est membre) met en file une "
+                        + "opération chat.unread chaînée après les lectures de la conversation, envoyée par la route "
+                        + "/discuss/channel/mark_as_unread d'Odoo 18 ; la liste montre aussitôt la conversation non "
+                        + "lue (séparateur au message, les messages en cache à partir de lui comptés) et la "
+                        + "conversation place « Nouveaux messages » au-dessus. L'écran garde ce séparateur pour la "
+                        + "visite, comme celui que la conversation avait à l'ouverture, et ne marque lu de nouveau "
+                        + "que pour un message plus récent ou un envoi.",
+                },
+                files: [
+                    "src/components/chat/chatLongPress.ts",
+                    "src/components/chat/chatBackEntry.ts",
+                    "src/components/chat/chatSheetFocus.ts",
+                    "src/components/chat/chat_message_menu_component.ts",
+                    "src/components/chat/chat_message_menu_component.scss",
+                    "src/components/chat/chat_composer_banner_component.ts",
+                    "src/components/chat/chat_composer_banner_component.scss",
+                    "src/components/chat/chat_thread_component.ts",
+                    "src/components/chat/chat_list_component.ts",
+                    "src/services/chat/chatOutbox.ts",
+                    "src/services/chat/chatService.ts",
+                ],
+                tests: [
+                    "src/__tests__/chatLongPress.test.ts",
+                    "src/__tests__/chatBackEntry.test.ts",
+                    "src/__tests__/chatMessageMenu.test.ts",
+                    "src/__tests__/chatComposerBanner.test.ts",
+                    "src/__tests__/chatThreadComponent.test.ts",
+                    "src/__tests__/chatListComponent.test.ts",
+                    "src/__tests__/chatOutbox.test.ts",
+                    "src/__tests__/chatService.test.ts",
+                ],
+            },
+            {
+                id: "chat.pins",
+                label: { en: "Pinned messages", fr: "Messages épinglés" },
+                description: {
+                    en: "Pin or unpin a message from its long-press menu, the « Pinned messages » panel from the ⋮ menu, and the pin notices shown as system lines whose links go to the message or the panel.",
+                    fr: "Épingler ou désépingler un message depuis son menu d'appui long, le panneau « Messages épinglés » depuis le menu ⋮, et les avis d'épinglage affichés en lignes système dont les liens mènent au message ou au panneau.",
+                },
+                status: "experimental",
+                dependsOn: ["chat.message-actions", "chat.search"],
+                demo: { kind: "route", url: "/chat" },
+                howItWorks: {
+                    en: "A pin is a target state of the message queued in the outbox (chat.pin): the op waiting "
+                        + "takes the last tap and keeps the server's state when it was queued (base), a tap back "
+                        + "to it sends nothing, and set_message_pin, idempotent, is sent again after a lost answer. "
+                        + "A message emptied or gone meanwhile drops the pin with a notice and shows the base "
+                        + "again. Épingler and Désépingler ask first, as the browser does, on a sent comment of a "
+                        + "conversation the user writes in. The panel reads /discuss/channel/pinned_messages "
+                        + "(read-only, nothing marked read), writes it to the cache with the queued pins laid "
+                        + "over it, unpins the cached messages it no longer lists, and orders the unread first, "
+                        + "then by pin date; offline it shows the phone's list and says so. A tap goes to the "
+                        + "message as a search hit does. Odoo's pin notice is a notification message: a centered "
+                        + "line without menu, its two links kept as chips without href.",
+                    fr: "Un épinglage est un état visé du message mis en file dans la boîte d'envoi (chat.pin) : "
+                        + "l'opération en attente prend la dernière touche et garde l'état du serveur au moment "
+                        + "de la mise en file (base), une touche qui y ramène n'envoie rien, et set_message_pin, "
+                        + "idempotent, est renvoyé après une réponse perdue. Un message vidé ou disparu entre-temps "
+                        + "retire l'épinglage avec un avis et réaffiche la base. Épingler et Désépingler "
+                        + "demandent confirmation, comme le navigateur, sur un commentaire envoyé d'une "
+                        + "conversation où l'on écrit. Le panneau lit /discuss/channel/pinned_messages (en "
+                        + "lecture seule, rien n'est marqué lu), l'écrit dans le cache sous les épinglages en "
+                        + "file, désépingle les messages en cache qu'il ne liste plus, et range les non lus "
+                        + "d'abord, puis par date d'épinglage ; hors ligne il montre la liste du téléphone et "
+                        + "le dit. Une touche mène au message comme un résultat de recherche. L'avis d'épinglage "
+                        + "d'Odoo est un message de notification : une ligne centrée sans menu, ses deux liens "
+                        + "gardés en pastilles sans href.",
+                },
+                files: [
+                    "src/components/chat/chat_pinned_component.ts",
+                    "src/components/chat/chat_pinned_component.scss",
+                    "src/components/chat/chat_message_menu_component.ts",
+                    "src/components/chat/chat_thread_component.ts",
+                    "src/services/chat/chatOutbox.ts",
+                    "src/services/chat/chatService.ts",
+                    "src/services/chat/chatBody.ts",
+                ],
+                tests: [
+                    "src/__tests__/chatPinned.test.ts",
+                    "src/__tests__/chatOutbox.test.ts",
+                    "src/__tests__/chatService.test.ts",
+                    "src/__tests__/chatBody.test.ts",
+                    "src/__tests__/chatMessageMenu.test.ts",
+                    "src/__tests__/chatThreadComponent.test.ts",
+                ],
+            },
+            {
+                id: "chat.starred",
+                label: { en: "Starred messages", fr: "Messages favoris" },
+                description: {
+                    en: "Star or unstar a message from its long-press menu, a ★ on its bubble, and « ★ Starred » above the conversations with the count of the accounts shown.",
+                    fr: "Mettre un message en favori ou l'en retirer depuis son menu d'appui long, une ★ sur sa bulle, et « ★ Favoris » au-dessus des conversations avec le compte des serveurs affichés.",
+                },
+                status: "experimental",
+                dependsOn: ["chat.message-actions"],
+                demo: { kind: "route", url: "/chat" },
+                howItWorks: {
+                    en: "A star is the account's target state of a message, of a channel or of a record, queued in "
+                        + "the outbox (chat.star) with the flag cached when it was queued (base); a tap back to it "
+                        + "sends nothing. With module 1.4 erplibre_set_starred sets the target, idempotent. Without "
+                        + "it Odoo's toggle_message_starred flips whatever the server holds, so the server's flag is "
+                        + "read before every send, a replay after a lost answer included, and the toggle goes only "
+                        + "when it differs from the target. The star shows at once in the thread, in the starred "
+                        + "box (chat_mailbox) and in the counter; the bus mail.message/toggle_star moves the counter "
+                        + "only for a flag shown that changed or a message the phone does not hold, so the echo of "
+                        + "the phone's own star counts nothing; a replay sets the flag and counts nothing. A page of "
+                        + "/mail/starred/messages (read-only) unstars the cached rows in the id range it covers that "
+                        + "it no longer lists, unless a star waits; only a complete first page sets the counter (the "
+                        + "starred rows left). « ★ Starred » opens on the accounts its count counts (?s= while the "
+                        + "list keeps one server). "
+                        + "A delete cancels the waiting star of its message, as Odoo's delete clears the stars of "
+                        + "the message it empties and sends the starred box without it.",
+                    fr: "Un favori est l'état visé d'un message pour le compte, d'une conversation ou d'un "
+                        + "enregistrement, mis en file dans la boîte d'envoi (chat.star) avec l'indicateur en cache "
+                        + "au moment de la mise en file (base) ; une touche qui y ramène n'envoie rien. Avec le "
+                        + "module 1.4, erplibre_set_starred pose la cible, idempotent. Sans lui, toggle_message_starred "
+                        + "d'Odoo inverse ce que le serveur tient : l'indicateur du serveur est relu avant chaque "
+                        + "envoi, une reprise après une réponse perdue comprise, et la bascule ne part que s'il "
+                        + "diffère de la cible. Le favori s'affiche aussitôt dans le fil, dans la boîte des favoris "
+                        + "(chat_mailbox) et dans le compteur ; le bus mail.message/toggle_star ne déplace le "
+                        + "compteur que pour un indicateur affiché qui change ou un message que le téléphone n'a "
+                        + "pas, donc l'écho du favori du téléphone ne compte rien ; une reprise pose l'indicateur "
+                        + "sans compter. Une page de /mail/starred/messages (en lecture seule) retire des favoris les "
+                        + "lignes en cache de la plage d'identifiants qu'elle couvre et qu'elle ne liste plus, sauf "
+                        + "favori en attente ; seule une première page complète fixe le compteur (les favoris "
+                        + "restants). « ★ Favoris » s'ouvre sur les serveurs que son compte compte (?s= quand la "
+                        + "liste n'en garde qu'un). "
+                        + "Une suppression annule le favori en attente de son message, comme la suppression d'Odoo "
+                        + "efface les favoris du message qu'elle vide et envoie la boîte des favoris sans lui.",
+                },
+                files: [
+                    "src/services/chat/chatOutbox.ts",
+                    "src/services/chat/chatService.ts",
+                    "src/services/chat/chatRepository.ts",
+                    "src/services/chat/chatStore.ts",
+                    "src/components/chat/chat_message_menu_component.ts",
+                    "src/components/chat/chat_thread_component.ts",
+                    "src/components/chat/chat_list_component.ts",
+                    "src/components/chat/chat_list_component.scss",
+                    "src/components/chat/chat_mailbox_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/chatOutbox.test.ts",
+                    "src/__tests__/chatService.test.ts",
+                    "src/__tests__/chatRepository.test.ts",
+                    "src/__tests__/chatStore.test.ts",
+                    "src/__tests__/chatMessageMenu.test.ts",
+                    "src/__tests__/chatThreadComponent.test.ts",
+                    "src/__tests__/chatListComponent.test.ts",
+                    "src/__tests__/chatMailboxComponent.test.ts",
+                ],
+            },
+            {
+                id: "chat.inbox",
+                label: { en: "Inbox", fr: "Boîte de réception" },
+                description: {
+                    en: "Odoo's inbox on the phone: mentions, followed records' messages and assignments, opened at the message, in the linked note or in Odoo, mark one or all as read, and the history, from « 📥 Inbox » above the conversations.",
+                    fr: "La boîte de réception d'Odoo sur le téléphone : mentions, messages des fiches suivies et assignations, ouverts au message, dans la note liée ou dans Odoo, marquer un ou tout comme lu, et l'historique, depuis « 📥 Boîte de réception » au-dessus des conversations.",
+                },
+                status: "experimental",
+                dependsOn: ["chat.starred"],
+                demo: { kind: "route", url: "/chat/inbox" },
+                howItWorks: {
+                    en: "Pages of /mail/inbox/messages and /mail/history/messages (read-only, nothing marked read) "
+                        + "fill chat_mailbox, a channel message also its conversation's cache when the phone holds "
+                        + "it; an inbox page moves to the history the rows of the id range it covers that it no "
+                        + "longer lists. « Mark as read » queues chat.inbox_done (set_message_done, the ids of the "
+                        + "account's waiting op merged), « Mark all as read » chat.inbox_all (mark_all_as_read up to "
+                        + "the newest item the phone shows, so a newer mention stays unread). Both show at once: the "
+                        + "rows move to the history, the inbox count and the conversation's mentions go down by the "
+                        + "rows moved, kept in the op (cleared). Until it is sent, a server count read meanwhile (a "
+                        + "load, the bus) loses those rows again, in the same exclusive task as the write; the bus "
+                        + "mail.message/mark_as_read lowers a conversation only for a row still in the inbox, so the "
+                        + "phone's change and its echo count once. Once sent, the account is loaded again (a done of "
+                        + "an item read elsewhere sends no bus event); refused or gone, its rows go back to the inbox "
+                        + "and the counts. A tap opens an item (ChatInbox.openItem, from the inbox, the starred box "
+                        + "and the search alike; « 📥 Inbox » opens on the accounts its count counts, ?s= while the "
+                        + "list keeps one server): a mention its conversation at the message, a record's message or an "
+                        + "assignment the note linked to the record (note_links), else Odoo's /mail/message/<id> in "
+                        + "the web view (openRecordInApp, http policy kept); nothing is marked read. Each load reads "
+                        + "the user's notification_preference (get_session_info) into chat_sources.notification_type; "
+                        + "for an account notified by email the inbox tab explains why nothing arrives and offers "
+                        + "« Receive my notifications in Odoo » (ChatService.switchToInbox: res.users.write of the "
+                        + "user's own notification_type, online only, not queued; the type is read back before the "
+                        + "notice goes; a refusal offers « Open my preferences »; the button comes back with the "
+                        + "network).",
+                    fr: "Les pages de /mail/inbox/messages et /mail/history/messages (en lecture seule, rien n'est "
+                        + "marqué lu) remplissent chat_mailbox, un message de conversation aussi le cache de sa "
+                        + "conversation quand le téléphone la tient ; une page de la boîte de réception passe à "
+                        + "l'historique les lignes de la plage d'identifiants qu'elle couvre et qu'elle ne liste plus. "
+                        + "« Marquer comme lu » met en file chat.inbox_done (set_message_done, les identifiants de "
+                        + "l'opération en attente du compte fusionnés), « Tout marquer comme lu » chat.inbox_all "
+                        + "(mark_all_as_read jusqu'à l'élément le plus récent affiché, donc une mention plus récente "
+                        + "reste non lue). Les deux s'affichent aussitôt : les lignes passent à l'historique, le "
+                        + "compte de la boîte et les mentions de la conversation baissent des lignes déplacées, "
+                        + "gardées dans l'opération (cleared). Tant qu'elle n'est pas envoyée, un compte du serveur "
+                        + "lu entre-temps (un chargement, le bus) perd à nouveau ces lignes, dans la même tâche "
+                        + "exclusive que l'écriture ; le bus mail.message/mark_as_read ne baisse une conversation que "
+                        + "pour une ligne encore dans la boîte, donc le changement du téléphone et son écho comptent "
+                        + "une fois. Une fois envoyée, le compte est rechargé (un élément déjà lu ailleurs n'envoie "
+                        + "rien sur le bus) ; refusée ou disparue, ses lignes reviennent dans la boîte et les comptes. "
+                        + "Un toucher ouvre un élément (ChatInbox.openItem, depuis la boîte, les favoris et la "
+                        + "recherche ; « 📥 Boîte de réception » s'ouvre sur les serveurs que son compte compte, ?s= "
+                        + "quand la liste n'en garde qu'un) : une mention sa conversation au message, un message de fiche ou une assignation "
+                        + "la note liée à la fiche (note_links), sinon /mail/message/<id> d'Odoo dans la vue web "
+                        + "(openRecordInApp, politique http gardée) ; rien n'est marqué lu. Chaque chargement lit "
+                        + "notification_preference de l'utilisateur (get_session_info) dans "
+                        + "chat_sources.notification_type ; pour un compte notifié par courriel, l'onglet de la boîte "
+                        + "explique pourquoi rien n'arrive et offre « Recevoir mes notifications dans Odoo » "
+                        + "(ChatService.switchToInbox : res.users.write du notification_type de l'utilisateur lui-même, "
+                        + "en ligne seulement, sans file d'attente ; le type est relu avant que l'avis disparaisse ; "
+                        + "un refus offre « Ouvrir mes préférences » ; le bouton revient avec le réseau).",
+                },
+                files: [
+                    "src/services/chat/chatInbox.ts",
+                    "src/services/chat/chatOutbox.ts",
+                    "src/services/chat/chatService.ts",
+                    "src/services/chat/chatRepository.ts",
+                    "src/components/chat/chat_mailbox_component.ts",
+                    "src/components/chat/chat_mailbox_component.scss",
+                    "src/components/chat/chat_list_component.ts",
+                    "src/utils/openRecordInApp.ts",
+                ],
+                tests: [
+                    "src/__tests__/chatInbox.test.ts",
+                    "src/__tests__/chatOutbox.test.ts",
+                    "src/__tests__/chatService.test.ts",
+                    "src/__tests__/chatMailboxComponent.test.ts",
+                    "src/__tests__/chatListComponent.test.ts",
+                    "src/__tests__/openRecordInApp.test.ts",
+                ],
+            },
+            {
+                id: "chat.record-reply",
+                label: { en: "Reply on a record", fr: "Réponse sur une fiche" },
+                description: {
+                    en: "« Reply » on an inbox item of a followed record: a composer with files, voice, emoji, @ and # mentions and a kept draft, posting in the record's chatter as an internal note, or as a message to its followers after a confirmation, queued offline, never lost nor doubled.",
+                    fr: "« Répondre » sur un élément de la boîte de réception d'une fiche suivie : un compositeur avec fichiers, vocal, émojis, mentions @ et # et brouillon gardé, qui publie dans le fil de la fiche en note interne, ou en message aux abonnés après une confirmation, en file hors ligne, jamais perdu ni doublé.",
+                },
+                status: "experimental",
+                dependsOn: ["chat.inbox", "chat.compose", "chat.drafts"],
+                demo: { kind: "route", url: "/chat/inbox" },
+                howItWorks: {
+                    en: "ChatOutbox.queueRecordPost queues chat.record_post, its files first as chat.upload ops on the "
+                        + "record (Odoo's /mail/attachment/upload with thread_model the record's model, or the module "
+                        + "1.4 route with a client uuid), then /mail/message/post on the record: mail.mt_note with "
+                        + "mail_post_autofollow false for a note, mail.mt_comment for a message, the body and "
+                        + "partner_ids of composeBody, the marker comment and, with the module, erplibre_client_uuid. "
+                        + "A retry finds the reply by its marker on the record before posting again; a lost upload "
+                        + "answer is found as the user's pending attachment. A refusal (no right to post, record gone, "
+                        + "its file refused) blocks the reply as a notice that keeps its text and files until "
+                        + "dismissed; the next reply on the record, and its files, then wait for what the refused "
+                        + "one waited for, not for the notice. Its files and draft rows carry the record (thread_model, thread_id) and "
+                        + "channel_id 0, so no conversation's draft, list or space counts them. The composer "
+                        + "(ChatRecordReplyComponent, offered on record items only, not on mentions nor "
+                        + "assignments) is the conversation's in its pieces: ComposerAttach over the record's draft "
+                        + "files, DraftText over its draft text, the emoji picker, @ from the people cache then "
+                        + "res.partner.get_mention_suggestions (ChatMentions.forRecord, no @everyone), # as in a "
+                        + "conversation; its field and suggestions are the thread's MentionField. Every reply sends "
+                        + "email_add_signature, as the browser's composer; a waiting reply shows under "
+                        + "its item with its file count.",
+                    fr: "ChatOutbox.queueRecordPost met en file chat.record_post, ses fichiers d'abord en opérations "
+                        + "chat.upload sur la fiche (/mail/attachment/upload d'Odoo avec thread_model le modèle de la "
+                        + "fiche, ou la route du module 1.4 avec un identifiant client), puis /mail/message/post sur "
+                        + "la fiche : mail.mt_note avec mail_post_autofollow faux pour une note, mail.mt_comment pour "
+                        + "un message, le corps et les partner_ids de composeBody, le commentaire marqueur et, avec le "
+                        + "module, erplibre_client_uuid. Une reprise cherche la réponse par son marqueur sur la fiche "
+                        + "avant de publier à nouveau ; une réponse de téléversement perdue est retrouvée comme pièce "
+                        + "jointe en attente de l'utilisateur. Un refus (pas le droit de publier, fiche disparue, son "
+                        + "fichier refusé) bloque la réponse en avis qui garde son texte et ses fichiers jusqu'à ce "
+                        + "qu'il soit fermé ; la réponse suivante sur la fiche, et ses fichiers, attendent alors ce "
+                        + "qu'attendait la réponse refusée, pas l'avis. Ses lignes de fichiers et de brouillon portent la fiche (thread_model, "
+                        + "thread_id) et channel_id 0 : aucun brouillon, aucune liste ni aucun espace de conversation "
+                        + "ne les compte. Le compositeur (ChatRecordReplyComponent, offert sur les éléments de fiche "
+                        + "seulement, ni sur les mentions ni sur les assignations) est celui d'une conversation en ses "
+                        + "pièces : ComposerAttach sur les fichiers de brouillon de la fiche, DraftText sur son texte, "
+                        + "le sélecteur d'émojis, @ depuis le cache des personnes puis "
+                        + "res.partner.get_mention_suggestions (ChatMentions.forRecord, sans @everyone), # comme dans "
+                        + "une conversation ; son champ et ses suggestions sont le MentionField du fil. Toute réponse "
+                        + "envoie email_add_signature, comme le compositeur du navigateur ; une réponse en "
+                        + "attente s'affiche sous son élément avec son nombre de fichiers.",
+                },
+                files: [
+                    "src/services/chat/chatOutbox.ts",
+                    "src/services/chat/chatService.ts",
+                    "src/services/chat/chatRepository.ts",
+                    "src/services/chat/chatTransfer.ts",
+                    "src/services/migrations/addChatRecordThreads.ts",
+                    "src/services/chat/chatMentions.ts",
+                    "src/components/chat/chat_record_reply_component.ts",
+                    "src/components/chat/chat_record_reply_component.scss",
+                    "src/components/chat/chat_mailbox_component.ts",
+                    "src/components/chat/chat_list_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/chatRecordPost.test.ts",
+                    "src/__tests__/chatRecordReply.test.ts",
+                    "src/__tests__/chatRecordReplyMount.test.ts",
+                    "src/__tests__/chatMentions.test.ts",
+                    "src/__tests__/chatMailboxComponent.test.ts",
+                    "src/__tests__/chatOutbox.test.ts",
+                    "src/__tests__/chatRepository.test.ts",
+                    "src/__tests__/chatTransfer.test.ts",
+                    "src/__tests__/chatListComponent.test.ts",
+                ],
+            },
+            {
+                id: "chat.emoji",
+                label: { en: "Chat emoji", fr: "Émojis du clavardage" },
+                description: {
+                    en: "Emoji data from Odoo 18 in French and English, search, shortcode conversions and the most used behind the quick reaction bar.",
+                    fr: "Données d'émojis d'Odoo 18 en français et en anglais, recherche, conversions des codes courts et les plus utilisés derrière la barre de réactions rapides.",
+                },
+                status: "experimental",
+                demo: NONE_PLUMBING,
+                howItWorks: {
+                    en: "scripts/convert-odoo-emoji.mjs, run once by hand, evaluates the template literals of Odoo "
+                        + "18's emoji_data.js with _t giving English, then fr.po's text, and writes emojiData.json "
+                        + "in source order. The app imports it on first use, as its own chunk. Uses are counted "
+                        + "in localStorage (chat.emoji.frequent, all accounts together); the bar starts from "
+                        + "👍 ❤️ 😂 😮 😢 🙏 and an emoji used three times or more takes the slot, from the end, "
+                        + "of one used less. The picker (chat_emoji_picker_component.ts) lists the most used, read "
+                        + "once per open as Odoo's recentSnapshot so a pick never moves the grid, then "
+                        + "the categories, with tabs and a search; its sections are drawn one per turn and skipped "
+                        + "by the browser out of view (content-visibility). The composer's 😊 button inserts a pick "
+                        + "at the caret and keeps it in the draft.",
+                    fr: "scripts/convert-odoo-emoji.mjs, lancé une fois à la main, évalue les gabarits de "
+                        + "emoji_data.js d'Odoo 18 avec _t donnant l'anglais, puis le texte de fr.po, et écrit "
+                        + "emojiData.json dans l'ordre de la source. L'application l'importe au premier usage, "
+                        + "dans son propre morceau. Les usages sont comptés dans localStorage "
+                        + "(chat.emoji.frequent, tous comptes confondus) ; la barre part de 👍 ❤️ 😂 😮 😢 🙏 et "
+                        + "un émoji utilisé trois fois ou plus prend la place, depuis la fin, d'un moins utilisé. Le sélecteur "
+                        + "(chat_emoji_picker_component.ts) liste les plus utilisés, lus une fois par ouverture "
+                        + "comme le recentSnapshot d'Odoo pour qu'un choix ne déplace jamais la grille, puis les "
+                        + "catégories, avec onglets "
+                        + "et recherche ; ses sections sont dessinées une par tour et ignorées par le navigateur "
+                        + "hors écran (content-visibility). Le bouton 😊 du composeur insère le choix au curseur "
+                        + "et le garde dans le brouillon.",
+                },
+                files: [
+                    "scripts/convert-odoo-emoji.mjs",
+                    "src/data/emojiData.json",
+                    "src/services/chat/chatEmoji.ts",
+                    "src/assets/licenses/unicode-cldr.LICENSE.txt",
+                    "src/components/chat/chat_emoji_picker_component.ts",
+                    "src/components/chat/chat_emoji_picker_component.scss",
+                ],
+                tests: ["src/__tests__/chatEmoji.test.ts", "src/__tests__/chatEmojiPicker.test.ts", "src/__tests__/chatEmojiPickerMount.test.ts"],
+            },
+            {
+                id: "chat.compose",
+                label: { en: "Chat message HTML", fr: "HTML des messages du clavardage" },
+                description: {
+                    en: "The message HTML of Odoo 18's browser composer, byte for byte: line breaks, links, emoticons, mentions and channel links; @ and # suggestions in the composer; mention chips and the edited mark shown.",
+                    fr: "Le HTML des messages du composeur d'Odoo 18 dans le navigateur, octet pour octet : sauts de ligne, liens, émoticônes, mentions et liens de canaux ; suggestions @ et # dans le composeur ; pastilles de mention et marque de modification affichées.",
+                },
+                status: "experimental",
+                demo: NONE_PLUMBING,
+                howItWorks: {
+                    en: "chatCompose.ts ports prettifyMessageContent of Odoo's format.js on strings: escape and "
+                        + "compact, mentions (longest first, first place only), @everyone, emoji conversions, "
+                        + "then Odoo's URL regex with the WHATWG href. composer-golden.json, produced by Odoo's "
+                        + "own function in headless Chromium (long_test/mobile_sync_composer.py of ERPLibre), "
+                        + "pins every case. chatBody.ts renders mentions as chips by their data-oe-* and reads "
+                        + "a body back as text with <br> as line ends, as the browser does to edit it. "
+                        + "chatMentions.ts reads the @ or # word the caret ends and lists the cached members "
+                        + "(and the people cache in a public channel) at once, then merges the server's "
+                        + "get_mention_suggestions 250 ms after the last keystroke; a chat, a group or a "
+                        + "channel with an access group offers members only, as the browser does. A pick "
+                        + "is tracked by place (adjustPicks) and goes with the post while its text is whole. "
+                        + "mentionField.ts (MentionField) is the field's input, suggestions, picks and emoji "
+                        + "insertion, shared by the conversation's composer and the record reply's.",
+                    fr: "chatCompose.ts porte prettifyMessageContent du format.js d'Odoo sur des chaînes : "
+                        + "échappement et compactage, mentions (la plus longue d'abord, première place "
+                        + "seulement), @everyone, conversions d'émojis, puis l'expression d'URL d'Odoo avec "
+                        + "le href WHATWG. composer-golden.json, produit par la fonction même d'Odoo dans un "
+                        + "Chromium sans écran (long_test/mobile_sync_composer.py d'ERPLibre), fixe chaque "
+                        + "cas. chatBody.ts affiche les mentions en pastilles par leurs data-oe-* et relit un "
+                        + "corps en texte, <br> en fins de ligne, comme le navigateur pour le modifier. "
+                        + "chatMentions.ts lit le mot @ ou # que finit le curseur et liste aussitôt les "
+                        + "membres en cache (et le cache des personnes dans un canal public), puis fusionne "
+                        + "les get_mention_suggestions du serveur 250 ms après la dernière frappe ; une "
+                        + "conversation, un groupe ou un canal à groupe d'accès n'offre que ses membres, comme "
+                        + "le navigateur. Un choix est suivi par sa place (adjustPicks) et part avec le "
+                        + "message tant que son texte est entier. mentionField.ts (MentionField) est la saisie "
+                        + "du champ, ses suggestions, ses choix et l'insertion d'émojis, partagés par le "
+                        + "compositeur d'une conversation et celui d'une réponse sur une fiche.",
+                },
+                files: [
+                    "src/services/chat/chatCompose.ts",
+                    "src/services/chat/chatBody.ts",
+                    "src/services/chat/chatMentions.ts",
+                    "src/components/chat/chat_suggestions_component.ts",
+                    "src/components/chat/chat_suggestions_component.scss",
+                    "src/components/chat/mentionField.ts",
+                    "src/__tests__/fixtures/composer-cases.json",
+                    "src/__tests__/fixtures/composer-golden.json",
+                    "src/__tests__/fixtures/PROVENANCE.md",
+                ],
+                tests: [
+                    "src/__tests__/chatCompose.test.ts", "src/__tests__/replyBodyParity.test.ts", "src/__tests__/chatBody.test.ts", "src/__tests__/chatBodyNode.test.ts",
+                    "src/__tests__/chatMentions.test.ts", "src/__tests__/chatSuggestions.test.ts",
+                    "src/__tests__/mentionField.test.ts",
+                ],
+            },
+            {
+                id: "chat.people",
+                label: { en: "Chat people and channels", fr: "Personnes et canaux du clavardage" },
+                description: {
+                    en: "Recent people, server people search, public channels to join, invite candidates and access groups of a new channel.",
+                    fr: "Personnes récentes, recherche de personnes sur le serveur, canaux publics à rejoindre, candidats à l'invitation et groupes d'accès d'un nouveau canal.",
+                },
+                status: "experimental",
+                demo: NONE_PLUMBING,
+                files: [
+                    "src/services/chat/chatPeople.ts",
+                ],
+            },
+            {
+                id: "chat.module",
+                label: { en: "Chat server module", fr: "Module serveur du clavardage" },
+                description: {
+                    en: "Detects whether the idempotent-post module is installed, outdated, available, absent or unknown on a server, and installs or upgrades it for system users.",
+                    fr: "Détecte si le module d'envoi idempotent est installé, périmé, disponible, absent ou inconnu sur un serveur, et l'installe ou le met à jour pour les utilisateurs système.",
+                },
+                status: "experimental",
+                demo: NONE_PLUMBING,
+                files: [
+                    "src/services/chat/chatModule.ts",
+                    "src/components/applications/edit/applications_edit_component.ts",
+                ],
+            },
+            {
+                id: "chat.bus",
+                label: { en: "Odoo bus client", fr: "Client du bus Odoo" },
+                description: {
+                    en: "Subscribes to the Odoo 18 bus over a websocket transport, delivers frames, saves the last id and reconnects by close code.",
+                    fr: "S'abonne au bus d'Odoo 18 par un transport websocket, livre les trames, garde le dernier id et se reconnecte selon le code de fermeture.",
+                },
+                status: "experimental",
+                demo: NONE_PLUMBING,
+                files: [
+                    "src/services/chat/chatBus.ts",
+                ],
+            },
+            {
+                id: "chat.socket",
+                label: { en: "Native websocket", fr: "Websocket natif" },
+                description: {
+                    en: "OkHttp websocket plugin carrying the session cookie and the server's own Origin, with a transport adapter for the bus client; the activity's destroy cancels every socket, so none outlives the app's screen.",
+                    fr: "Plugin websocket OkHttp portant le cookie de session et l'Origin propre du serveur, avec un adaptateur de transport pour le client du bus ; la destruction de l'activité annule chaque socket, pour qu'aucun ne survive à l'écran de l'app.",
+                },
+                status: "experimental",
+                demo: NONE_PLUMBING,
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/ChatSocketPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/ChatSockets.java",
+                    "src/plugins/chatSocketPlugin.ts",
+                ],
+                tests: ["src/__tests__/chatSocketPlugin.test.ts"],
+            },
+            {
+                id: "chat.attachments",
+                label: { en: "Chat attachments", fr: "Pièces jointes du clavardage" },
+                description: {
+                    en: "The composer's 📎 (camera, gallery or any file, the server's limit shown) and 🎤, capture from the camera, the gallery or any file, voice messages recorded as MP3, streamed file upload and download with the session, the app's chat file layout, the CSRF token of the upload routes, and the cache of previews and originals.",
+                    fr: "Le 📎 du composeur (appareil photo, galerie ou fichier, la limite du serveur affichée) et son 🎤, capture par l'appareil photo, la galerie ou tout fichier, messages vocaux enregistrés en MP3, envoi et téléchargement de fichiers en flux avec la session, l'arborescence des fichiers du clavardage, le jeton CSRF des routes d'envoi et le cache des aperçus et des originaux.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "A native OkHttp plugin streams a multipart upload from a file and a download to a "
+                        + "« .part » file renamed when complete, so a file is never whole in JS memory; it only "
+                        + "touches files under the app's chat directory. The CSRF token is read from the login "
+                        + "page and kept per session. An expired session reads as 404 on these public routes: "
+                        + "the app logs in again, takes a new token and tries once more. Files live under "
+                        + "chat/<random id of the account>/ (out, files, thumbs). Previews load two at a time, "
+                        + "the newest first, whatever the network; an original downloads on open, its SHA-1 "
+                        + "checked, and waits for Wi-Fi when « Wi-Fi only » is on unless downloaded anyway. "
+                        + "The purge (off by default) frees the least recently opened originals, then previews; "
+                        + "files waiting to be sent are never touched. Picks go through the web view's own file "
+                        + "input: its camera chooser hands over the camera app's file untouched, named "
+                        + "IMG_<date>.jpg; each pick is copied by chunks under out/<uuid>/, refused first when "
+                        + "over the server's limit. A HEIC becomes a JPEG (quality 92) on the phone; « compress » "
+                        + "fits a photo to 1920 px at quality 80. A voice message is recorded as AAC, decoded by the "
+                        + "web view, then encoded in a worker by lamejs as the MP3 Odoo's browser makes (mono, "
+                        + "128 kbit/s, Voice-<date>-<n>.mp3, voice=true); it stops by itself at 60 s, and when the "
+                        + "app goes to the background it stops and stays unsent. In the composer, each pick is "
+                        + "staged one after another and shown as a chip (name, size, ✕ deletes the staged file); a "
+                        + "chip waits for ➤: the first three image chips draw their staged file as a thumbnail "
+                        + "(the web view's address of the file, no copy), the others an icon of their kind, a "
+                        + "line « Not sent yet · tap ➤ to send » sits above them and ➤ wears a ring (still with "
+                        + "reduced motion); a screen reader hears « not sent yet » after each chip's name. A "
+                        + "tap on 🎤 starts, the countdown shows the time left, a second tap stops and sends with "
+                        + "the text and the chips, ✕ discards; « ask to compress » asks before sending a camera or "
+                        + "gallery photo. One recorder serves the whole app.",
+                    fr: "Un plugin natif OkHttp envoie en flux un formulaire multipart lu d'un fichier et "
+                        + "télécharge vers un fichier « .part » renommé une fois complet, donc un fichier n'est "
+                        + "jamais entier en mémoire JS ; il ne touche que les fichiers du répertoire de "
+                        + "clavardage de l'application. Le jeton CSRF est lu de la page de connexion et gardé par "
+                        + "session. Une session expirée se lit comme un 404 sur ces routes publiques : "
+                        + "l'application se reconnecte, prend un nouveau jeton et réessaie une fois. Les "
+                        + "fichiers vivent sous chat/<id aléatoire du compte>/ (out, files, thumbs). Les aperçus "
+                        + "se chargent deux à la fois, le plus récent d'abord, quel que soit le réseau ; un "
+                        + "original se télécharge à l'ouverture, son SHA-1 vérifié, et attend le Wi-Fi quand "
+                        + "« Wi-Fi seulement » est actif, sauf téléchargement forcé. La purge (inactive par "
+                        + "défaut) libère les originaux ouverts le moins récemment, puis les aperçus ; les "
+                        + "fichiers en attente d'envoi ne sont jamais touchés. Les choix passent par le champ "
+                        + "fichier de la vue web : son sélecteur d'appareil photo remet le fichier de l'application "
+                        + "photo intact, nommé IMG_<date>.jpg ; chaque choix est copié par morceaux sous "
+                        + "out/<uuid>/, refusé d'abord s'il dépasse la limite du serveur. Un HEIC devient un JPEG "
+                        + "(qualité 92) sur le téléphone ; « compresser » ramène une photo à 1920 px en qualité 80. "
+                        + "Un message vocal s'enregistre en AAC, se décode par la vue web, puis lamejs l'encode dans "
+                        + "un worker en MP3 comme le fait le navigateur d'Odoo (mono, 128 kbit/s, "
+                        + "Voice-<date>-<n>.mp3, voice=true) ; il s'arrête seul à 60 s et, quand l'application passe "
+                        + "en arrière-plan, il s'arrête et reste non envoyé. Dans le composeur, chaque choix est "
+                        + "préparé l'un après l'autre et montré comme une puce (nom, taille, ✕ supprime le fichier "
+                        + "préparé) ; une puce attend ➤ : les trois premières puces d'image dessinent leur fichier "
+                        + "préparé en vignette (l'adresse du fichier dans la vue web, sans copie), les autres une "
+                        + "icône de leur type, une ligne « Pas encore envoyé · touchez ➤ pour envoyer » les "
+                        + "surmonte et ➤ porte un anneau (fixe si les animations sont réduites) ; un lecteur "
+                        + "d'écran entend « pas encore envoyé » après le nom de chaque puce. Un toucher sur 🎤 démarre, le compte à rebours montre le temps restant, un "
+                        + "second toucher arrête et envoie avec le texte et les puces, ✕ abandonne ; « demander de "
+                        + "compresser » pose la question avant d'envoyer une photo de l'appareil ou de la galerie. "
+                        + "Un seul enregistreur sert toute l'application.",
+                },
+                demo: { kind: "route", url: "/chat" },
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/ChatFileTransfer.java",
+                    "android/app/src/main/java/ca/erplibre/home/ChatFilePlugin.java",
+                    "src/plugins/chatFilePlugin.ts",
+                    "src/services/chat/chatFiles.ts",
+                    "src/services/chat/chatCsrf.ts",
+                    "src/services/chat/chatTransfer.ts",
+                    "src/services/chat/chatAttachmentCache.ts",
+                    "src/services/chat/chatCapture.ts",
+                    "src/services/chat/chatVoice.ts",
+                    "src/services/chat/chatMp3.ts",
+                    "src/services/chat/chatMp3Worker.ts",
+                    "android/app/src/main/java/ca/erplibre/home/ChatImageSize.java",
+                    "src/testing/chatFakes.ts",
+                    "src/components/chat/chat_composer_attach_component.ts",
+                    "src/components/chat/chat_composer_attach_component.scss",
+                    "src/utils/formatBytes.ts",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/ChatFileTransferTest.java",
+                    "src/__tests__/chatFilePlugin.test.ts",
+                    "src/__tests__/chatFiles.test.ts",
+                    "src/__tests__/chatCsrf.test.ts",
+                    "src/__tests__/chatTransfer.test.ts",
+                    "src/__tests__/chatAttachmentCache.test.ts",
+                    "src/__tests__/chatCapture.test.ts",
+                    "src/__tests__/chatVoice.test.ts",
+                    "src/__tests__/chatMp3.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/ChatImageSizeTest.java",
+                    "src/__tests__/chatComposerAttach.test.ts",
+                    "src/__tests__/chatComposerAttachMount.test.ts",
+                    "src/__tests__/formatBytes.test.ts",
+                ],
+            },
+            {
+                id: "chat.attachment-view",
+                label: { en: "Attachments in the thread", fr: "Pièces jointes dans la conversation" },
+                description: {
+                    en: "A message's images as a grid with a full-screen viewer, voice messages and audio in a player, other files opened with another app, with transfer progress, cancel and « download anyway ».",
+                    fr: "Les images d'un message en grille avec une visionneuse plein écran, les messages vocaux et l'audio dans un lecteur, les autres fichiers ouverts avec une autre application, avec la progression, l'annulation et « Télécharger quand même ».",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "The thread reads the files of the shown messages in one query and keeps them in "
+                        + "ThreadAttachments; each file's state (sending, waiting for Wi-Fi, refused, "
+                        + "downloading, failed preview, on the phone, not yet) is computed from memory, and "
+                        + "the rows are rendered again only when that state, the progress or the local file "
+                        + "changes. Progress is polled every 250 ms while bytes flow, every second while a "
+                        + "file waits to start, never otherwise. Previews are asked only for rows on screen "
+                        + "(IntersectionObserver), the cache running two at a time; a failed one is a "
+                        + "tap-to-retry placeholder. A file still on its way shows its own copy. One image is "
+                        + "a 240 px box, several are 75 px tiles; a tap opens the viewer (the preview at "
+                        + "once, then the original). Voice and audio play in an <audio> once the original is "
+                        + "on the phone (its source set once, never by a render). Other files open through Android's « open with » chooser as a "
+                        + "FileProvider content: URI with a read grant. Originals follow « Wi-Fi only »; a "
+                        + "held file offers « download anyway » for itself alone. The list previews a message "
+                        + "with only files as 🎤, 🖼️ or 📎 with its name.",
+                    fr: "La conversation lit les fichiers des messages affichés en une requête et les garde "
+                        + "dans ThreadAttachments ; l'état de chaque fichier (envoi, attente du Wi-Fi, refus, "
+                        + "téléchargement, aperçu échoué, sur le téléphone, pas encore) se calcule en mémoire, "
+                        + "et les lignes ne sont rendues à nouveau que si cet état, la progression ou le "
+                        + "fichier local change. La progression est relue toutes les 250 ms pendant qu'un "
+                        + "transfert avance, chaque seconde pendant qu'un fichier attend de partir, jamais "
+                        + "sinon. Les aperçus ne sont demandés que pour les lignes à l'écran "
+                        + "(IntersectionObserver), le cache en charge deux à la fois ; un aperçu échoué se "
+                        + "réessaie d'un toucher. Un fichier encore en route montre sa propre copie. Une image "
+                        + "seule tient dans un carré de 240 px, plusieurs font des tuiles de 75 px ; un toucher ouvre la "
+                        + "visionneuse (l'aperçu tout de suite, puis l'original). Les messages vocaux et "
+                        + "l'audio jouent dans un <audio> une fois l'original sur le téléphone (sa source posée une "
+                        + "fois, jamais par un rendu). Les autres "
+                        + "fichiers s'ouvrent par le sélecteur « Ouvrir avec » d'Android, en URI content: du "
+                        + "FileProvider avec un droit de lecture. Les originaux suivent « Wi-Fi seulement » ; "
+                        + "un fichier retenu offre « Télécharger quand même » pour lui seul. La liste résume un "
+                        + "message fait seulement de fichiers par 🎤, 🖼️ ou 📎 et son nom.",
+                },
+                demo: { kind: "route", url: "/chat" },
+                files: [
+                    "src/components/chat/chat_attachments_component.ts",
+                    "src/components/chat/chat_attachments_component.scss",
+                    "src/components/chat/chat_image_viewer_component.ts",
+                    "src/components/chat/chat_image_viewer_component.scss",
+                    "src/components/chat/chat_thread_component.ts",
+                    "src/services/chat/chatBody.ts",
+                    "src/plugins/chatFilePlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/ChatFilePlugin.java",
+                    "android/app/src/main/res/xml/file_paths.xml",
+                ],
+                tests: [
+                    "src/__tests__/chatAttachmentsComponent.test.ts",
+                    "src/__tests__/chatThreadComponent.test.ts",
+                    "src/__tests__/chatListComponent.test.ts",
+                    "src/__tests__/chatBody.test.ts",
+                ],
+            },
+            {
+                id: "chat.attachment-cache",
+                label: { en: "Attachment cache", fr: "Cache des pièces jointes" },
+                description: {
+                    en: "Space used by the chat files, clearing, an optional purge with a limit in MB and a warning near it, and the question asked before compressing photos.",
+                    fr: "Espace pris par les fichiers du clavardage, vidage, purge facultative avec une limite en Mo et un avertissement à l'approche, et la question posée avant de compresser les photos.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "Options › Chat shows every chat byte of the phone (files waiting to be sent "
+                        + "included), « Remove all downloaded files » removes the downloaded files of every conversation, and "
+                        + "the conversation's information screen does the same for one. Files not sent yet "
+                        + "are kept. The purge is off until the user turns it on; its limit is typed in MB "
+                        + "(2048 by default; 0, negative or not a number is refused). On, it runs when the "
+                        + "app comes to the foreground and at most once a day, removing the originals "
+                        + "opened least recently, then the previews, once the files pass the limit and until "
+                        + "they are back under 80 % of it. At 80 % of the limit the options and the "
+                        + "conversation list warn, weighing the files as the purge does (avatars aside), so a "
+                        + "purge clears the warning; the list reads it once per rebuild, not per render. Deleting an application erases its "
+                        + "chat and the confirmation counts the messages and files not sent yet; editing it to "
+                        + "another login, database or server erases the chat of the account it leaves, asking "
+                        + "first when something is not sent yet. An address merely respelled moves the chat to "
+                        + "it in one transaction, its realtime stopped first and started again after.",
+                    fr: "Options › Clavardage montre chaque octet du clavardage sur le téléphone (fichiers en "
+                        + "attente d'envoi compris), « Retirer tous les fichiers téléchargés » retire les fichiers téléchargés de "
+                        + "toutes les conversations, et l'écran d'information d'une conversation fait de "
+                        + "même pour elle seule. Les fichiers pas encore envoyés sont gardés. La purge est "
+                        + "éteinte jusqu'à ce que l'utilisateur l'allume ; sa limite se tape en Mo (2048 "
+                        + "par défaut ; 0, négatif ou pas un nombre est refusé). Allumée, elle passe quand "
+                        + "l'application revient au premier plan et au plus une fois par jour, retirant les "
+                        + "originaux ouverts le moins récemment, puis les aperçus, une fois la limite dépassée "
+                        + "et jusqu'à repasser sous 80 % de celle-ci. À 80 % de la limite, les options et la "
+                        + "liste des conversations avertissent, en pesant les fichiers comme la purge (avatars "
+                        + "à part), si bien qu'une purge retire l'avertissement ; la liste le lit à chaque "
+                        + "reconstruction, non à chaque rendu. Supprimer une "
+                        + "application efface son clavardage et la confirmation compte les messages et "
+                        + "fichiers pas encore envoyés ; la modifier vers un autre identifiant, une autre base "
+                        + "ou un autre serveur efface le clavardage du compte quitté, en demandant d'abord quand "
+                        + "quelque chose n'est pas encore envoyé. Une adresse seulement écrite autrement y "
+                        + "déplace le clavardage en une transaction, son temps réel arrêté d'abord puis relancé.",
+                },
+                demo: { kind: "options", sectionId: "chat" },
+                files: [
+                    "src/components/options/chat/options_chat_component.ts",
+                    "src/components/options/chat/options_chat_component.scss",
+                    "src/components/chat/chat_info_component.ts",
+                    "src/components/chat/chat_list_component.ts",
+                    "src/components/chat/chat_list_component.scss",
+                    "src/components/applications/applications_component.ts",
+                    "src/components/applications/edit/applications_edit_component.ts",
+                    "src/services/chat/unsentChat.ts",
+                    "src/services/chat/chatLifecycle.ts",
+                    "src/services/chat/chatAttachmentCache.ts",
+                    "src/services/chat/chatSettings.ts",
+                ],
+                tests: [
+                    "src/__tests__/optionsChatComponent.test.ts",
+                    "src/__tests__/chatInfoComponent.test.ts",
+                    "src/__tests__/chatListComponent.test.ts",
+                    "src/__tests__/chatLifecycle.test.ts",
+                    "src/__tests__/applicationsDelete.test.ts",
+                    "src/__tests__/applicationsEditChatLeft.test.ts",
+                    "src/__tests__/chatRenameSqlite.test.ts",
+                    "src/__tests__/chatAttachmentCache.test.ts",
+                ],
+            },
+            {
+                id: "chat.outbox",
+                label: { en: "Chat outbox", fr: "Boîte d'envoi du clavardage" },
+                description: {
+                    en: "Queued posts, reads, conversation creates and joins, sent once even when an answer is lost, apart from the note sync.",
+                    fr: "Envois, lectures, créations de conversations et adhésions en file, faits une seule fois même si une réponse se perd, à part de la synchro des notes.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "A post is stored as a pending message and an outbox row before any request. "
+                        + "With the server module the client uuid travels in the post and the server "
+                        + "answers a repeat with the message it holds; without it the body ends with "
+                        + "a hidden comment that a retry searches for and adopts; found more than once "
+                        + "(a send in doubt that the server ran twice), the oldest copy is adopted and "
+                        + "the posts behind it go on. Posts of one channel "
+                        + "wait for each other; reads merge to the highest message id. A conversation "
+                        + "created offline lives under a negative temporary id, swapped for the server's "
+                        + "when its create settles; posts written into it wait for the create. A lost "
+                        + "create is found again by the module's uuid, or else by a fingerprint search "
+                        + "(creator, type, name or members, creation date window); two matches hold it. "
+                        + "A refused create stays listed as failed, its texts readable, until dismissed. "
+                        + "A post's files upload just before it, one op each, two per account at a time "
+                        + "beside the other ops: a long upload holds only its own conversation. A lost "
+                        + "upload answer is found again by the module's uuid, or else by the user's own "
+                        + "pending attachment of that name and size; « Wi-Fi only » holds uploads; a file "
+                        + "refused (too big, missing) leaves with a notice and the post goes without it. "
+                        + "Once posted, the sender's file becomes the conversation's cached copy. "
+                        + "An edit or a delete of one's own message shows at once; an edit of a message "
+                        + "not sent yet rewrites its post, a delete of it cancels the post and its files, "
+                        + "what waited for them then waiting for what the post waited for. "
+                        + "A delete waits for the edit, reaction, pin or star of its message still running; "
+                        + "that action refused then leaves without a notice, so the delete goes at once. "
+                        + "An edit is made against the body read when it was queued: the module 1.3 "
+                        + "writes only over that body's fingerprint, without it the body is read again "
+                        + "just before; a newer body refuses the edit and its notice keeps the text "
+                        + "for « Resume ».",
+                    fr: "Un envoi est gardé comme message en attente et ligne de la boîte d'envoi "
+                        + "avant toute requête. Avec le module serveur, l'uuid du client voyage dans "
+                        + "l'envoi et le serveur répond à une répétition par le message qu'il détient ; "
+                        + "sans lui, le corps se termine par un commentaire caché qu'un nouvel essai "
+                        + "cherche et adopte ; trouvé plus d'une fois (un envoi incertain que le serveur "
+                        + "a fait deux fois), la plus ancienne copie est adoptée et les envois suivants "
+                        + "partent. Les envois d'un canal s'attendent ; les lectures "
+                        + "fusionnent vers le plus haut id de message. Une conversation créée hors "
+                        + "ligne vit sous un id temporaire négatif, remplacé par celui du serveur quand "
+                        + "sa création aboutit ; les envois écrits dedans attendent la création. Une "
+                        + "création perdue se retrouve par l'uuid du module, sinon par une recherche "
+                        + "d'empreinte (créateur, type, nom ou membres, plage de date de création) ; "
+                        + "deux correspondances la retiennent. Une création refusée reste listée en "
+                        + "échec, ses textes lisibles, jusqu'à ce qu'on la retire. Les fichiers d'un "
+                        + "envoi partent juste avant lui, une opération chacun, deux par compte à la fois "
+                        + "à côté des autres opérations : un long envoi ne retient que sa conversation. "
+                        + "Une réponse d'envoi perdue se retrouve par l'uuid du module, sinon par la pièce "
+                        + "jointe en attente de l'utilisateur de même nom et taille ; « Wi-Fi seulement » "
+                        + "retient les envois ; un fichier refusé (trop gros, absent) part avec un avis et "
+                        + "le message part sans lui. Une fois envoyé, le fichier de l'expéditeur devient la "
+                        + "copie en cache de la conversation. Une modification ou une suppression de "
+                        + "son propre message s'affiche tout de suite ; modifier un message pas encore "
+                        + "envoyé réécrit son envoi, le supprimer annule l'envoi et ses fichiers, ce qui "
+                        + "les attendait attendant alors ce qu'attendait l'envoi. Une suppression attend la "
+                        + "modification, la réaction, l'épingle ou le favori de son message encore en cours ; "
+                        + "cette action refusée part alors sans avis, et la suppression part aussitôt. Une "
+                        + "modification vaut contre le corps lu à sa mise en file : le module 1.3 n'écrit "
+                        + "que sur l'empreinte de ce corps, sans lui le corps est relu juste avant ; un "
+                        + "corps plus récent refuse la modification et son avis garde le texte pour "
+                        + "« Reprendre ».",
+                },
+                demo: NONE_PLUMBING,
+                files: [
+                    "src/services/chat/chatOutbox.ts",
+                    "src/services/outboxMarker.ts",
+                ],
+            },
+            {
+                id: "chat.manage",
+                label: { en: "Conversation management", fr: "Gestion des conversations" },
+                description: {
+                    en: "Invite, rename, describe, leave, hide, mute (one conversation or all), remove a member, list the members: queued offline, shown at once.",
+                    fr: "Inviter, renommer, décrire, quitter, masquer, mettre en sourdine (une conversation ou toutes), retirer un membre, lister les membres : en file hors ligne, visibles tout de suite.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "Each action is a target state in the chat outbox: one row per conversation and "
+                        + "kind waits, a later call writes its value into it, and the phone shows the "
+                        + "value at once (a load keeps it until it is sent). An action waits for the "
+                        + "create of a conversation made offline. A mute leaves with the minutes left at "
+                        + "send time, so one queued past its end unmutes. Leaving cancels what the "
+                        + "conversation still had queued; its texts turn failed and keep it listed as "
+                        + "left until dismissed. An action refused, or whose conversation is gone, stays "
+                        + "as a notice in the list. Members are paged from the server and cached.",
+                    fr: "Chaque action est un état visé dans la boîte d'envoi du clavardage : une ligne "
+                        + "par conversation et par sorte attend, un appel suivant y écrit sa valeur, et "
+                        + "le téléphone affiche la valeur tout de suite (un chargement la garde jusqu'à "
+                        + "l'envoi). Une action attend la création d'une conversation faite hors ligne. "
+                        + "Une sourdine part avec les minutes qui restent au moment de l'envoi : en "
+                        + "file au-delà de sa fin, elle la retire. Quitter annule ce que la conversation "
+                        + "avait encore en file ; ses textes passent en échec et la gardent listée comme "
+                        + "quittée jusqu'à ce qu'on la retire. Une action refusée, ou dont la "
+                        + "conversation n'existe plus, reste comme avis dans la liste. Les membres sont "
+                        + "lus du serveur page par page et mis en cache.",
+                },
+                demo: NONE_PLUMBING,
+                files: [
+                    "src/services/chat/chatOutbox.ts",
+                    "src/services/chat/chatService.ts",
+                    "src/components/chat/chat_list_component.ts",
+                ],
+            },
+            {
+                id: "chat.service",
+                label: { en: "Chat service", fr: "Service de clavardage" },
+                description: {
+                    en: "Chat sources, conversations and unread total, progressive history, sending, read, typing and bus deliveries.",
+                    fr: "Sources du clavardage, conversations et total non lu, historique progressif, envoi, lecture, saisie et livraisons du bus.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "A chat source is an application on Odoo 18, asked once when its version is unknown. "
+                        + "Loading reads the session, then /mail/data, then the module state. History pages "
+                        + "always use around, so fetching never clears mentions. Posts and reads go through "
+                        + "the chat outbox; typing is throttled and never queued. A bus notification moves a "
+                        + "counter only when its bus id is above the last one applied, starting from the one "
+                        + "/mail/data reports.",
+                    fr: "Une source de clavardage est une application sur Odoo 18, interrogée une fois quand "
+                        + "sa version est inconnue. Le chargement lit la session, puis /mail/data, puis l'état "
+                        + "du module. Les pages d'historique utilisent toujours around, la lecture n'efface "
+                        + "donc jamais les mentions. Envois et lectures passent par la boîte d'envoi du "
+                        + "clavardage ; la saisie est espacée et jamais mise en file. Une notification du bus "
+                        + "ne change un compteur que si son id de bus dépasse le dernier appliqué, à partir de "
+                        + "celui que donne /mail/data.",
+                },
+                demo: NONE_PLUMBING,
+                files: [
+                    "src/services/chat/chatService.ts",
+                    "src/services/chat/chatLifecycle.ts",
+                ],
+            },
+            {
+                id: "chat.list",
+                label: { en: "Conversation list", fr: "Liste des conversations" },
+                description: {
+                    en: "Home tile with the unread badge and the mixed conversation list of every chat server.",
+                    fr: "Tuile d'accueil avec le badge de non lus et liste mixte des conversations de tous les serveurs.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "The list renders from the cache with the sources decided offline, then each server is "
+                        + "read in the background and the list is rebuilt when the chat cache changes. With one "
+                        + "server no choice is shown, with two to four chips, with five or more a dropdown. A "
+                        + "row previews the newest message with text or a file, as Odoo's: an emptied one, or one "
+                        + "whose delete is queued, is skipped.",
+                    fr: "La liste s'affiche depuis le cache, les sources étant décidées hors ligne, puis chaque "
+                        + "serveur est lu en arrière-plan et la liste est refaite quand le cache change. Avec un "
+                        + "serveur aucun choix n'est montré, avec deux à quatre des pastilles, avec cinq ou plus "
+                        + "une liste déroulante. Une ligne montre le plus récent message avec du texte ou un "
+                        + "fichier, comme Odoo : un message vidé, ou dont la suppression est en file, est sauté.",
+                },
+                demo: { kind: "route", url: "/chat" },
+                files: [
+                    "src/components/chat/chat_list_component.ts",
+                    "src/components/chat/chat_list_component.scss",
+                ],
+                tests: ["src/__tests__/chatListComponent.test.ts"],
+            },
+            {
+                id: "chat.search",
+                label: { en: "Chat search", fr: "Recherche du clavardage" },
+                description: {
+                    en: "Search from the list's field: conversations, people, messages, files and the inbox and starred items cached on the phone, then the servers' messages, people and channels to join.",
+                    fr: "Recherche depuis le champ de la liste : conversations, personnes, messages, fichiers et éléments de la boîte de réception et des favoris gardés sur le téléphone, puis les messages, personnes et canaux à joindre des serveurs.",
+                },
+                status: "experimental",
+                dependsOn: ["chat.list", "chat.people"],
+                howItWorks: {
+                    en: "From two characters typed (accents and case ignored), the phone searches 200 ms after the "
+                        + "last key and the results replace the rows. Messages and mailbox items are a LIKE over "
+                        + "their folded text, the words of the term in order, % and _ literal; the FTS5 trigram "
+                        + "index narrows the messages first where SQLite has it. Files match by name, "
+                        + "conversations by their display name, people from the cache. Online, each server is then "
+                        + "asked a page of 30 over the user's member channels only (module 1.4 route, else a "
+                        + "search_read whose body term is HTML-escaped). Both match the stored HTML, so a message is "
+                        + "kept only when its shown text, a file's name or its subject holds the term (never the "
+                        + "client marker nor a link's address); the next page starts past the ones left out, and the "
+                        + "server's count shows only while none was. The hits merge once per message after the "
+                        + "phone's, with « More results »; nothing is marked read. A hit opens its conversation at "
+                        + "the message, paging older history with `around` when needed; reaching the bottom marks "
+                        + "nothing read while it loads.",
+                    fr: "Dès deux caractères tapés (sans accents ni casse), le téléphone cherche 200 ms après la "
+                        + "dernière touche et les résultats remplacent les lignes. Messages et éléments de la "
+                        + "boîte sont un LIKE sur leur texte replié, les mots du terme dans l'ordre, % et _ "
+                        + "littéraux ; l'index FTS5 trigramme restreint d'abord les messages là où SQLite l'a. "
+                        + "Les fichiers se trouvent par leur nom, les conversations par leur nom affiché, les "
+                        + "personnes depuis le cache. En ligne, chaque serveur est ensuite interrogé par pages de 30 "
+                        + "sur les seuls canaux dont l'utilisateur est membre (route du module 1.4, sinon un "
+                        + "search_read dont le terme du corps est échappé en HTML). Les deux cherchent dans le HTML "
+                        + "stocké : un message n'est gardé que si son texte affiché, le nom d'un fichier ou son sujet "
+                        + "contient le terme (jamais le marqueur client ni l'adresse d'un lien) ; la page suivante "
+                        + "part après ceux écartés, et le nombre du serveur ne s'affiche que tant qu'aucun ne l'a été. "
+                        + "Les résultats se fusionnent une fois par message après ceux du téléphone, avec « Plus de "
+                        + "résultats » ; rien n'est marqué lu. Un résultat ouvre sa conversation au message, en "
+                        + "chargeant l'historique plus ancien avec `around` au besoin ; atteindre le bas pendant ce "
+                        + "chargement ne marque rien lu.",
+                },
+                demo: { kind: "route", url: "/chat" },
+                files: [
+                    "src/services/chat/chatSearch.ts",
+                    "src/components/chat/chat_search_results_component.ts",
+                    "src/components/chat/chat_search_results_component.scss",
+                ],
+                tests: ["src/__tests__/chatSearch.test.ts", "src/__tests__/chatSearchResults.test.ts"],
+            },
+            {
+                id: "chat.thread",
+                label: { en: "Conversation screen", fr: "Écran de conversation" },
+                description: {
+                    en: "Bubbles with read marks, « (edited) », reply quotes and mention links, pending and failed posts with retry, typing line, history paging and composer.",
+                    fr: "Bulles avec accusés de lecture, « (modifié) », citations de réponse et liens de mention, envois en attente ou échoués avec réessai, ligne « écrit… », historique paginé et zone de saisie.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "The screen renders the newest 100 cached messages and refreshes when its conversation "
+                        + "changes. Bodies go through the whitelisting renderer; scrolling to the top renders more "
+                        + "from the cache, then pages the history in from the server. Reaching the bottom, or a new "
+                        + "message with the bottom in view, marks the conversation read; every send is queued in "
+                        + "the outbox first. As the browser, a message emptied with no file left, or whose delete "
+                        + "is queued, is hidden, and an edited one ends with « (edited) ». A reply quotes its "
+                        + "parent (author, start of the text, or the files, or « Original message was deleted »), "
+                        + "read from the cache even below the loaded history, which never shows it as a row; a tap "
+                        + "scrolls to the original when it is rendered. A tap on a mention opens the direct "
+                        + "message, on a channel link the conversation, after a join confirmation for a channel "
+                        + "the user is not a member of.",
+                    fr: "L'écran affiche les 100 messages les plus récents du cache et se rafraîchit quand sa "
+                        + "conversation change. Les corps passent par le rendu à liste blanche; remonter en haut "
+                        + "en affiche davantage depuis le cache, puis charge l'historique du serveur. Atteindre le "
+                        + "bas, ou un nouveau message avec le bas visible, marque la conversation lue; chaque envoi "
+                        + "passe d'abord par la file. Comme le navigateur, un message vidé sans fichier restant, ou "
+                        + "dont la suppression est en file, est masqué, et un message modifié finit par "
+                        + "« (modifié) ». Une réponse cite son parent (auteur, début du texte, ou les fichiers, ou "
+                        + "« Message d'origine supprimé »), lu du cache même sous l'historique chargé, qui ne le "
+                        + "montre jamais en ligne; toucher la citation fait défiler jusqu'à l'original s'il est "
+                        + "affiché. Toucher une mention ouvre le message direct, un lien de canal la conversation, "
+                        + "après confirmation pour rejoindre un canal dont l'utilisateur n'est pas membre.",
+                },
+                demo: {
+                    kind: "none",
+                    reason: {
+                        en: "Opened from a row of the conversation list.",
+                        fr: "S'ouvre depuis une ligne de la liste des conversations.",
+                    },
+                },
+                files: [
+                    "src/components/chat/chat_thread_component.ts",
+                    "src/components/chat/chat_thread_component.scss",
+                ],
+                tests: ["src/__tests__/chatThreadComponent.test.ts"],
+            },
+            {
+                id: "chat.thread-header",
+                label: { en: "Conversation header actions", fr: "Actions de l'en-tête de conversation" },
+                description: {
+                    en: "Odoo Discuss's header actions in its order: notification settings, invite people, search messages, attachments, pinned messages, open profile and info; the call buttons stay hidden until calls exist.",
+                    fr: "Les actions de l'en-tête d'Odoo Discussion dans son ordre : paramètres de notification, inviter des gens, rechercher des messages, pièces jointes, messages épinglés, ouvrir le profil et infos ; les boutons d'appel restent cachés tant que les appels n'existent pas.",
+                },
+                status: "experimental",
+                dependsOn: ["chat.thread", "chat.search", "chat.pins", "chat.info"],
+                howItWorks: {
+                    en: "chatHeaderActions lists the actions in Odoo's order and keeps those the conversation "
+                        + "offers: notification settings and invite for a member, the profile for a direct chat. "
+                        + "Below 48rem the two call buttons are icons and the others the ⋮ menu's items; from "
+                        + "48rem every action is an icon of the bar, and the layout follows a change of width. "
+                        + "The calls, their buttons and « Call settings », hang on CHAT_CALLS_ENABLED, false "
+                        + "until the calls project turns it on. Notification settings and invite open the info "
+                        + "screen at that part (`?s=notify`, `?s=invite`). « Search messages » is a sheet that "
+                        + "searches this conversation only: the phone's cache (messages, files by name) at "
+                        + "once, then the server's search_read restricted to it, page by page; a hit goes to "
+                        + "its message. « Attachments » opens the gallery (chat.gallery). « Open profile » opens the "
+                        + "person's card (chat.profile).",
+                    fr: "chatHeaderActions liste les actions dans l'ordre d'Odoo et garde celles que la "
+                        + "conversation offre : paramètres de notification et invitation pour un membre, profil "
+                        + "pour une conversation directe. Sous 48rem, les deux boutons d'appel sont des icônes et "
+                        + "les autres les entrées du menu ⋮ ; dès 48rem, chaque action est une icône de la "
+                        + "barre, et la disposition suit un changement de largeur. Les appels, leurs boutons et "
+                        + "« Paramètres de l'appel », dépendent de CHAT_CALLS_ENABLED, faux tant que le projet "
+                        + "des appels ne l'active pas. Paramètres de notification et invitation ouvrent l'écran "
+                        + "d'infos à cette partie (`?s=notify`, `?s=invite`). « Rechercher des messages » est "
+                        + "un panneau qui cherche dans cette seule conversation : le cache du téléphone "
+                        + "(messages, fichiers par nom) tout de suite, puis le search_read du serveur restreint "
+                        + "à elle, page par page ; un résultat mène à son message. « Pièces jointes » ouvre "
+                        + "la galerie (chat.gallery). « Ouvrir le profil » ouvre la fiche de la personne "
+                        + "(chat.profile).",
+                },
+                demo: {
+                    kind: "none",
+                    reason: {
+                        en: "In a conversation opened from the list: the icons and the ⋮ menu of its header.",
+                        fr: "Dans une conversation ouverte depuis la liste : les icônes et le menu ⋮ de son en-tête.",
+                    },
+                },
+                files: [
+                    "src/components/chat/chatHeaderActions.ts",
+                    "src/components/chat/chat_thread_component.ts",
+                    "src/components/chat/chat_thread_component.scss",
+                    "src/components/chat/chat_thread_search_component.ts",
+                    "src/components/chat/chat_thread_search_component.scss",
+                    "src/components/chat/chat_pinned_component.ts",
+                    "src/components/chat/chat_info_component.ts",
+                    "src/services/chat/chatSearch.ts",
+                ],
+                tests: [
+                    "src/__tests__/chatThreadHeader.test.ts",
+                    "src/__tests__/chatThreadSearch.test.ts",
+                    "src/__tests__/chatThreadComponent.test.ts",
+                    "src/__tests__/chatInfoComponent.test.ts",
+                ],
+            },
+            {
+                id: "chat.gallery",
+                label: { en: "Attachment gallery of a conversation", fr: "Galerie des pièces jointes d'une conversation" },
+                description: {
+                    en: "« Attachments » shows a conversation's files as a grid of photos, videos, audio and documents, from the phone and its server, each opening in the app or going to its message.",
+                    fr: "« Pièces jointes » montre les fichiers d'une conversation en grille de photos, vidéos, audio et documents, du téléphone et de son serveur, chacun s'ouvrant dans l'app ou menant à son message.",
+                },
+                status: "experimental",
+                dependsOn: ["chat.thread-header"],
+                howItWorks: {
+                    en: "The sheet lists the conversation's attachment rows at once (galleryItems: drafts, "
+                        + "refused files and failed posts left out), then asks Odoo 18 Discuss's "
+                        + "/discuss/channel/attachments page by page (30 files, `before` the oldest id), as "
+                        + "Odoo's attachment panel does; ChatService.channelFiles writes the files as rows and "
+                        + "reads their messages with a search_read of mail.message restricted to the "
+                        + "conversation. Offline, what is on the phone is listed and said to be so. Filters "
+                        + "keep one group (galleryKind by mimetype). A photo's preview is asked once its tile "
+                        + "is on screen; a tap opens the viewer, which also plays a video or an audio file "
+                        + "once its original is on the phone (« Open with » when the web view cannot), and a "
+                        + "document goes to « Open with ». « Go to message », on a tile or in the viewer, "
+                        + "jumps to the message, loading the history down to it.",
+                    fr: "Le panneau liste tout de suite les fichiers de la conversation gardés sur le "
+                        + "téléphone (galleryItems : brouillons, fichiers refusés et envois échoués exclus), "
+                        + "puis demande /discuss/channel/attachments de Discussion d'Odoo 18 page par page "
+                        + "(30 fichiers, `before` le plus ancien), comme le panneau de pièces jointes d'Odoo ; "
+                        + "ChatService.channelFiles écrit les fichiers et lit leurs messages par un "
+                        + "search_read de mail.message restreint à la conversation. Hors ligne, ce qui est sur "
+                        + "le téléphone est listé et dit comme tel. Les filtres gardent un groupe (galleryKind "
+                        + "selon le type MIME). L'aperçu d'une photo est demandé quand sa tuile est à l'écran ; "
+                        + "une touche ouvre la visionneuse, qui lit aussi une vidéo ou un audio une fois "
+                        + "l'original sur le téléphone (« Ouvrir avec » si la vue web ne le peut pas), et un "
+                        + "document passe à « Ouvrir avec ». « Aller au message », sur une tuile ou dans la "
+                        + "visionneuse, mène au message en chargeant l'historique jusqu'à lui.",
+                },
+                demo: {
+                    kind: "none",
+                    reason: {
+                        en: "In a conversation: « Attachments » in the ⋮ menu or the icon bar of its header.",
+                        fr: "Dans une conversation : « Pièces jointes » dans le menu ⋮ ou la barre d'icônes de son en-tête.",
+                    },
+                },
+                files: [
+                    "src/services/chat/chatGallery.ts",
+                    "src/components/chat/chat_gallery_component.ts",
+                    "src/components/chat/chat_gallery_component.scss",
+                    "src/components/chat/chat_image_viewer_component.ts",
+                    "src/services/chat/chatService.ts",
+                    "src/services/chat/chatRepository.ts",
+                    "src/components/chat/chat_thread_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/chatGallery.test.ts",
+                    "src/__tests__/chatGalleryComponent.test.ts",
+                    "src/__tests__/chatService.test.ts",
+                    "src/__tests__/chatThreadComponent.test.ts",
+                    "src/__tests__/chatAttachmentsComponent.test.ts",
+                ],
+            },
+            {
+                id: "chat.profile",
+                label: { en: "Profile card of a person", fr: "Fiche d'une personne" },
+                description: {
+                    en: "« Open profile », an author's avatar or name, or a member in Info shows the person's card: avatar, name, presence, email and phone the server lets the user read, kept for offline use, with « Write a message » and « Open in Odoo ».",
+                    fr: "« Ouvrir le profil », l'avatar ou le nom d'un auteur, ou un membre dans Infos montre la fiche de la personne : avatar, nom, présence, courriel et téléphone que le serveur laisse lire, gardés hors ligne, avec « Écrire un message » et « Ouvrir dans Odoo ».",
+                },
+                status: "experimental",
+                dependsOn: ["chat.thread-header", "chat.info"],
+                howItWorks: {
+                    en: "The card shows the phone's copy at once (chat_partners for the name and presence, "
+                        + "chat_profiles for the last read), then ChatProfiles.read asks a search_read of "
+                        + "res.partner (name, email, phone, mobile, job title, im_status, archived included) "
+                        + "and stores the answer; no row or an AccessError forgets the stored details, as the "
+                        + "server decides what the user may read. Offline it says the details are the phone's "
+                        + "or that none was read yet. Email and phones are mailto: and tel: links. « Write a "
+                        + "message » opens or creates the direct chat (startDirect) in place of the card's "
+                        + "history entry; « Call » shows only with CHAT_CALLS_ENABLED; « Open in Odoo » opens "
+                        + "the contact form in the web view, logged in (openRecordInApp). Migration 2026120601 "
+                        + "adds chat_profiles.",
+                    fr: "La fiche montre tout de suite la copie du téléphone (chat_partners pour le nom et la "
+                        + "présence, chat_profiles pour la dernière lecture), puis ChatProfiles.read fait un "
+                        + "search_read de res.partner (nom, courriel, téléphone, mobile, poste, im_status, "
+                        + "archivés compris) et garde la réponse ; aucune ligne ou une AccessError oublie les "
+                        + "coordonnées gardées, le serveur décidant de ce que l'utilisateur peut lire. Hors "
+                        + "ligne, elle dit que les coordonnées sont celles du téléphone, ou qu'aucune n'a été "
+                        + "lue. Courriel et téléphones sont des liens mailto: et tel:. « Écrire un message » "
+                        + "ouvre ou crée la conversation directe (startDirect) à la place de l'entrée "
+                        + "d'historique de la fiche ; « Appeler » n'apparaît qu'avec CHAT_CALLS_ENABLED ; "
+                        + "« Ouvrir dans Odoo » ouvre la fiche contact dans la vue web, connecté "
+                        + "(openRecordInApp). La migration 2026120601 ajoute chat_profiles.",
+                },
+                demo: {
+                    kind: "none",
+                    reason: {
+                        en: "In a direct chat: « Open profile » in its header; in a group: an author's avatar or name; in Info: a member's name.",
+                        fr: "Dans une conversation directe : « Ouvrir le profil » de l'en-tête ; dans un groupe : l'avatar ou le nom d'un auteur ; dans Infos : le nom d'un membre.",
+                    },
+                },
+                files: [
+                    "src/services/chat/chatProfile.ts",
+                    "src/components/chat/chat_profile_component.ts",
+                    "src/components/chat/chat_profile_component.scss",
+                    "src/services/chat/chatRepository.ts",
+                    "src/services/migrations/addChatProfiles.ts",
+                    "src/components/chat/chat_thread_component.ts",
+                    "src/components/chat/chat_info_component.ts",
+                    "src/components/chat/chat_avatar_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/chatProfile.test.ts",
+                    "src/__tests__/chatProfileComponent.test.ts",
+                    "src/__tests__/chatThreadHeader.test.ts",
+                    "src/__tests__/chatThreadComponent.test.ts",
+                    "src/__tests__/chatInfoComponent.test.ts",
+                ],
+            },
+            {
+                id: "chat.thread-keyboard",
+                label: { en: "Composer above the keyboard", fr: "Zone de saisie au-dessus du clavier" },
+                description: {
+                    en: "In a conversation, the message field, its banners and suggestions sit right above the soft keyboard and the last message stays in view.",
+                    fr: "Dans une conversation, le champ de message, ses bandeaux et ses suggestions se placent juste au-dessus du clavier et le dernier message reste visible.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "The app shows the keyboard as an overlay that never moves the layout (adjustNothing and "
+                        + "MainActivity's insets listener), so the other screens stay still. The conversation screen "
+                        + "alone follows the keyboard plugin's show and hide events: it sets --chat-keyboard-inset "
+                        + "to the height the keyboard covers of it (how far the keyboard rises over the WebView, "
+                        + "less the band below the screen) and pads its bottom by it; the list of messages shrinks, "
+                        + "and scrolls back to the last message when it showed it as the keyboard opened. How far the "
+                        + "keyboard rises comes from MainActivity (ImeOverlap: the keyboard's top against the "
+                        + "WebView's bottom, sent at each insets change, an emoji panel or a suggestion strip "
+                        + "included); the plugin's height, which counts the navigation bar, serves only until it "
+                        + "arrives. A list that follows its bottom keeps following it through a field that grows, a "
+                        + "line shown below it and the messages received, keyboard open or not. The listeners live "
+                        + "from mount to unmount; off a native platform nothing is added.",
+                    fr: "L'application montre le clavier par-dessus, sans jamais déplacer la mise en page "
+                        + "(adjustNothing et l'écouteur d'encarts de MainActivity) : les autres écrans ne bougent "
+                        + "pas. Seul l'écran de conversation suit les événements d'ouverture et de fermeture du "
+                        + "greffon du clavier : il règle --chat-keyboard-inset à la hauteur que le clavier couvre de "
+                        + "lui (de combien le clavier monte sur la WebView, moins la bande sous l'écran) et rembourre "
+                        + "son bas d'autant ; la liste des messages rétrécit et revient au dernier message quand elle "
+                        + "le montrait à l'ouverture du clavier. De combien le clavier monte vient de MainActivity "
+                        + "(ImeOverlap : le haut du clavier contre le bas de la WebView, envoyé à chaque changement "
+                        + "d'encarts, panneau d'émojis ou bande de suggestions compris) ; la hauteur du greffon, qui "
+                        + "compte la barre de navigation, ne sert que tant qu'elle n'est pas arrivée. Une liste qui "
+                        + "suit son bas continue de le suivre quand le champ grandit, qu'une ligne s'affiche sous "
+                        + "elle et que des messages arrivent, clavier ouvert ou non. Les écouteurs vivent du montage "
+                        + "au démontage ; hors plateforme native, aucun n'est ajouté.",
+                },
+                demo: {
+                    kind: "none",
+                    reason: {
+                        en: "Needs a phone's soft keyboard, in a conversation.",
+                        fr: "Demande le clavier d'un téléphone, dans une conversation.",
+                    },
+                },
+                files: [
+                    "src/components/chat/chatKeyboardInset.ts",
+                    "src/components/chat/chat_thread_component.ts",
+                    "src/components/chat/chat_thread_component.scss",
+                    "android/app/src/main/java/ca/erplibre/home/MainActivity.java",
+                    "android/app/src/main/java/ca/erplibre/home/ImeOverlap.java",
+                ],
+                tests: [
+                    "src/__tests__/chatKeyboardInset.test.ts",
+                    "src/__tests__/chatThreadComponent.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/ImeOverlapTest.java",
+                ],
+            },
+            {
+                id: "chat.retry-now",
+                label: { en: "Next attempt and « Retry now »", fr: "Prochain essai et « Réessayer maintenant »" },
+                description: {
+                    en: "A message whose send waits for a retry shows the time of the next attempt and « Retry now », as does a message waiting behind it; the queue runs again at each opening of the app.",
+                    fr: "Un message dont l'envoi attend un nouvel essai montre l'heure du prochain essai et « Réessayer maintenant », comme un message qui attend derrière lui ; la file repart à chaque ouverture de l'application.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "The conversation follows each queued message's outbox chain to the op at its start (its "
+                        + "own post, one of its uploads, or an earlier post it waits behind). When that op failed, "
+                        + "the message offers « Retry now », and its own line reads « Next attempt at HH:MM » while "
+                        + "the retry is ahead. Offline, a queued message reads « Waiting for the network », with "
+                        + "neither a time nor « Retry now », and the marks follow the network as it goes and comes "
+                        + "back. « Retry now » makes that op due now and flushes the account; a send "
+                        + "that may still be running on the server keeps its quiet window, and the screen says until "
+                        + "when instead of posting, so nothing is sent twice. The launch of the app, an update "
+                        + "included, and each return to the foreground flush the chat outbox of every account with "
+                        + "the retry delays skipped, the quiet windows kept.",
+                    fr: "La conversation suit la chaîne de la boîte d'envoi de chaque message en file jusqu'à "
+                        + "l'opération en tête (son propre envoi, un de ses fichiers, ou un envoi plus ancien qu'il "
+                        + "attend). Quand cette opération a échoué, le message offre « Réessayer maintenant », et sa "
+                        + "ligne lit « Nouvel essai à HH:MM » tant que l'essai est à venir. Hors ligne, un message "
+                        + "en file lit « En attente du réseau », sans heure ni « Réessayer maintenant », et les "
+                        + "mentions suivent le réseau quand il part et revient. « Réessayer maintenant » "
+                        + "rend cette opération due tout de suite et vide la file du compte ; un envoi peut-être "
+                        + "encore en cours sur le serveur garde sa fenêtre de silence, et l'écran dit jusqu'à quand "
+                        + "plutôt que d'envoyer : rien ne part deux fois. Le lancement de l'application, une mise à "
+                        + "jour comprise, et chaque retour au premier plan vident la file du clavardage de chaque "
+                        + "compte sans les délais d'essai, en gardant les fenêtres de silence.",
+                },
+                demo: {
+                    kind: "none",
+                    reason: {
+                        en: "Needs a send that failed, in a conversation.",
+                        fr: "Demande un envoi en échec, dans une conversation.",
+                    },
+                },
+                files: [
+                    "src/components/chat/chat_thread_component.ts",
+                    "src/services/chat/chatOutbox.ts",
+                    "src/services/outboxService.ts",
+                    "src/services/notificationService.ts",
+                    "src/services/networkService.ts",
+                ],
+                tests: [
+                    "src/__tests__/chatThreadComponent.test.ts",
+                    "src/__tests__/chatService.test.ts",
+                    "src/__tests__/notificationService.test.ts",
+                    "src/__tests__/networkService.test.ts",
+                ],
+            },
+            {
+                id: "chat.drafts",
+                label: { en: "Conversation drafts", fr: "Brouillons des conversations" },
+                description: {
+                    en: "Each conversation keeps the text typed and the files not sent yet (photos, voice messages) until they are sent or removed, across leaving the screen and restarting the app.",
+                    fr: "Chaque conversation garde le texte tapé et les fichiers pas encore envoyés (photos, messages vocaux) jusqu'à leur envoi ou leur retrait, même en quittant l'écran ou en redémarrant l'application.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "The text is stored 500 ms after the last keystroke, and at once when the screen closes or "
+                        + "the app goes to the background (table chat_drafts, one row per conversation). Each staged "
+                        + "file becomes a chat_attachments row in the « draft » state, with its origin (camera, gallery, "
+                        + "file, voice: a camera or gallery photo is offered compression even after a restart), before "
+                        + "its chip shows; ✕ removes the row and the file. A recording under way when the screen closes "
+                        + "is stopped and kept as a draft voice file. A send stores its text at the tap and locks the "
+                        + "composer until the post is queued; the outbox gives the draft rows to the post in place "
+                        + "(same row, same file) and, once its message is stored, removes exactly that text from the "
+                        + "draft (finished at startup after a kill). A send that cannot be queued, or a post cut by a "
+                        + "kill before its message was stored, leaves the text and gives the files back to the draft. "
+                        + "The purge, the clear and the startup sweeps never touch a draft file; the space "
+                        + "counts it. The list shows « Draft: » in place of the last message, a temporary id hands its "
+                        + "draft to the server's id, and a dropped conversation or account releases its draft files. "
+                        + "The draft also keeps the message the text answers, an edit in progress with its text, "
+                        + "and the mention picks (migration 2026102608); a post takes its reply target out with "
+                        + "its text, a queued edit ends the draft's edit; the list reads « Editing… » for an edit "
+                        + "in progress.",
+                    fr: "Le texte s'enregistre 500 ms après la dernière frappe, et aussitôt quand l'écran se ferme ou "
+                        + "que l'application passe en arrière-plan (table chat_drafts, une ligne par conversation). "
+                        + "Chaque fichier préparé devient une ligne chat_attachments à l'état « draft », avec son "
+                        + "origine (appareil photo, galerie, fichier, vocal : une photo de l'appareil ou de la galerie "
+                        + "se voit offrir la compression même après un redémarrage), avant que sa puce s'affiche ; ✕ "
+                        + "retire la ligne et le fichier. Un enregistrement en cours quand l'écran se ferme est arrêté "
+                        + "et gardé comme message vocal du brouillon. Un envoi enregistre son texte dès le toucher et "
+                        + "verrouille le composeur jusqu'à la mise en file ; la file donne les lignes du brouillon au "
+                        + "message sur place (même ligne, même fichier) et, une fois le message enregistré, retire "
+                        + "exactement ce texte du brouillon (terminé au démarrage après un arrêt brutal). Un envoi qui "
+                        + "ne peut être mis en file, ou un message coupé avant d'être enregistré, laisse le texte et "
+                        + "rend les fichiers au brouillon. La purge, "
+                        + "le vidage et les nettoyages au démarrage ne touchent jamais un fichier de brouillon ; "
+                        + "l'espace le compte. La liste montre « Brouillon : » à la place du dernier message, un "
+                        + "identifiant temporaire passe son brouillon à l'identifiant du serveur, et une conversation "
+                        + "ou un compte retiré libère les fichiers de son brouillon. Le brouillon garde aussi le "
+                        + "message auquel le texte répond, une modification en cours avec son texte, et les "
+                        + "mentions choisies (migration 2026102608) ; un envoi retire sa cible de réponse avec son "
+                        + "texte, une modification mise en file termine celle du brouillon ; la liste affiche "
+                        + "« Modification en cours » pour une modification en cours.",
+                },
+                demo: { kind: "route", url: "/chat" },
+                files: [
+                    "src/services/chat/chatDraft.ts",
+                    "src/services/chat/chatRepository.ts",
+                    "src/services/chat/chatOutbox.ts",
+                    "src/services/chat/chatService.ts",
+                    "src/services/chat/chatBody.ts",
+                    "src/services/migrations/addChatDrafts.ts",
+                    "src/services/migrations/addChatDraftOrigin.ts",
+                    "src/services/migrations/addChatDraftModes.ts",
+                    "src/components/chat/chat_composer_attach_component.ts",
+                    "src/components/chat/chat_thread_component.ts",
+                    "src/components/chat/chat_list_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/chatDraft.test.ts",
+                    "src/__tests__/chatRepository.test.ts",
+                    "src/__tests__/chatOutbox.test.ts",
+                    "src/__tests__/chatAttachmentCache.test.ts",
+                    "src/__tests__/chatService.test.ts",
+                    "src/__tests__/chatComposerAttach.test.ts",
+                    "src/__tests__/chatThreadComponent.test.ts",
+                    "src/__tests__/chatListComponent.test.ts",
+                    "src/__tests__/applicationsDelete.test.ts",
+                ],
+            },
+            {
+                id: "chat.new",
+                label: { en: "New conversation", fr: "Nouvelle conversation" },
+                description: {
+                    en: "Pick a server, then write to a person, create a group or a channel, or join a public channel.",
+                    fr: "Choisir un serveur, puis écrire à une personne, créer un groupe ou un canal, ou rejoindre un canal public.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "The server is the list's filter, else the last one used here, else the first. Recent "
+                        + "people come from the cache; a typed term asks the server after 300 ms. One person "
+                        + "picked is a direct message, two or more a group. A channel needs a name and takes "
+                        + "Odoo's default access group unless changed. Every action is queued and opens the "
+                        + "thread, whose id may still be temporary.",
+                    fr: "Le serveur est le filtre de la liste, sinon le dernier utilisé ici, sinon le premier. "
+                        + "Les personnes récentes viennent du cache ; un terme tapé interroge le serveur après "
+                        + "300 ms. Une personne choisie donne un message direct, deux ou plus un groupe. Un "
+                        + "canal exige un nom et prend le groupe d'accès par défaut d'Odoo sauf changement. "
+                        + "Chaque action est mise en file et ouvre la conversation, dont l'id peut être provisoire.",
+                },
+                demo: { kind: "route", url: "/chat/new" },
+                files: [
+                    "src/components/chat/chat_new_component.ts",
+                    "src/components/chat/chat_new_component.scss",
+                ],
+                tests: ["src/__tests__/chatNewComponent.test.ts"],
+            },
+            {
+                id: "chat.info",
+                label: { en: "Conversation info", fr: "Infos de la conversation" },
+                description: {
+                    en: "Name, description, members with presence, invite, remove, mute, Odoo's setting of a channel, leave or hide, and giving up a blocked create.",
+                    fr: "Nom, description, membres avec présence, invitation, retrait, sourdine, réglage d'Odoo d'un canal, départ ou masquage, et abandon d'une création bloquée.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "Opened from the thread header. Rename follows Odoo per type: a channel never to empty, a "
+                        + "group to empty shows its members' names, a chat sets the user's own label. Leave is "
+                        + "offered as Odoo's canLeave and always asks; a direct message is hidden without asking. "
+                        + "Removing a member needs a system user and the server module 1.1. Mute offers 15 min to "
+                        + "until turned back on and is hidden while the global mute is active. A channel offers "
+                        + "Odoo's notification setting (default, all, mentions, nothing); a chat or a group offers "
+                        + "mute only, since Odoo ignores the setting there. A create blocked as "
+                        + "ambiguous can be cancelled.",
+                    fr: "S'ouvre depuis l'en-tête de la conversation. Le renommage suit Odoo selon le type : un "
+                        + "canal jamais à vide, un groupe à vide montre les noms des membres, un message direct "
+                        + "fixe le libellé propre à l'utilisateur. Quitter est offert comme le canLeave d'Odoo et "
+                        + "demande toujours confirmation ; un message direct se masque sans confirmation. Retirer "
+                        + "un membre exige un utilisateur système et le module serveur 1.1. La sourdine va de 15 min "
+                        + "à jusqu'à réactivation et se cache sous la sourdine globale. Un canal offre le réglage "
+                        + "de notification d'Odoo (par défaut, tout, mentions, rien) ; une discussion ou un groupe "
+                        + "n'offre que la sourdine, Odoo y ignorant le réglage. Une création bloquée comme "
+                        + "ambiguë peut être annulée.",
+                },
+                demo: {
+                    kind: "none",
+                    reason: {
+                        en: "Opened from the header of a conversation.",
+                        fr: "S'ouvre depuis l'en-tête d'une conversation.",
+                    },
+                },
+                files: [
+                    "src/components/chat/chat_info_component.ts",
+                    "src/components/chat/chat_info_component.scss",
+                ],
+                tests: ["src/__tests__/chatInfoComponent.test.ts"],
+            },
+            {
+                id: "chat.notifications",
+                label: { en: "Chat notifications", fr: "Notifications du clavardage" },
+                description: {
+                    en: "Chat notifications while the app is closed: Web Push decryption and sealed keys.",
+                    fr: "Notifications du clavardage app fermée : déchiffrement Web Push et clés scellées.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "A pushed message arrives encrypted as RFC 8291 requires. Native "
+                        + "Java decrypts it with the account's own P-256 key pair and "
+                        + "auth secret, and the secrets rest sealed by a key that never "
+                        + "leaves the Android Keystore.",
+                    fr: "Un message poussé arrive chiffré comme l'exige la RFC 8291. Du "
+                        + "Java natif le déchiffre avec la paire de clés P-256 et le "
+                        + "secret d'authentification propres au compte, et les secrets "
+                        + "reposent scellés par une clé qui ne quitte jamais le "
+                        + "Keystore d'Android.",
+                },
+                demo: { kind: "options" },
+                children: [
+                    {
+                        id: "chat.notifications.native",
+                        label: { en: "Native ntfy client", fr: "Client ntfy natif" },
+                        description: {
+                            en: "Java side of the closed-app chat push: Web Push decryption, sealed keys, and the ntfy client (live stream, poll from a cursor, read check, message and push parsing, de-duplication), the mirror of the phone and per-server preferences (climbing thresholds, browser mode, filter, inbox, quiet hours, Odoo's channel setting), and the engine: one connection per ntfy, reconnect backoff whose first waits keep the device awake with a bounded wakelock (screen off and in Doze), the phone-side filter and inbox switch, silent posts in quiet hours, the browser-active hold (a chat push sent while a browser is active waits 10 s for its read, kept as ciphertext so a restart never loses it), Odoo-direct summary following Odoo's channel settings, status and health; then the Android side: per-server channels, conversation notifications, a lock-screen choice applied at once to the notifications already shown, tap to open, the reply, mark read, mute and 👍 buttons with their retry job and handoff notification, the plugin and QR decoding; the automatic climbing of the level on battery saver and low battery with its job waiting for the charger, and the permanent service of levels 1 and 2 (left out by -PnoChatRealtime), its 15-minute job, the boot restart, and its own low-priority notification on its own « Realtime chat » channel, independent of the SMS gateway's.",
+                            fr: "Côté Java de la poussée du clavardage app fermée : déchiffrement Web Push, clés scellées et client ntfy (flux continu, relève depuis un curseur, vérification de lecture, analyse des messages et des poussées, dédoublonnage), le miroir des préférences du téléphone et de chaque serveur (seuils de montée, mode navigateur, filtre, boîte de réception, heures calmes, réglage des canaux d'Odoo), et le moteur : une connexion par ntfy, reconnexion espacée dont les premières attentes gardent l'appareil éveillé par un wakelock borné (écran éteint et en Doze), le filtre côté téléphone et l'interrupteur de la boîte de réception, notifications silencieuses pendant les heures calmes, l'attente du navigateur actif (une poussée de discussion envoyée pendant qu'un navigateur est actif attend 10 s sa lecture, gardée chiffrée pour qu'un redémarrage ne la perde jamais), sommaire direct d'Odoo qui suit les réglages des canaux d'Odoo, état et santé ; puis le côté Android : canaux par serveur, notifications de conversation, un choix d'écran verrouillé appliqué aussitôt aux notifications déjà affichées, ouverture au toucher, les boutons répondre, marquer lu, muet et 👍 avec leur tâche de reprise et leur notification de relais, le plugin et le décodage de QR ; la montée automatique du niveau sur économiseur et batterie faible avec sa tâche qui attend le branchement, et le service permanent des niveaux 1 et 2 (retiré par -PnoChatRealtime), sa tâche aux 15 minutes, la relance au démarrage et sa propre notification discrète sur son propre canal « Clavardage en temps réel », indépendante de celle de la passerelle SMS.",
+                        },
+                        status: "experimental",
+                        howItWorks: {
+                            en: "One bearer-authenticated request reads the JSON events of several "
+                                + "topics. Each event is parsed, its body decoded from base64, and "
+                                + "failures are sorted into kinds (unauthorized, unreachable, cleartext "
+                                + "blocked...) so the caller can react. A set of the last message ids "
+                                + "drops the replays ntfy sends around a cursor.",
+                            fr: "Une requête authentifiée par jeton lit les événements JSON de "
+                                + "plusieurs sujets. Chaque événement est analysé, son corps décodé "
+                                + "du base64, et les échecs sont classés par genre (non autorisé, "
+                                + "injoignable, clair bloqué...) pour que l'appelant réagisse. Un "
+                                + "ensemble des derniers identifiants écarte les rejeux que ntfy "
+                                + "envoie autour d'un curseur.",
+                        },
+                        demo: { kind: "options" },
+                        files: [
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/B64.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/Hkdf.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/WebPushKeys.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/WebPushDecrypt.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/WebPushException.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/SecretBox.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/KeystoreKeys.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/HttpPolicy.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/NtfyServer.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/NtfyMessage.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/NtfyException.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/NtfyClient.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/SeenIds.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/PushPayload.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/LockScreenMode.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/ChannelInfo.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/AccountView.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/PhoneFilter.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/BrowserMode.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/PhonePrefs.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/PushFilter.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/QuietHours.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/PushStrings.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/NotificationModel.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/ActionKind.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/PushLevelPolicy.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/BatteryClimber.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/KeyValue.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/PrefsKeyValue.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/Subscription.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/PushStore.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/PushSettingsStore.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/NativeSession.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/PendingUnregister.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/NativeSessions.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/UnreadSummary.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/OdooDirectException.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/OdooDirect.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/OdooJson.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/OdooActions.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/Posted.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/ReplyBody.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/UrlHref.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/ChatAction.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/ActionStore.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/ActionRunner.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/HealthSnapshot.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/HeldStore.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/PushEngine.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/ChatNotifier.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/ChatPushOpen.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/ChatActionIntent.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/ChatActionReceiver.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/ChatActionJob.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/ChatPushRuntime.java",
+                            "android/app/src/main/java/ca/erplibre/home/ChatPushPlugin.java",
+                            "android/app/src/main/java/ca/erplibre/home/BatteryExemption.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/RealtimeNotice.java",
+                            "android/app/src/main/java/ca/erplibre/home/ForegroundNotice.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/RealtimeHost.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/PolicyReread.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/ChatPushJob.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/ChatClimbJob.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/ChatPushBootReceiver.java",
+                            "android/app/src/realtime/java/ca/erplibre/home/chatpush/realtime/ChatPushService.java",
+                            "android/app/src/synctest/java/ca/erplibre/home/chatpush/ChatTestDoor.java",
+                            "android/app/src/synctest/java/ca/erplibre/home/chatpush/TestDoorChoice.java",
+                            "android/app/src/synctest/java/ca/erplibre/home/chatpush/TestPower.java",
+                        ],
+                    },
+                    {
+                        id: "chat.notifications.settings",
+                        label: { en: "Notification bridge", fr: "Pont des notifications" },
+                        description: {
+                            en: "TypeScript bridge to the native chat push (settings mirror, ntfy servers, subscriptions, session copies, health, tap to open, the drain of notification actions, QR decoding), the per-account ntfy (setup link, registration with Odoo, unregistering on removal), and the settings screen: levels with the level the battery climbed to and why, the direct battery exemption request read back on resume, battery climbing and its thresholds, the browser mode, link by QR or paste, and per account the lock screen, the chat filter, the inbox and record-mentions switches, quiet hours and what the browser mode does on that server; live status, the « not listening » banner in the chat list, opening from a tap.",
+                            fr: "Pont TypeScript vers la poussée native du clavardage (miroir des réglages, serveurs ntfy, abonnements, copies de session, santé, ouverture au toucher, relève des actions des notifications, décodage de QR), le ntfy par compte (lien de configuration, enregistrement auprès d'Odoo, désinscription au retrait) et l'écran de réglages : niveaux avec celui où la batterie a fait monter et pourquoi, demande directe de dispense de batterie relue au retour dans l'app, montée selon la batterie et ses seuils, mode navigateur, lien par QR ou collé, et par compte l'écran verrouillé, le filtre des conversations, les interrupteurs de la boîte de réception et des mentions dans un enregistrement, les heures calmes et ce que le mode navigateur fait sur ce serveur ; état en direct, bandeau « le téléphone n'écoute pas » dans la liste, ouverture au toucher.",
+                        },
+                        status: "experimental",
+                        howItWorks: {
+                            en: "Each call goes to the native ChatPushPlugin; state changes run there "
+                                + "one at a time in call order, and a refusal comes back as an Error "
+                                + "naming the method. A notification tap carries a per-install secret "
+                                + "and one of three app paths, and is ignored otherwise. Each account "
+                            + "has its chat_push row: the link stores the token natively, the "
+                            + "subscription gives the endpoint mail.push.device registers once per "
+                            + "foreground session, and a removal unregisters it online or leaves it "
+                            + "to native code offline.",
+                            fr: "Chaque appel passe au ChatPushPlugin natif ; les changements d'état "
+                                + "y passent un à la fois dans l'ordre des appels, et un refus revient "
+                                + "en Error qui nomme la méthode. Le toucher d'une notification porte "
+                                + "un secret propre à l'installation et l'un de trois chemins de "
+                                + "l'app, sans quoi il est ignoré. Chaque compte a sa ligne chat_push : "
+                            + "le lien applique le jeton côté natif, l'abonnement donne le point de "
+                            + "terminaison que mail.push.device enregistre une fois par session au "
+                            + "premier plan, et un retrait le désinscrit en ligne ou le laisse au "
+                            + "natif hors ligne.",
+                        },
+                        demo: { kind: "none", reason: { en: "Native only, used by the chat notification settings.", fr: "Natif seulement, utilisé par les réglages des notifications du clavardage." } },
+                        files: [
+                            "src/plugins/chatPushPlugin.ts",
+                            "src/__mocks__/chatPushNative.ts",
+                            "src/services/chat/chatPush.ts",
+                            "src/services/chat/chatPushLink.ts",
+                            "src/services/migrations/addChatPush.ts",
+                            "src/services/migrations/addChatPushPrefs.ts",
+                            "src/services/chat/chatPushOpen.ts",
+                            "src/components/options/chat_notifications/options_chat_notifications_component.ts",
+                            "src/components/options/chat_notifications/options_chat_notifications_component.scss",
+                            "src/components/options/chat_notifications/options_chat_push_account_component.ts",
+                            "src/components/options/chat_notifications/options_chat_push_account_component.scss",
+                            "src/testing/pushNodeNative.ts",
+                            "src/testing/webPushNode.ts",
+                        ],
+                        tests: ["src/__tests__/webPushNode.test.ts", "src/__tests__/pushNodeNative.test.ts", "src/__tests__/chatPushPlugin.test.ts", "src/__tests__/chatPush.test.ts", "src/__tests__/chatPushLink.test.ts", "src/__tests__/chatPushOpen.test.ts", "src/__tests__/optionsChatNotifications.test.ts"],
+                    },
+                    {
+                        id: "chat.notifications.actions",
+                        label: { en: "Notification actions drain", fr: "Relève des actions des notifications" },
+                        description: {
+                            en: "The app takes over the reply, mark read, mute and 👍 that native code ended or hands over: done ones update the cache from Odoo's answer, handed-over ones go into the chat outbox with the native client uuid.",
+                            fr: "L'app reprend les réponses, lectures, mises en sourdine et 👍 que le natif a terminés ou lui confie : les terminés mettent le cache à jour d'après la réponse d'Odoo, les confiés passent dans la boîte d'envoi du clavardage avec l'uuid client natif.",
+                        },
+                        status: "experimental",
+                        howItWorks: {
+                            en: "At each foreground, once the accounts are loaded, and at each "
+                                + "actions event of the plugin, one drain at a time reads the done "
+                                + "and handed-over records, applies them and acks them. A reply "
+                                + "that may already be on Odoo without the module is searched by "
+                                + "its marker after the quiet window before any post; a reply whose "
+                                + "uuid a message or an op carries is skipped, so a repeated drain "
+                                + "sends nothing twice.",
+                            fr: "À chaque premier plan, une fois les comptes chargés, et à chaque "
+                                + "événement actions du plugin, une relève à la fois lit les "
+                                + "enregistrements terminés et confiés, les applique et les "
+                                + "acquitte. Une réponse peut-être déjà dans Odoo sans le module "
+                                + "est cherchée par son marqueur après la fenêtre de silence avant "
+                                + "tout envoi ; une réponse dont un message ou une opération porte "
+                                + "l'uuid est sautée, si bien qu'une relève répétée n'envoie rien "
+                                + "deux fois.",
+                        },
+                        demo: { kind: "none", reason: { en: "Native only: a notification's buttons.", fr: "Natif seulement : les boutons d'une notification." } },
+                        files: [
+                            "src/services/chat/chatPushActions.ts",
+                            "src/services/chat/chatLifecycle.ts",
+                        ],
+                        tests: ["src/__tests__/chatPushActions.test.ts", "src/__tests__/chatLifecycle.test.ts"],
+                    },
                 ],
             },
         ],

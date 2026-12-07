@@ -1,8 +1,9 @@
 import { Capacitor, CapacitorCookies } from "@capacitor/core";
-import { RawHttp } from "../../plugins/rawHttpPlugin";
+import { RAW_HTTP_UNSENT, RawHttp } from "../../plugins/rawHttpPlugin";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import { StorageConstants } from "../../constants/storage";
 import { assertUrlAllowed } from "./httpPolicy";
+import { odooNotifyOf, type OdooNotify } from "../../models/chat";
 
 export interface SyncCredentials {
   odooUrl: string;
@@ -18,13 +19,51 @@ export interface StoredSession {
   createdAt?: string;
 }
 
+/** The notification type of the session user's partner row in a get_session_info answer. */
+function notificationTypeOf(info: any): "email" | "inbox" | null {
+  const rows: any[] = Array.isArray(info?.storeData?.["res.partner"]) ? info.storeData["res.partner"] : [];
+  const pref = rows.find((r) => Number(r?.id) === Number(info?.partner_id))?.notification_preference;
+  return pref === "email" || pref === "inbox" ? pref : null;
+}
+
 /** Who a session is (see OdooRpcClient.sessionInfo). */
 export interface SessionInfo {
   uid: number;
   /** The companies the user may work in, the current one first. */
   companies: Array<{ id: number; name: string }>;
   currentCompany: number | null;
+  /** The user's partner (0 when the server does not say). */
+  partnerId: number;
+  /** Member of the system administration group. */
+  isSystem: boolean;
+  /** Version the bus websocket handshake expects, null without the bus. */
+  websocketWorkerVersion: string | null;
+  /** Id of the internal-users group (`Store.internalUserGroupId`), null when the server does not say. */
+  internalUserGroupId: number | null;
+  /** End of the account-wide mute (`Store.settings.mute_until_dt`), null when not muted. */
+  globalMuteUntil: string | null;
+  /**
+   * Odoo's general setting for the user's channels (`Store.settings.channel_notifications`,
+   * false read as "mentions"); null when the session does not carry it.
+   */
+  channelNotifications: OdooNotify | null;
+  /** The user is an internal user, not a portal one. */
+  isInternalUser: boolean;
+  /**
+   * How Odoo notifies the user (`notification_preference` of the user's partner in
+   * `storeData["res.partner"]`): by email or in the inbox; null when the server does not say.
+   */
+  notificationType: "email" | "inbox" | null;
+  /**
+   * Largest request body the server accepts, in bytes (`max_file_upload_size`:
+   * the `web.max_file_upload_size` parameter, else 128 MiB). It bounds the
+   * whole request, form fields included.
+   */
+  maxUploadSize: number;
 }
+
+/** Odoo's request size limit when the server sends none (`DEFAULT_MAX_CONTENT_LENGTH`). */
+export const DEFAULT_MAX_UPLOAD_SIZE = 128 * 1024 * 1024;
 
 /** One field of fields_get, with the attributes the app asks for. */
 export interface OdooFieldInfo {
@@ -57,6 +96,13 @@ export class OdooRpcError extends Error {
     super(message);
   }
 }
+
+/**
+ * A request that provably never reached the server: the connection itself
+ * failed (RawHttp's UNSENT). A caller may retry it at once; nothing of it
+ * can have run there. callWithAuth passes it through unwrapped.
+ */
+export class RequestNotSentError extends Error {}
 
 /**
  * The task a note is linked to on this server was deleted there. Raised by
@@ -219,34 +265,50 @@ export class OdooRpcClient {
     const odooMajorVersion: number = json.result?.server_version_info?.[0] ?? 18;
     const stored: StoredSession = { sessionId, odooMajorVersion, createdAt: new Date().toISOString() };
     await SecureStoragePlugin.set({ key: syncSessionKey(creds), value: JSON.stringify(stored) });
+    try {
+      this.onSessionStored?.(creds, stored);
+    } catch (e) {
+      console.warn("[sync] session listener failed:", e instanceof Error ? e.message : e);
+    }
     const legacyKey = this.legacySessionKey(creds);
     if (legacyKey) await SecureStoragePlugin.remove({ key: legacyKey }).catch(() => {});
     return stored;
   }
 
   /**
-   * Returns the stored session. If missing or in the old plain-string format,
-   * re-authenticates so the Odoo version is also captured.
+   * Called by authenticate once the new session is in SecureStorage, with
+   * the credentials it was opened for; the native chat push copies it from
+   * there. Synchronous: a listener with work to do queues it.
+   */
+  onSessionStored: ((creds: SyncCredentials, stored: StoredSession) => void) | null = null;
+
+  /**
+   * The session SecureStorage holds for the credentials, without logging
+   * in: null when there is none, it is in the old plain-string format, or
+   * it is older than SESSION_MAX_AGE_MS (then it is removed).
+   */
+  async storedSession(creds: SyncCredentials): Promise<StoredSession | null> {
+    let parsed: any;
+    try {
+      parsed = JSON.parse((await SecureStoragePlugin.get({ key: syncSessionKey(creds) })).value);
+    } catch {
+      return null;
+    }
+    if (!parsed?.sessionId || !parsed?.odooMajorVersion) return null;
+    if (parsed.createdAt && Date.now() - new Date(parsed.createdAt).getTime() > SESSION_MAX_AGE_MS) {
+      await SecureStoragePlugin.remove({ key: syncSessionKey(creds) }).catch(() => {});
+      return null;
+    }
+    return parsed as StoredSession;
+  }
+
+  /**
+   * Returns the stored session (storedSession). If missing, expired or in
+   * the old plain-string format, re-authenticates so the Odoo version is
+   * also captured.
    */
   async getSession(creds: SyncCredentials): Promise<StoredSession> {
-    try {
-      const result = await SecureStoragePlugin.get({ key: syncSessionKey(creds) });
-      const parsed = JSON.parse(result.value);
-      if (!parsed?.sessionId || !parsed?.odooMajorVersion) throw new Error("stale format");
-
-      // Enforce local session expiry
-      if (parsed.createdAt) {
-        const age = Date.now() - new Date(parsed.createdAt).getTime();
-        if (age > SESSION_MAX_AGE_MS) {
-          await SecureStoragePlugin.remove({ key: syncSessionKey(creds) }).catch(() => {});
-          throw new Error("session expired locally");
-        }
-      }
-
-      return parsed as StoredSession;
-    } catch {
-      return this.authenticate(creds);
-    }
+    return (await this.storedSession(creds)) ?? this.authenticate(creds);
   }
 
   /**
@@ -341,10 +403,10 @@ export class OdooRpcClient {
    * route; current first), read once per server and database for the
    * app's lifetime.
    */
-  async sessionInfo(creds: SyncCredentials): Promise<SessionInfo> {
+  async sessionInfo(creds: SyncCredentials, opts: { fresh?: boolean } = {}): Promise<SessionInfo> {
     const key = `${creds.odooUrl}|${creds.username}|${creds.database}`;
     const known = this._sessions.get(key);
-    if (known) return known;
+    if (known && !opts.fresh) return known;
     const info = await this.callWithAuth(creds, (sessionId) =>
       this.jsonRoute(creds.odooUrl, sessionId, "/web/session/get_session_info", {}));
     const uid = Number(info?.uid);
@@ -354,9 +416,34 @@ export class OdooRpcClient {
     const companies = allowed
       .map((c) => ({ id: Number(c.id), name: String(c.name ?? `#${c.id}`) }))
       .sort((a, b) => Number(b.id === current) - Number(a.id === current));
-    const result: SessionInfo = { uid, companies, currentCompany: current };
-    this._sessions.set(key, result);
-    return result;
+    const store = info?.storeData?.Store;
+    const result: SessionInfo = {
+      uid,
+      companies,
+      currentCompany: current,
+      partnerId: Number(info?.partner_id) || 0,
+      isSystem: info?.is_system === true,
+      websocketWorkerVersion: typeof info?.websocket_worker_version === "string" ? info.websocket_worker_version : null,
+      internalUserGroupId: Number(store?.internalUserGroupId) || null,
+      globalMuteUntil: store?.settings?.mute_until_dt || null,
+      channelNotifications: odooNotifyOf(store?.settings?.channel_notifications),
+      isInternalUser: info?.is_internal_user === true,
+      notificationType: notificationTypeOf(info),
+      maxUploadSize: Number(info?.max_file_upload_size) > 0 ? Number(info.max_file_upload_size) : DEFAULT_MAX_UPLOAD_SIZE,
+    };
+    // A fresh read renews only what an administrator or the user changes during a session (the account-wide
+    // mute, the general channel setting, the notification type, the upload limit); the rest stays as cached
+    const kept = known && opts.fresh
+      ? {
+        ...known,
+        globalMuteUntil: result.globalMuteUntil,
+        channelNotifications: result.channelNotifications,
+        notificationType: result.notificationType,
+        maxUploadSize: result.maxUploadSize,
+      }
+      : result;
+    this._sessions.set(key, kept);
+    return kept;
   }
 
   /** sessionInfo's answers, per "url|username|database". */
@@ -591,6 +678,7 @@ export class OdooRpcClient {
         return { status: resp.status, headers: respHeaders, data: resp.data };
       } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : String(e);
+        if ((e as { code?: unknown } | null)?.code === RAW_HTTP_UNSENT) throw new RequestNotSentError(msg);
         if (msg.toLowerCase().includes("not implement")) {
           throw new Error(
             "Le plugin HTTP natif (RawHttp) n'est pas disponible. " +

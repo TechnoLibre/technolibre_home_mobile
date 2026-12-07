@@ -1,4 +1,9 @@
 import { DatabaseService, NoteLink, NoteLinkKind, OutboxOp } from "./databaseService";
+import { CHAT_NOTE } from "./chat/chatOutbox";
+import { ChatService } from "./chat/chatService";
+import { CREATE_QUIET_WINDOW_MS, clientMarker } from "./outboxMarker";
+
+export { CREATE_QUIET_WINDOW_MS, clientMarker };
 import { OutboxBlockedError, OutboxRetryLaterError, OutboxService } from "./outboxService";
 import { CapabilityService } from "./odoo/capabilityService";
 import { PROJECT_MODEL, ProjectService } from "./odoo/projectService";
@@ -31,6 +36,7 @@ import {
   SyncCredentials,
 } from "./odoo/odooRpcClient";
 import { v4 as uuidv4 } from "uuid";
+import { chatPushNative, type ChatPushNative } from "../plugins/chatPushPlugin";
 
 export {
   OdooRpcError,
@@ -51,13 +57,6 @@ export interface SyncResult {
 /** Remote model a note is mirrored to by pushNote / pullNotes. */
 const TASK_MODEL = "project.task";
 
-/**
- * Minimum time between sending a task create and a retry that searches
- * its marker: longer than the HTTP read timeout plus Odoo's
- * default limit_time_real (120 s), so a create still running on the server
- * has committed — or been killed — before the search.
- */
-const CREATE_QUIET_WINDOW_MS = 3 * 60 * 1000;
 
 /** Tasks an ambiguous marker search lists for the user to pick from. */
 const AMBIGUOUS_CANDIDATES_SHOWN = 5;
@@ -336,13 +335,6 @@ export type TargetState =
 /** TargetState of a note's task. */
 export type TaskTargetState = TargetState;
 
-/**
- * Text the app writes in a record it creates, searched to find that record
- * again when the answer to create() was lost.
- */
-export function clientMarker(clientUuid: string): string {
-  return `erplibre-mobile:${clientUuid}`;
-}
 
 /** project.task.state of a closed task (Odoo 17+). */
 const TASK_STATE_DONE = "1_done";
@@ -830,6 +822,8 @@ export class SyncService {
   readonly invoiceForms: InvoiceFormService;
   /** The activity calendar: activities per server, cached, and its offline actions. */
   readonly calendar: ActivityCalendarService;
+  /** The Odoo 18 Discuss chat: its cache, its outbox rows and the bus deliveries. */
+  readonly chat: ChatService;
   /** Activity types per server, cached for offline. */
   readonly activityTypes: ActivityTypeService;
   /** Record search per model (records an activity goes on, users), cached. */
@@ -858,10 +852,16 @@ export class SyncService {
    */
   onNotePulled: ((noteId: string) => void) | null = null;
 
+  /**
+   * pushNative is the native side of the closed-app chat notifications
+   * (the device's plugin by default, none off a native platform; the test
+   * kit gives its own).
+   */
   constructor(
     db: DatabaseService,
     rpc: OdooRpcClient = new OdooRpcClient(),
-    outbox: OutboxService = new OutboxService(db)
+    outbox: OutboxService = new OutboxService(db),
+    pushNative: ChatPushNative | null = chatPushNative,
   ) {
     this.db = db;
     this.rpc = rpc;
@@ -873,6 +873,7 @@ export class SyncService {
     this._recordSearches.set(PARTNER_MODEL, this.partners);
     this.activityTypes = new ActivityTypeService(db, rpc);
     this.calendar = new ActivityCalendarService(db, rpc, outbox);
+    this.chat = new ChatService(db, rpc, outbox, this.capabilities, undefined, { native: pushNative });
     this.outbox.onRetryScheduled = (at) => this.onRetryScheduled?.(at);
     for (const kind of TARGET_KINDS) {
       // drain already found the operation due: its retry delay is over or forced
@@ -3073,6 +3074,8 @@ export class SyncService {
   async hasDueWork(configId: string): Promise<boolean> {
     const ops = await this.db.getOutboxOpsForConfig(configId);
     for (const op of ops) {
+      // The chat outbox drains its own rows (ChatOutbox.flush)
+      if (op.noteId === CHAT_NOTE) continue;
       // drain leaves an operation whose dependency is still queued
       if (!this.outbox.isDue(op) || (op.dependsOn && ops.some((o) => o.id === op.dependsOn))) continue;
       if (!(await this.tieWaiting(op))) return true;
@@ -3168,7 +3171,7 @@ export class SyncService {
       }
     }
 
-    const drained = await this.outbox.drain(creds, configId, { force: options.force, skipNoteIds: pushed });
+    const drained = await this.outbox.drain(creds, configId, { force: options.force, skipNoteIds: new Set([...pushed, CHAT_NOTE]) });
     result.pushed += drained.done;
     result.errors.push(...drained.errors);
 
@@ -3214,21 +3217,33 @@ export class SyncService {
   // ─── Odoo explorer ───────────────────────────────────────────────────────
 
   /**
-   * Fetches the Odoo major version and the full list of installed models.
+   * Fetches the Odoo major version and the list of installed models.
+   *
+   * Odoo lets only Administration › Access Rights read `ir.model`: for any
+   * other user the list comes back empty with `modelsRefused` true, and the
+   * version still shows. Every other server error is thrown.
    */
   async getOdooExplorer(creds: SyncCredentials): Promise<{
     version: string;
     models: Array<{ name: string; model: string }>;
+    modelsRefused: boolean;
   }> {
     return this.callWithAuth(creds, async (sessionId, odooVersion) => {
-      const rows: Array<{ name: string; model: string }> = await this.jsonRpc(
-        creds.odooUrl, sessionId, "ir.model", "search_read",
-        [],
-        { domain: [], fields: ["name", "model"], order: "model asc", limit: 500 }
-      );
+      let rows: Array<{ name: string; model: string }>;
+      try {
+        rows = await this.jsonRpc(
+          creds.odooUrl, sessionId, "ir.model", "search_read",
+          [],
+          { domain: [], fields: ["name", "model"], order: "model asc", limit: 500 }
+        );
+      } catch (e: unknown) {
+        if (!(e instanceof OdooRpcError) || e.odooName !== "odoo.exceptions.AccessError") throw e;
+        return { version: `Odoo ${odooVersion}`, models: [], modelsRefused: true };
+      }
       return {
         version: `Odoo ${odooVersion}`,
         models: rows.map((r) => ({ name: r.name, model: r.model })),
+        modelsRefused: false,
       };
     });
   }

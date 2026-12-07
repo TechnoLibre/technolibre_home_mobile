@@ -12,8 +12,77 @@ export interface GetMatchesResult extends GetAppListResult {
   matches: Array<Application>;
 }
 
+/**
+ * What changed in the application list: the kind; the sync config id the
+ * application has after the change (the one it had, for a delete; null
+ * without a database); for an edit that renamed it, the id before;
+ * and whether the change touches the connection a chat bus runs on (the
+ * address, user, password, database or Odoo version, or an application
+ * added or deleted) or the id it runs under (a url spelled differently),
+ * which autoSync, the poll interval and the ntfy fields do not. previousLeft is true on an edit whose id before is no
+ * application's any more (another login, database or server; see
+ * editLeavesConfigId): the rows under it belong to no account.
+ */
+export interface ApplicationsChange {
+  kind: "add" | "edit" | "delete";
+  configId: string | null;
+  previousConfigId?: string;
+  previousLeft?: boolean;
+  realtimeRelevant: boolean;
+}
+
+const configIdOf = (app: Application): string | null =>
+  app.database ? syncConfigIdFor(app.url, app.username, app.database) : null;
+
+/**
+ * The sync config id an edit leaves behind, or null when it keeps it or
+ * moves it: an application with a database edited to another login,
+ * database or server. A url merely spelled differently (scheme, letter
+ * case, trailing slash) renames the id, its rows following
+ * (renameSyncConfigId), so it leaves nothing.
+ */
+export function editLeavesConfigId(before: Application, after: Application): string | null {
+  const id = configIdOf(before);
+  if (id === null || id === configIdOf(after)) return null;
+  const renames = before.username === after.username && sameServerUrl(before.url, after.url)
+    && before.database === after.database;
+  return renames ? null : id;
+}
+
+/** A hook around renameSyncConfigId, given both config ids. */
+type RenameHook = (oldConfigId: string, newConfigId: string) => Promise<void> | void;
+
 export class AppService {
   private _db: DatabaseService;
+  /**
+   * Awaited after each add, edit and delete that reached the database. A
+   * listener that fails is logged and does not fail the change.
+   */
+  onChanged: ((change: ApplicationsChange) => Promise<void> | void) | null = null;
+  /**
+   * Awaited before an edit moves the sync rows from one config id to
+   * another (renameSyncConfigId), with both ids: a writer of these rows
+   * (a chat upload) stops and is held until afterRename, so none writes
+   * while they move. A hook that fails is logged and does not stop the
+   * rename.
+   */
+  beforeRename: RenameHook | null = null;
+  /**
+   * Awaited once the rows moved, or the move failed, after beforeRename
+   * ran: the held writers go on under the new id. A hook that fails is
+   * logged and does not fail the edit.
+   */
+  afterRename: RenameHook | null = null;
+  /**
+   * Awaited before an application's sync config id goes, with that id:
+   * its row deleted (delete and clear), or an edit that leaves the id
+   * with no application (another login, database or server, and no other
+   * application keeping the id; a url merely spelled differently renames
+   * instead). The chat push unregisters the phone from that server while
+   * it still has the credentials. A hook that fails is logged and the
+   * change goes on.
+   */
+  beforeDelete: ((configId: string) => Promise<void>) | null = null;
 
   constructor(db: DatabaseService) {
     this._db = db;
@@ -46,7 +115,32 @@ export class AppService {
     }
 
     await this._db.addApplication(app);
+    const configId = configIdOf(app);
+    await this.notify({ kind: "add", configId, realtimeRelevant: configId !== null });
     return true;
+  }
+
+  private async notifyDelete(app: Application): Promise<void> {
+    const configId = configIdOf(app);
+    await this.notify({ kind: "delete", configId, realtimeRelevant: configId !== null });
+  }
+
+  private async runBeforeDelete(app: Application): Promise<void> {
+    const configId = configIdOf(app);
+    if (configId === null) return;
+    try {
+      await this.beforeDelete?.(configId);
+    } catch (e) {
+      console.warn("[appService] delete hook failed:", e);
+    }
+  }
+
+  private async notify(change: ApplicationsChange): Promise<void> {
+    try {
+      await this.onChanged?.(change);
+    } catch (e) {
+      console.warn("[appService] change listener failed:", e);
+    }
   }
 
   /**
@@ -59,7 +153,9 @@ export class AppService {
   public async clear(): Promise<boolean> {
     const apps = await this.getApps();
     for (const app of apps) {
+      await this.runBeforeDelete(app);
       await this._db.deleteApplication(app.url, app.username);
+      await this.notifyDelete(app);
     }
     return true;
   }
@@ -83,9 +179,11 @@ export class AppService {
       throw new NoAppMatchError();
     }
 
+    await this.runBeforeDelete(matchingApp);
     await this._db.deleteApplication(matchingApp.url, matchingApp.username);
     // Its per-server entries no longer count in the notes' global status
     await this._db.refreshAllNoteSyncStatuses();
+    await this.notifyDelete(matchingApp);
     return true;
   }
 
@@ -118,6 +216,13 @@ export class AppService {
     if (options?.ignorePassword) {
       newApp = Object.assign({}, newApp, { password: appToEdit.password });
     }
+    const renames = appID.username === newApp.username && sameServerUrl(appID.url, newApp.url)
+      && appToEdit.database === newApp.database;
+    // The id left behind counts only when no other application keeps it
+    const leaves = editLeavesConfigId(appToEdit, newApp);
+    const left = leaves !== null
+      && !(await this.getApps()).some((a) => !this.matchesID(appID, a) && configIdOf(a) === leaves);
+    if (left) await this.runBeforeDelete(appToEdit);
 
     await this._db.updateApplication(
       appID.url,
@@ -129,15 +234,44 @@ export class AppService {
     // database (url spelled differently): a remote id means nothing
     // elsewhere, so other edits leave them behind, non-live, and the next
     // push creates new records.
-    if (appID.username === newApp.username && sameServerUrl(appID.url, newApp.url)
-      && appToEdit.database === newApp.database) {
-      await this._db.renameSyncConfigId(
-        syncConfigIdFor(appID.url, appID.username, appToEdit.database),
-        syncConfigIdFor(newApp.url, newApp.username, newApp.database)
-      );
+    if (renames) {
+      const oldConfigId = syncConfigIdFor(appID.url, appID.username, appToEdit.database);
+      const newConfigId = syncConfigIdFor(newApp.url, newApp.username, newApp.database);
+      if (oldConfigId !== newConfigId) await this.renameConfigId(oldConfigId, newConfigId);
     }
     await this._db.refreshAllNoteSyncStatuses();
+    const before = configIdOf(appToEdit);
+    const after = configIdOf(newApp);
+    const connectionChanged = !sameServerUrl(appToEdit.url, newApp.url) || appToEdit.username !== newApp.username
+      || appToEdit.password !== newApp.password || appToEdit.database !== newApp.database
+      || appToEdit.odooVersion !== newApp.odooVersion;
+    await this.notify({
+      kind: "edit",
+      configId: after,
+      ...(before !== null && before !== after ? { previousConfigId: before } : {}),
+      ...(left ? { previousLeft: true } : {}),
+      // A respelled url renames the id with nothing else changed: the bus
+      // of the old id stops (beforeRename) and starts here under the new one
+      realtimeRelevant: (before !== null || after !== null) && (connectionChanged || before !== after),
+    });
     return true;
+  }
+
+  /** Moves the sync rows to the new config id, between beforeRename and afterRename. */
+  private async renameConfigId(oldConfigId: string, newConfigId: string): Promise<void> {
+    const hook = async (fn: RenameHook | null) => {
+      try {
+        await fn?.(oldConfigId, newConfigId);
+      } catch (e) {
+        console.warn("[appService] rename hook failed:", e);
+      }
+    };
+    await hook(this.beforeRename);
+    try {
+      await this._db.renameSyncConfigId(oldConfigId, newConfigId);
+    } finally {
+      await hook(this.afterRename);
+    }
   }
 
   /**

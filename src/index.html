@@ -13,6 +13,140 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https: wss:; media-src 'self' blob:; font-src 'self' data:;"
     />
+    <script>
+      /*
+       * Boot watchdog. ES5 only, so that it parses on the WebViews the
+       * bundle is too new for: no let, const, arrow, template literal, ?.
+       * or ?? (bootWatchdog.test.ts scans every inline script of this page).
+       * The bundle calls __bootWatchdog.started() as soon as it runs. Until
+       * then, a SyntaxError, or WAIT_MS without that call, on a WebView whose
+       * Chrome major (navigator.userAgent) is under MIN_CHROME, replaces
+       * « Démarrage… » by a request to update Android System WebView, in the
+       * phone's language, with a button to its Play Store page. MIN_CHROME is
+       * the Chrome of Vite's build target (the test reads it from the
+       * resolved config). A newer WebView is never told to update.
+       */
+      (function (w, d) {
+        var MIN_CHROME = 111;
+        var WAIT_MS = 10000;
+        var MARKET_URL = "market://details?id=com.google.android.webview";
+        var STORE_URL = "https://play.google.com/store/apps/details?id=com.google.android.webview";
+        var TEXTS = {
+          fr: {
+            tooOld: "Votre WebView (version {version}) est trop ancien pour cette app. Mettez à jour « Android System WebView » (version {min} minimum) depuis le Play Store.",
+            button: "Ouvrir le Play Store"
+          },
+          en: {
+            tooOld: "Your WebView (version {version}) is too old for this app. Update “Android System WebView” (version {min} or later) from the Play Store.",
+            button: "Open the Play Store"
+          }
+        };
+
+        /** The Chrome major of a user agent (Chrome/NN), or null. */
+        function chromeMajor(ua) {
+          var m = /Chrome\/(\d+)/.exec(ua || "");
+          return m ? parseInt(m[1], 10) : null;
+        }
+
+        /** "fr" for a French phone, "en" for any other language. */
+        function language(nav) {
+          var tag = (nav && (nav.language || (nav.languages && nav.languages[0]))) || "";
+          return String(tag).toLowerCase().indexOf("fr") === 0 ? "fr" : "en";
+        }
+
+        /** True when a WebView of this Chrome major is to be told to update: a known major under MIN_CHROME. */
+        function tooOld(major) {
+          return major !== null && major < MIN_CHROME;
+        }
+
+        /** The message and the button's label, in `lang`, for a WebView of Chrome `major`. */
+        function text(lang, major) {
+          var t = TEXTS[lang] || TEXTS.en;
+          return {
+            message: t.tooOld.replace("{version}", String(major)).replace("{min}", String(MIN_CHROME)),
+            button: t.button
+          };
+        }
+
+        /** An error event of a script that did not parse. */
+        function isSyntaxError(ev) {
+          if (ev && ev.error && ev.error.name === "SyntaxError") return true;
+          return /SyntaxError/.test((ev && ev.message) || "");
+        }
+
+        var booted = false;
+        var box = null;
+        var rowDisplay = null;
+        var timer = null;
+        var major = chromeMajor(w.navigator && w.navigator.userAgent);
+
+        /** Market first; still on screen 1.5 s later (no Play Store), the store's web page. */
+        function openStore() {
+          w.location.href = MARKET_URL;
+          w.setTimeout(function () {
+            if (d.hidden !== true) w.location.href = STORE_URL;
+          }, 1500);
+        }
+
+        function stepRow() {
+          var step = d.getElementById("boot-step");
+          return step ? step.parentNode : null;
+        }
+
+        function warn() {
+          if (booted || box || !tooOld(major)) return;
+          var screen = d.getElementById("boot-screen");
+          if (!screen) {
+            d.addEventListener("DOMContentLoaded", warn);
+            return;
+          }
+          var t = text(language(w.navigator), major);
+          box = d.createElement("div");
+          box.id = "boot-webview";
+          box.setAttribute("role", "alert");
+          box.style.cssText = "max-width: 80%; text-align: center; line-height: 1.4;";
+          var p = d.createElement("p");
+          p.textContent = t.message;
+          var button = d.createElement("button");
+          button.type = "button";
+          button.textContent = t.button;
+          button.style.cssText = "min-height: 44px; padding: 8px 16px; font-size: 16px;";
+          button.addEventListener("click", openStore);
+          box.appendChild(p);
+          box.appendChild(button);
+          var row = stepRow();
+          if (row) {
+            rowDisplay = row.style.display;
+            row.style.display = "none";
+          }
+          screen.appendChild(box);
+        }
+
+        w.addEventListener("error", function (ev) {
+          if (!booted && isSyntaxError(ev)) warn();
+        }, true);
+        timer = w.setTimeout(warn, WAIT_MS);
+
+        w.__bootWatchdog = {
+          MIN_CHROME: MIN_CHROME,
+          chromeMajor: chromeMajor,
+          language: language,
+          tooOld: tooOld,
+          text: text,
+          isSyntaxError: isSyntaxError,
+          /** The bundle runs: no warning from now on, and one already shown (a slow start) goes away. */
+          started: function () {
+            booted = true;
+            w.clearTimeout(timer);
+            if (box && box.parentNode) box.parentNode.removeChild(box);
+            box = null;
+            var row = stepRow();
+            if (row && rowDisplay !== null) row.style.display = rowDisplay;
+            rowDisplay = null;
+          }
+        };
+      })(window, document);
+    </script>
 
     <link rel="icon" type="image/x-icon" href="./assets/icon/favicon.ico" />
     <link rel="manifest" href="./manifest.json" />

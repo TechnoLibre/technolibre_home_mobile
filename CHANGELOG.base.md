@@ -32,18 +32,195 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   made while typing are queued and merged with a pull, so neither a
   keystroke nor a server change is lost. With the application closed,
   `NoteSyncJob` sends waiting notes every 15 minutes, and no note or
-  credential is stored on the native side
+  credential is stored on the native side. Its notice counts the chat
+  messages that can leave now, not one behind a file held for Wi-Fi; when
+  they are all that waits, it has a channel of its own and opens the chat
 - **Calendar** — a month of the activities of every sync server, the user's
   and those of chosen users or the sales team, kept for offline use. An
   activity opens, is marked done or rescheduled; offline, the change waits
   in the outbox, and one the server refuses is undone with its reason.
   Reminders are planned again at start, since an update or a forced stop
   cancels their alarms
+- **Chat with Odoo 18 Discuss, lot 1** — a Chat tile on the home page, with
+  its unread count, opens the list of conversations of every Odoo 18 server
+  of the app (filter by server, search, direct chats, groups and channels).
+  A conversation shows its history by pages (or all of it at once), who is
+  typing, who is online, and what became of each message: sending, sent,
+  seen by everyone, not sent. Messages arrive at once through the server's
+  websocket, which reconnects by itself and reloads what it cannot replay.
+  A message written offline waits in a queue, in order, and a post whose
+  answer was lost is found again by a hidden marker in its body instead of
+  being posted twice; a post the server holds twice settles on the oldest
+  copy, and the messages after it are sent; with the optional
+  `erplibre_mobile_chat` server
+  module, installed from « Edit an application » by a system user, the
+  server recognises it too. Options › Chat turns off the read receipts and
+  the typing indicator sent to the server.
+- **Chat, lot 2: new conversations and management** — a New conversation
+  screen starts a direct message (people found by name, the recent ones
+  first), a group, or a channel restricted to an access group or open to
+  everyone, and lists the public channels to join. Everything is made
+  offline: the conversation appears at once, waits in the queue, and takes
+  its server identity when the network returns; a create whose answer was
+  lost is found again instead of made twice (by an identifier the server
+  module stores, or, without it, by the conversation's fingerprint), and a
+  refusal leaves the conversation marked failed until dismissed. The info
+  screen lists the members by pages, adds people, renames a group or channel
+  (or a chat, for oneself), edits the description, mutes the conversation
+  from 15 minutes to a day, or for good, leaves it, and, for an administrator,
+  removes a member. A direct message hidden on the server stays hidden and
+  shows again when the other person writes. Options › Chat mutes the whole
+  account per server. The server module 1.1 is detected: an older module is
+  offered an upgrade (to a system user), and removal needs it. The thread
+  and info screens now load their styles, and a guard checks that every
+  sheet reachable from the entry is covered.
+- **Chat, lot 3: files and voice** — a message carries photos, files and
+  voice messages. The composer takes a camera shot (the original, kept), a
+  gallery pick or any file; a HEIC photo becomes a JPEG, and a photo can be
+  compressed (1920 px, JPEG quality 80) when the user asks. A voice message
+  is recorded with a tap to start and a tap to stop (60 seconds at most) and
+  encoded as MP3, mono, 128 kbit/s. The text and the files of a conversation
+  are kept as a draft per conversation, across restarts, and the list shows a
+  « Draft: » line for it. A message with files shows at once, with a
+  « Preparing the photos… » line while they are compressed. The files go to the
+  server one by one, streamed, in a queue lane of their own; a transfer whose
+  answer was lost is not made twice (with the server module 1.2, which
+  recognises the upload by its identifier, or, without it, by a search before
+  the retry), a file over the server's limit is refused with a notice, and
+  files wait for Wi-Fi when the option asks. The thread shows previews, the
+  viewer opens a photo, the player plays a voice message, and « open with »
+  hands a file to another app. Options › Chat sets the compression question,
+  the cache space, a purge of the oldest-opened files (off by default, 2048
+  MB, warned at 80 %; past the limit it frees files down under 80 %, so the
+  warning goes) and clears the cache; a conversation's information screen
+  shows its own space and clears it. Deleting an application counts the
+  messages and the files not sent yet; so does an edit to another login,
+  database or server, which erases the chat of the account it leaves. An
+  address merely respelled moves the chat in one transaction. A file picked but not sent reads as
+  waiting for ➤, not as a transfer: its chip shows a thumbnail of the photo
+  (an icon for a sound, a video or another file), the line « Not sent yet ·
+  tap ➤ to send » sits above the chips, and ➤ wears a ring until it is
+  tapped. The app bundles the MP3 encoder
+  @breezystack/lamejs, licensed LGPL-3.0: Options › Third-party licenses
+  names it, links its source and reproduces the licence text.
+- **Chat, lot 4: actions and writing** — a long press on a message opens a
+  menu: a bar of six reactions (👍 ❤️ 😂 😮 😢 🙏 at first, then the ones the
+  user reacts with most), a button for the full emoji picker, Reply, Copy
+  (the whole message), Copy link (the message's Odoo address,
+  `/mail/message/<id>`), Mark as unread, and, on one's own messages, Edit and
+  Delete. Mark as unread uses Odoo 18's own route, queued offline after the
+  conversation's reads: the list shows the conversation unread at once and
+  the thread puts « New messages » above the message. Reactions
+  show as chips under the message; a tap adds or removes one's own, a long
+  press lists who reacted. Everything queues offline and is never applied
+  twice: a reaction is sent as an explicit add or remove, one added then
+  removed before it left sends nothing, and an edit or a delete whose answer
+  was lost counts as done when the server shows it. Deleting a message not
+  sent yet leaves the next one waiting for the one before it, so a message
+  still to be retried is never overtaken. A delete waiting for an edit,
+  reaction, pin or star of its message that the server then refuses goes at
+  once: the refused action leaves without a notice. A reply shows a quote
+  of the original, which a tap scrolls to; an edited message shows « (modifié) »;
+  a deleted one disappears, and a reply quoting it says the original is
+  deleted. An edit is refused rather than overwriting a message changed or
+  deleted in the browser meanwhile (with the server module 1.3 the server
+  compares the body it holds; without it the app re-reads the message just
+  before sending), and the refused text stays one tap away under « Reprendre ».
+  The composer writes what the browser composer writes: line breaks, links,
+  emoji shortcodes, and @people and #channels picked from suggestions (the
+  people and channels the phone knows, then the server's), with @everyone;
+  a reply, an edit in progress and the picks are kept in the draft of the
+  conversation. The emoji picker has search, categories and recent emoji;
+  its names, keywords and shortcodes come from Odoo 18's `web` module
+  (LGPL-3.0), converted once into an asset loaded when the picker opens, and
+  they are Unicode CLDR data under the Unicode-DFS-2016 licence: Options ›
+  Third-party licenses names both and reproduces the Unicode text, the
+  authors' sentence in the language of the app. Migrations 2026102607
+  (reactions, replies, recipients) and 2026102608 (reply, edit and mentions
+  of the draft). The test kit is at `HARNESS_API` 4 and the device hook at
+  `DEVICE_HOOK_API` 5.
+- **Chat, lot 5: finding things and the inbox** — conversations kept on top
+  stay at the top of the list; Options › Chat › « Ordre de la liste » chooses
+  « Épinglées d'abord » (the default) or « Non lues d'abord ». The search box of
+  the list now looks through messages, people, conversations, file names, the
+  inbox and the starred messages on the phone, even offline (an index on the phone
+  where its database allows it, a plain scan otherwise), then asks the server
+  for more when online, in the conversations the user belongs to only, without
+  marking anything read; a result opens its conversation at the message. A
+  message can be pinned or unpinned from its menu, and « Messages épinglés » in
+  the conversation's menu lists them; a pin notice links to the message. A
+  message can be starred (Favori), and the list has a Favoris box. The new
+  Inbox box brings the mentions, the comments on followed records and the
+  assignments, with its history; « Marquer comme lu » reads one item, « Tout
+  marquer lu » those shown, and an item opens its conversation at the message,
+  the record's note in the app, or the record's page. A reply in a record's
+  chatter takes text, photos, files, voice and mentions, is an internal note
+  unless one confirms « Envoyer comme message aux abonnés », and waits offline
+  like any message; one the server refuses no longer holds back the next
+  reply on the same record. A user whose Odoo notifies by email, who therefore has an
+  empty inbox, is told why and can switch to « Recevoir mes notifications dans
+  Odoo » with one tap (online). Needs the server module 1.4 to be fully safe
+  against doubles; without it the app falls back to searching before it
+  sends. Migrations 2026102701 to 2026102704; the test kit is at `HARNESS_API`
+  5 and the device hook at `DEVICE_HOOK_API` 6.
+- **Chat: authors on bubbles** — in groups and channels, other people's
+  messages show the author's name above the bubble and their avatar to its
+  left, once per run of messages as the Odoo web client does; own messages,
+  direct chats and system lines show neither. Avatars are fetched when the
+  author is on screen, kept on the phone per account (counted and cleared with
+  the chat cache), and initials stand in while they load or offline. Migration
+  2026102705.
+- **Chat: next attempt and « Retry now »** — an own message whose send failed
+  and waits for its retry reads « ⏳ Next attempt at 09:20 » with a « Retry
+  now » button; a message « Waiting for the previous message » offers the same
+  button, which runs the send it waits behind. A send that may still be
+  running on the server keeps its quiet window: the button then says until
+  when instead of posting, so nothing is sent twice. The launch of the app (an
+  update included) and each return to the foreground send the waiting chat
+  messages of every account at once, without waiting for their retry delay.
+  App open, the retry timer waits at least 5 s and skips a send already due
+  that waits behind another one or for a free upload slot, so a file held
+  for Wi-Fi or two long uploads no longer wake the app every second; a send
+  not yet due keeps its time and still runs at it. Offline, a waiting message
+  reads « ⏳ Waiting for the network », with neither a time nor the button.
+- **Chat: conversation header as in Odoo Discuss** — a conversation's header
+  offers Odoo's actions in its order: « Notification settings », « Invite
+  people », « Search messages », « Attachments », « Pinned messages », « Open
+  profile » for a direct chat, then « Info ». On a phone they are the ⋮ menu's
+  items; from 48rem wide, a tablet or a phone turned sideways, they are an
+  icon bar. « Search messages » searches this conversation only, the phone
+  first, then its server page by page, and a hit goes to the message;
+  « Attachments » opens its gallery. The call buttons and « Call settings »
+  stay hidden until calls exist.
+- **Chat: attachment gallery** — « Attachments » shows a conversation's files
+  as a grid, under filters that count its photos, videos, audio and
+  documents. The files on the phone show at once, then its server's, as Odoo
+  Discuss lists them, 30 at a time with « Load more »; offline, the phone's
+  files are listed and said to be so. A photo opens in the viewer, which now
+  also plays a video or an audio file; a document opens with another app.
+  « Go to message », on a file or in the viewer, goes to the message it came
+  with.
+- **Chat: a person's profile card** — « Open profile » of a direct chat, an
+  author's avatar or name in a group, or a member's name in Info opens the
+  person's card: avatar, name, presence, job title, and the email and phones
+  their Odoo server lets the user read, as links to write or dial. The card
+  shows the phone's copy at once, then the server's, and keeps it for
+  offline use. « Write a message » opens or starts the direct chat; « Open
+  in Odoo » opens the contact in the app's browser, logged in; « Call »
+  stays hidden until calls exist. Migration 2026120601
 - **Sync test entry points** — `src/testing/syncTestKit.ts` (versioned by
   `HARNESS_API`) sets the sync code up for ERPLibre's integration tests
   against real Odoo servers; a development build also exposes
   `window.__erplibreTest` to its device tests, and `-PsyncTest` builds the
   app as `ca.erplibre.home.synctest`, beside the user's own.
+- **Chat notifications test door** — the `-PsyncTest` build alone carries
+  `ChatTestDoor` (`android/app/src/synctest/`), a receiver reachable only by the adb
+  shell, or by an app granted DUMP through `adb pm grant`
+  (`android.permission.DUMP`): it sends the real action or content
+  PendingIntent of the test app's own notification by tag, so ERPLibre's
+  device scenarios act on a notification without touching the shade. The
+  normal and `-PnoChatRealtime` builds carry neither the class nor the
+  manifest entry.
 - **Test bundle** — a third target in Options › Code, after Mobile and
   ERPLibre. 52 display fixtures under 400 KB: PNG in colour, alpha and
   greyscale plus the 1×1 degenerate case, BMP, static and animated GIF,
@@ -114,14 +291,97 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   keeps a manifest archive whose revision and file digest have not
   changed instead of compressing it again. A build host without `tar`
   writes the same archives through node-tar
+- **Chat notifications while the app is closed** — Options › Chat
+  notifications sets, per Odoo 18 server, a link to the user's own ntfy (QR
+  code or pasted, with a second address when Odoo reaches ntfy differently).
+  Odoo publishes an encrypted push to the account's secret topic, the phone
+  decrypts it and draws one notification per conversation; tapping it opens
+  the conversation. Five levels:
+  realtime, realtime on Wi-Fi or charging, every 15 minutes (the default for an
+  install that never chose), every hour, off; the first two keep a permanent
+  connection behind their own low-priority notification on its own channel,
+  « Realtime chat », apart from the SMS gateway's, whose
+  « Passerelle SMS » channel and notification stay as they are; they ask
+  Android for the battery exemption. A phone silent longer than the ntfy cache, and an account without
+  ntfy, get one summary per server counted from Odoo's unread counters;
+  nothing is marked read. The lock-screen choice is per server and
+  « Hidden when locked » is guaranteed: when Android hides sensitive content
+  the notification shows « Nouveau message — <server> », and when Android shows
+  all content or the setting cannot be read the notification stays off the lock
+  screen. A new choice applies at once to the server's notifications already
+  shown: they are redrawn with its visibility and buttons, and under « Never
+  shown » those that show their message are removed. `-PnoChatRealtime` builds without the permanent service. Works with
+  `erplibre_mobile_chat` 1.4 or without the module; migration 2026102801 adds
+  the table `chat_push`
+- **Chat notification actions** — a chat notification offers « Reply » and
+  « Mark read », and a third button (Android draws three at most): « 👍 »
+  when the newest message has a message id (`erplibre_mobile_chat` 1.5),
+  otherwise « Mute 1 h ». The buttons show in every lock-screen mode,
+  « Never shown » included (the text stays hidden). « Mark read » marks the
+  conversation read in Odoo even with the sending of « read » turned off, and
+  clears that conversation's @mentions up to that message from the Odoo Inbox.
+  Every action is sealed in a local store before any network call and sent
+  once: by the module's client identifier, or, without it, by a search for the
+  hidden marker after a 3-minute quiet window; a network failure is retried
+  with a growing delay and the action goes to the app after 24 hours, a
+  refusal, two marker hits or a dead session. A dead session is detected
+  before each action (Odoo answers « mark read » with success and does
+  nothing); the phone then shows one notification per server, « Ouvrez l'app
+  pour terminer une action — {server} », because Android forbids opening the
+  app from a background action, and the app sends the action once at its
+  next start. An action that cannot be recorded shows « Action non envoyée —
+  {server} ». Module 1.5 marks the app's devices (their pushes carry the
+  message id and channel type, go out after commit and log nothing) and adds
+  the « read » and « inbox done » pushes that remove a notification at once
+  when it is read or done elsewhere.
+- **Chat notification preferences** — Odoo's own notification settings are
+  changed from the app: « Channels (Odoo's setting) » per server in Options ›
+  Chat (written false for « mentions », channels only, as Odoo applies it) and
+  « This channel (Odoo's setting) » in a channel's info screen, sent by the
+  queue and followed from the browser on the bus. Per server, a phone filter
+  (« Everything Odoo sends », « Mentions and direct messages », « Nothing from
+  this server »), the inbox switch, which silences record mentions too unless
+  « Ring anyway when I am mentioned in a record » is on, and quiet hours that
+  post silently, never drop, and may cross midnight. For the whole phone, the
+  browser-active choice (« Ring at once », « Wait 10 s » by default, « Do not
+  send to the phone »; a held message survives the process and is dropped
+  when read in the browser) and « Save battery automatically »: one or two
+  levels more under thresholds (30 % and 15 % by default), never past level 4,
+  level 3 at least under battery saver, back to the chosen level once plugged,
+  a climb released only 5 points above its threshold (a wavering gauge climbs
+  once, and the last climb survives the process), with « Right now: level {level} ({why}) » in the options. Levels 1 and 2 ask
+  for the battery exemption through Android's dialog, and the options say
+  when Android refuses it. The status panel counts « Held messages lost:
+  {n} ». `erplibre_mobile_chat` 1.6 adds the mention and browser flags, and
+  an install or upgrade from the app tells the server at once; without it the
+  filter lets channel messages through and « Wait 10 s » rings at once, and
+  with 1.5 « Do not send to the phone » only works in about the minute after
+  the browser opens. Migration 2026103001 adds
+  the preference columns of `chat_push` and `chat_sources`;
+  `doc/GOOGLE_PLAY.md` writes down the Play justifications and gaps
+- **The boot screen tells a WebView too old to update** — on an Android
+  System WebView older than 111, the Chrome of the bundle's build target, the
+  app stayed on « Démarrage… » for good. When the bundle does not parse, or
+  has not started after 10 s, the screen now says the WebView's version and
+  the minimum, in the phone's language, with a button to its Play Store
+  page. A newer WebView is never told to update; `doc/BUILD.md` lists the
+  minimum
 
 ### Changed
+- **Icons on the Chat, Chat notifications and Third-party licences
+  sections** — like the other Options sections, they open on an icon
+  (💬, 📳, ⚖️), hidden from screen readers, and their ▼ sits at the right
+  edge like the others'
 - **An http Odoo server needs consent before sync** — sync refuses a server
   reached over `http://` until « Allow http (unencrypted) » is on in the sync
   options, since the password and session would cross the network in clear
   text. An application set up over http before this version stops syncing
   until then; Android itself lets http through only in a `-PlanCleartext`
   build
+- **The app's own read bounds its Inbox clear** — marking a conversation
+  read cleared every @mention of that conversation from the Odoo Inbox,
+  including one that arrived after the message read; it now clears only the
+  mentions up to the message read, as « Mark read » in a notification does
 - **Gettext catalogues leave the bundle** — 41 763 files and 857 MB, 33.5 %
   of the files and 58.7 % of the payload, against 603 MB for everything
   else. Weblate and the OCA bots maintain them and nobody reads a catalogue
@@ -148,6 +408,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Git URL is remembered from one opening to the next
 
 ### Fixed
+- **An application's ℹ dialog shows the version to every user** — Odoo lets
+  only Administration › Access Rights read `ir.model`: for any other user
+  the dialog showed an error only. It now shows the server's version and
+  says the model list is for administrators; any other error shows as
+  before
+- **Chat buttons big enough to tap** — the chat's small buttons took a tap
+  on as little as 18 px: Dismiss, Resume, the server and view chips of a new
+  conversation, the composer's 📎 😊 🎤 ➤, a voice message's ▶ and the ✕ of
+  a picked file or a recording. Each now takes it on 44 × 44 px at least; the
+  round buttons keep their drawn size and are tapped around it
+- **Chat notifications resume soon after an ntfy restart, screen off** — a
+  closed stream waited for its reconnect on a clock that stops while the
+  phone sleeps, so it reopened at the next wake of the device: a quarter of
+  an hour or more in Doze. The first four waits after a close
+  (5 s to 60 s) now keep the device awake with a partial wakelock bounded to
+  each wait and its connection. Past those four, an outage holds none, however
+  many periodic runs it lasts, until a stream proves alive or the network
+  comes back; a refused stream holds none.
+- **Leaving the application closes its Odoo bus websocket** — after Back,
+  with the permanent chat service keeping the process alive, the socket
+  stayed open and kept pinging with the session cookie, and a relaunch
+  opened a second one. The activity's destroy now cancels every socket, and
+  only the notification actions listener of that activity is dropped.
+- **The chat composer stays above the keyboard** — in a conversation, the
+  keyboard covered the message field and what was typed. The field, its
+  banners and suggestions now sit right above the keyboard and the last
+  message stays in view; the other screens keep the keyboard over them,
+  unmoved.
+- **The inbox gets the comment a load overtook** — when a load of the inbox
+  came between the announcement of a followed record's comment and its
+  delivery, the delivery was taken for a replay and wrote nothing: of two
+  comments, only the second showed. Such a delivery now re-reads the first
+  page of the inbox.
 - **The interface comes back after every restart** — one launch in two left the
   application on its starting screen: JavaScript ran to the end, the main thread
   sat idle in its loop, and nothing was ever painted. `launchAutoHide: false`
@@ -552,19 +845,219 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sauvegardes faites en tapant passent en file et fusionnent avec un pull :
   ni une touche ni un changement du serveur ne se perd. Application fermée,
   `NoteSyncJob` envoie les notes en attente toutes les 15 minutes, sans
-  garder de note ni d'identifiant côté natif
+  garder de note ni d'identifiant côté natif. Son avis compte les messages
+  de clavardage qui peuvent partir maintenant, pas un message derrière un
+  fichier retenu pour le Wi-Fi ; quand ils sont seuls à attendre, il a son
+  propre canal et ouvre le clavardage
 - **Calendrier** — un mois des activités de tous les serveurs synchronisés,
   celles de l'usager et d'usagers choisis ou de l'équipe commerciale,
   gardées pour le hors-ligne. Une activité s'ouvre, se marque faite ou se
   reporte ; hors ligne, le changement attend dans la file d'envoi, et un
   refus du serveur est annulé avec sa raison. Les rappels sont replanifiés
   au démarrage, car une mise à jour ou un arrêt forcé annule leurs alarmes
+- **Clavardage avec Discuss d'Odoo 18, lot 1** — une tuile Clavardage sur la
+  page d'accueil, avec son nombre de non lus, ouvre la liste des
+  conversations de chaque serveur Odoo 18 de l'app (filtre par serveur,
+  recherche, discussions directes, groupes et canaux). Une conversation
+  montre son historique par pages (ou en entier d'un coup), qui écrit, qui
+  est en ligne, et ce qu'est devenu chaque message : envoi, envoyé, vu par
+  tous, non envoyé. Les messages arrivent aussitôt par le websocket du
+  serveur, qui se reconnecte seul et recharge ce qu'il ne peut pas rejouer.
+  Un message écrit hors ligne attend dans une file, dans l'ordre, et un envoi
+  dont la réponse s'est perdue est retrouvé par un marqueur caché dans son
+  corps au lieu d'être posté deux fois ; un envoi que le serveur détient en
+  double s'arrête sur la plus ancienne copie, et les messages qui suivent
+  partent ; avec le module serveur facultatif
+  `erplibre_mobile_chat`, installé depuis « Modifier une application » par
+  un utilisateur système, le serveur le reconnaît aussi. Options ›
+  Clavardage coupe les accusés de lecture et l'indicateur de frappe envoyés
+  au serveur.
+- **Clavardage, lot 2 : nouvelles conversations et gestion** — un écran
+  Nouvelle conversation démarre un message direct (personnes trouvées par
+  nom, les récentes d'abord), un groupe, ou un canal réservé à un groupe
+  d'accès ou ouvert à tous, et liste les canaux publics à rejoindre. Tout se
+  fait hors ligne : la conversation apparaît aussitôt, attend dans la file et
+  prend son identité serveur au retour du réseau ; une création dont la
+  réponse s'est perdue est retrouvée au lieu d'être faite deux fois (par un
+  identifiant que stocke le module serveur ou, sans lui, par l'empreinte de
+  la conversation), et un refus laisse la conversation marquée échouée
+  jusqu'à ce qu'on l'écarte. La fiche liste les membres par pages, ajoute des
+  personnes, renomme un groupe ou un canal (ou un chat, pour soi seul),
+  modifie la description, met la conversation en sourdine de 15 minutes à un jour
+  ou pour de bon, la quitte et, pour un administrateur, retire un membre. Un
+  message direct masqué sur le serveur le reste et réapparaît quand l'autre
+  personne écrit. Options › Clavardage met en sourdine tout le compte, par
+  serveur. Le module serveur 1.1 est détecté : un module plus ancien se voit
+  proposer sa mise à jour (à un utilisateur système), et le retrait en a
+  besoin. Les écrans de fil et de fiche chargent désormais leurs styles, et
+  une garde vérifie que chaque feuille atteinte depuis l'entrée est couverte.
+- **Clavardage, lot 3 : fichiers et voix** — un message porte des photos,
+  des fichiers et des messages vocaux. La zone de saisie prend une photo de
+  l'appareil (l'original, conservé), un choix dans la galerie ou n'importe
+  quel fichier ; une photo HEIC devient un JPEG, et une photo peut être
+  compressée (1920 px, JPEG à 80) quand l'utilisateur le demande. Un message
+  vocal s'enregistre d'un appui pour commencer et d'un appui pour finir (60
+  secondes au plus) et s'encode en MP3, mono, 128 kbit/s. Le texte et les
+  fichiers d'une conversation sont gardés en brouillon par conversation, d'un
+  redémarrage à l'autre, et la liste en montre une ligne « Brouillon : ». Un
+  message avec fichiers s'affiche aussitôt, avec une ligne « Préparation des
+  photos… » pendant leur compression. Les fichiers partent un à un vers le serveur, en
+  flux, dans une voie de la file qui leur est propre ; un transfert dont la
+  réponse s'est perdue n'est pas fait deux fois (avec le module serveur 1.2,
+  qui reconnaît le téléversement par son identifiant, ou, sans lui, par une
+  recherche avant le renvoi), un fichier au-delà de la limite du serveur est
+  refusé avec un avis, et les fichiers attendent le Wi-Fi quand l'option le
+  demande. Le fil montre des aperçus, la visionneuse ouvre une photo, le
+  lecteur joue un message vocal, et « ouvrir avec » confie un fichier à une
+  autre app. Options › Clavardage règle la question de compression, l'espace
+  du cache, un nettoyage des fichiers ouverts le moins récemment (désactivé
+  par défaut, 2048 Mo, avertissement à 80 % ; passé la limite, il libère des
+  fichiers jusque sous 80 %, et l'avertissement part) et vide le cache ; l'écran
+  d'information d'une conversation montre son propre espace et le libère.
+  Supprimer une application compte les messages et les fichiers pas encore
+  envoyés ; une modification vers un autre identifiant, une autre base ou un
+  autre serveur aussi, et elle efface le clavardage du compte quitté. Une
+  adresse seulement écrite autrement déplace le clavardage en une
+  transaction. Un fichier choisi mais pas envoyé se lit comme en attente de ➤,
+  pas comme un transfert : sa pastille montre une vignette de la photo (une
+  icône pour un son, une vidéo ou un autre fichier), la ligne « Pas encore
+  envoyé · touchez ➤ pour envoyer » surmonte les pastilles, et ➤ porte un
+  anneau jusqu'à ce qu'on le touche. L'app embarque
+  l'encodeur MP3 @breezystack/lamejs, sous licence LGPL-3.0 : Options ›
+  Licences tierces le nomme, lie son code source et reproduit le texte de la
+  licence.
+- **Clavardage, lot 4 : actions et écriture** — un appui long sur un message
+  ouvre un menu : une barre de six réactions (👍 ❤️ 😂 😮 😢 🙏 au début, puis
+  celles dont l'utilisateur se sert le plus), un bouton vers le sélecteur
+  d'émojis complet, Répondre, Copier (le message entier), Copier le lien
+  (l'adresse Odoo du message, `/mail/message/<id>`), Marquer comme non lu et,
+  sur ses propres messages, Modifier et Supprimer. Marquer comme non lu passe
+  par la route d'Odoo 18 elle-même, en file hors ligne après les lectures de
+  la conversation : la liste montre aussitôt la conversation non lue et le fil
+  place « Nouveaux messages » au-dessus du message. Les réactions s'affichent en pastilles
+  sous le message ; un appui ajoute ou retire la sienne, un appui long
+  indique qui a réagi. Tout se met en file hors ligne et n'est jamais appliqué
+  deux fois : une réaction part en ajout ou en retrait explicite, celle
+  ajoutée puis retirée avant de partir n'envoie rien, et une modification ou
+  une suppression dont la réponse s'est perdue compte comme faite quand le
+  serveur la montre. Supprimer un message pas encore envoyé laisse le suivant
+  attendre celui d'avant : un message encore à réessayer n'est jamais
+  devancé. Une suppression qui attend une modification, une réaction, une
+  épingle ou un favori de son message que le serveur refuse ensuite part
+  aussitôt : l'action refusée part sans avis. Une réponse montre une
+  citation de l'original, vers laquelle un appui défile ; un message modifié montre « (modifié) » ; un
+  message supprimé disparaît, et une réponse qui le cite dit que l'original
+  est supprimé. Une modification est refusée plutôt que d'écraser un message
+  changé ou supprimé entre-temps dans le navigateur (avec le module serveur
+  1.3, le serveur compare le corps qu'il détient ; sans lui, l'app relit le
+  message juste avant l'envoi), et le texte refusé reste à un appui sous
+  « Reprendre ». La zone de saisie écrit ce qu'écrit celle du navigateur :
+  sauts de ligne, liens, codes courts d'émojis, et @personnes et #canaux
+  choisis dans des suggestions (ceux que le téléphone connaît, puis ceux du
+  serveur), avec @everyone ; une réponse, une modification en cours et les
+  choix sont gardés dans le brouillon de la conversation. Le sélecteur
+  d'émojis offre recherche, catégories et récents ; ses noms, mots-clés et
+  codes courts viennent du module `web` d'Odoo 18 (LGPL-3.0), convertis une
+  fois en une ressource chargée à l'ouverture du sélecteur, et ce sont des
+  données Unicode CLDR sous la licence Unicode-DFS-2016 : Options › Licences
+  tierces nomme les deux et reproduit le texte d'Unicode, la phrase des
+  auteurs dans la langue de l'app. Migrations 2026102607 (réactions,
+  réponses, destinataires) et 2026102608 (réponse, modification et mentions
+  du brouillon). Le kit de test est à `HARNESS_API` 4 et le crochet appareil
+  à `DEVICE_HOOK_API` 5.
+- **Clavardage, lot 5 : retrouver et boîte de réception** — les conversations
+  gardées en tête restent en haut de la liste ; Options › Clavardage › « Ordre
+  de la liste » choisit « Épinglées d'abord » (par défaut) ou « Non lues
+  d'abord ». Le champ de recherche de la liste fouille désormais messages,
+  personnes, conversations, noms de fichiers, boîte de réception et favoris sur
+  le téléphone, même hors ligne (un index sur le téléphone là où sa base le
+  permet, un simple balayage sinon), puis demande au serveur davantage en ligne,
+  dans les seules conversations de l'utilisateur, sans rien marquer lu ; un
+  résultat ouvre sa conversation au message. Un message s'épingle ou se
+  désépingle depuis son menu, et « Messages épinglés » dans le menu de la
+  conversation les liste ; une notice d'épingle renvoie au message. Un message
+  se met en favori (Favori), et la liste a une boîte Favoris. La nouvelle boîte
+  de réception apporte les mentions, les commentaires des enregistrements suivis
+  et les assignations, avec son historique ; « Marquer comme lu » lit un
+  élément, « Tout marquer lu » ceux affichés, et un élément ouvre sa
+  conversation au message, la note de l'enregistrement dans l'app, ou la page de
+  l'enregistrement. Une réponse dans le fil d'un enregistrement accepte texte,
+  photos, fichiers, voix et mentions, est une note interne sauf si l'on
+  confirme « Envoyer comme message aux abonnés », et attend hors ligne comme
+  tout message ; celle que le serveur refuse ne retient plus la réponse
+  suivante sur le même enregistrement. Un utilisateur dont Odoo notifie par courriel, et dont la boîte
+  est donc vide, apprend pourquoi et peut passer à « Recevoir mes notifications
+  dans Odoo » d'un appui (en ligne). Le module serveur 1.4 évite tout doublon ;
+  sans lui, l'app cherche avant d'envoyer. Migrations 2026102701 à 2026102704 ;
+  le banc de test est à `HARNESS_API` 5 et le crochet d'appareil à
+  `DEVICE_HOOK_API` 6.
+- **Clavardage : auteurs sur les bulles** — dans les groupes et les canaux, les
+  messages des autres montrent le nom de l'auteur au-dessus de la bulle et son
+  avatar à gauche, une fois par suite de messages comme le client web d'Odoo ;
+  les siens, les conversations directes et les lignes système n'en montrent
+  pas. Les avatars sont chargés quand l'auteur est à l'écran, gardés sur le
+  téléphone par compte (comptés et vidés avec le cache du clavardage), et des
+  initiales les remplacent le temps du chargement ou hors ligne. Migration
+  2026102705.
+- **Clavardage : prochain essai et « Réessayer maintenant »** — un message
+  envoyé dont l'envoi a échoué et attend un nouvel essai affiche « ⏳ Nouvel
+  essai à 09:20 » avec un bouton « Réessayer maintenant » ; un message « En
+  attente du message précédent » offre le même bouton, qui relance l'envoi
+  qu'il attend. Un envoi peut-être encore en cours sur le serveur garde sa
+  fenêtre de silence : le bouton dit alors jusqu'à quand au lieu d'envoyer,
+  et rien ne part deux fois. Le lancement de l'app (une mise à jour comprise)
+  et chaque retour au premier plan envoient aussitôt les messages en attente
+  de chaque compte, sans attendre leur délai d'essai. App ouverte, la
+  minuterie d'essai attend au moins 5 s et ignore un envoi déjà dû qui attend
+  un autre envoi ou une place libre pour téléverser : un fichier retenu pour
+  le Wi-Fi ou deux longs envois ne réveillent plus l'app chaque seconde ; un
+  envoi pas encore dû garde son heure et part à cette heure. Hors ligne, un
+  message en attente lit « ⏳ En attente du réseau », sans heure ni bouton.
+- **Clavardage : en-tête de conversation comme dans Discussion d'Odoo** —
+  l'en-tête d'une conversation offre les actions d'Odoo dans son ordre :
+  « Paramètres de notification », « Inviter des gens », « Rechercher des
+  messages », « Pièces jointes », « Messages épinglés », « Ouvrir le profil »
+  pour une conversation directe, puis « Infos ». Sur un téléphone, ce sont
+  les entrées du menu ⋮ ; dès 48rem de large, une tablette ou un téléphone
+  tourné, une barre d'icônes. « Rechercher des messages » cherche dans cette
+  seule conversation, le téléphone d'abord, puis son serveur page par page,
+  et un résultat mène au message ; « Pièces jointes » ouvre sa galerie. Les
+  boutons d'appel et « Paramètres de l'appel » restent cachés tant que les
+  appels n'existent pas.
+- **Clavardage : galerie des pièces jointes** — « Pièces jointes » montre les
+  fichiers d'une conversation en grille, sous des filtres qui comptent ses
+  photos, vidéos, audio et documents. Les fichiers du téléphone s'affichent
+  tout de suite, puis ceux de son serveur, comme Discussion d'Odoo les liste,
+  30 à la fois avec « Charger plus » ; hors ligne, les fichiers du téléphone
+  sont listés et dits comme tels. Une photo s'ouvre dans la visionneuse, qui
+  lit maintenant aussi une vidéo ou un audio ; un document s'ouvre avec une
+  autre app. « Aller au message », sur un fichier ou dans la visionneuse, mène
+  au message qui l'a apporté.
+- **Clavardage : fiche d'une personne** — « Ouvrir le profil » d'une
+  conversation directe, l'avatar ou le nom d'un auteur dans un groupe, ou le
+  nom d'un membre dans Infos ouvre la fiche de la personne : avatar, nom,
+  présence, poste, et le courriel et les téléphones que son serveur Odoo
+  laisse lire, en liens pour écrire ou composer. La fiche montre tout de
+  suite la copie du téléphone, puis celle du serveur, et la garde hors
+  ligne. « Écrire un message » ouvre ou démarre la conversation directe ;
+  « Ouvrir dans Odoo » ouvre le contact dans le navigateur de l'app,
+  connecté ; « Appeler » reste caché tant que les appels n'existent pas.
+  Migration 2026120601
 - **Points d'entrée des tests de synchro** — `src/testing/syncTestKit.ts`
   (versionné par `HARNESS_API`) prépare le code de synchro pour les tests
   d'intégration d'ERPLibre contre de vrais Odoo ; une construction de
   développement expose aussi `window.__erplibreTest` à ses tests appareil, et
   `-PsyncTest` construit l'app sous `ca.erplibre.home.synctest`, à côté de
   celle de l'utilisateur.
+- **Porte de test des notifications du clavardage** — seule la construction
+  `-PsyncTest` porte `ChatTestDoor` (`android/app/src/synctest/`), un
+  récepteur que seuls le shell adb, ou une app à qui `adb pm grant` a accordé
+  DUMP, atteignent (`android.permission.DUMP`) : il
+  envoie la vraie PendingIntent d'action ou de contenu de la notification de
+  l'app de test, retrouvée par son étiquette ; les scénarios d'appareil
+  d'ERPLibre agissent ainsi sur une notification sans toucher au volet. Les
+  constructions normale et `-PnoChatRealtime` n'en portent ni la classe ni
+  l'entrée de manifeste.
 - **Bundle de test** — une troisième cible dans Options › Code, après Mobile
   et ERPLibre. 52 fixtures d'affichage sous 400 Ko : PNG en couleur, avec
   alpha et en niveaux de gris, plus le cas dégénéré 1×1, BMP, GIF fixe et
@@ -642,14 +1135,107 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `BUNDLE_PRESERVE_ARCHIVES=1` garde une archive du manifeste dont la
   révision et l'empreinte des fichiers n'ont pas changé, au lieu de la
   recompresser. Un hôte sans `tar` écrit les mêmes archives par node-tar
+- **Notifications du clavardage app fermée** — Options › Notifications du
+  clavardage associe, par serveur Odoo 18, un lien vers le ntfy de
+  l'utilisateur (code QR ou collé, avec une seconde adresse quand Odoo atteint
+  ntfy autrement). Odoo publie un push chiffré sur le sujet secret du compte, le
+  téléphone le déchiffre et affiche une notification par conversation ; la toucher
+  ouvre la conversation. Cinq niveaux : temps réel, temps réel sur Wi-Fi ou en
+  charge, aux 15 minutes (le défaut d'une installation qui n'a jamais choisi),
+  chaque heure, désactivé ; les deux premiers gardent une connexion permanente
+  derrière leur propre notification discrète sur leur propre canal,
+  « Clavardage en temps réel », à part de celle de la passerelle SMS, dont le
+  canal « Passerelle SMS » et la notification restent tels quels ; ils
+  demandent à Android l'exemption de batterie. Un téléphone muet plus longtemps que le cache de ntfy, et un compte
+  sans ntfy, reçoivent un sommaire par serveur compté sur les compteurs de non
+  lus d'Odoo ; rien n'est marqué lu. Le choix de l'écran verrouillé est par
+  serveur et « Masqué quand verrouillé » est garanti : quand Android masque le
+  contenu sensible la notification montre « Nouveau message — <serveur> », et
+  quand Android montre tout ou que le réglage est illisible la notification
+  reste hors de l'écran verrouillé. Un nouveau choix s'applique aussitôt aux
+  notifications du serveur déjà affichées : elles sont redessinées avec sa
+  visibilité et ses boutons, et sous « Jamais affiché » celles qui montrent
+  leur message sont retirées. `-PnoChatRealtime` construit sans le service
+  permanent. Fonctionne avec `erplibre_mobile_chat` 1.4 ou sans le module ; la
+  migration 2026102801 ajoute la table `chat_push`
+- **Actions des notifications de clavardage** — une notification de
+  clavardage offre « Répondre » et « Marquer lu », et un troisième bouton
+  (Android en dessine trois au plus) : « 👍 » quand le plus récent message a un
+  identifiant (`erplibre_mobile_chat` 1.5), sinon « Muet 1 h ». Les boutons
+  s'affichent dans tous les modes d'écran verrouillé, « Jamais affiché »
+  compris (le texte reste masqué). « Marquer lu » marque la conversation lue
+  dans Odoo même quand l'envoi de « lu » est désactivé, et retire de la boîte
+  de réception d'Odoo les @mentions de cette conversation jusqu'à ce message.
+  Chaque action est scellée dans un magasin local avant tout appel réseau et
+  envoyée une fois : par l'identifiant client du module ou, sans lui, par la
+  recherche du marqueur caché après une fenêtre de calme de 3 minutes ; un
+  échec réseau est réessayé avec un délai croissant et l'action passe à l'app
+  après 24 heures, un refus, deux marqueurs trouvés ou une session morte. Une
+  session morte est détectée avant chaque action (Odoo répond « marquer lu »
+  par un succès sans rien faire) ; le téléphone affiche alors une notification
+  par serveur, « Ouvrez l'app pour terminer une action — {serveur} », car
+  Android interdit d'ouvrir l'app depuis une action en arrière-plan, et l'app
+  envoie l'action une fois à son prochain démarrage. Une action qui ne peut
+  être enregistrée affiche « Action non envoyée — {serveur} ». Le module 1.5
+  marque les appareils de l'app (leurs push portent l'identifiant du message et
+  le type de canal, partent après la validation et ne journalisent rien) et
+  ajoute les push « lu » et « boîte de réception faite » qui retirent aussitôt
+  une notification lue ou traitée ailleurs.
+- **Préférences des notifications du clavardage** — les réglages de
+  notification d'Odoo se changent depuis l'app : « Canaux (réglage d'Odoo) »
+  par serveur dans Options › Clavardage (écrit false pour « mentions », canaux
+  seulement, comme Odoo l'applique) et « Ce canal (réglage d'Odoo) » dans
+  l'écran d'information d'un canal, envoyés par la file et suivis depuis le
+  navigateur par le bus. Par serveur, un filtre du téléphone (« Tout ce qu'Odoo
+  envoie », « Mentions et messages directs », « Rien de ce serveur »),
+  l'interrupteur de la boîte de réception, qui fait aussi taire les mentions
+  d'enregistrement sauf si « Sonner quand même si on me mentionne dans un
+  enregistrement » est cochée, et des heures calmes qui affichent sans son,
+  ne retirent rien et peuvent passer minuit. Pour tout le téléphone, le choix
+  du navigateur actif (« Sonner tout de suite », « Attendre 10 s » par défaut,
+  « Ne pas envoyer au téléphone » ; un message retenu survit au processus et
+  est retiré quand il est lu dans le navigateur) et « Économiser
+  automatiquement » : un ou deux niveaux de plus sous des seuils (30 % et 15 %
+  par défaut), jamais au-delà du niveau 4, le niveau 3 au moins sous
+  l'économiseur, retour au niveau choisi une fois branché, une montée relâchée
+  seulement 5 points au-dessus de son seuil (une jauge qui oscille ne fait
+  monter qu'une fois, et la dernière montée survit au processus), avec « En ce
+  moment : niveau {level} ({why}) » dans les options. Les niveaux 1 et 2
+  demandent la dispense de batterie par la boîte de dialogue d'Android, et les
+  options disent quand Android la refuse. Le panneau d'état compte « Messages
+  retenus perdus : {n} ». `erplibre_mobile_chat` 1.6 ajoute les drapeaux de
+  mention et de navigateur, et une installation ou une mise à niveau depuis
+  l'app le dit aussitôt au serveur ; sans lui, le filtre laisse passer les
+  messages de canal et « Attendre 10 s » sonne tout de suite, et avec la 1.5
+  « Ne pas envoyer au téléphone » ne joue que dans la minute environ qui suit
+  l'ouverture du navigateur. La migration 2026103001 ajoute les colonnes de
+  préférences de `chat_push` et `chat_sources` ; `doc/GOOGLE_PLAY.md` consigne
+  les justifications et les écarts pour Play
+- **L'écran de démarrage demande de mettre à jour une WebView trop ancienne**
+  — sur un Android System WebView antérieur à 111, le Chrome de la cible de
+  build du bundle, l'app restait sur « Démarrage… » pour de bon. Quand le
+  bundle ne se lit pas, ou n'a pas démarré après 10 s, l'écran donne
+  maintenant la version de la WebView et le minimum, dans la langue du
+  téléphone, avec un bouton vers sa page du Play Store. Une WebView plus
+  récente n'est jamais invitée à se mettre à jour ; `doc/BUILD.fr.md` donne
+  le minimum
 
 ### Modifié
+- **Icônes des sections Clavardage, Notifications du clavardage et Licences
+  tierces** — comme les autres sections des Options, elles s'ouvrent sur une
+  icône (💬, 📳, ⚖️), masquée aux lecteurs d'écran, et leur ▼ se place au
+  bord droit comme celui des autres
 - **Un serveur Odoo en http demande un accord avant la synchro** — la
   synchro refuse un serveur joint en `http://` tant que « Autoriser http
   (non chiffré) » n'est pas coché dans ses options, car le mot de passe et
   la session passeraient en clair sur le réseau. Une application configurée
   en http avant cette version cesse de se synchroniser jusque-là ; Android
   ne laisse passer le http que dans une construction `-PlanCleartext`
+- **La lecture faite dans l'app borne le nettoyage de la boîte de réception**
+  — marquer une conversation lue retirait de la boîte de réception d'Odoo
+  toutes les @mentions de cette conversation, y compris une arrivée après le
+  message lu ; elle ne retire plus que celles jusqu'au message lu, comme
+  « Marquer lu » dans une notification
 - **Les catalogues gettext quittent le bundle** — 41 763 fichiers et 857 Mo,
   33,5 % des fichiers et 58,7 % de la charge, contre 603 Mo pour tout le
   reste. Weblate et les robots OCA les maintiennent, et personne n'en lit un
@@ -679,6 +1265,44 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ou Git URL est mémorisé d'une ouverture à l'autre
 
 ### Corrigé
+- **La fenêtre ℹ d'une application affiche la version pour tout utilisateur**
+  — Odoo ne laisse lire `ir.model` qu'à Administration › Droits d'accès : pour
+  tout autre utilisateur, la fenêtre ne montrait qu'une erreur. Elle montre
+  désormais la version du serveur et dit que la liste des modèles est
+  réservée aux administrateurs ; toute autre erreur s'affiche comme avant
+- **Boutons du clavardage assez grands pour le doigt** — les petits
+  boutons du clavardage prenaient un toucher sur 18 px à peine : Retirer,
+  Reprendre, les pastilles de serveur et de vue d'une nouvelle conversation,
+  les 📎 😊 🎤 ➤ du composeur, le ▶ d'un message vocal et le ✕ d'un fichier
+  choisi ou d'un enregistrement. Chacun le prend désormais sur 44 × 44 px au
+  moins ; les boutons ronds gardent leur taille dessinée et se touchent
+  autour
+- **Les notifications du clavardage reprennent peu après un redémarrage de
+  ntfy, écran éteint** — un flux fermé attendait sa reconnexion sur une
+  horloge qui s'arrête quand le téléphone dort : il rouvrait au prochain
+  réveil de l'appareil, un quart d'heure ou plus en Doze. Les quatre
+  premières attentes après une fermeture (5 s à 60 s) gardent maintenant
+  l'appareil éveillé par un wakelock partiel borné à l'attente et à sa
+  connexion. Passé ces quatre, une panne n'en tient plus, quel que soit le
+  nombre de passes périodiques qu'elle dure, tant qu'un flux ne prouve pas
+  qu'il vit ou que le réseau ne revient pas ; un flux refusé n'en tient
+  aucun.
+- **Quitter l'application ferme son websocket du bus d'Odoo** — après
+  Retour, le service permanent du clavardage gardant le processus en vie,
+  le socket restait ouvert et continuait de pinguer avec le cookie de
+  session, et une relance en ouvrait un second. La destruction de
+  l'activité annule maintenant chaque socket, et seul l'écouteur des
+  actions des notifications de cette activité est retiré.
+- **La zone de saisie du clavardage reste au-dessus du clavier** — dans une
+  conversation, le clavier cachait le champ du message et le texte tapé. Le
+  champ, ses bandeaux et ses suggestions se placent maintenant juste
+  au-dessus du clavier et le dernier message reste visible ; les autres
+  écrans gardent le clavier par-dessus, sans bouger.
+- **La boîte de réception reçoit le commentaire qu'un chargement a devancé** —
+  quand un chargement de la boîte survenait entre l'annonce d'un commentaire
+  d'un enregistrement suivi et sa livraison, la livraison était prise pour un
+  rejeu et n'écrivait rien : de deux commentaires, seul le second apparaissait.
+  Une telle livraison relit désormais la première page de la boîte.
 - **L'interface revient après chaque redémarrage** — un lancement sur deux
   laissait l'application sur son écran de démarrage : le JavaScript allait au
   bout, le fil principal restait inactif dans sa boucle, et rien n'était jamais

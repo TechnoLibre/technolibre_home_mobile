@@ -1,7 +1,6 @@
 package ca.erplibre.home;
 
 import android.app.Notification;
-import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.AlarmManager;
@@ -11,7 +10,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
-import android.content.pm.ServiceInfo;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.os.BatteryManager;
@@ -88,8 +86,11 @@ public class SmsGatewayService extends Service {
 
     private static final String TAG = "SmsGatewayService";
 
-    private static final String CHANNEL_ID = "erplibre_sms_gateway";
     private static final int NOTIF_ID = 9101;
+    /** Le canal de la passerelle, à elle seule ; Android garde les réglages que l'utilisatrice y a changés. */
+    static final ForegroundNotice.Channel CHANNEL = new ForegroundNotice.Channel(
+            "erplibre_sms_gateway", "Passerelle SMS", "Maintient l'envoi des SMS du studio.",
+            NotificationManager.IMPORTANCE_LOW);
 
     public static final String ACTION_STOP = "ca.erplibre.home.SMS_GATEWAY_STOP";
     public static final String ACTION_KICK = "ca.erplibre.home.SMS_GATEWAY_KICK";
@@ -126,6 +127,8 @@ public class SmsGatewayService extends Service {
     private PowerManager powerManager;
     private BroadcastReceiver cycleReceiver;
     private ConnectivityManager.NetworkCallback networkCallback;
+    /** La notification au premier plan de la passerelle, créée dans onCreate. */
+    private ForegroundNotice notice;
     private long lastSendAt = 0L;
     private int consecutiveFailures = 0;
 
@@ -162,8 +165,8 @@ public class SmsGatewayService extends Service {
         powerManager = getSystemService(PowerManager.class);
         worker = Executors.newSingleThreadExecutor();
         calls = new PhoneCalls(this);
+        notice = new ForegroundNotice(this, NOTIF_ID);
         registerCallListener();
-        createNotificationChannel();
     }
 
     @Override
@@ -184,7 +187,15 @@ public class SmsGatewayService extends Service {
             return START_NOT_STICKY;
         }
 
-        startForegroundCompat();
+        if (!startForegroundCompat()) {
+            // Android refuse le premier plan à une app en arrière-plan : s'arrêter
+            // plutôt que planter. START_NOT_STICKY, car une relance en
+            // arrière-plan serait refusée de même ; la surveillance réessaie.
+            journal.warn(SmsJournal.CAT_SERVICE,
+                    "Premier plan refusé par Android, service arrêté", null);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
 
         if (running) {
             if (ACTION_KICK.equals(action)) {
@@ -266,6 +277,9 @@ public class SmsGatewayService extends Service {
             worker.shutdownNow();
             worker = null;
         }
+        if (notice != null) {
+            notice.stop();
+        }
         super.onDestroy();
     }
 
@@ -289,29 +303,13 @@ public class SmsGatewayService extends Service {
     // ------------------------------------------------------------------
     // Notification
     // ------------------------------------------------------------------
-    private void createNotificationChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            return;
-        }
-        NotificationManager manager = getSystemService(NotificationManager.class);
-        if (manager == null || manager.getNotificationChannel(CHANNEL_ID) != null) {
-            return;
-        }
-        NotificationChannel channel = new NotificationChannel(
-                CHANNEL_ID, "Passerelle SMS", NotificationManager.IMPORTANCE_LOW);
-        channel.setDescription("Maintient l'envoi des SMS du studio.");
-        channel.setShowBadge(false);
-        manager.createNotificationChannel(channel);
-    }
-
-    private void startForegroundCompat() {
-        Notification notification = buildNotification();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIF_ID, notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-        } else {
-            startForeground(NOTIF_ID, notification);
-        }
+    /**
+     * Met le service au premier plan avec sa propre notification, sur son
+     * propre canal : indépendante de celle du clavardage. Faux quand Android
+     * refuse le premier plan.
+     */
+    private boolean startForegroundCompat() {
+        return notice.start(CHANNEL, buildNotification());
     }
 
     private Notification buildNotification() {
@@ -325,7 +323,7 @@ public class SmsGatewayService extends Service {
                 this, 1, stopIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-        return new NotificationCompat.Builder(this, CHANNEL_ID)
+        return new NotificationCompat.Builder(this, CHANNEL.id)
                 .setContentTitle("Passerelle SMS ERPLibre")
                 .setContentText(text)
                 .setSmallIcon(android.R.drawable.stat_sys_upload)
@@ -336,11 +334,9 @@ public class SmsGatewayService extends Service {
                 .build();
     }
 
+    /** Sans effet une fois la notification retirée : un cycle qui finit après l'arrêt ne la ranime pas. */
     private void refreshNotification() {
-        NotificationManager manager = getSystemService(NotificationManager.class);
-        if (manager != null) {
-            manager.notify(NOTIF_ID, buildNotification());
-        }
+        notice.update(buildNotification());
     }
 
     // ------------------------------------------------------------------

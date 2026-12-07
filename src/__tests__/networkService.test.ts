@@ -45,6 +45,38 @@ describe("NetworkService", () => {
     expect(reconnect).toHaveBeenCalledTimes(1);
   });
 
+  it("onChange tells each loss and return of the network, not a change of link", async () => {
+    __setNetworkStatus({ connected: true, connectionType: "wifi" });
+    const seen: boolean[] = [];
+    const stop = await new NetworkService().onChange((c) => seen.push(c));
+    __setNetworkStatus({ connected: true, connectionType: "cellular" });
+    __setNetworkStatus({ connected: false, connectionType: "none" });
+    __setNetworkStatus({ connected: false, connectionType: "none" });
+    __setNetworkStatus({ connected: false, connectionType: "wifi" });
+    expect(seen).toEqual([false, true]);
+    stop();
+    await Promise.resolve();
+    __setNetworkStatus({ connected: false, connectionType: "none" });
+    expect(seen).toEqual([false, true]);
+  });
+
+  it("onChange listens to the window's offline and online events when the plugin cannot", async () => {
+    const listeners: Record<string, () => void> = {};
+    vi.stubGlobal("window", {
+      addEventListener: (evt: string, fn: () => void) => { listeners[evt] = fn; },
+      removeEventListener: vi.fn(),
+    });
+    const missing = {
+      getStatus: async () => { throw new Error("not implemented"); },
+      addListener: async () => { throw new Error("not implemented"); },
+    };
+    const seen: boolean[] = [];
+    await new NetworkService(missing as any).onChange((c) => seen.push(c));
+    listeners.offline();
+    listeners.online();
+    expect(seen).toEqual([false, true]);
+  });
+
   it("maps an unexpected connection type to unknown", async () => {
     __setNetworkStatus({ connected: true, connectionType: "ethernet" });
     expect((await new NetworkService().status()).connectionType).toBe("unknown");

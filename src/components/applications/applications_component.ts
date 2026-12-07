@@ -5,6 +5,7 @@ import {Capacitor} from "@capacitor/core";
 import type {PluginListenerHandle} from "@capacitor/core";
 
 import {Application, ApplicationID} from "../../models/application";
+import {syncConfigIdFor} from "../../models/syncConfig";
 import {Server, ServerID} from "../../models/server";
 import {BiometryUtils} from "../../utils/biometryUtils";
 import {EnhancedComponent} from "../../js/enhancedComponent";
@@ -14,6 +15,8 @@ import {WebViewUtils} from "../../utils/webViewUtils";
 import {assertUrlAllowed} from "../../services/odoo/httpPolicy";
 import {NetworkScanPlugin} from "../../plugins/networkScanPlugin";
 import type {ScannedHost} from "../../plugins/networkScanPlugin";
+import {unsentChat, unsentChatLines} from "../../services/chat/unsentChat";
+import type {UnsentChat} from "../../services/chat/unsentChat";
 
 import {ApplicationsItemComponent} from "./item/applications_item_component";
 import {ServersItemComponent} from "../servers/item/servers_item_component";
@@ -525,9 +528,23 @@ export class ApplicationsComponent extends EnhancedComponent {
         });
     }
 
+    /** Chat posts and files of the application not sent yet (the outbox's and the drafts'); 0 each when it cannot be told. */
+    private async unsentChat(appID: ApplicationID): Promise<UnsentChat> {
+        try {
+            const app = await this.appService.getMatch(appID);
+            if (!app.database) return { posts: 0, files: 0 };
+            return await unsentChat(this.syncService.chat, syncConfigIdFor(app.url, app.username, app.database));
+        } catch {
+            return { posts: 0, files: 0 };
+        }
+    }
+
     async deleteApplication(appID: ApplicationID) {
+        // The application's chat goes with it: posts and files still waiting are announced
+        const unsent = await this.unsentChat(appID);
         const deleteConfirmed = confirm(
             this.t("dialog.confirm_delete_app", { url: appID.url, username: appID.username })
+            + unsentChatLines(unsent, "dialog.confirm_delete_app_chat")
         );
 
         if (!deleteConfirmed) {

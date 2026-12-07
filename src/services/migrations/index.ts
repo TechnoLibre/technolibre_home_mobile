@@ -24,6 +24,23 @@ import { addSyncOutboxTable } from "./addSyncOutboxTable";
 import { addNoteLinkParams } from "./addNoteLinkParams";
 import { addActivitiesCacheTable } from "./addActivitiesCacheTable";
 import { addSyncTargetTables } from "./addSyncTargetTables";
+import { addChatTables } from "./addChatTables";
+import { addChatLot2Columns } from "./addChatLot2Columns";
+import { addChatCreateFailed } from "./addChatCreateFailed";
+import { addChatLeftUnsent } from "./addChatLeftUnsent";
+import { addChatAttachments } from "./addChatAttachments";
+import { addChatDrafts } from "./addChatDrafts";
+import { addChatDraftOrigin } from "./addChatDraftOrigin";
+import { addChatActions } from "./addChatActions";
+import { addChatDraftModes } from "./addChatDraftModes";
+import { addChatMessageSearch } from "./addChatMessageSearch";
+import { addChatMailbox } from "./addChatMailbox";
+import { addChatOnTop } from "./addChatOnTop";
+import { addChatRecordThreads } from "./addChatRecordThreads";
+import { addChatAvatars } from "./addChatAvatars";
+import { addChatPush } from "./addChatPush";
+import { addChatPushPrefs } from "./addChatPushPrefs";
+import { addChatProfiles } from "./addChatProfiles";
 
 /**
  * The app's database migrations, in version order: runMigrations runs at
@@ -114,6 +131,8 @@ export const APP_MIGRATIONS: Migration[] = [
 	{
 		version: 2026041201,
 		description: "Création de la table des tags et migration des tags existants",
+		// A second run after a stop between the tag rows and the notes' rewrite would make each tag twice
+		versionFirst: true,
 		run: addTagsTable,
 	},
 	{
@@ -134,6 +153,8 @@ export const APP_MIGRATIONS: Migration[] = [
 	{
 		version: 2026102201,
 		description: "Table note_links : un record distant par note et par serveur",
+		// A second run after a stop past the backfill would no longer see the global « pending » to convert
+		versionFirst: true,
 		run: addNoteLinksTable,
 	},
 	{
@@ -155,5 +176,90 @@ export const APP_MIGRATIONS: Migration[] = [
 		version: 2026102302,
 		description: "Table activities_cache : activités du calendrier, gardées hors ligne",
 		run: addActivitiesCacheTable,
+	},
+	{
+		version: 2026102501,
+		description: "Tables du clavardage",
+		run: addChatTables,
+	},
+	{
+		version: 2026102601,
+		description: "Clavardage : colonnes de gestion des conversations",
+		run: addChatLot2Columns,
+	},
+	{
+		version: 2026102602,
+		description: "Clavardage : création refusée et identifiants temporaires",
+		run: addChatCreateFailed,
+	},
+	{
+		version: 2026102603,
+		description: "Clavardage : conversations quittées avec des messages non envoyés",
+		run: addChatLeftUnsent,
+	},
+	{
+		version: 2026102604,
+		description: "Clavardage : pièces jointes et leur cache",
+		run: addChatAttachments,
+	},
+	{
+		version: 2026102605,
+		description: "Clavardage : brouillons",
+		run: addChatDrafts,
+	},
+	{
+		version: 2026102606,
+		description: "Clavardage : origine des fichiers du brouillon",
+		run: addChatDraftOrigin,
+	},
+	{
+		version: 2026102607,
+		description: "Clavardage : réactions, réponses et destinataires des messages",
+		run: addChatActions,
+	},
+	{
+		version: 2026102608,
+		description: "Clavardage : réponse, modification et mentions du brouillon",
+		run: addChatDraftModes,
+	},
+	{
+		version: 2026102701,
+		description: "Clavardage : texte de recherche, épingle et favori des messages",
+		run: addChatMessageSearch,
+	},
+	{
+		version: 2026102702,
+		description: "Clavardage : boîte de réception, historique et favoris",
+		run: addChatMailbox,
+	},
+	{
+		version: 2026102703,
+		description: "Clavardage : conversations épinglées en haut de la liste",
+		run: addChatOnTop,
+	},
+	{
+		version: 2026102704,
+		description: "Clavardage : fichiers et brouillons des réponses aux enregistrements",
+		run: addChatRecordThreads,
+	},
+	{
+		version: 2026102705,
+		description: "Clavardage : nom et avatar des auteurs",
+		run: addChatAvatars,
+	},
+	{
+		version: 2026102801,
+		description: "Clavardage : notifications par ntfy, par compte",
+		run: addChatPush,
+	},
+	{
+		version: 2026103001,
+		description: "Clavardage : préférences de notification",
+		run: addChatPushPrefs,
+	},
+	{
+		version: 2026120601,
+		description: "Clavardage : coordonnées des personnes",
+		run: addChatProfiles,
 	},
 ];

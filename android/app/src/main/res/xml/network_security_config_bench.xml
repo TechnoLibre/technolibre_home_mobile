@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Variante du BANC D'ESSAI mobile d'ERPLibre, produite par `-PtrustUserCa`.
+
+  Elle reprend network_security_config_lan.xml (HTTP en clair tolere par le
+  systeme, le controle des plages privees restant au code de l'application)
+  et ajoute aux ancres de confiance les autorites installees par
+  l'utilisateur. Le banc sert Odoo et ntfy en https avec un certificat signe
+  par sa propre autorite de test, que l'utilisateur installe sur l'appareil :
+  sans l'ancre « user », Android refuse ce certificat.
+
+  Une autorite utilisateur peut signer n'importe quel nom : cette variante ne
+  sert qu'au banc. L'APK par defaut et celui de `-PlanCleartext` n'en font
+  pas usage, et aucune section <debug-overrides> n'etend cette confiance aux
+  autres versions debug.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
