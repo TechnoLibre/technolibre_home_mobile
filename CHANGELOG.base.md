@@ -23,8 +23,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   permanent service, summary) and `bench_setup`, which adds the local test
   bench's application (only with `UIA_BENCH_SETUP=1`). Passwords and the
   ntfy token are masked as `***` in lines, errors and dumps; on a WebView
-  that shows no checkbox state, the debug APK reads it through the
-  developer tools. Configuration comes from `private/mobile/uiautomator.env`
+  that shows no checkbox or choice state, the debug APK reads it through
+  the developer tools, so `chat_push` puts the user's notification level
+  back. Each scenario starts from the home screen, typed text is read back
+  and retyped when the keyboard drops characters, and a sync target fails
+  only when its Task kind is refused, not another kind of the same server.
+  Configuration comes from `private/mobile/uiautomator.env`
 - **Notes sync to several Odoo servers** — a note keeps one link per server
   and account (url, user, database), so a push to a second server no longer
   writes over the first one's task. Besides a task, a note becomes a CRM
@@ -845,8 +849,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ajoute l'application du banc d'essai local (seulement avec
   `UIA_BENCH_SETUP=1`). Les mots de passe et le jeton ntfy sont masqués en
   `***` dans les lignes, erreurs et dumps ; sur un WebView qui ne montre
-  pas l'état d'une case, l'APK de debug le lit par les outils de
-  développement. La configuration vient de `private/mobile/uiautomator.env`
+  pas l'état d'une case ou d'un choix, l'APK de debug le lit par les outils
+  de développement, si bien que `chat_push` remet le niveau de notification
+  de l'utilisateur. Chaque scénario part de l'accueil, le texte tapé est
+  relu et retapé quand le clavier perd des caractères, et une cible de
+  synchro n'échoue que si son type Tâche est refusé, pas un autre type du
+  même serveur. La configuration vient de `private/mobile/uiautomator.env`
 - **Notes synchronisées vers plusieurs serveurs Odoo** — une note garde un
   lien par serveur et par compte (url, usager, base) : un envoi au second
   serveur n'écrit plus sur la tâche du premier. En plus d'une tâche, une note
