@@ -28,9 +28,12 @@ Checks, in order, each one idempotent:
   that card. When another account has no ntfy, « Appliquer aussi aux
   comptes sans ntfy », ticked each time the section mounts, must read
   unticked before « Appliquer » is pressed: a box that exposes its state
-  is unticked and read again; a box that exposes none (a <label> that
-  wraps its checkbox hides the state) fails the check before anything is
-  applied, with the steps to apply the link by hand. The
+  is unticked and read again. A box that exposes none (a <label> that
+  wraps its checkbox hides the state, and some WebView versions hide every
+  state) is read from the DOM through the WebView DevTools (uia.webview,
+  debug APK only), unticked and read there again; when DevTools does not
+  answer either, the check fails before anything is applied, with the
+  steps to apply the link by hand. The
   accounts are read again afterwards and a link that reached another one
   fails the check.
 
@@ -55,7 +58,7 @@ import re
 import time
 from urllib.parse import parse_qs
 
-from uia import app, applications, chat
+from uia import app, applications, chat, webview
 from uia.config import _flag, chat_config
 from uia.errors import ScenarioSkipped, UiError
 from uia.nodes import Node, find_all
@@ -84,7 +87,10 @@ ALLOW_HTTP_HINT = (  # sync.allow_http_hint
     "de confiance."
 )
 
+ALLOW_HTTP_LABEL = "Autoriser http (non chiffré)"  # sync.allow_http, the <label> wrapping the box
+
 # Options › Notifications du clavardage (OptionsChatNotificationsComponent)
+APPLY_OTHERS_LABEL = "Appliquer aussi aux comptes sans ntfy"  # chat.push_apply_others, its <label>
 BROWSER_QUIET = "Ne pas envoyer au téléphone"  # chat.push_browser_quiet, the last browser choice
 PUSH_PASTE = "Coller le lien"  # chat.push_paste
 PUSH_APPLY = "Appliquer"  # chat.push_apply
@@ -109,6 +115,20 @@ def box_checked(node: Node) -> bool | None:
     false even when ticked, so it is never read as unticked.
     """
     return node.checked if node.checkable else None
+
+
+def box_state(d, box: Node, label: str) -> tuple[bool | None, bool]:
+    """(state, from_dom): the box's state as uiautomator reads it, else as the DOM holds it.
+
+    from_dom is True when uiautomator exposed no state and the answer is
+    the one of webview.checkbox_state() for the <label> reading label,
+    so a read after a tap goes to the same source. state is None when
+    neither source answers.
+    """
+    state = box_checked(box)
+    if state is not None:
+        return state, False
+    return webview.checkbox_state(d, label), True
 
 
 def allow_http_box(nodes: list[Node]) -> Node | None:
@@ -338,11 +358,12 @@ def refresh_chat_sources(ctx) -> None:
 def turn_on_http(d) -> None:
     """Ticks Options › Synchronisation Odoo › « Autoriser http » once.
 
-    Called only when the app has just refused http. A box that exposes its
-    state is read: already ticked, it is left alone; tapped, it must read
-    ticked afterwards, else UiError. A box that exposes none is tapped once,
-    the refusal telling that it was clear; the caller's next ℹ probe tells
-    whether http is now allowed.
+    Called only when the app has just refused http. The box is read
+    through box_state (uiautomator, else the DOM through DevTools):
+    already ticked, it is left alone; tapped, it must read ticked
+    afterwards from the same source, else UiError. A box neither source
+    reads is tapped once, the refusal telling that it was clear; the
+    caller's next ℹ probe tells whether http is now allowed.
     """
     chat.ensure_screen(d)
     app.reset_to_home(d)
@@ -353,12 +374,18 @@ def turn_on_http(d) -> None:
         if d.find(text=ALLOW_HTTP_HINT) is not None:
             break
     box = applications.reach(d, allow_http_box, "« Autoriser http »")
-    state = box_checked(box)
+    state, from_dom = box_state(d, box, ALLOW_HTTP_LABEL)
     if state is True:
         return
     d.tap(box)
     time.sleep(1.0)
-    if state is not None and box_checked(applications.reach(d, allow_http_box, "« Autoriser http »")) is not True:
+    if state is None:
+        return
+    if from_dom:
+        after = webview.checkbox_state(d, ALLOW_HTTP_LABEL)
+    else:
+        after = box_checked(applications.reach(d, allow_http_box, "« Autoriser http »"))
+    if after is not True:
         raise UiError("« Autoriser http » ne se coche pas / does not tick")
 
 
@@ -366,14 +393,15 @@ def untick_apply_others(d, label: str, without: list[str]) -> None:
     """Makes « Appliquer aussi aux comptes sans ntfy » read unticked, or raises UiError.
 
     without names the other accounts that have no ntfy, which « Appliquer »
-    would also give the link to while the box is ticked. A box that exposes
-    its state is tapped only when ticked, then read again and must read
-    unticked. A box that exposes none is not tapped: nothing tells where a
-    tap left it, so the check fails with the steps to apply by hand.
+    would also give the link to while the box is ticked. The box is read
+    through box_state (uiautomator, else the DOM through DevTools); it is
+    tapped only when ticked, then read again from the same source and must
+    read unticked. A box neither source reads is not tapped: nothing tells
+    where a tap left it, so the check fails with the steps to apply by hand.
     """
     what = "« Appliquer aussi aux comptes sans ntfy »"
     box = applications.reach(d, apply_others_box, what)
-    state = box_checked(box)
+    state, from_dom = box_state(d, box, APPLY_OTHERS_LABEL)
     if state is None:
         raise UiError(
             f"{what} ne montre pas son état : rien n'est appliqué, pour ne pas donner le lien du banc à "
@@ -384,7 +412,15 @@ def untick_apply_others(d, label: str, without: list[str]) -> None:
     if state:
         d.tap(box)
         time.sleep(0.8)
-        if box_checked(applications.reach(d, apply_others_box, what)) is not False:
+        if from_dom:
+            after = webview.checkbox_state(d, APPLY_OTHERS_LABEL)
+        else:
+            after = box_checked(applications.reach(d, apply_others_box, what))
+        if after is None:
+            raise UiError(
+                f"{what} illisible après le toucher / unreadable after the tap: rien n'est appliqué / nothing applied"
+            )
+        if after is not False:
             raise UiError(f"{what} toujours coché / still ticked: rien n'est appliqué / nothing applied")
 
 

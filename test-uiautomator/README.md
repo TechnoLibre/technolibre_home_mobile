@@ -260,8 +260,11 @@ n'ajoute rien. Chaque vérification est idempotente :
   « Appliquer aussi aux comptes sans ntfy » (coché à chaque ouverture de
   la section) doit se lire décoché avant « Appliquer » : une case qui
   expose son état est décochée puis relue ; une case qui n'en expose
-  aucun (un `<label>` qui l'enveloppe) fait échouer la vérification avant
-  toute application, et le lien se pose alors **à la main** : décocher la
+  aucun (un `<label>` qui l'enveloppe) se lit dans le DOM par les outils
+  de développement de la WebView (APK de débogage seulement, voir
+  Limites), est décochée puis relue là ; si eux non plus ne répondent
+  pas, la vérification échoue avant toute application, et le lien se
+  pose alors **à la main** : décocher la
   case, coller `UIA_NTFY_LINK` sur la carte du banc, Appliquer. Les
   comptes sont relus ensuite et un lien arrivé ailleurs fait échouer la
   vérification.
@@ -310,6 +313,16 @@ réel n'y va jamais (il porte les notes et les serveurs du téléphone).
   son `<label>` n'expose ni son libellé ni son état (`checked="false"`
   toujours) : le panneau de synchro se lit par position et par ce que l'app
   affiche sous une case cochée (« Projet de la nouvelle tâche » sous Tâche).
+  Certaines versions de la WebView système n'exposent l'état d'**aucune**
+  case ni d'aucun bouton radio.
+- **Outils de développement de la WebView** (`uia/webview.py`) : sur un
+  APK de débogage, `checkbox_state` lit l'état d'une case dans le DOM.
+  Il trouve la prise `webview_devtools_remote_<pid>` de l'app dans
+  `/proc/net/unix`, la relaie par `adb forward tcp:0`, ouvre la page par
+  websocket et évalue une expression fixe qui ne fait que **lire** ; le
+  libellé cherché y entre comme chaîne JSON. Le relais est retiré à la
+  fin. Un APK de production n'a pas cette prise : la réponse est alors
+  « inconnu », comme avant.
   Un élément `role="listitem"` perd son `aria-label` (cartes de l'accueil :
   « NOTES », en majuscules par le CSS). Un dialogue `aria-modal` cache le
   reste de la page, barre de navigation comprise.
@@ -364,7 +377,9 @@ Python standard library only, nothing installed on the phone.
   `UIA_NTFY_LINK` into that card, and fails if the link reached another
   account. When another account has no ntfy, « Appliquer aussi aux
   comptes sans ntfy » must read unticked before « Appliquer »; a box that
-  exposes no state fails the check before anything is applied, and the
+  exposes no state is read, unticked and read again in the DOM through
+  the WebView DevTools (debug APK only); when DevTools does not answer
+  either, the check fails before anything is applied, and the
   link is then pasted by hand with the box unticked. A check
   is skipped after an earlier failure. Other rows are never tapped.
 - Failures save a screenshot and the dump under `out/` (gitignored). The
@@ -374,5 +389,8 @@ Python standard library only, nothing installed on the phone.
 - Offline helper tests: `python3 -m unittest discover -s tests`.
 - Limits: 1–2 s per screen read; `input text` types printable ASCII only;
   WebView checkboxes expose no label nor state, so the sync panel is read by
-  position and by what the app shows under a ticked box; nobody may touch
+  position and by what the app shows under a ticked box (some System
+  WebView versions expose no checked state at all; on a debug APK,
+  `uia/webview.py` reads a checkbox from the DOM through DevTools, with a
+  fixed read-only expression, and removes its adb forward); nobody may touch
   the phone during a run; a PIN lock must be removed by hand.
