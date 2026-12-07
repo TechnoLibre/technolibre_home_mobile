@@ -345,6 +345,47 @@ class OptionsScreenTest(unittest.TestCase):
         no_state = xml.replace('checkable="true"', 'checkable="false"')
         self.assertIsNone(chat.checked_level(parse_dump(no_state)))
 
+    def no_state(self):
+        return parse_dump(fixture("chat_options.xml").replace('checkable="true"', 'checkable="false"'))
+
+    def with_devtools(self, answers):
+        """Replaces webview.choice_index by answers, in turn; returns the (group, choices, scope) it was asked."""
+        asked = []
+
+        def fake(d, group, choices, scope=None):
+            asked.append((group, choices, scope))
+            return answers.pop(0)
+
+        patcher = mock.patch.object(chat.webview, "choice_index", fake)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return asked
+
+    def test_read_level_exposed_never_asks_devtools(self):
+        asked = self.with_devtools([])
+        self.assertEqual(chat.read_level(RecordingDevice(), self.nodes), (3, False))
+        self.assertEqual(asked, [])
+
+    def test_read_level_hidden_reads_the_dom(self):
+        asked = self.with_devtools([3, None])
+        self.assertEqual(chat.read_level(RecordingDevice(), self.no_state()), (4, True))
+        self.assertEqual(asked, [(chat.LEVEL_GROUP, [chat.LEVEL_LABELS[lv] for lv in (1, 2, 3, 4, 5)], None)])
+        # DevTools unreachable as well: no level
+        self.assertEqual(chat.read_level(RecordingDevice(), self.no_state()), (None, True))
+
+    def test_read_lock_mode_scoped_to_the_card(self):
+        asked = self.with_devtools([2, None])
+        cards = chat.account_cards(self.nodes)
+        self.assertEqual(chat.read_lock_mode(RecordingDevice(), cards[0]), "always")  # exposed: no DOM read
+        self.assertEqual(asked, [])
+        self.assertEqual(chat.read_lock_mode(RecordingDevice(), cards[1]), "always")
+        self.assertEqual(asked, [(chat.LOCK_GROUP, list(chat.LOCK_LABELS.values()), "atelier")])
+        self.assertIsNone(chat.read_lock_mode(RecordingDevice(), cards[1]))
+
+    def test_group_names_are_the_app_texts(self):
+        self.assertEqual(chat.LEVEL_GROUP, "Niveau")
+        self.assertEqual(chat.LOCK_GROUP, "Sur l'écran verrouillé")
+
     def test_label_candidates(self):
         self.assertEqual(
             chat.label_candidates("https://bureau.example.com/", "base_test", "role_user"),
@@ -363,6 +404,27 @@ class OptionsScreenTest(unittest.TestCase):
         self.assertEqual(chat.label_host("http://[2001:db8::1]:8069"), "[2001:db8::1]:8069")
         # A host without a dot keeps its port in its first label
         self.assertEqual(chat.label_candidates("http://localhost:8069")[0], "localhost:8069")
+
+
+class PushHeaderTest(unittest.TestCase):
+    """The Options header of the section, as the accessibility tree shows it."""
+
+    def test_header_without_its_hidden_icon(self):
+        # The aria-hidden icon is dropped and the space after it stays
+        xml = fixture("chat_options.xml").replace(
+            'text="Notifications du clavardage" resource-id="" class="android.widget.TextView"',
+            'text=" Notifications du clavardage" resource-id="" class="android.widget.Button"',
+        )
+        found = [n for n in parse_dump(xml) if n.text and chat.PUSH_HEADER_RE.search(n.text)]
+        self.assertEqual([n.text for n in found], [" Notifications du clavardage"])
+
+    def test_header_with_its_icon_or_arrow(self):
+        for text in ("Notifications du clavardage", "📳 Notifications du clavardage", " Notifications du clavardage ▼"):
+            self.assertRegex(text, chat.PUSH_HEADER_RE)
+
+    def test_other_texts_are_not_the_header(self):
+        for text in ("Notifications du clavardage app fermée", "Clavardage", " Clavardage"):
+            self.assertNotRegex(text, chat.PUSH_HEADER_RE)
 
 
 class ShadeTest(unittest.TestCase):
@@ -895,6 +957,84 @@ class EnsureScreenTest(unittest.TestCase):
             chat.open_push_section(d)
         self.assertIn("verrouillé", str(cm.exception))
         self.assertFalse(any("tap" in c for c in d.calls))
+
+
+class FakeClient:
+    """An OdooClient that logs in and names a partner of its own, without a server."""
+
+    partners = iter(range(21, 99))
+
+    def __init__(self, *_args, **_kw):
+        self.partner = next(self.partners)
+
+    def login(self, *_args):
+        pass
+
+    def partner_id(self):
+        return self.partner
+
+
+class LevelReadAndRestoreTest(unittest.TestCase):
+    """The initial level read off the DOM when the dump hides it, and put back by restaurer_niveau."""
+
+    def prepare(self, dom_answer):
+        ctx = mock.Mock(device=RecordingDevice(), config=dict(ChatConfigTest.FULL, UIA_CHAT_CHANNEL="12"))
+        nodes = parse_dump(fixture("chat_options.xml").replace('checkable="true"', 'checkable="false"'))
+        card = chat.account_cards(nodes)[0]
+        with (
+            mock.patch.object(chat_push, "OdooClient", FakeClient),
+            mock.patch.object(chat, "notifications_allowed", lambda d: True),
+            mock.patch.object(chat, "open_push_section", lambda d: nodes),
+            mock.patch.object(chat, "read_card", lambda d, candidates: (card, nodes)),
+            mock.patch.object(chat.webview, "choice_index", lambda d, group, choices, scope=None: dom_answer),
+        ):
+            run = chat_push.ChatRun(ctx)
+            run.ready()
+        return run, ctx
+
+    def restore(self, run):
+        levels = []
+        with (
+            mock.patch.object(chat, "collapse_shade", lambda d: None),
+            mock.patch.object(run, "set_level", lambda level: levels.append(level)),
+        ):
+            chat_push.restore(run)
+        return levels
+
+    def test_level_from_the_dom_is_restored(self):
+        run, ctx = self.prepare(2)
+        self.assertEqual((run.initial_level, run.current_level), (3, 3))
+        self.assertTrue(any("niveau / level 3 (DOM)" in c.args[0] for c in ctx.log.call_args_list))
+        run.current_level = 1  # a check left the phone at level 1
+        self.assertEqual(self.restore(run), [3])
+        ctx.manual.assert_not_called()
+
+    def test_unreadable_everywhere_leaves_the_manual_line(self):
+        run, ctx = self.prepare(None)
+        self.assertIsNone(run.initial_level)
+        self.assertTrue(any("illisible / unreadable" in c.args[0] for c in ctx.log.call_args_list))
+        run.current_level = 1
+        self.assertEqual(self.restore(run), [])
+        ctx.manual.assert_called_once()
+        self.assertIn("laissé à 1", ctx.manual.call_args.args[0])
+
+
+class HiddenWhenLockedRestoreTest(unittest.TestCase):
+    def test_lock_choice_read_off_the_dom_is_put_back(self):
+        nodes = parse_dump(fixture("chat_options.xml"))
+        card = chat.account_cards(nodes)[1]  # its chips expose no state
+        run = mock.Mock(d=RecordingDevice(), candidates=["atelier"])
+        run.deliver.side_effect = UiError("stop after the choice")
+        modes = []
+        with (
+            mock.patch.object(chat, "open_push_section", lambda d: nodes),
+            mock.patch.object(chat, "read_card", lambda d, candidates: (card, nodes)),
+            mock.patch.object(chat, "set_lock_mode", lambda d, candidates, mode: modes.append(mode)),
+            mock.patch.object(chat.webview, "choice_index", lambda d, group, choices, scope=None: 1),
+            self.assertRaises(UiError),
+        ):
+            chat_push.check_hidden_when_locked(run)
+        self.assertEqual(modes, ["hidden_locked", "never"])
 
 
 class FakeRun:

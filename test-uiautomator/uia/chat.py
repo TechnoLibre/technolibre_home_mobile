@@ -33,7 +33,7 @@ import time
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from . import app, notifications
+from . import app, notifications, webview
 from .device import PACKAGE, Device
 from .errors import UiError, UiTimeout
 from .nodes import Node, find_all
@@ -53,6 +53,13 @@ KEYCODE_HOME = 3
 # ── Labels (src/i18n/fr.ts) ──────────────────────────────────────────────
 
 PUSH_TITLE = "Notifications du clavardage"  # chat.push_title
+# The section header: an icon in an aria-hidden span, then the title. The
+# accessibility tree drops the hidden icon and keeps the space after it
+# (" Notifications du clavardage"); a WebView that keeps the icon shows it
+# first. Anything but letters and digits may stand around the title.
+PUSH_HEADER_RE = re.compile(rf"^\W*{re.escape(PUSH_TITLE)}\W*$")
+LEVEL_GROUP = "Niveau"  # chat.push_level, aria-label of the levels' radiogroup
+LOCK_GROUP = "Sur l'écran verrouillé"  # chat.push_lock, aria-label of a card's lock-screen radiogroup
 PUSH_UNAVAILABLE = "Les notifications app fermée demandent l'app Android."  # chat.push_unavailable
 LEVEL_LABELS = {
     1: "1 · Temps réel",  # chat.push_level_1
@@ -248,6 +255,35 @@ def checked_level(nodes: list[Node]) -> int | None:
     return checked[0] if len(checked) == 1 else None
 
 
+def read_level(d: Device, nodes: list[Node]) -> tuple[int | None, bool]:
+    """(level, from_dom): the checked level as uiautomator reads it in nodes, else as the DOM holds it.
+
+    from_dom is True when the dump exposes no checked radio and the level
+    is the one webview.choice_index() reads in the « Niveau » radiogroup.
+    level is None when neither source answers.
+    """
+    level = checked_level(nodes)
+    if level is not None:
+        return level, False
+    order = sorted(LEVEL_LABELS)
+    index = webview.choice_index(d, LEVEL_GROUP, [LEVEL_LABELS[lv] for lv in order])
+    return (order[index] if index is not None else None), True
+
+
+def read_lock_mode(d: Device, card: AccountCard) -> str | None:
+    """The card's lock-screen choice: card.lock_mode, else the one the DOM holds for the card's section.
+
+    The radiogroup repeats in every card: the DOM read is scoped to the
+    <section> whose heading reads card.label. None when neither source
+    answers.
+    """
+    if card.lock_mode is not None:
+        return card.lock_mode
+    modes = list(LOCK_LABELS)
+    index = webview.choice_index(d, LOCK_GROUP, [LOCK_LABELS[m] for m in modes], scope=card.label)
+    return modes[index] if index is not None else None
+
+
 def _level_regex(level: int) -> re.Pattern[str]:
     return re.compile("^" + re.escape(LEVEL_LABELS[level]))
 
@@ -283,7 +319,7 @@ def open_push_section(d: Device) -> list[Node]:
     app.reset_to_home(d)
     d.tap(d.wait_for(timeout=10, text=app.NAV_OPTIONS, class_name="TextView"))
     for _ in range(2):
-        app.tap_in_view(d, text=PUSH_TITLE)
+        app.tap_in_view(d, regex=PUSH_HEADER_RE)
         time.sleep(1.0)
         for _ in range(4):
             nodes = d.dump()
@@ -404,6 +440,11 @@ def remote_input(nodes: list[Node]) -> tuple[Node | None, Node | None]:
     )
     send = next((n for n in nodes if n.package == SYSTEMUI and n.resource_id.endswith("remote_input_send")), None)
     return field, send
+
+
+def reply_field(nodes: list[Node]) -> Node | None:
+    """The reply field SystemUI shows after « Répondre », or None (see remote_input)."""
+    return remote_input(nodes)[0]
 
 
 def summary_count(title: str) -> tuple[int, str] | None:

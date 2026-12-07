@@ -26,19 +26,20 @@ from __future__ import annotations
 
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from .device import Device
+from .device import PACKAGE, Device
 from .errors import UiError, UiTimeout
 from .nodes import Node, find_all
-
-KEYCODE_MOVE_END = 123
 
 # ── Labels (src/i18n/fr.ts unless stated) ────────────────────────────────
 
 NAV_HOME = "Accueil"  # nav.home, NavbarComponent
 NAV_OPTIONS = "Options"  # nav.options
 HOME_NOTES_CARD = re.compile(r"(?i)^notes$")  # home card, text upper-cased by CSS
+HOME_ID = "home-component"  # HomeComponent root <div id="home-component">
+CONTENT_ID = "content-component"  # ContentComponent, the routed page of the mounted app
+BOOT_SCREEN_ID = "boot-screen"  # src/index.html, shown until the interface mounts
 NOTES_ADD_ID = "notes-add"  # NoteListComponent, aria-label button.new_note
 NOTES_ADD_DESC = "Nouvelle note"  # button.new_note
 OPEN_NOTE_DESC = "Ouvrir la note : {title}"  # aria.open_note_named
@@ -126,36 +127,71 @@ def tap_in_view(d: Device, max_swipes: int = 8, **criteria) -> Node:
     raise UiError(f"pas atteignable sans défiler davantage / not reachable: {criteria}")
 
 
-def reset_to_home(d: Device, timeout: float = 30) -> None:
-    """Brings the app to the front and on its home screen.
+def at_home(nodes: list[Node]) -> bool:
+    """Whether the dump is the home screen: its component, or its Notes card without the note list or editor.
 
-    Closes what may stand in the way, and nothing else: the in-app web view
-    (its native close button), a native dialog (back, which cancels it),
-    the sync panel (its "Annuler", which records nothing), the soft
-    keyboard. Raises UiError on a screen it does not know, rather
-    than tapping at random.
+    The note list's heading also reads "Notes": its add button and the
+    editor's title field tell it apart.
+    """
+    if find_all(nodes, resource_id=HOME_ID):
+        return True
+    return bool(
+        [n for n in find_all(nodes, regex=HOME_NOTES_CARD) if n.visible]
+        and not find_all(nodes, resource_id=NOTES_ADD_ID)
+        and not find_all(nodes, resource_id=NOTE_TITLE_ID)
+    )
+
+
+def mounted(nodes: list[Node]) -> bool:
+    """Whether the app's interface is mounted: its content root shows and the boot screen does not."""
+    booting = [n for n in find_all(nodes, resource_id=BOOT_SCREEN_ID) if n.visible]
+    return bool(find_all(nodes, resource_id=CONTENT_ID)) and not booting
+
+
+def reset_to_home(d: Device, timeout: float = 30, max_backs: int = 4) -> None:
+    """Brings the app to the front and on its home screen; every scenario starts here.
+
+    Each round first hides the soft keyboard: it covers the bottom
+    navigation, and a tap meant for "Accueil" would type into the focused
+    field instead. Then, from a fresh dump: another app in front is
+    answered by launch; a native dialog by back, which cancels it; the
+    sync panel by its "Annuler", which records nothing; the in-app web
+    view by its native close button; any other screen by a tap on
+    "Accueil". A mounted screen (see mounted) without the navigation, or
+    still there after two taps on "Accueil" (an editor, a modal), gets
+    back, at most max_backs times in all; a back that leaves the app is
+    answered by launch. The boot screen is waited for, never backed out
+    of. Nothing closes the app or clears its data. Raises UiError on a
+    boot error, UiTimeout after timeout seconds.
     """
     d.launch()
+    backs = taps = 0
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        d.hide_keyboard()
         nodes = d.dump()
         boot_error = find_all(nodes, regex=BOOT_ERROR_RE)
         if boot_error:
             raise UiError(f"erreur au démarrage / boot error: {boot_error[0].label}")
-        home = find_all(nodes, text=NAV_HOME, class_name="TextView")
-        if find_all(nodes, resource_id="android:id/alertTitle") or find_all(nodes, resource_id="android:id/message"):
+        home = [n for n in find_all(nodes, text=NAV_HOME, class_name="TextView") if n.visible]
+        if nodes and not any(n.package == PACKAGE for n in nodes):
+            d.launch()
+        elif find_all(nodes, resource_id="android:id/alertTitle") or find_all(nodes, resource_id="android:id/message"):
             d.back()
         elif find_all(nodes, resource_id=PANEL_TITLE_ID):
             # The sync panel is aria-modal: the navigation is hidden behind it
             cancel_panel(d)
         elif find_all(nodes, resource_id="closeButton", class_name="ImageButton"):
             d.tap(find_all(nodes, resource_id="closeButton", class_name="ImageButton")[0])
-        elif home:
-            d.tap(home[0])
-            d.wait_for(timeout=10, regex=HOME_NOTES_CARD)
+        elif at_home(nodes):
             return
-        elif d.keyboard_shown():
+        elif home and taps < 2:
+            d.tap(home[0])
+            taps += 1
+        elif backs < max_backs and mounted(nodes):
             d.back()
+            backs += 1
+            taps = 0
         time.sleep(1)
     raise UiTimeout("accueil introuvable / home screen not reached (barre « Accueil » absente)")
 
@@ -177,15 +213,14 @@ def create_note(d: Device, title: str) -> None:
 
     The app stores a new note at its first keystroke; the sync button stays
     disabled until then, so its becoming enabled is the proof of the save.
-    title must be ASCII (see textinput).
+    title must be ASCII (see textinput); the field is read back and retyped
+    when keys were lost (Device.type_checked).
     """
     add = d.wait_for(timeout=10, resource_id=NOTES_ADD_ID, desc=NOTES_ADD_DESC)
     d.tap(add)
     field = d.wait_for(timeout=10, resource_id=NOTE_TITLE_ID)
     d.tap(field)
-    time.sleep(0.5)
-    d.type_text(title)
-    d.wait_for(timeout=10, resource_id=NOTE_TITLE_ID, text=title)
+    d.type_checked(title, {"resource_id": NOTE_TITLE_ID})
     d.hide_keyboard()
     deadline = time.monotonic() + 15
     while True:
@@ -198,14 +233,19 @@ def create_note(d: Device, title: str) -> None:
 
 
 def append_to_title(d: Device, suffix: str) -> str:
-    """Appends suffix (ASCII) to the open note's title; returns the new title once shown."""
+    """Appends suffix (ASCII) to the open note's title; returns the new title once shown.
+
+    The field is touched at the end of its text and the cursor sent to the
+    end (Device.tap_end, Device.move_to_end): a title wraps, and the end
+    of a visual line is not the end of the title. A title that does not
+    read the old one plus suffix is retyped whole (Device.type_checked).
+    """
     field = d.wait_for(timeout=10, resource_id=NOTE_TITLE_ID)
     expected = field.text + suffix
-    d.tap(field)
-    time.sleep(0.4)
-    d.keyevent(KEYCODE_MOVE_END)
-    d.type_text(suffix)
-    d.wait_for(timeout=10, resource_id=NOTE_TITLE_ID, text=expected)
+    d.tap_end(field)
+    d.wait_keyboard()
+    d.move_to_end()
+    d.type_checked(suffix, {"resource_id": NOTE_TITLE_ID}, expected=expected)
     d.hide_keyboard()
     return expected
 
@@ -270,6 +310,7 @@ class PanelServer:
     kind_boxes: list[Node]
     texts: list[str]
     project_select: Node | None
+    kind_texts: dict[str, list[str]] = field(default_factory=dict)
 
 
 def open_panel(d: Device) -> None:
@@ -291,6 +332,10 @@ def panel_servers(nodes: list[Node]) -> list[PanelServer]:
     the next server row. A server is selected when kind boxes, the
     activities section or the company choice follow it (the app renders
     them for selected servers only).
+
+    Each kind box is followed by what the app renders for that kind alone
+    (its reason, its link, its fields), up to the next kind box: those
+    texts are its kind_texts. "Activités et messages" ends the last kind.
     """
     panel = find_all(nodes, resource_id=PANEL_TITLE_ID)
     if not panel:
@@ -319,12 +364,42 @@ def panel_servers(nodes: list[Node]) -> list[PanelServer]:
         texts = [n.text for n in segment if n.text]
         selects = [n for n in segment if n.resource_id.startswith("sync-project-")]
         selected = bool(boxes) or PANEL_ACTIVITIES in texts or PANEL_COMPANY in texts
+        kind_boxes = boxes[: len(KINDS)]
         servers.append(
             PanelServer(
-                body[start + 1].text, body[start], selected, boxes[: len(KINDS)], texts, selects[0] if selects else None
+                body[start + 1].text,
+                body[start],
+                selected,
+                kind_boxes,
+                texts,
+                selects[0] if selects else None,
+                _kind_texts(segment, kind_boxes),
             )
         )
     return servers
+
+
+def _kind_texts(segment: list[Node], kind_boxes: list[Node]) -> dict[str, list[str]]:
+    """The texts after each kind box, up to the next one; the activities label ends the last."""
+    result: dict[str, list[str]] = {}
+    kind = None
+    for node in segment:
+        if any(node is box for box in kind_boxes):
+            kind = KINDS[len(result)]
+            result[kind] = []
+        elif node.text == PANEL_ACTIVITIES:
+            break
+        elif kind is not None and node.text:
+            result[kind].append(node.text)
+    return result
+
+
+def kind_unusable(server: PanelServer, kind: str) -> str | None:
+    """The reason the panel gives under that kind's box for not using it, else None."""
+    for reason in PANEL_UNUSABLE:
+        if reason in server.kind_texts.get(kind, []):
+            return reason
+    return None
 
 
 def wait_panel_loaded(d: Device, timeout: float = 45) -> list[Node]:
@@ -377,13 +452,14 @@ def tick_only_task(d: Device, url: str, attempts: int = 6) -> PanelServer:
 
     A kind is known ticked by the field the app shows under it (see
     KIND_SHOWN_WHEN_TICKED). Raises UiError when the Task kind cannot be
-    used on the server (module missing, no create right).
+    used on the server (module missing, no create right). Another kind
+    that cannot be used has its box disabled and unticked: it is left so.
     """
     for _ in range(attempts):
         target = find_server(panel_servers(wait_panel_loaded(d)), url)
-        for reason in PANEL_UNUSABLE:
-            if reason in target.texts:
-                raise UiError(f"cible inutilisable sur / target unusable on {url}: {reason}")
+        reason = kind_unusable(target, "task")
+        if reason:
+            raise UiError(f"cible inutilisable sur / target unusable on {url}: {reason}")
         if len(target.kind_boxes) < len(KINDS):
             raise UiError(f"cases de types incomplètes / kind boxes missing: {len(target.kind_boxes)}")
         ticked = {kind: KIND_SHOWN_WHEN_TICKED[kind] in target.texts for kind in KINDS}

@@ -79,7 +79,10 @@ Restored: the level read when the scenario started, the lock-screen
 choice, the 👍, the mute, the shade. Not restored:
 the messages, and the read state that « Marquer lu » set. The mute check
 is skipped when the conversation is already muted, since its end date
-could not be put back.
+could not be put back. The level and the lock-screen choice are read off
+the dump, else from the WebView's DOM (webview.choice_index) on a
+WebView that exposes no checked state; a MANUAL line asks to put the
+level back by hand only when neither source answers.
 """
 
 from __future__ import annotations
@@ -215,12 +218,14 @@ class ChatRun:
         self.candidates = [cfg.label] if cfg.label else chat.label_candidates(cfg.server, cfg.db, cfg.self_login)
         nodes = chat.open_push_section(self.d)
         self.realtime = chat.realtime_build(nodes)
-        self.initial_level = self.current_level = chat.checked_level(nodes)
+        level, from_dom = chat.read_level(self.d, nodes)
+        self.initial_level = self.current_level = level
         card, _ = chat.read_card(self.d, self.candidates)
         self.card_label, self.has_ntfy = card.label, card.has_ntfy
+        source = " (DOM)" if from_dom and level is not None else ""
         self.ctx.log(
             f"compte / account « {card.label} » — ntfy: {card.ntfy or '?'}, niveau / level "
-            f"{self.initial_level if self.initial_level else 'illisible / unreadable'}"
+            f"{level if level else 'illisible / unreadable'}{source}"
         )
 
     def _direct_chat(self) -> int:
@@ -531,7 +536,7 @@ def check_reply(run: ChatRun) -> None:
             time.sleep(0.5)
         if field is None:
             raise UiError("champ de réponse du volet introuvable / reply field not shown")
-        d.type_text(reply)
+        d.type_checked(reply, chat.reply_field)
         send = chat.remote_input(d.dump())[1] or send
         if send is not None:
             d.tap(send)
@@ -646,7 +651,7 @@ def check_hidden_when_locked(run: ChatRun) -> None:
     d = run.d
     chat.open_push_section(d)
     card, _ = chat.read_card(d, run.candidates)
-    before = card.lock_mode
+    before = chat.read_lock_mode(d, card)
     chat.set_lock_mode(d, run.candidates, "hidden_locked")
     try:
         text, _, record = run.deliver("lock")

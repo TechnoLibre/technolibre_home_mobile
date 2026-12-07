@@ -18,8 +18,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ajoute l'application du banc d'essai local (seulement avec
   `UIA_BENCH_SETUP=1`). Les mots de passe et le jeton ntfy sont masqués en
   `***` dans les lignes, erreurs et dumps ; sur un WebView qui ne montre
-  pas l'état d'une case, l'APK de debug le lit par les outils de
-  développement. La configuration vient de `private/mobile/uiautomator.env`
+  pas l'état d'une case ou d'un choix, l'APK de debug le lit par les outils
+  de développement, si bien que `chat_push` remet le niveau de notification
+  de l'utilisateur. Chaque scénario part de l'accueil, le texte tapé est
+  relu et retapé quand le clavier perd des caractères, et une cible de
+  synchro n'échoue que si son type Tâche est refusé, pas un autre type du
+  même serveur. La configuration vient de `private/mobile/uiautomator.env`
 - **Notes synchronisées vers plusieurs serveurs Odoo** — une note garde un
   lien par serveur et par compte (url, usager, base) : un envoi au second
   serveur n'écrit plus sur la tâche du premier. En plus d'une tâche, une note

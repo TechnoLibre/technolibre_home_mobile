@@ -17,8 +17,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   permanent service, summary) and `bench_setup`, which adds the local test
   bench's application (only with `UIA_BENCH_SETUP=1`). Passwords and the
   ntfy token are masked as `***` in lines, errors and dumps; on a WebView
-  that shows no checkbox state, the debug APK reads it through the
-  developer tools. Configuration comes from `private/mobile/uiautomator.env`
+  that shows no checkbox or choice state, the debug APK reads it through
+  the developer tools, so `chat_push` puts the user's notification level
+  back. Each scenario starts from the home screen, typed text is read back
+  and retyped when the keyboard drops characters, and a sync target fails
+  only when its Task kind is refused, not another kind of the same server.
+  Configuration comes from `private/mobile/uiautomator.env`
 - **Notes sync to several Odoo servers** — a note keeps one link per server
   and account (url, user, database), so a push to a second server no longer
   writes over the first one's task. Besides a task, a note becomes a CRM

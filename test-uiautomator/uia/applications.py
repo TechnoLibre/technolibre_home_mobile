@@ -242,16 +242,18 @@ def list_entries(d: Device, max_swipes: int = 8) -> list[tuple[str, str]]:
 
 
 def _type_into(d: Device, resource_id: str, value: str, secret: bool = False) -> None:
-    """Taps the field resource_id, types value, and checks the field reads value.
+    """Taps the field resource_id, types value once the keyboard shows, and checks the field reads value.
 
-    A secret is typed with Device.type_text(secret=True) and not read back:
-    a criterion would carry it into the timeout message.
+    A field that lost keys is cleared and retyped (Device.type_checked). A
+    secret is typed with Device.type_text(secret=True) and not read back:
+    Android masks the text of a password field in the dump.
     """
     app.tap_in_view(d, resource_id=resource_id)
-    time.sleep(0.4)
-    d.type_text(value, secret=secret)
-    if not secret:
-        d.wait_for(timeout=10, resource_id=resource_id, text=value)
+    if secret:
+        d.wait_keyboard()
+        d.type_text(value, secret=True)
+    else:
+        d.type_checked(value, {"resource_id": resource_id})
     d.hide_keyboard()
 
 

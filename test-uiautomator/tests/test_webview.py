@@ -134,6 +134,17 @@ class ParsingTest(unittest.TestCase):
         thrown = {"id": 1, "result": {"result": {"type": "object"}, "exceptionDetails": {"text": "x"}}}
         self.assertIsNone(webview.evaluate_value(thrown))
 
+    def test_evaluate_index(self):
+        def reply(value):
+            return {"id": 1, "result": {"result": {"type": "number", "value": value}}}
+
+        self.assertEqual(webview.evaluate_index(reply(0), 5), 0)
+        self.assertEqual(webview.evaluate_index(reply(4), 5), 4)
+        self.assertEqual(webview.evaluate_index(reply(2.0), 5), 2)
+        for value in (5, -1, 1.5, True, False, None, "2", [2]):
+            self.assertIsNone(webview.evaluate_index(reply(value), 5), value)
+        self.assertIsNone(webview.evaluate_index({"id": 1, "error": {"message": "no"}}, 5))
+
 
 class ExpressionTest(unittest.TestCase):
     WRITES = (
@@ -160,14 +171,40 @@ class ExpressionTest(unittest.TestCase):
         "--",
     )
 
-    def test_template_only_reads(self):
-        code = webview.READ_EXPRESSION
+    def assert_only_reads(self, code: str, selectors: tuple[str, ...]):
         for word in self.WRITES:
             self.assertNotIn(word, code, word)
-        # Every "=" is a comparison, an arrow or the declaration of a local const
+        # Every "=" is a comparison, an arrow, the declaration of a local const or in a selector
         rest = re.sub(r"===|!==|=>|\bconst \w+ =", "", code)
-        self.assertNotIn("=", rest.replace("input[type=checkbox]", ""))
-        self.assertEqual(code.count(webview.LABEL_SLOT), 1)
+        for selector in selectors:
+            rest = rest.replace(selector, "")
+        self.assertNotIn("=", rest)
+
+    def test_template_only_reads(self):
+        self.assert_only_reads(webview.READ_EXPRESSION, ("input[type=checkbox]",))
+        self.assertEqual(webview.READ_EXPRESSION.count(webview.LABEL_SLOT), 1)
+
+    def test_choice_template_only_reads(self):
+        code = webview.CHOICE_EXPRESSION
+        self.assert_only_reads(code, ("[role=radiogroup]", "[role=radio]", "input[type=radio]"))
+        self.assertEqual(code.count(webview.ARGS_SLOT), 1)
+
+    def test_choice_arguments_reach_the_code_as_one_json_literal(self):
+        hostile = "x'; document.body.remove(); '\" `${1}` \\ </script> é\u2028"
+        expr = webview.choice_expression(hostile, ["a  b", hostile], scope=" carte\n1 ")
+        found = re.search(r"const args = (.*?); const norm", expr).group(1)
+        self.assertTrue(found.isascii())
+        self.assertEqual(
+            json.loads(found),
+            {
+                "group": webview.normalize_label(hostile),
+                "choices": ["a b", webview.normalize_label(hostile)],
+                "scope": "carte 1",
+            },
+        )
+        self.assertEqual(expr.replace(found, webview.ARGS_SLOT), webview.CHOICE_EXPRESSION)
+        unscoped = re.search(r"const args = (.*?); const norm", webview.choice_expression("g", ["c"])).group(1)
+        self.assertIsNone(json.loads(unscoped)["scope"])
 
     def test_label_reaches_the_code_as_a_json_literal(self):
         hostile = "x'; document.body.remove(); '\" `${1}` \\ </script> é"
@@ -261,7 +298,8 @@ class FakeDevTools:
             conn.sendall(bytes([0x89, 2]) + b"hi")  # ping
             event = json.dumps({"method": "Runtime.executionContextCreated", "params": {}}).encode()
             conn.sendall(bytes([0x81, len(event)]) + event)
-            reply = json.dumps({"id": request["id"], "result": {"result": {"type": "boolean", "value": self.value}}})
+            kind = "boolean" if isinstance(self.value, bool) else "number" if self.value is not None else "object"
+            reply = json.dumps({"id": request["id"], "result": {"result": {"type": kind, "value": self.value}}})
             reply = reply.encode() + b" " * 200  # over 125 bytes: a 126 length on the way back
             half = len(reply) // 2
             conn.sendall(bytes([0x01, 126]) + struct.pack("!H", half) + reply[:half])
@@ -353,6 +391,36 @@ class CheckboxStateTest(unittest.TestCase):
         self.assertEqual([argv[3] for argv in cmd], ["shell", "shell", "forward", "forward"])
         self.assertEqual(cmd[-1][3:], ["forward", "--remove", f"tcp:{port}"])
         self.assertTrue(all(argv[:3] == ["adb", "-s", "FAKE"] for argv in cmd), cmd)
+
+
+class ChoiceIndexTest(unittest.TestCase):
+    CHOICES = ["1 · un", "2 · deux", "3 · trois"]
+
+    def run_fake(self, value, pid="4321\n"):
+        fake = FakeDevTools(value)
+        self.addCleanup(fake.close)
+        d = AdbFake(fake.port, pid)
+        return webview.choice_index(d, "Groupe", self.CHOICES, scope="carte"), d, fake
+
+    def test_reads_the_index_and_removes_the_forward(self):
+        index, d, fake = self.run_fake(2)
+        self.assertEqual(index, 2)
+        self.assertEqual(d.calls[-1], ("forward", "--remove", f"tcp:{fake.port}"))
+        self.assertTrue(fake.closed.wait(5))
+        params = fake.requests[0]["params"]
+        self.assertEqual(params["expression"], webview.choice_expression("Groupe", self.CHOICES, "carte"))
+        self.assertTrue(params["returnByValue"])
+
+    def test_null_out_of_range_or_boolean_is_none(self):
+        for value in (None, 3, -1, True):
+            index, d, fake = self.run_fake(value)
+            self.assertIsNone(index, value)
+            self.assertEqual(d.calls[-1], ("forward", "--remove", f"tcp:{fake.port}"))
+
+    def test_no_devtools_socket_is_none_without_forward(self):
+        index, d, _fake = self.run_fake(1, pid="999\n")
+        self.assertIsNone(index)
+        self.assertFalse([c for c in d.calls if c[0] == "forward"])
 
 
 class BenchFallbackTest(unittest.TestCase):
