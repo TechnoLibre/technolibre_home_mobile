@@ -27,7 +27,7 @@ export class OptionsChatComponent extends EnhancedComponent {
         t-on-click="toggleExpanded"
         t-on-keydown="(ev) => (ev.key === 'Enter' || ev.key === ' ') ? toggleExpanded() : null"
       >
-        <span t-esc="t('chat.options')"/>
+        <span><span aria-hidden="true">💬</span> <t t-esc="t('chat.options')"/></span>
         <span aria-hidden="true" t-esc="state.expanded ? '▲' : '▼'" />
       </div>
       <div t-if="state.expanded" id="options-chat__body" class="options-sync__body">

@@ -368,6 +368,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   minimum
 
 ### Changed
+- **Icons on the Chat, Chat notifications and Third-party licences
+  sections** — like the other Options sections, they open on an icon
+  (💬, 📳, ⚖️), hidden from screen readers, and their ▼ sits at the right
+  edge like the others'
 - **An http Odoo server needs consent before sync** — sync refuses a server
   reached over `http://` until « Allow http (unencrypted) » is on in the sync
   options, since the password and session would cross the network in clear
@@ -1217,6 +1221,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   le minimum
 
 ### Modifié
+- **Icônes des sections Clavardage, Notifications du clavardage et Licences
+  tierces** — comme les autres sections des Options, elles s'ouvrent sur une
+  icône (💬, 📳, ⚖️), masquée aux lecteurs d'écran, et leur ▼ se place au
+  bord droit comme celui des autres
 - **Un serveur Odoo en http demande un accord avant la synchro** — la
   synchro refuse un serveur joint en `http://` tant que « Autoriser http
   (non chiffré) » n'est pas coché dans ses options, car le mot de passe et

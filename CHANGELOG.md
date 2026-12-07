@@ -362,6 +362,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   minimum
 
 ### Changed
+- **Icons on the Chat, Chat notifications and Third-party licences
+  sections** — like the other Options sections, they open on an icon
+  (💬, 📳, ⚖️), hidden from screen readers, and their ▼ sits at the right
+  edge like the others'
 - **An http Odoo server needs consent before sync** — sync refuses a server
   reached over `http://` until « Allow http (unencrypted) » is on in the sync
   options, since the password and session would cross the network in clear

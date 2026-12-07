@@ -405,6 +405,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   le minimum
 
 ### Modifié
+- **Icônes des sections Clavardage, Notifications du clavardage et Licences
+  tierces** — comme les autres sections des Options, elles s'ouvrent sur une
+  icône (💬, 📳, ⚖️), masquée aux lecteurs d'écran, et leur ▼ se place au
+  bord droit comme celui des autres
 - **Un serveur Odoo en http demande un accord avant la synchro** — la
   synchro refuse un serveur joint en `http://` tant que « Autoriser http
   (non chiffré) » n'est pas coché dans ses options, car le mot de passe et

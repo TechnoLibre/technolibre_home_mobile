@@ -48,3 +48,15 @@
 		color: #ff3d00;
 	}
 }
+
+// Header of a collapsible Options section (sync, chat, chat notifications,
+// licences): the title on the left, its ▲/▼ pushed to the right edge.
+.options-sync__header {
+	align-items: center;
+	cursor: pointer;
+	display: flex;
+	gap: 0.5rem;
+	user-select: none;
+
+	> span:last-child { margin-left: auto; }
+}

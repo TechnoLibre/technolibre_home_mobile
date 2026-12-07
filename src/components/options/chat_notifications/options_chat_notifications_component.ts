@@ -78,7 +78,7 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
         t-on-click="toggleExpanded"
         t-on-keydown="(ev) => (ev.key === 'Enter' || ev.key === ' ') ? toggleExpanded() : null"
       >
-        <span t-esc="t('chat.push_title')"/>
+        <span><span aria-hidden="true">📳</span> <t t-esc="t('chat.push_title')"/></span>
         <span aria-hidden="true" t-esc="state.expanded ? '▲' : '▼'" />
       </div>
       <div t-if="state.expanded" id="options-chat-notifications__body" class="options-sync__body">
