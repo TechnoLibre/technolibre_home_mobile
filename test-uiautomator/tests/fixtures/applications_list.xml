@@ -1,0 +1,51 @@
+<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<!-- Invented screen: Services, the application list shown, three entries (reserved example.com and 192.0.2.0/24 hosts), then the servers. -->
+<hierarchy rotation="0">
+  <node text="" resource-id="" class="android.widget.FrameLayout" package="ca.erplibre.home" content-desc="" bounds="[0,0][1000,2000]">
+    <node text="" resource-id="" class="android.webkit.WebView" package="ca.erplibre.home" content-desc="" bounds="[0,0][1000,2000]">
+      <node text="Applications" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[40,40][900,100]" />
+      <node text="" resource-id="applications-options" class="android.view.View" package="ca.erplibre.home" content-desc="" bounds="[40,110][960,190]">
+        <node text="Masquer (3)" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="" clickable="true" bounds="[40,120][400,180]" />
+        <node text="Ajouter une application" resource-id="applications-add" class="android.widget.Button" package="ca.erplibre.home" content-desc="Ajouter une application" clickable="true" bounds="[420,120][960,180]" />
+      </node>
+      <node text="" resource-id="applications-list" class="android.widget.ListView" package="ca.erplibre.home" content-desc="" bounds="[40,200][960,860]">
+        <node text="" resource-id="" class="android.view.View" package="ca.erplibre.home" content-desc="" bounds="[40,200][960,420]">
+          <node text="https://odoo.example.com" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[60,210][900,250]" />
+          <node text="bench_phone" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[120,260][900,300]" />
+          <node text="" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="" clickable="true" bounds="[60,320][200,400]" />
+          <node text="ℹ" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="Informations Odoo" clickable="true" bounds="[220,320][360,400]" />
+          <node text="" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="" clickable="true" bounds="[380,320][520,400]" />
+          <node text="" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="" clickable="true" bounds="[540,320][680,400]" />
+        </node>
+        <node text="" resource-id="" class="android.view.View" package="ca.erplibre.home" content-desc="" bounds="[40,430][960,640]">
+          <node text="https://192.0.2.10:18443" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[60,440][900,480]" />
+          <node text="bench_phone" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[120,490][900,530]" />
+          <node text="" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="" clickable="true" bounds="[60,550][200,630]" />
+          <node text="ℹ" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="Informations Odoo" clickable="true" bounds="[220,550][360,630]" />
+          <node text="" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="" clickable="true" bounds="[380,550][520,630]" />
+          <node text="" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="" clickable="true" bounds="[540,550][680,630]" />
+        </node>
+        <node text="" resource-id="" class="android.view.View" package="ca.erplibre.home" content-desc="" bounds="[40,650][960,860]">
+          <node text="http://192.0.2.10:18080/" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[60,660][900,700]" />
+          <node text="bench_peer" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[120,710][900,750]" />
+          <node text="" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="" clickable="true" bounds="[60,770][200,850]" />
+          <node text="ℹ" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="Informations Odoo" clickable="true" bounds="[220,770][360,850]" />
+          <node text="" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="" clickable="true" bounds="[380,770][520,850]" />
+          <node text="" resource-id="" class="android.widget.Button" package="ca.erplibre.home" content-desc="" clickable="true" bounds="[540,770][680,850]" />
+        </node>
+      </node>
+      <node text="Serveurs" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[40,880][900,940]" />
+      <node text="" resource-id="servers-list" class="android.widget.ListView" package="ca.erplibre.home" content-desc="" bounds="[40,960][960,1100]">
+        <node text="" resource-id="" class="android.view.View" package="ca.erplibre.home" content-desc="" bounds="[40,960][960,1100]">
+          <node text="https://192.0.2.20:18443" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[60,970][900,1010]" />
+          <node text="bench_phone" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[120,1020][900,1060]" />
+        </node>
+      </node>
+      <node text="" resource-id="nav" class="android.view.View" package="ca.erplibre.home" content-desc="" bounds="[0,1850][1000,2000]">
+        <node text="Accueil" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[0,1870][330,1980]" />
+        <node text="Services" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[330,1870][660,1980]" />
+        <node text="Options" resource-id="" class="android.widget.TextView" package="ca.erplibre.home" content-desc="" bounds="[660,1870][1000,1980]" />
+      </node>
+    </node>
+  </node>
+</hierarchy>

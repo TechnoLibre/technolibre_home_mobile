@@ -1,0 +1,26 @@
+<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<!-- Invented notification shade: another app's row, then the app's conversation row with its buttons. -->
+<hierarchy rotation="0">
+  <node text="" resource-id="com.android.systemui:id/notification_stack_scroller" class="android.view.ViewGroup" package="com.android.systemui" content-desc="" bounds="[0,200][1000,2000]">
+    <node text="" resource-id="com.android.systemui:id/expandableNotificationRow" class="android.widget.FrameLayout" package="com.android.systemui" content-desc="" bounds="[0,200][1000,500]">
+      <node text="Autre appli" resource-id="android:id/title" class="android.widget.TextView" package="com.android.systemui" content-desc="" bounds="[40,220][900,260]" />
+      <node text="Marquer lu" resource-id="android:id/action0" class="android.widget.Button" package="com.android.systemui" content-desc="" clickable="true" bounds="[40,420][300,480]" />
+    </node>
+    <node text="" resource-id="com.android.systemui:id/expandableNotificationRow" class="android.widget.FrameLayout" package="com.android.systemui" content-desc="" bounds="[0,520][1000,900]">
+      <node text="" resource-id="android:id/notification_main_column" class="android.widget.LinearLayout" package="com.android.systemui" content-desc="" bounds="[0,520][1000,800]">
+        <node text="Pair Exemple" resource-id="android:id/conversation_text" class="android.widget.TextView" package="com.android.systemui" content-desc="" bounds="[40,540][900,580]" />
+        <node text="uia-L1-101500-1" resource-id="android:id/message_text" class="android.widget.TextView" package="com.android.systemui" content-desc="" bounds="[40,590][900,630]" />
+      </node>
+      <node text="" resource-id="android:id/expand_button" class="android.widget.FrameLayout" package="com.android.systemui" content-desc="Développer" clickable="true" bounds="[900,540][980,600]" />
+      <node text="" resource-id="android:id/actions" class="android.widget.LinearLayout" package="com.android.systemui" content-desc="" bounds="[0,820][1000,890]">
+        <node text="Répondre" resource-id="android:id/action0" class="android.widget.Button" package="com.android.systemui" content-desc="" clickable="true" bounds="[40,830][300,880]" />
+        <node text="Marquer lu" resource-id="android:id/action0" class="android.widget.Button" package="com.android.systemui" content-desc="" clickable="true" bounds="[340,830][600,880]" />
+        <node text="👍" resource-id="android:id/action0" class="android.widget.Button" package="com.android.systemui" content-desc="" clickable="true" bounds="[640,830][900,880]" />
+      </node>
+    </node>
+    <node text="" resource-id="" class="android.widget.FrameLayout" package="com.android.systemui" content-desc="" bounds="[0,950][1000,1100]">
+      <node text="" resource-id="com.android.systemui:id/remote_input_text" class="android.widget.EditText" package="com.android.systemui" content-desc="" clickable="true" bounds="[40,960][800,1040]" />
+      <node text="" resource-id="com.android.systemui:id/remote_input_send" class="android.widget.ImageButton" package="com.android.systemui" content-desc="Envoyer" clickable="true" bounds="[820,960][980,1040]" />
+    </node>
+  </node>
+</hierarchy>

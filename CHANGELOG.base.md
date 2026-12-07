@@ -14,6 +14,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 <!-- [en] -->
 ### Added
+- **uiautomator tests driven from the PC** — `test-uiautomator/` drives
+  the app over adb with the Python standard library only: it reads the
+  screen, taps and types, and keeps a screenshot and the dump of each
+  failure in the ignored `out/`. `python3 run.py --list` names the
+  scenarios: migration history, a note created and synced as a task, the
+  sync checklist stars, chat notifications (levels, actions, lock screen,
+  permanent service, summary) and `bench_setup`, which adds the local test
+  bench's application (only with `UIA_BENCH_SETUP=1`). Passwords and the
+  ntfy token are masked as `***` in lines, errors and dumps; on a WebView
+  that shows no checkbox state, the debug APK reads it through the
+  developer tools. Configuration comes from `private/mobile/uiautomator.env`
 - **Notes sync to several Odoo servers** — a note keeps one link per server
   and account (url, user, database), so a push to a second server no longer
   writes over the first one's task. Besides a task, a note becomes a CRM
@@ -824,6 +835,18 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 <!-- [fr] -->
 ### Ajouté
+- **Tests uiautomator pilotés depuis le PC** — `test-uiautomator/` pilote
+  l'app par adb, avec la seule bibliothèque standard de Python : il lit
+  l'écran, touche et tape, et garde une capture et le dump de chaque échec
+  dans `out/` (ignoré). `python3 run.py --list` nomme les scénarios :
+  historique des migrations, note créée et synchronisée en tâche, étoiles
+  de la liste de synchro, notifications du clavardage (niveaux, actions,
+  écran verrouillé, service permanent, sommaire) et `bench_setup`, qui
+  ajoute l'application du banc d'essai local (seulement avec
+  `UIA_BENCH_SETUP=1`). Les mots de passe et le jeton ntfy sont masqués en
+  `***` dans les lignes, erreurs et dumps ; sur un WebView qui ne montre
+  pas l'état d'une case, l'APK de debug le lit par les outils de
+  développement. La configuration vient de `private/mobile/uiautomator.env`
 - **Notes synchronisées vers plusieurs serveurs Odoo** — une note garde un
   lien par serveur et par compte (url, usager, base) : un envoi au second
   serveur n'écrit plus sur la tâche du premier. En plus d'une tâche, une note

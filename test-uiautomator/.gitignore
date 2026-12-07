@@ -1,0 +1,4 @@
+# Captures, dumps and screenshots: real screen content, never committed.
+out/
+__pycache__/
+.ruff_cache/

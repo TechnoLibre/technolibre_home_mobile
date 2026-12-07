@@ -8,6 +8,18 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Non publié]
 
 ### Ajouté
+- **Tests uiautomator pilotés depuis le PC** — `test-uiautomator/` pilote
+  l'app par adb, avec la seule bibliothèque standard de Python : il lit
+  l'écran, touche et tape, et garde une capture et le dump de chaque échec
+  dans `out/` (ignoré). `python3 run.py --list` nomme les scénarios :
+  historique des migrations, note créée et synchronisée en tâche, étoiles
+  de la liste de synchro, notifications du clavardage (niveaux, actions,
+  écran verrouillé, service permanent, sommaire) et `bench_setup`, qui
+  ajoute l'application du banc d'essai local (seulement avec
+  `UIA_BENCH_SETUP=1`). Les mots de passe et le jeton ntfy sont masqués en
+  `***` dans les lignes, erreurs et dumps ; sur un WebView qui ne montre
+  pas l'état d'une case, l'APK de debug le lit par les outils de
+  développement. La configuration vient de `private/mobile/uiautomator.env`
 - **Notes synchronisées vers plusieurs serveurs Odoo** — une note garde un
   lien par serveur et par compte (url, usager, base) : un envoi au second
   serveur n'écrit plus sur la tâche du premier. En plus d'une tâche, une note
