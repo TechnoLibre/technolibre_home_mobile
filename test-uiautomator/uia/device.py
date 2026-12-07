@@ -20,6 +20,7 @@ import shlex
 import subprocess
 import time
 from pathlib import Path
+from typing import Callable
 
 from .errors import AdbError, UiError, UiTimeout
 from .nodes import Node, describe, find_all, parse_dump
@@ -34,6 +35,25 @@ DUMP_ON_PHONE = "/sdcard/uia_dump.xml"
 KEYCODE_BACK = 4
 KEYCODE_WAKEUP = 224
 KEYCODE_ENTER = 66
+KEYCODE_A = 29
+KEYCODE_DEL = 67
+KEYCODE_FORWARD_DEL = 112
+KEYCODE_CTRL_LEFT = 113
+KEYCODE_MOVE_END = 123
+
+# The soft keyboard opens after the tap that focuses a field; the keys
+# ``input text`` sends meanwhile are lost, whatever their number.
+IME_WAIT = 3.0  # seconds to wait for the keyboard before typing
+IME_SETTLE = 0.5  # once it shows, before the first key
+TYPE_ATTEMPTS = 3
+# ``input keycombination`` (keys held together, as CTRL+END) exists from
+# Android 12, API 31; ``input keyevent`` sends no modifier.
+KEYCOMBINATION_SDK = 31
+CLEAR_MARGIN = 4  # deletions beyond the characters read, in case the dump lags a key
+CLEAR_SETTLE = 2.0  # seconds a cleared field is polled until it reads empty
+# A dump taken while the app re-renders a field lacks it; the field is
+# searched this long before a retry gives up on it.
+FIND_AGAIN = 3.0
 
 
 class Device:
@@ -53,6 +73,7 @@ class Device:
         self.verbose = False
         self.redactor = Redactor()
         self.secret_typed = False
+        self._sdk: int | None = None
 
     def redact(self, text: str) -> str:
         """text with every registered secret masked (see redact.Redactor)."""
@@ -233,6 +254,191 @@ class Device:
         except UnsupportedText as exc:
             raise UnsupportedText(self.redact(str(exc))) from None
         self.shell("input", "text", arg)
+
+    def type_checked(
+        self,
+        text: str,
+        field: dict | Callable[[list[Node]], Node | None],
+        expected: str | None = None,
+        secret: bool = False,
+        attempts: int = TYPE_ATTEMPTS,
+        settle: float = 5.0,
+    ) -> None:
+        """Types text into the focused field and reads the field back until it holds expected.
+
+        field finds the field in a dump: criteria of nodes.matches, or a
+        function of the dump's nodes returning the node or None. It never
+        names the text, so a secret stays out of every criterion. expected
+        is the whole text the field must read once typed (text, for a field
+        that was empty). Before the first attempt the soft keyboard is
+        awaited (wait_keyboard); each read polls up to settle seconds.
+
+        A field reading anything else is found again in a fresh dump and
+        touched at the end of its text (tap_end), since the app may
+        re-render it on the first key and drop its focus; once the keyboard
+        shows, the field is emptied (empty_field) and expected is typed
+        whole, up to attempts tries in all. A dump lacking the field is
+        polled through: raises UiError when no dump holds it within settle
+        seconds of the keys, or within FIND_AGAIN seconds before a retry,
+        and when it still reads something else: the message gives
+        the expected length and the text read, only both lengths when
+        secret. A field the accessibility tree masks (a password) reads
+        dots and cannot be checked this way.
+        """
+        expected = text if expected is None else expected
+        self.wait_keyboard()
+        read = ""
+        for attempt in range(attempts):
+            if attempt:
+                node = self._wait_field(field, FIND_AGAIN)
+                if node is None:
+                    raise UiError(
+                        self.redact(
+                            "champ introuvable pour le retaper / field not found again to retype: "
+                            + self._field_name(field)
+                        )
+                    )
+                self.tap_end(node)
+                self.wait_keyboard()
+                self.empty_field(field, node.text, min(settle, CLEAR_SETTLE))
+            self.type_text(text if attempt == 0 else expected, secret=secret)
+            found = self._read_field(field, expected, settle)
+            if found is None:
+                raise UiError(
+                    self.redact(
+                        "champ introuvable après la frappe / field not found after typing: " + self._field_name(field)
+                    )
+                )
+            read = found
+            if read == expected:
+                return
+        if secret:
+            shown = f"{len(read)} caractère(s) lu(s) pour {len(expected)} / {len(read)} chars read for {len(expected)}"
+        else:
+            shown = f"attendu / expected {expected!r} ({len(expected)}), lu / read {read!r} ({len(read)})"
+        raise UiError(
+            self.redact(f"texte mal reçu après {attempts} essais / typed text garbled after {attempts} tries: {shown}")
+        )
+
+    def _locate(self, field, nodes: list[Node] | None = None) -> Node | None:
+        """The node field finds in nodes, or in a fresh dump; None when absent."""
+        nodes = self.dump() if nodes is None else nodes
+        return field(nodes) if callable(field) else self.find(nodes, **field)
+
+    def _wait_field(self, field, timeout: float) -> Node | None:
+        """The node field finds, dumping until one holds it; None once timeout seconds pass."""
+        deadline = time.monotonic() + timeout
+        while True:
+            node = self._locate(field)
+            if node is not None or time.monotonic() >= deadline:
+                return node
+            time.sleep(0.3)
+
+    @staticmethod
+    def _field_name(field) -> str:
+        """field for an error message: its criteria, or the name of its function."""
+        return describe(field) if isinstance(field, dict) else getattr(field, "__name__", repr(field))
+
+    def _read_field(self, field, expected: str, settle: float) -> str | None:
+        """The text of field, polled until it reads expected or settle seconds pass.
+
+        A dump lacking the field, as one taken while the app re-renders it,
+        is polled through like a wrong text. Returns the text of the last
+        dump that held the field; None when no dump held it within settle
+        seconds.
+        """
+        deadline = time.monotonic() + settle
+        text = None
+        while True:
+            node = self._locate(field)
+            if node is not None:
+                text = node.text
+                if text == expected:
+                    return text
+            if time.monotonic() >= deadline:
+                return text
+            time.sleep(0.3)
+
+    def tap_end(self, node: Node) -> None:
+        """Touches node just inside its bottom-right corner.
+
+        In a text field that point lies past the last character of the
+        last line, where the cursor then goes, wrapped lines included;
+        the centre of a wrapped field puts it in the middle of the text.
+        """
+        x1, y1, x2, y2 = node.bounds
+        x = x2 - max(1, min(16, (x2 - x1) // 4))
+        y = y2 - max(1, min(16, (y2 - y1) // 4))
+        self.tap((x, y))
+
+    def sdk(self) -> int:
+        """The phone's API level (``ro.build.version.sdk``), read once; 0 when unreadable."""
+        if self._sdk is None:
+            out = self.shell("getprop", "ro.build.version.sdk", check=False).strip()
+            self._sdk = int(out) if out.isdigit() else 0
+        return self._sdk
+
+    def move_to_end(self) -> None:
+        """Puts the cursor of the focused field after its last character.
+
+        MOVE_END alone reaches the end of the current visual line only, so
+        a wrapped text keeps its following lines after the cursor. From API
+        31, CTRL+MOVE_END (``input keycombination``) reaches the end of the
+        text; before, only MOVE_END is sent, and the caller touches the
+        field with tap_end first so the cursor is already on its last line.
+        """
+        if self.sdk() >= KEYCOMBINATION_SDK:
+            self.shell("input", "keycombination", str(KEYCODE_CTRL_LEFT), str(KEYCODE_MOVE_END), check=False)
+        else:
+            self.keyevent(KEYCODE_MOVE_END)
+
+    def clear_focused(self, length: int) -> None:
+        """Erases the focused field, holding about length characters, wherever its cursor is.
+
+        The cursor goes to the end of the text (CTRL+MOVE_END from API 31,
+        MOVE_END before), then length + CLEAR_MARGIN deletions erase what
+        lies before it and as many forward deletions what lies after, for
+        the case the cursor stopped at the end of a wrapped line. All keys
+        go in one ``input keyevent``; a deletion past either end of the
+        field does nothing.
+        """
+        count = max(0, length) + CLEAR_MARGIN
+        keys = [str(KEYCODE_DEL)] * count + [str(KEYCODE_FORWARD_DEL)] * count
+        if self.sdk() >= KEYCOMBINATION_SDK:
+            self.shell("input", "keycombination", str(KEYCODE_CTRL_LEFT), str(KEYCODE_MOVE_END), check=False)
+        else:
+            keys.insert(0, str(KEYCODE_MOVE_END))
+        self.shell("input", "keyevent", *keys)
+
+    def empty_field(self, field, text: str, settle: float = CLEAR_SETTLE) -> None:
+        """Clears the focused field, which read text, and reads it back.
+
+        clear_focused deletes len(text) characters plus a margin; a field
+        that still reads something after settle seconds gets select-all
+        (CTRL+A, from API 31) and one deletion. A field showing its hint
+        once empty reads the hint, and select-all then deletes nothing.
+        The caller's read-back of the typed text stays the final judge, so
+        a field left non-empty raises nothing here.
+        """
+        self.clear_focused(len(text))
+        left = self._read_field(field, "", settle)
+        if left and self.sdk() >= KEYCOMBINATION_SDK:
+            self.shell("input", "keycombination", str(KEYCODE_CTRL_LEFT), str(KEYCODE_A), check=False)
+            self.keyevent(KEYCODE_DEL)
+
+    def wait_keyboard(self, timeout: float = IME_WAIT) -> bool:
+        """Waits until the soft keyboard shows, then IME_SETTLE seconds; returns whether it showed.
+
+        A field typed without the keyboard (a hardware keyboard, a field
+        that opens none) costs timeout seconds and is typed anyway.
+        """
+        deadline = time.monotonic() + timeout
+        while not self.keyboard_shown():
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.3)
+        time.sleep(IME_SETTLE)
+        return True
 
     def keyevent(self, code: int) -> None:
         """Sends one key code (``input keyevent``)."""

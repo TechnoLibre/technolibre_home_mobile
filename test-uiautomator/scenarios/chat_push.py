@@ -531,7 +531,7 @@ def check_reply(run: ChatRun) -> None:
             time.sleep(0.5)
         if field is None:
             raise UiError("champ de réponse du volet introuvable / reply field not shown")
-        d.type_text(reply)
+        d.type_checked(reply, chat.reply_field)
         send = chat.remote_input(d.dump())[1] or send
         if send is not None:
             d.tap(send)

@@ -308,6 +308,18 @@ réel n'y va jamais (il porte les notes et les serveurs du téléphone).
   refusé d'avance (`UnsupportedText`) plutôt que tapé de travers : les
   données de test restent ASCII. Un libellé accentué se **trouve** à l'écran
   sans problème.
+- **Touches perdues** : ce que `input text` envoie pendant que le clavier
+  s'ouvre se perd. `Device.type_checked` attend le clavier, relit le champ,
+  l'efface et retape jusqu'à trois fois, puis échoue en nommant ce que le
+  champ contient (seulement les longueurs pour un secret). Avant chaque
+  reprise, le champ est retrouvé dans un nouveau dump et touché à la fin de
+  son texte : l'app peut le redessiner à la première touche et lui faire
+  perdre le focus. Un titre long passe sur plusieurs lignes, et `MOVE_END`
+  ne va qu'à la fin de la ligne : l'effacement envoie CTRL+FIN
+  (`input keycombination`, Android 12 et plus), autant d'effacements que de
+  caractères lus et autant d'effacements vers l'avant, puis CTRL+A si le
+  champ n'est pas vide. Le mot de passe n'est pas relu : Android masque son
+  texte dans le dump.
 - **Nœuds de la WebView** : `aria-label` → content-desc, `id` HTML →
   resource-id, texte visible → text. Mais une case à cocher enveloppée dans
   son `<label>` n'expose ni son libellé ni son état (`checked="false"`

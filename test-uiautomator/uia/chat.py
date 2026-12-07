@@ -411,6 +411,11 @@ def remote_input(nodes: list[Node]) -> tuple[Node | None, Node | None]:
     return field, send
 
 
+def reply_field(nodes: list[Node]) -> Node | None:
+    """The reply field SystemUI shows after « Répondre », or None (see remote_input)."""
+    return remote_input(nodes)[0]
+
+
 def summary_count(title: str) -> tuple[int, str] | None:
     """(n, server) of a summary title « n nouveaux messages — server », None for another text."""
     m = SUMMARY_RE.match(title.strip())

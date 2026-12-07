@@ -32,8 +32,6 @@ from .device import Device
 from .errors import UiError, UiTimeout
 from .nodes import Node, find_all
 
-KEYCODE_MOVE_END = 123
-
 # ── Labels (src/i18n/fr.ts unless stated) ────────────────────────────────
 
 NAV_HOME = "Accueil"  # nav.home, NavbarComponent
@@ -177,15 +175,14 @@ def create_note(d: Device, title: str) -> None:
 
     The app stores a new note at its first keystroke; the sync button stays
     disabled until then, so its becoming enabled is the proof of the save.
-    title must be ASCII (see textinput).
+    title must be ASCII (see textinput); the field is read back and retyped
+    when keys were lost (Device.type_checked).
     """
     add = d.wait_for(timeout=10, resource_id=NOTES_ADD_ID, desc=NOTES_ADD_DESC)
     d.tap(add)
     field = d.wait_for(timeout=10, resource_id=NOTE_TITLE_ID)
     d.tap(field)
-    time.sleep(0.5)
-    d.type_text(title)
-    d.wait_for(timeout=10, resource_id=NOTE_TITLE_ID, text=title)
+    d.type_checked(title, {"resource_id": NOTE_TITLE_ID})
     d.hide_keyboard()
     deadline = time.monotonic() + 15
     while True:
@@ -198,14 +195,19 @@ def create_note(d: Device, title: str) -> None:
 
 
 def append_to_title(d: Device, suffix: str) -> str:
-    """Appends suffix (ASCII) to the open note's title; returns the new title once shown."""
+    """Appends suffix (ASCII) to the open note's title; returns the new title once shown.
+
+    The field is touched at the end of its text and the cursor sent to the
+    end (Device.tap_end, Device.move_to_end): a title wraps, and the end
+    of a visual line is not the end of the title. A title that does not
+    read the old one plus suffix is retyped whole (Device.type_checked).
+    """
     field = d.wait_for(timeout=10, resource_id=NOTE_TITLE_ID)
     expected = field.text + suffix
-    d.tap(field)
-    time.sleep(0.4)
-    d.keyevent(KEYCODE_MOVE_END)
-    d.type_text(suffix)
-    d.wait_for(timeout=10, resource_id=NOTE_TITLE_ID, text=expected)
+    d.tap_end(field)
+    d.wait_keyboard()
+    d.move_to_end()
+    d.type_checked(suffix, {"resource_id": NOTE_TITLE_ID}, expected=expected)
     d.hide_keyboard()
     return expected
 
