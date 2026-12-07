@@ -365,6 +365,27 @@ class OptionsScreenTest(unittest.TestCase):
         self.assertEqual(chat.label_candidates("http://localhost:8069")[0], "localhost:8069")
 
 
+class PushHeaderTest(unittest.TestCase):
+    """The Options header of the section, as the accessibility tree shows it."""
+
+    def test_header_without_its_hidden_icon(self):
+        # The aria-hidden icon is dropped and the space after it stays
+        xml = fixture("chat_options.xml").replace(
+            'text="Notifications du clavardage" resource-id="" class="android.widget.TextView"',
+            'text=" Notifications du clavardage" resource-id="" class="android.widget.Button"',
+        )
+        found = [n for n in parse_dump(xml) if n.text and chat.PUSH_HEADER_RE.search(n.text)]
+        self.assertEqual([n.text for n in found], [" Notifications du clavardage"])
+
+    def test_header_with_its_icon_or_arrow(self):
+        for text in ("Notifications du clavardage", "📳 Notifications du clavardage", " Notifications du clavardage ▼"):
+            self.assertRegex(text, chat.PUSH_HEADER_RE)
+
+    def test_other_texts_are_not_the_header(self):
+        for text in ("Notifications du clavardage app fermée", "Clavardage", " Clavardage"):
+            self.assertNotRegex(text, chat.PUSH_HEADER_RE)
+
+
 class ShadeTest(unittest.TestCase):
     def setUp(self):
         self.nodes = parse_dump(fixture("chat_shade.xml"))

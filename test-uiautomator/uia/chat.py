@@ -53,6 +53,11 @@ KEYCODE_HOME = 3
 # ── Labels (src/i18n/fr.ts) ──────────────────────────────────────────────
 
 PUSH_TITLE = "Notifications du clavardage"  # chat.push_title
+# The section header: an icon in an aria-hidden span, then the title. The
+# accessibility tree drops the hidden icon and keeps the space after it
+# (" Notifications du clavardage"); a WebView that keeps the icon shows it
+# first. Anything but letters and digits may stand around the title.
+PUSH_HEADER_RE = re.compile(rf"^\W*{re.escape(PUSH_TITLE)}\W*$")
 PUSH_UNAVAILABLE = "Les notifications app fermée demandent l'app Android."  # chat.push_unavailable
 LEVEL_LABELS = {
     1: "1 · Temps réel",  # chat.push_level_1
@@ -283,7 +288,7 @@ def open_push_section(d: Device) -> list[Node]:
     app.reset_to_home(d)
     d.tap(d.wait_for(timeout=10, text=app.NAV_OPTIONS, class_name="TextView"))
     for _ in range(2):
-        app.tap_in_view(d, text=PUSH_TITLE)
+        app.tap_in_view(d, regex=PUSH_HEADER_RE)
         time.sleep(1.0)
         for _ in range(4):
             nodes = d.dump()
