@@ -8,6 +8,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **uiautomator tests driven from the PC** — `test-uiautomator/` drives
+  the app over adb with the Python standard library only: it reads the
+  screen, taps and types, and keeps a screenshot and the dump of each
+  failure in the ignored `out/`. `python3 run.py --list` names the
+  scenarios: migration history, a note created and synced as a task, the
+  sync checklist stars, chat notifications (levels, actions, lock screen,
+  permanent service, summary) and `bench_setup`, which adds the local test
+  bench's application (only with `UIA_BENCH_SETUP=1`). Passwords and the
+  ntfy token are masked as `***` in lines, errors and dumps; on a WebView
+  that shows no checkbox state, the debug APK reads it through the
+  developer tools. Configuration comes from `private/mobile/uiautomator.env`
 - **Notes sync to several Odoo servers** — a note keeps one link per server
   and account (url, user, database), so a push to a second server no longer
   writes over the first one's task. Besides a task, a note becomes a CRM
