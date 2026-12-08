@@ -766,3 +766,28 @@ The SQLite `editable_repos` table (migration `2026042601`) tracks the promoted r
 Decompression through the native `DecompressionStream('gzip')` (Chrome 80+, available on Android WebView 7+). `isomorphic-git` is lazily `import()`ed at promotion time — it does not weigh on startup (a separate ~150 KB chunk).
 
 Manual test matrix: `doc/bundle_extract_test_matrix.md`.
+
+
+## Note sharing (`src/services/share/`)
+
+Takes a note out of the app, to another app or the clipboard, from the share
+sheet (`NoteShareSheetComponent`, the Share button of a note's top bar in
+options mode).
+
+- `noteShareSource.ts` — `buildShareNote(note, deps)` resolves what sharing
+  needs: the note's tags in its own order, the web URLs of the Odoo records
+  it created (links in state ok, application still known, URL allowed by the
+  http policy) and each media file with its size (`null` when not found).
+  `deviceShareSourceDeps(env)` gives the device's services.
+- `noteShareText.ts` — `composeShareText(notes, selection, options, format,
+  locale)` builds plain text or Markdown from the checked parts: title and
+  tags (the `header` id), entries in the note's order, an OpenStreetMap link
+  for a location (6 decimals), transcriptions, translations and Odoo links.
+  Several notes are separated by a `———` line.
+- `noteShareSettings.ts` — the options, format and mode, kept in
+  `localStorage` under `options.note_share`. The selection is never kept:
+  every element is checked again when the sheet opens.
+
+Share hands the composed text to Android's chooser through
+`@capacitor/share`, the note title as subject; leaving the chooser is not an
+error. Copy writes it with `navigator.clipboard.writeText`, inside the tap.

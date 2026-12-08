@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Share a note** — Share, in a note's top bar in options mode, opens a
+  share sheet: every element of the note checked, the options (tags, map
+  link, transcriptions, translations, Odoo task link), plain text or
+  Markdown. Share hands the text to Android's chooser with the title as
+  subject; Copy puts it in the clipboard. The options, format and mode are
+  remembered, never the selection
 - **uiautomator tests driven from the PC** — `test-uiautomator/` drives
   the app over adb with the Python standard library only: it reads the
   screen, taps and types, and keeps a screenshot and the dump of each

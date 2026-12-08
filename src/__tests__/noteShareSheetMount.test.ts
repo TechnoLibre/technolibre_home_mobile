@@ -1,0 +1,179 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The suite's Owl stub renders nothing: this file mounts the sheet on the real Owl
+vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+
+const shareMock = vi.hoisted(() => vi.fn());
+vi.mock("@capacitor/share", () => ({ Share: { share: shareMock } }));
+
+import { mount } from "@odoo/owl";
+import { Dialog } from "@capacitor/dialog";
+import { NoteShareSheetComponent } from "../components/note/share_sheet/note_share_sheet_component";
+import { composeShareText } from "../services/share/noteShareText";
+import { DEFAULT_SHARE_SETTINGS, NOTE_SHARE_SETTINGS_KEY } from "../services/share/noteShareSettings";
+import type { ShareNote } from "../services/share/noteShareTypes";
+
+let store: Record<string, string>;
+
+function stubStorage(lang = "fr") {
+    store = { app_lang: lang };
+    vi.stubGlobal("localStorage", {
+        getItem: (k: string) => store[k] ?? null,
+        setItem: (k: string, v: string) => { store[k] = v; },
+        removeItem: (k: string) => { delete store[k]; },
+    });
+}
+
+function shareNote(): ShareNote {
+    return {
+        note: {
+            id: "n1", title: "Inspection", done: false, archived: false, pinned: false, tags: ["t1"],
+            entries: [
+                { id: "e1", type: "text", params: { text: "Porte à réparer", readonly: false } },
+                { id: "e2", type: "geolocation", params: { text: "", latitude: 45.5, longitude: -73.6, timestamp: 0 } },
+                { id: "e3", type: "photo", params: { path: "p/door.jpg" } },
+            ],
+        },
+        tags: [{ id: "t1", name: "atelier", color: "#000" }],
+        odooUrls: ["https://odoo.example/web#id=3&model=project.task&view_type=form"],
+        media: [{ entryId: "e3", path: "p/door.jpg", name: "door.jpg", mimetype: "image/jpeg", size: 2048 }],
+    };
+}
+
+const ALL = { n1: new Set(["header", "e1", "e2", "e3"]) };
+
+describe("NoteShareSheetComponent mounted", () => {
+    let back: ReturnType<typeof vi.spyOn>;
+    let apps: Array<{ destroy(): void }>;
+
+    beforeEach(() => {
+        stubStorage();
+        shareMock.mockReset();
+        vi.mocked(Dialog.alert).mockClear();
+        back = vi.spyOn(window.history, "back").mockImplementation(() => {});
+        apps = [];
+    });
+
+    afterEach(() => {
+        for (const app of apps) app.destroy();
+        back.mockRestore();
+        vi.unstubAllGlobals();
+        document.body.innerHTML = "";
+        window.history.replaceState({}, "");
+    });
+
+    async function mounted(notes: ShareNote[] = [shareNote()]) {
+        const host = document.createElement("div");
+        document.body.appendChild(host);
+        const onClose = vi.fn();
+        const sheet: any = await mount(NoteShareSheetComponent as any, host, { props: { notes, onClose }, env: {} } as any);
+        apps.push({ destroy: () => sheet.__owl__.app.destroy() });
+        return { host, sheet, onClose };
+    }
+
+    /** Owl renders on the next animation frame: waits until the DOM shows the change. */
+    const until = (fn: () => void) => vi.waitFor(fn, { timeout: 5_000 });
+
+    it("opens with every entry and the header checked", async () => {
+        const { host, sheet } = await mounted();
+        const items = [...host.querySelectorAll<HTMLInputElement>(".note-share__item input[type=checkbox]")];
+        expect(items).toHaveLength(4);
+        expect(items.every((i) => i.checked)).toBe(true);
+        expect(host.querySelector<HTMLInputElement>(".note-share__all input")!.checked).toBe(true);
+        expect(sheet.selectedCount).toBe(4);
+        expect(sheet.checkedBytes).toBe(2048);
+        expect(sheet.overLimit).toBe(false);
+    });
+
+    it("toggleAll(false) disables share, copy and print", async () => {
+        const { host, sheet } = await mounted();
+        const button = (cls: string) => host.querySelector<HTMLButtonElement>(`.note-share__${cls}`)!;
+        expect(button("share").disabled).toBe(false);
+        sheet.toggleAll(false);
+        expect(sheet.selectedCount).toBe(0);
+        await until(() => {
+            for (const cls of ["share", "copy", "print"]) expect(button(cls).disabled).toBe(true);
+        });
+        expect(host.querySelector<HTMLInputElement>(".note-share__all input")!.checked).toBe(false);
+        sheet.toggle("n1", "e1");
+        await until(() => {
+            expect(button("share").disabled).toBe(false);
+            expect(button("copy").disabled).toBe(false);
+        });
+    });
+
+    it("share() calls Share.share with the composed text and the note title", async () => {
+        shareMock.mockResolvedValue({});
+        const { sheet } = await mounted();
+        await sheet.share();
+        const text = composeShareText([shareNote()], ALL, DEFAULT_SHARE_SETTINGS.options, "text", "fr");
+        expect(shareMock).toHaveBeenCalledWith({ title: "Inspection", text, dialogTitle: "Partager la note" });
+        expect(Dialog.alert).not.toHaveBeenCalled();
+    });
+
+    it('a "Share canceled" rejection shows no alert', async () => {
+        shareMock.mockRejectedValue(new Error("Share canceled"));
+        const { sheet } = await mounted();
+        await sheet.share();
+        expect(Dialog.alert).not.toHaveBeenCalled();
+
+        shareMock.mockRejectedValue(new Error("No activity found"));
+        await sheet.share();
+        expect(Dialog.alert).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(Dialog.alert).mock.calls[0][0].message).toContain("No activity found");
+    });
+
+    it("copy() writes the composed text to the clipboard", async () => {
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        vi.stubGlobal("navigator", { clipboard: { writeText } });
+        const { host, sheet } = await mounted();
+        sheet.toggle("n1", "e2");
+        await sheet.copy();
+        const text = composeShareText(
+            [shareNote()], { n1: new Set(["header", "e1", "e3"]) }, DEFAULT_SHARE_SETTINGS.options, "text", "fr");
+        expect(writeText).toHaveBeenCalledWith(text);
+        await until(() => expect(host.querySelector(".note-share__flash")?.textContent).toBe("Copié"));
+
+        writeText.mockRejectedValue(new Error("denied"));
+        await sheet.copy();
+        await until(() =>
+            expect(host.querySelector(".note-share__flash")?.textContent).toBe("Le texte n'a pas pu être copié"));
+    });
+
+    it("changing format persists options.note_share; the selection is not persisted", async () => {
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        vi.stubGlobal("navigator", { clipboard: { writeText } });
+        const { host, sheet } = await mounted();
+        sheet.toggle("n1", "e1");
+        const markdown = host.querySelector<HTMLInputElement>(".note-share__format input[value=markdown]")!;
+        markdown.checked = true;
+        markdown.dispatchEvent(new Event("change"));
+        const stored = JSON.parse(store[NOTE_SHARE_SETTINGS_KEY]);
+        expect(stored).toEqual({ options: DEFAULT_SHARE_SETTINGS.options, format: "markdown", mode: "files" });
+        expect(Object.keys(stored).sort()).toEqual(["format", "mode", "options"]);
+
+        const tags = host.querySelector<HTMLInputElement>(".note-share__option--tags input")!;
+        tags.checked = false;
+        tags.dispatchEvent(new Event("change"));
+        expect(JSON.parse(store[NOTE_SHARE_SETTINGS_KEY]).options.tags).toBe(false);
+
+        // A new sheet starts from the stored settings, every entry checked again
+        const again = await mounted();
+        expect(again.sheet.selectedCount).toBe(4);
+        await again.sheet.copy();
+        expect(writeText).toHaveBeenLastCalledWith(composeShareText(
+            [shareNote()], ALL, { ...DEFAULT_SHARE_SETTINGS.options, tags: false }, "markdown", "fr"));
+    });
+
+    it("Escape calls onClose", async () => {
+        const { onClose } = await mounted();
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+        expect(back).toHaveBeenCalledTimes(1);
+        const rest = { ...(window.history.state ?? {}) };
+        delete rest.noteShare;
+        window.history.replaceState(rest, "");
+        window.dispatchEvent(new PopStateEvent("popstate", { state: rest }));
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+});

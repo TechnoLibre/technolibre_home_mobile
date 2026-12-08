@@ -14,6 +14,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 <!-- [en] -->
 ### Added
+- **Share a note** — Share, in a note's top bar in options mode, opens a
+  share sheet: every element of the note checked, the options (tags, map
+  link, transcriptions, translations, Odoo task link), plain text or
+  Markdown. Share hands the text to Android's chooser with the title as
+  subject; Copy puts it in the clipboard. The options, format and mode are
+  remembered, never the selection
 - **uiautomator tests driven from the PC** — `test-uiautomator/` drives
   the app over adb with the Python standard library only: it reads the
   screen, taps and types, and keeps a screenshot and the dump of each
@@ -937,6 +943,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 <!-- [fr] -->
 ### Ajouté
+- **Partager une note** — Partager, dans la barre du haut d'une note en mode
+  options, ouvre une fenêtre de partage : tous les éléments de la note
+  cochés, les options (étiquettes, lien carte, transcriptions, traductions,
+  lien de la tâche Odoo), texte simple ou Markdown. Partager remet le texte
+  au sélecteur d'Android, le titre en objet ; Copier le met dans le
+  presse-papiers. Les options, le format et le mode sont mémorisés, jamais
+  la sélection
 - **Tests uiautomator pilotés depuis le PC** — `test-uiautomator/` pilote
   l'app par adb, avec la seule bibliothèque standard de Python : il lit
   l'écran, touche et tape, et garde une capture et le dump de chaque échec

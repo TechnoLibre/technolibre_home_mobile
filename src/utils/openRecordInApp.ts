@@ -15,6 +15,17 @@ export interface RecordInApp {
 }
 
 /**
+ * The URL of a record's form on an Odoo server, or of its page at `path`
+ * (from the server's root). A url without a scheme gets https://.
+ */
+export function recordUrl(appUrl: string, model: string, resId: number, path?: string): string {
+	const baseUrl = /^https?:\/\//i.test(appUrl) ? appUrl : "https://" + appUrl;
+	return path !== undefined
+		? baseUrl.replace(/\/+$/, "") + path
+		: `${baseUrl}/web#id=${resId}&model=${encodeURIComponent(model)}&view_type=form`;
+}
+
+/**
  * Opens a record's form, or the server's page at `path`, in the web view
  * (in-app browser on mobile, a window on desktop), with a script that
  * fills and submits the login form when the page asks for it. An http url
@@ -30,9 +41,7 @@ export async function openRecordInApp(app: RecordInApp): Promise<void> {
 		await Dialog.alert({ message: e instanceof Error ? e.message : String(e) });
 		return;
 	}
-	const taskUrl = app.path !== undefined
-		? baseUrl.replace(/\/+$/, "") + app.path
-		: `${baseUrl}/web#id=${app.resId}&model=${encodeURIComponent(app.model)}&view_type=form`;
+	const taskUrl = recordUrl(app.appUrl, app.model, app.resId, app.path);
 
 	const username = app.username.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 	const password = app.password.replace(/\\/g, "\\\\").replace(/"/g, '\\"');

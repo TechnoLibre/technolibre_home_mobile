@@ -1,0 +1,88 @@
+// « Partager la note »: a sheet (.chat-sheet, fixed) over the whole window,
+// as it is not tied to a chat thread. One row per box or choice, the
+// actions in a row at the bottom.
+.chat-sheet__panel.note-share {
+	max-height: 85%;
+	gap: 0.15rem;
+}
+
+.note-share__note,
+.note-share__group {
+	display: flex;
+	flex-direction: column;
+	margin: 0;
+	padding: 0.25rem 0;
+	border: none;
+	border-top: 1px solid var(--text-greyed-out);
+}
+
+.note-share__row {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+	min-width: 0;
+	padding: 0.45rem 0.25rem;
+	& input {
+		flex: none;
+		width: 1.15rem;
+		height: 1.15rem;
+		margin: 0;
+	}
+}
+
+.note-share__row--off {
+	opacity: 0.5;
+}
+
+.note-share__all {
+	font-weight: 600;
+}
+
+.note-share__label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.note-share__flash {
+	margin: 0.25rem 0 0;
+	font-size: 0.9rem;
+	text-align: center;
+}
+
+.note-share__actions {
+	display: flex;
+	gap: 0.5rem;
+	padding-top: 0.5rem;
+	border-top: 1px solid var(--text-greyed-out);
+}
+
+.note-share__btn {
+	flex: 1;
+	min-width: 0;
+	padding: 0.7rem 0.25rem;
+	border: none;
+	border-radius: 0.4rem;
+	background-color: var(--btn-back-color);
+	color: var(--text);
+	font: inherit;
+	&:disabled {
+		opacity: 0.45;
+	}
+}
+
+.note-share__share {
+	background-color: #2e9e4f;
+	color: #fff;
+}
+
+.note-share__close {
+	margin-top: 0.25rem;
+	padding: 0.6rem 0.25rem;
+	border: none;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	opacity: 0.75;
+}

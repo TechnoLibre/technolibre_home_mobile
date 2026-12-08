@@ -8,6 +8,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Non publié]
 
 ### Ajouté
+- **Partager une note** — Partager, dans la barre du haut d'une note en mode
+  options, ouvre une fenêtre de partage : tous les éléments de la note
+  cochés, les options (étiquettes, lien carte, transcriptions, traductions,
+  lien de la tâche Odoo), texte simple ou Markdown. Partager remet le texte
+  au sélecteur d'Android, le titre en objet ; Copier le met dans le
+  presse-papiers. Les options, le format et le mode sont mémorisés, jamais
+  la sélection
 - **Tests uiautomator pilotés depuis le PC** — `test-uiautomator/` pilote
   l'app par adb, avec la seule bibliothèque standard de Python : il lit
   l'écran, touche et tape, et garde une capture et le dump de chaque échec

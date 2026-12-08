@@ -1,0 +1,366 @@
+import { onMounted, onWillUnmount, useRef, useState, xml } from "@odoo/owl";
+
+import { Dialog } from "@capacitor/dialog";
+import { Share } from "@capacitor/share";
+
+import { EnhancedComponent } from "../../../js/enhancedComponent";
+import { getCurrentLocale } from "../../../i18n";
+import type {
+    NoteEntry, NoteEntryDateParams, NoteEntryGeolocationParams, NoteEntryTextParams,
+} from "../../../models/note";
+import { noteShareSettings, setNoteShareSettings } from "../../../services/share/noteShareSettings";
+import { composeShareText } from "../../../services/share/noteShareText";
+import type {
+    ShareFormat, ShareMode, ShareNote, ShareOptions, ShareSelection,
+} from "../../../services/share/noteShareTypes";
+import { BackEntry } from "../../chat/chatBackEntry";
+import { SheetFocus } from "../../chat/chatSheetFocus";
+
+/** Above this total of checked files, mail and SMS may refuse the send. */
+export const SHARE_WARN_BYTES = 25 * 1024 * 1024;
+
+/** How long « Copied », or the copy's refusal, stays in view. */
+const FLASH_MS = 1500;
+
+/** The rejection @capacitor/share gives when the user leaves Android's chooser. */
+const SHARE_CANCELED = "Share canceled";
+
+/** The options in the order the sheet lists them, with their label key. */
+const OPTION_ROWS: Array<{ key: keyof ShareOptions; label: string }> = [
+    { key: "tags", label: "note_share.option.tags" },
+    { key: "mapLink", label: "note_share.option.map_link" },
+    { key: "transcriptions", label: "note_share.option.transcriptions" },
+    { key: "translations", label: "note_share.option.translations" },
+    { key: "odooLink", label: "note_share.option.odoo_link" },
+];
+
+interface SheetState {
+    /** Per note id, per checkable id: checked or not. */
+    checked: Record<string, Record<string, boolean>>;
+    options: ShareOptions;
+    format: ShareFormat;
+    mode: ShareMode;
+    /** A share is running: the actions wait for it. */
+    busy: boolean;
+    /** « Copied », or the copy's refusal, for FLASH_MS; "" otherwise. */
+    flash: string;
+}
+
+/** The ids a note offers to check: "header" (title and tags), then each entry's. */
+function noteIds(share: ShareNote): string[] {
+    return ["header", ...share.note.entries.map((e) => e.id)];
+}
+
+/**
+ * The share sheet of one or more notes, a sheet at the bottom of the window
+ * (.chat-sheet, fixed). From top to bottom: « All », then per note a box for
+ * the title and tags block and one per entry, all checked on open; the
+ * options; the text format; the send mode (« Text and files » only, without
+ * files for now); Share, Copy and Print (Print stays off).
+ *
+ * The options, format and mode come from noteShareSettings and each change
+ * is stored back at once (setNoteShareSettings); the selection lives only
+ * in this sheet. With nothing checked the three actions are off. Share
+ * hands Android the composed text with the title as subject; leaving the
+ * chooser is no error, any other failure shows in an alert. Copy writes the
+ * composed text to the clipboard inside the tap and flashes the outcome.
+ *
+ * Android's back, Escape and a tap on the shade close the sheet through its
+ * own history entry (BackEntry "noteShare"); onClose comes with the
+ * popstate. The focus moves to the panel and comes back on close.
+ */
+export class NoteShareSheetComponent extends EnhancedComponent {
+    static props = {
+        notes: Array,
+        onClose: Function,
+    };
+
+    static template = xml`
+    <div class="chat-sheet chat-sheet--fixed note-share-sheet" t-on-pointerdown.self="onShadeDown" t-on-click.self="onShade">
+      <div class="chat-sheet__panel note-share" role="dialog" aria-modal="true" tabindex="-1" t-ref="panel"
+           t-att-aria-label="t('note_share.dialog_title')">
+        <label class="note-share__row note-share__all">
+          <input type="checkbox" t-att-checked="allChecked" t-on-change="(ev) => this.toggleAll(ev.target.checked)"/>
+          <span t-esc="t('note_share.all')"/>
+        </label>
+        <div t-foreach="props.notes" t-as="share" t-key="share.note.id" class="note-share__note">
+          <label class="note-share__row note-share__item note-share__item--header">
+            <input type="checkbox" t-att-checked="isChecked(share.note.id, 'header')"
+                   t-on-change="() => this.toggle(share.note.id, 'header')"/>
+            <span class="note-share__label">
+              <t t-esc="t('note_share.header')"/>
+              <t t-if="headerText(share)"> — <t t-esc="headerText(share)"/></t>
+            </span>
+          </label>
+          <label t-foreach="share.note.entries" t-as="entry" t-key="entry.id" class="note-share__row note-share__item">
+            <input type="checkbox" t-att-checked="isChecked(share.note.id, entry.id)"
+                   t-on-change="() => this.toggle(share.note.id, entry.id)"/>
+            <span class="note-share__label" t-esc="entryLabel(share, entry)"/>
+          </label>
+        </div>
+        <fieldset class="note-share__group note-share__options">
+          <t t-foreach="optionRows" t-as="row" t-key="row.key">
+            <label t-if="row.key !== 'odooLink' or hasOdooLink"
+                   t-att-class="'note-share__row note-share__option note-share__option--' + row.key">
+              <input type="checkbox" t-att-checked="state.options[row.key]"
+                     t-on-change="(ev) => this.setOption(row.key, ev.target.checked)"/>
+              <span t-esc="t(row.label)"/>
+            </label>
+          </t>
+        </fieldset>
+        <fieldset class="note-share__group note-share__format">
+          <label class="note-share__row">
+            <input type="radio" name="note-share-format" value="text" t-att-checked="state.format === 'text'"
+                   t-on-change="() => this.setFormat('text')"/>
+            <span t-esc="t('note_share.format.text')"/>
+          </label>
+          <label class="note-share__row">
+            <input type="radio" name="note-share-format" value="markdown" t-att-checked="state.format === 'markdown'"
+                   t-on-change="() => this.setFormat('markdown')"/>
+            <span t-esc="t('note_share.format.markdown')"/>
+          </label>
+        </fieldset>
+        <fieldset class="note-share__group note-share__mode">
+          <label class="note-share__row">
+            <input type="radio" name="note-share-mode" value="files" t-att-checked="state.mode === 'files'"
+                   t-on-change="() => this.setMode('files')"/>
+            <span t-esc="t('note_share.mode.files')"/>
+          </label>
+          <label class="note-share__row note-share__row--off">
+            <input type="radio" name="note-share-mode" value="zip" disabled="disabled"/>
+            <span t-esc="t('note_share.mode.zip')"/>
+          </label>
+        </fieldset>
+        <p t-if="state.flash" class="note-share__flash" role="status" t-esc="state.flash"/>
+        <div class="note-share__actions">
+          <button type="button" class="note-share__btn note-share__share" t-att-disabled="!canSend"
+                  t-on-click="() => this.share()" t-esc="t('note_share.share')"/>
+          <button type="button" class="note-share__btn note-share__copy" t-att-disabled="!canSend"
+                  t-on-click="() => this.copy()" t-esc="t('note_share.copy')"/>
+          <button type="button" class="note-share__btn note-share__print" disabled="disabled"
+                  t-on-click="() => this.print()" t-esc="t('note_share.print')"/>
+        </div>
+        <button type="button" class="note-share__close" t-on-click="() => this.close()" t-esc="t('button.close')"/>
+      </div>
+    </div>`;
+
+    optionRows = OPTION_ROWS;
+
+    state!: SheetState;
+
+    private panel = useRef("panel");
+    private entry!: BackEntry;
+    private focus = new SheetFocus();
+    private flashTimer: ReturnType<typeof setTimeout> | null = null;
+    /** The press on the shade started there (not a tap that began on the panel). */
+    shadeDown = false;
+    private onKey = (ev: KeyboardEvent) => {
+        if (ev.key === "Escape") this.close();
+    };
+
+    setup() {
+        const settings = noteShareSettings();
+        const checked: Record<string, Record<string, boolean>> = {};
+        for (const share of this.props.notes as ShareNote[]) {
+            checked[share.note.id] = Object.fromEntries(noteIds(share).map((id) => [id, true]));
+        }
+        this.state = useState<SheetState>({
+            checked,
+            options: settings.options,
+            format: settings.format,
+            mode: settings.mode,
+            busy: false,
+            flash: "",
+        });
+        this.entry = new BackEntry("noteShare", () => this.props.onClose());
+        onMounted(() => {
+            this.entry.open();
+            document.addEventListener("keydown", this.onKey);
+            this.focus.take(this.panel.el);
+        });
+        onWillUnmount(() => {
+            document.removeEventListener("keydown", this.onKey);
+            if (this.flashTimer !== null) clearTimeout(this.flashTimer);
+            this.entry.dispose();
+            this.focus.give(this.panel.el);
+        });
+    }
+
+    private get notes(): ShareNote[] {
+        return this.props.notes as ShareNote[];
+    }
+
+    isChecked(noteId: string, id: string): boolean {
+        return this.state.checked[noteId]?.[id] === true;
+    }
+
+    /** Every box of every note checked. */
+    get allChecked(): boolean {
+        return this.notes.every((share) => noteIds(share).every((id) => this.isChecked(share.note.id, id)));
+    }
+
+    /** The number of checked boxes, over all the notes. */
+    get selectedCount(): number {
+        let count = 0;
+        for (const share of this.notes) {
+            count += noteIds(share).filter((id) => this.isChecked(share.note.id, id)).length;
+        }
+        return count;
+    }
+
+    /** The total size of the checked media files; a file not found counts 0. */
+    get checkedBytes(): number {
+        let total = 0;
+        for (const share of this.notes) {
+            for (const media of share.media) {
+                if (this.isChecked(share.note.id, media.entryId)) total += media.size ?? 0;
+            }
+        }
+        return total;
+    }
+
+    /** The checked files weigh more than SHARE_WARN_BYTES. */
+    get overLimit(): boolean {
+        return this.checkedBytes > SHARE_WARN_BYTES;
+    }
+
+    /** Something is checked and no share is running. */
+    get canSend(): boolean {
+        return this.selectedCount > 0 && !this.state.busy;
+    }
+
+    /** The « Odoo link » option shows only when a note has a record in Odoo. */
+    get hasOdooLink(): boolean {
+        return this.notes.some((share) => share.odooUrls.length > 0);
+    }
+
+    /** The title, then the tags as #names, as the header box sums them up. */
+    headerText(share: ShareNote): string {
+        const tags = share.tags.map((tag) => `#${tag.name}`).join(" ");
+        return [share.note.title, tags].filter(Boolean).join(" ");
+    }
+
+    /** What an entry's box shows: its text's first line, its date, its point or its file name. */
+    entryLabel(share: ShareNote, entry: NoteEntry): string {
+        switch (entry.type) {
+            case "text":
+                return ((entry.params as NoteEntryTextParams).text ?? "").split("\n")[0];
+            case "date": {
+                const value = (entry.params as NoteEntryDateParams).date ?? "";
+                const date = new Date(value.length <= 10 ? `${value}T12:00:00` : value);
+                return `📅 ${isNaN(date.getTime()) ? value : date.toLocaleDateString(getCurrentLocale())}`;
+            }
+            case "geolocation": {
+                const p = entry.params as NoteEntryGeolocationParams;
+                return `📍 ${p.latitude.toFixed(6)}, ${p.longitude.toFixed(6)}`;
+            }
+            default: {
+                const icon = entry.type === "photo" ? "📷" : entry.type === "audio" ? "🎤" : "🎬";
+                const media = share.media.find((m) => m.entryId === entry.id);
+                const path = (entry.params as { path?: string }).path ?? "";
+                return `${icon} ${media?.name ?? path.split("/").pop() ?? ""}`;
+            }
+        }
+    }
+
+    toggleAll(on: boolean): void {
+        for (const share of this.notes) {
+            for (const id of noteIds(share)) this.state.checked[share.note.id][id] = on;
+        }
+    }
+
+    toggle(noteId: string, id: string): void {
+        const boxes = this.state.checked[noteId];
+        if (boxes) boxes[id] = !boxes[id];
+    }
+
+    setOption(key: keyof ShareOptions, on: boolean): void {
+        this.state.options[key] = on;
+        this.saveSettings();
+    }
+
+    setFormat(format: ShareFormat): void {
+        this.state.format = format;
+        this.saveSettings();
+    }
+
+    setMode(mode: ShareMode): void {
+        this.state.mode = mode;
+        this.saveSettings();
+    }
+
+    private saveSettings(): void {
+        setNoteShareSettings({ options: { ...this.state.options }, format: this.state.format, mode: this.state.mode });
+    }
+
+    /** The checked ids per note, as composeShareText reads them. */
+    private selection(): ShareSelection {
+        const selection: ShareSelection = {};
+        for (const share of this.notes) {
+            selection[share.note.id] = new Set(noteIds(share).filter((id) => this.isChecked(share.note.id, id)));
+        }
+        return selection;
+    }
+
+    private composedText(): string {
+        return composeShareText(this.notes, this.selection(), { ...this.state.options }, this.state.format, getCurrentLocale());
+    }
+
+    /** Android's chooser with the composed text, the note titles as subject. */
+    async share(): Promise<void> {
+        if (!this.canSend) return;
+        this.state.busy = true;
+        try {
+            await Share.share({
+                title: this.notes.map((share) => share.note.title).filter(Boolean).join(", "),
+                text: this.composedText(),
+                dialogTitle: this.t("note_share.dialog_title"),
+            });
+        } catch (e: any) {
+            const message = String(e?.message ?? e);
+            if (message !== SHARE_CANCELED) {
+                console.warn("note share: share failed", e);
+                await Dialog.alert({ title: this.t("note_share.dialog_title"), message });
+            }
+        } finally {
+            this.state.busy = false;
+        }
+    }
+
+    /** The composed text to the clipboard; the write starts inside the tap, as the clipboard asks. */
+    async copy(): Promise<void> {
+        if (!this.canSend) return;
+        try {
+            await navigator.clipboard.writeText(this.composedText());
+            this.showFlash(this.t("note_share.copied"));
+        } catch (e) {
+            console.warn("note share: copy refused", e);
+            this.showFlash(this.t("note_share.copy_failed"));
+        }
+    }
+
+    /** Print / PDF: not available yet, its button stays off. */
+    async print(): Promise<void> {}
+
+    private showFlash(text: string): void {
+        if (this.flashTimer !== null) clearTimeout(this.flashTimer);
+        this.state.flash = text;
+        this.flashTimer = setTimeout(() => {
+            this.flashTimer = null;
+            this.state.flash = "";
+        }, FLASH_MS);
+    }
+
+    onShadeDown(): void {
+        this.shadeDown = true;
+    }
+
+    onShade(): void {
+        if (this.shadeDown) this.close();
+        this.shadeDown = false;
+    }
+
+    close(): void {
+        this.entry.close();
+    }
+}

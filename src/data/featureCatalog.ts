@@ -503,6 +503,60 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 tests: ["src/__tests__/intentService.test.ts"],
             },
+            {
+                id: "notes.share-out",
+                label: { en: "Share notes out", fr: "Partage de notes vers l'extérieur" },
+                description: {
+                    en: "Share a note's text to another app, or copy it, from a share sheet "
+                        + "with remembered options.",
+                    fr: "Partager le texte d'une note vers une autre app, ou le copier, depuis "
+                        + "une fenêtre de partage aux options mémorisées.",
+                },
+                howItWorks: {
+                    en: "Share, in a note's top bar in options mode, resolves the note "
+                        + "(buildShareNote: tags, Odoo links, media sizes) and opens "
+                        + "NoteShareSheetComponent. Every element is checked on open; "
+                        + "composeShareText builds plain text or Markdown from the "
+                        + "checked parts (title, tags, entries, map link, transcriptions, "
+                        + "translations, Odoo links). Share hands it to Android's chooser "
+                        + "through @capacitor/share, the title as subject; Copy writes it "
+                        + "with navigator.clipboard. The options, format and mode are kept "
+                        + "in localStorage under options.note_share; the selection never is.",
+                    fr: "Partager, dans la barre du haut d'une note en mode options, résout "
+                        + "la note (buildShareNote : étiquettes, liens Odoo, tailles des "
+                        + "médias) et ouvre NoteShareSheetComponent. Tout est coché à "
+                        + "l'ouverture ; composeShareText construit du texte brut ou du "
+                        + "Markdown à partir des parties cochées (titre, étiquettes, "
+                        + "entrées, lien de carte, transcriptions, traductions, liens Odoo). "
+                        + "Partager le remet au sélecteur d'Android par @capacitor/share, le "
+                        + "titre en objet ; Copier l'écrit par navigator.clipboard. Les "
+                        + "options, le format et le mode sont gardés dans localStorage sous "
+                        + "options.note_share ; jamais la sélection.",
+                },
+                status: "stable",
+                dependsOn: ["notes.service"],
+                demo: {
+                    kind: "none",
+                    reason: {
+                        en: "Sending goes through Android's share chooser, which only exists on the device.",
+                        fr: "L'envoi passe par le sélecteur de partage d'Android, qui n'existe que sur l'appareil.",
+                    },
+                },
+                files: [
+                    "src/services/share/noteShareTypes.ts",
+                    "src/services/share/noteShareText.ts",
+                    "src/services/share/noteShareSettings.ts",
+                    "src/services/share/noteShareSource.ts",
+                    "src/components/note/share_sheet/note_share_sheet_component.ts",
+                    "src/components/note/share_sheet/note_share_sheet_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/noteShareText.test.ts",
+                    "src/__tests__/noteShareSettings.test.ts",
+                    "src/__tests__/noteShareSource.test.ts",
+                    "src/__tests__/noteShareSheetMount.test.ts",
+                ],
+            },
         ],
     },
     {

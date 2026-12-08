@@ -769,3 +769,31 @@ La table SQLite `editable_repos` (migration `2026042601`) suit les repos promus.
 Décompression via `DecompressionStream('gzip')` natif (Chrome 80+, dispo sur WebView Android 7+). `isomorphic-git` chargé en lazy `import()` au moment de la promotion — n'impacte pas le startup (~150 KB chunk séparé).
 
 Test matrix manuelle: `doc/bundle_extract_test_matrix.md`.
+
+
+## Partage de notes (`src/services/share/`)
+
+Sort une note de l'app, vers une autre app ou le presse-papiers, depuis la
+fenêtre de partage (`NoteShareSheetComponent`, le bouton Partager de la barre
+du haut d'une note en mode options).
+
+- `noteShareSource.ts` — `buildShareNote(note, deps)` résout ce dont le
+  partage a besoin : les étiquettes de la note dans son ordre, les URL web
+  des fiches Odoo qu'elle a créées (liens en état ok, application encore
+  connue, URL permise par la politique http) et chaque média avec sa taille
+  (`null` s'il est introuvable). `deviceShareSourceDeps(env)` donne les
+  services de l'appareil.
+- `noteShareText.ts` — `composeShareText(notes, sélection, options, format,
+  locale)` construit du texte simple ou du Markdown à partir des parties
+  cochées : titre et étiquettes (l'id `header`), entrées dans l'ordre de la
+  note, lien OpenStreetMap d'une position (6 décimales), transcriptions,
+  traductions et liens Odoo. Plusieurs notes sont séparées par une ligne
+  `———`.
+- `noteShareSettings.ts` — les options, le format et le mode, gardés dans
+  `localStorage` sous `options.note_share`. La sélection n'est jamais
+  gardée : tout est recoché à l'ouverture de la fenêtre.
+
+Partager remet le texte composé au sélecteur d'Android par
+`@capacitor/share`, le titre de la note en objet ; quitter le sélecteur n'est
+pas une erreur. Copier l'écrit par `navigator.clipboard.writeText`, dans le
+geste.
