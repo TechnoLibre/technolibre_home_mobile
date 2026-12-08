@@ -11,8 +11,7 @@ import {BiometryUtils} from "../../utils/biometryUtils";
 import {EnhancedComponent} from "../../js/enhancedComponent";
 import {ErrorMessages} from "../../constants/errorMessages";
 import {Events} from "../../constants/events";
-import {WebViewUtils} from "../../utils/webViewUtils";
-import {assertUrlAllowed} from "../../services/odoo/httpPolicy";
+import {openOdooPageInApp} from "../../utils/openRecordInApp";
 import {NetworkScanPlugin} from "../../plugins/networkScanPlugin";
 import type {ScannedHost} from "../../plugins/networkScanPlugin";
 import {unsentChat, unsentChatLines} from "../../services/chat/unsentChat";
@@ -339,185 +338,14 @@ export class ApplicationsComponent extends EnhancedComponent {
             return;
         }
 
-        // The login script types the password into the page: same rule as sync requests
-        try {
-            assertUrlAllowed(/^https?:\/\//i.test(matchingApp.url) ? matchingApp.url : "https://" + matchingApp.url);
-        } catch (error: unknown) {
-            Dialog.alert({message: error instanceof Error ? error.message : String(error)});
-            return;
-        }
-
-        /* const loginScriptLoop = `const inputUsername = document.getElementById(\"login\"); const inputPassword = document.getElementById(\"password\"); const inputSubmit = document.querySelector(\"button[type='submit']\"); if (!inputUsername || !inputPassword || !inputSubmit) { return; } inputUsername.value = \"${matchingApp.username}\"; inputPassword.value = \"${matchingApp.password}\"; inputSubmit.click();`; */
-
-        // Escape credentials for safe injection into JS template literal
-        const escapeForJS = (s: string) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/`/g, '\\`').replace(/\$/g, '\\$');
-        const safeUsername = escapeForJS(matchingApp.username);
-        const safePassword = escapeForJS(matchingApp.password);
-
-        // This script support auto-login and fix infinite loop
-        const loginScript = `
-(async () => {
-  // ==== Helpers généraux ====
-  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-
-  function getElementByXPath(xpath, context = document) {
-    const result = document.evaluate(xpath, context, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null);
-    return result.singleNodeValue || null;
-  }
-
-  function waitForXPathWithObserver(xpath, { timeout = 10000 } = {}) {
-    return new Promise((resolve, reject) => {
-      const found = getElementByXPath(xpath);
-      if (found) return resolve(found);
-
-      let settled = false;
-      const observer = new MutationObserver(() => {
-        const el = getElementByXPath(xpath);
-        if (el) {
-          settled = true;
-          observer.disconnect();
-          resolve(el);
-        }
-      });
-
-      observer.observe(document.documentElement, { childList: true, subtree: true });
-
-      setTimeout(() => {
-        if (settled) return;
-        observer.disconnect();
-        reject(new Error("Timeout en attendant l'élément XPath: " + xpath));
-      }, timeout);
-    });
-  }
-
-  function setInputValue(el, value) {
-    try {
-      const proto = Object.getPrototypeOf(el);
-      const descriptor = Object.getOwnPropertyDescriptor(proto, 'value');
-      if (descriptor && descriptor.set) descriptor.set.call(el, value);
-      else el.value = value;
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-      el.dispatchEvent(new Event('change', { bubbles: true }));
-    } catch {
-      el.value = value;
-    }
-  }
-
-  // ==== Détection d'erreur avec délai ====
-  const ERROR_ALERT_SEL = '.alert.alert-danger';
-
-  // version synchrone (instantanée)
-  function hasErrorAlertSync() {
-    return !!document.querySelector(ERROR_ALERT_SEL);
-  }
-
-  // attend 'ms' millisecondes avant de tester
-  async function hasErrorAlertAfter(ms = 300) {
-    await sleep(ms);
-    return hasErrorAlertSync();
-  }
-
-  // garantit une "fenêtre sans erreur" : on échantillonne pendant 'windowMs'
-  // toutes les 'pollMs'; si une alerte apparaît, on échoue.
-  async function waitNoErrorWindow(windowMs = 1200, pollMs = 150) {
-    const start = Date.now();
-    while (Date.now() - start < windowMs) {
-      if (hasErrorAlertSync()) return false;
-      await sleep(pollMs);
-    }
-    return true;
-  }
-
-  // ==== XPaths ciblés (Odoo) ====
-  const USER_XPATH   = "//*[@id='login']";
-  const PASS_XPATH   = "//*[@id='password']";
-  const SUBMIT_XPATH = "//button[@type='submit' and (contains(normalize-space(.), 'Log in') or contains(normalize-space(.), 'Se connecter') or contains(normalize-space(.), 'Connexion'))]";
-
-  // ==== Anti-boucle (flag global) ====
-  if (window.__autoLoginSubmitted) return;
-
-  // petit délai initial avant toute lecture du DOM (la page peut animer/flash)
-  if (await hasErrorAlertAfter(400)) {
-    console.warn('[loginScript] Alerte présente au démarrage → on n\\'agit pas.');
-    return;
-  }
-
-  try {
-    const [userEl, passEl] = await Promise.all([
-      waitForXPathWithObserver(USER_XPATH, { timeout: 15000 }),
-      waitForXPathWithObserver(PASS_XPATH, { timeout: 15000 })
-    ]);
-
-    setInputValue(userEl, "${safeUsername}");
-    setInputValue(passEl, "${safePassword}");
-
-    // petite pause pour laisser les validations côté client se déclencher
-    await sleep(250);
-
-    // si une erreur apparaît juste après remplissage, on stoppe
-    if (!(await waitNoErrorWindow(1000, 200))) {
-      console.warn('[loginScript] Alerte détectée après remplissage → pas de submit.');
-      return;
-    }
-
-    const btn = await waitForXPathWithObserver(SUBMIT_XPATH, { timeout: 5000 }).catch(() => null);
-    if (!btn) {
-      console.log('[loginScript] Pas de bouton submit rapidement; on s\\'arrête après pré-remplissage.');
-      return;
-    }
-
-    // dernière vérif avec "fenêtre sans erreur" juste avant de cliquer
-    if (await hasErrorAlertAfter(200)) {
-      console.warn('[loginScript] Alerte présente juste avant le clic → on annule.');
-      return;
-    }
-
-    if (!(await waitNoErrorWindow(600, 150))) {
-      console.warn('[loginScript] Alerte sur la fenêtre de stabilité → on annule.');
-      return;
-    }
-
-    window.__autoLoginSubmitted = true;
-    btn.scrollIntoView({ block: 'center', inline: 'center' });
-    await new Promise(r => requestAnimationFrame(r));
-    btn.click();
-    console.log('[loginScript] Submit cliqué via XPath');
-
-  } catch (err) {
-    console.error('[loginScript] Erreur:', err);
-  }
-
-  // observer pour geler tout automatisme si une alerte apparaît après coup
-  const errObserver = new MutationObserver(() => {
-    if (hasErrorAlertSync()) {
-      window.__autoLoginSubmitted = true;
-      errObserver.disconnect();
-      console.warn('[loginScript] Alerte détectée (observer) → désactivation auto-login.');
-    }
-  });
-  errObserver.observe(document.documentElement, { childList: true, subtree: true });
-})();
-`;
-
-        const baseUrl = /^https?:\/\//i.test(matchingApp.url) ? matchingApp.url : "https://" + matchingApp.url;
-        let url_rewrite_odoo = baseUrl + "/web/login";
-
-        if (WebViewUtils.isMobile()) {
-            // TODO how catch error
-            WebViewUtils.openWebViewMobile({
-                url: url_rewrite_odoo,
-                title: matchingApp.url,
-                isPresentAfterPageLoad: true,
-                preShowScript: WebViewUtils.safeAreaScript() + "\n" + loginScript,
-                enabledSafeBottomMargin: true,
-                toolbarColor: "#1a1a1a",
-                toolbarTextColor: "#ffffff",
-                // useTopInset: true,
-                activeNativeNavigationForWebview: true,
-            });
-        } else {
-            WebViewUtils.openWebViewDesktop(url_rewrite_odoo, loginScript);
-        }
+        // Same login, origin guard and http policy as a record opened in the app
+        await openOdooPageInApp({
+            label: matchingApp.url,
+            appUrl: matchingApp.url,
+            username: matchingApp.username,
+            password: matchingApp.password,
+            path: "/web/login",
+        });
     }
 
     async editApplication(appID: ApplicationID) {

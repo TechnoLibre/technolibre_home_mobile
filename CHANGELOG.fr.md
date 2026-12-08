@@ -752,6 +752,23 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   la page n'est pas prête ; un test tient le plancher 8.6.1 dans
   `package.json` et vérifie la garde dans la source installée
 
+### Sécurité
+- **L'auto-connexion Odoo ne remplit que les pages du serveur configuré** —
+  le script de connexion qui ouvre Odoo dans l'app (une note, une activité,
+  un message ou un profil du clavardage, la carte d'une application)
+  remplissait le formulaire de connexion Odoo de tout site chargé par le
+  navigateur intégré, un lien sortant d'Odoo compris. Il s'arrête
+  désormais avant tout accès au DOM quand l'origine de la page (schéma,
+  hôte, port) n'est pas celle du serveur. Sur Android, le plugin écrivait
+  ce script, mot de passe compris, dans logcat à chaque chargement de page,
+  builds de release compris : le script passe désormais par
+  `executeScript`, qui ne journalise rien, seulement sur une page de
+  l'origine du serveur, et le `preShowScript` journalisé ne garde que le
+  style de zone sûre. L'URL du serveur doit être son origine finale : une
+  URL qui redirige vers une autre (domaine nu vers www, http vers https,
+  autre port) s'ouvre sans auto-connexion. La fenêtre de bureau ne reçoit
+  plus ni le script ni le mot de passe, dont elle ne pouvait rien faire
+
 ## [2026.08.24.01] - 2026-08-24
 
 Résumé du développement depuis la publication `2026.04.14.01` (14 avril 2026).

@@ -672,6 +672,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   skips the event until the page is ready; a test holds the 8.6.1 floor in
   `package.json` and checks the guard in the installed source
 
+### Security
+- **The Odoo auto-login fills only the configured server's pages** — the
+  login script that opens Odoo in the app (a note, an activity, a chat
+  message or profile, an application's card) filled the Odoo login form of
+  any site the in-app browser loaded, a link out of Odoo included. It now
+  returns before any DOM access when the page's origin (scheme, host, port)
+  is not the server's. On Android, the plugin wrote that script, password
+  included, to logcat at every page load, release builds included: the
+  script now runs through `executeScript`, which logs nothing, only on a
+  page of the server's origin, and the logged `preShowScript` keeps only
+  the safe-area style. The server's URL has to be its final origin: one
+  that redirects to another (bare domain to www, http to https, another
+  port) opens without auto-login. The desktop window no longer receives
+  the script nor the password, which it could not use
+
 ## [2026.08.24.01] - 2026-08-24
 
 Summary of development since release `2026.04.14.01` (April 14, 2026).
