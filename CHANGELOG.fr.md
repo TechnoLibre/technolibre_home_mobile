@@ -13,7 +13,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   cochés, les options (étiquettes, lien carte, transcriptions, traductions,
   lien de la tâche Odoo), texte simple ou Markdown. Partager remet le texte
   au sélecteur d'Android, le titre en objet ; Copier le met dans le
-  presse-papiers. Les options, le format et le mode sont mémorisés, jamais
+  presse-papiers. Les photos, fichiers audio et vidéo des entrées cochées
+  partent avec, chacun avec sa taille, et un avertissement s'affiche
+  au-delà de 25 Mo. Les options, le format et le mode sont mémorisés, jamais
   la sélection
 - **Tests uiautomator pilotés depuis le PC** — `test-uiautomator/` pilote
   l'app par adb, avec la seule bibliothèque standard de Python : il lit

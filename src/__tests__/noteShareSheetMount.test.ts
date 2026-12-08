@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
 
 const shareMock = vi.hoisted(() => vi.fn());
+const stageMock = vi.hoisted(() => vi.fn());
+vi.mock("../services/share/noteShareFiles", () => ({ stageShareFiles: stageMock }));
 vi.mock("@capacitor/share", () => ({ Share: { share: shareMock } }));
 
 import { mount } from "@odoo/owl";
@@ -50,6 +52,8 @@ describe("NoteShareSheetComponent mounted", () => {
     beforeEach(() => {
         stubStorage();
         shareMock.mockReset();
+        stageMock.mockReset();
+        stageMock.mockResolvedValue([]);
         vi.mocked(Dialog.alert).mockClear();
         back = vi.spyOn(window.history, "back").mockImplementation(() => {});
         apps = [];
@@ -164,6 +168,48 @@ describe("NoteShareSheetComponent mounted", () => {
         await again.sheet.copy();
         expect(writeText).toHaveBeenLastCalledWith(composeShareText(
             [shareNote()], ALL, { ...DEFAULT_SHARE_SETTINGS.options, tags: false }, "markdown", "fr"));
+    });
+
+    it("a missing media is unchecked and disabled", async () => {
+        const note = shareNote();
+        note.media[0].size = null;
+        const { host, sheet } = await mounted([note]);
+        const boxes = [...host.querySelectorAll<HTMLInputElement>(".note-share__item input[type=checkbox]")];
+        const photo = boxes[3];
+        expect(photo.checked).toBe(false);
+        expect(photo.disabled).toBe(true);
+        expect(host.querySelector(".note-share__size")!.textContent).toBe("introuvable");
+        sheet.toggleAll(true);
+        sheet.toggle("n1", "e3");
+        expect(sheet.isChecked("n1", "e3")).toBe(false);
+        expect(sheet.allChecked).toBe(true);
+        shareMock.mockResolvedValue({});
+        await sheet.share();
+        expect(stageMock).toHaveBeenCalledWith([]);
+        expect(shareMock.mock.calls[0][0].files).toBeUndefined();
+    });
+
+    it("share() hands the staged files of the checked media", async () => {
+        stageMock.mockResolvedValue(["file:///cache/share/door.jpg"]);
+        shareMock.mockResolvedValue({});
+        const { sheet } = await mounted();
+        await sheet.share();
+        expect(stageMock).toHaveBeenCalledWith(shareNote().media);
+        expect(shareMock.mock.calls[0][0].files).toEqual(["file:///cache/share/door.jpg"]);
+    });
+
+    it("over 25 MB shows the warning; share still allowed", async () => {
+        const note = shareNote();
+        note.media[0].size = 26 * 1024 * 1024;
+        const { host, sheet } = await mounted([note]);
+        expect(sheet.overLimit).toBe(true);
+        await until(() => {
+            expect(host.querySelector(".note-share__warning")!.textContent).toContain("25 Mo");
+            expect(host.querySelector(".note-share__total")!.textContent).toBe("Total : 26,0 Mo");
+        });
+        expect(host.querySelector<HTMLButtonElement>(".note-share__share")!.disabled).toBe(false);
+        sheet.toggle("n1", "e3");
+        await until(() => expect(host.querySelector(".note-share__warning")).toBeNull());
     });
 
     it("Escape calls onClose", async () => {

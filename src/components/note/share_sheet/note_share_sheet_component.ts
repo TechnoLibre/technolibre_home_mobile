@@ -9,9 +9,10 @@ import type {
     NoteEntry, NoteEntryDateParams, NoteEntryGeolocationParams, NoteEntryTextParams,
 } from "../../../models/note";
 import { noteShareSettings, setNoteShareSettings } from "../../../services/share/noteShareSettings";
+import { stageShareFiles } from "../../../services/share/noteShareFiles";
 import { composeShareText } from "../../../services/share/noteShareText";
 import type {
-    ShareFormat, ShareMode, ShareNote, ShareOptions, ShareSelection,
+    ShareFormat, ShareMedia, ShareMode, ShareNote, ShareOptions, ShareSelection,
 } from "../../../services/share/noteShareTypes";
 import { BackEntry } from "../../chat/chatBackEntry";
 import { SheetFocus } from "../../chat/chatSheetFocus";
@@ -55,8 +56,10 @@ function noteIds(share: ShareNote): string[] {
  * The share sheet of one or more notes, a sheet at the bottom of the window
  * (.chat-sheet, fixed). From top to bottom: « All », then per note a box for
  * the title and tags block and one per entry, all checked on open; the
- * options; the text format; the send mode (« Text and files » only, without
- * files for now); Share, Copy and Print (Print stays off).
+ * options; the text format; the send mode (« Text and files » only); each
+ * attached file shows its size, a missing one is unchecked and off, and the
+ * total warns over SHARE_WARN_BYTES (the send stays allowed). Share copies the
+ * checked files into the cache's share folder and hands their URIs along; Share, Copy and Print (Print stays off).
  *
  * The options, format and mode come from noteShareSettings and each change
  * is stored back at once (setNoteShareSettings); the selection lives only
@@ -94,8 +97,10 @@ export class NoteShareSheetComponent extends EnhancedComponent {
           </label>
           <label t-foreach="share.note.entries" t-as="entry" t-key="entry.id" class="note-share__row note-share__item">
             <input type="checkbox" t-att-checked="isChecked(share.note.id, entry.id)"
+                   t-att-disabled="isMissing(share, entry.id)"
                    t-on-change="() => this.toggle(share.note.id, entry.id)"/>
             <span class="note-share__label" t-esc="entryLabel(share, entry)"/>
+            <span t-if="mediaOf(share, entry.id)" class="note-share__size" t-esc="sizeText(mediaOf(share, entry.id))"/>
           </label>
         </div>
         <fieldset class="note-share__group note-share__options">
@@ -131,6 +136,8 @@ export class NoteShareSheetComponent extends EnhancedComponent {
             <span t-esc="t('note_share.mode.zip')"/>
           </label>
         </fieldset>
+        <p t-if="checkedBytes > 0 or hasMissing" class="note-share__total" t-esc="t('note_share.size_total', { size: megabytes(checkedBytes) })"/>
+        <p t-if="overLimit" class="note-share__warning" role="alert" t-esc="t('note_share.over_limit')"/>
         <p t-if="state.flash" class="note-share__flash" role="status" t-esc="state.flash"/>
         <div class="note-share__actions">
           <button type="button" class="note-share__btn note-share__share" t-att-disabled="!canSend"
@@ -162,7 +169,8 @@ export class NoteShareSheetComponent extends EnhancedComponent {
         const settings = noteShareSettings();
         const checked: Record<string, Record<string, boolean>> = {};
         for (const share of this.props.notes as ShareNote[]) {
-            checked[share.note.id] = Object.fromEntries(noteIds(share).map((id) => [id, true]));
+            checked[share.note.id] = Object.fromEntries(
+                noteIds(share).map((id) => [id, !share.media.some((m) => m.entryId === id && m.size === null)]));
         }
         this.state = useState<SheetState>({
             checked,
@@ -194,9 +202,36 @@ export class NoteShareSheetComponent extends EnhancedComponent {
         return this.state.checked[noteId]?.[id] === true;
     }
 
-    /** Every box of every note checked. */
+    /** The media of an entry, if it has one. */
+    mediaOf(share: ShareNote, entryId: string): ShareMedia | undefined {
+        return share.media.find((m) => m.entryId === entryId);
+    }
+
+    /** The entry's file was not found: its box stays unchecked and off. */
+    isMissing(share: ShareNote, id: string): boolean {
+        return this.mediaOf(share, id)?.size === null;
+    }
+
+    get hasMissing(): boolean {
+        return this.notes.some((share) => share.media.some((m) => m.size === null));
+    }
+
+    /** A size in megabytes, one decimal, in the language of the app. */
+    megabytes(bytes: number): string {
+        const nf = new Intl.NumberFormat(getCurrentLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+        return this.t("note_share.size_mb", { mb: nf.format(bytes / (1024 * 1024)) });
+    }
+
+    /** A media's size, or « not found ». */
+    sizeText(media: ShareMedia | undefined): string {
+        if (!media) return "";
+        return media.size === null ? this.t("note_share.missing") : this.megabytes(media.size);
+    }
+
+    /** Every box that can be checked is checked. */
     get allChecked(): boolean {
-        return this.notes.every((share) => noteIds(share).every((id) => this.isChecked(share.note.id, id)));
+        return this.notes.every((share) =>
+            noteIds(share).every((id) => this.isMissing(share, id) || this.isChecked(share.note.id, id)));
     }
 
     /** The number of checked boxes, over all the notes. */
@@ -265,13 +300,14 @@ export class NoteShareSheetComponent extends EnhancedComponent {
 
     toggleAll(on: boolean): void {
         for (const share of this.notes) {
-            for (const id of noteIds(share)) this.state.checked[share.note.id][id] = on;
+            for (const id of noteIds(share)) this.state.checked[share.note.id][id] = on && !this.isMissing(share, id);
         }
     }
 
     toggle(noteId: string, id: string): void {
         const boxes = this.state.checked[noteId];
-        if (boxes) boxes[id] = !boxes[id];
+        const share = this.notes.find((n) => n.note.id === noteId);
+        if (boxes && share && !this.isMissing(share, id)) boxes[id] = !boxes[id];
     }
 
     setOption(key: keyof ShareOptions, on: boolean): void {
@@ -302,6 +338,12 @@ export class NoteShareSheetComponent extends EnhancedComponent {
         return selection;
     }
 
+    /** The checked media whose file exists, in the notes' order. */
+    private checkedMedia(): ShareMedia[] {
+        return this.notes.flatMap((share) =>
+            share.media.filter((m) => m.size !== null && this.isChecked(share.note.id, m.entryId)));
+    }
+
     private composedText(): string {
         return composeShareText(this.notes, this.selection(), { ...this.state.options }, this.state.format, getCurrentLocale());
     }
@@ -311,9 +353,11 @@ export class NoteShareSheetComponent extends EnhancedComponent {
         if (!this.canSend) return;
         this.state.busy = true;
         try {
+            const files = this.state.mode === "files" ? await stageShareFiles(this.checkedMedia()) : [];
             await Share.share({
                 title: this.notes.map((share) => share.note.title).filter(Boolean).join(", "),
                 text: this.composedText(),
+                ...(files.length > 0 ? { files } : {}),
                 dialogTitle: this.t("note_share.dialog_title"),
             });
         } catch (e: any) {

@@ -45,6 +45,23 @@
 	white-space: nowrap;
 }
 
+.note-share__size {
+	margin-left: auto;
+	flex: none;
+	font-size: 0.85rem;
+	opacity: 0.75;
+}
+
+.note-share__total,
+.note-share__warning {
+	margin: 0.25rem 0 0;
+	font-size: 0.9rem;
+}
+
+.note-share__warning {
+	font-weight: 600;
+}
+
 .note-share__flash {
 	margin: 0.25rem 0 0;
 	font-size: 0.9rem;

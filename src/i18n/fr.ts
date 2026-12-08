@@ -1970,6 +1970,7 @@ export const translations: Record<string, string> = {
   "note_share.copied": "Copié",
   "note_share.copy_failed": "Le texte n'a pas pu être copié",
   "note_share.size_total": "Total : {size}",
+  "note_share.size_mb": "{mb} Mo",
   "note_share.over_limit": "Plus de 25 Mo : le courriel ou le SMS risquent de refuser l'envoi.",
   "note_share.missing": "introuvable",
 };
