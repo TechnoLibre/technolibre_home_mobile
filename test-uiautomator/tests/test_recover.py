@@ -194,7 +194,7 @@ class NfcCardTest(unittest.TestCase):
         d = ScriptedPhone([DUMPED], lambda: dump(node(rid=app.HOME_ID)))
         ctx = Context("nfc_card", d, {"_path": ""})
 
-        def stop(d, text):
+        def stop(d, text, home=None):
             raise UiError("invented stop")
 
         with (

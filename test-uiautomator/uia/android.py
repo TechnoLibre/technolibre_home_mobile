@@ -14,6 +14,11 @@ language picks them, not UIA_LANG.
 The dismissals are bounded like Device.recoveries: within
 ``dismissals(d, n)`` at most n in all, an enclosing bound still holding;
 outside any bound, every chooser seen is dismissed.
+
+Within ``watch_chooser(d, n)``, every screen the device reads
+(Device.dump) is looked at: a chooser in it is dismissed and the screen
+read again, so each helper's own reads get past it, with no read of
+their own.
 """
 
 from __future__ import annotations
@@ -77,6 +82,25 @@ def dismissals(d, count: int) -> Iterator[None]:
     finally:
         used = granted - max(0, d.chooser_dismissals_left or 0)
         d.chooser_dismissals_left = None if previous is None else previous - used
+
+
+@contextlib.contextmanager
+def watch_chooser(d, count: int = MAX_DISMISSALS) -> Iterator[None]:
+    """Within the block, every read of d (Device.dump) dismisses the chooser it shows, count times at most in all.
+
+    The device's on_dump is dismiss_app_chooser on the nodes read: a
+    chooser is cancelled by back, then Device.dump reads the screen under
+    it. The bound is dismissals(d, count); once spent, the read that shows
+    the chooser raises UiError. The previous on_dump comes back after the
+    block.
+    """
+    previous = d.on_dump
+    d.on_dump = lambda nodes: dismiss_app_chooser(d, nodes)
+    try:
+        with dismissals(d, count):
+            yield
+    finally:
+        d.on_dump = previous
 
 
 def dismiss_app_chooser(d, nodes: list[Node] | None = None) -> bool:

@@ -12,6 +12,7 @@ import contextlib
 import io
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -26,7 +27,7 @@ from test_go_home import BACK, SCREENS, PhoneApp, no_wait  # noqa: E402
 
 from scenarios import nfc_card  # noqa: E402
 from uia import android, app, console, lang, nfc  # noqa: E402
-from uia.device import KEYCODE_BACK  # noqa: E402
+from uia.device import KEYCODE_BACK, ON_DUMP_ROUNDS, Device  # noqa: E402
 from uia.errors import UiError, UiTimeout  # noqa: E402
 from uia.nodes import parse_dump  # noqa: E402
 from uia.runner import FAIL, PASS, SKIP, Context  # noqa: E402
@@ -83,7 +84,11 @@ class FakeStdin(io.StringIO):
 
 
 class Recorder(RecordingDevice):
-    """A RecordingDevice whose dumps are the given XML texts, in turn, then the last one; reports are recorded."""
+    """A RecordingDevice whose reads are the given XML texts, in turn, then the last one; reports are recorded.
+
+    It reads the screen below Device.dump (read_screen), so a chooser
+    watch (Device.on_dump) sees every read.
+    """
 
     def __init__(self, *dumps: str):
         super().__init__()
@@ -91,7 +96,7 @@ class Recorder(RecordingDevice):
         self.reported: list[str] = []
         self.report = self.reported.append
 
-    def dump(self, retries=3):
+    def read_screen(self, retries=3):
         xml = self.dumps.pop(0) if len(self.dumps) > 1 else self.dumps[0]
         self.last_xml = xml
         return parse_dump(xml)
@@ -294,7 +299,7 @@ def card_run(
     with (
         mock.patch.object(nfc_card, "card_text", lambda: CARD_TEXT),
         mock.patch.object(nfc_card.app, "reset_to_home", lambda d, timeout=30: events.append("reset_to_home") or []),
-        mock.patch.object(nfc, "open_text_editor", lambda d, text: events.append("editor")),
+        mock.patch.object(nfc, "open_text_editor", lambda d, text, home=None: events.append("editor")),
         mock.patch.object(nfc, "tick_open_app", lambda d: None),
         mock.patch.object(nfc, "arm", arm),
         mock.patch.object(nfc_card.chat, "home", home),
@@ -389,7 +394,7 @@ class CardSequenceTest(unittest.TestCase):
         d = CardPhone(events)
         ctx = Context("nfc_card", d, {"_path": ""})
 
-        def unreachable(d, text):
+        def unreachable(d, text, home=None):
             raise UiError("pas atteignable : Texte")
 
         out = io.StringIO()
@@ -549,10 +554,13 @@ class CardStepsTest(unittest.TestCase):
         self.assertIsNone(d.chooser_dismissals_left)
 
     def test_write_dismisses_a_chooser_after_the_clean_start(self):
+        # The navigation's first read meets the chooser: it is backed out of, and the helper reads the screen under it.
         d = Recorder(CHOOSER_FR, dump(node(rid=app.HOME_ID)))
         ctx = Context("nfc_card", d, {"_path": ""})
+        seen = []
 
-        def stop(d, text):
+        def stop(d, text, home=None):
+            seen.append([n.resource_id for n in d.dump()])
             raise UiError("invented stop")
 
         with (
@@ -565,6 +573,9 @@ class CardStepsTest(unittest.TestCase):
             nfc_card.CardRun(ctx).write()
         self.assertEqual(d.calls[-1], BACK_KEY)
         self.assertEqual(d.reported, [WARNING_FR])
+        self.assertEqual(seen, [[app.HOME_ID]])
+        self.assertIsNone(d.on_dump)  # the watch ends with the step
+        self.assertIsNone(d.chooser_dismissals_left)
 
     def test_a_step_stops_after_three_dismissals(self):
         d = Recorder(CHOOSER_FR)
@@ -579,6 +590,359 @@ class CardStepsTest(unittest.TestCase):
             nfc_card.CardRun(ctx).received()
         self.assertEqual(d.calls, [BACK_KEY] * 3)
         self.assertIn("revient sans cesse", str(caught.exception))
+
+
+class Navigator(Recorder):
+    """A Recorder of the dumped phone's size, so the helpers that swipe or bound their taps can run; reads counts its reads."""
+
+    reads = 0
+
+    def screen_size(self):
+        return 1440, 2712
+
+    def read_screen(self, retries=3):
+        self.reads += 1
+        return super().read_screen(retries)
+
+    def gestures(self):
+        return [c for c in self.calls if c[1:3] in (("input", "tap"), ("input", "swipe"))]
+
+
+class TabPhone(Navigator):
+    """A phone that shows before until taps_needed taps reached it, then after: a page that ignores its first taps."""
+
+    def __init__(self, before: str, after: str, taps_needed: int):
+        super().__init__(before)
+        self.after = after
+        self.taps_needed = taps_needed
+
+    def read_screen(self, retries=3):
+        if len(self.gestures()) >= self.taps_needed:
+            self.dumps = [self.after]
+        return super().read_screen(retries)
+
+
+# Step 2 of the wizard: the « Ouvrir ERPLibre au toucher » box above the write button; then the same, ticked.
+EDITOR_STEP2 = dump(
+    node(cls="android.widget.CheckBox", bounds="[56,1500][130,1580]"),
+    node(nfc.SUBMIT, cls="android.widget.Button", bounds="[56,2026][1386,2212]"),
+)
+EDITOR_TICKED = dump(node(nfc.OPEN_APP_HINT), node(nfc.SUBMIT, cls="android.widget.Button"))
+RECEIVED_SCREEN = dump(
+    node(nfc.RECEIVED_HEADING),
+    node(nfc.RECORD_NEW_NOTE, cls="android.widget.Button", bounds="[56,1200][700,1300]"),
+)
+
+
+class WatchChooserTest(unittest.TestCase):
+    """No read of nfc_card's steps looks only for the chooser: every read of the step does (watch_chooser)."""
+
+    def setUp(self):
+        lang.set_lang("fr")
+        self.addCleanup(lang.reset)
+
+    def test_a_read_dismisses_the_chooser_and_returns_the_screen_under_it(self):
+        d = Recorder(CHOOSER_FR, dump(node(rid=app.HOME_ID)))
+        with no_wait(), android.watch_chooser(d):
+            nodes = d.dump()
+        self.assertEqual([n.resource_id for n in nodes], [app.HOME_ID])
+        self.assertEqual(d.calls, [BACK_KEY])
+        self.assertEqual(d.reported, [WARNING_FR])
+        self.assertIsNone(d.on_dump)
+        self.assertIsNone(d.chooser_dismissals_left)
+
+    def test_outside_the_watch_a_read_touches_nothing(self):
+        d = Recorder(CHOOSER_FR)
+        self.assertTrue(android.is_app_chooser(d.dump()))
+        self.assertEqual((d.calls, d.reported), ([], []))
+
+    def test_a_chooser_that_stays_fails_the_read_after_three_backs(self):
+        d = Recorder(CHOOSER_FR)
+        with no_wait(), android.watch_chooser(d), self.assertRaises(UiError) as caught:
+            d.dump()
+        self.assertEqual(d.calls, [BACK_KEY] * android.MAX_DISMISSALS)
+        self.assertIn("revient sans cesse", str(caught.exception))
+        self.assertIsNone(d.on_dump)
+
+    def test_the_failure_capture_keeps_the_chooser_on_screen(self):
+        d = Recorder(CHOOSER_FR)
+        d.screenshot = lambda path: path
+        d.out_dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with no_wait(), android.watch_chooser(d):
+            written = Device.save_failure(d, "x")  # RecordingDevice's own saves nothing
+        self.assertEqual(d.calls, [])
+        self.assertIn("Continuer avec ERPLibre", written[1].read_text(encoding="utf-8"))
+
+    def test_tick_open_app_gets_past_a_chooser_on_its_first_read(self):
+        d = Navigator(CHOOSER_FR, EDITOR_STEP2, EDITOR_TICKED)
+        with no_wait(), android.watch_chooser(d):
+            nfc.tick_open_app(d)
+        self.assertEqual(d.calls[0], BACK_KEY)
+        self.assertEqual(d.gestures(), [("shell", "input", "tap", "93", "1540")])  # the box, after the back
+        self.assertEqual(d.reported, [WARNING_FR])
+
+    def test_tick_open_app_taps_the_box_again_when_the_hint_does_not_follow(self):
+        d = TabPhone(EDITOR_STEP2, EDITOR_TICKED, taps_needed=2)
+        with no_wait():
+            nfc.tick_open_app(d)
+        self.assertEqual(d.gestures(), [("shell", "input", "tap", "93", "1540")] * 2)
+
+    def test_tick_open_app_does_not_untick_a_box_whose_hint_came_late(self):
+        d = Navigator(EDITOR_STEP2, EDITOR_TICKED)
+        # The first wait gives up on the hint before reading it; the fresh dump after shows it
+        waits = mock.Mock(side_effect=[UiTimeout("invented"), None])
+        with no_wait(), mock.patch.object(nfc, "_wait_until", waits):
+            nfc.tick_open_app(d)
+        self.assertEqual(waits.call_count, 2)
+        self.assertEqual(d.gestures(), [("shell", "input", "tap", "93", "1540")])  # the hint showed before a 2nd tap
+
+    def test_tick_open_app_fails_when_the_box_never_ticks(self):
+        d = Navigator(EDITOR_STEP2)
+        with no_wait(), self.assertRaisesRegex(UiError, "ne se coche pas"):
+            nfc.tick_open_app(d)
+        self.assertEqual(len(d.gestures()), 2)
+
+    def test_on_dump_never_returns_a_read_it_has_not_seen(self):
+        d = Recorder(CHOOSER_FR)
+        with no_wait(), android.watch_chooser(d, 10), self.assertRaisesRegex(UiError, "reste couvert"):
+            d.dump()
+        self.assertEqual(d.calls, [BACK_KEY] * (ON_DUMP_ROUNDS + 1))
+
+    def test_on_dump_rounds_return_the_first_read_left_alone(self):
+        under = dump(node(rid=app.HOME_ID))
+        d = Recorder(*[CHOOSER_FR] * ON_DUMP_ROUNDS, under)
+        with no_wait(), android.watch_chooser(d, 10):
+            nodes = d.dump()
+        self.assertEqual([n.resource_id for n in nodes], [app.HOME_ID])
+        self.assertEqual(d.calls, [BACK_KEY] * ON_DUMP_ROUNDS)
+
+    def test_note_step_gets_past_a_chooser_before_its_first_tap(self):
+        d = Navigator(CHOOSER_FR, RECEIVED_SCREEN)
+        ctx = Context("nfc_card", d, {"_path": ""})
+        with (
+            mock.patch.object(nfc, "delete_own_note", lambda ctx, title: None),
+            no_wait(),
+            contextlib.redirect_stdout(io.StringIO()),
+            self.assertRaises(UiTimeout),  # the note's confirmation never shows on this fake
+        ):
+            nfc_card.CardRun(ctx).note()
+        self.assertEqual(d.calls[0], BACK_KEY)
+        self.assertEqual(d.gestures(), [("shell", "input", "tap", "378", "1250")])  # « Nouvelle note »
+        self.assertEqual(d.reported, [WARNING_FR])
+        self.assertIsNone(d.on_dump)
+
+
+class FlowPhone(RecordingDevice):
+    """The app from its home screen to step 2 of the Texte writer, screen by screen, a tap moving it on.
+
+    Its reads go through Device.dump (read_screen is the fake), so a
+    chooser watch sees each. A tap lands on the node of the shown screen
+    under the point; NEXT gives the screen it opens. chooser_on names the
+    label whose tap brings Android's app chooser in front, until back.
+    events records, in order, each read (by screen), tap (by label),
+    back and text typed.
+    """
+
+    TAB = node(app.NAV_OPTIONS, cls="android.widget.TextView", bounds="[1050,2500][1260,2600]")
+    SCREENS = {
+        "home": dump(node(rid=app.HOME_ID), TAB),
+        "options": dump(node(rid=app.OPTIONS_ID), node(desc=nfc.OPTIONS_NFC, bounds="[0,600][1440,700]"), TAB),
+        "tool": dump(
+            node(desc=nfc.SETTINGS_LINK, bounds="[1300,100][1400,200]"),
+            node(nfc.PANEL_READ, bounds="[0,300][700,400]"),
+            node(nfc.PANEL_WRITE, bounds="[700,300][1440,400]"),
+        ),
+        "question": dump(
+            node(nfc.WIZARD_QUESTION, bounds="[0,300][1440,400]"),
+            node(f"{nfc.WRITER_TEXT} Texte brut", cls="android.widget.Button", bounds="[0,500][1440,700]"),
+            node(nfc.CONTINUE, cls="android.widget.Button", bounds="[0,2300][1440,2400]"),
+        ),
+        "step2": dump(
+            node(cls="android.widget.EditText", bounds="[56,500][1386,900]"),
+            node(cls="android.widget.CheckBox", bounds="[56,1500][130,1580]"),
+            node(nfc.SUBMIT, cls="android.widget.Button", bounds="[56,2026][1386,2212]"),
+        ),
+        "ticked": EDITOR_TICKED,
+    }
+    NEXT = {
+        app.NAV_OPTIONS: "options",
+        nfc.OPTIONS_NFC: "tool",
+        nfc.PANEL_WRITE: "question",
+        nfc.CONTINUE: "step2",
+        "CheckBox": "ticked",
+    }
+
+    def __init__(self, chooser_on: str):
+        super().__init__()
+        self.screen = "home"
+        self.chooser_on = chooser_on
+        self.chooser = False
+        self.events: list[str] = []
+        self.reported: list[str] = []
+        self.report = self.reported.append
+
+    def screen_size(self):
+        return 1440, 2712
+
+    def read_screen(self, retries=3):
+        name = "chooser" if self.chooser else self.screen
+        self.events.append(f"read:{name}")
+        self.last_xml = CHOOSER_FR if self.chooser else self.SCREENS[self.screen]
+        return parse_dump(self.last_xml)
+
+    def adb(self, *args, timeout=30, check=True):
+        if args == BACK_KEY:
+            self.events.append("back")
+            self.chooser = False
+        elif args[1:3] == ("input", "tap"):
+            x, y = int(args[3]), int(args[4])
+            shown = parse_dump(self.SCREENS[self.screen])
+            hit = [n for n in shown if n.bounds[0] <= x < n.bounds[2] and n.bounds[1] <= y < n.bounds[3]]
+            label = hit[-1].label or hit[-1].class_name.rsplit(".", 1)[-1]
+            self.events.append(f"tap:{label}")
+            self.screen = self.NEXT.get(label, self.screen)
+            self.chooser = label == self.chooser_on
+        return super().adb(*args, timeout=timeout, check=check)
+
+    def type_checked(self, text, field, **kwargs):
+        self.events.append(f"type:{text}")
+
+
+class StepFlowTest(unittest.TestCase):
+    """Step a's real chain, reset_to_home to the ticked box: a chooser in the middle is backed out of before any tap."""
+
+    def setUp(self):
+        lang.set_lang("fr")
+        self.addCleanup(lang.reset)
+
+    def run_flow(self, chooser_on: str) -> FlowPhone:
+        d = FlowPhone(chooser_on)
+        with no_wait(), d.recoveries(1), android.watch_chooser(d, android.MAX_DISMISSALS):
+            home = app.reset_to_home(d, timeout=60)
+            nfc.open_text_editor(d, CARD_TEXT, home=home)
+            nfc.tick_open_app(d)
+        return d
+
+    def test_without_chooser(self):
+        d = self.run_flow("")
+        self.assertEqual(
+            d.events,
+            [
+                "read:home",
+                f"tap:{app.NAV_OPTIONS}",
+                "read:options",
+                f"tap:{nfc.OPTIONS_NFC}",
+                "read:tool",  # the ⚙ and the tabs, one read
+                "read:tool",
+                f"tap:{nfc.PANEL_WRITE}",
+                "read:question",
+                f"tap:{nfc.WRITER_TEXT} Texte brut",
+                "read:question",
+                f"tap:{nfc.CONTINUE}",
+                "read:step2",
+                "tap:EditText",
+                f"type:{CARD_TEXT}",
+                "read:step2",
+                "tap:CheckBox",
+                "read:ticked",
+            ],
+        )
+        self.assertEqual(d.reported, [])
+
+    def test_a_chooser_after_a_tap_is_backed_out_of_then_the_screen_read_before_the_next_tap(self):
+        for label, under in (
+            (app.NAV_OPTIONS, "options"),
+            (nfc.PANEL_WRITE, "question"),
+            (nfc.CONTINUE, "step2"),
+            ("CheckBox", "ticked"),
+        ):
+            with self.subTest(label=label):
+                d = self.run_flow(label)
+                at = d.events.index(f"tap:{label}")
+                self.assertEqual(d.events[at + 1 : at + 4], ["read:chooser", "back", f"read:{under}"])
+                self.assertEqual(d.events.count("back"), 1)
+                self.assertEqual(d.reported, [WARNING_FR])
+                self.assertEqual(d.events[-1], "read:ticked")
+
+
+class HomeReuseTest(unittest.TestCase):
+    """Step a opens the tool from the home screen's dump that reset_to_home returns: no second reset, no second read."""
+
+    HOME = dump(
+        node(rid=app.HOME_ID),
+        node(app.NAV_OPTIONS, cls="android.widget.TextView", bounds="[1050,2500][1260,2600]"),
+    )
+
+    OPTIONS = dump(node(rid=app.OPTIONS_ID), node(desc=nfc.OPTIONS_NFC, bounds="[0,600][1440,700]"))
+    TAB_TAP = ("shell", "input", "tap", "1155", "2550")
+
+    def test_options_from_the_home_dump_without_launch_nor_read(self):
+        d = Navigator(self.OPTIONS)
+        with mock.patch.object(app, "reset_to_home", mock.Mock(side_effect=AssertionError("reset again"))):
+            shown = nfc.open_options(d, parse_dump(self.HOME))
+        self.assertEqual(d.calls, [self.TAB_TAP])
+        self.assertTrue(nfc.options_shown(shown))
+
+    def test_without_the_home_dump_the_app_is_brought_home_first(self):
+        d = Navigator(self.OPTIONS)
+        reset = mock.Mock(return_value=parse_dump(self.HOME))
+        with mock.patch.object(app, "reset_to_home", reset):
+            nfc.open_options(d)
+        reset.assert_called_once_with(d)
+        self.assertEqual(d.calls, [self.TAB_TAP])
+
+    def test_a_tab_tap_the_page_does_not_follow_is_sent_once_more(self):
+        d = TabPhone(self.HOME, self.OPTIONS, taps_needed=2)
+        with no_wait():
+            shown = nfc.open_options(d, parse_dump(self.HOME))
+        self.assertEqual(d.calls, [self.TAB_TAP, self.TAB_TAP])
+        self.assertTrue(nfc.options_shown(shown))
+
+    def test_a_page_that_never_comes_fails_after_the_second_tap(self):
+        d = TabPhone(self.HOME, self.OPTIONS, taps_needed=3)
+        with no_wait(), self.assertRaisesRegex(UiTimeout, "page Options absente"):
+            nfc.open_options(d, parse_dump(self.HOME))
+        self.assertEqual(d.calls, [self.TAB_TAP, self.TAB_TAP])
+
+    def test_a_tab_without_area_in_the_home_dump_is_waited_for(self):
+        hidden = dump(node(rid=app.HOME_ID), node(app.NAV_OPTIONS, cls="android.widget.TextView", bounds="[0,0][0,0]"))
+        d = TabPhone(self.HOME, self.OPTIONS, taps_needed=1)
+        with no_wait():
+            nfc.open_options(d, parse_dump(hidden))
+        self.assertEqual(d.calls, [self.TAB_TAP])  # the tab of a fresh read, never the hidden one at (0, 0)
+
+    def test_open_tool_taps_the_entry_from_the_dump_that_showed_options(self):
+        tool = dump(
+            node(desc=nfc.SETTINGS_LINK, bounds="[1300,100][1400,200]"),
+            node(nfc.PANEL_READ, bounds="[0,300][700,400]"),
+            node(nfc.PANEL_WRITE, bounds="[700,300][1440,400]"),
+        )
+        d = Navigator(self.OPTIONS, tool)
+        nfc.open_tool(d, home=parse_dump(self.HOME))
+        self.assertEqual(d.gestures(), [self.TAB_TAP, ("shell", "input", "tap", "720", "650")])
+        self.assertEqual(d.reads, 2)  # the Options page, then the tool
+
+    def test_write_passes_the_home_dump_to_the_editor(self):
+        events: list[str] = []
+        d = CardPhone(events)
+        ctx = Context("nfc_card", d, {"_path": ""})
+        home = parse_dump(self.HOME)
+        given = []
+
+        def stop(d, text, home=None):
+            given.append(home)
+            raise UiError("invented stop")
+
+        with (
+            mock.patch.object(nfc_card.app, "reset_to_home", lambda d, timeout=30: home),
+            mock.patch.object(nfc, "open_text_editor", stop),
+            no_wait(),
+            contextlib.redirect_stdout(io.StringIO()),
+            self.assertRaisesRegex(UiError, "invented stop"),
+        ):
+            nfc_card.CardRun(ctx).write()
+        self.assertIs(given[0], home)
+        self.assertEqual(events, ["force_stop"])
 
 
 if __name__ == "__main__":

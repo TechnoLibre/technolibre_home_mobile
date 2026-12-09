@@ -13,6 +13,10 @@ through it, as do the device's messages and saved dumps.
 
 A status is a code (PASS, FAIL, SKIP) that never depends on the
 language; status_label gives what a line shows for it.
+
+After a check's status line and its captures, one line tells where the
+check's time went (profile.summary_line): the phone's commands by kind,
+the waits, the person. A check that sent no command prints none.
 """
 
 from __future__ import annotations
@@ -26,6 +30,7 @@ from .config import secret_values
 from .device import Device
 from .errors import AdbError, ScenarioSkipped
 from .lang import tr
+from .profile import summary_line
 
 PASS, FAIL, SKIP = "OK", "FAIL", "SKIP"
 
@@ -81,8 +86,12 @@ class Context:
         console.print_box(console.box(self.redact(instruction), self.redact(detail), icon))
 
     def wait_enter(self) -> str:
-        """Waits, with no timeout, for the person's Enter on self.stdin (console.wait_enter: ENTER, NOT_TTY or CLOSED)."""
-        return console.wait_enter(self.stdin)
+        """Waits, with no timeout, for the person's Enter on self.stdin (console.wait_enter: ENTER, NOT_TTY or CLOSED).
+
+        The wait is the person's time in the device's profile (Profile.person).
+        """
+        with self.device.profile.person():
+            return console.wait_enter(self.stdin)
 
     def manual(self, item: str) -> None:
         """Prints a check left to a person (``À LA MAIN : …``) and keeps it for the summary."""
@@ -111,9 +120,14 @@ class Context:
         is a FAIL with its traceback, as a bug of the scenario. The detail is
         recorded with the run's secrets masked; the device's secret_typed is
         cleared first, so only a check that types a secret loses its PNG.
+
+        The device's profile starts over with the check and is read as soon
+        as fn ends, so the evidence a failure saves is not counted; its line
+        follows the status line and the captures.
         """
         print(f"  ▸ {name}", flush=True)
         self.device.secret_typed = False
+        self.device.profile.reset()
         try:
             fn()
             result = CheckResult(self.scenario, name, PASS)
@@ -126,6 +140,7 @@ class Context:
             if self.verbose:
                 detail += "\n" + traceback.format_exc()
             result = CheckResult(self.scenario, name, FAIL, detail)
+        timing = summary_line(self.device.profile.summary())
         result.detail = self.redact(result.detail)
         if result.status == FAIL:
             try:
@@ -145,4 +160,6 @@ class Context:
         print(line, flush=True)
         for path in result.evidence:
             print(f"      capture: {path}", flush=True)
+        if timing:
+            print(f"    {timing}", flush=True)
         return result

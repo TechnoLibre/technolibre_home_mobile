@@ -16,6 +16,9 @@ command lines printed by verbose, the messages of AdbError and UiError and
 the dumps save_failure writes all carry MASK in their place (see redact).
 A secret is never a search criterion: a criterion is named in the timeout
 message, and a criterion masked there tells nothing anyway.
+
+Every adb command and every DOM read is timed into ``profile`` (see
+profile), which the runner prints per check.
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ from typing import Callable, Iterator
 from .errors import AdbError, UiError, UiTimeout
 from .lang import tr
 from .nodes import Node, describe, find_all, parse_dump
+from .profile import Profile
 from .redact import MASK, Redactor, mask_fields
 from .textinput import UnsupportedText, escape_input_text
 
@@ -84,6 +88,9 @@ NOT_IDLE = "could not get idle state"
 RECOVER_HOME_WAIT = 1.5
 RECOVER_SETTLE = 2.0
 LAUNCHER_CATEGORY = "android.intent.category.LAUNCHER"
+# Reads dump takes again, at most, after on_dump has acted on the screen;
+# on_dump acting once more on the last of them raises UiError.
+ON_DUMP_ROUNDS = 4
 
 
 def explain_dump_failure(answer: str) -> str:
@@ -136,6 +143,11 @@ class Device:
     UIA_FAST_DUMP reads as off (see config.fast_dump_enabled). close()
     removes the adb forward that reading keeps open. ``last_from_dom``
     tells whether last_xml was built from the DOM.
+
+    ``on_dump``, when set, sees every screen dump reads and returns
+    whether it acted on the phone (see dump); android.watch_chooser sets
+    it. ``profile`` times the adb commands and the DOM reads (see
+    profile).
     """
 
     def __init__(self, serial: str | None = None, adb: str = "adb", out_dir: Path = OUT_DIR, fast_dump: bool = False):
@@ -157,6 +169,10 @@ class Device:
         self._uiautomator_only = 0
         self._input_at = 0.0  # time.monotonic() at the end of the latest ``input`` command
         self._dom_failures = 0
+        self.on_dump: Callable[[list[Node]], bool] | None = None
+        self._in_on_dump = False
+        self._screen_size: tuple[int, int] | None = None
+        self.profile = Profile()
 
     def _print_line(self, message: str) -> None:
         """Prints message as a progress line, indented, secrets masked."""
@@ -173,12 +189,14 @@ class Device:
 
         Raises AdbError on a non-zero exit (when check) or a timeout. The
         verbose line and the error message show an argument that holds a
-        registered secret as MASK, and the error's stderr masked.
+        registered secret as MASK, and the error's stderr masked. Its time
+        goes to profile, under the kind of args (profile.classify).
         """
         cmd = [self.adb_path] + (["-s", self.serial] if self.serial else []) + list(args)
         shown = " ".join(MASK if self.redactor.holds(a) else a for a in args)
         if self.verbose:
             print("    $ " + " ".join(MASK if self.redactor.holds(c) else shlex.quote(c) for c in cmd))
+        started = self.profile.clock()
         try:
             proc = subprocess.run(cmd, capture_output=True, timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -187,6 +205,8 @@ class Device:
             ) from None
         except FileNotFoundError as exc:
             raise AdbError(tr("adb introuvable dans le PATH", "adb not found in PATH")) from exc
+        finally:
+            self.profile.record(args, self.profile.clock() - started)
         if check and proc.returncode != 0:
             err = self.redact((proc.stderr or proc.stdout).decode("utf-8", "replace").strip())
             raise AdbError(f"adb {shown} → {proc.returncode}: {err}")
@@ -232,7 +252,40 @@ class Device:
     # ── reading the screen ────────────────────────────────────────────────
 
     def dump(self, retries: int = 3) -> list[Node]:
-        """The nodes of the current screen, in document order.
+        """The nodes of the current screen, in document order (read_screen), once on_dump is done with them.
+
+        When on_dump is set, it sees the nodes read; when it returns True
+        (it acted on the phone, as dismissing a dialog), the screen is
+        read again and shown to it again, ON_DUMP_ROUNDS times at most:
+        the nodes returned are the first read on_dump leaves alone. Every
+        read returned has been shown to on_dump: when it acts on the read
+        after its ON_DUMP_ROUNDS rounds, UiError, whatever bound on_dump
+        keeps itself. on_dump does not run for the reads it makes itself,
+        nor when the caller reads the screen with read_screen.
+        """
+        nodes = self.read_screen(retries)
+        hook = self.on_dump
+        if hook is None or self._in_on_dump:
+            return nodes
+        self._in_on_dump = True
+        try:
+            for _ in range(ON_DUMP_ROUNDS):
+                if not hook(nodes):
+                    return nodes
+                nodes = self.read_screen(retries)
+            if hook(nodes):
+                raise UiError(
+                    tr(
+                        f"l'écran reste couvert après {ON_DUMP_ROUNDS + 1} actions sur ce qui le couvre",
+                        f"the screen stays covered after {ON_DUMP_ROUNDS + 1} actions on what covers it",
+                    )
+                )
+        finally:
+            self._in_on_dump = False
+        return nodes
+
+    def read_screen(self, retries: int = 3) -> list[Node]:
+        """The nodes of the current screen, in document order, on_dump left out.
 
         With fast_dump on, outside uiautomator_only and a round trip by the
         home screen, the page's DOM answers first (domdump.DomReader.read),
@@ -261,6 +314,8 @@ class Device:
         wait = INPUT_SETTLE - (time.monotonic() - self._input_at)
         if wait > 0:
             time.sleep(wait)
+        phone_before, started = self.profile.phone_seconds, self.profile.clock()
+        result = None
         try:
             result = reader.read()
         except Exception as exc:  # noqa: BLE001 — any failure of the fast read falls back to uiautomator
@@ -276,6 +331,13 @@ class Device:
                     )
                 )
             return None
+        finally:
+            # The adb commands of a connection are filed already, under their own kind. Only a
+            # dump built from the DOM counts as a DOM read; a refusal, a failure or a request for
+            # the origin adds its seconds alone, the uiautomator read that follows counting itself.
+            spent = self.profile.clock() - started - (self.profile.phone_seconds - phone_before)
+            built = result is not None and result is not domdump.NEED_ORIGIN
+            self.profile.add("dom", spent, 1 if built else 0)
         self._dom_failures = 0
         if result is domdump.NEED_ORIGIN:
             return self.uiautomator_dump(retries)
@@ -428,11 +490,19 @@ class Device:
         Raises UiTimeout naming the criteria once timeout seconds have passed
         since the call (the last dump may finish slightly after).
         """
+        return find_all(self.wait_dump(timeout, **criteria), **criteria)[0]
+
+    def wait_dump(self, timeout: float = 15, **criteria) -> list[Node]:
+        """Dumps until a node meets the criteria; returns that whole dump, as wait_for raises.
+
+        The caller looks for what else it needs in the same dump, instead
+        of reading the same screen again.
+        """
         deadline = time.monotonic() + timeout
         while True:
-            node = self.find(**criteria)
-            if node is not None:
-                return node
+            nodes = self.dump()
+            if find_all(nodes, **criteria):
+                return nodes
             if time.monotonic() >= deadline:
                 wanted = describe(criteria)
                 raise UiTimeout(
@@ -811,13 +881,19 @@ class Device:
         return name.group(1), code.group(1)
 
     def screen_size(self) -> tuple[int, int]:
-        """Width and height in pixels (``wm size``, the override when set)."""
-        out = self.shell("wm", "size")
-        sizes = re.findall(r"(\d+)x(\d+)", out)
-        if not sizes:
-            raise AdbError(tr(f"wm size illisible : {out!r}", f"wm size unreadable: {out!r}"))
-        w, h = sizes[-1]
-        return int(w), int(h)
+        """Width and height in pixels (``wm size``, the override when set), read once.
+
+        ``wm size`` gives the display's natural size, whatever the
+        rotation, so one read serves the whole run.
+        """
+        if self._screen_size is None:
+            out = self.shell("wm", "size")
+            sizes = re.findall(r"(\d+)x(\d+)", out)
+            if not sizes:
+                raise AdbError(tr(f"wm size illisible : {out!r}", f"wm size unreadable: {out!r}"))
+            w, h = sizes[-1]
+            self._screen_size = int(w), int(h)
+        return self._screen_size
 
     def set_airplane_mode(self, enabled: bool) -> None:
         """Turns airplane mode on or off (``cmd connectivity``, Android 11 and later).
@@ -854,10 +930,10 @@ class Device:
         and the screen may have changed in between. A dump built from the
         DOM says so on its ``<hierarchy>`` (``source="dom"``).
 
-        The fresh dump makes no round trip by the home screen: the
-        evidence is the screen the failure left. It is a real
-        ``uiautomator dump`` (uiautomator_only), never the DOM read: the
-        evidence is what Android's accessibility shows, the ground truth
+        The fresh dump makes no round trip by the home screen and is not
+        shown to on_dump: the evidence is the screen the failure left. It
+        is a real ``uiautomator dump`` (uiautomator_only), never the DOM
+        read: the evidence is what Android's accessibility shows, the ground truth
         the DOM read imitates. When it fails, the last dump stands in for
         it under the main name only when uiautomator gave it; one built
         from the DOM keeps LAST_SEEN_SUFFIX, so the main name is never a
@@ -876,6 +952,7 @@ class Device:
         written: list[Path] = []
         seen = self.last_xml
         recover, self.recover_unreadable = self.recover_unreadable, False
+        hook, self.on_dump = self.on_dump, None
         try:
             with self.uiautomator_only():
                 self.dump()
@@ -883,6 +960,7 @@ class Device:
             pass
         finally:
             self.recover_unreadable = recover
+            self.on_dump = hook
         if not self.secret_typed and not self.redactor.holds(self.last_xml):
             try:
                 written.append(self.screenshot(base.with_suffix(".png")))

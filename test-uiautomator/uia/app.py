@@ -91,9 +91,17 @@ KIND_SHOWN_WHEN_TICKED = {
 }
 
 # Options page (OptionsComponent and its children)
+OPTIONS_ID = "options-component"  # OptionsComponent root <div id="options-component">
 OPTIONS_MIGRATION_HISTORY = "🗃️ Historique migrations"  # OptionsMigrationHistoryComponent
 MIGRATION_DIALOG_TITLE = "Historique migrations"  # its Dialog.alert title
 BOOT_ERROR_RE = re.compile(r"^Erreur : ")  # boot.error
+
+# reset_to_home: seconds after a round that acted on the screen (back, a
+# tap, a launch), for it to answer; after a round that only waited (the
+# boot screen), seconds before the next read, which itself waits for an
+# idle screen.
+RESET_ACTED_PAUSE = 1.0
+RESET_IDLE_PAUSE = 0.3
 
 
 # ── Navigation ────────────────────────────────────────────────────────────
@@ -107,16 +115,22 @@ def safe_bottom(d: Device, nodes: list[Node]) -> int:
     return d.screen_size()[1]
 
 
-def tap_in_view(d: Device, max_swipes: int = 8, **criteria) -> Node:
+def tap_in_view(d: Device, max_swipes: int = 8, nodes: list[Node] | None = None, **criteria) -> Node:
     """Taps the first node meeting the criteria once its centre is clear of the navigation bar.
 
     A node hidden under the bottom navigation (or below the screen) is
     brought up by short swipes first: tapping its centre as reported would
-    touch the navigation instead. Raises UiError after max_swipes.
+    touch the navigation instead. Raises UiError after max_swipes. No
+    pause follows a swipe: the next read waits for the page to stand
+    still (a uiautomator dump waits for an idle screen, a DOM read for
+    INPUT_SETTLE and a page that no longer scrolls). nodes, when given,
+    is the dump the caller has just read of the same screen: the first
+    look uses it instead of reading again.
     """
     width, height = d.screen_size()
-    for _ in range(max_swipes + 1):
-        nodes = d.dump()
+    for attempt in range(max_swipes + 1):
+        if attempt or nodes is None:
+            nodes = d.dump()
         found = [n for n in find_all(nodes, **criteria) if n.visible]
         if found:
             node = found[0]
@@ -125,7 +139,6 @@ def tap_in_view(d: Device, max_swipes: int = 8, **criteria) -> Node:
                 return node
         # A short swipe: from 60 % to 40 % of the height, in the middle
         d.shell("input", "swipe", str(width // 2), str(height * 6 // 10), str(width // 2), str(height * 4 // 10), "400")
-        time.sleep(0.6)
     raise UiError(
         tr(
             f"pas atteignable sans défiler davantage : {criteria}",
@@ -173,8 +186,10 @@ def reset_to_home(d: Device, timeout: float = 30, max_backs: int = 4) -> list[No
     of. Nothing closes the app or clears its data. Raises UiError on a
     boot error, UiTimeout after timeout seconds.
 
-    The dump returned lets the caller find the home screen's controls
-    without reading it again.
+    A round that acted is followed by RESET_ACTED_PAUSE seconds, one that
+    only waited (the boot screen) by RESET_IDLE_PAUSE. The dump returned
+    lets the caller find the home screen's controls without reading it
+    again.
     """
     with android.dismissals(d, android.MAX_DISMISSALS):
         return _reset_to_home(d, timeout, max_backs)
@@ -192,6 +207,7 @@ def _reset_to_home(d: Device, timeout: float, max_backs: int) -> list[Node]:
         if boot_error:
             raise UiError(tr(f"erreur au démarrage : {boot_error[0].label}", f"boot error: {boot_error[0].label}"))
         home = [n for n in find_all(nodes, text=NAV_HOME, class_name="TextView") if n.visible]
+        acted = True
         if android.dismiss_app_chooser(d, nodes):
             pass
         elif nodes and not any(n.package == PACKAGE for n in nodes):
@@ -212,22 +228,30 @@ def _reset_to_home(d: Device, timeout: float, max_backs: int) -> list[Node]:
             d.back()
             backs += 1
             taps = 0
-        time.sleep(1)
+        else:
+            acted = False
+        time.sleep(RESET_ACTED_PAUSE if acted else RESET_IDLE_PAUSE)
     raise UiTimeout(
         tr("accueil introuvable (barre « Accueil » absente)", "home screen not reached (no « Accueil » bar)")
     )
 
 
-def open_notes_list(d: Device) -> None:
-    """From the home screen, opens the note list (its "Nouvelle note" button shows)."""
-    d.tap(d.wait_for(timeout=10, regex=HOME_NOTES_CARD))
-    d.wait_for(timeout=10, resource_id=NOTES_ADD_ID)
+def open_notes_list(d: Device, home: list[Node] | None = None) -> list[Node]:
+    """From the home screen, opens the note list (its "Nouvelle note" button shows); returns the list's dump.
+
+    home is the dump of the home screen the caller has just read (as
+    reset_to_home returns it): the Notes card is looked for there first,
+    then waited for.
+    """
+    card = find_all(home, regex=HOME_NOTES_CARD) if home else []
+    d.tap(card[0] if card else d.wait_for(timeout=10, regex=HOME_NOTES_CARD))
+    return d.wait_dump(timeout=10, resource_id=NOTES_ADD_ID)
 
 
-def open_note(d: Device, title: str) -> None:
-    """From the note list, opens the note named title (its list button's aria-label)."""
+def open_note(d: Device, title: str) -> Node:
+    """From the note list, opens the note named title (its list button's aria-label); returns its title field."""
     tap_in_view(d, desc=OPEN_NOTE_DESC.format(title=title))
-    d.wait_for(timeout=10, resource_id=NOTE_TITLE_ID)
+    return d.wait_for(timeout=10, resource_id=NOTE_TITLE_ID)
 
 
 def create_note(d: Device, title: str) -> None:

@@ -30,6 +30,7 @@ from uia import console, lang  # noqa: E402
 from uia.config import KNOWN_KEYS, load_config  # noqa: E402
 from uia.device import Device, explain_dump_failure  # noqa: E402
 from uia.errors import AdbError, ScenarioSkipped, UiError  # noqa: E402
+from uia.profile import Profile  # noqa: E402
 from uia.runner import FAIL, PASS, SKIP, Context, status_label  # noqa: E402
 
 NULL_ROOT_ANSWER = "ERROR: null root node returned by UiTestAutomationBridge."
@@ -304,6 +305,7 @@ class StatusTest(LangCase):
         device.redact = lambda text: text
         device.screen_state.return_value = (True, False)
         device.save_failure.return_value = []
+        device.profile = Profile()
         ctx = Context("x", device, {"_path": ""})
         out = io.StringIO()
 
@@ -345,6 +347,7 @@ class FakePhone:
         self.verbose = False
         self.out_dir = Path("/nonexistent/out")
         self.redactor = mock.Mock()
+        self.profile = Profile()
 
     def ensure_connected(self):
         return "FAKE"

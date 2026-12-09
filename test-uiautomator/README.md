@@ -46,6 +46,21 @@ vérification se lit `✅ [OK]`, `❌ [ÉCHEC]` ou `⏭ [IGNORÉ]` (`[FAIL]`,
 textes que les scénarios cherchent à l'écran sont ceux de l'app : ils ne
 changent pas avec `UIA_LANG`.
 
+Sous chaque vérification qui a envoyé au moins une commande au téléphone,
+une ligne dit où son temps est passé : les commandes adb par genre (lectures
+DOM, lectures uiautomator, appuis, glissements, saisies, touches,
+lancements, autres), leur nombre et leur durée, puis les attentes (pauses
+et travail de l'outil), puis l'attente de la personne (Entrée, carte), dont
+les lectures faites pendant ce temps ne sont pas comptées au téléphone. Une
+lecture DOM abandonnée (page en mouvement, échec) ajoute sa durée sans
+compter de lecture, d'où « 0 lecture DOM » ; la lecture uiautomator qui la
+remplace compte. La capture d'un échec n'y entre pas.
+
+```
+    ✅ [OK] ecrire_carte
+    ⏱ 74 s : 9 lectures uiautomator (17,8 s), 7 appuis (5,3 s), 1 saisie (0,8 s), attentes 3,1 s, attente de la personne 42,0 s
+```
+
 Code de sortie : `0` rien n'a échoué (une vérification ignorée n'échoue
 pas), `1` au moins un échec, `2` le lancement est impossible (scénario
 inconnu, aucun téléphone, écran verrouillé).
@@ -399,10 +414,12 @@ ERPLibre », « Une seule fois », « Toujours »), qui se met devant tous les
 Si ce choix paraît quand même, il est **annulé par la touche retour**,
 jamais répondu : aucune app n'est choisie ni retenue par défaut. La ligne
 `⚠ Android a proposé un choix d'app : une carte était trop près du
-téléphone ; éloignez-la.` le signale. Il est cherché après la relance
-propre, avant chaque navigation des étapes a et c, et à chaque lecture
-pendant l'attente d'une carte ; trois fois par étape au plus, puis l'étape
-échoue en disant qu'une carte reste près du téléphone. Le retour à
+téléphone ; éloignez-la.` le signale. Il est cherché à chaque lecture de
+l'écran des étapes a, b et c, attente d'une carte comprise
+(`android.watch_chooser`) : un appui suit toujours une lecture, donc le
+choix est annulé avant qu'un appui ne puisse tomber dessus ; trois fois
+par étape au plus, puis l'étape échoue en disant qu'une carte reste près
+du téléphone. Le retour à
 l'accueil qui précède chaque scénario (`reset_to_home`) l'annule de la
 même façon, trois fois au plus.
 
@@ -668,6 +685,17 @@ Python standard library only, nothing installed on the phone.
   « Retour », « Réessayer », « Annuler ») may lie below the screen: they
   are swiped into view inside it before the tap, then the heading must
   leave the dump.
+- Under each check that sent the phone at least one command, a line
+  tells where its time went: the adb commands by kind (DOM reads,
+  uiautomator reads, taps, swipes, text inputs, keys, launches, other),
+  count and seconds, then the waits (pauses, the toolkit's own work), then
+  the wait for the person (Enter, card), whose reads are not counted
+  against the phone. A DOM read given up (page moving, failure) adds its
+  seconds and no read, hence « 0 DOM reads »; the uiautomator read that
+  replaces it counts. A failure's capture is left out.
+- Android's app chooser, in `nfc_card`, is looked for at every screen
+  read of steps a, b and c (`android.watch_chooser`) and cancelled by
+  back, never answered; every tap follows a read.
 - Failures save a screenshot and the dump under `out/` (gitignored). The
   passwords and `UIA_NTFY_LINK` (and its token) read `***` in every
   verbose line, error, summary and dump; a check that types a secret, or

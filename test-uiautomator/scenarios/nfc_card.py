@@ -27,7 +27,7 @@ starts without a card on the phone.
   look for;
 - ``ecrire_carte`` (a): only after that Enter, the app is force-stopped
   and started again on its home screen, so no screen of an earlier run
-  is in front; then
+  is in front; then, from that home screen (no second reset),
   Options › Cartes NFC › Écrire › Texte, the text
   ``UIA NFC AAAAMMJJ-HHMMSS``, « Ouvrir ERPLibre au toucher » ticked
   (its hint must show), « Écrire sur la carte »; PUT, until the approach
@@ -59,10 +59,10 @@ starts without a card on the phone.
 Each step runs only when the previous one passed, and makes one round
 trip by the home screen at most (Device.recoveries). Android's app
 chooser, should a card come near anyway, is cancelled by back, never
-answered (android.dismiss_app_chooser): after the clean start, before
-each navigation of steps a and c, and at each read while a card is
-waited for; android.MAX_DISMISSALS per step at most, then the step
-fails.
+answered (android.dismiss_app_chooser): at every read of the screen in
+steps a, b and c (android.watch_chooser), so before any tap, which
+always follows a read; android.MAX_DISMISSALS per step at most, then the
+step fails.
 
 Writes: the text and the ERPLibre record on the card (its earlier content
 is replaced); one note on the phone, deleted by step c. The card is never
@@ -91,8 +91,11 @@ SEMI_AUTOMATIC = True
 KEY = "UIA_NFC_CARD"
 #: Seconds each step waits for the person's touch.
 CARD_TIMEOUT = 60.0
-#: Seconds between two reads of the screen while waiting.
-POLL = 0.5
+#: Seconds between two reads of the screen while waiting; a read itself
+#: takes from a tenth of a second (DOM) to two (uiautomator).
+POLL = 0.2
+#: Seconds the opened note's title field is read again until it holds the title.
+NOTE_TITLE_TIMEOUT = 10.0
 CHECKS = ("preparer_carte", "ecrire_carte", "carte_recue", "note_de_la_carte")
 #: The icon of a request to take the card off the phone.
 REMOVE = "✋"
@@ -209,6 +212,8 @@ def wait_card(ctx, step: str, expected: str, poll: Callable[[], T | None], timeo
     (a round trip by the home screen), end the countdown's line first
     (Countdown.close), so they start on a line of their own. The polls
     make one round trip by the home screen at most (Device.recoveries).
+    The whole wait is the person's time in the device's profile
+    (Profile.person), its reads included.
     """
     start = time.monotonic()
     deadline = start + timeout
@@ -222,7 +227,7 @@ def wait_card(ctx, step: str, expected: str, poll: Callable[[], T | None], timeo
 
     device.report = report_below
     try:
-        with device.recoveries(1):
+        with device.recoveries(1), device.profile.person():
             return _poll_until(step, expected, poll, timeout, countdown, start, deadline)
     finally:
         device.report = report
@@ -262,13 +267,14 @@ def _poll_until(step, expected, poll, timeout, countdown, start, deadline):
 def bounded(step: Callable[[CardRun], None]) -> Callable[[CardRun], None]:
     """step, bounded: one round trip by the home screen at most, android.MAX_DISMISSALS dismissals of the chooser.
 
-    The bounds are Device.recoveries and android.dismissals.
+    The bounds are Device.recoveries and android.watch_chooser: every read
+    of the step dismisses a chooser it shows.
     """
 
     @functools.wraps(step)
     def run_bounded(self: CardRun) -> None:
         d = self.ctx.device
-        with d.recoveries(1), android.dismissals(d, android.MAX_DISMISSALS):
+        with d.recoveries(1), android.watch_chooser(d, android.MAX_DISMISSALS):
             step(self)
 
     return run_bounded
@@ -295,12 +301,12 @@ class CardRun:
         self.ctx = ctx
         self.text = card_text()
 
-    def clear(self) -> None:
-        """Cancels Android's app chooser when a fresh dump shows it (android.dismiss_app_chooser)."""
-        android.dismiss_app_chooser(self.ctx.device)
-
     def screen(self) -> list[Node] | None:
-        """A fresh dump; None when it showed Android's app chooser, then cancelled by back."""
+        """A fresh dump; None when it still shows Android's app chooser, then cancelled by back.
+
+        Within a bounded step the read has dismissed a chooser already
+        (android.watch_chooser); outside one, this check does.
+        """
         d = self.ctx.device
         nodes = d.dump()
         return None if android.dismiss_app_chooser(d, nodes) else nodes
@@ -322,22 +328,21 @@ class CardRun:
 
         The app is force-stopped, then brought to its home screen
         (app.reset_to_home): a « Carte reçue » left by an earlier run
-        never stands in front of the writer. Once the card reads written
-        and verified, the person takes it off (step b reads it only when it
-        comes back into the field) and presses Enter (wait_enter); then the
-        overlay's « Terminé » is brought into view and tapped, and the
-        overlay must close (nfc.close_approach). A failed write is left by
-        « Retour » (nfc.back_from_approach) before the step fails.
+        never stands in front of the writer. reset_to_home starts the app
+        again and reads until its home screen shows, so no pause follows
+        the stop; the tool is opened from that home screen's dump. Once the
+        card reads written and verified, the person takes it off (step b
+        reads it only when it comes back into the field) and presses Enter
+        (wait_enter); then the overlay's « Terminé » is brought into view
+        and tapped, and the overlay must close (nfc.close_approach). A
+        failed write is left by « Retour » (nfc.back_from_approach) before
+        the step fails.
         """
         ctx, d = self.ctx, self.ctx.device
         d.force_stop()
-        time.sleep(1)
-        app.reset_to_home(d, timeout=60)
-        self.clear()
-        nfc.open_text_editor(d, self.text)
-        self.clear()
+        home = app.reset_to_home(d, timeout=60)
+        nfc.open_text_editor(d, self.text, home=home)
         nfc.tick_open_app(d)
-        self.clear()
         nfc.arm(d)
         prompt(ctx, PROMPT_WRITE)
 
@@ -456,17 +461,17 @@ class CardRun:
         """Step c: « Nouvelle note » makes a note of that title; it opens, then is deleted."""
         ctx, d = self.ctx, self.ctx.device
         title = self.text
-        self.clear()
         app.tap_in_view(d, text=nfc.RECORD_NEW_NOTE, class_name="Button")
         failure: BaseException | None = None
         try:
             d.wait_for(timeout=10, text=nfc.NOTE_IMPORTED.format(title=title))
-            app.reset_to_home(d)
-            self.clear()
-            app.open_notes_list(d)
-            self.clear()
-            app.open_note(d, title)
-            shown = d.wait_for(timeout=10, resource_id=app.NOTE_TITLE_ID).text
+            app.open_notes_list(d, app.reset_to_home(d))
+            shown = app.open_note(d, title).text
+            # The field may show before the note's title fills it: read until it holds the title
+            deadline = time.monotonic() + NOTE_TITLE_TIMEOUT
+            while shown != title and time.monotonic() < deadline:
+                time.sleep(POLL)
+                shown = d.wait_for(timeout=NOTE_TITLE_TIMEOUT, resource_id=app.NOTE_TITLE_ID).text
             if shown != title:
                 raise UiError(
                     tr(f"titre de la note : {shown!r}, attendu {title!r}", f"note title: {shown!r}, expected {title!r}")

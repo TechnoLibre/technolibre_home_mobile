@@ -456,7 +456,13 @@ def checked_format(nodes: list[Node]) -> int | None:
 # ── Navigation ───────────────────────────────────────────────────────────
 
 
-def bring_into_view(d: Device, finder: Callable[[list[Node]], Node | None], what: str, max_swipes: int = 8) -> Node:
+def bring_into_view(
+    d: Device,
+    finder: Callable[[list[Node]], Node | None],
+    what: str,
+    max_swipes: int = 8,
+    nodes: list[Node] | None = None,
+) -> Node:
     """The node finder picks in a dump, once its centre lies in the reach band (reach_band); returns it untouched.
 
     The band is the page between the title bar and the wizard's footer, or
@@ -465,10 +471,16 @@ def bring_into_view(d: Device, finder: Callable[[list[Node]], Node | None], what
     of its height), a node above it down by the reverse swipe; the swipe
     never starts on the footer. Raises UiError naming what after
     max_swipes.
+
+    nodes, when given, is the dump the caller has just read of the same
+    screen: the first look uses it instead of reading again. No pause
+    follows a swipe: the next read waits for the page to stand still
+    (see app.tap_in_view).
     """
     width, _ = d.screen_size()
-    for _ in range(max_swipes + 1):
-        nodes = d.dump()
+    for attempt in range(max_swipes + 1):
+        if attempt or nodes is None:
+            nodes = d.dump()
         node = finder(nodes)
         top, bottom = reach_band(nodes, node, app.safe_bottom(d, nodes))
         if node is not None and node.visible and top < node.center[1] < bottom - 10:
@@ -477,13 +489,21 @@ def bring_into_view(d: Device, finder: Callable[[list[Node]], Node | None], what
         if node is not None and node.visible and node.center[1] <= top:
             low, high = high, low
         d.shell("input", "swipe", str(width // 2), str(low), str(width // 2), str(high), "400")
-        time.sleep(0.6)
     raise UiError(tr(f"pas atteignable : {what}", f"not reachable: {what}"))
 
 
-def tap_found(d: Device, finder: Callable[[list[Node]], Node | None], what: str, max_swipes: int = 8) -> Node:
-    """Taps the node finder picks once bring_into_view has it clear of the footer and the navigation bar."""
-    node = bring_into_view(d, finder, what, max_swipes)
+def tap_found(
+    d: Device,
+    finder: Callable[[list[Node]], Node | None],
+    what: str,
+    max_swipes: int = 8,
+    nodes: list[Node] | None = None,
+) -> Node:
+    """Taps the node finder picks once bring_into_view has it clear of the footer and the navigation bar.
+
+    nodes: the dump the caller has just read, if any (see bring_into_view).
+    """
+    node = bring_into_view(d, finder, what, max_swipes, nodes)
     d.tap(node)
     return node
 
@@ -498,10 +518,37 @@ def scroll_into_view(d: Device, what: str, max_swipes: int = 8, **criteria) -> N
     return bring_into_view(d, first, what, max_swipes)
 
 
-def open_options(d: Device) -> None:
-    """From anywhere in the app, opens the Options tab (through the home screen)."""
-    app.reset_to_home(d)
-    d.tap(d.wait_for(timeout=10, text=app.NAV_OPTIONS, class_name="TextView"))
+def options_shown(nodes: list[Node]) -> bool:
+    """Whether the dump shows the Options page: its root (app.OPTIONS_ID) or its « Cartes NFC » entry."""
+    return bool(find_all(nodes, resource_id=app.OPTIONS_ID) or find_all(nodes, desc=OPTIONS_NFC))
+
+
+def _tap_options_tab(d: Device, nodes: list[Node] | None) -> None:
+    """Taps the visible « Options » tab of nodes; without one there, the tab of a dump that shows it, waited for."""
+    tab = [n for n in find_all(nodes or [], text=app.NAV_OPTIONS, class_name="TextView") if n.visible]
+    d.tap(tab[0] if tab else d.wait_for(timeout=10, text=app.NAV_OPTIONS, class_name="TextView"))
+
+
+def open_options(d: Device, home: list[Node] | None = None) -> list[Node]:
+    """From anywhere in the app, opens the Options tab (through the home screen); returns the dump showing it.
+
+    home is the dump of the home screen the caller has just read (as
+    app.reset_to_home returns it): the app is then not brought home again.
+    The visible tab is looked for in the home screen's dump, then waited
+    for. The Options page (options_shown) is then waited for TAP_SETTLE
+    seconds: an interface just mounted may drop the tap, so the tab is
+    tapped once more, then the page waited for 10 seconds (UiTimeout).
+    """
+    if home is None:
+        home = app.reset_to_home(d)
+    late = ("page Options absente", "Options page missing")
+    _tap_options_tab(d, home)
+    try:
+        return _wait_until(d, options_shown, TAP_SETTLE, late)
+    except UiTimeout:
+        pass
+    _tap_options_tab(d, None)
+    return _wait_until(d, options_shown, 10, late)
 
 
 def options_labels(d: Device, max_swipes: int = 10) -> list[str]:
@@ -527,22 +574,21 @@ def options_labels(d: Device, max_swipes: int = 10) -> list[str]:
     return seen
 
 
-def open_tool(d: Device, ready: bool = True, timeout: float = 10) -> None:
+def open_tool(d: Device, ready: bool = True, timeout: float = 10, home: list[Node] | None = None) -> None:
     """Options › Cartes NFC, up to its ⚙ button; with ready, until the Lire / Écrire tabs show.
 
     A tool that cannot read nor write (not Android, no NFC reader, NFC
     off in the phone, tool off in Réglages NFC) shows a note instead of
     the tabs: with ready, that note raises ScenarioSkipped. Nothing is
-    switched on by the test.
+    switched on by the test. home: see open_options. The tabs are looked
+    for first in the dump that showed the ⚙ button.
     """
-    open_options(d)
-    app.tap_in_view(d, desc=OPTIONS_NFC)
-    d.wait_for(timeout=10, desc=SETTINGS_LINK)
+    app.tap_in_view(d, nodes=open_options(d, home), desc=OPTIONS_NFC)
+    nodes = d.wait_dump(timeout=10, desc=SETTINGS_LINK)
     if not ready:
         return
     deadline = time.monotonic() + timeout
     while True:
-        nodes = d.dump()
         if find_all(nodes, text=PANEL_READ) and find_all(nodes, text=PANEL_WRITE):
             return
         notes = [n.text for n in nodes if n.text in NOT_READY]
@@ -557,50 +603,85 @@ def open_tool(d: Device, ready: bool = True, timeout: float = 10) -> None:
                     f"tabs « {PANEL_READ} » and « {PANEL_WRITE} » missing after {timeout:.0f}s",
                 )
             )
-        time.sleep(0.5)
+        time.sleep(0.3)
+        nodes = d.dump()
 
 
-def open_writer(d: Device, writer: str) -> None:
-    """In the open tool: Écrire, the writer's tile (writer_tile, brought above the footer), Continuer; returns on step 2."""
+def open_writer(d: Device, writer: str) -> list[Node]:
+    """In the open tool: Écrire, the writer's tile (writer_tile, above the footer), Continuer; returns step 2's dump.
+
+    The tile is looked for first in the dump that showed the wizard's
+    question.
+    """
     d.tap(d.wait_for(timeout=10, text=PANEL_WRITE))
-    d.wait_for(timeout=10, text=WIZARD_QUESTION)
-    tap_found(d, lambda nodes: writer_tile(nodes, writer), writer)
+    question = d.wait_dump(timeout=10, text=WIZARD_QUESTION)
+    tap_found(d, lambda nodes: writer_tile(nodes, writer), writer, nodes=question)
     d.tap(d.wait_for(timeout=10, text=CONTINUE, enabled=True))
-    d.wait_for(timeout=10, text=SUBMIT)
+    return d.wait_dump(timeout=10, text=SUBMIT)
 
 
-def type_card_text(d: Device, text: str) -> None:
-    """Types text (ASCII) into the Texte editor of step 2, read back, keyboard closed."""
-    field = d.wait_for(timeout=10, class_name="EditText")
-    d.tap(text_field(d.dump()) or field)
+def type_card_text(d: Device, text: str, nodes: list[Node] | None = None) -> None:
+    """Types text (ASCII) into the Texte editor of step 2, read back, keyboard closed.
+
+    nodes is step 2's dump just read (open_writer returns it): its field
+    is touched without reading the screen again; without nodes, or when
+    they hold no field, a dump holding one is waited for. The field
+    touched is text_field, else the first EditText.
+    """
+    if nodes is None or not find_all(nodes, class_name="EditText"):
+        nodes = d.wait_dump(timeout=10, class_name="EditText")
+    d.tap(text_field(nodes) or find_all(nodes, class_name="EditText")[0])
     d.type_checked(text, text_field)
     d.hide_keyboard()
 
 
-def open_text_editor(d: Device, text: str) -> None:
-    """From anywhere: the tool, Écrire › Texte, text typed; step 2 is shown."""
-    open_tool(d)
-    open_writer(d, WRITER_TEXT)
-    type_card_text(d, text)
+def open_text_editor(d: Device, text: str, home: list[Node] | None = None) -> None:
+    """From anywhere: the tool, Écrire › Texte, text typed; step 2 is shown.
+
+    home: the home screen's dump just read, if any (see open_options).
+    """
+    open_tool(d, home=home)
+    type_card_text(d, text, open_writer(d, WRITER_TEXT))
 
 
 def tick_open_app(d: Device) -> None:
-    """Ticks « Ouvrir ERPLibre au toucher » unless its hint already shows; UiError when the hint does not follow."""
-    if d.find(text=OPEN_APP_HINT) is not None:
+    """Ticks « Ouvrir ERPLibre au toucher » unless its hint already shows; UiError when the hint does not follow.
+
+    The box is looked for first in the dump that read the hint absent.
+    The page may still move under the closing keyboard, so a tap the hint
+    does not follow within TAP_SETTLE seconds is lost: the box is found
+    again in a fresh dump and tapped once more, unless that dump shows the
+    hint; then the hint is waited for 5 seconds.
+    """
+    late = (f"« {OPEN_APP} » ne se coche pas (aide absente)", f"« {OPEN_APP} » does not tick (hint missing)")
+    nodes = d.dump()
+    if find_all(nodes, text=OPEN_APP_HINT):
         return
-    tap_found(d, open_app_box, OPEN_APP)
+    tap_found(d, open_app_box, OPEN_APP, nodes=nodes)
     try:
-        d.wait_for(timeout=5, text=OPEN_APP_HINT)
+        _wait_until(d, lambda nodes: bool(find_all(nodes, text=OPEN_APP_HINT)), TAP_SETTLE, late)
+        return
+    except UiTimeout:
+        pass
+    nodes = d.dump()
+    if not find_all(nodes, text=OPEN_APP_HINT):
+        tap_found(d, open_app_box, OPEN_APP, nodes=nodes)
+    try:
+        _wait_until(d, lambda nodes: bool(find_all(nodes, text=OPEN_APP_HINT)), 5, late)
     except UiTimeout as exc:
-        raise UiError(
-            tr(f"« {OPEN_APP} » ne se coche pas (aide absente)", f"« {OPEN_APP} » does not tick (hint missing)")
-        ) from exc
+        raise UiError(tr(*late)) from exc
 
 
-def _wait_until(d: Device, ready: Callable[[list[Node]], bool], timeout: float, late: tuple[str, str]) -> None:
-    """Dumps until ready holds for a dump; UiTimeout with late, a (French, English) pair, after timeout seconds."""
+def _wait_until(d: Device, ready: Callable[[list[Node]], bool], timeout: float, late: tuple[str, str]) -> list[Node]:
+    """Dumps until ready holds for a dump, and returns it.
+
+    UiTimeout with late, a (French, English) pair, after timeout seconds.
+    """
     deadline = time.monotonic() + timeout
-    while not ready(d.dump()):
+    while True:
+        nodes = d.dump()
+        if ready(nodes):
+            return nodes
         if time.monotonic() >= deadline:
             raise UiTimeout(tr(f"{late[0]} après {timeout:.0f}s", f"{late[1]} after {timeout:.0f}s"))
         time.sleep(0.3)
@@ -821,9 +902,9 @@ def delete_own_note(ctx, title: str, timeout: float = 60.0) -> None:
     native dialog fails with its message, after timeout seconds UiTimeout.
     """
     d = ctx.device
-    app.reset_to_home(d)
-    app.open_notes_list(d)
-    d.tap(d.wait_for(timeout=10, desc=EDIT_MODE))
+    listing = app.open_notes_list(d, app.reset_to_home(d))
+    toggle = find_all(listing, desc=EDIT_MODE)
+    d.tap(toggle[0] if toggle else d.wait_for(timeout=10, desc=EDIT_MODE))
     try:
         app.tap_in_view(d, desc=DELETE_NOTE_DESC.format(title=title))
         confirm_dialog(d, DELETE_NOTE_CONFIRM)
@@ -850,7 +931,7 @@ def delete_own_note(ctx, title: str, timeout: float = 60.0) -> None:
                         f"note « {title} » still listed after {timeout:.0f}s: {sensor}",
                     )
                 )
-            time.sleep(1)
+            time.sleep(0.3)
     finally:
         try:
             toggle = d.find(desc=EDIT_MODE)

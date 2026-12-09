@@ -288,7 +288,7 @@ class TimeoutTest(unittest.TestCase):
         out = io.StringIO()
         with (
             mock.patch.object(nfc_card.app, "reset_to_home", lambda d, timeout=30: None),
-            mock.patch.object(nfc, "open_text_editor", lambda d, text: None),
+            mock.patch.object(nfc, "open_text_editor", lambda d, text, home=None: None),
             mock.patch.object(nfc, "tick_open_app", lambda d: None),
             mock.patch.object(nfc, "arm", lambda d: None),
             mock.patch.object(nfc, "cancel_approach", lambda d: cancelled.append(True)),
@@ -303,6 +303,50 @@ class TimeoutTest(unittest.TestCase):
         self.assertIn("POSEZ LA CARTE AU DOS DU TÉLÉPHONE", out.getvalue())
         self.assertIn("❌ rien en 60 s (carte non touchée ?)", out.getvalue())
         self.assertTrue(out.getvalue().endswith("    ✋ Retirez la carte du téléphone.\n"))
+
+    def note_step(self, *titles: str) -> tuple[list[str], int]:
+        """Step c on a phone whose note title field reads titles in turn, then the last; (log lines, title reads).
+
+        The note list and the note's opening are replaced: open_note gives
+        an empty field, as when the title is not filled in yet.
+        """
+        app = nfc_card.app
+        title = "UIA NFC 20260102-100000"
+        reads = list(titles)
+        count = 0
+
+        def title_dump(retries=3):
+            nonlocal count
+            count += 1
+            text = reads.pop(0) if len(reads) > 1 else reads[0]
+            return parse_dump(dump(node(nfc.NOTE_IMPORTED.format(title=title)), node(text, rid=app.NOTE_TITLE_ID)))
+
+        d = Phone()
+        d.dump = title_dump
+        ctx = Context("nfc_card", d, {"_path": ""})
+        logged: list[str] = []
+        ctx.log = logged.append
+        empty_field = parse_dump(dump(node("", rid=app.NOTE_TITLE_ID)))[0]
+        with (
+            mock.patch.object(nfc_card, "card_text", lambda: title),
+            mock.patch.object(app, "tap_in_view", lambda d, **criteria: None),
+            mock.patch.object(app, "reset_to_home", lambda d: []),
+            mock.patch.object(app, "open_notes_list", lambda d, home=None: []),
+            mock.patch.object(app, "open_note", lambda d, title: empty_field),
+            mock.patch.object(nfc, "delete_own_note", lambda ctx, title: None),
+            fast_clock(),
+        ):
+            nfc_card.CardRun(ctx).note()
+        return logged, count - 1  # the first read finds the import message
+
+    def test_note_title_is_read_until_it_fills(self):
+        logged, reads = self.note_step("", "", "UIA NFC 20260102-100000")
+        self.assertIn("note « UIA NFC 20260102-100000 » trouvée et ouverte", logged)
+        self.assertEqual(reads, 2)  # the field read empty once more, then filled
+
+    def test_note_title_that_never_fills_fails_naming_it(self):
+        with self.assertRaisesRegex(UiError, "titre de la note : '', attendu 'UIA NFC 20260102-100000'"):
+            self.note_step("")
 
     def test_received_without_the_text_names_what_is_missing(self):
         d = Phone()
@@ -613,7 +657,8 @@ class WriterTileTest(unittest.TestCase):
         )
         self.assertNotEqual(picked, CHOOSE_SCROLLED)
         step2 = dump(node(nfc.SUBMIT, cls=BUTTON, bounds="[56,2026][1386,2212]"))
-        d = Screens(CHOOSE, CHOOSE, CHOOSE, CHOOSE_SCROLLED, picked, step2)
+        # Écrire's read, then the question's read, which serves as the tile's first look
+        d = Screens(CHOOSE, CHOOSE, CHOOSE_SCROLLED, picked, step2)
         with fast_clock():
             nfc.open_writer(d, nfc.WRITER_TEXT)
         self.assertEqual(
@@ -870,7 +915,7 @@ class CleanupTest(unittest.TestCase):
 
         with (
             mock.patch.object(nfc_ui, "template_name", lambda: "uia-nfc-20260102-100000"),
-            mock.patch.object(nfc, "open_text_editor", lambda d, text: None),
+            mock.patch.object(nfc, "open_text_editor", lambda d, text, home=None: None),
             mock.patch.object(nfc, "save_template", lambda d, name: None),
             mock.patch.object(nfc, "template_saved", unseen),
             mock.patch.object(nfc, "delete_template", lambda d, name: deleted.append(name)),
@@ -887,7 +932,7 @@ class CleanupTest(unittest.TestCase):
             raise nfc_ui.ScenarioSkipped("templates off")
 
         with (
-            mock.patch.object(nfc, "open_text_editor", lambda d, text: None),
+            mock.patch.object(nfc, "open_text_editor", lambda d, text, home=None: None),
             mock.patch.object(nfc, "save_template", off),
             mock.patch.object(nfc, "delete_template", lambda d, name: deleted.append(name)),
             self.assertRaises(nfc_ui.ScenarioSkipped),
