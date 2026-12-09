@@ -6283,8 +6283,8 @@ export const FEATURE_TREE: FeatureNode[] = [
         status: "experimental",
         demo: { kind: "route", url: "/options/nfc" },
         permissions: ["nfc"],
-        files: ["src/services/nfc/erplibreJson.ts", "src/services/nfc/vcard.ts", "src/services/nfc/geo.ts", "src/services/nfc/approach.ts", "src/services/nfc/noteCard.ts", "src/services/nfc/ndef.ts", "src/plugins/nfcPlugin.ts", "android/app/src/main/java/ca/erplibre/home/nfc/NfcPlugin.java", "android/app/src/main/java/ca/erplibre/home/nfc/NfcChipGuess.java", "android/app/src/main/java/ca/erplibre/home/nfc/NfcLaunchGuard.java"],
-        tests: ["src/__tests__/nfcErplibreJson.test.ts", "src/__tests__/nfcVcard.test.ts", "src/__tests__/nfcGeo.test.ts", "src/__tests__/nfcApproach.test.ts", "src/__tests__/nfcNdef.test.ts", "android/app/src/test/java/ca/erplibre/home/nfc/NfcChipGuessTest.java", "android/app/src/test/java/ca/erplibre/home/nfc/NfcLaunchGuardTest.java"],
+        files: ["src/services/nfc/erplibreJson.ts", "src/services/nfc/vcard.ts", "src/services/nfc/geo.ts", "src/services/nfc/approach.ts", "src/services/nfc/noteCard.ts", "src/services/nfc/ndef.ts", "src/services/nfc/nfcStore.ts", "src/services/nfc/nfcSettings.ts", "src/services/migrations/addNfcTables.ts", "src/plugins/nfcPlugin.ts", "android/app/src/main/java/ca/erplibre/home/nfc/NfcPlugin.java", "android/app/src/main/java/ca/erplibre/home/nfc/NfcChipGuess.java", "android/app/src/main/java/ca/erplibre/home/nfc/NfcLaunchGuard.java"],
+        tests: ["src/__tests__/nfcErplibreJson.test.ts", "src/__tests__/nfcVcard.test.ts", "src/__tests__/nfcGeo.test.ts", "src/__tests__/nfcApproach.test.ts", "src/__tests__/nfcNdef.test.ts", "src/__tests__/nfcStore.test.ts", "src/__tests__/nfcSettings.test.ts", "android/app/src/test/java/ca/erplibre/home/nfc/NfcChipGuessTest.java", "android/app/src/test/java/ca/erplibre/home/nfc/NfcLaunchGuardTest.java"],
         children: [
             {
                 id: "nfc.read",
@@ -6354,6 +6354,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "android/app/src/main/java/ca/erplibre/home/nfc/NfcGeo.java",
                         ],
                         tests: [
+                            "src/__tests__/nfcSettings.test.ts",
                             "android/app/src/test/java/ca/erplibre/home/nfc/NfcGeoTest.java",
                         ],
                     },
@@ -6620,6 +6621,32 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "nfc.templates",
+                label: { en: "Templates", fr: "Modèles" },
+                description: {
+                    en: "Names a composed content to load it again, rename or delete it.",
+                    fr: "Nomme un contenu composé pour le recharger, le renommer ou le supprimer.",
+                },
+                howItWorks: {
+                    en: "A template stores the composed records in SQLite; loading one rebuilds the "
+                        + "contents with itemsFromRecords(), each record going to the writer that recognizes "
+                        + "it, the open-app marker, or an older card's AAR of the app, becoming the \"Open "
+                        + "ERPLibre on touch\" checkbox. The three latest "
+                        + "show under \"Recent\" on the first step. Saving runs the same secret warning as writing.",
+                    fr: "Un modèle conserve les enregistrements composés dans SQLite ; le charger "
+                        + "reconstruit les contenus par itemsFromRecords(), chaque enregistrement allant au "
+                        + "rédacteur qui le reconnaît, le marqueur d'ouverture, ou l'AAR de l'application d'une "
+                        + "carte plus ancienne, redevenant la case « Ouvrir ERPLibre au toucher ». "
+                        + "Les trois plus récents s'affichent sous « Récents » à la première étape. "
+                        + "L'enregistrement passe par le même avertissement de secrets que l'écriture.",
+                },
+                demo: { kind: "route", url: "/options/nfc" },
+                files: [
+                    "src/services/nfc/nfcStore.ts",
+                ],
+                tests: ["src/__tests__/nfcStore.test.ts"],
+            },
+            {
                 id: "nfc.copy",
                 label: { en: "Serial copy", fr: "Copie en série" },
                 description: {
@@ -6655,6 +6682,30 @@ export const FEATURE_TREE: FeatureNode[] = [
                 tests: [
                     "src/__tests__/nfcComposer.test.ts",
                 ],
+            },
+            {
+                id: "nfc.history",
+                label: { en: "Read history", fr: "Historique des lectures" },
+                description: {
+                    en: "The newest 500 reads, each reopened, copied to cards, saved as a template or deleted.",
+                    fr: "Les 500 lectures les plus récentes, chacune rouverte, copiée sur des cartes, enregistrée en modèle ou supprimée.",
+                },
+                howItWorks: {
+                    en: "Every read is stored in SQLite as read, pruned to the newest 500. The list shows "
+                        + "date, chip, UID and the first record; an entry opens on its decoded records. "
+                        + "Saving one as a template runs the secret warning on its records; "
+                        + "clearing the whole history asks for a confirmation.",
+                    fr: "Chaque lecture est conservée telle quelle dans SQLite, réduite aux 500 plus "
+                        + "récentes. La liste montre la date, la puce, l'UID et le premier enregistrement ; "
+                        + "une entrée s'ouvre sur ses enregistrements décodés. L'enregistrer en modèle passe "
+                        + "par l'avertissement de secrets sur ses enregistrements ; vider tout "
+                        + "l'historique demande une confirmation.",
+                },
+                demo: { kind: "route", url: "/options/nfc" },
+                files: [
+                    "src/services/nfc/nfcStore.ts",
+                ],
+                tests: ["src/__tests__/nfcStore.test.ts"],
             },
             {
                 id: "nfc.receive",
@@ -6716,6 +6767,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 demo: { kind: "route", url: "/nfc/received" },
                 files: [
+                    "src/services/nfc/received.ts",
                     "android/app/src/main/AndroidManifest.xml",
                     "android/app/src/main/java/ca/erplibre/home/nfc/NfcLaunchGuard.java",
                     "android/app/src/main/java/ca/erplibre/home/nfc/NfcCardAlias.java",
@@ -6727,6 +6779,19 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/test/java/ca/erplibre/home/nfc/NfcCardAliasTest.java",
                     "android/app/src/test/java/ca/erplibre/home/nfc/AndroidManifestNfcTest.java",
                 ],
+            },
+            {
+                id: "nfc.settings",
+                label: { en: "NFC settings", fr: "Réglages NFC" },
+                description: {
+                    en: "One switch per NFC function, all on by default except the lock; reachable when the tool is off.",
+                    fr: "Un interrupteur par fonction NFC, tous actifs par défaut sauf le verrouillage ; accessible quand l'outil est désactivé.",
+                },
+                demo: { kind: "route", url: "/options/nfc_settings" },
+                files: [
+                    "src/services/nfc/nfcSettings.ts",
+                ],
+                tests: ["src/__tests__/nfcSettings.test.ts"],
             },
         ],
     },

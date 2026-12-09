@@ -16,6 +16,7 @@ import { addNtfyTokenColumn }
     from "../services/migrations/addNtfyTokenColumn";
 import { addApplicationSyncFields }
     from "../services/migrations/addApplicationSyncFields";
+import { addNfcTables } from "../services/migrations/addNfcTables";
 import { addSyncColumns } from "../services/migrations/addSyncColumns";
 import { addSyncConfigId } from "../services/migrations/addSyncConfigId";
 import { addSyncPerServerStatus }
@@ -63,6 +64,7 @@ const cases: Array<{
                                           method: "addOdooVersionToApplications" },
     { name: "addNtfyTokenColumn",         migration: addNtfyTokenColumn,         method: "addNtfyTokenColumn" },
     { name: "addApplicationSyncFields",   migration: addApplicationSyncFields,   method: "addSyncFieldsToApplications" },
+    { name: "addNfcTables",              migration: addNfcTables,              method: "createNfcTables" },
     { name: "addSyncColumns",             migration: addSyncColumns,             method: "addSyncColumnsToNotes" },
     { name: "addSyncConfigId",            migration: addSyncConfigId,            method: "addSyncConfigIdColumn" },
     { name: "addSyncPerServerStatus",     migration: addSyncPerServerStatus,     method: "addSyncPerServerStatusColumn" },
@@ -169,5 +171,48 @@ describe("2026103001 push preferences", () => {
         expect(fresh[1]).toEqual(expect.arrayContaining(SOURCE_PREFS));
         await migration().run(db);
         expect([await colsOf("chat_push"), await colsOf("chat_sources")]).toEqual(fresh);
+    });
+});
+
+describe("addNfcTables on a real database", () => {
+    it("creates both tables", async () => {
+        const db = new DatabaseService();
+        await db.initialize();
+        await addNfcTables(db);
+        for (const table of ["nfc_templates", "nfc_reads"]) {
+            const cols = (await db.rawQuery(`PRAGMA table_info(${table})`)).map(
+                (c: any) => c.name,
+            );
+            expect(cols).toContain("records_json");
+        }
+    });
+
+    it("2026120701 follows 2026120601 and runs twice without loss", async () => {
+        SecureStoragePlugin._store.clear();
+        const versions = APP_MIGRATIONS.map((m) => m.version);
+        expect(versions[versions.indexOf(2026120701) - 1]).toBe(2026120601);
+        expect(new Set(versions).size).toBe(versions.length);
+        expect([...versions].sort((a, b) => a - b)).toEqual(versions);
+        const migration = APP_MIGRATIONS.find((m) => m.version === 2026120701)!;
+        expect(migration.run).toBe(addNfcTables);
+        const db = new DatabaseService();
+        await db.initialize();
+        await migration.run(db);
+        await db.rawRun(
+            "INSERT INTO nfc_reads (id, read_at, uid, chip, records_json) VALUES (?, ?, ?, ?, ?)",
+            ["r1", "2026-01-01T00:00:00Z", "04A1", "NTAG215", "[]"],
+        );
+        // A database that already holds the tables, from a build that
+        // created them under another version, runs it again
+        const raw = (db as any).db;
+        const execute = vi.spyOn(raw, "execute");
+        await migration.run(db);
+        // The mock never drops a table: the statements prove the replay is safe
+        expect(execute).toHaveBeenCalledTimes(2);
+        for (const [sql] of execute.mock.calls) {
+            expect(String(sql).trim()).toMatch(/^CREATE TABLE IF NOT EXISTS /);
+        }
+        execute.mockRestore();
+        expect(await db.rawQuery("SELECT id FROM nfc_reads")).toEqual([{ id: "r1" }]);
     });
 });
