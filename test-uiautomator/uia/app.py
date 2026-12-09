@@ -115,30 +115,135 @@ def safe_bottom(d: Device, nodes: list[Node]) -> int:
     return d.screen_size()[1]
 
 
-def tap_in_view(d: Device, max_swipes: int = 8, nodes: list[Node] | None = None, **criteria) -> Node:
-    """Taps the first node meeting the criteria once its centre is clear of the navigation bar.
+def page_top(nodes: list[Node]) -> int:
+    """The top of the app's first visible scrollable node (the page under the title bar), else 0."""
+    scrollers = [n for n in nodes if n.scrollable and n.visible and n.package == PACKAGE]
+    return scrollers[0].bounds[1] if scrollers else 0
 
-    A node hidden under the bottom navigation (or below the screen) is
-    brought up by short swipes first: tapping its centre as reported would
-    touch the navigation instead. Raises UiError after max_swipes. No
-    pause follows a swipe: the next read waits for the page to stand
-    still (a uiautomator dump waits for an idle screen, a DOM read for
-    INPUT_SETTLE and a page that no longer scrolls). nodes, when given,
-    is the dump the caller has just read of the same screen: the first
-    look uses it instead of reading again.
+
+def clear_of_top(node: Node, top: int) -> bool:
+    """Whether a tap on node's centre clears the page's top edge top: node lies above the page, or 10 px below.
+
+    A row brought down from above shows first as a sliver under the edge,
+    a pixel or two high: a tap there would touch the edge itself, or
+    whatever is fixed over the page's top. A node wholly above the page
+    (the title bar) is not part of it and is tapped as it is.
+    """
+    return node.bounds[3] <= top or node.center[1] > top + 10
+
+
+# Scrolling toward a node: how many swipes a search makes (Approach)
+FAR_SWIPES = 40  # toward a node the dump lists: some forty screens of a long list
+STILL_SWIPES = 2  # swipes in a row that leave the screen unchanged: the end of the scroll
+
+
+def scrolled_above(node: Node, height: int) -> bool:
+    """Whether node lies wholly above the viewport: collapsed onto its top edge, in the upper half of the screen.
+
+    A WebView lists every element of its page, the ones scrolled out of
+    sight included: one wholly above the viewport reads ``[x1,top][x2,top]``
+    (zero height, on the page's top edge), one wholly below it
+    ``[0,0][0,0]`` (see domdump).
+    """
+    _, y1, _, y2 = node.bounds
+    return y1 == y2 and 0 < y1 < height // 2
+
+
+def screen_signature(nodes: list[Node]) -> tuple:
+    """What a swipe changes on screen: the bounds and labels of the visible nodes."""
+    return tuple((n.bounds, n.text, n.content_desc) for n in nodes if n.visible)
+
+
+class Approach:
+    """The swipes of a search that brings one node within reach: how many, how long, when they stop.
+
+    A target absent from the dump gets max_swipes, the page may still be
+    loading it. A target the dump lists, off screen or not yet clear of
+    the bottom bars, gets up to FAR_SWIPES (or max_swipes when larger) as
+    long as the swipes move the screen: STILL_SWIPES in a row that leave
+    screen_signature unchanged mean the scroll has reached its end. Only
+    reads that list the target count toward STILL_SWIPES: a page that
+    stood still while loading may scroll once the target is rendered.
+
+    A target the dump lists off screen, never yet seen on it, gets long
+    swipes (75 % to 25 % of the band): half a band per swipe, so a row
+    just past the band's edge lands inside it rather than beyond the other
+    edge. Once the target has shown, or the swipes have changed direction
+    (a fling carried it past the band), swipes are short (60 % to 40 %),
+    so the row stops in the band instead of running on under the
+    navigation or the title bar.
+    """
+
+    def __init__(self, max_swipes: int):
+        self.max_swipes = max_swipes
+        self.made = 0
+        self.still = 0
+        self.last: tuple | None = None
+        self.near = False
+        self.upward: bool | None = None
+
+    def another(self, nodes: list[Node], target: Node | None) -> bool:
+        """Whether one more swipe is allowed after the read nodes, in which target was found (None: absent)."""
+        signature = screen_signature(nodes)
+        self.still = self.still + 1 if target is not None and signature == self.last else 0
+        self.last = signature
+        if target is None:
+            allowed = self.made < self.max_swipes
+        else:
+            allowed = self.made < max(FAR_SWIPES, self.max_swipes) and self.still < STILL_SWIPES
+        if allowed:
+            self.made += 1
+        return allowed
+
+    def span(self, top: int, bottom: int, target: Node | None, above: bool) -> tuple[int, int]:
+        """The rows (from, to) of the next swipe in the band top..bottom: toward the top, or the bottom when above."""
+        if target is not None:
+            upward = not above
+            if target.visible or (self.upward is not None and self.upward != upward):
+                self.near = True
+            self.upward = upward
+        far = target is not None and not self.near
+        start, end = (75, 25) if far else (60, 40)
+        low, high = top + (bottom - top) * start // 100, top + (bottom - top) * end // 100
+        return (high, low) if above else (low, high)
+
+
+def tap_in_view(d: Device, max_swipes: int = 8, nodes: list[Node] | None = None, **criteria) -> Node:
+    """Taps the first node meeting the criteria once its centre is clear of the page's edges.
+
+    A node hidden under the bottom navigation, below the screen, above it
+    or showing only as a sliver under the page's top edge (clear_of_top)
+    is brought into view by swipes first: tapping its centre as reported
+    would touch the navigation or the edge instead. The swipes run in the
+    page, from its top (page_top) to the navigation's (safe_bottom): one
+    that started on a bottom bar would move nothing. The target is the
+    first visible match, else the first match the dump lists off screen;
+    the number and length of the swipes follow Approach, after which
+    UiError is raised. No pause follows a swipe: the next read waits for
+    the page to stand still (a uiautomator dump waits for an idle screen,
+    a DOM read for INPUT_SETTLE and a page that no longer scrolls). nodes,
+    when given, is the dump the caller has just read of the same screen:
+    the first look uses it instead of reading again.
     """
     width, height = d.screen_size()
-    for attempt in range(max_swipes + 1):
-        if attempt or nodes is None:
+    approach = Approach(max_swipes)
+    while True:
+        if approach.made or nodes is None:
             nodes = d.dump()
-        found = [n for n in find_all(nodes, **criteria) if n.visible]
-        if found:
-            node = found[0]
-            if 0 < node.center[1] < safe_bottom(d, nodes) - 10:
-                d.tap(node)
-                return node
-        # A short swipe: from 60 % to 40 % of the height, in the middle
-        d.shell("input", "swipe", str(width // 2), str(height * 6 // 10), str(width // 2), str(height * 4 // 10), "400")
+        found = find_all(nodes, **criteria)
+        shown = [n for n in found if n.visible]
+        top, bottom = page_top(nodes), safe_bottom(d, nodes)
+        if shown and 0 < shown[0].center[1] < bottom - 10 and clear_of_top(shown[0], top):
+            d.tap(shown[0])
+            return shown[0]
+        target = (shown or found or [None])[0]
+        if not approach.another(nodes, target):
+            break
+        above = target is not None and (
+            scrolled_above(target, height) or (target.visible and not clear_of_top(target, top))
+        )
+        low, high = approach.span(top, max(bottom, top + 1), target, above)
+        d.shell("input", "swipe", str(width // 2), str(low), str(width // 2), str(high), "400")
     raise UiError(
         tr(
             f"pas atteignable sans défiler davantage : {criteria}",

@@ -622,10 +622,11 @@ class WriterTileTest(unittest.TestCase):
         self.assertEqual(d.gestures(), [("shell", "input", "tap", "379", "1606")])
 
     def test_tile_never_clear_of_the_footer_fails_naming_it(self):
+        # The page never moves: the search stops after app.STILL_SWIPES swipes that change nothing
         d = Screens(CHOOSE)
         with fast_clock(), self.assertRaises(UiError) as caught:
-            nfc.tap_found(d, lambda nodes: nfc.writer_tile(nodes, nfc.WRITER_TEXT), nfc.WRITER_TEXT, max_swipes=2)
-        self.assertEqual(d.gestures(), [SWIPE_IN_PAGE] * 3)
+            nfc.tap_found(d, lambda nodes: nfc.writer_tile(nodes, nfc.WRITER_TEXT), nfc.WRITER_TEXT)
+        self.assertEqual(d.gestures(), [SWIPE_IN_PAGE] * app.STILL_SWIPES)
         self.assertIn("pas atteignable : Texte", str(caught.exception))
 
     def test_node_above_the_page_is_brought_down(self):
@@ -693,8 +694,9 @@ WRITTEN_OLD = fixture("nfc_approach_written_old.xml")
 WRITTEN = fixture("nfc_approach_written.xml")
 FAILED = fixture("nfc_approach_failed.xml")
 EDITOR = dump(node(nfc.SUBMIT, cls=BUTTON, bounds="[56,2026][1386,2212]"))
-# A swipe from 60 % to 40 % of the overlay, from its top (98) to the screen's bottom (2712)
-SWIPE_IN_OVERLAY = ("shell", "input", "swipe", "720", "1666", "720", "1143", "400")
+# A long swipe, from 75 % to 25 % of the overlay, from its top (98) to the screen's bottom (2712):
+# the button lies below the screen, never yet seen on it (app.Approach)
+SWIPE_IN_OVERLAY = ("shell", "input", "swipe", "720", "2058", "720", "751", "400")
 
 
 def tap(x: int, y: int) -> tuple[str, ...]:

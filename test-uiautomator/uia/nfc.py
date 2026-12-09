@@ -262,8 +262,7 @@ def footer(nodes: list[Node]) -> Node | None:
 def reach_band(nodes: list[Node], node: Node | None, bottom: int) -> tuple[int, int]:
     """The (top, bottom) screen rows where node can be touched and the content swiped.
 
-    top is the top of the app's first visible scrollable node (the page
-    under the title bar), else 0. bottom is the given bottom (the
+    top is app.page_top: the page under the title bar, else 0. bottom is the given bottom (the
     navigation bar's top, app.safe_bottom), raised to the top of the
     wizard's footer unless node lies inside that footer. While the approach
     overlay shows, the band is the overlay itself: it covers the footer and
@@ -272,8 +271,7 @@ def reach_band(nodes: list[Node], node: Node | None, bottom: int) -> tuple[int, 
     overlay = approach_overlay(nodes)
     if overlay is not None and overlay.visible:
         return overlay.bounds[1], overlay.bounds[3]
-    scrollers = [n for n in nodes if n.scrollable and n.visible and n.package == PACKAGE]
-    top = scrollers[0].bounds[1] if scrollers else 0
+    top = app.page_top(nodes)
     foot = footer(nodes)
     if foot is not None and foot.visible and not (node is not None and node in _subtree(nodes, foot)):
         bottom = min(bottom, foot.bounds[1])
@@ -467,27 +465,33 @@ def bring_into_view(
 
     The band is the page between the title bar and the wizard's footer, or
     the navigation bar when no footer shows. A node not found or under the
-    band brings the page up by a short swipe inside the band (60 % to 40 %
-    of its height), a node above it down by the reverse swipe; the swipe
-    never starts on the footer. Raises UiError naming what after
-    max_swipes.
+    band brings the page up by a swipe inside the band, a node above it
+    (visible above the band, or listed scrolled away above the viewport,
+    app.scrolled_above) down by the reverse swipe; the swipe never starts
+    on the footer. A finder that returns a node the dump lists off screen
+    gets the far reach of app.Approach, which sets the number and length
+    of the swipes; then UiError naming what is raised.
 
     nodes, when given, is the dump the caller has just read of the same
     screen: the first look uses it instead of reading again. No pause
     follows a swipe: the next read waits for the page to stand still
     (see app.tap_in_view).
     """
-    width, _ = d.screen_size()
-    for attempt in range(max_swipes + 1):
-        if attempt or nodes is None:
+    width, height = d.screen_size()
+    approach = app.Approach(max_swipes)
+    while True:
+        if approach.made or nodes is None:
             nodes = d.dump()
         node = finder(nodes)
         top, bottom = reach_band(nodes, node, app.safe_bottom(d, nodes))
         if node is not None and node.visible and top < node.center[1] < bottom - 10:
             return node
-        low, high = top + (bottom - top) * 6 // 10, top + (bottom - top) * 4 // 10
-        if node is not None and node.visible and node.center[1] <= top:
-            low, high = high, low
+        if not approach.another(nodes, node):
+            break
+        above = node is not None and (
+            (node.visible and node.center[1] <= top) or (not node.visible and app.scrolled_above(node, height))
+        )
+        low, high = approach.span(top, bottom, node, above)
         d.shell("input", "swipe", str(width // 2), str(low), str(width // 2), str(high), "400")
     raise UiError(tr(f"pas atteignable : {what}", f"not reachable: {what}"))
 
@@ -509,11 +513,16 @@ def tap_found(
 
 
 def scroll_into_view(d: Device, what: str, max_swipes: int = 8, **criteria) -> Node:
-    """The first visible node meeting the criteria, brought clear of the footer (bring_into_view); nothing tapped."""
+    """The first visible node meeting the criteria, brought clear of the footer (bring_into_view); nothing tapped.
+
+    While none shows, the first one the dump lists off screen is the one
+    scrolled toward.
+    """
 
     def first(nodes: list[Node]) -> Node | None:
-        found = [n for n in find_all(nodes, **criteria) if n.visible]
-        return found[0] if found else None
+        found = find_all(nodes, **criteria)
+        shown = [n for n in found if n.visible]
+        return (shown or found or [None])[0]
 
     return bring_into_view(d, first, what, max_swipes)
 

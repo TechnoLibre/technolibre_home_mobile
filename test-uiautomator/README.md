@@ -497,6 +497,19 @@ réel n'y va jamais (il porte les notes et les serveurs du téléphone).
   immobile ; chaque attente relit l'écran. La lecture DOM (plus bas)
   ramène la plupart des lectures de l'app à quelques centièmes de seconde
   sur un APK de débogage. Un scénario dure de 30 s à quelques minutes.
+- **Défilement** : pour toucher un élément, les outils font défiler la
+  page jusqu'à ce qu'il soit au-dessus de la barre de navigation (ou du
+  pied de l'assistant NFC) et à plus de 10 px sous le haut de la page ;
+  les glissements partent et finissent dans la page, jamais sur une barre
+  fixe. La WebView liste aussi les éléments hors de
+  l'écran : un élément entièrement dessous se lit `[0,0][0,0]`, un
+  élément entièrement dessus est écrasé sur le haut de la page. Un élément
+  ainsi listé est cherché par glissements d'une demi-page vers lui, puis
+  courts dès qu'il paraît (ou après un changement de sens), jusqu'à 40
+  glissements, et la recherche s'arrête plus tôt quand deux glissements de
+  suite ne changent plus l'écran (fin de la liste). Un élément absent du
+  dump garde la borne courte de l'appelant (8 glissements courts par
+  défaut) : la page peut encore le charger.
 - **Lecture rapide** (`uia/domdump.py`) : sur un APK de débogage, l'écran
   de l'app se lit dans le DOM de sa page, en quelques centièmes de seconde,
   par une expression fixe qui ne fait que **lire**, sur **un** websocket
@@ -724,6 +737,17 @@ Python standard library only, nothing installed on the phone.
   failed read; three failures in a row of the DOM read itself turn it off
   for the run. A failure's capture is always a real dump; a last read
   built from the DOM is written under `_derniere_lecture.xml` only.
+- Scrolling: before a tap, the helpers swipe the page until the element
+  is above the navigation bar (or the NFC wizard's footer) and more than
+  10 px below the page's top; swipes start and end inside the page, never
+  on a fixed bar. The WebView
+  lists off-screen elements too: wholly below reads `[0,0][0,0]`, wholly
+  above is collapsed onto the page's top. Such an element is swiped
+  toward by half a page at a time, then by short swipes once it shows
+  (or after a change of direction), 40 swipes at most, and the search
+  stops sooner when two swipes in a row leave the screen unchanged (end
+  of the list). An element absent from the dump keeps the caller's short
+  bound (8 short swipes by default): the page may still be loading it.
 - Limits: 1–2 s per uiautomator screen read; `input text` types printable ASCII only;
   WebView checkboxes expose no label nor state, so the sync panel is read by
   position and by what the app shows under a ticked box (some System
