@@ -6283,8 +6283,8 @@ export const FEATURE_TREE: FeatureNode[] = [
         status: "experimental",
         demo: { kind: "route", url: "/options/nfc" },
         permissions: ["nfc"],
-        files: ["src/services/nfc/erplibreJson.ts", "src/services/nfc/vcard.ts", "src/services/nfc/geo.ts", "src/services/nfc/approach.ts", "src/services/nfc/noteCard.ts", "src/services/nfc/ndef.ts", "src/services/nfc/nfcStore.ts", "src/services/nfc/nfcSettings.ts", "src/services/migrations/addNfcTables.ts", "src/plugins/nfcPlugin.ts", "android/app/src/main/java/ca/erplibre/home/nfc/NfcPlugin.java", "android/app/src/main/java/ca/erplibre/home/nfc/NfcChipGuess.java", "android/app/src/main/java/ca/erplibre/home/nfc/NfcLaunchGuard.java"],
-        tests: ["src/__tests__/nfcErplibreJson.test.ts", "src/__tests__/nfcVcard.test.ts", "src/__tests__/nfcGeo.test.ts", "src/__tests__/nfcApproach.test.ts", "src/__tests__/nfcNdef.test.ts", "src/__tests__/nfcStore.test.ts", "src/__tests__/nfcSettings.test.ts", "android/app/src/test/java/ca/erplibre/home/nfc/NfcChipGuessTest.java", "android/app/src/test/java/ca/erplibre/home/nfc/NfcLaunchGuardTest.java"],
+        files: ["src/services/nfc/erplibreJson.ts", "src/services/nfc/vcard.ts", "src/services/nfc/geo.ts", "src/services/nfc/writer.ts", "src/services/nfc/writerRegistry.ts", "src/services/nfc/gauge.ts", "src/services/nfc/approach.ts", "src/services/nfc/writers/contact.ts", "src/services/nfc/writers/text.ts", "src/services/nfc/writers/link.ts", "src/services/nfc/writers/json.ts", "src/services/nfc/noteCard.ts", "src/services/nfc/writers/note.ts", "src/services/nfc/writers/geo.ts", "src/services/nfc/geoFix.ts", "src/services/nfc/ndef.ts", "src/services/nfc/nfcStore.ts", "src/services/nfc/nfcSettings.ts", "src/services/migrations/addNfcTables.ts", "src/plugins/nfcPlugin.ts", "android/app/src/main/java/ca/erplibre/home/nfc/NfcPlugin.java", "android/app/src/main/java/ca/erplibre/home/nfc/NfcChipGuess.java", "android/app/src/main/java/ca/erplibre/home/nfc/NfcLaunchGuard.java"],
+        tests: ["src/__tests__/nfcErplibreJson.test.ts", "src/__tests__/nfcVcard.test.ts", "src/__tests__/nfcGeo.test.ts", "src/__tests__/nfcWriterRegistry.test.ts", "src/__tests__/nfcGauge.test.ts", "src/__tests__/nfcApproach.test.ts", "src/__tests__/nfcWritersBasic.test.ts", "src/__tests__/nfcNoteCard.test.ts", "src/__tests__/nfcGeoWriter.test.ts", "src/__tests__/nfcNdef.test.ts", "src/__tests__/nfcStore.test.ts", "src/__tests__/nfcSettings.test.ts", "android/app/src/test/java/ca/erplibre/home/nfc/NfcChipGuessTest.java", "android/app/src/test/java/ca/erplibre/home/nfc/NfcLaunchGuardTest.java"],
         children: [
             {
                 id: "nfc.read",
@@ -6317,6 +6317,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/nfc/tagSummary.ts",
                     "android/app/src/main/java/ca/erplibre/home/nfc/NfcPlugin.java",
                 ],
+                tests: ["src/__tests__/nfcTagSummary.test.ts"],
                 children: [
                     {
                         id: "nfc.read.geo",
@@ -6354,6 +6355,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "android/app/src/main/java/ca/erplibre/home/nfc/NfcGeo.java",
                         ],
                         tests: [
+                            "src/__tests__/nfcTagSummary.test.ts",
                             "src/__tests__/nfcSettings.test.ts",
                             "android/app/src/test/java/ca/erplibre/home/nfc/NfcGeoTest.java",
                         ],
@@ -6484,7 +6486,14 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 demo: { kind: "route", url: "/options/nfc" },
                 files: [
+                    "src/services/nfc/writerRegistry.ts",
                     "src/services/nfc/composer.ts",
+                    "src/services/nfc/reach.ts",
+                ],
+                tests: [
+                    "src/__tests__/nfcWriterReach.test.ts",
+                    "src/__tests__/nfcWriterRegistry.test.ts",
+                    "src/__tests__/nfcGauge.test.ts",
                 ],
                 children: [
                     {
@@ -6516,6 +6525,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "seulement, une ligne d'au plus 256 points de code par champ.",
                         },
                         files: [
+                            "src/services/nfc/writers/contact.ts",
                             "src/services/nfc/sharedContact.ts",
                             "src/services/nfc/vcard.ts",
                             "android/app/src/main/java/ca/erplibre/home/nfc/NfcVCardShare.java",
@@ -6523,6 +6533,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "android/app/src/main/AndroidManifest.xml",
                         ],
                         tests: [
+                            "src/__tests__/nfcWritersBasic.test.ts",
                             "src/__tests__/nfcVcard.test.ts",
                             "android/app/src/test/java/ca/erplibre/home/nfc/NfcVCardShareTest.java",
                         ],
@@ -6548,7 +6559,48 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "non synchronisé.",
                         },
                         files: [
+                            "src/services/nfc/writers/note.ts",
                             "src/services/nfc/noteCard.ts",
+                        ],
+                        tests: ["src/__tests__/nfcNoteCard.test.ts"],
+                    },
+                    {
+                        id: "nfc.write.text",
+                        label: { en: "Text", fr: "Texte" },
+                        description: {
+                            en: "A plain text record with its language, readable by any phone.",
+                            fr: "Un enregistrement texte avec sa langue, lisible par tout téléphone.",
+                        },
+                        files: [
+                            "src/services/nfc/writers/text.ts",
+                        ],
+                        tests: ["src/__tests__/nfcWritersBasic.test.ts"],
+                    },
+                    {
+                        id: "nfc.write.link",
+                        label: { en: "Web link", fr: "Lien web" },
+                        description: {
+                            en: "An http(s) address that opens the page on touch; plain http shows a warning.",
+                            fr: "Une adresse http(s) qui ouvre la page au toucher ; un lien http simple affiche un avertissement.",
+                        },
+                        files: [
+                            "src/services/nfc/writers/link.ts",
+                        ],
+                        tests: ["src/__tests__/nfcWritersBasic.test.ts"],
+                    },
+                    {
+                        id: "nfc.write.json",
+                        label: { en: "ERPLibre data", fr: "Données ERPLibre" },
+                        description: {
+                            en: "A typed ERPLibre JSON envelope edited as key/value rows or as text; it opens the app on touch.",
+                            fr: "Une enveloppe JSON ERPLibre typée, éditée en lignes clé/valeur ou en texte ; elle ouvre l'app au toucher.",
+                        },
+                        files: [
+                            "src/services/nfc/writers/json.ts",
+                        ],
+                        tests: [
+                            "src/__tests__/nfcWritersBasic.test.ts",
+                            "src/__tests__/nfcComposer.test.ts",
                         ],
                     },
                     {
@@ -6582,10 +6634,36 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "attend la fonctionnalité de cartes.",
                         },
                         files: [
+                            "src/services/nfc/writers/geo.ts",
                             "src/services/nfc/geo.ts",
+                            "src/services/nfc/geoFix.ts",
                         ],
                         tests: [
+                            "src/__tests__/nfcGeoWriter.test.ts",
                             "src/__tests__/nfcGeo.test.ts",
+                        ],
+                    },
+                    {
+                        id: "nfc.write.copy",
+                        label: { en: "Copy a card", fr: "Copier une carte" },
+                        description: {
+                            en: "Takes the records of the last card read, or of the next one touched, and writes them card after card.",
+                            fr: "Prend les enregistrements de la dernière carte lue, ou de la prochaine approchée, et les écrit carte après carte.",
+                        },
+                        howItWorks: {
+                            en: "Offered only with the serial copy setting. The draft copies the wire records of "
+                                + "ctx.lastTag; while it is empty, the editor fills it from the next card read, and "
+                                + "\"Read another card\" empties it again. Its mode \"copy\" makes the write button "
+                                + "start the serial copy (onCopy), with the same secret check as a write.",
+                            fr: "Proposé seulement avec le réglage de copie en série. Le brouillon copie les "
+                                + "enregistrements de ctx.lastTag ; tant qu'il est vide, l'éditeur le remplit avec la "
+                                + "prochaine carte lue, et « Lire une autre carte » le vide de nouveau. Son mode "
+                                + "« copy » fait lancer la copie en série (onCopy) par le bouton d'écriture, avec le "
+                                + "même contrôle des secrets qu'une écriture.",
+                        },
+                        files: [
+                            "src/services/nfc/writers/copy.ts",
+                            "src/services/nfc/serialCopy.ts",
                         ],
                     },
                     {
@@ -6642,6 +6720,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 demo: { kind: "route", url: "/options/nfc" },
                 files: [
+                    "src/services/nfc/writerRegistry.ts",
                     "src/services/nfc/nfcStore.ts",
                 ],
                 tests: ["src/__tests__/nfcStore.test.ts"],
@@ -6677,10 +6756,34 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 demo: { kind: "route", url: "/options/nfc" },
                 files: [
+                    "src/services/nfc/serialCopy.ts",
                     "src/services/nfc/composer.ts",
                 ],
                 tests: [
                     "src/__tests__/nfcComposer.test.ts",
+                ],
+            },
+            {
+                id: "nfc.lock",
+                label: { en: "Lock a card", fr: "Verrouiller une carte" },
+                description: {
+                    en: "Makes the card last read read-only, behind a warning and a typed word.",
+                    fr: "Rend la dernière carte lue en lecture seule, derrière un avertissement et un mot à taper.",
+                },
+                howItWorks: {
+                    en: "Offered only for a lockable card whose UID is known, while nothing else is "
+                        + "armed. A warning names the UID, then a prompt asks for VERROUILLER (fr) or "
+                        + "LOCK (en), trimmed and case-sensitive. The plugin is armed with that UID and "
+                        + "refuses any other card (wrong_card). Never combined with a write or a copy.",
+                    fr: "Proposé seulement pour une carte verrouillable dont l'UID est connu, quand rien "
+                        + "d'autre n'est armé. Un avertissement nomme l'UID, puis une invite demande "
+                        + "VERROUILLER (fr) ou LOCK (en), espaces retirés et casse respectée. Le plugin "
+                        + "est armé avec cet UID et refuse toute autre carte (wrong_card). Jamais combiné "
+                        + "à une écriture ou à une copie.",
+                },
+                demo: { kind: "route", url: "/options/nfc" },
+                files: [
+                    "src/services/nfc/lockConfirm.ts",
                 ],
             },
             {
