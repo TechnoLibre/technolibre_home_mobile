@@ -1,0 +1,821 @@
+import { onMounted, onPatched, onWillUpdateProps, useState, xml } from "@odoo/owl";
+import { Dialog } from "@capacitor/dialog";
+import { EnhancedComponent } from "../../../js/enhancedComponent";
+import { getCurrentLocale } from "../../../i18n";
+import type { Application } from "../../../models/application";
+import type { NfcWireTag } from "../../../plugins/nfcPlugin";
+import { recordSecrets } from "../../../services/nfc/composer";
+import { gaugeOf } from "../../../services/nfc/gauge";
+import type { Gauge } from "../../../services/nfc/gauge";
+import { fromWire, messageSize, openAppRecord, toWire } from "../../../services/nfc/ndef";
+import type { NdefRecord, WireRecord } from "../../../services/nfc/ndef";
+import { NfcStore } from "../../../services/nfc/nfcStore";
+import { contentReaches } from "../../../services/nfc/reach";
+import type { NfcTemplate } from "../../../services/nfc/nfcStore";
+import type { NfcSettings } from "../../../services/nfc/nfcSettings";
+import type { SharedContact } from "../../../services/nfc/sharedContact";
+import { draftFromShare } from "../../../services/nfc/writers/contact";
+import type { NfcWriter, WriterContext, WriterError, WriterPart } from "../../../services/nfc/writer";
+import { getWriter, itemsFromRecords, listWriters, measurePart } from "../../../services/nfc/writerRegistry";
+import { NfcGaugeComponent } from "./nfc_gauge_component";
+import { NfcPartsPreviewComponent } from "./nfc_parts_preview_component";
+import { registerBuiltinWriters } from "./writers/builtin";
+
+/**
+ * One content of the card: the id of its writer and the writer's draft.
+ * `key` identifies the content in the list across moves and removals, so
+ * each editor keeps its own state.
+ */
+export interface WizardItem {
+	writerId: string;
+	draft: any;
+	key: number;
+}
+
+export interface NfcWriteState {
+	step: "choose" | "verify" | "templates";
+	/** Writer of the step-1 tile picked, or null. */
+	picked: string | null;
+	/** Step 2 shows the tiles to pick one more content. */
+	adding: boolean;
+	items: WizardItem[];
+	openApp: boolean;
+	apps: Application[];
+	templates: NfcTemplate[];
+	message: string | null;
+}
+
+export interface WizardRecent {
+	kind: "template" | "last";
+	template?: NfcTemplate;
+	title: string;
+	detail: string;
+}
+
+export interface WriteSummary {
+	label: string;
+	size: number;
+}
+
+export type WizardCompose = { ok: true; records: NdefRecord[] } | { ok: false; error: WriterError; index: number };
+
+/** Icon path and colours of the "Récents" rows. */
+const RECENT_BADGE = {
+	template: { icon: "M4 5h16v14H4zM8 10h8M8 14h5", tint: "#e8eefb", ink: "#1d4fc4" },
+	last: { icon: "M9 4h10v10M5 8h10v12H5z", tint: "#fdf0e3", ink: "#9a4a06" },
+};
+
+let nextItemKey = 1;
+
+function newItem(writerId: string, draft: unknown): WizardItem {
+	return { writerId, draft, key: nextItemKey++ };
+}
+
+/** First letters of the first two words, upper-cased. */
+function initialsOf(name: string): string {
+	return name
+		.split(/\s+/)
+		.filter((word) => word.length > 0)
+		.slice(0, 2)
+		.map((word) => [...word][0].toUpperCase())
+		.join("");
+}
+
+/**
+ * Write wizard of the NFC tool. Step 1 lists one tile per writer of the
+ * registry, the recent templates and the last card read; step 2 shows, per
+ * content, the writer's own editor and the card preview, then the size
+ * gauge, "Open ERPLibre on touch" when every content allows it, and the
+ * Save and Write buttons; step 3 is the tool screen's armed state, shown
+ * on the step bar while `busy`. With the multi-content setting, step 2
+ * adds contents through the same tiles.
+ *
+ * A contact shared to the app (`props.shared`, at setup or when a new
+ * one arrives) replaces the contents with one Contact draft and opens
+ * step 2; a share that gave no contact opens step 1 with its message.
+ * Either way `props.onShareTaken` is called once the editor is mounted or
+ * patched (never while the tool screen renders), so the tool screen drops
+ * the share and a later setup of this editor does not apply it again.
+ *
+ * The screen names no writer but the Contact one, for a share: it reads
+ * the registry and calls each writer's compose, parts and title. Writing hands the wire records and a
+ * summary to `props.onWrite` after the secret check; a copy-mode writer
+ * hands them to `props.onCopy`, whose serial copy runs its own check.
+ */
+export class NfcWriteComponent extends EnhancedComponent {
+	static template = xml`
+    <section class="nfc-wizard">
+      <t t-if="state.step === 'templates'">
+        <header class="nfc-wizard__head">
+          <button type="button" class="nfc-wizard__back" t-att-aria-label="t('nfc.wizard.back')"
+                  t-on-click="back">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+          </button>
+          <h1 class="nfc-wizard__title" t-esc="t('nfc.template.title')" />
+        </header>
+        <p class="nfc__note" t-if="state.templates.length === 0" t-esc="t('nfc.template.empty')" />
+        <ul class="nfc-card nfc-write__template-list" t-else="">
+          <t t-foreach="state.templates" t-as="tpl" t-key="tpl.id">
+            <li class="nfc-write__template">
+              <span class="nfc-write__template-name" t-esc="tpl.name" />
+              <button type="button" class="nfc__btn" t-on-click="() => this.loadTemplate(tpl)"
+                      t-esc="t('nfc.template.load')" />
+              <button type="button" class="nfc__btn" t-on-click="() => this.renameTemplate(tpl)"
+                      t-esc="t('nfc.template.rename')" />
+              <button type="button" class="nfc__btn" t-on-click="() => this.deleteTemplate(tpl)"
+                      t-esc="t('nfc.template.delete')" />
+            </li>
+          </t>
+        </ul>
+        <p class="nfc__message" t-if="state.message" t-esc="state.message" />
+      </t>
+
+      <t t-else="">
+        <header class="nfc-wizard__head">
+          <button type="button" class="nfc-wizard__back" t-if="state.step === 'verify'"
+                  t-att-aria-label="t('nfc.wizard.back')" t-on-click="back">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+          </button>
+          <h1 class="nfc-wizard__title" t-esc="headTitle" />
+          <button type="button" class="nfc-wizard__link"
+                  t-if="state.step === 'choose' and props.settings.templates"
+                  t-on-click="openTemplates" t-esc="t('nfc.template.title')" />
+        </header>
+
+        <ol class="nfc-steps" t-att-aria-label="t('nfc.wizard.steps')">
+          <t t-foreach="[1, 2, 3]" t-as="n" t-key="n">
+            <li t-att-class="{ 'nfc-steps__done': stepNumber > n }"
+                t-att-aria-current="n === stepNumber ? 'step' : false"
+                t-esc="t('nfc.step.' + n)" />
+          </t>
+        </ol>
+
+        <t t-if="state.step === 'choose'">
+          <section class="nfc-wizard__section">
+            <h2 class="nfc-wizard__question" t-esc="t('nfc.wizard.question')" />
+            <div class="nfc-tiles">
+              <t t-foreach="writers" t-as="w" t-key="w.id">
+                <button type="button" class="nfc-tile"
+                        t-att-aria-pressed="state.picked === w.id ? 'true' : 'false'"
+                        t-on-click="() => this.pick(w.id)">
+                  <span class="nfc-tile__badge" t-att-style="badgeStyle(w)">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path t-att-d="w.icon" />
+                    </svg>
+                  </span>
+                  <span class="nfc-tile__label" t-esc="t(w.labelKey)" />
+                  <span class="nfc-tile__hint" t-esc="t(w.hintKey)" />
+                </button>
+              </t>
+            </div>
+          </section>
+
+          <section class="nfc-wizard__section" t-if="recents.length">
+            <h2 class="nfc-wizard__question" t-esc="t('nfc.wizard.recents')" />
+            <div class="nfc-card nfc-recents">
+              <t t-foreach="recents" t-as="recent" t-key="recent_index">
+                <button type="button" class="nfc-recent" t-on-click="() => this.useRecent(recent)">
+                  <span class="nfc-recent__badge" t-att-style="badgeStyle(recentBadge(recent))">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path t-att-d="recentBadge(recent).icon" />
+                    </svg>
+                  </span>
+                  <span class="nfc-recent__text">
+                    <span class="nfc-recent__title" t-esc="recent.title" />
+                    <span class="nfc-recent__detail" t-esc="recent.detail" />
+                  </span>
+                </button>
+              </t>
+            </div>
+          </section>
+
+          <p class="nfc__message" t-if="state.message" t-esc="state.message" />
+
+          <footer class="nfc-footer nfc-footer--summary">
+            <p class="nfc-footer__summary" t-esc="summaryLine" />
+            <button type="button" class="nfc-footer__primary" t-att-disabled="!state.picked"
+                    t-on-click="() => this.continue()" t-esc="t('nfc.wizard.continue')" />
+          </footer>
+        </t>
+
+        <t t-else="">
+          <t t-foreach="state.items" t-as="item" t-key="item.key">
+            <section class="nfc-wizard__item">
+              <div class="nfc-wizard__item-head">
+                <h2 class="nfc-wizard__item-title" t-esc="labelOf(item)" />
+                <t t-if="state.items.length > 1">
+                  <button type="button" class="nfc__icon-btn" t-att-aria-label="t('nfc.write.up')"
+                          t-att-disabled="item_index === 0"
+                          t-on-click="() => this.moveItem(item_index, -1)">↑</button>
+                  <button type="button" class="nfc__icon-btn" t-att-aria-label="t('nfc.write.down')"
+                          t-att-disabled="item_index === state.items.length - 1"
+                          t-on-click="() => this.moveItem(item_index, 1)">↓</button>
+                  <button type="button" class="nfc__icon-btn" t-att-aria-label="t('nfc.write.remove')"
+                          t-on-click="() => this.removeItem(item_index)">✕</button>
+                </t>
+              </div>
+              <t t-if="writerOf(item).editor" t-component="writerOf(item).editor"
+                 draft="item.draft" ctx="ctx" />
+              <NfcPartsPreviewComponent t-if="partsOf(item_index).length"
+                                        parts="partsOf(item_index)" sizes="sizesOf(item_index)"
+                                        heading="headingOf(item_index)"
+                                        onToggle="(key, on) => this.togglePart(item_index, key, on)"
+                                        onValue="(key, value) => this.setPartValue(item_index, key, value)" />
+              <p class="nfc__hint" t-if="reachLines[item_index]" t-esc="reachLines[item_index]" />
+            </section>
+          </t>
+
+          <section class="nfc-wizard__section" t-if="state.adding">
+            <h2 class="nfc-wizard__question" t-esc="t('nfc.wizard.question')" />
+            <div class="nfc-tiles">
+              <t t-foreach="writers" t-as="w" t-key="w.id">
+                <button type="button" class="nfc-tile" aria-pressed="false"
+                        t-on-click="() => this.pickAdded(w.id)">
+                  <span class="nfc-tile__badge" t-att-style="badgeStyle(w)">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path t-att-d="w.icon" />
+                    </svg>
+                  </span>
+                  <span class="nfc-tile__label" t-esc="t(w.labelKey)" />
+                  <span class="nfc-tile__hint" t-esc="t(w.hintKey)" />
+                </button>
+              </t>
+            </div>
+            <div class="nfc__actions">
+              <button type="button" class="nfc__btn" t-on-click="cancelAdd"
+                      t-esc="t('nfc.wizard.add_cancel')" />
+            </div>
+          </section>
+          <div class="nfc__actions" t-elif="props.settings.multiContent and !isCopy">
+            <button type="button" class="nfc__btn" t-on-click="addContent" t-esc="t('nfc.write.add')" />
+          </div>
+          <p class="nfc__hint" t-if="state.items.length > 1 and !opensApp" t-esc="t('nfc.write.reach.first_decides')" />
+          <p class="nfc__hint" t-if="jsonNotFirst" t-esc="t('nfc.write.json_first')" />
+
+          <NfcGaugeComponent t-if="gauge" gauge="gauge" largest="largestPart" />
+
+          <t t-if="openAppOffered">
+            <label class="nfc__check">
+              <input type="checkbox" t-att-checked="state.openApp"
+                     t-on-change="(ev) => this.state.openApp = ev.target.checked" />
+              <span t-esc="t('nfc.write.open_app')" />
+            </label>
+            <p class="nfc__hint" t-if="opensApp" t-esc="t('nfc.write.open_app_hint')" />
+          </t>
+          <p class="nfc-records__error" role="alert" t-if="composeError" t-esc="composeError" />
+          <p class="nfc__message" t-if="state.message" t-esc="state.message" />
+
+          <footer class="nfc-footer">
+            <button type="button" class="nfc-footer__secondary" t-if="props.settings.templates"
+                    t-att-disabled="!canSave" t-on-click="saveTemplate"
+                    t-esc="t('nfc.template.save')" />
+            <button type="button" class="nfc-footer__primary" t-att-disabled="!canWrite"
+                    t-on-click="write" t-esc="isCopy ? t('nfc.copy.start') : t('nfc.write.submit')" />
+          </footer>
+        </t>
+      </t>
+    </section>
+  `;
+
+	static components = { NfcGaugeComponent, NfcPartsPreviewComponent };
+
+	/** A share was applied and onShareTaken is not called yet. */
+	private shareApplied = false;
+
+	static props = {
+		lastTag: [Object, { value: null }],
+		settings: Object,
+		busy: Boolean,
+		onWrite: Function,
+		/** Starts the serial copy of a copy-mode writer's records. */
+		onCopy: { type: Function, optional: true },
+		/** Bumped by the tool screen when a template is saved elsewhere. */
+		templatesRevision: { type: Number, optional: true },
+		/** A contact shared to the app, not applied yet, or null. */
+		shared: { type: [Object, { value: null }], optional: true },
+		/** Called once `shared` is applied. */
+		onShareTaken: { type: Function, optional: true },
+	};
+
+	setup() {
+		registerBuiltinWriters();
+		this.state = useState<NfcWriteState>({
+			step: "choose",
+			picked: null,
+			adding: false,
+			items: [],
+			openApp: false,
+			apps: [],
+			templates: [],
+			message: null,
+		});
+		if (this.props.shared) this.applyShare(this.props.shared);
+		onMounted(() => {
+			this.reportShareTaken();
+			void this.load();
+		});
+		onPatched(() => {
+			this.reportShareTaken();
+			this.dropHiddenOpenApp();
+		});
+		onWillUpdateProps((next) => {
+			if (next.shared && next.shared !== this.props.shared) this.applyShare(next.shared);
+			return this.onTemplatesRevision(next);
+		});
+	}
+
+	/** A shared contact becomes the only content, at step 2, with its
+	 *  fill banner; a failed share goes back to step 1 with
+	 *  nfc.share.error.<error>. The previous contents are dropped; the
+	 *  fields are copied, so edits never reach the share. */
+	applyShare(share: SharedContact): void {
+		this.state.adding = false;
+		if (share.ok) {
+			const draft = draftFromShare({ ...share.fields }, share.contacts, share.truncated);
+			this.state.items = [newItem("contact", draft)];
+			this.state.openApp = false;
+			this.state.picked = "contact";
+			this.state.message = null;
+			this.state.step = "verify";
+		} else {
+			this.state.step = "choose";
+			this.state.message = this.t(`nfc.share.error.${share.error}`);
+		}
+		this.shareApplied = true;
+	}
+
+	/** Once after a share was applied, with its editor mounted: removes the
+	 *  draft's `shared` mark, which that editor read at setup, and calls
+	 *  onShareTaken. */
+	reportShareTaken(): void {
+		if (!this.shareApplied) return;
+		this.shareApplied = false;
+		for (const item of this.state.items as WizardItem[]) {
+			if (item.draft && "shared" in item.draft) delete item.draft.shared;
+		}
+		this.props.onShareTaken?.();
+	}
+
+	/** Reloads the templates when another screen part saved one. */
+	async onTemplatesRevision(next: { templatesRevision?: number; settings: NfcSettings }): Promise<void> {
+		if (next.templatesRevision !== this.props.templatesRevision && next.settings.templates) {
+			await this.loadTemplates();
+		}
+	}
+
+	/** Loads the Odoo applications and the templates their settings allow. */
+	async load(): Promise<void> {
+		const settings: NfcSettings = this.props.settings;
+		if (settings.odooSource) {
+			this.state.apps = await this.appService.getApps().catch(() => []);
+		}
+		if (settings.templates) await this.loadTemplates();
+	}
+
+	async loadTemplates(): Promise<void> {
+		try {
+			this.state.templates = await this.store().listTemplates();
+		} catch {
+			this.state.message = this.t("nfc.template.failed");
+		}
+	}
+
+	private store(): NfcStore {
+		return new NfcStore(this.databaseService);
+	}
+
+	// ── derived state ──────────────────────────────────────────────────
+
+	get ctx(): WriterContext {
+		return {
+			settings: this.props.settings,
+			apps: this.state.apps,
+			lastTag: this.props.lastTag,
+			locale: getCurrentLocale(),
+		};
+	}
+
+	/** The available writers; copy-mode ones are left out while adding a content. */
+	get writers(): NfcWriter[] {
+		const all = listWriters(this.ctx);
+		return this.state.adding ? all.filter((w) => w.mode !== "copy") : all;
+	}
+
+	/** The three most recently updated templates, when templates are on,
+	 *  then the last card read, when copy is on and the card has records. */
+	get recents(): WizardRecent[] {
+		const settings: NfcSettings = this.props.settings;
+		const out: WizardRecent[] = [];
+		if (settings.templates) {
+			const templates: NfcTemplate[] = [...this.state.templates]
+				.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+				.slice(0, 3);
+			for (const template of templates) {
+				const { items } = itemsFromRecords(template.records);
+				out.push({
+					kind: "template",
+					template,
+					title: this.t("nfc.wizard.recent_template", { name: template.name }),
+					detail: this.t("nfc.wizard.recent_detail", {
+						writer: this.writersLabel(items),
+						size: messageSize(template.records.map(fromWire)),
+					}),
+				});
+			}
+		}
+		const tag: NfcWireTag | null = this.props.lastTag;
+		if (settings.copy && tag && tag.records.length > 0) {
+			out.push({
+				kind: "last",
+				title: this.t("nfc.wizard.last_card"),
+				detail: this.t("nfc.wizard.last_card_hint"),
+			});
+		}
+		return out;
+	}
+
+	/** Step-1 footer line: the tile picked, else the last card read and its capacity. */
+	get summaryLine(): string {
+		const picked = this.state.picked ? getWriter(this.state.picked) : undefined;
+		if (picked) return this.t("nfc.wizard.summary_picked", { label: this.t(picked.labelKey) });
+		const tag: NfcWireTag | null = this.props.lastTag;
+		if (tag && tag.maxSize > 0) return this.t("nfc.wizard.summary_card", { chip: tag.chip, max: tag.maxSize });
+		return this.t("nfc.wizard.summary_none");
+	}
+
+	/** Step shown on the step bar: 3 while a write is armed. */
+	get stepNumber(): number {
+		if (this.props.busy) return 3;
+		return this.state.step === "verify" ? 2 : 1;
+	}
+
+	/** Step-2 heading: the writer of a single content, else the wizard title. */
+	get headTitle(): string {
+		const items: WizardItem[] = this.state.items;
+		if (this.state.step === "verify" && items.length === 1) return this.labelOf(items[0]);
+		return this.t("nfc.wizard.title");
+	}
+
+	/** Every content composed in order, behind the open-app marker when it
+	 *  is checked and offered. The first content that does not compose refuses the message
+	 *  with its index; no content at all is `empty` at index -1. */
+	get composed(): WizardCompose {
+		const items: WizardItem[] = this.state.items;
+		if (items.length === 0) return { ok: false, error: "empty", index: -1 };
+		const records: NdefRecord[] = this.opensApp ? [openAppRecord()] : [];
+		for (let index = 0; index < items.length; index++) {
+			const result = this.writerOf(items[index]).compose(items[index].draft);
+			if (!result.ok) return { ok: false, error: result.error, index };
+			records.push(...result.records);
+		}
+		return { ok: true, records };
+	}
+
+	/** Size of the composed message against the last card read; null while
+	 *  the contents do not compose. */
+	get gauge(): Gauge | null {
+		const composed = this.composed;
+		return composed.ok ? gaugeOf(composed.records, this.props.lastTag) : null;
+	}
+
+	get composeError(): string | null {
+		const composed = this.composed;
+		if (composed.ok) return null;
+		return this.t(`nfc.write.error.${composed.error}`, { n: composed.index + 1 });
+	}
+
+	get canSave(): boolean {
+		return this.composed.ok;
+	}
+
+	/** The contents compose, nothing is armed, and no card read is known to
+	 *  be too small. */
+	get canWrite(): boolean {
+		if (this.props.busy || !this.canSave) return false;
+		const gauge = this.gauge;
+		return !(gauge && gauge.known && !gauge.fits);
+	}
+
+	/** "Open ERPLibre on touch" applies only when every content allows it. */
+	get openAppOffered(): boolean {
+		const items: WizardItem[] = this.state.items;
+		return items.length > 0 && items.every((item) => this.writerOf(item).offersOpenApp(item.draft));
+	}
+
+	/** Unchecks "Open ERPLibre on touch" once it is no longer offered, as
+	 *  when a content switches to a format the app does not claim, so it
+	 *  does not come back checked with the contents that offer it. */
+	dropHiddenOpenApp(): void {
+		if (this.state.openApp && !this.openAppOffered) this.state.openApp = false;
+	}
+
+	/** A content that wants to come first is not first, and no open-app
+	 *  marker opens ERPLibre in its place. */
+	get jsonNotFirst(): boolean {
+		return !this.opensApp && this.state.items.some(
+			(item: WizardItem, index: number) => index > 0 && !!this.writerOf(item).wantsFirst?.(item.draft),
+		);
+	}
+
+	/** The open-app marker goes on the card: checked and offered. */
+	get opensApp(): boolean {
+		return this.state.openApp && this.openAppOffered;
+	}
+
+	/** Per content, the line naming the phones that read it, or null for no
+	 *  line (see contentReaches); while the open-app marker goes on the
+	 *  card, every content comes after it. */
+	get reachLines(): (string | null)[] {
+		const items: WizardItem[] = this.state.items;
+		const own = items.map((item) => this.writerOf(item).reach(item.draft));
+		return contentReaches(own, this.opensApp).map((reach) => (reach ? this.t(`nfc.write.reach.${reach}`) : null));
+	}
+
+	/** A single content whose writer copies a whole card. */
+	get isCopy(): boolean {
+		const items: WizardItem[] = this.state.items;
+		return items.length === 1 && this.writerOf(items[0]).mode === "copy";
+	}
+
+	writerOf(item: WizardItem): NfcWriter {
+		return getWriter(item.writerId) as NfcWriter;
+	}
+
+	labelOf(item: WizardItem): string {
+		return this.t(this.writerOf(item).labelKey);
+	}
+
+	partsOf(index: number): WriterPart[] {
+		const item: WizardItem = this.state.items[index];
+		return this.writerOf(item).parts(item.draft, this.t);
+	}
+
+	/** Bytes each part with a checkbox adds (null when unknown), by part
+	 *  key; a fixed part and a disabled one, never written, have none. */
+	sizesOf(index: number): Record<string, number | null> {
+		const item: WizardItem = this.state.items[index];
+		const writer = this.writerOf(item);
+		const sizes: Record<string, number | null> = {};
+		for (const part of writer.parts(item.draft, this.t)) {
+			if (!part.fixed && !part.disabledReason) sizes[part.key] = measurePart(writer, item.draft, part.key);
+		}
+		return sizes;
+	}
+
+	/** Label of the part that is on and adds the most bytes, over every content. */
+	get largestPart(): string | undefined {
+		let label: string | undefined;
+		let largest = 0;
+		for (let index = 0; index < this.state.items.length; index++) {
+			const sizes = this.sizesOf(index);
+			for (const part of this.partsOf(index)) {
+				const size = sizes[part.key];
+				if (part.on && typeof size === "number" && size > largest) {
+					label = part.label;
+					largest = size;
+				}
+			}
+		}
+		return label;
+	}
+
+	/** Preview heading of a contact: its initials, its name and the untick hint. */
+	headingOf(index: number): { initials: string; name: string; hint: string } | undefined {
+		const item: WizardItem = this.state.items[index];
+		if (item.writerId !== "contact") return undefined;
+		const name = this.writerOf(item).title(item.draft, this.t);
+		return { initials: initialsOf(name), name: name || this.labelOf(item), hint: this.t("nfc.preview.hint") };
+	}
+
+	badgeStyle(badge: { tint: string; ink: string }): string {
+		return `background: ${badge.tint}; color: ${badge.ink}`;
+	}
+
+	recentBadge(recent: WizardRecent): { icon: string; tint: string; ink: string } {
+		return RECENT_BADGE[recent.kind];
+	}
+
+	/** "<writer label> · <title>" of the first content, " + n" for the others. */
+	private summaryLabel(): string {
+		const items: WizardItem[] = this.state.items;
+		const first = items[0];
+		const writer = this.writerOf(first);
+		const title = writer.title(first.draft, this.t);
+		const label = title ? `${this.t(writer.labelKey)} · ${title}` : this.t(writer.labelKey);
+		return items.length > 1 ? this.t("nfc.write.more", { label, n: items.length - 1 }) : label;
+	}
+
+	/** Writer label of the first content, " + n" for the others. */
+	private writersLabel(items: { writerId: string }[]): string {
+		const writer = items.length > 0 ? getWriter(items[0].writerId) : undefined;
+		if (!writer) return this.t("nfc.kind.other");
+		const label = this.t(writer.labelKey);
+		return items.length > 1 ? this.t("nfc.write.more", { label, n: items.length - 1 }) : label;
+	}
+
+	// ── steps ──────────────────────────────────────────────────────────
+
+	pick(id: string): void {
+		this.state.picked = id;
+	}
+
+	/** Step 2 with the picked writer. Contents whose first one belongs to
+	 *  that writer are kept as they are, however many there are, so Back
+	 *  then Continue loses nothing; anything else is replaced by a new
+	 *  draft. */
+	continue(): void {
+		const writer = this.state.picked ? getWriter(this.state.picked) : undefined;
+		if (!writer) return;
+		const items: WizardItem[] = this.state.items;
+		if (items[0]?.writerId !== writer.id) {
+			this.state.items = [newItem(writer.id, writer.newDraft(this.ctx))];
+		}
+		this.state.adding = false;
+		this.state.step = "verify";
+	}
+
+	/** Back to step 1; the contents are kept, and the tile picked becomes
+	 *  the writer of the first one, which a reorder may have changed. */
+	back(): void {
+		const first: WizardItem | undefined = this.state.items[0];
+		if (first) this.state.picked = first.writerId;
+		this.state.adding = false;
+		this.state.step = "choose";
+	}
+
+	openTemplates(): void {
+		this.state.step = "templates";
+	}
+
+	addContent(): void {
+		this.state.adding = true;
+	}
+
+	/** Appends a new draft of the writer picked among the tiles. */
+	pickAdded(id: string): void {
+		const writer = getWriter(id);
+		if (!writer) return;
+		this.state.items.push(newItem(id, writer.newDraft(this.ctx)));
+		this.state.adding = false;
+	}
+
+	cancelAdd(): void {
+		this.state.adding = false;
+	}
+
+	moveItem(index: number, delta: number): void {
+		const to = index + delta;
+		const items: WizardItem[] = this.state.items;
+		if (to < 0 || to >= items.length) return;
+		const [moved] = items.splice(index, 1);
+		items.splice(to, 0, moved);
+	}
+
+	/** Removes a content; the last one stays. */
+	removeItem(index: number): void {
+		if (this.state.items.length > 1) this.state.items.splice(index, 1);
+	}
+
+	togglePart(index: number, key: string, on: boolean): void {
+		const item: WizardItem = this.state.items[index];
+		this.writerOf(item).setPart(item.draft, key, on);
+	}
+
+	/** Stores an inline edit. A value typed into a part that is off turns
+	 *  the part on, unless the writer disables it. */
+	setPartValue(index: number, key: string, value: string): void {
+		const item: WizardItem = this.state.items[index];
+		const writer = this.writerOf(item);
+		if (!writer.setPartValue) return;
+		writer.setPartValue(item.draft, key, value);
+		if (!value.trim()) return;
+		const part = writer.parts(item.draft, this.t).find((p) => p.key === key);
+		if (part && !part.on && !part.fixed && !part.disabledReason) writer.setPart(item.draft, key, true);
+	}
+
+	/** A template loads into step 2; the last card read opens the copy
+	 *  writer, or starts the serial copy when no copy writer is available. */
+	useRecent(recent: WizardRecent): void {
+		if (recent.kind === "template" && recent.template) {
+			this.loadTemplate(recent.template);
+			return;
+		}
+		const copy = listWriters(this.ctx).find((w) => w.mode === "copy");
+		if (copy) {
+			this.pick(copy.id);
+			this.continue();
+			return;
+		}
+		const tag: NfcWireTag | null = this.props.lastTag;
+		if (!tag || tag.records.length === 0) return;
+		this.props.onCopy?.(tag.records, {
+			label: this.t("nfc.wizard.last_card"),
+			size: messageSize(tag.records.map(fromWire)),
+		});
+	}
+
+	// ── write and templates ────────────────────────────────────────────
+
+	/** True when there is nothing secret-looking, or the user accepts it. */
+	private async confirmSecrets(secrets: string[]): Promise<boolean> {
+		if (secrets.length === 0) return true;
+		const { value } = await Dialog.confirm({
+			title: this.t("nfc.secret_title"),
+			message: this.t("nfc.secret_warning", { keys: secrets.join(", ") }),
+		});
+		return value;
+	}
+
+	async write(): Promise<void> {
+		const composed = this.composed;
+		if (!composed.ok || !this.canWrite) return;
+		const wire = composed.records.map(toWire);
+		const summary: WriteSummary = { label: this.summaryLabel(), size: messageSize(composed.records) };
+		if (this.isCopy) {
+			this.props.onCopy?.(wire, summary);
+			return;
+		}
+		if (!(await this.confirmSecrets(recordSecrets(wire)))) return;
+		this.props.onWrite(wire, summary);
+	}
+
+	/** Secret check, then a name, then a new template with the composed records. */
+	async saveTemplate(): Promise<void> {
+		const composed = this.composed;
+		if (!composed.ok || !this.canSave) return;
+		const wire = composed.records.map(toWire);
+		if (!(await this.confirmSecrets(recordSecrets(wire)))) return;
+		const name = await this.askName("");
+		if (!name) return;
+		await this.storeTemplate(name, wire);
+	}
+
+	/** Replaces the contents with the template's, a blank contact when no
+	 *  writer recognizes any of its records, and opens step 2. */
+	loadTemplate(tpl: NfcTemplate): void {
+		const { items, openApp } = itemsFromRecords(tpl.records);
+		const contact = getWriter("contact");
+		const loaded = items.map((item) => newItem(item.writerId, item.draft));
+		if (loaded.length === 0 && contact) loaded.push(newItem(contact.id, contact.newDraft(this.ctx)));
+		this.state.items = loaded;
+		this.state.openApp = openApp;
+		this.dropHiddenOpenApp();
+		this.state.picked = loaded[0]?.writerId ?? null;
+		this.state.adding = false;
+		this.state.step = "verify";
+		this.state.message = this.t("nfc.template.loaded", { name: tpl.name });
+	}
+
+	/** Rewrites the template in place under a new name. */
+	async renameTemplate(tpl: NfcTemplate): Promise<void> {
+		const name = await this.askName(tpl.name);
+		if (!name || name === tpl.name) return;
+		await this.storeTemplate(name, tpl.records, tpl.id);
+	}
+
+	async deleteTemplate(tpl: NfcTemplate): Promise<void> {
+		const { value } = await Dialog.confirm({
+			title: this.t("nfc.template.delete"),
+			message: this.t("nfc.template.delete_confirm", { name: tpl.name }),
+		});
+		if (!value) return;
+		try {
+			await this.store().deleteTemplate(tpl.id);
+		} catch {
+			this.state.message = this.t("nfc.template.failed");
+			return;
+		}
+		await this.loadTemplates();
+	}
+
+	/** Trimmed name typed by the user, or "" when cancelled or blank. */
+	private async askName(current: string): Promise<string> {
+		const { value, cancelled } = await Dialog.prompt({
+			title: this.t("nfc.template.title"),
+			message: this.t("nfc.template.name"),
+			inputText: current,
+		});
+		return cancelled ? "" : (value ?? "").trim();
+	}
+
+	private async storeTemplate(name: string, records: WireRecord[], id?: string): Promise<void> {
+		try {
+			if (id) await this.store().saveTemplate(name, records, id);
+			else await this.store().saveTemplate(name, records);
+		} catch {
+			this.state.message = this.t("nfc.template.failed");
+			return;
+		}
+		this.state.message = this.t("nfc.template.saved", { name });
+		await this.loadTemplates();
+	}
+}

@@ -6535,12 +6535,18 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 demo: { kind: "route", url: "/options/nfc" },
                 files: [
+                    "src/components/options/nfc/nfc_write_component.ts",
+                    "src/components/options/nfc/writers/builtin.ts",
+                    "src/components/options/nfc/nfc_parts_preview_component.ts",
+                    "src/components/options/nfc/nfc_gauge_component.ts",
+                    "src/components/options/nfc/nfc_fill_banner_component.ts",
                     "src/services/nfc/writerRegistry.ts",
                     "src/services/nfc/composer.ts",
                     "src/services/nfc/reach.ts",
                 ],
                 tests: [
                     "src/__tests__/nfcWriterReach.test.ts",
+                    "src/__tests__/nfcWizardParts.test.ts",
                     "src/__tests__/nfcWriterRegistry.test.ts",
                     "src/__tests__/nfcGauge.test.ts",
                 ],
@@ -6575,6 +6581,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         },
                         files: [
                             "src/services/nfc/writers/contact.ts",
+                            "src/components/options/nfc/writers/contact_editor.ts",
                             "src/services/nfc/sharedContact.ts",
                             "src/services/nfc/vcard.ts",
                             "android/app/src/main/java/ca/erplibre/home/nfc/NfcVCardShare.java",
@@ -6583,6 +6590,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         ],
                         tests: [
                             "src/__tests__/nfcWritersBasic.test.ts",
+                            "src/__tests__/nfcContactEditor.test.ts",
                             "src/__tests__/nfcVcard.test.ts",
                             "android/app/src/test/java/ca/erplibre/home/nfc/NfcVCardShareTest.java",
                         ],
@@ -6610,9 +6618,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         files: [
                             "src/services/nfc/writers/note.ts",
                             "src/services/nfc/noteCard.ts",
+                            "src/components/options/nfc/writers/note_editor.ts",
                             "src/components/options/nfc/nfc_note_picker_component.ts",
                         ],
-                        tests: ["src/__tests__/nfcNoteCard.test.ts"],
+                        tests: ["src/__tests__/nfcNoteEditor.test.ts", "src/__tests__/nfcNoteCard.test.ts"],
                     },
                     {
                         id: "nfc.write.text",
@@ -6623,8 +6632,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         },
                         files: [
                             "src/services/nfc/writers/text.ts",
+                            "src/components/options/nfc/writers/text_editor.ts",
                         ],
-                        tests: ["src/__tests__/nfcWritersBasic.test.ts"],
+                        tests: ["src/__tests__/nfcWritersBasic.test.ts", "src/__tests__/nfcEditors.test.ts"],
                     },
                     {
                         id: "nfc.write.link",
@@ -6635,8 +6645,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         },
                         files: [
                             "src/services/nfc/writers/link.ts",
+                            "src/components/options/nfc/writers/link_editor.ts",
                         ],
-                        tests: ["src/__tests__/nfcWritersBasic.test.ts"],
+                        tests: ["src/__tests__/nfcWritersBasic.test.ts", "src/__tests__/nfcEditors.test.ts"],
                     },
                     {
                         id: "nfc.write.json",
@@ -6647,9 +6658,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         },
                         files: [
                             "src/services/nfc/writers/json.ts",
+                            "src/components/options/nfc/writers/json_editor.ts",
                         ],
                         tests: [
                             "src/__tests__/nfcWritersBasic.test.ts",
+                            "src/__tests__/nfcEditors.test.ts",
                             "src/__tests__/nfcComposer.test.ts",
                         ],
                     },
@@ -6687,8 +6700,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/services/nfc/writers/geo.ts",
                             "src/services/nfc/geo.ts",
                             "src/services/nfc/geoFix.ts",
+                            "src/components/options/nfc/writers/geo_editor.ts",
                         ],
                         tests: [
+                            "src/__tests__/nfcGeoEditor.test.ts",
                             "src/__tests__/nfcGeoWriter.test.ts",
                             "src/__tests__/nfcGeo.test.ts",
                         ],
@@ -6713,6 +6728,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         },
                         files: [
                             "src/services/nfc/writers/copy.ts",
+                            "src/components/options/nfc/writers/copy_editor.ts",
                             "src/services/nfc/serialCopy.ts",
                         ],
                     },
@@ -6741,6 +6757,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "réarme les mêmes enregistrements.",
                         },
                         files: [
+                            "src/components/options/nfc/nfc_approach_component.ts",
                             "src/services/nfc/approach.ts",
                             "src/plugins/nfcPlugin.ts",
                         ],
@@ -6770,6 +6787,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 demo: { kind: "route", url: "/options/nfc" },
                 files: [
+                    "src/components/options/nfc/nfc_write_component.ts",
                     "src/services/nfc/writerRegistry.ts",
                     "src/services/nfc/nfcStore.ts",
                 ],
