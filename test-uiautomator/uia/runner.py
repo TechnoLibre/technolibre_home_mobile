@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import traceback
 from dataclasses import dataclass, field
-from typing import Callable
+from typing import Callable, TextIO
 
 from . import console
 from .config import secret_values
@@ -64,6 +64,8 @@ class Context:
         self.verbose = verbose
         self.results: list[CheckResult] = []
         self.manual_items: list[str] = []
+        #: The stream wait_enter reads; None: sys.stdin.
+        self.stdin: TextIO | None = None
         device.redactor.add(*secret_values(config))
 
     def redact(self, text: str) -> str:
@@ -77,6 +79,10 @@ class Context:
     def ask(self, instruction: str, detail: str = "", icon: str = console.CARD) -> None:
         """Prints a request to the person running the test as a box (console.box), secrets masked."""
         console.print_box(console.box(self.redact(instruction), self.redact(detail), icon))
+
+    def wait_enter(self) -> str:
+        """Waits, with no timeout, for the person's Enter on self.stdin (console.wait_enter: ENTER, NOT_TTY or CLOSED)."""
+        return console.wait_enter(self.stdin)
 
     def manual(self, item: str) -> None:
         """Prints a check left to a person (``À LA MAIN : …``) and keeps it for the summary."""

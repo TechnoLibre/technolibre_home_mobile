@@ -10,10 +10,32 @@ téléphone.
 cd mobile/erplibre_home_mobile/test-uiautomator
 python3 run.py --list                        # les scénarios
 python3 run.py migration_history             # un scénario
-python3 run.py                               # tous, dans l'ordre
+python3 run.py                               # tous, dans l'ordre, sauf les semi-automatiques
+UIA_NFC_CARD=1 python3 run.py nfc_card       # semi-automatique : une carte NFC tenue par une personne
 python3 run.py create_and_sync --serial XYZ  # plusieurs téléphones branchés
 python3 run.py sync_stars --verbose          # affiche chaque commande adb
 ```
+
+Un scénario **semi-automatique** (`nfc_card`) demande une personne
+pendant le lancement : il ne tourne jamais avec les autres, seulement
+quand il est nommé, et `--list` le marque comme tel. Chaque demande
+s'affiche dans le terminal dans un cadre, entre deux lignes vides, la
+consigne en capitales :
+
+```
+    ╔════════════════════════════════════════════════════════════════
+    ║ 👉 🪪 POSEZ LA CARTE AU DOS DU TÉLÉPHONE
+    ║ Gardez-la en place jusqu'à « Carte écrite et vérifiée. » Attente : 60 s, sans touche à presser.
+    ╚════════════════════════════════════════════════════════════════
+```
+
+👉 🪪 demande de poser la carte, ✋ de la retirer. Après une demande de
+poser la carte, le scénario lit l'écran jusqu'à 60 s, sans touche à
+presser, sous un décompte `⏳ en attente de la
+carte… N s` : réécrit sur place dans un terminal, une ligne toutes les
+10 s dans un journal. L'attente finit par `✅ carte détectée` ou
+`❌ rien en 60 s (carte non touchée ?)`. La même boîte (👆) demande de toucher le
+capteur d'empreinte quand l'app le réclame.
 
 Tout ce que `run.py` et les scénarios écrivent est dans **une seule
 langue**, le français par défaut, l'anglais avec `UIA_LANG=en`. Chaque
@@ -96,6 +118,16 @@ fichier passé par `UIA_CONFIG` :
 UIA_BENCH_SETUP=1                          # sans lui, bench_setup ne fait rien
 UIA_NTFY_LINK=erplibre-ntfy:setup?v=1&…    # le lien ntfy à coller pour le compte du banc
 ```
+
+Pour `nfc_card`, le scénario semi-automatique :
+
+```bash
+UIA_NFC_CARD=1                             # 1, true, yes ou oui : une personne tient une carte NFC de test
+```
+
+Sans elle (ou avec `0`, `non`…), chaque vérification de `nfc_card` est
+ignorée en le disant. `UIA_NFC_CARD=1` passé en variable d'environnement
+l'active pour un seul lancement, sans toucher au fichier.
 
 Une clé obligatoire absente rend chaque vérification **ignorée** en la
 nommant. Les mots de passe ne servent qu'aux connexions du PC ; ils ne
@@ -283,13 +315,119 @@ ligne n'est touché, et sur celle du banc, seul ℹ. Deux cartes sous le même
 nom du banc font échouer `lien_ntfy` plutôt que de choisir ; l'une des deux
 applications se retire à la main.
 
+### `nfc_ui` — les écrans de l'outil NFC
+
+Téléphone seulement : un émulateur n'a pas de lecteur NFC, et l'outil
+affiche alors « Ce téléphone n'a pas de lecteur NFC. ». Ne vérifie que ce
+que Vitest ne voit pas, sur la vraie WebView et le vrai plugin ; aucune
+carte n'est touchée. Chaque vérification part de l'accueil :
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `options_outil_et_engrenage` | Options, lu jusqu'en bas, montre « Cartes NFC » et aucune entrée « Réglages NFC » ; « Cartes NFC » ouvre l'outil, son ⚙ ouvre les réglages (lus, jamais changés) |
+| `ecriture_texte_jauge_portee` | Écrire › Texte › Continuer, un texte tapé : la jauge « Place utilisée » avec sa taille en octets, et la ligne « Sur un autre téléphone, il faut une app NFC » |
+| `point_geo_trois_formats` | Écrire › Point géographique montre les trois formats : OpenStreetMap, Google Maps, `geo:` |
+| `point_geo_osm_par_defaut` | le lien OpenStreetMap est le format choisi, lu sur le bouton radio, sinon dans le DOM (APK de débogage) ; ignorée si aucun des deux n'expose l'état |
+| `armer_puis_annuler` | « Écrire sur la carte » ouvre l'écran d'approche « En attente de la carte » ; « Annuler » le ferme et désarme (« Écrire sur la carte » redevient actif) |
+| `modele_survit_au_redemarrage` | un modèle `uia-nfc-AAAAMMJJ-HHMMSS` enregistré est encore listé après l'arrêt et la relance de l'app, puis supprimé |
+| `capture_ajouter_a_une_note` | « Ajouter à une note » d'une lecture de l'historique ouvre le choix de la note ; l'écran, dans le thème actuel du téléphone, va en PNG dans `out/`, puis le choix est refermé par son bouton « Ajouter à une note ». Ignorée si l'historique est désactivé ou ne contient aucune lecture qui offre cette action |
+
+Sans NFC activé dans le téléphone, ou avec l'outil désactivé dans
+Réglages NFC, chaque vérification après la première est ignorée avec la
+note de l'outil ; le test n'active rien. Pendant `armer_puis_annuler`,
+**aucune carte près du téléphone** : une carte touchée dans ces secondes
+serait écrite.
+
+Écrit : un modèle sur le téléphone, supprimé par la même vérification ;
+un modèle qu'elle n'a pas pu supprimer laisse une ligne `À LA MAIN :` qui le
+nomme. Rien vers un serveur.
+
+### `nfc_card` — carte NFC, semi-automatique
+
+Lancé seulement quand il est nommé **et** que `UIA_NFC_CARD` est activée.
+Une personne tient une carte NFC **de test** : son contenu est remplacé.
+Les demandes s'affichent dans le terminal, encadrées : **👉 🪪 POSEZ** la
+carte au dos du téléphone, ou **✋ RETIREZ**-la. Une carte n'est relue que
+lorsqu'elle quitte le champ du téléphone puis y revient : chaque « posez »
+suit un « retirez ». Un « retirez » dont l'étape a besoin pour continuer
+attend la touche Entrée, sans limite de temps ; une entrée qui n'est pas
+un terminal (tube, tâche sans console) ou qui est fermée fait échouer
+l'étape aussitôt, puisque le scénario exige une personne au terminal. Un
+« posez » attend la carte 60 s au plus sous un décompte, puis échoue en
+nommant l'étape et ce que l'écran devait montrer. Chaque étape ne tourne
+que si la précédente a réussi ; un échec de l'étape a ou b finit par la
+ligne `✋ Retirez la carte du téléphone.`, pour que le lancement suivant
+parte sans carte sur le téléphone.
+
+| Étape | Vérification | Ce que la personne fait | Ce qui est prouvé |
+|-------|--------------|-------------------------|-------------------|
+| 0 | `preparer_carte` | ✋ « RETIREZ LA CARTE DU TÉLÉPHONE », puis Entrée | l'étape ne touche pas au téléphone, et l'arrêt de l'app vient après elle |
+| a | `ecrire_carte` | 👉 🪪 « POSEZ LA CARTE AU DOS DU TÉLÉPHONE », gardée en place jusqu'à « Carte écrite et vérifiée » (60 s) ; après `✅ Carte écrite et vérifiée`, ✋ « RETIREZ LA CARTE DU TÉLÉPHONE », puis Entrée | seulement après la première Entrée, l'app arrêtée (`am force-stop`) puis relancée à l'accueil, pour qu'aucun écran d'un lancement précédent ne reste devant ; Écrire › Texte, le texte `UIA NFC AAAAMMJJ-HHMMSS`, « Ouvrir ERPLibre au toucher » coché (son aide s'affiche), « Écrire sur la carte » ; la carte écrite et relue égale : le titre de l'écran d'approche devient « Carte écrite et vérifiée » (une app construite avant ce titre garde « Approchez la carte » : sa ligne de résultat « Carte écrite et vérifiée. » fait foi). « Terminé », amené en vue, ferme l'écran. Une carte écrite sans relecture (carte neuve formatée) fait échouer l'étape : relancer avec la même carte. Une écriture en échec est quittée par « Retour ». Sans carte à temps, l'écriture est annulée. L'attente de la seconde Entrée compte dans l'étape |
+| b | `carte_recue` | 👉 🪪 « POSEZ LA CARTE DE NOUVEAU AU DOS DU TÉLÉPHONE » (60 s) ; ensuite ✋ « RETIREZ LA CARTE : VOUS N'EN AVEZ PLUS BESOIN », sans Entrée | l'app d'abord ramenée à son accueil, puis renvoyée à l'arrière-plan (Accueil d'Android) : une carte n'ouvre « Carte reçue » d'elle-même que depuis l'accueil, les Réglages NFC ou /nfc/… ; ERPLibre s'ouvre sur « Carte reçue » avec ce texte, au besoin après l'aller-retour par l'accueil (voir Limites). Sur tout autre écran, la carte n'amène que l'avis jaune « Contenu NFC reçu, non vérifié. » : il fait échouer l'étape aussitôt, et il n'y a rien à toucher, pas même « Ouvrir » : le test ferme l'avis (un avis resté sur l'accueil est fermé avant Accueil d'Android), à défaut l'arrêt forcé de l'étape a au lancement suivant |
+| c | `note_de_la_carte` | rien : l'étape se passe de carte | « Nouvelle note » : la liste des notes contient une note de ce titre, qui s'ouvre avec ce titre ; elle est ensuite supprimée par le mode édition de la liste (l'app peut demander le capteur biométrique). Une note non supprimée laisse une ligne `À LA MAIN :` qui la nomme |
+
+La carte reste loin du téléphone jusqu'à la première consigne « POSEZ LA
+CARTE » : une carte qui porte un message NDEF, approchée alors qu'aucun
+écran d'ERPLibre ne lit en mode lecteur (outil NFC fermé, app relancée),
+fait proposer par Android un **choix d'app** (« Continuer avec
+ERPLibre », « Une seule fois », « Toujours »), qui se met devant tous les
+écrans que les étapes cherchent :
+
+```
+    ╔════════════════════════════════════════════════════════════════
+    ║ ✋ RETIREZ LA CARTE DU TÉLÉPHONE
+    ║ Scénario semi-automatique : la carte de test sera réécrite, jamais verrouillée.
+    ║ Gardez-la en main, loin du téléphone, jusqu'à la consigne « Posez la carte ».
+    ║ Appuyez sur Entrée une fois la carte retirée.
+    ╚════════════════════════════════════════════════════════════════
+```
+
+Si ce choix paraît quand même, il est **annulé par la touche retour**,
+jamais répondu : aucune app n'est choisie ni retenue par défaut. La ligne
+`⚠ Android a proposé un choix d'app : une carte était trop près du
+téléphone ; éloignez-la.` le signale. Il est cherché après la relance
+propre, avant chaque navigation des étapes a et c, et à chaque lecture
+pendant l'attente d'une carte ; trois fois par étape au plus, puis l'étape
+échoue en disant qu'une carte reste près du téléphone. Le retour à
+l'accueil qui précède chaque scénario (`reset_to_home`) l'annule de la
+même façon, trois fois au plus.
+
+L'assistant d'écriture garde en bas de page un pied fixe (la ligne de
+résumé et « Continuer », ou « Enregistrer » et « Écrire sur la carte »)
+par-dessus le contenu : une tuile, une case ou une ligne qui passe
+dessous figure dans le dump mais reste couverte. `nfc_card` et `nfc_ui`
+font défiler la page entre la barre de titre et ce pied, jamais sur lui,
+jusqu'à ce que le centre de l'élément soit au-dessus du pied, puis le
+touchent ou le lisent. Une tuile d'écrivain se reconnaît à son libellé en
+tête du texte du bouton, suivi de son aide (« Texte Texte brut ; … »).
+
+L'écran d'approche couvre tout l'outil, pied et barre de navigation
+compris, et défile seul. Il se reconnaît à son titre (id
+`nfc-approach-title`), quoi qu'il dise : « Approchez la carte » pendant
+l'attente et l'écriture, puis le résultat (« Carte écrite et vérifiée »,
+« Carte écrite, non vérifiée », « Échec de l'écriture »). Le résultat se
+lit dans l'écran d'approche seulement : l'outil dessous répète le dernier
+résultat, caché. Une fois l'écriture finie, le résultat et les boutons
+peuvent tomber sous le bas de l'écran, où la WebView donne au bouton des
+bornes vides : « Terminé », « Retour », « Réessayer » et « Annuler » sont
+amenés en vue par de courts glissements dans l'écran d'approche, puis
+touchés, et l'étape attend que son titre ait quitté le dump.
+
+Écrit : le texte et l'enregistrement ERPLibre sur la carte ; une note sur
+le téléphone, supprimée à l'étape c. La carte n'est **jamais verrouillée
+ni effacée**, rien d'autre n'est supprimé, rien ne va vers un serveur.
+
 ### Ce que les tests ne touchent jamais
 
 Supprimer, archiver, désinstaller, `pm clear`, « Réinitialiser
 navigateur », « Retirer ntfy », quitter une conversation, le bouton
 positif d'un dialogue inconnu, ni le dialogue d'exemption de batterie
-d'Android. Un dialogue natif se
-ferme par la touche retour (annuler), le panneau de synchro par
+d'Android. Seule exception à « Supprimer » : le modèle et la note que
+`nfc_ui` et `nfc_card` viennent de créer sous un nom `uia`/`UIA` unique,
+après avoir lu que le dialogue de confirmation est bien le leur. Ni
+verrouiller, ni effacer une carte, ni vider l'historique NFC. Un dialogue natif se
+ferme par la touche retour (annuler), le choix d'app d'Android aussi
+(jamais « Une seule fois » ni « Toujours »), le panneau de synchro par
 « Annuler », la vue web intégrée par sa croix.
 
 ## Tests hors ligne des outils
@@ -305,9 +443,17 @@ l'historique ; pour `chat_push`, l'analyse de `dumpsys notification`
 jobs, l'écran des options et le volet, la table niveau → délai, le
 compte des non-lus, et le client JSON-RPC contre un faux serveur HTTP
 local (connexion, cookie de session, erreurs, redirection refusée) ;
-pour la sortie, la langue (`UIA_LANG`), l'absence de toute paire
-« français / English » dans les sources, le cadre des demandes, les
-statuts et le message d'un `uiautomator dump` refusé. Les fixtures de `tests/fixtures/` sont **inventées** ; un dump
+pour les scénarios NFC, leur enregistrement (`nfc_card` hors du lancement
+par défaut), la clé `UIA_NFC_CARD`, le libellé des demandes, l'étape 0
+qui attend Entrée (et échoue sans terminal ou sur une entrée fermée, avant
+tout arrêt de l'app), le choix d'app d'Android reconnu en français et en
+anglais et annulé par retour seulement, trois fois au plus, l'attente de
+60 s par étape et l'annulation d'une écriture sans carte, et la lecture de
+l'écran d'approche, de l'historique et des modèles ; pour la sortie, la
+langue (`UIA_LANG`), l'absence de toute paire « français / English » dans
+les sources, le cadre des demandes, le décompte en terminal et en journal,
+les statuts et le message d'un `uiautomator dump` refusé, et l'aller-retour
+par l'accueil qui répond à une fenêtre illisible. Les fixtures de `tests/fixtures/` sont **inventées** ; un dump
 réel n'y va jamais (il porte les notes et les serveurs du téléphone).
 
 ## Limites
@@ -319,6 +465,19 @@ réel n'y va jamais (il porte les notes et les serveurs du téléphone).
   root node` : écran verrouillé, en veille, ou fenêtre au premier plan
   inaccessible), l'erreur le dit en clair, puis cite la réponse brute
   d'Android.
+- **Aller-retour par l'accueil** : l'app qu'une carte NFC ouvre depuis
+  l'arrière-plan peut laisser sa fenêtre illisible (`null root node` à
+  chaque essai). Quand les trois essais d'un dump le répondent,
+  `Device.dump` fait **un** aller-retour : HOME, puis l'app rouverte par
+  son icône (`monkey -p ca.erplibre.home -c
+  android.intent.category.LAUNCHER 1`, qui ramène la même tâche et le même
+  écran), et relit l'écran ; la ligne `🔄 fenêtre illisible (null root
+  node) : aller-retour par l'accueil` le signale. Un seul aller-retour par
+  lecture, et par étape de `nfc_card` ; s'il ne suffit pas, l'erreur
+  expliquée reste. L'étape b ramène l'app à son accueil sans aller-retour
+  (`Device.recoveries(0)`) : le sien reste aux lectures qui suivent la
+  carte posée. `chat_push`, qui veut l'app en arrière-plan, et la
+  capture d'un échec ne le font jamais (`Device.recover_unreadable`).
 - **Accents** : `input text` ne tape que l'ASCII imprimable. Un `é` est
   refusé d'avance (`UnsupportedText`) plutôt que tapé de travers : les
   données de test restent ASCII. Un libellé accentué se **trouve** à l'écran
@@ -372,6 +531,8 @@ Python standard library only, nothing installed on the phone.
 
 - Run: `python3 run.py [scenario ...] [--serial S] [--list] [--verbose]`;
   exit code 0 = no failure, 1 = a check failed, 2 = could not start.
+  Without names, every scenario but the semi-automatic ones (`nfc_card`),
+  which run only when named.
 - Config: `private/mobile/uiautomator.env` (never committed), `KEY=VALUE`;
   environment variables win. `UIA_SYNC_SERVER` names the server URL to pick
   in the sync panel; the app must already be configured for it (the tests
@@ -418,11 +579,55 @@ Python standard library only, nothing installed on the phone.
   either, the check fails before anything is applied, and the
   link is then pasted by hand with the box unticked. A check
   is skipped after an earlier failure. Other rows are never tapped.
+- `nfc_ui` (phone only; an emulator has no NFC reader): Options holds
+  « Cartes NFC » and no « Réglages NFC » entry, the tool's gear opens the
+  settings; Écrire › Texte shows the gauge and the reach line; the point
+  editor shows its three formats, OpenStreetMap chosen; arming shows the
+  approach screen and Annuler closes it (keep cards away meanwhile); a
+  `uia-nfc-…` template survives a stop and start of the app, then is
+  deleted; with a read in the history, its « Ajouter à une note » picker
+  is saved as a PNG under `out/`, then closed. Nothing goes to a server.
+- `nfc_card` (semi-automatic): runs only when named and with
+  `UIA_NFC_CARD` on (1, true, yes, oui); a person holds a test card, which
+  gets rewritten, never locked nor erased. Each request prints as a box,
+  the instruction in capitals: 👉 🪪 to lay the card on the back of the
+  phone, ✋ to take it off (a card is read again only once it left the
+  field). (0) take it off, Enter; (a) write the text
+  `UIA NFC <timestamp>` with « Ouvrir ERPLibre au toucher »: lay it until
+  written and verified, take it off, Enter; (b) app brought to its own
+  home screen (a card opens « Carte reçue » by itself only from there,
+  the NFC settings or /nfc/…), then sent home, lay it again, « Carte
+  reçue » shows the text, take it off (no Enter); on any other screen the
+  card only brings the yellow notice « Contenu NFC reçu, non vérifié. »,
+  which fails the step at once: nothing to tap, not even « Ouvrir », the
+  test closes it (one left on the home screen is closed before HOME),
+  failing that step (a)'s force-stop of the next run does; (c)
+  « Nouvelle note » makes that note, which is opened, then deleted, with
+  no card. A lay waits 60 s by polling the screen under a countdown,
+  ended by ✅ or ❌; a missed touch fails the step naming what was
+  expected, and a failure of (a) or (b) ends with « ✋ Retirez la carte
+  du téléphone. ». The write wizard's sticky footer covers the content
+  under it: tiles and boxes are scrolled above it, by swipes inside the
+  page, before they are tapped. The approach screen is found by its
+  heading (id `nfc-approach-title`), whatever it reads; the outcome is
+  its heading (« Carte écrite et vérifiée »…), else, on an app built
+  before those headings, its result line. Its buttons (« Terminé »,
+  « Retour », « Réessayer », « Annuler ») may lie below the screen: they
+  are swiped into view inside it before the tap, then the heading must
+  leave the dump.
 - Failures save a screenshot and the dump under `out/` (gitignored). The
   passwords and `UIA_NTFY_LINK` (and its token) read `***` in every
   verbose line, error, summary and dump; a check that types a secret, or
   whose screen shows one, saves the dump only, since a PNG cannot be masked.
 - Offline helper tests: `python3 -m unittest discover -s tests`.
+- A window left unreadable (`null root node` on every try, as after a
+  card opens the app from the background) gets one round trip per dump:
+  HOME, then the app reopened from its launcher icon, which brings back
+  the same task and screen, logged as `🔄 unreadable window (null root
+  node): round trip by the home screen`. One per `nfc_card` step, kept in
+  step (b) for the reads once the card is laid: its reset to the home
+  screen makes none (`Device.recoveries(0)`); never in `chat_push` nor in
+  a failure's capture.
 - Limits: 1–2 s per screen read; `input text` types printable ASCII only;
   WebView checkboxes expose no label nor state, so the sync panel is read by
   position and by what the app shows under a ticked box (some System

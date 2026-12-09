@@ -906,6 +906,20 @@ def restore(run: ChatRun) -> None:
 
 
 def run(ctx) -> None:
+    """Runs the checks with the device's round trip by the home screen off (Device.recover_unreadable).
+
+    That round trip reopens the app, and every check here needs it in the
+    background: an unreadable window fails the check instead.
+    """
+    device = ctx.device
+    recover, device.recover_unreadable = device.recover_unreadable, False
+    try:
+        _run_checks(ctx)
+    finally:
+        device.recover_unreadable = recover
+
+
+def _run_checks(ctx) -> None:
     state = ChatRun(ctx)
 
     def guarded(fn):

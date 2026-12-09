@@ -15,12 +15,13 @@ message, and a criterion masked there tells nothing anyway.
 
 from __future__ import annotations
 
+import contextlib
 import re
 import shlex
 import subprocess
 import time
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
 from .errors import AdbError, UiError, UiTimeout
 from .lang import tr
@@ -32,7 +33,10 @@ PACKAGE = "ca.erplibre.home"
 ACTIVITY = f"{PACKAGE}/.MainActivity"
 OUT_DIR = Path(__file__).resolve().parents[1] / "out"
 DUMP_ON_PHONE = "/sdcard/uia_dump.xml"
+# Suffix of the dump a failing step read last, kept when the fresh capture differs (save_failure)
+LAST_SEEN_SUFFIX = "_derniere_lecture.xml"
 
+KEYCODE_HOME = 3
 KEYCODE_BACK = 4
 KEYCODE_WAKEUP = 224
 KEYCODE_ENTER = 66
@@ -61,6 +65,14 @@ FIND_AGAIN = 3.0
 # locked or sleeping screen, or a foreground window it cannot read.
 NULL_ROOT = "null root node"
 NOT_IDLE = "could not get idle state"
+
+# A window left unreadable (null root node) by the app started from the
+# task of an activity-alias reads again once HOME is pressed and the app
+# is reopened from its launcher icon, which brings back the same task and
+# screen. Seconds after HOME, then after the relaunch.
+RECOVER_HOME_WAIT = 1.5
+RECOVER_SETTLE = 2.0
+LAUNCHER_CATEGORY = "android.intent.category.LAUNCHER"
 
 
 def explain_dump_failure(answer: str) -> str:
@@ -97,6 +109,15 @@ class Device:
     the screen it was judged on. ``redactor`` holds the secrets of the run;
     ``secret_typed`` turns true once a secret is typed and stays so until
     the caller clears it (the runner does, at the start of each check).
+
+    ``recover_unreadable`` lets dump answer a window that stays unreadable
+    with one round trip by the home screen (recover_window); code that must
+    not bring the app to the front turns it off. ``recoveries_left`` bounds
+    those round trips over a span of calls (see recoveries), None meaning
+    one per dump call. ``chooser_dismissals_left`` bounds the backs that
+    android.dismiss_app_chooser presses (see android.dismissals), None
+    meaning no bound. ``report`` prints a progress line of the device,
+    secrets masked, indented under the scenario.
     """
 
     def __init__(self, serial: str | None = None, adb: str = "adb", out_dir: Path = OUT_DIR):
@@ -107,7 +128,16 @@ class Device:
         self.verbose = False
         self.redactor = Redactor()
         self.secret_typed = False
+        self.recover_unreadable = True
+        self.recoveries_left: int | None = None
+        self.chooser_dismissals_left: int | None = None
+        self.report: Callable[[str], None] = self._print_line
+        self._recovering = False
         self._sdk: int | None = None
+
+    def _print_line(self, message: str) -> None:
+        """Prints message as a progress line, indented, secrets masked."""
+        print(f"    {self.redact(message)}", flush=True)
 
     def redact(self, text: str) -> str:
         """text with every registered secret masked (see redact.Redactor)."""
@@ -177,19 +207,85 @@ class Device:
         idle state"): each failure is retried after half a second. The
         command ends with ``2>&1``, run by the phone's shell, so its stderr
         comes back on stdout: Android prints its errors (« null root node »)
-        on one or the other depending on the version. The last answer ends
-        the AdbError (explain_dump_failure).
+        on one or the other depending on the version.
+
+        When every try answers « null root node », one round trip by the
+        home screen (recover_window) is made, then the dump is tried again
+        with as many retries: one round trip per call at most, none when
+        recover_unreadable is off, during a round trip, or once
+        recoveries_left reaches 0. The last answer ends the AdbError
+        (explain_dump_failure).
         """
-        last_error = ""
+        xml, answer = self._read_dump(retries)
+        if xml is None and NULL_ROOT in answer.lower() and self._may_recover():
+            self.recover_window()
+            xml, answer = self._read_dump(retries)
+        if xml is None:
+            raise AdbError(self.redact(explain_dump_failure(answer)))
+        self.last_xml = xml
+        return parse_dump(xml)
+
+    def _read_dump(self, retries: int) -> tuple[str | None, str]:
+        """(xml, "") from the first of retries dumps that succeeds, else (None, the last answer)."""
+        answer = ""
         for _ in range(retries):
             out = self.shell("uiautomator", "dump", DUMP_ON_PHONE, "2>&1", check=False, timeout=30)
             if "dumped to" in out:
-                xml = self.adb("exec-out", "cat", DUMP_ON_PHONE).decode("utf-8", "replace")
-                self.last_xml = xml
-                return parse_dump(xml)
-            last_error = out.strip()
+                return self.adb("exec-out", "cat", DUMP_ON_PHONE).decode("utf-8", "replace"), ""
+            answer = out.strip()
             time.sleep(0.5)
-        raise AdbError(self.redact(explain_dump_failure(last_error)))
+        return None, answer
+
+    def _may_recover(self) -> bool:
+        """Whether dump may make a round trip now, taking one from recoveries_left when bounded."""
+        if not self.recover_unreadable or self._recovering:
+            return False
+        if self.recoveries_left is None:
+            return True
+        if self.recoveries_left <= 0:
+            return False
+        self.recoveries_left -= 1
+        return True
+
+    def recover_window(self) -> None:
+        """HOME, then the app reopened from its launcher icon: a window left unreadable reads again.
+
+        Reports the round trip once (report). The relaunch is the launcher
+        intent (launch_from_icon), which brings back the app's existing
+        task, screen included; launch names MainActivity instead, not the
+        task an activity-alias started. Dumps nothing itself.
+        """
+        self._recovering = True
+        try:
+            self.report(
+                tr(
+                    "🔄 fenêtre illisible (null root node) : aller-retour par l'accueil",
+                    "🔄 unreadable window (null root node): round trip by the home screen",
+                )
+            )
+            self.keyevent(KEYCODE_HOME)
+            time.sleep(RECOVER_HOME_WAIT)
+            self.launch_from_icon()
+            time.sleep(RECOVER_SETTLE)
+        finally:
+            self._recovering = False
+
+    @contextlib.contextmanager
+    def recoveries(self, count: int) -> Iterator[None]:
+        """Within the block, dump makes at most count round trips in all.
+
+        An enclosing bound still holds: the block gets the lesser of the
+        two, and the round trips made in it count against the enclosing
+        one after the block.
+        """
+        previous = self.recoveries_left
+        granted = count if previous is None else min(count, previous)
+        self.recoveries_left = granted
+        try:
+            yield
+        finally:
+            used = granted - max(0, self.recoveries_left or 0)
+            self.recoveries_left = None if previous is None else previous - used
 
     def find_all(self, nodes: list[Node] | None = None, **criteria) -> list[Node]:
         """Nodes meeting the criteria (see nodes.matches), from nodes or a fresh dump."""
@@ -565,6 +661,10 @@ class Device:
         """Brings the app to the front (starts it when it is not running)."""
         self.shell("am", "start", "-n", ACTIVITY)
 
+    def launch_from_icon(self) -> None:
+        """Opens the app as its launcher icon does: its existing task comes back as it was."""
+        self.shell("monkey", "-p", PACKAGE, "-c", LAUNCHER_CATEGORY, "1", check=False)
+
     def force_stop(self) -> None:
         """Stops the app's process. Its data stays: this is not ``pm clear``."""
         self.shell("am", "force-stop", PACKAGE)
@@ -623,6 +723,13 @@ class Device:
     def save_failure(self, name: str) -> list[Path]:
         """Saves a fresh dump (else the last one) and the screen as PNG under out_dir.
 
+        The dump the step read last, when it differs from the fresh one, is
+        saved too, under LAST_SEEN_SUFFIX: it is what the failing check saw,
+        and the screen may have changed in between.
+
+        The fresh dump makes no round trip by the home screen: the
+        evidence is the screen the failure left.
+
         The dump is written with the registered secrets and the patterns
         of one masked (see redact); once a secret was typed (secret_typed),
         the text of every editable field is masked too, since a field may
@@ -634,19 +741,27 @@ class Device:
         stamp = time.strftime("%Y%m%d-%H%M%S")
         base = self.out_dir / f"{stamp}_{re.sub(r'[^A-Za-z0-9_.-]+', '_', name)}"
         written: list[Path] = []
+        seen = self.last_xml
+        recover, self.recover_unreadable = self.recover_unreadable, False
         try:
             self.dump()
         except Exception:  # noqa: BLE001 — evidence is best effort
             pass
+        finally:
+            self.recover_unreadable = recover
         if not self.secret_typed and not self.redactor.holds(self.last_xml):
             try:
                 written.append(self.screenshot(base.with_suffix(".png")))
             except Exception:  # noqa: BLE001
                 pass
-        if self.last_xml:
-            xml_path = base.with_suffix(".xml")
+        dumps = [(base.with_suffix(".xml"), self.last_xml)]
+        if seen and seen != self.last_xml:
+            dumps.append((base.with_name(base.name + LAST_SEEN_SUFFIX), seen))
+        for xml_path, xml in dumps:
+            if not xml:
+                continue
             xml_path.parent.mkdir(parents=True, exist_ok=True)
-            xml = mask_fields(self.last_xml) if self.secret_typed else self.last_xml
+            xml = mask_fields(xml) if self.secret_typed else xml
             xml_path.write_text(self.redact(xml), encoding="utf-8")
             written.append(xml_path)
         return written

@@ -1,8 +1,10 @@
 """Offline tests of the output's language and of what a person must notice in it: no phone, no adb.
 
 UIA_LANG and tr(); no message of the sources left as a « français /
-English » pair; the box a request is printed in; the statuses of a
-check and of the summary; the message of a failed ``uiautomator dump``.
+English » pair; the box a request is printed in and the countdown under
+it, on a terminal and in a log, driven by invented clock readings; the
+statuses of a check and of the summary; the message of a failed
+``uiautomator dump``.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import run  # noqa: E402
+from scenarios import nfc_card  # noqa: E402
 from uia import console, lang  # noqa: E402
 from uia.config import KNOWN_KEYS, load_config  # noqa: E402
 from uia.device import Device, explain_dump_failure  # noqa: E402
@@ -91,9 +94,9 @@ class TrTest(LangCase):
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
             outputs[value] = proc.stdout
-        self.assertIn("Application du banc d'essai", outputs[""])
-        self.assertIn("Bench application", outputs["en"])
-        self.assertNotIn("Application du banc d'essai", outputs["en"])
+        self.assertIn("Carte NFC, semi-automatique [semi-automatique, à nommer]", outputs[""])
+        self.assertIn("NFC card, semi-automatic [semi-automatic, run by name]", outputs["en"])
+        self.assertNotIn("semi-automatique", outputs["en"])
 
 
 class NoPairLeftTest(unittest.TestCase):
@@ -106,7 +109,7 @@ class NoPairLeftTest(unittest.TestCase):
     """
 
     #: (file, literal) that hold « / » without being a pair.
-    ALLOWED: set[tuple[str, str]] = set()
+    ALLOWED = {("uia/nfc.py", r"\d+( / \d+)? octets")}
 
     def literals(self, path: Path):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -174,6 +177,112 @@ class BoxTest(LangCase):
             ctx.ask("tapez uia-invented-secret", "détail uia-invented-secret")
         self.assertNotIn("uia-invented-secret", out.getvalue())
         self.assertIn("║ 🪪 👉 TAPEZ ***", out.getvalue())
+
+
+class CountdownTest(LangCase):
+    @staticmethod
+    def text(seconds: int) -> str:
+        return f"⏳ en attente de la carte… {seconds} s"
+
+    def test_tty_rewrites_one_line_in_place(self):
+        out = io.StringIO()
+        countdown = console.Countdown(60, self.text, out=out, tty=True, start=100.0)
+        for now in (100.0, 100.4, 101.2, 101.5, 159.9):
+            countdown.tick(now)
+        countdown.finish("✅ carte détectée (60 s)")
+        written = out.getvalue()
+        self.assertEqual(written.count("\n"), 1)
+        frames = [f.strip() for f in written.split("\r") if f.strip()]
+        self.assertEqual(
+            frames,
+            [
+                "⏳ en attente de la carte… 60 s",
+                "⏳ en attente de la carte… 59 s",
+                "⏳ en attente de la carte… 1 s",
+                "✅ carte détectée (60 s)",
+            ],
+        )
+        self.assertTrue(written.endswith("\r    ✅ carte détectée (60 s)\n"))
+
+    def test_log_gets_one_line_every_ten_seconds(self):
+        out = io.StringIO()
+        countdown = console.Countdown(60, self.text, out=out, tty=False, start=0.0)
+        for now in range(0, 62):
+            countdown.tick(float(now))
+        countdown.finish("❌ rien en 60 s (carte non touchée ?)")
+        lines = out.getvalue().splitlines()
+        self.assertNotIn("\r", out.getvalue())
+        self.assertEqual(
+            [line.strip() for line in lines],
+            [f"⏳ en attente de la carte… {n} s" for n in (60, 50, 40, 30, 20, 10, 0)] + ["❌ rien en 60 s (carte non touchée ?)"],
+        )
+
+    def test_never_below_zero(self):
+        countdown = console.Countdown(5, self.text, out=io.StringIO(), tty=False, start=0.0)
+        self.assertEqual(countdown.remaining(9.0), 0)
+        self.assertEqual(countdown.remaining(0.5), 5)
+
+    def test_a_stream_without_a_terminal_is_not_a_tty(self):
+        self.assertFalse(console.is_tty(io.StringIO()))
+        self.assertFalse(console.Countdown(1, self.text, out=io.StringIO()).tty)
+
+    def test_wait_card_counts_down_then_says_what_came(self):
+        clock = iter(float(n) for n in range(0, 100))
+        answers = iter([None] * 12 + [("written", "ok")])
+        ctx = Context("nfc_card", Device(serial="FAKE"), {"_path": ""})
+        out = io.StringIO()
+        with (
+            mock.patch.object(nfc_card.time, "sleep", lambda s: None),
+            mock.patch.object(nfc_card.time, "monotonic", lambda: next(clock)),
+            contextlib.redirect_stdout(out),
+        ):
+            self.assertEqual(nfc_card.wait_card(ctx, "a", "x", lambda: next(answers)), ("written", "ok"))
+        lines = [line.strip() for line in out.getvalue().splitlines()]
+        self.assertEqual(
+            lines,
+            ["⏳ en attente de la carte… 59 s", "⏳ en attente de la carte… 50 s", "✅ carte détectée (12 s)"],
+        )
+
+    def test_close_ends_the_in_place_line_once(self):
+        out = io.StringIO()
+        countdown = console.Countdown(60, self.text, out=out, tty=True, start=0.0)
+        countdown.tick(3.0)
+        countdown.close()
+        countdown.close()
+        self.assertEqual(out.getvalue(), "\r    ⏳ en attente de la carte… 57 s\n")
+
+    def test_close_writes_nothing_in_a_log(self):
+        out = io.StringIO()
+        countdown = console.Countdown(60, self.text, out=out, tty=False, start=0.0)
+        countdown.tick(3.0)
+        countdown.close()
+        self.assertEqual(out.getvalue(), "    ⏳ en attente de la carte… 57 s\n")
+
+    def test_wait_card_ends_the_line_when_poll_fails(self):
+        clock = iter(float(n) for n in range(0, 100))
+        answers = iter([None, None])
+
+        def poll():
+            answer = next(answers, "fail")
+            if answer == "fail":
+                raise AdbError(explain_dump_failure(NULL_ROOT_ANSWER))
+            return answer
+
+        ctx = Context("nfc_card", Device(serial="FAKE"), {"_path": ""})
+        out = io.StringIO()
+        out.isatty = lambda: True
+        with (
+            mock.patch.object(nfc_card.time, "sleep", lambda s: None),
+            mock.patch.object(nfc_card.time, "monotonic", lambda: next(clock)),
+            contextlib.redirect_stdout(out),
+            self.assertRaises(AdbError),
+        ):
+            nfc_card.wait_card(ctx, "a", "x", poll)
+        self.assertTrue(out.getvalue().endswith("⏳ en attente de la carte… 58 s\n"))
+
+    def test_wait_card_in_english(self):
+        lang.set_lang("en")
+        self.assertEqual(nfc_card.countdown_text(7), "⏳ waiting for the card… 7 s")
 
 
 class StatusTest(LangCase):
@@ -338,6 +447,7 @@ class DumpErrorTest(LangCase):
 
     def test_dump_asks_the_phone_for_stderr_and_reports_it(self):
         d = DumpPhone(NULL_ROOT_ANSWER.encode() + b"\n")
+        d.recover_unreadable = False
         with mock.patch("uia.device.time.sleep", lambda s: None), self.assertRaises(AdbError) as caught:
             d.dump()
         self.assertEqual(len(d.calls), 3)

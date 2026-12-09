@@ -3,9 +3,13 @@
 
     python3 run.py [scenario ...] [--serial S] [--list] [--verbose]
 
-Without a scenario name, all run in the order of scenarios.SCENARIOS,
-each from the app's home screen (start_from_home). Every message is in
-the language of UIA_LANG (see uia.lang), French by default. Exit code: 0 when
+Without a scenario name, all run in the order of scenarios.SCENARIOS but
+the semi-automatic ones (scenarios.DEFAULT), each from the app's home
+screen (start_from_home); a semi-automatic scenario (nfc_card) runs only
+when named. Its requests to the person are boxes printed on stdout,
+followed by a countdown while it polls the screen: no terminal on stdin
+is needed. Every message is in the language of UIA_LANG (see uia.lang),
+French by default. Exit code: 0 when
 nothing failed (skipped checks do not fail), 1 when a check failed, 2 when
 the run could not start (unknown scenario, no phone).
 """
@@ -19,7 +23,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from scenarios import SCENARIOS  # noqa: E402
+from scenarios import DEFAULT, SCENARIOS  # noqa: E402
 from uia import app, lang  # noqa: E402
 from uia.config import load_config  # noqa: E402
 from uia.device import Device  # noqa: E402
@@ -57,7 +61,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "scenarios",
         nargs="*",
-        help=tr("scénarios à lancer (défaut : tous)", "scenarios to run (default: all)"),
+        help=tr(
+            "scénarios à lancer (défaut : tous sauf les semi-automatiques)",
+            "scenarios to run (default: all but the semi-automatic)",
+        ),
     )
     parser.add_argument("--serial", help=tr("numéro adb du téléphone", "adb serial of the phone"))
     parser.add_argument("--list", action="store_true", help=tr("lister les scénarios", "list the scenarios"))
@@ -68,7 +75,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.list:
         for name, module in SCENARIOS.items():
-            print(f"{name:20} {tr(*module.TITLE)}")
+            semi = tr(" [semi-automatique, à nommer]", " [semi-automatic, run by name]") if name not in DEFAULT else ""
+            print(f"{name:20} {tr(*module.TITLE)}{semi}")
             print(f"{'':20} {first_line(module.__doc__)}")
         return 0
 
@@ -102,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
     results = []
     manual_count = 0
     started = time.monotonic()
-    for name in args.scenarios or list(SCENARIOS):
+    for name in args.scenarios or DEFAULT:
         module = SCENARIOS[name]
         print(f"\n== {name} — {tr(*module.TITLE)}")
         ctx = Context(name, device, config, verbose=args.verbose)

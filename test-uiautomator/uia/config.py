@@ -50,6 +50,13 @@ Key of every message:
 
 - ``UIA_LANG``: the language of what the runner and the scenarios print,
   ``fr`` (the default) or ``en`` (see lang).
+
+Key of the nfc_card scenario, which run.py runs only when it is named:
+
+- ``UIA_NFC_CARD``: on (``1``, ``true``, ``yes`` or ``oui``, any case) lets
+  nfc_card act; without it every check is skipped. On, a person holds a
+  test NFC card when the terminal asks: the card is rewritten, never
+  locked nor erased.
 """
 
 from __future__ import annotations
@@ -81,6 +88,7 @@ KNOWN_KEYS = (
     "UIA_CHAT_WAIT_HOURLY",
     "UIA_BENCH_SETUP",
     "UIA_NTFY_LINK",
+    "UIA_NFC_CARD",
     "UIA_LANG",
 )
 

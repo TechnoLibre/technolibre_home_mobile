@@ -329,7 +329,8 @@ class KindUnusableTest(unittest.TestCase):
 class ScenarioRegistryTest(unittest.TestCase):
     def test_modules_expose_the_runner_interface(self):
         self.assertEqual(
-            list(SCENARIOS), ["bench_setup", "migration_history", "create_and_sync", "sync_stars", "chat_push"]
+            list(SCENARIOS),
+            ["bench_setup", "migration_history", "create_and_sync", "sync_stars", "chat_push", "nfc_ui", "nfc_card"],
         )
         for name, module in SCENARIOS.items():
             self.assertEqual(module.NAME, name)

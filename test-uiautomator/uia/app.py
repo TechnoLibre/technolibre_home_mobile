@@ -28,6 +28,7 @@ import re
 import time
 from dataclasses import dataclass, field
 
+from . import android
 from .device import PACKAGE, Device
 from .errors import UiError, UiTimeout
 from .lang import tr
@@ -154,12 +155,14 @@ def mounted(nodes: list[Node]) -> bool:
     return bool(find_all(nodes, resource_id=CONTENT_ID)) and not booting
 
 
-def reset_to_home(d: Device, timeout: float = 30, max_backs: int = 4) -> None:
-    """Brings the app to the front and on its home screen; every scenario starts here.
+def reset_to_home(d: Device, timeout: float = 30, max_backs: int = 4) -> list[Node]:
+    """Brings the app to the front and on its home screen; returns the dump showing it. Every scenario starts here.
 
     Each round first hides the soft keyboard: it covers the bottom
     navigation, and a tap meant for "Accueil" would type into the focused
-    field instead. Then, from a fresh dump: another app in front is
+    field instead. Then, from a fresh dump: Android's app chooser, which
+    a card near the phone brings up, by back (android.dismiss_app_chooser,
+    MAX_DISMISSALS times at most, then UiError); another app in front is
     answered by launch; a native dialog by back, which cancels it; the
     sync panel by its "Annuler", which records nothing; the in-app web
     view by its native close button; any other screen by a tap on
@@ -169,7 +172,16 @@ def reset_to_home(d: Device, timeout: float = 30, max_backs: int = 4) -> None:
     answered by launch. The boot screen is waited for, never backed out
     of. Nothing closes the app or clears its data. Raises UiError on a
     boot error, UiTimeout after timeout seconds.
+
+    The dump returned lets the caller find the home screen's controls
+    without reading it again.
     """
+    with android.dismissals(d, android.MAX_DISMISSALS):
+        return _reset_to_home(d, timeout, max_backs)
+
+
+def _reset_to_home(d: Device, timeout: float, max_backs: int) -> list[Node]:
+    """The rounds of reset_to_home, its chooser dismissals bounded; returns the home screen's dump."""
     d.launch()
     backs = taps = 0
     deadline = time.monotonic() + timeout
@@ -180,7 +192,9 @@ def reset_to_home(d: Device, timeout: float = 30, max_backs: int = 4) -> None:
         if boot_error:
             raise UiError(tr(f"erreur au démarrage : {boot_error[0].label}", f"boot error: {boot_error[0].label}"))
         home = [n for n in find_all(nodes, text=NAV_HOME, class_name="TextView") if n.visible]
-        if nodes and not any(n.package == PACKAGE for n in nodes):
+        if android.dismiss_app_chooser(d, nodes):
+            pass
+        elif nodes and not any(n.package == PACKAGE for n in nodes):
             d.launch()
         elif find_all(nodes, resource_id="android:id/alertTitle") or find_all(nodes, resource_id="android:id/message"):
             d.back()
@@ -190,7 +204,7 @@ def reset_to_home(d: Device, timeout: float = 30, max_backs: int = 4) -> None:
         elif find_all(nodes, resource_id="closeButton", class_name="ImageButton"):
             d.tap(find_all(nodes, resource_id="closeButton", class_name="ImageButton")[0])
         elif at_home(nodes):
-            return
+            return nodes
         elif home and taps < 2:
             d.tap(home[0])
             taps += 1
