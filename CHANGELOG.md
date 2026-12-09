@@ -23,6 +23,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and retyped when the keyboard drops characters, and a sync target fails
   only when its Task kind is refused, not another kind of the same server.
   Configuration comes from `private/mobile/uiautomator.env`
+- **uiautomator NFC tests and faster screen reads** — `nfc_ui` checks the
+  NFC tool's screens (Options entry, write wizard, chip gauge, geographic
+  point formats, arming then cancelling, templates kept over a restart, add
+  to a note) and deletes the template it creates. `nfc_card`, semi-automatic
+  and only with `UIA_NFC_CARD=1`, never part of a run of every scenario,
+  has a person hold a test card when the terminal asks, 60 s per step: the
+  card is written and checked, touched again with the app in the background
+  from its home screen so that it opens « Card received », then turned into
+  a note that is deleted; the card is rewritten, never locked. Android's app
+  chooser is dismissed, never picked, and a lost tap is sent again. Output
+  is in one language, `UIA_LANG`. On a debug APK the screen is read from
+  the page through the developer tools, about 0.15 s instead of 2 s for a
+  `uiautomator dump`, which still reads Android's own windows and release
+  APKs; `UIA_FAST_DUMP=0` turns that off, and `run.py --compare-dump`
+  compares both reads of the current screen without touching it. Each check
+  ends on a ⏱ line of its adb time by kind, the person's wait apart; a
+  failure also keeps the last screen the check read. A row far down a long
+  list is reached by swiping, up to 40 times, while the page still moves.
+  `nfc_ui` on a phone went from 479 s to 192 s
 - **Notes sync to several Odoo servers** — a note keeps one link per server
   and account (url, user, database), so a push to a second server no longer
   writes over the first one's task. Besides a task, a note becomes a CRM

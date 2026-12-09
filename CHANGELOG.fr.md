@@ -24,6 +24,27 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   relu et retapé quand le clavier perd des caractères, et une cible de
   synchro n'échoue que si son type Tâche est refusé, pas un autre type du
   même serveur. La configuration vient de `private/mobile/uiautomator.env`
+- **Tests uiautomator du NFC et lecture d'écran plus rapide** — `nfc_ui`
+  vérifie les écrans de l'outil NFC (entrée dans Options, assistant
+  d'écriture, jauge de la puce, formats de point géographique, armer puis
+  annuler, modèles gardés après un redémarrage, ajout à une note) et
+  supprime le modèle qu'il crée. `nfc_card`, semi-automatique et seulement
+  avec `UIA_NFC_CARD=1`, jamais dans un lancement de tous les scénarios,
+  fait tenir une carte de test par une personne à la consigne du terminal,
+  60 s par étape : la carte est écrite et vérifiée, touchée de nouveau app
+  en arrière-plan depuis son accueil pour qu'elle ouvre « Carte reçue »,
+  puis changée en note, supprimée ensuite ; la carte est réécrite, jamais
+  verrouillée. Le choix d'app d'Android est écarté, jamais choisi, et un
+  appui perdu est renvoyé. La sortie est dans une seule langue, `UIA_LANG`.
+  Sur un APK de debug, l'écran se lit dans la page par les outils de
+  développement, environ 0,15 s au lieu de 2 s pour un `uiautomator dump`,
+  qui lit toujours les fenêtres d'Android et les APK de release ;
+  `UIA_FAST_DUMP=0` coupe cette lecture, et `run.py --compare-dump` compare
+  les deux lectures de l'écran actuel sans le toucher. Chaque vérification
+  finit sur une ligne ⏱ de son temps adb par genre, l'attente de la
+  personne à part ; un échec garde aussi le dernier écran lu. Une ligne loin
+  dans une longue liste est atteinte en glissant, 40 fois au plus, tant que
+  la page bouge. `nfc_ui` sur un téléphone est passé de 479 s à 192 s
 - **Notes synchronisées vers plusieurs serveurs Odoo** — une note garde un
   lien par serveur et par compte (url, usager, base) : un envoi au second
   serveur n'écrit plus sur la tâche du premier. En plus d'une tâche, une note
