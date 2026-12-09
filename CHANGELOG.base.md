@@ -381,6 +381,76 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the minimum, in the phone's language, with a button to its Play Store
   page. A newer WebView is never told to update; `doc/BUILD.md` lists the
   minimum
+- **NFC cards** (Options › NFC) — the Read tab, alone, says it is ready
+  to read a card; it reads a card's chip, UID, capacity and
+  NDEF records, each shown on its own: a JSON nested more than 32 levels
+  deep reads as invalid JSON, and a record that cannot be shown, whatever
+  its kind, as an unreadable record, beside the others, and writes a contact (vCard, from a form, a phone contact
+  or an Odoo partner), text or JSON, alone or several records in one card,
+  with saved templates. Serial copy writes one read to a run of cards and
+  says "already copied" when a card is presented twice; erase empties a
+  card; lock, off until turned on in the settings, makes it read-only only
+  after a typed word and only on the card that was read. Every write is
+  re-read and compared on the connection that wrote it, and only such a
+  card is called checked: a blank card formatted while writing says it was
+  not read back, and a serial copy counts it apart. A message larger than
+  the card is refused before arming. A card whose first record
+  is an ERPLibre JSON opens the app on its content, marked as not
+  verified since another app can send the same, or, from a screen other
+  than the start one, the NFC settings or the received card, a notice
+  offers it and leaves the screen as it is; a launch from another app whose extras cannot be read is ignored
+  instead of closing the app; written with "Open
+  ERPLibre on touch", a text, contact or `geo:` point card does too,
+  while the NFC tool is on, through ERPLibre's own record
+  `erplibre.ca:open` placed first, and a phone without ERPLibre opens no
+  app, never a Play Store page; an older card carrying the app's Android
+  Application Record still opens it. While the tool is on, any text, contact or `geo:` card
+  opens ERPLibre or offers it next to Contacts, as the tool setting says
+- **Guided NFC write** (Options › NFC) — one flow for every card: pick a
+  writer (contact, text, link, JSON, note, geographic point, copy), fill it
+  in, then hold the card against the phone while a progress view follows
+  detection, writing and verification; once done, its title gives the
+  outcome, says when the card can be taken away, and its buttons scroll
+  into view under the result. Under each content, a line says
+  which other phones read it: any Android phone, one with an NFC app, or
+  one with ERPLibre; only the first content picks the app that opens, and
+  with "Open ERPLibre on touch", whose record comes first, no content
+  opens another app: each needs an NFC app or ERPLibre. A note can
+  be written to a card or imported back from one, which keeps a date only
+  in strict ISO form, a geographic point comes
+  from the current position, a note, a typed value or a map, written as an
+  OpenStreetMap link (the default) or a Google Maps link any phone
+  opens, or as a `geo:` URI that carries the place name, and a
+  geographic point read from a card opens in the phone's map app on a tap
+  of its button, never by itself, which receives only the point and the
+  name the screen shows
+- **Whole phone contact for the NFC Contact writer** — the phone button asks
+  for the Contacts permission on first use; granted, the whole contact
+  (numbers, email, address, organisation, title, website) fills the card.
+  Refused, the picker still gives the name and one number, and the editor
+  says the rest needs the permission, with a button to the app settings
+  once Android stops asking. A contact shared from the Contacts app opens
+  the write wizard prefilled, "Filled from the share"; the share is read as
+  untrusted: 64 KiB at most, first contact only, each field one line of at
+  most 256 characters
+- **Actions on an NFC card's records** — on the card received screen, the
+  last card read and the history, a text record makes a new note titled by
+  its first line, and a text, link or geographic point is added to a note
+  picked from the list or copied to the clipboard. Nothing is stored or
+  copied except on a tap, and "Open the note" follows
+- **A card's contact to a note or the phone's Contacts** — under a contact
+  read from a card, "New note" makes a note titled by its name with one
+  "Label: value" line per field, "Add to a note" appends those lines to a
+  note picked from the list, and "Add to the phone's Contacts" opens the
+  Contacts app's editor prefilled (`NfcPlugin.addToContacts`), which saves
+  nothing until the user does
+- **A card's contact created in Odoo** — under a contact read from a card,
+  "Create the contact in Odoo" asks which Odoo application when there are
+  several, lists the values it will send and waits for "Send to Odoo",
+  then, online, looks for the same email, phone or mobile: a match
+  shows "Existing contact" with "Open in Odoo" and "Create anyway",
+  otherwise the contact is created as a `res.partner` and "Open in Odoo"
+  follows. An error shows a short message and nothing is tried again
 
 ### Changed
 - **Icons on the Chat, Chat notifications and Third-party licences
@@ -1258,6 +1328,86 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   téléphone, avec un bouton vers sa page du Play Store. Une WebView plus
   récente n'est jamais invitée à se mettre à jour ; `doc/BUILD.fr.md` donne
   le minimum
+- **Cartes NFC** (Options › NFC) — l'onglet Lire, seul, dit qu'il est prêt
+  à lire une carte ; lit la puce, l'UID, la capacité et les
+  enregistrements NDEF d'une carte, chacun affiché à part : un JSON imbriqué
+  sur plus de 32 niveaux se lit comme JSON invalide, et un enregistrement
+  qu'on ne peut afficher, quel qu'en soit le type, comme un enregistrement
+  illisible, à côté des autres, et écrit un contact (vCard, depuis un
+  formulaire, un contact du téléphone ou un partenaire Odoo), un texte ou
+  un JSON, seul ou en plusieurs enregistrements sur une carte, avec des
+  modèles enregistrés. La copie en série écrit une lecture sur une suite de
+  cartes et indique « déjà copiée » quand une carte est présentée deux
+  fois ; l'effacement vide une carte ; le verrouillage, désactivé tant
+  qu'on ne l'active pas dans les réglages, la rend en lecture seule
+  seulement après un mot tapé et seulement sur la carte lue. Chaque
+  écriture est relue et comparée sur la connexion qui l'a faite, et seule
+  une telle carte est dite vérifiée : une carte neuve formatée à
+  l'écriture se dit non relue, et une copie en série la compte à part. Un
+  message plus grand que la carte est
+  refusé avant l'armement. Une carte dont le premier enregistrement est un
+  JSON ERPLibre ouvre l'application sur son contenu, signalé non vérifié
+  puisqu'une autre application peut envoyer le même, ou, depuis un écran
+  autre que celui de départ, les réglages NFC ou la carte reçue, un avis le
+  propose et laisse l'écran tel quel ; un lancement par une autre application dont les extras
+  sont illisibles est ignoré au lieu de fermer l'application ; écrite avec
+  « Ouvrir
+  ERPLibre au toucher », une carte texte, contact ou point `geo:` l'ouvre
+  aussi, tant que l'outil NFC est activé, par l'enregistrement propre à
+  ERPLibre `erplibre.ca:open` placé en premier, et un téléphone sans
+  ERPLibre n'ouvre aucune app, jamais une page du Play Store ; une carte
+  plus ancienne portant l'Android Application Record de l'application
+  l'ouvre encore. Tant que l'outil est activé, toute carte
+  texte, contact ou `geo:` ouvre ERPLibre ou le propose à côté de
+  Contacts, comme le dit le réglage de l'outil
+- **Écriture NFC guidée** (Options › NFC) — un seul parcours pour toutes
+  les cartes : choisir un rédacteur (contact, texte, lien, JSON, note, point
+  géographique, copie), le remplir, puis approcher la carte du téléphone
+  pendant qu'une vue de progression suit la détection, l'écriture et la
+  vérification ; à la fin, son titre donne le résultat, dit quand retirer
+  la carte, et ses boutons défilent en vue sous le résultat. Sous chaque contenu, une ligne dit quels autres téléphones
+  le lisent : tout téléphone Android, un téléphone avec une app NFC, ou un
+  téléphone avec ERPLibre ; seul le premier contenu choisit l'app qui
+  s'ouvre, et avec « Ouvrir ERPLibre au toucher », dont l'enregistrement
+  vient en premier, aucun contenu n'ouvre une autre app : chacun demande
+  une app NFC ou ERPLibre. Une note s'écrit sur une carte ou se réimporte depuis une
+  carte, qui n'en garde une date qu'en forme ISO stricte, un point
+  géographique vient de la position courante, d'une note,
+  d'une valeur saisie ou d'une carte, écrit en lien OpenStreetMap (par
+  défaut) ou Google Maps que tout téléphone ouvre, ou en URI `geo:` qui
+  porte le nom du lieu, et un point lu sur une carte s'ouvre
+  dans l'application de cartes du téléphone au toucher de son bouton,
+  jamais de lui-même, qui ne reçoit que le point et le nom affichés
+- **Contact entier du téléphone pour le rédacteur Contact NFC** — le bouton
+  du téléphone demande la permission Contacts au premier usage ; accordée,
+  le contact entier (numéros, courriel, adresse, organisation, titre, site)
+  remplit la carte. Refusée, le sélecteur donne encore le nom et un numéro,
+  et l'éditeur dit que le reste demande la permission, avec un bouton vers
+  les réglages de l'application une fois qu'Android cesse de demander. Un
+  contact partagé depuis l'app Contacts ouvre l'assistant d'écriture
+  prérempli, « Rempli depuis le partage » ; le partage est lu comme non
+  fiable : 64 Kio au plus, premier contact seulement, chaque champ sur une
+  ligne d'au plus 256 caractères
+- **Actions sur les enregistrements d'une carte NFC** — à l'écran de carte
+  reçue, sur la dernière carte lue et dans l'historique, un texte devient une
+  nouvelle note titrée par sa première ligne, et un texte, un lien ou un
+  point géographique s'ajoute à une note choisie dans la liste ou se copie
+  dans le presse-papiers. Rien n'est enregistré ni copié sans un toucher, et
+  « Ouvrir la note » suit
+- **Le contact d'une carte vers une note ou les Contacts du téléphone** —
+  sous un contact lu sur une carte, « Nouvelle note » fait une note titrée
+  par son nom avec une ligne « Libellé : valeur » par champ, « Ajouter à une
+  note » ajoute ces lignes à une note choisie dans la liste, et « Ajouter aux
+  Contacts du téléphone » ouvre l'éditeur de l'app Contacts prérempli
+  (`NfcPlugin.addToContacts`), qui n'enregistre rien avant l'utilisateur
+- **Le contact d'une carte créé dans Odoo** — sous un contact lu sur une
+  carte, « Créer le contact dans Odoo » demande quelle application Odoo
+  quand il y en a plusieurs, liste les valeurs qu'il enverra et attend
+  « Envoyer à Odoo », puis, en ligne, cherche le même courriel,
+  téléphone ou cellulaire : une correspondance affiche « Contact existant »
+  avec « Ouvrir dans Odoo » et « Créer quand même », sinon le contact est
+  créé en `res.partner` et « Ouvrir dans Odoo » suit. Une erreur affiche un
+  court message et rien n'est retenté
 
 ### Modifié
 - **Icônes des sections Clavardage, Notifications du clavardage et Licences

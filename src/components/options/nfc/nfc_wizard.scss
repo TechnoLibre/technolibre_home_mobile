@@ -1,0 +1,986 @@
+// Visual language of the NFC write wizard: step bar, content tiles, card
+// preview, size gauge, fill banner, bottom bar and the dark approach screen.
+// The palette lives in custom properties on the wizard root and on the
+// approach overlay, which the tool screen renders outside the wizard.
+// Every control is at least 44 px high.
+
+.nfc-wizard,
+.nfc-approach {
+  --nfc-ground: #f4f6f9;
+  --nfc-ink: #141a23;
+  --nfc-muted: #4b5565;
+  --nfc-accent: #1d4fc4;
+  --nfc-success: #1f6b47;
+  --nfc-success-bg: #e6f4ee;
+  --nfc-night: #10213f;
+  --nfc-danger: #b42318;
+  --nfc-line: #c8d0db;
+  --nfc-track: #e3e8ef;
+  --nfc-heading-font: "Space Grotesk", var(--app-font-family);
+  --nfc-body-font: Inter, var(--app-font-family);
+}
+
+.nfc-wizard {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 0 16px;
+  background: var(--nfc-ground);
+  color: var(--nfc-ink);
+  font-family: var(--nfc-body-font);
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--nfc-heading-font);
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+    min-height: 44px;
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    min-height: 0;
+    width: 22px;
+    height: 22px;
+    margin: 0;
+    accent-color: var(--nfc-accent);
+  }
+}
+
+// White card: the preview, the gauge and every editor block.
+.nfc-card {
+  background: #ffffff;
+  border-radius: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 1px 2px rgba(20, 26, 35, 0.06);
+}
+
+// Header: back button (step 2 and templates), title, "Modèles" link.
+.nfc-wizard__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 0;
+}
+
+.nfc-wizard__back {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--nfc-ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.nfc-wizard__title {
+  flex: 1;
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.nfc-wizard__link {
+  flex: none;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--nfc-accent);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.nfc-wizard__section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.nfc-wizard__question {
+  margin: 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--nfc-muted);
+}
+
+// Step 2: one block per content, its editor then its preview.
+.nfc-wizard__item {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.nfc-wizard__item-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nfc-wizard__item-title {
+  flex: 1;
+  margin: 0 4px;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+// Step bar "1 Contenu · 2 Vérifier · 3 Approcher".
+.nfc-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0 4px;
+  display: flex;
+  gap: 6px;
+
+  li {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--nfc-muted);
+
+    &::before {
+      content: "";
+      height: 4px;
+      border-radius: 2px;
+      background: #d5dbe4;
+    }
+  }
+
+  li[aria-current="step"],
+  li.nfc-steps__done {
+    font-weight: 600;
+    color: var(--nfc-accent);
+
+    &::before {
+      background: var(--nfc-accent);
+    }
+  }
+}
+
+// Step-1 grid of content tiles; the picked one has aria-pressed="true".
+.nfc-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.nfc-tile {
+  min-height: 116px;
+  border-radius: 16px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+  background: #ffffff;
+  color: var(--nfc-ink);
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 2px rgba(20, 26, 35, 0.06);
+
+  &[aria-pressed="true"] {
+    border-color: var(--nfc-accent);
+    box-shadow: 0 0 0 4px rgba(29, 79, 196, 0.12);
+  }
+}
+
+.nfc-tile__badge {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nfc-tile__label {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.nfc-tile__hint {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--nfc-muted);
+}
+
+// Step-1 "Récents": recent templates and the last card read.
+.nfc-recents {
+  padding: 0;
+  gap: 0;
+}
+
+.nfc-recent {
+  min-height: 60px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--nfc-ink);
+  text-align: left;
+  cursor: pointer;
+
+  & + & {
+    border-top: 1px solid #e6eaf0;
+  }
+}
+
+.nfc-recent__badge {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nfc-recent__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nfc-recent__title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.nfc-recent__detail {
+  font-size: 13px;
+  color: var(--nfc-muted);
+}
+
+// Card preview: optional heading, then one row per part.
+.nfc-preview__heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.nfc-preview__initials {
+  width: 48px;
+  height: 48px;
+  flex: none;
+  border-radius: 24px;
+  background: #e8eefb;
+  color: var(--nfc-accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--nfc-heading-font);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.nfc-preview__names {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nfc-preview__name {
+  font-size: 18px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.nfc-preview__hint {
+  font-size: 13px;
+  color: var(--nfc-muted);
+}
+
+.nfc-preview__parts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nfc-part {
+  min-height: 44px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: var(--nfc-ground);
+  border: 1px solid var(--nfc-ground);
+}
+
+.nfc-part__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.nfc-part__label {
+  font-size: 12px;
+  color: var(--nfc-muted);
+}
+
+.nfc-part__value {
+  font-size: 15px;
+  color: var(--nfc-ink);
+  overflow-wrap: anywhere;
+}
+
+.nfc-part__input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px solid var(--nfc-line);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--nfc-ink);
+  font-size: 15px;
+}
+
+.nfc-part__size {
+  flex: none;
+  font-size: 12px;
+  color: var(--nfc-muted);
+}
+
+.nfc-part--off {
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--nfc-line);
+
+  .nfc-part__value,
+  .nfc-part__input {
+    color: #6b7483;
+    text-decoration: line-through;
+  }
+}
+
+// Size gauge.
+.nfc-gauge {
+  gap: 8px;
+}
+
+.nfc-gauge__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.nfc-gauge__title {
+  font-weight: 600;
+}
+
+.nfc-gauge__size {
+  color: #3b4453;
+}
+
+.nfc-gauge__track {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--nfc-track);
+  overflow: hidden;
+}
+
+.nfc-gauge__bar {
+  height: 100%;
+  border-radius: 5px;
+  background: var(--nfc-accent);
+}
+
+.nfc-gauge__bar--over {
+  background: var(--nfc-danger);
+}
+
+.nfc-gauge__line {
+  font-size: 13px;
+  color: var(--nfc-muted);
+}
+
+.nfc-gauge__line--over {
+  color: var(--nfc-danger);
+  font-weight: 600;
+}
+
+// "Filled from <source>" banner.
+.nfc-fill {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--nfc-success-bg);
+}
+
+.nfc-fill__mark {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 16px;
+  background: var(--nfc-success);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nfc-fill__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nfc-fill__title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #14402b;
+}
+
+.nfc-fill__line {
+  font-size: 13px;
+  color: #1f5a3d;
+  overflow-wrap: anywhere;
+}
+
+.nfc-fill__change {
+  flex: none;
+  min-height: 44px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 600;
+  color: #14402b;
+  cursor: pointer;
+}
+
+// Note editor: the note picker, then the format radio group.
+.nfc-note-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+// Latitude and longitude side by side, each field half the row.
+.nfc-geo-editor__coords {
+  display: flex;
+  gap: 8px;
+
+  .nfc-write__label {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+
+.nfc-note-picker__title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.nfc-note-picker__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nfc-note-picker__note {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--nfc-ground);
+  color: var(--nfc-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.nfc-note-picker__name {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.nfc-note-picker__detail {
+  font-size: 13px;
+  color: var(--nfc-muted);
+}
+
+.nfc-formats {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+// One format: a white row, outlined in the accent colour when chosen.
+.nfc-format {
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 2px solid #ffffff;
+  border-radius: 14px;
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.nfc-format--on {
+  border-color: var(--nfc-accent);
+}
+
+.nfc-format--disabled {
+  cursor: default;
+
+  .nfc-format__label {
+    color: var(--nfc-muted);
+  }
+}
+
+.nfc-format__text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nfc-format__label {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.nfc-format__hint {
+  font-size: 13px;
+  color: var(--nfc-muted);
+}
+
+// Bottom bar: a secondary outlined action and the primary one.
+.nfc-footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 10px;
+  padding: 12px 16px 20px;
+  background: #ffffff;
+  border-top: 1px solid #e6eaf0;
+
+  button {
+    min-height: 52px;
+    border-radius: 14px;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+}
+
+// Step-1 footer: the summary line above "Continuer".
+.nfc-footer--summary {
+  flex-direction: column;
+}
+
+.nfc-footer__summary {
+  margin: 0;
+  font-size: 13px;
+  color: var(--nfc-muted);
+}
+
+// The footer spans the wizard's side padding.
+.nfc-wizard .nfc-footer {
+  margin: 0 -16px;
+}
+
+.nfc-footer__primary {
+  flex: 1;
+  border: 0;
+  background: var(--nfc-accent);
+  color: #ffffff;
+
+  &:disabled {
+    background: #8c96a6;
+    cursor: default;
+  }
+}
+
+.nfc-footer__secondary {
+  flex: none;
+  padding: 0 18px;
+  border: 1px solid var(--nfc-line);
+  background: #ffffff;
+  color: var(--nfc-ink);
+}
+
+// Step 3: full-screen dark overlay.
+.nfc-approach {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  background: var(--nfc-night);
+  color: var(--nfc-ground);
+  font-family: var(--nfc-body-font);
+
+  h1 {
+    font-family: var(--nfc-heading-font);
+  }
+
+  button {
+    min-height: 44px;
+    font-family: inherit;
+  }
+}
+
+.nfc-approach__head {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 12px 12px 8px;
+}
+
+.nfc-approach__cancel {
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: #c9d6f2;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.nfc-approach__main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 28px;
+  padding: 8px 24px 24px;
+}
+
+// Illustration: a card laid on the back of a phone, two rings rippling out
+// from it while the run waits for a card.
+.nfc-approach__art {
+  position: relative;
+  width: 240px;
+  height: 240px;
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nfc-approach__ripple {
+  position: absolute;
+  inset: 0;
+  border: 2px solid #6f95e6;
+  border-radius: 50%;
+  animation: nfc-approach-ripple 1.8s ease-out infinite;
+}
+
+.nfc-approach__ripple--late {
+  animation-delay: 0.9s;
+}
+
+@keyframes nfc-approach-ripple {
+  0% {
+    transform: scale(0.7);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.25);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nfc-approach__ripple {
+    animation: none;
+    opacity: 0.3;
+  }
+}
+
+.nfc-approach__intro {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+// Mark of an ended run, above its heading in the intro column: a check once
+// written, a cross after a failure.
+.nfc-approach__badge {
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  background: #2f9e6a;
+}
+
+.nfc-approach__badge--failed {
+  background: var(--nfc-danger);
+}
+
+.nfc-approach__title {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.nfc-approach__instruction {
+  max-width: 300px;
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.45;
+  color: #c9d6f2;
+}
+
+// Phase list: a mark per phase (check, spinner, hollow ring, cross, dash).
+.nfc-approach__phases {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 16px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: rgba(255, 255, 255, 0.07);
+  border-radius: 18px;
+}
+
+.nfc-approach__phase {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 15px;
+}
+
+.nfc-approach__mark {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  box-sizing: border-box;
+  border-radius: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+}
+
+.nfc-approach__phase-label {
+  flex: 1;
+}
+
+.nfc-approach__phase--done .nfc-approach__mark {
+  background: #2f9e6a;
+}
+
+.nfc-approach__phase--active {
+  font-weight: 600;
+
+  .nfc-approach__mark {
+    border: 3px solid #6f95e6;
+    border-top-color: transparent;
+    animation: nfc-approach-spin 0.9s linear infinite;
+  }
+}
+
+.nfc-approach__phase--pending,
+.nfc-approach__phase--skipped {
+  color: #9fb0cf;
+
+  .nfc-approach__mark {
+    border: 2px solid #4a5d82;
+  }
+}
+
+.nfc-approach__phase--skipped .nfc-approach__mark {
+  color: #9fb0cf;
+}
+
+.nfc-approach__phase--failed .nfc-approach__mark {
+  background: var(--nfc-danger);
+}
+
+@keyframes nfc-approach-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nfc-approach__phase--active .nfc-approach__mark {
+    animation: none;
+  }
+}
+
+// What goes on the card: its label and its size.
+.nfc-approach__summary {
+  width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid #2c4470;
+  border-radius: 14px;
+}
+
+.nfc-approach__summary-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nfc-approach__summary-head {
+  font-size: 12px;
+  color: #9fb0cf;
+}
+
+.nfc-approach__summary-label {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.nfc-approach__summary-size {
+  font-size: 13px;
+  color: #c9d6f2;
+}
+
+// Outcome: written on the success tint, a failure with what to do next.
+.nfc-approach__result {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--nfc-success-bg);
+  color: var(--nfc-success);
+
+  p {
+    margin: 0;
+  }
+}
+
+.nfc-approach__result--failed {
+  background: #fdecea;
+  color: var(--nfc-danger);
+}
+
+.nfc-approach__result-text {
+  font-weight: 600;
+}
+
+.nfc-approach__result-next {
+  margin-top: 4px;
+  color: var(--nfc-ink);
+}
+
+.nfc-approach__count,
+.nfc-approach__already {
+  margin: 0;
+  font-size: 15px;
+}
+
+.nfc-approach__count {
+  font-weight: 600;
+}
+
+.nfc-approach__already {
+  color: #c9d6f2;
+}
+
+.nfc-approach__actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  button {
+    min-height: 52px;
+    border-radius: 14px;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+}
+
+.nfc-approach__primary {
+  border: 0;
+  background: var(--nfc-accent);
+  color: #ffffff;
+}
+
+.nfc-approach__secondary {
+  border: 1px solid #6f95e6;
+  background: transparent;
+  color: var(--nfc-ground);
+}
+
+// The picker also opens under a record of the tool, the history and the
+// received screen, outside .nfc-wizard: there neither the white card nor the
+// --nfc-* palette applies, so it takes the app theme's surfaces and text.
+.nfc-records .nfc-note-picker {
+  background: var(--background);
+  border: 1px solid var(--border-color, rgba(128, 128, 128, 0.35));
+  box-shadow: none;
+  color: var(--text);
+
+  input[type="search"] {
+    min-height: 2.75rem;
+    padding: 0 0.75rem;
+    border: 1px solid var(--border-color, rgba(128, 128, 128, 0.35));
+    border-radius: 0.45rem;
+    background: var(--surface-btn);
+    color: var(--text);
+    font: inherit;
+  }
+
+  .nfc-note-picker__note {
+    background: var(--surface-btn);
+    color: var(--text);
+  }
+
+  .nfc-note-picker__detail {
+    color: var(--text-greyed-out);
+  }
+
+  .nfc-wizard__link {
+    color: var(--accent-color);
+  }
+}

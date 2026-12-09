@@ -29,6 +29,9 @@ import { OptionsLanguageComponent } from "../components/options/language/options
 import { OptionsFeaturesComponent } from "../components/options/features/options_features_component";
 import { ApplicationsGalleryComponent } from "../components/applications/gallery/applications_gallery_component";
 import { OptionsSmsGatewayComponent } from "../components/options/sms_gateway/options_sms_gateway_component";
+import { OptionsNfcComponent } from "../components/options/nfc/options_nfc_component";
+import { OptionsNfcSettingsComponent } from "../components/options/nfc/options_nfc_settings_component";
+import { NfcReceivedComponent } from "../components/options/nfc/nfc_received_component";
 import { TagNotesComponent } from "../components/tags/tag_notes_component";
 import { PhoneDialerComponent } from "../components/phone/phone_dialer_component";
 
@@ -63,6 +66,9 @@ export const routes: Route[] = [
 	{ pathname: "/intent/:type", component: IntentComponent },
 	{ pathname: "/options/language", component: OptionsLanguageComponent },
 	{ pathname: "/options/sms_gateway", component: OptionsSmsGatewayComponent },
+	{ pathname: "/options/nfc", component: OptionsNfcComponent },
+	{ pathname: "/options/nfc_settings", component: OptionsNfcSettingsComponent },
+	{ pathname: "/nfc/received", component: NfcReceivedComponent },
 	{ pathname: "/phone", component: PhoneDialerComponent },
 	{ pathname: "/options/database", component: OptionsDatabaseComponent },
 	{ pathname: "/options/erplibre", component: OptionsErplibreComponent },

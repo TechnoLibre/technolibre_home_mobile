@@ -11,6 +11,7 @@ import { StorageGetResult, StorageUtils } from "../../utils/storageUtils";
 
 import { ContentComponent } from "../content/content_component";
 import { NavbarComponent } from "../navbar/navbar_component";
+import { NfcReceivedNoticeComponent } from "../options/nfc/nfc_received_notice_component";
 import { VideoCameraComponent } from "../video_camera/video_camera_component";
 
 export class RootComponent extends EnhancedComponent {
@@ -43,6 +44,7 @@ export class RootComponent extends EnhancedComponent {
 			<button class="sync-banner__btn" t-on-click="onSyncBannerSync"><t t-esc="t('button.synchronise')"/></button>
 			<button class="sync-banner__close" t-on-click="onSyncBannerDismiss" t-att-aria-label="t('aria.close_notification')">✕</button>
 		</div>
+		<NfcReceivedNoticeComponent />
 		<VideoCameraComponent
 			t-if="state.isCameraOpen"
 			entryId="state.videoEntryId"
@@ -50,7 +52,7 @@ export class RootComponent extends EnhancedComponent {
 		<div id="video-player__wrapper"></div>
 	`;
 
-	static components = { ContentComponent, NavbarComponent, VideoCameraComponent };
+	static components = { ContentComponent, NavbarComponent, NfcReceivedNoticeComponent, VideoCameraComponent };
 
 	setup() {
 		this.state = useState({

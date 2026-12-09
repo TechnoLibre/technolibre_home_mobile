@@ -93,6 +93,11 @@ export class OptionsComponent extends EnhancedComponent {
           </a>
         </li>
         <li class="options-list__item">
+          <a href="#" role="button" t-att-aria-label="t('options.nfc')" t-on-click.stop.prevent="onNfcClick">
+            📇 <t t-esc="t('options.nfc')"/> ›
+          </a>
+        </li>
+        <li class="options-list__item">
           <a href="#" role="button" t-att-aria-label="t('options.erplibre')" t-on-click.stop.prevent="onErplibreClick">
             🏠 <t t-esc="t('options.erplibre')"/> ›
           </a>
@@ -143,6 +148,10 @@ export class OptionsComponent extends EnhancedComponent {
 
 	onSmsGatewayClick() {
 		this.navigate("/options/sms_gateway");
+	}
+
+	onNfcClick() {
+		this.navigate("/options/nfc");
 	}
 
 	onCodeClick() {

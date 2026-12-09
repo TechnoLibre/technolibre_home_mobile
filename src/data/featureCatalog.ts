@@ -6314,11 +6314,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 demo: { kind: "route", url: "/options/nfc" },
                 files: [
+                    "src/components/options/nfc/options_nfc_component.ts",
+                    "src/components/options/nfc/options_nfc_component.scss",
                     "src/components/options/nfc/nfc_records_view_component.ts",
                     "src/services/nfc/tagSummary.ts",
                     "android/app/src/main/java/ca/erplibre/home/nfc/NfcPlugin.java",
                 ],
-                tests: ["src/__tests__/nfcTagSummary.test.ts"],
+                tests: ["src/__tests__/nfcTagSummary.test.ts", "src/__tests__/nfcToolComponent.test.ts"],
                 children: [
                     {
                         id: "nfc.read.geo",
@@ -6357,6 +6359,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "android/app/src/main/java/ca/erplibre/home/nfc/NfcGeo.java",
                         ],
                         tests: [
+                            "src/__tests__/nfcReadGeo.test.ts",
                             "src/__tests__/nfcTagSummary.test.ts",
                             "src/__tests__/nfcSettings.test.ts",
                             "android/app/src/test/java/ca/erplibre/home/nfc/NfcGeoTest.java",
@@ -6537,14 +6540,17 @@ export const FEATURE_TREE: FeatureNode[] = [
                 files: [
                     "src/components/options/nfc/nfc_write_component.ts",
                     "src/components/options/nfc/writers/builtin.ts",
+                    "src/components/options/nfc/options_nfc_component.ts",
                     "src/components/options/nfc/nfc_parts_preview_component.ts",
                     "src/components/options/nfc/nfc_gauge_component.ts",
                     "src/components/options/nfc/nfc_fill_banner_component.ts",
+                    "src/components/options/nfc/nfc_wizard.scss",
                     "src/services/nfc/writerRegistry.ts",
                     "src/services/nfc/composer.ts",
                     "src/services/nfc/reach.ts",
                 ],
                 tests: [
+                    "src/__tests__/nfcWriteComponent.test.ts",
                     "src/__tests__/nfcWriterReach.test.ts",
                     "src/__tests__/nfcWizardParts.test.ts",
                     "src/__tests__/nfcWriterRegistry.test.ts",
@@ -6591,6 +6597,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         tests: [
                             "src/__tests__/nfcWritersBasic.test.ts",
                             "src/__tests__/nfcContactEditor.test.ts",
+                            "src/__tests__/nfcSharedContact.test.ts",
                             "src/__tests__/nfcVcard.test.ts",
                             "android/app/src/test/java/ca/erplibre/home/nfc/NfcVCardShareTest.java",
                         ],
@@ -6731,6 +6738,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/components/options/nfc/writers/copy_editor.ts",
                             "src/services/nfc/serialCopy.ts",
                         ],
+                        tests: ["src/__tests__/nfcApproachScreen.test.ts", "src/__tests__/nfcWriteComponent.test.ts"],
                     },
                     {
                         id: "nfc.write.approach",
@@ -6758,10 +6766,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         },
                         files: [
                             "src/components/options/nfc/nfc_approach_component.ts",
+                            "src/components/options/nfc/options_nfc_component.ts",
                             "src/services/nfc/approach.ts",
                             "src/plugins/nfcPlugin.ts",
                         ],
-                        tests: ["src/__tests__/nfcApproach.test.ts"],
+                        tests: ["src/__tests__/nfcApproachScreen.test.ts", "src/__tests__/nfcApproach.test.ts"],
                     },
                 ],
             },
@@ -6791,7 +6800,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/nfc/writerRegistry.ts",
                     "src/services/nfc/nfcStore.ts",
                 ],
-                tests: ["src/__tests__/nfcStore.test.ts"],
+                tests: ["src/__tests__/nfcWriteComponent.test.ts", "src/__tests__/nfcStore.test.ts"],
             },
             {
                 id: "nfc.copy",
@@ -6826,10 +6835,24 @@ export const FEATURE_TREE: FeatureNode[] = [
                 files: [
                     "src/services/nfc/serialCopy.ts",
                     "src/services/nfc/composer.ts",
+                    "src/components/options/nfc/options_nfc_component.ts",
                 ],
                 tests: [
+                    "src/__tests__/nfcSerialCopy.test.ts",
+                    "src/__tests__/nfcCopyUnverifiedMount.test.ts",
                     "src/__tests__/nfcComposer.test.ts",
                 ],
+            },
+            {
+                id: "nfc.erase",
+                label: { en: "Erase a card", fr: "Effacer une carte" },
+                description: {
+                    en: "Empties the next card touched, after a confirmation.",
+                    fr: "Vide la prochaine carte approchée, après une confirmation.",
+                },
+                demo: { kind: "route", url: "/options/nfc" },
+                files: ["src/components/options/nfc/options_nfc_component.ts"],
+                tests: ["src/__tests__/nfcSerialCopy.test.ts"],
             },
             {
                 id: "nfc.lock",
@@ -6852,7 +6875,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                 demo: { kind: "route", url: "/options/nfc" },
                 files: [
                     "src/services/nfc/lockConfirm.ts",
+                    "src/components/options/nfc/options_nfc_component.ts",
                 ],
+                tests: ["src/__tests__/nfcSerialCopy.test.ts"],
             },
             {
                 id: "nfc.history",
@@ -6874,9 +6899,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 demo: { kind: "route", url: "/options/nfc" },
                 files: [
+                    "src/components/options/nfc/nfc_history_component.ts",
                     "src/services/nfc/nfcStore.ts",
                 ],
-                tests: ["src/__tests__/nfcStore.test.ts"],
+                tests: ["src/__tests__/nfcSerialCopy.test.ts", "src/__tests__/nfcStore.test.ts", "src/__tests__/nfcHistoryFirstRecord.test.ts"],
             },
             {
                 id: "nfc.receive",
@@ -6939,6 +6965,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                 demo: { kind: "route", url: "/nfc/received" },
                 files: [
                     "src/services/nfc/received.ts",
+                    "src/components/options/nfc/nfc_received_component.ts",
+                    "src/components/options/nfc/nfc_received_notice_component.ts",
+                    "src/js/app.ts",
                     "android/app/src/main/AndroidManifest.xml",
                     "android/app/src/main/java/ca/erplibre/home/nfc/NfcLaunchGuard.java",
                     "android/app/src/main/java/ca/erplibre/home/nfc/NfcCardAlias.java",
@@ -6946,6 +6975,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/nfc/cardAlias.ts",
                 ],
                 tests: [
+                    "src/__tests__/nfcReceived.test.ts",
+                    "src/__tests__/nfcReceivedMount.test.ts",
+                    "src/__tests__/nfcCardAlias.test.ts",
                     "android/app/src/test/java/ca/erplibre/home/nfc/NfcLaunchGuardTest.java",
                     "android/app/src/test/java/ca/erplibre/home/nfc/NfcCardAliasTest.java",
                     "android/app/src/test/java/ca/erplibre/home/nfc/AndroidManifestNfcTest.java",
@@ -6960,6 +6992,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 demo: { kind: "route", url: "/options/nfc_settings" },
                 files: [
+                    "src/components/options/nfc/options_nfc_settings_component.ts",
                     "src/services/nfc/nfcSettings.ts",
                 ],
                 tests: ["src/__tests__/nfcSettings.test.ts"],
