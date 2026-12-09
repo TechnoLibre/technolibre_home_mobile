@@ -6273,4 +6273,313 @@ export const FEATURE_TREE: FeatureNode[] = [
             },
         ],
     },
+    {
+        id: "nfc",
+        label: { en: "NFC cards", fr: "Cartes NFC" },
+        description: {
+            en: "Read, write and copy NDEF cards with an ERPLibre JSON envelope.",
+            fr: "Lire, écrire et copier des cartes NDEF avec une enveloppe JSON ERPLibre.",
+        },
+        status: "experimental",
+        demo: { kind: "route", url: "/options/nfc" },
+        files: ["src/services/nfc/erplibreJson.ts", "src/services/nfc/vcard.ts", "src/services/nfc/geo.ts", "src/services/nfc/noteCard.ts", "src/services/nfc/ndef.ts"],
+        tests: ["src/__tests__/nfcErplibreJson.test.ts", "src/__tests__/nfcVcard.test.ts", "src/__tests__/nfcGeo.test.ts", "src/__tests__/nfcNdef.test.ts"],
+        children: [
+            {
+                id: "nfc.read",
+                label: { en: "Read a card", fr: "Lire une carte" },
+                description: {
+                    en: "Shows the chip, UID, capacity and decoded records of the card touched.",
+                    fr: "Affiche la puce, l'UID, la capacité et les enregistrements décodés de la carte approchée.",
+                },
+                howItWorks: {
+                    en: "The tool screen runs reader mode while it is open and NFC is on, and checks "
+                        + "the adapter again when the app returns to the front. Each card read is "
+                        + "summarized (UID shortened to its first two and last bytes) and its records "
+                        + "decoded: vCard as a contact sheet, ERPLibre JSON as its envelope, others as "
+                        + "type, hex and text. The read is added to the history when it is on. A read "
+                        + "that fails (card moved away, I/O error, malformed NDEF) arrives as readError "
+                        + "and shows a one-line message; nothing half-read is shown or stored. The Read "
+                        + "tab alone says it is ready to read while nothing is armed.",
+                    fr: "L'écran de l'outil active le mode lecteur tant qu'il est ouvert et que le NFC "
+                        + "est actif, et relit l'état de l'adaptateur au retour de l'application au "
+                        + "premier plan. Chaque carte lue est résumée (UID raccourci à ses deux premiers "
+                        + "octets et au dernier) et ses enregistrements décodés : vCard en fiche de "
+                        + "contact, JSON ERPLibre en enveloppe, les autres en type, hexadécimal et "
+                        + "texte. La lecture s'ajoute à l'historique s'il est actif. Une lecture qui "
+                        + "échoue (carte éloignée, erreur d'E/S, NDEF mal formé) arrive en readError et "
+                        + "affiche un message d'une ligne ; rien de lu à moitié n'est montré ni conservé. "
+                        + "Seul l'onglet Lire dit qu'il est prêt à lire tant que rien n'est armé.",
+                },
+                demo: { kind: "route", url: "/options/nfc" },
+                children: [
+                    {
+                        id: "nfc.read.geo",
+                        label: { en: "Geographic point read", fr: "Point géographique lu" },
+                        description: {
+                            en: "A geo: record, or a map link as the geo writer writes it, shows its coordinates and opens in the map app on a tap of its button.",
+                            fr: "Un enregistrement geo:, ou un lien de carte tel que l'écrit le rédacteur geo, affiche ses coordonnées et s'ouvre dans l'app de carte au toucher de son bouton.",
+                        },
+                        howItWorks: {
+                            en: "recordViews turns a URI record that parseGeoUri reads into a point (latitude, "
+                                + "longitude, label); an unreadable geo: stays a link. A link in the exact form of "
+                                + "osmLink or googleMapsLink (readMapLink) becomes the point too. The point's geo: "
+                                + "URI is rebuilt by geoUri from the latitude, longitude and label shown, so a card's "
+                                + "free-text query or other parameters never reach the map app, and the native "
+                                + "NfcGeo accepts no other form. The button, which names the label, calls openGeoUri, "
+                                + "which asks the plugin's openGeo to send the URI to the default map app and maps a "
+                                + "refusal to no_map_app or failed, each with what to do. A card's content is "
+                                + "untrusted, so no screen opens a point by itself: the tool, the card received "
+                                + "screen and the history open it only on that tap.",
+                            fr: "recordViews fait d'un enregistrement URI que parseGeoUri lit un point (latitude, "
+                                + "longitude, nom) ; un geo: illisible reste un lien. Un lien exactement sous la "
+                                + "forme d'osmLink ou de googleMapsLink (readMapLink) devient aussi le point. L'URI "
+                                + "geo: du point est refaite par geoUri à partir de la latitude, de la longitude et du "
+                                + "nom affichés : la requête en texte libre ou les autres paramètres d'une carte "
+                                + "n'atteignent jamais l'app de carte, et NfcGeo, côté natif, refuse toute autre "
+                                + "forme. Le bouton, qui nomme le lieu, appelle openGeoUri, "
+                                + "qui demande à openGeo du plugin d'envoyer l'URI à l'app de carte par défaut et "
+                                + "ramène un refus à no_map_app ou failed, chacun avec la marche à suivre. Le "
+                                + "contenu d'une carte n'est pas fiable : aucun écran n'ouvre un point de lui-même, "
+                                + "l'outil, l'écran de carte reçue et l'historique ne l'ouvrent qu'à ce toucher.",
+                        },
+                        files: [
+                            "src/services/nfc/geo.ts",
+                        ],
+                    },
+                    {
+                        id: "nfc.read.note-import",
+                        label: { en: "Import a note card", fr: "Importer une carte de note" },
+                        description: {
+                            en: "A note card read adds itself to the local notes as a new note, on a tap.",
+                            fr: "Une carte de note lue s'ajoute aux notes locales en nouvelle note, au toucher.",
+                        },
+                        howItWorks: {
+                            en: "An ERPLibre JSON record of type note shows an import button. cardNoteFrom "
+                                + "keeps only the title and the text, date and point entries, capped in length; "
+                                + "noteFromCard builds a new note dated now whose ids all come from the note "
+                                + "service, so a card never names or replaces an existing note. The note is added "
+                                + "through the note service, the notes list reloads, and the button stays "
+                                + "disabled for that record while a second one opens the note.",
+                            fr: "Un enregistrement JSON ERPLibre de type note affiche un bouton d'import. "
+                                + "cardNoteFrom ne garde que le titre et les entrées texte, date et point, "
+                                + "bornées en longueur ; noteFromCard bâtit une nouvelle note datée de maintenant "
+                                + "dont tous les identifiants viennent du service de notes, si bien qu'une carte "
+                                + "ne désigne ni ne remplace jamais une note existante. La note est ajoutée par le "
+                                + "service de notes, la liste des notes se recharge, et le bouton reste désactivé "
+                                + "pour cet enregistrement tandis qu'un second ouvre la note.",
+                        },
+                        files: [
+                            "src/services/nfc/noteCard.ts",
+                        ],
+                    },
+                    {
+                        id: "nfc.read.record-actions",
+                        label: { en: "A card's records to a note or the clipboard", fr: "Les enregistrements d'une carte vers une note ou le presse-papiers" },
+                        description: {
+                            en: "Under a text, link or point read, buttons make a new note, add it to a note or copy it, on a tap.",
+                            fr: "Sous un texte, un lien ou un point lu, des boutons en font une nouvelle note, l'ajoutent à une note ou le copient, au toucher.",
+                        },
+                        howItWorks: {
+                            en: "recordToNote turns a record view into a card note: a text gives a title from its "
+                                + "first non-blank line, cut at 60 characters, and one text entry; a link adds its "
+                                + "URI as text, a point a geolocation entry named by its label or coordinates. "
+                                + "noteFromCard and noteEntryFromCard build the entries with ids from the note "
+                                + "service. \"Add to a note\" lists the notes (NfcNotePickerComponent), reads the "
+                                + "picked note again and saves it through the note service's edit; every write "
+                                + "reloads the notes and offers to open the note. \"Copy\" writes the text, the "
+                                + "URI or \"lat, lon\" to the clipboard inside the tap and says Copied for 1.5 s.",
+                            fr: "recordToNote fait d'une vue d'enregistrement une note de carte : un texte donne "
+                                + "un titre tiré de sa première ligne non vide, coupé à 60 caractères, et une entrée "
+                                + "texte ; un lien ajoute son URI en texte, un point une entrée de géolocalisation "
+                                + "nommée par son libellé ou ses coordonnées. noteFromCard et noteEntryFromCard "
+                                + "bâtissent les entrées avec des identifiants du service de notes. « Ajouter à une "
+                                + "note » liste les notes (NfcNotePickerComponent), relit la note choisie et "
+                                + "l'enregistre par l'édition du service de notes ; chaque écriture recharge les "
+                                + "notes et propose d'ouvrir la note. « Copier » écrit le texte, l'URI ou « lat, "
+                                + "lon » dans le presse-papiers pendant le toucher et affiche Copié 1,5 s.",
+                        },
+                        files: [
+                            "src/services/nfc/noteCard.ts",
+                        ],
+                    },
+                ],
+            },
+            {
+                id: "nfc.write",
+                label: { en: "Write a card", fr: "Écrire une carte" },
+                description: {
+                    en: "Guided write in three steps: pick a content, check what goes on the card and its size, approach the card.",
+                    fr: "Écriture guidée en trois étapes : choisir un contenu, vérifier ce qui va sur la carte et sa taille, approcher la carte.",
+                },
+                howItWorks: {
+                    en: "The wizard names no content kind: step 1 shows one tile per writer of the registry "
+                        + "(registerBuiltinWriters() joins each writer's logic to its editor), the three latest "
+                        + "templates and the last card read. Step 2 shows, per content, the writer's editor and a "
+                        + "card preview with one checkbox per part and the bytes each part adds (measurePart), then "
+                        + "the size gauge against the last card read and the NTAG chips. Each writer composes its "
+                        + "records, in content order, behind the open-app marker (external type erplibre.ca:open) "
+                        + "when \"Open ERPLibre on touch\" is checked and every content allows it. Under each "
+                        + "content, a line names the phones that read it (each writer's reach, capped at an NFC "
+                        + "app after the first record by contentReaches, so every content when the marker comes "
+                        + "first); with the marker on, a line says a phone without ERPLibre opens no app. A card read that is too small blocks the write; "
+                        + "secret-looking words or keys ask for a confirmation before the plugin is armed. With the "
+                        + "multi-content setting, \"Add content\" picks one more through the same tiles.",
+                    fr: "L'assistant ne nomme aucun type de contenu : l'étape 1 montre une tuile par rédacteur "
+                        + "du registre (registerBuiltinWriters() joint la logique de chacun à son éditeur), les "
+                        + "trois derniers modèles et la dernière carte lue. L'étape 2 montre, par contenu, l'éditeur "
+                        + "du rédacteur et un aperçu de la carte avec une case par partie et les octets que chaque "
+                        + "partie ajoute (measurePart), puis la jauge de taille face à la dernière carte lue et aux "
+                        + "puces NTAG. Chaque rédacteur compose ses enregistrements, dans l'ordre des contenus, "
+                        + "derrière le marqueur d'ouverture (type externe erplibre.ca:open) si « Ouvrir ERPLibre au "
+                        + "toucher » est coché et que chaque contenu le permet. Sous chaque contenu, une ligne nomme "
+                        + "les téléphones qui le lisent (la portée de son rédacteur, plafonnée à une app NFC après "
+                        + "le premier enregistrement par contentReaches, donc pour tout contenu quand le marqueur "
+                        + "vient en premier) ; avec le marqueur, une ligne dit qu'un téléphone sans ERPLibre "
+                        + "n'ouvre aucune app. Une carte lue trop petite bloque l'écriture ; des mots ou des clés qui ressemblent "
+                        + "à des secrets demandent une confirmation avant d'armer le plugin. Avec le réglage "
+                        + "multi-contenu, « Ajouter un contenu » en choisit un de plus par les mêmes tuiles.",
+                },
+                demo: { kind: "route", url: "/options/nfc" },
+                files: [
+                    "src/services/nfc/composer.ts",
+                ],
+                children: [
+                    {
+                        id: "nfc.write.contact",
+                        label: { en: "Contact", fr: "Contact" },
+                        description: {
+                            en: "A vCard filled from a phone contact, a contact shared from the Contacts app, an Odoo contact or by hand; each field can be left off the card.",
+                            fr: "Une vCard remplie depuis un contact du téléphone, un contact partagé depuis l'app Contacts, un contact Odoo ou à la main ; chaque champ peut rester hors de la carte.",
+                        },
+                        howItWorks: {
+                            en: "The phone button asks for READ_CONTACTS (alias contacts) while the system may still ask. "
+                                + "Granted, pickFullContact opens the contact picker and reads the contact's vCard export "
+                                + "up to 64 KiB; refused, pickContact opens the phone-number picker, which needs no "
+                                + "permission and gives the name and one number, and a hint says why, with the app "
+                                + "settings button once the refusal is for good. A vCard shared to the app (ACTION_SEND "
+                                + "text/x-vcard or text/vcard) is renamed by MainActivity so only NfcPlugin reads it, then "
+                                + "emitted as sharedContact, retained until the app is unlocked; the tool opens the "
+                                + "wizard on the Contact writer at step 2. Text from outside the app goes through "
+                                + "vCardFromOutside: first contact only, one line of at most 256 code points per field.",
+                            fr: "Le bouton du téléphone demande READ_CONTACTS (alias contacts) tant que le système peut "
+                                + "encore la demander. Accordée, pickFullContact ouvre le sélecteur de contacts et lit "
+                                + "l'export vCard du contact jusqu'à 64 Kio ; refusée, pickContact ouvre le sélecteur de "
+                                + "numéros, qui ne demande aucune permission et donne le nom et un numéro, et une ligne "
+                                + "dit pourquoi, avec le bouton des réglages de l'app quand le refus est définitif. Une "
+                                + "vCard partagée vers l'app (ACTION_SEND text/x-vcard ou text/vcard) est renommée par "
+                                + "MainActivity pour que seul NfcPlugin la lise, puis émise en sharedContact, retenue "
+                                + "jusqu'au déverrouillage de l'app ; l'outil ouvre l'assistant sur le rédacteur Contact "
+                                + "à l'étape 2. Le texte venu d'ailleurs passe par vCardFromOutside : premier contact "
+                                + "seulement, une ligne d'au plus 256 points de code par champ.",
+                        },
+                        files: [
+                            "src/services/nfc/sharedContact.ts",
+                            "src/services/nfc/vcard.ts",
+                        ],
+                        tests: [
+                            "src/__tests__/nfcVcard.test.ts",
+                        ],
+                    },
+                    {
+                        id: "nfc.write.note",
+                        label: { en: "Note", fr: "Note" },
+                        description: {
+                            en: "A local note picked by title, written as an ERPLibre note, as plain text or as a link to its Odoo task.",
+                            fr: "Une note locale choisie par son titre, écrite en note ERPLibre, en texte simple ou en lien vers sa tâche Odoo.",
+                        },
+                        howItWorks: {
+                            en: "The picker lists the notes newest first and searches their title, case and accents "
+                                + "ignored. The picked note is copied into the draft (fillNoteDraft); photos, audio and "
+                                + "video never fit on a card and show as disabled parts. The Odoo link format needs the "
+                                + "note's synced task (getNoteSyncInfo); an unreadable sync state counts as not synced.",
+                            fr: "Le sélecteur liste les notes de la plus récente à la plus ancienne et cherche dans leur "
+                                + "titre, sans tenir compte de la casse ni des accents. La note choisie est copiée dans le "
+                                + "brouillon (fillNoteDraft) ; photos, audio et vidéo ne tiennent jamais sur une carte et "
+                                + "apparaissent comme parties désactivées. Le format lien Odoo demande la tâche "
+                                + "synchronisée de la note (getNoteSyncInfo) ; un état de synchro illisible compte comme "
+                                + "non synchronisé.",
+                        },
+                        files: [
+                            "src/services/nfc/noteCard.ts",
+                        ],
+                    },
+                    {
+                        id: "nfc.write.geo",
+                        label: { en: "Geographic point", fr: "Point géographique" },
+                        description: {
+                            en: "A point taken from GPS, from a note or typed in, written as an OpenStreetMap or Google Maps link or a geo: URI.",
+                            fr: "Un point pris du GPS, d'une note ou saisi, écrit en lien OpenStreetMap ou Google Maps, ou en URI geo:.",
+                        },
+                        howItWorks: {
+                            en: "The current position is one fresh GPS fix (getCurrentFix) shown with its accuracy; "
+                                + "a radius above POOR_ACCURACY_M is flagged. The note source lists only the notes "
+                                + "holding a geolocation entry, and a note with several points asks which one. The "
+                                + "typed-in source accepts a decimal comma and reads pasted geo:, Google Maps or "
+                                + "OpenStreetMap links (parseGeoInput); short links are refused with what to do. The "
+                                + "card holds one URI record: an OpenStreetMap link (osmLink, the default) or a Google "
+                                + "Maps link (googleMapsLink), which any phone opens, or a geo: URI with the optional "
+                                + "place name, which needs an NFC app and alone offers \"Open ERPLibre on touch\". "
+                                + "readMapLink claims only a link in exactly these forms; any other map link stays "
+                                + "with the link writer. The map source waits for the maps feature.",
+                            fr: "La position actuelle est un relevé GPS frais (getCurrentFix) affiché avec sa "
+                                + "précision ; un rayon au-delà de POOR_ACCURACY_M est signalé. La source note ne liste "
+                                + "que les notes qui portent une géolocalisation, et une note à plusieurs points demande "
+                                + "lequel prendre. La saisie accepte la virgule décimale et lit les liens geo:, Google "
+                                + "Maps ou OpenStreetMap collés (parseGeoInput) ; un lien raccourci est refusé avec la "
+                                + "marche à suivre. La carte porte un enregistrement URI : un lien OpenStreetMap "
+                                + "(osmLink, par défaut) ou Google Maps (googleMapsLink), que tout téléphone ouvre, ou "
+                                + "un URI geo: avec le nom du lieu facultatif, qui demande une app NFC et seul offre "
+                                + "« Ouvrir ERPLibre au toucher ». readMapLink ne réclame qu'un lien exactement sous "
+                                + "ces formes ; tout autre lien de carte reste au rédacteur de lien. La source carte "
+                                + "attend la fonctionnalité de cartes.",
+                        },
+                        files: [
+                            "src/services/nfc/geo.ts",
+                        ],
+                        tests: [
+                            "src/__tests__/nfcGeo.test.ts",
+                        ],
+                    },
+                ],
+            },
+            {
+                id: "nfc.copy",
+                label: { en: "Serial copy", fr: "Copie en série" },
+                description: {
+                    en: "Writes the card read, or a history entry, to card after card with a counter.",
+                    fr: "Écrit la carte lue, ou une entrée de l'historique, sur carte après carte avec un compteur.",
+                },
+                howItWorks: {
+                    en: "SerialCopy keeps the records and the UIDs written in the run. Each written "
+                        + "event counts its UID once and re-arms the same records; a card left on or "
+                        + "presented again shows \"already copied\" without counting. A card written "
+                        + "but not read back (a blank card formatted while writing) says so instead of "
+                        + "\"checked\" and counts in a \"not read back\" line under the counter, until a "
+                        + "later write of it is read back. A failed card "
+                        + "keeps the run armed; Stop disarms the plugin. Records with secret-looking JSON "
+                        + "keys, or words in JSON values or in text, vCard or URI records (recordSecrets), "
+                        + "ask for the same confirmation as a write before arming.",
+                    fr: "SerialCopy garde les enregistrements et les UID écrits pendant la série. Chaque "
+                        + "événement d'écriture compte son UID une fois et réarme les mêmes "
+                        + "enregistrements ; une carte laissée en place ou présentée de nouveau affiche "
+                        + "« déjà copiée » sans être comptée. Une carte écrite mais non relue (carte "
+                        + "neuve formatée à l'écriture) le dit au lieu de « vérifiée » et compte dans une "
+                        + "ligne « non relues » sous le compteur, jusqu'à ce qu'une écriture suivante "
+                        + "soit relue. Une carte en échec laisse la série armée ; "
+                        + "Arrêter désarme le plugin. Des enregistrements aux clés JSON, ou aux mots d'une "
+                        + "valeur JSON, d'un texte, d'une vCard ou d'une URI, qui ressemblent à des "
+                        + "secrets (recordSecrets) "
+                        + "demandent la même confirmation qu'une écriture avant d'armer.",
+                },
+                demo: { kind: "route", url: "/options/nfc" },
+                files: [
+                    "src/services/nfc/composer.ts",
+                ],
+                tests: [
+                    "src/__tests__/nfcComposer.test.ts",
+                ],
+            },
+        ],
+    },
 ];
