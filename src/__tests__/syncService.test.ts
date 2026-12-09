@@ -143,6 +143,15 @@ describe("SyncService.buildHtml", () => {
     expect(html).toContain("2026-03-30T10:00:00.000Z");
   });
 
+  it("escapes HTML special characters in date entries", () => {
+    const entries: NoteEntry[] = [
+      { id: "e1", type: "date", params: { date: '2026-01-05 (<a href="https://example.invalid/x">x</a>)' } },
+    ];
+    const html = svc.buildHtml(entries);
+    expect(html).not.toContain("<a ");
+    expect(html).toContain("&lt;a href=");
+  });
+
   it("renders geolocation entry with coordinates and text", () => {
     const entries: NoteEntry[] = [
       {
@@ -739,6 +748,136 @@ describe("SyncService.getOdooExplorer", () => {
       mockFetch({ error: { code: 200, message: "Odoo Server Error", data: { name: "builtins.ValueError", message: "boom" } } })
     );
     await expect(svc.getOdooExplorer(CREDS)).rejects.toThrow(/boom/);
+  });
+});
+
+describe("SyncService.searchPartners", () => {
+  let svc: SyncService;
+
+  beforeEach(async () => {
+    SecureStoragePlugin._store.clear();
+    const db = new DatabaseService();
+    await db.initialize();
+    svc = new SyncService(db);
+    await SecureStoragePlugin.set({
+      key: syncSessionKey(CREDS),
+      value: JSON.stringify({ sessionId: "fake-session", odooMajorVersion: 18 }),
+    });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  function answer(body: object) {
+    return {
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify(body),
+      headers: { forEach: () => undefined },
+    } as unknown as Response;
+  }
+
+  function stubTwoAnswers(rows: object[]) {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        answer({ result: { name: { type: "char" }, email: { type: "char" }, phone: { type: "char" } } })
+      )
+      .mockResolvedValueOnce(answer({ result: rows }));
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  function searchParams(fetchMock: ReturnType<typeof vi.fn>) {
+    return JSON.parse(fetchMock.mock.calls[1][1].body).params;
+  }
+
+  it("searchPartners asks only for fields the server has", async () => {
+    const rows = [{ id: 1, name: "Ana Roy", email: "ana@example.org" }];
+    const fetchMock = stubTwoAnswers(rows);
+    const result = await svc.searchPartners(CREDS, "ana");
+    const fields: string[] = searchParams(fetchMock).kwargs.fields;
+    expect(fields).not.toContain("mobile");
+    expect(fields).toContain("email");
+    expect(result).toEqual(rows);
+  });
+
+  it("searchPartners searches name or email", async () => {
+    const fetchMock = stubTwoAnswers([]);
+    await svc.searchPartners(CREDS, "ana");
+    const params = searchParams(fetchMock);
+    expect(params.model).toBe("res.partner");
+    expect(params.kwargs.domain).toEqual(["|", ["name", "ilike", "ana"], ["email", "ilike", "ana"]]);
+    expect(params.kwargs.limit).toBe(20);
+    expect(params.kwargs.order).toBe("name asc");
+  });
+
+  it("searchPartners by email matches the whole address, wildcards escaped", async () => {
+    const fetchMock = stubTwoAnswers([]);
+    await svc.searchPartners(CREDS, "a_b%c@example.org", 1, "email");
+    const params = searchParams(fetchMock);
+    expect(params.kwargs.domain).toEqual([["email", "=ilike", "a\\_b\\%c@example.org"]]);
+    expect(params.kwargs.limit).toBe(1);
+  });
+
+  it("searchPartners by phone searches mobile only where the server has it", async () => {
+    const pattern = "4%1%8%0%1%9%9";
+    let fetchMock = stubTwoAnswers([]);
+    await svc.searchPartners(CREDS, "+1 (514) 541-8019 9", 1, "phone");
+    expect(searchParams(fetchMock).kwargs.domain).toEqual([["phone", "ilike", pattern]]);
+
+    fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(answer({ result: { phone: { type: "char" }, mobile: { type: "char" } } }))
+      .mockResolvedValueOnce(answer({ result: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.searchPartners(CREDS, "514-541-80199", 1, "phone");
+    expect(searchParams(fetchMock).kwargs.domain).toEqual(["|", ["phone", "ilike", pattern], ["mobile", "ilike", pattern]]);
+  });
+
+  it("searchPartners by phone keeps only the same number, written any way", async () => {
+    const rows = [
+      { id: 1, name: "Autre", phone: "5 1 4 9 5 4 1 8 0 1 9 9" },
+      { id: 2, name: "Ana", phone: false, mobile: "514.541.8019" },
+      { id: 3, name: "Bea", phone: "+1 514 541-8019" },
+    ];
+    const fetchMock = stubTwoAnswers(rows);
+    const found = await svc.searchPartners(CREDS, "(514) 541-8019", 1, "phone");
+    expect(searchParams(fetchMock).kwargs.limit).toBe(50);
+    expect(found.map((p) => p.id)).toEqual([2]);
+  });
+
+  it("searchPartners by phone sends nothing for a number of too few digits", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    for (const query of ["%", "_", "1", "555 01%9", "\\"]) {
+      expect(await svc.searchPartners(CREDS, query, 1, "phone")).toEqual([]);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("createPartner writes only the fields the server has and returns the id", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(answer({ result: { name: { type: "char" }, email: { type: "char" }, phone: { type: "char" } } }))
+      .mockResolvedValueOnce(answer({ result: 42 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const id = await svc.createPartner(CREDS, { name: "Ana", email: "ana@example.org", mobile: "555", website: "https://example.org" });
+    const params = searchParams(fetchMock);
+    expect(id).toBe(42);
+    expect(params.model).toBe("res.partner");
+    expect(params.method).toBe("create");
+    expect(params.args).toEqual([{ name: "Ana", email: "ana@example.org", phone: "555" }]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("createPartner throws the server's refusal once, without trying again", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(answer({ result: { name: { type: "char" } } }))
+      .mockResolvedValueOnce(answer({ error: { code: 200, message: "Odoo Server Error", data: { name: "odoo.exceptions.AccessError", message: "no" } } }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(svc.createPartner(CREDS, { name: "Ana" })).rejects.toMatchObject({ odooName: "odoo.exceptions.AccessError" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -6314,6 +6314,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 demo: { kind: "route", url: "/options/nfc" },
                 files: [
+                    "src/components/options/nfc/nfc_records_view_component.ts",
                     "src/services/nfc/tagSummary.ts",
                     "android/app/src/main/java/ca/erplibre/home/nfc/NfcPlugin.java",
                 ],
@@ -6350,6 +6351,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "l'outil, l'écran de carte reçue et l'historique ne l'ouvrent qu'à ce toucher.",
                         },
                         files: [
+                            "src/components/options/nfc/nfc_records_view_component.ts",
                             "src/services/nfc/tagSummary.ts",
                             "src/services/nfc/geo.ts",
                             "android/app/src/main/java/ca/erplibre/home/nfc/NfcGeo.java",
@@ -6383,8 +6385,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "pour cet enregistrement tandis qu'un second ouvre la note.",
                         },
                         files: [
+                            "src/components/options/nfc/nfc_records_view_component.ts",
                             "src/services/nfc/noteCard.ts",
                         ],
+                        tests: ["src/__tests__/nfcNoteImport.test.ts"],
                     },
                     {
                         id: "nfc.read.record-actions",
@@ -6413,8 +6417,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "lon » dans le presse-papiers pendant le toucher et affiche Copié 1,5 s.",
                         },
                         files: [
+                            "src/components/options/nfc/nfc_records_view_component.ts",
+                            "src/components/options/nfc/nfc_note_picker_component.ts",
+                            "src/services/nfc/recordToNote.ts",
                             "src/services/nfc/noteCard.ts",
                         ],
+                        tests: ["src/__tests__/nfcRecordToNote.test.ts"],
                     },
                     {
                         id: "nfc.read.contact-actions",
@@ -6439,12 +6447,53 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "no_contacts_app.",
                         },
                         files: [
+                            "src/components/options/nfc/nfc_records_view_component.ts",
+                            "src/services/nfc/recordToNote.ts",
                             "src/plugins/nfcPlugin.ts",
                             "android/app/src/main/java/ca/erplibre/home/nfc/NfcPlugin.java",
                             "android/app/src/main/java/ca/erplibre/home/nfc/NfcContactInsert.java",
                         ],
                         tests: [
+                            "src/__tests__/nfcRecordToNote.test.ts",
                             "android/app/src/test/java/ca/erplibre/home/nfc/NfcContactInsertTest.java",
+                        ],
+                    },
+                    {
+                        id: "nfc.read.contact-odoo",
+                        label: { en: "A card's contact created in Odoo", fr: "Le contact d'une carte créé dans Odoo" },
+                        description: {
+                            en: "Under a contact read, \"Create the contact in Odoo\" looks for the same contact, then creates it as a res.partner, on a tap.",
+                            fr: "Sous un contact lu, « Créer le contact dans Odoo » cherche le même contact, puis le crée en res.partner, au toucher.",
+                        },
+                        howItWorks: {
+                            en: "With several Odoo applications, a list asks which one. The values to send "
+                                + "then show, labelled, with \"Send to Odoo\" and \"Cancel\": nothing reaches Odoo "
+                                + "before that confirmation. Online only, searchPartners "
+                                + "looks for the email (=ilike), then the phone and the mobile; a match shows "
+                                + "\"Existing contact\" with \"Open in Odoo\" and \"Create anyway\". contactToPartner "
+                                + "maps the vCard to name, email, phone, mobile, function, company_name, street, "
+                                + "street2, city, zip and website, and createPartner keeps the fields fields_get "
+                                + "returns. An error shows one short message; nothing is tried again.",
+                            fr: "Avec plusieurs applications Odoo, une liste demande laquelle. Les valeurs à "
+                                + "envoyer s'affichent ensuite, nommées, avec « Envoyer à Odoo » et « Annuler » : rien "
+                                + "n'atteint Odoo avant cette confirmation. En ligne seulement, "
+                                + "searchPartners cherche le courriel (=ilike), puis le téléphone et le cellulaire ; "
+                                + "une correspondance affiche « Contact existant » avec « Ouvrir dans Odoo » et "
+                                + "« Créer quand même ». contactToPartner associe la vCard à name, email, phone, "
+                                + "mobile, function, company_name, street, street2, city, zip et website, et "
+                                + "createPartner garde les champs que rend fields_get. Une erreur affiche un court "
+                                + "message ; rien n'est retenté.",
+                        },
+                        files: [
+                            "src/components/options/nfc/nfc_records_view_component.ts",
+                            "src/services/nfc/contactToPartner.ts",
+                            "src/services/syncService.ts",
+                            "src/utils/openRecordInApp.ts",
+                        ],
+                        tests: [
+                            "src/__tests__/nfcContactToPartner.test.ts",
+                            "src/__tests__/nfcContactToPartnerMount.test.ts",
+                            "src/__tests__/syncService.test.ts",
                         ],
                     },
                 ],
@@ -6561,6 +6610,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         files: [
                             "src/services/nfc/writers/note.ts",
                             "src/services/nfc/noteCard.ts",
+                            "src/components/options/nfc/nfc_note_picker_component.ts",
                         ],
                         tests: ["src/__tests__/nfcNoteCard.test.ts"],
                     },

@@ -28,6 +28,7 @@ import {
   NoteEntryDateParams,
 } from "../models/note";
 import { syncConfigIdFor } from "../models/syncConfig";
+import { fitPartnerValues, PHONE_MIN_DIGITS, phoneDigits, samePhone, type PartnerValues } from "./nfc/contactToPartner";
 import {
   OdooRpcClient,
   OdooRpcError,
@@ -47,6 +48,34 @@ export {
 export type { SyncCredentials } from "./odoo/odooRpcClient";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
+
+/** A res.partner row as returned by searchPartners; absent fields are omitted, empty ones are `false`. */
+export interface OdooPartner {
+  id: number;
+  /** `false` for an address without a name of its own (any type but
+   *  "contact", e.g. a delivery or invoice address of a company). */
+  name: string | false;
+  function?: string | false;
+  parent_id?: [number, string] | false;
+  phone?: string | false;
+  mobile?: string | false;
+  email?: string | false;
+  website?: string | false;
+  street?: string | false;
+  street2?: string | false;
+  city?: string | false;
+  zip?: string | false;
+  state_id?: [number, string] | false;
+  country_id?: [number, string] | false;
+}
+
+/** Most partners a phone search reads before comparing their numbers. */
+const PHONE_CANDIDATES = 50;
+
+const PARTNER_FIELDS = [
+  "name", "function", "parent_id", "phone", "mobile", "email", "website",
+  "street", "street2", "city", "zip", "state_id", "country_id",
+];
 
 export interface SyncResult {
   pushed: number;
@@ -1073,7 +1102,7 @@ export class SyncService {
         }
         case "date": {
           const p = entry.params as NoteEntryDateParams;
-          parts.push(`<p>📅 Date : ${p.date}</p>`);
+          parts.push(`<p>📅 Date : ${this.escapeHtml(String(p.date))}</p>`);
           break;
         }
         case "geolocation": {
@@ -3245,6 +3274,73 @@ export class SyncService {
         models: rows.map((r) => ({ name: r.name, model: r.model })),
         modelsRefused: false,
       };
+    });
+  }
+
+  /**
+   * Searches res.partner, `by`:
+   * - "name" (default): name or email containing `query`;
+   * - "email": email equal to `query`, case ignored, its `%`, `_` and `\`
+   *   escaped so they match themselves;
+   * - "phone": phone, or mobile when the server has it, holding the same
+   *   number as `query` (samePhone). The server returns at most
+   *   PHONE_CANDIDATES partners whose number holds the last
+   *   PHONE_MIN_DIGITS digits of `query` in order, whatever is written
+   *   between them; their numbers are then compared digit by digit. Only
+   *   digits and `%` reach the domain. A query of fewer digits finds
+   *   nothing, and sends no request.
+   * A fields_get call per search keeps only the wanted fields the server
+   * defines, so a database lacking one (for instance `mobile`) still answers.
+   */
+  async searchPartners(
+    creds: SyncCredentials,
+    query: string,
+    limit = 20,
+    by: "name" | "email" | "phone" = "name"
+  ): Promise<OdooPartner[]> {
+    const digits = phoneDigits(query);
+    if (by === "phone" && digits.length < PHONE_MIN_DIGITS) return [];
+    return this.callWithAuth(creds, async (sessionId) => {
+      const defined = await this.jsonRpc(
+        creds.odooUrl, sessionId, "res.partner", "fields_get", [],
+        { attributes: ["type"] }
+      );
+      const fields = PARTNER_FIELDS.filter((f) => f in defined);
+      let domain: unknown[];
+      if (by === "email") domain = [["email", "=ilike", query.replace(/[\\%_]/g, "\\$&")]];
+      else if (by === "phone") {
+        const pattern = digits.slice(-PHONE_MIN_DIGITS).split("").join("%");
+        domain = "mobile" in defined
+          ? ["|", ["phone", "ilike", pattern], ["mobile", "ilike", pattern]]
+          : [["phone", "ilike", pattern]];
+      } else domain = ["|", ["name", "ilike", query], ["email", "ilike", query]];
+      const rows = (await this.jsonRpc(
+        creds.odooUrl, sessionId, "res.partner", "search_read", [],
+        { domain, fields, order: "name asc", limit: by === "phone" ? PHONE_CANDIDATES : limit }
+      )) as OdooPartner[];
+      if (by !== "phone") return rows;
+      return rows
+        .filter((r) => samePhone(query, r.phone || "") || samePhone(query, r.mobile || ""))
+        .slice(0, limit);
+    });
+  }
+
+  /**
+   * Creates one res.partner from `values` and returns its id. A fields_get
+   * call first cuts the values to the fields the server defines
+   * (fitPartnerValues). A refusal of the server is thrown as it comes
+   * (OdooRpcError), and nothing is tried again.
+   */
+  async createPartner(creds: SyncCredentials, values: PartnerValues): Promise<number> {
+    return this.callWithAuth(creds, async (sessionId) => {
+      const defined = await this.jsonRpc(
+        creds.odooUrl, sessionId, "res.partner", "fields_get", [],
+        { attributes: ["type"] }
+      );
+      const vals = fitPartnerValues(values, Object.keys(defined));
+      return (await this.jsonRpc(
+        creds.odooUrl, sessionId, "res.partner", "create", [vals]
+      )) as number;
     });
   }
 

@@ -1,0 +1,764 @@
+import { onWillDestroy, onWillUpdateProps, useState, xml } from "@odoo/owl";
+import { Events } from "../../../constants/events";
+import { EnhancedComponent } from "../../../js/enhancedComponent";
+import type { Application } from "../../../models/application";
+import type { Note } from "../../../models/note";
+import { NfcPlugin } from "../../../plugins/nfcPlugin";
+import { networkService } from "../../../services/networkService";
+import { partnerQueries, partnerValues } from "../../../services/nfc/contactToPartner";
+import type { PartnerValues } from "../../../services/nfc/contactToPartner";
+import { formatCoord } from "../../../services/nfc/geo";
+import { cardNoteFrom, noteEntryFromCard, noteFromCard } from "../../../services/nfc/noteCard";
+import type { CardNote, NoteFactories } from "../../../services/nfc/noteCard";
+import { recordContact, recordCopyText, recordEntries, recordNote } from "../../../services/nfc/recordToNote";
+import type { FieldLine } from "../../../services/nfc/recordToNote";
+import { recordViews } from "../../../services/nfc/tagSummary";
+import type { RecordView } from "../../../services/nfc/tagSummary";
+import { partnerLabel } from "../../../services/nfc/vcard";
+import type { VCardFieldKey } from "../../../services/nfc/vcard";
+import { RequestNotSentError } from "../../../services/odoo/odooRpcClient";
+import { OdooRpcError, SyncService } from "../../../services/syncService";
+import type { SyncCredentials } from "../../../services/syncService";
+import { openRecordInApp } from "../../../utils/openRecordInApp";
+import { NfcNotePickerComponent } from "./nfc_note_picker_component";
+
+/** How long « Copied », or the copy's refusal, shows under a record. */
+const FLASH_MS = 1500;
+
+/** Outcome of a write to the notes started from a record. */
+type SaveOutcome = "stored" | "failed" | "stale";
+
+/**
+ * "Create the contact in Odoo" of one record:
+ * - "apps": the configured Odoo applications show, to pick one;
+ * - "confirm": the values to send to `app` show, waiting for the user to
+ *   confirm them; nothing has reached Odoo yet;
+ * - "busy": a search or the creation runs;
+ * - "existing": a contact of the same email or phone is already there;
+ * - "created": the contact was created.
+ * `partner` is the contact found or created, opened by "Open in Odoo".
+ */
+interface PartnerFlow {
+	step: "apps" | "confirm" | "busy" | "existing" | "created";
+	apps: Application[];
+	app: Application | null;
+	partner: { id: number; name: string } | null;
+}
+
+interface NfcRecordsViewState {
+	/** Outcome message under a record, by record index. */
+	notes: Record<number, string>;
+	/** Record indexes whose message reports a success. */
+	ok: Record<number, boolean>;
+	/** Id of the note a record went to, by record index: "Open the note". */
+	imported: Record<number, string>;
+	/** Record indexes whose "New note" is done. */
+	created: Record<number, boolean>;
+	/** Index of the record whose note picker shows, or null. */
+	picking: number | null;
+	/** « Copied », or the copy's refusal, under one record for FLASH_MS. */
+	flash: { index: number; text: string } | null;
+	/** "Create the contact in Odoo" in progress or done, by record index. */
+	partners: Record<number, PartnerFlow>;
+}
+
+/** Why "Create the contact in Odoo" failed, the end of its message key (nfc.odoo.*). */
+export type PartnerErrorKey = "offline" | "access" | "refused" | "failed";
+
+/** One value "Create the contact in Odoo" sends, as its confirmation lists it. */
+export interface PartnerLine {
+	key: keyof PartnerValues;
+	value: string;
+}
+
+/** The values of `values` in the order they are listed, blanks left out. */
+export function partnerLines(values: PartnerValues): PartnerLine[] {
+	return (Object.entries(values) as [keyof PartnerValues, string | undefined][])
+		.filter(([, value]) => !!value)
+		.map(([key, value]) => ({ key, value: value as string }));
+}
+
+/**
+ * The message of an error of the Odoo search or creation:
+ * - "offline": the request never left the phone (RequestNotSentError);
+ * - "access": Odoo answered with an AccessError;
+ * - "refused": Odoo answered with any other error (a constraint, a
+ *   missing required field);
+ * - "failed": anything else (login refused, unreadable answer).
+ */
+export function partnerErrorKey(e: unknown): PartnerErrorKey {
+	if (e instanceof RequestNotSentError) return "offline";
+	if (e instanceof OdooRpcError) return e.odooName === "odoo.exceptions.AccessError" ? "access" : "refused";
+	return "failed";
+}
+
+export type GeoOpenOutcome = "opened" | "no_map_app" | "failed";
+
+export type ContactsOpenOutcome = "opened" | "no_contacts_app" | "failed";
+
+/**
+ * Opens the Contacts app's editor prefilled with `fields` through the
+ * plugin. A refusal whose message starts with "no_contacts_app" means no
+ * app takes the intent; any other refusal is "failed".
+ */
+export async function openContactInsert(fields: Partial<Record<VCardFieldKey, string>>): Promise<ContactsOpenOutcome> {
+	try {
+		await NfcPlugin.addToContacts({ fields });
+		return "opened";
+	} catch (e) {
+		const message = String((e as { message?: unknown } | null)?.message ?? e);
+		return message.startsWith("no_contacts_app") ? "no_contacts_app" : "failed";
+	}
+}
+
+/**
+ * Opens a `geo:` URI in the phone's map app through the plugin. The URI is
+ * the one geoUri writes, the only form the plugin accepts (NfcGeo). A
+ * refusal whose message starts with "no_map_app" means no app handles the
+ * URI; any other refusal is "failed".
+ */
+export async function openGeoUri(uri: string): Promise<GeoOpenOutcome> {
+	try {
+		await NfcPlugin.openGeo({ uri });
+		return "opened";
+	} catch (e) {
+		const message = String((e as { message?: unknown } | null)?.message ?? e);
+		return message.startsWith("no_map_app") ? "no_map_app" : "failed";
+	}
+}
+
+/**
+ * Decoded records of one NDEF message, in card order. Shared by the read
+ * view, the history and the "card received" screen; it renders what
+ * recordViews() returns for `props.records`.
+ *
+ * A geographic point shows its coordinates and label, and opens in the map
+ * app only when its button is tapped, which names the label when it is
+ * sent (openText); the map app receives the view's `uri`, rebuilt from
+ * those same values. A
+ * refusal leaves a message under that record, kept in `state.notes` by
+ * record index.
+ *
+ * A `note` envelope offers to import the card as a new local note. A text
+ * or contact record offers "New note"; a text, link, point or contact
+ * record offers "Add to a note", which lists the notes
+ * (NfcNotePickerComponent) and appends the record to the one picked; a
+ * text, link or point offers "Copy", and a contact "Add to the phone's
+ * Contacts", which opens the Contacts app's editor prefilled
+ * (recordToNote.ts says what each takes), and "Create the contact in
+ * Odoo", which lists the values it sends and waits for a confirmation,
+ * then searches the Odoo application picked for the same email or phone
+ * and creates a res.partner (contactToPartner.ts), online only. A
+ * contact becomes one text entry, one "Label: value" line per field
+ * (fieldLine). The records come from outside the app: nothing is stored,
+ * copied or handed to another app except on a tap, and a text is stored
+ * as a plain text entry. The id of the note a record went to is kept in
+ * `state.imported` by record index, which offers to open it; a done import
+ * or "New note" disables its button. Every map is cleared when the records
+ * change.
+ */
+export class NfcRecordsViewComponent extends EnhancedComponent {
+	static template = xml`
+    <ol class="nfc-records">
+      <li class="nfc-records__empty" t-if="views.length === 0" t-esc="t('nfc.read.no_records')" />
+      <t t-foreach="views" t-as="view" t-key="view_index">
+        <li class="nfc-records__item">
+          <span class="nfc-records__kind" t-esc="t('nfc.kind.' + view.kind)" />
+
+          <dl class="nfc-records__facts" t-if="view.kind === 'vcard'">
+            <t t-foreach="view.fields" t-as="field" t-key="field.key">
+              <dt t-esc="t('nfc.field.' + field.key)" />
+              <dd t-esc="field.value" />
+            </t>
+          </dl>
+
+          <t t-elif="view.kind === 'json'">
+            <t t-if="view.ok">
+              <dl class="nfc-records__facts">
+                <dt t-esc="t('nfc.json.type')" />
+                <dd t-esc="view.type" />
+                <dt t-esc="t('nfc.json.version')" />
+                <dd t-esc="view.version" />
+              </dl>
+              <pre class="nfc-records__pre" t-esc="view.data" />
+              <t t-if="view.type === 'note'">
+                <div class="nfc__actions">
+                  <button type="button" class="nfc__btn nfc__btn--primary"
+                          t-att-disabled="!!state.imported[view_index]"
+                          t-on-click="() => this.importNote(view_index, view)"
+                          t-esc="t('nfc.note.import')" />
+                  <button type="button" class="nfc__btn" t-if="state.imported[view_index]"
+                          t-on-click="() => this.openNote(view_index)"
+                          t-esc="t('nfc.note.open')" />
+                </div>
+                <p t-if="state.notes[view_index]"
+                   t-att-class="state.imported[view_index] ? 'nfc__message' : 'nfc-records__error'"
+                   t-esc="state.notes[view_index]" />
+              </t>
+            </t>
+            <t t-else="">
+              <p class="nfc-records__error" t-esc="t('nfc.json_error.' + view.error)" />
+              <pre class="nfc-records__pre" t-esc="view.text" />
+            </t>
+          </t>
+
+          <p class="nfc-records__text" t-elif="view.kind === 'text'">
+            <t t-esc="view.text" /> <span class="nfc-records__lang" t-esc="'(' + view.lang + ')'" />
+          </p>
+          <p class="nfc-records__text" t-elif="view.kind === 'uri'" t-esc="view.uri" />
+          <pre class="nfc-records__pre" t-elif="view.kind === 'unreadable' and view.text" t-esc="view.text" />
+
+          <t t-elif="view.kind === 'geo'">
+            <dl class="nfc-records__facts">
+              <dt t-esc="t('nfc.geo.lat')" />
+              <dd t-esc="coord(view.lat)" />
+              <dt t-esc="t('nfc.geo.lon')" />
+              <dd t-esc="coord(view.lon)" />
+              <t t-if="view.label">
+                <dt t-esc="t('nfc.geo.label')" />
+                <dd t-esc="view.label" />
+              </t>
+            </dl>
+          </t>
+          <p class="nfc-records__text" t-elif="view.kind === 'aar'" t-esc="view.pkg" />
+          <p class="nfc-records__text" t-elif="view.kind === 'open_app'" t-esc="t('nfc.record.open_app')" />
+
+          <t t-elif="view.kind === 'other'">
+            <dl class="nfc-records__facts">
+              <dt t-esc="t('nfc.record.type')" />
+              <dd t-esc="'TNF ' + view.tnf + ' · ' + view.type" />
+            </dl>
+            <pre class="nfc-records__pre" t-esc="view.hex" />
+            <p class="nfc-records__text" t-if="view.text" t-esc="view.text" />
+          </t>
+
+          <t t-if="canAppend(view)">
+            <div class="nfc__actions">
+              <button type="button" class="nfc__btn" t-if="view.kind === 'geo'"
+                      t-on-click="() => this.openGeo(view_index, view)" t-esc="openText(view)" />
+              <button type="button" class="nfc__btn nfc__btn--primary" t-if="canCreate(view)"
+                      t-att-disabled="!!state.created[view_index]"
+                      t-on-click="() => this.newNote(view_index, view)" t-esc="t('nfc.record.new_note')" />
+              <button type="button" class="nfc__btn" t-att-aria-expanded="state.picking === view_index ? 'true' : 'false'"
+                      t-on-click="() => this.pickNote(view_index)" t-esc="t('nfc.record.append')" />
+              <button type="button" class="nfc__btn" t-if="canCopy(view)"
+                      t-on-click="() => this.copyRecord(view_index, view)"
+                      t-esc="view.kind === 'text' ? t('nfc.record.copy_text') : t('nfc.record.copy')" />
+              <button type="button" class="nfc__btn" t-if="canAddContact(view)"
+                      t-on-click="() => this.addToContacts(view_index, view)" t-esc="t('nfc.record.contacts')" />
+              <button type="button" class="nfc__btn" t-if="canCreatePartner(view)"
+                      t-att-disabled="partnerLocked(view_index)"
+                      t-on-click="() => this.startPartner(view_index, view)" t-esc="t('nfc.odoo.create')" />
+              <button type="button" class="nfc__btn" t-if="state.imported[view_index]"
+                      t-on-click="() => this.openNote(view_index)" t-esc="t('nfc.note.open')" />
+            </div>
+            <NfcNotePickerComponent t-if="state.picking === view_index"
+                                    onPick="(note) => this.appendToNote(view_index, view, note)"
+                                    onCancel="() => this.cancelPick()" />
+            <t t-set="flow" t-value="state.partners[view_index]" />
+            <div class="nfc-records__odoo" t-if="flow and flow.step === 'apps'">
+              <p class="nfc__message" t-esc="t('nfc.odoo.choose_app')" />
+              <div class="nfc__actions">
+                <t t-foreach="flow.apps" t-as="odooApp" t-key="odooApp_index">
+                  <button type="button" class="nfc__btn"
+                          t-on-click="() => this.chooseApp(view_index, odooApp_index)"
+                          t-esc="appLabel(odooApp)" />
+                </t>
+                <button type="button" class="nfc__btn" t-on-click="() => this.cancelPartner(view_index)"
+                        t-esc="t('button.cancel')" />
+              </div>
+            </div>
+            <div class="nfc-records__odoo" t-if="flow and flow.step === 'confirm'">
+              <p class="nfc__message" t-esc="t('nfc.odoo.confirm', { app: appLabel(flow.app) })" />
+              <dl class="nfc-records__facts">
+                <t t-foreach="confirmLines(view)" t-as="line" t-key="line.key">
+                  <dt t-esc="t('nfc.odoo.field.' + line.key)" />
+                  <dd t-esc="line.value" />
+                </t>
+              </dl>
+              <div class="nfc__actions">
+                <button type="button" class="nfc__btn nfc__btn--primary"
+                        t-on-click="() => this.confirmPartner(view_index, view)"
+                        t-esc="t('nfc.odoo.confirm_send')" />
+                <button type="button" class="nfc__btn" t-on-click="() => this.cancelPartner(view_index)"
+                        t-esc="t('button.cancel')" />
+              </div>
+            </div>
+            <div class="nfc-records__odoo" t-if="flow and (flow.step === 'existing' or flow.step === 'created')">
+              <p class="nfc__message" role="status" t-if="flow.step === 'existing'"
+                 t-esc="t('nfc.odoo.existing', { name: flow.partner.name })" />
+              <p class="nfc__message" role="status" t-else="" t-esc="t('nfc.odoo.created')" />
+              <div class="nfc__actions">
+                <button type="button" class="nfc__btn" t-on-click="() => this.openPartner(view_index)"
+                        t-esc="t('nfc.odoo.open')" />
+                <button type="button" class="nfc__btn" t-if="flow.step === 'existing'"
+                        t-on-click="() => this.createAnyway(view_index, view)" t-esc="t('nfc.odoo.create_anyway')" />
+              </div>
+            </div>
+            <p class="nfc__message" role="status" t-if="state.flash and state.flash.index === view_index"
+               t-esc="state.flash.text" />
+            <p t-if="state.notes[view_index]"
+               t-att-class="state.ok[view_index] ? 'nfc__message' : 'nfc-records__error'"
+               t-esc="state.notes[view_index]" />
+          </t>
+        </li>
+      </t>
+    </ol>
+  `;
+
+	static components = { NfcNotePickerComponent };
+
+	static props = {
+		records: { type: Array },
+	};
+
+	/** Record indexes whose note is being stored. */
+	private readonly saving = new Set<number>();
+	/** Record indexes being handed to another app. */
+	private readonly launching = new Set<number>();
+	private flashTimer: ReturnType<typeof setTimeout> | null = null;
+
+	get views(): RecordView[] {
+		return recordViews(this.props.records);
+	}
+
+	setup() {
+		this.state = useState<NfcRecordsViewState>({
+			notes: {},
+			ok: {},
+			imported: {},
+			created: {},
+			picking: null,
+			flash: null,
+			partners: {},
+		});
+		onWillUpdateProps((next) => {
+			if (next.records !== this.props.records) {
+				this.state.notes = {};
+				this.state.ok = {};
+				this.state.imported = {};
+				this.state.created = {};
+				this.state.picking = null;
+				this.state.partners = {};
+				this.clearFlash();
+			}
+		});
+		onWillDestroy(() => this.clearFlash());
+	}
+
+	coord(n: number): string {
+		return formatCoord(n);
+	}
+
+	/** One line of a contact's text: the field's label as the view shows
+	 *  it (nfc.field.*), then its value. */
+	readonly fieldLine: FieldLine = (key, value) =>
+		this.t("nfc.record.field_line", { label: this.t("nfc.field." + key), value });
+
+	/** True for a record that "New note" turns into a note (recordNote). */
+	canCreate(view: RecordView): boolean {
+		return recordNote(view, this.fieldLine) !== null;
+	}
+
+	/** True for a record that "Add to a note" appends (recordEntries); the
+	 *  actions row shows for these records only. */
+	canAppend(view: RecordView): boolean {
+		return recordEntries(view, this.fieldLine).length > 0;
+	}
+
+	/** True for a record that "Copy" copies (recordCopyText). */
+	canCopy(view: RecordView): boolean {
+		return recordCopyText(view) !== null;
+	}
+
+	/** True for a contact that "Add to the phone's Contacts" hands to the
+	 *  Contacts app (recordContact). */
+	canAddContact(view: RecordView): boolean {
+		return recordContact(view) !== null;
+	}
+
+	/** The res.partner values "Create the contact in Odoo" writes for a
+	 *  contact (partnerValues), or null when it has nothing to name it. */
+	partnerOf(view: RecordView): PartnerValues | null {
+		const fields = recordContact(view);
+		return fields ? partnerValues(fields) : null;
+	}
+
+	/** The values the confirmation of the record's contact lists (partnerLines). */
+	confirmLines(view: RecordView): PartnerLine[] {
+		const values = this.partnerOf(view);
+		return values ? partnerLines(values) : [];
+	}
+
+	/** True for a contact that "Create the contact in Odoo" can create. */
+	canCreatePartner(view: RecordView): boolean {
+		return this.partnerOf(view) !== null;
+	}
+
+	/** True while the Odoo search or creation of the record at `index`
+	 *  runs, and once its contact is created. */
+	partnerLocked(index: number): boolean {
+		const step = this.state.partners[index]?.step;
+		return step === "busy" || step === "created";
+	}
+
+	/** Button text of an Odoo application: its url, database and user. */
+	appLabel(app: Application): string {
+		return [app.url, app.database, app.username].filter((s) => !!s).join(" · ");
+	}
+
+	/**
+	 * "Create the contact in Odoo" of the record at `index`: with one Odoo
+	 * application its confirmation shows at once; with several their list
+	 * shows, to pick one; with none the record says so. Nothing reaches
+	 * Odoo before confirmPartner. Ignored while that record's search or
+	 * creation runs, and once it is created.
+	 */
+	async startPartner(index: number, view: RecordView): Promise<void> {
+		if (this.partnerLocked(index) || !this.partnerOf(view)) return;
+		const records = this.props.records;
+		this.clearMessage(index);
+		this.state.partners[index] = { step: "busy", apps: [], app: null, partner: null };
+		let apps: Application[] = [];
+		try {
+			apps = await this.appService.getApps();
+		} catch (e) {
+			console.warn("[nfc] Odoo applications unreadable:", e);
+		}
+		if (this.props.records !== records) return;
+		delete this.state.partners[index];
+		if (apps.length === 0) this.say(index, this.t("nfc.odoo.no_app"), false);
+		else if (apps.length === 1) this.state.partners[index] = { step: "confirm", apps: [], app: apps[0], partner: null };
+		else this.state.partners[index] = { step: "apps", apps, app: null, partner: null };
+	}
+
+	/** Shows the confirmation for the application at `appIndex` of the
+	 *  list shown under the record at `index`. */
+	chooseApp(index: number, appIndex: number): void {
+		const flow = this.state.partners[index];
+		const app = flow?.step === "apps" ? flow.apps[appIndex] : undefined;
+		if (app) this.state.partners[index] = { step: "confirm", apps: [], app, partner: null };
+	}
+
+	/** The user confirmed the values listed: searches the application they
+	 *  are for, then creates the contact (findPartner). */
+	async confirmPartner(index: number, view: RecordView): Promise<void> {
+		const flow = this.state.partners[index];
+		if (flow?.step === "confirm" && flow.app) await this.findPartner(index, view, flow.app);
+	}
+
+	/** Closes the list of applications or the confirmation; nothing is sent. */
+	cancelPartner(index: number): void {
+		const step = this.state.partners[index]?.step;
+		if (step === "apps" || step === "confirm") delete this.state.partners[index];
+	}
+
+	/**
+	 * Looks in `app` for a contact of the same email, then the same phone or
+	 * mobile (partnerQueries, through searchPartners); the first found shows
+	 * as an existing contact, with "Create anyway". When none is found, the
+	 * contact is created (createPartner).
+	 */
+	async findPartner(index: number, view: RecordView, app: Application): Promise<void> {
+		const values = this.partnerOf(view);
+		if (!values) return;
+		await this.runPartner(index, app, async (creds) => {
+			for (const q of partnerQueries(values)) {
+				const found = await this.syncService.searchPartners(creds, q.value, 1, q.by);
+				if (found.length > 0) return { step: "existing", partner: { id: found[0].id, name: partnerLabel(found[0]) } };
+			}
+			return { step: "created", partner: { id: await this.syncService.createPartner(creds, values), name: values.name } };
+		});
+	}
+
+	/** "Create anyway" under an existing contact: creates the record's
+	 *  contact in the application searched. */
+	async createAnyway(index: number, view: RecordView): Promise<void> {
+		const flow = this.state.partners[index];
+		const values = this.partnerOf(view);
+		if (flow?.step !== "existing" || !flow.app || !values) return;
+		await this.runPartner(index, flow.app, async (creds) => ({
+			step: "created",
+			partner: { id: await this.syncService.createPartner(creds, values), name: values.name },
+		}));
+	}
+
+	/** Opens the contact found or created for the record at `index` in its
+	 *  Odoo application; taps while it opens are ignored. */
+	async openPartner(index: number): Promise<void> {
+		const flow = this.state.partners[index];
+		if (!flow?.app || !flow.partner || this.launching.has(index)) return;
+		this.launching.add(index);
+		try {
+			await openRecordInApp({
+				label: flow.partner.name,
+				appUrl: flow.app.url,
+				username: flow.app.username,
+				password: flow.app.password,
+				model: "res.partner",
+				resId: flow.partner.id,
+			});
+		} finally {
+			this.launching.delete(index);
+		}
+	}
+
+	/**
+	 * Runs `work` on `app` for the record at `index`, marked busy meanwhile,
+	 * and shows the step it ends on. Offline, nothing is sent. An error
+	 * clears the record's flow and leaves its message (partnerErrorKey);
+	 * nothing is tried again until the next tap. An outcome that arrives
+	 * after the records changed is not shown.
+	 */
+	private async runPartner(
+		index: number,
+		app: Application,
+		work: (creds: SyncCredentials) => Promise<Pick<PartnerFlow, "step" | "partner">>,
+	): Promise<void> {
+		const records = this.props.records;
+		this.clearMessage(index);
+		this.state.partners[index] = { step: "busy", apps: [], app, partner: null };
+		let outcome: Pick<PartnerFlow, "step" | "partner"> | null = null;
+		let error: PartnerErrorKey | null = null;
+		if (!(await networkService.isOnline().catch(() => true))) error = "offline";
+		else {
+			try {
+				outcome = await work(SyncService.credentialsFrom(app, app.database));
+			} catch (e) {
+				console.warn("[nfc] Odoo contact failed:", e);
+				error = partnerErrorKey(e);
+			}
+		}
+		if (this.props.records !== records) return;
+		if (!outcome) {
+			delete this.state.partners[index];
+			this.say(index, this.t("nfc.odoo." + (error ?? "failed")), false);
+			return;
+		}
+		this.state.partners[index] = { step: outcome.step, apps: [], app, partner: outcome.partner };
+	}
+
+	/** Text of a point's open button: it names the label when the URI
+	 *  carries it, the label being the only text the map app receives. */
+	openText(view: Extract<RecordView, { kind: "geo" }>): string {
+		return view.label && view.labelSent
+			? this.t("nfc.geo.open_named", { name: view.label })
+			: this.t("nfc.geo.open");
+	}
+
+	/** Opens the point of the record at `index` in the map app; a refusal
+	 *  sets that record's message, a success clears it. */
+	async openGeo(index: number, view: Extract<RecordView, { kind: "geo" }>): Promise<void> {
+		this.clearMessage(index);
+		const outcome = await openGeoUri(view.uri);
+		if (outcome === "no_map_app") this.say(index, this.t("nfc.geo.no_map_app"), false);
+		else if (outcome === "failed") this.say(index, this.t("nfc.geo.open_failed"), false);
+	}
+
+	/**
+	 * Adds the note card of the record at `index` to the local notes as a new
+	 * note, at most once per record shown: an import in progress or done
+	 * ignores further taps. Data that holds no title and no readable entry
+	 * stores nothing; a storage refusal leaves the record importable. An
+	 * outcome that arrives after the records changed is not shown.
+	 */
+	async importNote(index: number, view: Extract<RecordView, { kind: "json"; ok: true }>): Promise<void> {
+		if (this.state.imported[index] || this.saving.has(index)) return;
+		let card: CardNote | null = null;
+		try {
+			card = cardNoteFrom(JSON.parse(view.data));
+		} catch {
+			// Data that is not JSON reads as no note.
+		}
+		if (!card) {
+			this.state.notes[index] = this.t("nfc.note.import_invalid");
+			return;
+		}
+		const note = noteFromCard(card, this.factories(), new Date().toISOString());
+		const outcome = await this.save(index, () => this.noteService.crud.add(note));
+		if (outcome === "stale") return;
+		if (outcome === "failed") {
+			this.state.notes[index] = this.t("nfc.note.import_failed");
+			return;
+		}
+		this.state.imported[index] = note.id;
+		this.state.notes[index] = this.t("nfc.note.imported", { title: this.titleOf(note) });
+	}
+
+	/**
+	 * Adds the record at `index` to the local notes as a new note
+	 * (recordNote), at most once per record shown, as importNote does; a
+	 * storage refusal leaves "New note" available.
+	 */
+	async newNote(index: number, view: RecordView): Promise<void> {
+		if (this.state.created[index] || this.saving.has(index)) return;
+		const card = recordNote(view, this.fieldLine);
+		if (!card) return;
+		this.clearMessage(index);
+		const note = noteFromCard(card, this.factories(), new Date().toISOString());
+		const outcome = await this.save(index, () => this.noteService.crud.add(note));
+		if (outcome === "stale") return;
+		if (outcome === "failed") {
+			this.say(index, this.t("nfc.note.import_failed"), false);
+			return;
+		}
+		this.state.created[index] = true;
+		this.state.imported[index] = note.id;
+		this.say(index, this.t("nfc.note.imported", { title: this.titleOf(note) }), true);
+	}
+
+	/** Shows the note picker under the record at `index`, or hides it when
+	 *  it already shows there. */
+	pickNote(index: number): void {
+		this.state.picking = this.state.picking === index ? null : index;
+	}
+
+	cancelPick(): void {
+		this.state.picking = null;
+	}
+
+	/**
+	 * Appends the record at `index` (recordEntries) to the note `picked`, read
+	 * again from the notes, then saved through the note service's editSince,
+	 * which merges what a pull wrote between that read and the write and
+	 * marks the note pending on its servers. A note gone meanwhile or a
+	 * storage refusal says the note could not be changed. Taps while a write
+	 * runs for the record are ignored.
+	 */
+	async appendToNote(index: number, view: RecordView, picked: Note): Promise<void> {
+		this.state.picking = null;
+		if (this.saving.has(index)) return;
+		const entries = recordEntries(view, this.fieldLine);
+		if (entries.length === 0) return;
+		this.clearMessage(index);
+		const ns = this.noteService;
+		const make = this.factories();
+		const now = new Date().toISOString();
+		let title = picked.title ?? "";
+		const outcome = await this.save(index, async () => {
+			const since = await ns.getMatch(picked.id);
+			const mine: Note = { ...since, entries: [...since.entries] };
+			for (const e of entries) mine.entries.push(noteEntryFromCard(e, make, now));
+			const { saved } = await ns.crud.editSince(since.id, mine, since);
+			title = saved.title ?? "";
+		});
+		if (outcome === "stale") return;
+		if (outcome === "failed") {
+			this.say(index, this.t("nfc.record.append_failed"), false);
+			return;
+		}
+		this.state.imported[index] = picked.id;
+		this.say(index, this.t("nfc.record.appended", { title: title.trim() ? title : this.t("nfc.note.untitled") }), true);
+	}
+
+	/**
+	 * Copies what the record at `index` holds (recordCopyText), then shows
+	 * « Copied » under it for FLASH_MS; a clipboard missing or refusing shows
+	 * that the copy failed. The write starts inside the tap, as the clipboard
+	 * asks.
+	 */
+	async copyRecord(index: number, view: RecordView): Promise<void> {
+		const text = recordCopyText(view);
+		if (text === null) return;
+		const records = this.props.records;
+		let copied = true;
+		try {
+			await navigator.clipboard.writeText(text);
+		} catch (e) {
+			console.warn("[nfc] copy refused:", e);
+			copied = false;
+		}
+		if (this.props.records !== records) return;
+		this.showFlash(index, this.t(copied ? "nfc.record.copied" : "nfc.record.copy_failed"));
+	}
+
+	/**
+	 * Hands the contact at `index` (recordContact) to the Contacts app's
+	 * editor, which saves nothing until the user saves it there. A refusal
+	 * sets that record's message, an opening clears it; an outcome that
+	 * arrives after the records changed is not shown. Taps while the editor
+	 * opens for the record are ignored, so one tap opens one editor.
+	 */
+	async addToContacts(index: number, view: RecordView): Promise<void> {
+		const fields = recordContact(view);
+		if (!fields || this.launching.has(index)) return;
+		const records = this.props.records;
+		this.clearMessage(index);
+		this.launching.add(index);
+		const outcome = await openContactInsert(fields);
+		this.launching.delete(index);
+		if (this.props.records !== records) return;
+		if (outcome === "no_contacts_app") this.say(index, this.t("nfc.record.no_contacts_app"), false);
+		else if (outcome === "failed") this.say(index, this.t("nfc.record.contacts_failed"), false);
+	}
+
+	/** Opens the note the record at `index` went to. */
+	openNote(index: number): void {
+		const id = this.state.imported[index];
+		if (id) this.navigate(`/note/${encodeURIComponent(id)}`);
+	}
+
+	/** Factories of a new note and new entries, ids from the note service. */
+	private factories(): NoteFactories {
+		const ns = this.noteService;
+		return {
+			note: () => ns.getNewNote(ns.getNewId()),
+			text: () => ns.entry.getNewTextEntry(),
+			date: () => ns.entry.getNewDateEntry(),
+			geolocation: () => ns.entry.getNewGeolocationEntry(),
+		};
+	}
+
+	/**
+	 * Runs `write` for the record at `index`, marked as saving meanwhile.
+	 * A write that went through reloads the notes. "stale" when the records
+	 * changed during the write, so its outcome belongs to records no longer
+	 * shown; else "stored" or "failed".
+	 */
+	private async save(index: number, write: () => Promise<unknown>): Promise<SaveOutcome> {
+		const records = this.props.records;
+		this.saving.add(index);
+		let stored = true;
+		try {
+			await write();
+		} catch (e) {
+			console.warn("[nfc] note write failed:", e);
+			stored = false;
+		} finally {
+			this.saving.delete(index);
+		}
+		if (stored) this.noteService.eventBus.trigger(Events.RELOAD_NOTES);
+		if (this.props.records !== records) return "stale";
+		return stored ? "stored" : "failed";
+	}
+
+	private titleOf(note: Note): string {
+		return note.title.trim() ? note.title : this.t("nfc.note.untitled");
+	}
+
+	private say(index: number, text: string, ok: boolean): void {
+		this.state.notes[index] = text;
+		if (ok) this.state.ok[index] = true;
+		else delete this.state.ok[index];
+	}
+
+	private clearMessage(index: number): void {
+		delete this.state.notes[index];
+		delete this.state.ok[index];
+	}
+
+	private showFlash(index: number, text: string): void {
+		this.clearFlash();
+		this.state.flash = { index, text };
+		this.flashTimer = setTimeout(() => {
+			this.flashTimer = null;
+			this.state.flash = null;
+		}, FLASH_MS);
+	}
+
+	private clearFlash(): void {
+		if (this.flashTimer !== null) clearTimeout(this.flashTimer);
+		this.flashTimer = null;
+		this.state.flash = null;
+	}
+}
