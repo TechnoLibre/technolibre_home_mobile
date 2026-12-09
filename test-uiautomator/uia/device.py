@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Callable
 
 from .errors import AdbError, UiError, UiTimeout
+from .lang import tr
 from .nodes import Node, describe, find_all, parse_dump
 from .redact import MASK, Redactor, mask_fields
 from .textinput import UnsupportedText, escape_input_text
@@ -54,6 +55,39 @@ CLEAR_SETTLE = 2.0  # seconds a cleared field is polled until it reads empty
 # A dump taken while the app re-renders a field lacks it; the field is
 # searched this long before a retry gives up on it.
 FIND_AGAIN = 3.0
+
+# What ``uiautomator dump`` answers, on stdout or stderr depending on the
+# Android version, when the accessibility service sees no window: a
+# locked or sleeping screen, or a foreground window it cannot read.
+NULL_ROOT = "null root node"
+NOT_IDLE = "could not get idle state"
+
+
+def explain_dump_failure(answer: str) -> str:
+    """The message of a failed ``uiautomator dump``: what it means, then Android's own answer.
+
+    answer is the dump's stdout and stderr; it ends the message, quoted,
+    or is replaced by a note when Android printed nothing.
+    """
+    answer = answer.strip()
+    lowered = answer.lower()
+    if NULL_ROOT in lowered:
+        meaning = tr(
+            "Android n'a renvoyé aucune fenêtre lisible (null root node) : l'écran est peut-être verrouillé, "
+            "en veille, ou la fenêtre au premier plan n'est pas accessible ; essayez de déverrouiller et de "
+            "revenir à l'accueil",
+            "Android returned no readable window (null root node): the screen may be locked or asleep, or "
+            "the foreground window is not accessible; try unlocking the phone and going back to the home screen",
+        )
+    elif NOT_IDLE in lowered:
+        meaning = tr(
+            "l'écran ne se stabilise pas (animation ou vidéo en cours) : uiautomator ne peut pas le lire",
+            "the screen never settles (an animation or a video is playing): uiautomator cannot read it",
+        )
+    else:
+        meaning = tr("l'écran n'a pas pu être lu", "the screen could not be read")
+    shown = f"« {answer} »" if answer else tr("(réponse vide)", "(empty answer)")
+    return tr(f"uiautomator dump : {meaning}. Android : {shown}", f"uiautomator dump: {meaning}. Android: {shown}")
 
 
 class Device:
@@ -95,9 +129,11 @@ class Device:
         try:
             proc = subprocess.run(cmd, capture_output=True, timeout=timeout)
         except subprocess.TimeoutExpired:
-            raise AdbError(f"adb trop long / timed out ({timeout}s): {shown}") from None
+            raise AdbError(
+                tr(f"adb trop long ({timeout}s) : {shown}", f"adb timed out ({timeout}s): {shown}")
+            ) from None
         except FileNotFoundError as exc:
-            raise AdbError("adb introuvable dans le PATH / adb not found in PATH") from exc
+            raise AdbError(tr("adb introuvable dans le PATH", "adb not found in PATH")) from exc
         if check and proc.returncode != 0:
             err = self.redact((proc.stderr or proc.stdout).decode("utf-8", "replace").strip())
             raise AdbError(f"adb {shown} → {proc.returncode}: {err}")
@@ -113,11 +149,16 @@ class Device:
         ready = [line.split()[0] for line in out.splitlines()[1:] if line.strip().endswith("\tdevice")]
         if self.serial:
             if self.serial not in ready:
-                raise AdbError(f"téléphone {self.serial} absent / not connected: {ready}")
+                raise AdbError(
+                    tr(f"téléphone {self.serial} absent : {ready}", f"phone {self.serial} not connected: {ready}")
+                )
             return self.serial
         if len(ready) != 1:
             raise AdbError(
-                f"{len(ready)} téléphone(s) prêt(s), --serial requis / phones ready, --serial needed: {ready}"
+                tr(
+                    f"{len(ready)} téléphone(s) prêt(s), --serial requis : {ready}",
+                    f"{len(ready)} phone(s) ready, --serial needed: {ready}",
+                )
             )
         self.serial = ready[0]
         return self.serial
@@ -133,18 +174,22 @@ class Device:
         """The nodes of the current screen, in document order.
 
         ``uiautomator dump`` fails while the screen animates ("could not get
-        idle state"): each failure is retried after half a second.
+        idle state"): each failure is retried after half a second. The
+        command ends with ``2>&1``, run by the phone's shell, so its stderr
+        comes back on stdout: Android prints its errors (« null root node »)
+        on one or the other depending on the version. The last answer ends
+        the AdbError (explain_dump_failure).
         """
         last_error = ""
         for _ in range(retries):
-            out = self.shell("uiautomator", "dump", DUMP_ON_PHONE, check=False, timeout=30)
+            out = self.shell("uiautomator", "dump", DUMP_ON_PHONE, "2>&1", check=False, timeout=30)
             if "dumped to" in out:
                 xml = self.adb("exec-out", "cat", DUMP_ON_PHONE).decode("utf-8", "replace")
                 self.last_xml = xml
                 return parse_dump(xml)
             last_error = out.strip()
             time.sleep(0.5)
-        raise AdbError(f"uiautomator dump: {self.redact(last_error)}")
+        raise AdbError(self.redact(explain_dump_failure(last_error)))
 
     def find_all(self, nodes: list[Node] | None = None, **criteria) -> list[Node]:
         """Nodes meeting the criteria (see nodes.matches), from nodes or a fresh dump."""
@@ -168,7 +213,11 @@ class Device:
                 return node
             if time.monotonic() >= deadline:
                 wanted = describe(criteria)
-                raise UiTimeout(self.redact(f"introuvable après / not found after {timeout:.0f}s: {wanted}"))
+                raise UiTimeout(
+                    self.redact(
+                        tr(f"introuvable après {timeout:.0f}s : {wanted}", f"not found after {timeout:.0f}s: {wanted}")
+                    )
+                )
             time.sleep(0.3)
 
     def wait_any(self, choices: dict[str, dict], timeout: float = 15) -> tuple[str, Node]:
@@ -186,7 +235,9 @@ class Device:
                     return name, found[0]
             if time.monotonic() >= deadline:
                 wanted = " | ".join(f"{k}: {describe(v)}" for k, v in choices.items())
-                raise UiTimeout(self.redact(f"aucun après / none after {timeout:.0f}s: {wanted}"))
+                raise UiTimeout(
+                    self.redact(tr(f"aucun après {timeout:.0f}s : {wanted}", f"none after {timeout:.0f}s: {wanted}"))
+                )
             time.sleep(0.3)
 
     def wait_gone(self, timeout: float = 15, **criteria) -> None:
@@ -197,7 +248,12 @@ class Device:
                 return
             if time.monotonic() >= deadline:
                 raise UiTimeout(
-                    self.redact(f"toujours présent après / still shown after {timeout:.0f}s: {describe(criteria)}")
+                    self.redact(
+                        tr(
+                            f"toujours présent après {timeout:.0f}s : {describe(criteria)}",
+                            f"still shown after {timeout:.0f}s: {describe(criteria)}",
+                        )
+                    )
                 )
             time.sleep(0.3)
 
@@ -205,7 +261,7 @@ class Device:
         """find(), raising UiError instead of returning None."""
         node = self.find(nodes, **criteria)
         if node is None:
-            raise UiError(self.redact(f"introuvable / not found: {describe(criteria)}"))
+            raise UiError(self.redact(tr(f"introuvable : {describe(criteria)}", f"not found: {describe(criteria)}")))
         return node
 
     # ── acting ────────────────────────────────────────────────────────────
@@ -234,7 +290,14 @@ class Device:
                 return node
             self.swipe_up()
             time.sleep(0.4)
-        raise UiError(self.redact(f"introuvable même en défilant / not found while scrolling: {describe(criteria)}"))
+        raise UiError(
+            self.redact(
+                tr(
+                    f"introuvable même en défilant : {describe(criteria)}",
+                    f"not found while scrolling: {describe(criteria)}",
+                )
+            )
+        )
 
     def type_text(self, text: str, secret: bool = False) -> None:
         """Types text into the focused field (ASCII only, see textinput).
@@ -294,7 +357,7 @@ class Device:
                 if node is None:
                     raise UiError(
                         self.redact(
-                            "champ introuvable pour le retaper / field not found again to retype: "
+                            tr("champ introuvable pour le retaper : ", "field not found again to retype: ")
                             + self._field_name(field)
                         )
                     )
@@ -306,18 +369,29 @@ class Device:
             if found is None:
                 raise UiError(
                     self.redact(
-                        "champ introuvable après la frappe / field not found after typing: " + self._field_name(field)
+                        tr("champ introuvable après la frappe : ", "field not found after typing: ")
+                        + self._field_name(field)
                     )
                 )
             read = found
             if read == expected:
                 return
         if secret:
-            shown = f"{len(read)} caractère(s) lu(s) pour {len(expected)} / {len(read)} chars read for {len(expected)}"
+            shown = tr(
+                f"{len(read)} caractère(s) lu(s) pour {len(expected)}", f"{len(read)} chars read for {len(expected)}"
+            )
         else:
-            shown = f"attendu / expected {expected!r} ({len(expected)}), lu / read {read!r} ({len(read)})"
+            shown = tr(
+                f"attendu {expected!r} ({len(expected)}), lu {read!r} ({len(read)})",
+                f"expected {expected!r} ({len(expected)}), read {read!r} ({len(read)})",
+            )
         raise UiError(
-            self.redact(f"texte mal reçu après {attempts} essais / typed text garbled after {attempts} tries: {shown}")
+            self.redact(
+                tr(
+                    f"texte mal reçu après {attempts} essais : {shown}",
+                    f"typed text garbled after {attempts} tries: {shown}",
+                )
+            )
         )
 
     def _locate(self, field, nodes: list[Node] | None = None) -> Node | None:
@@ -507,7 +581,7 @@ class Device:
         name = re.search(r"versionName=(\S+)", out)
         code = re.search(r"versionCode=(\d+)", out)
         if not name or not code:
-            raise UiError(f"{PACKAGE} n'est pas installé / is not installed")
+            raise UiError(tr(f"{PACKAGE} n'est pas installé", f"{PACKAGE} is not installed"))
         return name.group(1), code.group(1)
 
     def screen_size(self) -> tuple[int, int]:
@@ -515,7 +589,7 @@ class Device:
         out = self.shell("wm", "size")
         sizes = re.findall(r"(\d+)x(\d+)", out)
         if not sizes:
-            raise AdbError(f"wm size illisible / unreadable: {out!r}")
+            raise AdbError(tr(f"wm size illisible : {out!r}", f"wm size unreadable: {out!r}"))
         w, h = sizes[-1]
         return int(w), int(h)
 

@@ -15,6 +15,13 @@ python3 run.py create_and_sync --serial XYZ  # plusieurs téléphones branchés
 python3 run.py sync_stars --verbose          # affiche chaque commande adb
 ```
 
+Tout ce que `run.py` et les scénarios écrivent est dans **une seule
+langue**, le français par défaut, l'anglais avec `UIA_LANG=en`. Chaque
+vérification se lit `✅ [OK]`, `❌ [ÉCHEC]` ou `⏭ [IGNORÉ]` (`[FAIL]`,
+`[SKIP]` en anglais), sous un résumé `== Résumé` (`== Summary`). Les
+textes que les scénarios cherchent à l'écran sont ceux de l'app : ils ne
+changent pas avec `UIA_LANG`.
+
 Code de sortie : `0` rien n'a échoué (une vérification ignorée n'échoue
 pas), `1` au moins un échec, `2` le lancement est impossible (scénario
 inconnu, aucun téléphone, écran verrouillé).
@@ -59,6 +66,7 @@ commentaire. Une variable d'environnement du même nom l'emporte ;
 UIA_SYNC_SERVER=https://odoo.example.com   # le serveur tel que le panneau l'affiche (URL de l'application)
 UIA_SYNC_PROJECT=Projet de test            # facultatif : projet de la nouvelle tâche
 UIA_SERIAL=                                # facultatif : numéro adb
+UIA_LANG=fr                                # facultatif : fr (défaut) ou en, la langue des messages
 ```
 
 Sans `UIA_SYNC_SERVER`, les vérifications qui synchronisent sont
@@ -132,7 +140,7 @@ Chaque vérification part de l'accueil et crée sa propre note : une peut
 (le mode avion couperait adb), si le mode avion est déjà actif, ou si un
 réseau reste actif en mode avion.
 
-Imprimé en `MANUAL: …` à chaque lancement, car impossible sans installer un
+Imprimé en `À LA MAIN : …` à chaque lancement, car impossible sans installer un
 APK, sans second serveur ni sans regarder ou modifier le serveur : ⭐2
 (données intactes après `adb install -r`), les comptes `note_links` de
 l'entrée 2026102201, le côté Odoo des ⭐3, 4 et 6, ⭐5 (deux serveurs), ⭐7
@@ -158,7 +166,7 @@ elle a besoin et peut échouer seule.
 | `action_muet` | « Muet 1 h » (après un 👍 quand le module 1.5 le met en 3e place) : en sourdine environ 60 min, puis sourdine levée |
 | `masque_quand_verrouille` | « Masqué quand verrouillé » : notification PRIVATE avec version écran verrouillé « Nouveau message — <serveur> » si Android masque le contenu sensible, SECRET sinon ; la version écran verrouillé ne contient jamais le message. L'écran n'est jamais verrouillé : un téléphone sans code (le seul que le test saurait déverrouiller) n'entre jamais dans le mode public de SystemUI et affiche tout, quelle que soit la visibilité ; la preuve est la version lue dans `dumpsys notification` |
 | `sommaire_sans_ntfy` | compte sans ntfy, niveau 3, run forcé : un seul sommaire « n nouveaux messages — <serveur> », n compté comme l'app sur `/mail/data` ; rien marqué lu sur le serveur |
-| `restaurer_niveau` | le niveau lu au départ remis (sinon `MANUAL:`) |
+| `restaurer_niveau` | le niveau lu au départ remis (sinon `À LA MAIN :`) |
 
 Les commandes adb qu'il emploie :
 
@@ -215,7 +223,7 @@ pas et que `UIA_CHAT_CHANNEL` est vide ; depuis le téléphone, une réponse
 `uia-reply-…` (gardée), un 👍, la lecture jusqu'au message, une sourdine
 d'une heure ; depuis le PC, pour défaire : le 👍 retiré
 (`/mail/message/reaction`), la sourdine levée (`/discuss/settings/mute`,
-0 minute) ; un retrait qui échoue laisse une ligne `MANUAL:` qui nomme le
+0 minute) ; un retrait qui échoue laisse une ligne `À LA MAIN :` qui nomme le
 message ou la conversation.
 
 Les lectures faites au nom de l'utilisateur du téléphone ne marquent rien
@@ -296,7 +304,10 @@ l'historique ; pour `chat_push`, l'analyse de `dumpsys notification`
 (canal, texte, version écran verrouillé, boutons), des services et des
 jobs, l'écran des options et le volet, la table niveau → délai, le
 compte des non-lus, et le client JSON-RPC contre un faux serveur HTTP
-local (connexion, cookie de session, erreurs, redirection refusée). Les fixtures de `tests/fixtures/` sont **inventées** ; un dump
+local (connexion, cookie de session, erreurs, redirection refusée) ;
+pour la sortie, la langue (`UIA_LANG`), l'absence de toute paire
+« français / English » dans les sources, le cadre des demandes, les
+statuts et le message d'un `uiautomator dump` refusé. Les fixtures de `tests/fixtures/` sont **inventées** ; un dump
 réel n'y va jamais (il porte les notes et les serveurs du téléphone).
 
 ## Limites
@@ -304,6 +315,10 @@ réel n'y va jamais (il porte les notes et les serveurs du téléphone).
 - **Vitesse** : un `uiautomator dump` prend 1 à 2 s et exige un écran
   immobile ; chaque attente relit l'écran. Un scénario dure de 30 s à
   quelques minutes.
+- **Écran illisible** : quand Android ne renvoie aucune fenêtre (`null
+  root node` : écran verrouillé, en veille, ou fenêtre au premier plan
+  inaccessible), l'erreur le dit en clair, puis cite la réponse brute
+  d'Android.
 - **Accents** : `input text` ne tape que l'ASCII imprimable. Un `é` est
   refusé d'avance (`UnsupportedText`) plutôt que tapé de travers : les
   données de test restent ASCII. Un libellé accentué se **trouve** à l'écran
@@ -361,6 +376,8 @@ Python standard library only, nothing installed on the phone.
   environment variables win. `UIA_SYNC_SERVER` names the server URL to pick
   in the sync panel; the app must already be configured for it (the tests
   never type credentials). Without it, syncing checks are skipped.
+  `UIA_LANG` (`fr` by default, `en`) sets the one language of every
+  message: statuses `✅ [OK]` / `❌ [FAIL]` / `⏭ [SKIP]`, a `== Summary`.
 - Scenarios: `migration_history` (read-only, sync migrations 2026102201 →
   2026102302 listed once each, app version printed), `create_and_sync`
   (new `uia-…` note sent as a task, must read "Synchronisé" and "Lié à

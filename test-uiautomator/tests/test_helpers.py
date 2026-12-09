@@ -6,6 +6,7 @@ servers use example.com only.
 
 from __future__ import annotations
 
+import os
 import shlex
 import sys
 import tempfile
@@ -14,6 +15,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+# The messages these tests read are the French ones, whatever UIA_LANG the shell exports.
+os.environ["UIA_LANG"] = "fr"
 
 from scenarios import SCENARIOS  # noqa: E402
 from scenarios.migration_history import SYNC_FIRST, SYNC_LAST, source_migrations  # noqa: E402
@@ -304,7 +307,7 @@ class KindUnusableTest(unittest.TestCase):
 
     def test_unusable_task_raises(self):
         d = FakeDevice([fixture("sync_panel_task_no_access.xml")])
-        with self.assertRaisesRegex(UiError, "target unusable"):
+        with self.assertRaisesRegex(UiError, "cible inutilisable"):
             app.tick_only_task(d, "https://erp.example.com")
         self.assertEqual(self.taps(d), [])
 

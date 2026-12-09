@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import io
 import itertools
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -17,14 +18,16 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+# The messages these tests read are the French ones, whatever UIA_LANG the shell exports.
+os.environ["UIA_LANG"] = "fr"
+
+from test_bench_setup import dump, node  # noqa: E402
 
 import run  # noqa: E402
 from uia import app, device  # noqa: E402
 from uia.device import KEYCODE_BACK, Device  # noqa: E402
 from uia.errors import UiTimeout  # noqa: E402
 from uia.nodes import parse_dump  # noqa: E402
-
-from test_bench_setup import dump, node  # noqa: E402
 
 NAV = (
     node(rid=app.NAV_ID, cls="com.google.android.material.navigation.NavigationView", bounds="[0,2400][1440,2700]"),
@@ -185,7 +188,7 @@ class StartFromHomeTest(unittest.TestCase):
         out = io.StringIO()
         with no_wait(), mock.patch.dict(BACK, modal="modal"), contextlib.redirect_stdout(out):
             run.start_from_home(d)
-        self.assertIn("home not reached", out.getvalue())
+        self.assertIn("accueil non atteint", out.getvalue())
 
 
 class AtHomeTest(unittest.TestCase):

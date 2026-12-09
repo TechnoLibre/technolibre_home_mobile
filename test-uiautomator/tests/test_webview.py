@@ -7,6 +7,7 @@ pids, socket inodes and target ids are invented.
 from __future__ import annotations
 
 import json
+import os
 import re
 import socket
 import struct
@@ -17,16 +18,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+# The messages these tests read are the French ones, whatever UIA_LANG the shell exports.
+os.environ["UIA_LANG"] = "fr"
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # test_bench_setup's fakes
 
-from scenarios import bench_setup  # noqa: E402
+from test_bench_setup import RecordingDevice, Scrolling, dump, node  # noqa: E402
+
 import uia.device as device_module  # noqa: E402
+from scenarios import bench_setup  # noqa: E402
 from uia import webview  # noqa: E402
 from uia.device import PACKAGE, Device  # noqa: E402
 from uia.errors import UiError  # noqa: E402
 from uia.nodes import parse_dump  # noqa: E402
-
-from test_bench_setup import RecordingDevice, Scrolling, dump, node  # noqa: E402
 
 PROC_NET_UNIX = """\
 Num       RefCount Protocol Flags    Type St Inode Path
@@ -476,16 +479,16 @@ class BenchFallbackTest(unittest.TestCase):
 
     def test_still_ticked_or_unreadable_after_the_tap_fails(self):
         self.with_devtools([True, True])
-        with self.assertRaisesRegex(UiError, "still ticked"):
+        with self.assertRaisesRegex(UiError, "toujours coché"):
             self.untick([self.section(self.NO_STATE)])
         self.with_devtools([True, None])
-        with self.assertRaisesRegex(UiError, "unreadable after the tap"):
+        with self.assertRaisesRegex(UiError, "illisible après le toucher"):
             self.untick([self.section(self.NO_STATE)])
 
     def test_devtools_unreachable_keeps_the_refusal(self):
         asked = self.with_devtools([None])
         device = Scrolling([self.section(self.NO_STATE)])
-        with self.assertRaisesRegex(UiError, "exposes no state"):
+        with self.assertRaisesRegex(UiError, "ne montre pas son état"):
             bench_setup.untick_apply_others(device, "192.0.2.10:18443", ["odoo"])
         self.assertEqual(asked, [bench_setup.APPLY_OTHERS_LABEL])
         self.assertEqual(device.taps(), [])
@@ -525,7 +528,7 @@ class BenchFallbackTest(unittest.TestCase):
         device = self.turn_on([self.http_section(self.NO_STATE)])
         self.assertEqual(len(device.taps()), 1)  # Options only: already ticked
         self.with_devtools([False, False])
-        with self.assertRaisesRegex(UiError, "does not tick"):
+        with self.assertRaisesRegex(UiError, "ne se coche pas"):
             self.turn_on([self.http_section(self.NO_STATE)])
         # Neither source answers: one blind tap, as before
         asked = self.with_devtools([None])

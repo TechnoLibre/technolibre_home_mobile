@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import stat
 import sys
 import tempfile
@@ -17,6 +18,8 @@ from xml.sax.saxutils import escape
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+# The messages these tests read are the French ones, whatever UIA_LANG the shell exports.
+os.environ["UIA_LANG"] = "fr"
 
 from scenarios import bench_setup  # noqa: E402
 from uia import applications  # noqa: E402
@@ -148,7 +151,7 @@ class TypeTextTest(unittest.TestCase):
             d.adb("shell", "input", "text", LINK, timeout=0.2)
 
         printed, message, _ = self.run_adb("exec sleep 5", call)
-        self.assertIn("timed out", message)
+        self.assertIn("adb trop long", message)
         self.assertEqual(leaks(printed + message), [])
 
     def test_plain_text_still_prints(self):
@@ -326,9 +329,9 @@ class ScenarioSecretTest(unittest.TestCase):
         self.assertIsNotNone(parse_dump(mask_fields(self.card(LINK))))
 
     def test_read_link(self):
-        self.assertIn("field not found", bench_setup.read_link(None))
-        self.assertIn("empty", bench_setup.read_link(""))
-        self.assertIn("not a setup link", bench_setup.read_link(TOKEN))
+        self.assertIn("champ introuvable", bench_setup.read_link(None))
+        self.assertIn("champ vide", bench_setup.read_link(""))
+        self.assertIn("pas un lien", bench_setup.read_link(TOKEN))
         self.assertNotIn(TOKEN, bench_setup.read_link(LINK))
 
     def test_password_is_typed_secret_and_never_read_back(self):

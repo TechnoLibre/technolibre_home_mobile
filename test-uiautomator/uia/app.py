@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 
 from .device import PACKAGE, Device
 from .errors import UiError, UiTimeout
+from .lang import tr
 from .nodes import Node, find_all
 
 # ── Labels (src/i18n/fr.ts unless stated) ────────────────────────────────
@@ -124,7 +125,12 @@ def tap_in_view(d: Device, max_swipes: int = 8, **criteria) -> Node:
         # A short swipe: from 60 % to 40 % of the height, in the middle
         d.shell("input", "swipe", str(width // 2), str(height * 6 // 10), str(width // 2), str(height * 4 // 10), "400")
         time.sleep(0.6)
-    raise UiError(f"pas atteignable sans défiler davantage / not reachable: {criteria}")
+    raise UiError(
+        tr(
+            f"pas atteignable sans défiler davantage : {criteria}",
+            f"not reachable without scrolling further: {criteria}",
+        )
+    )
 
 
 def at_home(nodes: list[Node]) -> bool:
@@ -172,7 +178,7 @@ def reset_to_home(d: Device, timeout: float = 30, max_backs: int = 4) -> None:
         nodes = d.dump()
         boot_error = find_all(nodes, regex=BOOT_ERROR_RE)
         if boot_error:
-            raise UiError(f"erreur au démarrage / boot error: {boot_error[0].label}")
+            raise UiError(tr(f"erreur au démarrage : {boot_error[0].label}", f"boot error: {boot_error[0].label}"))
         home = [n for n in find_all(nodes, text=NAV_HOME, class_name="TextView") if n.visible]
         if nodes and not any(n.package == PACKAGE for n in nodes):
             d.launch()
@@ -193,7 +199,9 @@ def reset_to_home(d: Device, timeout: float = 30, max_backs: int = 4) -> None:
             backs += 1
             taps = 0
         time.sleep(1)
-    raise UiTimeout("accueil introuvable / home screen not reached (barre « Accueil » absente)")
+    raise UiTimeout(
+        tr("accueil introuvable (barre « Accueil » absente)", "home screen not reached (no « Accueil » bar)")
+    )
 
 
 def open_notes_list(d: Device) -> None:
@@ -228,7 +236,12 @@ def create_note(d: Device, title: str) -> None:
         if button is not None and button.enabled:
             return
         if time.monotonic() > deadline:
-            raise UiTimeout("la note n'a pas été enregistrée (bouton de synchro désactivé) / note not saved")
+            raise UiTimeout(
+                tr(
+                    "la note n'a pas été enregistrée (bouton de synchro désactivé)",
+                    "the note was not saved (sync button disabled)",
+                )
+            )
         time.sleep(0.5)
 
 
@@ -265,11 +278,11 @@ def sync_status(d: Device, nodes: list[Node] | None = None) -> tuple[str, str]:
     """(status, label) of the open note: status is one of SYNC_STATUS_BY_PREFIX's values."""
     button = sync_button(d, nodes)
     if button is None:
-        raise UiError("bouton de synchro introuvable / sync button not found (note ouverte ?)")
+        raise UiError(tr("bouton de synchro introuvable (note ouverte ?)", "sync button not found (is a note open?)"))
     for prefix, status in SYNC_STATUS_BY_PREFIX.items():
         if button.content_desc.startswith(prefix):
             return status, button.content_desc
-    raise UiError(f"statut inconnu / unknown status: {button.content_desc!r}")
+    raise UiError(tr(f"statut inconnu : {button.content_desc!r}", f"unknown status: {button.content_desc!r}"))
 
 
 def wait_sync_settled(d: Device, timeout: float = 90) -> tuple[str, str]:
@@ -280,7 +293,9 @@ def wait_sync_settled(d: Device, timeout: float = 90) -> tuple[str, str]:
         if status != "syncing":
             return status, label
         if time.monotonic() > deadline:
-            raise UiTimeout(f"synchro toujours en cours après {timeout:.0f}s / still syncing")
+            raise UiTimeout(
+                tr(f"synchro toujours en cours après {timeout:.0f}s", f"still syncing after {timeout:.0f}s")
+            )
         time.sleep(1)
 
 
@@ -293,7 +308,12 @@ def wait_sync_status(d: Device, wanted: set[str], timeout: float = 90) -> tuple[
         if last[0] in wanted:
             return last
         if time.monotonic() > deadline:
-            raise UiTimeout(f"statut attendu {sorted(wanted)}, lu / read {last[1]!r} après {timeout:.0f}s")
+            raise UiTimeout(
+                tr(
+                    f"statut attendu {sorted(wanted)}, lu {last[1]!r} après {timeout:.0f}s",
+                    f"status expected {sorted(wanted)}, read {last[1]!r} after {timeout:.0f}s",
+                )
+            )
         time.sleep(1)
 
 
@@ -339,7 +359,7 @@ def panel_servers(nodes: list[Node]) -> list[PanelServer]:
     """
     panel = find_all(nodes, resource_id=PANEL_TITLE_ID)
     if not panel:
-        raise UiError("panneau de synchro fermé / sync panel not open")
+        raise UiError(tr("panneau de synchro fermé", "sync panel not open"))
     confirm = [n for n in find_all(nodes, text=PANEL_CONFIRM, class_name="Button") if n.index > panel[0].index]
     end = confirm[0].index if confirm else len(nodes)
     body = [n for n in nodes if panel[0].index < n.index < end]
@@ -410,7 +430,9 @@ def wait_panel_loaded(d: Device, timeout: float = 45) -> list[Node]:
         if not find_all(nodes, text=PANEL_LOADING):
             return nodes
         if time.monotonic() > deadline:
-            raise UiTimeout(f"le panneau charge encore après {timeout:.0f}s / panel still loading")
+            raise UiTimeout(
+                tr(f"le panneau charge encore après {timeout:.0f}s", f"the panel still loads after {timeout:.0f}s")
+            )
         time.sleep(1)
 
 
@@ -419,10 +441,20 @@ def find_server(servers: list[PanelServer], url: str) -> PanelServer:
     wanted = url.rstrip("/")
     found = [s for s in servers if s.label.rstrip("/") == wanted]
     if not found:
-        shown = ", ".join(s.label for s in servers) or "aucun / none"
-        raise UiError(f"serveur absent du panneau / server not in panel: {url} (affichés / shown: {shown})")
+        shown = ", ".join(s.label for s in servers) or tr("aucun", "none")
+        raise UiError(
+            tr(
+                f"serveur absent du panneau : {url} (affichés : {shown})",
+                f"server not in the panel: {url} (shown: {shown})",
+            )
+        )
     if len(found) > 1:
-        raise UiError(f"plusieurs applications pour / several applications for {url}: le choix serait ambigu")
+        raise UiError(
+            tr(
+                f"plusieurs applications pour {url} : le choix serait ambigu",
+                f"several applications for {url}: the choice would be ambiguous",
+            )
+        )
     return found[0]
 
 
@@ -444,7 +476,7 @@ def select_only_server(d: Device, url: str, attempts: int = 6) -> PanelServer:
         else:
             return target
         time.sleep(0.8)
-    raise UiError(f"impossible de ne garder que / could not keep only {url} sélectionné")
+    raise UiError(tr(f"impossible de ne garder que {url} sélectionné", f"could not keep only {url} selected"))
 
 
 def tick_only_task(d: Device, url: str, attempts: int = 6) -> PanelServer:
@@ -459,25 +491,35 @@ def tick_only_task(d: Device, url: str, attempts: int = 6) -> PanelServer:
         target = find_server(panel_servers(wait_panel_loaded(d)), url)
         reason = kind_unusable(target, "task")
         if reason:
-            raise UiError(f"cible inutilisable sur / target unusable on {url}: {reason}")
+            raise UiError(tr(f"cible inutilisable sur {url} : {reason}", f"target unusable on {url}: {reason}"))
         if len(target.kind_boxes) < len(KINDS):
-            raise UiError(f"cases de types incomplètes / kind boxes missing: {len(target.kind_boxes)}")
+            raise UiError(
+                tr(
+                    f"cases de types incomplètes : {len(target.kind_boxes)}",
+                    f"kind boxes missing: {len(target.kind_boxes)}",
+                )
+            )
         ticked = {kind: KIND_SHOWN_WHEN_TICKED[kind] in target.texts for kind in KINDS}
         wrong = [k for k in KINDS if ticked[k] != (k == "task")]
         if not wrong:
             return target
         box = target.kind_boxes[KINDS.index(wrong[0])]
         if not box.enabled:
-            raise UiError(f"case « {wrong[0]} » désactivée / disabled: déjà liée ou en file ?")
+            raise UiError(
+                tr(
+                    f"case « {wrong[0]} » désactivée : déjà liée ou en file ?",
+                    f"box « {wrong[0]} » disabled: already linked or queued?",
+                )
+            )
         d.tap(box)
         time.sleep(0.8)
-    raise UiError("impossible de ne cocher que Tâche / could not tick Task only")
+    raise UiError(tr("impossible de ne cocher que Tâche", "could not tick « Tâche » only"))
 
 
 def choose_project(d: Device, server: PanelServer, project: str) -> None:
     """Chooses project in the Task row's select (a native list opens on tap)."""
     if server.project_select is None:
-        raise UiError("liste des projets absente / project select not shown")
+        raise UiError(tr("liste des projets absente", "project select not shown"))
     d.tap(server.project_select)
     item = d.scroll_to(max_swipes=10, text=project)
     d.tap(item)
@@ -501,7 +543,9 @@ def confirm_panel(d: Device, timeout: float = 30) -> None:
             d.tap(buttons[0])
             break
         if time.monotonic() > deadline:
-            raise UiTimeout("bouton Synchroniser du panneau jamais actif / panel confirm never enabled")
+            raise UiTimeout(
+                tr("bouton Synchroniser du panneau jamais actif", "the panel's « Synchroniser » button never enabled")
+            )
         time.sleep(1)
     d.wait_gone(timeout=timeout, resource_id=PANEL_TITLE_ID)
 
@@ -514,7 +558,7 @@ def cancel_panel(d: Device) -> None:
         return
     cancel = [n for n in find_all(nodes, text=PANEL_CANCEL, class_name="Button") if n.index > panel[0].index]
     if not cancel:
-        raise UiError("bouton Annuler du panneau introuvable / panel cancel not found")
+        raise UiError(tr("bouton Annuler du panneau introuvable", "the panel's « Annuler » button not found"))
     d.tap(cancel[0])
     d.wait_gone(timeout=10, resource_id=PANEL_TITLE_ID)
 

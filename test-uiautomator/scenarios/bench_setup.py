@@ -61,18 +61,22 @@ from urllib.parse import parse_qs
 from uia import app, applications, chat, webview
 from uia.config import _flag, chat_config
 from uia.errors import ScenarioSkipped, UiError
+from uia.lang import tr
 from uia.nodes import Node, find_all
 from uia.runner import FAIL, PASS
 from uia.textinput import UnsupportedText, check_typable
 
 NAME = "bench_setup"
-TITLE = "Application du banc d'essai / Bench application"
+TITLE = ("Application du banc d'essai", "Bench application")
 
 CHECKS = ("application_du_banc", "option_http", "serveur_joignable", "lien_ntfy")
 # A check that runs only after this other one passed: the link goes to an
 # account whose server the app reaches, never on the strength of a skip.
 NEEDS_PASS = {"lien_ntfy": "serveur_joignable"}
-ONLY_BENCH = "seul le banc lance bench_setup / only the bench runs bench_setup (UIA_BENCH_SETUP=1)"
+ONLY_BENCH = (
+    "seul le banc lance bench_setup (UIA_BENCH_SETUP=1)",
+    "only the bench runs bench_setup (UIA_BENCH_SETUP=1)",
+)
 
 # Options › Synchronisation Odoo (OptionsSyncComponent), src/i18n/fr.ts
 SYNC_HEADER_RE = re.compile(r"^\W*Synchronisation Odoo$")  # button.odoo_sync
@@ -194,10 +198,10 @@ def card_control(nodes: list[Node], label: str, kind: str) -> Node | None:
 def link_ntfy_url(link: str) -> str:
     """The ntfy URL a setup link subscribes the phone to (its ``url``); ValueError otherwise."""
     if not link.startswith(LINK_PREFIX):
-        raise ValueError(f"pas un lien {LINK_PREFIX}… / not a setup link")
+        raise ValueError(tr(f"pas un lien {LINK_PREFIX}…", f"not a {LINK_PREFIX}… link"))
     values = parse_qs(link[len(LINK_PREFIX) :])
     if not values.get("url"):
-        raise ValueError("lien sans url / link without url")
+        raise ValueError(tr("lien sans url", "link without url"))
     return values["url"][0]
 
 
@@ -208,15 +212,16 @@ def read_link(text: str | None) -> str:
     ``url`` of a link starting with LINK_PREFIX is shown.
     """
     if text is None:
-        return "champ introuvable / field not found"
+        return tr("champ introuvable", "field not found")
     if not text:
-        return "champ vide / empty field"
+        return tr("champ vide", "empty field")
     if not text.startswith(LINK_PREFIX):
-        return f"pas un lien {LINK_PREFIX}… / not a setup link"
+        return tr(f"pas un lien {LINK_PREFIX}…", f"not a {LINK_PREFIX}… link")
     try:
-        return f"lien vers / link to {link_ntfy_url(text)}"
+        url = link_ntfy_url(text)
     except ValueError:
-        return "lien sans url / link without url"
+        return tr("lien sans url", "link without url")
+    return tr(f"lien vers {url}", f"link to {url}")
 
 
 def shared_names(url: str, db: str, login: str, apps: list[tuple[str, str]]) -> set[str]:
@@ -279,20 +284,33 @@ def choose_label(seen: dict[str, list[str]], candidates: list[str], shared: set[
     label, ambiguous = bench_label(seen, allowed)
     if ambiguous:
         raise UiError(
-            f"plusieurs comptes portent le nom du banc (http et https ?) / several accounts carry "
-            f"the bench's name: {allowed} — garder une seule application du banc / keep one"
+            tr(
+                f"plusieurs comptes portent le nom du banc (http et https ?) : {allowed} — "
+                "garder une seule application du banc",
+                f"several accounts carry the bench's name (http and https?): {allowed} — "
+                "keep one bench application only",
+            )
         )
     if label is not None:
         return label
     blocked = [name for name in candidates if name in shared and name in seen]
     if blocked:
+        own = allowed or tr("aucun", "none")
         raise UiError(
-            f"plusieurs applications partagent le nom du banc / several applications share the bench's "
-            f"name: {blocked} — le compte du banc n'a pas de nom propre parmi / the bench account has "
-            f"no name of its own among {allowed or 'aucun / none'}"
+            tr(
+                f"plusieurs applications partagent le nom du banc : {blocked} — "
+                f"le compte du banc n'a pas de nom propre parmi {own}",
+                f"several applications share the bench's name: {blocked} — "
+                f"the bench account has no name of its own among {own}",
+            )
         )
-    shown = ", ".join(sorted(seen)) or "aucun / none"
-    raise UiError(f"compte du banc introuvable / bench account not found: {allowed} (vus / seen: {shown})")
+    shown = ", ".join(sorted(seen)) or tr("aucun", "none")
+    raise UiError(
+        tr(
+            f"compte du banc introuvable : {allowed} (vus : {shown})",
+            f"bench account not found: {allowed} (seen: {shown})",
+        )
+    )
 
 
 # ── Steps on the phone ───────────────────────────────────────────────────
@@ -312,8 +330,10 @@ def wait_link_typed(d, label: str, link: str, timeout: float = 10) -> None:
             return
         if time.monotonic() >= deadline:
             raise UiError(
-                f"le champ du lien ne lit pas le lien tapé / the link field does not read the typed link "
-                f"({label}): {read_link(text)}"
+                tr(
+                    f"le champ du lien ne lit pas le lien tapé ({label}) : {read_link(text)}",
+                    f"the link field does not read the typed link ({label}): {read_link(text)}",
+                )
             )
         time.sleep(0.3)
 
@@ -351,7 +371,7 @@ def refresh_chat_sources(ctx) -> None:
     d = ctx.device
     app.reset_to_home(d)
     d.tap(d.wait_for(timeout=10, regex=HOME_CHAT_CARD))
-    ctx.log("liste du clavardage ouverte pour lire la version / chat list opened to read the version")
+    ctx.log(tr("liste du clavardage ouverte pour lire la version", "chat list opened to read the version"))
     time.sleep(10)
 
 
@@ -386,7 +406,7 @@ def turn_on_http(d) -> None:
     else:
         after = box_checked(applications.reach(d, allow_http_box, "« Autoriser http »"))
     if after is not True:
-        raise UiError("« Autoriser http » ne se coche pas / does not tick")
+        raise UiError(tr("« Autoriser http » ne se coche pas", "« Autoriser http » does not tick"))
 
 
 def untick_apply_others(d, label: str, without: list[str]) -> None:
@@ -404,10 +424,14 @@ def untick_apply_others(d, label: str, without: list[str]) -> None:
     state, from_dom = box_state(d, box, APPLY_OTHERS_LABEL)
     if state is None:
         raise UiError(
-            f"{what} ne montre pas son état : rien n'est appliqué, pour ne pas donner le lien du banc à "
-            f"{without}. À la main : Options › Notifications du clavardage, décocher la case, coller "
-            f"UIA_NTFY_LINK sur la carte « {label} », Appliquer / the box exposes no state: nothing "
-            f"applied. By hand: untick it, paste UIA_NTFY_LINK into the card « {label} », apply"
+            tr(
+                f"{what} ne montre pas son état : rien n'est appliqué, pour ne pas donner le lien du banc à "
+                f"{without}. À la main : Options › Notifications du clavardage, décocher la case, coller "
+                f"UIA_NTFY_LINK sur la carte « {label} », Appliquer",
+                f"{what} exposes no state: nothing is applied, so as not to give the bench's link to "
+                f"{without}. By hand: Options › Notifications du clavardage, untick the box, paste "
+                f"UIA_NTFY_LINK into the card « {label} », Appliquer",
+            )
         )
     if state:
         d.tap(box)
@@ -418,10 +442,13 @@ def untick_apply_others(d, label: str, without: list[str]) -> None:
             after = box_checked(applications.reach(d, apply_others_box, what))
         if after is None:
             raise UiError(
-                f"{what} illisible après le toucher / unreadable after the tap: rien n'est appliqué / nothing applied"
+                tr(
+                    f"{what} illisible après le toucher : rien n'est appliqué",
+                    f"{what} unreadable after the tap: nothing applied",
+                )
             )
         if after is not False:
-            raise UiError(f"{what} toujours coché / still ticked: rien n'est appliqué / nothing applied")
+            raise UiError(tr(f"{what} toujours coché : rien n'est appliqué", f"{what} still ticked: nothing applied"))
 
 
 # ── Checks ───────────────────────────────────────────────────────────────
@@ -437,37 +464,49 @@ class BenchRun:
 
     def check_application(self) -> None:
         ctx = self.ctx
-        url = ctx.require_config("UIA_CHAT_SERVER", "URL de l'application du banc / bench application URL")
-        login = ctx.require_config("UIA_SELF_LOGIN", "utilisateur du téléphone / the phone's user")
+        url = ctx.require_config("UIA_CHAT_SERVER", tr("URL de l'application du banc", "the bench application's URL"))
+        login = ctx.require_config("UIA_SELF_LOGIN", tr("utilisateur du téléphone", "the phone's user"))
         applications.open_applications(self.d)
         if applications.entry_present(self.d, url, login):
-            ctx.log(f"déjà présente / already there: {url} — {login}")
+            ctx.log(tr(f"déjà présente : {url} — {login}", f"already there: {url} — {login}"))
             return
-        ctx.log(f"ajout / adding {url} — {login}")
+        ctx.log(tr(f"ajout de {url} — {login}", f"adding {url} — {login}"))
         applications.add_application(ctx, method="ui")
         applications.open_applications(self.d)
         if not applications.entry_present(self.d, url, login):
-            raise UiError(f"application absente après l'ajout / not listed after adding: {url} — {login}")
+            raise UiError(
+                tr(f"application absente après l'ajout : {url} — {login}", f"not listed after adding: {url} — {login}")
+            )
 
     def check_http(self) -> None:
         url, login = self.chat.server, self.chat.self_login
         if not url.lower().startswith("http://"):
             raise ScenarioSkipped(
-                "serveur https : option http laissée telle quelle / https server: http option left as is"
+                tr("serveur https : option http laissée telle quelle", "https server: http option left as is")
             )
         if not self.chat.allow_http:
             raise ScenarioSkipped(
-                "UIA_ALLOW_HTTP n'est pas 1 : option http laissée telle quelle / http option left as is"
+                tr(
+                    "UIA_ALLOW_HTTP n'est pas 1 : option http laissée telle quelle",
+                    "UIA_ALLOW_HTTP is not 1: http option left as is",
+                )
             )
         state, text = applications.probe(self.d, url, login)
         if state == "error" and applications.http_refused(text):
-            self.ctx.log("l'app refuse http : « Autoriser http » coché / app refuses http: option ticked")
+            self.ctx.log(
+                tr("l'app refuse http : « Autoriser http » coché", "the app refuses http: « Autoriser http » ticked")
+            )
             turn_on_http(self.d)
             state, text = applications.probe(self.d, url, login)
             if state == "error" and applications.http_refused(text):
-                raise UiError(f"http toujours refusé après la case / http still refused: « {text} »")
+                raise UiError(
+                    tr(
+                        f"http toujours refusé après la case : « {text} »",
+                        f"http still refused after the box: « {text} »",
+                    )
+                )
         else:
-            self.ctx.log("http déjà accepté par l'app / http already allowed")
+            self.ctx.log(tr("http déjà accepté par l'app", "http already allowed by the app"))
 
     def check_reachable(self) -> None:
         url, login = self.chat.server, self.chat.self_login
@@ -475,9 +514,11 @@ class BenchRun:
         if state != "ok":
             hint = ""
             if url.lower().startswith("https://"):
-                hint = " (autorité du banc installée sur le téléphone ? / bench CA installed on the phone?)"
-            raise UiError(f"l'app ne joint pas / the app cannot reach {url}: « {text} »{hint}")
-        self.ctx.log(f"l'app joint / the app reaches {url}: {text}")
+                hint = tr(" (autorité du banc installée sur le téléphone ?)", " (bench CA installed on the phone?)")
+            raise UiError(
+                tr(f"l'app ne joint pas {url} : « {text} »{hint}", f"the app cannot reach {url}: « {text} »{hint}")
+            )
+        self.ctx.log(tr(f"l'app joint {url} : {text}", f"the app reaches {url}: {text}"))
 
     def candidates(self) -> list[str]:
         names = chat.label_candidates(self.chat.server, self.chat.db, self.chat.self_login)
@@ -493,17 +534,24 @@ class BenchRun:
         applications.open_applications(self.d)
         apps = applications.list_entries(self.d)
         if not any(applications.same_url(u, self.chat.server) and n == self.chat.self_login for u, n in apps):
-            raise UiError(f"application du banc absente de la liste lue / not in the list read: {apps}")
+            raise UiError(
+                tr(
+                    f"application du banc absente de la liste lue : {apps}",
+                    f"bench application not in the list read: {apps}",
+                )
+            )
         shared = shared_names(self.chat.server, self.chat.db, self.chat.self_login, apps)
         if shared:
-            self.ctx.log(f"noms partagés, refusés / shared names, refused: {sorted(shared)}")
+            self.ctx.log(tr(f"noms partagés, refusés : {sorted(shared)}", f"shared names, refused: {sorted(shared)}"))
         refresh_chat_sources(self.ctx)
         seen = section_cards(self.d)
         return choose_label(seen, self.candidates(), shared), seen
 
     def check_ntfy(self) -> None:
         ctx, d = self.ctx, self.d
-        link = ctx.require_config("UIA_NTFY_LINK", "lien erplibre-ntfy:setup du banc / the bench's setup link")
+        link = ctx.require_config(
+            "UIA_NTFY_LINK", tr("lien erplibre-ntfy:setup du banc", "the bench's erplibre-ntfy:setup link")
+        )
         try:
             expected = link_ntfy_url(link)
             check_typable(link, secret=True)
@@ -511,16 +559,27 @@ class BenchRun:
             raise UiError(f"UIA_NTFY_LINK: {exc}") from None
         label, seen = self.find_label()
         if seen[label][0] == expected:
-            ctx.log(f"« {label} » a déjà / already has ntfy {expected}")
+            ctx.log(tr(f"« {label} » a déjà ntfy {expected}", f"« {label} » already has ntfy {expected}"))
             return
         without = [name for name, ntfys in seen.items() if name != label and chat.NTFY_NONE in ntfys]
         chat.open_push_section(d)
         if without:
             untick_apply_others(d, label, without)
-            ctx.log(f"lien pour « {label} » seulement / link for this account only (sans ntfy / without: {without})")
+            ctx.log(
+                tr(
+                    f"lien pour « {label} » seulement (sans ntfy : {without})",
+                    f"link for « {label} » only (without ntfy: {without})",
+                )
+            )
         d.tap(applications.reach(d, lambda nodes: card_control(nodes, label, "paste"), f"{PUSH_PASTE} ({label})"))
         time.sleep(0.8)
-        d.tap(applications.reach(d, lambda nodes: card_control(nodes, label, "field"), f"champ du lien ({label})"))
+        d.tap(
+            applications.reach(
+                d,
+                lambda nodes: card_control(nodes, label, "field"),
+                tr(f"champ du lien ({label})", f"link field ({label})"),
+            )
+        )
         time.sleep(0.4)
         d.type_text(link, secret=True)
         wait_link_typed(d, label, link)
@@ -538,19 +597,26 @@ class BenchRun:
             raise UiError(f"« {node.text} »")
         if name == "permission":
             raise UiError(
-                "Android demande la permission de notifier : l'accorder d'abord (banc : n) "
-                "/ Android asks for the notification permission: grant it first (bench: n)"
+                tr(
+                    "Android demande la permission de notifier : l'accorder d'abord (banc : n)",
+                    "Android asks for the notification permission: grant it first (bench: n)",
+                )
             )
         after = section_cards(d)
         if after.get(label, [""])[0] != expected:
-            raise UiError(f"« {label} » lit / reads ntfy {after.get(label)}, attendu / expected {expected}")
+            raise UiError(
+                tr(
+                    f"« {label} » lit ntfy {after.get(label)}, attendu {expected}",
+                    f"« {label} » reads ntfy {after.get(label)}, expected {expected}",
+                )
+            )
         leaked = [
             name
             for name, ntfys in after.items()
             if name != label and expected in ntfys and expected not in seen.get(name, [])
         ]
         if leaked:
-            raise UiError(f"le lien est aussi allé à / the link also reached: {leaked}")
+            raise UiError(tr(f"le lien est aussi allé à : {leaked}", f"the link also reached: {leaked}"))
         ctx.log(f"« {label} » → ntfy {expected}")
 
 
@@ -558,7 +624,7 @@ def run(ctx) -> None:
     if not _flag(ctx.config.get("UIA_BENCH_SETUP")):
 
         def skip() -> None:
-            raise ScenarioSkipped(ONLY_BENCH)
+            raise ScenarioSkipped(tr(*ONLY_BENCH))
 
         for name in CHECKS:
             ctx.check(name, skip)
@@ -572,10 +638,11 @@ def run(ctx) -> None:
         def call() -> None:
             failed = [r.name for r in ctx.results if r.status == FAIL]
             if failed:
-                raise ScenarioSkipped(f"échec plus haut / an earlier check failed: {', '.join(failed)}")
+                names = ", ".join(failed)
+                raise ScenarioSkipped(tr(f"échec plus haut : {names}", f"an earlier check failed: {names}"))
             needed = NEEDS_PASS.get(name)
             if needed and not any(r.name == needed and r.status == PASS for r in ctx.results):
-                raise ScenarioSkipped(f"{needed} n'a pas réussi / did not pass")
+                raise ScenarioSkipped(tr(f"{needed} n'a pas réussi", f"{needed} did not pass"))
             fn()
 
         return call

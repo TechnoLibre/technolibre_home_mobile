@@ -28,6 +28,8 @@ from time import strptime
 from typing import Any
 from urllib.parse import urlsplit
 
+from .lang import tr
+
 
 class OdooError(RuntimeError):
     """Odoo answered with a JSON-RPC error; the message is Odoo's own, its ``name`` the exception class."""
@@ -77,10 +79,13 @@ class OdooClient:
     def __init__(self, url: str, db: str, *, allow_http: bool = False, timeout: float = 30, opener=None):
         parts = urlsplit(url.strip())
         if parts.scheme not in ("https", "http") or not parts.netloc:
-            raise ValueError(f"adresse Odoo invalide / invalid Odoo URL: {url!r}")
+            raise ValueError(tr(f"adresse Odoo invalide : {url!r}", f"invalid Odoo URL: {url!r}"))
         if parts.scheme == "http" and not allow_http:
             raise ValueError(
-                f"http refusé (mot de passe en clair) / http refused (clear-text password): {url} — UIA_ALLOW_HTTP=1"
+                tr(
+                    f"http refusé (mot de passe en clair) : {url} — UIA_ALLOW_HTTP=1",
+                    f"http refused (clear-text password): {url} — UIA_ALLOW_HTTP=1",
+                )
             )
         self.url = f"{parts.scheme}://{parts.netloc}{parts.path.rstrip('/')}"
         self.db = db
@@ -111,23 +116,28 @@ class OdooClient:
                 raw = response.read()
                 cookies = response.headers.get_all("Set-Cookie") or []
         except urllib.error.HTTPError as exc:
-            raise OdooHttpError(f"HTTP {exc.code} sur / on {path}", exc.code) from None
+            raise OdooHttpError(tr(f"HTTP {exc.code} sur {path}", f"HTTP {exc.code} on {path}"), exc.code) from None
         except (urllib.error.URLError, OSError) as exc:
             reason = getattr(exc, "reason", exc)
-            raise OdooHttpError(f"{path} injoignable / unreachable: {reason.__class__.__name__}") from None
+            raise OdooHttpError(
+                tr(
+                    f"{path} injoignable : {reason.__class__.__name__}",
+                    f"{path} unreachable: {reason.__class__.__name__}",
+                )
+            ) from None
         sid = session_cookie(cookies)
         if sid:
             self.session_id = sid
         try:
             answer = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, ValueError):
-            raise OdooHttpError(f"réponse non JSON / not JSON on {path}") from None
+            raise OdooHttpError(tr(f"réponse non JSON sur {path}", f"not JSON on {path}")) from None
         if not isinstance(answer, dict):
-            raise OdooHttpError(f"réponse inattendue / unexpected answer on {path}")
+            raise OdooHttpError(tr(f"réponse inattendue sur {path}", f"unexpected answer on {path}"))
         if answer.get("error"):
             error = answer["error"] if isinstance(answer["error"], dict) else {}
             data = error.get("data") if isinstance(error.get("data"), dict) else {}
-            message = data.get("message") or error.get("message") or "erreur Odoo / Odoo error"
+            message = data.get("message") or error.get("message") or tr("erreur Odoo", "Odoo error")
             raise OdooError(f"{path}: {message}", data.get("name", ""))
         return answer.get("result")
 
@@ -141,9 +151,11 @@ class OdooClient:
         try:
             info = self.route("/web/session/authenticate", {"db": self.db, "login": login, "password": password})
         except OdooError as exc:
-            raise OdooError(f"connexion refusée pour / login refused for {login!r}: {exc}", exc.name) from None
+            raise OdooError(
+                tr(f"connexion refusée pour {login!r} : {exc}", f"login refused for {login!r}: {exc}"), exc.name
+            ) from None
         if not isinstance(info, dict) or not info.get("uid"):
-            raise OdooError(f"connexion refusée pour / login refused for {login!r}")
+            raise OdooError(tr(f"connexion refusée pour {login!r}", f"login refused for {login!r}"))
         self.uid = int(info["uid"])
         return info
 
@@ -158,7 +170,7 @@ class OdooClient:
         """``/web/session/get_session_info`` (read-only)."""
         info = self.route("/web/session/get_session_info")
         if not isinstance(info, dict):
-            raise OdooHttpError("get_session_info: réponse inattendue / unexpected answer")
+            raise OdooHttpError(tr("get_session_info : réponse inattendue", "get_session_info: unexpected answer"))
         return info
 
     def partner_id(self) -> int:
@@ -167,11 +179,11 @@ class OdooClient:
         if partner > 0:
             return partner
         if self.uid is None:
-            raise OdooError("session non ouverte / not logged in")
+            raise OdooError(tr("session non ouverte", "not logged in"))
         rows = self.call_kw("res.users", "read", [[self.uid], ["partner_id"]])
         value = rows[0]["partner_id"] if rows else False
         if not value:
-            raise OdooError("partenaire introuvable / partner not found")
+            raise OdooError(tr("partenaire introuvable", "partner not found"))
         return int(value[0] if isinstance(value, list) else value)
 
 

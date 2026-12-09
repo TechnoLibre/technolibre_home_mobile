@@ -45,6 +45,11 @@ UIA_SELF_LOGIN, UIA_SELF_PASSWORD, UIA_ALLOW_HTTP):
   and a password into the app.
 - ``UIA_NTFY_LINK``: the ``erplibre-ntfy:setup?…`` link bench_setup pastes
   into the bench account's notification options.
+
+Key of every message:
+
+- ``UIA_LANG``: the language of what the runner and the scenarios print,
+  ``fr`` (the default) or ``en`` (see lang).
 """
 
 from __future__ import annotations
@@ -53,6 +58,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .lang import tr
 from .redact import link_secrets
 
 # uia → test-uiautomator → erplibre_home_mobile → mobile → repository root
@@ -75,6 +81,7 @@ KNOWN_KEYS = (
     "UIA_CHAT_WAIT_HOURLY",
     "UIA_BENCH_SETUP",
     "UIA_NTFY_LINK",
+    "UIA_LANG",
 )
 
 #: The keys chat_config cannot do without, in the order they are reported.
@@ -113,7 +120,7 @@ def parse_env_file(text: str) -> dict[str, str]:
         if line.startswith("export "):
             line = line[len("export ") :].lstrip()
         if "=" not in line:
-            raise ValueError(f"ligne {number} sans « = » / line {number} has no '='")
+            raise ValueError(tr(f"ligne {number} sans « = »", f"line {number} has no « = »"))
         key, value = line.split("=", 1)
         key, value = key.strip(), value.strip()
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
@@ -182,7 +189,12 @@ def chat_config(config: dict[str, str]) -> ChatConfig:
     channel_id = None
     if raw_channel:
         if not raw_channel.isdigit() or int(raw_channel) <= 0:
-            raise ValueError(f"UIA_CHAT_CHANNEL doit être un id entier / must be an integer id: {raw_channel!r}")
+            raise ValueError(
+                tr(
+                    f"UIA_CHAT_CHANNEL doit être un id entier : {raw_channel!r}",
+                    f"UIA_CHAT_CHANNEL must be an integer id: {raw_channel!r}",
+                )
+            )
         channel_id = int(raw_channel)
     return ChatConfig(
         server=values.get("UIA_CHAT_SERVER", "").strip(),
