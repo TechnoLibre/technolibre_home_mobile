@@ -41,6 +41,12 @@ const LOGICAL_TO_ANDROID: Record<string, string[]> = {
     // Forcer le haut-parleur pendant un appel. Permission normale, mais elle
     // change ce que les gens autour entendent : elle se reclame.
     audio_routing: ["android.permission.MODIFY_AUDIO_SETTINGS"],
+    // Lire et écrire des cartes sans contact : permission normale, mais elle
+    // modifie un objet physique remis à quelqu'un, elle se réclame.
+    nfc:           ["android.permission.NFC"],
+    // Tout le carnet de contacts de l'appareil : demandée seulement au
+    // toucher du bouton du contact du téléphone, elle se réclame.
+    contacts:      ["android.permission.READ_CONTACTS"],
 };
 
 // Android perms not expected to map to any catalog logical name —

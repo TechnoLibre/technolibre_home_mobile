@@ -38,7 +38,72 @@
                 android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
                 android:resource="@xml/streamdeck_devices" />
 
+            <!-- A card whose first record is an ERPLibre JSON opens the app
+                 on the "card received" screen. -->
+            <intent-filter>
+                <action android:name="android.nfc.action.NDEF_DISCOVERED" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/vnd.erplibre+json" />
+            </intent-filter>
+
+            <!-- A card whose first record is the open-app marker, the
+                 external type erplibre.ca:open the write screen puts first
+                 under "Open ERPLibre on touch", opens the app with the whole
+                 message. Android dispatches an external type as
+                 vnd.android.nfc://ext/<type> and compares the whole path
+                 case by case: the type is written lowercase, and a longer
+                 type such as erplibre.ca:openx matches nothing. A phone
+                 without the app has no activity for it and opens none. -->
+            <intent-filter>
+                <action android:name="android.nfc.action.NDEF_DISCOVERED" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="vnd.android.nfc"
+                      android:host="ext"
+                      android:path="/erplibre.ca:open" />
+            </intent-filter>
+
+            <!-- A contact shared from the Contacts app opens the NFC write
+                 wizard on the Contact writer, prefilled. NfcPlugin renames
+                 the action before the send-intent plugin can see it. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/x-vcard" />
+                <data android:mimeType="text/vcard" />
+            </intent-filter>
+
         </activity>
+
+        <!-- Text, vCard and geo: cards for MainActivity. An older card
+             carrying the Android Application Record of this package
+             reaches the app with its Tag only through an NDEF_DISCOVERED
+             filter matching its first record; with none, Android starts
+             the launcher intent and the card is lost. NfcPlugin.setCardAlias enables
+             the alias while the NFC tool setting is on and disables it
+             otherwise. Enabled by default, like the tool setting, so a
+             fresh install answers before the app first runs. -->
+        <activity-alias
+            android:name=".NfcCardAlias"
+            android:targetActivity=".MainActivity"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.nfc.action.NDEF_DISCOVERED" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.nfc.action.NDEF_DISCOVERED" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/vcard" />
+                <data android:mimeType="text/x-vcard" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.nfc.action.NDEF_DISCOVERED" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="geo" />
+            </intent-filter>
+        </activity-alias>
 
         <activity
             android:name=".CustomSendIntentActivity"
@@ -243,6 +308,13 @@
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <!-- Stream Deck USB Host -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+    <!-- NFC card tool: reader mode; phones without NFC can still install -->
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
+    <!-- NFC contact writer: asked only when the phone-contact button is
+         tapped, to read the whole contact picked; refused, the picker
+         still gives the name and one number. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
 
     <!-- CapacitorVoiceRecorder Plugin -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />

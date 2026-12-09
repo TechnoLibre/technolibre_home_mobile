@@ -6282,8 +6282,9 @@ export const FEATURE_TREE: FeatureNode[] = [
         },
         status: "experimental",
         demo: { kind: "route", url: "/options/nfc" },
-        files: ["src/services/nfc/erplibreJson.ts", "src/services/nfc/vcard.ts", "src/services/nfc/geo.ts", "src/services/nfc/noteCard.ts", "src/services/nfc/ndef.ts"],
-        tests: ["src/__tests__/nfcErplibreJson.test.ts", "src/__tests__/nfcVcard.test.ts", "src/__tests__/nfcGeo.test.ts", "src/__tests__/nfcNdef.test.ts"],
+        permissions: ["nfc"],
+        files: ["src/services/nfc/erplibreJson.ts", "src/services/nfc/vcard.ts", "src/services/nfc/geo.ts", "src/services/nfc/approach.ts", "src/services/nfc/noteCard.ts", "src/services/nfc/ndef.ts", "src/plugins/nfcPlugin.ts", "android/app/src/main/java/ca/erplibre/home/nfc/NfcPlugin.java", "android/app/src/main/java/ca/erplibre/home/nfc/NfcChipGuess.java", "android/app/src/main/java/ca/erplibre/home/nfc/NfcLaunchGuard.java"],
+        tests: ["src/__tests__/nfcErplibreJson.test.ts", "src/__tests__/nfcVcard.test.ts", "src/__tests__/nfcGeo.test.ts", "src/__tests__/nfcApproach.test.ts", "src/__tests__/nfcNdef.test.ts", "android/app/src/test/java/ca/erplibre/home/nfc/NfcChipGuessTest.java", "android/app/src/test/java/ca/erplibre/home/nfc/NfcLaunchGuardTest.java"],
         children: [
             {
                 id: "nfc.read",
@@ -6312,6 +6313,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "Seul l'onglet Lire dit qu'il est prêt à lire tant que rien n'est armé.",
                 },
                 demo: { kind: "route", url: "/options/nfc" },
+                files: [
+                    "src/services/nfc/tagSummary.ts",
+                    "android/app/src/main/java/ca/erplibre/home/nfc/NfcPlugin.java",
+                ],
                 children: [
                     {
                         id: "nfc.read.geo",
@@ -6344,7 +6349,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "l'outil, l'écran de carte reçue et l'historique ne l'ouvrent qu'à ce toucher.",
                         },
                         files: [
+                            "src/services/nfc/tagSummary.ts",
                             "src/services/nfc/geo.ts",
+                            "android/app/src/main/java/ca/erplibre/home/nfc/NfcGeo.java",
+                        ],
+                        tests: [
+                            "android/app/src/test/java/ca/erplibre/home/nfc/NfcGeoTest.java",
                         ],
                     },
                     {
@@ -6401,6 +6411,37 @@ export const FEATURE_TREE: FeatureNode[] = [
                         },
                         files: [
                             "src/services/nfc/noteCard.ts",
+                        ],
+                    },
+                    {
+                        id: "nfc.read.contact-actions",
+                        label: { en: "A card's contact to a note or the phone's Contacts", fr: "Le contact d'une carte vers une note ou les Contacts du téléphone" },
+                        description: {
+                            en: "Under a contact read, buttons make a new note, add it to a note or open the phone's Contacts prefilled, on a tap.",
+                            fr: "Sous un contact lu, des boutons en font une nouvelle note, l'ajoutent à une note ou ouvrent les Contacts du téléphone préremplis, au toucher.",
+                        },
+                        howItWorks: {
+                            en: "recordToNote gives a contact's note the formatted name as title, else the "
+                                + "organisation, and one text entry with one \"Label: value\" line per field, the "
+                                + "labels those the view shows. \"Add to the phone's Contacts\" hands the fields to "
+                                + "NfcPlugin.addToContacts, which starts ACTION_INSERT on the contacts with the "
+                                + "Insert extras NfcContactInsert maps them to; the Contacts app saves nothing until "
+                                + "the user does, so no permission is asked. No app gives no_contacts_app.",
+                            fr: "recordToNote donne à la note d'un contact son nom complet pour titre, sinon "
+                                + "l'organisation, et une entrée texte d'une ligne « Libellé : valeur » par champ, "
+                                + "avec les libellés de la vue. « Ajouter aux Contacts du téléphone » passe les "
+                                + "champs à NfcPlugin.addToContacts, qui lance ACTION_INSERT sur les contacts avec "
+                                + "les extras Insert que leur associe NfcContactInsert ; l'app Contacts n'enregistre "
+                                + "rien avant l'utilisateur, aucune permission n'est demandée. Sans app : "
+                                + "no_contacts_app.",
+                        },
+                        files: [
+                            "src/plugins/nfcPlugin.ts",
+                            "android/app/src/main/java/ca/erplibre/home/nfc/NfcPlugin.java",
+                            "android/app/src/main/java/ca/erplibre/home/nfc/NfcContactInsert.java",
+                        ],
+                        tests: [
+                            "android/app/src/test/java/ca/erplibre/home/nfc/NfcContactInsertTest.java",
                         ],
                     },
                 ],
@@ -6476,10 +6517,15 @@ export const FEATURE_TREE: FeatureNode[] = [
                         files: [
                             "src/services/nfc/sharedContact.ts",
                             "src/services/nfc/vcard.ts",
+                            "android/app/src/main/java/ca/erplibre/home/nfc/NfcVCardShare.java",
+                            "android/app/src/main/java/ca/erplibre/home/nfc/NfcPlugin.java",
+                            "android/app/src/main/AndroidManifest.xml",
                         ],
                         tests: [
                             "src/__tests__/nfcVcard.test.ts",
+                            "android/app/src/test/java/ca/erplibre/home/nfc/NfcVCardShareTest.java",
                         ],
+                        permissions: ["contacts"],
                     },
                     {
                         id: "nfc.write.note",
@@ -6541,6 +6587,36 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/__tests__/nfcGeo.test.ts",
                         ],
                     },
+                    {
+                        id: "nfc.write.approach",
+                        label: { en: "Approach screen", fr: "Écran Approcher" },
+                        description: {
+                            en: "Full-screen step 3: card detected, writing, checking by read-back, then the outcome and what to do next.",
+                            fr: "Étape 3 plein écran : carte détectée, écriture, vérification par relecture, puis le résultat et la marche à suivre.",
+                        },
+                        howItWorks: {
+                            en: "A write or copy armed from the wizard carries a summary and opens the overlay. The "
+                                + "plugin's writeProgress events walk the approach model (approach.ts); written ends "
+                                + "it checked, or not checked for a formatted blank card; writeError marks the phase "
+                                + "in progress failed. Once the run ends, the title and the line under it give the "
+                                + "outcome (written and checked, not checked, failed) and the buttons scroll into "
+                                + "view under the result. A serial copy re-arms after each card and keeps the last "
+                                + "outcome for one line. Try again re-arms the same records.",
+                            fr: "Une écriture ou une copie armée depuis l'assistant porte un résumé et ouvre l'écran. "
+                                + "Les événements writeProgress du plugin font avancer le modèle (approach.ts) ; "
+                                + "written le termine vérifié, ou non vérifié pour une carte neuve formatée ; "
+                                + "writeError marque en échec la phase en cours. Une fois l'exécution terminée, le "
+                                + "titre et la ligne dessous disent le résultat (écrite et vérifiée, non vérifiée, "
+                                + "échec) et les boutons défilent en vue sous le résultat. Une copie en série se "
+                                + "réarme après chaque carte et garde le dernier résultat sur une ligne. Réessayer "
+                                + "réarme les mêmes enregistrements.",
+                        },
+                        files: [
+                            "src/services/nfc/approach.ts",
+                            "src/plugins/nfcPlugin.ts",
+                        ],
+                        tests: ["src/__tests__/nfcApproach.test.ts"],
+                    },
                 ],
             },
             {
@@ -6578,6 +6654,78 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 tests: [
                     "src/__tests__/nfcComposer.test.ts",
+                ],
+            },
+            {
+                id: "nfc.receive",
+                label: { en: "Card received", fr: "Carte reçue" },
+                description: {
+                    en: "A card whose first record is an ERPLibre JSON or ERPLibre's open-app marker opens the app on its content.",
+                    fr: "Une carte dont le premier enregistrement est un JSON ERPLibre ou le marqueur d'ouverture d'ERPLibre ouvre l'application sur son contenu.",
+                },
+                howItWorks: {
+                    en: "Android matches the FIRST record of a card against NDEF_DISCOVERED filters. "
+                        + "MainActivity declares application/vnd.erplibre+json and the open-app marker, the "
+                        + "external type erplibre.ca:open (vnd.android.nfc://ext/erplibre.ca:open), which a "
+                        + "phone without the app opens nothing for; the activity-alias "
+                        + ".NfcCardAlias declares text/plain, text/vcard, text/x-vcard and the geo: scheme. "
+                        + "With an older card's AAR, Android tries NDEF_DISCOVERED within our package only, and "
+                        + "starts the launcher intent, without the card, when no filter matches. The alias is "
+                        + "enabled only while the NFC tool is on (NfcPlugin.setCardAlias, at startup and on "
+                        + "each change of the setting); off, the app claims no text, vCard or geo card, the "
+                        + "disable waiting while the app's task was started through the alias, which it would "
+                        + "close. While on, a vCard card shows the chooser with Contacts. The "
+                        + "plugin keeps a launch message only when the intent carries a Tag; that is a cheap "
+                        + "filter, not a proof: another app can send a crafted intent with a Tag parcel and "
+                        + "pass it; an intent whose extras throw while read (NfcLaunchGuard.take) is skipped. "
+                        + "The launchTag event routes to /nfc/received from the start screen, the NFC settings "
+                        + "or the received screen (opensReceivedFrom); "
+                        + "from any other screen, the NFC tool included, a notice at the top offers \"Open\" and leaves the screen "
+                        + "as it is (NfcReceivedNoticeComponent), its close button dropping the records. The "
+                        + "received screen says above the records that they are not verified, shows every "
+                        + "record as text and opens nothing; nothing is stored until the user taps \"Save to history\" "
+                        + "(offered when the history is on; uid empty, chip unknown). With the NFC tool off, "
+                        + "nothing is shown. While the tool screen is open, reader mode reads the card there "
+                        + "instead.",
+                    fr: "Android compare le PREMIER enregistrement d'une carte aux filtres NDEF_DISCOVERED. "
+                        + "MainActivity déclare application/vnd.erplibre+json ; l'activity-alias "
+                        + ".NfcCardAlias déclare text/plain, text/vcard, text/x-vcard et le schéma geo:. "
+                        + "MainActivity déclare aussi le marqueur d'ouverture, le type externe erplibre.ca:open "
+                        + "(vnd.android.nfc://ext/erplibre.ca:open), pour lequel un téléphone sans l'application "
+                        + "n'ouvre rien. Avec l'AAR d'une carte plus ancienne, Android essaie NDEF_DISCOVERED "
+                        + "dans notre paquet seulement, et lance "
+                        + "l'intention du lanceur, sans la carte, quand aucun filtre ne correspond. L'alias "
+                        + "n'est actif que si l'outil NFC l'est (NfcPlugin.setCardAlias, au démarrage et à "
+                        + "chaque changement du réglage) ; désactivé, l'application ne réclame aucune carte "
+                        + "texte, vCard ou geo, la désactivation attendant tant que la tâche de l'application "
+                        + "a été lancée par l'alias, qu'elle fermerait. Actif, une carte vCard affiche le "
+                        + "sélecteur avec Contacts. Le plugin ne garde un message de lancement que si "
+                        + "l'intention porte un Tag ; c'est un filtre peu coûteux, pas une preuve : une autre "
+                        + "application peut envoyer une intention forgée avec un Tag fabriqué et le franchir. "
+                        + "Une intention dont les extras lèvent une exception à la lecture (NfcLaunchGuard.take) "
+                        + "est ignorée. L'événement launchTag mène à /nfc/received depuis l'écran de départ, "
+                        + "les réglages NFC ou l'écran de la carte reçue (opensReceivedFrom) ; depuis tout "
+                        + "autre écran, l'outil NFC compris, un avis en haut propose « Ouvrir » et laisse "
+                        + "l'écran tel quel (NfcReceivedNoticeComponent), sa croix abandonnant les "
+                        + "enregistrements. L'écran de la carte reçue indique au-dessus des enregistrements "
+                        + "qu'ils ne sont pas vérifiés, affiche chacun en "
+                        + "texte et n'ouvre rien ; rien n'est conservé avant un appui sur « Enregistrer dans "
+                        + "l'historique » (proposé si l'historique est actif ; uid vide, puce inconnue). "
+                        + "Outil NFC désactivé : rien n'est affiché. Quand l'écran de l'outil est ouvert, "
+                        + "le mode lecteur y lit la carte à la place.",
+                },
+                demo: { kind: "route", url: "/nfc/received" },
+                files: [
+                    "android/app/src/main/AndroidManifest.xml",
+                    "android/app/src/main/java/ca/erplibre/home/nfc/NfcLaunchGuard.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfc/NfcCardAlias.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfc/NfcPlugin.java",
+                    "src/services/nfc/cardAlias.ts",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/nfc/NfcLaunchGuardTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfc/NfcCardAliasTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfc/AndroidManifestNfcTest.java",
                 ],
             },
         ],

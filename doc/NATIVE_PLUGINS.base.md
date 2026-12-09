@@ -758,7 +758,10 @@ granted it: the plugin's dialog, or the confirmation Android raises for a
 device the manifest's `USB_DEVICE_ATTACHED` filter matches
 (`streamdeck_devices.xml`). The plugin checks every 500 ms while a request
 waits, on the attach intent and on each resume (`PermissionWaits`), so a
-grant never waits for the 30 s timeout.
+grant never waits for the 30 s timeout. The activity is exported, so
+another app can send the same action with any extra: the plugin reads the
+device through `AttachedDevice.of`, and an extra that cannot be read, or
+is not a `UsbDevice`, ignores the intent instead of closing the app.
 
 A hotplug attach shows no dialog of its own: Android already raises its
 confirmation for every known deck (`UsbDeviceFilterTest` keeps the filter
@@ -932,6 +935,10 @@ confirmation qu'Android affiche pour un appareil que le filtre
 Le plugin vérifie toutes les 500 ms tant qu'une demande attend, à
 l'intent de branchement et à chaque retour au premier plan
 (`PermissionWaits`) : un accord n'attend jamais le délai de 30 s.
+L'activité est exportée : une autre application peut envoyer la même
+action avec n'importe quel extra. Le plugin lit l'appareil par
+`AttachedDevice.of`, et un extra illisible, ou qui n'est pas un
+`UsbDevice`, fait ignorer l'intent au lieu de fermer l'application.
 
 Un branchement n'affiche aucun dialogue du plugin : Android affiche déjà
 sa confirmation pour chaque deck connu (`UsbDeviceFilterTest` garde le
@@ -1115,6 +1122,162 @@ declared with the same device identifier, and the HMAC secret present in the
 ENVIRONMENT of the Odoo process — never in the database, which travels in
 every backup.
 
+## NfcPlugin
+
+**Files:**
+- TS bridge: `src/plugins/nfcPlugin.ts`
+- Java implementation: `android/app/src/main/java/ca/erplibre/home/nfc/NfcPlugin.java`
+- Chip identification: `NfcChipGuess.java`; launch filtering: `NfcLaunchGuard.java`;
+  state of the card alias: `NfcCardAlias.java`; bounded vCard reads and share
+  checks: `NfcVCardShare.java`
+- Pure, testable logic: `src/services/nfc/` (NDEF encoding, vCard, templates)
+- Screens: Options › NFC
+
+**Registration name:** `NfcPlugin`.
+
+Reads and writes NFC cards (NDEF) while the app is in front.
+
+### API
+
+| Method | Description |
+|--------|-------------|
+| `getStatus()` | `{ supported, enabled }`: an NFC adapter exists / it is switched on. |
+| `openSettings()` | Opens the system NFC settings, or the wireless settings where that screen is missing; rejects `no_settings` when neither exists. |
+| `startSession()` | Turns reader mode on; rejects `nfc_unsupported` without an adapter. |
+| `stopSession()` | Turns reader mode off and disarms. |
+| `armWrite({ records })` | The next card is written with these records, re-read and compared. |
+| `armErase()` | The next card is written with one empty record. |
+| `armLock({ expectedUid })` | The next card is made read-only only if its UID is `expectedUid`. |
+| `disarm()` | Drops the armed action; the next card is read. |
+| `pickContact()` | System picker of a contact's phone number, no permission needed; resolves `{ cancelled, name?, number?, mobile? }`. Rejects `no_picker` (no picker on the device or profile), `contact_not_found` or `contact_unreadable`. |
+| `pickFullContact()` | System picker of a whole contact, with `READ_CONTACTS` granted; resolves `{ cancelled, vcard?, truncated? }`, the contact's vCard export read up to 64 KiB (`truncated` when bytes were left). Rejects `no_permission`, `no_picker`, `contact_not_found` or `contact_unreadable`. |
+| `checkPermissions()` / `requestPermissions({ permissions: ["contacts"] })` | `{ contacts }`: the state of `READ_CONTACTS` (`granted`, `prompt`, `prompt-with-rationale`, or `denied` once refused for good). |
+| `openAppSettings()` | Opens the app's page of the system settings; rejects `no_settings`. |
+| `getLaunchTag()` | Records of the NDEF message that launched the app, or `null`; the call clears them. |
+| `openGeo({ uri })` | Opens a `geo:` URI in the phone's default map app, without a chooser. Rejects `bad_uri` for anything but a `geo:` URI of at most 2048 characters in the form `geoUri` writes, `geo:<lat>,<lon>?q=<lat>,<lon>` with an optional percent-encoded label in parentheses; the records view drops a label that would make it longer (`sendableGeoUri`). Rejects `no_map_app` when no app handles it or the app the system picks refuses to start. |
+| `addToContacts({ fields })` | Opens the Contacts app's editor for a new contact (`ACTION_INSERT` on `ContactsContract.Contacts.CONTENT_URI`), prefilled from the vCard view's fields by key: `fn` as the name, `tel` (work) and `cell` (mobile) as the phone and second phone, `email`, `org` as the company, `title` as the job title, the address as the postal address, `url` in the notes (`NfcContactInsert.java`). Nothing is saved until the user saves it there, so no permission is needed. Rejects `missing:fields`, `no_activity`, or `no_contacts_app` when no app takes the intent. |
+| `setCardAlias({ enabled })` | Enables or disables the `.NfcCardAlias` activity-alias (see "Launch from a card"); the state is written only when it differs, with `DONT_KILL_APP`. The web layer passes the NFC tool setting at startup and on each change (`src/services/nfc/cardAlias.ts`). A disable waits while the app's task was started through the alias. Rejects `missing:enabled` or `no_alias`. |
+
+### Events
+
+| Event | Payload |
+|-------|---------|
+| `tag` | A card read while nothing is armed: UID, techs, chip, `maxSize`, `usedSize`, `writable`, `canMakeReadOnly`, `ndefFormatable`, records. |
+| `readError` | `{ reason, uid }`: a card touched while nothing is armed could not be read; `reason` is `lost` (it left the field), `format` (malformed NDEF) or `io`. Nothing half-read is emitted as `tag`. |
+| `writeProgress` | `{ action, phase, uid, chip, maxSize }`: an armed write or erase reached a phase on this card: `detected` (connected; `maxSize` is `Ndef.getMaxSize()`, or 0 on a card being formatted), `writing`, then `verifying` (skipped on a formatted card). |
+| `written` | `{ action, uid, verified? }`: the armed action succeeded on this card. For a write or an erase, `verified` is `true` when the card was re-read and matched, `false` when it was formatted and could not be re-read; absent for a lock. |
+| `writeError` | `{ action, reason, uid }`: the armed action failed and the plugin is disarmed. |
+| `launchTag` | `{ records }`: the NDEF message that launched or re-entered the app, retained until the first listener is added. Emitted once per card touch: a relaunch from Recents or an activity rebuilt from saved state emits nothing. |
+| `sharedContact` | `{ vcard, truncated }` or `{ error }`: a vCard shared to the app, read up to 64 KiB within 5 s; `error` is `refused` (a stream the app will not read), `empty` or `unreadable` (a stream not read within 5 s included). Retained and emitted once per share, like `launchTag`. |
+
+### Failure reasons
+
+`too_large` (the message exceeds `maxSize`, checked before touching the card),
+`read_only`, `not_ndef`, `io`, `lost` (the card left the field),
+`verify_failed` (the re-read differs from what was written), `wrong_card`
+(lock: the UID is not the expected one, nothing is done), `cannot_lock`.
+
+### Reader mode lifecycle
+
+Reader mode is enabled for NFC-A, B, F and V while a session is active and
+the app is in front: pausing the activity disables it, resuming re-enables
+it. The armed action lives in a single slot taken atomically by the next
+card, so an action applies to exactly one card and the plugin is always
+disarmed afterwards, whatever the outcome. `maxSize` is Android's
+`Ndef.getMaxSize()`, which already excludes the TLV header: a message of
+exactly `maxSize` bytes fits, one byte more is refused.
+
+### Launch from a card
+
+Android matches the first record of a card against the `NDEF_DISCOVERED`
+filters. `MainActivity` declares the MIME type `application/vnd.erplibre+json`
+and the open-app marker: the NFC Forum external type `erplibre.ca:open`,
+which Android dispatches as `vnd.android.nfc://ext/erplibre.ca:open`
+(`scheme` `vnd.android.nfc`, `host` `ext`, `path`
+`/erplibre.ca:open`). The whole path is compared case by case, so the type
+is written lowercase, and a longer type such as `erplibre.ca:openx` opens
+nothing. The activity-alias `.NfcCardAlias`, which targets
+`MainActivity`, declares `text/plain` (a text record), `text/vcard`,
+`text/x-vcard` and the `geo:` scheme.
+
+"Open ERPLibre on touch" writes the marker as the card's first record, its
+payload one version byte (`1`), before every content. The app receives the
+whole message through the marker's filter; a phone without the app has no
+activity for the marker and opens none, whatever the content. The app writes
+no Android Application Record: such a record names a package, and a phone
+without that package opens its Play Store page, which belongs to whoever
+publishes under the name. An older card carrying the app's Android
+Application Record still opens the app, through `NDEF_DISCOVERED` with its
+`Tag` when one of these filters matches its first record, else through the
+launcher intent, which carries no card; reading it back, the write screen
+treats that record as the marker. The alias filters no `http` or `https`
+scheme, which would claim every web link: the write screen offers the marker
+for a geographic point only in its `geo:` form, never as an OpenStreetMap or
+Google Maps link.
+
+The alias is enabled only while the NFC tool setting is on: `setCardAlias`
+follows the setting at each change and at startup, which resyncs it after an
+update. The manifest declares it enabled, the default of the setting, so a
+fresh install answers before the app first runs. While it is enabled, every
+text, vCard or `geo:` card goes to the app, with or without an older AAR: a
+vCard card shows the system chooser between the app and Contacts, a text or
+`geo:` card opens the app directly unless another installed app filters the
+same type. `NfcDispatcher` starts no `ACTION_VIEW` for an NDEF URI, so a map
+app gets a `geo:` card only through its own `NDEF_DISCOVERED` filter. The
+settings screen says so under the tool switch. Off, the app claims none of
+them, and a JSON card or a card behind the open-app marker opens the app
+without showing its content.
+
+Disabling a component removes every task whose root intent names it, even
+with `DONT_KILL_APP`. While a task of the app was started through the alias,
+`setCardAlias` therefore leaves it enabled; the disable is applied when the
+activity finishes, or by the next call from a task started otherwise.
+
+**Trust.** `MainActivity` and `.NfcCardAlias` are exported, so any installed
+app can send either an `NDEF_DISCOVERED` intent of a type they declare. The
+launch path reads the intent's action and extras, never its component. The
+plugin keeps a launch message only when the intent carries a `Tag` in `EXTRA_TAG`, but that is a cheap
+filter: a crafted intent can carry a forged `Tag` parcel and pass it. The
+residual risk is bounded by what the app does with the records: while the
+tool setting is on, such an intent can bring the app to the received screen
+at any time (`singleTask`, `onNewIntent`) and display its content, rendered
+as text only (a URI opens nothing). Nothing is stored or acted on without a
+tap: the read joins the history only through the screen's "Save to history"
+button. Code that adds an action on received content must not assume the
+records come from a physical card.
+
+### Contact shared from another app
+
+`MainActivity` declares an `ACTION_SEND` filter on `text/x-vcard` and
+`text/vcard`, the types the Contacts app shares a contact under. Before the
+bridge sees such an intent, `MainActivity` renames its action
+(`NfcPlugin.claimSharedContact`): the send-intent plugin would otherwise
+copy its stream into the app's files under a name the sender chooses. The
+plugin then reads the vCard off the main thread and emits `sharedContact`,
+retained like `launchTag`; the web layer listens only once the app is
+unlocked and mounted, so a share made while the app was closed or locked
+waits for the unlock. The NFC tool opens its write wizard on the Contact
+writer, step 2, with the banner "Filled from the share".
+
+**Trust.** Any app can send this intent. The stream is read only from a
+`content:` URI of another app's provider (never `file:`, never this app's
+own providers, which would let the sender make the app read its private
+files), at most 64 KiB, decoded as UTF-8; `EXTRA_TEXT` is cut to the same
+length. Only the first contact is parsed, every field is flattened to one
+line of at most 256 code points, and the values are only shown as escaped
+text and written to a card on the user's tap. A share holding several
+contacts says that only the first one is taken.
+
+### Permissions
+
+`NFC`, with `android.hardware.nfc` declared `required="false"` so phones
+without NFC can install. `READ_CONTACTS` is declared and asked for only when
+the user taps the phone-contact button of the Contact writer, while the
+system may still ask. Granted, the whole contact is read; refused, the
+phone-number picker still gives the name and one number through a one-shot
+read grant, and the editor says that the rest needs the permission. Once it
+is refused for good, the editor offers a button to the app's settings.
+
 <!-- [fr] -->
 
 ## SmsGatewayPlugin
@@ -1218,3 +1381,171 @@ Le module Odoo `erplibre_mobile_gateway` doit être installé, une fiche
 passerelle déclarée avec le même identifiant d'appareil, et le secret HMAC
 présent dans l'ENVIRONNEMENT du processus Odoo — jamais en base, qui voyage
 dans chaque sauvegarde.
+
+## NfcPlugin
+
+**Fichiers :**
+- Pont TS : `src/plugins/nfcPlugin.ts`
+- Implémentation Java : `android/app/src/main/java/ca/erplibre/home/nfc/NfcPlugin.java`
+- Identification de la puce : `NfcChipGuess.java` ; filtrage du lancement : `NfcLaunchGuard.java` ;
+  état de l'alias des cartes : `NfcCardAlias.java` ; lectures bornées de vCard
+  et contrôles du partage : `NfcVCardShare.java`
+- Logique pure testable : `src/services/nfc/` (encodage NDEF, vCard, modèles)
+- Écrans : Options › NFC
+
+**Nom d'enregistrement :** `NfcPlugin`.
+
+Lit et écrit des cartes NFC (NDEF) quand l'application est au premier plan.
+
+### API
+
+| Méthode | Description |
+|---------|-------------|
+| `getStatus()` | `{ supported, enabled }` : un adaptateur NFC existe / il est activé. |
+| `openSettings()` | Ouvre les réglages NFC du système, ou les réglages sans fil là où cet écran manque ; rejette `no_settings` si aucun n'existe. |
+| `startSession()` | Active le mode lecteur ; rejette `nfc_unsupported` sans adaptateur. |
+| `stopSession()` | Désactive le mode lecteur et désarme. |
+| `armWrite({ records })` | La prochaine carte reçoit ces enregistrements, relus et comparés. |
+| `armErase()` | La prochaine carte reçoit un seul enregistrement vide. |
+| `armLock({ expectedUid })` | La prochaine carte est mise en lecture seule seulement si son UID est `expectedUid`. |
+| `disarm()` | Abandonne l'action armée ; la carte suivante est lue. |
+| `pickContact()` | Sélecteur du numéro d'un contact, sans permission ; rend `{ cancelled, name?, number?, mobile? }`. Rejette `no_picker` (aucun sélecteur sur l'appareil ou le profil), `contact_not_found` ou `contact_unreadable`. |
+| `pickFullContact()` | Sélecteur d'un contact entier, `READ_CONTACTS` accordée ; rend `{ cancelled, vcard?, truncated? }`, l'export vCard du contact lu jusqu'à 64 Kio (`truncated` quand il restait des octets). Rejette `no_permission`, `no_picker`, `contact_not_found` ou `contact_unreadable`. |
+| `checkPermissions()` / `requestPermissions({ permissions: ["contacts"] })` | `{ contacts }` : l'état de `READ_CONTACTS` (`granted`, `prompt`, `prompt-with-rationale`, ou `denied` une fois refusée pour de bon). |
+| `openAppSettings()` | Ouvre la page de l'application dans les réglages du système ; rejette `no_settings`. |
+| `getLaunchTag()` | Enregistrements du message NDEF qui a lancé l'application, ou `null` ; l'appel les efface. |
+| `openGeo({ uri })` | Ouvre un URI `geo:` dans l'application de cartes par défaut du téléphone, sans sélecteur. Rejette `bad_uri` pour tout sauf un URI `geo:` d'au plus 2048 caractères de la forme qu'écrit `geoUri`, `geo:<lat>,<lon>?q=<lat>,<lon>` avec un libellé facultatif encodé en pourcentage entre parenthèses ; la vue des enregistrements retire un libellé qui le rendrait plus long (`sendableGeoUri`). Rejette `no_map_app` quand aucune application ne le gère ou que celle que choisit le système refuse de démarrer. |
+| `addToContacts({ fields })` | Ouvre l'éditeur de l'application Contacts sur un nouveau contact (`ACTION_INSERT` sur `ContactsContract.Contacts.CONTENT_URI`), prérempli des champs de la vue vCard par clé : `fn` comme nom, `tel` (travail) et `cell` (cellulaire) comme téléphone et second téléphone, `email`, `org` comme entreprise, `title` comme fonction, l'adresse comme adresse postale, `url` dans les notes (`NfcContactInsert.java`). Rien n'est enregistré avant que l'utilisateur l'enregistre là, aucune permission n'est donc requise. Rejette `missing:fields`, `no_activity`, ou `no_contacts_app` quand aucune application ne prend l'intent. |
+| `setCardAlias({ enabled })` | Active ou désactive l'activity-alias `.NfcCardAlias` (voir « Lancement par une carte ») ; l'état n'est écrit que s'il diffère, avec `DONT_KILL_APP`. La couche web lui passe le réglage de l'outil NFC au démarrage et à chaque changement (`src/services/nfc/cardAlias.ts`). Une désactivation attend tant que la tâche de l'application a été lancée par l'alias. Rejette `missing:enabled` ou `no_alias`. |
+
+### Événements
+
+| Événement | Charge |
+|-----------|--------|
+| `tag` | Une carte lue sans action armée : UID, technologies, puce, `maxSize`, `usedSize`, `writable`, `canMakeReadOnly`, `ndefFormatable`, enregistrements. |
+| `readError` | `{ reason, uid }` : une carte approchée sans action armée n'a pas pu être lue ; `reason` vaut `lost` (elle a quitté le champ), `format` (NDEF mal formé) ou `io`. Rien de lu à moitié n'est émis en `tag`. |
+| `writeProgress` | `{ action, phase, uid, chip, maxSize }` : une écriture ou un effacement armé a atteint une phase sur cette carte : `detected` (connectée ; `maxSize` est `Ndef.getMaxSize()`, ou 0 sur une carte en cours de formatage), `writing`, puis `verifying` (omise sur une carte formatée). |
+| `written` | `{ action, uid, verified? }` : l'action armée a réussi sur cette carte. Pour une écriture ou un effacement, `verified` vaut `true` quand la carte a été relue et correspond, `false` quand elle a été formatée et n'a pas pu être relue ; absent pour un verrou. |
+| `writeError` | `{ action, reason, uid }` : l'action armée a échoué et le plugin est désarmé. |
+| `launchTag` | `{ records }` : le message NDEF qui a lancé ou ramené l'application, retenu jusqu'à l'ajout du premier écouteur. Émis une fois par contact de carte : un relancement depuis les Récents ou une activité reconstruite depuis l'état sauvegardé n'émet rien. |
+| `sharedContact` | `{ vcard, truncated }` ou `{ error }` : une vCard partagée vers l'application, lue jusqu'à 64 Kio en 5 s au plus ; `error` vaut `refused` (un flux que l'application ne lit pas), `empty` ou `unreadable` (un flux non lu en 5 s compris). Retenu et émis une fois par partage, comme `launchTag`. |
+
+### Raisons d'échec
+
+`too_large` (le message dépasse `maxSize`, vérifié avant de toucher la carte),
+`read_only`, `not_ndef`, `io`, `lost` (la carte a quitté le champ),
+`verify_failed` (la relecture diffère de l'écriture), `wrong_card` (verrou :
+l'UID n'est pas celui attendu, rien n'est fait), `cannot_lock`.
+
+### Cycle de vie du mode lecteur
+
+Le mode lecteur est actif pour NFC-A, B, F et V tant qu'une session est
+ouverte et que l'application est au premier plan : la mise en pause de
+l'activité le désactive, la reprise le réactive. L'action armée tient dans
+un seul emplacement pris de façon atomique par la carte suivante : une
+action s'applique à exactement une carte et le plugin est toujours désarmé
+ensuite, quelle que soit l'issue. `maxSize` est le `Ndef.getMaxSize()`
+d'Android, qui exclut déjà l'en-tête TLV : un message d'exactement
+`maxSize` octets passe, un octet de plus est refusé.
+
+### Lancement par une carte
+
+Android compare le premier enregistrement d'une carte aux filtres
+`NDEF_DISCOVERED`. `MainActivity` déclare le type MIME
+`application/vnd.erplibre+json` et le marqueur d'ouverture : le type externe
+NFC Forum `erplibre.ca:open`, qu'Android distribue comme
+`vnd.android.nfc://ext/erplibre.ca:open` (`scheme` `vnd.android.nfc`,
+`host` `ext`, `path` `/erplibre.ca:open`). Le chemin entier se compare en
+respectant la casse : le type s'écrit en minuscules, et un type plus long
+comme `erplibre.ca:openx` n'ouvre rien. L'activity-alias
+`.NfcCardAlias`, qui vise `MainActivity`, déclare `text/plain` (un
+enregistrement texte), `text/vcard`, `text/x-vcard` et le schéma `geo:`.
+
+« Ouvrir ERPLibre au toucher » écrit le marqueur en premier enregistrement de
+la carte, avant tout contenu, sa charge utile un octet de version (`1`).
+L'application reçoit le message entier par le filtre du marqueur ; un
+téléphone sans l'application n'a aucune activité pour le marqueur et n'en
+ouvre aucune, quel que soit le contenu. L'application n'écrit aucun Android
+Application Record : un tel enregistrement nomme un paquet, et un téléphone
+sans ce paquet ouvre sa page du Play Store, qui appartient à quiconque publie
+sous ce nom. Une carte plus ancienne portant l'Android Application Record de
+l'application l'ouvre encore, par `NDEF_DISCOVERED` avec son `Tag` si l'un
+de ces filtres correspond à son premier enregistrement, sinon par
+l'intention du lanceur, qui ne porte aucune carte ; relu, l'écran d'écriture
+traite cet enregistrement comme le marqueur. L'alias ne filtre aucun schéma
+`http` ou `https`, qui réclamerait tout lien web : l'écran d'écriture n'offre
+le marqueur pour un point géographique que sous sa forme `geo:`, jamais en
+lien OpenStreetMap ou Google Maps.
+
+L'alias n'est actif que si le réglage de l'outil NFC l'est : `setCardAlias`
+suit le réglage à chaque changement et au démarrage, ce qui le resynchronise
+après une mise à jour. Le manifeste le déclare actif, la valeur par défaut du
+réglage, si bien qu'une nouvelle installation répond avant le premier
+lancement. Tant qu'il est actif, toute carte texte, vCard ou `geo:` va à
+l'application, avec ou sans un ancien AAR : une carte vCard affiche le
+sélecteur du système entre l'application et Contacts, une carte texte ou
+`geo:` ouvre directement l'application, sauf si une autre application
+installée filtre le même type. `NfcDispatcher` ne lance aucun `ACTION_VIEW`
+pour un URI NDEF : une application de cartes ne reçoit une carte `geo:` que
+par son propre filtre `NDEF_DISCOVERED`. L'écran des réglages le dit sous
+l'interrupteur de l'outil. Désactivé, l'application n'en réclame aucune, et
+une carte JSON ou une carte derrière le marqueur d'ouverture ouvre
+l'application sans montrer son contenu.
+
+Désactiver un composant retire toute tâche dont l'intention racine le
+nomme, même avec `DONT_KILL_APP`. Tant qu'une tâche de l'application a été
+lancée par l'alias, `setCardAlias` le laisse donc actif ; la désactivation
+se fait quand l'activité se termine, ou au prochain appel depuis une tâche
+lancée autrement.
+
+**Confiance.** `MainActivity` et `.NfcCardAlias` sont exportées : toute
+application installée peut envoyer à l'une ou l'autre une intention
+`NDEF_DISCOVERED` d'un type qu'elles déclarent. Le chemin de lancement lit
+l'action et les extras de l'intention, jamais son composant. Le
+plugin ne garde un message de lancement que si l'intention porte un `Tag`
+dans `EXTRA_TAG`, mais ce n'est qu'un filtre peu coûteux : une intention
+forgée peut porter un `Tag` fabriqué et le franchir. Le risque résiduel est
+borné par ce que l'application fait des enregistrements : tant que le
+réglage de l'outil est actif, une telle intention peut amener l'application
+sur l'écran de carte reçue à tout moment (`singleTask`, `onNewIntent`) et
+afficher son contenu, rendu en texte seulement (un URI n'ouvre rien). Rien
+n'est conservé ni exécuté sans un appui : la lecture ne rejoint
+l'historique que par le bouton « Enregistrer dans l'historique » de l'écran.
+Le code qui ajoute une action sur un contenu reçu ne doit pas supposer que
+les enregistrements viennent d'une carte physique.
+
+### Contact partagé depuis une autre application
+
+`MainActivity` déclare un filtre `ACTION_SEND` sur `text/x-vcard` et
+`text/vcard`, les types sous lesquels l'app Contacts partage un contact.
+Avant que le pont ne voie une telle intention, `MainActivity` renomme son
+action (`NfcPlugin.claimSharedContact`) : sinon le plugin send-intent
+copierait son flux dans les fichiers de l'application sous un nom choisi par
+l'expéditeur. Le plugin lit ensuite la vCard hors du fil principal et émet
+`sharedContact`, retenu comme `launchTag` ; la couche web n'écoute qu'une
+fois l'application déverrouillée et montée, si bien qu'un partage fait
+pendant que l'application était fermée ou verrouillée attend le
+déverrouillage. L'outil NFC ouvre son assistant d'écriture sur le rédacteur
+Contact, étape 2, avec le bandeau « Rempli depuis le partage ».
+
+**Confiance.** Toute application peut envoyer cette intention. Le flux n'est
+lu que depuis un URI `content:` du fournisseur d'une autre application
+(jamais `file:`, jamais les fournisseurs de l'application elle-même, qui
+permettraient à l'expéditeur de lui faire lire ses fichiers privés), 64 Kio
+au plus, décodé en UTF-8 ; `EXTRA_TEXT` est coupé à la même longueur. Seul
+le premier contact est lu, chaque champ est ramené à une ligne d'au plus 256
+points de code, et les valeurs ne sont affichées qu'en texte échappé et
+écrites sur une carte qu'au toucher de l'utilisateur. Un partage de
+plusieurs contacts dit que seul le premier est repris.
+
+### Permissions
+
+`NFC`, avec `android.hardware.nfc` déclaré `required="false"` pour que les
+téléphones sans NFC puissent installer. `READ_CONTACTS` est déclarée et
+demandée seulement quand l'utilisateur touche le bouton du contact du
+téléphone dans le rédacteur Contact, tant que le système peut encore la
+demander. Accordée, le contact entier est lu ; refusée, le sélecteur de
+numéros donne encore le nom et un numéro par une autorisation de lecture
+ponctuelle, et l'éditeur dit que le reste demande la permission. Une fois
+refusée pour de bon, l'éditeur offre un bouton vers les réglages de
+l'application.
