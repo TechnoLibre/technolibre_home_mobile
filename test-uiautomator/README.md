@@ -1,8 +1,9 @@
 # Tests UI par uiautomator (depuis le PC)
 
 Tests de l'app ERPLibre Home pilotés **depuis le PC** par `adb` : le PC lit
-l'écran avec `uiautomator dump`, touche avec `input tap`, tape avec
-`input text`, capture avec `screencap`. Python 3.11 ou plus, **bibliothèque
+l'écran avec `uiautomator dump`, ou dans le DOM de la page sur un APK de
+débogage, touche avec `input tap`, tape avec `input text`, capture avec
+`screencap`. Python 3.11 ou plus, **bibliothèque
 standard seulement** : rien à installer par pip, rien à installer sur le
 téléphone.
 
@@ -14,6 +15,7 @@ python3 run.py                               # tous, dans l'ordre, sauf les semi
 UIA_NFC_CARD=1 python3 run.py nfc_card       # semi-automatique : une carte NFC tenue par une personne
 python3 run.py create_and_sync --serial XYZ  # plusieurs téléphones branchés
 python3 run.py sync_stars --verbose          # affiche chaque commande adb
+python3 run.py --compare-dump --serial XYZ   # écran actuel : dump uiautomator contre dump DOM, lecture seule
 ```
 
 Un scénario **semi-automatique** (`nfc_card`) demande une personne
@@ -122,12 +124,24 @@ UIA_NTFY_LINK=erplibre-ntfy:setup?v=1&…    # le lien ntfy à coller pour le co
 Pour `nfc_card`, le scénario semi-automatique :
 
 ```bash
-UIA_NFC_CARD=1                             # 1, true, yes ou oui : une personne tient une carte NFC de test
+UIA_NFC_CARD=1                             # 1, true, yes, oui ou vrai : une personne tient une carte NFC de test
 ```
 
 Sans elle (ou avec `0`, `non`…), chaque vérification de `nfc_card` est
 ignorée en le disant. `UIA_NFC_CARD=1` passé en variable d'environnement
 l'active pour un seul lancement, sans toucher au fichier.
+
+Pour la lecture de l'écran, dans tous les scénarios :
+
+```bash
+UIA_FAST_DUMP=0                            # facultatif : 0 (ou false, no, non, faux, off) lit chaque écran par uiautomator
+```
+
+Par défaut, l'écran de l'app se lit dans le **DOM** de sa page quand il
+le peut (voir Limites › Lecture rapide), les autres écrans par
+`uiautomator dump`. `UIA_FAST_DUMP=0` laisse chaque lecture à
+`uiautomator dump`. Quand un écran se lit de travers, `--compare-dump`
+montre ce sur quoi les deux lectures diffèrent.
 
 Une clé obligatoire absente rend chaque vérification **ignorée** en la
 nommant. Les mots de passe ne servent qu'aux connexions du PC ; ils ne
@@ -453,14 +467,47 @@ l'écran d'approche, de l'historique et des modèles ; pour la sortie, la
 langue (`UIA_LANG`), l'absence de toute paire « français / English » dans
 les sources, le cadre des demandes, le décompte en terminal et en journal,
 les statuts et le message d'un `uiautomator dump` refusé, et l'aller-retour
-par l'accueil qui répond à une fenêtre illisible. Les fixtures de `tests/fixtures/` sont **inventées** ; un dump
+par l'accueil qui répond à une fenêtre illisible ; pour la lecture rapide,
+la traduction du DOM en dump (rôles, classes, text et content-desc, bornes,
+dialogue modal), l'écran d'approche reconstruit qui se lit comme sa fixture,
+le relais `adb forward` unique et retiré, le repli sur uiautomator et la
+comparaison de `--compare-dump`. Les fixtures de `tests/fixtures/` sont **inventées** ; un dump
 réel n'y va jamais (il porte les notes et les serveurs du téléphone).
 
 ## Limites
 
 - **Vitesse** : un `uiautomator dump` prend 1 à 2 s et exige un écran
-  immobile ; chaque attente relit l'écran. Un scénario dure de 30 s à
-  quelques minutes.
+  immobile ; chaque attente relit l'écran. La lecture DOM (plus bas)
+  ramène la plupart des lectures de l'app à quelques centièmes de seconde
+  sur un APK de débogage. Un scénario dure de 30 s à quelques minutes.
+- **Lecture rapide** (`uia/domdump.py`) : sur un APK de débogage, l'écran
+  de l'app se lit dans le DOM de sa page, en quelques centièmes de seconde,
+  par une expression fixe qui ne fait que **lire**, sur **un** websocket
+  DevTools et **un** `adb forward` gardés ouverts d'une lecture à l'autre
+  (retirés à la fin du lancement). Active par défaut ; `UIA_FAST_DUMP=0`
+  la coupe, une valeur non reconnue la laisse active en le disant. Sur un
+  APK de release, sans DevTools, chaque lecture passe par uiautomator ;
+  `--verbose` le dit une fois.
+  Le DOM devient le même XML qu'un `uiautomator dump`, marqué
+  `source="dom"` sur `<hierarchy>`, dans l'arbre natif d'un vrai dump de
+  moins de 30 s, dont la WebView donne la place de la page à l'écran. Il
+  ne répond que si la page est visible, immobile (ni défilement ni
+  transition en cours, une demi-seconde au moins après le dernier
+  toucher) et que sa fenêtre a le focus : un dialogue natif, le choix
+  d'app d'Android, le volet des notifications, une autre app ou l'écran
+  verrouillé passent par uiautomator, comme toute lecture qui échoue ;
+  trois échecs de suite de la lecture DOM elle-même la coupent pour le
+  lancement. La capture d'un échec est **toujours** un vrai `uiautomator
+  dump` ; la dernière lecture, si elle vient du DOM, n'est écrite que sous
+  `_derniere_lecture.xml`. Différence connue : la lecture DOM expose
+  l'état coché des cases que la WebView cache.
+  Quand un écran se lit de travers,
+  `python3 run.py --compare-dump --serial XYZ` lit l'écran actuel des deux
+  façons, sans le toucher (pas même d'aller-retour par l'accueil pour une
+  fenêtre illisible), affiche ce qui diffère pour les outils (nœud
+  présent d'un seul côté, text, content-desc, id, classe, clickable,
+  scrollable, bornes décalées de plus de 6 px) et écrit les deux dumps
+  dans `out/`.
 - **Écran illisible** : quand Android ne renvoie aucune fenêtre (`null
   root node` : écran verrouillé, en veille, ou fenêtre au premier plan
   inaccessible), l'erreur le dit en clair, puis cite la réponse brute
@@ -526,11 +573,17 @@ réel n'y va jamais (il porte les notes et les serveurs du téléphone).
 ## English
 
 UI tests of the ERPLibre Home app driven from the PC over adb (`uiautomator
-dump` to read, `input tap/text/keyevent` to act, `screencap` on failure),
+dump` or, on a debug APK, the page's DOM to read, `input tap/text/keyevent`
+to act, `screencap` on failure),
 Python standard library only, nothing installed on the phone.
 
 - Run: `python3 run.py [scenario ...] [--serial S] [--list] [--verbose]`;
   exit code 0 = no failure, 1 = a check failed, 2 = could not start.
+  `python3 run.py --compare-dump --serial S`, the check to run when a
+  screen reads wrong, reads the current screen both
+  ways (uiautomator, DOM) without touching it, prints what differs for the
+  helpers and writes both dumps under `out/`; 0 = same, 1 = differences,
+  2 = no DOM.
   Without names, every scenario but the semi-automatic ones (`nfc_card`),
   which run only when named.
 - Config: `private/mobile/uiautomator.env` (never committed), `KEY=VALUE`;
@@ -588,8 +641,8 @@ Python standard library only, nothing installed on the phone.
   deleted; with a read in the history, its « Ajouter à une note » picker
   is saved as a PNG under `out/`, then closed. Nothing goes to a server.
 - `nfc_card` (semi-automatic): runs only when named and with
-  `UIA_NFC_CARD` on (1, true, yes, oui); a person holds a test card, which
-  gets rewritten, never locked nor erased. Each request prints as a box,
+  `UIA_NFC_CARD` on (1, true, yes, oui, vrai); a person holds a test card,
+  which gets rewritten, never locked nor erased. Each request prints as a box,
   the instruction in capitals: 👉 🪪 to lay the card on the back of the
   phone, ✋ to take it off (a card is read again only once it left the
   field). (0) take it off, Enter; (a) write the text
@@ -628,7 +681,22 @@ Python standard library only, nothing installed on the phone.
   step (b) for the reads once the card is laid: its reset to the home
   screen makes none (`Device.recoveries(0)`); never in `chat_push` nor in
   a failure's capture.
-- Limits: 1–2 s per screen read; `input text` types printable ASCII only;
+- Fast reads (`uia/domdump.py`): on a debug APK, the screen is read from
+  the page's DOM (a few hundredths of a second, a fixed read-only
+  expression, one DevTools websocket and one `adb forward` kept open,
+  removed at the end), turned into the XML `uiautomator dump` would give
+  (marked `source="dom"`), inside the native tree of a real dump under
+  30 s old. On by default: `UIA_FAST_DUMP=0` (or false, no, non, faux,
+  off) turns it off; an unrecognised value leaves it on and says so. On a
+  release APK, without DevTools, every read goes through uiautomator,
+  which `--verbose` says once. Only while the page is visible, still (no scroll nor transition
+  under way, half a second at least after the latest touch) and its
+  window focused: a native dialog, Android's app chooser, the shade,
+  another app or the lock screen go through uiautomator, as does any
+  failed read; three failures in a row of the DOM read itself turn it off
+  for the run. A failure's capture is always a real dump; a last read
+  built from the DOM is written under `_derniere_lecture.xml` only.
+- Limits: 1–2 s per uiautomator screen read; `input text` types printable ASCII only;
   WebView checkboxes expose no label nor state, so the sync panel is read by
   position and by what the app shows under a ticked box (some System
   WebView versions expose no checked state at all; on a debug APK,

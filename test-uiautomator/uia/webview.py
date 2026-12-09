@@ -411,8 +411,15 @@ def choice_index(d, group: str, choices: list[str], scope: str | None = None, ti
 def _read_page(d, expression: str, parse, timeout: float):
     """parse() of one Runtime.evaluate of expression on the app's page; None when any step fails.
 
-    The adb forward it creates is removed before returning.
+    While the device keeps a DevTools websocket open for its screen reads
+    (Device.devtools_reply), the expression goes through it: the page
+    then lists no websocket for a second client. Otherwise the adb forward
+    created here is removed before returning.
     """
+    shared = getattr(d, "devtools_reply", None)
+    reply = shared(expression, timeout) if callable(shared) else None
+    if reply is not None:
+        return parse(reply)
     try:
         pids = parse_pids(d.shell("pidof", PACKAGE, check=False))
         if not pids:

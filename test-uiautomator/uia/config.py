@@ -51,6 +51,16 @@ Key of every message:
 - ``UIA_LANG``: the language of what the runner and the scenarios print,
   ``fr`` (the default) or ``en`` (see lang).
 
+Key of every screen read:
+
+- ``UIA_FAST_DUMP``: on by default (unset or empty), the app's page is
+  then read from its DOM when it can, the other screens by ``uiautomator
+  dump`` (see domdump and fast_dump_enabled). ``0``, ``false``, ``no``,
+  ``non``, ``faux`` or ``off`` (any case) turns it off: every read of the
+  screen is then a ``uiautomator dump``. Any other value leaves it on,
+  and run.py says so (fast_dump_unrecognised). When a screen reads wrong, ``run.py
+  --compare-dump`` shows what the two reads disagree on.
+
 Key of the nfc_card scenario, which run.py runs only when it is named:
 
 - ``UIA_NFC_CARD``: on (``1``, ``true``, ``yes`` or ``oui``, any case) lets
@@ -90,6 +100,7 @@ KNOWN_KEYS = (
     "UIA_NTFY_LINK",
     "UIA_NFC_CARD",
     "UIA_LANG",
+    "UIA_FAST_DUMP",
 )
 
 #: The keys chat_config cannot do without, in the order they are reported.
@@ -158,8 +169,28 @@ def load_config(path: Path | None = None, environ: dict[str, str] | None = None)
 
 
 def _flag(value: str | None) -> bool:
-    """Whether a configuration value reads as on: 1, true, yes or oui, any case."""
-    return (value or "").strip().lower() in ("1", "true", "yes", "oui")
+    """Whether a configuration value reads as on: 1, true, yes, oui or vrai, any case."""
+    return (value or "").strip().lower() in ("1", "true", "yes", "oui", "vrai")
+
+
+def _flag_off(value: str | None) -> bool:
+    """Whether a configuration value reads as off: 0, false, no, non, faux or off, any case."""
+    return (value or "").strip().lower() in ("0", "false", "no", "non", "faux", "off")
+
+
+def fast_dump_enabled(config: dict[str, str]) -> bool:
+    """Whether the screen may be read from the page's DOM: on unless UIA_FAST_DUMP reads as off (see _flag_off)."""
+    return not _flag_off(config.get("UIA_FAST_DUMP"))
+
+
+def fast_dump_unrecognised(config: dict[str, str]) -> bool:
+    """Whether UIA_FAST_DUMP holds a value that reads neither as on (empty, on, see _flag) nor as off (_flag_off).
+
+    Such a value leaves the DOM read on (fast_dump_enabled): run.py says so,
+    since it was most likely meant to turn it off.
+    """
+    value = config.get("UIA_FAST_DUMP") or ""
+    return value.strip().lower() not in ("", "on") and not _flag(value) and not _flag_off(value)
 
 
 @dataclass(frozen=True)

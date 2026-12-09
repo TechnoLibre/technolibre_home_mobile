@@ -126,8 +126,11 @@ def box_state(d, box: Node, label: str) -> tuple[bool | None, bool]:
 
     from_dom is True when uiautomator exposed no state and the answer is
     the one of webview.checkbox_state() for the <label> reading label,
-    so a read after a tap goes to the same source. state is None when
-    neither source answers.
+    so a read after a tap goes to the same source. A dump may itself come
+    from the DOM (Device.fast_dump) and the next one from uiautomator,
+    which hides the state: a read after a tap that started from the dump
+    goes through box_state again, the DOM answering when the dump does
+    not. state is None when neither source answers.
     """
     state = box_checked(box)
     if state is not None:
@@ -381,9 +384,9 @@ def turn_on_http(d) -> None:
     Called only when the app has just refused http. The box is read
     through box_state (uiautomator, else the DOM through DevTools):
     already ticked, it is left alone; tapped, it must read ticked
-    afterwards from the same source, else UiError. A box neither source
-    reads is tapped once, the refusal telling that it was clear; the
-    caller's next ℹ probe tells whether http is now allowed.
+    afterwards from the same source (a dump, else the DOM), else UiError.
+    A box neither source reads is tapped once, the refusal telling that it
+    was clear; the caller's next ℹ probe tells whether http is now allowed.
     """
     chat.ensure_screen(d)
     app.reset_to_home(d)
@@ -404,7 +407,7 @@ def turn_on_http(d) -> None:
     if from_dom:
         after = webview.checkbox_state(d, ALLOW_HTTP_LABEL)
     else:
-        after = box_checked(applications.reach(d, allow_http_box, "« Autoriser http »"))
+        after, _ = box_state(d, applications.reach(d, allow_http_box, "« Autoriser http »"), ALLOW_HTTP_LABEL)
     if after is not True:
         raise UiError(tr("« Autoriser http » ne se coche pas", "« Autoriser http » does not tick"))
 
@@ -415,9 +418,10 @@ def untick_apply_others(d, label: str, without: list[str]) -> None:
     without names the other accounts that have no ntfy, which « Appliquer »
     would also give the link to while the box is ticked. The box is read
     through box_state (uiautomator, else the DOM through DevTools); it is
-    tapped only when ticked, then read again from the same source and must
-    read unticked. A box neither source reads is not tapped: nothing tells
-    where a tap left it, so the check fails with the steps to apply by hand.
+    tapped only when ticked, then read again from the same source (a dump,
+    else the DOM) and must read unticked. A box neither source reads is not
+    tapped: nothing tells where a tap left it, so the check fails with the
+    steps to apply by hand.
     """
     what = "« Appliquer aussi aux comptes sans ntfy »"
     box = applications.reach(d, apply_others_box, what)
@@ -439,7 +443,7 @@ def untick_apply_others(d, label: str, without: list[str]) -> None:
         if from_dom:
             after = webview.checkbox_state(d, APPLY_OTHERS_LABEL)
         else:
-            after = box_checked(applications.reach(d, apply_others_box, what))
+            after, _ = box_state(d, applications.reach(d, apply_others_box, what), APPLY_OTHERS_LABEL)
         if after is None:
             raise UiError(
                 tr(

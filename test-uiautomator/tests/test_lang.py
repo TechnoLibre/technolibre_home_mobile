@@ -214,7 +214,8 @@ class CountdownTest(LangCase):
         self.assertNotIn("\r", out.getvalue())
         self.assertEqual(
             [line.strip() for line in lines],
-            [f"⏳ en attente de la carte… {n} s" for n in (60, 50, 40, 30, 20, 10, 0)] + ["❌ rien en 60 s (carte non touchée ?)"],
+            [f"⏳ en attente de la carte… {n} s" for n in (60, 50, 40, 30, 20, 10, 0)]
+            + ["❌ rien en 60 s (carte non touchée ?)"],
         )
 
     def test_never_below_zero(self):
@@ -363,6 +364,9 @@ class FakePhone:
     def save_failure(self, name):
         return []
 
+    def close(self):
+        pass
+
 
 def fake_scenario() -> types.ModuleType:
     module = types.ModuleType("fake")
@@ -384,7 +388,9 @@ class RunOutputTest(LangCase):
     def run_main(self, value: str) -> str:
         out = io.StringIO()
         with (
-            mock.patch.dict(os.environ, {"UIA_LANG": value, "UIA_CONFIG": "/nonexistent/uia.env"}),
+            mock.patch.dict(
+                os.environ, {"UIA_LANG": value, "UIA_CONFIG": "/nonexistent/uia.env", "UIA_FAST_DUMP": "0"}
+            ),
             mock.patch.object(run, "Device", FakePhone),
             mock.patch.object(run, "start_from_home", lambda device: None),
             mock.patch.dict(run.SCENARIOS, {"fake": fake_scenario()}),

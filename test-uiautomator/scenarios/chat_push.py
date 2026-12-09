@@ -248,7 +248,7 @@ class ChatRun:
         self.initial_level = self.current_level = level
         card, _ = chat.read_card(self.d, self.candidates)
         self.card_label, self.has_ntfy = card.label, card.has_ntfy
-        source = " (DOM)" if from_dom and level is not None else ""
+        source = " (DOM)" if (from_dom or self.d.last_from_dom) and level is not None else ""
         shown = f"{level}{source}" if level else tr("illisible", "unreadable")
         ntfy = card.ntfy or "?"
         self.ctx.log(

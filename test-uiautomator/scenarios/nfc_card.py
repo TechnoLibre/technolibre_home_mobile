@@ -4,8 +4,8 @@ SEMI-AUTOMATIC: a person holds a test NFC card against the phone when the
 terminal asks. The scenario never runs with the others: run.py leaves it
 out of a run without scenario names (SEMI_AUTOMATIC), so it must be named
 (``run.py nfc_card``), AND the configuration key UIA_NFC_CARD must read as
-on (1, true, yes or oui, any case). Otherwise every check is skipped with
-the reason.
+on (1, true, yes, oui or vrai, any case). Otherwise every check is skipped
+with the reason.
 
 Each request to the person is a box on the runner's terminal (Context.ask:
 an icon and the instruction in capitals): ✋ (REMOVE) to take the card
@@ -149,7 +149,7 @@ T = TypeVar("T")
 
 
 def enabled(config: dict[str, str]) -> bool:
-    """Whether UIA_NFC_CARD reads as on (config._flag: 1, true, yes or oui, any case)."""
+    """Whether UIA_NFC_CARD reads as on (config._flag: 1, true, yes, oui or vrai, any case)."""
     return _flag(config.get(KEY))
 
 

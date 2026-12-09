@@ -3,7 +3,12 @@
 Every call is a separate ``adb`` process. Reading the screen costs one
 ``uiautomator dump`` (about 1 to 2 s, the screen must be idle) plus one
 ``exec-out cat``; wait_for polls with that cost, so a timeout of 15 s
-means about ten reads, not a hundred.
+means about ten reads, not a hundred. With fast_dump on (run.py turns it
+on unless UIA_FAST_DUMP reads as off), dump reads the app's page from its DOM
+instead, over one DevTools websocket kept open (see domdump), in about a
+tenth of a second; whatever the page cannot show (a native dialog,
+another app, the lock screen, a screen still moving) still goes through
+uiautomator.
 
 Secrets (a password, the ntfy setup link) are typed with
 ``type_text(..., secret=True)`` or registered with ``redactor.add``: the
@@ -59,6 +64,12 @@ CLEAR_SETTLE = 2.0  # seconds a cleared field is polled until it reads empty
 # A dump taken while the app re-renders a field lacks it; the field is
 # searched this long before a retry gives up on it.
 FIND_AGAIN = 3.0
+# A tap may open a native dialog or start a transition that the page does
+# not show yet: a DOM read waits this long after the latest ``input``
+# command. Past DOM_FAILURES_MAX failures in a row of the DOM read itself
+# (an exception, not a page that cannot answer), fast_dump turns off.
+INPUT_SETTLE = 0.5
+DOM_FAILURES_MAX = 3
 
 # What ``uiautomator dump`` answers, on stdout or stderr depending on the
 # Android version, when the accessibility service sees no window: a
@@ -118,9 +129,16 @@ class Device:
     android.dismiss_app_chooser presses (see android.dismissals), None
     meaning no bound. ``report`` prints a progress line of the device,
     secrets masked, indented under the scenario.
+
+    ``fast_dump`` lets dump read the screen from the page's DOM when it
+    can (see dump). The constructor leaves it off, so a Device built by a
+    test never opens a DevTools connection; run.py turns it on unless
+    UIA_FAST_DUMP reads as off (see config.fast_dump_enabled). close()
+    removes the adb forward that reading keeps open. ``last_from_dom``
+    tells whether last_xml was built from the DOM.
     """
 
-    def __init__(self, serial: str | None = None, adb: str = "adb", out_dir: Path = OUT_DIR):
+    def __init__(self, serial: str | None = None, adb: str = "adb", out_dir: Path = OUT_DIR, fast_dump: bool = False):
         self.serial = serial
         self.adb_path = adb
         self.out_dir = Path(out_dir)
@@ -134,6 +152,11 @@ class Device:
         self.report: Callable[[str], None] = self._print_line
         self._recovering = False
         self._sdk: int | None = None
+        self.fast_dump = fast_dump
+        self._dom = None  # domdump.DomReader, made by the first DOM read
+        self._uiautomator_only = 0
+        self._input_at = 0.0  # time.monotonic() at the end of the latest ``input`` command
+        self._dom_failures = 0
 
     def _print_line(self, message: str) -> None:
         """Prints message as a progress line, indented, secrets masked."""
@@ -170,8 +193,16 @@ class Device:
         return proc.stdout
 
     def shell(self, *args: str, timeout: float = 30, check: bool = True) -> str:
-        """``adb shell args``, stdout decoded. Arguments are joined by adb, see textinput."""
-        return self.adb("shell", *args, timeout=timeout, check=check).decode("utf-8", "replace")
+        """``adb shell args``, stdout decoded. Arguments are joined by adb, see textinput.
+
+        An ``input`` command (tap, swipe, key, text) stamps its end for
+        the DOM read (see INPUT_SETTLE).
+        """
+        try:
+            return self.adb("shell", *args, timeout=timeout, check=check).decode("utf-8", "replace")
+        finally:
+            if args and args[0] == "input":
+                self._input_at = time.monotonic()
 
     def ensure_connected(self) -> str:
         """The serial of the phone in use; raises AdbError when none or several are ready."""
@@ -203,6 +234,98 @@ class Device:
     def dump(self, retries: int = 3) -> list[Node]:
         """The nodes of the current screen, in document order.
 
+        With fast_dump on, outside uiautomator_only and a round trip by the
+        home screen, the page's DOM answers first (domdump.DomReader.read),
+        INPUT_SETTLE seconds after the latest input at the earliest: only
+        while the app's page is visible, still and its window holds the
+        focus, and only once a recent uiautomator dump has given the
+        WebView's place on the screen. Any other case takes
+        uiautomator_dump, silently (an app without DevTools, a release
+        build, is said once in verbose mode: see domdump.DomReader); a
+        failure of the DOM read itself too, until DOM_FAILURES_MAX in a
+        row turn fast_dump off for the run, said once.
+        """
+        if self.fast_dump and not self._uiautomator_only and not self._recovering:
+            nodes = self._dom_dump(retries)
+            if nodes is not None:
+                return nodes
+        return self.uiautomator_dump(retries)
+
+    def _dom_dump(self, retries: int) -> list[Node] | None:
+        """The nodes the DOM gives, last_xml set; a uiautomator dump when the origin is needed; None otherwise."""
+        from . import domdump
+
+        reader = self.dom_reader()
+        if not reader.may_answer():
+            return None
+        wait = INPUT_SETTLE - (time.monotonic() - self._input_at)
+        if wait > 0:
+            time.sleep(wait)
+        try:
+            result = reader.read()
+        except Exception as exc:  # noqa: BLE001 — any failure of the fast read falls back to uiautomator
+            self._dom_failures += 1
+            if self._dom_failures >= DOM_FAILURES_MAX:
+                self.fast_dump = False
+                self.report(
+                    tr(
+                        f"⚠ lecture DOM en échec {self._dom_failures} fois de suite, uiautomator seul "
+                        f"désormais : {type(exc).__name__}: {exc}",
+                        f"⚠ DOM read failed {self._dom_failures} times in a row, uiautomator only from now "
+                        f"on: {type(exc).__name__}: {exc}",
+                    )
+                )
+            return None
+        self._dom_failures = 0
+        if result is domdump.NEED_ORIGIN:
+            return self.uiautomator_dump(retries)
+        if result is None:
+            return None
+        self.last_xml, nodes = result
+        return nodes
+
+    @property
+    def last_from_dom(self) -> bool:
+        """Whether last_xml was built from the DOM (domdump.from_dom), not dumped by uiautomator."""
+        from . import domdump
+
+        return domdump.from_dom(self.last_xml)
+
+    def dom_reader(self):
+        """The DOM reader of this device (domdump.DomReader), made on first use."""
+        from . import domdump
+
+        if self._dom is None:
+            self._dom = domdump.DomReader(self)
+        return self._dom
+
+    def devtools_reply(self, expression: str, timeout: float = 5.0) -> dict | None:
+        """The raw reply to one Runtime.evaluate over the DOM reader's open websocket; None when none is open.
+
+        webview reads through it while it is open: a page that already has
+        a DevTools client lists no websocket for a second one.
+        """
+        if self._dom is None or not self._dom.connected:
+            return None
+        return self._dom.evaluate(expression, timeout)
+
+    @contextlib.contextmanager
+    def uiautomator_only(self) -> Iterator[None]:
+        """Within the block, dump reads the screen with uiautomator only, never from the DOM."""
+        self._uiautomator_only += 1
+        try:
+            yield
+        finally:
+            self._uiautomator_only -= 1
+
+    def close(self) -> None:
+        """Closes the DOM reader's websocket and removes its adb forward, when one is open."""
+        if self._dom is not None:
+            self._dom.close()
+
+    def uiautomator_dump(self, retries: int = 3) -> list[Node]:
+        """The nodes of the current screen as ``uiautomator dump`` reads them, in document order.
+
         ``uiautomator dump`` fails while the screen animates ("could not get
         idle state"): each failure is retried after half a second. The
         command ends with ``2>&1``, run by the phone's shell, so its stderr
@@ -223,7 +346,10 @@ class Device:
         if xml is None:
             raise AdbError(self.redact(explain_dump_failure(answer)))
         self.last_xml = xml
-        return parse_dump(xml)
+        nodes = parse_dump(xml)
+        if self._dom is not None:
+            self._dom.note_uiautomator(xml, nodes)
+        return nodes
 
     def _read_dump(self, retries: int) -> tuple[str | None, str]:
         """(xml, "") from the first of retries dumps that succeeds, else (None, the last answer)."""
@@ -725,10 +851,17 @@ class Device:
 
         The dump the step read last, when it differs from the fresh one, is
         saved too, under LAST_SEEN_SUFFIX: it is what the failing check saw,
-        and the screen may have changed in between.
+        and the screen may have changed in between. A dump built from the
+        DOM says so on its ``<hierarchy>`` (``source="dom"``).
 
         The fresh dump makes no round trip by the home screen: the
-        evidence is the screen the failure left.
+        evidence is the screen the failure left. It is a real
+        ``uiautomator dump`` (uiautomator_only), never the DOM read: the
+        evidence is what Android's accessibility shows, the ground truth
+        the DOM read imitates. When it fails, the last dump stands in for
+        it under the main name only when uiautomator gave it; one built
+        from the DOM keeps LAST_SEEN_SUFFIX, so the main name is never a
+        DOM read.
 
         The dump is written with the registered secrets and the patterns
         of one masked (see redact); once a secret was typed (secret_typed),
@@ -744,7 +877,8 @@ class Device:
         seen = self.last_xml
         recover, self.recover_unreadable = self.recover_unreadable, False
         try:
-            self.dump()
+            with self.uiautomator_only():
+                self.dump()
         except Exception:  # noqa: BLE001 — evidence is best effort
             pass
         finally:
@@ -754,8 +888,9 @@ class Device:
                 written.append(self.screenshot(base.with_suffix(".png")))
             except Exception:  # noqa: BLE001
                 pass
-        dumps = [(base.with_suffix(".xml"), self.last_xml)]
-        if seen and seen != self.last_xml:
+        fresh = "" if self.last_from_dom else self.last_xml
+        dumps = [(base.with_suffix(".xml"), fresh)]
+        if seen and seen != fresh:
             dumps.append((base.with_name(base.name + LAST_SEEN_SUFFIX), seen))
         for xml_path, xml in dumps:
             if not xml:

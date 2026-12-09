@@ -108,7 +108,7 @@ class RunSelectionTest(unittest.TestCase):
             for p in patches:
                 stack.enter_context(p)
             stack.enter_context(mock.patch.object(run, "Device", lambda serial=None: Phone()))
-            stack.enter_context(mock.patch.object(run, "load_config", lambda: {"_path": ""}))
+            stack.enter_context(mock.patch.object(run, "load_config", lambda: {"_path": "", "UIA_FAST_DUMP": "0"}))
             stack.enter_context(mock.patch.object(run, "start_from_home", lambda d: None))
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             run.main(argv)
