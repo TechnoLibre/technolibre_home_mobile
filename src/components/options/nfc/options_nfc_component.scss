@@ -1,0 +1,425 @@
+// NFC tool screen, write editor, read history, NFC settings screen, card received
+// screen and the shared decoded-records view.
+
+#options-nfc-component,
+#options-nfc-settings-component,
+#nfc-received-component {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow-y: auto;
+  padding-bottom: 2rem;
+}
+
+.nfc__section {
+  padding: 0 1rem 1rem;
+}
+
+.nfc__toolbar {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 1rem;
+}
+
+.nfc__icon-btn {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  border: none;
+  background: transparent;
+  color: var(--text-primary, inherit);
+  font-size: 1.4rem;
+  cursor: pointer;
+}
+
+.nfc__note,
+.nfc__ready,
+.nfc__message {
+  margin: 0.5rem 1rem;
+  line-height: 1.4;
+}
+
+.nfc__note {
+  font-size: 0.9rem;
+  color: var(--text-secondary, #6b6b6b);
+}
+
+.nfc__ready {
+  font-weight: 600;
+}
+
+.nfc__message {
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid rgba(217, 154, 6, 0.8);
+  background: rgba(217, 154, 6, 0.1);
+  border-radius: 0 0.4rem 0.4rem 0;
+  font-size: 0.85rem;
+}
+
+.nfc__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1rem;
+}
+
+.nfc__btn {
+  flex: 1 1 auto;
+  min-height: 2.75rem;
+  padding: 0.6rem 1rem;
+  border-radius: 0.45rem;
+  border: 1px solid var(--border-color, rgba(128, 128, 128, 0.35));
+  background: var(--surface-raised, rgba(128, 128, 128, 0.08));
+  color: var(--text-primary, inherit);
+  font-size: 0.95rem;
+  cursor: pointer;
+
+  &:active {
+    opacity: 0.7;
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+}
+
+.nfc__btn--primary {
+  font-weight: 600;
+  border-color: var(--accent-color, rgba(33, 99, 196, 0.6));
+}
+
+.nfc__card {
+  margin: 0.5rem 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border-color, rgba(128, 128, 128, 0.35));
+}
+
+.nfc__card-title {
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0 0 0.35rem;
+  font-family: monospace;
+}
+
+.nfc__card-line {
+  margin: 0 0 0.35rem;
+  font-size: 0.85rem;
+  color: var(--text-secondary, #6b6b6b);
+}
+
+.nfc__flag + .nfc__flag::before {
+  content: " · ";
+}
+
+.nfc__hint {
+  font-size: 0.85rem;
+  color: var(--text-secondary, #6b6b6b);
+  margin: 0.75rem 0;
+}
+
+.nfc__check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+  font-size: 0.95rem;
+
+  input {
+    width: 1.35rem;
+    height: 1.35rem;
+    flex: 0 0 auto;
+  }
+}
+
+.nfc-records {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+}
+
+.nfc-records__item,
+.nfc-records__empty {
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--border-color, rgba(128, 128, 128, 0.25));
+}
+
+.nfc-records__kind {
+  display: inline-block;
+  margin-bottom: 0.3rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--text-secondary, #6b6b6b);
+}
+
+.nfc-records__facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+  font-size: 0.9rem;
+
+  dt {
+    color: var(--text-secondary, #6b6b6b);
+  }
+
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.nfc-records__text {
+  margin: 0;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.nfc-records__lang {
+  color: var(--text-secondary, #6b6b6b);
+}
+
+.nfc-records__pre {
+  margin: 0.35rem 0 0;
+  padding: 0.5rem;
+  border-radius: 0.35rem;
+  background: rgba(128, 128, 128, 0.1);
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.nfc-records__error {
+  margin: 0;
+  color: #b3261e;
+  font-size: 0.85rem;
+}
+
+// Write editor
+
+.nfc__hidden {
+  display: none;
+}
+
+.nfc__panels {
+  margin: 0.5rem 1rem;
+}
+
+.nfc-write__segments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0.5rem 0;
+}
+
+.nfc-write__segment {
+  flex: 1 1 auto;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: 0.45rem;
+  border: 1px solid var(--border-color, rgba(128, 128, 128, 0.35));
+  background: transparent;
+  color: var(--text-primary, inherit);
+  font-size: 0.9rem;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+}
+
+.nfc-write__segment--on {
+  background: var(--surface-raised, rgba(128, 128, 128, 0.18));
+  font-weight: 600;
+}
+
+.nfc-write__label {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  gap: 0.2rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.85rem;
+  color: var(--text-secondary, #6b6b6b);
+
+  input,
+  select,
+  textarea {
+    min-height: 2.5rem;
+    padding: 0.4rem 0.5rem;
+    border-radius: 0.35rem;
+    border: 1px solid var(--border-color, rgba(128, 128, 128, 0.35));
+    background: transparent;
+    color: var(--text-primary, inherit);
+    font-size: 0.95rem;
+  }
+}
+
+.nfc-write__label--short {
+  max-width: 8rem;
+}
+
+.nfc-write__row,
+.nfc-write__search {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+  margin-bottom: 0.35rem;
+
+  input,
+  select {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 2.5rem;
+    padding: 0.4rem 0.5rem;
+    border-radius: 0.35rem;
+    border: 1px solid var(--border-color, rgba(128, 128, 128, 0.35));
+    background: transparent;
+    color: var(--text-primary, inherit);
+  }
+}
+
+.nfc-write__search .nfc__btn {
+  flex: 0 0 auto;
+}
+
+.nfc-write__code {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: monospace;
+  font-size: 0.85rem;
+  padding: 0.5rem;
+  border-radius: 0.35rem;
+  border: 1px solid var(--border-color, rgba(128, 128, 128, 0.35));
+  background: transparent;
+  color: var(--text-primary, inherit);
+}
+
+.nfc-write__partners,
+.nfc-write__template-list {
+  list-style: none;
+  margin: 0.25rem 0;
+  padding: 0;
+}
+
+.nfc-write__partner {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.5rem;
+  text-align: left;
+  border: none;
+  border-top: 1px solid var(--border-color, rgba(128, 128, 128, 0.25));
+  background: transparent;
+  color: var(--text-primary, inherit);
+  cursor: pointer;
+}
+
+.nfc-write__template {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--border-color, rgba(128, 128, 128, 0.25));
+
+  .nfc__btn {
+    flex: 0 0 auto;
+  }
+}
+
+.nfc-write__template-name {
+  flex: 1 1 100%;
+  font-weight: 600;
+}
+
+.nfc-history__list {
+  list-style: none;
+  margin: 0.5rem 1rem;
+  padding: 0;
+}
+
+.nfc-history__entry {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem;
+  text-align: left;
+  border: none;
+  border-top: 1px solid var(--border-color, rgba(128, 128, 128, 0.25));
+  background: transparent;
+  color: var(--text-primary, inherit);
+  cursor: pointer;
+}
+
+.nfc-history__date {
+  font-size: 0.8rem;
+  color: var(--text-secondary, #6b6b6b);
+}
+
+.nfc-history__tag {
+  font-family: monospace;
+  font-weight: 600;
+}
+
+.nfc-history__first {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.85rem;
+}
+
+// Above the records of the received screen: their origin is not checked.
+.nfc-received__unverified {
+  margin: 0.5rem 1rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid #b26a00;
+  background: #b26a0014;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+// Notice of a card received on a screen opensReceivedFrom() refuses; fixed at
+// the top like the sync banner, it covers no input of the screen.
+.nfc-notice {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  background: #3a2a00;
+  border-bottom: 1px solid #ffb30044;
+  color: #ffb300;
+  font-size: 0.85rem;
+}
+
+.nfc-notice__text {
+  flex: 1;
+}
+
+.nfc-notice__btn {
+  background: #ffb30022;
+  border: 1px solid #ffb30066;
+  border-radius: 0.25rem;
+  color: #ffb300;
+  cursor: pointer;
+  font-size: 0.8rem;
+  padding: 0.2rem 0.6rem;
+}
+
+.nfc-notice__close {
+  background: none;
+  border: none;
+  color: #ffb30088;
+  cursor: pointer;
+  font-size: 1rem;
+  line-height: 1;
+  padding: 0 0.25rem;
+}

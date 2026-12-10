@@ -6,13 +6,17 @@ words for users, a made-up token in the ntfy link.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+# The messages these tests read are the French ones, whatever UIA_LANG the shell exports.
+os.environ["UIA_LANG"] = "fr"
 
 from scenarios import SCENARIOS, bench_setup  # noqa: E402
 from uia import applications, chat  # noqa: E402
@@ -249,7 +253,7 @@ class OptionsBoxesTest(unittest.TestCase):
         candidates = chat.label_candidates(*bench)
         seen = {"192": ["aucun"]}
         self.assertEqual(bench_setup.bench_label(seen, candidates), ("192", False))  # the unguarded pick
-        with self.assertRaisesRegex(UiError, "several applications share the bench's name"):
+        with self.assertRaisesRegex(UiError, "plusieurs applications partagent le nom du banc"):
             bench_setup.choose_label(seen, candidates, shared)
         # Once the bench is a chat account, both widen to their hosts
         seen = {"192.0.2.50:8069": ["aucun"], "192.0.2.10:18443": ["aucun"]}
@@ -305,14 +309,22 @@ class CheckboxStateTest(unittest.TestCase):
         bench_setup.untick_apply_others(device, "192.0.2.10:18443", ["odoo"])
         self.assertEqual(len(device.taps()), 1)
 
+    def test_read_after_the_tap_falls_back_to_the_dom(self):
+        # The first dump came from the DOM (state shown), the one after the tap from uiautomator (no state)
+        device = Scrolling([self.section(self.TICKED), self.section(self.NO_STATE)])
+        with mock.patch.object(bench_setup.webview, "checkbox_state", return_value=False) as dom:
+            bench_setup.untick_apply_others(device, "192.0.2.10:18443", ["odoo"])
+        self.assertEqual(len(device.taps()), 1)
+        dom.assert_called_once_with(device, bench_setup.APPLY_OTHERS_LABEL)
+
     def test_box_still_ticked_after_the_tap_fails(self):
         device = Scrolling([self.section(self.TICKED), self.section(self.TICKED)])
-        with self.assertRaisesRegex(UiError, "still ticked"):
+        with self.assertRaisesRegex(UiError, "toujours coché"):
             bench_setup.untick_apply_others(device, "192.0.2.10:18443", ["odoo"])
 
     def test_box_without_state_is_never_tapped(self):
         device = Scrolling([self.section(self.NO_STATE)])
-        with self.assertRaisesRegex(UiError, "exposes no state"):
+        with self.assertRaisesRegex(UiError, "ne montre pas son état"):
             bench_setup.untick_apply_others(device, "192.0.2.10:18443", ["odoo"])
         self.assertEqual(device.taps(), [])
 
@@ -331,7 +343,7 @@ class CheckboxStateTest(unittest.TestCase):
         bench_setup.BenchRun.find_label = lambda _self: ("192.0.2.10:18443", seen)
         bench_setup.chat.open_push_section = lambda d: None
         try:
-            with self.assertRaisesRegex(UiError, "exposes no state"):
+            with self.assertRaisesRegex(UiError, "ne montre pas son état"):
                 run.check_ntfy()
         finally:
             bench_setup.BenchRun.find_label, bench_setup.chat.open_push_section = saved
@@ -354,7 +366,7 @@ class ScenarioTest(unittest.TestCase):
         bench_setup.run(ctx)
         self.assertEqual(len(ctx.results), len(bench_setup.CHECKS))
         self.assertEqual([r.status for r in ctx.results], [SKIP] * len(ctx.results))
-        self.assertIn("only the bench runs bench_setup", ctx.results[0].detail)
+        self.assertIn("seul le banc lance bench_setup", ctx.results[0].detail)
         self.assertEqual(device.calls, [])  # nothing touched the phone
 
     def bench_run(self, outcomes):

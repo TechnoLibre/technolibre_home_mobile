@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import stat
 import sys
 import tempfile
@@ -17,11 +18,13 @@ from xml.sax.saxutils import escape
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+# The messages these tests read are the French ones, whatever UIA_LANG the shell exports.
+os.environ["UIA_LANG"] = "fr"
 
 from scenarios import bench_setup  # noqa: E402
 from uia import applications  # noqa: E402
 from uia.config import secret_values  # noqa: E402
-from uia.device import Device  # noqa: E402
+from uia.device import LAST_SEEN_SUFFIX, Device  # noqa: E402
 from uia.errors import AdbError, UiError, UiTimeout  # noqa: E402
 from uia.nodes import parse_dump  # noqa: E402
 from uia.redact import MASK, Redactor, forms, link_secrets, mask_fields  # noqa: E402
@@ -148,7 +151,7 @@ class TypeTextTest(unittest.TestCase):
             d.adb("shell", "input", "text", LINK, timeout=0.2)
 
         printed, message, _ = self.run_adb("exec sleep 5", call)
-        self.assertIn("timed out", message)
+        self.assertIn("adb trop long", message)
         self.assertEqual(leaks(printed + message), [])
 
     def test_plain_text_still_prints(self):
@@ -199,6 +202,21 @@ class SaveFailureTest(unittest.TestCase):
         d.type_text(PASSWORD, secret=True)
         self.assertEqual([f.suffix for f in d.save_failure("x")], [".xml"])
         self.assertEqual(d.screenshots, 0)
+
+    def test_the_last_dump_read_is_kept_when_the_screen_changed(self):
+        d = ScreenDevice(dump(node("Services")), self.dir)
+        d.last_xml = dump(node(f"token {TOKEN}"))
+        d.redactor.add(*secret_values(CONFIG))
+        files = d.save_failure("x")
+        self.assertEqual(sorted(f.name[16:] for f in files), ["x.png", "x.xml", "x_derniere_lecture.xml"])
+        seen = next(f for f in files if f.name.endswith(LAST_SEEN_SUFFIX)).read_text(encoding="utf-8")
+        self.assertIn("token", seen)
+        self.assertEqual(leaks(seen), [])
+
+    def test_no_second_dump_when_the_screen_is_the_same(self):
+        d = ScreenDevice(dump(node("Services")), self.dir)
+        d.last_xml = d.xml
+        self.assertEqual(sorted(f.suffix for f in d.save_failure("x")), [".png", ".xml"])
 
     def test_screenshot_kept_when_nothing_secret_shows(self):
         d = ScreenDevice(dump(node("Services")), self.dir)
@@ -326,9 +344,9 @@ class ScenarioSecretTest(unittest.TestCase):
         self.assertIsNotNone(parse_dump(mask_fields(self.card(LINK))))
 
     def test_read_link(self):
-        self.assertIn("field not found", bench_setup.read_link(None))
-        self.assertIn("empty", bench_setup.read_link(""))
-        self.assertIn("not a setup link", bench_setup.read_link(TOKEN))
+        self.assertIn("champ introuvable", bench_setup.read_link(None))
+        self.assertIn("champ vide", bench_setup.read_link(""))
+        self.assertIn("pas un lien", bench_setup.read_link(TOKEN))
         self.assertNotIn(TOKEN, bench_setup.read_link(LINK))
 
     def test_password_is_typed_secret_and_never_read_back(self):

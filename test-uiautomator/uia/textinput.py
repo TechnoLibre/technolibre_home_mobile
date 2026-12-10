@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import shlex
 
+from .lang import tr
+
 
 class UnsupportedText(ValueError):
     """The text holds a character ``input text`` cannot type."""
@@ -32,11 +34,13 @@ def check_typable(text: str, secret: bool = False) -> None:
         if not (32 <= ord(ch) < 127):
             shown = "(secret)" if secret else repr(ch)
             raise UnsupportedText(
-                f"caractère non tapable par « input text » / not typable: {shown} "
-                "(ASCII imprimable seulement / printable ASCII only)"
+                tr(
+                    f"caractère non tapable par « input text » : {shown} (ASCII imprimable seulement)",
+                    f"character « input text » cannot type: {shown} (printable ASCII only)",
+                )
             )
     if "%s" in text:
-        raise UnsupportedText("« %s » serait tapé comme une espace / would type a space")
+        raise UnsupportedText(tr("« %s » serait tapé comme une espace", "« %s » would be typed as a space"))
 
 
 def escape_input_text(text: str, secret: bool = False) -> str:
@@ -47,6 +51,6 @@ def escape_input_text(text: str, secret: bool = False) -> str:
     names no character of text.
     """
     if text == "":
-        raise UnsupportedText("texte vide / empty text")
+        raise UnsupportedText(tr("texte vide", "empty text"))
     check_typable(text, secret=secret)
     return shlex.quote(text.replace(" ", "%s"))

@@ -92,6 +92,7 @@ import time
 from uia import chat, notifications
 from uia.config import chat_config
 from uia.errors import ScenarioSkipped, UiError, UiTimeout
+from uia.lang import tr
 from uia.odoo import (
     OdooClient,
     OdooError,
@@ -104,7 +105,7 @@ from uia.odoo import (
 )
 
 NAME = "chat_push"
-TITLE = "Notifications du clavardage app fermée / Chat notifications, app closed"
+TITLE = ("Notifications du clavardage app fermée", "Chat notifications, app closed")
 
 CHANNEL_MODEL = "discuss.channel"
 MEMBER_FIELDS = ["id", "seen_message_id", "message_unread_counter", "mute_until_dt"]
@@ -160,7 +161,7 @@ class ChatRun:
         an app without the battery exemption.
         """
         if self.failure is not None:
-            raise ScenarioSkipped(f"préparation impossible / setup failed: {self.failure}")
+            raise ScenarioSkipped(tr(f"préparation impossible : {self.failure}", f"setup failed: {self.failure}"))
         if self.self_client is None:
             try:
                 self._prepare()
@@ -171,22 +172,34 @@ class ChatRun:
                 raise
         if need_ntfy is True and not self.has_ntfy:
             raise ScenarioSkipped(
-                f"le compte « {self.card_label} » n'a pas de ntfy (Options › {chat.PUSH_TITLE}) / account has no ntfy"
+                tr(
+                    f"le compte « {self.card_label} » n'a pas de ntfy (Options › {chat.PUSH_TITLE})",
+                    f"the account « {self.card_label} » has no ntfy (Options › {chat.PUSH_TITLE})",
+                )
             )
         if need_ntfy is False and self.has_ntfy:
             raise ScenarioSkipped(
-                f"le compte « {self.card_label} » a un ntfy : le sommaire vise un compte sans ntfy — relancer avec "
-                "UIA_CHAT_SERVER=<serveur d'un compte sans ntfy> / summary needs an account without ntfy"
+                tr(
+                    f"le compte « {self.card_label} » a un ntfy : le sommaire vise un compte sans ntfy — relancer avec "
+                    "UIA_CHAT_SERVER=<serveur d'un compte sans ntfy>",
+                    f"the account « {self.card_label} » has a ntfy: the summary needs an account without one — run "
+                    "again with UIA_CHAT_SERVER=<server of an account without ntfy>",
+                )
             )
         if need_realtime:
             if not self.realtime:
                 raise ScenarioSkipped(
-                    "construction sans service permanent (-PnoChatRealtime) / build without levels 1-2"
+                    tr(
+                        "construction sans service permanent (-PnoChatRealtime)",
+                        "build without the permanent service, levels 1-2 (-PnoChatRealtime)",
+                    )
                 )
             if not chat.battery_exempt(self.d):
                 raise ScenarioSkipped(
-                    "exemption de batterie absente : choisir le niveau 1 à la main une fois et l'accepter "
-                    "/ battery exemption missing: pick level 1 by hand once and accept"
+                    tr(
+                        "exemption de batterie absente : choisir le niveau 1 à la main une fois et l'accepter",
+                        "battery exemption missing: pick level 1 by hand once and accept it",
+                    )
                 )
 
     def _prepare(self) -> None:
@@ -196,11 +209,19 @@ class ChatRun:
             raise ScenarioSkipped(str(exc)) from None
         if cfg.missing:
             where = self.ctx.config.get("_path") or "private/mobile/uiautomator.env"
-            raise ScenarioSkipped(f"{', '.join(cfg.missing)} non défini(s) / not set ({where} ou environnement)")
+            keys = ", ".join(cfg.missing)
+            raise ScenarioSkipped(
+                tr(f"{keys} non défini(s) ({where} ou environnement)", f"{keys} not set ({where} or environment)")
+            )
         self.cfg = cfg
         allowed = chat.notifications_allowed(self.d)
         if allowed is False:
-            raise ScenarioSkipped("notifications refusées à l'app (POST_NOTIFICATIONS) / notifications not allowed")
+            raise ScenarioSkipped(
+                tr(
+                    "notifications refusées à l'app (POST_NOTIFICATIONS)",
+                    "notifications not allowed to the app (POST_NOTIFICATIONS)",
+                )
+            )
         try:
             self_client = OdooClient(cfg.server, cfg.db, allow_http=cfg.allow_http)
             peer_client = OdooClient(cfg.server, cfg.db, allow_http=cfg.allow_http)
@@ -211,10 +232,15 @@ class ChatRun:
         self.self_partner = self_client.partner_id()
         self.peer_partner = peer_client.partner_id()
         if self.self_partner == self.peer_partner:
-            raise ScenarioSkipped("UIA_SELF_LOGIN et UIA_PEER_LOGIN sont le même utilisateur / same user")
+            raise ScenarioSkipped(
+                tr(
+                    "UIA_SELF_LOGIN et UIA_PEER_LOGIN sont le même utilisateur",
+                    "UIA_SELF_LOGIN and UIA_PEER_LOGIN are the same user",
+                )
+            )
         self.self_client, self.peer_client = self_client, peer_client
         self.channel_id = cfg.channel_id or self._direct_chat()
-        self.ctx.log(f"conversation / channel #{self.channel_id}")
+        self.ctx.log(tr(f"conversation #{self.channel_id}", f"channel #{self.channel_id}"))
         self.candidates = [cfg.label] if cfg.label else chat.label_candidates(cfg.server, cfg.db, cfg.self_login)
         nodes = chat.open_push_section(self.d)
         self.realtime = chat.realtime_build(nodes)
@@ -222,10 +248,14 @@ class ChatRun:
         self.initial_level = self.current_level = level
         card, _ = chat.read_card(self.d, self.candidates)
         self.card_label, self.has_ntfy = card.label, card.has_ntfy
-        source = " (DOM)" if from_dom and level is not None else ""
+        source = " (DOM)" if (from_dom or self.d.last_from_dom) and level is not None else ""
+        shown = f"{level}{source}" if level else tr("illisible", "unreadable")
+        ntfy = card.ntfy or "?"
         self.ctx.log(
-            f"compte / account « {card.label} » — ntfy: {card.ntfy or '?'}, niveau / level "
-            f"{level if level else 'illisible / unreadable'}{source}"
+            tr(
+                f"compte « {card.label} » — ntfy : {ntfy}, niveau {shown}",
+                f"account « {card.label} » — ntfy: {ntfy}, level {shown}",
+            )
         )
 
     def _direct_chat(self) -> int:
@@ -244,14 +274,14 @@ class ChatRun:
         )
         if rows:
             return int(rows[0]["id"])
-        self.ctx.log("aucune conversation directe : channel_get la crée / no direct chat: channel_get creates it")
+        self.ctx.log(tr("aucune conversation directe : channel_get la crée", "no direct chat: channel_get creates it"))
         result = self.peer_client.call_kw(CHANNEL_MODEL, "channel_get", [], {"partners_to": [self.self_partner]})
         channels = result.get(CHANNEL_MODEL) if isinstance(result, dict) else None
         if isinstance(channels, list) and channels and isinstance(channels[0].get("id"), int):
             return channels[0]["id"]
         if isinstance(result, dict) and isinstance(result.get("id"), int):
             return result["id"]
-        raise UiError("channel_get n'a pas rendu de conversation / returned no channel")
+        raise UiError(tr("channel_get n'a pas rendu de conversation", "channel_get returned no channel"))
 
     # ── app settings ──────────────────────────────────────────────────────
 
@@ -261,7 +291,7 @@ class ChatRun:
         chat.tap_level(self.d, level)
         self.current_level = level
         chat.wait_state(self.d, chat.LEVELS[level], timeout=45 if chat.LEVELS[level].service else 30)
-        self.ctx.log(f"niveau / level {level}: {chat.LEVEL_LABELS[level]}")
+        self.ctx.log(tr(f"niveau {level} : {chat.LEVEL_LABELS[level]}", f"level {level}: {chat.LEVEL_LABELS[level]}"))
 
     def ensure_level(self, level: int) -> None:
         if self.current_level != level:
@@ -292,8 +322,13 @@ class ChatRun:
         )
         mid = message_id_of(result)
         if mid is None:
-            raise UiError("le message du pair n'a pas d'id / peer post returned no id")
-        self.ctx.log(f"pair / peer → #{self.channel_id}: « {text} » (message {mid})")
+            raise UiError(tr("le message du pair n'a pas d'id", "the peer's post returned no id"))
+        self.ctx.log(
+            tr(
+                f"pair → #{self.channel_id} : « {text} » (message {mid})",
+                f"peer → #{self.channel_id}: « {text} » (message {mid})",
+            )
+        )
         return mid
 
     def member(self) -> dict:
@@ -305,7 +340,12 @@ class ChatRun:
             {"fields": MEMBER_FIELDS, "limit": 1},
         )
         if not rows:
-            raise UiError(f"l'utilisateur n'est pas membre de / not a member of #{self.channel_id}")
+            raise UiError(
+                tr(
+                    f"l'utilisateur n'est pas membre de #{self.channel_id}",
+                    f"the user is not a member of #{self.channel_id}",
+                )
+            )
         return rows[0]
 
     def own_messages(self, token: str) -> int:
@@ -345,11 +385,13 @@ class ChatRun:
         """remove_thumb that never raises: a failure leaves a MANUAL line naming the message."""
         try:
             self.remove_thumb(message_id)
-            self.ctx.log("👍 retiré / removed")
+            self.ctx.log(tr("👍 retiré", "👍 removed"))
         except OdooError as exc:
             self.ctx.manual(
-                f"retirer le 👍 du message {message_id} (conversation #{self.channel_id}) "
-                f"/ remove the 👍 by hand: {exc}"
+                tr(
+                    f"retirer le 👍 du message {message_id} (conversation #{self.channel_id}) : {exc}",
+                    f"remove the 👍 of message {message_id} by hand (channel #{self.channel_id}): {exc}",
+                )
             )
 
     def unmute(self) -> None:
@@ -368,7 +410,7 @@ class ChatRun:
         if spec.force_job:
             chat.run_job(self.d)
         record = chat.wait_notification(self.d, text, spec.timeout)
-        self.ctx.log(f"notifiée / notified: {record.short()}")
+        self.ctx.log(tr(f"notifiée : {record.short()}", f"notified: {record.short()}"))
         return text, mid, record
 
     def shade_actions(self, text: str, timeout: float = 30) -> dict:
@@ -393,8 +435,11 @@ class ChatRun:
                 time.sleep(1.0)
             last = sorted(actions)
             if time.monotonic() >= deadline:
-                where = "ligne trouvée sans boutons / row without buttons" if row else "ligne absente / row not shown"
-                raise UiTimeout(f"volet / shade: {where} pour / for {text!r} {last}")
+                if row:
+                    where = tr("ligne trouvée sans boutons", "row without buttons")
+                else:
+                    where = tr("ligne absente", "row not shown")
+                raise UiTimeout(tr(f"volet : {where} pour {text!r} {last}", f"shade: {where} for {text!r} {last}"))
             time.sleep(1.0)
 
 
@@ -406,7 +451,9 @@ def _wait_server(what: str, probe, ok, timeout: float = SERVER_TIMEOUT):
         if ok(value):
             return value
         if time.monotonic() >= deadline:
-            raise UiTimeout(f"{what}: lu / read {value!r} après {timeout:.0f}s")
+            raise UiTimeout(
+                tr(f"{what} : lu {value!r} après {timeout:.0f}s", f"{what}: read {value!r} after {timeout:.0f}s")
+            )
         time.sleep(3)
 
 
@@ -434,12 +481,18 @@ def check_level(run: ChatRun, level: int) -> None:
     if not spec.notifies:
         chat.assert_no_notification(d, text, spec.timeout)
         if chat.job_registered(d):
-            raise UiError(f"niveau 5 : job {chat.JOB_ID} encore présent / still registered")
-        run.ctx.log(f"aucune notification en / none in {spec.timeout:.0f}s")
+            raise UiError(
+                tr(f"niveau 5 : job {chat.JOB_ID} encore présent", f"level 5: job {chat.JOB_ID} still registered")
+            )
+        run.ctx.log(tr(f"aucune notification en {spec.timeout:.0f}s", f"no notification within {spec.timeout:.0f}s"))
         return
     if level == 2:
+        plugged = chat.is_plugged(d)
         run.ctx.log(
-            f"branché / plugged: {chat.is_plugged(d)} (temps réel attendu / realtime expected when plugged or on Wi-Fi)"
+            tr(
+                f"branché : {plugged} (temps réel attendu branché ou en Wi-Fi)",
+                f"plugged: {plugged} (realtime expected when plugged or on Wi-Fi)",
+            )
         )
     if spec.force_job:
         chat.run_job(d)
@@ -447,7 +500,12 @@ def check_level(run: ChatRun, level: int) -> None:
         record = chat.wait_notification(d, text, spec.timeout)
     except UiTimeout:
         if level == 2:
-            run.ctx.log("pas de temps réel : run forcé (hors Wi-Fi et débranché ?) / no realtime: forcing a run")
+            run.ctx.log(
+                tr(
+                    "pas de temps réel : run forcé (hors Wi-Fi et débranché ?)",
+                    "no realtime: forcing a run (off Wi-Fi and unplugged?)",
+                )
+            )
             chat.run_job(d)
             record = chat.wait_notification(d, text, chat.LEVELS[3].timeout)
         elif level == 4:
@@ -455,26 +513,30 @@ def check_level(run: ChatRun, level: int) -> None:
         else:
             raise
     if not record.channel.startswith("chat."):
-        raise UiError(f"canal inattendu / unexpected channel: {record.short()}")
-    run.ctx.log(f"notifiée / notified: {record.short()}")
+        raise UiError(tr(f"canal inattendu : {record.short()}", f"unexpected channel: {record.short()}"))
+    run.ctx.log(tr(f"notifiée : {record.short()}", f"notified: {record.short()}"))
 
 
 def _hourly(run: ChatRun, text: str) -> notifications.NotificationRecord:
     """Level 4 after a forced run drew nothing: the hourly poll was not due yet."""
     if not run.cfg.wait_hourly:
         raise ScenarioSkipped(
-            "niveau 4 : ntfy relevé dans l'heure (niveau 3, run forcé, scénario relancé), le run forcé "
-            "ne relève pas (UIA_CHAT_WAIT_HOURLY=1 pour attendre jusqu'à 65 min) / ntfy polled in the last hour"
+            tr(
+                "niveau 4 : ntfy relevé dans l'heure (niveau 3, run forcé, scénario relancé), le run forcé "
+                "ne relève pas (UIA_CHAT_WAIT_HOURLY=1 pour attendre jusqu'à 65 min)",
+                "level 4: ntfy polled in the last hour (level 3, forced run, scenario run again), a forced run "
+                "does not poll (UIA_CHAT_WAIT_HOURLY=1 to wait up to 65 min)",
+            )
         )
     deadline = time.monotonic() + HOURLY_WAIT
     while time.monotonic() < deadline:
-        run.ctx.log("niveau 4 : attente du relevé horaire / waiting for the hourly poll")
+        run.ctx.log(tr("niveau 4 : attente du relevé horaire", "level 4: waiting for the hourly poll"))
         time.sleep(HOURLY_EVERY)
         chat.run_job(run.d)
         found = notifications.showing(chat.chat_records(chat.app_notifications(run.d)), text)
         if found:
             return found[0]
-    raise UiTimeout(f"niveau 4 : rien en / nothing in {HOURLY_WAIT // 60} min")
+    raise UiTimeout(tr(f"niveau 4 : rien en {HOURLY_WAIT // 60} min", f"level 4: nothing in {HOURLY_WAIT // 60} min"))
 
 
 def check_permanent_service(run: ChatRun) -> None:
@@ -483,30 +545,57 @@ def check_permanent_service(run: ChatRun) -> None:
     run.set_level(1)
     service = chat.chat_service(d)
     if service is None or not service.foreground:
-        raise UiError(f"niveau 1 : ChatPushService pas au premier plan / not in the foreground: {service}")
+        raise UiError(
+            tr(
+                f"niveau 1 : ChatPushService pas au premier plan : {service}",
+                f"level 1: ChatPushService not in the foreground: {service}",
+            )
+        )
     if service.foreground_id not in (None, chat.REALTIME_ID):
         raise UiError(
-            f"niveau 1 : ChatPushService au premier plan sous l'id / in the foreground under id {service.foreground_id}"
-            f", attendu / expected {chat.REALTIME_ID}"
+            tr(
+                f"niveau 1 : ChatPushService au premier plan sous l'id {service.foreground_id}, "
+                f"attendu {chat.REALTIME_ID}",
+                f"level 1: ChatPushService in the foreground under id {service.foreground_id}, "
+                f"expected {chat.REALTIME_ID}",
+            )
         )
     if service.foreground_channel and service.foreground_channel != chat.REALTIME_CHANNEL:
         raise UiError(
-            f"niveau 1 : ChatPushService sur le canal / on channel {service.foreground_channel}"
-            f", attendu / expected {chat.REALTIME_CHANNEL}"
+            tr(
+                f"niveau 1 : ChatPushService sur le canal {service.foreground_channel}, "
+                f"attendu {chat.REALTIME_CHANNEL}",
+                f"level 1: ChatPushService on channel {service.foreground_channel}, expected {chat.REALTIME_CHANNEL}",
+            )
         )
     notice = chat.wait_realtime_notification(d, present=True)
-    run.ctx.log(f"niveau 1 : {notice.short()} — « {notice.title} » « {notice.text} »")
+    run.ctx.log(tr("niveau 1 : ", "level 1: ") + f"{notice.short()} — « {notice.title} » « {notice.text} »")
     if notice.title and notice.title != chat.REALTIME_TITLE:
-        run.ctx.log(f"INFO: titre / title « {notice.title} », attendu / expected « {chat.REALTIME_TITLE} »")
+        run.ctx.log(
+            tr(
+                f"INFO : titre « {notice.title} », attendu « {chat.REALTIME_TITLE} »",
+                f"INFO: title « {notice.title} », expected « {chat.REALTIME_TITLE} »",
+            )
+        )
     if notice.text and not any(line in notice.text for line in chat.REALTIME_LINES):
-        run.ctx.log("INFO: texte de la notification temps réel sans état d'écoute / no listening state in its text")
-    _log_sms_gateway(run, "niveau 1")
+        run.ctx.log(
+            tr(
+                "INFO : texte de la notification temps réel sans état d'écoute",
+                "INFO: no listening state in the realtime notification's text",
+            )
+        )
+    _log_sms_gateway(run, tr("niveau 1", "level 1"))
     run.set_level(3)
     if chat.chat_service(d) is not None:
-        raise UiError("niveau 3 : ChatPushService tourne encore / still running")
+        raise UiError(tr("niveau 3 : ChatPushService tourne encore", "level 3: ChatPushService still running"))
     chat.wait_realtime_notification(d, present=False)
-    run.ctx.log("niveau 3 : pas de ChatPushService, notification temps réel retirée / realtime notification removed")
-    _log_sms_gateway(run, "niveau 3")
+    run.ctx.log(
+        tr(
+            "niveau 3 : pas de ChatPushService, notification temps réel retirée",
+            "level 3: no ChatPushService, realtime notification removed",
+        )
+    )
+    _log_sms_gateway(run, tr("niveau 3", "level 3"))
 
 
 def _log_sms_gateway(run: ChatRun, step: str) -> None:
@@ -514,7 +603,10 @@ def _log_sms_gateway(run: ChatRun, step: str) -> None:
     sms = chat.sms_gateway_notification(chat.app_notifications(run.d))
     if sms is not None:
         run.ctx.log(
-            f"{step} : notification de la passerelle SMS ignorée / SMS gateway notification ignored ({sms.short()})"
+            tr(
+                f"{step} : notification de la passerelle SMS ignorée ({sms.short()})",
+                f"{step}: SMS gateway notification ignored ({sms.short()})",
+            )
         )
 
 
@@ -535,7 +627,7 @@ def check_reply(run: ChatRun) -> None:
             field, send = chat.remote_input(d.dump())
             time.sleep(0.5)
         if field is None:
-            raise UiError("champ de réponse du volet introuvable / reply field not shown")
+            raise UiError(tr("champ de réponse du volet introuvable", "the shade's reply field not shown"))
         d.type_checked(reply, chat.reply_field)
         send = chat.remote_input(d.dump())[1] or send
         if send is not None:
@@ -544,12 +636,12 @@ def check_reply(run: ChatRun) -> None:
             d.keyevent(66)
     finally:
         chat.collapse_shade(d)
-    _wait_server("réponse / reply", lambda: run.own_messages(reply), lambda n: n >= 1)
+    _wait_server(tr("réponse", "reply"), lambda: run.own_messages(reply), lambda n: n >= 1)
     time.sleep(SETTLE)
     count = run.own_messages(reply)
     if count != 1:
-        raise UiError(f"réponse postée {count} fois / reply posted {count} times")
-    run.ctx.log(f"réponse « {reply} » postée une fois / posted once")
+        raise UiError(tr(f"réponse postée {count} fois", f"reply posted {count} times"))
+    run.ctx.log(tr(f"réponse « {reply} » postée une fois", f"reply « {reply} » posted once"))
 
 
 def check_react(run: ChatRun) -> None:
@@ -561,8 +653,10 @@ def check_react(run: ChatRun) -> None:
         actions = run.shade_actions(text)
         if chat.ACTION_REACT not in actions:
             raise ScenarioSkipped(
-                f"« {chat.ACTION_REACT} » non proposé (module erplibre_mobile_chat < 1.5) "
-                f"/ not offered: {sorted(actions)}"
+                tr(
+                    f"« {chat.ACTION_REACT} » non proposé (module erplibre_mobile_chat < 1.5) : {sorted(actions)}",
+                    f"« {chat.ACTION_REACT} » not offered (module erplibre_mobile_chat < 1.5): {sorted(actions)}",
+                )
             )
         tapped = True
         d.tap(actions[chat.ACTION_REACT])
@@ -571,8 +665,8 @@ def check_react(run: ChatRun) -> None:
         time.sleep(SETTLE)
         count = run.own_thumbs(mid)
         if count != 1:
-            raise UiError(f"👍 compté {count} fois / counted {count} times")
-        run.ctx.log(f"👍 sur le message / on message {mid}, une fois / once")
+            raise UiError(tr(f"👍 compté {count} fois", f"👍 counted {count} times"))
+        run.ctx.log(tr(f"👍 sur le message {mid}, une fois", f"👍 on message {mid}, once"))
     finally:
         chat.collapse_shade(d)
         if tapped:
@@ -585,24 +679,35 @@ def check_mark_read(run: ChatRun) -> None:
     text, mid, _ = run.deliver("read")
     before = run.member()
     if _many2one_id(before.get("seen_message_id")) >= mid:
-        raise UiError("message déjà lu avant l'action / already read before the action (navigateur ouvert ?)")
+        raise UiError(
+            tr(
+                "message déjà lu avant l'action (navigateur ouvert ?)",
+                "message already read before the action (browser open?)",
+            )
+        )
     try:
         d.tap(run.shade_actions(text)[chat.ACTION_MARK_READ])
     finally:
         chat.collapse_shade(d)
     after = _wait_server(
-        "lu / read",
+        tr("lu", "read"),
         run.member,
         lambda m: _many2one_id(m.get("seen_message_id")) >= mid and not m.get("message_unread_counter"),
     )
-    run.ctx.log(f"lu jusqu'à / read up to {_many2one_id(after.get('seen_message_id'))}, non lus / unread 0")
+    seen = _many2one_id(after.get("seen_message_id"))
+    run.ctx.log(tr(f"lu jusqu'à {seen}, non lus 0", f"read up to {seen}, unread 0"))
 
 
 def check_mute(run: ChatRun) -> None:
     run.ready(need_ntfy=True)
     d = run.d
     if odoo_datetime_epoch(run.member().get("mute_until_dt")) is not None:
-        raise ScenarioSkipped("conversation déjà en sourdine : sa date ne pourrait être remise / already muted")
+        raise ScenarioSkipped(
+            tr(
+                "conversation déjà en sourdine : sa date ne pourrait être remise",
+                "channel already muted: its date could not be restored",
+            )
+        )
     text, mid, _ = run.deliver("mute")
     reacted = False
     muted_at = time.time()
@@ -617,28 +722,49 @@ def check_mute(run: ChatRun) -> None:
                 time.sleep(3)
                 actions = run.shade_actions(text)
         if chat.ACTION_MUTE not in actions:
-            raise UiError(f"« {chat.ACTION_MUTE} » non proposé / not offered: {sorted(actions)}")
+            raise UiError(
+                tr(
+                    f"« {chat.ACTION_MUTE} » non proposé : {sorted(actions)}",
+                    f"« {chat.ACTION_MUTE} » not offered: {sorted(actions)}",
+                )
+            )
         muted_at = time.time()
         d.tap(actions[chat.ACTION_MUTE])
         chat.collapse_shade(d)
         member = _wait_server(
-            "sourdine / mute",
+            tr("sourdine", "mute"),
             run.member,
             lambda m: odoo_datetime_epoch(m.get("mute_until_dt")) is not None,
         )
         until = odoo_datetime_epoch(member["mute_until_dt"])
         minutes = (until - muted_at) / 60
         if not 50 <= minutes <= 62:
-            raise UiError(f"sourdine de / muted for {minutes:.0f} min, attendu environ 60 / expected about 60")
-        run.ctx.log(f"en sourdine jusqu'à / muted until {member['mute_until_dt']} UTC (~{minutes:.0f} min)")
+            raise UiError(
+                tr(
+                    f"sourdine de {minutes:.0f} min, attendu environ 60",
+                    f"muted for {minutes:.0f} min, expected about 60",
+                )
+            )
+        until_dt = member["mute_until_dt"]
+        run.ctx.log(
+            tr(
+                f"en sourdine jusqu'à {until_dt} UTC (~{minutes:.0f} min)",
+                f"muted until {until_dt} UTC (~{minutes:.0f} min)",
+            )
+        )
     finally:
         chat.collapse_shade(d)
         try:
             if odoo_datetime_epoch(run.member().get("mute_until_dt")) is not None:
                 run.unmute()
-                run.ctx.log("sourdine levée / unmuted")
+                run.ctx.log(tr("sourdine levée", "unmuted"))
         except (OdooError, UiError) as exc:
-            run.ctx.manual(f"lever la sourdine de la conversation #{run.channel_id} / unmute it by hand: {exc}")
+            run.ctx.manual(
+                tr(
+                    f"lever la sourdine de la conversation #{run.channel_id} : {exc}",
+                    f"unmute channel #{run.channel_id} by hand: {exc}",
+                )
+            )
         if reacted:
             run.undo_thumb(mid)
 
@@ -657,33 +783,50 @@ def check_hidden_when_locked(run: ChatRun) -> None:
         text, _, record = run.deliver("lock")
         redaction = chat.redaction(d)
         wanted = notifications.expected_visibility(redaction)
-        run.ctx.log(f"réglage Android / Android setting: {redaction} → {wanted}; lu / read {record.visibility}")
+        run.ctx.log(
+            tr(
+                f"réglage Android : {redaction} → {wanted} ; lu {record.visibility}",
+                f"Android setting: {redaction} → {wanted}; read {record.visibility}",
+            )
+        )
         if not record.shows(text):
-            raise UiError("le message manque à la notification déverrouillée / missing from the unlocked notification")
+            raise UiError(
+                tr(
+                    "le message manque à la notification déverrouillée",
+                    "the message is missing from the unlocked notification",
+                )
+            )
         if text in record.public_text:
             raise UiError(
-                "le message est dans la version écran verrouillé / message in the lock-screen version: "
+                tr("le message est dans la version écran verrouillé : ", "the message is in the lock-screen version: ")
                 + record.short()
             )
         if record.visibility != wanted:
-            raise UiError(f"visibilité / visibility {record.visibility or '?'}, attendu / expected {wanted}")
+            seen = record.visibility or "?"
+            raise UiError(tr(f"visibilité {seen}, attendu {wanted}", f"visibility {seen}, expected {wanted}"))
         if wanted == "PRIVATE":
             public_title = chat.NEW_MESSAGE_SERVER.format(server=run.card_label)
             if not record.has_public_version:
-                raise UiError("version écran verrouillé absente / no lock-screen version")
+                raise UiError(tr("version écran verrouillé absente", "no lock-screen version"))
             if record.public_text and public_title not in record.public_text:
                 raise UiError(
-                    f"« {public_title} » absent de la version écran verrouillé / not in the lock-screen version"
+                    tr(
+                        f"« {public_title} » absent de la version écran verrouillé",
+                        f"« {public_title} » not in the lock-screen version",
+                    )
                 )
     finally:
         if before and before != "hidden_locked":
             chat.open_push_section(d)
             chat.set_lock_mode(d, run.candidates, before)
-            run.ctx.log(f"choix d'écran verrouillé remis / lock-screen choice restored: {chat.LOCK_LABELS[before]}")
+            restored = chat.LOCK_LABELS[before]
+            run.ctx.log(tr(f"choix d'écran verrouillé remis : {restored}", f"lock-screen choice restored: {restored}"))
         elif before is None:
             run.ctx.log(
-                "INFO: choix précédent illisible, laissé à « Masqué quand verrouillé » (le défaut) "
-                "/ previous choice unreadable, left at the default"
+                tr(
+                    "INFO : choix précédent illisible, laissé à « Masqué quand verrouillé » (le défaut)",
+                    "INFO: previous choice unreadable, left at « Masqué quand verrouillé » (the default)",
+                )
             )
 
 
@@ -714,25 +857,29 @@ def check_summary(run: ChatRun) -> None:
         if len(mine) == 1 and mine[0][1][0] in (counted.total, counted.chat):
             break
         if time.monotonic() >= deadline:
-            shown = [r.title for r, _ in summaries] or "aucun / none"
+            shown = [r.title for r, _ in summaries] or tr("aucun", "none")
             raise UiTimeout(
-                f"sommaire / summary: {shown}, attendu / expected {counted.total} (conversations {counted.chat}) "
-                f"— {run.card_label}"
+                tr(
+                    f"sommaire : {shown}, attendu {counted.total} (conversations {counted.chat}) — {run.card_label}",
+                    f"summary: {shown}, expected {counted.total} (channels {counted.chat}) — {run.card_label}",
+                )
             )
         time.sleep(5)
     if notifications.showing(chat.chat_records(records), text):
-        raise UiError("notification de conversation sans ntfy / conversation notification without ntfy")
+        raise UiError(tr("notification de conversation sans ntfy", "channel notification without ntfy"))
     after = run.member()
     if _many2one_id(after.get("seen_message_id")) != _many2one_id(before.get("seen_message_id")):
         raise UiError(
-            f"lu sur le serveur / marked read on the server: {before.get('seen_message_id')} "
-            f"→ {after.get('seen_message_id')}"
+            tr("lu sur le serveur : ", "marked read on the server: ")
+            + f"{before.get('seen_message_id')} → {after.get('seen_message_id')}"
         )
     if (after.get("message_unread_counter") or 0) < (before.get("message_unread_counter") or 0) + 1:
         raise UiError(
-            f"non lus / unread {before.get('message_unread_counter')} → {after.get('message_unread_counter')}"
+            tr("non lus ", "unread ")
+            + f"{before.get('message_unread_counter')} → {after.get('message_unread_counter')}"
         )
-    run.ctx.log(f"sommaire / summary « {mine[0][0].title} », rien marqué lu / nothing marked read")
+    title = mine[0][0].title
+    run.ctx.log(tr(f"sommaire « {title} », rien marqué lu", f"summary « {title} », nothing marked read"))
 
 
 # ── Restore ──────────────────────────────────────────────────────────────
@@ -740,21 +887,39 @@ def check_summary(run: ChatRun) -> None:
 
 def restore(run: ChatRun) -> None:
     if run.self_client is None:
-        raise ScenarioSkipped("rien n'a été changé / nothing changed")
+        raise ScenarioSkipped(tr("rien n'a été changé", "nothing changed"))
     chat.collapse_shade(run.d)
     if run.initial_level is None:
         run.ctx.manual(
-            f"niveau de « {chat.PUSH_TITLE} » illisible au départ, laissé à {run.current_level} : "
-            "le remettre à la main "
-            "/ initial level unreadable, set it back by hand"
+            tr(
+                f"niveau de « {chat.PUSH_TITLE} » illisible au départ, laissé à {run.current_level} : "
+                "le remettre à la main",
+                f"level of « {chat.PUSH_TITLE} » unreadable at the start, left at {run.current_level}: "
+                "set it back by hand",
+            )
         )
         return
     if run.current_level != run.initial_level:
         run.set_level(run.initial_level)
-    run.ctx.log(f"niveau remis / level restored: {chat.LEVEL_LABELS[run.initial_level]}")
+    restored = chat.LEVEL_LABELS[run.initial_level]
+    run.ctx.log(tr(f"niveau remis : {restored}", f"level restored: {restored}"))
 
 
 def run(ctx) -> None:
+    """Runs the checks with the device's round trip by the home screen off (Device.recover_unreadable).
+
+    That round trip reopens the app, and every check here needs it in the
+    background: an unreadable window fails the check instead.
+    """
+    device = ctx.device
+    recover, device.recover_unreadable = device.recover_unreadable, False
+    try:
+        _run_checks(ctx)
+    finally:
+        device.recover_unreadable = recover
+
+
+def _run_checks(ctx) -> None:
     state = ChatRun(ctx)
 
     def guarded(fn):

@@ -17,13 +17,15 @@ import com.getcapacitor.Plugin;
 
 import android.util.Log;
 
+import ca.erplibre.home.nfc.NfcPlugin;
 import ca.erplibre.home.streamdeck.DeckPowerOptions;
 import ca.erplibre.home.streamdeck.StreamDeckPlugin;
 
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        applyLockScreenPolicy(getIntent());
+        Intent launch = getIntent();
+        applyLockScreenPolicy(launch == null ? null : launch.getAction(), isDeckWake(launch));
         registerPlugin(RawHttpPlugin.class);
         registerPlugin(SshPlugin.class);
         registerPlugin(ChatSocketPlugin.class);
@@ -53,6 +55,13 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SmsGatewayPlugin.class);
         registerPlugin(NoteSyncPlugin.class);
         registerPlugin(ChatPushPlugin.class);
+        registerPlugin(NfcPlugin.class);
+        // A shared vCard goes to the NFC plugin only; see claimSharedContact.
+        NfcPlugin.claimSharedContact(getIntent());
+        // An activity rebuilt from saved state gets its original intent
+        // back; its NDEF message or shared vCard already reached the web
+        // layer, so the NFC plugin must not emit it again.
+        if (savedInstanceState != null) NfcPlugin.markLaunchHandled(getIntent());
         super.onCreate(savedInstanceState);
         // android.loggingBehavior is "none", which also stops Capacitor
         // forwarding the web console to logcat; on a debuggable build this
@@ -65,10 +74,12 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onNewIntent(Intent intent) {
+        boolean deckWake = isDeckWake(intent);
+        NfcPlugin.claimSharedContact(intent);
         super.onNewIntent(intent);
         // singleTask: a USB attach or a wake-on-key-press relaunch reaches
         // the running activity here, before it resumes.
-        applyLockScreenPolicy(intent);
+        applyLockScreenPolicy(intent.getAction(), deckWake);
     }
 
     @Override
@@ -86,14 +97,26 @@ public class MainActivity extends BridgeActivity {
      * press relaunch) and only when the user turned showOverLockScreen on;
      * see DeckPowerOptions. Any other launch clears both.
      */
-    private void applyLockScreenPolicy(Intent intent) {
-        boolean show = false;
-        if (intent != null) {
-            show = DeckPowerOptions.of(this).showOverLockScreenFor(
-                intent.getAction(),
-                intent.getBooleanExtra(DeckPowerOptions.EXTRA_DECK_WAKE, false));
+    private void applyLockScreenPolicy(String action, boolean deckWake) {
+        setOverLockScreen(DeckPowerOptions.of(this).showOverLockScreenFor(action, deckWake));
+    }
+
+    /**
+     * The intent's EXTRA_DECK_WAKE, false when absent or unreadable. It is
+     * the activity's first read of the extras, which any app can fill
+     * since the activity is exported: a Parcelable of a class this app
+     * lacks, or a malformed parcel, throws here and is caught. Below API 33
+     * this read unparcels the whole bundle, and a bundle that failed once
+     * keeps what it read before the failure, so later reads do not throw.
+     */
+    private static boolean isDeckWake(Intent intent) {
+        if (intent == null) return false;
+        try {
+            return intent.getBooleanExtra(DeckPowerOptions.EXTRA_DECK_WAKE, false);
+        } catch (RuntimeException e) {
+            Log.w("MainActivity", "launch intent extras: " + e);
+            return false;
         }
-        setOverLockScreen(show);
     }
 
     /**

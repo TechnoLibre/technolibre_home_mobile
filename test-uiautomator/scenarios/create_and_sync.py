@@ -21,9 +21,10 @@ import time
 
 from uia import app
 from uia.errors import UiError
+from uia.lang import tr
 
 NAME = "create_and_sync"
-TITLE = "Créer une note et la synchroniser / Create a note and sync it"
+TITLE = ("Créer une note et la synchroniser", "Create a note and sync it")
 
 
 def unique_title(prefix: str = "uia") -> str:
@@ -32,17 +33,21 @@ def unique_title(prefix: str = "uia") -> str:
 
 
 def check_create_and_sync(ctx) -> None:
-    server = ctx.require_config("UIA_SYNC_SERVER", "serveur à choisir dans le panneau / server to pick")
+    server = ctx.require_config(
+        "UIA_SYNC_SERVER", tr("serveur à choisir dans le panneau", "the server to pick in the panel")
+    )
     project = ctx.config.get("UIA_SYNC_PROJECT", "")
     d = ctx.device
     title = unique_title()
-    ctx.log(f"note « {title} » → {server}" + (f" (projet / project: {project})" if project else ""))
+    ctx.log(
+        f"note « {title} » → {server}" + (tr(f" (projet : {project})", f" (project: {project})") if project else "")
+    )
     status, label = app.create_and_sync_task(d, server, title, project)
-    ctx.log(f"statut / status: {label}")
+    ctx.log(tr(f"statut : {label}", f"status: {label}"))
     if status != "synced":
-        raise UiError(f"la note n'est pas synchronisée / note not synced: {label!r}")
+        raise UiError(tr(f"la note n'est pas synchronisée : {label!r}", f"note not synced: {label!r}"))
     if server.rstrip("/") not in label:
-        raise UiError(f"synchronisée avec un autre serveur ? / synced elsewhere? {label!r}")
+        raise UiError(tr(f"synchronisée avec un autre serveur ? {label!r}", f"synced with another server? {label!r}"))
     app.open_panel(d)
     try:
         row = app.find_server(app.panel_servers(app.wait_panel_loaded(d)), server)
@@ -50,8 +55,13 @@ def check_create_and_sync(ctx) -> None:
     finally:
         app.cancel_panel(d)
     if len(ids) != 1:
-        raise UiError(f"attendu un seul « Lié à #N », lu / expected one link, read: {ids}")
-    ctx.log(f"tâche / task #{ids[0]} — la note « {title} » reste sur le téléphone / stays on the phone")
+        raise UiError(tr(f"attendu un seul « Lié à #N », lu : {ids}", f"expected one « Lié à #N », read: {ids}"))
+    ctx.log(
+        tr(
+            f"tâche #{ids[0]} — la note « {title} » reste sur le téléphone",
+            f"task #{ids[0]} — the note « {title} » stays on the phone",
+        )
+    )
 
 
 def run(ctx) -> None:

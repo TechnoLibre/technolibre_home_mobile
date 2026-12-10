@@ -41,4 +41,7 @@ export const Events: Record<string, string> = {
 	STREAMDECK_POWER_OPTIONS: "streamdeck_power_options",
 	/** The chat cache changed — the screens reread conversations and counters. */
 	CHAT_CHANGED: "chatchanged",
+	/** receiveLaunchTag → NfcReceivedNoticeComponent: a card's records wait
+	 *  for the received screen while another screen is shown. */
+	NFC_RECEIVED_WAITING: "nfc_received_waiting",
 }

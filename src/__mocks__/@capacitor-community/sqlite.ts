@@ -168,6 +168,13 @@ class MockDBConnection {
       return { changes: { changes } };
     }
 
+    const deleteAllMatch = sql.match(/^\s*DELETE FROM\s+(\w+)\s*$/i);
+    if (deleteAllMatch) {
+      const changes = (this.tables.get(deleteAllMatch[1]) ?? []).length;
+      this.tables.set(deleteAllMatch[1], []);
+      return { changes: { changes } };
+    }
+
     const deleteMatch = sql.match(
       /DELETE FROM\s+(\w+)\s*WHERE\s+(.+)/i
     );

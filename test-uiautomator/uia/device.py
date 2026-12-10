@@ -3,7 +3,12 @@
 Every call is a separate ``adb`` process. Reading the screen costs one
 ``uiautomator dump`` (about 1 to 2 s, the screen must be idle) plus one
 ``exec-out cat``; wait_for polls with that cost, so a timeout of 15 s
-means about ten reads, not a hundred.
+means about ten reads, not a hundred. With fast_dump on (run.py turns it
+on unless UIA_FAST_DUMP reads as off), dump reads the app's page from its DOM
+instead, over one DevTools websocket kept open (see domdump), in about a
+tenth of a second; whatever the page cannot show (a native dialog,
+another app, the lock screen, a screen still moving) still goes through
+uiautomator.
 
 Secrets (a password, the ntfy setup link) are typed with
 ``type_text(..., secret=True)`` or registered with ``redactor.add``: the
@@ -11,19 +16,25 @@ command lines printed by verbose, the messages of AdbError and UiError and
 the dumps save_failure writes all carry MASK in their place (see redact).
 A secret is never a search criterion: a criterion is named in the timeout
 message, and a criterion masked there tells nothing anyway.
+
+Every adb command and every DOM read is timed into ``profile`` (see
+profile), which the runner prints per check.
 """
 
 from __future__ import annotations
 
+import contextlib
 import re
 import shlex
 import subprocess
 import time
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
 from .errors import AdbError, UiError, UiTimeout
+from .lang import tr
 from .nodes import Node, describe, find_all, parse_dump
+from .profile import Profile
 from .redact import MASK, Redactor, mask_fields
 from .textinput import UnsupportedText, escape_input_text
 
@@ -31,7 +42,10 @@ PACKAGE = "ca.erplibre.home"
 ACTIVITY = f"{PACKAGE}/.MainActivity"
 OUT_DIR = Path(__file__).resolve().parents[1] / "out"
 DUMP_ON_PHONE = "/sdcard/uia_dump.xml"
+# Suffix of the dump a failing step read last, kept when the fresh capture differs (save_failure)
+LAST_SEEN_SUFFIX = "_derniere_lecture.xml"
 
+KEYCODE_HOME = 3
 KEYCODE_BACK = 4
 KEYCODE_WAKEUP = 224
 KEYCODE_ENTER = 66
@@ -54,6 +68,56 @@ CLEAR_SETTLE = 2.0  # seconds a cleared field is polled until it reads empty
 # A dump taken while the app re-renders a field lacks it; the field is
 # searched this long before a retry gives up on it.
 FIND_AGAIN = 3.0
+# A tap may open a native dialog or start a transition that the page does
+# not show yet: a DOM read waits this long after the latest ``input``
+# command. Past DOM_FAILURES_MAX failures in a row of the DOM read itself
+# (an exception, not a page that cannot answer), fast_dump turns off.
+INPUT_SETTLE = 0.5
+DOM_FAILURES_MAX = 3
+
+# What ``uiautomator dump`` answers, on stdout or stderr depending on the
+# Android version, when the accessibility service sees no window: a
+# locked or sleeping screen, or a foreground window it cannot read.
+NULL_ROOT = "null root node"
+NOT_IDLE = "could not get idle state"
+
+# A window left unreadable (null root node) by the app started from the
+# task of an activity-alias reads again once HOME is pressed and the app
+# is reopened from its launcher icon, which brings back the same task and
+# screen. Seconds after HOME, then after the relaunch.
+RECOVER_HOME_WAIT = 1.5
+RECOVER_SETTLE = 2.0
+LAUNCHER_CATEGORY = "android.intent.category.LAUNCHER"
+# Reads dump takes again, at most, after on_dump has acted on the screen;
+# on_dump acting once more on the last of them raises UiError.
+ON_DUMP_ROUNDS = 4
+
+
+def explain_dump_failure(answer: str) -> str:
+    """The message of a failed ``uiautomator dump``: what it means, then Android's own answer.
+
+    answer is the dump's stdout and stderr; it ends the message, quoted,
+    or is replaced by a note when Android printed nothing.
+    """
+    answer = answer.strip()
+    lowered = answer.lower()
+    if NULL_ROOT in lowered:
+        meaning = tr(
+            "Android n'a renvoyé aucune fenêtre lisible (null root node) : l'écran est peut-être verrouillé, "
+            "en veille, ou la fenêtre au premier plan n'est pas accessible ; essayez de déverrouiller et de "
+            "revenir à l'accueil",
+            "Android returned no readable window (null root node): the screen may be locked or asleep, or "
+            "the foreground window is not accessible; try unlocking the phone and going back to the home screen",
+        )
+    elif NOT_IDLE in lowered:
+        meaning = tr(
+            "l'écran ne se stabilise pas (animation ou vidéo en cours) : uiautomator ne peut pas le lire",
+            "the screen never settles (an animation or a video is playing): uiautomator cannot read it",
+        )
+    else:
+        meaning = tr("l'écran n'a pas pu être lu", "the screen could not be read")
+    shown = f"« {answer} »" if answer else tr("(réponse vide)", "(empty answer)")
+    return tr(f"uiautomator dump : {meaning}. Android : {shown}", f"uiautomator dump: {meaning}. Android: {shown}")
 
 
 class Device:
@@ -63,9 +127,30 @@ class Device:
     the screen it was judged on. ``redactor`` holds the secrets of the run;
     ``secret_typed`` turns true once a secret is typed and stays so until
     the caller clears it (the runner does, at the start of each check).
+
+    ``recover_unreadable`` lets dump answer a window that stays unreadable
+    with one round trip by the home screen (recover_window); code that must
+    not bring the app to the front turns it off. ``recoveries_left`` bounds
+    those round trips over a span of calls (see recoveries), None meaning
+    one per dump call. ``chooser_dismissals_left`` bounds the backs that
+    android.dismiss_app_chooser presses (see android.dismissals), None
+    meaning no bound. ``report`` prints a progress line of the device,
+    secrets masked, indented under the scenario.
+
+    ``fast_dump`` lets dump read the screen from the page's DOM when it
+    can (see dump). The constructor leaves it off, so a Device built by a
+    test never opens a DevTools connection; run.py turns it on unless
+    UIA_FAST_DUMP reads as off (see config.fast_dump_enabled). close()
+    removes the adb forward that reading keeps open. ``last_from_dom``
+    tells whether last_xml was built from the DOM.
+
+    ``on_dump``, when set, sees every screen dump reads and returns
+    whether it acted on the phone (see dump); android.watch_chooser sets
+    it. ``profile`` times the adb commands and the DOM reads (see
+    profile).
     """
 
-    def __init__(self, serial: str | None = None, adb: str = "adb", out_dir: Path = OUT_DIR):
+    def __init__(self, serial: str | None = None, adb: str = "adb", out_dir: Path = OUT_DIR, fast_dump: bool = False):
         self.serial = serial
         self.adb_path = adb
         self.out_dir = Path(out_dir)
@@ -73,7 +158,25 @@ class Device:
         self.verbose = False
         self.redactor = Redactor()
         self.secret_typed = False
+        self.recover_unreadable = True
+        self.recoveries_left: int | None = None
+        self.chooser_dismissals_left: int | None = None
+        self.report: Callable[[str], None] = self._print_line
+        self._recovering = False
         self._sdk: int | None = None
+        self.fast_dump = fast_dump
+        self._dom = None  # domdump.DomReader, made by the first DOM read
+        self._uiautomator_only = 0
+        self._input_at = 0.0  # time.monotonic() at the end of the latest ``input`` command
+        self._dom_failures = 0
+        self.on_dump: Callable[[list[Node]], bool] | None = None
+        self._in_on_dump = False
+        self._screen_size: tuple[int, int] | None = None
+        self.profile = Profile()
+
+    def _print_line(self, message: str) -> None:
+        """Prints message as a progress line, indented, secrets masked."""
+        print(f"    {self.redact(message)}", flush=True)
 
     def redact(self, text: str) -> str:
         """text with every registered secret masked (see redact.Redactor)."""
@@ -86,26 +189,40 @@ class Device:
 
         Raises AdbError on a non-zero exit (when check) or a timeout. The
         verbose line and the error message show an argument that holds a
-        registered secret as MASK, and the error's stderr masked.
+        registered secret as MASK, and the error's stderr masked. Its time
+        goes to profile, under the kind of args (profile.classify).
         """
         cmd = [self.adb_path] + (["-s", self.serial] if self.serial else []) + list(args)
         shown = " ".join(MASK if self.redactor.holds(a) else a for a in args)
         if self.verbose:
             print("    $ " + " ".join(MASK if self.redactor.holds(c) else shlex.quote(c) for c in cmd))
+        started = self.profile.clock()
         try:
             proc = subprocess.run(cmd, capture_output=True, timeout=timeout)
         except subprocess.TimeoutExpired:
-            raise AdbError(f"adb trop long / timed out ({timeout}s): {shown}") from None
+            raise AdbError(
+                tr(f"adb trop long ({timeout}s) : {shown}", f"adb timed out ({timeout}s): {shown}")
+            ) from None
         except FileNotFoundError as exc:
-            raise AdbError("adb introuvable dans le PATH / adb not found in PATH") from exc
+            raise AdbError(tr("adb introuvable dans le PATH", "adb not found in PATH")) from exc
+        finally:
+            self.profile.record(args, self.profile.clock() - started)
         if check and proc.returncode != 0:
             err = self.redact((proc.stderr or proc.stdout).decode("utf-8", "replace").strip())
             raise AdbError(f"adb {shown} → {proc.returncode}: {err}")
         return proc.stdout
 
     def shell(self, *args: str, timeout: float = 30, check: bool = True) -> str:
-        """``adb shell args``, stdout decoded. Arguments are joined by adb, see textinput."""
-        return self.adb("shell", *args, timeout=timeout, check=check).decode("utf-8", "replace")
+        """``adb shell args``, stdout decoded. Arguments are joined by adb, see textinput.
+
+        An ``input`` command (tap, swipe, key, text) stamps its end for
+        the DOM read (see INPUT_SETTLE).
+        """
+        try:
+            return self.adb("shell", *args, timeout=timeout, check=check).decode("utf-8", "replace")
+        finally:
+            if args and args[0] == "input":
+                self._input_at = time.monotonic()
 
     def ensure_connected(self) -> str:
         """The serial of the phone in use; raises AdbError when none or several are ready."""
@@ -113,11 +230,16 @@ class Device:
         ready = [line.split()[0] for line in out.splitlines()[1:] if line.strip().endswith("\tdevice")]
         if self.serial:
             if self.serial not in ready:
-                raise AdbError(f"téléphone {self.serial} absent / not connected: {ready}")
+                raise AdbError(
+                    tr(f"téléphone {self.serial} absent : {ready}", f"phone {self.serial} not connected: {ready}")
+                )
             return self.serial
         if len(ready) != 1:
             raise AdbError(
-                f"{len(ready)} téléphone(s) prêt(s), --serial requis / phones ready, --serial needed: {ready}"
+                tr(
+                    f"{len(ready)} téléphone(s) prêt(s), --serial requis : {ready}",
+                    f"{len(ready)} phone(s) ready, --serial needed: {ready}",
+                )
             )
         self.serial = ready[0]
         return self.serial
@@ -130,21 +252,228 @@ class Device:
     # ── reading the screen ────────────────────────────────────────────────
 
     def dump(self, retries: int = 3) -> list[Node]:
-        """The nodes of the current screen, in document order.
+        """The nodes of the current screen, in document order (read_screen), once on_dump is done with them.
+
+        When on_dump is set, it sees the nodes read; when it returns True
+        (it acted on the phone, as dismissing a dialog), the screen is
+        read again and shown to it again, ON_DUMP_ROUNDS times at most:
+        the nodes returned are the first read on_dump leaves alone. Every
+        read returned has been shown to on_dump: when it acts on the read
+        after its ON_DUMP_ROUNDS rounds, UiError, whatever bound on_dump
+        keeps itself. on_dump does not run for the reads it makes itself,
+        nor when the caller reads the screen with read_screen.
+        """
+        nodes = self.read_screen(retries)
+        hook = self.on_dump
+        if hook is None or self._in_on_dump:
+            return nodes
+        self._in_on_dump = True
+        try:
+            for _ in range(ON_DUMP_ROUNDS):
+                if not hook(nodes):
+                    return nodes
+                nodes = self.read_screen(retries)
+            if hook(nodes):
+                raise UiError(
+                    tr(
+                        f"l'écran reste couvert après {ON_DUMP_ROUNDS + 1} actions sur ce qui le couvre",
+                        f"the screen stays covered after {ON_DUMP_ROUNDS + 1} actions on what covers it",
+                    )
+                )
+        finally:
+            self._in_on_dump = False
+        return nodes
+
+    def read_screen(self, retries: int = 3) -> list[Node]:
+        """The nodes of the current screen, in document order, on_dump left out.
+
+        With fast_dump on, outside uiautomator_only and a round trip by the
+        home screen, the page's DOM answers first (domdump.DomReader.read),
+        INPUT_SETTLE seconds after the latest input at the earliest: only
+        while the app's page is visible, still and its window holds the
+        focus, and only once a recent uiautomator dump has given the
+        WebView's place on the screen. Any other case takes
+        uiautomator_dump, silently (an app without DevTools, a release
+        build, is said once in verbose mode: see domdump.DomReader); a
+        failure of the DOM read itself too, until DOM_FAILURES_MAX in a
+        row turn fast_dump off for the run, said once.
+        """
+        if self.fast_dump and not self._uiautomator_only and not self._recovering:
+            nodes = self._dom_dump(retries)
+            if nodes is not None:
+                return nodes
+        return self.uiautomator_dump(retries)
+
+    def _dom_dump(self, retries: int) -> list[Node] | None:
+        """The nodes the DOM gives, last_xml set; a uiautomator dump when the origin is needed; None otherwise."""
+        from . import domdump
+
+        reader = self.dom_reader()
+        if not reader.may_answer():
+            return None
+        wait = INPUT_SETTLE - (time.monotonic() - self._input_at)
+        if wait > 0:
+            time.sleep(wait)
+        phone_before, started = self.profile.phone_seconds, self.profile.clock()
+        result = None
+        try:
+            result = reader.read()
+        except Exception as exc:  # noqa: BLE001 — any failure of the fast read falls back to uiautomator
+            self._dom_failures += 1
+            if self._dom_failures >= DOM_FAILURES_MAX:
+                self.fast_dump = False
+                self.report(
+                    tr(
+                        f"⚠ lecture DOM en échec {self._dom_failures} fois de suite, uiautomator seul "
+                        f"désormais : {type(exc).__name__}: {exc}",
+                        f"⚠ DOM read failed {self._dom_failures} times in a row, uiautomator only from now "
+                        f"on: {type(exc).__name__}: {exc}",
+                    )
+                )
+            return None
+        finally:
+            # The adb commands of a connection are filed already, under their own kind. Only a
+            # dump built from the DOM counts as a DOM read; a refusal, a failure or a request for
+            # the origin adds its seconds alone, the uiautomator read that follows counting itself.
+            spent = self.profile.clock() - started - (self.profile.phone_seconds - phone_before)
+            built = result is not None and result is not domdump.NEED_ORIGIN
+            self.profile.add("dom", spent, 1 if built else 0)
+        self._dom_failures = 0
+        if result is domdump.NEED_ORIGIN:
+            return self.uiautomator_dump(retries)
+        if result is None:
+            return None
+        self.last_xml, nodes = result
+        return nodes
+
+    @property
+    def last_from_dom(self) -> bool:
+        """Whether last_xml was built from the DOM (domdump.from_dom), not dumped by uiautomator."""
+        from . import domdump
+
+        return domdump.from_dom(self.last_xml)
+
+    def dom_reader(self):
+        """The DOM reader of this device (domdump.DomReader), made on first use."""
+        from . import domdump
+
+        if self._dom is None:
+            self._dom = domdump.DomReader(self)
+        return self._dom
+
+    def devtools_reply(self, expression: str, timeout: float = 5.0) -> dict | None:
+        """The raw reply to one Runtime.evaluate over the DOM reader's open websocket; None when none is open.
+
+        webview reads through it while it is open: a page that already has
+        a DevTools client lists no websocket for a second one.
+        """
+        if self._dom is None or not self._dom.connected:
+            return None
+        return self._dom.evaluate(expression, timeout)
+
+    @contextlib.contextmanager
+    def uiautomator_only(self) -> Iterator[None]:
+        """Within the block, dump reads the screen with uiautomator only, never from the DOM."""
+        self._uiautomator_only += 1
+        try:
+            yield
+        finally:
+            self._uiautomator_only -= 1
+
+    def close(self) -> None:
+        """Closes the DOM reader's websocket and removes its adb forward, when one is open."""
+        if self._dom is not None:
+            self._dom.close()
+
+    def uiautomator_dump(self, retries: int = 3) -> list[Node]:
+        """The nodes of the current screen as ``uiautomator dump`` reads them, in document order.
 
         ``uiautomator dump`` fails while the screen animates ("could not get
-        idle state"): each failure is retried after half a second.
+        idle state"): each failure is retried after half a second. The
+        command ends with ``2>&1``, run by the phone's shell, so its stderr
+        comes back on stdout: Android prints its errors (« null root node »)
+        on one or the other depending on the version.
+
+        When every try answers « null root node », one round trip by the
+        home screen (recover_window) is made, then the dump is tried again
+        with as many retries: one round trip per call at most, none when
+        recover_unreadable is off, during a round trip, or once
+        recoveries_left reaches 0. The last answer ends the AdbError
+        (explain_dump_failure).
         """
-        last_error = ""
+        xml, answer = self._read_dump(retries)
+        if xml is None and NULL_ROOT in answer.lower() and self._may_recover():
+            self.recover_window()
+            xml, answer = self._read_dump(retries)
+        if xml is None:
+            raise AdbError(self.redact(explain_dump_failure(answer)))
+        self.last_xml = xml
+        nodes = parse_dump(xml)
+        if self._dom is not None:
+            self._dom.note_uiautomator(xml, nodes)
+        return nodes
+
+    def _read_dump(self, retries: int) -> tuple[str | None, str]:
+        """(xml, "") from the first of retries dumps that succeeds, else (None, the last answer)."""
+        answer = ""
         for _ in range(retries):
-            out = self.shell("uiautomator", "dump", DUMP_ON_PHONE, check=False, timeout=30)
+            out = self.shell("uiautomator", "dump", DUMP_ON_PHONE, "2>&1", check=False, timeout=30)
             if "dumped to" in out:
-                xml = self.adb("exec-out", "cat", DUMP_ON_PHONE).decode("utf-8", "replace")
-                self.last_xml = xml
-                return parse_dump(xml)
-            last_error = out.strip()
+                return self.adb("exec-out", "cat", DUMP_ON_PHONE).decode("utf-8", "replace"), ""
+            answer = out.strip()
             time.sleep(0.5)
-        raise AdbError(f"uiautomator dump: {self.redact(last_error)}")
+        return None, answer
+
+    def _may_recover(self) -> bool:
+        """Whether dump may make a round trip now, taking one from recoveries_left when bounded."""
+        if not self.recover_unreadable or self._recovering:
+            return False
+        if self.recoveries_left is None:
+            return True
+        if self.recoveries_left <= 0:
+            return False
+        self.recoveries_left -= 1
+        return True
+
+    def recover_window(self) -> None:
+        """HOME, then the app reopened from its launcher icon: a window left unreadable reads again.
+
+        Reports the round trip once (report). The relaunch is the launcher
+        intent (launch_from_icon), which brings back the app's existing
+        task, screen included; launch names MainActivity instead, not the
+        task an activity-alias started. Dumps nothing itself.
+        """
+        self._recovering = True
+        try:
+            self.report(
+                tr(
+                    "🔄 fenêtre illisible (null root node) : aller-retour par l'accueil",
+                    "🔄 unreadable window (null root node): round trip by the home screen",
+                )
+            )
+            self.keyevent(KEYCODE_HOME)
+            time.sleep(RECOVER_HOME_WAIT)
+            self.launch_from_icon()
+            time.sleep(RECOVER_SETTLE)
+        finally:
+            self._recovering = False
+
+    @contextlib.contextmanager
+    def recoveries(self, count: int) -> Iterator[None]:
+        """Within the block, dump makes at most count round trips in all.
+
+        An enclosing bound still holds: the block gets the lesser of the
+        two, and the round trips made in it count against the enclosing
+        one after the block.
+        """
+        previous = self.recoveries_left
+        granted = count if previous is None else min(count, previous)
+        self.recoveries_left = granted
+        try:
+            yield
+        finally:
+            used = granted - max(0, self.recoveries_left or 0)
+            self.recoveries_left = None if previous is None else previous - used
 
     def find_all(self, nodes: list[Node] | None = None, **criteria) -> list[Node]:
         """Nodes meeting the criteria (see nodes.matches), from nodes or a fresh dump."""
@@ -161,14 +490,26 @@ class Device:
         Raises UiTimeout naming the criteria once timeout seconds have passed
         since the call (the last dump may finish slightly after).
         """
+        return find_all(self.wait_dump(timeout, **criteria), **criteria)[0]
+
+    def wait_dump(self, timeout: float = 15, **criteria) -> list[Node]:
+        """Dumps until a node meets the criteria; returns that whole dump, as wait_for raises.
+
+        The caller looks for what else it needs in the same dump, instead
+        of reading the same screen again.
+        """
         deadline = time.monotonic() + timeout
         while True:
-            node = self.find(**criteria)
-            if node is not None:
-                return node
+            nodes = self.dump()
+            if find_all(nodes, **criteria):
+                return nodes
             if time.monotonic() >= deadline:
                 wanted = describe(criteria)
-                raise UiTimeout(self.redact(f"introuvable après / not found after {timeout:.0f}s: {wanted}"))
+                raise UiTimeout(
+                    self.redact(
+                        tr(f"introuvable après {timeout:.0f}s : {wanted}", f"not found after {timeout:.0f}s: {wanted}")
+                    )
+                )
             time.sleep(0.3)
 
     def wait_any(self, choices: dict[str, dict], timeout: float = 15) -> tuple[str, Node]:
@@ -186,7 +527,9 @@ class Device:
                     return name, found[0]
             if time.monotonic() >= deadline:
                 wanted = " | ".join(f"{k}: {describe(v)}" for k, v in choices.items())
-                raise UiTimeout(self.redact(f"aucun après / none after {timeout:.0f}s: {wanted}"))
+                raise UiTimeout(
+                    self.redact(tr(f"aucun après {timeout:.0f}s : {wanted}", f"none after {timeout:.0f}s: {wanted}"))
+                )
             time.sleep(0.3)
 
     def wait_gone(self, timeout: float = 15, **criteria) -> None:
@@ -197,7 +540,12 @@ class Device:
                 return
             if time.monotonic() >= deadline:
                 raise UiTimeout(
-                    self.redact(f"toujours présent après / still shown after {timeout:.0f}s: {describe(criteria)}")
+                    self.redact(
+                        tr(
+                            f"toujours présent après {timeout:.0f}s : {describe(criteria)}",
+                            f"still shown after {timeout:.0f}s: {describe(criteria)}",
+                        )
+                    )
                 )
             time.sleep(0.3)
 
@@ -205,7 +553,7 @@ class Device:
         """find(), raising UiError instead of returning None."""
         node = self.find(nodes, **criteria)
         if node is None:
-            raise UiError(self.redact(f"introuvable / not found: {describe(criteria)}"))
+            raise UiError(self.redact(tr(f"introuvable : {describe(criteria)}", f"not found: {describe(criteria)}")))
         return node
 
     # ── acting ────────────────────────────────────────────────────────────
@@ -234,7 +582,14 @@ class Device:
                 return node
             self.swipe_up()
             time.sleep(0.4)
-        raise UiError(self.redact(f"introuvable même en défilant / not found while scrolling: {describe(criteria)}"))
+        raise UiError(
+            self.redact(
+                tr(
+                    f"introuvable même en défilant : {describe(criteria)}",
+                    f"not found while scrolling: {describe(criteria)}",
+                )
+            )
+        )
 
     def type_text(self, text: str, secret: bool = False) -> None:
         """Types text into the focused field (ASCII only, see textinput).
@@ -294,7 +649,7 @@ class Device:
                 if node is None:
                     raise UiError(
                         self.redact(
-                            "champ introuvable pour le retaper / field not found again to retype: "
+                            tr("champ introuvable pour le retaper : ", "field not found again to retype: ")
                             + self._field_name(field)
                         )
                     )
@@ -306,18 +661,29 @@ class Device:
             if found is None:
                 raise UiError(
                     self.redact(
-                        "champ introuvable après la frappe / field not found after typing: " + self._field_name(field)
+                        tr("champ introuvable après la frappe : ", "field not found after typing: ")
+                        + self._field_name(field)
                     )
                 )
             read = found
             if read == expected:
                 return
         if secret:
-            shown = f"{len(read)} caractère(s) lu(s) pour {len(expected)} / {len(read)} chars read for {len(expected)}"
+            shown = tr(
+                f"{len(read)} caractère(s) lu(s) pour {len(expected)}", f"{len(read)} chars read for {len(expected)}"
+            )
         else:
-            shown = f"attendu / expected {expected!r} ({len(expected)}), lu / read {read!r} ({len(read)})"
+            shown = tr(
+                f"attendu {expected!r} ({len(expected)}), lu {read!r} ({len(read)})",
+                f"expected {expected!r} ({len(expected)}), read {read!r} ({len(read)})",
+            )
         raise UiError(
-            self.redact(f"texte mal reçu après {attempts} essais / typed text garbled after {attempts} tries: {shown}")
+            self.redact(
+                tr(
+                    f"texte mal reçu après {attempts} essais : {shown}",
+                    f"typed text garbled after {attempts} tries: {shown}",
+                )
+            )
         )
 
     def _locate(self, field, nodes: list[Node] | None = None) -> Node | None:
@@ -491,6 +857,10 @@ class Device:
         """Brings the app to the front (starts it when it is not running)."""
         self.shell("am", "start", "-n", ACTIVITY)
 
+    def launch_from_icon(self) -> None:
+        """Opens the app as its launcher icon does: its existing task comes back as it was."""
+        self.shell("monkey", "-p", PACKAGE, "-c", LAUNCHER_CATEGORY, "1", check=False)
+
     def force_stop(self) -> None:
         """Stops the app's process. Its data stays: this is not ``pm clear``."""
         self.shell("am", "force-stop", PACKAGE)
@@ -507,17 +877,23 @@ class Device:
         name = re.search(r"versionName=(\S+)", out)
         code = re.search(r"versionCode=(\d+)", out)
         if not name or not code:
-            raise UiError(f"{PACKAGE} n'est pas installé / is not installed")
+            raise UiError(tr(f"{PACKAGE} n'est pas installé", f"{PACKAGE} is not installed"))
         return name.group(1), code.group(1)
 
     def screen_size(self) -> tuple[int, int]:
-        """Width and height in pixels (``wm size``, the override when set)."""
-        out = self.shell("wm", "size")
-        sizes = re.findall(r"(\d+)x(\d+)", out)
-        if not sizes:
-            raise AdbError(f"wm size illisible / unreadable: {out!r}")
-        w, h = sizes[-1]
-        return int(w), int(h)
+        """Width and height in pixels (``wm size``, the override when set), read once.
+
+        ``wm size`` gives the display's natural size, whatever the
+        rotation, so one read serves the whole run.
+        """
+        if self._screen_size is None:
+            out = self.shell("wm", "size")
+            sizes = re.findall(r"(\d+)x(\d+)", out)
+            if not sizes:
+                raise AdbError(tr(f"wm size illisible : {out!r}", f"wm size unreadable: {out!r}"))
+            w, h = sizes[-1]
+            self._screen_size = int(w), int(h)
+        return self._screen_size
 
     def set_airplane_mode(self, enabled: bool) -> None:
         """Turns airplane mode on or off (``cmd connectivity``, Android 11 and later).
@@ -549,6 +925,20 @@ class Device:
     def save_failure(self, name: str) -> list[Path]:
         """Saves a fresh dump (else the last one) and the screen as PNG under out_dir.
 
+        The dump the step read last, when it differs from the fresh one, is
+        saved too, under LAST_SEEN_SUFFIX: it is what the failing check saw,
+        and the screen may have changed in between. A dump built from the
+        DOM says so on its ``<hierarchy>`` (``source="dom"``).
+
+        The fresh dump makes no round trip by the home screen and is not
+        shown to on_dump: the evidence is the screen the failure left. It
+        is a real ``uiautomator dump`` (uiautomator_only), never the DOM
+        read: the evidence is what Android's accessibility shows, the ground truth
+        the DOM read imitates. When it fails, the last dump stands in for
+        it under the main name only when uiautomator gave it; one built
+        from the DOM keeps LAST_SEEN_SUFFIX, so the main name is never a
+        DOM read.
+
         The dump is written with the registered secrets and the patterns
         of one masked (see redact); once a secret was typed (secret_typed),
         the text of every editable field is masked too, since a field may
@@ -560,19 +950,31 @@ class Device:
         stamp = time.strftime("%Y%m%d-%H%M%S")
         base = self.out_dir / f"{stamp}_{re.sub(r'[^A-Za-z0-9_.-]+', '_', name)}"
         written: list[Path] = []
+        seen = self.last_xml
+        recover, self.recover_unreadable = self.recover_unreadable, False
+        hook, self.on_dump = self.on_dump, None
         try:
-            self.dump()
+            with self.uiautomator_only():
+                self.dump()
         except Exception:  # noqa: BLE001 — evidence is best effort
             pass
+        finally:
+            self.recover_unreadable = recover
+            self.on_dump = hook
         if not self.secret_typed and not self.redactor.holds(self.last_xml):
             try:
                 written.append(self.screenshot(base.with_suffix(".png")))
             except Exception:  # noqa: BLE001
                 pass
-        if self.last_xml:
-            xml_path = base.with_suffix(".xml")
+        fresh = "" if self.last_from_dom else self.last_xml
+        dumps = [(base.with_suffix(".xml"), fresh)]
+        if seen and seen != fresh:
+            dumps.append((base.with_name(base.name + LAST_SEEN_SUFFIX), seen))
+        for xml_path, xml in dumps:
+            if not xml:
+                continue
             xml_path.parent.mkdir(parents=True, exist_ok=True)
-            xml = mask_fields(self.last_xml) if self.secret_typed else self.last_xml
+            xml = mask_fields(xml) if self.secret_typed else xml
             xml_path.write_text(self.redact(xml), encoding="utf-8")
             written.append(xml_path)
         return written

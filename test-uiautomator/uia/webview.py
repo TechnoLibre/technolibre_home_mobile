@@ -37,6 +37,7 @@ from urllib.parse import urlsplit
 
 from .device import PACKAGE
 from .errors import AdbError
+from .lang import tr
 
 SOCKET_PREFIX = "webview_devtools_remote_"
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"  # RFC 6455, section 1.3
@@ -255,7 +256,7 @@ def decode_frame(buf: bytes) -> tuple[bool, int, bytes, int] | None:
         (n,) = struct.unpack("!Q", buf[pos : pos + 8])
         pos += 8
     if n > MAX_MESSAGE:
-        raise WebSocketError(f"trame trop longue / frame too long: {n}")
+        raise WebSocketError(tr(f"trame trop longue : {n}", f"frame too long: {n}"))
     key = b""
     if masked:
         if len(buf) < pos + 4:
@@ -296,23 +297,23 @@ class WebSocket:
         while b"\r\n\r\n" not in self.buf:
             self._fill()
             if len(self.buf) > 65536:
-                raise WebSocketError("réponse de poignée de main trop longue / handshake reply too long")
+                raise WebSocketError(tr("réponse de poignée de main trop longue", "handshake reply too long"))
         head, self.buf = self.buf.split(b"\r\n\r\n", 1)
         lines = head.decode("latin-1").split("\r\n")
         status = lines[0].split()
         if len(status) < 2 or status[1] != "101":
-            raise WebSocketError(f"poignée de main refusée / handshake refused: {lines[0]!r}")
+            raise WebSocketError(tr(f"poignée de main refusée : {lines[0]!r}", f"handshake refused: {lines[0]!r}"))
         headers = {}
         for line in lines[1:]:
             name, _, value = line.partition(":")
             headers[name.strip().lower()] = value.strip()
         if headers.get("sec-websocket-accept") != accept_key(key):
-            raise WebSocketError("Sec-WebSocket-Accept inattendu / unexpected")
+            raise WebSocketError(tr("Sec-WebSocket-Accept inattendu", "unexpected Sec-WebSocket-Accept"))
 
     def _fill(self) -> None:
         chunk = self.sock.recv(65536)
         if not chunk:
-            raise WebSocketError("connexion fermée / connection closed")
+            raise WebSocketError(tr("connexion fermée", "connection closed"))
         self.buf += chunk
 
     def send_text(self, text: str) -> None:
@@ -333,12 +334,12 @@ class WebSocket:
             if opcode == OP_PONG:
                 continue
             if opcode == OP_CLOSE:
-                raise WebSocketError("fermée par le serveur / closed by the server")
+                raise WebSocketError(tr("fermée par le serveur", "closed by the server"))
             if opcode not in (OP_TEXT, OP_CONT) or (opcode == OP_CONT) != bool(parts):
-                raise WebSocketError(f"trame inattendue / unexpected frame: opcode {opcode}")
+                raise WebSocketError(tr(f"trame inattendue : opcode {opcode}", f"unexpected frame: opcode {opcode}"))
             parts.append(payload)
             if sum(len(p) for p in parts) > MAX_MESSAGE:
-                raise WebSocketError("message trop long / message too long")
+                raise WebSocketError(tr("message trop long", "message too long"))
             if fin:
                 return b"".join(parts).decode("utf-8")
 
@@ -410,8 +411,15 @@ def choice_index(d, group: str, choices: list[str], scope: str | None = None, ti
 def _read_page(d, expression: str, parse, timeout: float):
     """parse() of one Runtime.evaluate of expression on the app's page; None when any step fails.
 
-    The adb forward it creates is removed before returning.
+    While the device keeps a DevTools websocket open for its screen reads
+    (Device.devtools_reply), the expression goes through it: the page
+    then lists no websocket for a second client. Otherwise the adb forward
+    created here is removed before returning.
     """
+    shared = getattr(d, "devtools_reply", None)
+    reply = shared(expression, timeout) if callable(shared) else None
+    if reply is not None:
+        return parse(reply)
     try:
         pids = parse_pids(d.shell("pidof", PACKAGE, check=False))
         if not pids:

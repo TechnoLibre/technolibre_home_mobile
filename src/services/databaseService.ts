@@ -2789,6 +2789,32 @@ export class DatabaseService {
     `);
   }
 
+  /**
+   * Creates the NFC tool tables: saved card templates and the read history.
+   * Records are stored as the JSON of their wire form (base64 fields);
+   * timestamps are ISO-8601 strings.
+   */
+  async createNfcTables(): Promise<void> {
+    await this.db.execute(`
+      CREATE TABLE IF NOT EXISTS nfc_templates (
+        id           TEXT PRIMARY KEY NOT NULL,
+        name         TEXT NOT NULL,
+        records_json TEXT NOT NULL,
+        created_at   TEXT NOT NULL,
+        updated_at   TEXT NOT NULL
+      )
+    `);
+    await this.db.execute(`
+      CREATE TABLE IF NOT EXISTS nfc_reads (
+        id           TEXT PRIMARY KEY NOT NULL,
+        read_at      TEXT NOT NULL,
+        uid          TEXT NOT NULL,
+        chip         TEXT NOT NULL,
+        records_json TEXT NOT NULL
+      )
+    `);
+  }
+
   async getAllTags(): Promise<Tag[]> {
     const result = await this.db.query("SELECT * FROM tags ORDER BY name");
     return (result.values ?? []).map((row: any) => this.rowToTag(row));

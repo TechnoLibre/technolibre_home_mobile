@@ -8,6 +8,7 @@ prints, trimmed to the lines the parsers read.
 from __future__ import annotations
 
 import json
+import os
 import sys
 import threading
 import unittest
@@ -17,6 +18,8 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+# The messages these tests read are the French ones, whatever UIA_LANG the shell exports.
+os.environ["UIA_LANG"] = "fr"
 
 from scenarios import chat_push  # noqa: E402
 from uia import chat, notifications  # noqa: E402
@@ -1004,7 +1007,7 @@ class LevelReadAndRestoreTest(unittest.TestCase):
     def test_level_from_the_dom_is_restored(self):
         run, ctx = self.prepare(2)
         self.assertEqual((run.initial_level, run.current_level), (3, 3))
-        self.assertTrue(any("niveau / level 3 (DOM)" in c.args[0] for c in ctx.log.call_args_list))
+        self.assertTrue(any("niveau 3 (DOM)" in c.args[0] for c in ctx.log.call_args_list))
         run.current_level = 1  # a check left the phone at level 1
         self.assertEqual(self.restore(run), [3])
         ctx.manual.assert_not_called()
@@ -1012,7 +1015,7 @@ class LevelReadAndRestoreTest(unittest.TestCase):
     def test_unreadable_everywhere_leaves_the_manual_line(self):
         run, ctx = self.prepare(None)
         self.assertIsNone(run.initial_level)
-        self.assertTrue(any("illisible / unreadable" in c.args[0] for c in ctx.log.call_args_list))
+        self.assertTrue(any("niveau illisible" in c.args[0] for c in ctx.log.call_args_list))
         run.current_level = 1
         self.assertEqual(self.restore(run), [])
         ctx.manual.assert_called_once()
@@ -1132,12 +1135,12 @@ class CheckRealtimeServiceTest(unittest.TestCase):
 
     def test_sms_gateway_notification_ignored(self):
         run = self.run_check({1: [self.SMS, self.REALTIME], 3: [self.SMS]})
-        self.assertEqual(self.logged(run).count("SMS gateway notification ignored"), 2)
+        self.assertEqual(self.logged(run).count("notification de la passerelle SMS ignorée"), 2)
 
     def test_sms_gateway_notification_never_stands_for_the_chat_service(self):
         with self.assertRaises(UiTimeout) as cm:
             self.run_check({1: [self.SMS], 3: [self.SMS]})
-        self.assertIn("missing", str(cm.exception))
+        self.assertIn("absente", str(cm.exception))
         self.assertIn(str(chat.REALTIME_ID), str(cm.exception))
 
     def test_foreground_under_the_sms_gateway_id_fails(self):
@@ -1158,12 +1161,12 @@ class CheckRealtimeServiceTest(unittest.TestCase):
     def test_still_shown_at_level_3_fails(self):
         with self.assertRaises(UiTimeout) as cm:
             self.run_check({1: [self.REALTIME], 3: [self.REALTIME]})
-        self.assertIn("still shown", str(cm.exception))
+        self.assertIn("toujours affichée", str(cm.exception))
 
     def test_unexpected_title_is_logged_only(self):
         other = notification(chat.REALTIME_ID, chat.REALTIME_CHANNEL, "Realtime chat", "Listening to one server")
         run = self.run_check({1: [other], 3: []})
-        self.assertIn("INFO: titre", self.logged(run))
+        self.assertIn("INFO : titre", self.logged(run))
 
 
 if __name__ == "__main__":

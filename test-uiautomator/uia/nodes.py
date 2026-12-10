@@ -21,6 +21,8 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 
+from .lang import tr
+
 _BOUNDS_RE = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
 
 
@@ -31,7 +33,7 @@ def parse_bounds(value: str) -> tuple[int, int, int, int]:
     """
     m = _BOUNDS_RE.fullmatch(value.strip())
     if not m:
-        raise ValueError(f"bounds illisibles / unreadable bounds: {value!r}")
+        raise ValueError(tr(f"bounds illisibles : {value!r}", f"unreadable bounds: {value!r}"))
     return tuple(int(g) for g in m.groups())  # type: ignore[return-value]
 
 
@@ -108,7 +110,7 @@ def parse_dump(xml_text: str | bytes) -> list[Node]:
     if start < 0:
         start = xml_text.find("<hierarchy")
     if start < 0:
-        raise ValueError("pas de XML uiautomator / no uiautomator XML in dump")
+        raise ValueError(tr("pas de XML uiautomator dans le dump", "no uiautomator XML in the dump"))
     end = xml_text.rfind(">")
     root = ET.fromstring(xml_text[start : end + 1])
     nodes: list[Node] = []
@@ -197,7 +199,7 @@ def find_all(nodes: list[Node], **criteria) -> list[Node]:
     return the whole screen and hide a typo in a scenario.
     """
     if not any(v is not None for v in criteria.values()):
-        raise TypeError("find_all: au moins un critère / at least one criterion")
+        raise TypeError(tr("find_all : au moins un critère", "find_all: at least one criterion"))
     return [n for n in nodes if matches(n, **criteria)]
 
 

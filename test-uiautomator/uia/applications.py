@@ -21,9 +21,10 @@ import re
 import time
 from typing import Callable
 
-from . import app
+from . import app, console
 from .device import Device
 from .errors import UiError, UiTimeout
+from .lang import tr
 from .nodes import Node, find_all, parse_dump
 
 NAV_SERVICES = "Services"  # nav.services, the route /applications
@@ -51,7 +52,8 @@ INFO_CLOSE = "✕"
 HTTP_REFUSED = "Connexion http non chiffrée refusée"
 
 BIOMETRIC_WAIT = 60.0
-TOUCH_SENSOR = "touchez le capteur du téléphone / touch the sensor on the phone"
+#: The request shown while the app waits for the fingerprint sensor, (French, English).
+TOUCH_SENSOR = ("touchez le capteur d'empreinte du téléphone", "touch the phone's fingerprint sensor")
 BIOMETRIC_RE = re.compile(r"(?i)biometric|fingerprint")
 
 
@@ -190,7 +192,7 @@ def reach(d: Device, pick: Callable[[list[Node]], Node | None], what: str, max_s
             return found
         d.shell("input", "swipe", str(width // 2), str(height * 6 // 10), str(width // 2), str(height * 4 // 10), "400")
         time.sleep(0.6)
-    raise UiError(f"pas atteignable / not reachable: {what}")
+    raise UiError(tr(f"pas atteignable : {what}", f"not reachable: {what}"))
 
 
 def open_applications(d: Device) -> None:
@@ -202,7 +204,7 @@ def open_applications(d: Device) -> None:
     if not find_all(nodes, regex=HIDE_RE):
         show = find_all(nodes, regex=SHOW_RE, class_name="Button")
         if not show:
-            raise UiError("bouton « Afficher (N) » introuvable / show button not found")
+            raise UiError(tr("bouton « Afficher (N) » introuvable", "button « Afficher (N) » not found"))
         d.tap(show[0])
     d.wait_any({"list": {"resource_id": LIST_ID}, "empty": {"resource_id": EMPTY_ID}}, timeout=10)
 
@@ -238,7 +240,7 @@ def list_entries(d: Device, max_swipes: int = 8) -> list[tuple[str, str]]:
             return out
         d.shell("input", "swipe", str(width // 2), str(height * 6 // 10), str(width // 2), str(height * 4 // 10), "400")
         time.sleep(0.6)
-    raise UiError("fin de la liste des applications non atteinte / end of the application list not reached")
+    raise UiError(tr("fin de la liste des applications non atteinte", "end of the application list not reached"))
 
 
 def _type_into(d: Device, resource_id: str, value: str, secret: bool = False) -> None:
@@ -269,11 +271,11 @@ def add_application(ctx, method: str = "ui") -> None:
     for an unknown method.
     """
     if method != "ui":
-        raise ValueError(f"méthode inconnue / unknown method: {method!r}")
-    url = ctx.require_config("UIA_CHAT_SERVER", "URL de l'application du banc / bench application URL")
-    username = ctx.require_config("UIA_SELF_LOGIN", "utilisateur du téléphone / the phone's user")
-    password = ctx.require_config("UIA_SELF_PASSWORD", "son mot de passe / its password")
-    database = ctx.require_config("UIA_CHAT_DB", "la base du banc / the bench database")
+        raise ValueError(tr(f"méthode inconnue : {method!r}", f"unknown method: {method!r}"))
+    url = ctx.require_config("UIA_CHAT_SERVER", tr("URL de l'application du banc", "the bench application's URL"))
+    username = ctx.require_config("UIA_SELF_LOGIN", tr("utilisateur du téléphone", "the phone's user"))
+    password = ctx.require_config("UIA_SELF_PASSWORD", tr("son mot de passe", "its password"))
+    database = ctx.require_config("UIA_CHAT_DB", tr("la base du banc", "the bench database"))
     d = ctx.device
     open_applications(d)
     d.tap(d.wait_for(timeout=10, resource_id=ADD_LINK_ID))
@@ -291,6 +293,18 @@ def add_application(ctx, method: str = "ui") -> None:
     wait_added(ctx)
 
 
+def ask_sensor(ctx, timeout: float) -> None:
+    """Asks the person running the test, in a box (Context.ask), to touch the fingerprint sensor."""
+    ctx.ask(
+        tr(*TOUCH_SENSOR),
+        tr(
+            f"l'app demande une empreinte ; attente jusqu'à {timeout:.0f} s",
+            f"the app asks for a fingerprint; waiting up to {timeout:.0f} s",
+        ),
+        console.TOUCH,
+    )
+
+
 def wait_added(ctx, timeout: float = BIOMETRIC_WAIT) -> None:
     """Waits after the submit until the list is back, a native dialog shows, or timeout.
 
@@ -306,14 +320,16 @@ def wait_added(ctx, timeout: float = BIOMETRIC_WAIT) -> None:
         if message:
             text = message[0].text
             d.back()
-            raise UiError(f"l'app refuse l'ajout / the app refused: « {text} »")
+            raise UiError(tr(f"l'app refuse l'ajout : « {text} »", f"the app refused: « {text} »"))
         if not find_all(nodes, resource_id=FORM_ID) and find_all(nodes, resource_id=ADD_LINK_ID):
             return
         if not told and biometric_prompt(nodes):
-            ctx.log(TOUCH_SENSOR)
+            ask_sensor(ctx, timeout)
             told = True
         if time.monotonic() > deadline:
-            raise UiTimeout(f"pas de réponse en {timeout:.0f}s : {TOUCH_SENSOR}")
+            raise UiTimeout(
+                tr(f"pas de réponse en {timeout:.0f}s : ", f"no answer within {timeout:.0f}s: ") + tr(*TOUCH_SENSOR)
+            )
         time.sleep(1)
 
 
@@ -335,7 +351,12 @@ def probe(d: Device, url: str, username: str, timeout: float = 45) -> tuple[str,
         if state in ("ok", "error"):
             break
         if time.monotonic() > deadline:
-            raise UiTimeout(f"le dialogue ℹ charge encore après {timeout:.0f}s / info dialog still loading")
+            raise UiTimeout(
+                tr(
+                    f"le dialogue ℹ charge encore après {timeout:.0f}s",
+                    f"the ℹ dialog still loads after {timeout:.0f}s",
+                )
+            )
         time.sleep(1)
     after = mark.index if mark else -1
     close = [n for n in find_all(nodes, text=INFO_CLOSE, class_name="Button") if n.index > after]

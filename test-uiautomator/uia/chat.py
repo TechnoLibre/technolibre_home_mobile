@@ -36,6 +36,7 @@ from urllib.parse import urlsplit
 from . import app, notifications, webview
 from .device import PACKAGE, Device
 from .errors import UiError, UiTimeout
+from .lang import tr
 from .nodes import Node, find_all
 
 # ── Native constants ─────────────────────────────────────────────────────
@@ -302,8 +303,10 @@ def ensure_screen(d: Device) -> None:
     """
     if not d.wake_and_unlock():
         raise UiError(
-            "écran éteint ou verrouillé par un code : le déverrouiller (ou stay_on_while_plugged_in) "
-            "/ screen off or locked with a code: unlock it"
+            tr(
+                "écran éteint ou verrouillé par un code : le déverrouiller (ou stay_on_while_plugged_in)",
+                "screen off or locked with a code: unlock it (or stay_on_while_plugged_in)",
+            )
         )
 
 
@@ -331,7 +334,12 @@ def open_push_section(d: Device) -> list[Node]:
             time.sleep(0.5)
         app.reset_to_home(d)
         d.tap(d.wait_for(timeout=10, text=app.NAV_OPTIONS, class_name="TextView"))
-    raise UiError("niveaux introuvables / levels not shown in « Notifications du clavardage »")
+    raise UiError(
+        tr(
+            "niveaux introuvables dans « Notifications du clavardage »",
+            "levels not shown in « Notifications du clavardage »",
+        )
+    )
 
 
 def realtime_build(nodes: list[Node]) -> bool:
@@ -363,7 +371,10 @@ def read_card(d: Device, candidates: list[str], max_swipes: int = 10) -> tuple[A
                 return card, nodes
         d.shell("input", "swipe", str(width // 2), str(height * 6 // 10), str(width // 2), str(height * 4 // 10), "400")
         time.sleep(0.6)
-    raise UiError(f"compte introuvable / account not found: {candidates} (vus / seen: {seen or 'aucun / none'})")
+    shown = seen or tr("aucun", "none")
+    raise UiError(
+        tr(f"compte introuvable : {candidates} (vus : {shown})", f"account not found: {candidates} (seen: {shown})")
+    )
 
 
 def set_lock_mode(d: Device, candidates: list[str], mode: str) -> None:
@@ -493,7 +504,12 @@ def wait_notification(d: Device, needle: str, timeout: float, poll: float = 3.0)
         if found:
             return found[0]
         if time.monotonic() >= deadline:
-            raise UiTimeout(f"aucune notification avec / no notification holding {needle!r} après {timeout:.0f}s")
+            raise UiTimeout(
+                tr(
+                    f"aucune notification avec {needle!r} après {timeout:.0f}s",
+                    f"no notification holding {needle!r} after {timeout:.0f}s",
+                )
+            )
         time.sleep(poll)
 
 
@@ -503,7 +519,9 @@ def assert_no_notification(d: Device, needle: str, window: float, poll: float = 
     while True:
         found = notifications.showing(app_notifications(d), needle)
         if found:
-            raise UiError(f"notification inattendue / unexpected notification: {found[0].short()}")
+            raise UiError(
+                tr(f"notification inattendue : {found[0].short()}", f"unexpected notification: {found[0].short()}")
+            )
         if time.monotonic() >= deadline:
             return
         time.sleep(poll)
@@ -521,7 +539,7 @@ def run_job(d: Device) -> None:
     """
     out = d.shell("cmd", "jobscheduler", "run", "-f", PACKAGE, str(JOB_ID), check=False)
     if not notifications.job_run_started(out):
-        raise UiError(f"job {JOB_ID} non lancé / not run: {out.strip()[:200]}")
+        raise UiError(tr(f"job {JOB_ID} non lancé : {out.strip()[:200]}", f"job {JOB_ID} not run: {out.strip()[:200]}"))
 
 
 def chat_service(d: Device) -> notifications.ServiceRecord | None:
@@ -566,12 +584,23 @@ def wait_realtime_notification(
         if (found is not None) == present:
             return found
         if time.monotonic() >= deadline:
-            raise UiTimeout(
-                f"notification temps réel {'absente' if present else 'toujours affichée'} / realtime notification "
-                f"{'missing' if present else 'still shown'} ({REALTIME_ID}, {REALTIME_CHANNEL})"
-                f" après / after {timeout:.0f} s"
-            )
+            where = f"({REALTIME_ID}, {REALTIME_CHANNEL})"
+            if present:
+                state = tr("notification temps réel absente", "realtime notification missing")
+            else:
+                state = tr("notification temps réel toujours affichée", "realtime notification still shown")
+            raise UiTimeout(tr(f"{state} {where} après {timeout:.0f} s", f"{state} {where} after {timeout:.0f} s"))
         time.sleep(poll)
+
+
+def job_word(on: bool) -> str:
+    """How a message names the job's state: registered or not."""
+    return tr("présent", "registered") if on else "absent"
+
+
+def service_word(on: bool) -> str:
+    """How a message names ChatPushService's state: running or not."""
+    return tr("actif", "running") if on else tr("arrêté", "stopped")
 
 
 def wait_state(d: Device, spec: LevelSpec, timeout: float = 30) -> None:
@@ -584,9 +613,12 @@ def wait_state(d: Device, spec: LevelSpec, timeout: float = 30) -> None:
             return
         if time.monotonic() >= deadline:
             raise UiTimeout(
-                f"niveau {spec.level}: job {JOB_ID} {'présent' if job else 'absent'} (attendu / expected "
-                f"{'présent' if spec.job else 'absent'}), ChatPushService {'actif' if service else 'arrêté'} "
-                f"(attendu / expected {'actif' if spec.service else 'arrêté'})"
+                tr(
+                    f"niveau {spec.level} : job {JOB_ID} {job_word(job)} (attendu {job_word(spec.job)}), "
+                    f"ChatPushService {service_word(service)} (attendu {service_word(spec.service)})",
+                    f"level {spec.level}: job {JOB_ID} {job_word(job)} (expected {job_word(spec.job)}), "
+                    f"ChatPushService {service_word(service)} (expected {service_word(spec.service)})",
+                )
             )
         time.sleep(2)
 

@@ -23,6 +23,11 @@ import {
 } from "../services/streamDeckEventLog";
 import { StreamDeckPlugin } from "../plugins/streamDeckPlugin";
 import { restoreDeckSleepAtBoot } from "../services/deckSleepCoupling";
+import { NfcPlugin } from "../plugins/nfcPlugin";
+import { getNfcSettings } from "../services/nfc/nfcSettings";
+import { receiveLaunchTag } from "../services/nfc/received";
+import { syncCardAlias } from "../services/nfc/cardAlias";
+import { receiveSharedContact } from "../services/nfc/sharedContact";
 import { TagService } from "../services/tagService";
 import { ServerService } from "../services/serverService";
 import { DeploymentService } from "../services/deploymentService";
@@ -78,6 +83,40 @@ function setBootStep(msg: string) {
 function setBootNote(msg: string) {
 	const el = document.getElementById("boot-note");
 	if (el) el.textContent = msg;
+}
+
+/**
+ * Opens the "card received" screen for a card that launched or re-entered
+ * the app, or shows the notice that offers it when another screen is in
+ * use (see receiveLaunchTag), with the NFC settings read at that
+ * moment. The records arrive through the launchTag event only: the plugin
+ * retains the event of a cold launch until this listener exists, and
+ * getLaunchTag() would hand the same records a second time, so it is not
+ * called. Each card touch is therefore handled once.
+ */
+function listenForReceivedCards(): void {
+	NfcPlugin.addListener("launchTag", (ev) => {
+		receiveLaunchTag(ev.records, {
+			settings: getNfcSettings(),
+			navigate: (url) => eventBus.trigger(Events.ROUTER_NAVIGATION, { url }),
+			currentPath: () => window.location.pathname,
+			notify: () => eventBus.trigger(Events.NFC_RECEIVED_WAITING),
+		}).catch((e) => console.warn("[nfc] received card not shown:", e));
+	}).catch((e) => console.warn("[boot] NFC launchTag listener failed:", e));
+}
+
+/**
+ * Opens the NFC write wizard on a contact shared to the app (see
+ * receiveSharedContact). Added after mount, like listenForReceivedCards:
+ * the plugin retains the event of a share made while the app was closed
+ * or still locked until this listener exists.
+ */
+function listenForSharedContacts(): void {
+	NfcPlugin.addListener("sharedContact", (ev) => {
+		receiveSharedContact(ev, {
+			navigate: (url) => eventBus.trigger(Events.ROUTER_NAVIGATION, { url }),
+		});
+	}).catch((e) => console.warn("[boot] NFC sharedContact listener failed:", e));
 }
 
 function hideBootScreen() {
@@ -279,6 +318,12 @@ async function startApp() {
 		console.warn("[boot] notification taps not followed:", e)
 	);
 	defineCustomElements(window);
+	// After mount: the router listens for navigation from here on.
+	if (isNative) {
+		listenForReceivedCards();
+		listenForSharedContacts();
+		void syncCardAlias(getNfcSettings().tool);
+	}
 	hideBootScreen();
 }
 

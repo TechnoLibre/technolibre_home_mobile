@@ -45,6 +45,28 @@ UIA_SELF_LOGIN, UIA_SELF_PASSWORD, UIA_ALLOW_HTTP):
   and a password into the app.
 - ``UIA_NTFY_LINK``: the ``erplibre-ntfy:setup?…`` link bench_setup pastes
   into the bench account's notification options.
+
+Key of every message:
+
+- ``UIA_LANG``: the language of what the runner and the scenarios print,
+  ``fr`` (the default) or ``en`` (see lang).
+
+Key of every screen read:
+
+- ``UIA_FAST_DUMP``: on by default (unset or empty), the app's page is
+  then read from its DOM when it can, the other screens by ``uiautomator
+  dump`` (see domdump and fast_dump_enabled). ``0``, ``false``, ``no``,
+  ``non``, ``faux`` or ``off`` (any case) turns it off: every read of the
+  screen is then a ``uiautomator dump``. Any other value leaves it on,
+  and run.py says so (fast_dump_unrecognised). When a screen reads wrong, ``run.py
+  --compare-dump`` shows what the two reads disagree on.
+
+Key of the nfc_card scenario, which run.py runs only when it is named:
+
+- ``UIA_NFC_CARD``: on (``1``, ``true``, ``yes`` or ``oui``, any case) lets
+  nfc_card act; without it every check is skipped. On, a person holds a
+  test NFC card when the terminal asks: the card is rewritten, never
+  locked nor erased.
 """
 
 from __future__ import annotations
@@ -53,6 +75,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .lang import tr
 from .redact import link_secrets
 
 # uia → test-uiautomator → erplibre_home_mobile → mobile → repository root
@@ -75,6 +98,9 @@ KNOWN_KEYS = (
     "UIA_CHAT_WAIT_HOURLY",
     "UIA_BENCH_SETUP",
     "UIA_NTFY_LINK",
+    "UIA_NFC_CARD",
+    "UIA_LANG",
+    "UIA_FAST_DUMP",
 )
 
 #: The keys chat_config cannot do without, in the order they are reported.
@@ -113,7 +139,7 @@ def parse_env_file(text: str) -> dict[str, str]:
         if line.startswith("export "):
             line = line[len("export ") :].lstrip()
         if "=" not in line:
-            raise ValueError(f"ligne {number} sans « = » / line {number} has no '='")
+            raise ValueError(tr(f"ligne {number} sans « = »", f"line {number} has no « = »"))
         key, value = line.split("=", 1)
         key, value = key.strip(), value.strip()
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
@@ -143,8 +169,28 @@ def load_config(path: Path | None = None, environ: dict[str, str] | None = None)
 
 
 def _flag(value: str | None) -> bool:
-    """Whether a configuration value reads as on: 1, true, yes or oui, any case."""
-    return (value or "").strip().lower() in ("1", "true", "yes", "oui")
+    """Whether a configuration value reads as on: 1, true, yes, oui or vrai, any case."""
+    return (value or "").strip().lower() in ("1", "true", "yes", "oui", "vrai")
+
+
+def _flag_off(value: str | None) -> bool:
+    """Whether a configuration value reads as off: 0, false, no, non, faux or off, any case."""
+    return (value or "").strip().lower() in ("0", "false", "no", "non", "faux", "off")
+
+
+def fast_dump_enabled(config: dict[str, str]) -> bool:
+    """Whether the screen may be read from the page's DOM: on unless UIA_FAST_DUMP reads as off (see _flag_off)."""
+    return not _flag_off(config.get("UIA_FAST_DUMP"))
+
+
+def fast_dump_unrecognised(config: dict[str, str]) -> bool:
+    """Whether UIA_FAST_DUMP holds a value that reads neither as on (empty, on, see _flag) nor as off (_flag_off).
+
+    Such a value leaves the DOM read on (fast_dump_enabled): run.py says so,
+    since it was most likely meant to turn it off.
+    """
+    value = config.get("UIA_FAST_DUMP") or ""
+    return value.strip().lower() not in ("", "on") and not _flag(value) and not _flag_off(value)
 
 
 @dataclass(frozen=True)
@@ -182,7 +228,12 @@ def chat_config(config: dict[str, str]) -> ChatConfig:
     channel_id = None
     if raw_channel:
         if not raw_channel.isdigit() or int(raw_channel) <= 0:
-            raise ValueError(f"UIA_CHAT_CHANNEL doit être un id entier / must be an integer id: {raw_channel!r}")
+            raise ValueError(
+                tr(
+                    f"UIA_CHAT_CHANNEL doit être un id entier : {raw_channel!r}",
+                    f"UIA_CHAT_CHANNEL must be an integer id: {raw_channel!r}",
+                )
+            )
         channel_id = int(raw_channel)
     return ChatConfig(
         server=values.get("UIA_CHAT_SERVER", "").strip(),

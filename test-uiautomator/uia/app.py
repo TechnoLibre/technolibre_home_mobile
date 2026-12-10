@@ -28,8 +28,10 @@ import re
 import time
 from dataclasses import dataclass, field
 
+from . import android
 from .device import PACKAGE, Device
 from .errors import UiError, UiTimeout
+from .lang import tr
 from .nodes import Node, find_all
 
 # ── Labels (src/i18n/fr.ts unless stated) ────────────────────────────────
@@ -89,9 +91,17 @@ KIND_SHOWN_WHEN_TICKED = {
 }
 
 # Options page (OptionsComponent and its children)
+OPTIONS_ID = "options-component"  # OptionsComponent root <div id="options-component">
 OPTIONS_MIGRATION_HISTORY = "🗃️ Historique migrations"  # OptionsMigrationHistoryComponent
 MIGRATION_DIALOG_TITLE = "Historique migrations"  # its Dialog.alert title
 BOOT_ERROR_RE = re.compile(r"^Erreur : ")  # boot.error
+
+# reset_to_home: seconds after a round that acted on the screen (back, a
+# tap, a launch), for it to answer; after a round that only waited (the
+# boot screen), seconds before the next read, which itself waits for an
+# idle screen.
+RESET_ACTED_PAUSE = 1.0
+RESET_IDLE_PAUSE = 0.3
 
 
 # ── Navigation ────────────────────────────────────────────────────────────
@@ -105,26 +115,141 @@ def safe_bottom(d: Device, nodes: list[Node]) -> int:
     return d.screen_size()[1]
 
 
-def tap_in_view(d: Device, max_swipes: int = 8, **criteria) -> Node:
-    """Taps the first node meeting the criteria once its centre is clear of the navigation bar.
+def page_top(nodes: list[Node]) -> int:
+    """The top of the app's first visible scrollable node (the page under the title bar), else 0."""
+    scrollers = [n for n in nodes if n.scrollable and n.visible and n.package == PACKAGE]
+    return scrollers[0].bounds[1] if scrollers else 0
 
-    A node hidden under the bottom navigation (or below the screen) is
-    brought up by short swipes first: tapping its centre as reported would
-    touch the navigation instead. Raises UiError after max_swipes.
+
+def clear_of_top(node: Node, top: int) -> bool:
+    """Whether a tap on node's centre clears the page's top edge top: node lies above the page, or 10 px below.
+
+    A row brought down from above shows first as a sliver under the edge,
+    a pixel or two high: a tap there would touch the edge itself, or
+    whatever is fixed over the page's top. A node wholly above the page
+    (the title bar) is not part of it and is tapped as it is.
+    """
+    return node.bounds[3] <= top or node.center[1] > top + 10
+
+
+# Scrolling toward a node: how many swipes a search makes (Approach)
+FAR_SWIPES = 40  # toward a node the dump lists: some forty screens of a long list
+STILL_SWIPES = 2  # swipes in a row that leave the screen unchanged: the end of the scroll
+
+
+def scrolled_above(node: Node, height: int) -> bool:
+    """Whether node lies wholly above the viewport: collapsed onto its top edge, in the upper half of the screen.
+
+    A WebView lists every element of its page, the ones scrolled out of
+    sight included: one wholly above the viewport reads ``[x1,top][x2,top]``
+    (zero height, on the page's top edge), one wholly below it
+    ``[0,0][0,0]`` (see domdump).
+    """
+    _, y1, _, y2 = node.bounds
+    return y1 == y2 and 0 < y1 < height // 2
+
+
+def screen_signature(nodes: list[Node]) -> tuple:
+    """What a swipe changes on screen: the bounds and labels of the visible nodes."""
+    return tuple((n.bounds, n.text, n.content_desc) for n in nodes if n.visible)
+
+
+class Approach:
+    """The swipes of a search that brings one node within reach: how many, how long, when they stop.
+
+    A target absent from the dump gets max_swipes, the page may still be
+    loading it. A target the dump lists, off screen or not yet clear of
+    the bottom bars, gets up to FAR_SWIPES (or max_swipes when larger) as
+    long as the swipes move the screen: STILL_SWIPES in a row that leave
+    screen_signature unchanged mean the scroll has reached its end. Only
+    reads that list the target count toward STILL_SWIPES: a page that
+    stood still while loading may scroll once the target is rendered.
+
+    A target the dump lists off screen, never yet seen on it, gets long
+    swipes (75 % to 25 % of the band): half a band per swipe, so a row
+    just past the band's edge lands inside it rather than beyond the other
+    edge. Once the target has shown, or the swipes have changed direction
+    (a fling carried it past the band), swipes are short (60 % to 40 %),
+    so the row stops in the band instead of running on under the
+    navigation or the title bar.
+    """
+
+    def __init__(self, max_swipes: int):
+        self.max_swipes = max_swipes
+        self.made = 0
+        self.still = 0
+        self.last: tuple | None = None
+        self.near = False
+        self.upward: bool | None = None
+
+    def another(self, nodes: list[Node], target: Node | None) -> bool:
+        """Whether one more swipe is allowed after the read nodes, in which target was found (None: absent)."""
+        signature = screen_signature(nodes)
+        self.still = self.still + 1 if target is not None and signature == self.last else 0
+        self.last = signature
+        if target is None:
+            allowed = self.made < self.max_swipes
+        else:
+            allowed = self.made < max(FAR_SWIPES, self.max_swipes) and self.still < STILL_SWIPES
+        if allowed:
+            self.made += 1
+        return allowed
+
+    def span(self, top: int, bottom: int, target: Node | None, above: bool) -> tuple[int, int]:
+        """The rows (from, to) of the next swipe in the band top..bottom: toward the top, or the bottom when above."""
+        if target is not None:
+            upward = not above
+            if target.visible or (self.upward is not None and self.upward != upward):
+                self.near = True
+            self.upward = upward
+        far = target is not None and not self.near
+        start, end = (75, 25) if far else (60, 40)
+        low, high = top + (bottom - top) * start // 100, top + (bottom - top) * end // 100
+        return (high, low) if above else (low, high)
+
+
+def tap_in_view(d: Device, max_swipes: int = 8, nodes: list[Node] | None = None, **criteria) -> Node:
+    """Taps the first node meeting the criteria once its centre is clear of the page's edges.
+
+    A node hidden under the bottom navigation, below the screen, above it
+    or showing only as a sliver under the page's top edge (clear_of_top)
+    is brought into view by swipes first: tapping its centre as reported
+    would touch the navigation or the edge instead. The swipes run in the
+    page, from its top (page_top) to the navigation's (safe_bottom): one
+    that started on a bottom bar would move nothing. The target is the
+    first visible match, else the first match the dump lists off screen;
+    the number and length of the swipes follow Approach, after which
+    UiError is raised. No pause follows a swipe: the next read waits for
+    the page to stand still (a uiautomator dump waits for an idle screen,
+    a DOM read for INPUT_SETTLE and a page that no longer scrolls). nodes,
+    when given, is the dump the caller has just read of the same screen:
+    the first look uses it instead of reading again.
     """
     width, height = d.screen_size()
-    for _ in range(max_swipes + 1):
-        nodes = d.dump()
-        found = [n for n in find_all(nodes, **criteria) if n.visible]
-        if found:
-            node = found[0]
-            if 0 < node.center[1] < safe_bottom(d, nodes) - 10:
-                d.tap(node)
-                return node
-        # A short swipe: from 60 % to 40 % of the height, in the middle
-        d.shell("input", "swipe", str(width // 2), str(height * 6 // 10), str(width // 2), str(height * 4 // 10), "400")
-        time.sleep(0.6)
-    raise UiError(f"pas atteignable sans défiler davantage / not reachable: {criteria}")
+    approach = Approach(max_swipes)
+    while True:
+        if approach.made or nodes is None:
+            nodes = d.dump()
+        found = find_all(nodes, **criteria)
+        shown = [n for n in found if n.visible]
+        top, bottom = page_top(nodes), safe_bottom(d, nodes)
+        if shown and 0 < shown[0].center[1] < bottom - 10 and clear_of_top(shown[0], top):
+            d.tap(shown[0])
+            return shown[0]
+        target = (shown or found or [None])[0]
+        if not approach.another(nodes, target):
+            break
+        above = target is not None and (
+            scrolled_above(target, height) or (target.visible and not clear_of_top(target, top))
+        )
+        low, high = approach.span(top, max(bottom, top + 1), target, above)
+        d.shell("input", "swipe", str(width // 2), str(low), str(width // 2), str(high), "400")
+    raise UiError(
+        tr(
+            f"pas atteignable sans défiler davantage : {criteria}",
+            f"not reachable without scrolling further: {criteria}",
+        )
+    )
 
 
 def at_home(nodes: list[Node]) -> bool:
@@ -148,12 +273,14 @@ def mounted(nodes: list[Node]) -> bool:
     return bool(find_all(nodes, resource_id=CONTENT_ID)) and not booting
 
 
-def reset_to_home(d: Device, timeout: float = 30, max_backs: int = 4) -> None:
-    """Brings the app to the front and on its home screen; every scenario starts here.
+def reset_to_home(d: Device, timeout: float = 30, max_backs: int = 4) -> list[Node]:
+    """Brings the app to the front and on its home screen; returns the dump showing it. Every scenario starts here.
 
     Each round first hides the soft keyboard: it covers the bottom
     navigation, and a tap meant for "Accueil" would type into the focused
-    field instead. Then, from a fresh dump: another app in front is
+    field instead. Then, from a fresh dump: Android's app chooser, which
+    a card near the phone brings up, by back (android.dismiss_app_chooser,
+    MAX_DISMISSALS times at most, then UiError); another app in front is
     answered by launch; a native dialog by back, which cancels it; the
     sync panel by its "Annuler", which records nothing; the in-app web
     view by its native close button; any other screen by a tap on
@@ -163,7 +290,18 @@ def reset_to_home(d: Device, timeout: float = 30, max_backs: int = 4) -> None:
     answered by launch. The boot screen is waited for, never backed out
     of. Nothing closes the app or clears its data. Raises UiError on a
     boot error, UiTimeout after timeout seconds.
+
+    A round that acted is followed by RESET_ACTED_PAUSE seconds, one that
+    only waited (the boot screen) by RESET_IDLE_PAUSE. The dump returned
+    lets the caller find the home screen's controls without reading it
+    again.
     """
+    with android.dismissals(d, android.MAX_DISMISSALS):
+        return _reset_to_home(d, timeout, max_backs)
+
+
+def _reset_to_home(d: Device, timeout: float, max_backs: int) -> list[Node]:
+    """The rounds of reset_to_home, its chooser dismissals bounded; returns the home screen's dump."""
     d.launch()
     backs = taps = 0
     deadline = time.monotonic() + timeout
@@ -172,9 +310,12 @@ def reset_to_home(d: Device, timeout: float = 30, max_backs: int = 4) -> None:
         nodes = d.dump()
         boot_error = find_all(nodes, regex=BOOT_ERROR_RE)
         if boot_error:
-            raise UiError(f"erreur au démarrage / boot error: {boot_error[0].label}")
+            raise UiError(tr(f"erreur au démarrage : {boot_error[0].label}", f"boot error: {boot_error[0].label}"))
         home = [n for n in find_all(nodes, text=NAV_HOME, class_name="TextView") if n.visible]
-        if nodes and not any(n.package == PACKAGE for n in nodes):
+        acted = True
+        if android.dismiss_app_chooser(d, nodes):
+            pass
+        elif nodes and not any(n.package == PACKAGE for n in nodes):
             d.launch()
         elif find_all(nodes, resource_id="android:id/alertTitle") or find_all(nodes, resource_id="android:id/message"):
             d.back()
@@ -184,7 +325,7 @@ def reset_to_home(d: Device, timeout: float = 30, max_backs: int = 4) -> None:
         elif find_all(nodes, resource_id="closeButton", class_name="ImageButton"):
             d.tap(find_all(nodes, resource_id="closeButton", class_name="ImageButton")[0])
         elif at_home(nodes):
-            return
+            return nodes
         elif home and taps < 2:
             d.tap(home[0])
             taps += 1
@@ -192,20 +333,30 @@ def reset_to_home(d: Device, timeout: float = 30, max_backs: int = 4) -> None:
             d.back()
             backs += 1
             taps = 0
-        time.sleep(1)
-    raise UiTimeout("accueil introuvable / home screen not reached (barre « Accueil » absente)")
+        else:
+            acted = False
+        time.sleep(RESET_ACTED_PAUSE if acted else RESET_IDLE_PAUSE)
+    raise UiTimeout(
+        tr("accueil introuvable (barre « Accueil » absente)", "home screen not reached (no « Accueil » bar)")
+    )
 
 
-def open_notes_list(d: Device) -> None:
-    """From the home screen, opens the note list (its "Nouvelle note" button shows)."""
-    d.tap(d.wait_for(timeout=10, regex=HOME_NOTES_CARD))
-    d.wait_for(timeout=10, resource_id=NOTES_ADD_ID)
+def open_notes_list(d: Device, home: list[Node] | None = None) -> list[Node]:
+    """From the home screen, opens the note list (its "Nouvelle note" button shows); returns the list's dump.
+
+    home is the dump of the home screen the caller has just read (as
+    reset_to_home returns it): the Notes card is looked for there first,
+    then waited for.
+    """
+    card = find_all(home, regex=HOME_NOTES_CARD) if home else []
+    d.tap(card[0] if card else d.wait_for(timeout=10, regex=HOME_NOTES_CARD))
+    return d.wait_dump(timeout=10, resource_id=NOTES_ADD_ID)
 
 
-def open_note(d: Device, title: str) -> None:
-    """From the note list, opens the note named title (its list button's aria-label)."""
+def open_note(d: Device, title: str) -> Node:
+    """From the note list, opens the note named title (its list button's aria-label); returns its title field."""
     tap_in_view(d, desc=OPEN_NOTE_DESC.format(title=title))
-    d.wait_for(timeout=10, resource_id=NOTE_TITLE_ID)
+    return d.wait_for(timeout=10, resource_id=NOTE_TITLE_ID)
 
 
 def create_note(d: Device, title: str) -> None:
@@ -228,7 +379,12 @@ def create_note(d: Device, title: str) -> None:
         if button is not None and button.enabled:
             return
         if time.monotonic() > deadline:
-            raise UiTimeout("la note n'a pas été enregistrée (bouton de synchro désactivé) / note not saved")
+            raise UiTimeout(
+                tr(
+                    "la note n'a pas été enregistrée (bouton de synchro désactivé)",
+                    "the note was not saved (sync button disabled)",
+                )
+            )
         time.sleep(0.5)
 
 
@@ -265,11 +421,11 @@ def sync_status(d: Device, nodes: list[Node] | None = None) -> tuple[str, str]:
     """(status, label) of the open note: status is one of SYNC_STATUS_BY_PREFIX's values."""
     button = sync_button(d, nodes)
     if button is None:
-        raise UiError("bouton de synchro introuvable / sync button not found (note ouverte ?)")
+        raise UiError(tr("bouton de synchro introuvable (note ouverte ?)", "sync button not found (is a note open?)"))
     for prefix, status in SYNC_STATUS_BY_PREFIX.items():
         if button.content_desc.startswith(prefix):
             return status, button.content_desc
-    raise UiError(f"statut inconnu / unknown status: {button.content_desc!r}")
+    raise UiError(tr(f"statut inconnu : {button.content_desc!r}", f"unknown status: {button.content_desc!r}"))
 
 
 def wait_sync_settled(d: Device, timeout: float = 90) -> tuple[str, str]:
@@ -280,7 +436,9 @@ def wait_sync_settled(d: Device, timeout: float = 90) -> tuple[str, str]:
         if status != "syncing":
             return status, label
         if time.monotonic() > deadline:
-            raise UiTimeout(f"synchro toujours en cours après {timeout:.0f}s / still syncing")
+            raise UiTimeout(
+                tr(f"synchro toujours en cours après {timeout:.0f}s", f"still syncing after {timeout:.0f}s")
+            )
         time.sleep(1)
 
 
@@ -293,7 +451,12 @@ def wait_sync_status(d: Device, wanted: set[str], timeout: float = 90) -> tuple[
         if last[0] in wanted:
             return last
         if time.monotonic() > deadline:
-            raise UiTimeout(f"statut attendu {sorted(wanted)}, lu / read {last[1]!r} après {timeout:.0f}s")
+            raise UiTimeout(
+                tr(
+                    f"statut attendu {sorted(wanted)}, lu {last[1]!r} après {timeout:.0f}s",
+                    f"status expected {sorted(wanted)}, read {last[1]!r} after {timeout:.0f}s",
+                )
+            )
         time.sleep(1)
 
 
@@ -339,7 +502,7 @@ def panel_servers(nodes: list[Node]) -> list[PanelServer]:
     """
     panel = find_all(nodes, resource_id=PANEL_TITLE_ID)
     if not panel:
-        raise UiError("panneau de synchro fermé / sync panel not open")
+        raise UiError(tr("panneau de synchro fermé", "sync panel not open"))
     confirm = [n for n in find_all(nodes, text=PANEL_CONFIRM, class_name="Button") if n.index > panel[0].index]
     end = confirm[0].index if confirm else len(nodes)
     body = [n for n in nodes if panel[0].index < n.index < end]
@@ -410,7 +573,9 @@ def wait_panel_loaded(d: Device, timeout: float = 45) -> list[Node]:
         if not find_all(nodes, text=PANEL_LOADING):
             return nodes
         if time.monotonic() > deadline:
-            raise UiTimeout(f"le panneau charge encore après {timeout:.0f}s / panel still loading")
+            raise UiTimeout(
+                tr(f"le panneau charge encore après {timeout:.0f}s", f"the panel still loads after {timeout:.0f}s")
+            )
         time.sleep(1)
 
 
@@ -419,10 +584,20 @@ def find_server(servers: list[PanelServer], url: str) -> PanelServer:
     wanted = url.rstrip("/")
     found = [s for s in servers if s.label.rstrip("/") == wanted]
     if not found:
-        shown = ", ".join(s.label for s in servers) or "aucun / none"
-        raise UiError(f"serveur absent du panneau / server not in panel: {url} (affichés / shown: {shown})")
+        shown = ", ".join(s.label for s in servers) or tr("aucun", "none")
+        raise UiError(
+            tr(
+                f"serveur absent du panneau : {url} (affichés : {shown})",
+                f"server not in the panel: {url} (shown: {shown})",
+            )
+        )
     if len(found) > 1:
-        raise UiError(f"plusieurs applications pour / several applications for {url}: le choix serait ambigu")
+        raise UiError(
+            tr(
+                f"plusieurs applications pour {url} : le choix serait ambigu",
+                f"several applications for {url}: the choice would be ambiguous",
+            )
+        )
     return found[0]
 
 
@@ -444,7 +619,7 @@ def select_only_server(d: Device, url: str, attempts: int = 6) -> PanelServer:
         else:
             return target
         time.sleep(0.8)
-    raise UiError(f"impossible de ne garder que / could not keep only {url} sélectionné")
+    raise UiError(tr(f"impossible de ne garder que {url} sélectionné", f"could not keep only {url} selected"))
 
 
 def tick_only_task(d: Device, url: str, attempts: int = 6) -> PanelServer:
@@ -459,25 +634,35 @@ def tick_only_task(d: Device, url: str, attempts: int = 6) -> PanelServer:
         target = find_server(panel_servers(wait_panel_loaded(d)), url)
         reason = kind_unusable(target, "task")
         if reason:
-            raise UiError(f"cible inutilisable sur / target unusable on {url}: {reason}")
+            raise UiError(tr(f"cible inutilisable sur {url} : {reason}", f"target unusable on {url}: {reason}"))
         if len(target.kind_boxes) < len(KINDS):
-            raise UiError(f"cases de types incomplètes / kind boxes missing: {len(target.kind_boxes)}")
+            raise UiError(
+                tr(
+                    f"cases de types incomplètes : {len(target.kind_boxes)}",
+                    f"kind boxes missing: {len(target.kind_boxes)}",
+                )
+            )
         ticked = {kind: KIND_SHOWN_WHEN_TICKED[kind] in target.texts for kind in KINDS}
         wrong = [k for k in KINDS if ticked[k] != (k == "task")]
         if not wrong:
             return target
         box = target.kind_boxes[KINDS.index(wrong[0])]
         if not box.enabled:
-            raise UiError(f"case « {wrong[0]} » désactivée / disabled: déjà liée ou en file ?")
+            raise UiError(
+                tr(
+                    f"case « {wrong[0]} » désactivée : déjà liée ou en file ?",
+                    f"box « {wrong[0]} » disabled: already linked or queued?",
+                )
+            )
         d.tap(box)
         time.sleep(0.8)
-    raise UiError("impossible de ne cocher que Tâche / could not tick Task only")
+    raise UiError(tr("impossible de ne cocher que Tâche", "could not tick « Tâche » only"))
 
 
 def choose_project(d: Device, server: PanelServer, project: str) -> None:
     """Chooses project in the Task row's select (a native list opens on tap)."""
     if server.project_select is None:
-        raise UiError("liste des projets absente / project select not shown")
+        raise UiError(tr("liste des projets absente", "project select not shown"))
     d.tap(server.project_select)
     item = d.scroll_to(max_swipes=10, text=project)
     d.tap(item)
@@ -501,7 +686,9 @@ def confirm_panel(d: Device, timeout: float = 30) -> None:
             d.tap(buttons[0])
             break
         if time.monotonic() > deadline:
-            raise UiTimeout("bouton Synchroniser du panneau jamais actif / panel confirm never enabled")
+            raise UiTimeout(
+                tr("bouton Synchroniser du panneau jamais actif", "the panel's « Synchroniser » button never enabled")
+            )
         time.sleep(1)
     d.wait_gone(timeout=timeout, resource_id=PANEL_TITLE_ID)
 
@@ -514,7 +701,7 @@ def cancel_panel(d: Device) -> None:
         return
     cancel = [n for n in find_all(nodes, text=PANEL_CANCEL, class_name="Button") if n.index > panel[0].index]
     if not cancel:
-        raise UiError("bouton Annuler du panneau introuvable / panel cancel not found")
+        raise UiError(tr("bouton Annuler du panneau introuvable", "the panel's « Annuler » button not found"))
     d.tap(cancel[0])
     d.wait_gone(timeout=10, resource_id=PANEL_TITLE_ID)
 

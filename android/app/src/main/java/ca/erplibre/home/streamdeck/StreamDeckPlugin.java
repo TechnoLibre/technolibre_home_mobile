@@ -37,6 +37,7 @@ import java.util.concurrent.TimeUnit;
 
 import ca.erplibre.home.streamdeck.encoder.ImageEncoder;
 import ca.erplibre.home.streamdeck.events.EventEmitter;
+import ca.erplibre.home.streamdeck.usb.AttachedDevice;
 import ca.erplibre.home.streamdeck.usb.DeviceDetachedException;
 import ca.erplibre.home.streamdeck.usb.UsbHotplugReceiver;
 import ca.erplibre.home.streamdeck.usb.UsbPermissionRequester;
@@ -328,7 +329,8 @@ public class StreamDeckPlugin extends Plugin implements UsbHotplugReceiver.Liste
      * for it: either way the permission is held. A request waiting on that
      * permission completes and opens the deck; with none waiting, the
      * deck is opened here if ReattachPlan.returnDecks picks it, as on
-     * resume.
+     * resume. Another app can send the same action with any extra:
+     * AttachedDevice.of reads it, and an unreadable one is skipped.
      */
     @Override
     protected void handleOnNewIntent(Intent intent) {
@@ -336,7 +338,10 @@ public class StreamDeckPlugin extends Plugin implements UsbHotplugReceiver.Liste
         if (intent == null || !UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(intent.getAction())) {
             return;
         }
-        UsbDevice device = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
+        UsbDevice device = AttachedDevice.of(
+            () -> intent.getParcelableExtra(UsbManager.EXTRA_DEVICE),
+            UsbDevice.class,
+            e -> Log.w(TAG, "attach intent extras: " + e));
         if (device == null || !DeckRegistry.isElgato(device.getVendorId())) return;
         runOffMain("deck-attach-intent", () -> {
             if (permissions == null || usb == null) return;

@@ -34,6 +34,7 @@ export function onWillStart(_cb: () => Promise<void> | void): void {}
 export function onPatched(_cb: () => void): void {}
 export function onWillDestroy(_cb: () => void): void {}
 export function onWillUnmount(_cb: () => void): void {}
+export function onWillUpdateProps(_cb: (nextProps: any) => Promise<void> | void): void {}
 
 // Refs and the mount entry-point — accept any args, return harmless
 // stubs. Real Owl behaviour (DOM mounting, reactive refs) is exercised

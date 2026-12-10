@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import itertools
+import os
 import shlex
 import sys
 import unittest
@@ -17,6 +18,10 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+# The messages these tests read are the French ones, whatever UIA_LANG the shell exports.
+os.environ["UIA_LANG"] = "fr"
+
+from test_bench_setup import dump, node  # noqa: E402
 
 from uia import app, applications, device  # noqa: E402
 from uia.device import (  # noqa: E402
@@ -31,8 +36,6 @@ from uia.device import (  # noqa: E402
 )
 from uia.errors import UiError  # noqa: E402
 from uia.nodes import parse_dump  # noqa: E402
-
-from test_bench_setup import dump, node  # noqa: E402
 
 FIELD_ID = "note__title"
 SECRET = "pw-invented-7Kq"
@@ -226,7 +229,7 @@ class TypeCheckedTest(unittest.TestCase):
 
     def test_field_gone_raises_without_typing_again(self):
         d = FieldDevice()
-        with no_wait(), self.assertRaisesRegex(UiError, "field not found"):
+        with no_wait(), self.assertRaisesRegex(UiError, "champ introuvable"):
             d.type_checked("uia", {"resource_id": "absent"}, settle=0)
         self.assertEqual(d.typed, ["uia"])
 
@@ -264,7 +267,7 @@ class TypeCheckedTest(unittest.TestCase):
 
     def test_field_never_read_after_typing_raises_after_settle(self):
         d = FieldDevice(gone_after_reads=0)
-        with no_wait(), self.assertRaisesRegex(UiError, "field not found after typing"):
+        with no_wait(), self.assertRaisesRegex(UiError, "champ introuvable après la frappe"):
             d.type_checked("uia", {"resource_id": FIELD_ID}, settle=5)
         self.assertGreater(d.reads, 1)
         self.assertEqual(d.typed, ["uia"])
@@ -273,7 +276,7 @@ class TypeCheckedTest(unittest.TestCase):
         d = FieldDevice(drops=[slice(1, 4)], gone_after_reads=1)
         with no_wait(), self.assertRaises(UiError) as cm:
             d.type_checked("uia-lost", {"resource_id": FIELD_ID}, settle=0)
-        self.assertIn("field not found again", str(cm.exception))
+        self.assertIn("champ introuvable pour le retaper", str(cm.exception))
         self.assertIn(FIELD_ID, str(cm.exception))
         self.assertEqual(d.typed, ["uia-lost"])
         self.assertEqual(d.taps, [])

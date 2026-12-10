@@ -1,5 +1,16 @@
-"""The scenarios, in the order run.py runs them when none is named."""
+"""The scenarios, in the order run.py runs them when none is named.
 
-from . import bench_setup, chat_push, create_and_sync, migration_history, sync_stars
+A module with ``SEMI_AUTOMATIC = True`` needs a person during the run
+(nfc_card: a card held to the phone): run.py runs it only when it is
+named (DEFAULT leaves it out).
+"""
 
-SCENARIOS = {module.NAME: module for module in (bench_setup, migration_history, create_and_sync, sync_stars, chat_push)}
+from . import bench_setup, chat_push, create_and_sync, migration_history, nfc_card, nfc_ui, sync_stars
+
+SCENARIOS = {
+    module.NAME: module
+    for module in (bench_setup, migration_history, create_and_sync, sync_stars, chat_push, nfc_ui, nfc_card)
+}
+
+#: The scenarios a run without names runs, in order: every one but the semi-automatic.
+DEFAULT = [name for name, module in SCENARIOS.items() if not getattr(module, "SEMI_AUTOMATIC", False)]
