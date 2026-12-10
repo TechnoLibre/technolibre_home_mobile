@@ -4734,7 +4734,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 dependsOn: ["chat.reactions", "chat.emoji"],
                 demo: { kind: "route", url: "/chat" },
                 howItWorks: {
-                    en: "chatLongPress.ts runs a 500 ms timer from pointerdown, stopped by a move beyond 10 px, "
+                    en: "src/utils/longPress.ts runs a 500 ms timer from pointerdown, stopped by a move beyond 10 px, "
                         + "the release, a pointercancel or a scroll; it calls no preventDefault, so the list "
                         + "scrolls. The bubble's contextmenu is prevented: a long press opens the menu, never a "
                         + "native text selection, and « Copy » copies the whole message. "
@@ -4768,7 +4768,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "counted) and the thread puts « New messages » above it. The screen keeps that "
                         + "separator for the visit, as it keeps the one the conversation had when it opened, and "
                         + "marks read again only for a newer message or a post.",
-                    fr: "chatLongPress.ts lance une minuterie de 500 ms au pointerdown, arrêtée par un "
+                    fr: "src/utils/longPress.ts lance une minuterie de 500 ms au pointerdown, arrêtée par un "
                         + "déplacement de plus de 10 px, le relâchement, un pointercancel ou un défilement ; il "
                         + "n'appelle aucun preventDefault, donc la liste défile. Le contextmenu de la bulle est "
                         + "empêché : un appui long ouvre le menu, jamais une sélection de texte native, et "
@@ -4810,7 +4810,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "que pour un message plus récent ou un envoi.",
                 },
                 files: [
-                    "src/components/chat/chatLongPress.ts",
+                    "src/utils/longPress.ts",
                     "src/components/chat/chatBackEntry.ts",
                     "src/components/chat/chatSheetFocus.ts",
                     "src/components/chat/chat_message_menu_component.ts",
@@ -4823,7 +4823,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/chat/chatService.ts",
                 ],
                 tests: [
-                    "src/__tests__/chatLongPress.test.ts",
+                    "src/__tests__/longPress.test.ts",
                     "src/__tests__/chatBackEntry.test.ts",
                     "src/__tests__/chatMessageMenu.test.ts",
                     "src/__tests__/chatComposerBanner.test.ts",

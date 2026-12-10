@@ -18,7 +18,7 @@ import { Capacitor, __clearPluginMocks, __setPluginMock } from "@capacitor/core"
 import { __emitKeyboard, __keyboardListeners, __resetKeyboard } from "@capacitor/keyboard";
 import { App } from "@capacitor/app";
 import { Dialog } from "@capacitor/dialog";
-import { LONG_PRESS_MS } from "../components/chat/chatLongPress";
+import { LONG_PRESS_MS } from "../utils/longPress";
 import { t } from "../i18n";
 import { openRecordInApp } from "../utils/openRecordInApp";
 
