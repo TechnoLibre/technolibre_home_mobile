@@ -9,7 +9,7 @@ vi.mock("@capacitor/filesystem", () => ({
 }));
 
 import {
-    clearShareCache, fileUri, SHARE_CACHE_DIR, shareFileNames, stageShareFiles, uriPath, zipPaths,
+    clearShareCache, fileUri, noteFolderNames, SHARE_CACHE_DIR, shareFileNames, stageShareFiles, uriPath, zipPaths,
 } from "../services/share/noteShareFiles";
 import type { ShareMedia } from "../services/share/noteShareTypes";
 
@@ -32,6 +32,24 @@ describe("shareFileNames", () => {
 
     it("never yields a path separator", () => {
         expect(shareFileNames([media("../x.jpg")])).toEqual([".._x.jpg"]);
+    });
+});
+
+describe("noteFolderNames", () => {
+    it("cleans titles as NoteZip.safeFileName does", () => {
+        expect(noteFolderNames(["a/b:c?", "\\ * \" < > |", "a\u0007b", "  Visite   du  chantier "]))
+            .toEqual(["a_b_c_", "_ _ _ _ _ _", "a_b", "Visite du chantier"]);
+        expect(noteFolderNames(["x".repeat(100)])[0]).toHaveLength(80);
+        expect(noteFolderNames(["x".repeat(79) + "😀"])).toEqual(["x".repeat(79)]);
+    });
+
+    it("an empty or dots-only title gives « note », so no folder climbs out", () => {
+        expect(noteFolderNames(["", "   ", "..", "."])).toEqual(["note", "note (2)", "note (3)", "note (4)"]);
+    });
+
+    it("suffixes a repeated name (2), (3), ignoring case", () => {
+        expect(noteFolderNames(["Visite", "visite", "Visite (2)", "Visite"]))
+            .toEqual(["Visite", "visite (2)", "Visite (2) (2)", "Visite (3)"]);
     });
 });
 

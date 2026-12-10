@@ -20,7 +20,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   import) and `media/`, with a progress bar; Cancel, back or Escape stop it
   and delete the partial zip. Print opens Android's print dialog on the
   checked elements, photos and video thumbnails included, to print or save
-  as PDF. The options, format and mode are remembered, never the selection
+  as PDF. The options, format and mode are remembered, never the selection.
+  In the note list, a long press selects a note and taps then add or remove
+  others; Share opens the same sheet on the selected notes, each with a box
+  for the whole note and a chevron to unfold its elements. The text puts
+  the notes one after the other, separated by a line, and the zip gives
+  each note a folder of its own
 - **uiautomator tests driven from the PC** — `test-uiautomator/` drives
   the app over adb with the Python standard library only: it reads the
   screen, taps and types, and keeps a screenshot and the dump of each

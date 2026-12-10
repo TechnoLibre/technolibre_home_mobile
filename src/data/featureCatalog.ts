@@ -507,11 +507,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "notes.share-out",
                 label: { en: "Share notes out", fr: "Partage de notes vers l'extérieur" },
                 description: {
-                    en: "Share a note's text and media to another app, or as one .zip, or "
-                        + "copy its text, from a share sheet with remembered options.",
-                    fr: "Partager le texte et les médias d'une note vers une autre app, ou en "
-                        + "un seul .zip, ou copier son texte, depuis une fenêtre de partage aux "
-                        + "options mémorisées.",
+                    en: "Share the text and media of a note, or of notes selected in the "
+                        + "list, to another app, or as one .zip, or copy their text, from a "
+                        + "share sheet with remembered options.",
+                    fr: "Partager le texte et les médias d'une note, ou des notes "
+                        + "sélectionnées dans la liste, vers une autre app, ou en un seul .zip, "
+                        + "ou copier leur texte, depuis une fenêtre de partage aux options "
+                        + "mémorisées.",
                 },
                 howItWorks: {
                     en: "Share, in a note's top bar in options mode, resolves the note "
@@ -532,7 +534,18 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "elements as HTML, photos and video thumbnails as file:// images, and "
                         + "NoteShare.print opens Android's print dialog (print or save as PDF) "
                         + "from an off-screen WebView. The options, format and mode are kept "
-                        + "in localStorage under options.note_share; the selection never is.",
+                        + "in localStorage under options.note_share; the selection never is. "
+                        + "In the note list, a long press on a note (src/utils/longPress.ts: "
+                        + "500 ms, 10 px) selects it, outside the drag handle and edit mode; "
+                        + "the click that ends it is swallowed in the list's capture phase, and "
+                        + "while notes are selected a tap toggles a note instead of opening it. "
+                        + "The controls then show the count, Share and Cancel: Share resolves "
+                        + "each selected note in the list's order and opens the same sheet, "
+                        + "where each note has a box for the whole note and a chevron that "
+                        + "unfolds its elements; the text puts the notes one after the other, "
+                        + "separated by a ——— line, and the zip gives each note a folder named "
+                        + "after its title (noteFolderNames, made unique) with its note.txt or "
+                        + "note.md, note.json and media/.",
                     fr: "Partager, dans la barre du haut d'une note en mode options, résout "
                         + "la note (buildShareNote : étiquettes, liens Odoo, tailles des "
                         + "médias) et ouvre NoteShareSheetComponent. Tout est coché à "
@@ -554,7 +567,20 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "d'Android (imprimer ou enregistrer en PDF) depuis un WebView hors "
                         + "écran. Les "
                         + "options, le format et le mode sont gardés dans localStorage sous "
-                        + "options.note_share ; jamais la sélection.",
+                        + "options.note_share ; jamais la sélection. "
+                        + "Dans la liste des notes, un appui long sur une note "
+                        + "(src/utils/longPress.ts : 500 ms, 10 px) la sélectionne, hors de la "
+                        + "poignée de glisser et du mode édition ; le clic qui le termine est "
+                        + "avalé dans la phase de capture de la liste et, tant que des notes "
+                        + "sont sélectionnées, un appui simple bascule une note au lieu de "
+                        + "l'ouvrir. Les contrôles montrent alors le nombre, Partager et "
+                        + "Annuler : Partager résout chaque note sélectionnée dans l'ordre de "
+                        + "la liste et ouvre la même fenêtre, où chaque note a une case pour "
+                        + "la note entière et un chevron qui déplie ses éléments ; le texte "
+                        + "met les notes l'une après l'autre, séparées par un trait ———, et le "
+                        + "zip donne à chaque note un dossier au nom de son titre "
+                        + "(noteFolderNames, rendu unique) avec son note.txt ou note.md, son "
+                        + "note.json et media/.",
                 },
                 status: "stable",
                 dependsOn: ["notes.service", "nfc"],
@@ -578,6 +604,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/main/java/ca/erplibre/home/share/NoteZip.java",
                     "src/components/note/share_sheet/note_share_sheet_component.ts",
                     "src/components/note/share_sheet/note_share_sheet_component.scss",
+                    "src/components/note_list/note_list_component.ts",
+                    "src/components/note_list/controls/note_list_controls_component.ts",
+                    "src/components/note_list/controls/note_list_controls_component.scss",
+                    "src/components/note_list/item/note_list_item_component.ts",
+                    "src/components/note_list/item/note_list_item_component.scss",
+                    "src/utils/longPress.ts",
                 ],
                 tests: [
                     "src/__tests__/noteShareText.test.ts",
@@ -586,6 +618,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/noteShareFiles.test.ts",
                     "src/__tests__/noteShareJson.test.ts",
                     "src/__tests__/noteShareSheetMount.test.ts",
+                    "src/__tests__/noteListSelection.test.ts",
                     "android/app/src/test/java/ca/erplibre/home/share/NoteZipTest.java",
                 ],
             },

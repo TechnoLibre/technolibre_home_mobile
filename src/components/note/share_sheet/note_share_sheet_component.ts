@@ -11,8 +11,10 @@ import type {
 } from "../../../models/note";
 import { noteShareSettings, setNoteShareSettings } from "../../../services/share/noteShareSettings";
 import { NOTE_SHARE_CANCELLED, NoteShare } from "../../../plugins/noteSharePlugin";
-import type { NoteShareProgress } from "../../../plugins/noteSharePlugin";
-import { fileUri, shareFileNames, stageShareFiles, zipPaths } from "../../../services/share/noteShareFiles";
+import type { NoteShareProgress, ZipText } from "../../../plugins/noteSharePlugin";
+import {
+    fileUri, noteFolderNames, shareFileNames, stageShareFiles, zipPaths,
+} from "../../../services/share/noteShareFiles";
 import { toShareJson } from "../../../services/share/noteShareJson";
 import { composePrintHtml, printThumbs } from "../../../services/share/noteSharePrint";
 import { composeShareText } from "../../../services/share/noteShareText";
@@ -46,6 +48,8 @@ const OPTION_ROWS: Array<{ key: keyof ShareOptions; label: string }> = [
 interface SheetState {
     /** Per note id, per checkable id: checked or not. */
     checked: Record<string, Record<string, boolean>>;
+    /** Per note id, with several notes: its elements are shown. */
+    expanded: Record<string, boolean>;
     options: ShareOptions;
     format: ShareFormat;
     mode: ShareMode;
@@ -65,7 +69,9 @@ function noteIds(share: ShareNote): string[] {
 /**
  * The share sheet of one or more notes, a sheet at the bottom of the window
  * (.chat-sheet, fixed). From top to bottom: « All », then per note a box for
- * the title and tags block and one per entry, all checked on open; the
+ * the title and tags block and one per entry, all checked on open; with
+ * several notes, each note first shows a box that checks or unchecks the
+ * whole note and a chevron that unfolds those boxes, folded on open; the
  * options; the text format; the send mode, « Text and files » or « .zip »;
  * each attached file shows its size, a missing one is unchecked and off,
  * and the total warns over SHARE_WARN_BYTES (the send stays allowed); then
@@ -103,21 +109,36 @@ export class NoteShareSheetComponent extends EnhancedComponent {
           <span t-esc="t('note_share.all')"/>
         </label>
         <div t-foreach="props.notes" t-as="share" t-key="share.note.id" class="note-share__note">
-          <label class="note-share__row note-share__item note-share__item--header">
-            <input type="checkbox" t-att-checked="isChecked(share.note.id, 'header')"
-                   t-on-change="() => this.toggle(share.note.id, 'header')"/>
-            <span class="note-share__label">
-              <t t-esc="t('note_share.header')"/>
-              <t t-if="headerText(share)"> — <t t-esc="headerText(share)"/></t>
-            </span>
-          </label>
-          <label t-foreach="share.note.entries" t-as="entry" t-key="entry.id" class="note-share__row note-share__item">
-            <input type="checkbox" t-att-checked="isChecked(share.note.id, entry.id)"
-                   t-att-disabled="isMissing(share, entry.id)"
-                   t-on-change="() => this.toggle(share.note.id, entry.id)"/>
-            <span class="note-share__label" t-esc="entryLabel(share, entry)"/>
-            <span t-if="mediaOf(share, entry.id)" class="note-share__size" t-esc="sizeText(mediaOf(share, entry.id))"/>
-          </label>
+          <div t-if="several" class="note-share__note-row">
+            <label class="note-share__row note-share__note-check">
+              <input type="checkbox" t-att-checked="noteChecked(share)"
+                     t-on-change="(ev) => this.toggleNote(share.note.id, ev.target.checked)"/>
+              <span class="note-share__label" t-esc="share.note.title || t('label.untitled')"/>
+            </label>
+            <button type="button" class="note-share__expand"
+                    t-att-aria-expanded="state.expanded[share.note.id] ? 'true' : 'false'"
+                    t-att-aria-label="t('note_share.note_items', { title: share.note.title || t('label.untitled') })"
+                    t-on-click="() => this.toggleExpanded(share.note.id)">
+              <span class="note-share__chevron" aria-hidden="true">›</span>
+            </button>
+          </div>
+          <t t-if="!several or state.expanded[share.note.id]">
+            <label class="note-share__row note-share__item note-share__item--header">
+              <input type="checkbox" t-att-checked="isChecked(share.note.id, 'header')"
+                     t-on-change="() => this.toggle(share.note.id, 'header')"/>
+              <span class="note-share__label">
+                <t t-esc="t('note_share.header')"/>
+                <t t-if="headerText(share)"> — <t t-esc="headerText(share)"/></t>
+              </span>
+            </label>
+            <label t-foreach="share.note.entries" t-as="entry" t-key="entry.id" class="note-share__row note-share__item">
+              <input type="checkbox" t-att-checked="isChecked(share.note.id, entry.id)"
+                     t-att-disabled="isMissing(share, entry.id)"
+                     t-on-change="() => this.toggle(share.note.id, entry.id)"/>
+              <span class="note-share__label" t-esc="entryLabel(share, entry)"/>
+              <span t-if="mediaOf(share, entry.id)" class="note-share__size" t-esc="sizeText(mediaOf(share, entry.id))"/>
+            </label>
+          </t>
         </div>
         <fieldset class="note-share__group note-share__options">
           <t t-foreach="optionRows" t-as="row" t-key="row.key">
@@ -199,6 +220,7 @@ export class NoteShareSheetComponent extends EnhancedComponent {
         }
         this.state = useState<SheetState>({
             checked,
+            expanded: {},
             options: settings.options,
             format: settings.format,
             mode: settings.mode,
@@ -328,10 +350,29 @@ export class NoteShareSheetComponent extends EnhancedComponent {
         }
     }
 
+    /** The sheet holds several notes: each gets a box of its own and folds its elements. */
+    get several(): boolean {
+        return this.notes.length > 1;
+    }
+
+    /** Every box of the note that can be checked is checked. */
+    noteChecked(share: ShareNote): boolean {
+        return noteIds(share).every((id) => this.isMissing(share, id) || this.isChecked(share.note.id, id));
+    }
+
+    /** Checks or unchecks the whole note; a missing file stays unchecked. */
+    toggleNote(noteId: string, on: boolean): void {
+        const share = this.notes.find((n) => n.note.id === noteId);
+        if (!share) return;
+        for (const id of noteIds(share)) this.state.checked[noteId][id] = on && !this.isMissing(share, id);
+    }
+
+    toggleExpanded(noteId: string): void {
+        this.state.expanded[noteId] = !this.state.expanded[noteId];
+    }
+
     toggleAll(on: boolean): void {
-        for (const share of this.notes) {
-            for (const id of noteIds(share)) this.state.checked[share.note.id][id] = on && !this.isMissing(share, id);
-        }
+        for (const share of this.notes) this.toggleNote(share.note.id, on);
     }
 
     toggle(noteId: string, id: string): void {
@@ -415,26 +456,49 @@ export class NoteShareSheetComponent extends EnhancedComponent {
     }
 
     /**
-     * Writes the zip natively in cache/share, named after the titles: the
-     * composed text as note.txt (note.md in Markdown), note.json
-     * (toShareJson), then the checked files under media/ with the names of
-     * shareFileNames, read in place. The progress events of this zip's id
+     * What the zip holds, texts first, for the notes with something
+     * checked: per note its composed text as note.txt (note.md in
+     * Markdown), its note.json (toShareJson) and its checked files that
+     * exist under media/, named by shareFileNames within the note. One note
+     * writes them at the zip's root; a sheet of several notes puts each
+     * note in a folder of its own, named after its title (noteFolderNames).
+     */
+    private zipLayout(): { media: ShareMedia[]; names: string[]; texts: ZipText[] } {
+        const selection = this.selection();
+        const notes = this.notes.filter((share) => selection[share.note.id].size > 0);
+        const folders = noteFolderNames(notes.map((share) => share.note.title));
+        const textName = this.state.format === "markdown" ? "note.md" : "note.txt";
+        const media: ShareMedia[] = [];
+        const names: string[] = [];
+        const texts: ZipText[] = [];
+        notes.forEach((share, i) => {
+            const prefix = this.several ? `${folders[i]}/` : "";
+            const checked = selection[share.note.id];
+            const own = share.media.filter((m) => m.size !== null && checked.has(m.entryId));
+            const ownNames = shareFileNames(own);
+            const zipNames = new Map(own.map((m, k) => [m.entryId, ownNames[k]]));
+            const text = composeShareText(
+                [share], selection, { ...this.state.options }, this.state.format, getCurrentLocale());
+            texts.push(
+                { name: `${prefix}${textName}`, text },
+                { name: `${prefix}note.json`, text: toShareJson(share, checked, zipNames, { ...this.state.options }) },
+            );
+            media.push(...own);
+            names.push(...ownNames.map((name) => `${prefix}media/${name}`));
+        });
+        return { media, names, texts };
+    }
+
+    /**
+     * Writes the zip of zipLayout natively in cache/share, named after the
+     * titles, the files read in place. The progress events of this zip's id
      * feed state.zip. The id is held from the first step, so cancelZip
      * during the preparation stops the zip before it starts; a zip that
      * ends after cancelZip is not shared; the cancel rejection reaches
      * share(), which shows nothing for it.
      */
     private async shareZip(): Promise<void> {
-        const media = this.checkedMedia();
-        const names = shareFileNames(media);
-        const zipNames = new Map(media.map((m, i) => [m.entryId, names[i]]));
-        const selection = this.selection();
-        const texts = [
-            { name: this.state.format === "markdown" ? "note.md" : "note.txt", text: this.composedText() },
-            ...this.notes.map((share) => ({
-                name: "note.json", text: toShareJson(share, selection[share.note.id], zipNames, { ...this.state.options }),
-            })),
-        ];
+        const { media, names, texts } = this.zipLayout();
         const id = `note-share-${Date.now()}-${++zipSeq}`;
         this.zipId = id;
         this.state.zip = { done: 0, total: 0 };
@@ -448,7 +512,7 @@ export class NoteShareSheetComponent extends EnhancedComponent {
             const zip = await NoteShare.zip({
                 id,
                 out: `${dir}/${this.shareTitle}.zip`,
-                files: media.map((_, i) => ({ path: sources[i], name: `media/${names[i]}` })),
+                files: media.map((_, i) => ({ path: sources[i], name: names[i] })),
                 texts,
             });
             if (this.zipId !== id) return;

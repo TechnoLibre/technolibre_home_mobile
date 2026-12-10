@@ -1975,4 +1975,10 @@ export const translations: Record<string, string> = {
   "note_share.missing": "not found",
   "note_share.zipping": "Writing the archive…",
   "note_share.cancel": "Cancel",
+  "note_share.note_items": "Items of “{title}”",
+
+  // Note list selection
+  "note_list.selected_count": "{count} selected",
+  "note_list.share_selected": "Share",
+  "note_list.cancel_selection": "Cancel",
 };

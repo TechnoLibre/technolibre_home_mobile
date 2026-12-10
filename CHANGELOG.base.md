@@ -26,7 +26,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   import) and `media/`, with a progress bar; Cancel, back or Escape stop it
   and delete the partial zip. Print opens Android's print dialog on the
   checked elements, photos and video thumbnails included, to print or save
-  as PDF. The options, format and mode are remembered, never the selection
+  as PDF. The options, format and mode are remembered, never the selection.
+  In the note list, a long press selects a note and taps then add or remove
+  others; Share opens the same sheet on the selected notes, each with a box
+  for the whole note and a chevron to unfold its elements. The text puts
+  the notes one after the other, separated by a line, and the zip gives
+  each note a folder of its own
 - **uiautomator tests driven from the PC** — `test-uiautomator/` drives
   the app over adb with the Python standard library only: it reads the
   screen, taps and types, and keeps a screenshot and the dump of each
@@ -964,7 +969,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Annuler, le retour ou Échap l'arrêtent et suppriment le zip partiel. Imprimer ouvre le dialogue d'impression
   d'Android sur les éléments cochés, photos et vignettes de vidéo
   comprises, pour imprimer ou enregistrer en PDF. Les options, le format
-  et le mode sont mémorisés, jamais la sélection
+  et le mode sont mémorisés, jamais la sélection. Dans la liste des notes,
+  un appui long sélectionne une note, puis un appui simple en ajoute ou en
+  retire d'autres ; Partager ouvre la même fenêtre sur les notes
+  sélectionnées, chacune avec une case pour la note entière et un chevron
+  qui déplie ses éléments. Le texte met les notes l'une après l'autre,
+  séparées par un trait, et le zip donne à chaque note son propre dossier
 - **Tests uiautomator pilotés depuis le PC** — `test-uiautomator/` pilote
   l'app par adb, avec la seule bibliothèque standard de Python : il lit
   l'écran, touche et tape, et garde une capture et le dump de chaque échec

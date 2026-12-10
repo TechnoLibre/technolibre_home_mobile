@@ -9,10 +9,14 @@ import { ErrorMessages } from "../../constants/errorMessages";
 import { Events } from "../../constants/events";
 import { Note } from "../../models/note";
 import { Tag } from "../../models/tag";
+import { buildShareNote, deviceShareSourceDeps } from "../../services/share/noteShareSource";
+import type { ShareNote } from "../../services/share/noteShareTypes";
+import { LongPress } from "../../utils/longPress";
 
 import { HeadingComponent } from "../heading/heading_component";
 import { NotesItemComponent } from "./item/note_list_item_component";
 import { NoteListControlsComponent } from "./controls/note_list_controls_component";
+import { NoteShareSheetComponent } from "../note/share_sheet/note_share_sheet_component";
 
 // @ts-ignore
 import NoteAddIcon from "../../assets/icon/note_add.svg";
@@ -80,8 +84,19 @@ export class NoteListComponent extends EnhancedComponent {
 				onToggleNoteListClick.bind="onToggleNoteListClick"
 				onToggleEditModeClick.bind="onToggleEditModeClick"
 				onToggleSortClick.bind="onToggleSortClick"
+				selectedCount="state.selection.size"
+				onShareSelectedClick.bind="shareSelected"
+				onCancelSelectionClick.bind="clearSelection"
 			/>
-			<section id="notes" t-ref="notes">
+			<section
+				id="notes"
+				t-ref="notes"
+				t-on-pointerdown="onPressDown"
+				t-on-pointermove="onPressMove"
+				t-on-pointerup="onPressUp"
+				t-on-pointercancel="onPressCancel"
+				t-on-click.capture="onNotesClick"
+			>
 				<t t-set="currentNoteList" t-value="getCurrentNoteList()"></t>
 				<t t-set="pinned" t-value="getPinned(currentNoteList)"></t>
 				<t t-set="unpinned" t-value="getUnpinned(currentNoteList)"></t>
@@ -99,6 +114,7 @@ export class NoteListComponent extends EnhancedComponent {
 							t-key="noteItem.id"
 							note="noteItem"
 							editMode="state.editMode"
+							selected="state.selection.has(noteItem.id)"
 							tagMap="state.tagMap"
 							syncSynced="state.syncCounts[noteItem.id] ? state.syncCounts[noteItem.id].synced : 0"
 							syncError="state.syncCounts[noteItem.id] ? state.syncCounts[noteItem.id].error : 0"
@@ -123,6 +139,7 @@ export class NoteListComponent extends EnhancedComponent {
 							t-key="noteItem.id"
 							note="noteItem"
 							editMode="state.editMode"
+							selected="state.selection.has(noteItem.id)"
 							tagMap="state.tagMap"
 							syncSynced="state.syncCounts[noteItem.id] ? state.syncCounts[noteItem.id].synced : 0"
 							syncError="state.syncCounts[noteItem.id] ? state.syncCounts[noteItem.id].error : 0"
@@ -154,10 +171,11 @@ export class NoteListComponent extends EnhancedComponent {
 					</div>
 				</div>
 			</div>
+			<NoteShareSheetComponent t-if="state.shareNotes" notes="state.shareNotes" onClose.bind="closeShareSheet"/>
 		</div>
 	`;
 
-	static components = { HeadingComponent, NotesItemComponent, NoteListControlsComponent };
+	static components = { HeadingComponent, NotesItemComponent, NoteListControlsComponent, NoteShareSheetComponent };
 
 	pinnedSortable: any = undefined;
 	unpinnedSortable: any = undefined;
@@ -175,6 +193,10 @@ export class NoteListComponent extends EnhancedComponent {
 			tagMap: {} as Record<string, Tag>,
 			showOptionsMenu: false,
 			debugDialog: { visible: false, message: "" },
+			/** The ids of the selected notes; the list is in selection mode while it is not empty. */
+			selection: new Set<string>(),
+			/** The notes the share sheet is open on; null while it is closed. */
+			shareNotes: null as ShareNote[] | null,
 		});
 		onMounted(this.onMounted.bind(this));
 		// Load tags first so tagMap is populated before notes render
@@ -302,7 +324,106 @@ export class NoteListComponent extends EnhancedComponent {
 		return [...notes].sort((a, b) => order(a.priority) - order(b.priority));
 	}
 
+	// ─── Selection ───────────────────────────────────────────────────────
+
+	/** A long press on a note selects it; the click that ends it is swallowed (onNotesClick). */
+	private press = new LongPress((noteId) => {
+		this.endingClick = true;
+		this.state.selection.add(noteId);
+	});
+	/** A long press ran out and its click has not come yet: that click is to be swallowed. */
+	private endingClick = false;
+	/** The selected notes are being resolved for the share sheet. */
+	private sharing = false;
+
+	/**
+	 * A press starts in the list (touch, pen or the main mouse button): on a
+	 * note, outside its drag handle and out of edit mode, it may become a
+	 * long press. It calls no preventDefault, so the list still scrolls. Any
+	 * new press means the click of the last long press is no longer to come.
+	 */
+	onPressDown(ev: PointerEvent) {
+		this.endingClick = false;
+		if (ev.button > 0 || this.state.editMode) return;
+		const target = ev.target as Element | null;
+		if (!target || target.closest(".notes-item-handle-component")) return;
+		const id = (target.closest(".notes-item") as HTMLElement | null)?.dataset.id;
+		if (id) this.press.down(id, ev.clientX, ev.clientY);
+	}
+
+	onPressMove(ev: PointerEvent) {
+		this.press.move(ev.clientX, ev.clientY);
+	}
+
+	onPressUp() {
+		this.press.up();
+	}
+
+	/** The press was taken by the system (pointercancel, a scroll): no click of it is to come. */
+	onPressCancel() {
+		this.press.cancel();
+		this.endingClick = false;
+	}
+
+	/**
+	 * The click that ends a long press opens nothing and toggles nothing,
+	 * wherever it lands in the list: swallowed in the capture phase of the
+	 * list, before the note's own click.
+	 */
+	onNotesClick(ev: Event) {
+		if (!this.endingClick) return;
+		this.endingClick = false;
+		ev.preventDefault();
+		ev.stopPropagation();
+	}
+
+	/** Adds the note to the selection, or takes it out; the last one out ends the selection mode. */
+	toggleSelected(noteId: string) {
+		if (this.state.selection.has(noteId)) this.state.selection.delete(noteId);
+		else this.state.selection.add(noteId);
+	}
+
+	clearSelection() {
+		this.state.selection.clear();
+	}
+
+	/** The selected notes in the order the list shows them: pinned, then the others. */
+	private selectedNotes(): Note[] {
+		const list = this.getCurrentNoteList();
+		return [...this.getPinned(list), ...this.getUnpinned(list)].filter((note) => this.state.selection.has(note.id));
+	}
+
+	/**
+	 * Opens the share sheet on the selected notes, each resolved by
+	 * buildShareNote (tags, Odoo links, media sizes) in the list's order. A
+	 * tap while they are resolved is ignored.
+	 */
+	async shareSelected() {
+		if (this.sharing) return;
+		this.sharing = true;
+		try {
+			const deps = deviceShareSourceDeps(this.env);
+			const shareNotes: ShareNote[] = [];
+			for (const note of this.selectedNotes()) shareNotes.push(await buildShareNote(note, deps));
+			if (shareNotes.length > 0) this.state.shareNotes = shareNotes;
+		} catch (e: any) {
+			console.warn("note list: share sheet not opened", e);
+			await Dialog.alert({ title: this.t("note_share.dialog_title"), message: String(e?.message ?? e) });
+		} finally {
+			this.sharing = false;
+		}
+	}
+
+	closeShareSheet() {
+		this.state.shareNotes = null;
+	}
+
+	/** A tap on a note opens it; in selection mode it toggles the note instead. */
 	openNote(noteId: string) {
+		if (this.state.selection.size > 0) {
+			this.toggleSelected(noteId);
+			return;
+		}
 		const encodedId = encodeURIComponent(noteId);
 		this.eventBus.trigger(Events.ROUTER_NAVIGATION, {
 			url: `/note/${encodedId}`

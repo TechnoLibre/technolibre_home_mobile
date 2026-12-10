@@ -41,6 +41,49 @@ export function shareFileNames(media: ShareMedia[]): string[] {
   });
 }
 
+/** Longest folder name before a suffix, in UTF-16 units, as NoteZip.MAX_NAME. */
+const MAX_FOLDER_CHARS = 80;
+
+/**
+ * A note title as a folder name, by the rules of NoteZip.safeFileName:
+ * / \ : * ? " < > | and control characters become _, each run of spaces
+ * one space, the ends trimmed, then cut to MAX_FOLDER_CHARS without
+ * splitting a surrogate pair. Nothing left, or only dots, gives « note »,
+ * so no folder is « . » or « .. ».
+ */
+function titleSegment(title: string): string {
+  let name = (title ?? "").replace(/[/\\:*?"<>|\u0000-\u001f\u007f]/g, "_").replace(/\s+/g, " ").trim();
+  if (name.length > MAX_FOLDER_CHARS) {
+    const end = /[\uD800-\uDBFF]/.test(name.charAt(MAX_FOLDER_CHARS - 1)) ? MAX_FOLDER_CHARS - 1 : MAX_FOLDER_CHARS;
+    name = name.slice(0, end).trim();
+  }
+  return name === "" || /^\.+$/.test(name) ? "note" : name;
+}
+
+/**
+ * One zip folder name per note title, in the titles' order (titleSegment),
+ * unique within the list without regard to case, so the folders stay
+ * apart on a case-insensitive file system: a second « Visite » becomes
+ * « Visite (2) », a third « Visite (3) ».
+ */
+export function noteFolderNames(titles: string[]): string[] {
+  const used = new Set<string>();
+  const counts = new Map<string, number>();
+  return titles.map((title) => {
+    const name = titleSegment(title);
+    const key = name.toLowerCase();
+    let n = counts.get(key) ?? 0;
+    let candidate = name;
+    do {
+      n += 1;
+      candidate = n === 1 ? name : `${name} (${n})`;
+    } while (used.has(candidate.toLowerCase()));
+    counts.set(key, n);
+    used.add(candidate.toLowerCase());
+    return candidate;
+  });
+}
+
 /** Removes the share folder of the cache; a folder that does not exist is no error. */
 export async function clearShareCache(): Promise<void> {
   try {

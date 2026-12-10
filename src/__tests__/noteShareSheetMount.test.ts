@@ -67,6 +67,22 @@ function shareNote(): ShareNote {
 
 const ALL = { n1: new Set(["header", "e1", "e2", "e3"]) };
 
+/** A second note, whose photo has the same name as the first note's. */
+function secondNote(title = "Inspection"): ShareNote {
+    return {
+        note: {
+            id: "n2", title, done: false, archived: false, pinned: false, tags: [],
+            entries: [
+                { id: "f1", type: "text", params: { text: "Fenêtre", readonly: false } },
+                { id: "f2", type: "photo", params: { path: "q/door.jpg" } },
+            ],
+        },
+        tags: [],
+        odooUrls: [],
+        media: [{ entryId: "f2", path: "q/door.jpg", name: "door.jpg", mimetype: "image/jpeg", size: 1024 }],
+    };
+}
+
 describe("NoteShareSheetComponent mounted", () => {
     let back: ReturnType<typeof vi.spyOn>;
     let apps: Array<{ destroy(): void }>;
@@ -355,6 +371,85 @@ describe("NoteShareSheetComponent mounted", () => {
         await running;
         expect(native.zip).not.toHaveBeenCalled();
         expect(shareMock).not.toHaveBeenCalled();
+    });
+
+    it("two notes: per-note checkbox, text separated by ———", async () => {
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        vi.stubGlobal("navigator", { clipboard: { writeText } });
+        const notes = [shareNote(), secondNote("Visite")];
+        const { host, sheet } = await mounted(notes);
+        const noteBoxes = () => [...host.querySelectorAll<HTMLInputElement>(".note-share__note-check input")];
+        expect(noteBoxes()).toHaveLength(2);
+        expect(noteBoxes().every((b) => b.checked)).toBe(true);
+        expect([...host.querySelectorAll(".note-share__note-check .note-share__label")].map((e) => e.textContent))
+            .toEqual(["Inspection", "Visite"]);
+        // Folded: the elements show once their note is unfolded
+        expect(host.querySelectorAll(".note-share__item")).toHaveLength(0);
+        const chevron = host.querySelectorAll<HTMLButtonElement>(".note-share__expand")[1];
+        expect(chevron.getAttribute("aria-expanded")).toBe("false");
+        chevron.click();
+        await until(() => expect(host.querySelectorAll(".note-share__item")).toHaveLength(3));
+        expect(chevron.getAttribute("aria-expanded")).toBe("true");
+        expect(sheet.selectedCount).toBe(7);
+
+        await sheet.copy();
+        const both = { ...ALL, n2: new Set(["header", "f1", "f2"]) };
+        const text = composeShareText(notes, both, DEFAULT_SHARE_SETTINGS.options, "text", "fr");
+        expect(text).toContain("\n———\nVisite");
+        expect(writeText).toHaveBeenLastCalledWith(text);
+
+        // The note's box takes the whole note off, then back on
+        noteBoxes()[0].click();
+        expect(["header", "e1", "e2", "e3"].some((id) => sheet.isChecked("n1", id))).toBe(false);
+        await until(() => expect(noteBoxes()[0].checked).toBe(false));
+        await sheet.copy();
+        expect(writeText).toHaveBeenLastCalledWith(
+            composeShareText(notes, { n1: new Set(), n2: both.n2 }, DEFAULT_SHARE_SETTINGS.options, "text", "fr"));
+        // One element unchecked leaves the note's box unchecked; a tap on it checks the whole note
+        sheet.toggle("n2", "f1");
+        await until(() => expect(noteBoxes()[1].checked).toBe(false));
+        noteBoxes()[1].click();
+        expect(["header", "f1", "f2"].every((id) => sheet.isChecked("n2", id))).toBe(true);
+    });
+
+    it("a single note shows no note box and no chevron", async () => {
+        const { host } = await mounted();
+        expect(host.querySelector(".note-share__note-check")).toBeNull();
+        expect(host.querySelector(".note-share__expand")).toBeNull();
+        expect(host.querySelectorAll(".note-share__item")).toHaveLength(4);
+    });
+
+    it("zip has one folder per note with unique names", async () => {
+        native.zip.mockResolvedValue({ path: "/cache/share/x.zip", bytes: 1 });
+        shareMock.mockResolvedValue({});
+        zipPathsMock.mockResolvedValue({ dir: "/cache/share", sources: ["/src/1.jpg", "/src/2.jpg"] });
+        const notes = [shareNote(), secondNote("Inspection")];
+        const { sheet } = await mounted(notes);
+        sheet.setMode("zip");
+        await sheet.share();
+
+        expect(zipPathsMock).toHaveBeenCalledWith([notes[0].media[0], notes[1].media[0]]);
+        const call = native.zip.mock.calls[0][0];
+        expect(call.files).toEqual([
+            { path: "/src/1.jpg", name: "Inspection/media/door.jpg" },
+            { path: "/src/2.jpg", name: "Inspection (2)/media/door.jpg" },
+        ]);
+        const opts = DEFAULT_SHARE_SETTINGS.options;
+        const n2 = new Set(["header", "f1", "f2"]);
+        expect(call.texts).toEqual([
+            { name: "Inspection/note.txt", text: composeShareText([notes[0]], ALL, opts, "text", "fr") },
+            { name: "Inspection/note.json", text: toShareJson(notes[0], ALL.n1, new Map([["e3", "door.jpg"]]), DEFAULT_SHARE_SETTINGS.options) },
+            { name: "Inspection (2)/note.txt", text: composeShareText([notes[1]], { n2 }, opts, "text", "fr") },
+            { name: "Inspection (2)/note.json", text: toShareJson(notes[1], n2, new Map([["f2", "door.jpg"]]), DEFAULT_SHARE_SETTINGS.options) },
+        ]);
+
+        // A note with nothing checked has no folder
+        sheet.toggleNote("n1", false);
+        zipPathsMock.mockResolvedValue({ dir: "/cache/share", sources: ["/src/2.jpg"] });
+        await sheet.share();
+        const second = native.zip.mock.calls[1][0];
+        expect(second.texts.map((t: any) => t.name)).toEqual(["Inspection/note.txt", "Inspection/note.json"]);
+        expect(second.files).toEqual([{ path: "/src/2.jpg", name: "Inspection/media/door.jpg" }]);
     });
 
     it("Android's back during zip cancels it before onClose", async () => {

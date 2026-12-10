@@ -8,6 +8,12 @@ import DeleteIcon from "../../../assets/icon/delete.svg";
 // @ts-ignore
 import CloudSyncIcon from "../../../assets/icon/cloud_sync.svg";
 
+/**
+ * A note of a list, as a button that calls openNote. selected marks it in
+ * the list's selection mode (notes-item--selected, aria-pressed). Its
+ * contextmenu is prevented, so a long press selects the note and never
+ * opens the system menu.
+ */
 export class NotesItemComponent extends EnhancedComponent {
     // Module-level constants exposed to the static template so the xml`...`
     // literal stays interpolation-free and AOT-precompilable.
@@ -20,6 +26,7 @@ export class NotesItemComponent extends EnhancedComponent {
 			t-att-data-id="props.note.id"
 			t-att-class="{
 				'notes-item--done': props.note.done,
+				'notes-item--selected': props.selected,
 				'has-tags': resolvedTags().length !== 0,
 				'notes-item--priority-1': props.note.priority === 1,
 				'notes-item--priority-2': props.note.priority === 2,
@@ -29,8 +36,10 @@ export class NotesItemComponent extends EnhancedComponent {
 			role="button"
 			tabindex="0"
 			t-att-aria-label="t('aria.open_note_named', { title: props.note.title || t('label.untitled') })"
+			t-att-aria-pressed="props.selected ? 'true' : false"
 			t-on-click="() => this.props.openNote(props.note.id)"
 			t-on-keydown="(ev) => (ev.key === 'Enter' || ev.key === ' ') ? this.props.openNote(props.note.id) : null"
+			t-on-contextmenu.prevent=""
 		>
 			<NoteListItemHandleComponent
 				editMode="props.editMode"
