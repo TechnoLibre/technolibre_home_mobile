@@ -31,6 +31,26 @@ from uia.device import PACKAGE, Device  # noqa: E402
 from uia.errors import UiError  # noqa: E402
 from uia.nodes import parse_dump  # noqa: E402
 
+# What Device.WINDOW_FOCUS_COMMAND prints, trimmed, while the app's own
+# activity window holds the focus; WINDOWS_DIALOG while a native dialog of
+# the app does (a window of its own, same title, type APPLICATION).
+WINDOWS_APP = """\
+  mCurrentFocus=Window{f731ee5 u0 ca.erplibre.home/ca.erplibre.home.MainActivity}
+  Window #4 Window{f9e7ce1 u0 NavigationBar0}:
+    mAttrs={(0,0)(fillxwrap) gr=BOTTOM sim={adjust=pan} ty=NAVIGATION_BAR fmt=TRANSLUCENT
+  Window #9 Window{f731ee5 u0 ca.erplibre.home/ca.erplibre.home.MainActivity}:
+    mAttrs={(0,0)(fillxfill) sim={adjust=nothing} ty=BASE_APPLICATION wanim=0x10302fe
+  Window #11 Window{32a9cfd u0 com.example.launcher/com.example.launcher.Home}:
+    mAttrs={(0,0)(fillxfill) ty=BASE_APPLICATION wanim=0x10302f8
+"""
+WINDOWS_DIALOG = """\
+  mCurrentFocus=Window{5050666 u0 ca.erplibre.home/ca.erplibre.home.MainActivity}
+  Window #9 Window{5050666 u0 ca.erplibre.home/ca.erplibre.home.MainActivity}:
+    mAttrs={(0,0)(wrapxwrap) gr=CENTER sim={adjust=pan} ty=APPLICATION fmt=TRANSLUCENT
+  Window #10 Window{f731ee5 u0 ca.erplibre.home/ca.erplibre.home.MainActivity}:
+    mAttrs={(0,0)(fillxfill) sim={adjust=nothing} ty=BASE_APPLICATION wanim=0x10302fe
+"""
+
 PROC_NET_UNIX = """\
 Num       RefCount Protocol Flags    Type St Inode Path
 0000000000000000: 00000002 00000000 00010000 0001 01 41001 /dev/socket/zygote
@@ -315,10 +335,11 @@ class FakeDevTools:
 class AdbFake(RecordingDevice):
     """A Device whose adb answers pidof, /proc/net/unix and the forward with the fake's port."""
 
-    def __init__(self, port: int, pid: str = "4321\n"):
+    def __init__(self, port: int, pid: str = "4321\n", windows: str = WINDOWS_APP):
         super().__init__()
         self.port = port
         self.pid = pid
+        self.windows = windows
 
     def adb(self, *args, timeout=30, check=True):
         self.calls.append(args)
@@ -328,6 +349,8 @@ class AdbFake(RecordingDevice):
             return PROC_NET_UNIX.encode()
         if args[:2] == ("forward", "tcp:0"):
             return f"{self.port}\n".encode()
+        if args[:1] == ("shell",) and args[1:2] and args[1].startswith("dumpsys window"):
+            return self.windows.encode()
         return b""
 
 

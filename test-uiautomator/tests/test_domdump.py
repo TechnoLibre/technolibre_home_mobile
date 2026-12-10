@@ -30,7 +30,7 @@ os.environ["UIA_LANG"] = "fr"
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # test_webview's fakes
 
 from test_bench_setup import RecordingDevice  # noqa: E402
-from test_webview import AdbFake, FakeDevTools  # noqa: E402
+from test_webview import WINDOWS_APP, WINDOWS_DIALOG, AdbFake, FakeDevTools  # noqa: E402
 
 import run  # noqa: E402
 from uia import device as device_module  # noqa: E402
@@ -963,10 +963,10 @@ class DeviceTest(unittest.TestCase):
 class ReaderTest(unittest.TestCase):
     """DomReader against the fake DevTools endpoint: one forward for many reads, removed on close."""
 
-    def reader(self, value, pid="4321\n"):
+    def reader(self, value, pid="4321\n", windows=WINDOWS_APP):
         fake = FakeDevTools(json.dumps(value) if isinstance(value, dict) else value)
         self.addCleanup(fake.close)
-        d = AdbFake(fake.port, pid)
+        d = AdbFake(fake.port, pid, windows)
         reader = domdump.DomReader(d)
         self.addCleanup(reader.close)
         return reader, d, fake
@@ -992,6 +992,20 @@ class ReaderTest(unittest.TestCase):
         reader.note_uiautomator(TEMPLATE, parse_dump(TEMPLATE))
         self.assertIsNone(reader.read())
         self.assertTrue(reader.connected)
+
+    def test_native_dialog_over_the_page_is_none_and_keeps_the_connection(self):
+        # The page under a dialog of the app keeps document.hasFocus(): the focused window tells
+        reader, d, _fake = self.reader(snapshot(el("body", el("p", text("Sous le dialogue")))), windows=WINDOWS_DIALOG)
+        reader.note_uiautomator(TEMPLATE, parse_dump(TEMPLATE))
+        self.assertIsNone(reader.read())
+        self.assertTrue(reader.connected)
+        self.assertIn(("shell", device_module.WINDOW_FOCUS_COMMAND), d.calls)
+
+    def test_window_is_asked_only_after_a_trustworthy_snapshot(self):
+        reader, d, _fake = self.reader(snapshot(el("body"), f=False))
+        reader.note_uiautomator(TEMPLATE, parse_dump(TEMPLATE))
+        self.assertIsNone(reader.read())
+        self.assertNotIn(("shell", device_module.WINDOW_FOCUS_COMMAND), d.calls)
 
     def test_no_devtools_is_none_and_waits_before_trying_again(self):
         reader, d, _fake = self.reader(snapshot(el("body")), pid="999\n")  # release build: no socket
@@ -1091,6 +1105,42 @@ class ReaderTest(unittest.TestCase):
         self.assertIsNone(reader.snapshot())
         self.assertEqual(d.calls[-1], ("forward", "--remove", f"tcp:{port}"))
         self.assertIsNone(reader.port)
+
+
+class WindowFocusTest(unittest.TestCase):
+    """base_window_focused: only the app's activity window (BASE_APPLICATION) lets the DOM answer."""
+
+    def test_app_activity_window(self):
+        self.assertTrue(device_module.base_window_focused(WINDOWS_APP, PACKAGE))
+
+    def test_native_dialog_of_the_app(self):
+        self.assertFalse(device_module.base_window_focused(WINDOWS_DIALOG, PACKAGE))
+
+    def test_other_window_or_nothing(self):
+        other = WINDOWS_APP.replace(
+            "mCurrentFocus=Window{f731ee5 u0 ca.erplibre.home/ca.erplibre.home.MainActivity}",
+            "mCurrentFocus=Window{32a9cfd u0 com.example.launcher/com.example.launcher.Home}",
+        )
+        shade = WINDOWS_APP.replace(
+            "mCurrentFocus=Window{f731ee5 u0 ca.erplibre.home/ca.erplibre.home.MainActivity}",
+            "mCurrentFocus=Window{6198790 u0 NotificationShade}",
+        )
+        none = WINDOWS_APP.replace(
+            "mCurrentFocus=Window{f731ee5 u0 ca.erplibre.home/ca.erplibre.home.MainActivity}", "mCurrentFocus=null"
+        )
+        for out in (other, shade, none, "", "dumpsys: not found"):
+            self.assertFalse(device_module.base_window_focused(out, PACKAGE), out[:60])
+
+    def test_focused_window_without_its_type(self):
+        cut = WINDOWS_APP.split("  Window #9")[0]
+        self.assertFalse(device_module.base_window_focused(cut, PACKAGE))
+
+    def test_device_asks_in_one_shell_command(self):
+        d = AdbFake(0)
+        self.assertTrue(d.app_window_focused())
+        self.assertEqual(d.calls, [("shell", device_module.WINDOW_FOCUS_COMMAND)])
+        d.windows = WINDOWS_DIALOG
+        self.assertFalse(d.app_window_focused())
 
 
 class CompareTest(unittest.TestCase):
