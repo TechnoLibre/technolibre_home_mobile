@@ -23,10 +23,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   shows over 25 MB. In « .zip archive » mode a single `<title>.zip` is
   shared instead, written natively as a stream from the original files:
   `note.txt` or `note.md`, `note.json` (the ERPLibre envelope, for a future
-  import) and `media/`, with a progress bar; Cancel, back or Escape stop it
-  and delete the partial zip. Print opens Android's print dialog on the
-  checked elements, photos and video thumbnails included, to print or save
-  as PDF. The options, format and mode are remembered, never the selection.
+  import, without what the options leave out of the text) and `media/`,
+  with a progress bar; Cancel, back or Escape stop it and delete the
+  partial zip. Print opens Android's print dialog on the checked
+  elements, photos and video thumbnails included, to print or save as PDF.
+  The options, format and mode are remembered, never the selection.
   In the note list, a long press selects a note and taps then add or remove
   others; Share opens the same sheet on the selected notes, each with a box
   for the whole note and a chevron to unfold its elements. The text puts
@@ -965,16 +966,18 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   au-delà de 25 Mo. En mode « Archive .zip », c'est un seul `<titre>.zip`
   qui part, écrit en natif, en flux, depuis les fichiers d'origine :
   `note.txt` ou `note.md`, `note.json` (l'enveloppe ERPLibre, pour une
-  réimportation future) et `media/`, avec une barre de progression ;
-  Annuler, le retour ou Échap l'arrêtent et suppriment le zip partiel. Imprimer ouvre le dialogue d'impression
-  d'Android sur les éléments cochés, photos et vignettes de vidéo
-  comprises, pour imprimer ou enregistrer en PDF. Les options, le format
-  et le mode sont mémorisés, jamais la sélection. Dans la liste des notes,
-  un appui long sélectionne une note, puis un appui simple en ajoute ou en
-  retire d'autres ; Partager ouvre la même fenêtre sur les notes
-  sélectionnées, chacune avec une case pour la note entière et un chevron
-  qui déplie ses éléments. Le texte met les notes l'une après l'autre,
-  séparées par un trait, et le zip donne à chaque note son propre dossier
+  réimportation future, sans ce que les options retirent du texte) et
+  `media/`, avec une barre de progression ; Annuler, le retour ou Échap
+  l'arrêtent et suppriment le zip partiel. Imprimer ouvre le dialogue
+  d'impression d'Android sur les éléments cochés, photos et vignettes de
+  vidéo comprises, pour imprimer ou enregistrer en PDF. Les options, le
+  format et le mode sont mémorisés, jamais la sélection. Dans la liste des
+  notes, un appui long sélectionne une note, puis un appui simple en
+  ajoute ou en retire d'autres ; Partager ouvre la même fenêtre sur les
+  notes sélectionnées, chacune avec une case pour la note entière et un
+  chevron qui déplie ses éléments. Le texte met les notes l'une après
+  l'autre, séparées par un trait, et le zip donne à chaque note son propre
+  dossier
 - **Tests uiautomator pilotés depuis le PC** — `test-uiautomator/` pilote
   l'app par adb, avec la seule bibliothèque standard de Python : il lit
   l'écran, touche et tape, et garde une capture et le dump de chaque échec

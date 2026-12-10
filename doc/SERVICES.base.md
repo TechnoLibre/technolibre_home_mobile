@@ -1569,7 +1569,9 @@ options mode).
   locale)` builds plain text or Markdown from the checked parts: title and
   tags (the `header` id), entries in the note's order, an OpenStreetMap link
   for a location (6 decimals), transcriptions, translations and Odoo links.
-  Several notes are separated by a `———` line.
+  Several notes are separated by a `———` line. Its labels (map link, Odoo
+  prefix, quotes) follow the locale (`shareLabels`); Markdown puts a blank
+  line between two lines, so each renders as a paragraph.
 - `noteShareSettings.ts` — the options, format and mode, kept in
   `localStorage` under `options.note_share`. The selection is never kept:
   every element is checked again when the sheet opens.
@@ -1597,7 +1599,9 @@ du haut d'une note en mode options).
   cochées : titre et étiquettes (l'id `header`), entrées dans l'ordre de la
   note, lien OpenStreetMap d'une position (6 décimales), transcriptions,
   traductions et liens Odoo. Plusieurs notes sont séparées par une ligne
-  `———`.
+  `———`. Ses libellés (lien de carte, préfixe Odoo, guillemets) suivent la
+  langue (`shareLabels`) ; le Markdown met une ligne vide entre deux
+  lignes, pour que chacune se rende en paragraphe.
 - `noteShareSettings.ts` — les options, le format et le mode, gardés dans
   `localStorage` sous `options.note_share`. La sélection n'est jamais
   gardée : tout est recoché à l'ouverture de la fenêtre.

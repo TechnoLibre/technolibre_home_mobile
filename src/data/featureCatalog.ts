@@ -582,7 +582,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "(noteFolderNames, rendu unique) avec son note.txt ou note.md, son "
                         + "note.json et media/.",
                 },
-                status: "stable",
+                status: "experimental",
                 dependsOn: ["notes.service", "nfc"],
                 demo: {
                     kind: "none",
@@ -617,6 +617,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/noteShareSource.test.ts",
                     "src/__tests__/noteShareFiles.test.ts",
                     "src/__tests__/noteShareJson.test.ts",
+                    "src/__tests__/noteSharePrint.test.ts",
                     "src/__tests__/noteShareSheetMount.test.ts",
                     "src/__tests__/noteListSelection.test.ts",
                     "android/app/src/test/java/ca/erplibre/home/share/NoteZipTest.java",

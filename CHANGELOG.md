@@ -17,10 +17,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   shows over 25 MB. In « .zip archive » mode a single `<title>.zip` is
   shared instead, written natively as a stream from the original files:
   `note.txt` or `note.md`, `note.json` (the ERPLibre envelope, for a future
-  import) and `media/`, with a progress bar; Cancel, back or Escape stop it
-  and delete the partial zip. Print opens Android's print dialog on the
-  checked elements, photos and video thumbnails included, to print or save
-  as PDF. The options, format and mode are remembered, never the selection.
+  import, without what the options leave out of the text) and `media/`,
+  with a progress bar; Cancel, back or Escape stop it and delete the
+  partial zip. Print opens Android's print dialog on the checked
+  elements, photos and video thumbnails included, to print or save as PDF.
+  The options, format and mode are remembered, never the selection.
   In the note list, a long press selects a note and taps then add or remove
   others; Share opens the same sheet on the selected notes, each with a box
   for the whole note and a chevron to unfold its elements. The text puts
