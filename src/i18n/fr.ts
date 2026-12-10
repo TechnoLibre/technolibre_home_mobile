@@ -1973,4 +1973,6 @@ export const translations: Record<string, string> = {
   "note_share.size_mb": "{mb} Mo",
   "note_share.over_limit": "Plus de 25 Mo : le courriel ou le SMS risquent de refuser l'envoi.",
   "note_share.missing": "introuvable",
+  "note_share.zipping": "Création de l'archive…",
+  "note_share.cancel": "Annuler",
 };

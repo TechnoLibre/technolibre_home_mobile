@@ -6,12 +6,34 @@ vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist
 
 const shareMock = vi.hoisted(() => vi.fn());
 const stageMock = vi.hoisted(() => vi.fn());
-vi.mock("../services/share/noteShareFiles", () => ({ stageShareFiles: stageMock }));
+const zipPathsMock = vi.hoisted(() => vi.fn());
+const native = vi.hoisted(() => ({
+    zip: vi.fn(),
+    cancel: vi.fn(),
+    listeners: {} as Record<string, (ev: any) => void>,
+}));
+vi.mock("../services/share/noteShareFiles", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("../services/share/noteShareFiles")>()),
+    stageShareFiles: stageMock,
+    zipPaths: zipPathsMock,
+}));
 vi.mock("@capacitor/share", () => ({ Share: { share: shareMock } }));
+vi.mock("../plugins/noteSharePlugin", () => ({
+    NOTE_SHARE_CANCELLED: "CANCELLED",
+    NoteShare: {
+        zip: native.zip,
+        cancel: native.cancel,
+        addListener: async (event: string, fn: (ev: any) => void) => {
+            native.listeners[event] = fn;
+            return { remove: async () => { delete native.listeners[event]; } };
+        },
+    },
+}));
 
 import { mount } from "@odoo/owl";
 import { Dialog } from "@capacitor/dialog";
 import { NoteShareSheetComponent } from "../components/note/share_sheet/note_share_sheet_component";
+import { toShareJson } from "../services/share/noteShareJson";
 import { composeShareText } from "../services/share/noteShareText";
 import { DEFAULT_SHARE_SETTINGS, NOTE_SHARE_SETTINGS_KEY } from "../services/share/noteShareSettings";
 import type { ShareNote } from "../services/share/noteShareTypes";
@@ -54,6 +76,11 @@ describe("NoteShareSheetComponent mounted", () => {
         shareMock.mockReset();
         stageMock.mockReset();
         stageMock.mockResolvedValue([]);
+        zipPathsMock.mockReset();
+        zipPathsMock.mockResolvedValue({ dir: "/cache/share", sources: ["/data/files/p/door.jpg"] });
+        native.zip.mockReset();
+        native.cancel.mockReset();
+        native.cancel.mockResolvedValue(undefined);
         vi.mocked(Dialog.alert).mockClear();
         back = vi.spyOn(window.history, "back").mockImplementation(() => {});
         apps = [];
@@ -221,5 +248,127 @@ describe("NoteShareSheetComponent mounted", () => {
         window.history.replaceState(rest, "");
         window.dispatchEvent(new PopStateEvent("popstate", { state: rest }));
         expect(onClose).toHaveBeenCalledTimes(1);
+    });
+    it("zip mode stages nothing, calls NoteShare.zip then Share.share with the zip uri", async () => {
+        native.zip.mockResolvedValue({ path: "/cache/share/Inspection #1.zip", bytes: 4096 });
+        shareMock.mockResolvedValue({});
+        const { host, sheet } = await mounted();
+        const zip = host.querySelector<HTMLInputElement>(".note-share__mode input[value=zip]")!;
+        expect(zip.disabled).toBe(false);
+        zip.checked = true;
+        zip.dispatchEvent(new Event("change"));
+        expect(JSON.parse(store[NOTE_SHARE_SETTINGS_KEY]).mode).toBe("zip");
+        await sheet.share();
+
+        expect(stageMock).not.toHaveBeenCalled();
+        expect(zipPathsMock).toHaveBeenCalledWith(shareNote().media);
+        const text = composeShareText([shareNote()], ALL, DEFAULT_SHARE_SETTINGS.options, "text", "fr");
+        const json = toShareJson(shareNote(), ALL.n1, new Map([["e3", "door.jpg"]]), DEFAULT_SHARE_SETTINGS.options);
+        expect(native.zip).toHaveBeenCalledWith({
+            id: expect.any(String),
+            out: "/cache/share/Inspection.zip",
+            files: [{ path: "/data/files/p/door.jpg", name: "media/door.jpg" }],
+            texts: [{ name: "note.txt", text }, { name: "note.json", text: json }],
+        });
+        expect(native.zip.mock.invocationCallOrder[0]).toBeLessThan(shareMock.mock.invocationCallOrder[0]);
+        expect(shareMock).toHaveBeenCalledWith({
+            title: "Inspection",
+            files: ["file:///cache/share/Inspection%20%231.zip"],
+            dialogTitle: "Partager la note",
+        });
+        expect(Dialog.alert).not.toHaveBeenCalled();
+
+        // Markdown writes note.md
+        sheet.setFormat("markdown");
+        await sheet.share();
+        expect(native.zip.mock.calls[1][0].texts[0].name).toBe("note.md");
+    });
+
+    it("zip note.json follows the sheet's options: no tags when Tags is off", async () => {
+        native.zip.mockResolvedValue({ path: "/cache/share/Inspection.zip", bytes: 4096 });
+        shareMock.mockResolvedValue({});
+        const { host, sheet } = await mounted();
+        const tags = host.querySelector<HTMLInputElement>(".note-share__option--tags input")!;
+        tags.checked = false;
+        tags.dispatchEvent(new Event("change"));
+        sheet.setMode("zip");
+        await sheet.share();
+        const json = native.zip.mock.calls[0][0].texts[1];
+        expect(json.name).toBe("note.json");
+        expect(JSON.parse(json.text).data.tags).toEqual([]);
+        expect(json.text).not.toContain("atelier");
+    });
+
+    it("shows the zip progress; Cancel stops the zip and keeps the sheet open", async () => {
+        let reject!: (e: unknown) => void;
+        native.zip.mockReturnValue(new Promise((_, r) => { reject = r; }));
+        const { host, sheet } = await mounted();
+        sheet.setMode("zip");
+        const running = sheet.share();
+        await until(() => expect(native.zip).toHaveBeenCalled());
+        const id = native.zip.mock.calls[0][0].id;
+        await until(() => expect(host.querySelector(".note-share__progress")).not.toBeNull());
+        native.listeners.noteShareProgress({ id, done: 50, total: 200 });
+        native.listeners.noteShareProgress({ id: "other", done: 199, total: 200 });
+        await until(() => {
+            const bar = host.querySelector<HTMLProgressElement>(".note-share__progress progress")!;
+            expect(bar.value).toBe(50);
+            expect(bar.max).toBe(200);
+        });
+        host.querySelector<HTMLButtonElement>(".note-share__cancel")!.click();
+        expect(native.cancel).toHaveBeenCalledWith({ id });
+        reject(Object.assign(new Error("NoteShare zip cancelled"), { code: "CANCELLED" }));
+        await running;
+        expect(Dialog.alert).not.toHaveBeenCalled();
+        expect(shareMock).not.toHaveBeenCalled();
+        expect(back).not.toHaveBeenCalled();
+        await until(() => expect(host.querySelector(".note-share__progress")).toBeNull());
+        expect(native.listeners.noteShareProgress).toBeUndefined();
+    });
+
+    it("closing during zip calls NoteShare.cancel", async () => {
+        let resolve!: (v: unknown) => void;
+        native.zip.mockReturnValue(new Promise((r) => { resolve = r; }));
+        const { sheet } = await mounted();
+        sheet.setMode("zip");
+        const running = sheet.share();
+        await until(() => expect(native.zip).toHaveBeenCalled());
+        const id = native.zip.mock.calls[0][0].id;
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+        expect(native.cancel).toHaveBeenCalledWith({ id });
+        expect(back).toHaveBeenCalledTimes(1);
+        // A zip that ends after the close is not shared
+        resolve({ path: "/cache/share/Inspection.zip", bytes: 1 });
+        await running;
+        expect(shareMock).not.toHaveBeenCalled();
+    });
+
+    it("closing while the zip is prepared never starts it", async () => {
+        let ready!: (v: unknown) => void;
+        zipPathsMock.mockReturnValue(new Promise((r) => { ready = r; }));
+        const { sheet } = await mounted();
+        sheet.setMode("zip");
+        const running = sheet.share();
+        await until(() => expect(zipPathsMock).toHaveBeenCalled());
+        sheet.close();
+        ready({ dir: "/cache/share", sources: ["/data/files/p/door.jpg"] });
+        await running;
+        expect(native.zip).not.toHaveBeenCalled();
+        expect(shareMock).not.toHaveBeenCalled();
+    });
+
+    it("Android's back during zip cancels it before onClose", async () => {
+        native.zip.mockReturnValue(new Promise(() => {}));
+        const { sheet, onClose } = await mounted();
+        sheet.setMode("zip");
+        void sheet.share();
+        await until(() => expect(native.zip).toHaveBeenCalled());
+        const id = native.zip.mock.calls[0][0].id;
+        const rest = { ...(window.history.state ?? {}) };
+        delete rest.noteShare;
+        window.history.replaceState(rest, "");
+        window.dispatchEvent(new PopStateEvent("popstate", { state: rest }));
+        expect(native.cancel).toHaveBeenCalledWith({ id });
+        expect(native.cancel.mock.invocationCallOrder[0]).toBeLessThan(onClose.mock.invocationCallOrder[0]);
     });
 });

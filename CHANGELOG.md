@@ -14,8 +14,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Markdown. Share hands the text to Android's chooser with the title as
   subject; Copy puts it in the clipboard. The photos, audio and video files
   of the checked entries travel with it, each with its size, and a warning
-  shows over 25 MB. The options, format and mode are remembered, never the
-  selection
+  shows over 25 MB. In « .zip archive » mode a single `<title>.zip` is
+  shared instead, written natively as a stream from the original files:
+  `note.txt` or `note.md`, `note.json` (the ERPLibre envelope, for a future
+  import) and `media/`, with a progress bar; Cancel, back or Escape stop it
+  and delete the partial zip. The options, format and mode are remembered,
+  never the selection
 - **uiautomator tests driven from the PC** — `test-uiautomator/` drives
   the app over adb with the Python standard library only: it reads the
   screen, taps and types, and keeps a screenshot and the dump of each

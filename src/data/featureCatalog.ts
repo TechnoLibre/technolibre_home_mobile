@@ -507,10 +507,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "notes.share-out",
                 label: { en: "Share notes out", fr: "Partage de notes vers l'extérieur" },
                 description: {
-                    en: "Share a note's text to another app, or copy it, from a share sheet "
-                        + "with remembered options.",
-                    fr: "Partager le texte d'une note vers une autre app, ou le copier, depuis "
-                        + "une fenêtre de partage aux options mémorisées.",
+                    en: "Share a note's text and media to another app, or as one .zip, or "
+                        + "copy its text, from a share sheet with remembered options.",
+                    fr: "Partager le texte et les médias d'une note vers une autre app, ou en "
+                        + "un seul .zip, ou copier son texte, depuis une fenêtre de partage aux "
+                        + "options mémorisées.",
                 },
                 howItWorks: {
                     en: "Share, in a note's top bar in options mode, resolves the note "
@@ -519,8 +520,15 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "composeShareText builds plain text or Markdown from the "
                         + "checked parts (title, tags, entries, map link, transcriptions, "
                         + "translations, Odoo links). Share hands it to Android's chooser "
-                        + "through @capacitor/share, the title as subject; Copy writes it "
-                        + "with navigator.clipboard. The options, format and mode are kept "
+                        + "through @capacitor/share, the title as subject, with the checked "
+                        + "media copied into cache/share (stageShareFiles); Copy writes it "
+                        + "with navigator.clipboard. In .zip mode the NoteShare native plugin "
+                        + "(NoteZip) streams note.txt or note.md, note.json (toShareJson: "
+                        + "the ERPLibre envelope, tags by name and colour, media by their "
+                        + "media/ path, without what the options leave out of the text) and "
+                        + "the media read in place into cache/share/<title>.zip, "
+                        + "with a progress bar; Cancel, back or Escape stop it and delete the "
+                        + "partial zip. The options, format and mode are kept "
                         + "in localStorage under options.note_share; the selection never is.",
                     fr: "Partager, dans la barre du haut d'une note en mode options, résout "
                         + "la note (buildShareNote : étiquettes, liens Odoo, tailles des "
@@ -529,12 +537,20 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "Markdown à partir des parties cochées (titre, étiquettes, "
                         + "entrées, lien de carte, transcriptions, traductions, liens Odoo). "
                         + "Partager le remet au sélecteur d'Android par @capacitor/share, le "
-                        + "titre en objet ; Copier l'écrit par navigator.clipboard. Les "
+                        + "titre en objet, avec les médias cochés copiés dans cache/share "
+                        + "(stageShareFiles) ; Copier l'écrit par navigator.clipboard. En mode "
+                        + ".zip, le plugin natif NoteShare (NoteZip) écrit en flux note.txt "
+                        + "ou note.md, note.json (toShareJson : l'enveloppe ERPLibre, les "
+                        + "étiquettes par nom et couleur, les médias par leur chemin media/, "
+                        + "sans ce que les options retirent du texte) "
+                        + "et les médias lus en place dans cache/share/<titre>.zip, avec une "
+                        + "barre de progression ; Annuler, le retour ou Échap l'arrêtent et "
+                        + "suppriment le zip partiel. Les "
                         + "options, le format et le mode sont gardés dans localStorage sous "
                         + "options.note_share ; jamais la sélection.",
                 },
                 status: "stable",
-                dependsOn: ["notes.service"],
+                dependsOn: ["notes.service", "nfc"],
                 demo: {
                     kind: "none",
                     reason: {
@@ -548,6 +564,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/share/noteShareSettings.ts",
                     "src/services/share/noteShareSource.ts",
                     "src/services/share/noteShareFiles.ts",
+                    "src/services/share/noteShareJson.ts",
+                    "src/plugins/noteSharePlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/share/NoteSharePlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/share/NoteZip.java",
                     "src/components/note/share_sheet/note_share_sheet_component.ts",
                     "src/components/note/share_sheet/note_share_sheet_component.scss",
                 ],
@@ -556,7 +576,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/noteShareSettings.test.ts",
                     "src/__tests__/noteShareSource.test.ts",
                     "src/__tests__/noteShareFiles.test.ts",
+                    "src/__tests__/noteShareJson.test.ts",
                     "src/__tests__/noteShareSheetMount.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/share/NoteZipTest.java",
                 ],
             },
         ],

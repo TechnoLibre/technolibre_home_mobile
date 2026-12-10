@@ -15,8 +15,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   au sélecteur d'Android, le titre en objet ; Copier le met dans le
   presse-papiers. Les photos, fichiers audio et vidéo des entrées cochées
   partent avec, chacun avec sa taille, et un avertissement s'affiche
-  au-delà de 25 Mo. Les options, le format et le mode sont mémorisés, jamais
-  la sélection
+  au-delà de 25 Mo. En mode « Archive .zip », c'est un seul `<titre>.zip`
+  qui part, écrit en natif, en flux, depuis les fichiers d'origine :
+  `note.txt` ou `note.md`, `note.json` (l'enveloppe ERPLibre, pour une
+  réimportation future) et `media/`, avec une barre de progression ;
+  Annuler, le retour ou Échap l'arrêtent et suppriment le zip partiel. Les
+  options, le format et le mode sont mémorisés, jamais la sélection
 - **Tests uiautomator pilotés depuis le PC** — `test-uiautomator/` pilote
   l'app par adb, avec la seule bibliothèque standard de Python : il lit
   l'écran, touche et tape, et garde une capture et le dump de chaque échec

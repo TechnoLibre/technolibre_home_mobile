@@ -8,7 +8,9 @@ vi.mock("@capacitor/filesystem", () => ({
     Directory: { Data: "DATA", Cache: "CACHE" },
 }));
 
-import { clearShareCache, SHARE_CACHE_DIR, shareFileNames, stageShareFiles } from "../services/share/noteShareFiles";
+import {
+    clearShareCache, fileUri, SHARE_CACHE_DIR, shareFileNames, stageShareFiles, uriPath, zipPaths,
+} from "../services/share/noteShareFiles";
 import type { ShareMedia } from "../services/share/noteShareTypes";
 
 const media = (name: string, path = `p/${name}`): ShareMedia =>
@@ -56,5 +58,26 @@ describe("stageShareFiles", () => {
         expect(fs.copy).toHaveBeenNthCalledWith(2,
             { from: "file:///sdcard/a.jpg", directory: undefined, to: "share/a (2).jpg", toDirectory: "CACHE" });
         expect(uris).toEqual(["file:///cache/share/a.jpg", "file:///cache/share/a (2).jpg"]);
+    });
+});
+
+describe("uriPath and fileUri", () => {
+    it("decode and encode each segment; a # or ? stays in the path", () => {
+        expect(uriPath("file:///cache/share/a%20b%23c.zip")).toBe("/cache/share/a b#c.zip");
+        expect(uriPath("/data/rec.aac")).toBe("/data/rec.aac");
+        expect(uriPath("file:///bad/100%")).toBe("/bad/100%");
+        expect(fileUri("/cache/share/Note #3 ?.zip")).toBe("file:///cache/share/Note%20%233%20%3F.zip");
+        expect(uriPath(fileUri("/a/x %25 é.zip"))).toBe("/a/x %25 é.zip");
+    });
+});
+
+describe("zipPaths", () => {
+    it("clears share/, copies nothing, and gives absolute paths", async () => {
+        fs.getUri.mockImplementation(async ({ path, directory }: { path: string; directory: string }) =>
+            ({ uri: directory === "DATA" ? `file:///data/files/${encodeURIComponent(path)}` : `file:///cache/${path}` }));
+        const out = await zipPaths([media("a b.aac", "a b.aac"), media("p.jpg", "file:///sdcard/p%20q.jpg"), media("x.jpg", "/abs/x.jpg")]);
+        expect(fs.rmdir.mock.invocationCallOrder[0]).toBeLessThan(fs.mkdir.mock.invocationCallOrder[0]);
+        expect(fs.copy).not.toHaveBeenCalled();
+        expect(out).toEqual({ dir: "/cache/share", sources: ["/data/files/a b.aac", "/sdcard/p q.jpg", "/abs/x.jpg"] });
     });
 });

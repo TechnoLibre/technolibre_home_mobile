@@ -65,6 +65,15 @@ function entryLines(
   }
 }
 
+/** The note's tags in the order the note lists them; unknown ids come last. */
+export function orderedTags(share: ShareNote): ShareNote["tags"] {
+  const rank = (id: string): number => {
+    const i = share.note.tags.indexOf(id);
+    return i < 0 ? share.note.tags.length : i;
+  };
+  return [...share.tags].sort((a, b) => rank(a.id) - rank(b.id));
+}
+
 /**
  * The text to share: for each note with something checked, its title and
  * tags (the "header" id), then its checked entries in the note's order, then
@@ -82,12 +91,7 @@ export function composeShareText(
     if (checked.has("header")) {
       lines.push(format === "markdown" ? `# ${share.note.title}` : share.note.title);
       if (options.tags && share.tags.length > 0) {
-        const rank = (id: string): number => {
-          const i = share.note.tags.indexOf(id);
-          return i < 0 ? share.note.tags.length : i;
-        };
-        const ordered = [...share.tags].sort((a, b) => rank(a.id) - rank(b.id));
-        lines.push(ordered.map((t) => `#${t.name.replace(/\s+/g, "_")}`).join(" "));
+        lines.push(orderedTags(share).map((t) => `#${t.name.replace(/\s+/g, "_")}`).join(" "));
       }
     }
     for (const entry of share.note.entries) {

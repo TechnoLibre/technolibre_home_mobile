@@ -781,3 +781,41 @@ numéros donne encore le nom et un numéro par une autorisation de lecture
 ponctuelle, et l'éditeur dit que le reste demande la permission. Une fois
 refusée pour de bon, l'éditeur offre un bouton vers les réglages de
 l'application.
+
+
+## NoteSharePlugin
+
+**Fichiers :**
+- Pont TS : `src/plugins/noteSharePlugin.ts`
+- Implémentation Java : `android/app/src/main/java/ca/erplibre/home/share/NoteSharePlugin.java`
+- Écriture du zip, pure et testable : `android/app/src/main/java/ca/erplibre/home/share/NoteZip.java`
+- Appelant : la fenêtre de partage d'une note, mode « Archive .zip »
+
+**Nom d'enregistrement :** `NoteShare`.
+
+Écrit le zip d'une note partagée en natif, en flux : une vidéo de plusieurs
+centaines de Mo ne passe jamais par la WebView, ni entière ni en base64.
+
+### API
+
+| Méthode | Description |
+|---------|-------------|
+| `zip({ id, out, files, texts })` | Écrit `texts` (`{ name, text }`, en UTF-8, compressés) puis `files` (`{ path, name }`, `path` absolu, lu en place par un tampon de 64 Kio, stocké sans compression) et rend `{ path, bytes }`. `out` commence par le chemin absolu de `cache/share/` ; la suite est le nom voulu, nettoyé par `NoteZip.safeFileName`, si bien que `path` est le fichier réellement écrit et ne sort jamais de `cache/share/`. Un `id` déjà en cours est refusé (« id in use »). |
+| `cancel({ id })` | Le zip s'arrête au tampon suivant, supprime son fichier partiel et rejette avec le code `CANCELLED`. Un `id` inconnu n'est pas une erreur. |
+| Événement `noteShareProgress` | `{ id, done, total }` en octets sur les textes et les fichiers, au plus toutes les 250 ms par zip. |
+
+### Fonctionnement
+
+- Le zip tourne sur un fil de travail ; son `id` est réservé d'abord sur le
+  fil du pont, si bien qu'un `cancel()` envoyé avant que le fil ne démarre
+  l'arrête quand même.
+- Tout échec (une source absente, un disque plein) supprime aussi le zip
+  partiel.
+- `safeFileName` remplace `/ \ : * ? " < > |` et les caractères de contrôle
+  par `_`, réduit chaque suite d'espaces à une seule, retire ceux des bouts,
+  coupe à 80 caractères sans séparer une paire de substitution, et rend
+  `note` pour un titre vide.
+- Le fichier est partagé depuis `cache/share/`, que l'entrée `cache-path`
+  existante de `file_paths.xml` couvre déjà ; seul ce dossier est vidé, au
+  partage suivant et au démarrage.
+- `handleOnDestroy` arrête le fil de travail (`shutdownNow`).

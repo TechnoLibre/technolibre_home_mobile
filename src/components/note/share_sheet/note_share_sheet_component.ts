@@ -1,5 +1,6 @@
 import { onMounted, onWillUnmount, useRef, useState, xml } from "@odoo/owl";
 
+import type { PluginListenerHandle } from "@capacitor/core";
 import { Dialog } from "@capacitor/dialog";
 import { Share } from "@capacitor/share";
 
@@ -9,7 +10,10 @@ import type {
     NoteEntry, NoteEntryDateParams, NoteEntryGeolocationParams, NoteEntryTextParams,
 } from "../../../models/note";
 import { noteShareSettings, setNoteShareSettings } from "../../../services/share/noteShareSettings";
-import { stageShareFiles } from "../../../services/share/noteShareFiles";
+import { NOTE_SHARE_CANCELLED, NoteShare } from "../../../plugins/noteSharePlugin";
+import type { NoteShareProgress } from "../../../plugins/noteSharePlugin";
+import { fileUri, shareFileNames, stageShareFiles, zipPaths } from "../../../services/share/noteShareFiles";
+import { toShareJson } from "../../../services/share/noteShareJson";
 import { composeShareText } from "../../../services/share/noteShareText";
 import type {
     ShareFormat, ShareMedia, ShareMode, ShareNote, ShareOptions, ShareSelection,
@@ -25,6 +29,9 @@ const FLASH_MS = 1500;
 
 /** The rejection @capacitor/share gives when the user leaves Android's chooser. */
 const SHARE_CANCELED = "Share canceled";
+
+/** Sequence of the zip ids this app run hands to NoteShare. */
+let zipSeq = 0;
 
 /** The options in the order the sheet lists them, with their label key. */
 const OPTION_ROWS: Array<{ key: keyof ShareOptions; label: string }> = [
@@ -45,6 +52,8 @@ interface SheetState {
     busy: boolean;
     /** « Copied », or the copy's refusal, for FLASH_MS; "" otherwise. */
     flash: string;
+    /** The zip being written, in bytes; null when none is. */
+    zip: { done: number; total: number } | null;
 }
 
 /** The ids a note offers to check: "header" (title and tags), then each entry's. */
@@ -56,21 +65,25 @@ function noteIds(share: ShareNote): string[] {
  * The share sheet of one or more notes, a sheet at the bottom of the window
  * (.chat-sheet, fixed). From top to bottom: « All », then per note a box for
  * the title and tags block and one per entry, all checked on open; the
- * options; the text format; the send mode (« Text and files » only); each
- * attached file shows its size, a missing one is unchecked and off, and the
- * total warns over SHARE_WARN_BYTES (the send stays allowed). Share copies the
- * checked files into the cache's share folder and hands their URIs along; Share, Copy and Print (Print stays off).
+ * options; the text format; the send mode, « Text and files » or « .zip »;
+ * each attached file shows its size, a missing one is unchecked and off,
+ * and the total warns over SHARE_WARN_BYTES (the send stays allowed); then
+ * Share, Copy and Print (Print stays off). While a zip is written, a
+ * progress bar and Cancel show.
  *
  * The options, format and mode come from noteShareSettings and each change
  * is stored back at once (setNoteShareSettings); the selection lives only
  * in this sheet. With nothing checked the three actions are off. Share
- * hands Android the composed text with the title as subject; leaving the
- * chooser is no error, any other failure shows in an alert. Copy writes the
+ * hands Android the composed text and the checked files, copied into the
+ * cache's share folder, or a zip written natively (shareZip), with the
+ * title as subject; leaving the chooser or cancelling the zip is no error,
+ * any other failure shows in an alert. Copy writes the
  * composed text to the clipboard inside the tap and flashes the outcome.
  *
  * Android's back, Escape and a tap on the shade close the sheet through its
- * own history entry (BackEntry "noteShare"); onClose comes with the
- * popstate. The focus moves to the panel and comes back on close.
+ * own history entry (BackEntry "noteShare"), cancelling a zip being
+ * written; onClose comes with the popstate. The focus moves to the panel
+ * and comes back on close.
  */
 export class NoteShareSheetComponent extends EnhancedComponent {
     static props = {
@@ -131,14 +144,21 @@ export class NoteShareSheetComponent extends EnhancedComponent {
                    t-on-change="() => this.setMode('files')"/>
             <span t-esc="t('note_share.mode.files')"/>
           </label>
-          <label class="note-share__row note-share__row--off">
-            <input type="radio" name="note-share-mode" value="zip" disabled="disabled"/>
+          <label class="note-share__row">
+            <input type="radio" name="note-share-mode" value="zip" t-att-checked="state.mode === 'zip'"
+                   t-on-change="() => this.setMode('zip')"/>
             <span t-esc="t('note_share.mode.zip')"/>
           </label>
         </fieldset>
         <p t-if="checkedBytes > 0 or hasMissing" class="note-share__total" t-esc="t('note_share.size_total', { size: megabytes(checkedBytes) })"/>
         <p t-if="overLimit" class="note-share__warning" role="alert" t-esc="t('note_share.over_limit')"/>
         <p t-if="state.flash" class="note-share__flash" role="status" t-esc="state.flash"/>
+        <div t-if="state.zip" class="note-share__progress" role="status">
+          <span t-esc="t('note_share.zipping')"/>
+          <progress t-att-max="state.zip.total || 1" t-att-value="state.zip.done"/>
+          <button type="button" class="note-share__btn note-share__cancel" t-on-click="() => this.cancelZip()"
+                  t-esc="t('note_share.cancel')"/>
+        </div>
         <div class="note-share__actions">
           <button type="button" class="note-share__btn note-share__share" t-att-disabled="!canSend"
                   t-on-click="() => this.share()" t-esc="t('note_share.share')"/>
@@ -159,6 +179,8 @@ export class NoteShareSheetComponent extends EnhancedComponent {
     private entry!: BackEntry;
     private focus = new SheetFocus();
     private flashTimer: ReturnType<typeof setTimeout> | null = null;
+    /** The id of the zip being written; null when none is, or once it is cancelled. */
+    private zipId: string | null = null;
     /** The press on the shade started there (not a tap that began on the panel). */
     shadeDown = false;
     private onKey = (ev: KeyboardEvent) => {
@@ -179,8 +201,12 @@ export class NoteShareSheetComponent extends EnhancedComponent {
             mode: settings.mode,
             busy: false,
             flash: "",
+            zip: null,
         });
-        this.entry = new BackEntry("noteShare", () => this.props.onClose());
+        this.entry = new BackEntry("noteShare", () => {
+            this.cancelZip();
+            this.props.onClose();
+        });
         onMounted(() => {
             this.entry.open();
             document.addEventListener("keydown", this.onKey);
@@ -188,6 +214,7 @@ export class NoteShareSheetComponent extends EnhancedComponent {
         });
         onWillUnmount(() => {
             document.removeEventListener("keydown", this.onKey);
+            this.cancelZip();
             if (this.flashTimer !== null) clearTimeout(this.flashTimer);
             this.entry.dispose();
             this.focus.give(this.panel.el);
@@ -348,27 +375,100 @@ export class NoteShareSheetComponent extends EnhancedComponent {
         return composeShareText(this.notes, this.selection(), { ...this.state.options }, this.state.format, getCurrentLocale());
     }
 
-    /** Android's chooser with the composed text, the note titles as subject. */
+    /** The note titles, as the chooser's subject and the zip's name. */
+    private get shareTitle(): string {
+        return this.notes.map((share) => share.note.title).filter(Boolean).join(", ");
+    }
+
+    /**
+     * Android's chooser, the note titles as subject: in « Text and files »
+     * mode the composed text and the checked files, copied to cache/share;
+     * in « .zip » mode the single zip of shareZip.
+     */
     async share(): Promise<void> {
         if (!this.canSend) return;
         this.state.busy = true;
         try {
-            const files = this.state.mode === "files" ? await stageShareFiles(this.checkedMedia()) : [];
+            if (this.state.mode === "zip") {
+                await this.shareZip();
+                return;
+            }
+            const files = await stageShareFiles(this.checkedMedia());
             await Share.share({
-                title: this.notes.map((share) => share.note.title).filter(Boolean).join(", "),
+                title: this.shareTitle,
                 text: this.composedText(),
                 ...(files.length > 0 ? { files } : {}),
                 dialogTitle: this.t("note_share.dialog_title"),
             });
         } catch (e: any) {
             const message = String(e?.message ?? e);
-            if (message !== SHARE_CANCELED) {
+            if (e?.code !== NOTE_SHARE_CANCELLED && message !== SHARE_CANCELED) {
                 console.warn("note share: share failed", e);
                 await Dialog.alert({ title: this.t("note_share.dialog_title"), message });
             }
         } finally {
             this.state.busy = false;
         }
+    }
+
+    /**
+     * Writes the zip natively in cache/share, named after the titles: the
+     * composed text as note.txt (note.md in Markdown), note.json
+     * (toShareJson), then the checked files under media/ with the names of
+     * shareFileNames, read in place. The progress events of this zip's id
+     * feed state.zip. The id is held from the first step, so cancelZip
+     * during the preparation stops the zip before it starts; a zip that
+     * ends after cancelZip is not shared; the cancel rejection reaches
+     * share(), which shows nothing for it.
+     */
+    private async shareZip(): Promise<void> {
+        const media = this.checkedMedia();
+        const names = shareFileNames(media);
+        const zipNames = new Map(media.map((m, i) => [m.entryId, names[i]]));
+        const selection = this.selection();
+        const texts = [
+            { name: this.state.format === "markdown" ? "note.md" : "note.txt", text: this.composedText() },
+            ...this.notes.map((share) => ({
+                name: "note.json", text: toShareJson(share, selection[share.note.id], zipNames, { ...this.state.options }),
+            })),
+        ];
+        const id = `note-share-${Date.now()}-${++zipSeq}`;
+        this.zipId = id;
+        this.state.zip = { done: 0, total: 0 };
+        let listener: PluginListenerHandle | null = null;
+        try {
+            const { dir, sources } = await zipPaths(media);
+            listener = await NoteShare.addListener("noteShareProgress", (ev: NoteShareProgress) => {
+                if (ev.id === id && this.state.zip) this.state.zip = { done: ev.done, total: ev.total };
+            });
+            if (this.zipId !== id) return;
+            const zip = await NoteShare.zip({
+                id,
+                out: `${dir}/${this.shareTitle}.zip`,
+                files: media.map((_, i) => ({ path: sources[i], name: `media/${names[i]}` })),
+                texts,
+            });
+            if (this.zipId !== id) return;
+            this.zipId = null;
+            this.state.zip = null;
+            await Share.share({
+                title: this.shareTitle,
+                files: [fileUri(zip.path)],
+                dialogTitle: this.t("note_share.dialog_title"),
+            });
+        } finally {
+            if (this.zipId === id) this.zipId = null;
+            this.state.zip = null;
+            await listener?.remove();
+        }
+    }
+
+    /** Stops the zip being written, if any; its partial file is deleted natively. */
+    cancelZip(): void {
+        if (this.zipId === null) return;
+        const id = this.zipId;
+        this.zipId = null;
+        NoteShare.cancel({ id }).catch((e) => console.warn("note share: cancel failed", e));
     }
 
     /** The composed text to the clipboard; the write starts inside the tap, as the clipboard asks. */
@@ -404,7 +504,9 @@ export class NoteShareSheetComponent extends EnhancedComponent {
         this.shadeDown = false;
     }
 
+    /** Closes the sheet; a zip being written is cancelled first. */
     close(): void {
+        this.cancelZip();
         this.entry.close();
     }
 }

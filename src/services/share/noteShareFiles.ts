@@ -68,3 +68,43 @@ export async function stageShareFiles(media: ShareMedia[]): Promise<string[]> {
   }
   return uris;
 }
+
+/** The absolute path of a file:// URI, percent-escapes decoded; any other text as is. */
+export function uriPath(uri: string): string {
+  if (!uri.startsWith("file://")) return uri;
+  const path = uri.slice("file://".length);
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
+/**
+ * The file:// URI of an absolute path, each segment percent-encoded, so a
+ * « # », « ? » or « % » in a file name stays part of the path.
+ */
+export function fileUri(path: string): string {
+  return `file://${path.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+/**
+ * Clears cache/share/ (what an earlier share left there) and recreates it,
+ * then returns the absolute paths a native zip needs: the folder itself,
+ * and each media's source file in the media's order. Nothing is copied:
+ * the zip reads the files in place.
+ */
+export async function zipPaths(media: ShareMedia[]): Promise<{ dir: string; sources: string[] }> {
+  await clearShareCache();
+  await Filesystem.mkdir({ path: SHARE_CACHE_DIR, directory: Directory.Cache, recursive: true });
+  const dir = uriPath((await Filesystem.getUri({ path: SHARE_CACHE_DIR, directory: Directory.Cache })).uri);
+  const sources: string[] = [];
+  for (const m of media) {
+    const from = resolveMediaPath(m.path);
+    const uri = from.directory === undefined
+      ? from.path
+      : (await Filesystem.getUri({ path: from.path, directory: from.directory })).uri;
+    sources.push(uriPath(uri));
+  }
+  return { dir, sources };
+}

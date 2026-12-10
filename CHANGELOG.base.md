@@ -20,8 +20,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Markdown. Share hands the text to Android's chooser with the title as
   subject; Copy puts it in the clipboard. The photos, audio and video files
   of the checked entries travel with it, each with its size, and a warning
-  shows over 25 MB. The options, format and mode are remembered, never the
-  selection
+  shows over 25 MB. In « .zip archive » mode a single `<title>.zip` is
+  shared instead, written natively as a stream from the original files:
+  `note.txt` or `note.md`, `note.json` (the ERPLibre envelope, for a future
+  import) and `media/`, with a progress bar; Cancel, back or Escape stop it
+  and delete the partial zip. The options, format and mode are remembered,
+  never the selection
 - **uiautomator tests driven from the PC** — `test-uiautomator/` drives
   the app over adb with the Python standard library only: it reads the
   screen, taps and types, and keeps a screenshot and the dump of each
@@ -952,8 +956,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   au sélecteur d'Android, le titre en objet ; Copier le met dans le
   presse-papiers. Les photos, fichiers audio et vidéo des entrées cochées
   partent avec, chacun avec sa taille, et un avertissement s'affiche
-  au-delà de 25 Mo. Les options, le format et le mode sont mémorisés, jamais
-  la sélection
+  au-delà de 25 Mo. En mode « Archive .zip », c'est un seul `<titre>.zip`
+  qui part, écrit en natif, en flux, depuis les fichiers d'origine :
+  `note.txt` ou `note.md`, `note.json` (l'enveloppe ERPLibre, pour une
+  réimportation future) et `media/`, avec une barre de progression ;
+  Annuler, le retour ou Échap l'arrêtent et suppriment le zip partiel. Les
+  options, le format et le mode sont mémorisés, jamais la sélection
 - **Tests uiautomator pilotés depuis le PC** — `test-uiautomator/` pilote
   l'app par adb, avec la seule bibliothèque standard de Python : il lit
   l'écran, touche et tape, et garde une capture et le dump de chaque échec
