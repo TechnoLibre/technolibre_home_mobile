@@ -38,7 +38,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   appui perdu est renvoyé. La sortie est dans une seule langue, `UIA_LANG`.
   Sur un APK de debug, l'écran se lit dans la page par les outils de
   développement, environ 0,15 s au lieu de 2 s pour un `uiautomator dump`,
-  qui lit toujours les fenêtres d'Android et les APK de release ;
+  qui lit toujours les fenêtres d'Android, dialogues natifs de l'app
+  compris (reconnus à la fenêtre qui a le focus), et les APK de release ;
   `UIA_FAST_DUMP=0` coupe cette lecture, et `run.py --compare-dump` compare
   les deux lectures de l'écran actuel sans le toucher. Chaque vérification
   finit sur une ligne ⏱ de son temps adb par genre, l'attente de la
