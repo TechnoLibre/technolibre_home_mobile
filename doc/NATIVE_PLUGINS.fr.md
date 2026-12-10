@@ -802,6 +802,7 @@ centaines de Mo ne passe jamais par la WebView, ni entière ni en base64.
 |---------|-------------|
 | `zip({ id, out, files, texts })` | Écrit `texts` (`{ name, text }`, en UTF-8, compressés) puis `files` (`{ path, name }`, `path` absolu, lu en place par un tampon de 64 Kio, stocké sans compression) et rend `{ path, bytes }`. `out` commence par le chemin absolu de `cache/share/` ; la suite est le nom voulu, nettoyé par `NoteZip.safeFileName`, si bien que `path` est le fichier réellement écrit et ne sort jamais de `cache/share/`. Un `id` déjà en cours est refusé (« id in use »). |
 | `cancel({ id })` | Le zip s'arrête au tampon suivant, supprime son fichier partiel et rejette avec le code `CANCELLED`. Un `id` inconnu n'est pas une erreur. |
+| `print({ html, title })` | Rend le document HTML complet `html` dans un `WebView` hors écran (accès aux fichiers actif, donc les images `file://` se chargent) et, la page chargée, remet son adaptateur d'impression au `PrintManager` d'Android : le dialogue d'impression s'ouvre, pour imprimer ou enregistrer en PDF. Le travail s'appelle `safeFileName(title)`. Résout quand le dialogue est lancé. |
 | Événement `noteShareProgress` | `{ id, done, total }` en octets sur les textes et les fichiers, au plus toutes les 250 ms par zip. |
 
 ### Fonctionnement
@@ -818,4 +819,8 @@ centaines de Mo ne passe jamais par la WebView, ni entière ni en base64.
 - Le fichier est partagé depuis `cache/share/`, que l'entrée `cache-path`
   existante de `file_paths.xml` couvre déjà ; seul ce dossier est vidé, au
   partage suivant et au démarrage.
+- `print` s'exécute sur le fil UI. Le `WebView` est tenu dans un ensemble
+  jusqu'au `onFinish` de l'adaptateur d'impression (un adaptateur enveloppe),
+  puis détruit ; un échec avant le dialogue le détruit aussitôt.
+  `handleOnDestroy` libère ceux qui restent.
 - `handleOnDestroy` arrête le fil de travail (`shutdownNow`).

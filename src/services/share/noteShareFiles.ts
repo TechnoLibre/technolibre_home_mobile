@@ -88,6 +88,15 @@ export function fileUri(path: string): string {
   return `file://${path.split("/").map(encodeURIComponent).join("/")}`;
 }
 
+/** The absolute path of a stored media path, whichever form the note keeps it in. */
+export async function absolutePath(path: string): Promise<string> {
+  const from = resolveMediaPath(path);
+  const uri = from.directory === undefined
+    ? from.path
+    : (await Filesystem.getUri({ path: from.path, directory: from.directory })).uri;
+  return uriPath(uri);
+}
+
 /**
  * Clears cache/share/ (what an earlier share left there) and recreates it,
  * then returns the absolute paths a native zip needs: the folder itself,
@@ -100,11 +109,7 @@ export async function zipPaths(media: ShareMedia[]): Promise<{ dir: string; sour
   const dir = uriPath((await Filesystem.getUri({ path: SHARE_CACHE_DIR, directory: Directory.Cache })).uri);
   const sources: string[] = [];
   for (const m of media) {
-    const from = resolveMediaPath(m.path);
-    const uri = from.directory === undefined
-      ? from.path
-      : (await Filesystem.getUri({ path: from.path, directory: from.directory })).uri;
-    sources.push(uriPath(uri));
+    sources.push(await absolutePath(m.path));
   }
   return { dir, sources };
 }

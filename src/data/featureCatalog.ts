@@ -528,7 +528,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "media/ path, without what the options leave out of the text) and "
                         + "the media read in place into cache/share/<title>.zip, "
                         + "with a progress bar; Cancel, back or Escape stop it and delete the "
-                        + "partial zip. The options, format and mode are kept "
+                        + "partial zip. Print (composePrintHtml, noteSharePrint.ts) renders the checked "
+                        + "elements as HTML, photos and video thumbnails as file:// images, and "
+                        + "NoteShare.print opens Android's print dialog (print or save as PDF) "
+                        + "from an off-screen WebView. The options, format and mode are kept "
                         + "in localStorage under options.note_share; the selection never is.",
                     fr: "Partager, dans la barre du haut d'une note en mode options, résout "
                         + "la note (buildShareNote : étiquettes, liens Odoo, tailles des "
@@ -545,7 +548,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "sans ce que les options retirent du texte) "
                         + "et les médias lus en place dans cache/share/<titre>.zip, avec une "
                         + "barre de progression ; Annuler, le retour ou Échap l'arrêtent et "
-                        + "suppriment le zip partiel. Les "
+                        + "suppriment le zip partiel. Imprimer (composePrintHtml, noteSharePrint.ts) "
+                        + "rend les éléments cochés en HTML, photos et vignettes de vidéo en "
+                        + "images file://, et NoteShare.print ouvre le dialogue d'impression "
+                        + "d'Android (imprimer ou enregistrer en PDF) depuis un WebView hors "
+                        + "écran. Les "
                         + "options, le format et le mode sont gardés dans localStorage sous "
                         + "options.note_share ; jamais la sélection.",
                 },
@@ -565,6 +572,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/share/noteShareSource.ts",
                     "src/services/share/noteShareFiles.ts",
                     "src/services/share/noteShareJson.ts",
+                    "src/services/share/noteSharePrint.ts",
                     "src/plugins/noteSharePlugin.ts",
                     "android/app/src/main/java/ca/erplibre/home/share/NoteSharePlugin.java",
                     "android/app/src/main/java/ca/erplibre/home/share/NoteZip.java",

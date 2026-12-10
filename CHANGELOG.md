@@ -18,8 +18,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   shared instead, written natively as a stream from the original files:
   `note.txt` or `note.md`, `note.json` (the ERPLibre envelope, for a future
   import) and `media/`, with a progress bar; Cancel, back or Escape stop it
-  and delete the partial zip. The options, format and mode are remembered,
-  never the selection
+  and delete the partial zip. Print opens Android's print dialog on the
+  checked elements, photos and video thumbnails included, to print or save
+  as PDF. The options, format and mode are remembered, never the selection
 - **uiautomator tests driven from the PC** — `test-uiautomator/` drives
   the app over adb with the Python standard library only: it reads the
   screen, taps and types, and keeps a screenshot and the dump of each

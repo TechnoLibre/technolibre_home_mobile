@@ -14,6 +14,7 @@ import { NOTE_SHARE_CANCELLED, NoteShare } from "../../../plugins/noteSharePlugi
 import type { NoteShareProgress } from "../../../plugins/noteSharePlugin";
 import { fileUri, shareFileNames, stageShareFiles, zipPaths } from "../../../services/share/noteShareFiles";
 import { toShareJson } from "../../../services/share/noteShareJson";
+import { composePrintHtml, printThumbs } from "../../../services/share/noteSharePrint";
 import { composeShareText } from "../../../services/share/noteShareText";
 import type {
     ShareFormat, ShareMedia, ShareMode, ShareNote, ShareOptions, ShareSelection,
@@ -68,7 +69,7 @@ function noteIds(share: ShareNote): string[] {
  * options; the text format; the send mode, « Text and files » or « .zip »;
  * each attached file shows its size, a missing one is unchecked and off,
  * and the total warns over SHARE_WARN_BYTES (the send stays allowed); then
- * Share, Copy and Print (Print stays off). While a zip is written, a
+ * Share, Copy and Print. While a zip is written, a
  * progress bar and Cancel show.
  *
  * The options, format and mode come from noteShareSettings and each change
@@ -79,6 +80,8 @@ function noteIds(share: ShareNote): string[] {
  * title as subject; leaving the chooser or cancelling the zip is no error,
  * any other failure shows in an alert. Copy writes the
  * composed text to the clipboard inside the tap and flashes the outcome.
+ * Print opens Android's print dialog (print or save as PDF) on the checked
+ * elements, photos and video thumbnails included.
  *
  * Android's back, Escape and a tap on the shade close the sheet through its
  * own history entry (BackEntry "noteShare"), cancelling a zip being
@@ -164,7 +167,7 @@ export class NoteShareSheetComponent extends EnhancedComponent {
                   t-on-click="() => this.share()" t-esc="t('note_share.share')"/>
           <button type="button" class="note-share__btn note-share__copy" t-att-disabled="!canSend"
                   t-on-click="() => this.copy()" t-esc="t('note_share.copy')"/>
-          <button type="button" class="note-share__btn note-share__print" disabled="disabled"
+          <button type="button" class="note-share__btn note-share__print" t-att-disabled="!canSend"
                   t-on-click="() => this.print()" t-esc="t('note_share.print')"/>
         </div>
         <button type="button" class="note-share__close" t-on-click="() => this.close()" t-esc="t('button.close')"/>
@@ -483,8 +486,22 @@ export class NoteShareSheetComponent extends EnhancedComponent {
         }
     }
 
-    /** Print / PDF: not available yet, its button stays off. */
-    async print(): Promise<void> {}
+    /** The checked elements as a document for Android's print dialog (print, or save as PDF). */
+    async print(): Promise<void> {
+        if (!this.canSend) return;
+        this.state.busy = true;
+        try {
+            const selection = this.selection();
+            const thumbs = await printThumbs(this.notes, selection);
+            const html = composePrintHtml(this.notes, selection, { ...this.state.options }, getCurrentLocale(), thumbs);
+            await NoteShare.print({ html, title: this.shareTitle });
+        } catch (e: any) {
+            console.warn("note share: print failed", e);
+            await Dialog.alert({ title: this.t("note_share.dialog_title"), message: String(e?.message ?? e) });
+        } finally {
+            this.state.busy = false;
+        }
+    }
 
     private showFlash(text: string): void {
         if (this.flashTimer !== null) clearTimeout(this.flashTimer);

@@ -1,0 +1,132 @@
+import { beforeEach, describe, it, expect, vi } from "vitest";
+
+const { fs } = vi.hoisted(() => ({ fs: { getUri: vi.fn(), stat: vi.fn() } }));
+vi.mock("@capacitor/filesystem", () => ({
+  Filesystem: fs,
+  Directory: { Data: "DATA", Cache: "CACHE" },
+}));
+
+import { composePrintHtml, printThumbs } from "../services/share/noteSharePrint";
+import { DEFAULT_SHARE_SETTINGS } from "../services/share/noteShareSettings";
+import type { ShareNote, ShareOptions, ShareSelection } from "../services/share/noteShareTypes";
+
+const ON: ShareOptions = { ...DEFAULT_SHARE_SETTINGS.options };
+const OFF: ShareOptions = { tags: false, mapLink: false, transcriptions: false, translations: false, odooLink: false };
+
+function note(title = "Visite <chantier> & \"co\""): ShareNote {
+  return {
+    note: {
+      id: "n1", title, done: false, archived: false, pinned: false, tags: ["t1"],
+      entries: [
+        { id: "e1", type: "text", params: { text: "a < b & c > \"d\"", readonly: false } },
+        { id: "e2", type: "photo", params: { path: "p/img.jpg" } },
+        { id: "e3", type: "video", params: { path: "v/clip.mp4", thumbnailPath: "file:///t/clip.jpg", transcription: "salut" } },
+        { id: "e4", type: "video", params: { path: "v/bare.mp4" } },
+        { id: "e5", type: "audio", params: { path: "a/memo.m4a", transcription: "bonjour" } },
+        { id: "e6", type: "text", params: { text: "unchecked entry", readonly: false } },
+      ],
+    },
+    tags: [{ id: "t1", name: "urgent", color: "#000" }],
+    odooUrls: [],
+    media: [
+      { entryId: "e2", path: "p/img.jpg", name: "img.jpg", mimetype: "image/jpeg", size: 1 },
+      { entryId: "e3", path: "v/clip.mp4", name: "clip.mp4", mimetype: "video/mp4", size: 1 },
+      { entryId: "e4", path: "v/bare.mp4", name: "bare.mp4", mimetype: "video/mp4", size: 1 },
+      { entryId: "e5", path: "a/memo.m4a", name: "memo.m4a", mimetype: "audio/mp4", size: 1 },
+    ],
+  };
+}
+
+const sel = (n: ShareNote, ids: string[]): ShareSelection => ({ [n.note.id]: new Set(ids) });
+const THUMBS = new Map([["e2", "file:///data/img%20a.jpg"], ["e3", "file:///t/clip.jpg"]]);
+
+describe("composePrintHtml", () => {
+  it("escapes < > & \" in titles and text", () => {
+    const n = note();
+    const html = composePrintHtml([n], sel(n, ["header", "e1"]), ON, "fr", THUMBS);
+    expect(html).toContain("Visite &lt;chantier&gt; &amp; &quot;co&quot;");
+    expect(html).toContain("a &lt; b &amp; c &gt; &quot;d&quot;");
+    expect(html).not.toContain("<chantier>");
+    expect(html.startsWith("<!DOCTYPE html>")).toBe(true);
+  });
+
+  it("photo becomes <img src=file://…>", () => {
+    const n = note();
+    const html = composePrintHtml([n], sel(n, ["e2"]), ON, "en", THUMBS);
+    expect(html).toContain('<img src="file:///data/img%20a.jpg"');
+    expect(html).toContain("max-width: 100%");
+  });
+
+  it("video uses its thumbnail, audio a line plus transcription when on", () => {
+    const n = note();
+    const ids = ["e3", "e4", "e5"];
+    const on = composePrintHtml([n], sel(n, ids), ON, "en", THUMBS);
+    expect(on).toContain('<img src="file:///t/clip.jpg"');
+    expect(on).toContain("🎬 bare.mp4");
+    expect(on).toContain("🎤 memo.m4a");
+    expect(on).toContain("“bonjour”");
+    expect(composePrintHtml([n], sel(n, ids), ON, "fr", THUMBS)).toContain("« bonjour »");
+    const off = composePrintHtml([n], sel(n, ids), OFF, "en", THUMBS);
+    expect(off).toContain("🎤 memo.m4a");
+    expect(off).not.toContain("bonjour");
+  });
+
+  it("writes the Odoo label in the locale's language", () => {
+    const n = note();
+    n.odooUrls = ["https://o.example/a?x=1&y=2"];
+    const link = '<a href="https://o.example/a?x=1&amp;y=2">https://o.example/a?x=1&amp;y=2</a>';
+    expect(composePrintHtml([n], sel(n, ["e1"]), ON, "fr", THUMBS)).toContain(`<p>Odoo : ${link}</p>`);
+    expect(composePrintHtml([n], sel(n, ["e1"]), ON, "en", THUMBS)).toContain(`<p>Odoo: ${link}</p>`);
+    expect(composePrintHtml([n], sel(n, ["e1"]), OFF, "en", THUMBS)).not.toContain("Odoo");
+  });
+
+  it("unchecked entries absent", () => {
+    const n = note();
+    const html = composePrintHtml([n], sel(n, ["e1"]), ON, "en", THUMBS);
+    expect(html).not.toContain("unchecked entry");
+    expect(html).not.toContain("img.jpg");
+    expect(html).not.toContain("Visite");
+    expect(composePrintHtml([n], { n1: new Set() }, ON, "en", THUMBS)).not.toContain("<section");
+  });
+});
+
+describe("printThumbs", () => {
+  /** The encoded file:// URI of each file that exists, as Android's getUri writes it. */
+  let existing: Set<string>;
+  const encoded = (path: string): string => `file://${path.split("/").map(encodeURIComponent).join("/")}`;
+
+  beforeEach(() => {
+    fs.getUri.mockReset();
+    fs.stat.mockReset();
+    fs.getUri.mockImplementation(async ({ path }: { path: string }) => ({ uri: encoded(`/data/files/${path}`) }));
+    fs.stat.mockImplementation(async ({ path }: { path: string }) => {
+      if (!existing.has(path)) throw new Error("File does not exist");
+      return { size: 1 };
+    });
+  });
+
+  it("maps a checked photo to its file and a checked video to its thumbnail", async () => {
+    existing = new Set([encoded("/data/files/p/img.jpg"), encoded("/t/clip.jpg")]);
+    const n = note();
+    const thumbs = await printThumbs([n], sel(n, ["e2", "e3", "e4", "e5"]));
+    expect(thumbs).toEqual(new Map([["e2", "file:///data/files/p/img.jpg"], ["e3", "file:///t/clip.jpg"]]));
+  });
+
+  it("leaves out an unchecked entry and a file that is gone", async () => {
+    existing = new Set([encoded("/t/clip.jpg")]);
+    const n = note();
+    const thumbs = await printThumbs([n], sel(n, ["e2"]));
+    expect(thumbs.size).toBe(0);
+    expect(fs.stat).toHaveBeenCalledTimes(1);
+    expect(await printThumbs([n], { n1: new Set() })).toEqual(new Map());
+  });
+
+  it("checks and prints a name holding # or % through its encoded URI", async () => {
+    existing = new Set([encoded("/data/files/p/a#1 50%.jpg")]);
+    const n = note();
+    n.note.entries[1].params = { path: "p/a#1 50%.jpg" };
+    const thumbs = await printThumbs([n], sel(n, ["e2"]));
+    expect(fs.stat).toHaveBeenCalledWith({ path: "file:///data/files/p/a%231%2050%25.jpg" });
+    expect(thumbs.get("e2")).toBe("file:///data/files/p/a%231%2050%25.jpg");
+  });
+});

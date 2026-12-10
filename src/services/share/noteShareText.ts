@@ -7,17 +7,40 @@ import type { ShareFormat, ShareNote, ShareOptions, ShareSelection } from "./not
 
 const SEPARATOR = "———";
 
+/** The words the shared text and the print write around the note's data, per locale. */
+export interface ShareLabels {
+  /** The text of a geolocation's Markdown map link. */
+  map: string;
+  /** What precedes an Odoo link, its colon included. */
+  odoo: string;
+  /** The quotes around a transcription. */
+  open: string;
+  close: string;
+}
+
+const LABELS: Record<"fr" | "en", ShareLabels> = {
+  fr: { map: "carte", odoo: "Odoo :", open: "« ", close: " »" },
+  en: { map: "map", odoo: "Odoo:", open: "“", close: "”" },
+};
+
+/** The labels of a locale; any locale but French gets the English ones. */
+export function shareLabels(locale: string): ShareLabels {
+  return locale === "fr" ? LABELS.fr : LABELS.en;
+}
+
 /** A date value read at noon when it holds only a day, as the note screen does. */
-function dayText(value: string, locale: string): string {
+export function dayText(value: string, locale: string): string {
   const date = new Date(value.length <= 10 ? `${value}T12:00:00` : value);
   return date.toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" });
 }
 
 /** The lines of a transcription and, when asked, its translation. */
-function transcriptionLines(p: NoteEntryAudioParams | NoteEntryVideoParams, options: ShareOptions): string[] {
+function transcriptionLines(
+  p: NoteEntryAudioParams | NoteEntryVideoParams, options: ShareOptions, labels: ShareLabels,
+): string[] {
   const lines: string[] = [];
   if (!options.transcriptions || !p.transcription) return lines;
-  lines.push(`« ${p.transcription} »`);
+  lines.push(`${labels.open}${p.transcription}${labels.close}`);
   if (options.translations && p.transcriptionTranslation) {
     lines.push(`↳ (${(p.transcriptionTranslationLang ?? "").toUpperCase()}) ${p.transcriptionTranslation}`);
   }
@@ -27,6 +50,7 @@ function transcriptionLines(p: NoteEntryAudioParams | NoteEntryVideoParams, opti
 function entryLines(
   entry: NoteEntry, share: ShareNote, options: ShareOptions, format: ShareFormat, locale: string,
 ): string[] {
+  const labels = shareLabels(locale);
   const name = (): string => {
     const media = share.media.find((m) => m.entryId === entry.id);
     if (media) return media.name;
@@ -50,16 +74,16 @@ function entryLines(
       // osmLink refuses a point out of range: such a point keeps its line, without a link
       if (options.mapLink && inRange(p.latitude, p.longitude)) {
         const link = osmLink(p.latitude, p.longitude);
-        line += format === "markdown" ? ` — [carte](${link})` : ` — ${link}`;
+        line += format === "markdown" ? ` — [${labels.map}](${link})` : ` — ${link}`;
       }
       return [line];
     }
     case "photo":
       return [`📷 ${name()}`];
     case "audio":
-      return [`🎤 ${name()}`, ...transcriptionLines(entry.params as NoteEntryAudioParams, options)];
+      return [`🎤 ${name()}`, ...transcriptionLines(entry.params as NoteEntryAudioParams, options, labels)];
     case "video":
-      return [`🎬 ${name()}`, ...transcriptionLines(entry.params as NoteEntryVideoParams, options)];
+      return [`🎬 ${name()}`, ...transcriptionLines(entry.params as NoteEntryVideoParams, options, labels)];
     default:
       return [];
   }
@@ -77,12 +101,16 @@ export function orderedTags(share: ShareNote): ShareNote["tags"] {
 /**
  * The text to share: for each note with something checked, its title and
  * tags (the "header" id), then its checked entries in the note's order, then
- * its Odoo links. Notes are separated by a ——— line; no trailing newline.
+ * its Odoo links, its labels in the locale's language (shareLabels). Notes
+ * are separated by a ——— line; no trailing newline. Plain text puts one
+ * line under the other; Markdown puts a blank line between two lines and
+ * around the ——— line, so each renders as a paragraph of its own.
  */
 export function composeShareText(
   notes: ShareNote[], selection: ShareSelection, options: ShareOptions,
   format: ShareFormat, locale: "fr" | "en",
 ): string {
+  const gap = format === "markdown" ? "\n\n" : "\n";
   const blocks: string[] = [];
   for (const share of notes) {
     const checked = selection[share.note.id];
@@ -97,8 +125,8 @@ export function composeShareText(
     for (const entry of share.note.entries) {
       if (checked.has(entry.id)) lines.push(...entryLines(entry, share, options, format, locale));
     }
-    if (options.odooLink) for (const url of share.odooUrls) lines.push(`Odoo : ${url}`);
-    blocks.push(lines.join("\n"));
+    if (options.odooLink) for (const url of share.odooUrls) lines.push(`${shareLabels(locale).odoo} ${url}`);
+    blocks.push(lines.join(gap));
   }
-  return blocks.join(`\n${SEPARATOR}\n`);
+  return blocks.join(`${gap}${SEPARATOR}${gap}`);
 }

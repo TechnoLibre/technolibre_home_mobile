@@ -30,6 +30,13 @@ export interface NoteSharePluginApi {
      * deleted.
      */
     zip(options: { id: string; out: string; files: ZipEntry[]; texts: ZipText[] }): Promise<{ path: string; bytes: number }>;
+    /**
+     * Opens Android's print dialog (print, or save as PDF) for a complete
+     * HTML document, rendered by an off-screen WebView that may read file://
+     * pictures. title names the print job, cleaned natively. Resolves once
+     * the print dialog is launched.
+     */
+    print(options: { html: string; title: string }): Promise<void>;
     /** Stops the zip id at its next buffer; an id that is not running is no error. */
     cancel(options: { id: string }): Promise<void>;
     /** At most one event every 250 ms per zip. */

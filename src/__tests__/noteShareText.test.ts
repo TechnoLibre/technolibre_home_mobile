@@ -39,11 +39,30 @@ describe("composeShareText", () => {
       `Visite chantier\n#client #urgent\nMur fissuré\n↳ (EN) Cracked wall\n📍 46.813878, -71.207981 — ${OSM}\nOdoo : https://o.example/a\nOdoo : https://o.example/b`);
   });
 
-  it("markdown: # title and [carte](...) link", () => {
+  it("markdown: # title, [carte](...) link, a blank line between two lines", () => {
     const n = note();
-    const sel = { n1: new Set(["header", "e2"]) };
-    expect(composeShareText([n], sel, { ...ALL_ON, odooLink: false }, "markdown", "fr")).toBe(
-      `# Visite chantier\n#client #urgent\n📍 46.813878, -71.207981 — [carte](${OSM})`);
+    const sel = { n1: new Set(["header", "e2", "e3"]) };
+    expect(composeShareText([n], sel, ALL_ON, "markdown", "fr")).toBe(
+      `# Visite chantier\n\n#client #urgent\n\n📍 46.813878, -71.207981 — [carte](${OSM})`
+      + "\n\n🎤 memo.m4a\n\n« bonjour »\n\n↳ (EN) hello"
+      + "\n\nOdoo : https://o.example/a\n\nOdoo : https://o.example/b");
+  });
+
+  it("markdown: the ——— line between two notes stands between blank lines", () => {
+    const a = note("n1", "A");
+    const b = note("n2", "B");
+    const sel = { n1: new Set(["header", "e1"]), n2: new Set(["header"]) };
+    expect(composeShareText([a, b], sel, ALL_OFF, "markdown", "fr")).toBe("# A\n\nMur fissuré\n\n———\n\n# B");
+  });
+
+  it("English labels: map link, transcription quotes and Odoo prefix", () => {
+    const n = note();
+    const sel = { n1: new Set(["e2", "e3"]) };
+    expect(composeShareText([n], sel, ALL_ON, "markdown", "en")).toBe(
+      `📍 46.813878, -71.207981 — [map](${OSM})\n\n🎤 memo.m4a\n\n“bonjour”\n\n↳ (EN) hello`
+      + "\n\nOdoo: https://o.example/a\n\nOdoo: https://o.example/b");
+    expect(composeShareText([n], { n1: new Set(["e1"]) }, { ...ALL_OFF, odooLink: true }, "text", "en")).toBe(
+      "Mur fissuré\nOdoo: https://o.example/a\nOdoo: https://o.example/b");
   });
 
   it("a point out of range keeps its line without a map link", () => {

@@ -19,8 +19,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   qui part, écrit en natif, en flux, depuis les fichiers d'origine :
   `note.txt` ou `note.md`, `note.json` (l'enveloppe ERPLibre, pour une
   réimportation future) et `media/`, avec une barre de progression ;
-  Annuler, le retour ou Échap l'arrêtent et suppriment le zip partiel. Les
-  options, le format et le mode sont mémorisés, jamais la sélection
+  Annuler, le retour ou Échap l'arrêtent et suppriment le zip partiel. Imprimer ouvre le dialogue d'impression
+  d'Android sur les éléments cochés, photos et vignettes de vidéo
+  comprises, pour imprimer ou enregistrer en PDF. Les options, le format
+  et le mode sont mémorisés, jamais la sélection
 - **Tests uiautomator pilotés depuis le PC** — `test-uiautomator/` pilote
   l'app par adb, avec la seule bibliothèque standard de Python : il lit
   l'écran, touche et tape, et garde une capture et le dump de chaque échec

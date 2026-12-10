@@ -7,11 +7,25 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import android.app.Activity;
+import android.content.Context;
+import android.os.Bundle;
+import android.os.CancellationSignal;
+import android.os.ParcelFileDescriptor;
+import android.print.PageRange;
+import android.print.PrintAttributes;
+import android.print.PrintDocumentAdapter;
+import android.print.PrintManager;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -33,6 +47,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * failure (a missing source, a full disk) also deletes it. Event
  * noteShareProgress {id, done, total}, in bytes over the texts and files,
  * is emitted at most every 250 ms per zip.
+ *
+ * print({html, title}) renders a complete HTML document in an off-screen
+ * WebView (file access on, so file:// pictures load) and, once the page
+ * has finished loading, hands its print adapter to the PrintManager, which
+ * opens Android's print dialog (print, or save as PDF). The job is named
+ * NoteZip.safeFileName(title). The call resolves when the dialog is
+ * launched; the WebView is held until the adapter's onFinish, then
+ * destroyed.
  */
 @CapacitorPlugin(name = "NoteShare")
 public class NoteSharePlugin extends Plugin {
@@ -98,6 +120,93 @@ public class NoteSharePlugin extends Plugin {
         });
     }
 
+    /** The off-screen WebViews whose print job is not finished: a WebView with no strong reference may be collected before it prints. */
+    private final Set<WebView> printing = Collections.newSetFromMap(new ConcurrentHashMap<>());
+
+    @PluginMethod
+    public void print(PluginCall call) {
+        final String html = call.getString("html");
+        if (html == null) {
+            call.reject("html is required");
+            return;
+        }
+        final String jobName = NoteZip.safeFileName(call.getString("title"));
+        final Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("NoteShare print: no activity");
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            WebView view = null;
+            try {
+                final WebView web = new WebView(activity);
+                view = web;
+                web.getSettings().setAllowFileAccess(true);
+                printing.add(web);
+                web.setWebViewClient(new WebViewClient() {
+                    private boolean started;
+
+                    @Override
+                    public void onPageFinished(WebView page, String url) {
+                        if (started) return;
+                        started = true;
+                        try {
+                            PrintManager manager = (PrintManager) activity.getSystemService(Context.PRINT_SERVICE);
+                            manager.print(jobName, new Releasing(page.createPrintDocumentAdapter(jobName), web), null);
+                            call.resolve();
+                        } catch (RuntimeException e) {
+                            release(web);
+                            call.reject("NoteShare print: " + e.getMessage(), e);
+                        }
+                    }
+                });
+                web.loadDataWithBaseURL("file:///", html, "text/html", "UTF-8", null);
+            } catch (RuntimeException e) {
+                if (view != null) release(view);
+                call.reject("NoteShare print: " + e.getMessage(), e);
+            }
+        });
+    }
+
+    private void release(WebView web) {
+        printing.remove(web);
+        web.destroy();
+    }
+
+    /** A print adapter that lets go of its WebView when the job ends. */
+    private final class Releasing extends PrintDocumentAdapter {
+        private final PrintDocumentAdapter inner;
+        private final WebView web;
+
+        Releasing(PrintDocumentAdapter inner, WebView web) {
+            this.inner = inner;
+            this.web = web;
+        }
+
+        @Override
+        public void onStart() {
+            inner.onStart();
+        }
+
+        @Override
+        public void onLayout(PrintAttributes oldAttributes, PrintAttributes newAttributes,
+                             CancellationSignal signal, LayoutResultCallback callback, Bundle extras) {
+            inner.onLayout(oldAttributes, newAttributes, signal, callback, extras);
+        }
+
+        @Override
+        public void onWrite(PageRange[] pages, ParcelFileDescriptor destination,
+                            CancellationSignal signal, WriteResultCallback callback) {
+            inner.onWrite(pages, destination, signal, callback);
+        }
+
+        @Override
+        public void onFinish() {
+            inner.onFinish();
+            release(web);
+        }
+    }
+
     @PluginMethod
     public void cancel(PluginCall call) {
         String id = call.getString("id");
@@ -109,6 +218,7 @@ public class NoteSharePlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         worker.shutdownNow();
+        for (WebView web : printing) release(web);
     }
 
     /** Emits noteShareProgress for id, skipping updates that come within 250 ms of the last one sent. */
