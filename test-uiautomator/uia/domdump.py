@@ -78,10 +78,13 @@ dumps of tests/fixtures show it:
   reads ``[0,0][0,0]``, its whole subtree too.
 - Characters XML cannot carry (control characters) are left out.
 
-DomReader.read() answers only while the page is visible and its window
-holds the focus (``document.hasFocus()``): a native dialog, Android's app
-chooser, the notification shade, another app or the lock screen take
-that focus, and only uiautomator sees them. It also gives way while the
+DomReader.read() answers only while the page is visible, holds the focus
+(``document.hasFocus()``) and the focused window is the app's activity
+window (Device.app_window_focused): Android's app chooser, the
+notification shade, another app or the lock screen take the page's
+focus, while a native dialog of the app itself, a window of its own,
+leaves ``document.hasFocus()`` true and is told by the window's type.
+Only uiautomator sees any of them. It also gives way while the
 screen moves: the snapshot waits SETTLE_MS and compares the scroll
 offsets, and a CSS transition or a finite animation under way counts as
 moving, where uiautomator waits for an idle screen. Any other doubt (no
@@ -1204,11 +1207,17 @@ class DomReader:
     def read(self):
         """(xml, nodes) of the screen from the DOM; NEED_ORIGIN when a uiautomator dump must come first; None otherwise.
 
-        None while the page is hidden or its window has lost the focus, and
-        on any failure: the caller reads the screen with uiautomator then.
+        None while the page is hidden or its window has lost the focus,
+        while another window has the focus (a native dialog of the app
+        included, see Device.app_window_focused), and on any failure: the
+        caller reads the screen with uiautomator then. The window is asked
+        after a trustworthy snapshot only, so a build without DevTools costs
+        no adb command more.
         """
         snapshot = self.snapshot()
         if not trustworthy(snapshot):
+            return None
+        if not self.device.app_window_focused():
             return None
         stale = time.monotonic() - self.template_at > TEMPLATE_MAX_AGE
         if self.template is None or self.webview is None or stale or viewport_of(self.webview, snapshot) is None:

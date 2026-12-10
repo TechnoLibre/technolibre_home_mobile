@@ -74,6 +74,12 @@ FIND_AGAIN = 3.0
 # (an exception, not a page that cannot answer), fast_dump turns off.
 INPUT_SETTLE = 0.5
 DOM_FAILURES_MAX = 3
+# The focused window and the type of every window, in one adb command of
+# about a tenth of a second. A native dialog of the app (an AlertDialog,
+# Capacitor's Dialog) is a window of its own, titled like the activity
+# but of type APPLICATION: the page under it keeps document.hasFocus().
+WINDOW_FOCUS_COMMAND = 'dumpsys window | grep -E "mCurrentFocus=|Window #[0-9]+ Window[{]|mAttrs="'
+BASE_WINDOW_TYPE = "BASE_APPLICATION"
 
 # What ``uiautomator dump`` answers, on stdout or stderr depending on the
 # Android version, when the accessibility service sees no window: a
@@ -865,6 +871,10 @@ class Device:
         """Stops the app's process. Its data stays: this is not ``pm clear``."""
         self.shell("am", "force-stop", PACKAGE)
 
+    def app_window_focused(self) -> bool:
+        """Whether the focused window is the app's activity window, where its WebView draws (base_window_focused)."""
+        return base_window_focused(self.shell(WINDOW_FOCUS_COMMAND, check=False), PACKAGE)
+
     def foreground_package(self) -> str:
         """The package of the focused window, or "" when unknown."""
         out = self.shell("dumpsys", "window", check=False)
@@ -978,3 +988,27 @@ class Device:
             xml_path.write_text(self.redact(xml), encoding="utf-8")
             written.append(xml_path)
         return written
+
+
+def base_window_focused(out: str, package: str) -> bool:
+    """Whether out (WINDOW_FOCUS_COMMAND) names a focused window of package whose type is BASE_APPLICATION.
+
+    The type is read from the first ``mAttrs`` line after the window's
+    ``Window #N Window{id …}`` line. A dialog of the app, its own window
+    of type APPLICATION, another package, no focus (``mCurrentFocus=null``)
+    or an output that does not parse all read False.
+    """
+    focus = re.search(r"mCurrentFocus=Window\{(\S+) \S+ ([^}\s]+)", out)
+    if not focus or not focus.group(2).startswith(package + "/"):
+        return False
+    types: dict[str, str] = {}
+    current = None
+    for line in out.splitlines():
+        window = re.search(r"Window #\d+ Window\{(\S+) ", line)
+        if window:
+            current = window.group(1)
+            continue
+        kind = re.search(r"mAttrs=.*\bty=(\w+)", line)
+        if kind and current is not None and current not in types:
+            types[current] = kind.group(1)
+    return types.get(focus.group(1)) == BASE_WINDOW_TYPE

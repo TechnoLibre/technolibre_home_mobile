@@ -41,8 +41,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   chooser is dismissed, never picked, and a lost tap is sent again. Output
   is in one language, `UIA_LANG`. On a debug APK the screen is read from
   the page through the developer tools, about 0.15 s instead of 2 s for a
-  `uiautomator dump`, which still reads Android's own windows and release
-  APKs; `UIA_FAST_DUMP=0` turns that off, and `run.py --compare-dump`
+  `uiautomator dump`, which still reads Android's own windows, the app's
+  native dialogs included (told by the focused window), and release APKs;
+  `UIA_FAST_DUMP=0` turns that off, and `run.py --compare-dump`
   compares both reads of the current screen without touching it. Each check
   ends on a ⏱ line of its adb time by kind, the person's wait apart; a
   failure also keeps the last screen the check read. A row far down a long
@@ -966,7 +967,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   appui perdu est renvoyé. La sortie est dans une seule langue, `UIA_LANG`.
   Sur un APK de debug, l'écran se lit dans la page par les outils de
   développement, environ 0,15 s au lieu de 2 s pour un `uiautomator dump`,
-  qui lit toujours les fenêtres d'Android et les APK de release ;
+  qui lit toujours les fenêtres d'Android, dialogues natifs de l'app
+  compris (reconnus à la fenêtre qui a le focus), et les APK de release ;
   `UIA_FAST_DUMP=0` coupe cette lecture, et `run.py --compare-dump` compare
   les deux lectures de l'écran actuel sans le toucher. Chaque vérification
   finit sur une ligne ⏱ de son temps adb par genre, l'attente de la

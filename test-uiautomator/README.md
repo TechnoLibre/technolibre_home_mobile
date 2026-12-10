@@ -523,7 +523,8 @@ réel n'y va jamais (il porte les notes et les serveurs du téléphone).
   moins de 30 s, dont la WebView donne la place de la page à l'écran. Il
   ne répond que si la page est visible, immobile (ni défilement ni
   transition en cours, une demi-seconde au moins après le dernier
-  toucher) et que sa fenêtre a le focus : un dialogue natif, le choix
+  toucher) et que la fenêtre de l'activité de l'app a le focus (`dumpsys
+  window`, un dixième de seconde) : un dialogue natif, le choix
   d'app d'Android, le volet des notifications, une autre app ou l'écran
   verrouillé passent par uiautomator, comme toute lecture qui échoue ;
   trois échecs de suite de la lecture DOM elle-même la coupent pour le
@@ -732,7 +733,8 @@ Python standard library only, nothing installed on the phone.
   release APK, without DevTools, every read goes through uiautomator,
   which `--verbose` says once. Only while the page is visible, still (no scroll nor transition
   under way, half a second at least after the latest touch) and its
-  window focused: a native dialog, Android's app chooser, the shade,
+  the app's activity window focused (`dumpsys window`, a tenth of a
+  second): a native dialog, Android's app chooser, the shade,
   another app or the lock screen go through uiautomator, as does any
   failed read; three failures in a row of the DOM read itself turn it off
   for the run. A failure's capture is always a real dump; a last read
