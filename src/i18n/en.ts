@@ -1329,6 +1329,7 @@ export const translations: Record<string, string> = {
   "nfc.history.back": "Back to the list",
   "nfc.history.clear": "Clear the history",
   "nfc.history.clear_confirm": "Delete the {count} reads of the history?",
+  "card.history.masked": "Secret removed from the history: retype it before emitting again",
   "nfc.received.none": "No card received. Touch an ERPLibre card to the phone to open it here.",
   "nfc.received.save": "Save to history",
   "nfc.received.saved": "Card added to the history.",

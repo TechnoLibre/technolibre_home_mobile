@@ -2891,6 +2891,29 @@ export class DatabaseService {
     `);
   }
 
+  /**
+   * Adds the card columns to the NFC tool tables, each only when PRAGMA
+   * table_info does not list it: the medium of a template or a read
+   * ('nfc' | 'qr'), the origin of a read ('read' | 'made') and whether its
+   * secrets were masked (0 | 1). Their defaults make existing rows NFC
+   * reads, not masked; no row is rewritten.
+   */
+  async addCardMediumColumns(): Promise<void> {
+    const columns: [string, string, string][] = [
+      ["nfc_templates", "medium", "TEXT NOT NULL DEFAULT 'nfc'"],
+      ["nfc_reads",     "medium", "TEXT NOT NULL DEFAULT 'nfc'"],
+      ["nfc_reads",     "origin", "TEXT NOT NULL DEFAULT 'read'"],
+      ["nfc_reads",     "masked", "INTEGER NOT NULL DEFAULT 0"],
+    ];
+    for (const [table, col, def] of columns) {
+      const existing = await this.db.query(`PRAGMA table_info(${table})`);
+      const existingNames = (existing.values ?? []).map((r: any) => r.name as string);
+      if (!existingNames.includes(col)) {
+        await this.db.execute(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+      }
+    }
+  }
+
   async getAllTags(): Promise<Tag[]> {
     const result = await this.db.query("SELECT * FROM tags ORDER BY name");
     return (result.values ?? []).map((row: any) => this.rowToTag(row));

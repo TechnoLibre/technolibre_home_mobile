@@ -20,6 +20,8 @@ interface NfcHistoryState {
  * Read history of the NFC tool: the stored reads, newest first, each
  * opening on its decoded records. An entry is copied to cards through
  * `onCopy`, saved as a template after the secret-key warning, or deleted;
+ * an entry whose secrets were masked offers neither copy nor template and
+ * says the secret is to be retyped;
  * the whole history is cleared after a confirmation. The list reloads on
  * mount and whenever `revision` changes, which the tool screen bumps after
  * storing a read.
@@ -35,13 +37,14 @@ export class NfcHistoryComponent extends EnhancedComponent {
           <p class="nfc__card-line" t-esc="formatDate(open.readAt)" />
           <NfcRecordsViewComponent records="open.records" />
         </section>
+        <p class="nfc__note" t-if="open.masked" t-esc="t('card.history.masked')" />
         <div class="nfc__actions">
           <button type="button" class="nfc__btn"
-                  t-if="props.settings.copy and open.records.length"
+                  t-if="props.settings.copy and open.records.length and !open.masked"
                   t-att-disabled="props.busy" t-on-click="() => this.copyEntry(open)"
                   t-esc="t('nfc.copy.start')" />
           <button type="button" class="nfc__btn"
-                  t-if="props.settings.templates and open.records.length"
+                  t-if="props.settings.templates and open.records.length and !open.masked"
                   t-on-click="() => this.saveTemplate(open)" t-esc="t('nfc.template.save')" />
           <button type="button" class="nfc__btn" t-on-click="() => this.deleteEntry(open)"
                   t-esc="t('nfc.history.delete')" />

@@ -11,7 +11,7 @@ import {
   wrapEnvelope,
 } from "./erplibreJson";
 import type { CardContent } from "../card/content";
-import { hasWifiPassword } from "../card/wifi";
+import { hasWifiPasswordIn } from "../card/wifi";
 import { decodeRecord, fromWire, opensApp } from "./ndef";
 import type { WireRecord } from "./ndef";
 import { VCARD_FIELD_ORDER, buildVCard, parseVCard } from "./vcard";
@@ -116,27 +116,46 @@ export function draftsFromRecords(records: WireRecord[]): {
 }
 
 /**
+ * True when a string of a parsed JSON value, down to MAX_JSON_DEPTH, holds
+ * a `WIFI:` line with a password (hasWifiPasswordIn).
+ */
+function wifiPasswordInStrings(node: unknown, depth = 0): boolean {
+  if (typeof node === "string") return hasWifiPasswordIn(node);
+  if (depth >= MAX_JSON_DEPTH || typeof node !== "object" || node === null) return false;
+  return Object.values(node).some((child) => wifiPasswordInStrings(child, depth + 1));
+}
+
+/** The parsed value of a text that is JSON, or undefined for any other text or one nested too deep. */
+function jsonOfText(text: string): unknown {
+  if (jsonTooDeep(text, MAX_JSON_DEPTH)) return undefined;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Secrets the records seem to carry, each once, in record order: the
  * secret-looking keys and the secret-looking words of the string values of
  * ERPLibre JSON records, such as the free text of a note envelope, and the
- * secret-looking words of text records, vCards and URIs, and the marker
- * `WIFI:P` for a text record whose `WIFI:` text has a non-empty `P` field
- * (hasWifiPassword). The data of an
- * envelope is searched; a JSON record without an envelope is searched
- * whole, and invalid JSON contributes nothing. Used before any message is
- * written or saved.
+ * secret-looking words of text records, vCards and URIs. The marker
+ * `WIFI:P` stands for a Wi-Fi password: a `WIFI:` line with a non-empty
+ * `P` field (hasWifiPasswordIn, the predicate the history masking uses) in
+ * a text record, a vCard, a URI, or a string value of a JSON record or of
+ * a text record holding JSON. The data of an envelope is searched; a JSON
+ * record without an envelope is searched whole, and invalid JSON
+ * contributes nothing. Used before any message is written or saved.
  */
 export function recordSecrets(records: WireRecord[]): string[] {
   const secrets = new Set<string>();
   for (const wire of records) {
     const decoded = decodeRecord(fromWire(wire));
-    if (decoded.kind === "text" || decoded.kind === "vcard") {
-      for (const word of findSecretWords(decoded.text)) secrets.add(word);
-      if (decoded.kind === "text" && hasWifiPassword(decoded.text)) secrets.add(WIFI_PASSWORD_MARKER);
-      continue;
-    }
-    if (decoded.kind === "uri") {
-      for (const word of findSecretWords(decoded.uri)) secrets.add(word);
+    if (decoded.kind === "text" || decoded.kind === "vcard" || decoded.kind === "uri") {
+      const text = decoded.kind === "uri" ? decoded.uri : decoded.text;
+      for (const word of findSecretWords(text)) secrets.add(word);
+      const inJson = decoded.kind === "text" && wifiPasswordInStrings(jsonOfText(text));
+      if (hasWifiPasswordIn(text) || inJson) secrets.add(WIFI_PASSWORD_MARKER);
       continue;
     }
     if (decoded.kind !== "json") continue;
@@ -153,6 +172,7 @@ export function recordSecrets(records: WireRecord[]): string[] {
     }
     for (const key of findSecretKeys(data)) secrets.add(key);
     for (const word of findSecretValueWords(data)) secrets.add(word);
+    if (wifiPasswordInStrings(data)) secrets.add(WIFI_PASSWORD_MARKER);
   }
   return [...secrets];
 }

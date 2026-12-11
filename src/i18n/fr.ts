@@ -1329,6 +1329,7 @@ export const translations: Record<string, string> = {
   "nfc.history.back": "Retour à la liste",
   "nfc.history.clear": "Vider l'historique",
   "nfc.history.clear_confirm": "Supprimer les {count} lectures de l'historique ?",
+  "card.history.masked": "Secret retiré de l'historique : à retaper avant de le réémettre",
   "nfc.received.none": "Aucune carte reçue. Approchez une carte ERPLibre du téléphone pour l'ouvrir ici.",
   "nfc.received.save": "Enregistrer dans l'historique",
   "nfc.received.saved": "Carte ajoutée à l'historique.",

@@ -153,22 +153,22 @@ export function parseWifi(text: string): ParsedWifi | null {
 }
 
 /**
- * `text` with the value of every `P` field emptied in place, every other
- * character of a well-formed string kept. A password holding an unescaped
- * `;` is cut into several pieces: the emptied span runs from the `P` value
- * to the `;` before the next piece that is empty or whose key the format
- * defines (KNOWN_KEYS), else to the end of the text, so the pieces in
- * between go with it. A text without the `WIFI:` prefix comes back
+ * `text` with the value of every non-empty `P` field replaced in place by
+ * `filler`, emptied by default, every other character of a well-formed
+ * string kept. A password holding an unescaped `;` is cut into several
+ * pieces: the replaced span runs from the `P` value to the `;` before the
+ * next piece that is empty or whose key the format defines (KNOWN_KEYS),
+ * else to the end of the text, so the pieces in between go with it. An
+ * empty `P` stays empty. A text without the `WIFI:` prefix comes back
  * unchanged.
  */
-export function maskWifi(text: string): string {
+export function maskWifi(text: string, filler = ""): string {
   const pieces = piecesOf(text);
   if (!pieces) return text;
   let out = "";
   let from = 0;
   for (let i = 0; i < pieces.length; i++) {
     if (keyOf(text, pieces[i]) !== "P") continue;
-    out += text.slice(from, pieces[i].colon + 1);
     let next = i + 1;
     while (next < pieces.length) {
       const p = pieces[next];
@@ -176,7 +176,11 @@ export function maskWifi(text: string): string {
       if (p.start === p.end || (key !== null && KNOWN_KEYS.has(key))) break;
       next++;
     }
-    from = next < pieces.length ? pieces[next].start - 1 : text.length;
+    const end = next < pieces.length ? pieces[next].start - 1 : text.length;
+    if (end > pieces[i].colon + 1) {
+      out += text.slice(from, pieces[i].colon + 1) + filler;
+      from = end;
+    }
     i = next - 1;
   }
   return out + text.slice(from);
@@ -185,4 +189,38 @@ export function maskWifi(text: string): string {
 /** True when `text` is a `WIFI:` text with a non-empty password, the one maskWifi empties. */
 export function hasWifiPassword(text: string): boolean {
   return maskWifi(text) !== text;
+}
+
+/** A line that is a `WIFI:` string, after optional leading whitespace. */
+const WIFI_LINE = /^(\s*)(WIFI:[^\r\n]*)(\r?)$/i;
+
+/**
+ * `text` with its Wi-Fi passwords replaced by `filler`, emptied by default.
+ * A text that starts with `WIFI:` is one `WIFI:` string, masked whole
+ * (maskWifi). In any other text, maskWifi applies to each line (split on
+ * `\n`) that starts, after optional whitespace, with `WIFI:`: the password
+ * of a network written inside a text, such as a note, or a JSON string; a
+ * line's closing `\r` and every other line are kept as they are. A vCard
+ * line starts with its property name, so a `WIFI:` inside a property value
+ * such as `NOTE:` is not read.
+ */
+export function maskWifiLines(text: string, filler = ""): string {
+  if (PREFIX.test(text)) return maskWifi(text, filler);
+  if (!/WIFI:/i.test(text)) return text;
+  return text
+    .split("\n")
+    .map((line) => {
+      const m = WIFI_LINE.exec(line);
+      return m ? m[1] + maskWifi(m[2], filler) + m[3] : line;
+    })
+    .join("\n");
+}
+
+/**
+ * True when a line of `text` is a `WIFI:` string with a non-empty password,
+ * the lines maskWifiLines changes: the one predicate for flagging a Wi-Fi
+ * password and for masking it.
+ */
+export function hasWifiPasswordIn(text: string): boolean {
+  return maskWifiLines(text) !== text;
 }

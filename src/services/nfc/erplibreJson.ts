@@ -18,7 +18,18 @@ export interface JsonRow {
 type Scalar = string | number | boolean | null;
 
 const SECRET_KEY = /password|passwd|api_?key|apikey|token|secret/i;
-const SECRET_WORD = /password|passwd|api_?key|apikey|token|secret|mot de passe|mdp/gi;
+
+/**
+ * Source of the secret-word pattern, without flags: a caller builds its own
+ * RegExp from it, so no `g` instance and its lastIndex are shared.
+ */
+export const SECRET_WORD_SOURCE = "password|passwd|api_?key|apikey|token|secret|mot de passe|mdp";
+const SECRET_WORD = new RegExp(SECRET_WORD_SOURCE, "gi");
+
+/** True when a JSON key's name looks like a secret, as findSecretKeys reports it. */
+export function isSecretKey(key: string): boolean {
+  return SECRET_KEY.test(key);
+}
 
 /**
  * Containers ({} or []) a JSON text may nest, the outermost counted. A text
@@ -139,7 +150,7 @@ export function findSecretKeys(data: unknown): string[] {
     } else if (isPlainObject(node)) {
       for (const [key, child] of Object.entries(node)) {
         const p = path ? `${path}.${key}` : key;
-        if (SECRET_KEY.test(key)) found.push(p);
+        if (isSecretKey(key)) found.push(p);
         walk(child, p, depth + 1);
       }
     }

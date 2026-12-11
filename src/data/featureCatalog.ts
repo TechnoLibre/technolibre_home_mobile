@@ -7301,8 +7301,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "\"checked\" and counts in a \"not read back\" line under the counter, until a "
                         + "later write of it is read back. A failed card "
                         + "keeps the run armed; Stop disarms the plugin. Records with secret-looking JSON "
-                        + "keys, or words in JSON values or in text, vCard or URI records, or a text "
-                        + "record holding a WIFI: string with a password (recordSecrets), "
+                        + "keys, or words in JSON values or in text, vCard or URI records, or a WIFI: "
+                        + "line with a password in a text, a URI or a JSON string value (recordSecrets), "
                         + "ask for the same confirmation as a write before arming.",
                     fr: "SerialCopy garde les enregistrements et les UID écrits pendant la série. Chaque "
                         + "événement d'écriture compte son UID une fois et réarme les mêmes "
@@ -7313,8 +7313,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "soit relue. Une carte en échec laisse la série armée ; "
                         + "Arrêter désarme le plugin. Des enregistrements aux clés JSON, ou aux mots d'une "
                         + "valeur JSON, d'un texte, d'une vCard ou d'une URI, qui ressemblent à des "
-                        + "secrets, ou un enregistrement texte portant une chaîne WIFI: avec un mot de "
-                        + "passe (recordSecrets) "
+                        + "secrets, ou une ligne WIFI: avec un mot de passe dans un texte, une URI ou une "
+                        + "valeur JSON (recordSecrets) "
                         + "demandent la même confirmation qu'une écriture avant d'armer.",
                 },
                 demo: { kind: "route", url: "/options/nfc" },
@@ -7373,12 +7373,28 @@ export const FEATURE_TREE: FeatureNode[] = [
                     fr: "Les 500 lectures les plus récentes, chacune rouverte, copiée sur des cartes, enregistrée en modèle ou supprimée.",
                 },
                 howItWorks: {
-                    en: "Every read is stored in SQLite as read, pruned to the newest 500. The list shows "
-                        + "date, chip, UID and the first record; an entry opens on its decoded records. "
-                        + "Saving one as a template runs the secret warning on its records; "
-                        + "clearing the whole history asks for a confirmation.",
-                    fr: "Chaque lecture est conservée telle quelle dans SQLite, réduite aux 500 plus "
-                        + "récentes. La liste montre la date, la puce, l'UID et le premier enregistrement ; "
+                    en: "Every read is stored in SQLite with its secrets masked (card/secrets.ts), "
+                        + "pruned to the newest 500 NFC and QR rows together; each row carries its medium "
+                        + "(nfc, qr) and origin (read, made). Masking, with no dialog: a WIFI: password is "
+                        + "emptied, and one on a WIFI: line of a text, a URI or a JSON string becomes •••; "
+                        + "the value after a secret word (password, token, mot de passe, mdp...) in "
+                        + "a text, vCard or URI, and every value under a secret JSON key, become •••. A row "
+                        + "changed so carries masked = 1: it offers neither copy nor template and says the "
+                        + "secret is to be retyped. Rows stored before the addCardMedium migration are kept "
+                        + "as they were (NFC, read, not masked). The list shows date, chip, UID and the "
+                        + "first record; an entry opens on its decoded records. Saving one as a template "
+                        + "runs the secret warning on its records; clearing the whole history asks for a "
+                        + "confirmation.",
+                    fr: "Chaque lecture est conservée dans SQLite, ses secrets masqués (card/secrets.ts), "
+                        + "réduite aux 500 lignes NFC et QR les plus récentes, ensemble ; chaque ligne porte "
+                        + "son support (nfc, qr) et son origine (lue, générée). Le masquage, sans dialogue : "
+                        + "le mot de passe d'un WIFI: est vidé, et celui d'une ligne WIFI: d'un texte, d'une "
+                        + "URI ou d'une chaîne JSON devient ••• ; la valeur qui suit un mot secret (password, "
+                        + "token, mot de passe, mdp…) dans un texte, une vCard ou un lien, et toute valeur "
+                        + "sous une clé JSON secrète, deviennent •••. Une ligne ainsi changée porte masked = 1 : "
+                        + "elle n'offre ni copie ni modèle et dit que le secret est à retaper. Les lignes "
+                        + "conservées avant la migration addCardMedium restent telles quelles (NFC, lue, non "
+                        + "masquée). La liste montre la date, la puce, l'UID et le premier enregistrement ; "
                         + "une entrée s'ouvre sur ses enregistrements décodés. L'enregistrer en modèle passe "
                         + "par l'avertissement de secrets sur ses enregistrements ; vider tout "
                         + "l'historique demande une confirmation.",
@@ -7387,8 +7403,17 @@ export const FEATURE_TREE: FeatureNode[] = [
                 files: [
                     "src/components/options/nfc/nfc_history_component.ts",
                     "src/services/nfc/nfcStore.ts",
+                    "src/services/card/secrets.ts",
+                    "src/services/migrations/addCardMedium.ts",
                 ],
-                tests: ["src/__tests__/nfcSerialCopy.test.ts", "src/__tests__/nfcStore.test.ts", "src/__tests__/nfcHistoryFirstRecord.test.ts"],
+                tests: [
+                    "src/__tests__/nfcSerialCopy.test.ts",
+                    "src/__tests__/nfcStore.test.ts",
+                    "src/__tests__/nfcHistoryFirstRecord.test.ts",
+                    "src/__tests__/cardSecrets.test.ts",
+                    "src/__tests__/nfcHistoryMaskedMount.test.ts",
+                    "src/__tests__/migrations.test.ts",
+                ],
             },
             {
                 id: "nfc.receive",
