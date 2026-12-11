@@ -11,7 +11,7 @@ import {
 } from "../nfc/ndef";
 import type { NdefRecord, WireRecord } from "../nfc/ndef";
 import type { CardContent } from "./content";
-import { wifiString } from "./wifi";
+import { parseWifi, wifiString } from "./wifi";
 
 /**
  * The NDEF record of a content: a vCard or an ERPLibre envelope as a MIME
@@ -41,8 +41,10 @@ export function toNdef(c: CardContent): NdefRecord {
 
 /**
  * The content of a record read: a vCard, ERPLibre JSON, text or URI record
- * gives that kind with its decoded text; any other record (empty, AAR,
- * open-app marker, unknown) stays an `ndef` content holding `w` itself.
+ * gives that kind with its decoded text, except a text record whose `WIFI:`
+ * string parseWifi reads as a connectable network, which gives a `wifi`
+ * content; any other record (empty, AAR, open-app marker, unknown) stays an
+ * `ndef` content holding `w` itself.
  */
 export function contentOfRecord(w: WireRecord): CardContent {
   const decoded = decodeRecord(fromWire(w));
@@ -51,8 +53,11 @@ export function contentOfRecord(w: WireRecord): CardContent {
       return { kind: "vcard", text: decoded.text };
     case "json":
       return { kind: "json", text: decoded.text };
-    case "text":
+    case "text": {
+      const wifi = parseWifi(decoded.text);
+      if (wifi?.connectable) return { kind: "wifi", wifi: wifi.config };
       return { kind: "text", text: decoded.text, lang: decoded.lang };
+    }
     case "uri":
       return { kind: "uri", uri: decoded.uri };
     default:

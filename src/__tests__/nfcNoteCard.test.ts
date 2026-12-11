@@ -130,11 +130,11 @@ describe("note card", () => {
     expect(parts.find((p) => p.key === "text")?.detail).toBe("2 paragraph(s)");
     expect(parts.find((p) => p.key === "geolocation")?.detail).toBe("1 position(s)");
     const photo = parts.find((p) => p.key === "photo");
-    expect(photo).toMatchObject({ on: false, detail: "2", disabledReason: "Too large for a card" });
+    expect(photo).toMatchObject({ on: false, detail: "2", disabledReason: "Too large for a card or a QR code" });
 
     const synced = filledDraft({ odooId: 42, odooUrl: "https://odoo.example.org/" });
     expect(noteWriter.parts(synced, t).find((p) => p.key === "photo")?.disabledReason).toBe(
-      "Too large for a card: use the Odoo link",
+      "Too large for a card or a QR code: use the Odoo link",
     );
     expect(noteWriter.parts({ ...synced, format: "odoo_link" }, t)).toEqual([
       { key: "link", label: "Link", detail: ODOO_URL, on: true, fixed: true },

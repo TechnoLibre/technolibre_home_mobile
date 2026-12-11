@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 
 import {
+    copyrightOf,
     OptionsLicensesComponent,
     THIRD_PARTY_NOTICES,
 } from "../components/options/licenses/options_licenses_component";
@@ -91,6 +92,60 @@ describe("OptionsLicensesComponent", () => {
         expect(template).toMatch(/<pre t-if="notice\.baseLicenseText and state\.base"/);
         expect(template).toContain("t(notice.useKey or 'options.licenses_use'");
         expect(THIRD_PARTY_NOTICES[0].useKey).toBeUndefined();
+    });
+
+    function lockedVersion(pkg: string): string {
+        const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
+        return lock.packages[`node_modules/${pkg}`].version;
+    }
+
+    it("names qrcode under MIT with its text and the locked version", () => {
+        const qr = THIRD_PARTY_NOTICES.find((n) => n.name === "qrcode")!;
+        expect(qr).toBeDefined();
+        expect(qr.license).toBe("MIT");
+        expect(qr.licenseText).toContain("Permission is hereby granted");
+        expect(qr.licenseText).toBe(readFileSync("node_modules/qrcode/license", "utf8"));
+        expect(qr.version).toBe(lockedVersion("qrcode"));
+        expect(qr.sourceUrl).toBe("https://github.com/soldair/node-qrcode");
+        expect(qr.authorsNotice).toBe("Copyright (c) 2012 Ryan Day");
+        expect(qr.useKey).toBe("options.licenses_use_qrcode");
+    });
+
+    it("names dijkstrajs, which qrcode bundles, under MIT with its text and the locked version", () => {
+        const dj = THIRD_PARTY_NOTICES.find((n) => n.name === "dijkstrajs")!;
+        expect(dj).toBeDefined();
+        expect(dj.license).toBe("MIT");
+        expect(dj.licenseText).toBe(readFileSync("node_modules/dijkstrajs/LICENSE.md", "utf8"));
+        expect(dj.version).toBe(lockedVersion("dijkstrajs"));
+        expect(dj.sourceUrl).toBe("https://github.com/tcort/dijkstrajs");
+        expect(dj.authorsNotice.startsWith("Copyright (C) 2008")).toBe(true);
+        expect(dj.authorsNotice).toContain("All rights reserved");
+        expect(dj.licenseText).toContain(dj.authorsNotice);
+        expect(dj.useKey).toBe("options.licenses_use_dijkstrajs");
+    });
+
+    it("takes the copyright notice up to the blank line that ends it, empty without one", () => {
+        expect(copyrightOf("MIT\n\nCopyright (C) 2001\n  Jeanne Exemple\n\nPermission")).toBe("Copyright (C) 2001\n  Jeanne Exemple");
+        expect(copyrightOf("MIT\r\nCopyright (c) 2001 Jeanne Exemple")).toBe("Copyright (c) 2001 Jeanne Exemple");
+        expect(copyrightOf("no notice here")).toBe("");
+    });
+
+    it("lists no qrcode dependency that stays out of the browser bundle", () => {
+        const names = THIRD_PARTY_NOTICES.map((n) => n.name);
+        expect(names).not.toContain("pngjs");
+        expect(names).not.toContain("yargs");
+    });
+
+    it("says what the app uses qrcode and dijkstrajs for, in both languages", async () => {
+        const en = (await import("../i18n/en")).translations;
+        const fr = (await import("../i18n/fr")).translations;
+        for (const key of ["options.licenses_use_qrcode", "options.licenses_use_dijkstrajs"]) {
+            for (const text of [en[key], fr[key]]) {
+                expect(text).toContain("{name}");
+                expect(text).toContain("{license}");
+                expect(text).not.toContain("MP3");
+            }
+        }
     });
 
     it("has its strings in both languages", async () => {

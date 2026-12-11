@@ -984,3 +984,65 @@
     color: var(--accent-color);
   }
 }
+
+// QR versions of the gauge: one row each, the ones too small greyed.
+.nfc-gauge__tiers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+
+.nfc-gauge__tier {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.nfc-gauge__tier--off {
+  color: var(--nfc-muted);
+}
+
+.nfc-gauge__tier-mark {
+  width: 1em;
+  text-align: center;
+}
+
+.nfc-gauge__tier-size {
+  margin-left: auto;
+  color: var(--nfc-muted);
+}
+
+// Wi-Fi editor: the security radios and the password with its eye button.
+.nfc-wifi__security {
+  border: 0;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+
+  legend {
+    padding: 0;
+    margin-bottom: 4px;
+    font-size: 0.85rem;
+    color: var(--text-secondary, #6b6b6b);
+  }
+}
+
+.nfc-wifi__password-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+
+  .nfc-write__label {
+    min-width: 0;
+  }
+
+  .nfc-wifi__eye {
+    margin-bottom: 0.5rem;
+  }
+}

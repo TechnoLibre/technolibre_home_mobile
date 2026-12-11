@@ -194,6 +194,6 @@ describe("NFC note picker and note editor", () => {
     expect(parts.map((p: any) => p.key)).toEqual(["title", "text", "date", "photo"]);
     const photo = parts.find((p: any) => p.key === "photo");
     expect(photo.on).toBe(false);
-    expect(photo.disabledReason).toBe("Too large for a card");
+    expect(photo.disabledReason).toBe("Too large for a card or a QR code");
   });
 });

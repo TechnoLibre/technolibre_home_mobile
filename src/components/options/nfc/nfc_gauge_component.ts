@@ -10,6 +10,10 @@ import type { Gauge } from "../../../services/nfc/gauge";
  * with the "too large for this card" warning. `largest`, the label of the
  * part that takes the most bytes, is named once the smallest chip no
  * longer holds the message.
+ *
+ * With `medium` "qr" the chips are the QR versions of `qrGaugeOf`: one row
+ * per version, marked when it holds the text, and the chip line only for
+ * a text too large for any of them.
  */
 export class NfcGaugeComponent extends EnhancedComponent {
 	static template = xml`
@@ -22,7 +26,16 @@ export class NfcGaugeComponent extends EnhancedComponent {
         <div t-att-class="{ 'nfc-gauge__bar': true, 'nfc-gauge__bar--over': !props.gauge.fits }"
              t-att-style="'width: ' + barWidth + '%'" />
       </div>
-      <span t-att-class="{ 'nfc-gauge__line': true, 'nfc-gauge__line--over': !props.gauge.fits }"
+      <ul class="nfc-gauge__tiers" t-if="tierRows.length">
+        <t t-foreach="tierRows" t-as="row" t-key="row.chip">
+          <li t-att-class="{ 'nfc-gauge__tier': true, 'nfc-gauge__tier--off': !row.fits }">
+            <span class="nfc-gauge__tier-mark" t-esc="row.fits ? '✓' : '✕'" />
+            <span class="nfc-gauge__tier-label" t-esc="row.label" />
+            <span class="nfc-gauge__tier-size" t-esc="t('nfc.size_short', { size: row.capacity })" />
+          </li>
+        </t>
+      </ul>
+      <span t-if="fitLine" t-att-class="{ 'nfc-gauge__line': true, 'nfc-gauge__line--over': !props.gauge.fits }"
             t-esc="fitLine" />
       <span class="nfc-gauge__line" t-if="largestLine" t-esc="largestLine" />
     </section>
@@ -31,7 +44,32 @@ export class NfcGaugeComponent extends EnhancedComponent {
 	static props = {
 		gauge: { type: Object },
 		largest: { type: String, optional: true },
+		/** "nfc" (default) or "qr". */
+		medium: { type: String, optional: true },
 	};
+
+	get isQr(): boolean {
+		return this.props.medium === "qr";
+	}
+
+	/** In QR, the versions by capacity, each with its label and whether it holds the text; empty in NFC. */
+	get tierRows(): { chip: string; label: string; capacity: number; fits: boolean }[] {
+		if (!this.isQr) return [];
+		return this.chipsBySize.map((c) => ({ chip: c.chip, label: this.tierLabel(c.chip), capacity: c.capacity, fits: c.fits }));
+	}
+
+	tierLabel(chip: string): string {
+		switch (chip) {
+			case "v10":
+				return this.t("qr.gauge.v10");
+			case "v15":
+				return this.t("qr.gauge.v15");
+			case "v20":
+				return this.t("qr.gauge.v20");
+			default:
+				return this.t("qr.gauge.v25");
+		}
+	}
 
 	/** Bytes against the card capacity when a card is known, bytes alone otherwise. */
 	get sizeLine(): string {
@@ -49,12 +87,14 @@ export class NfcGaugeComponent extends EnhancedComponent {
 	}
 
 	/**
-	 * The known card too small → the "too large for this card" warning.
-	 * Otherwise from the reference chips: all hold it, none does, or the
-	 * smallest that holds it and the largest that does not.
+	 * In QR: "too large for a QR code" when no version holds the text, else
+	 * no line. In NFC, the known card too small → the "too large for this
+	 * card" warning. Otherwise from the reference chips: all hold it, none
+	 * does, or the smallest that holds it and the largest that does not.
 	 */
 	get fitLine(): string {
 		const gauge: Gauge = this.props.gauge;
+		if (this.isQr) return gauge.fits ? "" : this.t("qr.gauge.too_big");
 		if (gauge.known && !gauge.fits) return this.t("nfc.write.too_large");
 		const chips = this.chipsBySize;
 		const fitting = chips.filter((c) => c.fits);

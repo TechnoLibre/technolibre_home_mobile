@@ -10,6 +10,7 @@ import { jsonWriter } from "../../../../services/card/writers/json";
 import { linkWriter } from "../../../../services/card/writers/link";
 import { noteWriter } from "../../../../services/card/writers/note";
 import { textWriter } from "../../../../services/card/writers/text";
+import { wifiWriter } from "../../../../services/card/writers/wifi";
 import { ContactWriterEditor } from "./contact_editor";
 import { CopyWriterEditor } from "./copy_editor";
 import { GeoWriterEditor } from "./geo_editor";
@@ -17,6 +18,7 @@ import { JsonWriterEditor } from "./json_editor";
 import { LinkWriterEditor } from "./link_editor";
 import { NoteWriterEditor } from "./note_editor";
 import { TextWriterEditor } from "./text_editor";
+import { WifiWriterEditor } from "./wifi_editor";
 
 /**
  * Registers the built-in writers. Idempotent: the registry replaces a writer
@@ -29,5 +31,6 @@ export function registerBuiltinWriters(): void {
 	registerWriter({ ...linkWriter, editor: LinkWriterEditor });
 	registerWriter({ ...jsonWriter, editor: JsonWriterEditor });
 	registerWriter({ ...geoWriter, editor: GeoWriterEditor });
+	registerWriter({ ...wifiWriter, editor: WifiWriterEditor });
 	registerWriter({ ...copyWriter, editor: CopyWriterEditor });
 }

@@ -48,7 +48,9 @@ export type WriterError =
   | "out_of_range"
   | "no_note"
   | "not_synced"
-  | "no_records";
+  | "no_records"
+  | "missing_ssid"
+  | "missing_password";
 
 /**
  * Which phones other than the writer's read a content alone on a card,

@@ -64,9 +64,10 @@ describe("NFC › reach of each writer on another phone", () => {
   });
 
   it("a plain text hint does not promise more than its reach line", () => {
+    // The hint serves cards and QR codes alike: the reach line of each medium names the reader.
     for (const key of ["nfc.writer.text.hint", "nfc.note.format.text_hint"]) {
-      expect(en[key]).toMatch(/NFC app/);
-      expect(fr[key]).toMatch(/app NFC/);
+      expect(en[key]).not.toMatch(/NFC|card/i);
+      expect(fr[key]).not.toMatch(/NFC|carte/i);
       expect(en[key]).not.toMatch(/any phone/);
       expect(fr[key]).not.toMatch(/tout téléphone|n'importe quel/);
     }

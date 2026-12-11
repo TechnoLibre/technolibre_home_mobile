@@ -92,7 +92,7 @@ describe("NFC write wizard", () => {
   it("shows one tile per available writer", () => {
     const { c } = editor();
     expect(c.state.step).toBe("choose");
-    expect(c.writers.map((w: any) => w.id)).toEqual(["contact", "note", "text", "link", "json", "geo", "copy"]);
+    expect(c.writers.map((w: any) => w.id)).toEqual(["contact", "note", "text", "link", "json", "geo", "wifi", "copy"]);
   });
 
   it("offers no copy tile when serial copy is switched off", () => {

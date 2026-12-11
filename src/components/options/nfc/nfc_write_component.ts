@@ -5,9 +5,8 @@ import { getCurrentLocale } from "../../../i18n";
 import type { Application } from "../../../models/application";
 import type { NfcWireTag } from "../../../plugins/nfcPlugin";
 import { recordSecrets } from "../../../services/nfc/composer";
-import { gaugeOf } from "../../../services/nfc/gauge";
 import type { Gauge } from "../../../services/nfc/gauge";
-import { fromWire, messageSize, openAppRecord, toWire } from "../../../services/nfc/ndef";
+import { fromWire, messageSize, toWire } from "../../../services/nfc/ndef";
 import type { NdefRecord, WireRecord } from "../../../services/nfc/ndef";
 import { NfcStore } from "../../../services/nfc/nfcStore";
 import { contentReaches } from "../../../services/nfc/reach";
@@ -17,7 +16,9 @@ import type { SharedContact } from "../../../services/nfc/sharedContact";
 import { draftFromShare } from "../../../services/card/writers/contact";
 import type { NfcWriter, WriterContext, WriterError, WriterPart } from "../../../services/card/writer";
 import { getWriter, itemsFromRecords, listWriters, measurePart } from "../../../services/card/writerRegistry";
-import { toNdef } from "../../../services/card/nfcEncode";
+import type { CardContent, Medium } from "../../../services/card/content";
+import { adapterFor, qrReachText } from "../../../services/card/medium";
+import type { MediumAdapter } from "../../../services/card/medium";
 import { NfcGaugeComponent } from "./nfc_gauge_component";
 import { NfcPartsPreviewComponent } from "./nfc_parts_preview_component";
 import { registerBuiltinWriters } from "./writers/builtin";
@@ -53,12 +54,27 @@ export interface WizardRecent {
 	detail: string;
 }
 
+/**
+ * What was written, for the screen that writes it. In QR, `text` is the QR
+ * text and `items` copies of the contents' writers and drafts, which later
+ * edits leave untouched.
+ */
 export interface WriteSummary {
 	label: string;
 	size: number;
+	text?: string;
+	items?: { writerId: string; draft: unknown }[];
 }
 
-export type WizardCompose = { ok: true; records: NdefRecord[] } | { ok: false; error: WriterError; index: number };
+/**
+ * The contents composed and emitted: the records, and the QR text in QR. A
+ * content that does not compose gives its error and index; contents the
+ * medium refuses as a whole give the medium's error with a null index.
+ */
+export type WizardCompose =
+	| { ok: true; records: NdefRecord[]; text: string | null }
+	| { ok: false; error: WriterError; index: number }
+	| { ok: false; error: "too_many" | "not_for_qr"; index: null };
 
 /** Icon path and colours of the "Récents" rows. */
 const RECENT_BADGE = {
@@ -102,6 +118,14 @@ function initialsOf(name: string): string {
  * the registry and calls each writer's compose, parts and title. Writing hands the wire records and a
  * summary to `props.onWrite` after the secret check; a copy-mode writer
  * hands them to `props.onCopy`, whose serial copy runs its own check.
+ *
+ * With `medium` "qr" the wizard makes one QR code: the writers offered on
+ * QR (no copy), one content (no "add a content"), no open-app box, the QR
+ * reach lines and versions, and "Show the QR code", which hands the records
+ * and a summary holding the QR text and the items to `props.onWrite`
+ * without a secret check: the screen checks where the image leaves the app.
+ * Composition, size, gauge and the write gate go through the medium's
+ * adapter (adapterFor).
  */
 export class NfcWriteComponent extends EnhancedComponent {
 	static template = xml`
@@ -153,7 +177,7 @@ export class NfcWriteComponent extends EnhancedComponent {
           <t t-foreach="[1, 2, 3]" t-as="n" t-key="n">
             <li t-att-class="{ 'nfc-steps__done': stepNumber > n }"
                 t-att-aria-current="n === stepNumber ? 'step' : false"
-                t-esc="t('nfc.step.' + n)" />
+                t-esc="stepLabel(n)" />
           </t>
         </ol>
 
@@ -256,13 +280,13 @@ export class NfcWriteComponent extends EnhancedComponent {
                       t-esc="t('nfc.wizard.add_cancel')" />
             </div>
           </section>
-          <div class="nfc__actions" t-elif="props.settings.multiContent and !isCopy">
+          <div class="nfc__actions" t-elif="props.settings.multiContent and !isCopy and !isQr">
             <button type="button" class="nfc__btn" t-on-click="addContent" t-esc="t('nfc.write.add')" />
           </div>
-          <p class="nfc__hint" t-if="state.items.length > 1 and !opensApp" t-esc="t('nfc.write.reach.first_decides')" />
+          <p class="nfc__hint" t-if="state.items.length > 1 and !opensApp and !isQr" t-esc="t('nfc.write.reach.first_decides')" />
           <p class="nfc__hint" t-if="jsonNotFirst" t-esc="t('nfc.write.json_first')" />
 
-          <NfcGaugeComponent t-if="gauge" gauge="gauge" largest="largestPart" />
+          <NfcGaugeComponent t-if="gauge" gauge="gauge" largest="largestPart" medium="medium" />
 
           <t t-if="openAppOffered">
             <label class="nfc__check">
@@ -280,7 +304,7 @@ export class NfcWriteComponent extends EnhancedComponent {
                     t-att-disabled="!canSave" t-on-click="saveTemplate"
                     t-esc="t('nfc.template.save')" />
             <button type="button" class="nfc-footer__primary" t-att-disabled="!canWrite"
-                    t-on-click="write" t-esc="isCopy ? t('nfc.copy.start') : t('nfc.write.submit')" />
+                    t-on-click="write" t-esc="submitLabel" />
           </footer>
         </t>
       </t>
@@ -305,6 +329,8 @@ export class NfcWriteComponent extends EnhancedComponent {
 		shared: { type: [Object, { value: null }], optional: true },
 		/** Called once `shared` is applied. */
 		onShareTaken: { type: Function, optional: true },
+		/** What the contents are written to: "nfc" (default) or "qr". */
+		medium: { type: String, optional: true },
 	};
 
 	setup() {
@@ -396,13 +422,25 @@ export class NfcWriteComponent extends EnhancedComponent {
 
 	// ── derived state ──────────────────────────────────────────────────
 
+	get medium(): Medium {
+		return this.props.medium === "qr" ? "qr" : "nfc";
+	}
+
+	get isQr(): boolean {
+		return this.medium === "qr";
+	}
+
+	get adapter(): MediumAdapter {
+		return adapterFor(this.medium);
+	}
+
 	get ctx(): WriterContext {
 		return {
 			settings: this.props.settings,
 			apps: this.state.apps,
 			lastTag: this.props.lastTag,
 			locale: getCurrentLocale(),
-			medium: "nfc",
+			medium: this.medium,
 		};
 	}
 
@@ -445,10 +483,12 @@ export class NfcWriteComponent extends EnhancedComponent {
 		return out;
 	}
 
-	/** Step-1 footer line: the tile picked, else the last card read and its capacity. */
+	/** Step-1 footer line: the tile picked, else in QR the capacity of a QR
+	 *  code, in NFC the last card read and its capacity. */
 	get summaryLine(): string {
 		const picked = this.state.picked ? getWriter(this.state.picked) : undefined;
 		if (picked) return this.t("nfc.wizard.summary_picked", { label: this.t(picked.labelKey) });
+		if (this.isQr) return this.t("qr.wizard.summary_none");
 		const tag: NfcWireTag | null = this.props.lastTag;
 		if (tag && tag.maxSize > 0) return this.t("nfc.wizard.summary_card", { chip: tag.chip, max: tag.maxSize });
 		return this.t("nfc.wizard.summary_none");
@@ -464,35 +504,53 @@ export class NfcWriteComponent extends EnhancedComponent {
 	get headTitle(): string {
 		const items: WizardItem[] = this.state.items;
 		if (this.state.step === "verify" && items.length === 1) return this.labelOf(items[0]);
-		return this.t("nfc.wizard.title");
+		return this.isQr ? this.t("qr.wizard.title") : this.t("nfc.wizard.title");
 	}
 
-	/** Every content composed in order and encoded as NDEF records, behind
-	 *  the open-app marker when it is checked and offered. The first content
-	 *  that does not compose refuses the message with its index; no content
-	 *  at all is `empty` at index -1. */
+	/** Label of step `n` on the step bar; step 3 shows the QR code in QR. */
+	stepLabel(n: number): string {
+		if (n === 1) return this.t("nfc.step.1");
+		if (n === 2) return this.t("nfc.step.2");
+		return this.isQr ? this.t("qr.step.3") : this.t("nfc.step.3");
+	}
+
+	get submitLabel(): string {
+		if (this.isQr) return this.t("qr.write.show");
+		return this.isCopy ? this.t("nfc.copy.start") : this.t("nfc.write.submit");
+	}
+
+	/** Every content composed in order, then emitted on the medium: in NFC
+	 *  as NDEF records behind the open-app marker when it is checked and
+	 *  offered, in QR as one text. The first content that does not compose
+	 *  refuses the message with its index; no content at all is `empty` at
+	 *  index -1; contents the medium refuses have a null index. */
 	get composed(): WizardCompose {
 		const items: WizardItem[] = this.state.items;
 		if (items.length === 0) return { ok: false, error: "empty", index: -1 };
-		const records: NdefRecord[] = this.opensApp ? [openAppRecord()] : [];
+		const contents: CardContent[] = [];
 		for (let index = 0; index < items.length; index++) {
 			const result = this.writerOf(items[index]).compose(items[index].draft);
 			if (!result.ok) return { ok: false, error: result.error, index };
-			records.push(...result.contents.map(toNdef));
+			contents.push(...result.contents);
 		}
-		return { ok: true, records };
+		const emitted = this.adapter.emit(contents, this.opensApp);
+		return emitted.ok ? emitted : { ok: false, error: emitted.error, index: null };
 	}
 
-	/** Size of the composed message against the last card read; null while
-	 *  the contents do not compose. */
+	/** Size of the composed contents on the medium: against the last card
+	 *  read in NFC, against the QR versions in QR; null while the contents
+	 *  do not compose. */
 	get gauge(): Gauge | null {
 		const composed = this.composed;
-		return composed.ok ? gaugeOf(composed.records, this.props.lastTag) : null;
+		return composed.ok ? this.adapter.gauge(composed, this.props.lastTag) : null;
 	}
 
 	get composeError(): string | null {
 		const composed = this.composed;
 		if (composed.ok) return null;
+		if (composed.index === null) {
+			return composed.error === "too_many" ? this.t("qr.error.too_many") : this.t("qr.error.not_for_qr");
+		}
 		return this.t(`nfc.write.error.${composed.error}`, { n: composed.index + 1 });
 	}
 
@@ -500,17 +558,20 @@ export class NfcWriteComponent extends EnhancedComponent {
 		return this.composed.ok;
 	}
 
-	/** The contents compose, nothing is armed, and no card read is known to
-	 *  be too small. */
+	/** The contents compose, nothing is armed, and the medium's gauge lets
+	 *  them out: in NFC no card read is known to be too small, in QR the
+	 *  text fits the largest version. */
 	get canWrite(): boolean {
 		if (this.props.busy || !this.canSave) return false;
 		const gauge = this.gauge;
-		return !(gauge && gauge.known && !gauge.fits);
+		return !gauge || this.adapter.canEmit(gauge);
 	}
 
-	/** "Open ERPLibre on touch" applies only when every content allows it. */
+	/** "Open ERPLibre on touch" applies only on NFC, and only when every
+	 *  content allows it. */
 	get openAppOffered(): boolean {
 		const items: WizardItem[] = this.state.items;
+		if (this.isQr) return false;
 		return items.length > 0 && items.every((item) => this.writerOf(item).offersOpenApp(item.draft));
 	}
 
@@ -524,7 +585,7 @@ export class NfcWriteComponent extends EnhancedComponent {
 	/** A content that wants to come first is not first, and no open-app
 	 *  marker opens ERPLibre in its place. */
 	get jsonNotFirst(): boolean {
-		return !this.opensApp && this.state.items.some(
+		return !this.isQr && !this.opensApp && this.state.items.some(
 			(item: WizardItem, index: number) => index > 0 && !!this.writerOf(item).wantsFirst?.(item.draft),
 		);
 	}
@@ -535,10 +596,12 @@ export class NfcWriteComponent extends EnhancedComponent {
 	}
 
 	/** Per content, the line naming the phones that read it, or null for no
-	 *  line (see contentReaches); while the open-app marker goes on the
-	 *  card, every content comes after it. */
+	 *  line. In QR, the writer's QR reach (qrReachText). In NFC, see
+	 *  contentReaches; while the open-app marker goes on the card, every
+	 *  content comes after it. */
 	get reachLines(): (string | null)[] {
 		const items: WizardItem[] = this.state.items;
+		if (this.isQr) return items.map((item) => qrReachText(this.writerOf(item).reach(item.draft, "qr"), this.t));
 		const own = items.map((item) => this.writerOf(item).reach(item.draft, "nfc"));
 		return contentReaches(own, this.opensApp).map((reach) => (reach ? this.t(`nfc.write.reach.${reach}`) : null));
 	}
@@ -562,14 +625,15 @@ export class NfcWriteComponent extends EnhancedComponent {
 		return this.writerOf(item).parts(item.draft, this.t);
 	}
 
-	/** Bytes each part with a checkbox adds (null when unknown), by part
-	 *  key; a fixed part and a disabled one, never written, have none. */
+	/** Bytes each part with a checkbox adds on the medium (null when
+	 *  unknown), by part key; a fixed part and a disabled one, never
+	 *  written, have none. */
 	sizesOf(index: number): Record<string, number | null> {
 		const item: WizardItem = this.state.items[index];
 		const writer = this.writerOf(item);
 		const sizes: Record<string, number | null> = {};
 		for (const part of writer.parts(item.draft, this.t)) {
-			if (!part.fixed && !part.disabledReason) sizes[part.key] = measurePart(writer, item.draft, part.key, "nfc");
+			if (!part.fixed && !part.disabledReason) sizes[part.key] = measurePart(writer, item.draft, part.key, this.medium);
 		}
 		return sizes;
 	}
@@ -738,11 +802,23 @@ export class NfcWriteComponent extends EnhancedComponent {
 		return value;
 	}
 
+	/** NFC: the secret check, then the records and summary to onWrite (to
+	 *  onCopy for a copy). QR: the records, and the summary with the QR
+	 *  text and JSON copies of the items, to onWrite with no secret check. */
 	async write(): Promise<void> {
 		const composed = this.composed;
 		if (!composed.ok || !this.canWrite) return;
 		const wire = composed.records.map(toWire);
-		const summary: WriteSummary = { label: this.summaryLabel(), size: messageSize(composed.records) };
+		const summary: WriteSummary = { label: this.summaryLabel(), size: this.adapter.size(composed) };
+		if (this.isQr) {
+			summary.text = composed.text ?? "";
+			summary.items = (this.state.items as WizardItem[]).map((item) => ({
+				writerId: item.writerId,
+				draft: JSON.parse(JSON.stringify(item.draft)),
+			}));
+			this.props.onWrite(wire, summary);
+			return;
+		}
 		if (this.isCopy) {
 			this.props.onCopy?.(wire, summary);
 			return;

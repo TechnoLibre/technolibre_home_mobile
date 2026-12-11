@@ -4262,14 +4262,20 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "uses it for, the link to its source and the LICENSE text the package ships, "
                         + "bundled as a text asset. The chat's emoji data follows, under the Unicode licence "
                         + "of CLDR, with the Odoo 18 web module (LGPL-3.0) it is converted from; an entry "
-                        + "without a base licence shows no button for one.",
+                        + "without a base licence shows no button for one. The QR code generator qrcode "
+                        + "and dijkstrajs, the one of its dependencies the browser bundle carries, follow "
+                        + "under MIT, each with the copyright notice of its LICENSE (copyrightOf) and the "
+                        + "whole text it ships.",
                     fr: "Une entrée dépliable des Options liste THIRD_PARTY_NOTICES : pour l'encodeur MP3 "
                         + "@breezystack/lamejs (LGPL-3.0), elle montre sa version, une phrase sur l'usage "
                         + "qu'en fait l'application, le lien vers son code source et le texte LICENSE "
                         + "livré par le paquet, embarqué comme ressource texte. Les données d'émojis du "
                         + "clavardage suivent, sous la licence Unicode de CLDR, avec le module web d'Odoo 18 "
                         + "(LGPL-3.0) dont elles sont converties ; une entrée sans licence de base ne montre "
-                        + "aucun bouton pour en afficher une.",
+                        + "aucun bouton pour en afficher une. Le générateur de codes QR qrcode et "
+                        + "dijkstrajs, la seule de ses dépendances que porte le paquet du navigateur, suivent "
+                        + "sous MIT, chacune avec la mention de droit d'auteur de sa LICENSE (copyrightOf) "
+                        + "et le texte entier qu'elle livre.",
                 },
                 demo: { kind: "options", sectionId: "licenses" },
                 files: [
@@ -4279,6 +4285,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/assets/licenses/LGPL-3.0.txt",
                     "src/assets/licenses/GPL-3.0.txt",
                     "src/assets/licenses/unicode-cldr.LICENSE.txt",
+                    "src/assets/licenses/qrcode.LICENSE.txt",
+                    "src/assets/licenses/dijkstrajs.LICENSE.txt",
                 ],
             },
             {
@@ -7294,6 +7302,32 @@ export const FEATURE_TREE: FeatureNode[] = [
                         ],
                     },
                     {
+                        id: "nfc.write.wifi",
+                        label: { en: "Wi-Fi", fr: "Wi-Fi" },
+                        description: {
+                            en: "A Wi-Fi network as a WIFI: text record, read by ERPLibre and NFC apps, not by the system.",
+                            fr: "Un réseau Wi-Fi en enregistrement texte WIFI:, lu par ERPLibre et les applis NFC, pas par le système.",
+                        },
+                        howItWorks: {
+                            en: "The card holds one text record without language whose text is the network's "
+                                + "WIFI: string (wifiString). Android opens no app for a text record, so another "
+                                + "phone needs ERPLibre or an NFC app; the reach line says so, and the open-app box "
+                                + "is not offered. A text record read back that parseWifi finds connectable "
+                                + "reloads as a Wi-Fi content, in a template or the history.",
+                            fr: "La carte porte un enregistrement texte sans langue dont le texte est la chaîne "
+                                + "WIFI: du réseau (wifiString). Android n'ouvre aucune app pour un enregistrement "
+                                + "texte : un autre téléphone demande ERPLibre ou une appli NFC ; la ligne de portée "
+                                + "le dit, et la case d'ouverture de l'app n'est pas proposée. Un enregistrement "
+                                + "texte relu que parseWifi trouve connectable revient en contenu Wi-Fi, dans un "
+                                + "modèle ou l'historique.",
+                        },
+                        files: [
+                            "src/services/card/writers/wifi.ts",
+                            "src/components/options/nfc/writers/wifi_editor.ts",
+                        ],
+                        tests: ["src/__tests__/cardWifiWriter.test.ts"],
+                    },
+                    {
                         id: "nfc.write.copy",
                         label: { en: "Copy a card", fr: "Copier une carte" },
                         description: {
@@ -7614,11 +7648,13 @@ export const FEATURE_TREE: FeatureNode[] = [
         howItWorks: {
             en: "Options › QR codes opens a screen with tabs in the style of the NFC tool, without "
                 + "its NFC adapter checks. The Read tab shows the reader; on web, where scanning and "
-                + "image decoding are not available, it says that reading needs the Android app.",
+                + "image decoding are not available, it says that reading needs the Android app. The "
+                + "Generate tab shows the NFC write wizard set to QR codes.",
             fr: "Options › QR code ouvre un écran à onglets dans le style de l'outil NFC, sans ses "
                 + "vérifications de l'adaptateur NFC. L'onglet Lire montre le lecteur ; sur le web, où "
                 + "le scan et le décodage d'image ne sont pas offerts, il dit que la lecture demande "
-                + "l'app Android.",
+                + "l'app Android. L'onglet Générer montre l'assistant d'écriture NFC réglé sur les QR "
+                + "codes.",
         },
         status: "experimental",
         demo: { kind: "route", url: "/options/qr" },
@@ -7677,6 +7713,78 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "android/app/src/main/java/ca/erplibre/home/QrScanPlugin.java",
                         ],
                         tests: ["src/__tests__/optionsQrRead.test.ts", "src/__tests__/qrScanPlugin.test.ts"],
+                    },
+                ],
+            },
+            {
+                id: "qr.generate",
+                label: { en: "Generate a QR code", fr: "Générer un QR code" },
+                description: {
+                    en: "The NFC write wizard makes a QR code of one content: contact, note, text, link, ERPLibre data, point or Wi-Fi.",
+                    fr: "L'assistant d'écriture NFC fait un QR code d'un contenu : contact, note, texte, lien, données ERPLibre, point ou Wi-Fi.",
+                },
+                howItWorks: {
+                    en: "The Generate tab mounts the shared write wizard with medium \"qr\". A medium "
+                        + "adapter (medium.ts) emits, measures and gauges the contents: in QR, one content as "
+                        + "its QR text (toQrText), its UTF-8 bytes against the versions 10 to 25 at error "
+                        + "correction M, refused past 997 bytes with the heaviest part named. Copy, \"add a "
+                        + "content\" and the open-app box are left out; each content says whether any camera "
+                        + "or only ERPLibre reads it. Show the QR code draws one PNG (renderQr, the qrcode "
+                        + "library), refused above version 25, and shows it with its summary; Edit goes back "
+                        + "to the wizard, kept mounted behind the image with its contents. No secret check "
+                        + "here: the image is checked where it leaves the app.",
+                    fr: "L'onglet Générer monte l'assistant d'écriture commun avec le support « qr ». Un "
+                        + "adaptateur de support (medium.ts) émet, mesure et jauge les contenus : en QR, un "
+                        + "contenu sous forme de texte QR (toQrText), ses octets UTF-8 comparés aux versions "
+                        + "10 à 25 en correction d'erreur M, refusé au-delà de 997 octets avec la partie la "
+                        + "plus lourde nommée. La copie, « ajouter un contenu » et la case d'ouverture de "
+                        + "l'app sont absentes ; chaque contenu dit si tout appareil photo ou seulement "
+                        + "ERPLibre le lit. Afficher le QR code dessine une image PNG (renderQr, bibliothèque "
+                        + "qrcode), refusée au-delà de la version 25, et la montre avec son résumé ; Modifier "
+                        + "revient à l'assistant, gardé monté derrière l'image avec ses contenus. Pas de "
+                        + "contrôle des secrets ici : l'image est contrôlée là où elle quitte l'app.",
+                },
+                demo: { kind: "route", url: "/options/qr" },
+                files: [
+                    "src/services/card/medium.ts",
+                    "src/services/card/qrImage.ts",
+                    "src/components/options/qr/qr_output_component.ts",
+                    "src/components/options/nfc/nfc_write_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/cardMedium.test.ts",
+                    "src/__tests__/cardQrImage.test.ts",
+                    "src/__tests__/qrGenerateMount.test.ts",
+                    "src/__tests__/nfcGauge.test.ts",
+                ],
+                children: [
+                    {
+                        id: "qr.generate.wifi",
+                        label: { en: "Wi-Fi QR code", fr: "QR code Wi-Fi" },
+                        description: {
+                            en: "A QR code that joins a Wi-Fi network from any phone camera.",
+                            fr: "Un QR code qui connecte à un réseau Wi-Fi depuis tout appareil photo.",
+                        },
+                        howItWorks: {
+                            en: "The editor takes the network name, the security (WPA/WPA2, WPA3 or none; WEP "
+                                + "only for a network that already is WEP), the password with a show button, and "
+                                + "the hidden-network box. The name is required, and the password unless the "
+                                + "network is open. The QR code holds the WIFI: string (wifiString); the preview "
+                                + "and the summary never show the password. A 64-hex-digit WPA key gets a warning: "
+                                + "quoted, a reader takes it as a passphrase longer than WPA allows.",
+                            fr: "L'éditeur prend le nom du réseau, la sécurité (WPA/WPA2, WPA3 ou aucune ; WEP "
+                                + "seulement pour un réseau qui l'est déjà), le mot de passe avec un bouton pour "
+                                + "l'afficher, et la case réseau masqué. Le nom est obligatoire, et le mot de passe "
+                                + "sauf pour un réseau ouvert. Le QR code porte la chaîne WIFI: (wifiString) ; "
+                                + "l'aperçu et le résumé ne montrent jamais le mot de passe. Une clé WPA de 64 "
+                                + "chiffres hexadécimaux est signalée : entre guillemets, un lecteur la prend pour "
+                                + "une phrase de passe plus longue que WPA ne l'admet.",
+                        },
+                        files: [
+                            "src/services/card/writers/wifi.ts",
+                            "src/components/options/nfc/writers/wifi_editor.ts",
+                        ],
+                        tests: ["src/__tests__/cardWifiWriter.test.ts", "src/__tests__/qrGenerateMount.test.ts"],
                     },
                 ],
             },

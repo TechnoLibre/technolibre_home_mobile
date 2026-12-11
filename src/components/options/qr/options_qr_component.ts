@@ -1,13 +1,27 @@
 import { useState, xml } from "@odoo/owl";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
+import { renderQr } from "../../../services/card/qrImage";
+import type { WriterReach } from "../../../services/card/writer";
+import { getWriter } from "../../../services/card/writerRegistry";
+import type { WireRecord } from "../../../services/nfc/ndef";
 import { getNfcSettings } from "../../../services/nfc/nfcSettings";
 import type { NfcSettings } from "../../../services/nfc/nfcSettings";
 import { HeadingComponent } from "../../heading/heading_component";
+import { NfcWriteComponent } from "../nfc/nfc_write_component";
+import type { WriteSummary } from "../nfc/nfc_write_component";
+import { QrOutputComponent } from "./qr_output_component";
 import { QrReadPanelComponent } from "./qr_read_panel_component";
 
 const BREADCRUMBS = [{ label: "Options", url: "/options" }];
 
 export type QrPanel = "read" | "generate" | "history";
+
+/** The QR code made, as the output shows it. */
+export interface QrOutput {
+	dataUrl: string;
+	summary: WriteSummary;
+	reach: WriterReach | null;
+}
 
 interface OptionsQrState {
 	panel: QrPanel;
@@ -15,12 +29,26 @@ interface OptionsQrState {
 	settings: NfcSettings;
 	/** Bumped after a read is stored, so a history shown reloads. */
 	historyRevision: number;
+	/** The Générer tab was opened once: its wizard is mounted from then on. */
+	generateOpened: boolean;
+	/** The image of the last "Show the QR code" is being drawn. */
+	rendering: boolean;
+	output: QrOutput | null;
+	/** The contents of the last QR code made, as copies, for another medium. */
+	items: { writerId: string; draft: unknown }[];
+	message: string | null;
 }
 
 /**
  * QR code screen: tabs in the style of the NFC tool (`nfc-write__segment`),
- * without its NFC adapter checks. The read panel stays mounted, hidden,
- * while another tab shows, so the last QR read survives a switch.
+ * without its NFC adapter checks. A panel stays mounted, hidden, while
+ * another tab shows, so the last QR read and the wizard's contents survive
+ * a switch; the Générer panel is mounted the first time it opens.
+ *
+ * Générer is the shared write wizard in QR (`medium` "qr"). Its "Show the
+ * QR code" draws the PNG (renderQr) and shows it in QrOutputComponent while
+ * the wizard stays mounted behind it, hidden, so « Modifier » finds the
+ * same contents.
  */
 export class OptionsQrComponent extends EnhancedComponent {
 	static template = xml`
@@ -32,25 +60,94 @@ export class OptionsQrComponent extends EnhancedComponent {
                 t-att-class="{ 'nfc-write__segment--on': state.panel === 'read' }"
                 t-att-aria-selected="state.panel === 'read' ? 'true' : 'false'"
                 t-on-click="() => this.state.panel = 'read'" t-esc="t('qr.tab.read')" />
+        <button type="button" role="tab" class="nfc-write__segment"
+                t-att-class="{ 'nfc-write__segment--on': state.panel === 'generate' }"
+                t-att-aria-selected="state.panel === 'generate' ? 'true' : 'false'"
+                t-on-click="openGenerate" t-esc="t('qr.tab.generate')" />
       </div>
 
       <div t-att-class="{ 'nfc__hidden': state.panel !== 'read' }">
         <QrReadPanelComponent settings="state.settings" onStored.bind="onStored" />
       </div>
+
+      <div t-if="state.generateOpened" t-att-class="{ 'nfc__hidden': state.panel !== 'generate' }">
+        <div t-att-class="{ 'nfc__hidden': !!state.output }">
+          <NfcWriteComponent medium="'qr'" lastTag="null" settings="state.settings"
+                             busy="state.rendering" onWrite.bind="onGenerate" />
+        </div>
+        <p class="nfc__message" role="alert" t-if="state.message" t-esc="state.message" />
+        <QrOutputComponent t-if="state.output" dataUrl="state.output.dataUrl"
+                           summary="state.output.summary" reach="state.output.reach"
+                           onEdit.bind="onEdit" />
+      </div>
     </div>
   `;
 
-	static components = { HeadingComponent, QrReadPanelComponent };
+	static components = { HeadingComponent, NfcWriteComponent, QrOutputComponent, QrReadPanelComponent };
 
 	get breadcrumbs() {
 		return BREADCRUMBS;
 	}
 
 	setup() {
-		this.state = useState<OptionsQrState>({ panel: "read", settings: getNfcSettings(), historyRevision: 0 });
+		this.state = useState<OptionsQrState>({
+			panel: "read",
+			settings: getNfcSettings(),
+			historyRevision: 0,
+			generateOpened: false,
+			rendering: false,
+			output: null,
+			items: [],
+			message: null,
+		});
 	}
 
 	onStored(): void {
 		this.state.historyRevision++;
+	}
+
+	openGenerate(): void {
+		this.state.generateOpened = true;
+		this.state.panel = "generate";
+	}
+
+	/**
+	 * "Show the QR code": draws the PNG of `summary.text` and shows it, the
+	 * reach being the first content's in QR; keeps `summary.items`. A text
+	 * too dense, or an image that cannot be drawn, leaves the wizard with
+	 * a message. The wizard's `busy` holds its button while the image is
+	 * drawn.
+	 */
+	async onGenerate(_records: WireRecord[], summary: WriteSummary): Promise<void> {
+		if (this.state.rendering) return;
+		this.state.rendering = true;
+		this.state.message = null;
+		try {
+			const result = await renderQr(summary.text ?? "");
+			if (!result.ok) {
+				this.state.message = this.t("qr.error.too_dense");
+				return;
+			}
+			const items = summary.items ?? [];
+			const first = items[0];
+			const writer = first ? getWriter(first.writerId) : undefined;
+			this.state.items = items;
+			this.state.output = {
+				dataUrl: result.dataUrl,
+				summary,
+				reach: writer && first ? writer.reach(first.draft, "qr") : null,
+			};
+		} catch (error) {
+			console.warn("[qr] renderQr failed:", error);
+			this.state.message = this.t("qr.error.render_failed");
+		} finally {
+			this.state.rendering = false;
+		}
+	}
+
+	/** « Modifier »: back to the wizard, whose contents never left. */
+	onEdit(): void {
+		this.state.output = null;
+		this.state.message = null;
 	}
 }
