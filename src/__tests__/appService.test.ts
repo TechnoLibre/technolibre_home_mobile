@@ -246,6 +246,7 @@ describe("AppService with SQLite", () => {
         pauseUploads: vi.fn().mockResolvedValue(undefined),
         resumeUploads: vi.fn().mockResolvedValue(undefined),
         forgetSource: vi.fn().mockResolvedValue(undefined),
+        needsPassword: vi.fn().mockResolvedValue(false),
       } as any;
       const lifecycle = new ChatLifecycle(chat);
       Object.assign(lifecycle, { native: true, active: true });
@@ -401,6 +402,21 @@ describe("AppService with SQLite", () => {
       expect(app.authMode).toBe("apikey");
       expect(app.apiKey).toBe(pairing.apiKey);
       expect(app.autoSync).toBe(true);
+    });
+
+    it("setPassword is an edit relevant to realtime: chat follows the stored password", async () => {
+      const app = { ...keyApp, database: "db1" };
+      await appService.add(app);
+      await appService.setPairing(keyAppID, pairing);
+      const changes: any[] = [];
+      appService.onChanged = async (c) => { changes.push(c); };
+
+      await appService.setPassword(keyAppID, "example-password");
+
+      expect((await appService.getMatch(keyAppID)).password).toBe("example-password");
+      expect(changes).toEqual([
+        { kind: "edit", configId: "https://odoo.example.org|tester|db1", realtimeRelevant: true },
+      ]);
     });
 
     it("findByUrlAndUser matches a URL without scheme or with a trailing slash", async () => {

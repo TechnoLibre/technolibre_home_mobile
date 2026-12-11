@@ -477,6 +477,7 @@ describe("NotificationService", () => {
             startSourceRealtime: vi.fn().mockResolvedValue(undefined),
             stopSourceRealtime: vi.fn(),
             forgetSource: vi.fn().mockResolvedValue(undefined),
+            needsPassword: vi.fn().mockResolvedValue(false),
             push: { start: vi.fn().mockResolvedValue(undefined), newSession: vi.fn() },
             pushActions: { start: vi.fn(), drain: vi.fn().mockResolvedValue({ applied: [], kept: [] }) },
         }) as any;

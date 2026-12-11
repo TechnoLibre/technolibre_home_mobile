@@ -5,6 +5,12 @@
 	padding: 0 var(--page-gutter, 0.75rem) 1rem;
 }
 
+.chat-list__password-needed {
+	margin: 0.5rem 1rem;
+	font-size: 0.9rem;
+	opacity: 0.85;
+}
+
 .chat-list__unavailable {
 	text-align: center;
 	padding: 2rem 1rem;

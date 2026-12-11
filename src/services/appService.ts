@@ -283,9 +283,17 @@ export class AppService {
     await this._db.setApplicationPairing(appID.url, appID.username, p);
   }
 
-  /** Writes the password of an app; "" leaves it with no stored password. */
+  /**
+   * Writes the password of an app; "" leaves it with no stored password. A
+   * paired application without a password has no chat (it opens no
+   * session), so the change is announced as an edit touching the
+   * connection: its chat bus stops or starts.
+   */
   public async setPassword(appID: ApplicationID, password: string): Promise<void> {
     await this._db.setApplicationPassword(appID.url, appID.username, password);
+    const app = (await this.getApps()).find((a) => this.matchesID(appID, a));
+    const configId = app ? configIdOf(app) : null;
+    await this.notify({ kind: "edit", configId, realtimeRelevant: configId !== null });
   }
 
   /**

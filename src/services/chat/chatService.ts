@@ -9,7 +9,7 @@ import type { DatabaseService, OutboxOp } from "../databaseService";
 import { networkService } from "../networkService";
 import { openRecordInApp } from "../../utils/openRecordInApp";
 import type { CapabilityService } from "../odoo/capabilityService";
-import { credentialsOf, OdooRpcError, RequestNotSentError, type OdooRpcClient, type SyncCredentials } from "../odoo/odooRpcClient";
+import { credentialsOf, OdooRpcError, RequestNotSentError, SessionRequiredError, type OdooRpcClient, type SyncCredentials } from "../odoo/odooRpcClient";
 import type { OutboxService } from "../outboxService";
 import { nativeChatHttp } from "../../plugins/chatFilePlugin";
 import type { ChatPushNative } from "../../plugins/chatPushPlugin";
@@ -70,6 +70,14 @@ const CHANNEL_MODEL = "discuss.channel";
 const credsOf = (app: Application): SyncCredentials => credentialsOf(app, app.database);
 
 const configOf = (app: Application): string => syncConfigIdFor(app.url, app.username, app.database);
+
+/**
+ * A paired (key-mode) application that keeps no password: it opens no web
+ * session, which Discuss and its bus need (SessionRequiredError), so it is
+ * no chat source.
+ */
+export const chatNeedsPassword = (app: Pick<Application, "authMode" | "password">): boolean =>
+  app.authMode === "apikey" && !app.password;
 
 const emptyDelta = (): StoreDelta => ({
   channels: [],
@@ -352,12 +360,14 @@ export class ChatService {
    * asked once when online and the answer stored ("18.0"); offline, or when
    * the server cannot be reached, it counts when it was a chat source before
    * (a chat_sources row exists). `online` defaults to the network state.
+   * A paired application without a password is left out (chatNeedsPassword;
+   * see passwordNeeded).
    */
   async sources(opts: { online?: boolean } = {}): Promise<ChatSource[]> {
     const online = opts.online ?? (await this.isOnline());
     const kept: Application[] = [];
     for (const app of await this.db.getAllApplications()) {
-      if (!app.database) continue;
+      if (!app.database || chatNeedsPassword(app)) continue;
       let major = parseOdooMajor(app.odooVersion ?? "");
       if (major === null && online) {
         try {
@@ -372,6 +382,27 @@ export class ChatService {
     }
     const labels = sourceLabels(kept);
     return kept.map((app, i) => ({ configId: configOf(app), app, creds: credsOf(app), label: labels[i] }));
+  }
+
+  /**
+   * The labels of the paired applications (with a database, of Odoo
+   * CHAT_MAJOR or of a version not known yet) that sources leaves out for
+   * want of a password, labelled as sourceLabels labels them among
+   * themselves.
+   */
+  async passwordNeeded(): Promise<string[]> {
+    const apps = (await this.db.getAllApplications()).filter((app) => {
+      if (!app.database || !chatNeedsPassword(app)) return false;
+      const major = parseOdooMajor(app.odooVersion ?? "");
+      return major === null || major === CHAT_MAJOR;
+    });
+    return sourceLabels(apps);
+  }
+
+  /** True when the application of configId is a paired one without a password (chatNeedsPassword). */
+  async needsPassword(configId: string): Promise<boolean> {
+    const app = (await this.db.getAllApplications()).find((a) => a.database && configOf(a) === configId);
+    return app !== undefined && chatNeedsPassword(app);
   }
 
   /** The source of an account whatever its version, or null when its application is gone. */
@@ -399,8 +430,10 @@ export class ChatService {
    * history restarts (oldestLoadedId null, not complete), so the next
    * pages come down from the last message again and upsert the rows
    * already cached. A failed module probe keeps the
-   * state stored before; any other failure propagates. Queued behind the
-   * account's other server writers (see the class).
+   * state stored before; any other failure propagates. A paired account
+   * without a password (chatNeedsPassword) fails with SessionRequiredError
+   * before any request. Queued behind the account's other server writers
+   * (see the class).
    */
   load(src: ChatSource): Promise<void> {
     return this.serial(src.configId, () => this.tracked(src.configId, () => this.loadNow(src)));
@@ -408,6 +441,8 @@ export class ChatService {
 
   /** load() without the queue, for a task already running in it. */
   private async loadNow(src: ChatSource): Promise<void> {
+    // Before any request, even the key-mode ones of sessionInfo: Discuss needs the session
+    if (chatNeedsPassword(src.app)) throw new SessionRequiredError();
     const { configId, creds } = src;
     const erased = this.erasedSince(configId);
     const startedAt = this.now().toISOString();

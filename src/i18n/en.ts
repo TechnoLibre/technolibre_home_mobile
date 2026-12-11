@@ -1434,6 +1434,7 @@ export const translations: Record<string, string> = {
   "label.chat": "Chat",
   "chat.all": "All",
   "odoo.session_required": "This device is paired with this server by an API key and keeps no password: this action needs a sign-in with a password.",
+  "chat.password_required": "{server}: paired without a password. Sign in with a password to use chat on this server.",
   "chat.unavailable": "Chat needs an Odoo 18 server to be configured.",
   "chat.add_server": "Add a server",
   "chat.search_placeholder": "Search messages, people, files",

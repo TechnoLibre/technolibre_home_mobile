@@ -96,7 +96,10 @@ export class ChatLifecycle {
    * that renamed it, already stopped by beforeRename), the chat data of a deleted application, or of the id an
    * edit left behind (previousLeft: another login, database or server),
    * is erased (ChatService.forgetSource), and the bus of the account
-   * starts again when the app is active.
+   * starts again when the app is active. An edit that leaves a paired
+   * account without a password (ChatService.needsPassword) also drops its
+   * native session copy (ChatPush.dropSession), so the closed-app
+   * notifications stop using the web session too.
    */
   async applicationsChanged(change: ApplicationsChange): Promise<void> {
     if (!change.realtimeRelevant) return;
@@ -108,6 +111,9 @@ export class ChatLifecycle {
     const before = previousConfigId ?? configId;
     if (previousConfigId && change.previousLeft) await this.chat.forgetSource(previousConfigId);
     else if (before && kind === "edit") this.chat.stopSourceRealtime(before);
+    if (configId && kind === "edit" && (await this.chat.needsPassword(configId))) {
+      await this.chat.push.dropSession(configId).catch((e) => console.warn("[chat] push session not dropped:", e instanceof Error ? e.message : e));
+    }
     if (configId && this.native && this.active) this.startSource(configId);
   }
 

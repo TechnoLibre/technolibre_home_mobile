@@ -1434,6 +1434,7 @@ export const translations: Record<string, string> = {
   "label.chat": "Clavardage",
   "chat.all": "Tous",
   "odoo.session_required": "Cet appareil est apparié à ce serveur par clé API sans mot de passe : cette action demande une connexion avec un mot de passe.",
+  "chat.password_required": "{server} : apparié sans mot de passe. Connectez-vous avec un mot de passe pour clavarder sur ce serveur.",
   "chat.unavailable": "Le clavardage demande un serveur Odoo 18 configuré.",
   "chat.add_server": "Ajouter un serveur",
   "chat.search_placeholder": "Rechercher messages, personnes, fichiers",

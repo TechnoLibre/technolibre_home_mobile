@@ -480,6 +480,24 @@ export class ChatPush {
   }
 
   /**
+   * After the account stopped being a chat source while its application
+   * stays (a paired record whose password was forgotten): native code
+   * forgets its session copy, so it sends no more cookie to Odoo, and the
+   * mirror without the account follows, so its pushes show nothing. The
+   * subscription and the endpoint stay: unlike forget, the account is not
+   * held out, and it is copied and mirrored again once it is a source.
+   */
+  dropSession(configId: string): Promise<void> {
+    const native = this.native;
+    if (!native) return Promise.resolve();
+    return this.run(async () => {
+      await native.forgetSession({ configId });
+      this.mirrored.delete(configId);
+      await this.publishNow();
+    });
+  }
+
+  /**
    * After an edit moved the account's rows from oldId to newId (the same
    * server, user and database under another spelling of the url; a rename
    * that failed leaves the row under oldId and changes nothing). Native
