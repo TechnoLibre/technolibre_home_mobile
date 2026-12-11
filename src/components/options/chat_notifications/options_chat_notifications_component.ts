@@ -8,6 +8,7 @@ import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { useFeatureSection } from "../../../utils/featureSection";
 import { t } from "../../../i18n";
 import type { PushHealth } from "../../../plugins/chatPushPlugin";
+import { decodeQrImage } from "../../../plugins/qrScanPlugin";
 import {
     CLIMB_RELEASE_MARGIN,
     CLIMB_THRESHOLDS,
@@ -439,13 +440,12 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
     }
 
     /**
-     * Reads a QR code from a photo (the camera's) and applies the link it
-     * carries. The photo holds the token: it goes once read, whatever the
-     * answer (forgetPhoto).
+     * Reads a QR code from a photo (the camera's, decoded by
+     * QrScan.decodeImage) and applies the link it carries. The photo holds
+     * the token: it goes once read, whatever the answer (forgetPhoto).
      */
     async onScan(configId: string): Promise<void> {
-        const native = this.native;
-        if (!native || this.state.busy) return;
+        if (!this.native || this.state.busy) return;
         let path: string | undefined;
         try {
             const photo = await Camera.getPhoto({ quality: 90, allowEditing: false, resultType: CameraResultType.Uri, source: CameraSource.Camera });
@@ -457,7 +457,7 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
         if (!path) return;
         let text: string | null;
         try {
-            text = (await native.decodeQr({ path })).text;
+            text = await decodeQrImage(path);
         } catch (e) {
             this.fail(e);
             return;

@@ -23,6 +23,13 @@ interface QrScanPluginApi {
     scan(options: { labels: QrScanLabels }): Promise<{ value: string }>;
     /** Opens this app's page of the system settings. */
     openAppSettings(): Promise<void>;
+    /**
+     * The text of the first QR code in the image at path (a file path, or a
+     * file: or content: URI), or null when the image holds none. Decoded by
+     * the same bundled ML Kit model, without the camera permission. Rejects
+     * with "decodeImage failed" when the image cannot be read or decoded.
+     */
+    decodeImage(options: { path: string }): Promise<{ text: string | null }>;
 }
 
 export const QrScan = registerPlugin<QrScanPluginApi>("QrScan");
@@ -72,6 +79,16 @@ export async function scanQrCode(): Promise<string | null> {
         if (e?.code === "CAMERA_BLOCKED") throw new QrScanPermissionError(true);
         throw new QrScanUnavailableError(e?.message || undefined);
     }
+}
+
+/**
+ * The text of the first QR code in the image at path (a file path, or a
+ * file: or content: URI), or null when there is none. Rejects as
+ * QrScan.decodeImage does.
+ */
+export async function decodeQrImage(path: string): Promise<string | null> {
+    const { text } = await QrScan.decodeImage({ path });
+    return text ?? null;
 }
 
 /** Opens this app's page of the system settings, where the camera is allowed again. */

@@ -24,7 +24,6 @@ export interface FakeChatPushNative extends ChatPushNative {
     /** When a shown tag was posted, epoch ms; a tag absent from it was posted at 0. */
     shownAt: Map<string, number>;
     launchUrl: string | null;
-    qrText: string | null;
     exempt: boolean;
     notificationsAllowed: boolean;
     /** The effective level status() answers; null: the level mirrored. */
@@ -73,7 +72,6 @@ export function fakeChatPushNative(): FakeChatPushNative {
         shownTags: [],
         shownAt: new Map(),
         launchUrl: null,
-        qrText: null,
         exempt: false,
         notificationsAllowed: true,
         effectiveLevel: null,
@@ -199,10 +197,6 @@ export function fakeChatPushNative(): FakeChatPushNative {
             const url = fake.launchUrl;
             fake.launchUrl = null;
             return { url };
-        },
-        async decodeQr(o) {
-            await record("decodeQr", o);
-            return { text: fake.qrText };
         },
         async batteryExempt() {
             await record("batteryExempt");

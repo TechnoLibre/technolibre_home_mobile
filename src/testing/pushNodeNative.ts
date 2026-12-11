@@ -246,10 +246,6 @@ export function pushNodeNative(): PushNodeNative {
 			record("takeLaunchUrl");
 			return { url: null };
 		},
-		async decodeQr(o) {
-			record("decodeQr", o);
-			return { text: null };
-		},
 		async batteryExempt() {
 			record("batteryExempt");
 			return { exempt: true };
