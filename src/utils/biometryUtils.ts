@@ -61,6 +61,26 @@ export class BiometryUtils {
 		return await this.authenticate();
 	}
 
+	/**
+	 * Asks for the phone's lock (biometry, PIN, pattern or password) before
+	 * a secret is used. Returns "no_lock" without prompting when the device
+	 * has no lock set, "ok" once the user unlocks, "failed" when the prompt
+	 * is cancelled or refused. Unlike authenticateIfAvailable, a device
+	 * without a lock never yields "ok".
+	 */
+	public static async unlockWithDeviceCredential(reason: string): Promise<"ok" | "no_lock" | "failed"> {
+		const check: CheckBiometryResult = await BiometricAuth.checkBiometry();
+		if (check.deviceIsSecure === false) {
+			return "no_lock";
+		}
+		try {
+			await BiometricAuth.authenticate({ reason, allowDeviceCredential: true, androidTitle: reason });
+			return "ok";
+		} catch {
+			return "failed";
+		}
+	}
+
 	public static async authenticate(errorAlertOptions?: AlertOptions): Promise<boolean> {
 		let isAuthSuccessful: boolean = false;
 

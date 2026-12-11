@@ -335,11 +335,6 @@ export class NotificationService {
   }
 
   private appToCreds(app: Application): SyncCredentials {
-    return {
-      odooUrl: app.url,
-      username: app.username,
-      password: app.password,
-      database: app.database,
-    };
+    return SyncService.credentialsFrom(app, app.database);
   }
 }

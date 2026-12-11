@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { AppService, editLeavesConfigId } from "../services/appService";
 import { DatabaseService } from "../services/databaseService";
-import { Application } from "../models/application";
+import { Application, ApplicationPairing, PASSWORD_MODE } from "../models/application";
 import { NoAppMatchError } from "../js/errors";
 import { ChatLifecycle } from "../services/chat/chatLifecycle";
 
@@ -16,6 +16,7 @@ const baseApp = (overrides: Partial<Application> = {}): Application => ({
   ntfyUrl: "",
   ntfyTopic: "",
   ntfyToken: "",
+  ...PASSWORD_MODE,
   ...overrides,
 });
 
@@ -245,6 +246,7 @@ describe("AppService with SQLite", () => {
         pauseUploads: vi.fn().mockResolvedValue(undefined),
         resumeUploads: vi.fn().mockResolvedValue(undefined),
         forgetSource: vi.fn().mockResolvedValue(undefined),
+        needsPassword: vi.fn().mockResolvedValue(false),
       } as any;
       const lifecycle = new ChatLifecycle(chat);
       Object.assign(lifecycle, { native: true, active: true });
@@ -368,6 +370,142 @@ describe("AppService with SQLite", () => {
       expect(result).toBe(true);
       const apps = await appService.getApps();
       expect(apps).toEqual([]);
+    });
+  });
+
+  describe("pairing", () => {
+    const keyApp = baseApp({ url: "https://odoo.example.org", username: "tester", password: "" });
+    const pairing: ApplicationPairing = {
+      authMode: "apikey",
+      uid: 7,
+      apiKey: "test-api-key-0123456789",
+      keyExpiry: "2027-01-03T12:00:00Z",
+      reconfirmDeadline: "2027-03-04T12:00:00Z",
+      deviceUuid: "00000000-0000-4000-8000-000000000001",
+      deviceName: "Test phone",
+      keyState: "",
+    };
+    const keyAppID = { url: keyApp.url, username: keyApp.username };
+
+    it("edit keeps the pairing fields the form does not carry", async () => {
+      await appService.add(keyApp);
+      await appService.setPairing(keyAppID, pairing);
+
+      await appService.edit(keyAppID, {
+        url: keyApp.url, username: keyApp.username, password: "",
+        database: keyApp.database, odooVersion: keyApp.odooVersion,
+        autoSync: true, pollIntervalMinutes: 15,
+        ntfyUrl: "", ntfyTopic: "", ntfyToken: "",
+      } as any, { ignorePassword: true });
+
+      const app = await appService.getMatch(keyAppID);
+      expect(app.authMode).toBe("apikey");
+      expect(app.apiKey).toBe(pairing.apiKey);
+      expect(app.autoSync).toBe(true);
+    });
+
+    it("setPassword is an edit relevant to realtime: chat follows the stored password", async () => {
+      const app = { ...keyApp, database: "db1" };
+      await appService.add(app);
+      await appService.setPairing(keyAppID, pairing);
+      const changes: any[] = [];
+      appService.onChanged = async (c) => { changes.push(c); };
+
+      await appService.setPassword(keyAppID, "example-password");
+
+      expect((await appService.getMatch(keyAppID)).password).toBe("example-password");
+      expect(changes).toEqual([
+        { kind: "edit", configId: "https://odoo.example.org|tester|db1", realtimeRelevant: true },
+      ]);
+    });
+
+    it("a new stored password clears needs_login, an empty one does not", async () => {
+      await appService.add(keyApp);
+      await appService.setPairing(keyAppID, { ...pairing, keyState: "needs_login" });
+
+      await appService.setPassword(keyAppID, "");
+      expect((await appService.getMatch(keyAppID)).keyState).toBe("needs_login");
+
+      await appService.setPassword(keyAppID, "new-secret-example");
+      const app = await appService.getMatch(keyAppID);
+      expect(app.keyState).toBe("");
+      expect(app.password).toBe("new-secret-example");
+      expect(app.apiKey).toBe(pairing.apiKey);
+    });
+
+    it("setPassword leaves needs_code alone", async () => {
+      await appService.add(keyApp);
+      await appService.setPairing(keyAppID, { ...pairing, keyState: "needs_code" });
+      await appService.setPassword(keyAppID, "new-secret-example");
+      expect((await appService.getMatch(keyAppID)).keyState).toBe("needs_code");
+    });
+
+    it("an edit that changes the password clears needs_login", async () => {
+      await appService.add({ ...keyApp, password: "old-secret-example" });
+      await appService.setPairing(keyAppID, { ...pairing, keyState: "needs_login" });
+      const form = {
+        url: keyApp.url, username: keyApp.username, password: "old-secret-example",
+        database: keyApp.database, odooVersion: "", autoSync: false, pollIntervalMinutes: 5,
+        ntfyUrl: "", ntfyTopic: "", ntfyToken: "",
+      } as any;
+
+      await appService.edit(keyAppID, form);
+      expect((await appService.getMatch(keyAppID)).keyState).toBe("needs_login");
+
+      await appService.edit(keyAppID, { ...form, password: "new-secret-example" });
+      expect((await appService.getMatch(keyAppID)).keyState).toBe("");
+    });
+
+    describe("a key never follows a changed server", () => {
+      const form = (over: Partial<Application> = {}) => ({
+        url: keyApp.url, username: keyApp.username, password: "kept-secret-example",
+        database: "demo_db", odooVersion: "", autoSync: false, pollIntervalMinutes: 5,
+        ntfyUrl: "", ntfyTopic: "", ntfyToken: "",
+        ...over,
+      }) as any;
+
+      beforeEach(async () => {
+        await appService.add({ ...keyApp, password: "kept-secret-example", database: "demo_db" });
+        await appService.setPairing(keyAppID, { ...pairing, authMode: "password" });
+      });
+
+      it.each([
+        ["url", { url: "https://other.example.net" }],
+        ["username", { username: "someone-else" }],
+        ["database", { database: "other_db" }],
+      ])("editing the %s of a paired record leaves no key on it", async (_field, over) => {
+        await appService.edit(keyAppID, form(over));
+
+        const [app] = await appService.getApps();
+        expect(app).toMatchObject({ ...PASSWORD_MODE, password: "kept-secret-example", ...over });
+      });
+
+      it("the same server spelled differently keeps the key", async () => {
+        await appService.edit(keyAppID, form({ url: "odoo.example.org/" }));
+
+        const [app] = await appService.getApps();
+        expect(app.apiKey).toBe(pairing.apiKey);
+        expect(app.deviceUuid).toBe(pairing.deviceUuid);
+      });
+
+      it("a new key brought by a pairing is kept with its new database", async () => {
+        await appService.edit(keyAppID, form({
+          ...pairing, apiKey: "new-api-key-example", database: "other_db",
+        }));
+
+        const app = await appService.getMatch(keyAppID);
+        expect(app.apiKey).toBe("new-api-key-example");
+        expect(app.database).toBe("other_db");
+        expect(app.authMode).toBe("apikey");
+      });
+    });
+
+    it("findByUrlAndUser matches a URL without scheme or with a trailing slash", async () => {
+      await appService.add(keyApp);
+
+      const found = await appService.findByUrlAndUser("odoo.example.org/", "tester");
+      expect(found?.url).toBe("https://odoo.example.org");
+      expect(await appService.findByUrlAndUser("odoo.example.org/", "other")).toBeNull();
     });
   });
 });

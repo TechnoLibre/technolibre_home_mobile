@@ -12,6 +12,7 @@ import { StorageGetResult, StorageUtils } from "../../utils/storageUtils";
 import { ContentComponent } from "../content/content_component";
 import { NavbarComponent } from "../navbar/navbar_component";
 import { NfcReceivedNoticeComponent } from "../options/nfc/nfc_received_notice_component";
+import { PairingPromptComponent } from "../pairing/prompt/pairing_prompt_component";
 import { VideoCameraComponent } from "../video_camera/video_camera_component";
 
 export class RootComponent extends EnhancedComponent {
@@ -50,9 +51,10 @@ export class RootComponent extends EnhancedComponent {
 			entryId="state.videoEntryId"
 		/>
 		<div id="video-player__wrapper"></div>
+		<PairingPromptComponent />
 	`;
 
-	static components = { ContentComponent, NavbarComponent, NfcReceivedNoticeComponent, VideoCameraComponent };
+	static components = { ContentComponent, NavbarComponent, NfcReceivedNoticeComponent, PairingPromptComponent, VideoCameraComponent };
 
 	setup() {
 		this.state = useState({

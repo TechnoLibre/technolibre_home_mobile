@@ -37,6 +37,7 @@ function fakeChat(ids: string[], channels: any[], unread: Record<string, number>
         unreadTotal: vi.fn(async (cfg?: string[]) =>
             (cfg ?? ids).reduce((s, id) => s + (unread[id] ?? 0), 0)),
         notices: vi.fn().mockResolvedValue([]),
+        passwordNeeded: vi.fn().mockResolvedValue([]),
         draftSummaries: vi.fn(async (_c: string) => new Map<number, { text: string; files: number }>()),
         repo: {
             partners: vi.fn().mockResolvedValue([{ partnerId: 7, name: "Alice Roy" }]),
@@ -71,6 +72,17 @@ describe("ChatListComponent", () => {
             modes.push(c.state.mode);
         }
         expect(modes).toEqual(["unavailable", "none", "chips", "dropdown"]);
+    });
+
+    it("names each paired server left out for want of a password", async () => {
+        const chat: any = fakeChat([], []);
+        chat.passwordNeeded = vi.fn().mockResolvedValue(["saas"]);
+        const c = make(chat);
+        await c.loadCache();
+        expect(c.state.mode).toBe("unavailable");
+        expect(c.state.passwordNeeded).toEqual(["saas"]);
+        expect(c.t("chat.password_required", { server: "saas" })).toBe(
+            "saas: paired without a password. Sign in with a password to use chat on this server.");
     });
 
     it("a refused conversation is listed as such and can be dismissed", async () => {

@@ -30,6 +30,9 @@ import {
 import { syncConfigIdFor } from "../models/syncConfig";
 import { fitPartnerValues, PHONE_MIN_DIGITS, phoneDigits, samePhone, type PartnerValues } from "./nfc/contactToPartner";
 import {
+  credentialsOf,
+  isKeyMode,
+  KeyGuard,
   OdooRpcClient,
   OdooRpcError,
   RemoteRecordDeletedError,
@@ -40,12 +43,15 @@ import { v4 as uuidv4 } from "uuid";
 import { chatPushNative, type ChatPushNative } from "../plugins/chatPushPlugin";
 
 export {
+  KeyRefusedError,
+  KeyUnavailableError,
   OdooRpcError,
   RemoteRecordDeletedError,
   SessionExpiredError,
+  SessionRequiredError,
   syncSessionKey,
 } from "./odoo/odooRpcClient";
-export type { SyncCredentials } from "./odoo/odooRpcClient";
+export type { KeyCredentials, KeyGuard, PingResult, SyncCredentials } from "./odoo/odooRpcClient";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -932,16 +938,31 @@ export class SyncService {
     return this.rpc.authenticate(creds);
   }
 
+  /** Drops the stored password session of creds' record; see OdooRpcClient.forgetSession. */
+  forgetSession(creds: Pick<SyncCredentials, "odooUrl" | "username" | "database">): Promise<void> {
+    return this.rpc.forgetSession(creds);
+  }
+
+  /** Sets the guard that key-mode calls ask for a usable key (OdooRpcClient.setKeyGuard). */
+  setKeyGuard(guard: KeyGuard | null): void {
+    this.rpc.setKeyGuard(guard);
+  }
+
+  /** App version sent with the activity ping; empty sends no version. */
+  appVersion: string = "";
+
   /**
-   * callWithAuth, the calls of fn made in the companies kept for that
-   * server (see companyScope).
+   * OdooRpcClient.callWithRpc, the calls of fn made in the companies kept
+   * for that server (see companyScope): a session in password mode, the
+   * API key on /jsonrpc in key mode. `sessionId` is then a key handle, which
+   * fn hands to jsonRpc and rpc.jsonRoute only.
    */
   private async callWithAuth<T>(
     creds: SyncCredentials,
     fn: (sessionId: string, odooVersion: number) => Promise<T>
   ): Promise<T> {
     const scope = await this.companyScope(creds);
-    return this.rpc.callWithAuth(creds, (sessionId, odooVersion) => {
+    return this.rpc.callWithRpc(creds, (sessionId, odooVersion) => {
       if (scope.length > 0) this._sessionCompanies.set(sessionId, scope);
       else this._sessionCompanies.delete(sessionId);
       return fn(sessionId, odooVersion);
@@ -975,7 +996,7 @@ export class SyncService {
 
   /**
    * The companies of the user on one server, the current one first, read
-   * online (OdooRpcClient.sessionInfo) and kept in sync_target_prefs for
+   * online (OdooRpcClient.userCompanies) and kept in sync_target_prefs for
    * offline; the one last chosen there. Several companies make the picker
    * ask which one a new record goes to.
    */
@@ -987,7 +1008,7 @@ export class SyncService {
     let companies: Array<{ id: number; name: string }> = [];
     if (options.online) {
       try {
-        companies = (await this.rpc.sessionInfo(creds)).companies;
+        companies = await this.rpc.userCompanies(creds);
         await this.db.setSyncTargetPref({
           configId, kind: COMPANIES_PREF, params: { companies }, updatedAt: new Date().toISOString(),
         });
@@ -1004,7 +1025,7 @@ export class SyncService {
   /**
    * The companies a server's calls are made in, when the user has several
    * (the current one first), none otherwise. The list kept for the server
-   * is read again from the session once per app run (sessionInfo), so a
+   * is read again from the server once per app run (userCompanies), so a
    * company the user lost since is no longer asked for: the server would
    * refuse every call naming it.
    */
@@ -1015,7 +1036,7 @@ export class SyncService {
     if (companies.length > 1 && !this._companiesChecked.has(configId)) {
       this._companiesChecked.add(configId);
       try {
-        companies = (await this.rpc.sessionInfo(creds)).companies;
+        companies = await this.rpc.userCompanies(creds);
         await this.db.setSyncTargetPref({
           configId, kind: COMPANIES_PREF, params: { companies }, updatedAt: new Date().toISOString(),
         });
@@ -2671,6 +2692,8 @@ export class SyncService {
    * route, available from Odoo 16 to 18: only the author of a logged note
    * may do so. attachment_ids is the message's whole list once edited, so
    * its current attachments are passed back, as the web client does.
+   * A session route: a key-mode record runs it on its password session
+   * and, keeping no password, fails with SessionRequiredError.
    */
   private async updateMessage(
     creds: SyncCredentials,
@@ -3149,6 +3172,7 @@ export class SyncService {
    * 2. Pull the tasks written since the pull cursor of this config (first
    *    pull: a day before the oldest link synced, else everything), then
    *    move the cursor to the highest write_date read
+   * 3. In key mode, send the activity ping (see ping())
    *
    * A note is pushed when some kind of it has something due (see
    * hasDueKind); its kinds whose creation waits out its retry delay or
@@ -3228,7 +3252,21 @@ export class SyncService {
       }
     }
 
+    if (isKeyMode(creds)) await this.ping(creds);
     return result;
+  }
+
+  /**
+   * Sends the activity ping of a key-mode record (OdooRpcClient.ping). A
+   * failure is only a console warning naming the error class: the ping
+   * never adds a sync error, and its message may carry server text.
+   */
+  private async ping(creds: SyncCredentials): Promise<void> {
+    try {
+      await this.rpc.ping(creds, this.appVersion);
+    } catch (e: unknown) {
+      console.warn("[sync] ping failed:", e instanceof Error ? e.name : typeof e);
+    }
   }
 
   // ─── Database discovery ───────────────────────────────────────────────────
@@ -3463,8 +3501,12 @@ export class SyncService {
       .replace(/"/g, "&quot;");
   }
 
-  /** Converts Application + database name to SyncCredentials. */
+  /**
+   * Converts Application + database name to SyncCredentials (credentialsOf):
+   * `key` is set only in key mode, so password-mode creds never carry the
+   * API key.
+   */
   static credentialsFrom(app: Application, database: string): SyncCredentials {
-    return { odooUrl: app.url, username: app.username, password: app.password, database };
+    return credentialsOf(app, database);
   }
 }

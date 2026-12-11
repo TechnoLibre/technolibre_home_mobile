@@ -8,6 +8,30 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Non publié]
 
 ### Ajouté
+- **Appariement par clé API** — un code QR affiché par le serveur, ou une
+  connexion par mot de passe et code TOTP facultatif, donne au téléphone
+  sa propre clé API Odoo, stockée chiffrée et envoyée comme identifiant de
+  chaque appel JSON-RPC d'une fiche appariée (jamais la session) : la
+  synchro et tout appel de modèle passent par elle. Le clavardage, qui
+  demande la session web d'Odoo, n'en ouvre une qu'avec le mot de passe
+  stocké ; une fiche appariée sans mot de passe n'a pas de clavardage, et
+  la liste des conversations invite à se connecter avec un mot de passe.
+  Un appariement par connexion garde le mot de passe reçu, et après un
+  scan le mot de passe du clavardage peut être stocké une fois accepté par
+  Odoo ; la fiche dit toujours si un mot de passe est stocké, et
+  l'afficher exige le déverrouillage du téléphone. Avant qu'un mot de
+  passe ou un code quitte le téléphone, l'écran nomme l'hôte, la base et
+  l'identifiant du serveur ; un serveur http:// est refusé tant que
+  « Autoriser http (non chiffré) » est désactivé, et exige sinon une
+  confirmation explicite de l'envoi en clair. La clé se renouvelle avant
+  son expiration, et par le mot de passe stocké une fois la période de
+  reconfirmation passée ; un mot de passe refusé ou une demande de code
+  attend l'utilisateur au lieu d'être réessayé en arrière-plan. Un
+  appareil révoqué cesse de synchroniser jusqu'à ce que l'utilisateur
+  l'apparie de nouveau par un nouveau code QR ou une connexion. Le scan du
+  QR passe par l'écran caméra de l'app et le décodeur ML Kit inclus dans
+  l'APK : rien n'est téléchargé, il fonctionne hors ligne, et la permission
+  caméra est demandée au premier scan. Migration 2026121101
 - **Partager une note** — Partager, dans la barre du haut d'une note en mode
   options, ouvre une fenêtre de partage : tous les éléments de la note
   cochés, les options (étiquettes, lien carte, transcriptions, traductions,
@@ -589,6 +613,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ou Git URL est mémorisé d'une ouverture à l'autre
 
 ### Corrigé
+- **Aucun module téléchargé par Google Play pour le sélecteur photo** —
+  la bibliothèque du plugin caméra déclarait le sélecteur photo
+  rétroporté de Google comme module à installer avec l'app, sur Android
+  10 et moins et sur Android Go 11-12. Le manifeste de l'app retire cette
+  déclaration : choisir dans la galerie passe par le sélecteur photo du
+  système quand Android en a un, sinon par le sélecteur de fichiers
+  filtré sur les images ; prendre une photo avec la caméra ne change pas
 - **Un enregistrement vidéo survit à l'extinction automatique de
   l'écran** — l'écran de la caméra garde l'écran allumé pendant qu'il
   enregistre, puis rend le réglage d'avant. Un écran éteint par le délai

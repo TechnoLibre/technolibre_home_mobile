@@ -7,11 +7,22 @@ import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { ErrorMessages } from "../../../constants/errorMessages";
 
 import { HeadingComponent } from "../../heading/heading_component";
+import { PASSWORD_MODE } from "../../../models/application";
 
 export class ApplicationsAddComponent extends EnhancedComponent {
 	static template = xml`
     <div id="applications-add-component">
       <HeadingComponent title="t('heading.add_application')" />
+      <div class="app-add__pair-actions">
+        <button type="button" id="app-add__pair-scan" t-on-click="() => this.navigate('/applications/pair/scan')">
+          <t t-esc="t('pairing.add.scan')"/>
+        </button>
+        <button type="button" id="app-add__pair-login" t-on-click="() => this.navigate('/applications/pair/login')">
+          <t t-esc="t('pairing.add.login')"/>
+        </button>
+      </div>
+      <details class="app-add__manual-section">
+      <summary><t t-esc="t('pairing.add.manual')"/></summary>
       <form
         id="app-add__form"
         t-on-submit="event => this.onAppAddFormSubmit(event)"
@@ -27,6 +38,7 @@ export class ApplicationsAddComponent extends EnhancedComponent {
         <div class="app-add__form-group">
           <label for="app-add__password"><t t-esc="t('label.password')"/></label>
           <input type="password" name="password" id="app-add__password" autocomplete="off" t-att-placeholder="t('placeholder.password')" required="true" t-model="state.app.password" />
+          <p class="app-add__warning" t-esc="t('pairing.password_warning')"/>
         </div>
 
         <details class="app-add__sync-section">
@@ -92,6 +104,7 @@ export class ApplicationsAddComponent extends EnhancedComponent {
           <button type="button" id="app-add__cancel" t-on-click="onCancelClick"><t t-esc="t('button.cancel')"/></button>
         </div>
       </form>
+      </details>
     </div>
   `;
 
@@ -109,6 +122,7 @@ export class ApplicationsAddComponent extends EnhancedComponent {
 				pollIntervalMinutes: 5,
 				ntfyUrl: "",
 				ntfyTopic: "",
+				...PASSWORD_MODE,
 			},
 			isLoadingDb: false,
 			detectedVersion: "",

@@ -36,6 +36,12 @@ import { TranscriptionService } from "../services/transcriptionService";
 import { TranslationService } from "../services/translationService";
 import { MarianService } from "../services/marianService";
 import { ProcessService } from "../services/processService";
+import { PromptService } from "../services/pairing/promptService";
+import { PairingClient } from "../services/pairing/pairingClient";
+import { nativePairingHttp } from "../services/pairing/pairingHttp";
+import { KeyRenewalService } from "../services/pairing/keyRenewalService";
+import { getDeviceFacts } from "../services/pairing/deviceFacts";
+import { PairingService } from "../services/pairing/pairingService";
 import { DEFAULT_GRAPHIC_PREFS, FONT_SIZE_STEPS, applyGraphicPrefs } from "../models/graphicPrefs";
 import type { FontFamily, ColorTheme } from "../models/graphicPrefs";
 import { SyncService } from "../services/syncService";
@@ -201,6 +207,33 @@ async function startApp() {
 	const transcriptionService = new TranscriptionService(db, processService, eventBus);
 	const translationService = new TranslationService(db);
 	const marianService = new MarianService();
+	const promptService = new PromptService();
+	const pairingClient = new PairingClient(nativePairingHttp);
+	// Read once: the facts do not change while the app runs.
+	const deviceFacts = getDeviceFacts();
+	const keyRenewalService = new KeyRenewalService(
+		pairingClient,
+		appService,
+		promptService,
+		() => deviceFacts,
+	);
+	syncService.setKeyGuard(keyRenewalService);
+	void deviceFacts.then((facts) => {
+		syncService.appVersion = facts.appVersion;
+	});
+	const pairingService = new PairingService(
+		pairingClient,
+		appService,
+		promptService,
+		syncService,
+		() => deviceFacts,
+	);
+	// Polling timers hold copies of the records: a changed pairing restarts them.
+	pairingService.onStored = () => {
+		void notificationService.reload().catch((e) =>
+			console.warn("[pairing] notification reload failed:", e instanceof Error ? e.name : typeof e),
+		);
+	};
 
 	// Service-level transcription persistence — survives the audio
 	// component (or its parent note) being unmounted. The audio
@@ -306,7 +339,7 @@ async function startApp() {
 		console.warn("[boot] fillChatSearchText failed:", e)
 	);
 
-	const env = { eventBus, router, appService, tagService, noteService, intentService, databaseService: db, syncService, notificationService, serverService, deploymentService, transcriptionService, translationService, marianService, processService, repoExtractorService, repoEditService, codeStyleService, streamDeckController, streamDeckCameraStreamer, streamDeckLcdTextRenderer };
+	const env = { eventBus, router, appService, tagService, noteService, intentService, databaseService: db, syncService, notificationService, serverService, deploymentService, transcriptionService, translationService, marianService, processService, promptService, pairingClient, keyRenewalService, pairingService, repoExtractorService, repoEditService, codeStyleService, streamDeckController, streamDeckCameraStreamer, streamDeckLcdTextRenderer };
 
 	if (import.meta.env.MODE === "development") {
 		// ERPLibre's device tests set the app up through it; absent from a production build
@@ -328,6 +361,10 @@ async function startApp() {
 		void syncCardAlias(getNfcSettings().tool);
 	}
 	hideBootScreen();
+	// After mount, so a code prompt has its modal to show in.
+	void keyRenewalService.checkAll({ interactive: true }).catch((e) =>
+		console.warn("[boot] key renewal check failed:", e instanceof Error ? e.name : typeof e),
+	);
 }
 
 startApp().catch((error) => {

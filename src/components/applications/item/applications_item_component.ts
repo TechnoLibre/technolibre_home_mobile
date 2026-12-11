@@ -1,7 +1,7 @@
 import { useState, xml } from "@odoo/owl";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
-import type { SyncCredentials } from "../../../services/syncService";
+import { SyncService, type SyncCredentials } from "../../../services/syncService";
 
 import DeleteIcon from "../../../assets/icon/delete.svg";
 import EditIcon from "../../../assets/icon/edit.svg";
@@ -156,12 +156,7 @@ export class ApplicationsItemComponent extends EnhancedComponent {
 
 	private get creds(): SyncCredentials {
 		const app = this.props.app;
-		return {
-			odooUrl: app.url,
-			username: app.username,
-			password: app.password,
-			database: app.database || "",
-		};
+		return SyncService.credentialsFrom(app, app.database || "");
 	}
 
 	get filteredModels(): Array<{ name: string; model: string }> {

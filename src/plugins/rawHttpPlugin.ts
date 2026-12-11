@@ -32,6 +32,26 @@ export interface RawHttpPlugin {
     setCookies?: string[];
     data: string;
   }>;
+  /**
+   * Sends a GET or a POST and returns every `Set-Cookie` directive in
+   * `setCookies`, in the order received (`headers` keeps the first value of
+   * each header only). `followRedirects` defaults to `true`; with `false` a
+   * 3xx answer is returned as is. A body is sent for POST only.
+   */
+  request(options: {
+    method: "GET" | "POST";
+    url: string;
+    headers: Record<string, string>;
+    body?: string;
+    followRedirects?: boolean;
+    /** Optional SHA-256 SPKI pin — rejects connection if cert doesn't match. */
+    certPin?: string;
+  }): Promise<{
+    status: number;
+    headers: Record<string, string>;
+    setCookies: string[];
+    data: string;
+  }>;
   /** Returns the SHA-256 fingerprint of a server's leaf certificate. */
   getCertificatePin(options: { url: string }): Promise<CertificatePinInfo>;
 }

@@ -230,6 +230,14 @@ dependencies {
     implementation "com.google.mlkit:face-detection:16.1.7"
     // QR codes of the chat notification setup, decoded from a picked image
     implementation "com.google.mlkit:barcode-scanning:17.3.0"
+    // QR scan screen: CameraX preview and frames, decoded by barcode-scanning above.
+    implementation "androidx.camera:camera-core:1.4.2"
+    implementation "androidx.camera:camera-camera2:1.4.2"
+    implementation "androidx.camera:camera-lifecycle:1.4.2"
+    implementation "androidx.camera:camera-view:1.4.2"
+    // ListenableFuture of ProcessCameraProvider.getInstance: CameraX keeps it off the
+    // compile classpath. The same Guava is already in the APK through ExoPlayer.
+    implementation "com.google.guava:guava:31.1-android"
 }
 
 apply from: 'capacitor.build.gradle'

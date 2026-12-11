@@ -3394,19 +3394,28 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "trust store rejects, RawHttpPlugin uses Java's HttpsURLConnection "
                         + "with a custom TrustManager that accepts the user-provided cert. Used "
                         + "only for healthchecks and pin-then-trust workflows — main sync still "
-                        + "uses the WebView's regular fetch.",
+                        + "uses the WebView's regular fetch. request() sends a GET or a POST, "
+                        + "can leave a redirect unfollowed and returns every Set-Cookie "
+                        + "directive; pairingHttp.ts wraps it for pairing, with fetch on the web.",
                     fr: "Pour les endpoints Odoo derrière TLS self-signed que le trust store "
                         + "Android rejette, RawHttpPlugin utilise HttpsURLConnection Java avec "
                         + "un TrustManager custom qui accepte le cert fourni par l'user. Utilisé "
                         + "seulement pour healthchecks et workflows pin-then-trust — la sync "
-                        + "principale passe par le fetch normal.",
+                        + "principale passe par le fetch normal. request() envoie un GET ou un "
+                        + "POST, peut ne pas suivre une redirection et rend toutes les directives "
+                        + "Set-Cookie ; pairingHttp.ts l'enveloppe pour l'appariement, avec fetch "
+                        + "sur le web.",
                 },
                 demo: NONE_BG,
                 files: [
                     "android/app/src/main/java/ca/erplibre/home/RawHttpPlugin.java",
                     "src/plugins/rawHttpPlugin.ts",
+                    "src/services/pairing/pairingHttp.ts",
                 ],
-                tests: ["src/__tests__/rawHttpPlugin.test.ts"],
+                tests: [
+                    "src/__tests__/rawHttpPlugin.test.ts",
+                    "src/__tests__/pairingHttp.test.ts",
+                ],
             },
             {
                 id: "deployment.deploy-ui",
@@ -3476,6 +3485,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 tests: [
                     "src/__tests__/appService.test.ts",
                     "src/__tests__/migrations.test.ts",
+                    "src/__tests__/databaseService.test.ts",
                 ],
                 description: {
                     en: "Manage Odoo instances (URL, version, sync flags).",
@@ -3486,12 +3496,17 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "version. Sync flags (autoSync, pollIntervalMinutes, ntfyTopic, "
                         + "selectedSyncConfigIds) live here so multiple instances on the same "
                         + "server stay independent. addOdooVersionToApplications migration "
-                        + "backfills the version column.",
+                        + "backfills the version column. Each Application signs in with its "
+                        + "password or, once paired, with a per-device API key stored encrypted "
+                        + "(addApplicationPairingColumns adds the pairing columns).",
                     fr: "Une Application lie un Server à une URL Odoo + database + version "
                         + "précise. Les flags sync (autoSync, pollIntervalMinutes, ntfyTopic, "
                         + "selectedSyncConfigIds) vivent ici pour que plusieurs instances sur le "
                         + "même serveur restent indépendantes. Migration "
-                        + "addOdooVersionToApplications backfille la colonne version.",
+                        + "addOdooVersionToApplications backfille la colonne version. Chaque "
+                        + "Application se connecte par son mot de passe ou, une fois appariée, par "
+                        + "une clé API propre à l'appareil, stockée chiffrée "
+                        + "(addApplicationPairingColumns ajoute les colonnes d'appariement).",
                 },
                 dependsOn: ["deployment.servers"],
                 demo: { kind: "route", url: "/applications" },
@@ -3504,6 +3519,181 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/models/application.ts",
                     "src/services/migrations/addApplicationSyncFields.ts",
                     "src/services/migrations/addOdooVersionToApplications.ts",
+                    "src/services/migrations/addApplicationPairingColumns.ts",
+                    "src/utils/odooUrl.ts",
+                ],
+            },
+            {
+                id: "deployment.pairing",
+                label: { en: "Pairing by API key", fr: "Appariement par clé API" },
+                status: "experimental",
+                description: {
+                    en: "Pair an Odoo application with a per-device API key, by QR code or login.",
+                    fr: "Apparier une application Odoo avec une clé API propre à l'appareil, "
+                        + "par code QR ou connexion.",
+                },
+                howItWorks: {
+                    en: "The pairing URI of a QR code, or a login with password and optional "
+                        + "TOTP code, makes the server issue a key bound to this device, stored "
+                        + "encrypted. A login pairing keeps the password it was given; after a "
+                        + "scan, the chat password can be stored once Odoo accepts it, and the "
+                        + "record always says whether a password is stored. Before a password or "
+                        + "a code is sent, the pair screen and the code prompt show the parsed "
+                        + "host, the database and the login; an http:// server is refused while "
+                        + "the app-wide « Allow http » option is off, and otherwise needs a "
+                        + "cleartext confirmation for that host. Transport by mode: a paired "
+                        + "record sends the key as the credential of every model call, on "
+                        + "/jsonrpc, and never through a session; Discuss chat, its bus and the "
+                        + "other session routes open a session with the stored password only, "
+                        + "and a paired record without one has no chat. A password record keeps "
+                        + "the session. Renewal: a key "
+                        + "close to its expiry is replaced with the key itself; past expiry or "
+                        + "after the re-confirmation period, with the stored password. A refused "
+                        + "password (needs_login) or a 2FA demand (needs_code) is never resent "
+                        + "in the background: needs_code waits for an interactive run, "
+                        + "needs_login for a new password or a new pairing. A revoked device "
+                        + "stops syncing until the user pairs it again; the app never does it on "
+                        + "its own. A key never follows a record whose server, account or "
+                        + "database is edited. Showing a stored password requires a "
+                        + "device-credential unlock.",
+                    fr: "L'URI d'appariement d'un code QR, ou une connexion par mot de passe et "
+                        + "code TOTP facultatif, fait émettre par le serveur une clé liée à cet "
+                        + "appareil, stockée chiffrée. Un appariement par connexion garde le mot "
+                        + "de passe reçu ; après un scan, le mot de passe du clavardage peut être "
+                        + "stocké une fois accepté par Odoo, et la fiche dit toujours si un mot de "
+                        + "passe est stocké. Avant l'envoi d'un mot de passe ou d'un code, l'écran "
+                        + "d'appariement et l'invite de code montrent l'hôte analysé, la base et "
+                        + "l'identifiant ; un serveur http:// est refusé tant que l'option globale "
+                        + "« Autoriser http » est désactivée, et exige sinon une confirmation de "
+                        + "l'envoi en clair pour cet hôte. Transport selon le mode : une fiche "
+                        + "appariée envoie la clé comme identifiant de chaque appel de modèle, "
+                        + "sur /jsonrpc, jamais par une session ; le clavardage Discuss, son bus "
+                        + "et les autres routes à session n'en ouvrent une qu'avec le mot de "
+                        + "passe stocké, et une fiche appariée sans mot de passe n'a pas de "
+                        + "clavardage. Une fiche à mot de passe garde la session. "
+                        + "Renouvellement : une clé proche de son expiration est remplacée par la "
+                        + "clé elle-même ; une fois expirée ou la période de reconfirmation "
+                        + "passée, par le mot de passe stocké. Un mot de passe refusé "
+                        + "(needs_login) ou une demande de 2FA (needs_code) n'est jamais renvoyé "
+                        + "en arrière-plan : needs_code attend une exécution interactive, "
+                        + "needs_login un nouveau mot de passe ou un nouvel appariement. Un "
+                        + "appareil révoqué cesse de synchroniser jusqu'à ce que l'utilisateur "
+                        + "l'apparie de nouveau ; l'application ne le fait jamais d'elle-même. "
+                        + "Une clé ne suit jamais une fiche dont le serveur, le compte ou la base "
+                        + "est modifié. Afficher un mot de passe stocké exige un déverrouillage "
+                        + "par identifiant de l'appareil.",
+                },
+                dependsOn: ["deployment.applications", "deployment.raw-http"],
+                demo: { kind: "route", url: "/applications/add" },
+                children: [
+                    {
+                        id: "deployment.pairing.client",
+                        label: { en: "Pairing routes client", fr: "Client des routes d'appariement" },
+                        description: {
+                            en: "QR URI parser and client of the server's pairing routes.",
+                            fr: "Analyse de l'URI du QR et client des routes d'appariement du serveur.",
+                        },
+                        files: [
+                            "src/services/pairing/pairingTypes.ts",
+                            "src/services/pairing/pairingUri.ts",
+                            "src/services/pairing/pairingClient.ts",
+                            "src/services/pairing/deviceFacts.ts",
+                            "src/services/pairing/codePrompt.ts",
+                            "src/services/pairing/pairingErrorText.ts",
+                            "src/services/pairing/serverIdentity.ts",
+                        ],
+                        tests: [
+                            "src/__tests__/pairingUri.test.ts",
+                            "src/__tests__/pairingClient.test.ts",
+                            "src/__tests__/codePrompt.test.ts",
+                            "src/__tests__/serverIdentity.test.ts",
+                        ],
+                    },
+                    {
+                        id: "deployment.pairing.transport",
+                        label: { en: "Key transport", fr: "Transport par clé" },
+                        description: {
+                            en: "Model calls of a paired record on /jsonrpc with its key; session only for chat.",
+                            fr: "Appels de modèle d'une fiche appariée sur /jsonrpc avec sa clé ; session pour le clavardage seulement.",
+                        },
+                        files: [
+                            "src/services/odoo/odooRpcClient.ts",
+                            "src/services/syncService.ts",
+                            "src/services/chat/chatService.ts",
+                            "src/services/pairing/pairingHttp.ts",
+                            "src/services/odoo/httpPolicy.ts",
+                        ],
+                        tests: [
+                            "src/__tests__/syncService.test.ts",
+                            "src/__tests__/chatService.test.ts",
+                            "src/__tests__/pairingHttp.test.ts",
+                        ],
+                    },
+                    {
+                        id: "deployment.pairing.renewal",
+                        label: { en: "Key renewal", fr: "Renouvellement de la clé" },
+                        description: {
+                            en: "Key status and renewal before expiry, by key or by password.",
+                            fr: "État de la clé et renouvellement avant expiration, par clé ou par mot de passe.",
+                        },
+                        files: [
+                            "src/services/pairing/keyStatus.ts",
+                            "src/services/pairing/keyRenewalService.ts",
+                        ],
+                        tests: [
+                            "src/__tests__/keyStatus.test.ts",
+                            "src/__tests__/keyRenewalService.test.ts",
+                        ],
+                    },
+                    {
+                        id: "deployment.pairing.screens",
+                        label: { en: "Pairing screens and prompt", fr: "Écrans et invite d'appariement" },
+                        description: {
+                            en: "Pair screen, pairing block of a record and the code prompt.",
+                            fr: "Écran d'appariement, bloc d'appariement d'une fiche et invite de code.",
+                        },
+                        files: [
+                            "src/services/pairing/pairingService.ts",
+                            "src/services/pairing/webPasswordCheck.ts",
+                            "src/services/pairing/promptService.ts",
+                            "src/components/pairing/prompt/pairing_prompt_component.ts",
+                            "src/components/applications/pair/applications_pair_component.ts",
+                            "src/components/applications/pairing/applications_pairing_section_component.ts",
+                        ],
+                        tests: [
+                            "src/__tests__/pairingService.test.ts",
+                            "src/__tests__/webPasswordCheck.test.ts",
+                            "src/__tests__/promptService.test.ts",
+                            "src/__tests__/applicationsPairingSection.test.ts",
+                            "src/__tests__/applicationsPair.test.ts",
+                        ],
+                    },
+                    {
+                        id: "deployment.pairing.qr-scan",
+                        label: { en: "QR scan", fr: "Lecture de code QR" },
+                        description: {
+                            en: "The app's own QR scan screen: camera preview and the ML Kit decoder bundled in the APK, offline, nothing downloaded from Google Play.",
+                            fr: "Écran de lecture QR propre à l'app : aperçu caméra et décodeur ML Kit inclus dans l'APK, hors ligne, rien de téléchargé de Google Play.",
+                        },
+                        howItWorks: {
+                            en: "QrScanPlugin asks for the camera permission at the first scan, then starts QrScanActivity: a CameraX preview and an analysis keeping the latest frame, decoded by ML Kit barcode-scanning limited to QR codes. The first non-empty value wins once (QrScanGate) and closes the screen. Cancel or Back gives null; a refused permission says to scan again, or, once Android no longer asks, to allow it in the app settings; no camera reads as unavailable and offers the pasted link. The torch shows when the camera has a flash.",
+                            fr: "QrScanPlugin demande la permission caméra au premier scan, puis lance QrScanActivity : un aperçu CameraX et une analyse qui garde la dernière image, décodée par ML Kit barcode-scanning limité aux codes QR. La première valeur non vide l'emporte une seule fois (QrScanGate) et ferme l'écran. Annuler ou Retour donne null ; une permission refusée invite à scanner de nouveau ou, quand Android ne la demande plus, à l'autoriser dans les réglages de l'app ; sans caméra, le scan est indisponible et propose le lien collé. La lampe s'affiche quand la caméra a un flash.",
+                        },
+                        permissions: ["camera"],
+                        files: [
+                            "android/app/src/main/java/ca/erplibre/home/QrScanPlugin.java",
+                            "android/app/src/main/java/ca/erplibre/home/QrScanActivity.java",
+                            "android/app/src/main/java/ca/erplibre/home/QrScanGate.java",
+                            "android/app/src/main/java/ca/erplibre/home/QrViewfinderView.java",
+                            "android/app/src/main/res/layout/activity_qr_scan.xml",
+                            "src/plugins/qrScanPlugin.ts",
+                        ],
+                        tests: [
+                            "src/__tests__/qrScanPlugin.test.ts",
+                            "android/app/src/test/java/ca/erplibre/home/QrScanGateTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/QrScanPluginTest.java",
+                        ],
+                    },
                 ],
             },
         ],

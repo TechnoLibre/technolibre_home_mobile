@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createSyncEnv, installLocalStorage, resetMocks, type SyncEnv } from "../testing/syncTestKit";
-import { OdooRpcClient, RequestNotSentError } from "../services/odoo/odooRpcClient";
+import { credentialsOf, OdooRpcClient, RequestNotSentError, SessionRequiredError } from "../services/odoo/odooRpcClient";
+import { PASSWORD_MODE } from "../models/application";
 import { OutboxService } from "../services/outboxService";
 import { CapabilityService } from "../services/odoo/capabilityService";
 import {
@@ -586,6 +587,33 @@ describe("ChatService", () => {
     vi.unstubAllGlobals();
   });
 
+  it("a paired application without a password is no source, and passwordNeeded names it", async () => {
+    const odoo = fakeOdoo();
+    const PAIRED = { ...TARGET, url: "https://saas.example.net", password: "" };
+    await build([TARGET, PAIRED]);
+    for (const t of [TARGET, PAIRED]) await env.db.setApplicationOdooVersion(t.url, t.username, "18.0");
+    await env.db.setApplicationPairing(PAIRED.url, PAIRED.username, {
+      ...PASSWORD_MODE, authMode: "apikey", uid: 7, apiKey: "example-key", deviceUuid: "device-example",
+    });
+
+    expect((await chat.sources({ online: true })).map((s) => s.configId)).toEqual([env.configIds[0]]);
+    expect(await chat.passwordNeeded()).toEqual(["saas"]);
+
+    // The chat of that account, asked anyway, is refused before any request
+    const app = (await env.db.getAllApplications()).find((a) => a.url === PAIRED.url)!;
+    const src: ChatSource = { configId: env.configIds[1], app, creds: credentialsOf(app, app.database), label: "saas" };
+    await expect(chat.load(src)).rejects.toBeInstanceOf(SessionRequiredError);
+    expect(odoo.calls.filter((c) => c.path.startsWith("/web/session") || c.path.startsWith("/mail/"))).toEqual([]);
+
+    // With a stored password it is a source again, its credentials still carrying the key
+    await env.db.setApplicationPassword(PAIRED.url, PAIRED.username, "example-password");
+    const sources = await chat.sources({ online: true });
+    expect(sources.map((s) => s.configId)).toEqual(env.configIds);
+    expect(sources[1].creds.authMode).toBe("apikey");
+    expect(sources[1].creds.key?.key).toBe("example-key");
+    expect(await chat.passwordNeeded()).toEqual([]);
+  });
+
   it("sources keeps only Odoo 18 apps", async () => {
     const odoo = fakeOdoo();
     await build([
@@ -599,7 +627,7 @@ describe("ChatService", () => {
     const sources = await chat.sources({ online: true });
     expect(sources.map((s) => s.configId)).toEqual([env.configIds[0], env.configIds[2]]);
     expect(sources.map((s) => s.label)).toEqual(["odoo", "saas"]);
-    expect(sources[0].creds).toEqual(env.creds[0]);
+    expect(sources[0].creds).toEqual({ ...env.creds[0], authMode: "password" });
     expect(odoo.calls).toHaveLength(0);
   });
 

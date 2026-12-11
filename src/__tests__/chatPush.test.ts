@@ -816,6 +816,32 @@ describe("ChatPush", () => {
     expect(await chat.repo.pushRows()).toHaveLength(1);
   });
 
+  it("forgetting a paired account's password drops its native session copy and its mirror entry", async () => {
+    await env.db.setApplicationPairing(A.url, A.username, {
+      authMode: "apikey", uid: 2, apiKey: "0123456789abcdef0123456789abcdef01234567",
+      keyExpiry: "2027-01-03T12:00:00Z", reconfirmDeadline: "2027-03-04T12:00:00Z",
+      deviceUuid: "3f0c2a8e-6d1b-4c55-9a47-0b5e2d7c9f10", deviceName: "Test phone", keyState: "",
+    });
+    await storeSession(A, "sid-a");
+    await chat.push.start();
+    expect(native.sessions.get(ids[0])?.sessionId).toBe("sid-a");
+    const apps = new AppService(env.db);
+    new ChatLifecycle(chat).followApplications(apps);
+    native.calls.length = 0;
+    await apps.setPassword({ url: A.url, username: A.username }, "");
+    await chat.push.idle();
+    expect(native.sessions.has(ids[0])).toBe(false);
+    expect(native.callsOf("forgetSession")).toEqual([{ configId: ids[0] }]);
+    expect(indexOf("forgetSession")).toBeLessThan(indexOf("publishSettings"));
+    expect(lastMirror().accounts.map((a) => a.configId)).toEqual([ids[1]]);
+    // Not held out as forget does: a password stored again brings the account back
+    await apps.setPassword({ url: A.url, username: A.username }, "pw");
+    await chat.push.mirrorAll();
+    await chat.push.publish();
+    expect(native.sessions.get(ids[0])?.sessionId).toBe("sid-a");
+    expect(lastMirror().accounts.map((a) => a.configId)).toEqual(ids);
+  });
+
   it("a renamed account moves to a new topic on the same Odoo, the old endpoint unregistered", async () => {
     await chat.push.start();
     await chat.push.applyLink([ids[0]], link());

@@ -23,7 +23,7 @@ import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLPeerUnverifiedException;
 
 /**
- * Minimal HTTP POST plugin that bypasses Capacitor's CookieHandler.
+ * Minimal HTTP GET/POST plugin that bypasses Capacitor's CookieHandler.
  *
  * Problem: CapacitorCookies installs a CookieHandler via
  * CookieHandler.setDefault(). Android's HttpURLConnection calls
@@ -118,6 +118,33 @@ public class RawHttpPlugin extends Plugin {
 
     @PluginMethod
     public void post(PluginCall call) {
+        execute(call, "POST", true);
+    }
+
+    /**
+     * Sends a GET or a POST. Reads {@code method} (GET or POST, anything else
+     * rejected) and {@code followRedirects} (default {@code true}; with
+     * {@code false} a 3xx answer is returned as is). The answer carries
+     * {@code setCookies}, every Set-Cookie directive in the order received.
+     */
+    @PluginMethod
+    public void request(PluginCall call) {
+        String method = call.getString("method");
+        if (!"GET".equals(method) && !"POST".equals(method)) {
+            call.reject("method must be GET or POST");
+            return;
+        }
+        execute(call, method, call.getBoolean("followRedirects", true));
+    }
+
+    /**
+     * Runs one exchange for {@link #post} and {@link #request}: applies the
+     * caller's headers with the global CookieHandler unset, writes
+     * {@code body} for POST only, checks {@code certPin} when given, and
+     * resolves with {@code status}, {@code headers} (first value of each
+     * name, in lower case), {@code setCookies} and {@code data}.
+     */
+    private void execute(PluginCall call, String method, boolean followRedirects) {
         String urlStr = call.getString("url");
         JSObject headers = call.getObject("headers", new JSObject());
         String body = call.getString("body", "");
@@ -137,8 +164,8 @@ public class RawHttpPlugin extends Plugin {
         try {
             URL url = new URL(urlStr);
             conn = (HttpURLConnection) url.openConnection();
-            conn.setRequestMethod("POST");
-            conn.setDoOutput(true);
+            conn.setRequestMethod(method);
+            conn.setInstanceFollowRedirects(followRedirects);
             conn.setConnectTimeout(30000);
             conn.setReadTimeout(30000);
 
@@ -151,13 +178,20 @@ public class RawHttpPlugin extends Plugin {
                 }
             }
 
-            byte[] bodyBytes = (body != null ? body : "").getBytes("UTF-8");
-            conn.setFixedLengthStreamingMode(bodyBytes.length);
+            // A body is written for POST only; its length is fixed before
+            // the connection opens.
+            byte[] bodyBytes = null;
+            if ("POST".equals(method)) {
+                conn.setDoOutput(true);
+                bodyBytes = (body != null ? body : "").getBytes("UTF-8");
+                conn.setFixedLengthStreamingMode(bodyBytes.length);
+            }
 
             // A failure to connect (refused, unknown host, unreachable, TLS
             // handshake, connect timeout) comes before any byte of the
             // request leaves: it is rejected with the code UNSENT, so the
-            // caller knows the server never saw the request.
+            // caller knows the server never saw the request. The pin check
+            // below needs the TLS session this opens.
             try {
                 conn.connect();
             } catch (Exception e) {
@@ -166,8 +200,10 @@ public class RawHttpPlugin extends Plugin {
             }
 
             // Send body
-            try (OutputStream os = conn.getOutputStream()) {
-                os.write(bodyBytes);
+            if (bodyBytes != null) {
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(bodyBytes);
+                }
             }
 
             // Verify certificate pin if provided (before reading response)

@@ -3,7 +3,7 @@ import {
   SQLiteConnection,
 } from "@capacitor-community/sqlite";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
-import { Application } from "../models/application";
+import { Application, ApplicationPairing, AuthMode, KeyState } from "../models/application";
 import { Note, NoteEntry } from "../models/note";
 import { Tag } from "../models/tag";
 import { Reminder } from "../models/reminder";
@@ -240,6 +240,12 @@ const CHAT_RENAMED_TABLES = [
 
 /** The schema objects of the search index: the virtual table and its triggers. */
 const SEARCH_INDEX_PARTS = ["chat_search_fts", ...Object.keys(SEARCH_INDEX_TRIGGERS)];
+
+/** Pairing columns of the applications table, in the order pairingValues() binds them. */
+const PAIRING_COLUMNS = [
+  "auth_mode", "uid", "api_key", "key_expiry",
+  "reconfirm_deadline", "device_uuid", "device_name", "key_state",
+];
 
 export class DatabaseService {
   private sqlite: SQLiteConnection;
@@ -583,25 +589,84 @@ export class DatabaseService {
     }
   }
 
+  /**
+   * Adds the pairing columns to the applications table, skipping those
+   * already present. Their defaults leave existing rows in password mode.
+   */
+  async addPairingColumnsToApplications(): Promise<void> {
+    const existing = await this.db.query("PRAGMA table_info(applications)");
+    const existingNames = (existing.values ?? []).map((r: any) => r.name as string);
+    const columns: [string, string][] = [
+      ["auth_mode",          "TEXT NOT NULL DEFAULT 'password'"],
+      ["uid",                "INTEGER NOT NULL DEFAULT 0"],
+      ["api_key",            "TEXT NOT NULL DEFAULT ''"],
+      ["key_expiry",         "TEXT NOT NULL DEFAULT ''"],
+      ["reconfirm_deadline", "TEXT NOT NULL DEFAULT ''"],
+      ["device_uuid",        "TEXT NOT NULL DEFAULT ''"],
+      ["device_name",        "TEXT NOT NULL DEFAULT ''"],
+      ["key_state",          "TEXT NOT NULL DEFAULT ''"],
+    ];
+    for (const [col, def] of columns) {
+      if (!existingNames.includes(col)) {
+        await this.db.execute(`ALTER TABLE applications ADD COLUMN ${col} ${def}`);
+      }
+    }
+  }
+
+  /**
+   * Returns the eight pairing column values in PAIRING_COLUMNS order, the
+   * API key encrypted. Missing fields fall back to password mode, so an
+   * Application built without pairing fields still writes a valid row.
+   */
+  private async pairingValues(p: Partial<ApplicationPairing>): Promise<any[]> {
+    return [
+      p.authMode ?? "password",
+      p.uid ?? 0,
+      await encryptCredential(p.apiKey ?? ""),
+      p.keyExpiry ?? "",
+      p.reconfirmDeadline ?? "",
+      p.deviceUuid ?? "",
+      p.deviceName ?? "",
+      p.keyState ?? "",
+    ];
+  }
+
   async getAllApplications(): Promise<Application[]> {
     const result = await this.db.query("SELECT * FROM applications");
     return Promise.all((result.values ?? []).map((row: any) => this.rowToApplication(row)));
   }
 
   async addApplication(app: Application): Promise<void> {
-    const [encPassword, encToken] = await Promise.all([
+    const [encPassword, encToken, pairing] = await Promise.all([
       encryptCredential(app.password),
       encryptCredential(app.ntfyToken ?? ""),
+      this.pairingValues(app),
     ]);
     await this.db.run(
       `INSERT INTO applications
-        (url, username, password, database, odoo_version, auto_sync, poll_interval_minutes, ntfy_url, ntfy_topic, ntfy_token)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (url, username, password, database, odoo_version, auto_sync, poll_interval_minutes, ntfy_url, ntfy_topic, ntfy_token, ${PAIRING_COLUMNS.join(", ")})
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${PAIRING_COLUMNS.map(() => "?").join(", ")})`,
       [app.url, app.username, encPassword,
        app.database ?? "", app.odooVersion ?? "",
        app.autoSync ? 1 : 0,
        app.pollIntervalMinutes ?? 5, app.ntfyUrl ?? "", app.ntfyTopic ?? "",
-       encToken]
+       encToken, ...pairing]
+    );
+  }
+
+  /** Writes the pairing fields of one application; the API key is stored encrypted. */
+  async setApplicationPairing(url: string, username: string, p: ApplicationPairing): Promise<void> {
+    await this.db.run(
+      `UPDATE applications SET ${PAIRING_COLUMNS.map((c) => `${c} = ?`).join(", ")} WHERE url = ? AND username = ?`,
+      [...await this.pairingValues(p), url, username]
+    );
+  }
+
+  /** Writes the password of one application, encrypted; "" stores no password. */
+  async setApplicationPassword(url: string, username: string, password: string): Promise<void> {
+    await this.db.run(
+      "UPDATE applications SET password = ? WHERE url = ? AND username = ?",
+      [await encryptCredential(password), url, username]
     );
   }
 
@@ -624,25 +689,27 @@ export class DatabaseService {
     username: string,
     app: Application
   ): Promise<void> {
-    const [encPassword, encToken] = await Promise.all([
+    const [encPassword, encToken, pairing] = await Promise.all([
       encryptCredential(app.password),
       encryptCredential(app.ntfyToken ?? ""),
+      this.pairingValues(app),
     ]);
     await this.db.run(
-      "UPDATE applications SET url = ?, username = ?, password = ?, database = ?, odoo_version = ?, auto_sync = ?, poll_interval_minutes = ?, ntfy_url = ?, ntfy_topic = ?, ntfy_token = ? WHERE url = ? AND username = ?",
+      `UPDATE applications SET url = ?, username = ?, password = ?, database = ?, odoo_version = ?, auto_sync = ?, poll_interval_minutes = ?, ntfy_url = ?, ntfy_topic = ?, ntfy_token = ?, ${PAIRING_COLUMNS.map((c) => `${c} = ?`).join(", ")} WHERE url = ? AND username = ?`,
       [app.url, app.username, encPassword,
        app.database ?? "", app.odooVersion ?? "",
        app.autoSync ? 1 : 0,
        app.pollIntervalMinutes ?? 5, app.ntfyUrl ?? "", app.ntfyTopic ?? "",
-       encToken,
+       encToken, ...pairing,
        url, username]
     );
   }
 
   private async rowToApplication(row: any): Promise<Application> {
-    const [password, ntfyToken] = await Promise.all([
+    const [password, ntfyToken, apiKey] = await Promise.all([
       decryptCredential(row.password ?? ""),
       decryptCredential(row.ntfy_token ?? ""),
+      decryptCredential(row.api_key ?? ""),
     ]);
     return {
       url: row.url,
@@ -655,6 +722,15 @@ export class DatabaseService {
       ntfyUrl: row.ntfy_url ?? "",
       ntfyTopic: row.ntfy_topic ?? "",
       ntfyToken,
+      // A row written before the pairing columns existed reads back in password mode.
+      authMode: (row.auth_mode ?? "password") as AuthMode,
+      uid: Number(row.uid ?? 0),
+      apiKey,
+      keyExpiry: row.key_expiry ?? "",
+      reconfirmDeadline: row.reconfirm_deadline ?? "",
+      deviceUuid: row.device_uuid ?? "",
+      deviceName: row.device_name ?? "",
+      keyState: (row.key_state ?? "") as KeyState,
     };
   }
 

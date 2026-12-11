@@ -1,5 +1,6 @@
-import { Application, ApplicationID } from "../models/application";
+import { Application, ApplicationID, ApplicationPairing, pairingOf, PASSWORD_MODE } from "../models/application";
 import { AppAlreadyExistsError, NoAppMatchError } from "../js/errors";
+import { normalizeOdooUrl } from "../utils/odooUrl";
 import { DatabaseService } from "./databaseService";
 import { sameServerUrl, syncConfigIdFor } from "../models/syncConfig";
 
@@ -51,6 +52,15 @@ export function editLeavesConfigId(before: Application, after: Application): str
 
 /** A hook around renameSyncConfigId, given both config ids. */
 type RenameHook = (oldConfigId: string, newConfigId: string) => Promise<void> | void;
+
+/** Same server once normalized, same username, same database. */
+function sameServerAndAccount(a: Application, b: Application): boolean {
+  return (
+    normalizeOdooUrl(a.url) === normalizeOdooUrl(b.url) &&
+    a.username === b.username &&
+    (a.database ?? "") === (b.database ?? "")
+  );
+}
 
 export class AppService {
   private _db: DatabaseService;
@@ -188,7 +198,14 @@ export class AppService {
   }
 
   /**
-   * Edits an app.
+   * Edits an app. The new version is merged over the stored record, so the
+   * fields the caller does not carry (the pairing fields of the edit form)
+   * keep their stored values. A new non-empty password clears a
+   * `needs_login` key state, as `setPassword` does. A key is only ever
+   * sent to the server, account and database that issued it: an edit that
+   * changes the URL (once normalized), the username or the database of a
+   * record holding a key, without bringing a new key, returns the record to
+   * `PASSWORD_MODE` and keeps its password.
    *
    * @param appID - The id of the target app
    *
@@ -213,8 +230,19 @@ export class AppService {
       throw new NoAppMatchError();
     }
 
+    newApp = { ...appToEdit, ...newApp };
     if (options?.ignorePassword) {
-      newApp = Object.assign({}, newApp, { password: appToEdit.password });
+      newApp.password = appToEdit.password;
+    }
+    if (newApp.keyState === "needs_login" && newApp.password && newApp.password !== appToEdit.password) {
+      newApp.keyState = "";
+    }
+    if (
+      appToEdit.apiKey !== "" &&
+      newApp.apiKey === appToEdit.apiKey &&
+      !sameServerAndAccount(appToEdit, newApp)
+    ) {
+      newApp = { ...newApp, ...PASSWORD_MODE };
     }
     const renames = appID.username === newApp.username && sameServerUrl(appID.url, newApp.url)
       && appToEdit.database === newApp.database;
@@ -272,6 +300,41 @@ export class AppService {
     } finally {
       await hook(this.afterRename);
     }
+  }
+
+  /** Writes the pairing fields of an app, leaving its other fields untouched. */
+  public async setPairing(appID: ApplicationID, p: ApplicationPairing): Promise<void> {
+    await this._db.setApplicationPairing(appID.url, appID.username, p);
+  }
+
+  /**
+   * Writes the password of an app; "" leaves it with no stored password.
+   * A non-empty password clears a `needs_login` key state, so the renewal
+   * tries the new password once instead of waiting for a new pairing. A
+   * paired application without a password has no chat (it opens no
+   * session), so the change is announced as an edit touching the
+   * connection: its chat bus stops or starts.
+   */
+  public async setPassword(appID: ApplicationID, password: string): Promise<void> {
+    await this._db.setApplicationPassword(appID.url, appID.username, password);
+    const app = (await this.matches(appID))[0];
+    if (password && app?.keyState === "needs_login") {
+      await this.setPairing(appID, { ...pairingOf(app), keyState: "" });
+    }
+    const configId = app ? configIdOf(app) : null;
+    await this.notify({ kind: "edit", configId, realtimeRelevant: configId !== null });
+  }
+
+  /**
+   * Returns the app for this user whose URL designates the same server once
+   * both URLs pass through normalizeOdooUrl, or null when none does.
+   */
+  public async findByUrlAndUser(url: string, username: string): Promise<Application | null> {
+    const target = normalizeOdooUrl(url);
+    const apps = await this.getApps();
+    return apps.find(
+      (app) => app.username === username && normalizeOdooUrl(app.url) === target
+    ) ?? null;
   }
 
   /**

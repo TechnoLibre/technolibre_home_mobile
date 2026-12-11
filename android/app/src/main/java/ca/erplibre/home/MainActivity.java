@@ -58,6 +58,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ChatPushPlugin.class);
         registerPlugin(NfcPlugin.class);
         registerPlugin(NoteSharePlugin.class);
+        registerPlugin(QrScanPlugin.class);
         // A shared vCard goes to the NFC plugin only; see claimSharedContact.
         NfcPlugin.claimSharedContact(getIntent());
         // An activity rebuilt from saved state gets its original intent

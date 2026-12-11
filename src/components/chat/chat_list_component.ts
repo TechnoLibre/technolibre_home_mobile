@@ -105,6 +105,8 @@ interface ChatListState {
     listeningText: string;
     /** The level is 5: a quiet line says the notifications are off. */
     listeningOff: boolean;
+    /** Labels of the paired servers left out of the chat for want of a password (ChatService.passwordNeeded). */
+    passwordNeeded: string[];
 }
 
 /** Epoch ms of an Odoo "YYYY-MM-DD HH:MM:SS" UTC string; NaN when unreadable. */
@@ -168,6 +170,8 @@ export class ChatListComponent extends EnhancedComponent {
       <HeadingComponent title="t('label.chat')"/>
       <button t-if="state.mode !== 'unavailable' and state.canCreate" class="chat-list__new" t-att-aria-label="t('chat.new')"
               t-on-click="onNew">＋</button>
+      <p t-foreach="state.passwordNeeded" t-as="label" t-key="label" class="chat-list__password-needed" role="status"
+         t-esc="t('chat.password_required', { server: label })"/>
       <div t-if="state.mode === 'unavailable'" class="chat-list__unavailable">
         <p t-esc="t('chat.unavailable')"/>
         <button class="chat-list__add" t-on-click="onAddServer" t-esc="t('chat.add_server')"/>
@@ -311,6 +315,7 @@ export class ChatListComponent extends EnhancedComponent {
             cacheWarn: false,
             listeningText: "",
             listeningOff: false,
+            passwordNeeded: [],
         });
         onMounted(() => this.start());
         onWillUnmount(() => {
@@ -479,12 +484,14 @@ export class ChatListComponent extends EnhancedComponent {
         // Rows keep the order the service gave
         const ordered = channels.map((c) => byKey.get(c.configId + ":" + c.channelId)!);
         // A notice waits for the user's eyes: the filter of the rows does not hide it
-        const [notices, cacheWarn] = await Promise.all([
+        const [notices, cacheWarn, passwordNeeded] = await Promise.all([
             sources.length === 0 ? [] : this.chatService.notices(sources.map((s) => s.configId)),
             this.cacheWarning(),
+            this.chatService.passwordNeeded(),
         ]);
         if (gen !== this._gen) return;
         this.state.cacheWarn = cacheWarn;
+        this.state.passwordNeeded = passwordNeeded;
         this.state.filter = kept;
         this.state.mode = serverChoiceMode(sources.length);
         this.state.sources = withUnread;

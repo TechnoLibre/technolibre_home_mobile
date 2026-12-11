@@ -8,7 +8,8 @@ function fake(maybePurge: any = vi.fn().mockResolvedValue(null)) {
         startRealtime: vi.fn().mockResolvedValue(undefined),
         stopRealtime: vi.fn(),
         attachments: { maybePurge },
-        push: { newSession: vi.fn() },
+        push: { newSession: vi.fn(), dropSession: vi.fn().mockResolvedValue(undefined) },
+        needsPassword: vi.fn().mockResolvedValue(false),
         pushActions: { start: vi.fn(), drain: vi.fn().mockResolvedValue({ applied: [], kept: [] }) },
     } as any;
 }
@@ -105,5 +106,23 @@ describe("ChatLifecycle purge schedule", () => {
         await lifecycle.applicationsChanged({ kind: "edit", configId: "moved", previousConfigId: "new", realtimeRelevant: true });
         expect(chat.forgetSource).toHaveBeenCalledTimes(1);
         expect(chat.stopSourceRealtime).toHaveBeenCalledWith("new");
+    });
+
+    it("an edit that leaves a paired account without a password drops its native session copy", async () => {
+        const chat = {
+            ...fake(),
+            stopSourceRealtime: vi.fn(),
+            startSourceRealtime: vi.fn().mockResolvedValue(undefined),
+        } as any;
+        const lifecycle = new ChatLifecycle(chat);
+        await lifecycle.applicationsChanged({ kind: "edit", configId: "kept", realtimeRelevant: true });
+        expect(chat.push.dropSession).not.toHaveBeenCalled();
+        chat.needsPassword.mockResolvedValue(true);
+        await lifecycle.applicationsChanged({ kind: "edit", configId: "keyed", realtimeRelevant: true });
+        expect(chat.needsPassword).toHaveBeenLastCalledWith("keyed");
+        expect(chat.stopSourceRealtime).toHaveBeenCalledWith("keyed");
+        expect(chat.push.dropSession).toHaveBeenCalledWith("keyed");
+        await lifecycle.applicationsChanged({ kind: "add", configId: "added", realtimeRelevant: true });
+        expect(chat.push.dropSession).toHaveBeenCalledTimes(1);
     });
 });

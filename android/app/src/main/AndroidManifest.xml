@@ -285,11 +285,33 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
-        
+
+        <!-- QR scan screen, started by QrScanPlugin for a result. -->
+        <activity
+            android:name=".QrScanActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/AppTheme.NoActionBar" />
+
         <meta-data
             android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
             android:value="com.google.android.exoplayer2.ext.cast.DefaultCastOptionsProvider" />
-            
+
+        <!-- No module downloaded by Google Play. io.ionic.libs:ioncamera-android
+             (pulled by @capacitor/camera) declares this service with the
+             metadata photopicker_activity:0:required, which makes Google Play
+             services install its backported photo picker when the app is
+             installed on Android 10 and earlier (and Android Go 11-12).
+             tools:node="remove" drops the whole service from the merged
+             manifest. The gallery (Camera.getPhoto with CameraSource.Photos)
+             goes through androidx PickVisualMedia, which tries in order the
+             system picker (Android 13+, or 11-12 whose MediaProvider module
+             carries it), the Play services picker when already installed,
+             then ACTION_OPEN_DOCUMENT on image/*, the system file picker. -->
+        <service
+            android:name="com.google.android.gms.metadata.ModuleDependencies"
+            tools:node="remove" />
+
     </application>
 
     <!-- Permissions -->
@@ -315,6 +337,11 @@
          tapped, to read the whole contact picked; refused, the picker
          still gives the name and one number. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+
+    <!-- QR scan screen: asked at the first scan. Phones without a camera
+         can still install; the scan then offers the pasted link. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- CapacitorVoiceRecorder Plugin -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />

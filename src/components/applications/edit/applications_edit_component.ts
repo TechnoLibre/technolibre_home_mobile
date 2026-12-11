@@ -18,11 +18,14 @@ import type { SyncCredentials } from "../../../services/odoo/odooRpcClient";
 import { t } from "../../../i18n";
 
 import { HeadingComponent } from "../../heading/heading_component";
+import { ApplicationsPairingSectionComponent } from "../pairing/applications_pairing_section_component";
+import type { AuthMode } from "../../../models/application";
 
 export class ApplicationsEditComponent extends EnhancedComponent {
     static template = xml`
 <div id="applications-edit-component">
     <HeadingComponent title="t('heading.edit_application')"/>
+    <ApplicationsPairingSectionComponent appId="state.originalAppID" onChange.bind="onPairingChange"/>
     <form
             id="app-edit__form"
             t-on-submit.prevent="onAppEditFormSubmit"
@@ -30,12 +33,14 @@ export class ApplicationsEditComponent extends EnhancedComponent {
         <div class="app-edit__form-group">
             <label for="app-edit__url"><t t-esc="t('label.website_address')"/></label>
             <input type="text" name="url" id="app-edit__url" autocomplete="off" autocapitalize="off"
-                   t-att-placeholder="t('placeholder.example_url')" required="true" t-model="state.app.url"/>
+                   t-att-placeholder="t('placeholder.example_url')" required="true" t-model="state.app.url"
+                   t-att-readonly="state.keyMode"/>
         </div>
         <div class="app-edit__form-group">
             <label for="app-edit__username"><t t-esc="t('label.username')"/></label>
             <input type="text" name="username" id="app-edit__username" autocomplete="off" autocapitalize="off"
-                   t-att-placeholder="t('placeholder.username')" required="true" t-model="state.app.username"/>
+                   t-att-placeholder="t('placeholder.username')" required="true" t-model="state.app.username"
+                   t-att-readonly="state.keyMode"/>
         </div>
         <div class="app-edit__form-group">
             <label for="app-edit__ignore_password"><t t-esc="t('button.ignore_password')"/></label>
@@ -47,6 +52,7 @@ export class ApplicationsEditComponent extends EnhancedComponent {
                 <label for="app-edit__password"><t t-esc="t('label.password')"/></label>
                 <input type="password" name="password" id="app-edit__password" autocomplete="off" t-att-placeholder="t('placeholder.password')"
                        required="true" t-model="state.app.password"/>
+                <p class="app-edit__warning" t-esc="t('pairing.password_warning')"/>
             </div>
         </t>
 
@@ -57,10 +63,11 @@ export class ApplicationsEditComponent extends EnhancedComponent {
                 <label for="app-edit__database"><t t-esc="t('label.odoo_database')"/></label>
                 <div class="app-edit__db-row">
                     <input type="text" name="database" id="app-edit__database" autocomplete="off" autocapitalize="off"
-                           t-att-placeholder="t('placeholder.database')" t-model="state.app.database"/>
+                           t-att-placeholder="t('placeholder.database')" t-model="state.app.database"
+                           t-att-readonly="state.keyMode"/>
                     <button type="button" class="app-edit__autocomplete-btn"
                             t-on-click="autocompleteDatabase"
-                            t-att-disabled="state.isLoadingDb || !state.app.url">
+                            t-att-disabled="state.isLoadingDb || !state.app.url || state.keyMode">
                         <t t-if="state.isLoadingDb">…</t>
                         <t t-else=""><t t-esc="t('button.autocomplete')"/></t>
                     </button>
@@ -134,7 +141,7 @@ export class ApplicationsEditComponent extends EnhancedComponent {
 </div>
   `;
 
-    static components = { HeadingComponent };
+    static components = { HeadingComponent, ApplicationsPairingSectionComponent };
 
     setup() {
         this.state = useState({
@@ -160,15 +167,35 @@ export class ApplicationsEditComponent extends EnhancedComponent {
             chatInstalling: false,
             chatCanUpgrade: false,
             chatError: "",
+            // Outside `app`, which is merged over the stored record on save.
+            // Read-only until `loadAppData` has read the stored mode.
+            keyMode: true,
         });
 
         this.setParams();
         onMounted(() => this.loadAppData());
     }
 
+    /**
+     * The server, account and database of a key-mode record are those its
+     * key was issued for, so they are read-only while it signs in with it;
+     * `keyMode` comes from the stored record in `loadAppData`, and starts
+     * true so the fields are read-only before that read. `AppService.edit`
+     * drops the key of any record whose server, account or database
+     * changes anyway. A change of mode reads the sync fields again: a
+     * pairing replaces the database, the Odoo version and the ntfy fields,
+     * which a save of the form would otherwise write back.
+     */
+    onPairingChange(authMode: AuthMode): void {
+        const keyMode = authMode === "apikey";
+        if (keyMode === this.state.keyMode) return;
+        this.state.keyMode = keyMode;
+        void this.loadAppData();
+    }
+
     async autocompleteDatabase(): Promise<void> {
         const url = this.state.app.url;
-        if (!url) return;
+        if (!url || this.state.keyMode) return;
         this.state.isLoadingDb = true;
         this.state.detectedVersion = "";
         try {
@@ -278,8 +305,8 @@ export class ApplicationsEditComponent extends EnhancedComponent {
     private async loadAppData(): Promise<void> {
         try {
             const app = await this.appService.getMatch({
-                url: this.state.app.url,
-                username: this.state.app.username,
+                url: this.state.originalAppID.url,
+                username: this.state.originalAppID.username,
             });
             this.state.app.database = app.database ?? "";
             this.state.app.odooVersion = app.odooVersion ?? "";
@@ -287,12 +314,14 @@ export class ApplicationsEditComponent extends EnhancedComponent {
             this.state.app.pollIntervalMinutes = app.pollIntervalMinutes ?? 5;
             this.state.app.ntfyUrl = app.ntfyUrl ?? "";
             this.state.app.ntfyTopic = app.ntfyTopic ?? "";
+            this.state.keyMode = app.authMode === "apikey";
             if (app.odooVersion) {
                 this.state.detectedVersion = `Odoo ${app.odooVersion}`;
             }
             this.chatApp = app;
         } catch {
             // App not found or migration not yet run — keep defaults
+            this.state.keyMode = false;
             return;
         }
         await this.loadChatModule();

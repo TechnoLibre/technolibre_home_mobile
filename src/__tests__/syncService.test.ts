@@ -4,7 +4,9 @@ import { DatabaseService } from "../services/databaseService";
 import {
   SyncService, SyncCredentials, syncSessionKey, syncConfigIdOf, RemoteRecordDeletedError,
   TASK_CREATE, LEAD_CREATE, ACTIVITY_CREATE, MESSAGE_POST, INVOICE_CREATE, clientMarker, SyncConflictError,
+  KeyUnavailableError, PingResult, SessionRequiredError,
 } from "../services/syncService";
+import { Application, PASSWORD_MODE } from "../models/application";
 import { OutboxBlockedError } from "../services/outboxService";
 import { Note, NoteEntry } from "../models/note";
 import { syncConfigIdFor } from "../models/syncConfig";
@@ -4800,5 +4802,301 @@ describe("SyncService — files shown in the record's body", () => {
     const sent = writes(server.fetchMock, "crm.lead");
     expect(sent).toHaveLength(1);
     expect(sent[0].description).toContain('<img src="/web/image/300" alt="p1.jpg"');
+  });
+});
+
+// ─── SyncService — key transport ─────────────────────────────────────────────
+
+describe("SyncService — key transport", () => {
+  const KEY = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567";
+  const RENEWED_KEY = "fedcba9876543210fedcba9876543210fedcba98";
+  const UUID = "6f1c2a3b-4d5e-4f60-8a71-92b3c4d5e6f7";
+  const KEY_CREDS: SyncCredentials = {
+    odooUrl: "https://odoo.example.org",
+    username: "demo",
+    password: "",
+    database: "demo_db",
+    authMode: "apikey",
+    key: { uid: 7, key: KEY, deviceUuid: UUID },
+  };
+
+  let svc: SyncService;
+  let db: DatabaseService;
+
+  /** A guard whose fresh() answers with `answer`; noteServerState records its calls. */
+  function fakeGuard(answer: (opts: { refused?: boolean }) => SyncCredentials | null) {
+    return {
+      fresh: vi.fn(async (_creds: SyncCredentials, opts: { refused?: boolean }) => answer(opts)),
+      noteServerState: vi.fn(async (_creds: SyncCredentials, _ping: PingResult) => {}),
+    };
+  }
+
+  /** A fetch mock that answers each request from its url and decoded JSON body. */
+  function routedFetch(answer: (body: any, url: string) => object) {
+    return vi.fn(async (url: string, init: { body: string }) => {
+      const text = JSON.stringify(answer(JSON.parse(init.body), url));
+      return { ok: true, status: 200, text: async () => text, headers: { forEach: () => {} } } as unknown as Response;
+    });
+  }
+
+  function bodyOf(fetchMock: ReturnType<typeof vi.fn>, index: number): any {
+    return JSON.parse(fetchMock.mock.calls[index][1].body);
+  }
+
+  const urlsOf = (fetchMock: ReturnType<typeof vi.fn>) => fetchMock.mock.calls.map((c) => String(c[0]));
+
+  beforeEach(async () => {
+    SecureStoragePlugin._store.clear();
+    db = new DatabaseService();
+    await db.initialize();
+    await prepareSyncDb(db, [CREDS, KEY_CREDS]);
+    // A linked task on each server, so the pull and the poll have something to ask
+    await db.addNote(makeNote({ id: "kt-1" }));
+    await linkTask(db, "kt-1", 3, syncConfigIdOf(KEY_CREDS));
+    await db.addNote(makeNote({ id: "kt-2" }));
+    await linkTask(db, "kt-2", 4, CONFIG_ID);
+    svc = new SyncService(db);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("key mode posts execute_kw to /jsonrpc", async () => {
+    svc.setKeyGuard(fakeGuard(() => KEY_CREDS));
+    const fetchMock = mockFetch({ result: [] });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await svc.pollForChanges(KEY_CREDS, new Date(0));
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe("https://odoo.example.org/jsonrpc");
+    const body = bodyOf(fetchMock, 0);
+    expect(body.params.service).toBe("object");
+    expect(body.params.method).toBe("execute_kw");
+    expect(body.params.args.slice(0, 5)).toEqual(["demo_db", 7, KEY, "project.task", "search_read"]);
+    expect(urlsOf(fetchMock).some((u) => u.includes("/web/"))).toBe(false);
+  });
+
+  it("AccessDenied renews once and retries", async () => {
+    const renewed: SyncCredentials = { ...KEY_CREDS, key: { ...KEY_CREDS.key!, key: RENEWED_KEY } };
+    const guard = fakeGuard((opts) => (opts.refused ? renewed : KEY_CREDS));
+    svc.setKeyGuard(guard);
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true, status: 200,
+        text: async () => JSON.stringify({
+          error: { code: 200, message: "Odoo Server Error", data: { name: "odoo.exceptions.AccessDenied", message: "Access Denied" } },
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true, status: 200,
+        text: async () => JSON.stringify({ result: [{ id: 3, write_date: "2027-01-01 10:00:00" }] }),
+      });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const ids = await svc.pollForChanges(KEY_CREDS, new Date(0));
+
+    expect(ids).toEqual([3]);
+    expect(guard.fresh.mock.calls.map((c) => c[1])).toEqual([{}, { refused: true }]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(bodyOf(fetchMock, 1).params.args[2]).toBe(RENEWED_KEY);
+  });
+
+  it("revoked key-mode creds never use the session", async () => {
+    const fetchMock = mockFetch({ result: { uid: 7, session_id: "session-example" } });
+    vi.stubGlobal("fetch", fetchMock);
+
+    // No guard set: key mode cannot proceed.
+    await expect(svc.pollForChanges(KEY_CREDS, new Date(0))).rejects.toBeInstanceOf(KeyUnavailableError);
+
+    svc.setKeyGuard(fakeGuard(() => null));
+    await expect(svc.pollForChanges(KEY_CREDS, new Date(0))).rejects.toBeInstanceOf(KeyUnavailableError);
+
+    expect(urlsOf(fetchMock).some((u) => u.includes("/web/"))).toBe(false);
+  });
+
+  it("key RPC error never contains the key", async () => {
+    svc.setKeyGuard(fakeGuard(() => KEY_CREDS));
+
+    vi.stubGlobal("fetch", mockFetch({
+      error: { code: 200, message: "Odoo Server Error", data: { name: "builtins.ValueError", message: `bad call ${KEY}` } },
+    }));
+    const rpcError = await svc.pollForChanges(KEY_CREDS, new Date(0)).catch((e: Error) => e);
+    expect(rpcError).toBeInstanceOf(Error);
+    expect((rpcError as Error).message).toContain("project.task.search_read");
+    expect((rpcError as Error).message).not.toContain(KEY);
+
+    vi.stubGlobal("fetch", mockFetch({ echoed: KEY }, 500));
+    const httpError = await svc.pollForChanges(KEY_CREDS, new Date(0)).catch((e: Error) => e);
+    expect(httpError).toBeInstanceOf(Error);
+    expect((httpError as Error).message).toContain("HTTP 500");
+    expect((httpError as Error).message).not.toContain(KEY);
+  });
+
+  it("syncAll pings once in key mode, every call on /jsonrpc", async () => {
+    const guard = fakeGuard(() => KEY_CREDS);
+    svc.setKeyGuard(guard);
+    svc.appVersion = "1.2.3";
+    const fetchMock = routedFetch((body) =>
+      body.params.args?.[4] === "mobile_ping"
+        ? { result: { state: "active", key_expiry: "2027-01-03T12:00:00Z", reconfirm_deadline: "2027-03-01T12:00:00Z" } }
+        : { result: [] }
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await svc.syncAll(KEY_CREDS);
+
+    expect(result.errors).toEqual([]);
+    expect(urlsOf(fetchMock).every((u) => u === "https://odoo.example.org/jsonrpc")).toBe(true);
+    const bodies = fetchMock.mock.calls.map((_c, i) => bodyOf(fetchMock, i));
+    expect(bodies.filter((b) => b.params.args[4] === "mobile_ping")).toHaveLength(1);
+    expect(bodies.at(-1).params.args.slice(3)).toEqual([
+      "erplibre.mobile.device", "mobile_ping", [UUID], { app_version: "1.2.3" },
+    ]);
+    expect(guard.noteServerState).toHaveBeenCalledTimes(1);
+    expect(guard.noteServerState).toHaveBeenCalledWith(KEY_CREDS, {
+      state: "active",
+      keyExpiry: "2027-01-03T12:00:00Z",
+      reconfirmDeadline: "2027-03-01T12:00:00Z",
+    });
+  });
+
+  it("a failed ping is a warning, not a sync error", async () => {
+    const guard = fakeGuard(() => KEY_CREDS);
+    svc.setKeyGuard(guard);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetchMock = routedFetch((body) =>
+      body.params.args?.[4] === "mobile_ping"
+        ? { error: { code: 200, message: "Odoo Server Error", data: { name: "builtins.KeyError", message: `missing ${KEY}` } } }
+        : { result: [] }
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await svc.syncAll(KEY_CREDS);
+
+    expect(result.errors).toEqual([]);
+    expect(bodyOf(fetchMock, fetchMock.mock.calls.length - 1).params.args[6]).toEqual({});
+    expect(guard.noteServerState).not.toHaveBeenCalled();
+    const pingWarnings = warn.mock.calls.filter((c) => String(c[0]).includes("ping"));
+    expect(pingWarnings).toHaveLength(1);
+    expect(JSON.stringify(pingWarnings[0])).not.toContain(KEY);
+    expect(JSON.stringify(pingWarnings[0])).not.toContain("missing");
+  });
+
+  it("password mode never pings nor uses /jsonrpc", async () => {
+    await SecureStoragePlugin.set({
+      key: syncSessionKey(CREDS),
+      value: JSON.stringify({ sessionId: "fake-session", odooMajorVersion: 18 }),
+    });
+    const fetchMock = mockFetch({ result: [] });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await svc.syncAll(CREDS);
+
+    expect(fetchMock).toHaveBeenCalled();
+    expect(urlsOf(fetchMock).every((u) => u === `${CREDS.odooUrl}/web/dataset/call_kw`)).toBe(true);
+  });
+
+  // ── Hybrid rule: key for model calls, the password session for session routes only ──
+
+  it("key mode without a password: sync on the key, a session route refused before any request", async () => {
+    svc.setKeyGuard(fakeGuard(() => KEY_CREDS));
+    const fetchMock = mockFetch({ result: [] });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await svc.pollForChanges(KEY_CREDS, new Date(0));
+    expect(urlsOf(fetchMock)).toEqual(["https://odoo.example.org/jsonrpc"]);
+
+    const refused = await svc.rpc.callWithAuth(KEY_CREDS, (sid) =>
+      svc.rpc.jsonRoute(KEY_CREDS.odooUrl, sid, "/mail/data", {})).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(SessionRequiredError);
+    expect((refused as Error).message).toContain("mot de passe");
+    await expect(svc.rpc.getSession(KEY_CREDS)).rejects.toBeInstanceOf(SessionRequiredError);
+    expect(urlsOf(fetchMock).some((u) => u.includes("/web/session"))).toBe(false);
+    expect(urlsOf(fetchMock).some((u) => u.includes("/mail/"))).toBe(false);
+  });
+
+  it("key mode without a password: the companies come from res.users with the key", async () => {
+    svc.setKeyGuard(fakeGuard(() => KEY_CREDS));
+    const fetchMock = routedFetch((body) => {
+      const [, , , model, method] = body.params.args;
+      if (model === "res.users" && method === "read") {
+        return { result: [{ id: 7, partner_id: [11, "Demo"], company_id: [2, "Two"], company_ids: [1, 2] }] };
+      }
+      if (model === "res.company") return { result: [{ id: 1, name: "One" }, { id: 2, name: "Two" }] };
+      return { result: [] };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { companies } = await svc.serverCompanies(KEY_CREDS, { online: true });
+
+    expect(companies).toEqual([{ id: 2, name: "Two" }, { id: 1, name: "One" }]);
+    const info = await svc.rpc.sessionInfo(KEY_CREDS);
+    expect(info.uid).toBe(7);
+    expect(info.partnerId).toBe(11);
+    expect(urlsOf(fetchMock).every((u) => u === "https://odoo.example.org/jsonrpc")).toBe(true);
+  });
+
+  it("key mode with a password: sync still on the key, a session route opens the password session", async () => {
+    const withPassword: SyncCredentials = { ...KEY_CREDS, password: "example-password" };
+    svc.setKeyGuard(fakeGuard(() => withPassword));
+    const fetchMock = routedFetch((_body, url) => {
+      if (url.endsWith("/web/session/authenticate")) return { result: { uid: 7, session_id: "session-example" } };
+      if (url.endsWith("/mail/data")) return { result: { Store: {} } };
+      return { result: [] };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await svc.pollForChanges(withPassword, new Date(0));
+    expect(urlsOf(fetchMock)).toEqual(["https://odoo.example.org/jsonrpc"]);
+
+    await svc.rpc.callWithAuth(withPassword, (sid) =>
+      svc.rpc.jsonRoute(withPassword.odooUrl, sid, "/mail/data", {}));
+    const urls = urlsOf(fetchMock);
+    expect(urls).toContain("https://odoo.example.org/web/session/authenticate");
+    expect(urls.at(-1)).toBe("https://odoo.example.org/mail/data");
+    const login = fetchMock.mock.calls.findIndex((c) => String(c[0]).endsWith("/web/session/authenticate"));
+    expect(bodyOf(fetchMock, login).params).toEqual({ db: "demo_db", login: "demo", password: "example-password" });
+
+    // A sync after the session exists still goes through the key
+    fetchMock.mockClear();
+    await svc.pollForChanges(withPassword, new Date(0));
+    expect(urlsOf(fetchMock)).toEqual(["https://odoo.example.org/jsonrpc"]);
+  });
+
+  it("credentialsFrom carries the key only in key mode", () => {
+    const base: Application = {
+      ...PASSWORD_MODE,
+      url: "https://odoo.example.org",
+      username: "demo",
+      password: "example-password",
+      database: "demo_db",
+      odooVersion: "18.0",
+      autoSync: false,
+      pollIntervalMinutes: 15,
+      ntfyUrl: "",
+      ntfyTopic: "",
+      ntfyToken: "",
+      uid: 7,
+      apiKey: KEY,
+      deviceUuid: UUID,
+    };
+
+    const password = SyncService.credentialsFrom(base, "demo_db");
+    expect(password.authMode).toBe("password");
+    expect(password.key).toBeUndefined();
+    expect(password.password).toBe("example-password");
+
+    const keyed = SyncService.credentialsFrom({ ...base, authMode: "apikey" }, "demo_db");
+    expect(keyed).toEqual({
+      odooUrl: "https://odoo.example.org",
+      username: "demo",
+      password: "example-password",
+      database: "demo_db",
+      authMode: "apikey",
+      key: { uid: 7, key: KEY, deviceUuid: UUID },
+    });
   });
 });

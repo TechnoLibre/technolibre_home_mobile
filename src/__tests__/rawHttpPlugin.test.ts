@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const { mockApi } = vi.hoisted(() => ({
-    mockApi: { post: vi.fn(), getCertificatePin: vi.fn() },
+    mockApi: { post: vi.fn(), request: vi.fn(), getCertificatePin: vi.fn() },
 }));
 
 vi.mock("@capacitor/core", () => ({
@@ -13,6 +13,7 @@ import { RawHttp } from "../plugins/rawHttpPlugin";
 describe("RawHttp TS bridge", () => {
     beforeEach(() => {
         mockApi.post.mockReset();
+        mockApi.request.mockReset();
         mockApi.getCertificatePin.mockReset();
     });
 
@@ -41,6 +42,30 @@ describe("RawHttp TS bridge", () => {
             url: "u", headers: {}, body: "", certPin: "sha256/AAAA",
         });
         expect(mockApi.post.mock.calls[0][0].certPin).toBe("sha256/AAAA");
+    });
+
+    it("request forwards method, body and followRedirects", async () => {
+        const setCookies = [
+            "session_id=old; Max-Age=0; Path=/",
+            "session_id=new123; HttpOnly; Path=/",
+        ];
+        mockApi.request.mockResolvedValue({
+            status: 303,
+            headers: { location: "/odoo" },
+            setCookies,
+            data: "",
+        });
+        const options = {
+            method: "POST" as const,
+            url: "https://odoo.example.org/web/login",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: "db=demo_db",
+            followRedirects: false,
+        };
+        const r = await RawHttp.request(options);
+        expect(mockApi.request).toHaveBeenCalledWith(options);
+        expect(r.status).toBe(303);
+        expect(r.setCookies).toEqual(setCookies);
     });
 
     it("getCertificatePin returns the typed pin info", async () => {

@@ -15,6 +15,10 @@ import { TranslationService } from "../services/translationService";
 import { MarianService } from "../services/marianService";
 import { ProcessService } from "../services/processService";
 import { TagService } from "../services/tagService";
+import { PromptService } from "../services/pairing/promptService";
+import { PairingClient } from "../services/pairing/pairingClient";
+import { KeyRenewalService } from "../services/pairing/keyRenewalService";
+import { PairingService } from "../services/pairing/pairingService";
 import { Events } from "../constants/events";
 
 export abstract class EnhancedComponent extends Component {
@@ -82,6 +86,22 @@ export abstract class EnhancedComponent extends Component {
 
 	public get tagService(): TagService {
 		return this.env.tagService;
+	}
+
+	public get promptService(): PromptService {
+		return this.env.promptService;
+	}
+
+	public get pairingClient(): PairingClient {
+		return this.env.pairingClient;
+	}
+
+	public get keyRenewalService(): KeyRenewalService {
+		return this.env.keyRenewalService;
+	}
+
+	public get pairingService(): PairingService {
+		return this.env.pairingService;
 	}
 
 	/** Translation function — call as `t("key")` in templates and code. */
