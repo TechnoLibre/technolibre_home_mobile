@@ -32,7 +32,7 @@ import { clearShareCache } from "../services/share/noteShareFiles";
 import { TagService } from "../services/tagService";
 import { ServerService } from "../services/serverService";
 import { DeploymentService } from "../services/deploymentService";
-import { TranscriptionService } from "../services/transcriptionService";
+import { persistEntryTranscription, TranscriptionService } from "../services/transcriptionService";
 import { TranslationService } from "../services/translationService";
 import { MarianService } from "../services/marianService";
 import { ProcessService } from "../services/processService";
@@ -235,31 +235,15 @@ async function startApp() {
 		);
 	};
 
-	// Service-level transcription persistence — survives the audio
-	// component (or its parent note) being unmounted. The audio
-	// component used to fire SET_ENTRY_TRANSCRIPTION itself after the
-	// transcribe() await, but if the user navigated to /options/processes
-	// (or another note) before the model finished, that listener chain
-	// was already torn down and the text was silently dropped. Now the
-	// service fires it; this listener writes the text into the matching
-	// entry's params and persists. NoteComponent's own listener still
-	// updates in-memory state when the user is on the note.
+	// The transcription service fires SET_ENTRY_TRANSCRIPTION when a job
+	// ends; this listener lives as long as the app, so the text of an
+	// audio or video entry is stored even once the note screen, or the
+	// entry's component, is unmounted. NoteComponent's own listener
+	// updates the open note's in-memory state.
 	eventBus.addEventListener(Events.SET_ENTRY_TRANSCRIPTION, (e: any) => {
-		const detail = e?.detail;
-		if (!detail?.entryId || !detail?.text || !detail?.noteId) return;
-		(async () => {
-			try {
-				const note = await noteService.getMatch(detail.noteId);
-				const entry = note.entries.find((en: any) => en.id === detail.entryId);
-				if (!entry || entry.type !== "audio") return;
-				const params = entry.params as { transcription?: string };
-				if (params.transcription === detail.text) return;
-				params.transcription = detail.text;
-				await noteService.crud.edit(note.id, note);
-			} catch (err) {
-				console.warn("[boot] persist transcription failed:", err);
-			}
-		})();
+		persistEntryTranscription(noteService, e?.detail).catch((err) =>
+			console.warn("[boot] persist transcription failed:", err),
+		);
 	});
 	const repoExtractorService = new RepoExtractorService();
 	const repoEditService = new RepoEditService(repoExtractorService, {

@@ -15,7 +15,7 @@
  * test pins the service-side contract.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { TranscriptionService } from "../services/transcriptionService";
+import { persistEntryTranscription, TranscriptionService } from "../services/transcriptionService";
 import { DatabaseService } from "../services/databaseService";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import { Capacitor } from "@capacitor/core";
@@ -102,6 +102,34 @@ describe("TranscriptionService — persistence on completion", () => {
         // It still resolves and fires the event.
         await promise;
         expect(trigger).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("persistEntryTranscription — the boot listener's write", () => {
+    function notes(entries: any[]) {
+        const note: any = { id: "n1", title: "", done: false, archived: false, pinned: false, tags: [], entries };
+        return { note, store: { getMatch: vi.fn(async () => note), crud: { edit: vi.fn(async () => true) } } };
+    }
+
+    it("stores the text of an audio or a video entry", async () => {
+        for (const type of ["audio", "video"]) {
+            const { note, store } = notes([{ id: "e1", type, params: { path: "content://com.example.docs/document/42" } }]);
+            expect(await persistEntryTranscription(store, { noteId: "n1", entryId: "e1", text: "Bonjour" })).toBe(true);
+            expect(note.entries[0].params.transcription).toBe("Bonjour");
+            expect(store.crud.edit).toHaveBeenCalledWith("n1", note);
+        }
+    });
+
+    it("stores nothing for another entry type, a missing id or a text already held", async () => {
+        const { store } = notes([
+            { id: "p", type: "photo", params: { path: "x" } },
+            { id: "a", type: "audio", params: { path: "y", transcription: "Bonjour" } },
+        ]);
+        expect(await persistEntryTranscription(store, { noteId: "n1", entryId: "p", text: "Bonjour" })).toBe(false);
+        expect(await persistEntryTranscription(store, { noteId: "n1", entryId: "a", text: "Bonjour" })).toBe(false);
+        expect(await persistEntryTranscription(store, { entryId: "a", text: "Salut" })).toBe(false);
+        expect(await persistEntryTranscription(store, undefined)).toBe(false);
+        expect(store.crud.edit).not.toHaveBeenCalled();
     });
 });
 

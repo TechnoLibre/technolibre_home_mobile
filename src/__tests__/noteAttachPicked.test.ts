@@ -426,6 +426,22 @@ describe("note screen wiring", () => {
         });
     });
 
+    it("a transcription of another note shows no dialog and changes nothing here", async () => {
+        const { Dialog } = await import("@capacitor/dialog");
+        vi.mocked(Dialog.alert).mockClear();
+        await mountScreen([{ id: "e1", type: "video", params: { path: NEW_URI, linked: true, source: "gallery" } }]);
+
+        eventBus.trigger(Events.SET_ENTRY_TRANSCRIPTION, { noteId: "n2", entryId: "e9", text: "Ailleurs" });
+        eventBus.trigger(Events.SET_ENTRY_TRANSCRIPTION, { noteId: "n2", entryId: "e1", text: "Ailleurs" });
+        await flush();
+        expect(Dialog.alert).not.toHaveBeenCalled();
+        expect(screen.state.note.entries[0].params).not.toHaveProperty("transcription");
+
+        eventBus.trigger(Events.SET_ENTRY_TRANSCRIPTION, { noteId: "n1", entryId: "e1", text: "Ici" });
+        await flush();
+        expect(screen.state.note.entries[0].params.transcription).toBe("Ici");
+    });
+
     it("a picker failure shows a translated alert, the plugin's message in the console", async () => {
         const { Dialog } = await import("@capacitor/dialog");
         vi.mocked(Dialog.alert).mockClear();

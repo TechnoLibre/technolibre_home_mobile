@@ -3027,7 +3027,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "unknown size; the message points to local Whisper, which has no "
                         + "ceiling. A link goes to Groq under its provider's name, given the "
                         + "extension of its MIME type when it has none, Groq telling the "
-                        + "format by the extension. The service never blocks the UI — long jobs go "
+                        + "format by the extension. A finished transcription is stored in its "
+                        + "audio or video entry by a listener set at boot (persistEntryTranscription), "
+                        + "the note screen open or not. The service never blocks the UI — long jobs go "
                         + "through the processService queue and emit progress events.",
                     fr: "Surface TS autour de WhisperPlugin : isEnabled / setEnabled protègent "
                         + "la feature, getSelectedModel + isModelDownloaded pilotent l'UI "
@@ -3039,7 +3041,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "taille inconnue ; le message renvoie à Whisper local, sans plafond. Un "
                         + "lien part vers Groq sous le nom donné par son fournisseur, complété de "
                         + "l'extension de son type MIME s'il n'en a pas, Groq reconnaissant le "
-                        + "format à l'extension. Le "
+                        + "format à l'extension. Une transcription terminée est enregistrée dans son "
+                        + "entrée audio ou vidéo par un écouteur posé au démarrage "
+                        + "(persistEntryTranscription), l'écran de la note ouvert ou non. Le "
                         + "service ne bloque jamais l'UI — les jobs longs passent par la queue "
                         + "processService et émettent des events de progression.",
                 },

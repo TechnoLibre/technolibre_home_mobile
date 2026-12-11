@@ -2574,9 +2574,15 @@ export class NoteComponent extends EnhancedComponent {
 		this.saveNoteData();
 	}
 
+	/**
+	 * Sets a finished transcription on this note's entry and stores the
+	 * note. A transcription of another note (its noteId given and not this
+	 * one) is left to the boot listener that stores it there.
+	 */
 	private async setEntryTranscription(event: any) {
-		const { entryId, text } = event?.detail ?? {};
+		const { entryId, text, noteId } = event?.detail ?? {};
 		if (!entryId || text == null) return;
+		if (noteId && noteId !== this.state.noteId) return;
 
 		let entry: NoteEntry | undefined;
 		try {

@@ -630,6 +630,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ou Git URL est mémorisé d'une ouverture à l'autre
 
 ### Corrigé
+- **La transcription d'une vidéo est gardée une fois la note quittée** —
+  le texte d'une vidéo, long travail sur un gros fichier, était perdu quand
+  la note était quittée avant la fin ; il est désormais enregistré dans son
+  entrée, comme celui d'un audio. Une transcription qui se termine pour une
+  autre note n'affiche plus d'erreur sur la note ouverte
 - **Transcrire une vidéo ne finit plus sur une erreur** — l'entrée vidéo
   nommait son fichier là où la transcription attend l'entrée, si bien que
   la note ouverte affichait une erreur après chaque transcription de vidéo

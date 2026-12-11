@@ -560,6 +560,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Git URL is remembered from one opening to the next
 
 ### Fixed
+- **A video's transcription is kept once the note is left** — the text of
+  a video, a long job on a big file, was lost when the note was left before
+  the end; it is now stored in its entry, as an audio's is. A
+  transcription finishing for another note no longer shows an error on
+  the open note
 - **Transcribing a video no longer ends on an error** — the video entry
   named its file where the transcription expects the entry, so the open
   note showed an error after every video transcription

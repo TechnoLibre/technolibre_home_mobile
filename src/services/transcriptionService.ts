@@ -8,6 +8,7 @@ import type { ProcessService } from "./processService";
 import { Events } from "../constants/events";
 import { deviceFileSize, probeLink, resolveMediaPath } from "./attachmentService";
 import type { FileInfo } from "../plugins/noteFilePlugin";
+import type { Note } from "../models/note";
 import { formatBytes } from "../utils/formatBytes";
 import { getCurrentLocale, t } from "../i18n";
 
@@ -65,6 +66,35 @@ export function groqFileName(name: string | undefined, mimeType: string | undefi
     const mime = (mimeType ?? "").split(";")[0].trim().toLowerCase();
     const ext = GROQ_EXTENSIONS[mime];
     return ext ? `${base}.${ext}` : base;
+}
+
+/** What persistEntryTranscription needs of NoteService. */
+export interface TranscriptionNotes {
+    getMatch(noteId: string): Promise<Note>;
+    crud: { edit(noteId: string, note: Note): Promise<unknown> };
+}
+
+/**
+ * Writes a finished transcription (a SET_ENTRY_TRANSCRIPTION payload) into
+ * the audio or video entry it belongs to, and stores the note. Runs at
+ * boot level, so the text is kept whether or not the note screen is still
+ * open. Returns whether the note was stored: false without a note id, an
+ * entry id or a text, for an entry gone or of another type, or a text the
+ * entry already holds. A note that cannot be found rejects.
+ */
+export async function persistEntryTranscription(
+    notes: TranscriptionNotes,
+    detail: { noteId?: string; entryId?: string; text?: string } | undefined,
+): Promise<boolean> {
+    if (!detail?.entryId || !detail.text || !detail.noteId) return false;
+    const note = await notes.getMatch(detail.noteId);
+    const entry = note.entries.find((e) => e.id === detail.entryId);
+    if (!entry || (entry.type !== "audio" && entry.type !== "video")) return false;
+    const params = entry.params as { transcription?: string };
+    if (params.transcription === detail.text) return false;
+    params.transcription = detail.text;
+    await notes.crud.edit(note.id, note);
+    return true;
 }
 
 // ---------------------------------------------------------------------------
