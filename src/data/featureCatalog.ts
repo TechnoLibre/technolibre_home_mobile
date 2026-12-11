@@ -257,6 +257,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/__tests__/videoThumbnailUtils.test.ts",
                             "src/__tests__/migrateVideoThumbnails.test.ts",
                             "src/__tests__/videoRecordSession.test.ts",
+                            "src/__tests__/videoCameraRotation.test.ts",
                         ],
                     },
                     {

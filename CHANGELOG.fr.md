@@ -596,7 +596,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   où Android arrête la caméra et, quand la caméra n'était permise que
   « cette fois », ferme l'app une minute plus tard : le fichier restait
   sur le téléphone sans jamais atteindre la note. Fermer l'écran de la
-  caméra après une permission refusée ne fait plus planter l'app
+  caméra après une permission refusée ne fait plus planter l'app ; tourner
+  le téléphone n'arrête plus un enregistrement et n'ouvre plus de caméra
+  une fois l'écran fermé
 - **L'application démarre de nouveau sur Android 7 et 8 (API 24 à 27)** —
   elle se fermait au lancement sur `NoClassDefFoundError:
   android.graphics.ImageDecoder` : Capacitor lit toutes les méthodes d'un

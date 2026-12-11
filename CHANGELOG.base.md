@@ -538,7 +538,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   where Android stops the camera and, when the camera was allowed « only
   this time », closes the app a minute later: the file stayed on the phone
   but never reached the note. Closing the camera screen after a refused
-  permission no longer crashes the app
+  permission no longer crashes the app; turning the phone no longer stops
+  a recording, nor opens a camera once the screen is closed
 - **The app starts again on Android 7 and 8 (API 24 to 27)** — it closed at
   launch with `NoClassDefFoundError: android.graphics.ImageDecoder`:
   Capacitor reads every method of a plugin when it registers it, and the
@@ -1551,7 +1552,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   où Android arrête la caméra et, quand la caméra n'était permise que
   « cette fois », ferme l'app une minute plus tard : le fichier restait
   sur le téléphone sans jamais atteindre la note. Fermer l'écran de la
-  caméra après une permission refusée ne fait plus planter l'app
+  caméra après une permission refusée ne fait plus planter l'app ; tourner
+  le téléphone n'arrête plus un enregistrement et n'ouvre plus de caméra
+  une fois l'écran fermé
 - **L'application démarre de nouveau sur Android 7 et 8 (API 24 à 27)** —
   elle se fermait au lancement sur `NoClassDefFoundError:
   android.graphics.ImageDecoder` : Capacitor lit toutes les méthodes d'un

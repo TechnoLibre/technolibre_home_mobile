@@ -65,6 +65,8 @@ export class VideoCameraComponent extends EnhancedComponent {
 	private ocrListener: PluginListenerHandle | null = null;
 	private lastBlocks: TextBlock[] = [];
 	private session = new VideoRecordSession(VideoRecorder, KeepAwakePlugin);
+	/** The orientationchange listener, kept to be removed when the screen closes. */
+	private onOrientationChange = () => this.handleResize();
 
 	// ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -173,6 +175,7 @@ export class VideoCameraComponent extends EnhancedComponent {
 	}
 
 	private async cleanup() {
+		window.removeEventListener("orientationchange", this.onOrientationChange);
 		await this.stopAi();
 		await this.session.destroy();
 	}
@@ -252,10 +255,15 @@ export class VideoCameraComponent extends EnhancedComponent {
 	// ── Private: misc ─────────────────────────────────────────────────────────
 
 	private listenForEvents() {
-		window.addEventListener("orientationchange", this.handleResize.bind(this));
+		window.addEventListener("orientationchange", this.onOrientationChange);
 	}
 
+	/**
+	 * Reopens the camera with frames for the new orientation. A recording in
+	 * progress keeps its camera: destroying it would lose the file.
+	 */
 	private async handleResize() {
+		if (this.session.isRecording) return;
 		await this.session.destroy();
 		await this.initializeVideoRecorder();
 	}
