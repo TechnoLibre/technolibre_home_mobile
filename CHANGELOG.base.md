@@ -552,6 +552,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Git URL is remembered from one opening to the next
 
 ### Fixed
+- **No module downloaded by Google Play for the photo picker** — the
+  camera plugin's library declared the backported Google photo picker as
+  a module to install with the app, on Android 10 and earlier and on
+  Android Go 11-12. The app manifest removes that declaration: choosing
+  from the gallery uses the system photo picker where Android has one,
+  otherwise the system file picker filtered on images; taking a photo
+  with the camera is unchanged
 - **A video recording survives the screen timeout** — the camera screen
   keeps the screen on while it records, then gives back the previous
   setting. A screen that went to sleep sent the app to the background,
@@ -1604,6 +1611,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ou Git URL est mémorisé d'une ouverture à l'autre
 
 ### Corrigé
+- **Aucun module téléchargé par Google Play pour le sélecteur photo** —
+  la bibliothèque du plugin caméra déclarait le sélecteur photo
+  rétroporté de Google comme module à installer avec l'app, sur Android
+  10 et moins et sur Android Go 11-12. Le manifeste de l'app retire cette
+  déclaration : choisir dans la galerie passe par le sélecteur photo du
+  système quand Android en a un, sinon par le sélecteur de fichiers
+  filtré sur les images ; prendre une photo avec la caméra ne change pas
 - **Un enregistrement vidéo survit à l'extinction automatique de
   l'écran** — l'écran de la caméra garde l'écran allumé pendant qu'il
   enregistre, puis rend le réglage d'avant. Un écran éteint par le délai

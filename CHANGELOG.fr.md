@@ -613,6 +613,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ou Git URL est mémorisé d'une ouverture à l'autre
 
 ### Corrigé
+- **Aucun module téléchargé par Google Play pour le sélecteur photo** —
+  la bibliothèque du plugin caméra déclarait le sélecteur photo
+  rétroporté de Google comme module à installer avec l'app, sur Android
+  10 et moins et sur Android Go 11-12. Le manifeste de l'app retire cette
+  déclaration : choisir dans la galerie passe par le sélecteur photo du
+  système quand Android en a un, sinon par le sélecteur de fichiers
+  filtré sur les images ; prendre une photo avec la caméra ne change pas
 - **Un enregistrement vidéo survit à l'extinction automatique de
   l'écran** — l'écran de la caméra garde l'écran allumé pendant qu'il
   enregistre, puis rend le réglage d'avant. Un écran éteint par le délai
