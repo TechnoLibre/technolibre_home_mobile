@@ -566,6 +566,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Git URL is remembered from one opening to the next
 
 ### Fixed
+- **Transcribing a video no longer ends on an error** — the video entry
+  named its file where the transcription expects the entry, so the open
+  note showed an error after every video transcription
 - **No module downloaded by Google Play for the photo picker** — the
   camera plugin's library declared the backported Google photo picker as
   a module to install with the app, on Android 10 and earlier and on
@@ -1642,6 +1645,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ou Git URL est mémorisé d'une ouverture à l'autre
 
 ### Corrigé
+- **Transcrire une vidéo ne finit plus sur une erreur** — l'entrée vidéo
+  nommait son fichier là où la transcription attend l'entrée, si bien que
+  la note ouverte affichait une erreur après chaque transcription de vidéo
 - **Aucun module téléchargé par Google Play pour le sélecteur photo** —
   la bibliothèque du plugin caméra déclarait le sélecteur photo
   rétroporté de Google comme module à installer avec l'app, sur Android

@@ -370,13 +370,9 @@ export class NoteEntryVideoComponent extends EnhancedComponent {
 		);
 
 		try {
-			const text = await this.transcriptionService.transcribe(path, "fr", noteId, rawPath);
-			if (text) {
-				this.eventBus.trigger(Events.SET_ENTRY_TRANSCRIPTION, {
-					entryId: this.props.id,
-					text,
-				});
-			}
+			// Given the entry id, the service fires SET_ENTRY_TRANSCRIPTION on
+			// success, whether or not this component is still mounted.
+			await this.transcriptionService.transcribe(path, "fr", noteId, this.props.id, rawPath);
 		} catch (e: unknown) {
 			const msg = e instanceof Error ? e.message : String(e);
 			Dialog.alert({ message: `Transcription échouée : ${msg}` });

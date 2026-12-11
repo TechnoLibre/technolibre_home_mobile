@@ -282,3 +282,32 @@ describe("linked file entries", () => {
         expect(host.querySelector(".note-entry__missing")!.textContent).toContain("devis.pdf");
     });
 });
+
+describe("video transcription", () => {
+    it("names the entry by its id, the service firing the transcription event", async () => {
+        const transcribe = vi.fn(async () => "texte");
+        const seen: any[] = [];
+        eventBus.addEventListener(Events.SET_ENTRY_TRANSCRIPTION, (ev: any) => seen.push(ev.detail));
+        window.history.pushState({}, "", "/note/n1");
+        try {
+            const video: any = await mountOwned(NoteEntryVideoComponent, {
+                props: { id: "e1", editMode: false, params: { path: URI, linked: true, source: "gallery" } },
+                env: {
+                    eventBus,
+                    transcriptionService: {
+                        isEnabled: async () => false,
+                        isTranscribing: () => false,
+                        subscribeTranscriptionProgress: () => () => {},
+                        transcribe,
+                    },
+                },
+            });
+            await video.transcribeVideo();
+        } finally {
+            window.history.pushState({}, "", "/");
+        }
+        expect(transcribe).toHaveBeenCalledWith(URI, "fr", "n1", "e1", URI);
+        // The service, given the entry id, fires SET_ENTRY_TRANSCRIPTION; the entry does not repeat it
+        expect(seen).toEqual([]);
+    });
+});

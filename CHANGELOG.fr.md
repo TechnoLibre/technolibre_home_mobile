@@ -630,6 +630,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ou Git URL est mémorisé d'une ouverture à l'autre
 
 ### Corrigé
+- **Transcrire une vidéo ne finit plus sur une erreur** — l'entrée vidéo
+  nommait son fichier là où la transcription attend l'entrée, si bien que
+  la note ouverte affichait une erreur après chaque transcription de vidéo
 - **Aucun module téléchargé par Google Play pour le sélecteur photo** —
   la bibliothèque du plugin caméra déclarait le sélecteur photo
   rétroporté de Google comme module à installer avec l'app, sur Android

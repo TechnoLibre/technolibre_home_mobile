@@ -560,6 +560,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Git URL is remembered from one opening to the next
 
 ### Fixed
+- **Transcribing a video no longer ends on an error** — the video entry
+  named its file where the transcription expects the entry, so the open
+  note showed an error after every video transcription
 - **No module downloaded by Google Play for the photo picker** — the
   camera plugin's library declared the backported Google photo picker as
   a module to install with the app, on Android 10 and earlier and on
