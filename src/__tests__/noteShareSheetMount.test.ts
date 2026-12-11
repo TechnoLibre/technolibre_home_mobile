@@ -213,6 +213,15 @@ describe("NoteShareSheetComponent mounted", () => {
             [shareNote()], ALL, { ...DEFAULT_SHARE_SETTINGS.options, tags: false }, "markdown", "fr"));
     });
 
+    it("labels a file entry with the paperclip and its name", async () => {
+        const note = shareNote();
+        const entry = { id: "e9", type: "file", params: { path: "content://com.example.docs/document/43", name: "devis.pdf" } } as any;
+        note.note.entries.push(entry);
+        note.media.push({ entryId: "e9", path: "content://com.example.docs/document/43", name: "devis.pdf", mimetype: "application/pdf", size: 1 });
+        const { sheet } = await mounted([note]);
+        expect(sheet.entryLabel(note, entry)).toBe("📎 devis.pdf");
+    });
+
     it("a missing media is unchecked and disabled", async () => {
         const note = shareNote();
         note.media[0].size = null;

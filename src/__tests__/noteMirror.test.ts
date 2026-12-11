@@ -21,6 +21,7 @@ describe("htmlToParagraphs", () => {
 
   it("tells the lines the app writes from entries", () => {
     expect(isAppLine("📷 Photo")).toBe(true);
+    expect(isAppLine("📎 Fichier")).toBe(true);
     expect(isAppLine("📅 Date : 2026-11-01")).toBe(true);
     expect(isAppLine("erplibre-mobile:abc")).toBe(true);
     expect(isAppLine("Call the client")).toBe(false);

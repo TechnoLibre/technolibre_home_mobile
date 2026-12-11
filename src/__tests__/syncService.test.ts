@@ -106,6 +106,13 @@ describe("SyncService.buildHtml", () => {
     svc = new SyncService(db);
   });
 
+  it("writes a file entry's line, with its link once sent", () => {
+    const entries = [{ id: "f", type: "file", params: { path: "x", name: "a.pdf", mimeType: "application/pdf" } }] as NoteEntry[];
+    expect(svc.buildHtml(entries)).toBe("<p>📎 Fichier</p>");
+    expect(svc.buildHtml(entries, { f: { id: 7, name: "a.pdf" } }))
+      .toBe('<p>📎 Fichier : <a href="/web/content/7?download=true">a.pdf</a></p>');
+  });
+
   it("returns empty string for empty entries", () => {
     expect(svc.buildHtml([])).toBe("");
   });
@@ -4544,6 +4551,22 @@ describe("SyncService — attachments", () => {
     expect(attachments(fetchMock).map((a) => a.name)).toEqual(["small.jpg"]);
     const link = (await db.findNoteLink("at-2", CONFIG_ID, "project.task", "create"))!;
     expect(link.params!.attachmentsSkipped).toEqual({ big: 5 * 1024 * 1024 });
+  });
+
+  it("leaves out a link of unknown size without reading it, sending the others", async () => {
+    const read = vi.fn(async () => "QUJD");
+    svc.attachmentIO = { size: async (p) => (p.startsWith("content://") ? null : 10), read, onWifi: async () => true };
+    const link = { id: "v1", type: "video", params: { path: "content://com.example.docs/document/42", name: "VID_20260101120000.mp4", linked: true } } as any;
+    await db.addNote(makeNote({ id: "at-u", entries: [photo("p1"), link] }));
+    const fetchMock = server();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.setTarget("at-u", CONFIG_ID, "task", { projectId: null });
+    await svc.pushNote(CREDS, "at-u", { userInitiated: true });
+    expect(attachments(fetchMock).map((a) => a.name)).toEqual(["p1.jpg"]);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledWith("file:///data/p1.jpg");
+    const saved = (await db.findNoteLink("at-u", CONFIG_ID, "project.task", "create"))!;
+    expect(saved.params!.attachmentsSkipped).toEqual({ v1: "unknown" });
   });
 
   it("adds a message's files to it, beside those it has", async () => {

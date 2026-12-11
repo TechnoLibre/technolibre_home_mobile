@@ -79,6 +79,16 @@ describe("stageShareFiles", () => {
     });
 });
 
+describe("stageShareFiles with a content URI", () => {
+    it("copies the content source into cache/share under its name", async () => {
+        await stageShareFiles([{ ...media("VID_20260101120000.mp4"), path: "content://com.example.docs/document/42" }]);
+        expect(fs.copy).toHaveBeenCalledWith({
+            from: "content://com.example.docs/document/42", directory: undefined,
+            to: "share/VID_20260101120000.mp4", toDirectory: "CACHE",
+        });
+    });
+});
+
 describe("uriPath and fileUri", () => {
     it("decode and encode each segment; a # or ? stays in the path", () => {
         expect(uriPath("file:///cache/share/a%20b%23c.zip")).toBe("/cache/share/a b#c.zip");

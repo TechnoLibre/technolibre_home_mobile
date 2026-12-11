@@ -665,7 +665,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "unfolds its elements; the text puts the notes one after the other, "
                         + "separated by a ——— line, and the zip gives each note a folder named "
                         + "after its title (noteFolderNames, made unique) with its note.txt or "
-                        + "note.md, note.json and media/.",
+                        + "note.md, note.json and media/. File entries and linked "
+                        + "content:// files are shared, zipped and sent like media, named by "
+                        + "their params; a separate-files share copies a linked file into the "
+                        + "cache.",
                     fr: "Partager, dans la barre du haut d'une note en mode options, résout "
                         + "la note (buildShareNote : étiquettes, liens Odoo, tailles des "
                         + "médias) et ouvre NoteShareSheetComponent. Tout est coché à "
@@ -700,7 +703,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "met les notes l'une après l'autre, séparées par un trait ———, et le "
                         + "zip donne à chaque note un dossier au nom de son titre "
                         + "(noteFolderNames, rendu unique) avec son note.txt ou note.md, son "
-                        + "note.json et media/.",
+                        + "note.json et media/. Les entrées fichier et les fichiers liés "
+                        + "content:// se partagent, se zippent et s'envoient comme les médias, "
+                        + "nommés par leurs params ; un partage en fichiers séparés copie un "
+                        + "fichier lié dans le cache.",
                 },
                 status: "experimental",
                 dependsOn: ["notes.service", "nfc"],
@@ -2257,12 +2263,16 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "push) and a largest size (a larger file is left out). Each file goes "
                         + "once per record; a removed one stays on the server; a refusal is kept "
                         + "and never fails the push. Activities take none. A file left out "
-                        + "(too big, missing, refused) is named on the note, with why, until sent; "
+                        + "(too big, missing, of unknown size, refused) is named on the note, with why, until sent; "
                         + "so are those held for Wi-Fi while off it, and going onto Wi-Fi syncs. "
                         + "A task's or opportunity's description then shows each photo sent "
                         + "(/web/image/<id>) and links each recording and video "
                         + "(/web/content/<id>), written again in the same push; read back, "
-                        + "those tags count as their entries, never as text.",
+                        + "those tags count as their entries, never as text. A file entry "
+                        + "or a linked content:// file goes like any media, named and typed by "
+                        + "its params, and its line reads 📎 Fichier. A link whose provider gives "
+                        + "no size, and the light probe none either, is never read: its bytes "
+                        + "would cross the bridge blind.",
                     fr: "Après chaque création ou écriture de la tâche, de l'opportunité ou de la "
                         + "facture d'une note, et de chaque message qu'elle a posté, ses fichiers "
                         + "pas encore envoyés à ce record en deviennent des ir.attachment (un "
@@ -2272,12 +2282,16 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "fichier part une fois par record ; un fichier retiré reste sur le "
                         + "serveur ; un refus est noté sans faire échouer l'envoi. Les activités "
                         + "n'en prennent pas. Un fichier laissé de côté (trop gros, introuvable, "
-                        + "refusé) est nommé sur la note, avec la raison, jusqu'à son envoi ; de "
+                        + "de taille inconnue, refusé) est nommé sur la note, avec la raison, jusqu'à son envoi ; de "
                         + "même ceux retenus pour le Wi-Fi hors Wi-Fi, et passer au Wi-Fi synchronise. "
                         + "La description d'une tâche ou d'une opportunité montre ensuite chaque "
                         + "photo envoyée (/web/image/<id>) et donne le lien de chaque "
                         + "enregistrement et vidéo (/web/content/<id>), réécrite dans le même "
-                        + "envoi ; relues, ces balises comptent comme leurs entrées, jamais comme texte.",
+                        + "envoi ; relues, ces balises comptent comme leurs entrées, jamais comme texte. Une entrée fichier ou un fichier lié content:// "
+                        + "part comme un média, nommé et typé par ses params, et sa ligne "
+                        + "se lit 📎 Fichier. Un lien dont le fournisseur ne donne pas la taille, "
+                        + "ni la sonde légère, n'est jamais lu : ses octets traverseraient le "
+                        + "pont à l'aveugle.",
                 },
                 dependsOn: ["sync.task-project", "sync.message"],
                 demo: { kind: "options", sectionId: "sync" },

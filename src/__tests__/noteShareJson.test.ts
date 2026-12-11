@@ -93,6 +93,21 @@ describe("toShareJson", () => {
     });
   });
 
+  it("writes a file entry and a linked video by their zip name, without link marks", () => {
+    const sn = shareNote();
+    const link = { linked: true, originalUri: "content://com.example.docs/document/9", addedAt: "2026-01-01T00:00:00.000Z", copiedAt: "2026-01-02T00:00:00.000Z" };
+    sn.note.entries.push(
+      { id: "e5", type: "file", params: { path: "content://com.example.docs/document/43", name: "devis.pdf", mimeType: "application/pdf", ...link } },
+      { id: "e6", type: "video", params: { path: "content://com.example.docs/document/42", name: "VID_20260101120000.mp4", mimeType: "video/mp4", ...link } },
+    );
+    const text = toShareJson(sn, new Set(["e5", "e6"]), new Map([["e5", "devis.pdf"], ["e6", "VID_20260101120000.mp4"]]), ON);
+    expect(JSON.parse(text).data.entries).toEqual([
+      { type: "file", params: { path: "media/devis.pdf", name: "devis.pdf", mimeType: "application/pdf" } },
+      { type: "video", params: { path: "media/VID_20260101120000.mp4", name: "VID_20260101120000.mp4", mimeType: "video/mp4" } },
+    ]);
+    expect(text).not.toContain("content://");
+  });
+
   it("never writes a video's thumbnailPath, a device path out of the zip", () => {
     const sn = shareNote();
     sn.note.entries.push({

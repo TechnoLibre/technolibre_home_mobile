@@ -1,6 +1,19 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
+
+vi.mock("@capacitor/filesystem", () => ({
+  Directory: { Data: "DATA" },
+  Filesystem: { stat: vi.fn(), readFile: vi.fn() },
+}));
+vi.mock("../plugins/noteFilePlugin", () => ({
+  NoteFile: { probe: vi.fn() },
+  noteFileAvailable: vi.fn(() => true),
+}));
+
+import { Filesystem } from "@capacitor/filesystem";
+import { NoteFile, noteFileAvailable } from "../plugins/noteFilePlugin";
 import {
-  attachmentSettings, DEFAULT_ATTACHMENTS, fileVerdict, MAX_ATTACHMENT_BYTES, mediaFiles, resolveMediaPath, setAttachmentSettings,
+  attachmentSettings, DEFAULT_ATTACHMENTS, deviceAttachmentIO, fileVerdict, MAX_ATTACHMENT_BYTES, mediaFiles,
+  resolveMediaPath, setAttachmentSettings,
 } from "../services/attachmentService";
 
 function memoryStorage() {
@@ -45,6 +58,29 @@ describe("attachment settings and files", () => {
     ]);
   });
 
+  it("names a linked file by its params, not its content URI", () => {
+    const files = mediaFiles({
+      id: "n", title: "", done: false, archived: false, pinned: false, tags: [],
+      entries: [
+        { id: "v", type: "video", params: { path: "content://com.example.docs/document/42", name: "VID_20260101120000.mp4", mimeType: "video/mp4", linked: true } },
+        { id: "f", type: "file", params: { path: "content://com.example.docs/document/43", name: "devis.pdf", mimeType: "application/pdf" } },
+      ],
+    } as any);
+    expect(files).toEqual([
+      { entryId: "v", path: "content://com.example.docs/document/42", name: "VID_20260101120000.mp4", mimetype: "video/mp4" },
+      { entryId: "f", path: "content://com.example.docs/document/43", name: "devis.pdf", mimetype: "application/pdf" },
+    ]);
+  });
+
+  it("resolves a content URI as is", () => {
+    expect(resolveMediaPath("content://a/b")).toEqual({ path: "content://a/b" });
+  });
+
+  it("a content URI of unknown size is left out as unknown, not missing", async () => {
+    const file = { entryId: "f", path: "content://com.example.docs/document/43", name: "devis.pdf", mimetype: "application/pdf" };
+    expect(await fileVerdict(file, { wifiOnly: false, maxMb: null }, io({ size: null }))).toEqual({ verdict: "unknown", size: null });
+  });
+
   it("sends, holds for Wi-Fi, and leaves out a missing file or one over the limits", async () => {
     const file = { entryId: "p", path: "x", name: "x.jpg", mimetype: "image/jpeg" };
     expect((await fileVerdict(file, { wifiOnly: false, maxMb: null }, io())).verdict).toBe("send");
@@ -60,5 +96,53 @@ describe("attachment settings and files", () => {
       .toEqual({ path: "file:///storage/emulated/0/VID 1.mp4" });
     expect(resolveMediaPath("file:///data/p.jpg")).toEqual({ path: "file:///data/p.jpg" });
     expect(resolveMediaPath("recording-1.m4a")).toEqual({ path: "recording-1.m4a", directory: "DATA" });
+  });
+});
+
+describe("device file size", () => {
+  const LINK = "content://com.example.docs/document/42";
+  const file = { entryId: "v", path: LINK, name: "VID_20260101120000.mp4", mimetype: "video/mp4" };
+  const any = { wifiOnly: false, maxMb: null };
+
+  beforeEach(() => {
+    vi.mocked(Filesystem.stat).mockReset();
+    vi.mocked(Filesystem.readFile).mockReset();
+    vi.mocked(NoteFile.probe).mockReset();
+    vi.mocked(noteFileAvailable).mockReturnValue(true);
+  });
+
+  for (const statSize of [-1, 0]) {
+    it(`never reads a content URI that Filesystem sizes ${statSize} and the probe does not size`, async () => {
+      vi.mocked(Filesystem.stat).mockResolvedValue({ size: statSize } as any);
+      vi.mocked(NoteFile.probe).mockResolvedValue({ exists: true, readable: true });
+      expect(await fileVerdict(file, any, deviceAttachmentIO)).toEqual({ verdict: "unknown", size: null });
+      expect(NoteFile.probe).toHaveBeenCalledWith({ path: LINK, light: true });
+      expect(Filesystem.readFile).not.toHaveBeenCalled();
+    });
+  }
+
+  it("takes the probe's size of a content URI Filesystem cannot size", async () => {
+    vi.mocked(Filesystem.stat).mockResolvedValue({ size: -1 } as any);
+    vi.mocked(NoteFile.probe).mockResolvedValue({ exists: true, readable: true, size: MAX_ATTACHMENT_BYTES + 1 });
+    expect(await fileVerdict(file, any, deviceAttachmentIO)).toEqual({ verdict: "too_big", size: MAX_ATTACHMENT_BYTES + 1 });
+  });
+
+  it("keeps Filesystem's size, probing nothing, for a sized link or a local file", async () => {
+    vi.mocked(Filesystem.stat).mockResolvedValue({ size: 1000 } as any);
+    expect(await deviceAttachmentIO.size(LINK)).toBe(1000);
+    vi.mocked(Filesystem.stat).mockResolvedValue({ size: 0 } as any);
+    expect(await deviceAttachmentIO.size("file:///storage/x/files/empty.txt")).toBe(0);
+    vi.mocked(Filesystem.stat).mockRejectedValue(new Error("no file"));
+    expect(await deviceAttachmentIO.size("file:///storage/x/files/gone.jpg")).toBeNull();
+    expect(NoteFile.probe).not.toHaveBeenCalled();
+  });
+
+  it("an unsized content URI is of unknown size when the probe is absent or rejects", async () => {
+    vi.mocked(Filesystem.stat).mockRejectedValue(new Error("no stat"));
+    vi.mocked(noteFileAvailable).mockReturnValue(false);
+    expect(await deviceAttachmentIO.size(LINK)).toBeNull();
+    vi.mocked(noteFileAvailable).mockReturnValue(true);
+    vi.mocked(NoteFile.probe).mockRejectedValue(new Error("bridge"));
+    expect(await deviceAttachmentIO.size(LINK)).toBeNull();
   });
 });

@@ -42,6 +42,7 @@ function fixture(): Note {
       { id: "e6", type: "photo", params: { path: "/photos/a.jpg" } },
       { id: "e7", type: "photo", params: { path: "/photos/b.jpg" } },
       { id: "e8", type: "audio", params: { path: "/audio/c.m4a" } },
+      { id: "e9", type: "file", params: { path: "content://com.example.docs/document/43", name: "devis.pdf" } },
     ],
   };
 }
@@ -70,7 +71,7 @@ describe("note card", () => {
         { type: "geolocation", text: "Parc", latitude: 45.5017, longitude: -73.5673 },
       ],
     });
-    expect(media).toEqual({ photo: 2, audio: 1, video: 0 });
+    expect(media).toEqual({ photo: 2, audio: 1, video: 0, file: 1 });
   });
 
   it("writes the note envelope compact", () => {
@@ -124,7 +125,7 @@ describe("note card", () => {
   it("lists parts with media disabled and why", () => {
     const d = filledDraft();
     const parts = noteWriter.parts(d, t);
-    expect(parts.map((p) => p.key)).toEqual(["title", "text", "date", "geolocation", "photo", "audio"]);
+    expect(parts.map((p) => p.key)).toEqual(["title", "text", "date", "geolocation", "photo", "audio", "file"]);
     expect(parts.find((p) => p.key === "text")?.detail).toBe("2 paragraph(s)");
     expect(parts.find((p) => p.key === "geolocation")?.detail).toBe("1 position(s)");
     const photo = parts.find((p) => p.key === "photo");

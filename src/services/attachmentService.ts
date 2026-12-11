@@ -1,5 +1,7 @@
 import { Directory, Filesystem } from "@capacitor/filesystem";
 import type { Note } from "../models/note";
+import { NoteFile, noteFileAvailable } from "../plugins/noteFilePlugin";
+import type { FileInfo } from "../plugins/noteFilePlugin";
 import { networkService } from "./networkService";
 
 /** localStorage key of the attachment settings. */
@@ -61,16 +63,22 @@ const MIMETYPES: Record<string, string> = {
   mp4: "video/mp4", mov: "video/quicktime", "3gp": "video/3gpp",
 };
 
-/** The note's photo, audio and video entries that have a file, in entry order. */
+/**
+ * The note's photo, audio, video and file entries that have a file, in
+ * entry order. A name and a MIME type remembered in the params (a linked
+ * file, whose path is an opaque content URI) take precedence over those
+ * derived from the path.
+ */
 export function mediaFiles(note: Note): MediaFile[] {
   const files: MediaFile[] = [];
   for (const entry of note.entries) {
-    if (entry.type !== "photo" && entry.type !== "audio" && entry.type !== "video") continue;
-    const path = String((entry.params as any).path ?? "");
+    if (entry.type !== "photo" && entry.type !== "audio" && entry.type !== "video" && entry.type !== "file") continue;
+    const params = entry.params as { path?: string; name?: string; mimeType?: string };
+    const path = String(params.path ?? "");
     if (!path) continue;
-    const name = decodeURIComponent(path.split("/").pop() || `${entry.type}-${entry.id}`);
+    const name = params.name || decodeURIComponent(path.split("/").pop() || `${entry.type}-${entry.id}`);
     const ext = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
-    files.push({ entryId: entry.id, path, name, mimetype: MIMETYPES[ext] ?? "application/octet-stream" });
+    files.push({ entryId: entry.id, path, name, mimetype: params.mimeType || MIMETYPES[ext] || "application/octet-stream" });
   }
   return files;
 }
@@ -98,14 +106,41 @@ export function resolveMediaPath(path: string): { path: string; directory?: Dire
   return { path, directory: Directory.Data };
 }
 
+/** What the light probe reads of a content:// link; null for any other path, off Android, or when it rejects. */
+export async function probeLink(path: string): Promise<FileInfo | null> {
+  if (!path.startsWith("content://") || !noteFileAvailable()) return null;
+  try {
+    return (await NoteFile.probe({ path, light: true })) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function isKnownSize(n: unknown): n is number {
+  return typeof n === "number" && Number.isFinite(n) && n > 0;
+}
+
+/**
+ * A file's size in bytes through Filesystem, null when it cannot be
+ * found. For a content:// link, a size that is not a positive finite
+ * number is unknown (Filesystem answers -1 or 0 for a provider that gives
+ * none) and the link's light probe answers instead: link when the caller
+ * holds it already, else a probe made here; null when neither gives one.
+ */
+export async function deviceFileSize(path: string, link?: FileInfo | null): Promise<number | null> {
+  let size: number | null;
+  try {
+    size = Number((await Filesystem.stat(resolveMediaPath(path))).size);
+  } catch {
+    size = null;
+  }
+  if (!path.startsWith("content://") || isKnownSize(size)) return size;
+  const probed = link === undefined ? await probeLink(path) : link;
+  return isKnownSize(probed?.size) ? probed.size : null;
+}
+
 export const deviceAttachmentIO: AttachmentIO = {
-  async size(path) {
-    try {
-      return Number((await Filesystem.stat(resolveMediaPath(path))).size);
-    } catch {
-      return null;
-    }
-  },
+  size: (path) => deviceFileSize(path),
   async read(path) {
     const { data } = await Filesystem.readFile(resolveMediaPath(path));
     return typeof data === "string" ? data : await blobToBase64(data);
@@ -125,6 +160,8 @@ async function blobToBase64(blob: Blob): Promise<string> {
 /**
  * Whether a file goes now: "send"; "wait" (Wi-Fi only and not on Wi-Fi:
  * the next push tries again); "missing" (the file cannot be found);
+ * "unknown" (a content:// link of unknown size: never read, since its
+ * bytes would cross the bridge blind; the next push tries again);
  * "too_big" (over the size limit, or MAX_ATTACHMENT_BYTES: left out until
  * the limit changes).
  */
@@ -132,10 +169,10 @@ export async function fileVerdict(
   file: MediaFile,
   settings: AttachmentSettings,
   io: AttachmentIO
-): Promise<{ verdict: "send" | "wait" | "missing" | "too_big"; size: number | null }> {
+): Promise<{ verdict: "send" | "wait" | "missing" | "unknown" | "too_big"; size: number | null }> {
   if (settings.wifiOnly && !(await io.onWifi())) return { verdict: "wait", size: null };
   const size = await io.size(file.path);
-  if (size === null) return { verdict: "missing", size: null };
+  if (size === null) return { verdict: file.path.startsWith("content://") ? "unknown" : "missing", size: null };
   const limit = Math.min(MAX_ATTACHMENT_BYTES, settings.maxMb !== null ? settings.maxMb * 1024 * 1024 : Infinity);
   if (size > limit) return { verdict: "too_big", size };
   return { verdict: "send", size };
