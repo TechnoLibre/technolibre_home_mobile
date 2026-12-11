@@ -668,7 +668,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "note.md, note.json and media/. File entries and linked "
                         + "content:// files are shared, zipped and sent like media, named by "
                         + "their params; a separate-files share copies a linked file into the "
-                        + "cache.",
+                        + "cache. In .zip mode a linked file is read through the "
+                        + "ContentResolver, never copied first.",
                     fr: "Partager, dans la barre du haut d'une note en mode options, résout "
                         + "la note (buildShareNote : étiquettes, liens Odoo, tailles des "
                         + "médias) et ouvre NoteShareSheetComponent. Tout est coché à "
@@ -706,7 +707,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "note.json et media/. Les entrées fichier et les fichiers liés "
                         + "content:// se partagent, se zippent et s'envoient comme les médias, "
                         + "nommés par leurs params ; un partage en fichiers séparés copie un "
-                        + "fichier lié dans le cache.",
+                        + "fichier lié dans le cache. En mode .zip, un fichier lié est lu "
+                        + "par le ContentResolver, sans copie préalable.",
                 },
                 status: "experimental",
                 dependsOn: ["notes.service", "nfc"],

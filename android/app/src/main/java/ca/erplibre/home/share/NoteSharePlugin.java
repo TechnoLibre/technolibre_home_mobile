@@ -8,7 +8,11 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import android.app.Activity;
+import android.content.ContentResolver;
 import android.content.Context;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.OpenableColumns;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.ParcelFileDescriptor;
@@ -23,6 +27,9 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Set;
@@ -71,6 +78,33 @@ public class NoteSharePlugin extends Plugin {
         return new File(getContext().getCacheDir(), "share");
     }
 
+    /**
+     * A zip source over a content URI: open() streams it through the
+     * ContentResolver, length() reads OpenableColumns.SIZE (-1 when the
+     * provider gives none or the query fails).
+     */
+    private NoteZip.Source contentSource(Uri uri) {
+        ContentResolver resolver = getContext().getContentResolver();
+        return new NoteZip.Source() {
+            @Override
+            public long length() {
+                try (Cursor c = resolver.query(uri, new String[] {OpenableColumns.SIZE}, null, null, null)) {
+                    if (c != null && c.moveToFirst() && !c.isNull(0)) return c.getLong(0);
+                } catch (RuntimeException e) {
+                    // an unreadable size only leaves the entry out of the progress total
+                }
+                return -1;
+            }
+
+            @Override
+            public InputStream open() throws IOException {
+                InputStream in = resolver.openInputStream(uri);
+                if (in == null) throw new FileNotFoundException(uri.toString());
+                return in;
+            }
+        };
+    }
+
     @PluginMethod
     public void zip(PluginCall call) {
         String id = call.getString("id");
@@ -88,7 +122,11 @@ public class NoteSharePlugin extends Plugin {
             target = NoteZip.outFile(shareDir(), out);
             for (int i = 0; i < filesArg.length(); i++) {
                 JSONObject f = filesArg.getJSONObject(i);
-                files.add(new NoteZip.Entry(new File(f.getString("path")), f.getString("name")));
+                String path = f.getString("path");
+                NoteZip.Source source = path.startsWith("content://")
+                    ? contentSource(Uri.parse(path))
+                    : NoteZip.fileSource(new File(path));
+                files.add(new NoteZip.Entry(source, f.getString("name")));
             }
             for (int i = 0; i < textsArg.length(); i++) {
                 JSONObject t = textsArg.getJSONObject(i);

@@ -161,4 +161,82 @@ public class NoteZipTest {
         assertEquals("note", NoteZip.safeFileName(null));
         assertEquals("_", NoteZip.safeFileName("/"));
     }
+
+    private static NoteZip.Source streamSource(byte[] data, long length) {
+        return new NoteZip.Source() {
+            @Override
+            public long length() {
+                return length;
+            }
+
+            @Override
+            public java.io.InputStream open() {
+                return new java.io.ByteArrayInputStream(data);
+            }
+        };
+    }
+
+    private static byte[] entryBytes(File zip, String name) throws IOException {
+        try (ZipInputStream in = new ZipInputStream(new FileInputStream(zip))) {
+            for (ZipEntry e = in.getNextEntry(); e != null; e = in.getNextEntry()) {
+                if (!e.getName().equals(name)) continue;
+                ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                byte[] chunk = new byte[4096];
+                for (int n; (n = in.read(chunk)) > 0; ) buf.write(chunk, 0, n);
+                return buf.toByteArray();
+            }
+        }
+        throw new AssertionError("no entry " + name);
+    }
+
+    @Test
+    public void zipsAStreamSource() throws Exception {
+        byte[] data = bytes(150 * 1024, 9);
+        File out = new File(tmp.getRoot(), "s.zip");
+        List<long[]> progress = new ArrayList<>();
+        NoteZip.write(Collections.singletonList(new NoteZip.Entry(streamSource(data, data.length), "media/v.mp4")),
+            Collections.emptyList(), out, (done, total) -> progress.add(new long[] {done, total}), new AtomicBoolean());
+        assertArrayEquals(data, entryBytes(out, "media/v.mp4"));
+        long[] last = progress.get(progress.size() - 1);
+        assertEquals(data.length, last[0]);
+        assertEquals(data.length, last[1]);
+    }
+
+    @Test
+    public void unknownLengthStillZipsAll() throws Exception {
+        byte[] data = bytes(150 * 1024, 4);
+        File out = new File(tmp.getRoot(), "u.zip");
+        List<long[]> progress = new ArrayList<>();
+        NoteZip.write(Collections.singletonList(new NoteZip.Entry(streamSource(data, -1), "media/v.mp4")),
+            Collections.singletonList(new NoteZip.Text("note.txt", "abc")), out,
+            (done, total) -> progress.add(new long[] {done, total}), new AtomicBoolean());
+        assertArrayEquals(data, entryBytes(out, "media/v.mp4"));
+        long[] last = progress.get(progress.size() - 1);
+        assertEquals(3, last[1]);
+        assertEquals(3 + data.length, last[0]);
+    }
+
+    @Test
+    public void sourceOpenFailureDeletesZip() throws Exception {
+        NoteZip.Source failing = new NoteZip.Source() {
+            @Override
+            public long length() {
+                return 10;
+            }
+
+            @Override
+            public java.io.InputStream open() throws IOException {
+                throw new java.io.FileNotFoundException("content://x/1");
+            }
+        };
+        File out = new File(tmp.getRoot(), "f.zip");
+        try {
+            NoteZip.write(Collections.singletonList(new NoteZip.Entry(failing, "media/x")),
+                Collections.emptyList(), out, (done, total) -> {}, new AtomicBoolean());
+            fail("an open failure must throw");
+        } catch (IOException expected) {
+            assertFalse(expected instanceof NoteZip.CancelledException);
+        }
+        assertFalse(out.exists());
+    }
 }
