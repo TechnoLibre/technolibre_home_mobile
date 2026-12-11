@@ -70,6 +70,8 @@ function entryHtml(
     case "video":
       return (image ? `<img src="${esc(image)}" alt="${name}"/>` : `<p>🎬 ${name}</p>`)
         + transcription(entry.params as NoteEntryVideoParams, options, locale);
+    case "file":
+      return `<p>📎 ${name}</p>`;
     default:
       return "";
   }
@@ -131,7 +133,8 @@ export async function printThumbs(notes: ShareNote[], selection: ShareSelection)
       const source = entry.type === "photo" ? params.path : entry.type === "video" ? params.thumbnailPath : undefined;
       if (!source) continue;
       try {
-        const uri = fileUri(await absolutePath(source));
+        const abs = await absolutePath(source);
+        const uri = abs.startsWith("content://") ? abs : fileUri(abs);
         await Filesystem.stat({ path: uri });
         thumbs.set(entry.id, uri);
       } catch {

@@ -30,7 +30,7 @@ interface JsonNote {
     entries: JsonEntry[];
 }
 
-const MEDIA_TYPES = new Set<NoteEntryType>(["photo", "audio", "video"]);
+const MEDIA_TYPES = new Set<NoteEntryType>(["photo", "audio", "video", "file"]);
 
 /** Params that only the Transcriptions option lets out. */
 const TRANSCRIPTION_KEYS = ["transcription", "transcriptionTranslation", "transcriptionTranslationLang"];
@@ -46,6 +46,10 @@ const TRANSLATION_KEYS = ["translation", "translationLang", "transcriptionTransl
 function sharedParams(params: NoteEntryParams, options: ShareOptions): Record<string, unknown> {
     const copy: Record<string, unknown> = { ...params };
     delete copy.thumbnailPath;
+    delete copy.linked;
+    delete copy.originalUri;
+    delete copy.addedAt;
+    delete copy.copiedAt;
     if (!options.transcriptions) for (const key of TRANSCRIPTION_KEYS) delete copy[key];
     if (!options.translations) for (const key of TRANSLATION_KEYS) delete copy[key];
     return copy;

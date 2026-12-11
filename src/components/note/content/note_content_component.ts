@@ -49,6 +49,7 @@ export class NoteContentComponent extends EnhancedComponent {
 						type="entry.type"
 						id="entry.id"
 						params="entry.params"
+						fileInfo="props.files ? props.files[entry.id] : undefined"
 						editMode="props.editMode"
 						deleteEntry.bind="props.deleteEntry"
 					/>

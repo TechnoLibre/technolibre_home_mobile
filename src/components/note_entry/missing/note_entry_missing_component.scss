@@ -1,0 +1,43 @@
+@use "../../../css/mixins.scss";
+
+// A grey block in place of a file the entry cannot display: its file is
+// gone (.note-entry__missing) or the WebView cannot render it
+// (.note-entry__fallback).
+.note-entry__missing,
+.note-entry__fallback {
+	align-items: center;
+	background-color: var(--background);
+	border-radius: 0.25rem;
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	gap: 0.4rem;
+	justify-content: center;
+	min-height: 3.75rem;
+	padding: 0.75rem;
+	text-align: center;
+	width: 100%;
+}
+
+.note-entry__missing__label,
+.note-entry__fallback__label {
+	font-size: 0.9rem;
+	font-weight: 500;
+	opacity: 0.8;
+}
+
+.note-entry__missing__name {
+	font-size: 0.8rem;
+	max-width: 100%;
+	opacity: 0.7;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.note-entry__missing__relink,
+.note-entry__open-with {
+	@include mixins.button();
+	font-size: 0.8rem;
+	font-weight: 500;
+}

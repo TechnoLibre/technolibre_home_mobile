@@ -17,7 +17,7 @@ import java.util.zip.ZipOutputStream;
 
 /**
  * The zip of a shared note, written in one pass: the texts first (UTF-8,
- * compressed), then each file read as a stream through a 64 KiB buffer, so
+ * compressed), then each source (file or content URI) read as a stream through a 64 KiB buffer, so
  * a file of several hundred MB never sits in memory. The files go in
  * uncompressed (Deflater.NO_COMPRESSION): photos, audio and video are
  * compressed formats already. Pure Java, no Android type.
@@ -35,14 +35,42 @@ public final class NoteZip {
 
     private NoteZip() {}
 
+    /** Where an entry's bytes come from: a file, or a content URI read through a ContentResolver. */
+    public interface Source {
+        /** The size in bytes, or -1 when unknown (the progress total then leaves it out). */
+        long length() throws IOException;
+
+        /** A new stream over the bytes; the caller closes it. */
+        InputStream open() throws IOException;
+    }
+
+    /** The source of a plain file; a missing file fails at open(). */
+    public static Source fileSource(File file) {
+        return new Source() {
+            @Override
+            public long length() {
+                return file.length();
+            }
+
+            @Override
+            public InputStream open() throws IOException {
+                return new FileInputStream(file);
+            }
+        };
+    }
+
     /** A file to put in the zip under name (a path inside the zip, such as « media/a.jpg »). */
     public static final class Entry {
-        final File file;
+        final Source source;
         final String name;
 
-        public Entry(File file, String name) {
-            this.file = file;
+        public Entry(Source source, String name) {
+            this.source = source;
             this.name = name;
+        }
+
+        public Entry(File file, String name) {
+            this(fileSource(file), name);
         }
     }
 
@@ -85,7 +113,7 @@ public final class NoteZip {
             encoded[i] = texts.get(i).text.getBytes(StandardCharsets.UTF_8);
             total += encoded[i].length;
         }
-        for (Entry e : files) total += e.file.length();
+        for (Entry e : files) total += Math.max(0, e.source.length());
         File parent = out.getParentFile();
         if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
             throw new IOException("cannot create " + parent.getName());
@@ -104,7 +132,7 @@ public final class NoteZip {
             byte[] buffer = new byte[BUFFER_BYTES];
             for (Entry e : files) {
                 checkCancelled(cancelled);
-                try (InputStream in = new FileInputStream(e.file)) {
+                try (InputStream in = e.source.open()) {
                     zip.putNextEntry(new ZipEntry(e.name));
                     for (int n; (n = in.read(buffer)) > 0; ) {
                         checkCancelled(cancelled);

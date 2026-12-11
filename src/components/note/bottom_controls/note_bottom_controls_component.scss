@@ -1,4 +1,4 @@
-// Default (collapsed): 3 buttons on a single row — Image, Texte, More.
+// Default (collapsed): 3 buttons on a single row — File, Text, More.
 // Mobile portrait still has plenty of horizontal room for three pills.
 // On desktop the grid stays a single row but right-aligned.
 #note__bottom-controls__wrapper #note__bottom-controls {
@@ -57,7 +57,7 @@
 	&:hover { background: rgba(255, 167, 38, 0.22); }
 }
 
-#note__control__image {
+#note__control__file {
 	background: rgba(255, 213, 79, 0.12);
 	span { color: #ffd54f; }
 	&:hover { background: rgba(255, 213, 79, 0.22); }
@@ -91,7 +91,7 @@
 	#note__control__location span,
 	#note__control__video span,
 	#note__control__photo span,
-	#note__control__image span {
+	#note__control__file span {
 		color: var(--text);
 	}
 	#note__control__more {

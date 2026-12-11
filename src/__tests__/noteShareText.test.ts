@@ -79,6 +79,13 @@ describe("composeShareText", () => {
       "🎤 memo.m4a\n« bonjour »\n↳ (EN) hello\n📅 5 mars 2026\n📷 img.jpg");
   });
 
+  it("a file entry gives its name line", () => {
+    const n = note();
+    n.note.entries.push({ id: "e6", type: "file", params: { path: "content://com.example.docs/document/43", name: "devis.pdf" } });
+    n.media.push({ entryId: "e6", path: "content://com.example.docs/document/43", name: "devis.pdf", mimetype: "application/pdf", size: 1 });
+    expect(composeShareText([n], { n1: new Set(["e6"]) }, ALL_OFF, "text", "fr")).toBe("📎 devis.pdf");
+  });
+
   it("options off drop tags, map link, transcriptions, translations, odoo", () => {
     const n = note();
     expect(composeShareText([n], allChecked(n), ALL_OFF, "text", "fr")).toBe(

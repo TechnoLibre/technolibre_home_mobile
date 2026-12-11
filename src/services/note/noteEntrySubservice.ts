@@ -1,4 +1,6 @@
 import { NoteEntry } from "../../models/note";
+import type { PickKind, PickedFile } from "../../plugins/noteFilePlugin";
+import { fileRefFromPicked } from "./noteFileEntry";
 import { NoteService } from "./noteService";
 
 export class NoteEntrySubservice {
@@ -50,14 +52,40 @@ export class NoteEntrySubservice {
 		};
 	}
 
-	public getNewVideoEntry(): NoteEntry {
+	public getNewVideoEntry(source: "camera" | "gallery" = "camera"): NoteEntry {
 		return {
 			id: this._noteService.getNewId(),
 			type: "video",
 			params: {
-				path: ""
+				path: "",
+				source,
 			}
 		};
+	}
+
+	public getNewFileEntry(): NoteEntry {
+		return {
+			id: this._noteService.getNewId(),
+			type: "file",
+			params: {
+				path: "",
+				name: "",
+				mimeType: "application/octet-stream",
+			}
+		};
+	}
+
+	/**
+	 * An entry linking a picked file in place: the picked kind chooses the
+	 * entry type (image → photo, video → video, any → file), the entry
+	 * holds the content:// URI and the file's description.
+	 */
+	public getNewLinkedEntry(kind: PickKind, picked: PickedFile, now: Date = new Date()): NoteEntry {
+		const ref = fileRefFromPicked(picked, now);
+		const id = this._noteService.getNewId();
+		if (kind === "image") return { id, type: "photo", params: { ...ref, source: "gallery" } };
+		if (kind === "video") return { id, type: "video", params: { ...ref, source: "gallery" } };
+		return { id, type: "file", params: { ...ref, name: picked.name, mimeType: picked.mimeType } };
 	}
 
 	public getNewGeolocationEntry(): NoteEntry {

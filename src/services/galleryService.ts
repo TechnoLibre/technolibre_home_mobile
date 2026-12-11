@@ -26,8 +26,9 @@ export class GalleryService {
 
     /** Returns every photo entry across the notes database, newest
      *  note first. Empty paths are filtered out — those are entries
-     *  whose user has not yet recorded the image. */
-    async getAllImages(): Promise<GalleryImage[]> {
+     *  whose user has not yet recorded the image. A path for which
+     *  `exists` resolves false is dropped; without `exists`, none is. */
+    async getAllImages(exists?: (path: string) => Promise<boolean>): Promise<GalleryImage[]> {
         const notes: Note[] = await this.db.getAllNotes();
         const out: GalleryImage[] = [];
         for (const n of notes) {
@@ -43,6 +44,12 @@ export class GalleryService {
                     noteDate:  n.date ?? "",
                 });
             }
+        }
+        if (exists) {
+            const kept = await Promise.all(out.map((i) => exists(i.path)));
+            const present = out.filter((_, i) => kept[i]);
+            out.length = 0;
+            out.push(...present);
         }
         out.sort((a, b) => (b.noteDate || "").localeCompare(a.noteDate || ""));
         return out;

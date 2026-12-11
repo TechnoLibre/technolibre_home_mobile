@@ -28,10 +28,10 @@ export interface CardNote {
 }
 
 export type NotePartKey = "title" | "text" | "date" | "geolocation";
-export type NoteMediaKey = "photo" | "audio" | "video";
+export type NoteMediaKey = "photo" | "audio" | "video" | "file";
 
 export const NOTE_PART_KEYS: NotePartKey[] = ["title", "text", "date", "geolocation"];
-export const NOTE_MEDIA_KEYS: NoteMediaKey[] = ["photo", "audio", "video"];
+export const NOTE_MEDIA_KEYS: NoteMediaKey[] = ["photo", "audio", "video", "file"];
 
 const TITLE_MAX = 200;
 const TEXT_MAX = 10_000;
@@ -56,7 +56,7 @@ function isCalendarDay(date: string): boolean {
  */
 export function snapshotNote(note: Note): { card: CardNote; media: Record<NoteMediaKey, number> } {
   const entries: CardNoteEntry[] = [];
-  const media: Record<NoteMediaKey, number> = { photo: 0, audio: 0, video: 0 };
+  const media: Record<NoteMediaKey, number> = { photo: 0, audio: 0, video: 0, file: 0 };
   for (const entry of note.entries) {
     if (entry.type === "text") {
       const { text } = entry.params as NoteEntryTextParams;

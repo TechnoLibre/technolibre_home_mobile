@@ -1,7 +1,7 @@
 import { registerPlugin } from "@capacitor/core";
 import type { PluginListenerHandle } from "@capacitor/core";
 
-/** A file to put in the zip: path is absolute (no file://), name its path inside the zip. */
+/** A file to put in the zip: path is absolute (no file://) or a content:// URI, name its path inside the zip. */
 export interface ZipEntry {
     path: string;
     name: string;

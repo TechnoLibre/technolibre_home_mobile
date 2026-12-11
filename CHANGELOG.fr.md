@@ -8,6 +8,23 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Non publié]
 
 ### Ajouté
+- **Fichiers liés dans une note** — Fichier, qui prend la place d'Image
+  dans la barre du bas d'une note, propose Vidéo, Image ou Autre : le
+  sélecteur de fichiers d'Android s'ouvre, et le fichier choisi est lié là
+  où il se trouve, jamais copié, sa permission de lecture gardée d'un
+  redémarrage à l'autre. Une photo ou une vidéo liée s'affiche dans la note
+  et une vidéo se lit dans l'app ; ce que l'app ne sait pas montrer passe à
+  une autre app par « Ouvrir avec… », et tout autre fichier montre son
+  icône, son nom et sa taille. Un fichier supprimé, ou dont l'accès est
+  retiré, montre un bloc gris « Fichier introuvable » avec son nom et
+  « Relier de nouveau… », et la galerie laisse ces photos de côté. Le texte
+  partagé, l'impression, l'archive .zip, la synchronisation Odoo et la
+  carte NFC traitent les fichiers liés comme ceux de l'app ; la
+  synchronisation n'envoie jamais un fichier au-delà de son plafond de
+  90 Mio ni ne lit un fichier de taille inconnue, et le nomme sur la note.
+  La transcription Groq refuse un fichier de plus de 25 Mo, ou de taille
+  inconnue, avant tout envoi et renvoie à Whisper local, qui lit un
+  fichier lié directement
 - **Appariement par clé API** — un code QR affiché par le serveur, ou une
   connexion par mot de passe et code TOTP facultatif, donne au téléphone
   sa propre clé API Odoo, stockée chiffrée et envoyée comme identifiant de
@@ -613,6 +630,14 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ou Git URL est mémorisé d'une ouverture à l'autre
 
 ### Corrigé
+- **La transcription d'une vidéo est gardée une fois la note quittée** —
+  le texte d'une vidéo, long travail sur un gros fichier, était perdu quand
+  la note était quittée avant la fin ; il est désormais enregistré dans son
+  entrée, comme celui d'un audio. Une transcription qui se termine pour une
+  autre note n'affiche plus d'erreur sur la note ouverte
+- **Transcrire une vidéo ne finit plus sur une erreur** — l'entrée vidéo
+  nommait son fichier là où la transcription attend l'entrée, si bien que
+  la note ouverte affichait une erreur après chaque transcription de vidéo
 - **Aucun module téléchargé par Google Play pour le sélecteur photo** —
   la bibliothèque du plugin caméra déclarait le sélecteur photo
   rétroporté de Google comme module à installer avec l'app, sur Android

@@ -44,7 +44,7 @@ export const PUSH_ONLY: Partial<Record<MirrorKind, MirrorField[]>> = {
 };
 
 /** Lines the app writes itself from entries (media, date, position) or as its marker. */
-const APP_LINE = /^(📅 Date :|📍 Géolocalisation|🎙️ Enregistrement audio|📷 Photo|🎥 Vidéo)|erplibre-mobile:/u;
+const APP_LINE = /^(📅 Date :|📍 Géolocalisation|🎙️ Enregistrement audio|📷 Photo|🎥 Vidéo|📎 Fichier)|erplibre-mobile:/u;
 
 export function isAppLine(line: string): boolean {
   return APP_LINE.test(line);

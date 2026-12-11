@@ -25,8 +25,24 @@ export interface NoteEntryDateParams {
 	date: string
 }
 
-export interface NoteEntryPhotoParams {
+/**
+ * A file the entry points to. path is a content:// URI for a linked file,
+ * or an app-owned path for a copy. linked is true when path is the user's
+ * original (never deleted by the app); copiedAt and originalUri are set on
+ * an app copy only.
+ */
+export interface NoteFileRef {
 	path: string;
+	linked?: boolean;
+	name?: string;
+	mimeType?: string;
+	size?: number;
+	addedAt?: string;
+	copiedAt?: string;
+	originalUri?: string;
+}
+
+export interface NoteEntryPhotoParams extends NoteFileRef {
 	/** Where the image came from. "camera" → re-edit reopens the
 	 *  device camera; "gallery" → re-edit reopens the gallery picker.
 	 *  Undefined is treated as "camera" for legacy entries created
@@ -43,8 +59,9 @@ export interface NoteEntryTextParams {
 	translationLang?: string;
 }
 
-export interface NoteEntryVideoParams {
-	path: string;
+export interface NoteEntryVideoParams extends NoteFileRef {
+	/** Where the video came from: the camera or a picked file. */
+	source?: "camera" | "gallery";
 	thumbnailPath?: string;
 	/** Text produced by Whisper transcription, stored on the entry itself. */
 	transcription?: string;
@@ -61,9 +78,16 @@ export interface NoteEntryGeolocationParams {
 	timestamp: number;
 }
 
-export type NoteEntryType = "audio" | "date" | "geolocation" | "photo" | "text" | "video";
+/** Any file; name and mimeType are always known. */
+export interface NoteEntryFileParams extends NoteFileRef {
+	name: string;
+	mimeType: string;
+}
+
+export type NoteEntryType = "audio" | "date" | "file" | "geolocation" | "photo" | "text" | "video";
 export type NoteEntryParams = NoteEntryAudioParams |
 	NoteEntryDateParams |
+	NoteEntryFileParams |
 	NoteEntryGeolocationParams |
 	NoteEntryPhotoParams |
 	NoteEntryTextParams |

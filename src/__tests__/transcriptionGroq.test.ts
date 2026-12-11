@@ -6,11 +6,15 @@
  * untouched when Groq is disabled or the key is missing.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { TranscriptionService } from "../services/transcriptionService";
+import { TranscriptionService, GROQ_MAX_BYTES, groqTooBig, groqFileName } from "../services/transcriptionService";
 import { DatabaseService } from "../services/databaseService";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import { Capacitor } from "@capacitor/core";
 import { Events } from "../constants/events";
+import { Filesystem } from "@capacitor/filesystem";
+import { formatBytes } from "../utils/formatBytes";
+import { getCurrentLocale } from "../i18n";
+import { NoteFile, noteFileAvailable } from "../plugins/noteFilePlugin";
 
 vi.mock("../plugins/whisperPlugin", () => ({
     WhisperPlugin: {
@@ -25,9 +29,17 @@ vi.mock("../plugins/whisperPlugin", () => ({
 vi.mock("@capacitor/filesystem", () => ({
     Filesystem: {
         readFile: vi.fn().mockResolvedValue({ data: "AAEC" }),  // base64
+        stat:     vi.fn().mockRejectedValue(new Error("no stat")),
     },
     Directory: { Data: "DATA" },
 }));
+
+vi.mock("../plugins/noteFilePlugin", () => ({
+    NoteFile: { probe: vi.fn() },
+    noteFileAvailable: vi.fn(() => true),
+}));
+
+const LINK = "content://com.example.docs/document/42";
 
 describe("TranscriptionService — Groq cloud branch", () => {
     let db: DatabaseService;
@@ -41,7 +53,19 @@ describe("TranscriptionService — Groq cloud branch", () => {
         vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
         fetchMock = vi.fn();
         vi.stubGlobal("fetch", fetchMock);
+        vi.mocked(Filesystem.readFile).mockClear();
+        vi.mocked(Filesystem.stat).mockReset().mockRejectedValue(new Error("no stat"));
+        vi.mocked(NoteFile.probe).mockReset();
+        vi.mocked(noteFileAvailable).mockReturnValue(true);
         service = new TranscriptionService(db);
+    });
+
+    const enableGroq = async () => {
+        await service.setGroqEnabled(true);
+        await service.setGroqApiKey("gsk_x");
+    };
+    const groqAnswers = () => fetchMock.mockResolvedValue({
+        ok: true, json: async () => ({ text: "from cloud" }),
     });
 
     it("exposes the enabled toggle as a graphic-pref", async () => {
@@ -121,5 +145,136 @@ describe("TranscriptionService — Groq cloud branch", () => {
         expect(payload).toMatchObject({
             entryId: "e1", text: "from cloud", noteId: "n1", audioPath: "audio.m4a",
         });
+    });
+    it("refuses Groq over 25 MB, for an app recording as for a linked video, without reading it", async () => {
+        service = new TranscriptionService(db, undefined, undefined, async () => 25_000_001);
+        await enableGroq();
+        await expect(service.transcribe(LINK)).rejects.toThrow(/Groq/);
+        await expect(service.transcribe("recording-1.m4a")).rejects.toThrow(/Groq/);
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(Filesystem.readFile).not.toHaveBeenCalled();
+    });
+
+    it("names the size in the refusal", async () => {
+        service = new TranscriptionService(db, undefined, undefined, async () => 30_000_000);
+        await enableGroq();
+        await expect(service.transcribe(LINK)).rejects.toThrow(formatBytes(30_000_000, getCurrentLocale()));
+    });
+
+    it("refuses a content URI of unknown size without reading it", async () => {
+        service = new TranscriptionService(db, undefined, undefined, async () => null);
+        await enableGroq();
+        await expect(service.transcribe(LINK)).rejects.toThrow(/Groq/);
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(Filesystem.readFile).not.toHaveBeenCalled();
+    });
+
+    it("sends a file at the limit", async () => {
+        service = new TranscriptionService(db, undefined, undefined, async () => GROQ_MAX_BYTES);
+        await enableGroq();
+        groqAnswers();
+        expect(await service.transcribe(LINK)).toBe("from cloud");
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("reads a content URI without the Data directory", async () => {
+        service = new TranscriptionService(db, undefined, undefined, async () => 1000);
+        await enableGroq();
+        groqAnswers();
+        await service.transcribe(LINK);
+        expect(Filesystem.readFile).toHaveBeenCalledWith({ path: LINK });
+    });
+
+    it("reads an app recording under the Data directory", async () => {
+        service = new TranscriptionService(db, undefined, undefined, async () => 1000);
+        await enableGroq();
+        groqAnswers();
+        await service.transcribe("recording-1.m4a");
+        expect(Filesystem.readFile).toHaveBeenCalledWith({ path: "recording-1.m4a", directory: "DATA" });
+    });
+
+    it("takes the light probe's size of a content URI that Filesystem cannot stat", async () => {
+        vi.mocked(NoteFile.probe).mockResolvedValue({ exists: true, readable: true, size: 30_000_000 });
+        await enableGroq();
+        await expect(service.transcribe(LINK)).rejects.toThrow(/Groq/);
+        expect(NoteFile.probe).toHaveBeenCalledWith({ path: LINK, light: true });
+        vi.mocked(NoteFile.probe).mockResolvedValue({ exists: true, readable: true, size: 1000 });
+        groqAnswers();
+        expect(await service.transcribe(LINK)).toBe("from cloud");
+    });
+
+    it("refuses a content URI when the probe is unavailable or fails", async () => {
+        await enableGroq();
+        vi.mocked(noteFileAvailable).mockReturnValue(false);
+        await expect(service.transcribe(LINK)).rejects.toThrow(/Groq/);
+        expect(NoteFile.probe).not.toHaveBeenCalled();
+        vi.mocked(noteFileAvailable).mockReturnValue(true);
+        vi.mocked(NoteFile.probe).mockRejectedValue(new Error("bridge"));
+        await expect(service.transcribe(LINK)).rejects.toThrow(/Groq/);
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("leaves local Whisper to transcribe a big file", async () => {
+        service = new TranscriptionService(db, undefined, undefined, async () => 2_000_000_000);
+        expect(await service.transcribe(LINK)).toBe("local result");
+    });
+
+    it("groqTooBig", () => {
+        expect(groqTooBig(null, "recording-1.m4a")).toBe(false);
+        expect(groqTooBig(null, "content://a/b")).toBe(true);
+        expect(groqTooBig(GROQ_MAX_BYTES, "x")).toBe(false);
+        expect(groqTooBig(GROQ_MAX_BYTES + 1, "x")).toBe(true);
+    });
+    for (const statSize of [-1, 0]) {
+        it(`takes a Filesystem size of ${statSize} on a content URI as unknown`, async () => {
+            vi.mocked(Filesystem.stat).mockResolvedValue({ size: statSize } as any);
+            vi.mocked(NoteFile.probe).mockResolvedValue({ exists: true, readable: true });
+            await enableGroq();
+            await expect(service.transcribe(LINK)).rejects.toThrow(/Groq/);
+            expect(NoteFile.probe).toHaveBeenCalledTimes(1);
+            expect(Filesystem.readFile).not.toHaveBeenCalled();
+            expect(fetchMock).not.toHaveBeenCalled();
+        });
+    }
+
+    it("probes a content URI once, Filesystem's unknown size answered by the probe", async () => {
+        vi.mocked(Filesystem.stat).mockResolvedValue({ size: -1 } as any);
+        vi.mocked(NoteFile.probe).mockResolvedValue({ exists: true, readable: true, size: 1000 });
+        await enableGroq();
+        groqAnswers();
+        expect(await service.transcribe(LINK)).toBe("from cloud");
+        expect(NoteFile.probe).toHaveBeenCalledTimes(1);
+    });
+
+    const sentFile = () => (fetchMock.mock.calls[0][1].body as FormData).get("file") as File;
+
+    it("sends a link under the provider's name and MIME type", async () => {
+        vi.mocked(NoteFile.probe).mockResolvedValue({
+            exists: true, readable: true, size: 1000, name: "VID_20260101120000.mp4", mimeType: "video/mp4",
+        });
+        await enableGroq();
+        groqAnswers();
+        await service.transcribe(LINK);
+        expect(sentFile().name).toBe("VID_20260101120000.mp4");
+        expect(sentFile().type).toBe("video/mp4");
+    });
+
+    it("gives a link's name without extension that of its MIME type", async () => {
+        vi.mocked(NoteFile.probe).mockResolvedValue({
+            exists: true, readable: true, size: 1000, name: "video:1234", mimeType: "video/mp4",
+        });
+        await enableGroq();
+        groqAnswers();
+        await service.transcribe(LINK);
+        expect(sentFile().name).toBe("video:1234.mp4");
+    });
+
+    it("groqFileName", () => {
+        expect(groqFileName("clip.m4a", "audio/mp4")).toBe("clip.m4a");
+        expect(groqFileName("42", "audio/ogg; codecs=opus")).toBe("42.ogg");
+        expect(groqFileName("42", "audio/mpeg")).toBe("42.mp3");
+        expect(groqFileName("42", "application/octet-stream")).toBe("42");
+        expect(groqFileName("a/b\\c", "audio/wav")).toBe("c.wav");
+        expect(groqFileName(undefined, "video/webm")).toBe("audio.webm");
     });
 });

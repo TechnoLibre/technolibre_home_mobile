@@ -114,8 +114,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "notes.editor",
                 label: { en: "Note editor", fr: "Éditeur de note" },
                 description: {
-                    en: "Edit a single note with title, controls and entry list.",
-                    fr: "Édition d'une note : titre, contrôles, liste d'entrées.",
+                    en: "Edit a single note with title, controls and entry list; the "
+                        + "bottom bar's File button adds a video, an image or any file.",
+                    fr: "Édition d'une note : titre, contrôles, liste d'entrées ; le "
+                        + "bouton Fichier de la barre du bas ajoute une vidéo, une image ou tout fichier.",
                 },
                 status: "stable",
                 howItWorks: {
@@ -123,12 +125,31 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "priority, date), NoteContent (entry list), NoteBottomControls (add "
                         + "buttons) and the shared TagManager + DatePicker popovers. State is "
                         + "mirrored into NoteService on every change; sync flags write through "
-                        + "to the per-server sync_status table.",
+                        + "to the per-server sync_status table. The bottom bar's File button "
+                        + "opens NoteFileSheetComponent (Video / Image / Other on Android, "
+                        + "Image alone elsewhere, sheetKinds); a kind opens NoteFile.pick and "
+                        + "attachFromPicker adds the linked entry only once a file is chosen. "
+                        + "A provider that refuses a lasting permission gets an alert and no "
+                        + "entry. RELINK_ENTRY runs relinkFromPicker on the entry, then probes "
+                        + "the note's files again; a relinked photo or video becomes a picked "
+                        + "one (source gallery), and a camera retake drops the picked file's "
+                        + "name, type, size and dates (setAppFilePath). Off Android, Image goes through the Camera "
+                        + "plugin's photo picker, the entry added once it gives a path.",
                     fr: "Composant top-level qui compose NoteTopControls (titre, tags, "
                         + "priorité, date), NoteContent (liste d'entrées), NoteBottomControls "
                         + "(boutons d'ajout) et les popovers partagés TagManager + DatePicker. "
                         + "L'état est miroité dans NoteService à chaque modif; les flags sync "
-                        + "écrivent vers la table sync_status par serveur.",
+                        + "écrivent vers la table sync_status par serveur. Le bouton Fichier "
+                        + "de la barre du bas ouvre NoteFileSheetComponent (Vidéo / Image / "
+                        + "Autre sur Android, Image seule ailleurs, sheetKinds) ; un choix ouvre "
+                        + "NoteFile.pick et attachFromPicker n'ajoute l'entrée liée qu'une fois "
+                        + "un fichier choisi. Un fournisseur qui refuse une permission durable "
+                        + "donne une alerte et aucune entrée. RELINK_ENTRY lance "
+                        + "relinkFromPicker sur l'entrée, puis sonde de nouveau les fichiers de "
+                        + "la note ; une photo ou une vidéo reliée devient choisie (source "
+                        + "gallery), et une reprise à la caméra efface le nom, le type, la "
+                        + "taille et les dates du fichier choisi (setAppFilePath). Hors Android, Image passe par le sélecteur photo du plugin "
+                        + "Camera, l'entrée ajoutée une fois le chemin donné.",
                 },
                 dependsOn: [
                     "notes.service",
@@ -144,6 +165,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/note/content/note_content_component.ts",
                     "src/components/note/top_controls/note_top_controls_component.ts",
                     "src/components/note/bottom_controls/note_bottom_controls_component.ts",
+                    "src/components/note/file_sheet/note_file_sheet_component.ts",
+                    "src/services/note/noteFileEntry.ts",
+                ],
+                tests: [
+                    "src/__tests__/noteAttachPicked.test.ts",
+                    "src/__tests__/noteFileSheetMount.test.ts",
+                    "src/__tests__/noteBottomControlsMount.test.ts",
                 ],
             },
             {
@@ -186,35 +214,47 @@ export const FEATURE_TREE: FeatureNode[] = [
                         permissions: ["camera"],
                         status: "stable",
                         howItWorks: {
-                            en: "Both flows produce a `photo`-typed entry, but the "
-                                + "factory tags it with params.source — \"camera\" for "
-                                + "the bottom-bar 📷 Photo button (CameraSource.Camera, "
-                                + "needs the camera permission), \"gallery\" for the "
-                                + "🖼️ Image button (CameraSource.Photos, no runtime "
-                                + "permission — the system photo picker handles "
-                                + "consent). On re-edit, the entry component reads "
-                                + "the source and renders the matching button so the "
-                                + "user re-opens the same surface they originally "
-                                + "used. Path is the Capacitor file URI; the WebView "
-                                + "loads it via Capacitor.convertFileSrc.",
-                            fr: "Les deux flux produisent une entrée de type `photo`, "
-                                + "mais le factory marque params.source — \"camera\" "
-                                + "pour le bouton 📷 Photo de la barre du bas "
-                                + "(CameraSource.Camera, requiert la permission "
-                                + "caméra), \"gallery\" pour le bouton 🖼️ Image "
-                                + "(CameraSource.Photos, pas de permission — le "
-                                + "sélecteur photo système gère le consentement). À "
-                                + "la ré-édition, le composant entry lit la source "
-                                + "et affiche le bon bouton, pour que l'utilisateur "
-                                + "rouvre la même surface qu'à la création. Path = "
-                                + "URI Capacitor; le WebView charge via "
-                                + "Capacitor.convertFileSrc.",
+                            en: "Both flows produce a `photo`-typed entry tagged with params.source. "
+                                + "\"camera\": the bottom-bar 📷 Photo button takes a picture "
+                                + "(CameraSource.Camera, needs the camera permission), and the "
+                                + "entry's button re-opens the camera. \"gallery\": the File "
+                                + "sheet's Image picks through NoteFile.pick (ACTION_OPEN_DOCUMENT, "
+                                + "no runtime permission); the entry keeps the content:// URI as "
+                                + "path, a link the persistable read permission keeps across "
+                                + "restarts, and is added only once an image is chosen. Its edit "
+                                + "button sends RELINK_ENTRY on Android, which picks an image "
+                                + "again for the same entry. Off Android, Image and that button "
+                                + "use the Camera plugin's photo picker (CameraSource.Photos). The "
+                                + "WebView loads the path via Capacitor.convertFileSrc. When the "
+                                + "light probe finds a linked image gone or its access removed, "
+                                + "the shared NoteEntryMissingComponent shows « File not found » "
+                                + "with « Link again… », and an image the WebView cannot decode "
+                                + "falls back to « Open with… ».",
+                            fr: "Les deux flux produisent une entrée de type `photo` marquée par "
+                                + "params.source. \"camera\" : le bouton 📷 Photo de la barre du "
+                                + "bas prend une photo (CameraSource.Camera, requiert la permission "
+                                + "caméra), et le bouton de l'entrée rouvre la caméra. "
+                                + "\"gallery\" : l'Image de la feuille Fichier choisit par "
+                                + "NoteFile.pick (ACTION_OPEN_DOCUMENT, aucune permission à "
+                                + "l'exécution) ; l'entrée garde l'URI content:// comme path, un lien "
+                                + "que la permission de lecture persistante garde d'un démarrage à "
+                                + "l'autre, et n'est ajoutée qu'une fois une image choisie. Son "
+                                + "bouton d'édition envoie RELINK_ENTRY sur Android, qui choisit de "
+                                + "nouveau une image pour la même entrée. Hors Android, Image et ce "
+                                + "bouton passent par le sélecteur photo du plugin Camera "
+                                + "(CameraSource.Photos). Le WebView charge le path via "
+                                + "Capacitor.convertFileSrc. Quand la sonde légère trouve une image "
+                                + "liée absente ou son accès retiré, le NoteEntryMissingComponent "
+                                + "commun affiche « Fichier introuvable » avec « Relier de "
+                                + "nouveau… », et une image que le WebView ne décode pas se replie "
+                                + "sur « Ouvrir avec… ».",
                         },
                         dependsOn: ["notes.entries.framework"],
                         demo: { kind: "route", url: "/note/demo" },
                         files: [
                             "src/components/note_entry/photo/note_entry_photo_component.ts",
                             "src/services/note/noteEntrySubservice.ts",
+                            "src/services/note/noteFileEntry.ts",
                         ],
                     },
                     {
@@ -234,7 +274,16 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "generateVideoThumbnail (videoThumbnailUtils) decodes the first frame "
                                 + "to a poster image stored alongside the URI. The "
                                 + "migrateVideoThumbnails migration backfills posters for entries "
-                                + "created before that field existed.",
+                                + "created before that field existed. The File sheet's Video picks "
+                                + "a video through NoteFile.pick and links it in place: the entry "
+                                + "keeps its content:// URI as path, and NoteFile.thumbnail writes "
+                                + "its first frame as thumb_<entryId>.jpg. A linked video plays in "
+                                + "the app up to 2^31-1 bytes (playsInApp), through « Open with… » "
+                                + "beyond; a file the probe finds gone shows the shared « File not "
+                                + "found » block. « Link again… » picks a video again for the same "
+                                + "entry, its thumbnail made again; the attachment the sync "
+                                + "remembers for the entry keeps the old path, so the next sync "
+                                + "sends the new file.",
                             fr: "VideoCameraComponent enregistre par @capacitor-community/video-recorder, "
                                 + "piloté par VideoRecordSession : l'écran reste allumé pendant "
                                 + "l'enregistrement (KeepAwakePlugin, son état d'avant restauré) et "
@@ -242,7 +291,17 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "va à l'entrée ; generateVideoThumbnail (videoThumbnailUtils) décode la première frame "
                                 + "comme poster stocké à côté de l'URI. La migration "
                                 + "migrateVideoThumbnails backfille les posters pour les entrées créées "
-                                + "avant l'ajout du champ.",
+                                + "avant l'ajout du champ. Une vidéo liée garde son URI content:// "
+                                + "comme path et se lit dans l'app jusqu'à 2^31-1 octets (playsInApp), "
+                                + "par « Ouvrir avec… » au-delà ; un fichier que la sonde trouve "
+                                + "absent affiche le bloc commun « Fichier introuvable ». La Vidéo de "
+                                + "la feuille Fichier choisit une vidéo par NoteFile.pick et la lie "
+                                + "sur place : l'entrée garde son URI content:// comme path, et "
+                                + "NoteFile.thumbnail écrit sa première image en thumb_<entryId>.jpg. "
+                                + "« Relier de nouveau… » choisit de nouveau une vidéo pour la même "
+                                + "entrée, sa miniature refaite ; la pièce jointe dont la sync se "
+                                + "souvient pour l'entrée garde l'ancien chemin, si bien que la "
+                                + "prochaine sync envoie le nouveau fichier.",
                         },
                         dependsOn: ["notes.entries.framework"],
                         demo: { kind: "route", url: "/note/demo" },
@@ -250,14 +309,65 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/components/note_entry/video/note_entry_video_component.ts",
                             "src/components/video_camera/video_camera_component.ts",
                             "src/services/videoRecordSession.ts",
+                            "src/services/note/noteFileEntry.ts",
                             "src/utils/videoThumbnailUtils.ts",
                             "src/services/migrations/migrateVideoThumbnails.ts",
+                            "src/plugins/noteFilePlugin.ts",
+                            "android/app/src/main/java/ca/erplibre/home/notefile/NoteFilePlugin.java",
+                            "android/app/src/main/java/ca/erplibre/home/notefile/NoteFilePaths.java",
+                            "android/app/src/main/java/ca/erplibre/home/notefile/NoteFileCopy.java",
                         ],
                         tests: [
                             "src/__tests__/videoThumbnailUtils.test.ts",
                             "src/__tests__/migrateVideoThumbnails.test.ts",
                             "src/__tests__/videoRecordSession.test.ts",
                             "src/__tests__/videoCameraRotation.test.ts",
+                            "src/__tests__/noteFilePlugin.test.ts",
+                            "android/app/src/test/java/ca/erplibre/home/notefile/NoteFilePathsTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/notefile/NoteFileCopyTest.java",
+                        ],
+                    },
+                    {
+                        id: "notes.entries.file",
+                        label: { en: "File", fr: "Fichier" },
+                        description: {
+                            en: "Any file linked to the note, opened with another app",
+                            fr: "Tout fichier lié à la note, ouvert par une autre app",
+                        },
+                        status: "experimental",
+                        howItWorks: {
+                            en: "A `file` entry keeps the picked file's content:// URI as path, "
+                                + "with its name, MIME type and size. NoteEntryFileComponent shows an "
+                                + "icon of the MIME family (mimeFamily), the name, the size and "
+                                + "« Open with… » (NoteFile.open, Android's chooser). On opening the "
+                                + "note, NoteComponent.refreshFileInfo light-probes every file entry "
+                                + "(probeFileEntries) without blocking the display; an entry whose "
+                                + "probe finds the file gone or its access removed shows the shared "
+                                + "NoteEntryMissingComponent, with « Link again… » (RELINK_ENTRY). "
+                                + "Without a probe (web, iOS, a rejected probe) entries display as before.",
+                            fr: "Une entrée `file` garde l'URI content:// du fichier choisi comme path, "
+                                + "avec son nom, son type MIME et sa taille. NoteEntryFileComponent "
+                                + "affiche une icône de la famille MIME (mimeFamily), le nom, la taille "
+                                + "et « Ouvrir avec… » (NoteFile.open, sélecteur d'Android). À "
+                                + "l'ouverture de la note, NoteComponent.refreshFileInfo sonde "
+                                + "légèrement chaque entrée fichier (probeFileEntries) sans bloquer "
+                                + "l'affichage ; une entrée dont la sonde trouve le fichier absent ou "
+                                + "son accès retiré affiche le NoteEntryMissingComponent commun, avec "
+                                + "« Relier de nouveau… » (RELINK_ENTRY). Sans sonde (web, iOS, sonde "
+                                + "rejetée), les entrées s'affichent comme avant.",
+                        },
+                        dependsOn: ["notes.entries.framework"],
+                        demo: { kind: "route", url: "/note/demo" },
+                        files: [
+                            "src/components/note_entry/file/note_entry_file_component.ts",
+                            "src/components/note_entry/missing/note_entry_missing_component.ts",
+                            "src/services/note/noteFileEntry.ts",
+                            "src/plugins/noteFilePlugin.ts",
+                            "android/app/src/main/java/ca/erplibre/home/notefile/NoteFilePlugin.java",
+                        ],
+                        tests: [
+                            "src/__tests__/noteFileEntry.test.ts",
+                            "src/__tests__/noteEntryFileMount.test.ts",
                         ],
                     },
                     {
@@ -555,7 +665,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "unfolds its elements; the text puts the notes one after the other, "
                         + "separated by a ——— line, and the zip gives each note a folder named "
                         + "after its title (noteFolderNames, made unique) with its note.txt or "
-                        + "note.md, note.json and media/.",
+                        + "note.md, note.json and media/. File entries and linked "
+                        + "content:// files are shared, zipped and sent like media, named by "
+                        + "their params; a separate-files share copies a linked file into the "
+                        + "cache. In .zip mode a linked file is read through the "
+                        + "ContentResolver, never copied first.",
                     fr: "Partager, dans la barre du haut d'une note en mode options, résout "
                         + "la note (buildShareNote : étiquettes, liens Odoo, tailles des "
                         + "médias) et ouvre NoteShareSheetComponent. Tout est coché à "
@@ -590,7 +704,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "met les notes l'une après l'autre, séparées par un trait ———, et le "
                         + "zip donne à chaque note un dossier au nom de son titre "
                         + "(noteFolderNames, rendu unique) avec son note.txt ou note.md, son "
-                        + "note.json et media/.",
+                        + "note.json et media/. Les entrées fichier et les fichiers liés "
+                        + "content:// se partagent, se zippent et s'envoient comme les médias, "
+                        + "nommés par leurs params ; un partage en fichiers séparés copie un "
+                        + "fichier lié dans le cache. En mode .zip, un fichier lié est lu "
+                        + "par le ContentResolver, sans copie préalable.",
                 },
                 status: "experimental",
                 dependsOn: ["notes.service", "nfc"],
@@ -1448,17 +1566,26 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "params.path, sorts by note date desc. No mutation "
                         + "API — editing an image still goes through the "
                         + "regular note editor. Read each call (no caching) "
-                        + "so the gallery always reflects the latest state.",
+                        + "so the gallery always reflects the latest state. "
+                        + "A photo whose file is gone (the native probe says "
+                        + "it does not exist) is skipped; an unanswered probe "
+                        + "keeps it.",
                     fr: "Lit chaque note via DatabaseService.getAllNotes, "
                         + "filtre les entrées de type 'photo' avec un "
                         + "params.path non-vide, trie par date de note "
                         + "desc. Pas d'API de mutation — l'édition d'une "
                         + "image passe toujours par l'éditeur de note "
                         + "habituel. Lecture à chaque appel (pas de "
-                        + "cache) pour toujours refléter l'état courant.",
+                        + "cache) pour toujours refléter l'état courant. "
+                        + "Une photo dont le fichier a disparu (la sonde "
+                        + "native dit qu'il n'existe pas) est sautée ; une "
+                        + "sonde sans réponse la garde.",
                 },
                 demo: NONE_PLUMBING,
-                files: ["src/services/galleryService.ts"],
+                files: [
+                    "src/services/galleryService.ts",
+                    "src/__tests__/galleryService.test.ts",
+                ],
             },
             {
                 id: "gallery.page",
@@ -2138,12 +2265,16 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "push) and a largest size (a larger file is left out). Each file goes "
                         + "once per record; a removed one stays on the server; a refusal is kept "
                         + "and never fails the push. Activities take none. A file left out "
-                        + "(too big, missing, refused) is named on the note, with why, until sent; "
+                        + "(too big, missing, of unknown size, refused) is named on the note, with why, until sent; "
                         + "so are those held for Wi-Fi while off it, and going onto Wi-Fi syncs. "
                         + "A task's or opportunity's description then shows each photo sent "
                         + "(/web/image/<id>) and links each recording and video "
                         + "(/web/content/<id>), written again in the same push; read back, "
-                        + "those tags count as their entries, never as text.",
+                        + "those tags count as their entries, never as text. A file entry "
+                        + "or a linked content:// file goes like any media, named and typed by "
+                        + "its params, and its line reads 📎 Fichier. A link whose provider gives "
+                        + "no size, and the light probe none either, is never read: its bytes "
+                        + "would cross the bridge blind.",
                     fr: "Après chaque création ou écriture de la tâche, de l'opportunité ou de la "
                         + "facture d'une note, et de chaque message qu'elle a posté, ses fichiers "
                         + "pas encore envoyés à ce record en deviennent des ir.attachment (un "
@@ -2153,12 +2284,16 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "fichier part une fois par record ; un fichier retiré reste sur le "
                         + "serveur ; un refus est noté sans faire échouer l'envoi. Les activités "
                         + "n'en prennent pas. Un fichier laissé de côté (trop gros, introuvable, "
-                        + "refusé) est nommé sur la note, avec la raison, jusqu'à son envoi ; de "
+                        + "de taille inconnue, refusé) est nommé sur la note, avec la raison, jusqu'à son envoi ; de "
                         + "même ceux retenus pour le Wi-Fi hors Wi-Fi, et passer au Wi-Fi synchronise. "
                         + "La description d'une tâche ou d'une opportunité montre ensuite chaque "
                         + "photo envoyée (/web/image/<id>) et donne le lien de chaque "
                         + "enregistrement et vidéo (/web/content/<id>), réécrite dans le même "
-                        + "envoi ; relues, ces balises comptent comme leurs entrées, jamais comme texte.",
+                        + "envoi ; relues, ces balises comptent comme leurs entrées, jamais comme texte. Une entrée fichier ou un fichier lié content:// "
+                        + "part comme un média, nommé et typé par ses params, et sa ligne "
+                        + "se lit 📎 Fichier. Un lien dont le fournisseur ne donne pas la taille, "
+                        + "ni la sonde légère, n'est jamais lu : ses octets traverseraient le "
+                        + "pont à l'aveugle.",
                 },
                 dependsOn: ["sync.task-project", "sync.message"],
                 demo: { kind: "options", sectionId: "sync" },
@@ -2854,13 +2989,20 @@ export const FEATURE_TREE: FeatureNode[] = [
                 status: "stable",
                 howItWorks: {
                     en: "Whisper expects 16 kHz mono PCM. Recordings come in as WebM/Opus or "
-                        + "AAC; AudioConverter.java uses MediaCodec to decode → resample → "
-                        + "encode raw PCM, all on a worker thread. Saves to a tmp file the "
-                        + "WhisperPlugin reads, then deletes after transcription.",
+                        + "AAC; AudioConverter.java uses MediaExtractor + MediaCodec to decode "
+                        + "the first audio track, downmix to mono and resample to 16 kHz, in "
+                        + "memory on WhisperPlugin's worker thread. A path is read directly; a "
+                        + "linked file (content:// URI) is read through a file descriptor that "
+                        + "WhisperPlugin opens with the ContentResolver and closes once decoding "
+                        + "ends, the file never copied.",
                     fr: "Whisper attend du PCM 16 kHz mono. Les enregistrements arrivent en "
-                        + "WebM/Opus ou AAC; AudioConverter.java utilise MediaCodec pour decode "
-                        + "→ resample → encode PCM brut, tout sur un thread worker. Sauve vers "
-                        + "un fichier tmp que WhisperPlugin lit, supprimé après la transcription.",
+                        + "WebM/Opus ou AAC; AudioConverter.java utilise MediaExtractor + "
+                        + "MediaCodec pour décoder la première piste audio, la ramener en mono "
+                        + "et la rééchantillonner à 16 kHz, en mémoire sur le thread worker de "
+                        + "WhisperPlugin. Un chemin est lu directement ; un fichier lié (URI "
+                        + "content://) l'est par un descripteur de fichier que WhisperPlugin "
+                        + "ouvre par le ContentResolver et ferme à la fin du décodage, sans "
+                        + "copier le fichier.",
                 },
                 demo: NONE_PLUMBING,
                 files: ["android/app/src/main/java/ca/erplibre/home/AudioConverter.java"],
@@ -2880,13 +3022,28 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "and transcribe(audioPath) returns the inferred text. Two backends: "
                         + "the on-device whisper.cpp model by default, or the Groq cloud "
                         + "whisper-large-v3 endpoint when the user enables it (key kept in "
-                        + "secure-storage). The service never blocks the UI — long jobs go "
+                        + "secure-storage). Groq refuses, before reading it, a file over 25 MB "
+                        + "(GROQ_MAX_BYTES, 25,000,000 bytes) and a linked content:// file of "
+                        + "unknown size; the message points to local Whisper, which has no "
+                        + "ceiling. A link goes to Groq under its provider's name, given the "
+                        + "extension of its MIME type when it has none, Groq telling the "
+                        + "format by the extension. A finished transcription is stored in its "
+                        + "audio or video entry by a listener set at boot (persistEntryTranscription), "
+                        + "the note screen open or not. The service never blocks the UI — long jobs go "
                         + "through the processService queue and emit progress events.",
                     fr: "Surface TS autour de WhisperPlugin : isEnabled / setEnabled protègent "
                         + "la feature, getSelectedModel + isModelDownloaded pilotent l'UI "
                         + "picker, et transcribe(audioPath) retourne le texte inféré. Deux "
                         + "backends : le modèle on-device whisper.cpp par défaut, ou le cloud "
-                        + "Groq whisper-large-v3 quand activé (clé en secure-storage). Le "
+                        + "Groq whisper-large-v3 quand activé (clé en secure-storage). Groq "
+                        + "refuse, avant de le lire, un fichier de plus de 25 Mo "
+                        + "(GROQ_MAX_BYTES, 25 000 000 octets) et un fichier lié content:// de "
+                        + "taille inconnue ; le message renvoie à Whisper local, sans plafond. Un "
+                        + "lien part vers Groq sous le nom donné par son fournisseur, complété de "
+                        + "l'extension de son type MIME s'il n'en a pas, Groq reconnaissant le "
+                        + "format à l'extension. Une transcription terminée est enregistrée dans son "
+                        + "entrée audio ou vidéo par un écouteur posé au démarrage "
+                        + "(persistEntryTranscription), l'écran de la note ouvert ou non. Le "
                         + "service ne bloque jamais l'UI — les jobs longs passent par la queue "
                         + "processService et émettent des events de progression.",
                 },

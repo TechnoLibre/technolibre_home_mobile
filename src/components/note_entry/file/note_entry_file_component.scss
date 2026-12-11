@@ -1,0 +1,48 @@
+@use "../../../css/mixins.scss";
+
+.note-entry-file-component .note-entry__file {
+	align-items: center;
+	background-color: var(--card-bg);
+	border-radius: 0.5rem;
+	display: flex;
+	gap: 0.75rem;
+	padding: 0.5rem;
+	width: 100%;
+}
+
+.note-entry-file-component .note-entry__file__icon {
+	flex-shrink: 0;
+	font-size: 1.75rem;
+	line-height: 1;
+}
+
+.note-entry-file-component .note-entry__file__data {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 0.15rem;
+	min-width: 0;
+}
+
+.note-entry-file-component .note-entry__file__name {
+	font-weight: 500;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.note-entry-file-component .note-entry__file__size {
+	font-size: 0.8rem;
+	opacity: 0.75;
+}
+
+.note-entry-file-component .note-entry__file__open {
+	@include mixins.button();
+	flex-shrink: 0;
+	font-size: 0.8rem;
+	font-weight: 500;
+}
+
+.note-entry-file-component .note-entry__missing {
+	flex: 1;
+}

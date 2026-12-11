@@ -1,0 +1,38 @@
+// « Ajouter un fichier »: a sheet (.chat-sheet, fixed) over the whole
+// window, one row per kind of file, Cancel under them.
+.note-file-sheet__title {
+	margin: 0.2rem 0 0.4rem;
+	font-size: 1.1rem;
+}
+
+.note-file-sheet__menu {
+	display: flex;
+	flex-direction: column;
+}
+
+.note-file-sheet__item {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+	padding: 0.7rem 0.25rem;
+	border: none;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+}
+
+.note-file-sheet__icon {
+	font-size: 1.3rem;
+}
+
+.note-file-sheet__cancel {
+	align-self: center;
+	margin-top: 0.4rem;
+	padding: 0.5rem 1rem;
+	border: none;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	opacity: 0.75;
+}

@@ -342,7 +342,7 @@ export class NoteShareSheetComponent extends EnhancedComponent {
                 return `📍 ${p.latitude.toFixed(6)}, ${p.longitude.toFixed(6)}`;
             }
             default: {
-                const icon = entry.type === "photo" ? "📷" : entry.type === "audio" ? "🎤" : "🎬";
+                const icon = entry.type === "photo" ? "📷" : entry.type === "audio" ? "🎤" : entry.type === "file" ? "📎" : "🎬";
                 const media = share.media.find((m) => m.entryId === entry.id);
                 const path = (entry.params as { path?: string }).path ?? "";
                 return `${icon} ${media?.name ?? path.split("/").pop() ?? ""}`;

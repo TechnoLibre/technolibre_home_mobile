@@ -8,7 +8,9 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.net.Uri;
 import android.os.Build;
+import android.os.ParcelFileDescriptor;
 import android.os.PowerManager;
 import android.util.Log;
 
@@ -22,7 +24,9 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -37,7 +41,7 @@ import java.net.URL;
  *   downloadModel({ model, url })              → { path }   (WakeLock + Range resume)
  *   downloadModelForeground({ model, url })    → { path }   (Foreground Service)
  *   cancelDownload()                           → void
- *   transcribe({ audioPath, lang? })           → { text }
+ *   transcribe({ audioPath, lang? })           → { text }   (path or content:// URI)
  *   unloadModel()                              → void
  *   deleteModel({ model })                     → void
  *
@@ -195,6 +199,11 @@ public class WhisperPlugin extends Plugin {
 
         Log.i(TAG, "transcribe RAW path: [" + audioPath + "]");
 
+        if (audioPath.startsWith("content://")) {
+            transcribeContentUri(call, audioPath, lang);
+            return;
+        }
+
         int capIdx = audioPath.indexOf("/_capacitor_file");
         if (capIdx >= 0) {
             int pathStart = capIdx + "/_capacitor_file".length();
@@ -219,14 +228,69 @@ public class WhisperPlugin extends Plugin {
             return;
         }
 
-        final long   ctxPtr   = contextPtr;
         final String filePath = audioFile.getAbsolutePath();
-        final String language = lang;
+        transcribeOffThread(call, lang, () -> AudioConverter.convertToWhisperFormat(filePath));
+    }
 
+    /**
+     * Transcribes a content:// link through a descriptor opened by the
+     * ContentResolver, which reads it under the app's (persistable or
+     * temporary) URI permission; a provider that does not know the URI
+     * (FileNotFoundException, IllegalArgumentException) or refuses it
+     * (SecurityException) rejects as a missing file. The descriptor stays
+     * open until decoding ends and is closed on every path, the thread
+     * never started included.
+     */
+    private void transcribeContentUri(PluginCall call, String uri, String lang) {
+        final ParcelFileDescriptor pfd;
+        try {
+            pfd = getContext().getContentResolver().openFileDescriptor(Uri.parse(uri), "r");
+        } catch (FileNotFoundException | SecurityException | IllegalArgumentException e) {
+            call.reject("Fichier audio introuvable : " + uri);
+            return;
+        }
+        if (pfd == null) {
+            call.reject("Fichier audio introuvable : " + uri);
+            return;
+        }
+        boolean started = false;
+        try {
+            transcribeOffThread(call, lang, () -> {
+                try {
+                    return AudioConverter.convertToWhisperFormat(pfd.getFileDescriptor());
+                } finally {
+                    closeQuietly(pfd);
+                }
+            });
+            started = true;
+        } finally {
+            if (!started) closeQuietly(pfd);
+        }
+    }
+
+    private static void closeQuietly(ParcelFileDescriptor pfd) {
+        try {
+            pfd.close();
+        } catch (IOException e) {
+            Log.w(TAG, "Descriptor close failed", e);
+        }
+    }
+
+    /** Reads the PCM of one audio source; runs on the transcription thread. */
+    private interface PcmSource {
+        float[] read() throws IOException;
+    }
+
+    /**
+     * Decodes source then runs whisper.cpp on a worker thread, firing
+     * "progress" events and settling call with { text } or a rejection.
+     */
+    private void transcribeOffThread(PluginCall call, String language, PcmSource source) {
+        final long ctxPtr = contextPtr;
         new Thread(() -> {
             try {
                 notifyProgress(0.1, "Décodage audio…");
-                float[] pcm = AudioConverter.convertToWhisperFormat(filePath);
+                float[] pcm = source.read();
 
                 notifyProgress(0.3, "Transcription en cours…");
                 String text = WhisperLib.transcribeAudio(ctxPtr, pcm, language);

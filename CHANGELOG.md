@@ -8,6 +8,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Linked files in a note** — File, which takes the place of Image in a
+  note's bottom bar, offers Video, Image or Other: Android's file picker
+  opens, and the chosen file is linked where it lies, never copied, its
+  read permission kept across restarts. A linked photo or video shows in
+  the note and a video plays in the app; what the app cannot show goes to
+  another app through « Open with… », and any other file shows its icon,
+  name and size. A file deleted, or whose access was removed, shows a grey
+  « File not found » block with its name and « Link again… », and the
+  gallery leaves such photos out. Share text, print, the .zip archive, the
+  Odoo sync and the NFC card handle linked files like the app's own; the
+  sync never sends a file over its 90 MiB ceiling nor reads one whose size
+  is unknown, and names it on the note. Groq transcription refuses a file
+  over 25 MB, or of unknown size, before sending anything and points to
+  local Whisper, which reads a linked file directly
 - **Pairing by API key** — a QR code shown by the server, or a login with
   a password and optional TOTP code, gives the phone its own Odoo API key,
   stored encrypted and sent as the credential of every JSON-RPC call of a
@@ -546,6 +560,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Git URL is remembered from one opening to the next
 
 ### Fixed
+- **A video's transcription is kept once the note is left** — the text of
+  a video, a long job on a big file, was lost when the note was left before
+  the end; it is now stored in its entry, as an audio's is. A
+  transcription finishing for another note no longer shows an error on
+  the open note
+- **Transcribing a video no longer ends on an error** — the video entry
+  named its file where the transcription expects the entry, so the open
+  note showed an error after every video transcription
 - **No module downloaded by Google Play for the photo picker** — the
   camera plugin's library declared the backported Google photo picker as
   a module to install with the app, on Android 10 and earlier and on

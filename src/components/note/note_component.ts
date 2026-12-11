@@ -31,6 +31,10 @@ import {
 import { credentialsOf } from "../../services/odoo/odooRpcClient";
 import { getCurrentLocale } from "../../i18n";
 import { mergeLocalEdit } from "../../services/note/noteEditMerge";
+import { attachFromPicker, probeFileEntries, relinkFromPicker, setAppFilePath, sheetKinds } from "../../services/note/noteFileEntry";
+import type { AttachDeps } from "../../services/note/noteFileEntry";
+import { NoteFile, noteFileAvailable } from "../../plugins/noteFilePlugin";
+import type { FileInfo, PickKind } from "../../plugins/noteFilePlugin";
 
 /** A deep copy of a note, apart from the reactive state it may come from. */
 function snapshot(note: Note): Note {
@@ -89,6 +93,7 @@ import { NoteBottomControlsComponent } from "./bottom_controls/note_bottom_contr
 import { NoteContentComponent } from "./content/note_content_component";
 import { NoteTopControlsComponent } from "./top_controls/note_top_controls_component";
 import { NoteShareSheetComponent } from "./share_sheet/note_share_sheet_component";
+import { NoteFileSheetComponent } from "./file_sheet/note_file_sheet_component";
 import { TagManagerComponent } from "./tag_manager/tag_manager_component";
 import { recordName, serverShortName } from "../../utils/syncLabels";
 
@@ -632,6 +637,7 @@ export class NoteComponent extends EnhancedComponent {
 			</div>
 			<NoteContentComponent
 				note="state.note"
+				files="state.files"
 				editMode="state.editMode"
 				saveNoteData.bind="saveNoteData"
 				addText.bind="addText"
@@ -644,7 +650,7 @@ export class NoteComponent extends EnhancedComponent {
 				addDateEntry.bind="addDateEntry"
 				addPhoto.bind="addPhoto"
 				addVideo.bind="addVideo"
-				addImage.bind="addImage"
+				addFile.bind="addFile"
 			/>
 		</div>
 		<DatePickerComponent
@@ -781,6 +787,7 @@ export class NoteComponent extends EnhancedComponent {
 			</div>
 		</div>
 		<NoteShareSheetComponent t-if="state.shareNotes" notes="state.shareNotes" onClose.bind="closeShareSheet"/>
+		<NoteFileSheetComponent t-if="state.fileSheet" kinds="fileSheetKinds" onChoose.bind="onFileKind" onClose.bind="closeFileSheet"/>
 	`;
 
 	static components = {
@@ -788,6 +795,7 @@ export class NoteComponent extends EnhancedComponent {
 		NoteBottomControlsComponent,
 		NoteContentComponent,
 		NoteShareSheetComponent,
+		NoteFileSheetComponent,
 		NoteTopControlsComponent,
 		TagManagerComponent
 	};
@@ -839,6 +847,10 @@ export class NoteComponent extends EnhancedComponent {
 			dateProposals: [] as DateProposal[],
 			/** The note's files a push holds back for Wi-Fi, while off Wi-Fi with Wi-Fi only set. */
 			waitingFiles: [] as string[],
+			/** Per entry id: the light probe of its file, when the native plugin gave one. */
+			files: {} as Record<string, FileInfo>,
+			/** The « File » sheet is open. */
+			fileSheet: false,
 		});
 		this.setParams();
 		this.getNote();
@@ -2135,19 +2147,88 @@ export class NoteComponent extends EnhancedComponent {
 		await this.takePhoto(newEntry.id);
 	}
 
-	/** Pick an image from the device gallery (CameraSource.Photos) and
-	 *  attach it to a fresh photo entry. Same shape as addPhoto but
-	 *  skips the camera viewfinder — useful for a screenshot or an
-	 *  image already on the phone. */
-	async addImage() {
-		const newEntry = this.noteService.entry.getNewPhotoEntry("gallery");
-		this.state.note.entries.push(newEntry);
-		this.saveNoteData();
-		this.scrollToLastEntry();
-		await this.pickImage(newEntry.id);
+	/** The bottom bar's File button: opens the « File » sheet. */
+	addFile() {
+		this.state.fileSheet = true;
 	}
 
-	async pickImage(entryId: string) {
+	closeFileSheet() {
+		this.state.fileSheet = false;
+	}
+
+	/** The kinds the « File » sheet offers on this device. */
+	get fileSheetKinds(): PickKind[] {
+		return sheetKinds(noteFileAvailable());
+	}
+
+	/**
+	 * A kind chosen in the « File » sheet. With the native plugin, its
+	 * picker links the file (attachPicked); elsewhere Image goes through
+	 * the Camera plugin's photo picker (pickImage). Called within the
+	 * tap, so the picker opens before anything is awaited.
+	 */
+	async onFileKind(kind: PickKind): Promise<void> {
+		if (noteFileAvailable()) await this.attachPicked(kind);
+		else if (kind === "image") await this.pickImage();
+	}
+
+	/** What attachFromPicker and relinkFromPicker use here: the native picker, this note's save. */
+	private fileDeps(): AttachDeps {
+		return {
+			pick: async (kind) => (await NoteFile.pick({ kind })).file,
+			newEntry: (kind, picked) => this.noteService.entry.getNewLinkedEntry(kind, picked),
+			thumbnail: (entryId, path) => this.linkedThumbnail(entryId, path),
+			alert: async (message) => { await Dialog.alert({ message }); },
+			save: () => this.saveNoteData(),
+		};
+	}
+
+	/**
+	 * A picker failure: a translated alert for the user, the plugin's own
+	 * message in console.warn.
+	 */
+	private async pickFailed(e: unknown): Promise<void> {
+		console.warn("[NoteFile] pick failed:", e instanceof Error ? e.message : String(e));
+		await Dialog.alert({ message: this.t("note_file.pick_failed") });
+	}
+
+	/** Links a file of kind in a new entry once the picker gives one; a picker failure shows in an alert. */
+	async attachPicked(kind: PickKind): Promise<void> {
+		try {
+			const entry = await attachFromPicker(() => this.state.note, kind, this.fileDeps());
+			if (entry) this.scrollToLastEntry();
+		} catch (e: unknown) {
+			await this.pickFailed(e);
+		}
+	}
+
+	/**
+	 * Points the entry at a file picked again (RELINK_ENTRY), then probes
+	 * the note's files again, so the entry drops the probe of the file it
+	 * no longer uses. A picker failure shows in an alert.
+	 */
+	async relinkEntry(entryId: string): Promise<void> {
+		try {
+			const relinked = await relinkFromPicker(() => this.state.note, entryId, this.fileDeps());
+			if (relinked) await this.refreshFileInfo();
+		} catch (e: unknown) {
+			await this.pickFailed(e);
+		}
+	}
+
+	/** The thumbnail of a linked video, written natively as thumb_<entryId>.jpg; undefined when none can be made. */
+	async linkedThumbnail(entryId: string, path: string): Promise<string | undefined> {
+		return (await NoteFile.thumbnail({ path, out: "thumb_" + entryId + ".jpg", maxEdge: 640 })).uri ?? undefined;
+	}
+
+	/**
+	 * Where the native plugin is absent: picks an image through the Camera
+	 * plugin's photo picker (CameraSource.Photos, no permission of ours)
+	 * and adds a gallery photo entry holding it, only once the picker
+	 * gives a path. A closed picker adds nothing.
+	 */
+	async pickImage(): Promise<void> {
+		let path: string | undefined;
 		try {
 			const photo = await Camera.getPhoto({
 				quality: 90,
@@ -2155,11 +2236,17 @@ export class NoteComponent extends EnhancedComponent {
 				resultType: CameraResultType.Uri,
 				source: CameraSource.Photos,
 			});
-			if (!photo.path) return;
-			this.eventBus.trigger(Events.SET_PHOTO, { entryId, path: photo.path });
+			path = photo.path;
 		} catch {
-			// User cancelled — nothing to do
+			// The picker was closed without a choice
+			return;
 		}
+		if (!path) return;
+		const newEntry = this.noteService.entry.getNewPhotoEntry("gallery");
+		(newEntry.params as NoteEntryPhotoParams).path = path;
+		this.state.note.entries.push(newEntry);
+		this.saveNoteData();
+		this.scrollToLastEntry();
 	}
 
 	addText() {
@@ -2352,6 +2439,7 @@ export class NoteComponent extends EnhancedComponent {
 		try {
 			this.state.note = await this.noteService.getMatch(this.state.noteId);
 			this._since = snapshot(this.state.note);
+			void this.refreshFileInfo();
 		} catch (error: unknown) {
 			if (error instanceof NoteKeyNotFoundError || error instanceof UndefinedNoteListError) {
 				Dialog.alert({ message: error.message });
@@ -2362,6 +2450,26 @@ export class NoteComponent extends EnhancedComponent {
 				this.state.note.date = (new Date()).toISOString();
 			}
 		}
+	}
+
+	/** Counts refreshFileInfo calls, so that only the latest one writes its result. */
+	private _probeSeq = 0;
+
+	/**
+	 * Probes, lightly and in parallel, the file of every photo, video and
+	 * file entry, into state.files. Where the native plugin is absent, or
+	 * for an entry whose probe rejects, there is no probe and the entry
+	 * displays as it always has. A result older than a later call is
+	 * dropped.
+	 */
+	private async refreshFileInfo(): Promise<void> {
+		if (!noteFileAvailable()) return;
+		const seq = ++this._probeSeq;
+		const files = await probeFileEntries(
+			this.state.note.entries,
+			(path) => NoteFile.probe({ path, light: true }),
+		);
+		if (seq === this._probeSeq) this.state.files = files;
 	}
 
 	/**
@@ -2404,6 +2512,10 @@ export class NoteComponent extends EnhancedComponent {
 		const onDeckAddVideo    = () => { void this.addVideo(); };
 		const onDeckAddAudio    = () => { void this.addAudio(); };
 		const onDeckAddLocation = () => { void this.addLocation(); };
+		// A file entry's « Link again… », or the edit button of a picked photo or video
+		const onRelink          = (e: any) => {
+			if (e?.detail?.entryId) void this.relinkEntry(e.detail.entryId);
+		};
 
 		this.eventBus.addEventListener(Events.SET_AUDIO_RECORDING,    onAudio);
 		this.eventBus.addEventListener(Events.SET_VIDEO_RECORDING,    onVideo);
@@ -2417,6 +2529,7 @@ export class NoteComponent extends EnhancedComponent {
 		this.eventBus.addEventListener(Events.STREAMDECK_ADD_VIDEO,    onDeckAddVideo);
 		this.eventBus.addEventListener(Events.STREAMDECK_ADD_AUDIO,    onDeckAddAudio);
 		this.eventBus.addEventListener(Events.STREAMDECK_ADD_LOCATION, onDeckAddLocation);
+		this.eventBus.addEventListener(Events.RELINK_ENTRY,            onRelink);
 
 		// Tell the StreamDeckController this page is mounted so it
 		// paints keys 1-3. The matching false fires on willDestroy.
@@ -2435,6 +2548,7 @@ export class NoteComponent extends EnhancedComponent {
 			this.eventBus.removeEventListener(Events.STREAMDECK_ADD_VIDEO,    onDeckAddVideo);
 			this.eventBus.removeEventListener(Events.STREAMDECK_ADD_AUDIO,    onDeckAddAudio);
 			this.eventBus.removeEventListener(Events.STREAMDECK_ADD_LOCATION, onDeckAddLocation);
+			this.eventBus.removeEventListener(Events.RELINK_ENTRY,            onRelink);
 			this.eventBus.trigger(Events.STREAMDECK_NOTE_PAGE_ACTIVE, { active: false });
 		});
 	}
@@ -2460,9 +2574,15 @@ export class NoteComponent extends EnhancedComponent {
 		this.saveNoteData();
 	}
 
+	/**
+	 * Sets a finished transcription on this note's entry and stores the
+	 * note. A transcription of another note (its noteId given and not this
+	 * one) is left to the boot listener that stores it there.
+	 */
 	private async setEntryTranscription(event: any) {
-		const { entryId, text } = event?.detail ?? {};
+		const { entryId, text, noteId } = event?.detail ?? {};
 		if (!entryId || text == null) return;
+		if (noteId && noteId !== this.state.noteId) return;
 
 		let entry: NoteEntry | undefined;
 		try {
@@ -2532,8 +2652,7 @@ export class NoteComponent extends EnhancedComponent {
 			return;
 		}
 
-		const params = entry.params as NoteEntryPhotoParams;
-		params.path = details.path;
+		setAppFilePath(entry.params as NoteEntryPhotoParams, details.path);
 
 		await this.saveNoteData();
 		await this.getNote();
@@ -2647,7 +2766,7 @@ export class NoteComponent extends EnhancedComponent {
 
 		const params = entry.params as NoteEntryVideoParams;
 
-		params.path = details.path;
+		setAppFilePath(params, details.path);
 		params.thumbnailPath = await this.generateThumbnail(details.path);
 
 		await this.saveNoteData();

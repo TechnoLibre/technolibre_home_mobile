@@ -84,6 +84,8 @@ function entryLines(
       return [`🎤 ${name()}`, ...transcriptionLines(entry.params as NoteEntryAudioParams, options, labels)];
     case "video":
       return [`🎬 ${name()}`, ...transcriptionLines(entry.params as NoteEntryVideoParams, options, labels)];
+    case "file":
+      return [`📎 ${name()}`];
     default:
       return [];
   }

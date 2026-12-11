@@ -583,7 +583,7 @@ export interface DateProposal {
 export interface SkippedFile {
   entryId: string;
   name: string;
-  reason: number | "missing" | "refused";
+  reason: number | "missing" | "unknown" | "refused";
   configIds: string[];
 }
 
@@ -1146,6 +1146,9 @@ export class SyncService {
         }
         case "video":
           parts.push(this.fileHtml("🎥 Vidéo", files?.[entry.id]));
+          break;
+        case "file":
+          parts.push(this.fileHtml("📎 Fichier", files?.[entry.id]));
           break;
       }
     }
@@ -2575,7 +2578,7 @@ export class SyncService {
    * posted on that task) is reused. Each sent file is recorded at once;
    * one whose create may have reached the server without an answer
    * (params.attachmentsInFlight) is looked for there first. A file over
-   * the size, missing, or refused by the server is noted
+   * the size, missing, of unknown size, or refused by the server is noted
    * (params.attachmentsSkipped) and left out; the round goes on with the
    * next. linked receives the new attachment ids (a message adds them to
    * itself); ids it could not add are kept (params.attachmentsUnlinked)
@@ -2622,8 +2625,8 @@ export class SyncService {
       }
       try {
         const { verdict, size } = await fileVerdict(file, settings, this.attachmentIO);
-        if (verdict === "too_big" || verdict === "missing") {
-          skipped[file.entryId] = verdict === "too_big" ? size : "missing";
+        if (verdict === "too_big" || verdict === "missing" || verdict === "unknown") {
+          skipped[file.entryId] = verdict === "too_big" ? size : verdict;
           continue;
         }
         if (verdict === "wait") {
@@ -3009,8 +3012,9 @@ export class SyncService {
   /**
    * The note's files a live link left out (params.attachmentsSkipped) and
    * still in the note, one per file: its name, why — its size in bytes
-   * (over the limit), "missing" (not found on the device) or "refused" (by
-   * the server) — and the servers that did not get it.
+   * (over the limit), "missing" (not found on the device), "unknown" (a
+   * link whose size its provider does not give) or "refused" (by the
+   * server) — and the servers that did not get it.
    */
   async skippedFiles(noteId: string): Promise<SkippedFile[]> {
     const note = await this.db.getNoteById(noteId);

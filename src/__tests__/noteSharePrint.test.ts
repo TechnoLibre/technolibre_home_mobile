@@ -90,6 +90,15 @@ describe("composePrintHtml", () => {
   });
 });
 
+describe("file entries in print", () => {
+  it("a file entry prints as its name line", () => {
+    const n = note();
+    n.note.entries.push({ id: "e7", type: "file", params: { path: "content://com.example.docs/document/43", name: "devis.pdf" } });
+    n.media.push({ entryId: "e7", path: "content://com.example.docs/document/43", name: "devis.pdf", mimetype: "application/pdf", size: 1 });
+    expect(composePrintHtml([n], sel(n, ["e7"]), ON, "fr", new Map())).toContain("<section><p>📎 devis.pdf</p></section>");
+  });
+});
+
 describe("printThumbs", () => {
   /** The encoded file:// URI of each file that exists, as Android's getUri writes it. */
   let existing: Set<string>;
@@ -110,6 +119,18 @@ describe("printThumbs", () => {
     const n = note();
     const thumbs = await printThumbs([n], sel(n, ["e2", "e3", "e4", "e5"]));
     expect(thumbs).toEqual(new Map([["e2", "file:///data/files/p/img.jpg"], ["e3", "file:///t/clip.jpg"]]));
+  });
+
+  it("keeps a content URI photo as is", async () => {
+    const uri = "content://com.example.docs/document/42";
+    fs.getUri.mockClear();
+    fs.stat.mockReset();
+    fs.stat.mockResolvedValue({ size: 1 });
+    const n = note();
+    n.note.entries[1].params = { path: uri } as any;
+    const thumbs = await printThumbs([n], sel(n, ["e2"]));
+    expect(thumbs.get("e2")).toBe(uri);
+    expect(fs.stat).toHaveBeenCalledWith({ path: uri });
   });
 
   it("leaves out an unchecked entry and a file that is gone", async () => {

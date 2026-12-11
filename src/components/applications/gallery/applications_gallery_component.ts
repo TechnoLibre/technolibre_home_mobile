@@ -4,6 +4,8 @@ import { Capacitor } from "@capacitor/core";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { Events } from "../../../constants/events";
 import { GalleryService, GalleryImage } from "../../../services/galleryService";
+import { NoteFile, noteFileAvailable } from "../../../plugins/noteFilePlugin";
+import { photoExists } from "../../../services/note/noteFileEntry";
 
 import { HeadingComponent } from "../../heading/heading_component";
 
@@ -171,7 +173,11 @@ export class ApplicationsGalleryComponent extends EnhancedComponent {
 
         onMounted(async () => {
             try {
-                this.state.images = await this._gallery.getAllImages();
+                this.state.images = await this._gallery.getAllImages(
+                    noteFileAvailable()
+                        ? photoExists((path) => NoteFile.probe({ path, light: true }))
+                        : undefined,
+                );
             } catch (e: unknown) {
                 this.state.error = "Erreur : "
                     + (e instanceof Error ? e.message : String(e));
