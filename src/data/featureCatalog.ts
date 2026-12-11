@@ -7038,6 +7038,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/nfcWizardParts.test.ts",
                     "src/__tests__/nfcWriterRegistry.test.ts",
                     "src/__tests__/nfcGauge.test.ts",
+                    "src/__tests__/cardGolden.test.ts",
                 ],
                 children: [
                     {

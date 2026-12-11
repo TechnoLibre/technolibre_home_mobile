@@ -1,0 +1,887 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`golden NFC bytes > compose contact-full > contact-full 1`] = `
+{
+  "size": 194,
+  "wire": [
+    {
+      "id": "",
+      "payload": "QkVHSU46VkNBUkQNClZFUlNJT046My4wDQpOOkV4ZW1wbGU7SmVhbm5lOzs7DQpGTjpKZWFubmUgRXhlbXBsZQ0KT1JHOkF0ZWxpZXIgRMOpbW8NClRJVExFOkNhZsOpIOKYlSDwn46JDQpURUw7VFlQRT1XT1JLLFZPSUNFOisxIDUxNCA1NTUgMDEwMA0KRU1BSUw6amVhbm5lQGV4YW1wbGUub3JnDQpFTkQ6VkNBUkQNCg==",
+      "tnf": 2,
+      "type": "dGV4dC92Y2FyZA==",
+    },
+  ],
+}
+`;
+
+exports[`golden NFC bytes > compose contact-name-only > contact-name-only 1`] = `
+{
+  "size": 90,
+  "wire": [
+    {
+      "id": "",
+      "payload": "QkVHSU46VkNBUkQNClZFUlNJT046My4wDQpOOkV4ZW1wbGU7SmVhbm5lOzs7DQpGTjpKZWFubmUgRXhlbXBsZQ0KRU5EOlZDQVJEDQo=",
+      "tnf": 2,
+      "type": "dGV4dC92Y2FyZA==",
+    },
+  ],
+}
+`;
+
+exports[`golden NFC bytes > compose copy > copy 1`] = `
+{
+  "size": 24,
+  "wire": [
+    {
+      "id": "",
+      "payload": "AmZyYQ==",
+      "tnf": 1,
+      "type": "VA==",
+    },
+    {
+      "id": "",
+      "payload": "BGV4YW1wbGUub3Jn",
+      "tnf": 1,
+      "type": "VQ==",
+    },
+  ],
+}
+`;
+
+exports[`golden NFC bytes > compose geo-geo > geo-geo 1`] = `
+{
+  "size": 81,
+  "wire": [
+    {
+      "id": "",
+      "payload": "AGdlbzo0NS41MDE3MDAsLTczLjU2NzMwMD9xPTQ1LjUwMTcwMCwtNzMuNTY3MzAwKEdhcmUlMjBDZW50cmFsZSUyMCVFMiU5QyVBOCk=",
+      "tnf": 1,
+      "type": "VQ==",
+    },
+  ],
+}
+`;
+
+exports[`golden NFC bytes > compose geo-google > geo-google 1`] = `
+{
+  "size": 61,
+  "wire": [
+    {
+      "id": "",
+      "payload": "Amdvb2dsZS5jb20vbWFwcy9zZWFyY2gvP2FwaT0xJnF1ZXJ5PTQ1LjUwMTcwMCwtNzMuNTY3MzAw",
+      "tnf": 1,
+      "type": "VQ==",
+    },
+  ],
+}
+`;
+
+exports[`golden NFC bytes > compose geo-osm > geo-osm 1`] = `
+{
+  "size": 82,
+  "wire": [
+    {
+      "id": "",
+      "payload": "Am9wZW5zdHJlZXRtYXAub3JnLz9tbGF0PTQ1LjUwMTcwMCZtbG9uPS03My41NjczMDAjbWFwPTE3LzQ1LjUwMTcwMC8tNzMuNTY3MzAw",
+      "tnf": 1,
+      "type": "VQ==",
+    },
+  ],
+}
+`;
+
+exports[`golden NFC bytes > compose json-text > json-text 1`] = `
+{
+  "size": 102,
+  "wire": [
+    {
+      "id": "",
+      "payload": "eyJ0eXBlIjoiaW52ZW50YWlyZSIsInZlcnNpb24iOjEsImRhdGEiOnsiYXJ0aWNsZSI6IsOJY3JvdSIsInF0w6kiOjN9fQ==",
+      "tnf": 2,
+      "type": "YXBwbGljYXRpb24vdm5kLmVycGxpYnJlK2pzb24=",
+    },
+  ],
+}
+`;
+
+exports[`golden NFC bytes > compose link-http > link-http 1`] = `
+{
+  "size": 16,
+  "wire": [
+    {
+      "id": "",
+      "payload": "A2V4YW1wbGUub3Jn",
+      "tnf": 1,
+      "type": "VQ==",
+    },
+  ],
+}
+`;
+
+exports[`golden NFC bytes > compose link-https > link-https 1`] = `
+{
+  "size": 27,
+  "wire": [
+    {
+      "id": "",
+      "payload": "BGV4YW1wbGUub3JnL2NoZW1pbj94PTE=",
+      "tnf": 1,
+      "type": "VQ==",
+    },
+  ],
+}
+`;
+
+exports[`golden NFC bytes > compose note-erplibre > note-erplibre 1`] = `
+{
+  "size": 285,
+  "wire": [
+    {
+      "id": "",
+      "payload": "eyJ0eXBlIjoibm90ZSIsInZlcnNpb24iOjEsImRhdGEiOnsidGl0bGUiOiJSw6l1bmlvbiDDqXTDqSDwn4yeIiwiZW50cmllcyI6W3sidHlwZSI6InRleHQiLCJ0ZXh0IjoiT3JkcmUgZHUgam91ciA6IGNhZsOpIn0seyJ0eXBlIjoiZGF0ZSIsImRhdGUiOiIyMDI2LTAxLTE1VDEwOjAwOjAwLjAwMFoifSx7InR5cGUiOiJnZW9sb2NhdGlvbiIsInRleHQiOiJTYWxsZSIsImxhdGl0dWRlIjo0NS41MDE3LCJsb25naXR1ZGUiOi03My41NjczfV19fQ==",
+      "tnf": 2,
+      "type": "YXBwbGljYXRpb24vdm5kLmVycGxpYnJlK2pzb24=",
+    },
+  ],
+}
+`;
+
+exports[`golden NFC bytes > compose note-erplibre-no-date > note-erplibre-no-date 1`] = `
+{
+  "size": 235,
+  "wire": [
+    {
+      "id": "",
+      "payload": "eyJ0eXBlIjoibm90ZSIsInZlcnNpb24iOjEsImRhdGEiOnsidGl0bGUiOiJSw6l1bmlvbiDDqXTDqSDwn4yeIiwiZW50cmllcyI6W3sidHlwZSI6InRleHQiLCJ0ZXh0IjoiT3JkcmUgZHUgam91ciA6IGNhZsOpIn0seyJ0eXBlIjoiZ2VvbG9jYXRpb24iLCJ0ZXh0IjoiU2FsbGUiLCJsYXRpdHVkZSI6NDUuNTAxNywibG9uZ2l0dWRlIjotNzMuNTY3M31dfX0=",
+      "tnf": 2,
+      "type": "YXBwbGljYXRpb24vdm5kLmVycGxpYnJlK2pzb24=",
+    },
+  ],
+}
+`;
+
+exports[`golden NFC bytes > compose note-odoo > note-odoo 1`] = `
+{
+  "size": 65,
+  "wire": [
+    {
+      "id": "",
+      "payload": "BG9kb28uZXhhbXBsZS5vcmcvd2ViI2lkPTQyJm1vZGVsPXByb2plY3QudGFzayZ2aWV3X3R5cGU9Zm9ybQ==",
+      "tnf": 1,
+      "type": "VQ==",
+    },
+  ],
+}
+`;
+
+exports[`golden NFC bytes > compose note-text > note-text 1`] = `
+{
+  "size": 81,
+  "wire": [
+    {
+      "id": "",
+      "payload": "AmZyUsOpdW5pb24gw6l0w6kg8J+MngpPcmRyZSBkdSBqb3VyIDogY2Fmw6kKMjAyNi0wMS0xNQo0NS41MDE3MDAsIC03My41NjczMDA=",
+      "tnf": 1,
+      "type": "VA==",
+    },
+  ],
+}
+`;
+
+exports[`golden NFC bytes > compose text-fr > text-fr 1`] = `
+{
+  "size": 27,
+  "wire": [
+    {
+      "id": "",
+      "payload": "AmZyQm9uam91ciDwn5GLIMOgIHRvdXM=",
+      "tnf": 1,
+      "type": "VA==",
+    },
+  ],
+}
+`;
+
+exports[`golden NFC bytes > compose text-nolang > text-nolang 1`] = `
+{
+  "size": 20,
+  "wire": [
+    {
+      "id": "",
+      "payload": "AExpZ25lIDEKTGlnbmUgMg==",
+      "tnf": 1,
+      "type": "VA==",
+    },
+  ],
+}
+`;
+
+exports[`golden NFC bytes > measurePart contact and note > measurePart 1`] = `
+{
+  "contactTitle": 22,
+  "geolocation": 78,
+  "tel": 37,
+  "title": 19,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords AAR, foreign AAR, unknown record > foreign aar 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "lang": "fr",
+        "text": "x",
+      },
+      "writerId": "text",
+    },
+  ],
+  "openApp": false,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords AAR, foreign AAR, unknown record > own aar 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "lang": "fr",
+        "text": "x",
+      },
+      "writerId": "text",
+    },
+  ],
+  "openApp": true,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords AAR, foreign AAR, unknown record > unknown 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "lang": "fr",
+        "text": "x",
+      },
+      "writerId": "text",
+    },
+  ],
+  "openApp": false,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords contact-full > items contact-full 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "fields": {
+          "email": "jeanne@example.org",
+          "fn": "Jeanne Exemple",
+          "org": "Atelier Démo",
+          "tel": "+1 514 555 0100",
+          "title": "Café ☕ 🎉",
+        },
+        "include": [
+          "org",
+          "title",
+          "tel",
+          "email",
+        ],
+      },
+      "writerId": "contact",
+    },
+  ],
+  "openApp": false,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords contact-full > items marker contact-full 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "fields": {
+          "email": "jeanne@example.org",
+          "fn": "Jeanne Exemple",
+          "org": "Atelier Démo",
+          "tel": "+1 514 555 0100",
+          "title": "Café ☕ 🎉",
+        },
+        "include": [
+          "org",
+          "title",
+          "tel",
+          "email",
+        ],
+      },
+      "writerId": "contact",
+    },
+  ],
+  "openApp": true,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords contact-name-only > items contact-name-only 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "fields": {
+          "fn": "Jeanne Exemple",
+        },
+        "include": [],
+      },
+      "writerId": "contact",
+    },
+  ],
+  "openApp": false,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords contact-name-only > items marker contact-name-only 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "fields": {
+          "fn": "Jeanne Exemple",
+        },
+        "include": [],
+      },
+      "writerId": "contact",
+    },
+  ],
+  "openApp": true,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords geo-geo > items geo-geo 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "accuracy": null,
+        "format": "geo",
+        "label": "Gare Centrale ✨",
+        "labelOn": true,
+        "lat": 45.5017,
+        "lon": -73.5673,
+        "source": "manual",
+      },
+      "writerId": "geo",
+    },
+  ],
+  "openApp": false,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords geo-geo > items marker geo-geo 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "accuracy": null,
+        "format": "geo",
+        "label": "Gare Centrale ✨",
+        "labelOn": true,
+        "lat": 45.5017,
+        "lon": -73.5673,
+        "source": "manual",
+      },
+      "writerId": "geo",
+    },
+  ],
+  "openApp": true,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords geo-google > items geo-google 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "accuracy": null,
+        "format": "google",
+        "label": "",
+        "labelOn": true,
+        "lat": 45.5017,
+        "lon": -73.5673,
+        "source": "manual",
+      },
+      "writerId": "geo",
+    },
+  ],
+  "openApp": false,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords geo-google > items marker geo-google 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "accuracy": null,
+        "format": "google",
+        "label": "",
+        "labelOn": true,
+        "lat": 45.5017,
+        "lon": -73.5673,
+        "source": "manual",
+      },
+      "writerId": "geo",
+    },
+  ],
+  "openApp": true,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords geo-osm > items geo-osm 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "accuracy": null,
+        "format": "osm",
+        "label": "",
+        "labelOn": true,
+        "lat": 45.5017,
+        "lon": -73.5673,
+        "source": "manual",
+      },
+      "writerId": "geo",
+    },
+  ],
+  "openApp": false,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords geo-osm > items marker geo-osm 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "accuracy": null,
+        "format": "osm",
+        "label": "",
+        "labelOn": true,
+        "lat": 45.5017,
+        "lon": -73.5673,
+        "source": "manual",
+      },
+      "writerId": "geo",
+    },
+  ],
+  "openApp": true,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords json-text > items json-text 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "dataText": "{
+  "article": "Écrou",
+  "qté": 3
+}",
+        "mode": "form",
+        "rowError": null,
+        "rows": [
+          {
+            "key": "article",
+            "kind": "string",
+            "value": "Écrou",
+          },
+          {
+            "key": "qté",
+            "kind": "number",
+            "value": "3",
+          },
+        ],
+        "type": "inventaire",
+      },
+      "writerId": "json",
+    },
+  ],
+  "openApp": false,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords json-text > items marker json-text 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "dataText": "{
+  "article": "Écrou",
+  "qté": 3
+}",
+        "mode": "form",
+        "rowError": null,
+        "rows": [
+          {
+            "key": "article",
+            "kind": "string",
+            "value": "Écrou",
+          },
+          {
+            "key": "qté",
+            "kind": "number",
+            "value": "3",
+          },
+        ],
+        "type": "inventaire",
+      },
+      "writerId": "json",
+    },
+  ],
+  "openApp": true,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords link-http > items link-http 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "url": "http://example.org",
+      },
+      "writerId": "link",
+    },
+  ],
+  "openApp": false,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords link-http > items marker link-http 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "url": "http://example.org",
+      },
+      "writerId": "link",
+    },
+  ],
+  "openApp": true,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords link-https > items link-https 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "url": "https://example.org/chemin?x=1",
+      },
+      "writerId": "link",
+    },
+  ],
+  "openApp": false,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords link-https > items marker link-https 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "url": "https://example.org/chemin?x=1",
+      },
+      "writerId": "link",
+    },
+  ],
+  "openApp": true,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords note-erplibre > items marker note-erplibre 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "card": {
+          "entries": [
+            {
+              "text": "Ordre du jour : café",
+              "type": "text",
+            },
+            {
+              "date": "2026-01-15T10:00:00.000Z",
+              "type": "date",
+            },
+            {
+              "latitude": 45.5017,
+              "longitude": -73.5673,
+              "text": "Salle",
+              "type": "geolocation",
+            },
+          ],
+          "title": "Réunion été 🌞",
+        },
+        "format": "erplibre",
+        "lang": "fr",
+        "media": {
+          "audio": 0,
+          "file": 0,
+          "photo": 0,
+          "video": 0,
+        },
+        "noteId": null,
+        "odoo": null,
+        "off": [],
+      },
+      "writerId": "note",
+    },
+  ],
+  "openApp": true,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords note-erplibre > items note-erplibre 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "card": {
+          "entries": [
+            {
+              "text": "Ordre du jour : café",
+              "type": "text",
+            },
+            {
+              "date": "2026-01-15T10:00:00.000Z",
+              "type": "date",
+            },
+            {
+              "latitude": 45.5017,
+              "longitude": -73.5673,
+              "text": "Salle",
+              "type": "geolocation",
+            },
+          ],
+          "title": "Réunion été 🌞",
+        },
+        "format": "erplibre",
+        "lang": "fr",
+        "media": {
+          "audio": 0,
+          "file": 0,
+          "photo": 0,
+          "video": 0,
+        },
+        "noteId": null,
+        "odoo": null,
+        "off": [],
+      },
+      "writerId": "note",
+    },
+  ],
+  "openApp": false,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords note-erplibre-no-date > items marker note-erplibre-no-date 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "card": {
+          "entries": [
+            {
+              "text": "Ordre du jour : café",
+              "type": "text",
+            },
+            {
+              "latitude": 45.5017,
+              "longitude": -73.5673,
+              "text": "Salle",
+              "type": "geolocation",
+            },
+          ],
+          "title": "Réunion été 🌞",
+        },
+        "format": "erplibre",
+        "lang": "fr",
+        "media": {
+          "audio": 0,
+          "file": 0,
+          "photo": 0,
+          "video": 0,
+        },
+        "noteId": null,
+        "odoo": null,
+        "off": [],
+      },
+      "writerId": "note",
+    },
+  ],
+  "openApp": true,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords note-erplibre-no-date > items note-erplibre-no-date 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "card": {
+          "entries": [
+            {
+              "text": "Ordre du jour : café",
+              "type": "text",
+            },
+            {
+              "latitude": 45.5017,
+              "longitude": -73.5673,
+              "text": "Salle",
+              "type": "geolocation",
+            },
+          ],
+          "title": "Réunion été 🌞",
+        },
+        "format": "erplibre",
+        "lang": "fr",
+        "media": {
+          "audio": 0,
+          "file": 0,
+          "photo": 0,
+          "video": 0,
+        },
+        "noteId": null,
+        "odoo": null,
+        "off": [],
+      },
+      "writerId": "note",
+    },
+  ],
+  "openApp": false,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords note-odoo > items marker note-odoo 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "url": "https://odoo.example.org/web#id=42&model=project.task&view_type=form",
+      },
+      "writerId": "link",
+    },
+  ],
+  "openApp": true,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords note-odoo > items note-odoo 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "url": "https://odoo.example.org/web#id=42&model=project.task&view_type=form",
+      },
+      "writerId": "link",
+    },
+  ],
+  "openApp": false,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords note-text > items marker note-text 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "lang": "fr",
+        "text": "Réunion été 🌞
+Ordre du jour : café
+2026-01-15
+45.501700, -73.567300",
+      },
+      "writerId": "text",
+    },
+  ],
+  "openApp": true,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords note-text > items note-text 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "lang": "fr",
+        "text": "Réunion été 🌞
+Ordre du jour : café
+2026-01-15
+45.501700, -73.567300",
+      },
+      "writerId": "text",
+    },
+  ],
+  "openApp": false,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords text-fr > items marker text-fr 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "lang": "fr",
+        "text": "Bonjour 👋 à tous",
+      },
+      "writerId": "text",
+    },
+  ],
+  "openApp": true,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords text-fr > items text-fr 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "lang": "fr",
+        "text": "Bonjour 👋 à tous",
+      },
+      "writerId": "text",
+    },
+  ],
+  "openApp": false,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords text-nolang > items marker text-nolang 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "lang": "",
+        "text": "Ligne 1
+Ligne 2",
+      },
+      "writerId": "text",
+    },
+  ],
+  "openApp": true,
+}
+`;
+
+exports[`golden template drafts > itemsFromRecords text-nolang > items text-nolang 1`] = `
+{
+  "items": [
+    {
+      "draft": {
+        "lang": "",
+        "text": "Ligne 1
+Ligne 2",
+      },
+      "writerId": "text",
+    },
+  ],
+  "openApp": false,
+}
+`;
