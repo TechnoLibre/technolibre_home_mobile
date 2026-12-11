@@ -3,6 +3,7 @@ import { compose as legacyCompose } from "../services/nfc/composer";
 import type { ComposeResult } from "../services/nfc/composer";
 import { decodeRecord, toWire, uriRecord } from "../services/nfc/ndef";
 import { VCARD_FIELD_ORDER } from "../services/nfc/vcard";
+import { contentOfRecord, toNdef } from "../services/card/nfcEncode";
 import type { WriterContext } from "../services/card/writer";
 import { contactWriter } from "../services/card/writers/contact";
 import type { ContactDraft } from "../services/card/writers/contact";
@@ -16,13 +17,13 @@ const t = (key: string) => key;
 /** The legacy composer result without `secrets`, the shape a writer returns. */
 function compose(...args: Parameters<typeof legacyCompose>) {
   const r: ComposeResult = legacyCompose(...args);
-  return r.ok ? { ok: true, records: r.records } : r;
+  return r.ok ? { ok: true, contents: r.contents } : r;
 }
 
 describe("basic writers", () => {
   it("contact composes the same vCard as before and checks the name", () => {
     const d: ContactDraft = { fields: { fn: "Alix Exemple", cell: "555-0100" }, include: ["cell"] };
-    expect(contactWriter.compose(d)).toEqual(compose([{ kind: "vcard", ...d }], false));
+    expect(contactWriter.compose(d)).toEqual(compose([{ kind: "vcard", ...d }]));
     expect(contactWriter.compose({ ...d, fields: { fn: "" } })).toEqual({ ok: false, error: "missing_fn" });
   });
 
@@ -43,10 +44,10 @@ describe("basic writers", () => {
 
   it("text and json writers reuse the record codec", () => {
     const td = { text: "Bonjour", lang: "fr" };
-    expect(textWriter.compose(td)).toEqual(compose([{ kind: "text", ...td }], false));
+    expect(textWriter.compose(td)).toEqual(compose([{ kind: "text", ...td }]));
     expect(textWriter.newDraft(ctx).lang).toBe("en");
     const jd = { type: "demo", dataText: '{"a":1}', mode: "text" as const, rows: [], rowError: null };
-    expect(jsonWriter.compose(jd)).toEqual(compose([{ kind: "json", type: "demo", dataText: '{"a":1}' }], false));
+    expect(jsonWriter.compose(jd)).toEqual(compose([{ kind: "json", type: "demo", dataText: '{"a":1}' }]));
     expect(jsonWriter.compose({ ...jd, rowError: { error: "bad_number", key: "a" } })).toEqual({
       ok: false,
       error: "invalid_rows",
@@ -57,20 +58,24 @@ describe("basic writers", () => {
     for (const url of ["https:example.org", "http:/example.org", "https://example.org/a b", "HTTPS://EXAMPLE.ORG"]) {
       const out = linkWriter.compose({ url });
       if (!out.ok) continue;
-      expect(linkWriter.recognize!(toWire(out.records[0]))).toEqual({ url: url.trim() });
+      expect(linkWriter.recognize!(contentOfRecord(toWire(toNdef(out.contents[0]))))).toEqual({ url: url.trim() });
     }
     expect(linkWriter.compose({ url: "https:example.org" }).ok).toBe(false);
     expect(linkWriter.compose({ url: "http:/example.org" }).ok).toBe(false);
     expect(linkWriter.compose({ url: "https://example.org/a b" }).ok).toBe(false);
     const upper = linkWriter.compose({ url: "HTTPS://EXAMPLE.ORG" });
     expect(upper.ok).toBe(true);
-    if (upper.ok) expect(linkWriter.recognize!(toWire(upper.records[0]))).toEqual({ url: "HTTPS://EXAMPLE.ORG" });
+    if (upper.ok) {
+      expect(linkWriter.recognize!(contentOfRecord(toWire(toNdef(upper.contents[0]))))).toEqual({
+        url: "HTTPS://EXAMPLE.ORG",
+      });
+    }
   });
 
   it("link accepts http and https only", () => {
     const ok = linkWriter.compose({ url: " https://example.org/a " });
-    expect(ok.ok && ok.records).toHaveLength(1);
-    if (ok.ok) expect(decodeRecord(ok.records[0])).toEqual({ kind: "uri", uri: "https://example.org/a" });
+    expect(ok.ok && ok.contents).toHaveLength(1);
+    if (ok.ok) expect(decodeRecord(toNdef(ok.contents[0]))).toEqual({ kind: "uri", uri: "https://example.org/a" });
     expect(linkWriter.compose({ url: "http://example.org" }).ok).toBe(true);
     expect(isPlainHttp({ url: "http://example.org" })).toBe(true);
     expect(isPlainHttp({ url: "https://example.org" })).toBe(false);
@@ -82,7 +87,7 @@ describe("basic writers", () => {
   });
 
   it("each writer recognizes only its records", () => {
-    const wire = (r: Parameters<typeof toWire>[0]) => toWire(r);
+    const wire = (r: Parameters<typeof toWire>[0]) => contentOfRecord(toWire(r));
     const vcard = contactWriter.compose({ fields: { fn: "Alix Exemple" }, include: [] });
     const text = textWriter.compose({ text: "Salut", lang: "fr" });
     const https = wire(uriRecord("https://example.org/x"));
@@ -90,7 +95,7 @@ describe("basic writers", () => {
     const demo = jsonWriter.compose({ type: "demo", dataText: '{"a":1}', mode: "text", rows: [], rowError: null });
     const note = jsonWriter.compose({ type: "note", dataText: '{"a":1}', mode: "text", rows: [], rowError: null });
     if (!vcard.ok || !text.ok || !demo.ok || !note.ok) throw new Error("compose failed");
-    const [v, x, d, n] = [vcard, text, demo, note].map((r) => toWire(r.records[0]));
+    const [v, x, d, n] = [vcard, text, demo, note].map((r) => wire(toNdef(r.contents[0])));
 
     expect(contactWriter.recognize!(v)?.fields.fn).toBe("Alix Exemple");
     expect(contactWriter.recognize!(x)).toBeNull();

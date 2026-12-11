@@ -1,22 +1,26 @@
-// Contract of an NFC content writer: a pure logic object (draft factory,
-// composition into NDEF records, parts shown in the preview, recognition of
-// its own records) joined to an Owl editor component. Types only.
+// Contract of a card content writer: a pure logic object (draft factory,
+// composition into card contents, parts shown in the preview, recognition of
+// its own contents) joined to an Owl editor component. Types only.
 
 import type { Application } from "../../models/application";
 import type { NfcWireTag } from "../../plugins/nfcPlugin";
 import type { ComposeError } from "../nfc/composer";
-import type { NdefRecord, WireRecord } from "../nfc/ndef";
 import type { NfcSettings } from "../nfc/nfcSettings";
+import type { CardContent, Medium } from "./content";
 
 /** The i18n lookup handed to pure code that builds labels. */
 export type Translate = (key: string, params?: Record<string, unknown>) => string;
 
-/** What a writer may read about the app when it is listed or starts a draft. */
+/**
+ * What a writer may read about the app when it is listed or starts a draft.
+ * `medium` is what the contents are written to; `lastTag` is null in QR.
+ */
 export interface WriterContext {
   settings: NfcSettings;
   apps: Application[];
   lastTag: NfcWireTag | null;
   locale: "fr" | "en";
+  medium: Medium;
 }
 
 /**
@@ -50,20 +54,23 @@ export type WriterError =
  * Which phones other than the writer's read a content alone on a card,
  * Android picking the app from its record: `anywhere` reaches a built-in
  * app (Contacts, the browser), `nfc_app` needs an app that shows any NFC
- * record, `erplibre` needs ERPLibre.
+ * record, `erplibre` needs ERPLibre. A QR code reaches only `anywhere` (any
+ * camera reads it) or `erplibre` (an ERPLibre envelope).
  */
 export type WriterReach = "anywhere" | "nfc_app" | "erplibre";
 
-export type WriterCompose = { ok: true; records: NdefRecord[] } | { ok: false; error: WriterError };
+export type WriterCompose = { ok: true; contents: CardContent[] } | { ok: false; error: WriterError };
 
 /**
  * The pure half of a writer. A draft `D` is plain JSON data (no class
  * instance, no function): the write screen clones it with JSON to measure
  * parts. `icon` is the `d` of a 24×24 stroke path; `tint` and `ink` colour
  * its tile. `mode "copy"` marks a writer that copies a whole card rather
- * than adding a content. `recognize` turns one of its own records back into
- * a draft, or returns null for any other record. `reach` is null when the
- * draft's records are not the writer's own kind and say nothing fixed.
+ * than adding a content. `media` lists the media the writer is offered on.
+ * `recognize` turns one of its own contents back into a draft, or returns
+ * null for any other content. `reach` is null when the draft's contents are
+ * not the writer's own kind and say nothing fixed. `offersOpenApp` and
+ * `wantsFirst` concern NFC only.
  */
 export interface WriterLogic<D> {
   id: string;
@@ -74,6 +81,7 @@ export interface WriterLogic<D> {
   ink: string;
   order: number;
   mode?: "write" | "copy";
+  media: Medium[];
   available(ctx: WriterContext): boolean;
   newDraft(ctx: WriterContext): D;
   compose(draft: D): WriterCompose;
@@ -82,9 +90,9 @@ export interface WriterLogic<D> {
   setPartValue?(draft: D, key: string, value: string): void;
   title(draft: D, t: Translate): string;
   offersOpenApp(draft: D): boolean;
-  reach(draft: D): WriterReach | null;
+  reach(draft: D, medium: Medium): WriterReach | null;
   wantsFirst?(draft: D): boolean;
-  recognize?(record: WireRecord): D | null;
+  recognize?(c: CardContent): D | null;
 }
 
 /** A registered writer: its logic plus its editor (an Owl component class, or null). */

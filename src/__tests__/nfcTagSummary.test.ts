@@ -11,6 +11,7 @@ import {
 } from "../services/nfc/ndef";
 import type { NfcWireTag } from "../plugins/nfcPlugin";
 import { recordViews, shortUid, summarizeTag } from "../services/nfc/tagSummary";
+import { toNdef } from "../services/card/nfcEncode";
 import { geoWriter } from "../services/card/writers/geo";
 import type { GeoDraft } from "../services/card/writers/geo";
 
@@ -141,7 +142,7 @@ describe("recordViews", () => {
       const draft = { ...geoWriter.newDraft(), format, lat: 46.813878, lon: -71.207981 } as GeoDraft;
       const composed = geoWriter.compose(draft);
       if (!composed.ok) throw new Error("compose failed");
-      expect(recordViews(composed.records.map(toWire))).toEqual([
+      expect(recordViews(composed.contents.map(toNdef).map(toWire))).toEqual([
         { kind: "geo", uri: "geo:46.813878,-71.207981?q=46.813878,-71.207981", lat: 46.813878, lon: -71.207981, label: null, labelSent: false },
       ]);
     }

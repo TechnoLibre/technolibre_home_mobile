@@ -1,4 +1,5 @@
-// Write-editor drafts <-> NDEF records. Pure: no DOM, no Capacitor.
+// Write-editor drafts -> card contents, NDEF records -> drafts. Pure: no
+// DOM, no Capacitor.
 
 import {
   MAX_JSON_DEPTH,
@@ -9,17 +10,9 @@ import {
   parseEnvelope,
   wrapEnvelope,
 } from "./erplibreJson";
-import {
-  MIME_ERPLIBRE_JSON,
-  MIME_VCARD,
-  decodeRecord,
-  fromWire,
-  mimeRecord,
-  openAppRecord,
-  opensApp,
-  textRecord,
-} from "./ndef";
-import type { NdefRecord, WireRecord } from "./ndef";
+import type { CardContent } from "../card/content";
+import { decodeRecord, fromWire, opensApp } from "./ndef";
+import type { WireRecord } from "./ndef";
 import { VCARD_FIELD_ORDER, buildVCard, parseVCard } from "./vcard";
 import type { VCardFieldKey, VCardFields } from "./vcard";
 
@@ -31,7 +24,7 @@ export type ContentDraft =
 export type ComposeError = "empty" | "invalid_json" | "missing_type" | "missing_fn";
 
 export type ComposeResult =
-  | { ok: true; records: NdefRecord[]; secrets: string[] }
+  | { ok: true; contents: CardContent[]; secrets: string[] }
   | { ok: false; error: ComposeError; index: number };
 
 /** Keys holding a non-empty value, `fn` excepted, in VCARD_FIELD_ORDER. */
@@ -40,24 +33,24 @@ export function presentKeys(fields: VCardFields): VCardFieldKey[] {
 }
 
 /**
- * Drafts -> records, in draft order, behind the open-app marker when
- * `openApp`. The first invalid draft refuses the whole message with its
- * index: no drafts or a blank text is `empty` (index -1 for no drafts).
- * JSON data is wrapped in a compact envelope of version 1; `secrets` lists
- * the secret-looking keys of every JSON draft, each once.
+ * Drafts -> contents, in draft order. The first invalid draft refuses the
+ * whole message with its index: no drafts or a blank text is `empty`
+ * (index -1 for no drafts). A vCard content holds the vCard text; JSON data
+ * is wrapped in a compact envelope of version 1; `secrets` lists the
+ * secret-looking keys of every JSON draft, each once.
  */
-export function compose(drafts: ContentDraft[], openApp: boolean): ComposeResult {
+export function compose(drafts: ContentDraft[]): ComposeResult {
   if (drafts.length === 0) return { ok: false, error: "empty", index: -1 };
-  const records: NdefRecord[] = openApp ? [openAppRecord()] : [];
+  const contents: CardContent[] = [];
   const secrets = new Set<string>();
   for (let index = 0; index < drafts.length; index++) {
     const draft = drafts[index];
     if (draft.kind === "vcard") {
       if (!(draft.fields.fn || "").trim()) return { ok: false, error: "missing_fn", index };
-      records.push(mimeRecord(MIME_VCARD, buildVCard(draft.fields, new Set(draft.include))));
+      contents.push({ kind: "vcard", text: buildVCard(draft.fields, new Set(draft.include)) });
     } else if (draft.kind === "text") {
       if (!draft.text.trim()) return { ok: false, error: "empty", index };
-      records.push(textRecord(draft.text, draft.lang));
+      contents.push({ kind: "text", text: draft.text, lang: draft.lang });
     } else {
       if (!draft.type.trim()) return { ok: false, error: "missing_type", index };
       // The envelope adds one level: data nested past MAX_JSON_DEPTH - 1
@@ -70,10 +63,22 @@ export function compose(drafts: ContentDraft[], openApp: boolean): ComposeResult
         return { ok: false, error: "invalid_json", index };
       }
       for (const key of findSecretKeys(data)) secrets.add(key);
-      records.push(mimeRecord(MIME_ERPLIBRE_JSON, JSON.stringify(wrapEnvelope(draft.type, data))));
+      contents.push({ kind: "json", text: JSON.stringify(wrapEnvelope(draft.type, data)) });
     }
   }
-  return { ok: true, records, secrets: [...secrets] };
+  return { ok: true, contents, secrets: [...secrets] };
+}
+
+/**
+ * The draft of an ERPLibre JSON text: the envelope's type and its data
+ * pretty-printed with two spaces, or, for a text without an envelope, the
+ * raw text with an empty type.
+ */
+export function jsonDraftOf(text: string): Extract<ContentDraft, { kind: "json" }> {
+  const parsed = parseEnvelope(text);
+  return parsed.ok
+    ? { kind: "json", type: parsed.envelope.type, dataText: JSON.stringify(parsed.envelope.data, null, 2) }
+    : { kind: "json", type: "", dataText: text };
 }
 
 /**
@@ -98,16 +103,7 @@ export function draftsFromRecords(records: WireRecord[]): {
     } else if (decoded.kind === "text") {
       drafts.push({ kind: "text", text: decoded.text, lang: decoded.lang });
     } else if (decoded.kind === "json") {
-      const parsed = parseEnvelope(decoded.text);
-      drafts.push(
-        parsed.ok
-          ? {
-              kind: "json",
-              type: parsed.envelope.type,
-              dataText: JSON.stringify(parsed.envelope.data, null, 2),
-            }
-          : { kind: "json", type: "", dataText: decoded.text },
-      );
+      drafts.push(jsonDraftOf(decoded.text));
     } else if (opensApp(decoded)) {
       openApp = true;
     }

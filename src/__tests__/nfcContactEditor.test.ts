@@ -28,7 +28,7 @@ const APP = {
 };
 
 function editor(draft: ContactDraft = { fields: { fn: "" }, include: [] }) {
-  const ctx: WriterContext = { settings: getNfcSettings(), apps: [APP as any], lastTag: null, locale: "en" };
+  const ctx: WriterContext = { settings: getNfcSettings(), apps: [APP as any], lastTag: null, locale: "en", medium: "nfc" };
   const c = new (ContactWriterEditor as any)();
   c.env = { syncService: { searchPartners: vi.fn().mockResolvedValue([]) } };
   c.props = { draft, ctx };

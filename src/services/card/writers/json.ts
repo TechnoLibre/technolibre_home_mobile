@@ -2,10 +2,9 @@
 // The draft carries both the text and the form rows; the editor keeps
 // `dataText` in step with the rows and sets `rowError` when a row is invalid. Pure.
 
-import { compose, draftsFromRecords } from "../../nfc/composer";
+import { compose, jsonDraftOf } from "../../nfc/composer";
 import { rowsFromData } from "../../nfc/erplibreJson";
 import type { JsonRow } from "../../nfc/erplibreJson";
-import type { WireRecord } from "../../nfc/ndef";
 import type { WriterLogic } from "../writer";
 
 export interface JsonDraft {
@@ -24,12 +23,13 @@ export const jsonWriter: WriterLogic<JsonDraft> = {
   tint: "#e5f3f6",
   ink: "#0d6476",
   order: 50,
+  media: ["nfc", "qr"],
   available: () => true,
   newDraft: () => ({ type: "", dataText: "{}", mode: "form", rows: [], rowError: null }),
   compose(draft) {
     if (draft.rowError) return { ok: false, error: "invalid_rows" };
-    const result = compose([{ kind: "json", type: draft.type, dataText: draft.dataText }], false);
-    return result.ok ? { ok: true, records: result.records } : { ok: false, error: result.error };
+    const result = compose([{ kind: "json", type: draft.type, dataText: draft.dataText }]);
+    return result.ok ? { ok: true, contents: result.contents } : { ok: false, error: result.error };
   },
   parts: (draft, t) => [{ key: "data", label: t("nfc.part.data"), detail: draft.type, on: true, fixed: true }],
   setPart: () => undefined,
@@ -38,11 +38,12 @@ export const jsonWriter: WriterLogic<JsonDraft> = {
   reach: () => "erplibre",
   wantsFirst: () => true,
   // A flat object opens in form mode; anything else stays in text mode.
-  // Records whose envelope type is `note` belong to the note writer.
-  recognize(record: WireRecord) {
-    const { drafts } = draftsFromRecords([record]);
-    const d = drafts[0];
-    if (!d || d.kind !== "json" || d.type === "note") return null;
+  // Contents whose envelope type is `note` belong to the note writer; JSON
+  // without an envelope comes back as its raw text with an empty type.
+  recognize(c) {
+    if (c.kind !== "json") return null;
+    const d = jsonDraftOf(c.text);
+    if (d.type === "note") return null;
     let rows: JsonRow[] | null = null;
     try {
       rows = rowsFromData(JSON.parse(d.dataText));

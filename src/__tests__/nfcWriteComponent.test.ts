@@ -13,6 +13,7 @@ import { registerBuiltinWriters } from "../components/options/nfc/writers/builti
 import { aarRecord, decodeRecord, fromWire, messageSize, openAppRecord, textRecord, toWire, uriRecord } from "../services/nfc/ndef";
 import { NfcStore } from "../services/nfc/nfcStore";
 import { getNfcSettings } from "../services/nfc/nfcSettings";
+import { toNdef } from "../services/card/nfcEncode";
 import { registerWriter, unregisterWriter } from "../services/card/writerRegistry";
 import { contactWriter } from "../services/card/writers/contact";
 import type { NfcWireTag } from "../plugins/nfcPlugin";
@@ -166,7 +167,7 @@ describe("NFC write wizard", () => {
 
     const expected = contactWriter.compose(c.state.items[0].draft);
     if (!expected.ok) throw new Error("compose refused");
-    const records = [openAppRecord(), ...expected.records];
+    const records = [openAppRecord(), ...expected.contents.map(toNdef)];
     expect(onWrite).toHaveBeenCalledWith(records.map(toWire), {
       label: "Contact · Alix Exemple",
       size: messageSize(records),
@@ -415,7 +416,7 @@ describe("NFC write wizard", () => {
     await c.saveTemplate();
     const composed = contactWriter.compose(c.state.items[0].draft);
     if (!composed.ok) throw new Error("compose refused");
-    const records = composed.records.map(toWire);
+    const records = composed.contents.map(toNdef).map(toWire);
     expect(save).toHaveBeenCalledWith("Carte", records);
 
     const stored = { ...tpl, records };
@@ -501,7 +502,7 @@ describe("NFC write wizard", () => {
       mode: "copy",
       editor: null,
       newDraft: () => ({ records }),
-      compose: (d: any) => ({ ok: true, records: d.records.map(fromWire) }),
+      compose: (d: any) => ({ ok: true, contents: d.records.map((record: any) => ({ kind: "ndef", record })) }),
       parts: () => [],
       title: () => "",
       offersOpenApp: () => false,

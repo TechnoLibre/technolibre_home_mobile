@@ -7483,4 +7483,55 @@ export const FEATURE_TREE: FeatureNode[] = [
             },
         ],
     },
+    {
+        id: "card",
+        label: { en: "Card content", fr: "Contenu des cartes" },
+        description: {
+            en: "The content shared by NFC cards and QR codes.",
+            fr: "Le contenu commun aux cartes NFC et aux QR codes.",
+        },
+        status: "experimental",
+        demo: { kind: "none" },
+        children: [
+            {
+                id: "card.content",
+                label: { en: "Medium-neutral content", fr: "Contenu indépendant du support" },
+                description: {
+                    en: "One content model for both media: the writers compose it, NFC encodes it as NDEF records, QR as the text of the code.",
+                    fr: "Un même modèle de contenu pour les deux supports : les écrivains le composent, le NFC l'encode en enregistrements NDEF, le QR en texte du code.",
+                },
+                howItWorks: {
+                    en: "Writers compose CardContent values: a vCard text, a text with its language, "
+                        + "a URI, an ERPLibre envelope as compact JSON, a Wi-Fi network, or an NDEF "
+                        + "record kept byte for byte (card copy, NFC only). Each writer lists the "
+                        + "media it is offered on and gives its reach per medium. NFC encodes each "
+                        + "content as one NDEF record with toNdef, and contentOfRecord turns a record "
+                        + "read back into the content the writers recognize; QR encodes the content "
+                        + "as the text of the code with toQrText.",
+                    fr: "Les écrivains composent des CardContent : un texte vCard, un texte et sa "
+                        + "langue, une URI, une enveloppe ERPLibre en JSON compact, un réseau Wi-Fi, "
+                        + "ou un enregistrement NDEF gardé octet pour octet (copie de carte, NFC "
+                        + "seulement). Chaque écrivain liste les supports où il est offert et donne "
+                        + "sa portée par support. Le NFC encode chaque contenu en un enregistrement "
+                        + "NDEF avec toNdef, et contentOfRecord ramène un enregistrement lu au "
+                        + "contenu que les écrivains reconnaissent ; le QR encode le contenu en texte "
+                        + "du code avec toQrText.",
+                },
+                files: [
+                    "src/services/card/content.ts",
+                    "src/services/card/nfcEncode.ts",
+                    "src/services/card/writer.ts",
+                    "src/services/card/writerRegistry.ts",
+                    "src/services/card/writers/contact.ts",
+                    "src/services/card/writers/copy.ts",
+                    "src/services/card/writers/geo.ts",
+                    "src/services/card/writers/json.ts",
+                    "src/services/card/writers/link.ts",
+                    "src/services/card/writers/note.ts",
+                    "src/services/card/writers/text.ts",
+                ],
+                tests: ["src/__tests__/cardContent.test.ts", "src/__tests__/cardGolden.test.ts"],
+            },
+        ],
+    },
 ];

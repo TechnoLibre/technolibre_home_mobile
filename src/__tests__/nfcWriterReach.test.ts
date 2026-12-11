@@ -13,31 +13,54 @@ import { noteWriter } from "../services/card/writers/note";
 import type { NoteDraft } from "../services/card/writers/note";
 import { textWriter } from "../services/card/writers/text";
 
+describe("QR › reach of each writer on another phone", () => {
+  it("any camera reads a contact, a text, a link and a point in every format", () => {
+    expect(contactWriter.reach({} as never, "qr")).toBe("anywhere");
+    expect(textWriter.reach({} as never, "qr")).toBe("anywhere");
+    expect(linkWriter.reach({ url: "https://example.org" }, "qr")).toBe("anywhere");
+    for (const format of ["osm", "google", "geo"] as const) {
+      expect(geoWriter.reach({ format } as GeoDraft, "qr")).toBe("anywhere");
+    }
+  });
+
+  it("an envelope needs ERPLibre, a note as text or Odoo link does not", () => {
+    expect(jsonWriter.reach({} as never, "qr")).toBe("erplibre");
+    expect(noteWriter.reach({ format: "erplibre" } as NoteDraft, "qr")).toBe("erplibre");
+    expect(noteWriter.reach({ format: "text" } as NoteDraft, "qr")).toBe("anywhere");
+    expect(noteWriter.reach({ format: "odoo_link" } as NoteDraft, "qr")).toBe("anywhere");
+  });
+
+  it("a copy is never offered in QR", () => {
+    expect(copyWriter.media).toEqual(["nfc"]);
+    expect(copyWriter.reach({ records: null, uid: null }, "qr")).toBeNull();
+  });
+});
+
 describe("NFC › reach of each writer on another phone", () => {
   it("a contact, a web link and a map link reach any Android phone", () => {
-    expect(contactWriter.reach({} as never)).toBe("anywhere");
-    expect(linkWriter.reach({ url: "https://example.org" })).toBe("anywhere");
-    expect(geoWriter.reach({ format: "osm" } as GeoDraft)).toBe("anywhere");
-    expect(geoWriter.reach({ format: "google" } as GeoDraft)).toBe("anywhere");
+    expect(contactWriter.reach({} as never, "nfc")).toBe("anywhere");
+    expect(linkWriter.reach({ url: "https://example.org" }, "nfc")).toBe("anywhere");
+    expect(geoWriter.reach({ format: "osm" } as GeoDraft, "nfc")).toBe("anywhere");
+    expect(geoWriter.reach({ format: "google" } as GeoDraft, "nfc")).toBe("anywhere");
   });
 
   it("a text and a geo: point need an NFC app", () => {
-    expect(textWriter.reach({} as never)).toBe("nfc_app");
-    expect(geoWriter.reach({ format: "geo" } as GeoDraft)).toBe("nfc_app");
+    expect(textWriter.reach({} as never, "nfc")).toBe("nfc_app");
+    expect(geoWriter.reach({ format: "geo" } as GeoDraft, "nfc")).toBe("nfc_app");
   });
 
   it("ERPLibre JSON needs ERPLibre", () => {
-    expect(jsonWriter.reach({} as never)).toBe("erplibre");
+    expect(jsonWriter.reach({} as never, "nfc")).toBe("erplibre");
   });
 
   it("a note reaches as far as its format", () => {
-    expect(noteWriter.reach({ format: "erplibre" } as NoteDraft)).toBe("erplibre");
-    expect(noteWriter.reach({ format: "text" } as NoteDraft)).toBe("nfc_app");
-    expect(noteWriter.reach({ format: "odoo_link" } as NoteDraft)).toBe("anywhere");
+    expect(noteWriter.reach({ format: "erplibre" } as NoteDraft, "nfc")).toBe("erplibre");
+    expect(noteWriter.reach({ format: "text" } as NoteDraft, "nfc")).toBe("nfc_app");
+    expect(noteWriter.reach({ format: "odoo_link" } as NoteDraft, "nfc")).toBe("anywhere");
   });
 
   it("a copy has no reach of its own", () => {
-    expect(copyWriter.reach({ records: null, uid: null })).toBeNull();
+    expect(copyWriter.reach({ records: null, uid: null }, "nfc")).toBeNull();
   });
 
   it("a plain text hint does not promise more than its reach line", () => {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { aarRecord, decodeRecord, fromWire, messageSize, openAppRecord, textRecord, toWire } from "../services/nfc/ndef";
-import type { WireRecord } from "../services/nfc/ndef";
+import { aarRecord, messageSize, openAppRecord, textRecord, toWire } from "../services/nfc/ndef";
+import type { CardContent } from "../services/card/content";
 import type { NfcSettings } from "../services/nfc/nfcSettings";
 import type { NfcWriter, WriterContext, WriterLogic } from "../services/card/writer";
 import {
@@ -25,10 +25,11 @@ function fakeWriter(id: string, order: number, over: Partial<NfcWriter<FakeDraft
     tint: "#e8eefc",
     ink: "#1d4fc4",
     order,
+    media: ["nfc", "qr"],
     editor: null,
     available: () => true,
     newDraft: () => ({ text: "" }),
-    compose: (d) => ({ ok: true, records: [textRecord(d.text, "fr")] }),
+    compose: (d) => ({ ok: true, contents: [{ kind: "text", text: d.text, lang: "fr" }] }),
     parts: () => [],
     setPart: () => undefined,
     title: (d) => d.text,
@@ -39,10 +40,7 @@ function fakeWriter(id: string, order: number, over: Partial<NfcWriter<FakeDraft
 }
 
 const fakeA = fakeWriter("a", 20, {
-  recognize: (r: WireRecord) => {
-    const decoded = decodeRecord(fromWire(r));
-    return decoded.kind === "text" ? { text: decoded.text } : null;
-  },
+  recognize: (c: CardContent) => (c.kind === "text" ? { text: c.text } : null),
 });
 
 const fakeB = fakeWriter("b", 10, {
@@ -60,7 +58,7 @@ function ctxWith(copy: boolean): WriterContext {
     lock: true,
     odooSource: true,
   };
-  return { settings, apps: [], lastTag: null, locale: "fr" };
+  return { settings, apps: [], lastTag: null, locale: "fr", medium: "nfc" };
 }
 
 afterEach(() => {
@@ -110,7 +108,7 @@ describe("measurePart", () => {
     strings: Record<string, string>;
   }
 
-  // Composes one text record of the strings of the parts that are on;
+  // Composes one text content of the strings of the parts that are on;
   // nothing on is refused as `empty`.
   const joiner: WriterLogic<PartsDraft> = {
     id: "joiner",
@@ -120,6 +118,7 @@ describe("measurePart", () => {
     tint: "#e8eefc",
     ink: "#1d4fc4",
     order: 1,
+    media: ["nfc", "qr"],
     available: () => true,
     newDraft: () => ({ on: {}, strings: {} }),
     compose: (d) => {
@@ -127,7 +126,7 @@ describe("measurePart", () => {
         .filter((k) => d.on[k])
         .map((k) => d.strings[k])
         .join("");
-      return text ? { ok: true, records: [textRecord(text, "fr")] } : { ok: false, error: "empty" };
+      return text ? { ok: true, contents: [{ kind: "text", text, lang: "fr" }] } : { ok: false, error: "empty" };
     },
     parts: () => [],
     setPart: (d, key, on) => {
@@ -143,7 +142,7 @@ describe("measurePart", () => {
     const before = JSON.parse(JSON.stringify(draft));
     const expected =
       messageSize([textRecord("porte bleueSalle 12", "fr")]) - messageSize([textRecord("Salle 12", "fr")]);
-    expect(measurePart(joiner, draft, "x")).toBe(expected);
+    expect(measurePart(joiner, draft, "x", "nfc")).toBe(expected);
     expect(expected).toBe(11);
     expect(draft).toEqual(before);
   });
@@ -151,7 +150,7 @@ describe("measurePart", () => {
   it("gives null when the message does not compose with the part on or off", () => {
     const draft: PartsDraft = { on: { x: true }, strings: { x: "Salle 12" } };
     const before = JSON.parse(JSON.stringify(draft));
-    expect(measurePart(joiner, draft, "x")).toBeNull();
+    expect(measurePart(joiner, draft, "x", "nfc")).toBeNull();
     expect(draft).toEqual(before);
   });
 });

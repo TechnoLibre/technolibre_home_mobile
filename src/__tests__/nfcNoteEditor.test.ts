@@ -19,7 +19,7 @@ function stubEnglish() {
 
 /** Read once the English storage is stubbed: the settings come from localStorage. */
 function context(): WriterContext {
-  return { settings: getNfcSettings(), apps: [], lastTag: null, locale: "en" };
+  return { settings: getNfcSettings(), apps: [], lastTag: null, locale: "en", medium: "nfc" };
 }
 
 function note(id: string, title: string, date?: string, entries: Note["entries"] = []): Note {

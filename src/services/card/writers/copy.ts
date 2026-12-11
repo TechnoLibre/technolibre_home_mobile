@@ -2,9 +2,9 @@
 // the serial copy. The draft holds the source card's wire records, or null
 // until a card with records is read. Pure.
 
-import { fromWire } from "../../nfc/ndef";
 import type { WireRecord } from "../../nfc/ndef";
 import { recordViews } from "../../nfc/tagSummary";
+import type { CardContent } from "../content";
 import type { WriterContext, WriterLogic } from "../writer";
 
 /** `uid` is the source card's UID, kept for display. */
@@ -29,11 +29,12 @@ export const copyWriter: WriterLogic<CopyDraft> = {
   ink: "#9a4a06",
   order: 70,
   mode: "copy",
+  media: ["nfc"],
   available: (ctx) => ctx.settings.copy,
   newDraft: (ctx) => sourceOf(ctx) ?? { records: null, uid: null },
   compose(draft) {
     if (!draft.records || draft.records.length === 0) return { ok: false, error: "no_records" };
-    return { ok: true, records: draft.records.map(fromWire) };
+    return { ok: true, contents: draft.records.map((record): CardContent => ({ kind: "ndef", record })) };
   },
   // Every record of the source card goes on the copy: one fixed part each.
   parts: (draft, t) =>

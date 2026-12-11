@@ -9,6 +9,7 @@ import {
   odooTaskUrl,
   snapshotNote,
 } from "../services/nfc/noteCard";
+import { contentOfRecord, toNdef } from "../services/card/nfcEncode";
 import type { WriterContext } from "../services/card/writer";
 import { fillNoteDraft, noteWriter } from "../services/card/writers/note";
 import type { NoteDraft } from "../services/card/writers/note";
@@ -56,7 +57,7 @@ function filledDraft(sync = { odooId: null as number | null, odooUrl: null as st
 function payloadText(draft: NoteDraft): string {
   const out = noteWriter.compose(draft);
   if (!out.ok) throw new Error(out.error);
-  return new TextDecoder().decode(out.records[0].payload);
+  return new TextDecoder().decode(toNdef(out.contents[0]).payload);
 }
 
 describe("note card", () => {
@@ -101,10 +102,10 @@ describe("note card", () => {
   it("composes the three formats", () => {
     const d = filledDraft();
     const erplibre = noteWriter.compose(d);
-    expect(erplibre.ok && decodeRecord(erplibre.records[0]).kind).toBe("json");
+    expect(erplibre.ok && decodeRecord(toNdef(erplibre.contents[0])).kind).toBe("json");
 
     const text = noteWriter.compose({ ...d, format: "text" });
-    expect(text.ok && decodeRecord(text.records[0])).toEqual({
+    expect(text.ok && decodeRecord(toNdef(text.contents[0]))).toEqual({
       kind: "text",
       text: "Titre\nUn\nDeux\n2026-12-01\n45.501700, -73.567300",
       lang: "en",
@@ -112,7 +113,7 @@ describe("note card", () => {
 
     const synced = filledDraft({ odooId: 42, odooUrl: "https://odoo.example.org/" });
     const link = noteWriter.compose({ ...synced, format: "odoo_link" });
-    expect(link.ok && decodeRecord(link.records[0])).toEqual({ kind: "uri", uri: ODOO_URL });
+    expect(link.ok && decodeRecord(toNdef(link.contents[0]))).toEqual({ kind: "uri", uri: ODOO_URL });
 
     expect(noteWriter.compose({ ...d, format: "odoo_link" })).toEqual({ ok: false, error: "not_synced" });
     expect(noteWriter.compose(noteWriter.newDraft(ctx))).toEqual({ ok: false, error: "no_note" });
@@ -149,10 +150,10 @@ describe("note card", () => {
 
   it("recognizes a note card and nothing else", () => {
     const { card } = snapshotNote(fixture());
-    const draft = noteWriter.recognize!(toWire(noteEnvelopeRecord(card)));
+    const draft = noteWriter.recognize!(contentOfRecord(toWire(noteEnvelopeRecord(card))));
     expect(draft).toMatchObject({ noteId: null, card, odoo: null, format: "erplibre" });
     const demo = mimeRecord(MIME_ERPLIBRE_JSON, JSON.stringify({ type: "demo", version: 1, data: card }));
-    expect(noteWriter.recognize!(toWire(demo))).toBeNull();
+    expect(noteWriter.recognize!(contentOfRecord(toWire(demo)))).toBeNull();
   });
 
   it("falls back from the Odoo link when the picked note is not synced", () => {

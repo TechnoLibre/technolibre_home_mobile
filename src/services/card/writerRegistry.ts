@@ -1,8 +1,10 @@
-// The one list of NFC writers. The write screen reads it and names no writer
-// itself. Pure: a module-level map, no DOM, no Capacitor.
+// The one list of card content writers. The write screen reads it and names
+// no writer itself. Pure: a module-level map, no DOM, no Capacitor.
 
 import { decodeRecord, fromWire, messageSize, opensApp } from "../nfc/ndef";
 import type { WireRecord } from "../nfc/ndef";
+import type { Medium } from "./content";
+import { contentOfRecord, toNdef } from "./nfcEncode";
 import type { NfcWriter, WriterContext, WriterLogic } from "./writer";
 
 const writers = new Map<string, NfcWriter>();
@@ -25,15 +27,16 @@ function byOrder(): NfcWriter[] {
   return [...writers.values()].sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
-/** The writers available in `ctx`, by `order` then `id`. */
+/** The writers available in `ctx` and offered on its medium, by `order` then `id`. */
 export function listWriters(ctx: WriterContext): NfcWriter[] {
-  return byOrder().filter((w) => w.available(ctx));
+  return byOrder().filter((w) => w.media.includes(ctx.medium) && w.available(ctx));
 }
 
 /**
- * Records -> write items, for templates and the history. Each record goes to
- * the first registered writer, by order, whose `recognize` returns a draft,
- * whether or not that writer is available. The open-app marker and AAR
+ * Records -> write items, for templates and the history. Each record, as its
+ * card content (contentOfRecord), goes to the first registered writer, by
+ * order, whose `recognize` returns a draft, whether or not that writer is
+ * available or offered on any medium. The open-app marker and AAR
  * records stay here: the marker, or an older card's AAR naming this app,
  * sets `openApp`; a foreign AAR is skipped like any record no writer
  * recognizes.
@@ -51,8 +54,9 @@ export function itemsFromRecords(records: WireRecord[]): {
       if (opensApp(decoded)) openApp = true;
       continue;
     }
+    const content = contentOfRecord(record);
     for (const w of ordered) {
-      const draft = w.recognize?.(record);
+      const draft = w.recognize?.(content);
       if (draft !== null && draft !== undefined) {
         items.push({ writerId: w.id, draft });
         break;
@@ -63,11 +67,13 @@ export function itemsFromRecords(records: WireRecord[]): {
 }
 
 /**
- * Bytes a part adds to the message: the size composed with the part on minus
- * the size with it off. Both are measured on JSON clones, so `draft` is left
- * untouched. Null when either version does not compose.
+ * Bytes a part adds on `medium`: the size composed with the part on minus
+ * the size with it off, in NFC the NDEF message of the contents. Both are
+ * measured on JSON clones, so `draft` is left untouched. Null when either
+ * version does not compose, and in QR.
  */
-export function measurePart(w: WriterLogic<any>, draft: unknown, key: string): number | null {
+export function measurePart(w: WriterLogic<any>, draft: unknown, key: string, medium: Medium): number | null {
+  if (medium !== "nfc") return null;
   const withPart = JSON.parse(JSON.stringify(draft));
   const withoutPart = JSON.parse(JSON.stringify(draft));
   w.setPart(withPart, key, true);
@@ -75,5 +81,5 @@ export function measurePart(w: WriterLogic<any>, draft: unknown, key: string): n
   const on = w.compose(withPart);
   const off = w.compose(withoutPart);
   if (!on.ok || !off.ok) return null;
-  return messageSize(on.records) - messageSize(off.records);
+  return messageSize(on.contents.map(toNdef)) - messageSize(off.contents.map(toNdef));
 }

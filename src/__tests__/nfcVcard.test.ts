@@ -72,7 +72,7 @@ describe("vCardFromPartner", () => {
     const fields = vCardFromPartner({ id: 1, name: false, email: "x@example.org" });
 
     expect(fields).toEqual({ fn: "", email: "x@example.org" });
-    expect(compose([{ kind: "vcard", fields, include: ["email"] }], false)).toEqual({
+    expect(compose([{ kind: "vcard", fields, include: ["email"] }])).toEqual({
       ok: false,
       error: "missing_fn",
       index: 0,

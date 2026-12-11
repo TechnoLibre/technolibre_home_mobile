@@ -19,6 +19,7 @@ import {
 } from "../services/nfc/approach";
 import { fromWire, textRecord, toWire, uriRecord } from "../services/nfc/ndef";
 import { getNfcSettings } from "../services/nfc/nfcSettings";
+import { toNdef } from "../services/card/nfcEncode";
 import type { WriterContext } from "../services/card/writer";
 import { copyWriter } from "../services/card/writers/copy";
 import type { NfcWireTag } from "../plugins/nfcPlugin";
@@ -55,7 +56,7 @@ function tag(records = RECORDS): NfcWireTag {
 }
 
 function context(lastTag: NfcWireTag | null): WriterContext {
-  return { settings: getNfcSettings(), apps: [], lastTag, locale: "en" };
+  return { settings: getNfcSettings(), apps: [], lastTag, locale: "en", medium: "nfc" };
 }
 
 describe("NFC tool screen › approach", () => {
@@ -296,7 +297,9 @@ describe("NFC copy writer", () => {
   it("copy writer takes the last card read, or the next one", async () => {
     const draft = copyWriter.newDraft(context(tag()));
     expect(draft).toEqual({ records: RECORDS, uid: "04:0B:0C:0D:0E:0F:10" });
-    expect(copyWriter.compose(draft)).toEqual({ ok: true, records: RECORDS.map(fromWire) });
+    const composed = copyWriter.compose(draft);
+    expect(composed).toEqual({ ok: true, contents: RECORDS.map((record) => ({ kind: "ndef", record })) });
+    expect(composed.ok && composed.contents.map(toNdef)).toEqual(RECORDS.map(fromWire));
 
     const blank = copyWriter.newDraft(context(null));
     expect(blank).toEqual({ records: null, uid: null });

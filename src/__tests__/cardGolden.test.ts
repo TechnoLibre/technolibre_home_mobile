@@ -3,6 +3,7 @@ import { registerBuiltinWriters } from "../components/options/nfc/writers/builti
 import { aarRecord, messageSize, openAppRecord, textRecord, toWire, uriRecord } from "../services/nfc/ndef";
 import type { WireRecord } from "../services/nfc/ndef";
 import { itemsFromRecords, measurePart } from "../services/card/writerRegistry";
+import { toNdef } from "../services/card/nfcEncode";
 import type { WriterLogic } from "../services/card/writer";
 import { contactWriter } from "../services/card/writers/contact";
 import { copyWriter } from "../services/card/writers/copy";
@@ -93,7 +94,8 @@ const writerById = (id: string): WriterLogic<any> => WRITERS[id];
 function composeRecords(g: { writerId: string; draft: unknown }) {
   const r = writerById(g.writerId).compose(clone(g.draft));
   expect(r.ok).toBe(true);
-  return (r as any).records;
+  const records = (r as any).contents.map(toNdef);
+  return records;
 }
 
 describe("golden NFC bytes", () => {
@@ -106,10 +108,10 @@ describe("golden NFC bytes", () => {
 
   it("measurePart contact and note", () => {
     const measures = {
-      tel: measurePart(contactWriter, CONTACT_FULL, "tel"),
-      contactTitle: measurePart(contactWriter, CONTACT_FULL, "title"),
-      title: measurePart(noteWriter, NOTE_ERPLIBRE, "title"),
-      geolocation: measurePart(noteWriter, NOTE_ERPLIBRE, "geolocation"),
+      tel: measurePart(contactWriter, CONTACT_FULL, "tel", "nfc"),
+      contactTitle: measurePart(contactWriter, CONTACT_FULL, "title", "nfc"),
+      title: measurePart(noteWriter, NOTE_ERPLIBRE, "title", "nfc"),
+      geolocation: measurePart(noteWriter, NOTE_ERPLIBRE, "geolocation", "nfc"),
     };
     for (const value of Object.values(measures)) expect(value).toBeGreaterThan(0);
     expect(measures).toMatchSnapshot("measurePart");

@@ -18,7 +18,7 @@ function stubEnglish() {
 }
 
 function editor(Klass: unknown, draft: unknown) {
-  const ctx: WriterContext = { settings: getNfcSettings(), apps: [], lastTag: null, locale: "en" };
+  const ctx: WriterContext = { settings: getNfcSettings(), apps: [], lastTag: null, locale: "en", medium: "nfc" };
   const c = new (Klass as any)();
   c.env = {};
   c.props = { draft, ctx };
@@ -31,7 +31,7 @@ describe("NFC writer editors", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("edits flat JSON as rows and keeps nested JSON in text mode", () => {
-    const ctx = { settings: getNfcSettings(), apps: [], lastTag: null, locale: "en" as const };
+    const ctx = { settings: getNfcSettings(), apps: [], lastTag: null, locale: "en" as const, medium: "nfc" as const };
     const c = editor(JsonWriterEditor, jsonWriter.newDraft(ctx));
     const draft = c.props.draft;
     c.setJsonType("erplibre.demo");
@@ -58,7 +58,7 @@ describe("NFC writer editors", () => {
   });
 
   it("refuses text mode while a row is invalid, and form mode on invalid JSON", () => {
-    const ctx = { settings: getNfcSettings(), apps: [], lastTag: null, locale: "en" as const };
+    const ctx = { settings: getNfcSettings(), apps: [], lastTag: null, locale: "en" as const, medium: "nfc" as const };
     const c = editor(JsonWriterEditor, jsonWriter.newDraft(ctx));
     c.addRow();
     expect(c.props.draft.rowError).toEqual({ error: "empty_key", key: "" });
@@ -84,7 +84,7 @@ describe("NFC writer editors", () => {
   });
 
   it("text editor trims the language", () => {
-    const ctx = { settings: getNfcSettings(), apps: [], lastTag: null, locale: "fr" as const };
+    const ctx = { settings: getNfcSettings(), apps: [], lastTag: null, locale: "fr" as const, medium: "nfc" as const };
     const c = editor(TextWriterEditor, textWriter.newDraft(ctx));
     c.setText("Bonjour");
     c.setLang(" en ");

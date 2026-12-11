@@ -4,15 +4,13 @@
 
 import type { Note } from "../../../models/note";
 import { parseEnvelope } from "../../nfc/erplibreJson";
-import { decodeRecord, fromWire, textRecord, uriRecord } from "../../nfc/ndef";
-import type { WireRecord } from "../../nfc/ndef";
 import {
   NOTE_MEDIA_KEYS,
   NOTE_PART_KEYS,
   NOTE_TYPE,
   cardNoteFrom,
   isEmptyCard,
-  noteEnvelopeRecord,
+  noteEnvelopeText,
   noteToPlainText,
   odooTaskUrl,
   selectParts,
@@ -93,6 +91,7 @@ export const noteWriter: WriterLogic<NoteDraft> = {
   tint: "#e6f4ee",
   ink: "#1f6b47",
   order: 20,
+  media: ["nfc", "qr"],
   available: () => true,
   newDraft: (ctx) => ({
     noteId: null,
@@ -107,12 +106,14 @@ export const noteWriter: WriterLogic<NoteDraft> = {
     if (!draft.card) return { ok: false, error: "no_note" };
     if (draft.format === "odoo_link") {
       if (!draft.odoo) return { ok: false, error: "not_synced" };
-      return { ok: true, records: [uriRecord(odooTaskUrl(draft.odoo.url, draft.odoo.id))] };
+      return { ok: true, contents: [{ kind: "uri", uri: odooTaskUrl(draft.odoo.url, draft.odoo.id) }] };
     }
     const card = selectParts(draft.card, draft.off);
     if (isEmptyCard(card)) return { ok: false, error: "empty" };
-    if (draft.format === "text") return { ok: true, records: [textRecord(noteToPlainText(card), draft.lang)] };
-    return { ok: true, records: [noteEnvelopeRecord(card)] };
+    if (draft.format === "text") {
+      return { ok: true, contents: [{ kind: "text", text: noteToPlainText(card), lang: draft.lang }] };
+    }
+    return { ok: true, contents: [{ kind: "json", text: noteEnvelopeText(card) }] };
   },
   // The Odoo link is one fixed part; the other formats list the card parts
   // present, then the media that never fit on a card.
@@ -134,19 +135,18 @@ export const noteWriter: WriterLogic<NoteDraft> = {
   },
   title: (draft, t) => (draft.card?.title.trim() ? draft.card.title : t("nfc.note.untitled")),
   offersOpenApp: (draft) => draft.format !== "odoo_link",
-  // The envelope needs ERPLibre, the text an NFC app; the Odoo link is a
-  // web link the browser opens.
-  reach(draft) {
+  // The envelope needs ERPLibre, the text an NFC app on a card and any
+  // camera in a QR code; the Odoo link is a web link the browser opens.
+  reach(draft, medium) {
     if (draft.format === "erplibre") return "erplibre";
-    return draft.format === "text" ? "nfc_app" : "anywhere";
+    return draft.format === "text" && medium === "nfc" ? "nfc_app" : "anywhere";
   },
   wantsFirst: (draft) => draft.format === "erplibre",
   // A `note` envelope whose data passes cardNoteFrom; the draft is bound to
   // no local note and no Odoo task.
-  recognize(record: WireRecord) {
-    const decoded = decodeRecord(fromWire(record));
-    if (decoded.kind !== "json") return null;
-    const parsed = parseEnvelope(decoded.text);
+  recognize(c) {
+    if (c.kind !== "json") return null;
+    const parsed = parseEnvelope(c.text);
     if (!parsed.ok || parsed.envelope.type !== NOTE_TYPE) return null;
     const card = cardNoteFrom(parsed.envelope.data);
     if (!card) return null;

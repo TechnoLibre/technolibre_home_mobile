@@ -24,7 +24,7 @@ function stubEnglish() {
 }
 
 function context(): WriterContext {
-  return { settings: getNfcSettings(), apps: [], lastTag: null, locale: "en" };
+  return { settings: getNfcSettings(), apps: [], lastTag: null, locale: "en", medium: "nfc" };
 }
 
 function editor(draft: GeoDraft = geoWriter.newDraft(context())) {

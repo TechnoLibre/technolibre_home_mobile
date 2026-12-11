@@ -17,6 +17,7 @@ import type { SharedContact } from "../../../services/nfc/sharedContact";
 import { draftFromShare } from "../../../services/card/writers/contact";
 import type { NfcWriter, WriterContext, WriterError, WriterPart } from "../../../services/card/writer";
 import { getWriter, itemsFromRecords, listWriters, measurePart } from "../../../services/card/writerRegistry";
+import { toNdef } from "../../../services/card/nfcEncode";
 import { NfcGaugeComponent } from "./nfc_gauge_component";
 import { NfcPartsPreviewComponent } from "./nfc_parts_preview_component";
 import { registerBuiltinWriters } from "./writers/builtin";
@@ -401,6 +402,7 @@ export class NfcWriteComponent extends EnhancedComponent {
 			apps: this.state.apps,
 			lastTag: this.props.lastTag,
 			locale: getCurrentLocale(),
+			medium: "nfc",
 		};
 	}
 
@@ -465,9 +467,10 @@ export class NfcWriteComponent extends EnhancedComponent {
 		return this.t("nfc.wizard.title");
 	}
 
-	/** Every content composed in order, behind the open-app marker when it
-	 *  is checked and offered. The first content that does not compose refuses the message
-	 *  with its index; no content at all is `empty` at index -1. */
+	/** Every content composed in order and encoded as NDEF records, behind
+	 *  the open-app marker when it is checked and offered. The first content
+	 *  that does not compose refuses the message with its index; no content
+	 *  at all is `empty` at index -1. */
 	get composed(): WizardCompose {
 		const items: WizardItem[] = this.state.items;
 		if (items.length === 0) return { ok: false, error: "empty", index: -1 };
@@ -475,7 +478,7 @@ export class NfcWriteComponent extends EnhancedComponent {
 		for (let index = 0; index < items.length; index++) {
 			const result = this.writerOf(items[index]).compose(items[index].draft);
 			if (!result.ok) return { ok: false, error: result.error, index };
-			records.push(...result.records);
+			records.push(...result.contents.map(toNdef));
 		}
 		return { ok: true, records };
 	}
@@ -536,7 +539,7 @@ export class NfcWriteComponent extends EnhancedComponent {
 	 *  card, every content comes after it. */
 	get reachLines(): (string | null)[] {
 		const items: WizardItem[] = this.state.items;
-		const own = items.map((item) => this.writerOf(item).reach(item.draft));
+		const own = items.map((item) => this.writerOf(item).reach(item.draft, "nfc"));
 		return contentReaches(own, this.opensApp).map((reach) => (reach ? this.t(`nfc.write.reach.${reach}`) : null));
 	}
 
@@ -566,7 +569,7 @@ export class NfcWriteComponent extends EnhancedComponent {
 		const writer = this.writerOf(item);
 		const sizes: Record<string, number | null> = {};
 		for (const part of writer.parts(item.draft, this.t)) {
-			if (!part.fixed && !part.disabledReason) sizes[part.key] = measurePart(writer, item.draft, part.key);
+			if (!part.fixed && !part.disabledReason) sizes[part.key] = measurePart(writer, item.draft, part.key, "nfc");
 		}
 		return sizes;
 	}
