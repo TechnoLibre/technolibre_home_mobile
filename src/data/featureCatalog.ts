@@ -3240,7 +3240,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "arms the plugin from storage, except (2) stored "
                         + "on with keepAwake off: boot turns (2) off, never "
                         + "keepAwake on, and writes one Stream Deck journal "
-                        + "line saying so.",
+                        + "line saying so. KeepAwakePlugin.setBrightness sets "
+                        + "the window's screenBrightness, clamped to 0..1, or "
+                        + "gives the system value back for null "
+                        + "(BRIGHTNESS_OVERRIDE_NONE).",
                     fr: "Deux toggles, persistés en "
                         + "localStorage et réappliqués au boot. "
                         + "(1) Empêcher la mise en veille — KeepAwakePlugin "
@@ -3272,7 +3275,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "depuis le stockage, sauf (2) enregistré coché avec "
                         + "keepAwake désactivé : le démarrage décoche (2), "
                         + "sans jamais cocher keepAwake, et l'écrit sur une "
-                        + "ligne du journal du Stream Deck.",
+                        + "ligne du journal du Stream Deck. "
+                        + "KeepAwakePlugin.setBrightness règle le "
+                        + "screenBrightness de la fenêtre, borné à 0..1, ou "
+                        + "rend la valeur du système pour null "
+                        + "(BRIGHTNESS_OVERRIDE_NONE).",
                 },
                 demo: { kind: "options", sectionId: "keep-awake" },
                 files: [
@@ -7588,6 +7595,57 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/cardQrCapacity.test.ts",
                     "src/__tests__/cardQrCodec.test.ts",
                     "src/__tests__/cardWifi.test.ts",
+                ],
+            },
+            {
+                id: "card.actions",
+                label: { en: "Wi-Fi and link actions", fr: "Actions Wi-Fi et lien" },
+                description: {
+                    en: "Joins a Wi-Fi network through Android's own screen and opens an http, https, mailto or tel link, with no new permission.",
+                    fr: "Rejoint un réseau Wi-Fi par l'écran d'Android lui-même et ouvre un lien http, https, mailto ou tel, sans nouvelle permission.",
+                },
+                howItWorks: {
+                    en: "CardActionsPlugin adds a Wi-Fi network and opens a link, without a "
+                        + "manifest permission. addWifi on Android 11+ (API 30), for WPA, WPA3 (sae) or "
+                        + "open, starts Settings.ACTION_WIFI_ADD_NETWORKS with one "
+                        + "WifiNetworkSuggestion, addressed to the package of a system activity only "
+                        + "since it carries the password (a <queries> entry, not a permission, makes "
+                        + "it visible): the system asks the user and saves the network, and "
+                        + "its result list gives saved, exists or failed, a dismissal cancelled. A "
+                        + "value the builder refuses, such as an empty WPA password, gives failed. "
+                        + "Below API 30, for WEP, or without that system screen, it opens the Wi-Fi panel "
+                        + "(API 29+) or the Wi-Fi settings and resolves settings. openUrl checks the "
+                        + "scheme in Java too (UrlPolicy: http, https, mailto, tel; bad_scheme "
+                        + "otherwise) and starts ACTION_VIEW with CATEGORY_BROWSABLE on the URI "
+                        + "with its scheme lower-cased (normalizeScheme); no_app when "
+                        + "nothing opens it. cardActionsAvailable is true on Android only.",
+                    fr: "CardActionsPlugin ajoute un réseau Wi-Fi et ouvre un lien, sans permission "
+                        + "au manifeste. addWifi sur Android 11+ (API 30), pour WPA, WPA3 (sae) ou "
+                        + "ouvert, lance Settings.ACTION_WIFI_ADD_NETWORKS avec une "
+                        + "WifiNetworkSuggestion, adressée au seul paquet d'une activité système "
+                        + "puisqu'elle porte le mot de passe (une entrée <queries>, pas une "
+                        + "permission, la rend visible) : le système demande à l'utilisateur et enregistre "
+                        + "le réseau, et sa liste de résultats donne saved, exists ou failed, un "
+                        + "refus cancelled. Une valeur que le constructeur refuse, comme un mot de "
+                        + "passe WPA vide, donne failed. Sous l'API 30, pour le WEP, ou sans cet "
+                        + "écran système, il ouvre le panneau Wi-Fi (API 29+) ou les réglages Wi-Fi et rend "
+                        + "settings. openUrl vérifie le schéma en Java aussi (UrlPolicy : http, "
+                        + "https, mailto, tel ; bad_scheme sinon) et lance ACTION_VIEW avec "
+                        + "CATEGORY_BROWSABLE sur l'URI au schéma mis en minuscules "
+                        + "(normalizeScheme) ; no_app quand rien ne l'ouvre. cardActionsAvailable "
+                        + "n'est vrai que sur Android.",
+                },
+                demo: { kind: "none" },
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/card/CardActionsPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/card/UrlPolicy.java",
+                    "android/app/src/main/java/ca/erplibre/home/card/WifiRequest.java",
+                    "src/plugins/cardActionsPlugin.ts",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/card/UrlPolicyTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/card/WifiRequestTest.java",
+                    "src/__tests__/cardActionsPlugin.test.ts",
                 ],
             },
         ],

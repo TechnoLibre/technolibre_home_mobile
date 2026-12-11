@@ -17,6 +17,7 @@ import com.getcapacitor.Plugin;
 
 import android.util.Log;
 
+import ca.erplibre.home.card.CardActionsPlugin;
 import ca.erplibre.home.nfc.NfcPlugin;
 import ca.erplibre.home.notefile.NoteFilePlugin;
 import ca.erplibre.home.share.NoteSharePlugin;
@@ -60,6 +61,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NfcPlugin.class);
         registerPlugin(NoteSharePlugin.class);
         registerPlugin(QrScanPlugin.class);
+        registerPlugin(CardActionsPlugin.class);
         registerPlugin(NoteFilePlugin.class);
         // A shared vCard goes to the NFC plugin only; see claimSharedContact.
         NfcPlugin.claimSharedContact(getIntent());

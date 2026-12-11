@@ -7,6 +7,10 @@ interface KeepAwakePluginApi {
      *  to dim the deck LCDs. */
     setEnabled(opts: { enabled: boolean }): Promise<{ enabled: boolean }>;
     isEnabled(): Promise<{ enabled: boolean }>;
+    /** Sets this window's screen brightness: level clamped to 0..1, or
+     *  null for the system value. Leaving the app leaves the brightness
+     *  to the system. */
+    setBrightness(opts: { level: number | null }): Promise<void>;
 }
 
 export const KeepAwakePlugin =
