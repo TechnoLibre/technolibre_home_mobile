@@ -1,11 +1,15 @@
 import { Capacitor } from "@capacitor/core";
-import { Directory, Filesystem } from "@capacitor/filesystem";
+import { Filesystem } from "@capacitor/filesystem";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import type { PluginListenerHandle } from "@capacitor/core";
 import { DatabaseService } from "./databaseService";
 import { WhisperPlugin, WhisperModel } from "../plugins/whisperPlugin";
 import type { ProcessService } from "./processService";
 import { Events } from "../constants/events";
+import { deviceFileSize, probeLink, resolveMediaPath } from "./attachmentService";
+import type { FileInfo } from "../plugins/noteFilePlugin";
+import { formatBytes } from "../utils/formatBytes";
+import { getCurrentLocale, t } from "../i18n";
 
 interface EventBusLike {
     trigger(name: string, payload: Record<string, unknown>): void;
@@ -15,6 +19,53 @@ const GROQ_KEY_STORAGE = "whisper_groq_api_key";
 const GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions";
 /** Default Groq Whisper model — multilingual, free tier covers ~30 req/min. */
 const GROQ_MODEL = "whisper-large-v3";
+/** Groq's upload ceiling: the lower reading (10^6 bytes) of its documented 25 MB. */
+export const GROQ_MAX_BYTES = 25_000_000;
+
+/**
+ * Whether a file is not sent to Groq: a known size over GROQ_MAX_BYTES, or
+ * an unknown size on a content:// link, whose bytes would otherwise be read
+ * blind. A local path of unknown size is a missing file, left to readFile
+ * to report.
+ */
+export function groqTooBig(size: number | null, path: string): boolean {
+    if (size === null) return path.startsWith("content://");
+    return size > GROQ_MAX_BYTES;
+}
+
+/** Groq's accepted extension for a MIME type, for a link whose name has none. */
+const GROQ_EXTENSIONS: Record<string, string> = {
+    "video/mp4": "mp4",
+    "audio/mp4": "m4a",
+    "audio/x-m4a": "m4a",
+    "audio/mpeg": "mp3",
+    "audio/mp3": "mp3",
+    "video/mpeg": "mpeg",
+    "audio/ogg": "ogg",
+    "video/ogg": "ogg",
+    "audio/opus": "opus",
+    "audio/webm": "webm",
+    "video/webm": "webm",
+    "audio/wav": "wav",
+    "audio/x-wav": "wav",
+    "audio/wave": "wav",
+    "audio/flac": "flac",
+    "audio/x-flac": "flac",
+};
+
+/**
+ * The file name Groq receives for a link. Groq tells the format by the
+ * name's extension, so the provider's name (its last path segment) keeps
+ * its own extension, and one without gets that of its MIME type when
+ * GROQ_EXTENSIONS knows it. "audio" stands for a missing name.
+ */
+export function groqFileName(name: string | undefined, mimeType: string | undefined): string {
+    const base = (name ?? "").split(/[\\/]/).pop() || "audio";
+    if (/\.[A-Za-z0-9]{1,5}$/.test(base)) return base;
+    const mime = (mimeType ?? "").split(";")[0].trim().toLowerCase();
+    const ext = GROQ_EXTENSIONS[mime];
+    return ext ? `${base}.${ext}` : base;
+}
 
 // ---------------------------------------------------------------------------
 // Model metadata
@@ -66,6 +117,8 @@ export class TranscriptionService {
     private db: DatabaseService;
     private _processService: ProcessService | null;
     private _eventBus: EventBusLike | null;
+    /** Injected size reader; null reads it through Filesystem and the probe. */
+    private _sizeOf: ((path: string) => Promise<number | null>) | null;
 
     /** Per-model download progress — survives component remounts. */
     private _activeDownloads = new Map<WhisperModel, DownloadProgress>();
@@ -82,10 +135,12 @@ export class TranscriptionService {
         db: DatabaseService,
         processService?: ProcessService,
         eventBus?: EventBusLike,
+        sizeOf?: (path: string) => Promise<number | null>,
     ) {
         this.db = db;
         this._processService = processService ?? null;
         this._eventBus = eventBus ?? null;
+        this._sizeOf = sizeOf ?? null;
     }
 
     /** All currently active downloads (read-only). */
@@ -165,21 +220,22 @@ export class TranscriptionService {
     }
 
     /** Upload the audio file to Groq's Whisper endpoint and return the
-     *  transcribed text. Reads the file via the Capacitor filesystem
-     *  (audio recordings live under Directory.Data) when the path is
-     *  relative; if the caller passed an absolute file:// URL we just
-     *  fetch it directly through the WebView. */
+     *  transcribed text. An absolute path or file:// URL is fetched
+     *  through the WebView; any other path is read by Filesystem where
+     *  resolveMediaPath places it: a recording's relative path under
+     *  Directory.Data, a content:// link as is. A link's probe, when there
+     *  is one, gives the file name (see groqFileName) and the Blob's type. */
     private async _transcribeViaGroq(
         audioPath: string,
         lang: string,
         apiKey: string,
         dbg: (msg: string) => void,
+        link: FileInfo | null,
     ): Promise<string> {
-        // Read the audio bytes. Recordings produced by VoiceRecorder
-        // sit under Directory.Data with a relative path; everything
-        // else is taken as an absolute path resolvable via convertFileSrc.
         let bytes: Uint8Array;
-        let filename = audioPath.split("/").pop() ?? "audio.m4a";
+        const filename = link
+            ? groqFileName(link.name, link.mimeType)
+            : audioPath.split("/").pop() ?? "audio.m4a";
         if (audioPath.startsWith("/") || audioPath.startsWith("file:")) {
             const url = audioPath.startsWith("file:")
                 ? Capacitor.convertFileSrc(audioPath)
@@ -188,10 +244,7 @@ export class TranscriptionService {
             if (!r.ok) throw new Error(`Lecture audio échouée : HTTP ${r.status}`);
             bytes = new Uint8Array(await r.arrayBuffer());
         } else {
-            const { data } = await Filesystem.readFile({
-                path: audioPath,
-                directory: Directory.Data,
-            });
+            const { data } = await Filesystem.readFile(resolveMediaPath(audioPath));
             if (data instanceof Blob) {
                 bytes = new Uint8Array(await data.arrayBuffer());
             } else {
@@ -205,7 +258,7 @@ export class TranscriptionService {
         dbg(`Audio lu          : ${bytes.length} octets`);
 
         const form = new FormData();
-        form.append("file", new Blob([bytes]), filename);
+        form.append("file", new Blob([bytes], link?.mimeType ? { type: link.mimeType } : undefined), filename);
         form.append("model", GROQ_MODEL);
         if (lang) form.append("language", lang);
         form.append("response_format", "json");
@@ -427,10 +480,12 @@ export class TranscriptionService {
     // ── Transcription ─────────────────────────────────────────────────────────
 
     /**
-     * Transcribe an audio or video file.
+     * Transcribe an audio or video file. Groq refuses, before any read, a
+     * file that groqTooBig() rejects; local Whisper has no size ceiling.
      *
-     * @param audioPath  Native absolute path, or path relative to Directory.Data
-     *                   for audio recordings produced by VoiceRecorder.
+     * @param audioPath  Native absolute path, path relative to Directory.Data
+     *                   for audio recordings produced by VoiceRecorder, or the
+     *                   content:// link of a linked file.
      * @param lang       BCP-47 language code (default "fr")
      * @param noteId     ID of the note that owns this entry (for navigation)
      * @param entryId    ID of the audio entry inside the note. When set together
@@ -474,8 +529,20 @@ export class TranscriptionService {
             const groqKey = groqEnabled ? await this.getGroqApiKey() : "";
             if (groqEnabled && groqKey) {
                 dbg("Backend           : Groq Whisper API (cloud)");
+                // Checked before any read: a file over the ceiling is
+                // refused without its bytes crossing the bridge. A link is
+                // probed once, for its size, name and MIME type.
+                const link = await probeLink(audioPath);
+                const size = this._sizeOf
+                    ? await this._sizeOf(audioPath)
+                    : await deviceFileSize(audioPath, link);
+                if (groqTooBig(size, audioPath)) {
+                    throw new Error(size === null
+                        ? t("transcription.groq_size_unknown")
+                        : t("transcription.groq_too_big", { size: formatBytes(size, getCurrentLocale()) }));
+                }
                 const text = await this._transcribeViaGroq(
-                    audioPath, lang, groqKey, dbg,
+                    audioPath, lang, groqKey, dbg, link,
                 );
                 dbg(`Résultat (${text.trim().length} car.) : ${text.trim().slice(0, 80)}`);
                 if (processId) await this._processService?.completeProcess(processId, undefined, text);

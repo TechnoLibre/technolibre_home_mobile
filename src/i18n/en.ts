@@ -2104,4 +2104,6 @@ export const translations: Record<string, string> = {
   "note_file.kind_image": "Image",
   "note_file.kind_any": "Other (any file)",
   "note_file.not_persisted": "This provider does not allow a lasting link to the file.",
+  "transcription.groq_too_big": "Too large for Groq ({size}, limit 25 MB): use local Whisper.",
+  "transcription.groq_size_unknown": "Size unknown: not sent to Groq (limit 25 MB). Use local Whisper.",
 };

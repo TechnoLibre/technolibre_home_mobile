@@ -2989,13 +2989,20 @@ export const FEATURE_TREE: FeatureNode[] = [
                 status: "stable",
                 howItWorks: {
                     en: "Whisper expects 16 kHz mono PCM. Recordings come in as WebM/Opus or "
-                        + "AAC; AudioConverter.java uses MediaCodec to decode → resample → "
-                        + "encode raw PCM, all on a worker thread. Saves to a tmp file the "
-                        + "WhisperPlugin reads, then deletes after transcription.",
+                        + "AAC; AudioConverter.java uses MediaExtractor + MediaCodec to decode "
+                        + "the first audio track, downmix to mono and resample to 16 kHz, in "
+                        + "memory on WhisperPlugin's worker thread. A path is read directly; a "
+                        + "linked file (content:// URI) is read through a file descriptor that "
+                        + "WhisperPlugin opens with the ContentResolver and closes once decoding "
+                        + "ends, the file never copied.",
                     fr: "Whisper attend du PCM 16 kHz mono. Les enregistrements arrivent en "
-                        + "WebM/Opus ou AAC; AudioConverter.java utilise MediaCodec pour decode "
-                        + "→ resample → encode PCM brut, tout sur un thread worker. Sauve vers "
-                        + "un fichier tmp que WhisperPlugin lit, supprimé après la transcription.",
+                        + "WebM/Opus ou AAC; AudioConverter.java utilise MediaExtractor + "
+                        + "MediaCodec pour décoder la première piste audio, la ramener en mono "
+                        + "et la rééchantillonner à 16 kHz, en mémoire sur le thread worker de "
+                        + "WhisperPlugin. Un chemin est lu directement ; un fichier lié (URI "
+                        + "content://) l'est par un descripteur de fichier que WhisperPlugin "
+                        + "ouvre par le ContentResolver et ferme à la fin du décodage, sans "
+                        + "copier le fichier.",
                 },
                 demo: NONE_PLUMBING,
                 files: ["android/app/src/main/java/ca/erplibre/home/AudioConverter.java"],
@@ -3015,13 +3022,24 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "and transcribe(audioPath) returns the inferred text. Two backends: "
                         + "the on-device whisper.cpp model by default, or the Groq cloud "
                         + "whisper-large-v3 endpoint when the user enables it (key kept in "
-                        + "secure-storage). The service never blocks the UI — long jobs go "
+                        + "secure-storage). Groq refuses, before reading it, a file over 25 MB "
+                        + "(GROQ_MAX_BYTES, 25,000,000 bytes) and a linked content:// file of "
+                        + "unknown size; the message points to local Whisper, which has no "
+                        + "ceiling. A link goes to Groq under its provider's name, given the "
+                        + "extension of its MIME type when it has none, Groq telling the "
+                        + "format by the extension. The service never blocks the UI — long jobs go "
                         + "through the processService queue and emit progress events.",
                     fr: "Surface TS autour de WhisperPlugin : isEnabled / setEnabled protègent "
                         + "la feature, getSelectedModel + isModelDownloaded pilotent l'UI "
                         + "picker, et transcribe(audioPath) retourne le texte inféré. Deux "
                         + "backends : le modèle on-device whisper.cpp par défaut, ou le cloud "
-                        + "Groq whisper-large-v3 quand activé (clé en secure-storage). Le "
+                        + "Groq whisper-large-v3 quand activé (clé en secure-storage). Groq "
+                        + "refuse, avant de le lire, un fichier de plus de 25 Mo "
+                        + "(GROQ_MAX_BYTES, 25 000 000 octets) et un fichier lié content:// de "
+                        + "taille inconnue ; le message renvoie à Whisper local, sans plafond. Un "
+                        + "lien part vers Groq sous le nom donné par son fournisseur, complété de "
+                        + "l'extension de son type MIME s'il n'en a pas, Groq reconnaissant le "
+                        + "format à l'extension. Le "
                         + "service ne bloque jamais l'UI — les jobs longs passent par la queue "
                         + "processService et émettent des events de progression.",
                 },

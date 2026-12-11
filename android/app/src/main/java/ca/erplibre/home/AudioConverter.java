@@ -5,6 +5,7 @@ import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.util.Log;
 
+import java.io.FileDescriptor;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -32,7 +33,32 @@ public class AudioConverter {
 
         MediaExtractor extractor = new MediaExtractor();
         extractor.setDataSource(inputPath);
+        return decode(extractor, inputPath);
+    }
 
+    /**
+     * Same conversion, read from an open descriptor (a content:// link
+     * opened through the ContentResolver). The caller owns fd and closes it
+     * once this returns or throws.
+     *
+     * @param fd readable descriptor of the audio or video file
+     * @return PCM samples normalised to [-1, 1] at 16 kHz mono
+     */
+    public static float[] convertToWhisperFormat(FileDescriptor fd) throws IOException {
+        Log.d(TAG, "Converting a file descriptor");
+
+        MediaExtractor extractor = new MediaExtractor();
+        extractor.setDataSource(fd);
+        return decode(extractor, "file descriptor");
+    }
+
+    /**
+     * Decodes the first audio track of extractor, whose data source is set;
+     * extractor is released once that track is decoded or found missing.
+     *
+     * @param label names the source in the « no audio track » error
+     */
+    private static float[] decode(MediaExtractor extractor, String label) throws IOException {
         // ── 1. Find the first audio track ────────────────────────────────────
         int audioTrackIndex = -1;
         MediaFormat format = null;
@@ -47,7 +73,7 @@ public class AudioConverter {
         }
         if (audioTrackIndex < 0 || format == null) {
             extractor.release();
-            throw new IOException("No audio track found in: " + inputPath);
+            throw new IOException("No audio track found in: " + label);
         }
 
         int srcSampleRate  = format.getInteger(MediaFormat.KEY_SAMPLE_RATE);
