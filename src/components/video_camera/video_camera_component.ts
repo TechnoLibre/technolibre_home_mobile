@@ -11,6 +11,8 @@ import { EnhancedComponent } from "../../js/enhancedComponent";
 import { Events } from "../../constants/events";
 import { VideoNotSupportedOnWebError } from "../../js/errors";
 import { OcrPlugin } from "../../plugins/ocrPlugin";
+import { KeepAwakePlugin } from "../../plugins/keepAwakePlugin";
+import { VideoRecordSession } from "../../services/videoRecordSession";
 import type { TextBlock } from "../../plugins/ocrPlugin";
 
 import CloseIcon from "../../assets/icon/close.svg";
@@ -62,6 +64,7 @@ export class VideoCameraComponent extends EnhancedComponent {
 	private canvasRef = useRef<HTMLCanvasElement>("ocr-canvas");
 	private ocrListener: PluginListenerHandle | null = null;
 	private lastBlocks: TextBlock[] = [];
+	private session = new VideoRecordSession(VideoRecorder, KeepAwakePlugin);
 
 	// ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -82,12 +85,12 @@ export class VideoCameraComponent extends EnhancedComponent {
 	}
 
 	async onRecordButtonClick() {
-		const isRecording = this.state.isRecording;
-		this.state.isRecording = !isRecording;
-
-		if (!isRecording) {
-			this.startRecording();
+		if (!this.state.isRecording) {
+			// The button turns red at once, and back if the camera is not open yet
+			this.state.isRecording = true;
+			this.state.isRecording = await this.session.start();
 		} else {
+			this.state.isRecording = false;
 			await this.stopRecording();
 		}
 	}
@@ -102,7 +105,7 @@ export class VideoCameraComponent extends EnhancedComponent {
 
 	async closeCamera() {
 		await this.stopAi();
-		await VideoRecorder.destroy();
+		await this.session.destroy();
 		this.eventBus.trigger(Events.CLOSE_CAMERA, { entryId: this.props.entryId });
 	}
 
@@ -119,7 +122,7 @@ export class VideoCameraComponent extends EnhancedComponent {
 
 		const previewFrames: Array<VideoRecorderPreviewFrame> = await this.getPreviewFrames();
 
-		await VideoRecorder.initialize({
+		await this.session.initialize({
 			camera: VideoRecorderCamera.BACK,
 			quality: VideoRecorderQuality.HIGHEST,
 			previewFrames
@@ -128,16 +131,14 @@ export class VideoCameraComponent extends EnhancedComponent {
 
 	// ── Private: recording ────────────────────────────────────────────────────
 
-	private async startRecording() {
-		VideoRecorder.startRecording();
-	}
-
 	private async stopRecording() {
-		const result = await VideoRecorder.stopRecording();
-		this.eventBus.trigger(Events.SET_VIDEO_RECORDING, {
-			entryId: this.props.entryId,
-			path: result.videoUrl
-		});
+		const result = await this.session.stop();
+		if (result) {
+			this.eventBus.trigger(Events.SET_VIDEO_RECORDING, {
+				entryId: this.props.entryId,
+				path: result.videoUrl
+			});
+		}
 		await this.closeCamera();
 	}
 
@@ -173,6 +174,7 @@ export class VideoCameraComponent extends EnhancedComponent {
 
 	private async cleanup() {
 		await this.stopAi();
+		await this.session.destroy();
 	}
 
 	// ── Private: canvas drawing ───────────────────────────────────────────────
@@ -254,7 +256,7 @@ export class VideoCameraComponent extends EnhancedComponent {
 	}
 
 	private async handleResize() {
-		await VideoRecorder.destroy();
+		await this.session.destroy();
 		await this.initializeVideoRecorder();
 	}
 

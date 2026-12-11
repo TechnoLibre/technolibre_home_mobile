@@ -532,6 +532,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Git URL is remembered from one opening to the next
 
 ### Fixed
+- **A video recording survives the screen timeout** — the camera screen
+  keeps the screen on while it records, then gives back the previous
+  setting. A screen that went to sleep sent the app to the background,
+  where Android stops the camera and, when the camera was allowed « only
+  this time », closes the app a minute later: the file stayed on the phone
+  but never reached the note. Closing the camera screen after a refused
+  permission no longer crashes the app
 - **The app starts again on Android 7 and 8 (API 24 to 27)** — it closed at
   launch with `NoClassDefFoundError: android.graphics.ImageDecoder`:
   Capacitor reads every method of a plugin when it registers it, and the
@@ -1537,6 +1544,14 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ou Git URL est mémorisé d'une ouverture à l'autre
 
 ### Corrigé
+- **Un enregistrement vidéo survit à l'extinction automatique de
+  l'écran** — l'écran de la caméra garde l'écran allumé pendant qu'il
+  enregistre, puis rend le réglage d'avant. Un écran éteint par le délai
+  de mise en veille envoyait l'app en arrière-plan,
+  où Android arrête la caméra et, quand la caméra n'était permise que
+  « cette fois », ferme l'app une minute plus tard : le fichier restait
+  sur le téléphone sans jamais atteindre la note. Fermer l'écran de la
+  caméra après une permission refusée ne fait plus planter l'app
 - **L'application démarre de nouveau sur Android 7 et 8 (API 24 à 27)** —
   elle se fermait au lancement sur `NoClassDefFoundError:
   android.graphics.ImageDecoder` : Capacitor lit toutes les méthodes d'un

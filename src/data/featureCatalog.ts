@@ -227,13 +227,19 @@ export const FEATURE_TREE: FeatureNode[] = [
                         permissions: ["camera", "microphone"],
                         status: "stable",
                         howItWorks: {
-                            en: "Capacitor Camera in video mode returns a file URI; "
+                            en: "VideoCameraComponent records through @capacitor-community/video-recorder, "
+                                + "driven by VideoRecordSession: the screen is kept on while recording "
+                                + "(KeepAwakePlugin, its prior state restored) and the native recorder "
+                                + "is destroyed only once initialize was called. The file URI goes to the entry; "
                                 + "generateVideoThumbnail (videoThumbnailUtils) decodes the first frame "
                                 + "to a poster image stored alongside the URI. The "
                                 + "migrateVideoThumbnails migration backfills posters for entries "
                                 + "created before that field existed.",
-                            fr: "@capacitor/camera en mode vidéo retourne un URI de fichier; "
-                                + "generateVideoThumbnail (videoThumbnailUtils) décode la première frame "
+                            fr: "VideoCameraComponent enregistre par @capacitor-community/video-recorder, "
+                                + "piloté par VideoRecordSession : l'écran reste allumé pendant "
+                                + "l'enregistrement (KeepAwakePlugin, son état d'avant restauré) et "
+                                + "l'enregistreur natif n'est détruit qu'après un appel à initialize. L'URI du fichier "
+                                + "va à l'entrée ; generateVideoThumbnail (videoThumbnailUtils) décode la première frame "
                                 + "comme poster stocké à côté de l'URI. La migration "
                                 + "migrateVideoThumbnails backfille les posters pour les entrées créées "
                                 + "avant l'ajout du champ.",
@@ -242,12 +248,15 @@ export const FEATURE_TREE: FeatureNode[] = [
                         demo: { kind: "route", url: "/note/demo" },
                         files: [
                             "src/components/note_entry/video/note_entry_video_component.ts",
+                            "src/components/video_camera/video_camera_component.ts",
+                            "src/services/videoRecordSession.ts",
                             "src/utils/videoThumbnailUtils.ts",
                             "src/services/migrations/migrateVideoThumbnails.ts",
                         ],
                         tests: [
                             "src/__tests__/videoThumbnailUtils.test.ts",
                             "src/__tests__/migrateVideoThumbnails.test.ts",
+                            "src/__tests__/videoRecordSession.test.ts",
                         ],
                     },
                     {
