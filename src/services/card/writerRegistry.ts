@@ -3,8 +3,10 @@
 
 import { decodeRecord, fromWire, messageSize, opensApp } from "../nfc/ndef";
 import type { WireRecord } from "../nfc/ndef";
-import type { Medium } from "./content";
+import type { CardContent, Medium } from "./content";
 import { contentOfRecord, toNdef } from "./nfcEncode";
+import { utf8Length } from "./qrCapacity";
+import { toQrText } from "./qrEncode";
 import type { NfcWriter, WriterContext, WriterLogic } from "./writer";
 
 const writers = new Map<string, NfcWriter>();
@@ -66,14 +68,20 @@ export function itemsFromRecords(records: WireRecord[]): {
   return { items, openApp };
 }
 
+/** UTF-8 bytes of the QR text of `contents`, null when they make no QR text. */
+function qrSize(contents: CardContent[]): number | null {
+  const qr = toQrText(contents);
+  return qr.ok ? utf8Length(qr.text) : null;
+}
+
 /**
  * Bytes a part adds on `medium`: the size composed with the part on minus
- * the size with it off, in NFC the NDEF message of the contents. Both are
- * measured on JSON clones, so `draft` is left untouched. Null when either
- * version does not compose, and in QR.
+ * the size with it off, in NFC the NDEF message of the contents, in QR the
+ * UTF-8 length of their QR text. Both are measured on JSON clones, so
+ * `draft` is left untouched. Null when either version does not compose, or
+ * in QR when either makes no QR text.
  */
 export function measurePart(w: WriterLogic<any>, draft: unknown, key: string, medium: Medium): number | null {
-  if (medium !== "nfc") return null;
   const withPart = JSON.parse(JSON.stringify(draft));
   const withoutPart = JSON.parse(JSON.stringify(draft));
   w.setPart(withPart, key, true);
@@ -81,5 +89,8 @@ export function measurePart(w: WriterLogic<any>, draft: unknown, key: string, me
   const on = w.compose(withPart);
   const off = w.compose(withoutPart);
   if (!on.ok || !off.ok) return null;
-  return messageSize(on.contents.map(toNdef)) - messageSize(off.contents.map(toNdef));
+  if (medium === "nfc") return messageSize(on.contents.map(toNdef)) - messageSize(off.contents.map(toNdef));
+  const sizeOn = qrSize(on.contents);
+  const sizeOff = qrSize(off.contents);
+  return sizeOn === null || sizeOff === null ? null : sizeOn - sizeOff;
 }

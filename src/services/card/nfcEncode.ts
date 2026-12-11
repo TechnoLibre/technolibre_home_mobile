@@ -11,12 +11,13 @@ import {
 } from "../nfc/ndef";
 import type { NdefRecord, WireRecord } from "../nfc/ndef";
 import type { CardContent } from "./content";
+import { wifiString } from "./wifi";
 
 /**
  * The NDEF record of a content: a vCard or an ERPLibre envelope as a MIME
  * record, a text as a text record, a URI as a URI record, an `ndef` content
- * as its record unchanged. A `wifi` content, which no writer composes,
- * throws.
+ * as its record unchanged, a Wi-Fi network as a text record holding its
+ * `WIFI:` string with no language.
  */
 export function toNdef(c: CardContent): NdefRecord {
   switch (c.kind) {
@@ -28,10 +29,13 @@ export function toNdef(c: CardContent): NdefRecord {
       return uriRecord(c.uri);
     case "json":
       return mimeRecord(MIME_ERPLIBRE_JSON, c.text);
+    case "wifi":
+      return textRecord(wifiString(c.wifi), "");
     case "ndef":
       return fromWire(c.record);
     default:
-      throw new Error(`no NDEF record for a ${c.kind} content`);
+      // An unknown kind, such as one read from storage, has no record.
+      throw new Error(`no NDEF record for a ${(c as { kind: string }).kind} content`);
   }
 }
 

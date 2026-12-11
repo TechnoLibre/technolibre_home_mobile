@@ -11,10 +11,14 @@ import {
   wrapEnvelope,
 } from "./erplibreJson";
 import type { CardContent } from "../card/content";
+import { hasWifiPassword } from "../card/wifi";
 import { decodeRecord, fromWire, opensApp } from "./ndef";
 import type { WireRecord } from "./ndef";
 import { VCARD_FIELD_ORDER, buildVCard, parseVCard } from "./vcard";
 import type { VCardFieldKey, VCardFields } from "./vcard";
+
+/** The secret recordSecrets names for a Wi-Fi password. */
+export const WIFI_PASSWORD_MARKER = "WIFI:P";
 
 export type ContentDraft =
   | { kind: "vcard"; fields: VCardFields; include: VCardFieldKey[] }
@@ -115,7 +119,9 @@ export function draftsFromRecords(records: WireRecord[]): {
  * Secrets the records seem to carry, each once, in record order: the
  * secret-looking keys and the secret-looking words of the string values of
  * ERPLibre JSON records, such as the free text of a note envelope, and the
- * secret-looking words of text records, vCards and URIs. The data of an
+ * secret-looking words of text records, vCards and URIs, and the marker
+ * `WIFI:P` for a text record whose `WIFI:` text has a non-empty `P` field
+ * (hasWifiPassword). The data of an
  * envelope is searched; a JSON record without an envelope is searched
  * whole, and invalid JSON contributes nothing. Used before any message is
  * written or saved.
@@ -126,6 +132,7 @@ export function recordSecrets(records: WireRecord[]): string[] {
     const decoded = decodeRecord(fromWire(wire));
     if (decoded.kind === "text" || decoded.kind === "vcard") {
       for (const word of findSecretWords(decoded.text)) secrets.add(word);
+      if (decoded.kind === "text" && hasWifiPassword(decoded.text)) secrets.add(WIFI_PASSWORD_MARKER);
       continue;
     }
     if (decoded.kind === "uri") {

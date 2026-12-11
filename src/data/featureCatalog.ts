@@ -7301,7 +7301,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "\"checked\" and counts in a \"not read back\" line under the counter, until a "
                         + "later write of it is read back. A failed card "
                         + "keeps the run armed; Stop disarms the plugin. Records with secret-looking JSON "
-                        + "keys, or words in JSON values or in text, vCard or URI records (recordSecrets), "
+                        + "keys, or words in JSON values or in text, vCard or URI records, or a text "
+                        + "record holding a WIFI: string with a password (recordSecrets), "
                         + "ask for the same confirmation as a write before arming.",
                     fr: "SerialCopy garde les enregistrements et les UID écrits pendant la série. Chaque "
                         + "événement d'écriture compte son UID une fois et réarme les mêmes "
@@ -7312,7 +7313,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "soit relue. Une carte en échec laisse la série armée ; "
                         + "Arrêter désarme le plugin. Des enregistrements aux clés JSON, ou aux mots d'une "
                         + "valeur JSON, d'un texte, d'une vCard ou d'une URI, qui ressemblent à des "
-                        + "secrets (recordSecrets) "
+                        + "secrets, ou un enregistrement texte portant une chaîne WIFI: avec un mot de "
+                        + "passe (recordSecrets) "
                         + "demandent la même confirmation qu'une écriture avant d'armer.",
                 },
                 demo: { kind: "route", url: "/options/nfc" },
@@ -7506,20 +7508,43 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "record kept byte for byte (card copy, NFC only). Each writer lists the "
                         + "media it is offered on and gives its reach per medium. NFC encodes each "
                         + "content as one NDEF record with toNdef, and contentOfRecord turns a record "
-                        + "read back into the content the writers recognize; QR encodes the content "
-                        + "as the text of the code with toQrText.",
+                        + "read back into the content the writers recognize; a Wi-Fi network goes on "
+                        + "a card as a text record holding its WIFI: string. QR encodes the one "
+                        + "content as the text of the code with toQrText, in the formats phone cameras "
+                        + "read: a vCard 3.0, a URL or geo: URI as is, plain text, the compact envelope "
+                        + "without prefix, and WIFI:T:…;S:…;P:…;H:…;; whose S and P escape \\ ; , : \" "
+                        + "and quote even-length hex. A QR text read is classified by qrContent in this "
+                        + "order: connectable Wi-Fi, vCard, valid envelope, other WIFI: text as text, URI "
+                        + "without whitespace, text; qrRecords turns it into one record holding the text "
+                        + "byte for byte, for the read views. The QR gauge measures UTF-8 bytes against "
+                        + "byte-mode capacities at error correction M: 213, 412, 666 and 997 bytes for "
+                        + "versions 10, 15, 20 and 25, the ceiling.",
                     fr: "Les écrivains composent des CardContent : un texte vCard, un texte et sa "
                         + "langue, une URI, une enveloppe ERPLibre en JSON compact, un réseau Wi-Fi, "
                         + "ou un enregistrement NDEF gardé octet pour octet (copie de carte, NFC "
                         + "seulement). Chaque écrivain liste les supports où il est offert et donne "
                         + "sa portée par support. Le NFC encode chaque contenu en un enregistrement "
                         + "NDEF avec toNdef, et contentOfRecord ramène un enregistrement lu au "
-                        + "contenu que les écrivains reconnaissent ; le QR encode le contenu en texte "
-                        + "du code avec toQrText.",
+                        + "contenu que les écrivains reconnaissent ; un réseau Wi-Fi va sur une carte "
+                        + "en enregistrement texte portant sa chaîne WIFI:. Le QR encode l'unique "
+                        + "contenu en texte du code avec toQrText, dans les formats que lisent les "
+                        + "caméras de téléphone : une vCard 3.0, une URL ou une URI geo: telle quelle, du "
+                        + "texte brut, l'enveloppe compacte sans préfixe, et WIFI:T:…;S:…;P:…;H:…;; dont "
+                        + "S et P échappent \\ ; , : \" et mettent entre guillemets l'hexa de longueur "
+                        + "paire. Un texte QR lu est classé par qrContent dans cet ordre : Wi-Fi "
+                        + "connectable, vCard, enveloppe valide, autre texte WIFI: en texte, URI sans "
+                        + "espace, texte ; qrRecords en fait un enregistrement qui garde le texte octet "
+                        + "pour octet, pour les vues de lecture. La jauge QR mesure les octets UTF-8 "
+                        + "face aux capacités en mode octet au niveau de correction M : 213, 412, 666 "
+                        + "et 997 octets pour les versions 10, 15, 20 et 25, le plafond.",
                 },
                 files: [
                     "src/services/card/content.ts",
                     "src/services/card/nfcEncode.ts",
+                    "src/services/card/qrCapacity.ts",
+                    "src/services/card/qrDecode.ts",
+                    "src/services/card/qrEncode.ts",
+                    "src/services/card/wifi.ts",
                     "src/services/card/writer.ts",
                     "src/services/card/writerRegistry.ts",
                     "src/services/card/writers/contact.ts",
@@ -7530,7 +7555,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/card/writers/note.ts",
                     "src/services/card/writers/text.ts",
                 ],
-                tests: ["src/__tests__/cardContent.test.ts", "src/__tests__/cardGolden.test.ts"],
+                tests: [
+                    "src/__tests__/cardContent.test.ts",
+                    "src/__tests__/cardGolden.test.ts",
+                    "src/__tests__/cardQrCapacity.test.ts",
+                    "src/__tests__/cardQrCodec.test.ts",
+                    "src/__tests__/cardWifi.test.ts",
+                ],
             },
         ],
     },
