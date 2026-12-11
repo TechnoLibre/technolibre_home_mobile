@@ -1,4 +1,4 @@
-import type { NoteEntry, NoteEntryType, NoteFileRef } from "../../models/note";
+import type { NoteEntry, NoteEntryType, NoteEntryVideoParams, NoteFileRef } from "../../models/note";
 import type { FileInfo, PickKind, PickedFile } from "../../plugins/noteFilePlugin";
 
 /** Entry types whose params point to a file. */
@@ -53,6 +53,31 @@ export function fileState(info?: FileInfo): FileState {
     if (!info) return "unknown";
     if (!info.exists) return "missing";
     return info.readable ? "ok" : "denied";
+}
+
+/** Whether a linked video plays in the app's own player at all. */
+export const PLAY_LINKED_IN_APP = true;
+
+/**
+ * Largest linked video the app's player reads: the WebView's local server
+ * gives a file's length as an int, which overflows past this size.
+ */
+export const IN_APP_MAX_BYTES = 2 ** 31 - 1;
+
+/**
+ * Whether « Lire » plays the video in the app rather than handing it to
+ * another app. A video recorded in the app always plays here; a linked one
+ * does up to IN_APP_MAX_BYTES, its probed size taking precedence over the
+ * size remembered when it was picked. An unknown size counts as small.
+ */
+export function playsInApp(params: NoteEntryVideoParams, info?: FileInfo): boolean {
+    return !params.linked || (PLAY_LINKED_IN_APP && (info?.size ?? params.size ?? 0) <= IN_APP_MAX_BYTES);
+}
+
+/** The probe finds the file gone or its access removed: the entry shows the missing block. */
+export function isFileGone(info?: FileInfo): boolean {
+    const state = fileState(info);
+    return state === "missing" || state === "denied";
 }
 
 export function mimeFamily(

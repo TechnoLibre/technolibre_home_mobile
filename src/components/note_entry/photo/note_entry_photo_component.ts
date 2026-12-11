@@ -6,6 +6,11 @@ import { Dialog } from "@capacitor/dialog";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { Events } from "../../../constants/events";
+import { noteFileAvailable } from "../../../plugins/noteFilePlugin";
+import type { FileInfo } from "../../../plugins/noteFilePlugin";
+import { isFileGone } from "../../../services/note/noteFileEntry";
+
+import { NoteEntryMissingComponent } from "../missing/note_entry_missing_component";
 
 import CameraIcon from "../../../assets/icon/flip_camera_android.svg";
 import ImageIcon from "../../../assets/icon/image.svg";
@@ -30,18 +35,32 @@ export class NoteEntryPhotoComponent extends EnhancedComponent {
 			}"
 		>
 			<div class="note-entry__photo__thumbnail__wrapper">
-				<t t-if="props.params.path">
-					<img
-						class="note-entry__photo__thumbnail"
-						t-att-alt="t('aria.photo_preview')"
-						t-att-src="image"
-					/>
-				</t>
-				<t t-else="">
+				<t t-if="!props.params.path">
 					<div class="note-entry__photo__thumbnail--empty">
 						<img t-att-src="photoOffIcon" alt="" aria-hidden="true" />
 					</div>
 				</t>
+				<NoteEntryMissingComponent
+					t-elif="isGone"
+					id="props.id"
+					params="props.params"
+					fileInfo="props.fileInfo"
+				/>
+				<div t-elif="isBroken" class="note-entry__photo__fallback">
+					<NoteEntryMissingComponent
+						id="props.id"
+						params="props.params"
+						fileInfo="props.fileInfo"
+						kind="'image'"
+					/>
+				</div>
+				<img
+					t-else=""
+					class="note-entry__photo__thumbnail"
+					t-att-alt="t('aria.photo_preview')"
+					t-att-src="image"
+					t-on-error="onImageError"
+				/>
 			</div>
 			<div class="note-entry__photo__data">
 				<button
@@ -64,7 +83,7 @@ export class NoteEntryPhotoComponent extends EnhancedComponent {
 				</button>
 				<button
 					class="note-entry__photo__button note-entry__photo__open-photo"
-					t-if="props.params.path"
+					t-if="props.params.path and !isGone and !isBroken"
 					t-att-aria-label="t('aria.view_photo_fullscreen')"
 					t-on-click.stop.prevent="onClickOpenPhoto"
 				>
@@ -95,8 +114,26 @@ export class NoteEntryPhotoComponent extends EnhancedComponent {
 		</div>
 	`;
 
+	static components = { NoteEntryMissingComponent };
+
 	setup() {
-		this.state = useState({ showPhoto: false });
+		// brokenPath: the path whose <img> failed to decode; a relinked
+		// entry gets a new path, so its image is tried again.
+		this.state = useState({ showPhoto: false, brokenPath: "" });
+	}
+
+	/** The probe finds the file gone or its access removed. */
+	get isGone(): boolean {
+		return isFileGone(this.props.fileInfo as FileInfo | undefined);
+	}
+
+	/** The WebView failed to decode the current path (e.g. a HEIC image). */
+	get isBroken(): boolean {
+		return !!this.props.params.path && this.state.brokenPath === this.props.params.path;
+	}
+
+	onImageError() {
+		this.state.brokenPath = this.props.params.path;
 	}
 
 	async onClickOpenCamera() {
@@ -126,6 +163,13 @@ export class NoteEntryPhotoComponent extends EnhancedComponent {
 	}
 
 	async onClickPickImage() {
+		// Where the native plugin exists, the note picks a durable link
+		// for this entry (RELINK_ENTRY); elsewhere the Camera plugin's
+		// photo picker gives a copy of the image.
+		if (noteFileAvailable()) {
+			this.eventBus.trigger(Events.RELINK_ENTRY, { entryId: this.props.id });
+			return;
+		}
 		// Gallery-source entries skip the camera permission prompt —
 		// CameraSource.Photos drives the system photo picker, which
 		// has its own per-pick consent UI on Android 14+ and needs no

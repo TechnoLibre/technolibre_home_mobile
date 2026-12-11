@@ -3,8 +3,10 @@ import { NoteEntrySubservice } from "../services/note/noteEntrySubservice";
 import {
     fileRefFromPicked,
     fileState,
+    isFileGone,
     mimeFamily,
     pickKindOf,
+    playsInApp,
     probeFileEntries,
     relinkParams,
 } from "../services/note/noteFileEntry";
@@ -139,5 +141,21 @@ describe("note file entries", () => {
         expect(mimeFamily("image/heic")).toBe("image");
         expect(mimeFamily("application/zip")).toBe("archive");
         expect(mimeFamily(undefined)).toBe("other");
+    });
+
+    it("plays a linked video in the app only up to 2^31-1 bytes", () => {
+        expect(playsInApp({ path: "x" } as any)).toBe(true);
+        expect(playsInApp({ path: "c", linked: true, size: 2 ** 31 - 1 } as any)).toBe(true);
+        // The probed size wins over the size remembered at pick time
+        expect(
+            playsInApp({ path: "c", linked: true, size: 1 } as any, { exists: true, readable: true, size: 2 ** 31 }),
+        ).toBe(false);
+    });
+
+    it("only a file found gone or with its access removed is gone", () => {
+        expect(isFileGone(undefined)).toBe(false);
+        expect(isFileGone({ exists: true, readable: true })).toBe(false);
+        expect(isFileGone({ exists: false, readable: false })).toBe(true);
+        expect(isFileGone({ exists: true, readable: false })).toBe(true);
     });
 });

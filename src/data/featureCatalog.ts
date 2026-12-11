@@ -193,10 +193,16 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "🖼️ Image button (CameraSource.Photos, no runtime "
                                 + "permission — the system photo picker handles "
                                 + "consent). On re-edit, the entry component reads "
-                                + "the source and renders the matching button so the "
-                                + "user re-opens the same surface they originally "
-                                + "used. Path is the Capacitor file URI; the WebView "
-                                + "loads it via Capacitor.convertFileSrc.",
+                                + "the source and renders the matching button: a camera "
+                                + "photo re-opens the camera; a gallery image's button "
+                                + "sends RELINK_ENTRY on Android (handled by the File "
+                                + "sheet) and re-opens the photo picker elsewhere. Path is the Capacitor file URI; the WebView "
+                                + "loads it via Capacitor.convertFileSrc. A linked image "
+                                + "keeps its content:// URI as path; when the light probe "
+                                + "finds it gone or its access removed, the shared "
+                                + "NoteEntryMissingComponent shows « File not found » with "
+                                + "« Link again… », and an image the WebView cannot decode "
+                                + "falls back to « Open with… ».",
                             fr: "Les deux flux produisent une entrée de type `photo`, "
                                 + "mais le factory marque params.source — \"camera\" "
                                 + "pour le bouton 📷 Photo de la barre du bas "
@@ -205,10 +211,17 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "(CameraSource.Photos, pas de permission — le "
                                 + "sélecteur photo système gère le consentement). À "
                                 + "la ré-édition, le composant entry lit la source "
-                                + "et affiche le bon bouton, pour que l'utilisateur "
-                                + "rouvre la même surface qu'à la création. Path = "
+                                + "et affiche le bon bouton : une photo de la caméra "
+                                + "rouvre la caméra ; le bouton d'une image de la galerie "
+                                + "envoie RELINK_ENTRY sur Android (traité par la feuille "
+                                + "Fichier) et rouvre ailleurs le sélecteur photo. Path = "
                                 + "URI Capacitor; le WebView charge via "
-                                + "Capacitor.convertFileSrc.",
+                                + "Capacitor.convertFileSrc. Une image liée garde son URI "
+                                + "content:// comme path ; quand la sonde légère la trouve "
+                                + "absente ou son accès retiré, le NoteEntryMissingComponent "
+                                + "commun affiche « Fichier introuvable » avec « Relier de "
+                                + "nouveau… », et une image que le WebView ne décode pas "
+                                + "se replie sur « Ouvrir avec… ».",
                         },
                         dependsOn: ["notes.entries.framework"],
                         demo: { kind: "route", url: "/note/demo" },
@@ -235,7 +248,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "generateVideoThumbnail (videoThumbnailUtils) decodes the first frame "
                                 + "to a poster image stored alongside the URI. The "
                                 + "migrateVideoThumbnails migration backfills posters for entries "
-                                + "created before that field existed.",
+                                + "created before that field existed. A linked video keeps its "
+                                + "content:// URI as path and plays in the app up to 2^31-1 bytes "
+                                + "(playsInApp), through « Open with… » beyond; a file the probe "
+                                + "finds gone shows the shared « File not found » block.",
                             fr: "VideoCameraComponent enregistre par @capacitor-community/video-recorder, "
                                 + "piloté par VideoRecordSession : l'écran reste allumé pendant "
                                 + "l'enregistrement (KeepAwakePlugin, son état d'avant restauré) et "
@@ -243,7 +259,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "va à l'entrée ; generateVideoThumbnail (videoThumbnailUtils) décode la première frame "
                                 + "comme poster stocké à côté de l'URI. La migration "
                                 + "migrateVideoThumbnails backfille les posters pour les entrées créées "
-                                + "avant l'ajout du champ.",
+                                + "avant l'ajout du champ. Une vidéo liée garde son URI content:// "
+                                + "comme path et se lit dans l'app jusqu'à 2^31-1 octets (playsInApp), "
+                                + "par « Ouvrir avec… » au-delà ; un fichier que la sonde trouve "
+                                + "absent affiche le bloc commun « Fichier introuvable ».",
                         },
                         dependsOn: ["notes.entries.framework"],
                         demo: { kind: "route", url: "/note/demo" },
@@ -267,6 +286,49 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/__tests__/noteFilePlugin.test.ts",
                             "android/app/src/test/java/ca/erplibre/home/notefile/NoteFilePathsTest.java",
                             "android/app/src/test/java/ca/erplibre/home/notefile/NoteFileCopyTest.java",
+                        ],
+                    },
+                    {
+                        id: "notes.entries.file",
+                        label: { en: "File", fr: "Fichier" },
+                        description: {
+                            en: "Any file linked to the note, opened with another app",
+                            fr: "Tout fichier lié à la note, ouvert par une autre app",
+                        },
+                        status: "experimental",
+                        howItWorks: {
+                            en: "A `file` entry keeps the picked file's content:// URI as path, "
+                                + "with its name, MIME type and size. NoteEntryFileComponent shows an "
+                                + "icon of the MIME family (mimeFamily), the name, the size and "
+                                + "« Open with… » (NoteFile.open, Android's chooser). On opening the "
+                                + "note, NoteComponent.refreshFileInfo light-probes every file entry "
+                                + "(probeFileEntries) without blocking the display; an entry whose "
+                                + "probe finds the file gone or its access removed shows the shared "
+                                + "NoteEntryMissingComponent, with « Link again… » (RELINK_ENTRY). "
+                                + "Without a probe (web, iOS, a rejected probe) entries display as before.",
+                            fr: "Une entrée `file` garde l'URI content:// du fichier choisi comme path, "
+                                + "avec son nom, son type MIME et sa taille. NoteEntryFileComponent "
+                                + "affiche une icône de la famille MIME (mimeFamily), le nom, la taille "
+                                + "et « Ouvrir avec… » (NoteFile.open, sélecteur d'Android). À "
+                                + "l'ouverture de la note, NoteComponent.refreshFileInfo sonde "
+                                + "légèrement chaque entrée fichier (probeFileEntries) sans bloquer "
+                                + "l'affichage ; une entrée dont la sonde trouve le fichier absent ou "
+                                + "son accès retiré affiche le NoteEntryMissingComponent commun, avec "
+                                + "« Relier de nouveau… » (RELINK_ENTRY). Sans sonde (web, iOS, sonde "
+                                + "rejetée), les entrées s'affichent comme avant.",
+                        },
+                        dependsOn: ["notes.entries.framework"],
+                        demo: { kind: "route", url: "/note/demo" },
+                        files: [
+                            "src/components/note_entry/file/note_entry_file_component.ts",
+                            "src/components/note_entry/missing/note_entry_missing_component.ts",
+                            "src/services/note/noteFileEntry.ts",
+                            "src/plugins/noteFilePlugin.ts",
+                            "android/app/src/main/java/ca/erplibre/home/notefile/NoteFilePlugin.java",
+                        ],
+                        tests: [
+                            "src/__tests__/noteFileEntry.test.ts",
+                            "src/__tests__/noteEntryFileMount.test.ts",
                         ],
                     },
                     {

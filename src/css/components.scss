@@ -36,7 +36,9 @@
 @use "../components/note_entry/date/note_entry_date_component.scss";
 @use "../components/note_entry/delete/note_entry_delete_component.scss";
 @use "../components/note_entry/drag/note_entry_drag_component.scss";
+@use "../components/note_entry/file/note_entry_file_component.scss";
 @use "../components/note_entry/geolocation/note_entry_geolocation_component.scss";
+@use "../components/note_entry/missing/note_entry_missing_component.scss";
 @use "../components/note_entry/photo/note_entry_photo_component.scss";
 @use "../components/note_entry/text/note_entry_text_component.scss";
 @use "../components/note_entry/video/note_entry_video_component.scss";

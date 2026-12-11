@@ -206,6 +206,7 @@ export const translations: Record<string, string> = {
   "label.location": "Location",
   "label.photo": "Photo",
   "label.video": "Video",
+  "label.file": "File",
   "label.audio": "Audio",
   "label.text": "Text",
   "label.date": "Date",
@@ -2086,4 +2087,13 @@ export const translations: Record<string, string> = {
   "pairing.record.scan": "Scan a new QR code",
   "pairing.record.login": "Log in",
   "pairing.record.revoked_hint": "This device was revoked in Odoo. Pair it again with a new QR code or a login; the app never does it on its own.",
+
+  // Linked files of a note
+  "note_file.missing": "File not found",
+  "note_file.access_removed": "Access removed",
+  "note_file.relink": "Link again…",
+  "note_file.open_with": "Open with…",
+  "note_file.cannot_display": "This image cannot be shown here",
+  "note_file.cannot_play": "This video cannot be played here",
+  "note_file.open_failed": "This file cannot be opened with another app.",
 };

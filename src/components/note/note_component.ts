@@ -31,6 +31,9 @@ import {
 import { credentialsOf } from "../../services/odoo/odooRpcClient";
 import { getCurrentLocale } from "../../i18n";
 import { mergeLocalEdit } from "../../services/note/noteEditMerge";
+import { probeFileEntries } from "../../services/note/noteFileEntry";
+import { NoteFile, noteFileAvailable } from "../../plugins/noteFilePlugin";
+import type { FileInfo } from "../../plugins/noteFilePlugin";
 
 /** A deep copy of a note, apart from the reactive state it may come from. */
 function snapshot(note: Note): Note {
@@ -632,6 +635,7 @@ export class NoteComponent extends EnhancedComponent {
 			</div>
 			<NoteContentComponent
 				note="state.note"
+				files="state.files"
 				editMode="state.editMode"
 				saveNoteData.bind="saveNoteData"
 				addText.bind="addText"
@@ -839,6 +843,8 @@ export class NoteComponent extends EnhancedComponent {
 			dateProposals: [] as DateProposal[],
 			/** The note's files a push holds back for Wi-Fi, while off Wi-Fi with Wi-Fi only set. */
 			waitingFiles: [] as string[],
+			/** Per entry id: the light probe of its file, when the native plugin gave one. */
+			files: {} as Record<string, FileInfo>,
 		});
 		this.setParams();
 		this.getNote();
@@ -2352,6 +2358,7 @@ export class NoteComponent extends EnhancedComponent {
 		try {
 			this.state.note = await this.noteService.getMatch(this.state.noteId);
 			this._since = snapshot(this.state.note);
+			void this.refreshFileInfo();
 		} catch (error: unknown) {
 			if (error instanceof NoteKeyNotFoundError || error instanceof UndefinedNoteListError) {
 				Dialog.alert({ message: error.message });
@@ -2362,6 +2369,26 @@ export class NoteComponent extends EnhancedComponent {
 				this.state.note.date = (new Date()).toISOString();
 			}
 		}
+	}
+
+	/** Counts refreshFileInfo calls, so that only the latest one writes its result. */
+	private _probeSeq = 0;
+
+	/**
+	 * Probes, lightly and in parallel, the file of every photo, video and
+	 * file entry, into state.files. Where the native plugin is absent, or
+	 * for an entry whose probe rejects, there is no probe and the entry
+	 * displays as it always has. A result older than a later call is
+	 * dropped.
+	 */
+	private async refreshFileInfo(): Promise<void> {
+		if (!noteFileAvailable()) return;
+		const seq = ++this._probeSeq;
+		const files = await probeFileEntries(
+			this.state.note.entries,
+			(path) => NoteFile.probe({ path, light: true }),
+		);
+		if (seq === this._probeSeq) this.state.files = files;
 	}
 
 	/**

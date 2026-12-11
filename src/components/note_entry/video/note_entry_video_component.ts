@@ -6,7 +6,13 @@ import { NoteEntryVideoParams } from "../../../models/note";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { Events } from "../../../constants/events";
+import { noteFileAvailable } from "../../../plugins/noteFilePlugin";
+import type { FileInfo } from "../../../plugins/noteFilePlugin";
+import { isFileGone, playsInApp } from "../../../services/note/noteFileEntry";
 
+import { NoteEntryMissingComponent, openWithOtherApp } from "../missing/note_entry_missing_component";
+
+import AttachFileIcon from "../../../assets/icon/attach_file.svg";
 import CameraIcon from "../../../assets/icon/flip_camera_android.svg";
 import PlayIcon from "../../../assets/icon/play.svg";
 import VideoOffIcon from "../../../assets/icon/video_off.svg";
@@ -17,6 +23,7 @@ export class NoteEntryVideoComponent extends EnhancedComponent {
     // literal stays interpolation-free and AOT-precompilable.
     videoOffIcon = VideoOffIcon;
     cameraIcon = CameraIcon;
+    attachFileIcon = AttachFileIcon;
     playIcon = PlayIcon;
     closeIcon = CloseIcon;
 
@@ -28,7 +35,21 @@ export class NoteEntryVideoComponent extends EnhancedComponent {
 			}"
 		>
 			<div class="note-entry__video__thumbnail__wrapper">
-				<div class="note-entry__video__thumbnail">
+				<NoteEntryMissingComponent
+					t-if="isGone"
+					id="props.id"
+					params="props.params"
+					fileInfo="props.fileInfo"
+				/>
+				<div t-elif="isBroken" class="note-entry__video__fallback">
+					<NoteEntryMissingComponent
+						id="props.id"
+						params="props.params"
+						fileInfo="props.fileInfo"
+						kind="'video'"
+					/>
+				</div>
+				<div t-else="" class="note-entry__video__thumbnail">
 					<img
 						t-if="getThumbnailSrc()"
 						t-att-src="getThumbnailSrc()"
@@ -39,16 +60,28 @@ export class NoteEntryVideoComponent extends EnhancedComponent {
 			</div>
 			<div class="note-entry__video__data">
 				<div class="note-entry__video__controls">
+					<t t-if="isPicked">
+						<button
+							t-if="available"
+							class="note-entry__video__button note-entry__video__pick"
+							t-att-aria-label="t('note_file.relink')"
+							t-on-click.stop.prevent="onClickPick"
+						>
+							<img t-att-src="attachFileIcon" alt="" aria-hidden="true" />
+							<span t-esc="t('label.video')"/>
+						</button>
+					</t>
 					<button
+						t-else=""
 						class="note-entry__video__button note-entry__video__open-camera"
 						t-on-click.stop.prevent="onClickOpenCamera"
 					>
 						<img t-att-src="cameraIcon" />
-						<span>Vidéo</span>
+						<span t-esc="t('label.video')"/>
 					</button>
 					<button
 						class="note-entry__video__button note-entry__video__open-video"
-						t-if="props.params.path"
+						t-if="isPlayable"
 						t-on-click.stop.prevent="onClickOpenVideo"
 					>
 						<img t-att-src="playIcon" />
@@ -56,8 +89,15 @@ export class NoteEntryVideoComponent extends EnhancedComponent {
 					</button>
 					<button
 						type="button"
+						class="note-entry__video__button note-entry__video__open-with"
+						t-if="isPlayable and props.params.linked and available"
+						t-on-click.stop.prevent="onClickOpenWith"
+						t-esc="t('note_file.open_with')"
+					/>
+					<button
+						type="button"
 						class="note-entry__video__transcribe"
-						t-if="props.params.path and state.transcriptionEnabled"
+						t-if="props.params.path and !isGone and state.transcriptionEnabled"
 						t-att-disabled="state.isTranscribing"
 						t-on-click.stop.prevent="transcribeVideo"
 					>
@@ -125,6 +165,7 @@ export class NoteEntryVideoComponent extends EnhancedComponent {
 			<video
 				class="note-entry__video__overlay__player"
 				t-att-src="state.videoSrc"
+				t-on-error="onVideoError"
 				autoplay="true"
 				controls="true"
 				playsinline="true"
@@ -132,10 +173,15 @@ export class NoteEntryVideoComponent extends EnhancedComponent {
 		</div>
 	`;
 
+	static components = { NoteEntryMissingComponent };
+
 	setup() {
 		this.state = useState({
 			showVideo:             false,
 			videoSrc:              "",
+			// The path whose <video> failed to load; a relinked entry
+			// gets a new path, so it is tried again.
+			brokenPath:            "",
 			isTranscribing:        false,
 			transcriptionPercent:  0,
 			transcriptionEnabled:  false,
@@ -226,9 +272,56 @@ export class NoteEntryVideoComponent extends EnhancedComponent {
 		});
 	}
 
-	onClickOpenVideo() {
-		this.state.videoSrc = Capacitor.convertFileSrc(this.props.params.path);
+	/** A picked video's edit button asks the note to pick a new file for this entry. */
+	onClickPick() {
+		this.eventBus.trigger(Events.RELINK_ENTRY, { entryId: this.props.id });
+	}
+
+	/** Picked from the device (source "gallery") rather than recorded by the camera. */
+	get isPicked(): boolean {
+		return this.props.params?.source === "gallery";
+	}
+
+	get available(): boolean {
+		return noteFileAvailable();
+	}
+
+	/** The probe finds the file gone or its access removed. */
+	get isGone(): boolean {
+		return isFileGone(this.props.fileInfo as FileInfo | undefined);
+	}
+
+	/** The WebView's player failed to load the current path. */
+	get isBroken(): boolean {
+		return !!this.props.params.path && this.state.brokenPath === this.props.params.path;
+	}
+
+	get isPlayable(): boolean {
+		return !!this.props.params.path && !this.isGone && !this.isBroken;
+	}
+
+	/**
+	 * Plays the video in the overlay when playsInApp allows it; a linked
+	 * video too large for the WebView goes to another app instead.
+	 */
+	async onClickOpenVideo() {
+		const params = this.props.params as NoteEntryVideoParams;
+		if (!playsInApp(params, this.props.fileInfo as FileInfo | undefined)) {
+			await openWithOtherApp(params);
+			return;
+		}
+		this.state.videoSrc = Capacitor.convertFileSrc(params.path);
 		this.state.showVideo = true;
+	}
+
+	async onClickOpenWith() {
+		await openWithOtherApp(this.props.params as NoteEntryVideoParams);
+	}
+
+	/** Closes the player and shows the fallback (or the missing block) in its place. */
+	onVideoError() {
+		this.state.brokenPath = this.props.params.path;
+		this.onClickCloseVideo();
 	}
 
 	onClickCloseVideo() {
