@@ -1519,17 +1519,26 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "params.path, sorts by note date desc. No mutation "
                         + "API — editing an image still goes through the "
                         + "regular note editor. Read each call (no caching) "
-                        + "so the gallery always reflects the latest state.",
+                        + "so the gallery always reflects the latest state. "
+                        + "A photo whose file is gone (the native probe says "
+                        + "it does not exist) is skipped; an unanswered probe "
+                        + "keeps it.",
                     fr: "Lit chaque note via DatabaseService.getAllNotes, "
                         + "filtre les entrées de type 'photo' avec un "
                         + "params.path non-vide, trie par date de note "
                         + "desc. Pas d'API de mutation — l'édition d'une "
                         + "image passe toujours par l'éditeur de note "
                         + "habituel. Lecture à chaque appel (pas de "
-                        + "cache) pour toujours refléter l'état courant.",
+                        + "cache) pour toujours refléter l'état courant. "
+                        + "Une photo dont le fichier a disparu (la sonde "
+                        + "native dit qu'il n'existe pas) est sautée ; une "
+                        + "sonde sans réponse la garde.",
                 },
                 demo: NONE_PLUMBING,
-                files: ["src/services/galleryService.ts"],
+                files: [
+                    "src/services/galleryService.ts",
+                    "src/__tests__/galleryService.test.ts",
+                ],
             },
             {
                 id: "gallery.page",

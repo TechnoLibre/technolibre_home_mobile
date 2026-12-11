@@ -5,6 +5,7 @@ import {
     fileState,
     isFileGone,
     mimeFamily,
+    photoExists,
     pickKindOf,
     playsInApp,
     probeFileEntries,
@@ -157,5 +158,18 @@ describe("note file entries", () => {
         expect(isFileGone({ exists: true, readable: true })).toBe(false);
         expect(isFileGone({ exists: false, readable: false })).toBe(true);
         expect(isFileGone({ exists: true, readable: false })).toBe(true);
+    });
+
+    it("a photo is kept unless the probe finds its file missing", async () => {
+        const answer = (info: any) => photoExists(async () => info);
+        expect(await answer({ exists: false, readable: false })("p")).toBe(false);
+        expect(await answer({ exists: true, readable: true })("p")).toBe(true);
+        expect(await answer({ exists: true, readable: false })("p")).toBe(true);
+        expect(await photoExists(() => Promise.reject(new Error("x")))("p")).toBe(true);
+        expect(
+            await photoExists(() => {
+                throw new Error("sync");
+            })("p"),
+        ).toBe(true);
     });
 });

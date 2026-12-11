@@ -80,6 +80,23 @@ export function isFileGone(info?: FileInfo): boolean {
     return state === "missing" || state === "denied";
 }
 
+/**
+ * An existence check for the gallery: false only when the probe finds the
+ * file missing. A rejected or throwing probe, or a file whose access was
+ * removed, keeps the photo listed.
+ */
+export function photoExists(
+    probe: (path: string) => Promise<FileInfo>,
+): (path: string) => Promise<boolean> {
+    return async (path) => {
+        try {
+            return fileState(await probe(path)) !== "missing";
+        } catch {
+            return true;
+        }
+    };
+}
+
 export function mimeFamily(
     mime?: string,
 ): "image" | "video" | "audio" | "pdf" | "text" | "archive" | "other" {
