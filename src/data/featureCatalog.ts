@@ -215,6 +215,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         files: [
                             "src/components/note_entry/photo/note_entry_photo_component.ts",
                             "src/services/note/noteEntrySubservice.ts",
+                            "src/services/note/noteFileEntry.ts",
                         ],
                     },
                     {
@@ -250,6 +251,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/components/note_entry/video/note_entry_video_component.ts",
                             "src/components/video_camera/video_camera_component.ts",
                             "src/services/videoRecordSession.ts",
+                            "src/services/note/noteFileEntry.ts",
                             "src/utils/videoThumbnailUtils.ts",
                             "src/services/migrations/migrateVideoThumbnails.ts",
                             "src/plugins/noteFilePlugin.ts",

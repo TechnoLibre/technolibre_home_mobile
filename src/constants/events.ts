@@ -9,6 +9,10 @@ export const Events: Record<string, string> = {
 	SET_AUDIO_RECORDING: "set_audio_recording",
 	SET_VIDEO_RECORDING: "set_video_recording",
 	SET_PHOTO: "set_photo",
+	/** Ask to pick a new file for a file entry — detail { entryId }. */
+	RELINK_ENTRY: "relink_entry",
+	/** Open the « i » panel of a file entry — detail { entryId }. */
+	OPEN_ENTRY_INFO: "open_entry_info",
 	RELOAD_NOTES: "reload_notes",
 	SET_INTENT: "set_intent",
 	SCROLL_TO_LAST_ENTRY: "scroll_to_last_entry",

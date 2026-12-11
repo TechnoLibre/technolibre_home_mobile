@@ -1,0 +1,143 @@
+import { describe, it, expect } from "vitest";
+import { NoteEntrySubservice } from "../services/note/noteEntrySubservice";
+import {
+    fileRefFromPicked,
+    fileState,
+    mimeFamily,
+    pickKindOf,
+    probeFileEntries,
+    relinkParams,
+} from "../services/note/noteFileEntry";
+
+const picked = {
+    uri: "content://com.example.docs/document/42",
+    name: "VID_20260101120000.mp4",
+    mimeType: "video/mp4",
+    size: 1_600_000_000,
+    lastModified: 1,
+    persisted: true,
+};
+const now = new Date("2026-01-02T03:04:05.000Z");
+const svc = new NoteEntrySubservice({ getNewId: () => "id-1" } as any);
+
+describe("note file entries", () => {
+    it("makes a linked gallery video from a picked video", () => {
+        expect(svc.getNewLinkedEntry("video", picked, now)).toMatchObject({
+            type: "video",
+            params: {
+                path: picked.uri,
+                linked: true,
+                source: "gallery",
+                name: picked.name,
+                mimeType: "video/mp4",
+                size: 1_600_000_000,
+                addedAt: "2026-01-02T03:04:05.000Z",
+            },
+        });
+    });
+
+    it("makes a gallery photo from an image and a file entry from any", () => {
+        expect(svc.getNewLinkedEntry("image", picked, now)).toMatchObject({
+            type: "photo",
+            params: { path: picked.uri, source: "gallery", linked: true },
+        });
+        expect(svc.getNewLinkedEntry("any", picked, now)).toMatchObject({
+            type: "file",
+            params: { path: picked.uri, name: picked.name, mimeType: "video/mp4" },
+        });
+    });
+
+    it("makes empty entries", () => {
+        expect(svc.getNewFileEntry().params).toEqual({
+            path: "",
+            name: "",
+            mimeType: "application/octet-stream",
+        });
+        expect(svc.getNewVideoEntry("gallery").params).toMatchObject({ source: "gallery" });
+        expect(svc.getNewVideoEntry().params).toMatchObject({ source: "camera" });
+    });
+
+    it("maps an entry type to its picker kind", () => {
+        expect(pickKindOf({ id: "a", type: "photo", params: { path: "" } })).toBe("image");
+        expect(pickKindOf({ id: "a", type: "video", params: { path: "" } })).toBe("video");
+        expect(
+            pickKindOf({ id: "a", type: "file", params: { path: "", name: "", mimeType: "" } }),
+        ).toBe("any");
+    });
+
+    it("relink keeps transcription, drops copiedAt, originalUri and thumbnailPath", () => {
+        const p = relinkParams(
+            {
+                path: "file:///x/notes/n/e-a.mp4",
+                copiedAt: "t",
+                originalUri: "content://old",
+                thumbnailPath: "file:///x/thumb_e.jpg",
+                transcription: "bonjour",
+            } as any,
+            picked,
+            now,
+        );
+        expect(p).toMatchObject({
+            path: picked.uri,
+            linked: true,
+            name: picked.name,
+            size: picked.size,
+            transcription: "bonjour",
+        });
+        expect(p.copiedAt).toBeUndefined();
+        expect(p.originalUri).toBeUndefined();
+        expect((p as any).thumbnailPath).toBeUndefined();
+    });
+
+    it("reads the probe state", () => {
+        expect(fileState(undefined)).toBe("unknown");
+        expect(fileState({ exists: false, readable: false })).toBe("missing");
+        expect(fileState({ exists: true, readable: false })).toBe("denied");
+        expect(fileState({ exists: true, readable: true })).toBe("ok");
+    });
+
+    it("probes file entries with a path, a rejection leaving the entry out", async () => {
+        const entries = [
+            { id: "p", type: "photo", params: { path: "a" } },
+            { id: "v", type: "video", params: { path: "" } },
+            { id: "f", type: "file", params: { path: "boom", name: "x", mimeType: "x" } },
+            { id: "t", type: "text", params: { text: "", readonly: false } },
+        ] as any;
+        const probe = async (path: string) => {
+            if (path === "boom") throw new Error("unimplemented");
+            return { exists: true, readable: true };
+        };
+        expect(await probeFileEntries(entries, probe)).toEqual({
+            p: { exists: true, readable: true },
+        });
+    });
+
+    it("a probe throwing synchronously leaves only its entry out", async () => {
+        const entries = [
+            { id: "a", type: "photo", params: { path: "a" } },
+            { id: "b", type: "photo", params: { path: "boom" } },
+        ] as any;
+        const probe = ((path: string) => {
+            if (path === "boom") throw new Error("sync");
+            return Promise.resolve({ exists: true, readable: true });
+        }) as any;
+        expect(await probeFileEntries(entries, probe)).toEqual({
+            a: { exists: true, readable: true },
+        });
+    });
+
+    it("omits and drops the size when the picked size is unknown", () => {
+        const noSize = { ...picked, size: null };
+        expect(fileRefFromPicked(noSize, now)).not.toHaveProperty("size");
+        const p = relinkParams({ path: "x", size: 5 } as any, noSize, now);
+        expect(p).not.toHaveProperty("size");
+        expect(p.path).toBe(picked.uri);
+    });
+
+    it("groups MIME types", () => {
+        expect(mimeFamily("application/pdf")).toBe("pdf");
+        expect(mimeFamily("image/heic")).toBe("image");
+        expect(mimeFamily("application/zip")).toBe("archive");
+        expect(mimeFamily(undefined)).toBe("other");
+    });
+});
