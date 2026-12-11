@@ -114,8 +114,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "notes.editor",
                 label: { en: "Note editor", fr: "Éditeur de note" },
                 description: {
-                    en: "Edit a single note with title, controls and entry list.",
-                    fr: "Édition d'une note : titre, contrôles, liste d'entrées.",
+                    en: "Edit a single note with title, controls and entry list; the "
+                        + "bottom bar's File button adds a video, an image or any file.",
+                    fr: "Édition d'une note : titre, contrôles, liste d'entrées ; le "
+                        + "bouton Fichier de la barre du bas ajoute une vidéo, une image ou tout fichier.",
                 },
                 status: "stable",
                 howItWorks: {
@@ -123,12 +125,31 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "priority, date), NoteContent (entry list), NoteBottomControls (add "
                         + "buttons) and the shared TagManager + DatePicker popovers. State is "
                         + "mirrored into NoteService on every change; sync flags write through "
-                        + "to the per-server sync_status table.",
+                        + "to the per-server sync_status table. The bottom bar's File button "
+                        + "opens NoteFileSheetComponent (Video / Image / Other on Android, "
+                        + "Image alone elsewhere, sheetKinds); a kind opens NoteFile.pick and "
+                        + "attachFromPicker adds the linked entry only once a file is chosen. "
+                        + "A provider that refuses a lasting permission gets an alert and no "
+                        + "entry. RELINK_ENTRY runs relinkFromPicker on the entry, then probes "
+                        + "the note's files again; a relinked photo or video becomes a picked "
+                        + "one (source gallery), and a camera retake drops the picked file's "
+                        + "name, type, size and dates (setAppFilePath). Off Android, Image goes through the Camera "
+                        + "plugin's photo picker, the entry added once it gives a path.",
                     fr: "Composant top-level qui compose NoteTopControls (titre, tags, "
                         + "priorité, date), NoteContent (liste d'entrées), NoteBottomControls "
                         + "(boutons d'ajout) et les popovers partagés TagManager + DatePicker. "
                         + "L'état est miroité dans NoteService à chaque modif; les flags sync "
-                        + "écrivent vers la table sync_status par serveur.",
+                        + "écrivent vers la table sync_status par serveur. Le bouton Fichier "
+                        + "de la barre du bas ouvre NoteFileSheetComponent (Vidéo / Image / "
+                        + "Autre sur Android, Image seule ailleurs, sheetKinds) ; un choix ouvre "
+                        + "NoteFile.pick et attachFromPicker n'ajoute l'entrée liée qu'une fois "
+                        + "un fichier choisi. Un fournisseur qui refuse une permission durable "
+                        + "donne une alerte et aucune entrée. RELINK_ENTRY lance "
+                        + "relinkFromPicker sur l'entrée, puis sonde de nouveau les fichiers de "
+                        + "la note ; une photo ou une vidéo reliée devient choisie (source "
+                        + "gallery), et une reprise à la caméra efface le nom, le type, la "
+                        + "taille et les dates du fichier choisi (setAppFilePath). Hors Android, Image passe par le sélecteur photo du plugin "
+                        + "Camera, l'entrée ajoutée une fois le chemin donné.",
                 },
                 dependsOn: [
                     "notes.service",
@@ -144,6 +165,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/note/content/note_content_component.ts",
                     "src/components/note/top_controls/note_top_controls_component.ts",
                     "src/components/note/bottom_controls/note_bottom_controls_component.ts",
+                    "src/components/note/file_sheet/note_file_sheet_component.ts",
+                    "src/services/note/noteFileEntry.ts",
+                ],
+                tests: [
+                    "src/__tests__/noteAttachPicked.test.ts",
+                    "src/__tests__/noteFileSheetMount.test.ts",
+                    "src/__tests__/noteBottomControlsMount.test.ts",
                 ],
             },
             {
@@ -186,42 +214,40 @@ export const FEATURE_TREE: FeatureNode[] = [
                         permissions: ["camera"],
                         status: "stable",
                         howItWorks: {
-                            en: "Both flows produce a `photo`-typed entry, but the "
-                                + "factory tags it with params.source — \"camera\" for "
-                                + "the bottom-bar 📷 Photo button (CameraSource.Camera, "
-                                + "needs the camera permission), \"gallery\" for the "
-                                + "🖼️ Image button (CameraSource.Photos, no runtime "
-                                + "permission — the system photo picker handles "
-                                + "consent). On re-edit, the entry component reads "
-                                + "the source and renders the matching button: a camera "
-                                + "photo re-opens the camera; a gallery image's button "
-                                + "sends RELINK_ENTRY on Android (handled by the File "
-                                + "sheet) and re-opens the photo picker elsewhere. Path is the Capacitor file URI; the WebView "
-                                + "loads it via Capacitor.convertFileSrc. A linked image "
-                                + "keeps its content:// URI as path; when the light probe "
-                                + "finds it gone or its access removed, the shared "
-                                + "NoteEntryMissingComponent shows « File not found » with "
-                                + "« Link again… », and an image the WebView cannot decode "
+                            en: "Both flows produce a `photo`-typed entry tagged with params.source. "
+                                + "\"camera\": the bottom-bar 📷 Photo button takes a picture "
+                                + "(CameraSource.Camera, needs the camera permission), and the "
+                                + "entry's button re-opens the camera. \"gallery\": the File "
+                                + "sheet's Image picks through NoteFile.pick (ACTION_OPEN_DOCUMENT, "
+                                + "no runtime permission); the entry keeps the content:// URI as "
+                                + "path, a link the persistable read permission keeps across "
+                                + "restarts, and is added only once an image is chosen. Its edit "
+                                + "button sends RELINK_ENTRY on Android, which picks an image "
+                                + "again for the same entry. Off Android, Image and that button "
+                                + "use the Camera plugin's photo picker (CameraSource.Photos). The "
+                                + "WebView loads the path via Capacitor.convertFileSrc. When the "
+                                + "light probe finds a linked image gone or its access removed, "
+                                + "the shared NoteEntryMissingComponent shows « File not found » "
+                                + "with « Link again… », and an image the WebView cannot decode "
                                 + "falls back to « Open with… ».",
-                            fr: "Les deux flux produisent une entrée de type `photo`, "
-                                + "mais le factory marque params.source — \"camera\" "
-                                + "pour le bouton 📷 Photo de la barre du bas "
-                                + "(CameraSource.Camera, requiert la permission "
-                                + "caméra), \"gallery\" pour le bouton 🖼️ Image "
-                                + "(CameraSource.Photos, pas de permission — le "
-                                + "sélecteur photo système gère le consentement). À "
-                                + "la ré-édition, le composant entry lit la source "
-                                + "et affiche le bon bouton : une photo de la caméra "
-                                + "rouvre la caméra ; le bouton d'une image de la galerie "
-                                + "envoie RELINK_ENTRY sur Android (traité par la feuille "
-                                + "Fichier) et rouvre ailleurs le sélecteur photo. Path = "
-                                + "URI Capacitor; le WebView charge via "
-                                + "Capacitor.convertFileSrc. Une image liée garde son URI "
-                                + "content:// comme path ; quand la sonde légère la trouve "
-                                + "absente ou son accès retiré, le NoteEntryMissingComponent "
+                            fr: "Les deux flux produisent une entrée de type `photo` marquée par "
+                                + "params.source. \"camera\" : le bouton 📷 Photo de la barre du "
+                                + "bas prend une photo (CameraSource.Camera, requiert la permission "
+                                + "caméra), et le bouton de l'entrée rouvre la caméra. "
+                                + "\"gallery\" : l'Image de la feuille Fichier choisit par "
+                                + "NoteFile.pick (ACTION_OPEN_DOCUMENT, aucune permission à "
+                                + "l'exécution) ; l'entrée garde l'URI content:// comme path, un lien "
+                                + "que la permission de lecture persistante garde d'un démarrage à "
+                                + "l'autre, et n'est ajoutée qu'une fois une image choisie. Son "
+                                + "bouton d'édition envoie RELINK_ENTRY sur Android, qui choisit de "
+                                + "nouveau une image pour la même entrée. Hors Android, Image et ce "
+                                + "bouton passent par le sélecteur photo du plugin Camera "
+                                + "(CameraSource.Photos). Le WebView charge le path via "
+                                + "Capacitor.convertFileSrc. Quand la sonde légère trouve une image "
+                                + "liée absente ou son accès retiré, le NoteEntryMissingComponent "
                                 + "commun affiche « Fichier introuvable » avec « Relier de "
-                                + "nouveau… », et une image que le WebView ne décode pas "
-                                + "se replie sur « Ouvrir avec… ».",
+                                + "nouveau… », et une image que le WebView ne décode pas se replie "
+                                + "sur « Ouvrir avec… ».",
                         },
                         dependsOn: ["notes.entries.framework"],
                         demo: { kind: "route", url: "/note/demo" },
@@ -248,10 +274,16 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "generateVideoThumbnail (videoThumbnailUtils) decodes the first frame "
                                 + "to a poster image stored alongside the URI. The "
                                 + "migrateVideoThumbnails migration backfills posters for entries "
-                                + "created before that field existed. A linked video keeps its "
-                                + "content:// URI as path and plays in the app up to 2^31-1 bytes "
-                                + "(playsInApp), through « Open with… » beyond; a file the probe "
-                                + "finds gone shows the shared « File not found » block.",
+                                + "created before that field existed. The File sheet's Video picks "
+                                + "a video through NoteFile.pick and links it in place: the entry "
+                                + "keeps its content:// URI as path, and NoteFile.thumbnail writes "
+                                + "its first frame as thumb_<entryId>.jpg. A linked video plays in "
+                                + "the app up to 2^31-1 bytes (playsInApp), through « Open with… » "
+                                + "beyond; a file the probe finds gone shows the shared « File not "
+                                + "found » block. « Link again… » picks a video again for the same "
+                                + "entry, its thumbnail made again; the attachment the sync "
+                                + "remembers for the entry keeps the old path, so the next sync "
+                                + "sends the new file.",
                             fr: "VideoCameraComponent enregistre par @capacitor-community/video-recorder, "
                                 + "piloté par VideoRecordSession : l'écran reste allumé pendant "
                                 + "l'enregistrement (KeepAwakePlugin, son état d'avant restauré) et "
@@ -262,7 +294,14 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "avant l'ajout du champ. Une vidéo liée garde son URI content:// "
                                 + "comme path et se lit dans l'app jusqu'à 2^31-1 octets (playsInApp), "
                                 + "par « Ouvrir avec… » au-delà ; un fichier que la sonde trouve "
-                                + "absent affiche le bloc commun « Fichier introuvable ».",
+                                + "absent affiche le bloc commun « Fichier introuvable ». La Vidéo de "
+                                + "la feuille Fichier choisit une vidéo par NoteFile.pick et la lie "
+                                + "sur place : l'entrée garde son URI content:// comme path, et "
+                                + "NoteFile.thumbnail écrit sa première image en thumb_<entryId>.jpg. "
+                                + "« Relier de nouveau… » choisit de nouveau une vidéo pour la même "
+                                + "entrée, sa miniature refaite ; la pièce jointe dont la sync se "
+                                + "souvient pour l'entrée garde l'ancien chemin, si bien que la "
+                                + "prochaine sync envoie le nouveau fichier.",
                         },
                         dependsOn: ["notes.entries.framework"],
                         demo: { kind: "route", url: "/note/demo" },

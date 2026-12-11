@@ -5,7 +5,7 @@ import { EnhancedComponent } from "../../../js/enhancedComponent";
 import AddDateIcon from "../../../assets/icon/date_edit.svg";
 import AddPhotoIcon from "../../../assets/icon/photo.svg";
 import AddVideoIcon from "../../../assets/icon/video_add.svg";
-import AddImageIcon from "../../../assets/icon/image.svg";
+import AttachFileIcon from "../../../assets/icon/attach_file.svg";
 import AudioIcon from "../../../assets/icon/audio.svg";
 import GlobeLocationIcon from "../../../assets/icon/globe_location.svg";
 import TextIcon from "../../../assets/icon/text-selection-svgrepo-com.svg";
@@ -15,7 +15,7 @@ export class NoteBottomControlsComponent extends EnhancedComponent {
     // literal stays interpolation-free and AOT-precompilable.
     globeLocationIcon = GlobeLocationIcon;
     addPhotoIcon = AddPhotoIcon;
-    addImageIcon = AddImageIcon;
+    attachFileIcon = AttachFileIcon;
     addVideoIcon = AddVideoIcon;
     audioIcon = AudioIcon;
     textIcon = TextIcon;
@@ -24,7 +24,7 @@ export class NoteBottomControlsComponent extends EnhancedComponent {
     state!: { expanded: boolean };
 
     setup() {
-        // Collapsed by default — only Image and Text are reachable in
+        // Collapsed by default — only File and Text are reachable in
         // one tap. Pressing the … toggle expands to all seven entry
         // types. Pressing it again collapses back.
         this.state = useState({ expanded: false });
@@ -60,15 +60,15 @@ export class NoteBottomControlsComponent extends EnhancedComponent {
             <img t-att-src="addPhotoIcon" alt="" aria-hidden="true"/>
             <span t-esc="t('label.photo')"/>
         </a>
-        <a id="note__control__image"
+        <a id="note__control__file"
            class="note__control"
            href="#"
            role="button"
-           t-att-aria-label="t('aria.add_image_from_gallery')"
-           t-on-click.stop.prevent="props.addImage"
+           t-att-aria-label="t('aria.add_file')"
+           t-on-click.stop.prevent="props.addFile"
         >
-            <img t-att-src="addImageIcon" alt="" aria-hidden="true"/>
-            <span>Image</span>
+            <img t-att-src="attachFileIcon" alt="" aria-hidden="true"/>
+            <span t-esc="t('label.file')"/>
         </a>
         <a t-if="state.expanded"
            id="note__control__video"

@@ -10,6 +10,7 @@ import {
     playsInApp,
     probeFileEntries,
     relinkParams,
+    setAppFilePath,
 } from "../services/note/noteFileEntry";
 
 const picked = {
@@ -79,6 +80,7 @@ describe("note file entries", () => {
             } as any,
             picked,
             now,
+            "video",
         );
         expect(p).toMatchObject({
             path: picked.uri,
@@ -129,10 +131,37 @@ describe("note file entries", () => {
         });
     });
 
+    it("relink makes a camera photo or video a picked one, and leaves a file without a source", () => {
+        for (const type of ["photo", "video"] as const) {
+            expect(relinkParams({ path: "file:///x/IMG_1.jpg", source: "camera" } as any, picked, now, type))
+                .toMatchObject({ source: "gallery", linked: true });
+            // A legacy entry without a source counts as a camera one
+            expect(relinkParams({ path: "file:///x/IMG_1.jpg" } as any, picked, now, type)).toMatchObject({ source: "gallery" });
+        }
+        expect(relinkParams({ path: "x" } as any, picked, now, "file")).not.toHaveProperty("source");
+    });
+
+    it("an app file's path drops the linked file's description, keeping the rest", () => {
+        const params: any = {
+            path: "content://com.example.docs/document/42",
+            linked: true,
+            name: "VID_20260101120000.mp4",
+            mimeType: "video/mp4",
+            size: 2048,
+            addedAt: "2026-01-01T00:00:00.000Z",
+            copiedAt: "2026-01-01T00:00:00.000Z",
+            originalUri: "content://com.example.docs/document/41",
+            source: "gallery",
+            transcription: "bonjour",
+        };
+        setAppFilePath(params, "file:///storage/x/files/VID_20260101120001.mp4");
+        expect(params).toEqual({ path: "file:///storage/x/files/VID_20260101120001.mp4", source: "gallery", transcription: "bonjour" });
+    });
+
     it("omits and drops the size when the picked size is unknown", () => {
         const noSize = { ...picked, size: null };
         expect(fileRefFromPicked(noSize, now)).not.toHaveProperty("size");
-        const p = relinkParams({ path: "x", size: 5 } as any, noSize, now);
+        const p = relinkParams({ path: "x", size: 5 } as any, noSize, now, "file");
         expect(p).not.toHaveProperty("size");
         expect(p.path).toBe(picked.uri);
     });
