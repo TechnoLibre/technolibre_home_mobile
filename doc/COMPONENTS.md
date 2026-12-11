@@ -36,7 +36,7 @@ Sub-components:
 - **ApplicationsEditComponent** — edit form (`/applications/edit/:url/:username`)
 
 Notable features:
-- **Odoo auto-login** — JavaScript injected into the WebView to fill the Odoo login form automatically (XPath detection, loop protection)
+- **Odoo auto-login** — JavaScript injected into the WebView to fill the Odoo login form automatically (XPath detection, loop protection), only on a page of the configured server's origin; on mobile it runs through `executeScript` after each page load, so the password never reaches the plugin's logged `preShowScript` (`openOdooPageInApp`, shared with "Open in app"); the desktop window opens without it
 - **Database autocompletion** — the `database` field pre-fills from `/web/database/list` as soon as a valid URL is entered
 - **Odoo version detection** — the server version is read from `/web/webclient/version_info` and shown on the card
 - **Odoo model explorer** — a per-application info button that lazily loads the list of installed models, their fields and record counts through `SyncService.getOdooExplorer()` and `getOdooModelInfo()`

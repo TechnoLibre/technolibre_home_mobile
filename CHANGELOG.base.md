@@ -678,6 +678,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   skips the event until the page is ready; a test holds the 8.6.1 floor in
   `package.json` and checks the guard in the installed source
 
+### Security
+- **The Odoo auto-login fills only the configured server's pages** — the
+  login script that opens Odoo in the app (a note, an activity, a chat
+  message or profile, an application's card) filled the Odoo login form of
+  any site the in-app browser loaded, a link out of Odoo included. It now
+  returns before any DOM access when the page's origin (scheme, host, port)
+  is not the server's. On Android, the plugin wrote that script, password
+  included, to logcat at every page load, release builds included: the
+  script now runs through `executeScript`, which logs nothing, only on a
+  page of the server's origin, and the logged `preShowScript` keeps only
+  the safe-area style. The server's URL has to be its final origin: one
+  that redirects to another (bare domain to www, http to https, another
+  port) opens without auto-login. The desktop window no longer receives
+  the script nor the password, which it could not use
+
 ## [2026.08.24.01] - 2026-08-24
 
 Summary of development since release `2026.04.14.01` (April 14, 2026).
@@ -1707,6 +1722,23 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (android, core et cli ensemble), dont le pont saute l'événement tant que
   la page n'est pas prête ; un test tient le plancher 8.6.1 dans
   `package.json` et vérifie la garde dans la source installée
+
+### Sécurité
+- **L'auto-connexion Odoo ne remplit que les pages du serveur configuré** —
+  le script de connexion qui ouvre Odoo dans l'app (une note, une activité,
+  un message ou un profil du clavardage, la carte d'une application)
+  remplissait le formulaire de connexion Odoo de tout site chargé par le
+  navigateur intégré, un lien sortant d'Odoo compris. Il s'arrête
+  désormais avant tout accès au DOM quand l'origine de la page (schéma,
+  hôte, port) n'est pas celle du serveur. Sur Android, le plugin écrivait
+  ce script, mot de passe compris, dans logcat à chaque chargement de page,
+  builds de release compris : le script passe désormais par
+  `executeScript`, qui ne journalise rien, seulement sur une page de
+  l'origine du serveur, et le `preShowScript` journalisé ne garde que le
+  style de zone sûre. L'URL du serveur doit être son origine finale : une
+  URL qui redirige vers une autre (domaine nu vers www, http vers https,
+  autre port) s'ouvre sans auto-connexion. La fenêtre de bureau ne reçoit
+  plus ni le script ni le mot de passe, dont elle ne pouvait rien faire
 
 ## [2026.08.24.01] - 2026-08-24
 

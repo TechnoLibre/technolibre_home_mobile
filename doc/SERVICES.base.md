@@ -349,6 +349,7 @@ Every step goes `pending → running → success/warning/error`. Logs accumulate
 ### WebViewUtils
 - Open a URL in the WebView
 - Injection of the Odoo auto-login script
+- `openWebViewMobileWithPageScript(options, script, origin)` — runs `script` through `executeScript` after each load of a page of `origin` in the in-app browser, the page's origin following `urlChangeEvent`; the plugin logs the `preShowScript` (`Log.i`), not `executeScript`, so a script carrying a secret goes here
 
 ### StorageUtils
 - Persistent key/value storage through SecureStorage (Android Keystore / iOS Keychain)
@@ -738,6 +739,7 @@ Chaque étape passe par `pending → running → success/warning/error`. Les log
 ### WebViewUtils
 - Ouvrir une URL dans la WebView
 - Injection du script d'auto-login Odoo
+- `openWebViewMobileWithPageScript(options, script, origin)` — exécute `script` par `executeScript` après chaque chargement d'une page de `origin` dans le navigateur intégré, l'origine de la page suivant `urlChangeEvent` ; le plugin journalise le `preShowScript` (`Log.i`), pas `executeScript` : un script qui porte un secret passe par ici
 
 ### StorageUtils
 - Stockage clé/valeur persistant via SecureStorage (Android Keystore / iOS Keychain)

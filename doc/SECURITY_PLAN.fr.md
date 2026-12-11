@@ -219,6 +219,19 @@ peut casser le script ou permettre une injection dans le contexte de la WebView.
 - Employer un mécanisme d'injection plus sûr (p. ex. `postMessage` du natif vers la WebView)
 - Envisager `WebView.evaluateJavascript()` de Capacitor avec une liaison de paramètres correcte
 
+**État (non publié) :** traité. Toute connexion Odoo du navigateur intégré
+passe par `odooLoginScript()` (`src/utils/openRecordInApp.ts`) : les
+identifiants sont des littéraux de chaîne JSON, et le script s'arrête avant
+tout accès au DOM quand `location.origin` n'est pas l'origine du serveur
+configuré. Sur mobile, il s'exécute par `executeScript` du plugin après
+chaque chargement de page, jamais comme `preShowScript`, que
+`@capgo/inappbrowser` écrit dans logcat (`Log.i`) à chaque chargement de
+page, builds de release compris, et seulement sur une page dont l'origine,
+telle que `urlChangeEvent` la rapporte, est celle du serveur. L'URL
+configurée doit être l'origine finale du serveur : une redirection vers
+une autre origine ouvre la page sans auto-connexion. La fenêtre de bureau
+ne reçoit ni le script ni les identifiants.
+
 ---
 
 ## 5. Protection des données
