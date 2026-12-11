@@ -19,8 +19,8 @@ import {
 } from "../services/nfc/approach";
 import { fromWire, textRecord, toWire, uriRecord } from "../services/nfc/ndef";
 import { getNfcSettings } from "../services/nfc/nfcSettings";
-import type { WriterContext } from "../services/nfc/writer";
-import { copyWriter } from "../services/nfc/writers/copy";
+import type { WriterContext } from "../services/card/writer";
+import { copyWriter } from "../services/card/writers/copy";
 import type { NfcWireTag } from "../plugins/nfcPlugin";
 
 function stubStorage(initial: Record<string, string> = {}) {

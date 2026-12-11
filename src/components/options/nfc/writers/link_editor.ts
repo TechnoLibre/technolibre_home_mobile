@@ -1,7 +1,7 @@
 import { xml } from "@odoo/owl";
 import { EnhancedComponent } from "../../../../js/enhancedComponent";
-import { isPlainHttp } from "../../../../services/nfc/writers/link";
-import type { LinkDraft } from "../../../../services/nfc/writers/link";
+import { isPlainHttp } from "../../../../services/card/writers/link";
+import type { LinkDraft } from "../../../../services/card/writers/link";
 
 /**
  * Editor of the Lien web writer: the page address, with a warning when the

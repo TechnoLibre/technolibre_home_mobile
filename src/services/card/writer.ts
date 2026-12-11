@@ -4,9 +4,9 @@
 
 import type { Application } from "../../models/application";
 import type { NfcWireTag } from "../../plugins/nfcPlugin";
-import type { ComposeError } from "./composer";
-import type { NdefRecord, WireRecord } from "./ndef";
-import type { NfcSettings } from "./nfcSettings";
+import type { ComposeError } from "../nfc/composer";
+import type { NdefRecord, WireRecord } from "../nfc/ndef";
+import type { NfcSettings } from "../nfc/nfcSettings";
 
 /** The i18n lookup handed to pure code that builds labels. */
 export type Translate = (key: string, params?: Record<string, unknown>) => string;

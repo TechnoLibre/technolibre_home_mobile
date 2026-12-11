@@ -2,15 +2,15 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { registerBuiltinWriters } from "../components/options/nfc/writers/builtin";
 import { aarRecord, messageSize, openAppRecord, textRecord, toWire, uriRecord } from "../services/nfc/ndef";
 import type { WireRecord } from "../services/nfc/ndef";
-import { itemsFromRecords, measurePart } from "../services/nfc/writerRegistry";
-import type { WriterLogic } from "../services/nfc/writer";
-import { contactWriter } from "../services/nfc/writers/contact";
-import { copyWriter } from "../services/nfc/writers/copy";
-import { geoWriter } from "../services/nfc/writers/geo";
-import { jsonWriter } from "../services/nfc/writers/json";
-import { linkWriter } from "../services/nfc/writers/link";
-import { noteWriter } from "../services/nfc/writers/note";
-import { textWriter } from "../services/nfc/writers/text";
+import { itemsFromRecords, measurePart } from "../services/card/writerRegistry";
+import type { WriterLogic } from "../services/card/writer";
+import { contactWriter } from "../services/card/writers/contact";
+import { copyWriter } from "../services/card/writers/copy";
+import { geoWriter } from "../services/card/writers/geo";
+import { jsonWriter } from "../services/card/writers/json";
+import { linkWriter } from "../services/card/writers/link";
+import { noteWriter } from "../services/card/writers/note";
+import { textWriter } from "../services/card/writers/text";
 
 // Frozen bytes and template drafts of the NFC writers: the invented fixtures
 // below compose to the snapshot, and the snapshot never changes.

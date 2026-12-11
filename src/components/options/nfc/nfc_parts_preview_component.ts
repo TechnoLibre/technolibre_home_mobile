@@ -1,6 +1,6 @@
 import { xml } from "@odoo/owl";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
-import type { WriterPart } from "../../../services/nfc/writer";
+import type { WriterPart } from "../../../services/card/writer";
 
 /**
  * Step-2 card preview: one row per writer part, in the order given. A row

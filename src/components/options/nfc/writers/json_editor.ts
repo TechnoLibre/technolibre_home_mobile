@@ -2,7 +2,7 @@ import { xml } from "@odoo/owl";
 import { EnhancedComponent } from "../../../../js/enhancedComponent";
 import { dataFromRows, rowsFromData } from "../../../../services/nfc/erplibreJson";
 import type { JsonRow, JsonRowKind } from "../../../../services/nfc/erplibreJson";
-import type { JsonDraft } from "../../../../services/nfc/writers/json";
+import type { JsonDraft } from "../../../../services/card/writers/json";
 
 const ROW_KINDS: JsonRowKind[] = ["string", "number", "boolean", "null"];
 

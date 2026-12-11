@@ -13,8 +13,8 @@ import {
 	vCardFromPhonePick,
 } from "../../../../services/nfc/vcard";
 import type { VCardFields } from "../../../../services/nfc/vcard";
-import type { WriterContext } from "../../../../services/nfc/writer";
-import type { ContactDraft } from "../../../../services/nfc/writers/contact";
+import type { WriterContext } from "../../../../services/card/writer";
+import type { ContactDraft } from "../../../../services/card/writers/contact";
 import { NfcFillBannerComponent } from "../nfc_fill_banner_component";
 
 export type ContactSource = "phone" | "odoo" | "manual";

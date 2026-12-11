@@ -3,10 +3,10 @@
 // an app reading NFC records shows. The draft records where the point came
 // from; the editor fills lat/lon from that source. Pure.
 
-import { formatLatLon, geoUri, googleMapsLink, inRange, osmLink, parseGeoUri, readMapLink } from "../geo";
-import type { GeoFormat } from "../geo";
-import { decodeRecord, fromWire, uriRecord } from "../ndef";
-import type { WireRecord } from "../ndef";
+import { formatLatLon, geoUri, googleMapsLink, inRange, osmLink, parseGeoUri, readMapLink } from "../../nfc/geo";
+import type { GeoFormat } from "../../nfc/geo";
+import { decodeRecord, fromWire, uriRecord } from "../../nfc/ndef";
+import type { WireRecord } from "../../nfc/ndef";
 import type { Translate, WriterLogic, WriterPart } from "../writer";
 
 export type GeoSource = "current" | "note" | "manual" | "map";

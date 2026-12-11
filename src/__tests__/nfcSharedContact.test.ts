@@ -20,7 +20,7 @@ import {
 } from "../services/nfc/sharedContact";
 import type { SharedContact } from "../services/nfc/sharedContact";
 import { OUTSIDE_FIELD_MAX, OUTSIDE_TEXT_MAX, splitVCards, vCardFromOutside } from "../services/nfc/vcard";
-import { contactWriter } from "../services/nfc/writers/contact";
+import { contactWriter } from "../services/card/writers/contact";
 
 function stubStorage() {
   const store: Record<string, string> = { app_lang: "en" };

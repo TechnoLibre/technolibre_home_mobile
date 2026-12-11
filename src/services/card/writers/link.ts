@@ -1,8 +1,8 @@
 // Web link writer: one URI record that opens a page on touch. Pure.
 
-import { readMapLink } from "../geo";
-import { decodeRecord, fromWire, uriRecord } from "../ndef";
-import type { WireRecord } from "../ndef";
+import { readMapLink } from "../../nfc/geo";
+import { decodeRecord, fromWire, uriRecord } from "../../nfc/ndef";
+import type { WireRecord } from "../../nfc/ndef";
 import type { WriterLogic } from "../writer";
 
 export interface LinkDraft {

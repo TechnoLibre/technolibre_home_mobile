@@ -1,6 +1,6 @@
 import { xml } from "@odoo/owl";
 import { EnhancedComponent } from "../../../../js/enhancedComponent";
-import type { TextDraft } from "../../../../services/nfc/writers/text";
+import type { TextDraft } from "../../../../services/card/writers/text";
 
 /**
  * Editor of the Texte writer: the text and its language code. It mutates

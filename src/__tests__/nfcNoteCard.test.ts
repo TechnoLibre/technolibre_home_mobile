@@ -9,9 +9,9 @@ import {
   odooTaskUrl,
   snapshotNote,
 } from "../services/nfc/noteCard";
-import type { WriterContext } from "../services/nfc/writer";
-import { fillNoteDraft, noteWriter } from "../services/nfc/writers/note";
-import type { NoteDraft } from "../services/nfc/writers/note";
+import type { WriterContext } from "../services/card/writer";
+import { fillNoteDraft, noteWriter } from "../services/card/writers/note";
+import type { NoteDraft } from "../services/card/writers/note";
 
 const ctx = { locale: "en" } as unknown as WriterContext;
 

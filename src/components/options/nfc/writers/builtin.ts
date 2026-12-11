@@ -2,14 +2,14 @@
 // joined here to its Owl editor, then added to the registry the write screen
 // reads.
 
-import { registerWriter } from "../../../../services/nfc/writerRegistry";
-import { contactWriter } from "../../../../services/nfc/writers/contact";
-import { copyWriter } from "../../../../services/nfc/writers/copy";
-import { geoWriter } from "../../../../services/nfc/writers/geo";
-import { jsonWriter } from "../../../../services/nfc/writers/json";
-import { linkWriter } from "../../../../services/nfc/writers/link";
-import { noteWriter } from "../../../../services/nfc/writers/note";
-import { textWriter } from "../../../../services/nfc/writers/text";
+import { registerWriter } from "../../../../services/card/writerRegistry";
+import { contactWriter } from "../../../../services/card/writers/contact";
+import { copyWriter } from "../../../../services/card/writers/copy";
+import { geoWriter } from "../../../../services/card/writers/geo";
+import { jsonWriter } from "../../../../services/card/writers/json";
+import { linkWriter } from "../../../../services/card/writers/link";
+import { noteWriter } from "../../../../services/card/writers/note";
+import { textWriter } from "../../../../services/card/writers/text";
 import { ContactWriterEditor } from "./contact_editor";
 import { CopyWriterEditor } from "./copy_editor";
 import { GeoWriterEditor } from "./geo_editor";

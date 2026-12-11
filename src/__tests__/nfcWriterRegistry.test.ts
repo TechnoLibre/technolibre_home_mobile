@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { aarRecord, decodeRecord, fromWire, messageSize, openAppRecord, textRecord, toWire } from "../services/nfc/ndef";
 import type { WireRecord } from "../services/nfc/ndef";
 import type { NfcSettings } from "../services/nfc/nfcSettings";
-import type { NfcWriter, WriterContext, WriterLogic } from "../services/nfc/writer";
+import type { NfcWriter, WriterContext, WriterLogic } from "../services/card/writer";
 import {
   getWriter,
   itemsFromRecords,
@@ -10,7 +10,7 @@ import {
   measurePart,
   registerWriter,
   unregisterWriter,
-} from "../services/nfc/writerRegistry";
+} from "../services/card/writerRegistry";
 
 interface FakeDraft {
   text: string;

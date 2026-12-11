@@ -2,9 +2,9 @@ import { onWillUpdateProps, xml } from "@odoo/owl";
 import { EnhancedComponent } from "../../../../js/enhancedComponent";
 import type { NfcWireTag } from "../../../../plugins/nfcPlugin";
 import type { WireRecord } from "../../../../services/nfc/ndef";
-import type { WriterContext } from "../../../../services/nfc/writer";
-import { sourceOf } from "../../../../services/nfc/writers/copy";
-import type { CopyDraft } from "../../../../services/nfc/writers/copy";
+import type { WriterContext } from "../../../../services/card/writer";
+import { sourceOf } from "../../../../services/card/writers/copy";
+import type { CopyDraft } from "../../../../services/card/writers/copy";
 import { NfcRecordsViewComponent } from "../nfc_records_view_component";
 
 /**

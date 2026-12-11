@@ -2,10 +2,10 @@
 // The draft carries both the text and the form rows; the editor keeps
 // `dataText` in step with the rows and sets `rowError` when a row is invalid. Pure.
 
-import { compose, draftsFromRecords } from "../composer";
-import { rowsFromData } from "../erplibreJson";
-import type { JsonRow } from "../erplibreJson";
-import type { WireRecord } from "../ndef";
+import { compose, draftsFromRecords } from "../../nfc/composer";
+import { rowsFromData } from "../../nfc/erplibreJson";
+import type { JsonRow } from "../../nfc/erplibreJson";
+import type { WireRecord } from "../../nfc/ndef";
 import type { WriterLogic } from "../writer";
 
 export interface JsonDraft {

@@ -13,8 +13,8 @@ import { registerBuiltinWriters } from "../components/options/nfc/writers/builti
 import { aarRecord, decodeRecord, fromWire, messageSize, openAppRecord, textRecord, toWire, uriRecord } from "../services/nfc/ndef";
 import { NfcStore } from "../services/nfc/nfcStore";
 import { getNfcSettings } from "../services/nfc/nfcSettings";
-import { registerWriter, unregisterWriter } from "../services/nfc/writerRegistry";
-import { contactWriter } from "../services/nfc/writers/contact";
+import { registerWriter, unregisterWriter } from "../services/card/writerRegistry";
+import { contactWriter } from "../services/card/writers/contact";
 import type { NfcWireTag } from "../plugins/nfcPlugin";
 
 function stubStorage(initial: Record<string, string> = {}) {

@@ -1,9 +1,9 @@
 // Contact writer: one vCard whose fields are the preview parts. Pure.
 
-import { compose, draftsFromRecords, presentKeys } from "../composer";
-import type { WireRecord } from "../ndef";
-import { VCARD_FIELD_ORDER } from "../vcard";
-import type { VCardFieldKey, VCardFields } from "../vcard";
+import { compose, draftsFromRecords, presentKeys } from "../../nfc/composer";
+import type { WireRecord } from "../../nfc/ndef";
+import { VCARD_FIELD_ORDER } from "../../nfc/vcard";
+import type { VCardFieldKey, VCardFields } from "../../nfc/vcard";
 import type { WriterLogic } from "../writer";
 
 export interface ContactDraft {

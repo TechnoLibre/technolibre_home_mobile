@@ -1,8 +1,8 @@
 // The one list of NFC writers. The write screen reads it and names no writer
 // itself. Pure: a module-level map, no DOM, no Capacitor.
 
-import { decodeRecord, fromWire, messageSize, opensApp } from "./ndef";
-import type { WireRecord } from "./ndef";
+import { decodeRecord, fromWire, messageSize, opensApp } from "../nfc/ndef";
+import type { WireRecord } from "../nfc/ndef";
 import type { NfcWriter, WriterContext, WriterLogic } from "./writer";
 
 const writers = new Map<string, NfcWriter>();

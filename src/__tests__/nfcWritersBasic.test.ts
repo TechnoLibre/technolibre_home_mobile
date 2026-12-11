@@ -3,12 +3,12 @@ import { compose as legacyCompose } from "../services/nfc/composer";
 import type { ComposeResult } from "../services/nfc/composer";
 import { decodeRecord, toWire, uriRecord } from "../services/nfc/ndef";
 import { VCARD_FIELD_ORDER } from "../services/nfc/vcard";
-import type { WriterContext } from "../services/nfc/writer";
-import { contactWriter } from "../services/nfc/writers/contact";
-import type { ContactDraft } from "../services/nfc/writers/contact";
-import { jsonWriter } from "../services/nfc/writers/json";
-import { isPlainHttp, linkWriter } from "../services/nfc/writers/link";
-import { textWriter } from "../services/nfc/writers/text";
+import type { WriterContext } from "../services/card/writer";
+import { contactWriter } from "../services/card/writers/contact";
+import type { ContactDraft } from "../services/card/writers/contact";
+import { jsonWriter } from "../services/card/writers/json";
+import { isPlainHttp, linkWriter } from "../services/card/writers/link";
+import { textWriter } from "../services/card/writers/text";
 
 const ctx = { locale: "en" } as unknown as WriterContext;
 const t = (key: string) => key;

@@ -3,9 +3,9 @@
 // note, so composing never reads the note store. Pure.
 
 import type { Note } from "../../../models/note";
-import { parseEnvelope } from "../erplibreJson";
-import { decodeRecord, fromWire, textRecord, uriRecord } from "../ndef";
-import type { WireRecord } from "../ndef";
+import { parseEnvelope } from "../../nfc/erplibreJson";
+import { decodeRecord, fromWire, textRecord, uriRecord } from "../../nfc/ndef";
+import type { WireRecord } from "../../nfc/ndef";
 import {
   NOTE_MEDIA_KEYS,
   NOTE_PART_KEYS,
@@ -17,8 +17,8 @@ import {
   odooTaskUrl,
   selectParts,
   snapshotNote,
-} from "../noteCard";
-import type { CardNote, NoteMediaKey, NotePartKey } from "../noteCard";
+} from "../../nfc/noteCard";
+import type { CardNote, NoteMediaKey, NotePartKey } from "../../nfc/noteCard";
 import type { Translate, WriterLogic, WriterPart } from "../writer";
 
 export type NoteFormat = "erplibre" | "text" | "odoo_link";

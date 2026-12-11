@@ -11,8 +11,8 @@ import {
 } from "../services/nfc/ndef";
 import type { NfcWireTag } from "../plugins/nfcPlugin";
 import { recordViews, shortUid, summarizeTag } from "../services/nfc/tagSummary";
-import { geoWriter } from "../services/nfc/writers/geo";
-import type { GeoDraft } from "../services/nfc/writers/geo";
+import { geoWriter } from "../services/card/writers/geo";
+import type { GeoDraft } from "../services/card/writers/geo";
 
 function tag(over: Partial<NfcWireTag> = {}): NfcWireTag {
   return {

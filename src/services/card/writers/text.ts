@@ -1,7 +1,7 @@
 // Plain text writer: one NDEF text record readable by any phone. Pure.
 
-import { compose, draftsFromRecords } from "../composer";
-import type { WireRecord } from "../ndef";
+import { compose, draftsFromRecords } from "../../nfc/composer";
+import type { WireRecord } from "../../nfc/ndef";
 import type { WriterLogic } from "../writer";
 
 export interface TextDraft {

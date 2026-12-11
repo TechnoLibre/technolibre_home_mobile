@@ -2,9 +2,9 @@
 // the serial copy. The draft holds the source card's wire records, or null
 // until a card with records is read. Pure.
 
-import { fromWire } from "../ndef";
-import type { WireRecord } from "../ndef";
-import { recordViews } from "../tagSummary";
+import { fromWire } from "../../nfc/ndef";
+import type { WireRecord } from "../../nfc/ndef";
+import { recordViews } from "../../nfc/tagSummary";
 import type { WriterContext, WriterLogic } from "../writer";
 
 /** `uid` is the source card's UID, kept for display. */

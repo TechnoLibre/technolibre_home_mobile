@@ -3,8 +3,8 @@ import { EnhancedComponent } from "../../../../js/enhancedComponent";
 import type { Note, NoteEntryGeolocationParams } from "../../../../models/note";
 import { formatCoord, formatLatLon, parseCoordinate, parseGeoInput } from "../../../../services/nfc/geo";
 import { getCurrentFix, POOR_ACCURACY_M } from "../../../../services/nfc/geoFix";
-import { GEO_FORMATS, GEO_SOURCES } from "../../../../services/nfc/writers/geo";
-import type { GeoDraft, GeoFormat, GeoSource } from "../../../../services/nfc/writers/geo";
+import { GEO_FORMATS, GEO_SOURCES } from "../../../../services/card/writers/geo";
+import type { GeoDraft, GeoFormat, GeoSource } from "../../../../services/card/writers/geo";
 import { NfcFillBannerComponent } from "../nfc_fill_banner_component";
 import { NfcNotePickerComponent } from "../nfc_note_picker_component";
 

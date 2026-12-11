@@ -5,9 +5,9 @@ import { NfcWriteComponent } from "../components/options/nfc/nfc_write_component
 import { NoteWriterEditor } from "../components/options/nfc/writers/note_editor";
 import type { Note } from "../models/note";
 import { getNfcSettings } from "../services/nfc/nfcSettings";
-import type { WriterContext } from "../services/nfc/writer";
-import { fillNoteDraft, noteWriter } from "../services/nfc/writers/note";
-import type { NoteDraft } from "../services/nfc/writers/note";
+import type { WriterContext } from "../services/card/writer";
+import { fillNoteDraft, noteWriter } from "../services/card/writers/note";
+import type { NoteDraft } from "../services/card/writers/note";
 
 function stubEnglish() {
   vi.stubGlobal("localStorage", {

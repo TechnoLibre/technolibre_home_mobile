@@ -4,10 +4,10 @@ import { JsonWriterEditor } from "../components/options/nfc/writers/json_editor"
 import { LinkWriterEditor } from "../components/options/nfc/writers/link_editor";
 import { TextWriterEditor } from "../components/options/nfc/writers/text_editor";
 import { getNfcSettings } from "../services/nfc/nfcSettings";
-import { jsonWriter } from "../services/nfc/writers/json";
-import { linkWriter } from "../services/nfc/writers/link";
-import { textWriter } from "../services/nfc/writers/text";
-import type { WriterContext } from "../services/nfc/writer";
+import { jsonWriter } from "../services/card/writers/json";
+import { linkWriter } from "../services/card/writers/link";
+import { textWriter } from "../services/card/writers/text";
+import type { WriterContext } from "../services/card/writer";
 
 function stubEnglish() {
   vi.stubGlobal("localStorage", {

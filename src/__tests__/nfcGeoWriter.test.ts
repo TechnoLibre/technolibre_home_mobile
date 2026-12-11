@@ -13,10 +13,10 @@ import { Geolocation } from "@capacitor/geolocation";
 import { getCurrentFix } from "../services/nfc/geoFix";
 import { parseGeoInput } from "../services/nfc/geo";
 import { decodeRecord, toWire, uriRecord } from "../services/nfc/ndef";
-import { itemsFromRecords, registerWriter, unregisterWriter } from "../services/nfc/writerRegistry";
-import { GEO_SOURCES, geoWriter } from "../services/nfc/writers/geo";
-import { linkWriter } from "../services/nfc/writers/link";
-import type { GeoDraft } from "../services/nfc/writers/geo";
+import { itemsFromRecords, registerWriter, unregisterWriter } from "../services/card/writerRegistry";
+import { GEO_SOURCES, geoWriter } from "../services/card/writers/geo";
+import { linkWriter } from "../services/card/writers/link";
+import type { GeoDraft } from "../services/card/writers/geo";
 
 const geo = Geolocation as unknown as {
   checkPermissions: ReturnType<typeof vi.fn>;
