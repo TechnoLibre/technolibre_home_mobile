@@ -123,6 +123,19 @@ describe("recordToNote", () => {
     ]);
   });
 
+  it("a wifi view copies its password and makes the note its text would", () => {
+    const wifi = "WIFI:T:WPA;S:Atelier-Exemple;P:exemple-secret;;";
+    const w = view(toWire(textRecord(wifi, "")));
+    const asText = { kind: "text", text: wifi, lang: "" } as const;
+    expect(w.kind).toBe("wifi");
+    expect(recordCopyText(w)).toBe("exemple-secret");
+    expect(recordNote(w)).toEqual(recordNote(asText));
+    expect(recordNote(w)).toEqual({ title: wifi, entries: [{ type: "text", text: wifi }] });
+    expect(recordEntries(w)).toEqual(recordEntries(asText));
+    const emptied = view(toWire(textRecord("WIFI:T:WPA;S:Atelier-Exemple;P:;;", "")));
+    expect(recordCopyText(emptied)).toBeNull();
+  });
+
   it("copies the text, the URI, or a point's coordinates", () => {
     expect(recordCopyText(view(toWire(textRecord(TEXT, "fr"))))).toBe(TEXT);
     expect(recordCopyText(view(toWire(uriRecord(LINK))))).toBe(LINK);

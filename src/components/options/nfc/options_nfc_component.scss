@@ -196,6 +196,88 @@
   font-size: 0.85rem;
 }
 
+.nfc-records__secret {
+  font-family: monospace;
+  overflow-wrap: anywhere;
+}
+
+.nfc-records__reveal {
+  flex: 0 0 auto;
+  min-height: 2.75rem;
+  margin-left: 0.5rem;
+  padding: 0.3rem 0.75rem;
+  font-size: 0.85rem;
+}
+
+.nfc-records__muted {
+  color: var(--text-secondary, #6b6b6b);
+  font-style: italic;
+}
+
+// « Open… » sheet of a link: the whole address, its domain and its warnings
+// above the page, the choice anchored at the bottom of the screen.
+.card-link {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.card-link__sheet {
+  width: 100%;
+  max-width: 36rem;
+  max-height: 80vh;
+  overflow-y: auto;
+  padding: 1rem 0 calc(1rem + env(safe-area-inset-bottom, 0px));
+  border-radius: 0.75rem 0.75rem 0 0;
+  background: var(--card-hover-bg, #fff);
+  border: 1px solid var(--surface-subtle, rgba(128, 128, 128, 0.35));
+  color: var(--text-primary, inherit);
+}
+
+.card-link__title {
+  margin: 0 1rem 0.5rem;
+  font-size: 1.05rem;
+}
+
+.card-link__domain,
+.card-link__url {
+  margin: 0.35rem 1rem;
+  overflow-wrap: anywhere;
+}
+
+.card-link__url {
+  font-family: monospace;
+  font-size: 0.85rem;
+}
+
+.nfc-records__link-check {
+  margin: 0.25rem 0;
+  font-size: 0.85rem;
+
+  p {
+    margin: 0;
+  }
+
+  .card-link__warnings {
+    margin: 0.25rem 0 0;
+  }
+}
+
+.card-link__warnings {
+  margin: 0.5rem 1rem;
+  padding-left: 1.25rem;
+  color: #b3261e;
+  font-size: 0.85rem;
+
+  li::marker {
+    content: "⚠ ";
+  }
+}
+
 // Write editor
 
 .nfc__hidden {

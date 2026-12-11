@@ -1,0 +1,14 @@
+// QR code screen: its tabs and its read panel. The records view and the
+// buttons are the NFC tool's (options_nfc_component.scss).
+
+#options-qr-component {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow-y: auto;
+  padding-bottom: 2rem;
+}
+
+.qr-read__actions .nfc__btn {
+  flex: 1 1 12rem;
+}

@@ -2,6 +2,8 @@
 // The tool screen and the shared records view render these shapes as is.
 
 import type { NfcWireTag } from "../../plugins/nfcPlugin";
+import type { WifiConfig } from "../card/content";
+import { parseWifi } from "../card/wifi";
 import { parseEnvelope } from "./erplibreJson";
 import { geoUri, parseGeoUri, readMapLink, sendableGeoUri } from "./geo";
 import { decodeRecord, fromWire } from "./ndef";
@@ -29,6 +31,18 @@ export type RecordView =
   // to the map app: it carries what the view shows and nothing else, the
   // label only when `labelSent`.
   | { kind: "geo"; uri: string; lat: number; lon: number; label: string | null; labelSent: boolean }
+  // A text that parseWifi reads; `text` is that text as read, `password`
+  // its `P`, null when empty, and `connectable` false for an enterprise
+  // network or an unknown `T`.
+  | {
+      kind: "wifi";
+      text: string;
+      ssid: string;
+      security: WifiConfig["security"];
+      hidden: boolean;
+      password: string | null;
+      connectable: boolean;
+    }
   | Exclude<DecodedRecord, { kind: "vcard" } | { kind: "json" }>;
 
 /** Placeholder shown for a UID the plugin did not send. */
@@ -66,8 +80,9 @@ export const FAILED_TEXT_MAX = 200;
  * `geo:` stays a link), and so does a link in the exact form the geo
  * writer gives it (readMapLink); a point's `uri` is rebuilt by
  * sendableGeoUri from its lat, lon and label, so a card's other query text
- * and parameters are dropped, and so is a label too long to send; every
- * other kind is the decoded record unchanged.
+ * and parameters are dropped, and so is a label too long to send; a text
+ * that parseWifi reads becomes a Wi-Fi network; every other kind is the
+ * decoded record unchanged.
  *
  * Each record is decoded on its own: one that throws, from undecodable
  * base64 to a stack overflow, becomes an unreadable view of its first
@@ -104,6 +119,21 @@ function recordView(d: DecodedRecord): RecordView {
     if (!res.ok) return { kind: "json", ok: false, text: d.text, error: res.error };
     const { type, version, data } = res.envelope;
     return { kind: "json", ok: true, type, version, data: JSON.stringify(data, null, 2) };
+  }
+  if (d.kind === "text") {
+    const wifi = parseWifi(d.text);
+    if (wifi) {
+      const { ssid, security, hidden, password } = wifi.config;
+      return {
+        kind: "wifi",
+        text: d.text,
+        ssid,
+        security,
+        hidden,
+        password: password || null,
+        connectable: wifi.connectable,
+      };
+    }
   }
   if (d.kind === "uri") {
     const point = parseGeoUri(d.uri);

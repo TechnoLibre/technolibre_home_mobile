@@ -1,4 +1,4 @@
-import { registerPlugin } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 
 import { t } from "../i18n";
 
@@ -94,4 +94,12 @@ export async function decodeQrImage(path: string): Promise<string | null> {
 /** Opens this app's page of the system settings, where the camera is allowed again. */
 export async function openQrScanSettings(): Promise<void> {
     await QrScan.openAppSettings();
+}
+
+/**
+ * Whether QR codes can be read here, by the camera or from an image: the
+ * scanner and the image decoder are native, Android only.
+ */
+export function qrReadAvailable(): boolean {
+    return Capacitor.getPlatform() === "android";
 }

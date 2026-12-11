@@ -188,6 +188,32 @@ describe("recordViews", () => {
     }
   });
 
+  it("a WIFI text record is a wifi view", () => {
+    const wpa = "WIFI:T:WPA;S:Atelier-Exemple;P:exemple-secret;H:false;;";
+    expect(recordViews([toWire(textRecord(wpa, ""))])).toEqual([
+      {
+        kind: "wifi",
+        text: wpa,
+        ssid: "Atelier-Exemple",
+        security: "wpa",
+        hidden: false,
+        password: "exemple-secret",
+        connectable: true,
+      },
+    ]);
+    const enterprise = "WIFI:T:WPA2-EAP;S:Atelier-Exemple;E:PEAP;P:exemple-secret;;";
+    expect(recordViews([toWire(textRecord(enterprise, ""))])[0]).toMatchObject({ kind: "wifi", connectable: false });
+    const emptied = "WIFI:T:WPA;S:Atelier-Exemple;P:;H:true;;";
+    expect(recordViews([toWire(textRecord(emptied, "fr"))])[0]).toMatchObject({
+      kind: "wifi",
+      text: emptied,
+      password: null,
+      hidden: true,
+    });
+    // A WIFI: text without a network name stays a text.
+    expect(recordViews([toWire(textRecord("WIFI:T:WPA;S:;P:x;;", ""))])[0]).toMatchObject({ kind: "text" });
+  });
+
   it("isolates a record that cannot be decoded", () => {
     const broken = { tnf: 2, type: "@@@", id: "", payload: "@@@" };
     const views = recordViews([broken, toWire(textRecord("Salle 12", "fr"))]);

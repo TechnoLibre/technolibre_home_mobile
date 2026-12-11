@@ -6858,6 +6858,91 @@ export const FEATURE_TREE: FeatureNode[] = [
                         ],
                     },
                     {
+                        id: "nfc.read.wifi",
+                        label: { en: "Wi-Fi network read", fr: "Réseau Wi-Fi lu" },
+                        description: {
+                            en: "A WIFI: text, on a card or in a QR code, shows its network, security and hidden password, and adds the network on a tap of Connect.",
+                            fr: "Un texte WIFI:, sur une carte ou dans un QR code, affiche son réseau, sa sécurité et son mot de passe masqué, et ajoute le réseau au toucher de Se connecter.",
+                        },
+                        howItWorks: {
+                            en: "recordViews turns a text that parseWifi reads into a Wi-Fi view: name, security, "
+                                + "hidden flag, password shown as dots until Show, and whether the network is "
+                                + "connectable (not an enterprise network). Copy the password copies it inside the "
+                                + "tap; New note and Add to a note take the network's text as read, password "
+                                + "included. Connect shows where CardActions exists, for a network open or with "
+                                + "its password: a history row whose password was removed says it was not kept "
+                                + "instead. The Android API level is read once, when a view first offers "
+                                + "Connect. From API 30, for WPA, WPA3 or open, addWifi shows the system's "
+                                + "confirmation and the view says saved, already saved or refused; below it, "
+                                + "with the level unknown, or for WEP, the password is copied first, then the "
+                                + "Wi-Fi settings open and the view says to choose the network there. When the "
+                                + "system opens the settings from API 30, nothing was copied and Copy the "
+                                + "password stays offered.",
+                            fr: "recordViews fait d'un texte que parseWifi lit une vue Wi-Fi : nom, sécurité, "
+                                + "réseau masqué, mot de passe en points jusqu'à Afficher, et si le réseau est "
+                                + "connectable (pas un réseau d'entreprise). Copier le mot de passe le copie "
+                                + "pendant le toucher ; Nouvelle note et Ajouter à une note prennent le texte du "
+                                + "réseau tel que lu, mot de passe compris. Se connecter s'affiche là où "
+                                + "CardActions existe, pour un réseau ouvert ou qui a son mot de passe : une ligne "
+                                + "d'historique dont le mot de passe a été retiré dit plutôt qu'il n'a pas été "
+                                + "conservé. Le niveau d'API Android est lu une fois, quand une vue offre Se "
+                                + "connecter pour la première fois. À partir de l'API 30, pour WPA, WPA3 ou un "
+                                + "réseau ouvert, addWifi affiche la confirmation du système et la vue dit ajouté, "
+                                + "déjà enregistré ou refusé ; en deçà, niveau inconnu ou WEP, le mot de passe est "
+                                + "d'abord copié, puis les réglages Wi-Fi s'ouvrent et la vue invite à y choisir le "
+                                + "réseau. Quand le système ouvre les réglages à partir de l'API 30, rien n'a été "
+                                + "copié et Copier le mot de passe reste offert.",
+                        },
+                        files: [
+                            "src/services/nfc/tagSummary.ts",
+                            "src/components/options/nfc/nfc_records_view_component.ts",
+                            "src/plugins/cardActionsPlugin.ts",
+                        ],
+                        tests: [
+                            "src/__tests__/nfcTagSummary.test.ts",
+                            "src/__tests__/nfcRecordToNote.test.ts",
+                            "src/__tests__/nfcRecordsViewActions.test.ts",
+                        ],
+                    },
+                    {
+                        id: "nfc.read.open-link",
+                        label: { en: "Open a link read", fr: "Ouvrir un lien lu" },
+                        description: {
+                            en: "A link read shows its domain and warnings under its address, and offers Open…, a sheet that shows them again with the whole address before anything opens.",
+                            fr: "Un lien lu montre son domaine et ses avertissements sous son adresse, et offre Ouvrir…, une feuille qui les montre de nouveau avec l'adresse complète avant toute ouverture.",
+                        },
+                        howItWorks: {
+                            en: "linkCheck parses the link with the URL parser and keeps only http, https, mailto "
+                                + "and tel; anything else, javascript:, intent:, file: or content: included, offers "
+                                + "no Open…, and a geo: point keeps its map button. Under the address of a link it "
+                                + "keeps, on every platform, the view shows the domain in bold in its ASCII "
+                                + "(punycode) form and the warnings: an unencrypted http link, a user or password "
+                                + "before the domain (naming the real host), an address over 200 characters. The "
+                                + "sheet shows them again with the whole address as parsed, which is the one "
+                                + "opened. Open hands "
+                                + "the address to CardActions.openUrl, which checks the same schemes natively; no "
+                                + "app for it says so. The button shows where CardActions exists.",
+                            fr: "linkCheck lit le lien avec l'analyseur d'URL et ne garde que http, https, mailto "
+                                + "et tel ; tout le reste, javascript:, intent:, file: ou content: compris, n'offre "
+                                + "pas Ouvrir…, et un point geo: garde son bouton de carte. Sous l'adresse d'un lien "
+                                + "qu'il garde, sur toute plateforme, la vue montre le domaine en gras sous sa forme "
+                                + "ASCII (punycode) et les avertissements : lien http non chiffré, utilisateur ou "
+                                + "mot de passe avant le domaine (en nommant l'hôte réel), adresse de plus de 200 "
+                                + "caractères. La feuille les montre de nouveau avec l'adresse complète telle que "
+                                + "lue, qui est celle ouverte. Ouvrir passe l'adresse à CardActions.openUrl, qui "
+                                + "vérifie les mêmes schémas côté natif ; l'absence d'app pour l'ouvrir est dite. "
+                                + "Le bouton s'affiche là où CardActions existe.",
+                        },
+                        files: [
+                            "src/services/card/openLink.ts",
+                            "src/components/options/nfc/nfc_records_view_component.ts",
+                        ],
+                        tests: [
+                            "src/__tests__/cardOpenLink.test.ts",
+                            "src/__tests__/nfcRecordsViewActions.test.ts",
+                        ],
+                    },
+                    {
                         id: "nfc.read.note-import",
                         label: { en: "Import a note card", fr: "Importer une carte de note" },
                         description: {
@@ -7516,6 +7601,84 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/nfc/nfcSettings.ts",
                 ],
                 tests: ["src/__tests__/nfcSettings.test.ts"],
+            },
+        ],
+    },
+    {
+        id: "qr",
+        label: { en: "QR codes", fr: "QR code" },
+        description: {
+            en: "Read and generate QR codes with the content of NFC cards.",
+            fr: "Lire et générer des QR codes avec le contenu des cartes NFC.",
+        },
+        howItWorks: {
+            en: "Options › QR codes opens a screen with tabs in the style of the NFC tool, without "
+                + "its NFC adapter checks. The Read tab shows the reader; on web, where scanning and "
+                + "image decoding are not available, it says that reading needs the Android app.",
+            fr: "Options › QR code ouvre un écran à onglets dans le style de l'outil NFC, sans ses "
+                + "vérifications de l'adaptateur NFC. L'onglet Lire montre le lecteur ; sur le web, où "
+                + "le scan et le décodage d'image ne sont pas offerts, il dit que la lecture demande "
+                + "l'app Android.",
+        },
+        status: "experimental",
+        demo: { kind: "route", url: "/options/qr" },
+        dependsOn: ["nfc", "deployment.pairing.qr-scan"],
+        files: ["src/components/options/qr/options_qr_component.ts"],
+        tests: ["src/__tests__/optionsQrRead.test.ts"],
+        children: [
+            {
+                id: "qr.scan",
+                label: { en: "Scan a QR code", fr: "Scanner un QR code" },
+                description: {
+                    en: "The app's scanner reads a QR code and shows its content as a card read, with the same actions.",
+                    fr: "Le lecteur de l'app lit un QR code et en montre le contenu comme une carte lue, avec les mêmes actions.",
+                },
+                howItWorks: {
+                    en: "Scan a QR code runs scanQrCode once at a time: a cancel says nothing, a refused "
+                        + "camera asks to allow it, a camera refused for good offers the app settings, and "
+                        + "any other failure says the scanner is unavailable. qrRecords turns the text into "
+                        + "one record, shown by the shared records view with the actions of a card read: "
+                        + "note, contact, Odoo, map, copy, Wi-Fi and link. When the history switch is on, "
+                        + "the read is stored as a QR read, its secrets masked (NfcStore.addRead).",
+                    fr: "Scanner un QR code lance scanQrCode une fois à la fois : une annulation ne dit "
+                        + "rien, une caméra refusée invite à l'autoriser, une caméra refusée pour de bon "
+                        + "propose les réglages de l'app, et tout autre échec dit que le lecteur n'est pas "
+                        + "disponible. qrRecords fait du texte un enregistrement, montré par la vue "
+                        + "d'enregistrements commune avec les actions d'une carte lue : note, contact, Odoo, "
+                        + "carte, copie, Wi-Fi et lien. Quand l'historique est actif, la lecture est "
+                        + "conservée comme lecture QR, ses secrets masqués (NfcStore.addRead).",
+                },
+                permissions: ["camera"],
+                demo: { kind: "route", url: "/options/qr" },
+                files: ["src/components/options/qr/qr_read_panel_component.ts"],
+                tests: ["src/__tests__/optionsQrRead.test.ts"],
+                children: [
+                    {
+                        id: "qr.scan.image",
+                        label: { en: "QR code from an image", fr: "QR code depuis une image" },
+                        description: {
+                            en: "From an image… reads the QR code of a picture picked in the gallery, without the camera.",
+                            fr: "Depuis une image… lit le QR code d'une image choisie dans la galerie, sans la caméra.",
+                        },
+                        howItWorks: {
+                            en: "Camera.chooseFromGallery picks one photo; QrScan.decodeImage decodes it with "
+                                + "the ML Kit model bundled in the APK, offline. A closed picker says nothing, an "
+                                + "image without a QR code says so, and an image that cannot be decoded says it "
+                                + "could not be read, its cause going to the console only. The text read follows "
+                                + "the path of a scan.",
+                            fr: "Camera.chooseFromGallery choisit une photo ; QrScan.decodeImage la décode avec "
+                                + "le modèle ML Kit inclus dans l'APK, hors ligne. Un sélecteur fermé ne dit rien, "
+                                + "une image sans QR code le dit, et une image indécodable dit qu'elle n'a pas pu "
+                                + "être lue, sa cause allant à la console seulement. Le texte lu suit le chemin "
+                                + "d'un scan.",
+                        },
+                        files: [
+                            "src/plugins/qrScanPlugin.ts",
+                            "android/app/src/main/java/ca/erplibre/home/QrScanPlugin.java",
+                        ],
+                        tests: ["src/__tests__/optionsQrRead.test.ts", "src/__tests__/qrScanPlugin.test.ts"],
+                    },
+                ],
             },
         ],
     },
