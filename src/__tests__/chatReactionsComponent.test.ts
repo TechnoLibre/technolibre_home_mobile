@@ -11,7 +11,7 @@ import {
     reactionViews,
     type ReactionView,
 } from "../components/chat/chat_reactions_component";
-import { LONG_PRESS_MS } from "../components/chat/chatLongPress";
+import { LONG_PRESS_MS } from "../utils/longPress";
 
 function stubStorage(lang = "fr") {
     const store: Record<string, string> = { app_lang: lang };

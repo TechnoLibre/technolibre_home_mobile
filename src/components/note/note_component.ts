@@ -77,6 +77,8 @@ import { OutboxBlockedError } from "../../services/outboxService";
 import { networkService } from "../../services/networkService";
 import { attachmentSettings } from "../../services/attachmentService";
 import { openRecordInApp } from "../../utils/openRecordInApp";
+import { buildShareNote, deviceShareSourceDeps } from "../../services/share/noteShareSource";
+import type { ShareNote } from "../../services/share/noteShareTypes";
 import { CALENDAR_HANDOFF_KEY } from "../../services/calendarView";
 import type { SyncConfig } from "../../models/syncConfig";
 import { loadSyncConfigs, syncConfigIdFor } from "../../models/syncConfig";
@@ -85,6 +87,7 @@ import { DatePickerComponent } from "./date_picker/date_picker_component";
 import { NoteBottomControlsComponent } from "./bottom_controls/note_bottom_controls_component";
 import { NoteContentComponent } from "./content/note_content_component";
 import { NoteTopControlsComponent } from "./top_controls/note_top_controls_component";
+import { NoteShareSheetComponent } from "./share_sheet/note_share_sheet_component";
 import { TagManagerComponent } from "./tag_manager/tag_manager_component";
 import { recordName, serverShortName } from "../../utils/syncLabels";
 
@@ -601,6 +604,7 @@ export class NoteComponent extends EnhancedComponent {
 				note="state.note"
 				toggleEditMode.bind="toggleEditMode"
 				onTagsClick.bind="onTagsClick"
+				onShareClick.bind="openShareSheet"
 				onArchiveClick.bind="onArchiveClick"
 				onPinClick.bind="onPinClick"
 				toggleDone.bind="toggleDone"
@@ -775,12 +779,14 @@ export class NoteComponent extends EnhancedComponent {
 				</div>
 			</div>
 		</div>
+		<NoteShareSheetComponent t-if="state.shareNotes" notes="state.shareNotes" onClose.bind="closeShareSheet"/>
 	`;
 
 	static components = {
 		DatePickerComponent,
 		NoteBottomControlsComponent,
 		NoteContentComponent,
+		NoteShareSheetComponent,
 		NoteTopControlsComponent,
 		TagManagerComponent
 	};
@@ -823,6 +829,8 @@ export class NoteComponent extends EnhancedComponent {
 			openInApp: { visible: false, apps: [] as OpenInAppItem[] },
 			openRecordLabel: "",
 			priorityPicker: { visible: false },
+			/** The notes the share sheet is open on; null while it is closed. */
+			shareNotes: null as ShareNote[] | null,
 			syncAnnouncement: "",
 			/** The note's files some servers did not get (too big, missing, refused). */
 			skippedFiles: [] as SkippedFile[],
@@ -2202,6 +2210,21 @@ export class NoteComponent extends EnhancedComponent {
 
 	onTagsClick() {
 		this.eventBus.trigger(Events.TAG_MANAGER, { noteId: this.state.noteId });
+	}
+
+	/** Opens the share sheet on this note, its tags, Odoo links and media resolved first. */
+	async openShareSheet() {
+		try {
+			const shareNote = await buildShareNote(this.state.note, deviceShareSourceDeps(this.env));
+			this.state.shareNotes = [shareNote];
+		} catch (e: any) {
+			console.warn("note: share sheet not opened", e);
+			await Dialog.alert({ title: this.t("note_share.dialog_title"), message: String(e?.message ?? e) });
+		}
+	}
+
+	closeShareSheet() {
+		this.state.shareNotes = null;
 	}
 
 	onArchiveClick() {

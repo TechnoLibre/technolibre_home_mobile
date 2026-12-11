@@ -81,6 +81,7 @@ public class PluginApiLevelTest {
     public void findsThePlugins() throws Exception {
         List<Class<?>> plugins = plugins();
         assertTrue(plugins.contains(ChatFilePlugin.class));
+        assertTrue(plugins.contains(ca.erplibre.home.share.NoteSharePlugin.class));
         assertTrue("plugins found: " + plugins.size(), plugins.size() >= 10);
     }
 

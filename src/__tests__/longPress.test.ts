@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { LONG_PRESS_MS, LONG_PRESS_SLOP_PX, LongPress } from "../components/chat/chatLongPress";
+import { LONG_PRESS_MS, LONG_PRESS_SLOP_PX, LongPress } from "../utils/longPress";
 
 describe("LongPress", () => {
     beforeEach(() => vi.useFakeTimers());

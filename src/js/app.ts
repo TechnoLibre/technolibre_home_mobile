@@ -28,6 +28,7 @@ import { getNfcSettings } from "../services/nfc/nfcSettings";
 import { receiveLaunchTag } from "../services/nfc/received";
 import { syncCardAlias } from "../services/nfc/cardAlias";
 import { receiveSharedContact } from "../services/nfc/sharedContact";
+import { clearShareCache } from "../services/share/noteShareFiles";
 import { TagService } from "../services/tagService";
 import { ServerService } from "../services/serverService";
 import { DeploymentService } from "../services/deploymentService";
@@ -128,6 +129,8 @@ async function startApp() {
 	const isNative = Capacitor.isNativePlatform();
 
 	if (isNative) await SplashScreen.hide();
+	// The copies an earlier share left in the cache are not needed any more
+	if (isNative) void clearShareCache();
 
 	const router = new SimpleRouter();
 

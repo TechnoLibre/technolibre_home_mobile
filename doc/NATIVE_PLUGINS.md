@@ -754,3 +754,43 @@ system may still ask. Granted, the whole contact is read; refused, the
 phone-number picker still gives the name and one number through a one-shot
 read grant, and the editor says that the rest needs the permission. Once it
 is refused for good, the editor offers a button to the app's settings.
+
+
+## NoteSharePlugin
+
+**Files:**
+- TS bridge: `src/plugins/noteSharePlugin.ts`
+- Java implementation: `android/app/src/main/java/ca/erplibre/home/share/NoteSharePlugin.java`
+- Pure, testable zip writer: `android/app/src/main/java/ca/erplibre/home/share/NoteZip.java`
+- Caller: the note share sheet, « .zip archive » mode
+
+**Registration name:** `NoteShare`.
+
+Writes the zip of a shared note natively, as a stream: a video of several
+hundred MB never goes through the web view, neither whole nor in base64.
+
+### API
+
+| Method | Description |
+|--------|-------------|
+| `zip({ id, out, files, texts })` | Writes `texts` (`{ name, text }`, UTF-8, compressed) then `files` (`{ path, name }`, `path` absolute, read in place through a 64 KiB buffer, stored without compression) and resolves `{ path, bytes }`. `out` starts with the absolute path of `cache/share/`; what follows is the wanted name, cleaned by `NoteZip.safeFileName`, so `path` is the file actually written and never lies outside `cache/share/`. An `id` already running is rejected (« id in use »). |
+| `cancel({ id })` | The zip stops at its next buffer, deletes its partial file and rejects with code `CANCELLED`. An unknown `id` is no error. |
+| `print({ html, title })` | Renders the complete HTML document `html` in an off-screen `WebView` (file access on, so `file://` pictures load) and, once the page has loaded, hands its print adapter to Android's `PrintManager`: the print dialog opens, to print or to save as PDF. The job is named `safeFileName(title)`. Resolves when the dialog is launched. |
+| `noteShareProgress` event | `{ id, done, total }` in bytes over the texts and files, at most every 250 ms per zip. |
+
+### Behaviour
+
+- The zip runs on a worker thread; its `id` is reserved on the bridge thread
+  first, so a `cancel()` sent before the worker starts still stops it.
+- Any failure (a missing source, a full disk) deletes the partial zip too.
+- `safeFileName` replaces `/ \ : * ? " < > |` and control characters with
+  `_`, turns each run of spaces into one, trims, cuts at 80 characters
+  without splitting a surrogate pair, and gives `note` for an empty title.
+- The file is shared from `cache/share/`, which the existing `cache-path`
+  entry of `file_paths.xml` already covers; only that folder is cleared,
+  at the next share and at startup.
+- `print` runs on the UI thread. The `WebView` is held in a set until the
+  print adapter's `onFinish` (a wrapper adapter), then destroyed; a failure
+  before the dialog destroys it at once. `handleOnDestroy` releases the ones
+  still held.
+- `handleOnDestroy` stops the worker (`shutdownNow`).

@@ -13,8 +13,17 @@
 	justify-content: flex-start;
 	overflow: hidden;
 	transition: background-color 150ms ease-in-out;
+	// A long press selects the note: no text selection, no callout over it
+	-webkit-touch-callout: none;
+	-webkit-user-select: none;
+	user-select: none;
 	&:hover {
 		background-color: var(--card-hover-bg);
+	}
+	&--selected {
+		background-color: var(--card-hover-bg);
+		border-color: var(--btn-blue-color);
+		box-shadow: inset 0 0 0 2px var(--btn-blue-color);
 	}
 	&.has-tags {
 		grid-template-areas: "tags tags tags" "handle data actions";

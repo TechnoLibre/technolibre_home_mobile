@@ -45,7 +45,7 @@ import { ChatEmojiPickerComponent } from "./chat_emoji_picker_component";
 import { ChatMessageMenuComponent, type MessageCan } from "./chat_message_menu_component";
 import { ChatPinnedComponent, type PinnedItem } from "./chat_pinned_component";
 import { ChatReactionsComponent, ChatReactionWhoComponent, reactionViews, type ReactionView } from "./chat_reactions_component";
-import { LongPress } from "./chatLongPress";
+import { LongPress } from "../../utils/longPress";
 import { ChatComposerBannerComponent, type ComposerMode } from "./chat_composer_banner_component";
 import { ChatSuggestionsComponent } from "./chat_suggestions_component";
 import { MentionField, composerRows } from "./mentionField";

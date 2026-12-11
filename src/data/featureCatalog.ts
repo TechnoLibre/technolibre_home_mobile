@@ -503,6 +503,126 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 tests: ["src/__tests__/intentService.test.ts"],
             },
+            {
+                id: "notes.share-out",
+                label: { en: "Share notes out", fr: "Partage de notes vers l'extérieur" },
+                description: {
+                    en: "Share the text and media of a note, or of notes selected in the "
+                        + "list, to another app, or as one .zip, or copy their text, from a "
+                        + "share sheet with remembered options.",
+                    fr: "Partager le texte et les médias d'une note, ou des notes "
+                        + "sélectionnées dans la liste, vers une autre app, ou en un seul .zip, "
+                        + "ou copier leur texte, depuis une fenêtre de partage aux options "
+                        + "mémorisées.",
+                },
+                howItWorks: {
+                    en: "Share, in a note's top bar in options mode, resolves the note "
+                        + "(buildShareNote: tags, Odoo links, media sizes) and opens "
+                        + "NoteShareSheetComponent. Every element is checked on open; "
+                        + "composeShareText builds plain text or Markdown from the "
+                        + "checked parts (title, tags, entries, map link, transcriptions, "
+                        + "translations, Odoo links). Share hands it to Android's chooser "
+                        + "through @capacitor/share, the title as subject, with the checked "
+                        + "media copied into cache/share (stageShareFiles); Copy writes it "
+                        + "with navigator.clipboard. In .zip mode the NoteShare native plugin "
+                        + "(NoteZip) streams note.txt or note.md, note.json (toShareJson: "
+                        + "the ERPLibre envelope, tags by name and colour, media by their "
+                        + "media/ path, without what the options leave out of the text) and "
+                        + "the media read in place into cache/share/<title>.zip, "
+                        + "with a progress bar; Cancel, back or Escape stop it and delete the "
+                        + "partial zip. Print (composePrintHtml, noteSharePrint.ts) renders the checked "
+                        + "elements as HTML, photos and video thumbnails as file:// images, and "
+                        + "NoteShare.print opens Android's print dialog (print or save as PDF) "
+                        + "from an off-screen WebView. The options, format and mode are kept "
+                        + "in localStorage under options.note_share; the selection never is. "
+                        + "In the note list, a long press on a note (src/utils/longPress.ts: "
+                        + "500 ms, 10 px) selects it, outside the drag handle and edit mode; "
+                        + "the click that ends it is swallowed in the list's capture phase, and "
+                        + "while notes are selected a tap toggles a note instead of opening it. "
+                        + "The controls then show the count, Share and Cancel: Share resolves "
+                        + "each selected note in the list's order and opens the same sheet, "
+                        + "where each note has a box for the whole note and a chevron that "
+                        + "unfolds its elements; the text puts the notes one after the other, "
+                        + "separated by a ——— line, and the zip gives each note a folder named "
+                        + "after its title (noteFolderNames, made unique) with its note.txt or "
+                        + "note.md, note.json and media/.",
+                    fr: "Partager, dans la barre du haut d'une note en mode options, résout "
+                        + "la note (buildShareNote : étiquettes, liens Odoo, tailles des "
+                        + "médias) et ouvre NoteShareSheetComponent. Tout est coché à "
+                        + "l'ouverture ; composeShareText construit du texte brut ou du "
+                        + "Markdown à partir des parties cochées (titre, étiquettes, "
+                        + "entrées, lien de carte, transcriptions, traductions, liens Odoo). "
+                        + "Partager le remet au sélecteur d'Android par @capacitor/share, le "
+                        + "titre en objet, avec les médias cochés copiés dans cache/share "
+                        + "(stageShareFiles) ; Copier l'écrit par navigator.clipboard. En mode "
+                        + ".zip, le plugin natif NoteShare (NoteZip) écrit en flux note.txt "
+                        + "ou note.md, note.json (toShareJson : l'enveloppe ERPLibre, les "
+                        + "étiquettes par nom et couleur, les médias par leur chemin media/, "
+                        + "sans ce que les options retirent du texte) "
+                        + "et les médias lus en place dans cache/share/<titre>.zip, avec une "
+                        + "barre de progression ; Annuler, le retour ou Échap l'arrêtent et "
+                        + "suppriment le zip partiel. Imprimer (composePrintHtml, noteSharePrint.ts) "
+                        + "rend les éléments cochés en HTML, photos et vignettes de vidéo en "
+                        + "images file://, et NoteShare.print ouvre le dialogue d'impression "
+                        + "d'Android (imprimer ou enregistrer en PDF) depuis un WebView hors "
+                        + "écran. Les "
+                        + "options, le format et le mode sont gardés dans localStorage sous "
+                        + "options.note_share ; jamais la sélection. "
+                        + "Dans la liste des notes, un appui long sur une note "
+                        + "(src/utils/longPress.ts : 500 ms, 10 px) la sélectionne, hors de la "
+                        + "poignée de glisser et du mode édition ; le clic qui le termine est "
+                        + "avalé dans la phase de capture de la liste et, tant que des notes "
+                        + "sont sélectionnées, un appui simple bascule une note au lieu de "
+                        + "l'ouvrir. Les contrôles montrent alors le nombre, Partager et "
+                        + "Annuler : Partager résout chaque note sélectionnée dans l'ordre de "
+                        + "la liste et ouvre la même fenêtre, où chaque note a une case pour "
+                        + "la note entière et un chevron qui déplie ses éléments ; le texte "
+                        + "met les notes l'une après l'autre, séparées par un trait ———, et le "
+                        + "zip donne à chaque note un dossier au nom de son titre "
+                        + "(noteFolderNames, rendu unique) avec son note.txt ou note.md, son "
+                        + "note.json et media/.",
+                },
+                status: "experimental",
+                dependsOn: ["notes.service", "nfc"],
+                demo: {
+                    kind: "none",
+                    reason: {
+                        en: "Sending goes through Android's share chooser, which only exists on the device.",
+                        fr: "L'envoi passe par le sélecteur de partage d'Android, qui n'existe que sur l'appareil.",
+                    },
+                },
+                files: [
+                    "src/services/share/noteShareTypes.ts",
+                    "src/services/share/noteShareText.ts",
+                    "src/services/share/noteShareSettings.ts",
+                    "src/services/share/noteShareSource.ts",
+                    "src/services/share/noteShareFiles.ts",
+                    "src/services/share/noteShareJson.ts",
+                    "src/services/share/noteSharePrint.ts",
+                    "src/plugins/noteSharePlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/share/NoteSharePlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/share/NoteZip.java",
+                    "src/components/note/share_sheet/note_share_sheet_component.ts",
+                    "src/components/note/share_sheet/note_share_sheet_component.scss",
+                    "src/components/note_list/note_list_component.ts",
+                    "src/components/note_list/controls/note_list_controls_component.ts",
+                    "src/components/note_list/controls/note_list_controls_component.scss",
+                    "src/components/note_list/item/note_list_item_component.ts",
+                    "src/components/note_list/item/note_list_item_component.scss",
+                    "src/utils/longPress.ts",
+                ],
+                tests: [
+                    "src/__tests__/noteShareText.test.ts",
+                    "src/__tests__/noteShareSettings.test.ts",
+                    "src/__tests__/noteShareSource.test.ts",
+                    "src/__tests__/noteShareFiles.test.ts",
+                    "src/__tests__/noteShareJson.test.ts",
+                    "src/__tests__/noteSharePrint.test.ts",
+                    "src/__tests__/noteShareSheetMount.test.ts",
+                    "src/__tests__/noteListSelection.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/share/NoteZipTest.java",
+                ],
+            },
         ],
     },
     {
@@ -4648,7 +4768,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 dependsOn: ["chat.reactions", "chat.emoji"],
                 demo: { kind: "route", url: "/chat" },
                 howItWorks: {
-                    en: "chatLongPress.ts runs a 500 ms timer from pointerdown, stopped by a move beyond 10 px, "
+                    en: "src/utils/longPress.ts runs a 500 ms timer from pointerdown, stopped by a move beyond 10 px, "
                         + "the release, a pointercancel or a scroll; it calls no preventDefault, so the list "
                         + "scrolls. The bubble's contextmenu is prevented: a long press opens the menu, never a "
                         + "native text selection, and « Copy » copies the whole message. "
@@ -4682,7 +4802,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "counted) and the thread puts « New messages » above it. The screen keeps that "
                         + "separator for the visit, as it keeps the one the conversation had when it opened, and "
                         + "marks read again only for a newer message or a post.",
-                    fr: "chatLongPress.ts lance une minuterie de 500 ms au pointerdown, arrêtée par un "
+                    fr: "src/utils/longPress.ts lance une minuterie de 500 ms au pointerdown, arrêtée par un "
                         + "déplacement de plus de 10 px, le relâchement, un pointercancel ou un défilement ; il "
                         + "n'appelle aucun preventDefault, donc la liste défile. Le contextmenu de la bulle est "
                         + "empêché : un appui long ouvre le menu, jamais une sélection de texte native, et "
@@ -4724,7 +4844,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "que pour un message plus récent ou un envoi.",
                 },
                 files: [
-                    "src/components/chat/chatLongPress.ts",
+                    "src/utils/longPress.ts",
                     "src/components/chat/chatBackEntry.ts",
                     "src/components/chat/chatSheetFocus.ts",
                     "src/components/chat/chat_message_menu_component.ts",
@@ -4737,7 +4857,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/chat/chatService.ts",
                 ],
                 tests: [
-                    "src/__tests__/chatLongPress.test.ts",
+                    "src/__tests__/longPress.test.ts",
                     "src/__tests__/chatBackEntry.test.ts",
                     "src/__tests__/chatMessageMenu.test.ts",
                     "src/__tests__/chatComposerBanner.test.ts",

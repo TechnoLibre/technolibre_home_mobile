@@ -72,3 +72,37 @@
 		}
 	}
 }
+// Selection mode: one row, the count of selected notes, then Share and Cancel
+#notes__controls.notes__controls--selecting {
+	grid-template-areas: "count share cancel";
+	grid-template-columns: 1fr auto auto;
+	grid-template-rows: auto;
+}
+
+#notes__controls .notes__selection-count {
+	@include mixins.ellipsis;
+	font-weight: 600;
+	grid-area: count;
+	margin: 0;
+}
+
+#notes__controls .notes__control__share-selected,
+#notes__controls .notes__control__cancel-selection {
+	border: none;
+	cursor: pointer;
+	font: inherit;
+}
+
+#notes__controls .notes__control__share-selected {
+	background-color: #2e9e4f;
+	color: #fff;
+	grid-area: share;
+}
+
+#notes__controls .notes__control__cancel-selection {
+	grid-area: cancel;
+}
+
+#notes__controls .notes__control__share-selected:hover {
+	background-color: #278a44;
+}

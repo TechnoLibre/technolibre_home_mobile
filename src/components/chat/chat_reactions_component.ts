@@ -3,7 +3,7 @@ import { onMounted, onWillUnmount, useRef, xml } from "@odoo/owl";
 import { EnhancedComponent } from "../../js/enhancedComponent";
 import { t } from "../../i18n";
 import type { ChatReaction } from "../../models/chat";
-import { LongPress } from "./chatLongPress";
+import { LongPress } from "../../utils/longPress";
 import { BackEntry } from "./chatBackEntry";
 import { SheetFocus } from "./chatSheetFocus";
 

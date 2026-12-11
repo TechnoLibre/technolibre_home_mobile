@@ -9,6 +9,7 @@ import CloudSyncIcon from "../../../assets/icon/cloud_sync.svg";
 import EditNoteIcon from "../../../assets/icon/note_edit.svg";
 import OptionNoteIcon from "../../../assets/icon/options-vertical-svgrepo-com.svg";
 import PinNoteIcon from "../../../assets/icon/pin.svg";
+import ShareIcon from "../../../assets/icon/share.svg";
 import TagIcon from "../../../assets/icon/tag.svg";
 
 export class NoteTopControlsComponent extends EnhancedComponent {
@@ -20,6 +21,7 @@ export class NoteTopControlsComponent extends EnhancedComponent {
     tagIcon = TagIcon;
     archiveNoteIcon = ArchiveNoteIcon;
     pinNoteIcon = PinNoteIcon;
+    shareIcon = ShareIcon;
     checkBoxIcon = CheckBoxIcon;
     checkBoxBlankIcon = CheckBoxBlankIcon;
 
@@ -108,6 +110,18 @@ export class NoteTopControlsComponent extends EnhancedComponent {
 		>
 			<img t-att-src="tagIcon" alt="" aria-hidden="true"/>
 			<p t-esc="t('label.tags')"/>
+		</a>
+		<a
+			id="note__control__share"
+			class="note__control"
+			href="#"
+			role="button"
+			t-att-aria-label="t('button.share')"
+			t-on-click.stop.prevent="props.onShareClick"
+			t-if="props.optionMode"
+		>
+			<img t-att-src="shareIcon" alt="" aria-hidden="true"/>
+			<p t-esc="t('button.share')"/>
 		</a>
 		<a
 			id="note__control__archive"

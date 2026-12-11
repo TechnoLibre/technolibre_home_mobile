@@ -2,12 +2,12 @@
 	grid-template-areas: "edit option";
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 	&.options--active {
-		grid-template-areas: "edit option" "tags archive" "pin done";
+		grid-template-areas: "edit option" "tags archive" "pin done" "share .";
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 	@media only screen and (min-width: 32rem) {
 		&.options--active {
-			grid-template-areas: "edit edit option option" "tags archive pin done";
+			grid-template-areas: "edit edit option option" "tags archive pin done" "share . . .";
 			grid-template-columns: repeat(4, minmax(0, 1fr));
 		}
 	}
@@ -16,7 +16,7 @@
 		grid-template-columns: repeat(2, auto);
 		justify-content: flex-end;
 		&.options--active {
-			grid-template-areas: "tags archive pin done edit option";
+			grid-template-areas: "tags archive pin done share edit option";
 			grid-template-columns: repeat(4, auto);
 		}
 	}
@@ -44,4 +44,8 @@
 
 #note-component #note__control__done {
 	grid-area: done;
+}
+
+#note-component #note__control__share {
+	grid-area: share;
 }
