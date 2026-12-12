@@ -2,8 +2,9 @@ import { Filesystem } from "@capacitor/filesystem";
 
 import type {
   NoteEntry, NoteEntryAudioParams, NoteEntryDateParams, NoteEntryGeolocationParams,
-  NoteEntryTextParams, NoteEntryVideoParams,
+  NoteEntryTextParams, NoteEntryTrackParams, NoteEntryVideoParams,
 } from "../../models/note";
+import { trackSummary } from "../map/trackFormat";
 import { formatLatLon, inRange, osmLink } from "../nfc/geo";
 import { absolutePath, fileUri } from "./noteShareFiles";
 import { dayText, orderedTags, shareLabels } from "./noteShareText";
@@ -72,6 +73,8 @@ function entryHtml(
         + transcription(entry.params as NoteEntryVideoParams, options, locale);
     case "file":
       return `<p>📎 ${name}</p>`;
+    case "track":
+      return `<p>🗺️ ${esc(trackSummary(entry.params as NoteEntryTrackParams))}</p>`;
     default:
       return "";
   }

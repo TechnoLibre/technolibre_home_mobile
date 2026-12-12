@@ -8,7 +8,8 @@ import { NoteEntryTrackParams } from "../../../models/note";
 import { TrackPointEvent, TrackRecorder, TrackRecorderStateEvent } from "../../../plugins/trackRecorderPlugin";
 import type { MapSource } from "../../../services/map/mapSources";
 import { isTrackOwned, reconcileTracks } from "../../../services/map/trackReconcile";
-import { activeMap, formatDuration, formatKm, SUMMARY_EVERY, trackFeature } from "../../map/map_component";
+import { formatDuration, formatKm } from "../../../services/map/trackFormat";
+import { activeMap, SUMMARY_EVERY, trackFeature } from "../../map/map_component";
 import { MapViewComponent, MapViewLine } from "../../map/map_view/map_view_component";
 
 /** Moving seconds per kilometre as m:ss, or "–" under one metre. */

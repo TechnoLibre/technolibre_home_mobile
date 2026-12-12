@@ -8169,6 +8169,7 @@ export const FEATURE_TREE: FeatureNode[] = [
         demo: { kind: "route", url: "/map" },
         files: [
             "src/services/map/trackStats.ts",
+            "src/services/map/trackFormat.ts",
             "src/services/map/tiles.ts",
             "src/services/map/mapSources.ts",
             "src/services/map/mapStyle.ts",
@@ -8178,6 +8179,7 @@ export const FEATURE_TREE: FeatureNode[] = [
         ],
         tests: [
             "src/__tests__/mapTrackStats.test.ts",
+            "src/__tests__/mapTrackFormat.test.ts",
             "src/__tests__/mapTiles.test.ts",
             "src/__tests__/mapSources.test.ts",
             "src/__tests__/mapStores.test.ts",

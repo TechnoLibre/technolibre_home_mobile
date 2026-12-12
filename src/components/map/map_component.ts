@@ -23,6 +23,7 @@ import { rasterStyle, resolveVectorStyle } from "../../services/map/mapStyle";
 import { STYLE_ASSET_PATH } from "../../services/map/zoneFiles";
 import { ownTrack } from "../../services/map/trackReconcile";
 import { drainJournal, TrackSession } from "../../services/map/trackSession";
+import { formatDuration, formatKm } from "../../services/map/trackFormat";
 import { toMultiLineString, TrackPoint } from "../../services/map/trackStats";
 import { summarize } from "../../services/map/trackStore";
 import type { MapStore } from "../../services/map/mapStore";
@@ -172,17 +173,6 @@ export async function activeMap(
 /** A Feature holding one line per segment of the points. */
 export function trackFeature(points: TrackPoint[]): object {
     return { type: "Feature", properties: {}, geometry: toMultiLineString(points) };
-}
-
-/** Whole seconds as h:mm:ss. */
-export function formatDuration(totalS: number): string {
-    const s = Math.max(0, Math.round(totalS));
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${Math.floor(s / 3600)}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
-}
-
-export function formatKm(metres: number): string {
-    return (metres / 1000).toFixed(2);
 }
 
 interface TrackItem {

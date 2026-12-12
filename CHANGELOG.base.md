@@ -24,6 +24,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   through a native plugin with the app's User-Agent, are split into parts
   within each source's limits, and OpenStreetMap refuses bulk download; a
   failed tile is logged under the `MapTiles` tag.
+  Note sharing writes a track as its name, distance and time in the sheet,
+  the text and the print; the zip's note.json keeps its summary, not its
+  points.
   Migration 2026121201
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
@@ -1102,7 +1105,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   noire. Les zones hors ligne se téléchargent par un plugin natif avec le
   User-Agent de l'application, se découpent en parties selon les limites de
   chaque source, et OpenStreetMap refuse le téléchargement en masse ; une
-  tuile en échec est journalisée sous l'étiquette `MapTiles`. Migration 2026121201
+  tuile en échec est journalisée sous l'étiquette `MapTiles`. Le partage de note
+  écrit une trace par son nom, sa distance et sa durée dans la feuille, le
+  texte et l'impression ; le note.json du zip en garde le résumé, sans ses
+  points.
+  Migration 2026121201
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :

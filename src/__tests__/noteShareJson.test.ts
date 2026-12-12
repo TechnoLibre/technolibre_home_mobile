@@ -121,4 +121,11 @@ describe("toShareJson", () => {
     expect(text).not.toContain("thumbnailPath");
     expect(text).not.toContain("storage");
   });
+  it("writes a track entry with its summary params; a track holds no file for the zip", () => {
+    const sn = shareNote();
+    const track = { name: "Trajet", state: "done" as const, startedAt: 1_000, endedAt: 3_726_000, distanceM: 12_345.6, elapsedS: 3725, movingS: 3600, pointCount: 900, bbox: [20, 10, 20.1, 10.1] as [number, number, number, number] };
+    sn.note.entries.push({ id: "e5", type: "track", params: track });
+    const parsed = JSON.parse(toShareJson(sn, new Set(["e5"]), ZIP_NAMES, ON));
+    expect(parsed.data.entries).toEqual([{ type: "track", params: track }]);
+  });
 });

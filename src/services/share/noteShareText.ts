@@ -1,7 +1,8 @@
 import type {
   NoteEntry, NoteEntryAudioParams, NoteEntryDateParams, NoteEntryGeolocationParams,
-  NoteEntryTextParams, NoteEntryVideoParams,
+  NoteEntryTextParams, NoteEntryTrackParams, NoteEntryVideoParams,
 } from "../../models/note";
+import { trackSummary } from "../map/trackFormat";
 import { formatLatLon, inRange, osmLink } from "../nfc/geo";
 import type { ShareFormat, ShareNote, ShareOptions, ShareSelection } from "./noteShareTypes";
 
@@ -86,6 +87,8 @@ function entryLines(
       return [`🎬 ${name()}`, ...transcriptionLines(entry.params as NoteEntryVideoParams, options, labels)];
     case "file":
       return [`📎 ${name()}`];
+    case "track":
+      return [`🗺️ ${trackSummary(entry.params as NoteEntryTrackParams)}`];
     default:
       return [];
   }

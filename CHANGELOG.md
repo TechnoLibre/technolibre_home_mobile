@@ -18,6 +18,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   through a native plugin with the app's User-Agent, are split into parts
   within each source's limits, and OpenStreetMap refuses bulk download; a
   failed tile is logged under the `MapTiles` tag.
+  Note sharing writes a track as its name, distance and time in the sheet,
+  the text and the print; the zip's note.json keeps its summary, not its
+  points.
   Migration 2026121201
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,

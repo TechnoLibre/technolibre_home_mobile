@@ -273,6 +273,34 @@ describe("SyncService.buildHtml", () => {
     expect(html).toContain("0:01:05");
   });
 
+  const track = (name: string): NoteEntry[] => [
+    {
+      id: "e1",
+      type: "track",
+      params: {
+        name,
+        state: "done",
+        startedAt: 1_000,
+        endedAt: 3_726_000,
+        distanceM: 12_345.6,
+        elapsedS: 3725,
+        movingS: 3600,
+        pointCount: 900,
+        bbox: [20, 10, 20.1, 10.1],
+      },
+    },
+  ];
+
+  it("writes a named track as one exact line, its name escaped", () => {
+    expect(svc.buildHtml(track("A <&> B")))
+      .toBe("<p>🗺️ Trace : A &lt;&amp;&gt; B — 12.35 km — 1:02:05</p>");
+  });
+
+  it("leaves a blank track name out, with no stray separator", () => {
+    expect(svc.buildHtml(track("   ")))
+      .toBe("<p>🗺️ Trace : 12.35 km — 1:02:05</p>");
+  });
+
   it("renders mixed entries in order", () => {
     const entries: NoteEntry[] = [
       { id: "e1", type: "text", params: { text: "First", readonly: false } },

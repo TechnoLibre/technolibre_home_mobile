@@ -224,6 +224,17 @@ describe("NoteShareSheetComponent mounted", () => {
         expect(sheet.entryLabel(note, entry)).toBe("📎 devis.pdf");
     });
 
+    it("labels a track entry with the map icon, its name, distance and time", async () => {
+        const note = shareNote();
+        const entry = {
+            id: "e9", type: "track",
+            params: { name: "Trajet", state: "done", startedAt: 1_000, endedAt: 3_726_000, distanceM: 12_345.6, elapsedS: 3725, movingS: 3600, pointCount: 900, bbox: null },
+        } as any;
+        note.note.entries.push(entry);
+        const { sheet } = await mounted([note]);
+        expect(sheet.entryLabel(note, entry)).toBe("🗺️ Trajet — 12.35 km — 1:02:05");
+    });
+
     it("a missing media is unchecked and disabled", async () => {
         const note = shareNote();
         note.media[0].size = null;
