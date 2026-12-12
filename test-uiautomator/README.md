@@ -523,18 +523,35 @@ Rien ne part vers une autre app : aucune cible du choix de partage n'est
 touchée. Ni « Imprimer », ni « Enregistrer comme modèle », ni « Sur une
 carte NFC », ni « Inclure ».
 
+### `note_share` — partager une note
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `feuille_de_partage` | Notes › Nouvelle note `UIA partage AAAAMMJJ-HHMMSS`, « Ajouter du texte » `UIA texte AAAAMMJJ-HHMMSS` ; Options de la note › Partager montre « Tout », « Titre et étiquettes » et le titre, l'entrée, les options, les formats « Texte simple » et « Markdown », les modes « Texte et fichiers » et « Archive .zip », « Partager », « Copier », « Imprimer / PDF », « En QR » et « Fermer » ; « Fermer » la referme sans rien partager |
+| `partager_en_texte` | la note rouverte, sa feuille de nouveau : « Texte simple » choisi si le DOM montre un autre format, puis remis ; « Partager » amène le choix de partage d'Android, fermé par retour ; un aperçu de texte porte l'entrée ; la feuille reste, sans dialogue d'erreur, et « Fermer » la referme |
+| `note_supprimee` | la note supprimée par le mode édition de la liste (l'app peut demander le capteur biométrique) ; ignorée si aucune note n'a été créée ; une note non supprimée laisse une ligne `À LA MAIN :` qui la nomme |
+
+La feuille enregistre son format et son mode à chaque changement. Le mode
+reste celui du téléphone : « Archive .zip » écrit une archive dans le
+cache de l'app avant le choix d'Android. Un format que le dump n'expose
+pas (lecture uiautomator) est laissé tel quel.
+
+Écrit : une note sur le téléphone, supprimée par `note_supprimee`. Ni
+« Copier », ni « Imprimer / PDF », ni « En QR » ; rien ne part vers une
+autre app ni vers un serveur.
+
 ### Ce que les tests ne touchent jamais
 
 Supprimer, archiver, désinstaller, `pm clear`, « Réinitialiser
 navigateur », « Retirer ntfy », quitter une conversation, le bouton
 positif d'un dialogue inconnu, ni le dialogue d'exemption de batterie
 d'Android. Seule exception à « Supprimer » : le modèle et la note que
-`nfc_ui` et `nfc_card` viennent de créer sous un nom `uia`/`UIA` unique,
-après avoir lu que le dialogue de confirmation est bien le leur, et les
-deux notes de `maps` : la sienne, `UIA trace …`, et celle que son
-enregistrement depuis Cartes vient de nommer « Trajet … », supprimée
-seulement si une seule note porte ce nom, ainsi que sa zone `UIA zone …`,
-sur une confirmation qui la nomme. Ni
+`nfc_ui`, `nfc_card` et `note_share` viennent de créer sous un nom
+`uia`/`UIA` unique, après avoir lu que le dialogue de confirmation est
+bien le leur, et les deux notes de `maps` : la sienne, `UIA trace …`, et
+celle que son enregistrement depuis Cartes vient de nommer « Trajet … »,
+supprimée seulement si une seule note porte ce nom, ainsi que sa zone
+`UIA zone …`, sur une confirmation qui la nomme. Ni
 verrouiller, ni effacer une carte, ni vider l'historique NFC. Un dialogue natif se
 ferme par la touche retour (annuler), le choix d'app d'Android aussi
 (jamais « Une seule fois » ni « Toujours »), le choix de partage d'Android
@@ -580,7 +597,9 @@ résumé, les versions de la jauge, la feuille de partage touchée sans
 défiler, la question du mot de passe Wi-Fi répondue par « Retirer » et
 toute autre annulée, le choix de partage d'Android reconnu, fermé par un
 seul retour et jamais touché, un aperçu qui garde le mot de passe refusé,
-les lignes d'historique. Les fixtures de `tests/fixtures/`
+les lignes d'historique ; pour `note_share`, la feuille complète, les
+formats lus dans le DOM et inconnus sans lui, le format remis, la note non
+supprimée nommée. Les fixtures de `tests/fixtures/`
 sont **inventées**, ou tirées d'écrans qui ne montrent que des données de
 test `UIA` (les applis du choix de partage y sont renommées) ; un dump des
 données du téléphone n'y va jamais (il porte ses notes et ses serveurs).
@@ -828,6 +847,12 @@ Python standard library only, nothing installed on the phone.
   chooser is closed by back (its preview never holds the password); the
   history lists a « QR généré » row for each. The rows are kept; nothing
   is shared, printed or saved as a template.
+- `note_share`: a note `UIA partage <stamp>` with one text entry; its
+  share sheet lists every row, format, mode and action, and « Fermer »
+  closes it; « Texte simple » chosen (and put back) when the DOM shows
+  another format, « Partager » brings Android's chooser, closed by back;
+  the note is then deleted (MANUAL line otherwise). The mode stays the
+  phone's.
 - Android's share chooser is always closed by back: no target is ever
   tapped.
 - Under each check that sent the phone at least one command, a line
