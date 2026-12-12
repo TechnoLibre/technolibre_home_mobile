@@ -10,7 +10,6 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
-import java.net.CookieHandler;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
@@ -19,6 +18,12 @@ import java.security.cert.X509Certificate;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLPeerUnverifiedException;
 
@@ -35,12 +40,79 @@ import javax.net.ssl.SSLPeerUnverifiedException;
  * Fix: temporarily set CookieHandler.setDefault(null) so that
  * HttpURLConnection ignores all cookie management and our explicit
  * Cookie header passes through untouched.
+ *
+ * Threading: Capacitor runs every plugin method of the app on one shared
+ * thread. A method of this class only checks its arguments there and hands
+ * the exchange to {@link #executor}, so a request that waits on its 30 s
+ * connect and read timeouts holds no other plugin's call behind it.
+ * Concurrent calls are not ordered on the wire: a caller that needs order
+ * chains its calls, as the chat writers do with serial().
  */
 @CapacitorPlugin(name = "RawHttp")
 public class RawHttpPlugin extends Plugin {
 
     /** Error code of a post whose connection failed: no byte of it reached the server. */
     static final String UNSENT = "UNSENT";
+
+    /**
+     * Unsets the process-wide CookieHandler for the exchanges in flight. It
+     * is static because the handler is: an exchange of a destroyed plugin
+     * instance may still run when the next instance starts one.
+     */
+    private static final CookieHandlerSuspension COOKIES = new CookieHandlerSuspension();
+
+    /** Calls run at once by {@link #executor}; a further call waits in its queue. */
+    static final int THREADS = 16;
+
+    /**
+     * Runs every exchange and every pin lookup, up to {@link #THREADS} at
+     * once, each on its own thread: up to that many requests waiting on an
+     * unreachable server delay no other call. A call beyond that waits in
+     * the queue for a free thread. A thread idle for 60 s ends.
+     */
+    private final ExecutorService executor;
+
+    public RawHttpPlugin() {
+        this(newExecutor());
+    }
+
+    /** The default executor: {@link #THREADS} threads named RawHttp-n, unbounded queue. */
+    private static ExecutorService newExecutor() {
+        AtomicInteger count = new AtomicInteger();
+        ThreadPoolExecutor pool = new ThreadPoolExecutor(
+                THREADS, THREADS, 60, TimeUnit.SECONDS, new LinkedBlockingQueue<>(),
+                r -> new Thread(r, "RawHttp-" + count.incrementAndGet()));
+        pool.allowCoreThreadTimeOut(true);
+        return pool;
+    }
+
+    /** Takes the executor that runs the exchanges; the tests pass their own. */
+    RawHttpPlugin(ExecutorService executor) {
+        this.executor = executor;
+    }
+
+    /**
+     * Exchanges already started run to their end and settle their call; any
+     * call that arrives after this is rejected by {@link #dispatch}.
+     */
+    @Override
+    protected void handleOnDestroy() {
+        executor.shutdown();
+        super.handleOnDestroy();
+    }
+
+    /**
+     * Hands work to the executor. When the executor refuses it (shut down),
+     * the call is rejected with {@link #UNSENT} here, so it settles exactly
+     * once: work, which settles it otherwise, never runs.
+     */
+    private void dispatch(PluginCall call, Runnable work) {
+        try {
+            executor.execute(work);
+        } catch (RejectedExecutionException e) {
+            call.reject("RawHttp error: plugin stopped", UNSENT, e);
+        }
+    }
 
     /**
      * Computes the SHA-256 fingerprint of a certificate's public key (SPKI).
@@ -88,7 +160,7 @@ public class RawHttpPlugin extends Plugin {
             return;
         }
 
-        new Thread(() -> {
+        dispatch(call, () -> {
             HttpsURLConnection conn = null;
             try {
                 URL url = new URL(urlStr);
@@ -113,12 +185,12 @@ public class RawHttpPlugin extends Plugin {
             } finally {
                 if (conn != null) conn.disconnect();
             }
-        }).start();
+        });
     }
 
     @PluginMethod
     public void post(PluginCall call) {
-        execute(call, "POST", true);
+        dispatch(call, () -> execute(call, "POST", true));
     }
 
     /**
@@ -134,7 +206,8 @@ public class RawHttpPlugin extends Plugin {
             call.reject("method must be GET or POST");
             return;
         }
-        execute(call, method, call.getBoolean("followRedirects", true));
+        boolean followRedirects = call.getBoolean("followRedirects", true);
+        dispatch(call, () -> execute(call, method, followRedirects));
     }
 
     /**
@@ -142,7 +215,8 @@ public class RawHttpPlugin extends Plugin {
      * caller's headers with the global CookieHandler unset, writes
      * {@code body} for POST only, checks {@code certPin} when given, and
      * resolves with {@code status}, {@code headers} (first value of each
-     * name, in lower case), {@code setCookies} and {@code data}.
+     * name, in lower case), {@code setCookies} and {@code data}. Blocks for
+     * up to the connect and read timeouts: it runs on {@link #executor} only.
      */
     private void execute(PluginCall call, String method, boolean followRedirects) {
         String urlStr = call.getString("url");
@@ -155,10 +229,10 @@ public class RawHttpPlugin extends Plugin {
             return;
         }
 
-        // Temporarily disable the global CookieHandler so that our explicit
-        // Cookie request header is not overwritten by the cookie machinery.
-        CookieHandler savedHandler = CookieHandler.getDefault();
-        CookieHandler.setDefault(null);
+        // Disable the global CookieHandler while this exchange runs so that
+        // our explicit Cookie request header is not overwritten by the
+        // cookie machinery.
+        COOKIES.enter();
 
         HttpURLConnection conn = null;
         try {
@@ -253,7 +327,7 @@ public class RawHttpPlugin extends Plugin {
             call.reject("RawHttp error: " + e.getMessage(), e);
         } finally {
             if (conn != null) conn.disconnect();
-            CookieHandler.setDefault(savedHandler); // Always restore
+            COOKIES.leave(); // Always restore
         }
     }
 }

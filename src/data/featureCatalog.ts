@@ -3553,7 +3553,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "only for healthchecks and pin-then-trust workflows — main sync still "
                         + "uses the WebView's regular fetch. request() sends a GET or a POST, "
                         + "can leave a redirect unfollowed and returns every Set-Cookie "
-                        + "directive; pairingHttp.ts wraps it for pairing, with fetch on the web.",
+                        + "directive; pairingHttp.ts wraps it for pairing, with fetch on the web. "
+                        + "Each exchange runs on the plugin's own thread pool, never on the "
+                        + "plugin thread Capacitor shares, so a request waiting on an unreachable "
+                        + "server delays no other native call.",
                     fr: "Pour les endpoints Odoo derrière TLS self-signed que le trust store "
                         + "Android rejette, RawHttpPlugin utilise HttpsURLConnection Java avec "
                         + "un TrustManager custom qui accepte le cert fourni par l'user. Utilisé "
@@ -3561,7 +3564,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "principale passe par le fetch normal. request() envoie un GET ou un "
                         + "POST, peut ne pas suivre une redirection et rend toutes les directives "
                         + "Set-Cookie ; pairingHttp.ts l'enveloppe pour l'appariement, avec fetch "
-                        + "sur le web.",
+                        + "sur le web. Chaque échange tourne sur le pool de fils du plugin, jamais "
+                        + "sur le fil des plugins que Capacitor partage : une requête qui attend un "
+                        + "serveur injoignable ne retarde aucun autre appel natif.",
                 },
                 demo: NONE_BG,
                 files: [
@@ -3572,6 +3577,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 tests: [
                     "src/__tests__/rawHttpPlugin.test.ts",
                     "src/__tests__/pairingHttp.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/RawHttpPluginTest.java",
                 ],
             },
             {
