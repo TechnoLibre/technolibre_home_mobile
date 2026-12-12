@@ -6879,31 +6879,33 @@ export const FEATURE_TREE: FeatureNode[] = [
                         howItWorks: {
                             en: "recordViews turns a text that parseWifi reads into a Wi-Fi view: name, security, "
                                 + "hidden flag, password shown as dots until Show, and whether the network is "
-                                + "connectable (not an enterprise network). Copy the password copies it inside the "
-                                + "tap; New note and Add to a note take the network's text as read, password "
-                                + "included. Connect shows where CardActions exists, for a network open or with "
-                                + "its password: a history row whose password was removed says it was not kept "
-                                + "instead. The Android API level is read once, when a view first offers "
-                                + "Connect. From API 30, for WPA, WPA3 or open, addWifi shows the system's "
-                                + "confirmation and the view says saved, already saved or refused; below it, "
-                                + "with the level unknown, or for WEP, the password is copied first, then the "
-                                + "Wi-Fi settings open and the view says to choose the network there. When the "
-                                + "system opens the settings from API 30, nothing was copied and Copy the "
-                                + "password stays offered.",
-                            fr: "recordViews fait d'un texte que parseWifi lit une vue Wi-Fi : nom, sécurité, "
-                                + "réseau masqué, mot de passe en points jusqu'à Afficher, et si le réseau est "
-                                + "connectable (pas un réseau d'entreprise). Copier le mot de passe le copie "
-                                + "pendant le toucher ; Nouvelle note et Ajouter à une note prennent le texte du "
-                                + "réseau tel que lu, mot de passe compris. Se connecter s'affiche là où "
-                                + "CardActions existe, pour un réseau ouvert ou qui a son mot de passe : une ligne "
-                                + "d'historique dont le mot de passe a été retiré dit plutôt qu'il n'a pas été "
-                                + "conservé. Le niveau d'API Android est lu une fois, quand une vue offre Se "
-                                + "connecter pour la première fois. À partir de l'API 30, pour WPA, WPA3 ou un "
-                                + "réseau ouvert, addWifi affiche la confirmation du système et la vue dit ajouté, "
-                                + "déjà enregistré ou refusé ; en deçà, niveau inconnu ou WEP, le mot de passe est "
-                                + "d'abord copié, puis les réglages Wi-Fi s'ouvrent et la vue invite à y choisir le "
-                                + "réseau. Quand le système ouvre les réglages à partir de l'API 30, rien n'a été "
-                                + "copié et Copier le mot de passe reste offert.",
+                                + "connectable (not an enterprise network). Copy the password copies it inside the tap, "
+                                + "without a question. New note, Add to a note and Share as text ask first whether the "
+                                + "password goes along, as for a text holding a WIFI: line with a password; Leave out, "
+                                + "or a dismissed question, empties P and keeps T. Generate a QR and On an NFC card "
+                                + "keep it. Connect shows where CardActions exists, for a network open or with its "
+                                + "password: a history row whose password was removed says it was not kept instead. The "
+                                + "Android API level is read once, when a view first offers Connect. From API 30, for "
+                                + "WPA, WPA3 or open, addWifi shows the system's confirmation and the view says saved, "
+                                + "already saved or refused; below it, with the level unknown, or for WEP, the password "
+                                + "is copied first, then the Wi-Fi settings open and the view says to choose the "
+                                + "network there. When the system opens the settings from API 30, nothing was copied "
+                                + "and Copy the password stays offered.",
+                            fr: "recordViews fait d'un texte que parseWifi lit une vue Wi-Fi : nom, sécurité, réseau "
+                                + "masqué, mot de passe en points jusqu'à Afficher, et si le réseau est connectable "
+                                + "(pas un réseau d'entreprise). Copier le mot de passe le copie pendant le toucher, "
+                                + "sans question. Nouvelle note, Ajouter à une note et Partager en texte demandent "
+                                + "d'abord si le mot de passe suit, comme pour un texte qui porte une ligne WIFI: avec "
+                                + "mot de passe ; Retirer, ou une question fermée, vide P et garde T. Générer un QR et "
+                                + "Sur une carte NFC le gardent. Se connecter s'affiche là où CardActions existe, pour "
+                                + "un réseau ouvert ou qui a son mot de passe : une ligne d'historique dont le mot de "
+                                + "passe a été retiré dit plutôt qu'il n'a pas été conservé. Le niveau d'API Android "
+                                + "est lu une fois, quand une vue offre Se connecter pour la première fois. À partir de "
+                                + "l'API 30, pour WPA, WPA3 ou un réseau ouvert, addWifi affiche la confirmation du "
+                                + "système et la vue dit ajouté, déjà enregistré ou refusé ; en deçà, niveau inconnu ou "
+                                + "WEP, le mot de passe est d'abord copié, puis les réglages Wi-Fi s'ouvrent et la vue "
+                                + "invite à y choisir le réseau. Quand le système ouvre les réglages à partir de l'API "
+                                + "30, rien n'a été copié et Copier le mot de passe reste offert.",
                         },
                         files: [
                             "src/services/nfc/tagSummary.ts",
@@ -6914,6 +6916,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/__tests__/nfcTagSummary.test.ts",
                             "src/__tests__/nfcRecordToNote.test.ts",
                             "src/__tests__/nfcRecordsViewActions.test.ts",
+                            "src/__tests__/cardReadActionsMount.test.ts",
                         ],
                     },
                     {

@@ -11,7 +11,7 @@ import { qrTextOf } from "../../../services/card/qrDecode";
 import { renderQr } from "../../../services/card/qrImage";
 import { QR_MAX_BYTES, utf8Length } from "../../../services/card/qrCapacity";
 import { MASK } from "../../../services/card/secrets";
-import { hasEmptyWifiPassword } from "../../../services/card/wifi";
+import { hasEmptyWifiPassword, hasWifiPasswordIn } from "../../../services/card/wifi";
 import { handoffFromRecords, notRetypable } from "../../../services/card/handoff";
 import type { CardHandoff } from "../../../services/card/handoff";
 import { CardActions, cardActionsAvailable } from "../../../plugins/cardActionsPlugin";
@@ -30,7 +30,13 @@ import { formatCoord } from "../../../services/nfc/geo";
 import type { WireRecord } from "../../../services/nfc/ndef";
 import { cardNoteFrom, noteEntryFromCard, noteFromCard } from "../../../services/nfc/noteCard";
 import type { CardNote, NoteFactories } from "../../../services/nfc/noteCard";
-import { recordContact, recordCopyText, recordEntries, recordNote } from "../../../services/nfc/recordToNote";
+import {
+	recordContact,
+	recordCopyText,
+	recordEntries,
+	recordNote,
+	withoutWifiPassword,
+} from "../../../services/nfc/recordToNote";
 import type { FieldLine } from "../../../services/nfc/recordToNote";
 import { recordViews } from "../../../services/nfc/tagSummary";
 import type { RecordView } from "../../../services/nfc/tagSummary";
@@ -164,6 +170,15 @@ export async function openGeoUri(uri: string): Promise<GeoOpenOutcome> {
 }
 
 /**
+ * True for a view whose text carries a Wi-Fi password, the views a text
+ * leaving the app asks about: a Wi-Fi network holding a password, or a text
+ * with a `WIFI:` line whose `P` is not empty (hasWifiPasswordIn). A JSON
+ * envelope is not asked about.
+ */
+const asksPassword = (view: RecordView): boolean =>
+	view.kind === "wifi" ? view.password !== null : view.kind === "text" && hasWifiPasswordIn(view.text);
+
+/**
  * Decoded records of one NDEF message, in card order. Shared by the read
  * view, the history and the "card received" screen; it renders what
  * recordViews() returns for `props.records`.
@@ -190,8 +205,10 @@ export async function openGeoUri(uri: string): Promise<GeoOpenOutcome> {
  *
  * A Wi-Fi network shows its name, security and hidden flag, its password
  * as SECRET_MASK until "Show"; "Copy the password" copies it, and
- * "Connect" hands the network to CardActions.addWifi (connectWifi). Its
- * notes take the network's text as read, password included. A link whose
+ * "Connect" hands the network to CardActions.addWifi (connectWifi). New
+ * note, Add to a note and « As text » ask first whether the password goes
+ * along, as they do for a text holding a `WIFI:` line with a password
+ * (wifiForText); « Generate a QR » and « On an NFC card » keep it. A link whose
  * scheme is http, https, mailto or tel shows its domain in bold and
  * linkCheck's warnings under its address (linkInfo), on every platform, and
  * offers « Open… », a sheet that shows them again with the whole address,
@@ -630,15 +647,61 @@ export class NfcRecordsViewComponent extends EnhancedComponent {
 		}
 	}
 
-	/** Shares the text of record `index` through Android's chooser; the sheet closes first. */
+	/**
+	 * Shares the text of record `index` through Android's chooser; the sheet
+	 * closes first. A text carrying a Wi-Fi password asks first whether the
+	 * password goes along (wifiForText).
+	 */
 	async shareAsText(index: number): Promise<void> {
-		const text = this.shareText(index);
+		let text = this.shareText(index);
 		if (text === null) return;
 		this.closeShare();
 		try {
+			const view = this.views[index];
+			if (view && asksPassword(view)) {
+				const asked = await this.wifiForText(view);
+				if (asked.kind === "wifi" || asked.kind === "text") text = asked.text;
+			}
 			await Share.share({ text, dialogTitle: this.t("card.share.title") });
 		} catch (e) {
 			this.shareFailed(index, e);
+		}
+	}
+
+	/**
+	 * The view a text leaves the app with: a view carrying a Wi-Fi password
+	 * (asksPassword) asks whether to include it, naming the network of a Wi-Fi
+	 * view; « Include » keeps the view, « Leave out » or a dismissed dialog
+	 * gives it back without its passwords (withoutWifiPassword). Any other
+	 * view comes back without a question.
+	 */
+	private async wifiForText(view: RecordView): Promise<RecordView> {
+		if (!asksPassword(view)) return view;
+		const { value } = await Dialog.confirm({
+			title: this.t("card.wifi.include_title"),
+			message:
+				view.kind === "wifi"
+					? this.t("card.wifi.include_message", { ssid: view.ssid })
+					: this.t("card.wifi.include_message_text"),
+			okButtonTitle: this.t("card.wifi.include_yes"),
+			cancelButtonTitle: this.t("card.wifi.include_no"),
+		});
+		return value === true ? view : withoutWifiPassword(view);
+	}
+
+	/**
+	 * wifiForText with the record marked as saving while the question is open,
+	 * so a second tap does not ask again. null when the records changed
+	 * meanwhile: the view no longer belongs to what is shown.
+	 */
+	private async askedView(index: number, view: RecordView): Promise<RecordView | null> {
+		const records = this.props.records;
+		this.saving.add(index);
+		try {
+			const asked = await this.wifiForText(view);
+			return this.props.records === records ? asked : null;
+		} finally {
+			this.saving.delete(index);
 		}
 	}
 
@@ -1059,7 +1122,10 @@ export class NfcRecordsViewComponent extends EnhancedComponent {
 	 */
 	async newNote(index: number, view: RecordView): Promise<void> {
 		if (this.state.created[index] || this.saving.has(index)) return;
-		const card = recordNote(view, this.fieldLine);
+		if (recordNote(view, this.fieldLine) === null) return;
+		const asked = asksPassword(view) ? await this.askedView(index, view) : view;
+		if (!asked) return;
+		const card = recordNote(asked, this.fieldLine);
 		if (!card) return;
 		this.clearMessage(index);
 		const note = noteFromCard(card, this.factories(), new Date().toISOString());
@@ -1095,8 +1161,10 @@ export class NfcRecordsViewComponent extends EnhancedComponent {
 	async appendToNote(index: number, view: RecordView, picked: Note): Promise<void> {
 		this.state.picking = null;
 		if (this.saving.has(index)) return;
-		const entries = recordEntries(view, this.fieldLine);
-		if (entries.length === 0) return;
+		if (recordEntries(view, this.fieldLine).length === 0) return;
+		const asked = asksPassword(view) ? await this.askedView(index, view) : view;
+		if (!asked) return;
+		const entries = recordEntries(asked, this.fieldLine);
 		this.clearMessage(index);
 		const ns = this.noteService;
 		const make = this.factories();

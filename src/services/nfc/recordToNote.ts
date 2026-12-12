@@ -5,6 +5,7 @@
 // noteEntryFromCard, so every id comes from the note service.
 // Pure: no DOM, no Capacitor.
 
+import { maskWifi, maskWifiLines } from "../card/wifi";
 import { formatLatLon } from "./geo";
 import type { CardNote, CardNoteEntry } from "./noteCard";
 import type { RecordView } from "./tagSummary";
@@ -55,6 +56,18 @@ export function contactTitle(view: ContactView): string {
  */
 export function contactText(view: ContactView, line: FieldLine = keyLine): string {
   return view.fields.map((f) => line(f.key, f.value.replace(/\s*(?:\r\n|\r|\n)\s*/g, " "))).join("\n");
+}
+
+/**
+ * The view without its Wi-Fi passwords: a `wifi` view keeps its `T` and
+ * every other key, its `P` emptied (maskWifi) and its `password` null; a
+ * `text` view has the `P` of each of its `WIFI:` lines emptied, `T` and the
+ * other lines kept (maskWifiLines); any other view comes back as it is.
+ */
+export function withoutWifiPassword<V extends RecordView>(view: V): V {
+  if (view.kind === "wifi") return { ...view, text: maskWifi(view.text), password: null };
+  if (view.kind === "text") return { ...view, text: maskWifiLines(view.text) };
+  return view;
 }
 
 /**
