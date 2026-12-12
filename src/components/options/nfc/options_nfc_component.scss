@@ -192,7 +192,7 @@
 
 .nfc-records__error {
   margin: 0;
-  color: #b3261e;
+  color: var(--text-danger, #b3261e);
   font-size: 0.85rem;
 }
 
@@ -270,7 +270,7 @@
 .card-link__warnings {
   margin: 0.5rem 1rem;
   padding-left: 1.25rem;
-  color: #b3261e;
+  color: var(--text-danger, #b3261e);
   font-size: 0.85rem;
 
   li::marker {
@@ -452,6 +452,51 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 0.85rem;
+}
+
+// History filter chips: All / NFC / QR, the one shown pressed.
+.card-filter {
+  display: flex;
+  gap: 0.4rem;
+  margin: 0.5rem 1rem 0;
+}
+
+.card-filter__chip {
+  min-height: 2.25rem;
+  padding: 0.25rem 0.9rem;
+  border: 1px solid var(--border-color, rgba(128, 128, 128, 0.35));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-primary, inherit);
+  cursor: pointer;
+
+  &[aria-pressed="true"] {
+    border-color: #1d4fc4;
+    background: #e8eefb;
+    color: #1d4fc4;
+    font-weight: 600;
+  }
+}
+
+// Medium or origin of a history row or a template.
+.card-badge {
+  align-self: flex-start;
+  padding: 0 0.45rem;
+  border-radius: 0.5rem;
+  background: rgba(128, 128, 128, 0.15);
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-family: inherit;
+}
+
+.nfc__card-title .card-badge {
+  margin-right: 0.4rem;
+  vertical-align: middle;
+}
+
+// A template QR cannot carry, in the QR wizard.
+.nfc-write__template--off .nfc-write__template-name {
+  opacity: 0.55;
 }
 
 // Above the records of the received screen: their origin is not checked.

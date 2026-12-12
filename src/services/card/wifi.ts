@@ -224,3 +224,17 @@ export function maskWifiLines(text: string, filler = ""): string {
 export function hasWifiPasswordIn(text: string): boolean {
   return maskWifiLines(text) !== text;
 }
+
+/**
+ * True for a `WIFI:` text whose first `P` field is present and empty, the
+ * shape maskWifi leaves; with `withoutType`, only when it has no `T` field
+ * either: a network secured by its password alone, which parseWifi, reading
+ * no password, takes as open.
+ */
+export function hasEmptyWifiPassword(text: string, withoutType = false): boolean {
+  const fields = fieldsOf(text);
+  if (!fields) return false;
+  if (withoutType && fields.some((f) => f.key === "T")) return false;
+  const p = fields.find((f) => f.key === "P");
+  return !!p && p.start === p.end;
+}

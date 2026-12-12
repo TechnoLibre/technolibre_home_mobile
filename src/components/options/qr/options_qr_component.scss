@@ -13,6 +13,17 @@
   flex: 1 1 12rem;
 }
 
+// The read panel and the history sit on the theme's background. The shared
+// NFC styles there read --text-secondary and --text-danger, which no theme
+// defines, and otherwise fall back to a grey and a red chosen for a light
+// background; bound here to the theme's greyed-out and error text, they stay
+// readable on the dark themes too.
+.qr-read,
+#options-qr-component .nfc-history {
+  --text-secondary: var(--text-greyed-out);
+  --text-danger: var(--status-error-text);
+}
+
 // The QR code made: its PNG at most as wide as the screen, square.
 .qr-output {
   align-items: center;

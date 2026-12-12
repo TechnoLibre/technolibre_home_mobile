@@ -245,6 +245,12 @@
   }
 }
 
+// A recent template QR cannot carry: greyed, its tap does nothing.
+.nfc-recent--off {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .nfc-recent__badge {
   width: 36px;
   height: 36px;

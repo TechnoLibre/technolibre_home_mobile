@@ -7390,29 +7390,49 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "nfc.templates",
                 label: { en: "Templates", fr: "Modèles" },
                 description: {
-                    en: "Names a composed content to load it again, rename or delete it.",
-                    fr: "Nomme un contenu composé pour le recharger, le renommer ou le supprimer.",
+                    en: "Names a composed content to load it again, on an NFC card or as a QR code, rename or delete it.",
+                    fr: "Nomme un contenu composé pour le recharger, sur une carte NFC ou en QR code, le renommer ou le supprimer.",
                 },
                 howItWorks: {
                     en: "A template stores the composed records in SQLite; loading one rebuilds the "
                         + "contents with itemsFromRecords(), each record going to the writer that recognizes "
                         + "it, the open-app marker, or an older card's AAR of the app, becoming the \"Open "
                         + "ERPLibre on touch\" checkbox. The three latest "
-                        + "show under \"Recent\" on the first step. Saving runs the same secret warning as writing.",
+                        + "show under \"Recent\" on the first step. Saving runs the same secret warning as writing. "
+                        + "The NFC and QR wizards share the templates: each carries a badge of the medium it "
+                        + "was made in (made on NFC, made as QR), which filters nothing; an update keeps it. "
+                        + "In QR, a template whose records, the marker and AARs aside, are not exactly one "
+                        + "content of a writer offered on QR (templateForQr) is greyed, in the list and "
+                        + "among the recents, with \"NFC only · n contents\", and does not load; a QR "
+                        + "recent gives its size as the UTF-8 QR text. Contents handed from the history "
+                        + "(handoff.ts) open the wizard the same way.",
                     fr: "Un modèle conserve les enregistrements composés dans SQLite ; le charger "
                         + "reconstruit les contenus par itemsFromRecords(), chaque enregistrement allant au "
                         + "rédacteur qui le reconnaît, le marqueur d'ouverture, ou l'AAR de l'application d'une "
                         + "carte plus ancienne, redevenant la case « Ouvrir ERPLibre au toucher ». "
                         + "Les trois plus récents s'affichent sous « Récents » à la première étape. "
-                        + "L'enregistrement passe par le même avertissement de secrets que l'écriture.",
+                        + "L'enregistrement passe par le même avertissement de secrets que l'écriture. "
+                        + "Les assistants NFC et QR partagent les modèles : chacun porte un badge du support "
+                        + "où il a été créé (créé en NFC, créé en QR), qui ne filtre rien ; une mise à jour le "
+                        + "garde. En QR, un modèle dont les enregistrements, marqueur et AAR à part, ne font "
+                        + "pas exactement un contenu d'un rédacteur proposé en QR (templateForQr) est grisé, "
+                        + "dans la liste et parmi les récents, avec « NFC seulement · n contenus », et ne se "
+                        + "charge pas ; un récent QR donne sa taille en texte QR UTF-8. Les contenus remis "
+                        + "par l'historique (handoff.ts) ouvrent l'assistant de la même façon.",
                 },
                 demo: { kind: "route", url: "/options/nfc" },
                 files: [
                     "src/components/options/nfc/nfc_write_component.ts",
                     "src/services/card/writerRegistry.ts",
+                    "src/services/card/handoff.ts",
                     "src/services/nfc/nfcStore.ts",
                 ],
-                tests: ["src/__tests__/nfcWriteComponent.test.ts", "src/__tests__/nfcStore.test.ts"],
+                tests: [
+                    "src/__tests__/nfcWriteComponent.test.ts",
+                    "src/__tests__/nfcStore.test.ts",
+                    "src/__tests__/cardHandoff.test.ts",
+                    "src/__tests__/qrGenerateMount.test.ts",
+                ],
             },
             {
                 id: "nfc.copy",
@@ -7497,8 +7517,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "nfc.history",
                 label: { en: "Read history", fr: "Historique des lectures" },
                 description: {
-                    en: "The newest 500 reads, each reopened, copied to cards, saved as a template or deleted.",
-                    fr: "Les 500 lectures les plus récentes, chacune rouverte, copiée sur des cartes, enregistrée en modèle ou supprimée.",
+                    en: "The newest 500 NFC cards and QR codes, filtered by medium, each reopened, emitted again, saved as a template or deleted.",
+                    fr: "Les 500 cartes NFC et QR codes les plus récents, filtrés par support, chacun rouvert, réémis, enregistré en modèle ou supprimé.",
                 },
                 howItWorks: {
                     en: "Every read, and every QR code made, is stored in SQLite with its secrets "
@@ -7508,12 +7528,20 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "emptied, and one on a WIFI: line of a text, a URI or a JSON string becomes •••; "
                         + "the value after a secret word (password, token, mot de passe, mdp...) in "
                         + "a text, vCard or URI, and every value under a secret JSON key, become •••. A row "
-                        + "changed so carries masked = 1: it offers neither copy nor template and says the "
-                        + "secret is to be retyped. Rows stored before the addCardMedium migration are kept "
-                        + "as they were (NFC, read, not masked). The list shows date, chip, UID and the "
-                        + "first record; an entry opens on its decoded records. Saving one as a template "
-                        + "runs the secret warning on its records; clearing the whole history asks for a "
-                        + "confirmation.",
+                        + "changed so carries masked = 1 and says the secret is to be retyped. Rows stored "
+                        + "before the addCardMedium migration are kept as they were (NFC, read, not "
+                        + "masked). The NFC and QR screens show the same "
+                        + "history, filtered by the chips All / NFC / QR; each row has a badge (NFC, QR read, "
+                        + "QR made) and a title: chip and UID for a card, the first content for a QR code "
+                        + "(the SSID of a Wi-Fi, never its password). An NFC row is copied to cards or saved "
+                        + "as a template; a QR row shows its QR again (the text scanned, or the text the "
+                        + "wizard drew, with no new row), goes on an NFC card (on a native platform), or is "
+                        + "saved as a template of its medium after the secret warning, in QR words. Rows go from one screen's wizard to the "
+                        + "other through handoff.ts. Every action of a masked row opens the wizard instead, "
+                        + "where Write, Show the QR code and Save stay disabled while the content still holds "
+                        + "••• or a Wi-Fi password is empty (a masked Wi-Fi without T reopens as WPA); a masked "
+                        + "row whose secret no editor can ask for (an enterprise Wi-Fi, a masked record no "
+                        + "writer recognizes) has its actions disabled. Clearing removes the rows the filter shows, after a confirmation.",
                     fr: "Chaque lecture, et chaque QR code généré, est conservé dans SQLite, ses "
                         + "secrets masqués (card/secrets.ts), "
                         + "réduite aux 500 lignes NFC et QR les plus récentes, ensemble ; chaque ligne porte "
@@ -7521,19 +7549,31 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "le mot de passe d'un WIFI: est vidé, et celui d'une ligne WIFI: d'un texte, d'une "
                         + "URI ou d'une chaîne JSON devient ••• ; la valeur qui suit un mot secret (password, "
                         + "token, mot de passe, mdp…) dans un texte, une vCard ou un lien, et toute valeur "
-                        + "sous une clé JSON secrète, deviennent •••. Une ligne ainsi changée porte masked = 1 : "
-                        + "elle n'offre ni copie ni modèle et dit que le secret est à retaper. Les lignes "
-                        + "conservées avant la migration addCardMedium restent telles quelles (NFC, lue, non "
-                        + "masquée). La liste montre la date, la puce, l'UID et le premier enregistrement ; "
-                        + "une entrée s'ouvre sur ses enregistrements décodés. L'enregistrer en modèle passe "
-                        + "par l'avertissement de secrets sur ses enregistrements ; vider tout "
-                        + "l'historique demande une confirmation.",
+                        + "sous une clé JSON secrète, deviennent •••. Une ligne ainsi changée porte "
+                        + "masked = 1 et dit que le secret est à retaper. Les lignes conservées avant la "
+                        + "migration addCardMedium restent telles quelles (NFC, lue, non masquée). "
+                        + "Les écrans NFC et QR montrent le même historique, filtré par les puces Tout / "
+                        + "NFC / QR ; chaque ligne porte un badge (NFC, QR lu, QR généré) et un titre : "
+                        + "puce et UID pour une carte, premier contenu pour un QR code (le SSID d'un Wi-Fi, "
+                        + "jamais son mot de passe). Une ligne NFC se copie sur des cartes ou s'enregistre en "
+                        + "modèle ; une ligne QR réaffiche son QR (le texte lu, ou le texte que l'assistant a "
+                        + "dessiné, sans nouvelle ligne), passe sur une carte NFC (sur une plateforme native), "
+                        + "ou s'enregistre en modèle de son support après l'avertissement de secrets, en "
+                        + "termes de QR. Les lignes passent de "
+                        + "l'assistant d'un écran à l'autre par handoff.ts. Toute action d'une ligne masquée "
+                        + "ouvre plutôt l'assistant, où Écrire, Afficher le QR code et Enregistrer restent "
+                        + "désactivés tant que le contenu porte encore ••• ou qu'un mot de passe Wi-Fi est "
+                        + "vide (un Wi-Fi masqué sans T se rouvre en WPA) ; une ligne masquée dont aucun "
+                        + "éditeur ne peut redemander le secret (Wi-Fi d'entreprise, enregistrement masqué "
+                        + "qu'aucun rédacteur ne reconnaît) a ses actions désactivées. "
+                        + "Vider retire les lignes que le filtre montre, après une confirmation.",
                 },
                 demo: { kind: "route", url: "/options/nfc" },
                 files: [
                     "src/components/options/nfc/nfc_history_component.ts",
                     "src/services/nfc/nfcStore.ts",
                     "src/services/card/secrets.ts",
+                    "src/services/card/handoff.ts",
                     "src/services/migrations/addCardMedium.ts",
                 ],
                 tests: [
@@ -7542,6 +7582,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/nfcHistoryFirstRecord.test.ts",
                     "src/__tests__/cardSecrets.test.ts",
                     "src/__tests__/nfcHistoryMaskedMount.test.ts",
+                    "src/__tests__/cardHistoryMount.test.ts",
+                    "src/__tests__/cardHandoff.test.ts",
                     "src/__tests__/migrations.test.ts",
                 ],
             },

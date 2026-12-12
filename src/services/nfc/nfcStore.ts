@@ -167,7 +167,9 @@ export class NfcStore {
         await this.db.rawRun("DELETE FROM nfc_reads WHERE id = ?", [id]);
     }
 
-    async clearReads(): Promise<void> {
-        await this.db.rawRun("DELETE FROM nfc_reads");
+    /** Deletes the reads of one medium when `filter` names it, else all of them. */
+    async clearReads(filter?: Medium): Promise<void> {
+        if (filter) await this.db.rawRun("DELETE FROM nfc_reads WHERE medium = ?", [filter]);
+        else await this.db.rawRun("DELETE FROM nfc_reads");
     }
 }

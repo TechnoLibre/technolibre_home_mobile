@@ -1,5 +1,9 @@
-import { useState, xml } from "@odoo/owl";
+import { onWillDestroy, useState, xml } from "@odoo/owl";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
+import type { Medium } from "../../../services/card/content";
+import { putHandoff, takeHandoff } from "../../../services/card/handoff";
+import type { CardHandoff } from "../../../services/card/handoff";
+import { utf8Length } from "../../../services/card/qrCapacity";
 import { renderQr } from "../../../services/card/qrImage";
 import type { WriterReach } from "../../../services/card/writer";
 import { getWriter } from "../../../services/card/writerRegistry";
@@ -8,6 +12,7 @@ import { getNfcSettings } from "../../../services/nfc/nfcSettings";
 import type { NfcSettings } from "../../../services/nfc/nfcSettings";
 import { NfcStore } from "../../../services/nfc/nfcStore";
 import { HeadingComponent } from "../../heading/heading_component";
+import { NfcHistoryComponent } from "../nfc/nfc_history_component";
 import { NfcWriteComponent } from "../nfc/nfc_write_component";
 import type { WriteSummary } from "../nfc/nfc_write_component";
 import { QrOutputComponent } from "./qr_output_component";
@@ -32,6 +37,10 @@ interface OptionsQrState {
 	settings: NfcSettings;
 	/** Bumped after a read is stored, so a history shown reloads. */
 	historyRevision: number;
+	/** Bumped after the history saves a template, so the wizard reloads them. */
+	templatesRevision: number;
+	/** Contents handed to the wizard (a history row), until it applies them. */
+	handoff: CardHandoff | null;
 	/** The Générer tab was opened once: its wizard is mounted from then on. */
 	generateOpened: boolean;
 	/** The image of the last "Show the QR code" is being drawn. */
@@ -54,6 +63,14 @@ interface OptionsQrState {
  * same contents. With the history switch on, each QR code drawn adds one
  * history row of origin "made"; what the output does with it afterwards
  * (full screen, share, print) adds none.
+ *
+ * Historique, with the history switch on, is the history both screens
+ * share (NfcHistoryComponent). A row re-emitted to QR, from it or handed by
+ * the NFC screen (takeHandoff at setup), opens Générer: one that carries a
+ * text to show (`show`) draws it into the output as it is, without a new
+ * history row, its items left in the wizard behind for « Modifier »; any
+ * other goes to the wizard. A row re-emitted to NFC goes to the NFC screen
+ * through putHandoff.
  */
 export class OptionsQrComponent extends EnhancedComponent {
 	static template = xml`
@@ -69,6 +86,10 @@ export class OptionsQrComponent extends EnhancedComponent {
                 t-att-class="{ 'nfc-write__segment--on': state.panel === 'generate' }"
                 t-att-aria-selected="state.panel === 'generate' ? 'true' : 'false'"
                 t-on-click="openGenerate" t-esc="t('qr.tab.generate')" />
+        <button type="button" role="tab" class="nfc-write__segment" t-if="state.settings.history"
+                t-att-class="{ 'nfc-write__segment--on': state.panel === 'history' }"
+                t-att-aria-selected="state.panel === 'history' ? 'true' : 'false'"
+                t-on-click="() => this.state.panel = 'history'" t-esc="t('qr.tab.history')" />
       </div>
 
       <div t-att-class="{ 'nfc__hidden': state.panel !== 'read' }">
@@ -78,7 +99,9 @@ export class OptionsQrComponent extends EnhancedComponent {
       <div t-if="state.generateOpened" t-att-class="{ 'nfc__hidden': state.panel !== 'generate' }">
         <div t-att-class="{ 'nfc__hidden': !!state.output }">
           <NfcWriteComponent medium="'qr'" lastTag="null" settings="state.settings"
-                             busy="state.rendering" onWrite.bind="onGenerate" />
+                             busy="state.rendering" onWrite.bind="onGenerate"
+                             templatesRevision="state.templatesRevision"
+                             handoff="state.handoff" onHandoffTaken.bind="onHandoffTaken" />
         </div>
         <p class="nfc__message" role="alert" t-if="state.message" t-esc="state.message" />
         <QrOutputComponent t-if="state.output" dataUrl="state.output.dataUrl"
@@ -86,26 +109,109 @@ export class OptionsQrComponent extends EnhancedComponent {
                            records="state.output.records" settings="state.settings"
                            onEdit.bind="onEdit" />
       </div>
+
+      <NfcHistoryComponent t-if="state.panel === 'history'" settings="state.settings" busy="false"
+                           revision="state.historyRevision" screen="'qr'" onReemit.bind="onReemit"
+                           onTemplateSaved.bind="onTemplateSaved" />
     </div>
   `;
 
-	static components = { HeadingComponent, NfcWriteComponent, QrOutputComponent, QrReadPanelComponent };
+	static components = { HeadingComponent, NfcHistoryComponent, NfcWriteComponent, QrOutputComponent, QrReadPanelComponent };
 
 	get breadcrumbs() {
 		return BREADCRUMBS;
 	}
 
+	/** The screen is being destroyed: a drawing that ends later is ignored. */
+	private destroyed = false;
+
 	setup() {
+		onWillDestroy(() => {
+			this.destroyed = true;
+		});
 		this.state = useState<OptionsQrState>({
 			panel: "read",
 			settings: getNfcSettings(),
 			historyRevision: 0,
+			templatesRevision: 0,
+			handoff: null,
 			generateOpened: false,
 			rendering: false,
 			output: null,
 			items: [],
 			message: null,
 		});
+		const handoff = takeHandoff("qr");
+		if (handoff) void this.onReemit(handoff, "qr");
+	}
+
+	/**
+	 * A history row re-emitted. To QR: Générer opens; a handoff with a text
+	 * to show and not masked is drawn (showHandoff), any other is handed to
+	 * the wizard. To NFC: kept for the NFC screen, which opens.
+	 */
+	async onReemit(h: CardHandoff, target: Medium): Promise<void> {
+		if (target !== "qr") {
+			putHandoff(target, h);
+			this.navigate("/options/nfc");
+			return;
+		}
+		this.openGenerate();
+		this.state.message = null;
+		if (h.show && !h.masked) {
+			await this.showHandoff(h, h.show);
+			return;
+		}
+		this.state.output = null;
+		this.state.handoff = h;
+	}
+
+	/**
+	 * Draws `show.text` as it is and shows it in the output, its summary
+	 * holding the text and the handoff's items, its template button saving
+	 * `show.records`; no history row is added. The items, when there are
+	 * any, go to the wizard behind it for « Modifier ». An image that cannot
+	 * be drawn leaves the wizard with a message. Nothing starts while an
+	 * image is being drawn, and a drawing that ends after the screen is
+	 * destroyed changes nothing.
+	 */
+	private async showHandoff(h: CardHandoff, show: NonNullable<CardHandoff["show"]>): Promise<void> {
+		if (this.state.rendering) return;
+		if (h.items.length > 0) this.state.handoff = { items: h.items, masked: false };
+		this.state.output = null;
+		this.state.rendering = true;
+		try {
+			const result = await renderQr(show.text);
+			if (this.destroyed) return;
+			if (!result.ok) {
+				this.state.message = this.t("qr.error.too_dense");
+				return;
+			}
+			const first = h.items[0];
+			const writer = first ? getWriter(first.writerId) : undefined;
+			this.state.items = h.items;
+			this.state.output = {
+				dataUrl: result.dataUrl,
+				summary: { label: show.label, size: utf8Length(show.text), text: show.text, items: h.items },
+				reach: writer && first ? writer.reach(first.draft, "qr") : null,
+				records: show.records,
+			};
+		} catch (error) {
+			if (this.destroyed) return;
+			console.warn("[qr] renderQr failed:", error);
+			this.state.message = this.t("qr.error.render_failed");
+		} finally {
+			if (!this.destroyed) this.state.rendering = false;
+		}
+	}
+
+	/** The wizard applied the handoff: it is not handed over again. */
+	onHandoffTaken(): void {
+		this.state.handoff = null;
+	}
+
+	onTemplateSaved(): void {
+		this.state.templatesRevision++;
 	}
 
 	onStored(): void {

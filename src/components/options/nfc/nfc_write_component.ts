@@ -6,7 +6,7 @@ import type { Application } from "../../../models/application";
 import type { NfcWireTag } from "../../../plugins/nfcPlugin";
 import { recordSecrets, secretNames } from "../../../services/nfc/composer";
 import type { Gauge } from "../../../services/nfc/gauge";
-import { fromWire, messageSize, toWire } from "../../../services/nfc/ndef";
+import { decodeRecord, fromWire, messageSize, toWire } from "../../../services/nfc/ndef";
 import type { NdefRecord, WireRecord } from "../../../services/nfc/ndef";
 import { NfcStore } from "../../../services/nfc/nfcStore";
 import { contentReaches } from "../../../services/nfc/reach";
@@ -17,8 +17,13 @@ import { draftFromShare } from "../../../services/card/writers/contact";
 import type { NfcWriter, WriterContext, WriterError, WriterPart } from "../../../services/card/writer";
 import { getWriter, itemsFromRecords, listWriters, measurePart } from "../../../services/card/writerRegistry";
 import type { CardContent, Medium } from "../../../services/card/content";
+import { stillMasked } from "../../../services/card/handoff";
+import type { CardHandoff } from "../../../services/card/handoff";
 import { adapterFor, qrReachText } from "../../../services/card/medium";
 import type { MediumAdapter } from "../../../services/card/medium";
+import { contentOfRecord } from "../../../services/card/nfcEncode";
+import { utf8Length } from "../../../services/card/qrCapacity";
+import { toQrText } from "../../../services/card/qrEncode";
 import { NfcGaugeComponent } from "./nfc_gauge_component";
 import { NfcPartsPreviewComponent } from "./nfc_parts_preview_component";
 import { registerBuiltinWriters } from "./writers/builtin";
@@ -26,12 +31,39 @@ import { registerBuiltinWriters } from "./writers/builtin";
 /**
  * One content of the card: the id of its writer and the writer's draft.
  * `key` identifies the content in the list across moves and removals, so
- * each editor keeps its own state.
+ * each editor keeps its own state. `masked` marks a content handed from a
+ * history row whose secrets were masked (stillMasked).
  */
 export interface WizardItem {
 	writerId: string;
 	draft: any;
 	key: number;
+	masked?: boolean;
+}
+
+/** Whether an item still lacks a masked secret (handoff.ts), re-exported for the wizard's users. */
+export { stillMasked };
+
+/** The records of `records` other than the open-app marker and AARs. */
+function contentRecords(records: WireRecord[]): WireRecord[] {
+	return records.filter((record) => {
+		const kind = decodeRecord(fromWire(record)).kind;
+		return kind !== "open_app" && kind !== "aar";
+	});
+}
+
+/**
+ * Whether a template loads in QR: the marker and AARs left aside, its
+ * records give exactly one item (itemsFromRecords), of a writer offered on
+ * QR, with no record left unrecognized. Otherwise `count` is the number of
+ * records left, which only NFC carries together.
+ */
+export function templateForQr(t: NfcTemplate): { ok: true } | { ok: false; count: number } {
+	const records = contentRecords(t.records);
+	const { items } = itemsFromRecords(records);
+	const writer = items.length === 1 ? getWriter(items[0].writerId) : undefined;
+	if (records.length === 1 && writer?.media.includes("qr")) return { ok: true };
+	return { ok: false, count: records.length };
 }
 
 export interface NfcWriteState {
@@ -52,6 +84,8 @@ export interface WizardRecent {
 	template?: NfcTemplate;
 	title: string;
 	detail: string;
+	/** Greyed and inert: a template QR cannot carry (templateForQr). */
+	disabled?: boolean;
 }
 
 /**
@@ -114,6 +148,12 @@ function initialsOf(name: string): string {
  * patched (never while the tool screen renders), so the tool screen drops
  * the share and a later setup of this editor does not apply it again.
  *
+ * Contents handed from a history row (`props.handoff`, at setup or when a
+ * new one arrives) replace the contents in the same way, at step 2, then
+ * `props.onHandoffTaken` is called. An item of a masked row stays blocked
+ * while stillMasked: a line asks to retype the secret above its editor,
+ * and Write, "Show the QR code" and Save are disabled.
+ *
  * The screen names no writer but the Contact one, for a share: it reads
  * the registry and calls each writer's compose, parts and title. Writing hands the wire records and a
  * summary to `props.onWrite` after the secret check; a copy-mode writer
@@ -144,10 +184,12 @@ export class NfcWriteComponent extends EnhancedComponent {
         <p class="nfc__note" t-if="state.templates.length === 0" t-esc="t('nfc.template.empty')" />
         <ul class="nfc-card nfc-write__template-list" t-else="">
           <t t-foreach="state.templates" t-as="tpl" t-key="tpl.id">
-            <li class="nfc-write__template">
+            <li class="nfc-write__template" t-att-class="{ 'nfc-write__template--off': !!templateNote(tpl) }">
               <span class="nfc-write__template-name" t-esc="tpl.name" />
-              <button type="button" class="nfc__btn" t-on-click="() => this.loadTemplate(tpl)"
-                      t-esc="t('nfc.template.load')" />
+              <span class="card-badge" t-esc="originLabel(tpl)" />
+              <span class="nfc__hint nfc-write__template-note" t-if="templateNote(tpl)" t-esc="templateNote(tpl)" />
+              <button type="button" class="nfc__btn" t-att-disabled="!!templateNote(tpl)"
+                      t-on-click="() => this.loadTemplate(tpl)" t-esc="t('nfc.template.load')" />
               <button type="button" class="nfc__btn" t-on-click="() => this.renameTemplate(tpl)"
                       t-esc="t('nfc.template.rename')" />
               <button type="button" class="nfc__btn" t-on-click="() => this.deleteTemplate(tpl)"
@@ -206,7 +248,9 @@ export class NfcWriteComponent extends EnhancedComponent {
             <h2 class="nfc-wizard__question" t-esc="t('nfc.wizard.recents')" />
             <div class="nfc-card nfc-recents">
               <t t-foreach="recents" t-as="recent" t-key="recent_index">
-                <button type="button" class="nfc-recent" t-on-click="() => this.useRecent(recent)">
+                <button type="button" class="nfc-recent" t-att-class="{ 'nfc-recent--off': recent.disabled }"
+                        t-att-aria-disabled="recent.disabled ? 'true' : false"
+                        t-on-click="() => this.useRecent(recent)">
                   <span class="nfc-recent__badge" t-att-style="badgeStyle(recentBadge(recent))">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                          stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -247,6 +291,7 @@ export class NfcWriteComponent extends EnhancedComponent {
                           t-on-click="() => this.removeItem(item_index)">✕</button>
                 </t>
               </div>
+              <p class="nfc__note" role="alert" t-if="isStillMasked(item)" t-esc="t('card.masked.retype')" />
               <t t-if="writerOf(item).editor" t-component="writerOf(item).editor"
                  draft="item.draft" ctx="ctx" />
               <NfcPartsPreviewComponent t-if="partsOf(item_index).length"
@@ -315,6 +360,8 @@ export class NfcWriteComponent extends EnhancedComponent {
 
 	/** A share was applied and onShareTaken is not called yet. */
 	private shareApplied = false;
+	/** A handoff was applied and onHandoffTaken is not called yet. */
+	private handoffApplied = false;
 
 	static props = {
 		lastTag: [Object, { value: null }],
@@ -331,6 +378,10 @@ export class NfcWriteComponent extends EnhancedComponent {
 		onShareTaken: { type: Function, optional: true },
 		/** What the contents are written to: "nfc" (default) or "qr". */
 		medium: { type: String, optional: true },
+		/** Contents handed from another screen, not applied yet, or null. */
+		handoff: { type: [Object, { value: null }], optional: true },
+		/** Called once `handoff` is applied. */
+		onHandoffTaken: { type: Function, optional: true },
 	};
 
 	setup() {
@@ -346,18 +397,47 @@ export class NfcWriteComponent extends EnhancedComponent {
 			message: null,
 		});
 		if (this.props.shared) this.applyShare(this.props.shared);
+		if (this.props.handoff) this.applyHandoff(this.props.handoff);
 		onMounted(() => {
 			this.reportShareTaken();
+			this.reportHandoffTaken();
 			void this.load();
 		});
 		onPatched(() => {
 			this.reportShareTaken();
+			this.reportHandoffTaken();
 			this.dropHiddenOpenApp();
 		});
 		onWillUpdateProps((next) => {
 			if (next.shared && next.shared !== this.props.shared) this.applyShare(next.shared);
+			if (next.handoff && next.handoff !== this.props.handoff) this.applyHandoff(next.handoff);
 			return this.onTemplatesRevision(next);
 		});
+	}
+
+	/** Handed contents replace the wizard's, copied, at step 2, each item
+	 *  `masked` as the handoff; items of a writer not registered are left
+	 *  out, and a handoff left with none changes nothing. Either way
+	 *  onHandoffTaken is called once the editor is mounted or patched. */
+	applyHandoff(h: CardHandoff): void {
+		this.handoffApplied = true;
+		const items = h.items
+			.filter((item) => getWriter(item.writerId))
+			.map((item) => ({ ...newItem(item.writerId, JSON.parse(JSON.stringify(item.draft))), masked: h.masked }));
+		if (items.length === 0) return;
+		this.state.items = items;
+		this.state.openApp = false;
+		this.state.picked = items[0].writerId;
+		this.state.adding = false;
+		this.state.message = null;
+		this.state.step = "verify";
+	}
+
+	/** Once after a handoff was applied: calls onHandoffTaken. */
+	reportHandoffTaken(): void {
+		if (!this.handoffApplied) return;
+		this.handoffApplied = false;
+		this.props.onHandoffTaken?.();
 	}
 
 	/** A shared contact becomes the only content, at step 2, with its
@@ -451,7 +531,9 @@ export class NfcWriteComponent extends EnhancedComponent {
 	}
 
 	/** The three most recently updated templates, when templates are on,
-	 *  then the last card read, when copy is on and the card has records. */
+	 *  then the last card read, when copy is on and the card has records.
+	 *  A template's line gives its size on the medium; in QR, a template QR
+	 *  cannot carry is greyed with its templateNote instead. */
 	get recents(): WizardRecent[] {
 		const settings: NfcSettings = this.props.settings;
 		const out: WizardRecent[] = [];
@@ -460,14 +542,20 @@ export class NfcWriteComponent extends EnhancedComponent {
 				.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
 				.slice(0, 3);
 			for (const template of templates) {
+				const title = this.t("nfc.wizard.recent_template", { name: template.name });
+				const note = this.templateNote(template);
+				if (note) {
+					out.push({ kind: "template", template, title, detail: note, disabled: true });
+					continue;
+				}
 				const { items } = itemsFromRecords(template.records);
 				out.push({
 					kind: "template",
 					template,
-					title: this.t("nfc.wizard.recent_template", { name: template.name }),
+					title,
 					detail: this.t("nfc.wizard.recent_detail", {
 						writer: this.writersLabel(items),
-						size: messageSize(template.records.map(fromWire)),
+						size: this.templateSize(template),
 					}),
 				});
 			}
@@ -554,13 +642,39 @@ export class NfcWriteComponent extends EnhancedComponent {
 		return this.t(`nfc.write.error.${composed.error}`, { n: composed.index + 1 });
 	}
 
+	/** The contents compose and none still lacks a masked secret. */
 	get canSave(): boolean {
-		return this.composed.ok;
+		return this.composed.ok && !(this.state.items as WizardItem[]).some(stillMasked);
 	}
 
-	/** The contents compose, nothing is armed, and the medium's gauge lets
-	 *  them out: in NFC no card read is known to be too small, in QR the
-	 *  text fits the largest version. */
+	isStillMasked(item: WizardItem): boolean {
+		return stillMasked(item);
+	}
+
+	/** In QR, the line greying a template QR cannot carry; null when it loads. */
+	templateNote(tpl: NfcTemplate): string | null {
+		if (!this.isQr) return null;
+		const fit = templateForQr(tpl);
+		if (fit.ok) return null;
+		return fit.count === 1 ? this.t("card.template.nfc_only_one") : this.t("card.template.nfc_only", { count: fit.count });
+	}
+
+	/** The badge naming the medium a template was made in. */
+	originLabel(tpl: { medium?: Medium }): string {
+		return tpl.medium === "qr" ? this.t("card.template.origin_qr") : this.t("card.template.origin_nfc");
+	}
+
+	/** Bytes of a template on the medium: its NDEF message in NFC, the UTF-8
+	 *  QR text of its one content in QR (templateForQr holds). */
+	private templateSize(tpl: NfcTemplate): number {
+		if (!this.isQr) return messageSize(tpl.records.map(fromWire));
+		const qr = toQrText(contentRecords(tpl.records).map(contentOfRecord));
+		return qr.ok ? utf8Length(qr.text) : 0;
+	}
+
+	/** The contents can be saved (canSave), nothing is armed, and the
+	 *  medium's gauge lets them out: in NFC no card read is known to be too
+	 *  small, in QR the text fits the largest version. */
 	get canWrite(): boolean {
 		if (this.props.busy || !this.canSave) return false;
 		const gauge = this.gauge;
@@ -769,9 +883,11 @@ export class NfcWriteComponent extends EnhancedComponent {
 		if (part && !part.on && !part.fixed && !part.disabledReason) writer.setPart(item.draft, key, true);
 	}
 
-	/** A template loads into step 2; the last card read opens the copy
-	 *  writer, or starts the serial copy when no copy writer is available. */
+	/** A template loads into step 2, a greyed one does nothing; the last
+	 *  card read opens the copy writer, or starts the serial copy when no
+	 *  copy writer is available. */
 	useRecent(recent: WizardRecent): void {
+		if (recent.disabled) return;
 		if (recent.kind === "template" && recent.template) {
 			this.loadTemplate(recent.template);
 			return;
@@ -840,8 +956,10 @@ export class NfcWriteComponent extends EnhancedComponent {
 	}
 
 	/** Replaces the contents with the template's, a blank contact when no
-	 *  writer recognizes any of its records, and opens step 2. */
+	 *  writer recognizes any of its records, and opens step 2. In QR a
+	 *  template QR cannot carry (templateNote) loads nothing. */
 	loadTemplate(tpl: NfcTemplate): void {
+		if (this.templateNote(tpl)) return;
 		const { items, openApp } = itemsFromRecords(tpl.records);
 		const contact = getWriter("contact");
 		const loaded = items.map((item) => newItem(item.writerId, item.draft));

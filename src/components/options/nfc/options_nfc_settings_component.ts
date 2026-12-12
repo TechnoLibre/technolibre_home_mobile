@@ -12,7 +12,8 @@ const BREADCRUMBS = [
 
 /**
  * NFC settings: one switch per NfcSettingKey, in the order getNfcSettings()
- * lists them, labelled `nfc.setting.<key>`. Each change is stored at
+ * lists them, labelled `nfc.setting.<key>`. The templates and history
+ * switches, and their labels, cover the QR codes too. Each change is stored at
  * once; the tool screen reads them when it mounts, and the tool switch
  * also sets the card alias (syncCardAlias), which its hint
  * (`nfc.setting.tool_hint`) describes. Reached from the gear button of the

@@ -176,19 +176,25 @@ describe("OptionsQrComponent mounted › the generator", () => {
     expect(parts).toEqual([en["nfc.part.ssid"], en["nfc.part.hidden"]]);
   });
 
-  it("a template of two contents is refused: a QR code holds one", async () => {
+  it("a template of two contents is greyed: a QR code holds one", async () => {
     await new NfcStore(db).saveTemplate("Deux", [textRecord("un", "fr"), textRecord("deux", "fr")].map(toWire));
     const host = await generator();
+    // The wizard reads its templates from the database once mounted, then renders them.
+    await flush();
+    const recent = host.querySelector<HTMLButtonElement>(".nfc-recent")!;
+    expect(recent.classList.contains("nfc-recent--off")).toBe(true);
+    expect(recent.textContent).toContain(en["card.template.nfc_only"].replace("{count}", "2"));
+    recent.click();
+    await flush();
+    expect(host.querySelector(".nfc-steps [aria-current=step]")?.textContent).toBe(en["nfc.step.1"]);
+
     button(host, en["nfc.template.title"]).click();
     await flush();
-    button(host, en["nfc.template.load"]).click();
-    await flush();
-    expect(host.textContent).toContain(en["qr.error.too_many"]);
-    expect(button(host, SHOW).disabled).toBe(true);
-    host.querySelector<HTMLButtonElement>(`button[aria-label="${en["nfc.write.remove"]}"]`)!.click();
-    await flush();
-    expect(host.textContent).not.toContain(en["qr.error.too_many"]);
-    expect(button(host, SHOW).disabled).toBe(false);
+    const row = host.querySelector(".nfc-write__template")!;
+    expect(row.classList.contains("nfc-write__template--off")).toBe(true);
+    expect(row.textContent).toContain(en["card.template.origin_nfc"]);
+    expect(row.textContent).toContain(en["card.template.nfc_only"].replace("{count}", "2"));
+    expect(button(row, en["nfc.template.load"]).disabled).toBe(true);
   });
 
   it("a too dense text keeps the wizard and says so", async () => {

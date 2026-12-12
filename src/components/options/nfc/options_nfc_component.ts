@@ -28,6 +28,9 @@ import {
 	approachWritten,
 } from "../../../services/nfc/approach";
 import type { ApproachState, ApproachSummary } from "../../../services/nfc/approach";
+import { putHandoff, takeHandoff } from "../../../services/card/handoff";
+import type { CardHandoff } from "../../../services/card/handoff";
+import type { Medium } from "../../../services/card/content";
 import { recordSecrets, secretNames } from "../../../services/nfc/composer";
 import { LOCK_WORD, lockWordMatches } from "../../../services/nfc/lockConfirm";
 import type { WireRecord } from "../../../services/nfc/ndef";
@@ -73,6 +76,8 @@ export interface NfcToolState {
 	lastRecords: WireRecord[] | null;
 	/** The last contact shared to the app, until the write editor applies it. */
 	shared: SharedContact | null;
+	/** Contents handed to the write editor (a history row), until it applies them. */
+	handoff: CardHandoff | null;
 }
 
 /**
@@ -92,6 +97,12 @@ export interface NfcToolState {
  * A contact shared to the app, pending when the screen is set up or
  * arriving while it is open, shows the write panel and goes to the write
  * editor as `shared`, which hands it back through onShareTaken.
+ *
+ * Contents handed to NFC (takeHandoff, a history row re-emitted from the
+ * QR screen) are taken once the adapter is found on, when the write panel
+ * can show; until then they stay pending. The history re-emits through
+ * onReemit: to NFC, on the write panel here; to QR, through putHandoff and
+ * the QR screen.
  *
  * A write or a copy armed with a summary (from the write wizard) opens the
  * approach overlay, which follows the plugin's writeProgress events and
@@ -165,7 +176,8 @@ export class OptionsNfcComponent extends EnhancedComponent {
                              busy="state.mode !== 'idle'" onWrite.bind="armWrite"
                              onCopy.bind="startCopy"
                              templatesRevision="state.templatesRevision"
-                             shared="state.shared" onShareTaken.bind="onShareTaken" />
+                             shared="state.shared" onShareTaken.bind="onShareTaken"
+                             handoff="state.handoff" onHandoffTaken.bind="onHandoffTaken" />
         </div>
 
         <div class="nfc__actions" t-if="state.panel === 'read'">
@@ -192,7 +204,8 @@ export class OptionsNfcComponent extends EnhancedComponent {
 
         <NfcHistoryComponent t-if="state.panel === 'history'" settings="state.settings"
                              busy="state.mode !== 'idle'" revision="state.historyRevision"
-                             onCopy.bind="startCopy" onTemplateSaved.bind="onTemplateSaved" />
+                             screen="'nfc'" onCopy.bind="startCopy" onReemit.bind="onReemit"
+                             onTemplateSaved.bind="onTemplateSaved" />
 
         <NfcApproachComponent t-if="state.approach" approach="state.approach"
                               onCancel.bind="cancelArm" onClose.bind="closeApproach"
@@ -285,6 +298,7 @@ export class OptionsNfcComponent extends EnhancedComponent {
 			approach: null,
 			lastRecords: null,
 			shared: null,
+			handoff: null,
 		});
 
 		const pending = takePendingShare();
@@ -306,6 +320,22 @@ export class OptionsNfcComponent extends EnhancedComponent {
 		this.state.shared = null;
 	}
 
+	/** A history row re-emitted: on the write panel for NFC, on the QR screen for QR. */
+	onReemit(h: CardHandoff, target: Medium): void {
+		if (target === "nfc") {
+			this.state.handoff = h;
+			this.state.panel = "write";
+			return;
+		}
+		putHandoff(target, h);
+		this.navigate("/options/qr");
+	}
+
+	/** The write editor applied the handoff: it is not handed over again. */
+	onHandoffTaken(): void {
+		this.state.handoff = null;
+	}
+
 	/** Listens for cards and app resumes, then checks the adapter. Native
 	 *  only, and only while the tool switch is on. */
 	async start(): Promise<void> {
@@ -323,8 +353,9 @@ export class OptionsNfcComponent extends EnhancedComponent {
 		await this.refresh();
 	}
 
-	/** Reads the adapter status; starts reader mode the first time NFC is
-	 *  found on. A session started after unmount is stopped at once. */
+	/** Reads the adapter status; with NFC on, takes the contents handed to
+	 *  NFC, if any, and starts reader mode the first time. A session started
+	 *  after unmount is stopped at once. */
 	async refresh(): Promise<void> {
 		try {
 			this.state.status = await NfcPlugin.getStatus();
@@ -333,6 +364,10 @@ export class OptionsNfcComponent extends EnhancedComponent {
 		}
 		this.state.checked = true;
 		const { supported, enabled } = this.state.status;
+		if (!this.disposed && supported && enabled) {
+			const handoff = takeHandoff("nfc");
+			if (handoff) this.onReemit(handoff, "nfc");
+		}
 		if (this.disposed || this.sessionOn || !supported || !enabled) return;
 		try {
 			await NfcPlugin.startSession();

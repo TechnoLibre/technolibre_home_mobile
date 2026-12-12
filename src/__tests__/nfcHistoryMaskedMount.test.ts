@@ -6,6 +6,7 @@ vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist
 
 import { mount } from "@odoo/owl";
 import { NfcHistoryComponent } from "../components/options/nfc/nfc_history_component";
+import { Dialog } from "@capacitor/dialog";
 import { translations as en } from "../i18n/en";
 import { textRecord, toWire } from "../services/nfc/ndef";
 import { NfcStore } from "../services/nfc/nfcStore";
@@ -34,8 +35,14 @@ describe("NfcHistoryComponent mounted › a masked row", () => {
     document.body.innerHTML = "";
   });
 
+  let onCopy: ReturnType<typeof vi.fn>;
+  let onReemit: ReturnType<typeof vi.fn>;
+
   async function opened(entry: NfcRead): Promise<HTMLElement> {
     localStorage.setItem("app_lang", "en");
+    onCopy = vi.fn();
+    onReemit = vi.fn();
+    vi.mocked(Dialog.prompt).mockClear();
     vi.spyOn(NfcStore.prototype, "listReads").mockResolvedValue([entry]);
     const host = document.createElement("div");
     document.body.appendChild(host);
@@ -44,7 +51,9 @@ describe("NfcHistoryComponent mounted › a masked row", () => {
         settings: getNfcSettings(),
         busy: false,
         revision: 0,
-        onCopy: vi.fn(),
+        screen: "nfc",
+        onCopy,
+        onReemit,
         onTemplateSaved: vi.fn(),
       },
       env: { databaseService: {} },
@@ -55,20 +64,34 @@ describe("NfcHistoryComponent mounted › a masked row", () => {
     return host;
   }
 
+  const button = (host: HTMLElement, label: string) =>
+    Array.from(host.querySelectorAll<HTMLButtonElement>(".nfc-history > .nfc__actions button")).find((b) => b.textContent === label)!;
   const buttons = (host: HTMLElement) => Array.from(host.querySelectorAll(".nfc-history > .nfc__actions button")).map((b) => b.textContent);
 
-  it("a masked row offers no copy and no template", async () => {
+  it("a masked row re-emits through the editor, never directly", async () => {
     const host = await opened(read("m", "WIFI:T:WPA;S:Atelier-Exemple;P:;;", true));
-    expect(buttons(host)).not.toContain(en["nfc.copy.start"]);
-    expect(buttons(host)).not.toContain(en["nfc.template.save"]);
-    expect(buttons(host)).toEqual([en["nfc.history.delete"], en["nfc.history.back"]]);
+    expect(buttons(host)).toEqual([en["nfc.copy.start"], en["nfc.template.save"], en["nfc.history.delete"], en["nfc.history.back"]]);
     expect(host.textContent).toContain(en["card.history.masked"]);
+    const wifi = { writerId: "wifi", draft: { ssid: "Atelier-Exemple", security: "wpa", password: "", hidden: false } };
+
+    button(host, en["nfc.copy.start"]).click();
+    await flush();
+    expect(onCopy).not.toHaveBeenCalled();
+    expect(onReemit).toHaveBeenLastCalledWith({ items: [wifi], masked: true }, "nfc");
+
+    button(host, en["nfc.template.save"]).click();
+    await flush();
+    expect(Dialog.prompt).not.toHaveBeenCalled();
+    expect(onReemit).toHaveBeenCalledTimes(2);
   });
 
-  it("a row not masked keeps copy and template, without the notice", async () => {
+  it("a row not masked keeps the direct copy, without the notice", async () => {
     const host = await opened(read("p", "WIFI:T:WPA;S:Atelier-Exemple;P:;;", false));
-    expect(buttons(host)).toContain(en["nfc.copy.start"]);
     expect(buttons(host)).toContain(en["nfc.template.save"]);
     expect(host.textContent).not.toContain(en["card.history.masked"]);
+    button(host, en["nfc.copy.start"]).click();
+    await flush();
+    expect(onCopy).toHaveBeenCalledWith([toWire(textRecord("WIFI:T:WPA;S:Atelier-Exemple;P:;;", ""))]);
+    expect(onReemit).not.toHaveBeenCalled();
   });
 });
