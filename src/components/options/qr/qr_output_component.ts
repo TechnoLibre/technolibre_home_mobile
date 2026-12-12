@@ -1,5 +1,6 @@
 import { Dialog } from "@capacitor/dialog";
 import { Share } from "@capacitor/share";
+import { Capacitor } from "@capacitor/core";
 import { useState, xml } from "@odoo/owl";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { getCurrentLocale } from "../../../i18n";
@@ -62,6 +63,9 @@ export function qrShareName(title: string): string {
  *   heading and the content title as caption, through NoteShare.print;
  * - « Enregistrer comme modèle » (only with the `templates` setting on): a
  *   QR template of `records` under a name asked;
+ * - « Sur une carte NFC », shown only on a native platform, where the
+ *   NFC screen can write (`nfcWritable`), and on only when the summary
+ *   holds exactly one content (`items`), which calls `onToNfc`;
  * - « Modifier », which calls `onEdit`.
  * Share, print and template first look for secrets in `records`
  * (recordSecrets): when there are any, they go on only once the user
@@ -85,6 +89,8 @@ export class QrOutputComponent extends EnhancedComponent {
                 t-esc="t('qr.output.print')" />
         <button type="button" class="nfc__btn" t-if="props.settings.templates" t-att-disabled="state.busy"
                 t-on-click="() => this.saveTemplate()" t-esc="t('qr.output.save_template')" />
+        <button type="button" class="nfc__btn" t-if="nfcWritable" t-att-disabled="!oneContent" t-on-click="() => this.toNfc()"
+                t-esc="t('qr.output.to_nfc')" />
         <button type="button" class="nfc__btn" t-on-click="() => this.props.onEdit()"
                 t-esc="t('qr.output.edit')" />
       </div>
@@ -103,7 +109,11 @@ export class QrOutputComponent extends EnhancedComponent {
 		records: Array,
 		settings: Object,
 		onEdit: Function,
+		onToNfc: Function,
 	};
+
+	/** The NFC screen can write here: it takes a handoff only on a native platform. */
+	nfcWritable = Capacitor.isNativePlatform();
 
 	setup() {
 		this.state = useState({ fullscreen: false, busy: false, message: null as string | null });
@@ -111,6 +121,21 @@ export class QrOutputComponent extends EnhancedComponent {
 
 	get summary(): WriteSummary {
 		return this.props.summary;
+	}
+
+	/** The summary holds exactly one content: a card can be written from it. */
+	get oneContent(): boolean {
+		return this.summary.items?.length === 1;
+	}
+
+	/** « Sur une carte NFC » was tapped: the output is leaving, a second tap does nothing. */
+	private leaving = false;
+
+	/** « Sur une carte NFC »: onToNfc once, only while nfcWritable and oneContent hold. */
+	toNfc(): void {
+		if (this.leaving || !this.nfcWritable || !this.oneContent) return;
+		this.leaving = true;
+		this.props.onToNfc();
 	}
 
 	/** "<label> · <size> bytes". */

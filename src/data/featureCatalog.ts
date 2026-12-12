@@ -669,7 +669,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "content:// files are shared, zipped and sent like media, named by "
                         + "their params; a separate-files share copies a linked file into the "
                         + "cache. In .zip mode a linked file is read through the "
-                        + "ContentResolver, never copied first.",
+                        + "ContentResolver, never copied first. « As QR », while exactly one "
+                        + "note has something checked, hands that whole note to the QR "
+                        + "generator (qr.shortcuts).",
                     fr: "Partager, dans la barre du haut d'une note en mode options, résout "
                         + "la note (buildShareNote : étiquettes, liens Odoo, tailles des "
                         + "médias) et ouvre NoteShareSheetComponent. Tout est coché à "
@@ -708,7 +710,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "content:// se partagent, se zippent et s'envoient comme les médias, "
                         + "nommés par leurs params ; un partage en fichiers séparés copie un "
                         + "fichier lié dans le cache. En mode .zip, un fichier lié est lu "
-                        + "par le ContentResolver, sans copie préalable.",
+                        + "par le ContentResolver, sans copie préalable. « En QR », tant "
+                        + "qu'une seule note a quelque chose de coché, remet la note entière "
+                        + "au générateur QR (qr.shortcuts).",
                 },
                 status: "experimental",
                 dependsOn: ["notes.service", "nfc"],
@@ -7889,6 +7893,56 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/noteShareFiles.test.ts",
                     "src/__tests__/noteSharePrint.test.ts",
                     "src/__tests__/qrOutputMount.test.ts",
+                ],
+            },
+            {
+                id: "qr.shortcuts",
+                label: { en: "Shortcuts between notes, NFC and QR", fr: "Raccourcis entre notes, NFC et QR" },
+                description: {
+                    en: "« As QR » from a note's share sheet and from the NFC write wizard, « On an NFC card » from a QR code made.",
+                    fr: "« En QR » depuis la feuille de partage d'une note et depuis l'assistant d'écriture NFC, « Sur une carte NFC » depuis un QR code généré.",
+                },
+                howItWorks: {
+                    en: "Each shortcut hands one content, a writer id and a JSON copy of its draft, to the "
+                        + "other screen through handoff.ts: putHandoff keeps one handoff per target medium, "
+                        + "a newer one replacing one not taken, and the screen of that medium takes it once "
+                        + "(takeHandoff), at setup for the QR screen, once its write panel can show for the "
+                        + "NFC screen; the wizard opens on it at step 2. A note's share sheet offers « As QR » "
+                        + "while exactly one note has something checked: the note becomes a note draft in "
+                        + "the ERPLibre format with every part on (fillNoteDraft, no Odoo task), whatever the "
+                        + "sheet checked, and the sheet goes back over its history entry before /options/qr "
+                        + "opens. Step 2 of the NFC wizard offers « As QR » for a single content whose writer "
+                        + "is offered on QR; several contents or a card copy leave it off with the reason, "
+                        + "and a content whose masked secret is still to retype stays masked in QR. The QR "
+                        + "output offers « On an NFC card », on a native platform only, when the QR code "
+                        + "holds exactly one content a writer recognizes; it opens /options/nfc on Write.",
+                    fr: "Chaque raccourci remet un contenu, un id d'écrivain et une copie JSON de son "
+                        + "brouillon, à l'autre écran par handoff.ts : putHandoff garde une remise par "
+                        + "support cible, une plus récente remplaçant celle qui n'a pas été prise, et l'écran "
+                        + "de ce support la prend une fois (takeHandoff), au démarrage pour l'écran QR, dès "
+                        + "que son panneau d'écriture peut s'afficher pour l'écran NFC ; l'assistant s'ouvre "
+                        + "dessus à l'étape 2. La feuille de partage d'une note offre « En QR » tant qu'une "
+                        + "seule note a quelque chose de coché : la note devient un brouillon de note au "
+                        + "format ERPLibre, toutes les parties cochées (fillNoteDraft, sans tâche Odoo), quoi "
+                        + "que la feuille ait coché, et la feuille revient sur son entrée d'historique avant "
+                        + "d'ouvrir /options/qr. L'étape 2 de l'assistant NFC offre « En QR » pour un seul "
+                        + "contenu dont l'écrivain est proposé en QR ; plusieurs contenus ou une copie de "
+                        + "carte le grisent avec la raison, et un contenu dont le secret masqué reste à "
+                        + "retaper reste masqué en QR. La sortie QR offre « Sur une carte NFC », sur une "
+                        + "plateforme native seulement, quand le QR code porte exactement un contenu qu'un "
+                        + "écrivain reconnaît ; elle ouvre /options/nfc sur Écrire.",
+                },
+                demo: { kind: "route", url: "/options/qr" },
+                files: [
+                    "src/components/note/share_sheet/note_share_sheet_component.ts",
+                    "src/components/options/nfc/nfc_write_component.ts",
+                    "src/components/options/qr/qr_output_component.ts",
+                    "src/components/options/qr/options_qr_component.ts",
+                    "src/services/card/handoff.ts",
+                ],
+                tests: [
+                    "src/__tests__/qrShortcutsMount.test.ts",
+                    "src/__tests__/noteShareSheetMount.test.ts",
                 ],
             },
         ],

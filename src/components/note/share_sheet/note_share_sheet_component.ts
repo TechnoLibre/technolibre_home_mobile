@@ -6,6 +6,10 @@ import { Share } from "@capacitor/share";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { getCurrentLocale } from "../../../i18n";
+import { putHandoff } from "../../../services/card/handoff";
+import type { WriterContext } from "../../../services/card/writer";
+import { fillNoteDraft, noteWriter } from "../../../services/card/writers/note";
+import { getNfcSettings } from "../../../services/nfc/nfcSettings";
 import type {
     NoteEntry, NoteEntryDateParams, NoteEntryGeolocationParams, NoteEntryTextParams,
 } from "../../../models/note";
@@ -75,7 +79,7 @@ function noteIds(share: ShareNote): string[] {
  * options; the text format; the send mode, « Text and files » or « .zip »;
  * each attached file shows its size, a missing one is unchecked and off,
  * and the total warns over SHARE_WARN_BYTES (the send stays allowed); then
- * Share, Copy and Print. While a zip is written, a
+ * Share, Copy, Print and « As QR ». While a zip is written, a
  * progress bar and Cancel show.
  *
  * The options, format and mode come from noteShareSettings and each change
@@ -87,7 +91,11 @@ function noteIds(share: ShareNote): string[] {
  * any other failure shows in an alert. Copy writes the
  * composed text to the clipboard inside the tap and flashes the outcome.
  * Print opens Android's print dialog (print or save as PDF) on the checked
- * elements, photos and video thumbnails included.
+ * elements, photos and video thumbnails included. « As QR », on only
+ * while exactly one note has something checked, hands that whole note to
+ * the QR generator (putHandoff "qr"), as an ERPLibre envelope with every
+ * part on, whatever the sheet checked, then closes the sheet and opens
+ * /options/qr.
  *
  * Android's back, Escape and a tap on the shade close the sheet through its
  * own history entry (BackEntry "noteShare"), cancelling a zip being
@@ -190,6 +198,8 @@ export class NoteShareSheetComponent extends EnhancedComponent {
                   t-on-click="() => this.copy()" t-esc="t('note_share.copy')"/>
           <button type="button" class="note-share__btn note-share__print" t-att-disabled="!canSend"
                   t-on-click="() => this.print()" t-esc="t('note_share.print')"/>
+          <button type="button" class="note-share__btn note-share__to-qr" t-att-disabled="!qrNote or state.busy"
+                  t-on-click="() => this.toQr()" t-esc="t('note_share.to_qr')"/>
         </div>
         <button type="button" class="note-share__close" t-on-click="() => this.close()" t-esc="t('button.close')"/>
       </div>
@@ -207,6 +217,8 @@ export class NoteShareSheetComponent extends EnhancedComponent {
     private zipId: string | null = null;
     /** The press on the shade started there (not a tap that began on the panel). */
     shadeDown = false;
+    /** « As QR » was tapped: the sheet is leaving, a second tap does nothing. */
+    private leaving = false;
     private onKey = (ev: KeyboardEvent) => {
         if (ev.key === "Escape") this.close();
     };
@@ -314,6 +326,12 @@ export class NoteShareSheetComponent extends EnhancedComponent {
     /** Something is checked and no share is running. */
     get canSend(): boolean {
         return this.selectedCount > 0 && !this.state.busy;
+    }
+
+    /** The one note with something checked, or null when none or several have. */
+    get qrNote(): ShareNote | null {
+        const checked = this.notes.filter((share) => noteIds(share).some((id) => this.isChecked(share.note.id, id)));
+        return checked.length === 1 ? checked[0] : null;
     }
 
     /** The « Odoo link » option shows only when a note has a record in Odoo. */
@@ -565,6 +583,29 @@ export class NoteShareSheetComponent extends EnhancedComponent {
         } finally {
             this.state.busy = false;
         }
+    }
+
+    /**
+     * Hands qrNote to the QR generator: a note draft in the ERPLibre format,
+     * bound to the note with no Odoo task, every part on. The sheet's own
+     * history entry is gone back over first (BackEntry.leaveAll), so a back
+     * from the QR screen lands on the screen under the sheet. A tap while
+     * it leaves does nothing, so onClose and the navigation run once.
+     */
+    toQr(): void {
+        const share = this.qrNote;
+        if (!share || this.state.busy || this.leaving) return;
+        this.leaving = true;
+        const ctx: WriterContext = {
+            settings: getNfcSettings(), apps: [], lastTag: null, locale: getCurrentLocale(), medium: "qr",
+        };
+        const draft = noteWriter.newDraft(ctx);
+        fillNoteDraft(draft, share.note, { odooId: null, odooUrl: null });
+        putHandoff("qr", { items: [{ writerId: noteWriter.id, draft }], masked: false });
+        BackEntry.leaveAll(() => {
+            this.props.onClose();
+            this.navigate("/options/qr");
+        });
     }
 
     private showFlash(text: string): void {

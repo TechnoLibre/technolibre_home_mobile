@@ -17,7 +17,7 @@ import { draftFromShare } from "../../../services/card/writers/contact";
 import type { NfcWriter, WriterContext, WriterError, WriterPart } from "../../../services/card/writer";
 import { getWriter, itemsFromRecords, listWriters, measurePart } from "../../../services/card/writerRegistry";
 import type { CardContent, Medium } from "../../../services/card/content";
-import { stillMasked } from "../../../services/card/handoff";
+import { putHandoff, stillMasked } from "../../../services/card/handoff";
 import type { CardHandoff } from "../../../services/card/handoff";
 import { adapterFor, qrReachText } from "../../../services/card/medium";
 import type { MediumAdapter } from "../../../services/card/medium";
@@ -153,6 +153,11 @@ function initialsOf(name: string): string {
  * `props.onHandoffTaken` is called. An item of a masked row stays blocked
  * while stillMasked: a line asks to retype the secret above its editor,
  * and Write, "Show the QR code" and Save are disabled.
+ *
+ * In NFC, step 2 offers « As QR »: the one content, copied, goes to the QR
+ * generator (putHandoff "qr", still masked while stillMasked holds), and
+ * /options/qr opens. Several contents, or a writer not offered on QR,
+ * leave it off with the reason below it (toQrReason).
  *
  * The screen names no writer but the Contact one, for a share: it reads
  * the registry and calls each writer's compose, parts and title. Writing hands the wire records and a
@@ -343,6 +348,12 @@ export class NfcWriteComponent extends EnhancedComponent {
           </t>
           <p class="nfc-records__error" role="alert" t-if="composeError" t-esc="composeError" />
           <p class="nfc__message" t-if="state.message" t-esc="state.message" />
+
+          <div class="nfc__actions nfc-write__to-qr" t-if="!isQr">
+            <button type="button" class="nfc__btn" t-att-disabled="!!toQrReason or props.busy"
+                    t-on-click="toQr" t-esc="t('nfc.write.to_qr')" />
+            <p class="nfc__hint nfc-write__to-qr-reason" t-if="toQrReason" t-esc="toQrReason" />
+          </div>
 
           <footer class="nfc-footer">
             <button type="button" class="nfc-footer__secondary" t-if="props.settings.templates"
@@ -720,6 +731,15 @@ export class NfcWriteComponent extends EnhancedComponent {
 		return contentReaches(own, this.opensApp).map((reach) => (reach ? this.t(`nfc.write.reach.${reach}`) : null));
 	}
 
+	/** Why « As QR » is off: several contents, or a writer not offered on
+	 *  QR; null when the one content can go to a QR code. */
+	get toQrReason(): string | null {
+		const items: WizardItem[] = this.state.items;
+		if (items.length !== 1) return this.t("qr.handoff.one_content");
+		if (!this.writerOf(items[0]).media.includes("qr")) return this.t("qr.handoff.nfc_only");
+		return null;
+	}
+
 	/** A single content whose writer copies a whole card. */
 	get isCopy(): boolean {
 		const items: WizardItem[] = this.state.items;
@@ -904,6 +924,16 @@ export class NfcWriteComponent extends EnhancedComponent {
 			label: this.t("nfc.wizard.last_card"),
 			size: messageSize(tag.records.map(fromWire)),
 		});
+	}
+
+	/** « As QR »: a JSON copy of the one content to the QR generator, masked
+	 *  while its secret is still to retype, then /options/qr. */
+	toQr(): void {
+		if (this.isQr || this.props.busy || this.toQrReason) return;
+		const item: WizardItem = this.state.items[0];
+		const draft = JSON.parse(JSON.stringify(item.draft));
+		putHandoff("qr", { items: [{ writerId: item.writerId, draft }], masked: stillMasked(item) });
+		this.navigate("/options/qr");
 	}
 
 	// ── write and templates ────────────────────────────────────────────

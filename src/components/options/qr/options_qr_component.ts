@@ -1,4 +1,5 @@
 import { onWillDestroy, useState, xml } from "@odoo/owl";
+import { Capacitor } from "@capacitor/core";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import type { Medium } from "../../../services/card/content";
 import { putHandoff, takeHandoff } from "../../../services/card/handoff";
@@ -71,6 +72,11 @@ interface OptionsQrState {
  * history row, its items left in the wizard behind for « Modifier »; any
  * other goes to the wizard. A row re-emitted to NFC goes to the NFC screen
  * through putHandoff.
+ *
+ * « Sur une carte NFC » on the output hands a copy of `items`, the QR
+ * code's one content, to the NFC screen (putHandoff "nfc"), which opens on
+ * its write panel; off a native platform, where the NFC screen never takes
+ * it, nothing is handed (a pending Wi-Fi password would stay in memory).
  */
 export class OptionsQrComponent extends EnhancedComponent {
 	static template = xml`
@@ -107,7 +113,7 @@ export class OptionsQrComponent extends EnhancedComponent {
         <QrOutputComponent t-if="state.output" dataUrl="state.output.dataUrl"
                            summary="state.output.summary" reach="state.output.reach"
                            records="state.output.records" settings="state.settings"
-                           onEdit.bind="onEdit" />
+                           onEdit.bind="onEdit" onToNfc.bind="onToNfc" />
       </div>
 
       <NfcHistoryComponent t-if="state.panel === 'history'" settings="state.settings" busy="false"
@@ -273,6 +279,17 @@ export class OptionsQrComponent extends EnhancedComponent {
 			console.warn("[qr] made QR code not stored:", error);
 			this.state.message = this.t("qr.output.history_failed");
 		}
+	}
+
+	/** « Sur une carte NFC » was taken: the screen is leaving for NFC, a second call does nothing. */
+	private leavingToNfc = false;
+
+	/** « Sur une carte NFC »: a JSON copy of the items of the QR code shown to the NFC wizard, which opens, once. */
+	onToNfc(): void {
+		if (this.leavingToNfc || !Capacitor.isNativePlatform()) return;
+		this.leavingToNfc = true;
+		putHandoff("nfc", { items: JSON.parse(JSON.stringify(this.state.items)), masked: false });
+		this.navigate("/options/nfc");
 	}
 
 	/** « Modifier »: back to the wizard, whose contents never left. */
