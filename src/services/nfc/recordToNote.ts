@@ -5,6 +5,7 @@
 // noteEntryFromCard, so every id comes from the note service.
 // Pure: no DOM, no Capacitor.
 
+import { maskWifi, maskWifiLines } from "../card/wifi";
 import { formatLatLon } from "./geo";
 import type { CardNote, CardNoteEntry } from "./noteCard";
 import type { RecordView } from "./tagSummary";
@@ -58,13 +59,28 @@ export function contactText(view: ContactView, line: FieldLine = keyLine): strin
 }
 
 /**
- * The new note a record makes: a text record gives a title from its first
- * line (titleFromText) and one text entry with the whole text; a contact
- * with fields gives contactTitle and one text entry with contactText,
- * written by `line`. null for a record that does not make a note.
+ * The view without its Wi-Fi passwords: a `wifi` view keeps its `T` and
+ * every other key, its `P` emptied (maskWifi) and its `password` null; a
+ * `text` view has the `P` of each of its `WIFI:` lines emptied, `T` and the
+ * other lines kept (maskWifiLines); any other view comes back as it is.
+ */
+export function withoutWifiPassword<V extends RecordView>(view: V): V {
+  if (view.kind === "wifi") return { ...view, text: maskWifi(view.text), password: null };
+  if (view.kind === "text") return { ...view, text: maskWifiLines(view.text) };
+  return view;
+}
+
+/**
+ * The new note a record makes: a text record, or a Wi-Fi network by its
+ * text as read (password included), gives a title from its first line
+ * (titleFromText) and one text entry with the whole text; a contact with
+ * fields gives contactTitle and one text entry with contactText, written by
+ * `line`. null for a record that does not make a note.
  */
 export function recordNote(view: RecordView, line: FieldLine = keyLine): CardNote | null {
-  if (view.kind === "text") return { title: titleFromText(view.text), entries: [{ type: "text", text: view.text }] };
+  if (view.kind === "text" || view.kind === "wifi") {
+    return { title: titleFromText(view.text), entries: [{ type: "text", text: view.text }] };
+  }
   if (view.kind === "vcard" && view.fields.length > 0) {
     return { title: contactTitle(view), entries: [{ type: "text", text: contactText(view, line) }] };
   }
@@ -72,14 +88,15 @@ export function recordNote(view: RecordView, line: FieldLine = keyLine): CardNot
 }
 
 /**
- * The entries a record adds to an existing note: its text, its URI as text,
- * a contact with fields as contactText written by `line`, or a point
- * labelled with its name, else its "lat, lon". Empty for a record that adds
- * nothing.
+ * The entries a record adds to an existing note: its text (a Wi-Fi
+ * network's text as read), its URI as text, a contact with fields as
+ * contactText written by `line`, or a point labelled with its name, else
+ * its "lat, lon". Empty for a record that adds nothing.
  */
 export function recordEntries(view: RecordView, line: FieldLine = keyLine): CardNoteEntry[] {
   switch (view.kind) {
     case "text":
+    case "wifi":
       return [{ type: "text", text: view.text }];
     case "vcard":
       return view.fields.length > 0 ? [{ type: "text", text: contactText(view, line) }] : [];
@@ -100,13 +117,17 @@ export function recordEntries(view: RecordView, line: FieldLine = keyLine): Card
 }
 
 /**
- * What "Copy" puts on the clipboard: the text, the URI, or a point's
- * "lat, lon" (formatLatLon). null for a record without a copy action.
+ * What "Copy" puts on the clipboard: the text, the URI, a point's
+ * "lat, lon" (formatLatLon), or a Wi-Fi network's password. null for a
+ * record without a copy action, a Wi-Fi network without a password
+ * included.
  */
 export function recordCopyText(view: RecordView): string | null {
   switch (view.kind) {
     case "text":
       return view.text;
+    case "wifi":
+      return view.password;
     case "uri":
       return view.uri;
     case "geo":

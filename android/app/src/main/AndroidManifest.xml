@@ -314,6 +314,14 @@
 
     </application>
 
+    <!-- Package visibility, not a permission: lets CardActionsPlugin find the
+         system activity of the Wi-Fi add-network screen on API 30+. -->
+    <queries>
+        <intent>
+            <action android:name="android.settings.WIFI_ADD_NETWORKS" />
+        </intent>
+    </queries>
+
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />

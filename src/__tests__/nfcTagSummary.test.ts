@@ -11,8 +11,9 @@ import {
 } from "../services/nfc/ndef";
 import type { NfcWireTag } from "../plugins/nfcPlugin";
 import { recordViews, shortUid, summarizeTag } from "../services/nfc/tagSummary";
-import { geoWriter } from "../services/nfc/writers/geo";
-import type { GeoDraft } from "../services/nfc/writers/geo";
+import { toNdef } from "../services/card/nfcEncode";
+import { geoWriter } from "../services/card/writers/geo";
+import type { GeoDraft } from "../services/card/writers/geo";
 
 function tag(over: Partial<NfcWireTag> = {}): NfcWireTag {
   return {
@@ -141,7 +142,7 @@ describe("recordViews", () => {
       const draft = { ...geoWriter.newDraft(), format, lat: 46.813878, lon: -71.207981 } as GeoDraft;
       const composed = geoWriter.compose(draft);
       if (!composed.ok) throw new Error("compose failed");
-      expect(recordViews(composed.records.map(toWire))).toEqual([
+      expect(recordViews(composed.contents.map(toNdef).map(toWire))).toEqual([
         { kind: "geo", uri: "geo:46.813878,-71.207981?q=46.813878,-71.207981", lat: 46.813878, lon: -71.207981, label: null, labelSent: false },
       ]);
     }
@@ -185,6 +186,32 @@ describe("recordViews", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("a WIFI text record is a wifi view", () => {
+    const wpa = "WIFI:T:WPA;S:Atelier-Exemple;P:exemple-secret;H:false;;";
+    expect(recordViews([toWire(textRecord(wpa, ""))])).toEqual([
+      {
+        kind: "wifi",
+        text: wpa,
+        ssid: "Atelier-Exemple",
+        security: "wpa",
+        hidden: false,
+        password: "exemple-secret",
+        connectable: true,
+      },
+    ]);
+    const enterprise = "WIFI:T:WPA2-EAP;S:Atelier-Exemple;E:PEAP;P:exemple-secret;;";
+    expect(recordViews([toWire(textRecord(enterprise, ""))])[0]).toMatchObject({ kind: "wifi", connectable: false });
+    const emptied = "WIFI:T:WPA;S:Atelier-Exemple;P:;H:true;;";
+    expect(recordViews([toWire(textRecord(emptied, "fr"))])[0]).toMatchObject({
+      kind: "wifi",
+      text: emptied,
+      password: null,
+      hidden: true,
+    });
+    // A WIFI: text without a network name stays a text.
+    expect(recordViews([toWire(textRecord("WIFI:T:WPA;S:;P:x;;", ""))])[0]).toMatchObject({ kind: "text" });
   });
 
   it("isolates a record that cannot be decoded", () => {

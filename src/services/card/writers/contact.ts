@@ -1,9 +1,8 @@
 // Contact writer: one vCard whose fields are the preview parts. Pure.
 
-import { compose, draftsFromRecords, presentKeys } from "../composer";
-import type { WireRecord } from "../ndef";
-import { VCARD_FIELD_ORDER } from "../vcard";
-import type { VCardFieldKey, VCardFields } from "../vcard";
+import { compose, presentKeys } from "../../nfc/composer";
+import { VCARD_FIELD_ORDER, parseVCard } from "../../nfc/vcard";
+import type { VCardFieldKey, VCardFields } from "../../nfc/vcard";
 import type { WriterLogic } from "../writer";
 
 export interface ContactDraft {
@@ -28,12 +27,13 @@ export const contactWriter: WriterLogic<ContactDraft> = {
   tint: "#e8eefb",
   ink: "#1d4fc4",
   order: 10,
+  media: ["nfc", "qr"],
   available: () => true,
   newDraft: () => ({ fields: { fn: "" }, include: [] }),
   // Same result as the legacy composer: the vCard needs a non-blank name.
   compose(draft) {
-    const result = compose([{ kind: "vcard", fields: draft.fields, include: draft.include }], false);
-    return result.ok ? { ok: true, records: result.records } : { ok: false, error: result.error };
+    const result = compose([{ kind: "vcard", fields: draft.fields, include: draft.include }]);
+    return result.ok ? { ok: true, contents: result.contents } : { ok: false, error: result.error };
   },
   // One part per vCard field in VCARD_FIELD_ORDER; the name is always on.
   parts(draft, t) {
@@ -60,9 +60,10 @@ export const contactWriter: WriterLogic<ContactDraft> = {
   title: (draft) => draft.fields.fn || "",
   offersOpenApp: () => true,
   reach: () => "anywhere",
-  recognize(record: WireRecord) {
-    const { drafts } = draftsFromRecords([record]);
-    const d = drafts[0];
-    return d && d.kind === "vcard" ? { fields: d.fields, include: presentKeys(d.fields) } : null;
+  // A vCard includes its present keys.
+  recognize(c) {
+    if (c.kind !== "vcard") return null;
+    const fields = parseVCard(c.text);
+    return { fields, include: presentKeys(fields) };
   },
 };

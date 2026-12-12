@@ -3,9 +3,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { __setPluginMock, __clearPluginMocks } from "@capacitor/core";
 import { ContactWriterEditor } from "../components/options/nfc/writers/contact_editor";
 import { getNfcSettings } from "../services/nfc/nfcSettings";
-import { contactWriter } from "../services/nfc/writers/contact";
-import type { ContactDraft } from "../services/nfc/writers/contact";
-import type { WriterContext } from "../services/nfc/writer";
+import { contactWriter } from "../services/card/writers/contact";
+import type { ContactDraft } from "../services/card/writers/contact";
+import type { WriterContext } from "../services/card/writer";
 
 function stubStorage(initial: Record<string, string> = {}) {
   const store: Record<string, string> = { app_lang: "en", ...initial };
@@ -28,7 +28,7 @@ const APP = {
 };
 
 function editor(draft: ContactDraft = { fields: { fn: "" }, include: [] }) {
-  const ctx: WriterContext = { settings: getNfcSettings(), apps: [APP as any], lastTag: null, locale: "en" };
+  const ctx: WriterContext = { settings: getNfcSettings(), apps: [APP as any], lastTag: null, locale: "en", medium: "nfc" };
   const c = new (ContactWriterEditor as any)();
   c.env = { syncService: { searchPartners: vi.fn().mockResolvedValue([]) } };
   c.props = { draft, ctx };

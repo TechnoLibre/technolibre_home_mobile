@@ -13,8 +13,9 @@ import { registerBuiltinWriters } from "../components/options/nfc/writers/builti
 import { aarRecord, decodeRecord, fromWire, messageSize, openAppRecord, textRecord, toWire, uriRecord } from "../services/nfc/ndef";
 import { NfcStore } from "../services/nfc/nfcStore";
 import { getNfcSettings } from "../services/nfc/nfcSettings";
-import { registerWriter, unregisterWriter } from "../services/nfc/writerRegistry";
-import { contactWriter } from "../services/nfc/writers/contact";
+import { toNdef } from "../services/card/nfcEncode";
+import { registerWriter, unregisterWriter } from "../services/card/writerRegistry";
+import { contactWriter } from "../services/card/writers/contact";
 import type { NfcWireTag } from "../plugins/nfcPlugin";
 
 function stubStorage(initial: Record<string, string> = {}) {
@@ -91,7 +92,7 @@ describe("NFC write wizard", () => {
   it("shows one tile per available writer", () => {
     const { c } = editor();
     expect(c.state.step).toBe("choose");
-    expect(c.writers.map((w: any) => w.id)).toEqual(["contact", "note", "text", "link", "json", "geo", "copy"]);
+    expect(c.writers.map((w: any) => w.id)).toEqual(["contact", "note", "text", "link", "json", "geo", "wifi", "copy"]);
   });
 
   it("offers no copy tile when serial copy is switched off", () => {
@@ -166,7 +167,7 @@ describe("NFC write wizard", () => {
 
     const expected = contactWriter.compose(c.state.items[0].draft);
     if (!expected.ok) throw new Error("compose refused");
-    const records = [openAppRecord(), ...expected.records];
+    const records = [openAppRecord(), ...expected.contents.map(toNdef)];
     expect(onWrite).toHaveBeenCalledWith(records.map(toWire), {
       label: "Contact · Alix Exemple",
       size: messageSize(records),
@@ -415,8 +416,8 @@ describe("NFC write wizard", () => {
     await c.saveTemplate();
     const composed = contactWriter.compose(c.state.items[0].draft);
     if (!composed.ok) throw new Error("compose refused");
-    const records = composed.records.map(toWire);
-    expect(save).toHaveBeenCalledWith("Carte", records);
+    const records = composed.contents.map(toNdef).map(toWire);
+    expect(save).toHaveBeenCalledWith("Carte", records, undefined, "nfc");
 
     const stored = { ...tpl, records };
     c.setPartValue(0, "fn", "Autre Nom");
@@ -431,7 +432,7 @@ describe("NFC write wizard", () => {
 
     (Dialog.prompt as any).mockResolvedValueOnce({ value: "Carte bleue", cancelled: false });
     await c.renameTemplate(stored);
-    expect(save).toHaveBeenLastCalledWith("Carte bleue", records, "t1");
+    expect(save).toHaveBeenLastCalledWith("Carte bleue", records, "t1", "nfc");
 
     await c.deleteTemplate(stored);
     expect(remove).toHaveBeenCalledWith("t1");
@@ -501,7 +502,7 @@ describe("NFC write wizard", () => {
       mode: "copy",
       editor: null,
       newDraft: () => ({ records }),
-      compose: (d: any) => ({ ok: true, records: d.records.map(fromWire) }),
+      compose: (d: any) => ({ ok: true, contents: d.records.map((record: any) => ({ kind: "ndef", record })) }),
       parts: () => [],
       title: () => "",
       offersOpenApp: () => false,
@@ -579,5 +580,135 @@ describe("NFC tool screen › write", () => {
     await c.cancelArm();
     expect(plugin.disarm).toHaveBeenCalled();
     expect(c.state.mode).toBe("idle");
+  });
+});
+
+describe("Write wizard › handoff, masked items and QR templates", () => {
+  beforeAll(() => registerBuiltinWriters());
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    __clearPluginMocks();
+    (Dialog.confirm as any).mockReset().mockResolvedValue({ value: true });
+    (Dialog.prompt as any).mockReset().mockResolvedValue({ value: "", cancelled: true });
+    __setPluginMock("NfcPlugin", { pickContact: vi.fn() });
+    stubStorage();
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  const tpl = (id: string, records: NfcWireTag["records"], updatedAt = "2026-01-02") => ({
+    id,
+    name: id,
+    records,
+    createdAt: "2026-01-01",
+    updatedAt,
+    medium: "nfc",
+  });
+  const TWO = [toWire(textRecord("un", "fr")), toWire(uriRecord("https://example.org/a"))];
+  const LINK = [toWire(uriRecord("https://example.org/a"))];
+  const UNKNOWN = [{ tnf: 4, type: btoa("example.org:x"), id: "", payload: btoa("x") }];
+
+  it("a masked text item blocks Write until edited", async () => {
+    const { c, onWrite } = editor({
+      handoff: { items: [{ writerId: "text", draft: { text: "mot de passe : •••", lang: "fr" } }], masked: true },
+    });
+    expect(c.state.step).toBe("verify");
+    expect(c.state.items[0].masked).toBe(true);
+    expect(c.canSave).toBe(false);
+    expect(c.canWrite).toBe(false);
+    await c.write();
+    expect(onWrite).not.toHaveBeenCalled();
+
+    c.state.items[0].draft.text = "mot de passe : retapé";
+    expect(c.canSave).toBe(true);
+    expect(c.canWrite).toBe(true);
+  });
+
+  it("a handoff not masked leaves its items free, and the draft is a copy", () => {
+    const draft = { text: "Salle 12", lang: "fr" };
+    const { c } = editor({ handoff: { items: [{ writerId: "text", draft }], masked: false } });
+    expect(c.canWrite).toBe(true);
+    c.state.items[0].draft.text = "Salle 13";
+    expect(draft.text).toBe("Salle 12");
+  });
+
+  it("toggling another part never unmasks an item", () => {
+    const vcard = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Jeanne Exemple\r\nTITLE:token •••\r\nTEL;TYPE=CELL:555-0100\r\nEND:VCARD\r\n";
+    const contact = contactWriter.recognize!({ kind: "vcard", text: vcard })!;
+    const { c } = editor({ handoff: { items: [{ writerId: "contact", draft: contact }], masked: true } });
+    expect(c.canWrite).toBe(false);
+    c.togglePart(0, "cell", false);
+    c.togglePart(0, "cell", true);
+    c.togglePart(0, "title", false);
+    expect(c.canWrite).toBe(false);
+    c.setPartValue(0, "title", "Responsable");
+    expect(c.canWrite).toBe(true);
+
+    const json = editor({
+      handoff: {
+        items: [{ writerId: "json", draft: { type: "erplibre.demo", dataText: '{"password": "•••"}', mode: "form", rows: [], rowError: null } }],
+        masked: true,
+      },
+    }).c;
+    json.state.items[0].draft.mode = "text";
+    json.state.items[0].draft.mode = "form";
+    expect(json.canWrite).toBe(false);
+    json.state.items[0].draft.dataText = '{"password": "retapé"}';
+    expect(json.canWrite).toBe(true);
+  });
+
+  it("QR greys a multi-content template among the recents too", () => {
+    const { c } = editor({ medium: "qr" });
+    c.state.templates = [tpl("Deux", TWO, "2026-03-01"), tpl("Lien", LINK, "2026-02-01")];
+    const [two, link] = c.recents;
+    expect(two.disabled).toBe(true);
+    expect(two.detail).toBe("NFC only · 2 contents");
+    expect(link.disabled).toBeFalsy();
+    expect(link.detail).toBe(`${"Web link"} · ${"https://example.org/a".length} bytes`);
+
+    c.useRecent(two);
+    expect(c.state.items).toEqual([]);
+    expect(c.state.step).toBe("choose");
+    c.useRecent(link);
+    expect(c.state.items.map((i: any) => i.writerId)).toEqual(["link"]);
+  });
+
+  it("NFC offers every template, with NFC bytes", () => {
+    const { c } = editor();
+    c.state.templates = [tpl("Deux", TWO)];
+    expect(c.recents[0].disabled).toBeFalsy();
+    expect(c.recents[0].detail).toBe(`Text + 1 · ${messageSize(TWO.map(fromWire))} bytes`);
+    expect(c.templateNote(c.state.templates[0])).toBeNull();
+  });
+
+  it("QR greys multi-content templates", () => {
+    const { c } = editor({ medium: "qr" });
+    const two = tpl("Deux", TWO);
+    const copy = tpl("Copie", UNKNOWN);
+    expect(c.templateNote(two)).toBe("NFC only · 2 contents");
+    expect(c.templateNote(copy)).toBe("NFC only · 1 content");
+    expect(c.templateNote(tpl("Lien", LINK))).toBeNull();
+    c.loadTemplate(two);
+    c.loadTemplate(copy);
+    expect(c.state.items).toEqual([]);
+    expect(c.state.step).toBe("choose");
+  });
+
+  it("a template saved from the QR wizard is badged QR", async () => {
+    const save = vi.spyOn(NfcStore.prototype, "saveTemplate").mockResolvedValue({} as any);
+    vi.spyOn(NfcStore.prototype, "listTemplates").mockResolvedValue([]);
+    const { c } = verifying("link", { medium: "qr" });
+    c.state.items[0].draft.url = "https://example.org/a";
+    (Dialog.prompt as any).mockResolvedValue({ value: "t", cancelled: false });
+    await c.saveTemplate();
+    expect(save).toHaveBeenLastCalledWith("t", LINK, undefined, "qr");
+    expect(c.originLabel({ medium: "qr" })).toBe("made as QR");
+
+    const nfc = verifying("link").c;
+    nfc.state.items[0].draft.url = "https://example.org/a";
+    await nfc.saveTemplate();
+    expect(save).toHaveBeenLastCalledWith("t", LINK, undefined, "nfc");
+    expect(nfc.originLabel({ medium: "nfc" })).toBe("made on NFC");
   });
 });

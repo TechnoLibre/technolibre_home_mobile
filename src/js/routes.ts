@@ -33,6 +33,7 @@ import { OptionsSmsGatewayComponent } from "../components/options/sms_gateway/op
 import { OptionsNfcComponent } from "../components/options/nfc/options_nfc_component";
 import { OptionsNfcSettingsComponent } from "../components/options/nfc/options_nfc_settings_component";
 import { NfcReceivedComponent } from "../components/options/nfc/nfc_received_component";
+import { OptionsQrComponent } from "../components/options/qr/options_qr_component";
 import { TagNotesComponent } from "../components/tags/tag_notes_component";
 import { PhoneDialerComponent } from "../components/phone/phone_dialer_component";
 
@@ -72,6 +73,7 @@ export const routes: Route[] = [
 	{ pathname: "/options/nfc", component: OptionsNfcComponent },
 	{ pathname: "/options/nfc_settings", component: OptionsNfcSettingsComponent },
 	{ pathname: "/nfc/received", component: NfcReceivedComponent },
+	{ pathname: "/options/qr", component: OptionsQrComponent },
 	{ pathname: "/phone", component: PhoneDialerComponent },
 	{ pathname: "/options/database", component: OptionsDatabaseComponent },
 	{ pathname: "/options/erplibre", component: OptionsErplibreComponent },

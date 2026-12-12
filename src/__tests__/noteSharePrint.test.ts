@@ -6,7 +6,7 @@ vi.mock("@capacitor/filesystem", () => ({
   Directory: { Data: "DATA", Cache: "CACHE" },
 }));
 
-import { composePrintHtml, printThumbs } from "../services/share/noteSharePrint";
+import { composePrintHtml, composeQrPrintHtml, esc, printThumbs } from "../services/share/noteSharePrint";
 import { DEFAULT_SHARE_SETTINGS } from "../services/share/noteShareSettings";
 import type { ShareNote, ShareOptions, ShareSelection } from "../services/share/noteShareTypes";
 
@@ -149,5 +149,37 @@ describe("printThumbs", () => {
     const thumbs = await printThumbs([n], sel(n, ["e2"]));
     expect(fs.stat).toHaveBeenCalledWith({ path: "file:///data/files/p/a%231%2050%25.jpg" });
     expect(thumbs.get("e2")).toBe("file:///data/files/p/a%231%2050%25.jpg");
+  });
+});
+
+describe("composeQrPrintHtml", () => {
+  it("composeQrPrintHtml escapes and sizes the QR at 8 cm", () => {
+    const h = composeQrPrintHtml("<b>Lab</b>", "Wi-Fi · Lab", "data:image/png;base64,AAA", "fr");
+    expect(h).toContain("&lt;b&gt;Lab&lt;/b&gt;");
+    expect(h).toContain('src="data:image/png;base64,AAA"');
+    expect(h).toContain("width:8cm");
+    expect(h).toContain("height:8cm");
+    expect(h).not.toContain("<script");
+    expect(h.startsWith("<!DOCTYPE html>")).toBe(true);
+    expect(h).toContain('<html lang="fr">');
+    expect(h).toContain("<h1>&lt;b&gt;Lab&lt;/b&gt;</h1>");
+    expect(h).toContain("Wi-Fi · Lab");
+  });
+
+  it("escapes a caption and an image source that try to leave their place", () => {
+    const h = composeQrPrintHtml("T", "a</p><script>x</script>", 'data:image/png;base64,A" onerror="x', "en");
+    expect(h).not.toContain("<script");
+    expect(h).not.toContain('" onerror="');
+    expect(h).toContain('<html lang="en">');
+  });
+
+  it("an empty caption prints no caption line", () => {
+    const h = composeQrPrintHtml("Text", "", "data:image/png;base64,AAA", "en");
+    expect(h).toContain("<h1>Text</h1>");
+    expect(h).not.toContain("<p>");
+  });
+
+  it("esc covers the five markup characters", () => {
+    expect(esc(`<a href="x">'&'</a>`)).toBe("&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;");
   });
 });

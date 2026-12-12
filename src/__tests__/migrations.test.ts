@@ -44,6 +44,7 @@ import { APP_MIGRATIONS } from "../services/migrations";
 import { DatabaseService } from "../services/databaseService";
 import { addApplicationPairingColumns }
     from "../services/migrations/addApplicationPairingColumns";
+import { addCardMedium } from "../services/migrations/addCardMedium";
 
 // Each migration is a thin wrapper that delegates to one DatabaseService
 // method and returns { counts: {} }. The contract under test is that
@@ -91,6 +92,7 @@ const cases: Array<{
     { name: "addApplicationPairingColumns",
                                           migration: addApplicationPairingColumns,
                                           method: "addPairingColumnsToApplications" },
+    { name: "addCardMedium",             migration: addCardMedium,             method: "addCardMediumColumns" },
 ];
 
 describe("schema migrations (one-method wrappers)", () => {
@@ -219,5 +221,53 @@ describe("addNfcTables on a real database", () => {
         }
         execute.mockRestore();
         expect(await db.rawQuery("SELECT id FROM nfc_reads")).toEqual([{ id: "r1" }]);
+    });
+});
+
+describe("addCardMedium on a real database", () => {
+    it("2026121102 follows the previous last migration and runs twice", async () => {
+        SecureStoragePlugin._store.clear();
+        const versions = APP_MIGRATIONS.map((m) => m.version);
+        expect(versions[versions.length - 1]).toBe(2026121102);
+        expect(versions[versions.indexOf(2026121102) - 1]).toBe(2026121101);
+        expect(new Set(versions).size).toBe(versions.length);
+        expect([...versions].sort((a, b) => a - b)).toEqual(versions);
+        const migration = APP_MIGRATIONS.find((m) => m.version === 2026121102)!;
+        expect(migration.run).toBe(addCardMedium);
+        expect(migration.description).toBe("Cartes : support NFC/QR, origine et masquage de l'historique");
+
+        const db = new DatabaseService();
+        await db.initialize();
+        await addNfcTables(db);
+        // Rows with addNfcTables' columns only, as a database before the migration holds them
+        await db.rawRun(
+            "INSERT INTO nfc_reads (id, read_at, uid, chip, records_json) VALUES (?, ?, ?, ?, ?)",
+            ["r1", "2026-01-01T00:00:00Z", "04A1", "NTAG215", "[]"],
+        );
+        await db.rawRun(
+            "INSERT INTO nfc_templates (id, name, records_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            ["t1", "Badge", "[]", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"],
+        );
+        const raw = (db as any).db;
+        const execute = vi.spyOn(raw, "execute");
+        await migration.run(db);
+        // The mock's PRAGMA lists names only: the definitions are read from the statements run
+        expect(execute.mock.calls.map((c) => c[0])).toEqual([
+            "ALTER TABLE nfc_templates ADD COLUMN medium TEXT NOT NULL DEFAULT 'nfc'",
+            "ALTER TABLE nfc_reads ADD COLUMN medium TEXT NOT NULL DEFAULT 'nfc'",
+            "ALTER TABLE nfc_reads ADD COLUMN origin TEXT NOT NULL DEFAULT 'read'",
+            "ALTER TABLE nfc_reads ADD COLUMN masked INTEGER NOT NULL DEFAULT 0",
+        ]);
+        execute.mockClear();
+        await expect(migration.run(db)).resolves.toEqual({ counts: {} });
+        expect(execute).not.toHaveBeenCalled();
+        execute.mockRestore();
+
+        expect(await db.rawQuery("SELECT id, medium, origin, masked FROM nfc_reads")).toEqual([
+            { id: "r1", medium: "nfc", origin: "read", masked: 0 },
+        ]);
+        expect(await db.rawQuery("SELECT id, medium FROM nfc_templates")).toEqual([
+            { id: "t1", medium: "nfc" },
+        ]);
     });
 });

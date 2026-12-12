@@ -1,16 +1,42 @@
 import { onWillDestroy, onWillUpdateProps, useState, xml } from "@odoo/owl";
+import { Capacitor } from "@capacitor/core";
+import { Device } from "@capacitor/device";
+import { Dialog } from "@capacitor/dialog";
+import { Share } from "@capacitor/share";
 import { Events } from "../../../constants/events";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import type { Application } from "../../../models/application";
 import type { Note } from "../../../models/note";
+import { qrTextOf } from "../../../services/card/qrDecode";
+import { renderQr } from "../../../services/card/qrImage";
+import { QR_MAX_BYTES, utf8Length } from "../../../services/card/qrCapacity";
+import { MASK } from "../../../services/card/secrets";
+import { hasEmptyWifiPassword, hasWifiPasswordIn } from "../../../services/card/wifi";
+import { handoffFromRecords, notRetypable } from "../../../services/card/handoff";
+import type { CardHandoff } from "../../../services/card/handoff";
+import { CardActions, cardActionsAvailable } from "../../../plugins/cardActionsPlugin";
+import type { WifiOutcome } from "../../../plugins/cardActionsPlugin";
 import { NfcPlugin } from "../../../plugins/nfcPlugin";
+import { getWriter, itemsFromRecords } from "../../../services/card/writerRegistry";
+import { linkCheck } from "../../../services/card/openLink";
+import type { LinkWarning } from "../../../services/card/openLink";
 import { networkService } from "../../../services/networkService";
+import { recordSecrets, secretNames } from "../../../services/nfc/composer";
+import { stageShareData } from "../../../services/share/noteShareFiles";
+import { isShareCancelled } from "../../../services/share/shareCancel";
 import { partnerQueries, partnerValues } from "../../../services/nfc/contactToPartner";
 import type { PartnerValues } from "../../../services/nfc/contactToPartner";
 import { formatCoord } from "../../../services/nfc/geo";
+import type { WireRecord } from "../../../services/nfc/ndef";
 import { cardNoteFrom, noteEntryFromCard, noteFromCard } from "../../../services/nfc/noteCard";
 import type { CardNote, NoteFactories } from "../../../services/nfc/noteCard";
-import { recordContact, recordCopyText, recordEntries, recordNote } from "../../../services/nfc/recordToNote";
+import {
+	recordContact,
+	recordCopyText,
+	recordEntries,
+	recordNote,
+	withoutWifiPassword,
+} from "../../../services/nfc/recordToNote";
 import type { FieldLine } from "../../../services/nfc/recordToNote";
 import { recordViews } from "../../../services/nfc/tagSummary";
 import type { RecordView } from "../../../services/nfc/tagSummary";
@@ -20,10 +46,18 @@ import { RequestNotSentError } from "../../../services/odoo/odooRpcClient";
 import { OdooRpcError, SyncService } from "../../../services/syncService";
 import type { SyncCredentials } from "../../../services/syncService";
 import { openRecordInApp } from "../../../utils/openRecordInApp";
+import { qrShareName } from "../qr/qr_output_component";
 import { NfcNotePickerComponent } from "./nfc_note_picker_component";
+import { registerBuiltinWriters } from "./writers/builtin";
 
 /** How long « Copied », or the copy's refusal, shows under a record. */
 const FLASH_MS = 1500;
+
+/** What a Wi-Fi password shows while hidden. */
+const SECRET_MASK = "••••••";
+
+/** First Android API level whose addWifi shows the system's confirmation (Android 11). */
+const WIFI_CONFIRM_SDK = 30;
 
 /** Outcome of a write to the notes started from a record. */
 type SaveOutcome = "stored" | "failed" | "stale";
@@ -60,6 +94,14 @@ interface NfcRecordsViewState {
 	flash: { index: number; text: string } | null;
 	/** "Create the contact in Odoo" in progress or done, by record index. */
 	partners: Record<number, PartnerFlow>;
+	/** Record indexes whose Wi-Fi password shows in clear. */
+	shown: Record<number, boolean>;
+	/** The « Open… » sheet of one link, as linkCheck read it, or null. */
+	link: { index: number; url: string; host: string; warnings: LinkWarning[] } | null;
+	/** The « Share… » sheet of one record, or null. */
+	share: { index: number } | null;
+	/** True while the Android API level is being read: "Connect" waits for it. */
+	sdkPending: boolean;
 }
 
 /** Why "Create the contact in Odoo" failed, the end of its message key (nfc.odoo.*). */
@@ -128,6 +170,15 @@ export async function openGeoUri(uri: string): Promise<GeoOpenOutcome> {
 }
 
 /**
+ * True for a view whose text carries a Wi-Fi password, the views a text
+ * leaving the app asks about: a Wi-Fi network holding a password, or a text
+ * with a `WIFI:` line whose `P` is not empty (hasWifiPasswordIn). A JSON
+ * envelope is not asked about.
+ */
+const asksPassword = (view: RecordView): boolean =>
+	view.kind === "wifi" ? view.password !== null : view.kind === "text" && hasWifiPasswordIn(view.text);
+
+/**
  * Decoded records of one NDEF message, in card order. Shared by the read
  * view, the history and the "card received" screen; it renders what
  * recordViews() returns for `props.records`.
@@ -150,9 +201,34 @@ export async function openGeoUri(uri: string): Promise<GeoOpenOutcome> {
  * then searches the Odoo application picked for the same email or phone
  * and creates a res.partner (contactToPartner.ts), online only. A
  * contact becomes one text entry, one "Label: value" line per field
- * (fieldLine). The records come from outside the app: nothing is stored,
- * copied or handed to another app except on a tap, and a text is stored
- * as a plain text entry. The id of the note a record went to is kept in
+ * (fieldLine).
+ *
+ * A Wi-Fi network shows its name, security and hidden flag, its password
+ * as SECRET_MASK until "Show"; "Copy the password" copies it, and
+ * "Connect" hands the network to CardActions.addWifi (connectWifi). New
+ * note, Add to a note and « As text » ask first whether the password goes
+ * along, as they do for a text holding a `WIFI:` line with a password
+ * (wifiForText); « Generate a QR » and « On an NFC card » keep it. A link whose
+ * scheme is http, https, mailto or tel shows its domain in bold and
+ * linkCheck's warnings under its address (linkInfo), on every platform, and
+ * offers « Open… », a sheet that shows them again with the whole address,
+ * and opens it through CardActions.openUrl only on « Open ». Connect and
+ * « Open… » show where the plugin exists (cardActionsAvailable).
+ *
+ * A record that has a text to share (shareText) offers « Share… », a sheet
+ * that shares it as a QR image, after the secret question for a record
+ * holding a secret, or as text; the image is disabled, with its reason, for
+ * a masked read whose secret is gone and for a text over one QR code's
+ * capacity (imageBlocked). With `onReemit`, a record giving one item a QR
+ * writer carries offers « Generate a QR », and outside the NFC screen, on a
+ * native platform, a record giving any item offers « On an NFC card »: both
+ * hand its contents (handoffFromRecords, password included, masked for a
+ * masked read) to `onReemit` with the target; a masked record whose secret
+ * cannot be retyped offers neither (lostSecret).
+ *
+ * The records come from outside the app: nothing is stored, copied or
+ * handed to another app except on a tap, and a text is stored as a plain
+ * text entry. The id of the note a record went to is kept in
  * `state.imported` by record index, which offers to open it; a done import
  * or "New note" disables its button. Every map is cleared when the records
  * change.
@@ -191,9 +267,6 @@ export class NfcRecordsViewComponent extends EnhancedComponent {
                           t-on-click="() => this.openNote(view_index)"
                           t-esc="t('nfc.note.open')" />
                 </div>
-                <p t-if="state.notes[view_index]"
-                   t-att-class="state.imported[view_index] ? 'nfc__message' : 'nfc-records__error'"
-                   t-esc="state.notes[view_index]" />
               </t>
             </t>
             <t t-else="">
@@ -203,9 +276,43 @@ export class NfcRecordsViewComponent extends EnhancedComponent {
           </t>
 
           <p class="nfc-records__text" t-elif="view.kind === 'text'">
-            <t t-esc="view.text" /> <span class="nfc-records__lang" t-esc="'(' + view.lang + ')'" />
+            <t t-esc="view.text" /><t t-if="view.lang"> <span class="nfc-records__lang" t-esc="'(' + view.lang + ')'" /></t>
           </p>
-          <p class="nfc-records__text" t-elif="view.kind === 'uri'" t-esc="view.uri" />
+          <t t-elif="view.kind === 'uri'">
+            <p class="nfc-records__text" t-esc="view.uri" />
+            <t t-set="info" t-value="linkInfo(view)" />
+            <div class="nfc-records__link-check" t-if="info and (info.host or info.warnings.length)">
+              <p t-if="info.host"><strong t-esc="t('card.link.domain', { host: info.host })" /></p>
+              <ul class="card-link__warnings" t-if="info.warnings.length">
+                <t t-foreach="info.warnings" t-as="warning" t-key="warning">
+                  <li t-esc="warningText(warning, info.host)" />
+                </t>
+              </ul>
+            </div>
+          </t>
+          <t t-elif="view.kind === 'wifi'">
+            <dl class="nfc-records__facts" t-att-aria-label="t('card.wifi.title')">
+              <dt t-esc="t('card.wifi.ssid')" />
+              <dd t-esc="view.ssid" />
+              <t t-if="view.connectable">
+                <dt t-esc="t('card.wifi.security')" />
+                <dd t-esc="securityLabel(view.security)" />
+              </t>
+              <t t-if="view.security !== 'open'">
+                <dt t-esc="t('card.wifi.password')" />
+                <dd t-if="view.password">
+                  <span class="nfc-records__secret" t-esc="state.shown[view_index] ? view.password : secretMask" />
+                  <button type="button" class="nfc__btn nfc-records__reveal"
+                          t-att-aria-pressed="state.shown[view_index] ? 'true' : 'false'"
+                          t-on-click="() => this.toggleSecret(view_index)"
+                          t-esc="state.shown[view_index] ? t('card.wifi.hide') : t('card.wifi.show')" />
+                </dd>
+                <dd class="nfc-records__muted" t-else="" t-esc="t('card.wifi.not_kept')" />
+              </t>
+            </dl>
+            <p class="nfc-records__text" t-if="view.hidden" t-esc="t('card.wifi.hidden')" />
+            <p class="nfc-records__text" t-if="!view.connectable" t-esc="t('card.wifi.enterprise')" />
+          </t>
           <pre class="nfc-records__pre" t-elif="view.kind === 'unreadable' and view.text" t-esc="view.text" />
 
           <t t-elif="view.kind === 'geo'">
@@ -232,29 +339,72 @@ export class NfcRecordsViewComponent extends EnhancedComponent {
             <p class="nfc-records__text" t-if="view.text" t-esc="view.text" />
           </t>
 
-          <t t-if="canAppend(view)">
+          <t t-if="canAppend(view) or canToQr(view_index) or canToNfc(view_index) or canShare(view_index)">
             <div class="nfc__actions">
-              <button type="button" class="nfc__btn" t-if="view.kind === 'geo'"
+              <button type="button" class="nfc__btn" t-if="canAppend(view) and view.kind === 'geo'"
                       t-on-click="() => this.openGeo(view_index, view)" t-esc="openText(view)" />
-              <button type="button" class="nfc__btn nfc__btn--primary" t-if="canCreate(view)"
+              <button type="button" class="nfc__btn" t-if="canAppend(view) and canOpenLink(view)" aria-haspopup="dialog"
+                      t-on-click="() => this.openLinkSheet(view_index, view)" t-esc="t('card.link.open')" />
+              <button type="button" class="nfc__btn" t-if="canAppend(view) and canConnect(view)" t-att-disabled="state.sdkPending"
+                      t-on-click="() => this.connectWifi(view_index, view)" t-esc="t('card.wifi.connect')" />
+              <button type="button" class="nfc__btn nfc__btn--primary" t-if="canAppend(view) and canCreate(view)"
                       t-att-disabled="!!state.created[view_index]"
                       t-on-click="() => this.newNote(view_index, view)" t-esc="t('nfc.record.new_note')" />
-              <button type="button" class="nfc__btn" t-att-aria-expanded="state.picking === view_index ? 'true' : 'false'"
+              <button type="button" class="nfc__btn" t-if="canAppend(view)" t-att-aria-expanded="state.picking === view_index ? 'true' : 'false'"
                       t-on-click="() => this.pickNote(view_index)" t-esc="t('nfc.record.append')" />
-              <button type="button" class="nfc__btn" t-if="canCopy(view)"
-                      t-on-click="() => this.copyRecord(view_index, view)"
-                      t-esc="view.kind === 'text' ? t('nfc.record.copy_text') : t('nfc.record.copy')" />
-              <button type="button" class="nfc__btn" t-if="canAddContact(view)"
+              <button type="button" class="nfc__btn" t-if="canAppend(view) and canCopy(view)"
+                      t-on-click="() => this.copyRecord(view_index, view)" t-esc="copyLabel(view)" />
+              <button type="button" class="nfc__btn" t-if="canAppend(view) and canAddContact(view)"
                       t-on-click="() => this.addToContacts(view_index, view)" t-esc="t('nfc.record.contacts')" />
-              <button type="button" class="nfc__btn" t-if="canCreatePartner(view)"
+              <button type="button" class="nfc__btn" t-if="canAppend(view) and canCreatePartner(view)"
                       t-att-disabled="partnerLocked(view_index)"
                       t-on-click="() => this.startPartner(view_index, view)" t-esc="t('nfc.odoo.create')" />
-              <button type="button" class="nfc__btn" t-if="state.imported[view_index]"
+              <button type="button" class="nfc__btn" t-if="canShare(view_index)" aria-haspopup="dialog"
+                      t-on-click="() => this.openShare(view_index)" t-esc="t('card.read.share')" />
+              <button type="button" class="nfc__btn" t-if="canToQr(view_index)"
+                      t-on-click="() => this.toQr(view_index)" t-esc="t('card.read.to_qr')" />
+              <button type="button" class="nfc__btn" t-if="canToNfc(view_index)"
+                      t-on-click="() => this.toNfc(view_index)" t-esc="t('card.history.to_nfc')" />
+              <button type="button" class="nfc__btn" t-if="canAppend(view) and state.imported[view_index]"
                       t-on-click="() => this.openNote(view_index)" t-esc="t('nfc.note.open')" />
             </div>
             <NfcNotePickerComponent t-if="state.picking === view_index"
                                     onPick="(note) => this.appendToNote(view_index, view, note)"
                                     onCancel="() => this.cancelPick()" />
+            <div class="card-link" t-if="state.link and state.link.index === view_index"
+                 role="dialog" aria-modal="true" t-att-aria-labelledby="'card-link-title-' + view_index">
+              <div class="card-link__sheet">
+                <h3 class="card-link__title" t-att-id="'card-link-title-' + view_index" t-esc="t('card.link.title')" />
+                <p class="card-link__domain" t-if="state.link.host">
+                  <strong t-esc="t('card.link.domain', { host: state.link.host })" />
+                </p>
+                <p class="card-link__url" t-esc="state.link.url" />
+                <ul class="card-link__warnings" t-if="state.link.warnings.length">
+                  <t t-foreach="state.link.warnings" t-as="warning" t-key="warning">
+                    <li t-esc="warningText(warning, state.link.host)" />
+                  </t>
+                </ul>
+                <div class="nfc__actions">
+                  <button type="button" class="nfc__btn" t-on-click="closeLink" t-esc="t('card.link.cancel')" />
+                  <button type="button" class="nfc__btn nfc__btn--primary" t-on-click="confirmLink"
+                          t-esc="t('card.link.confirm')" />
+                </div>
+              </div>
+            </div>
+            <div class="card-link" t-if="state.share and state.share.index === view_index"
+                 role="dialog" aria-modal="true" t-att-aria-labelledby="'card-share-title-' + view_index">
+              <div class="card-link__sheet">
+                <h3 class="card-link__title" t-att-id="'card-share-title-' + view_index" t-esc="t('card.share.title')" />
+                <p class="nfc-records__error card-link__reason" t-if="imageBlocked(view_index)" t-esc="t(imageBlocked(view_index))" />
+                <div class="nfc__actions">
+                  <button type="button" class="nfc__btn" t-on-click="closeShare" t-esc="t('card.share.cancel')" />
+                  <button type="button" class="nfc__btn" t-att-disabled="!!imageBlocked(view_index)"
+                          t-on-click="() => this.shareImage(view_index)" t-esc="t('card.share.image')" />
+                  <button type="button" class="nfc__btn nfc__btn--primary"
+                          t-on-click="() => this.shareAsText(view_index)" t-esc="t('card.share.text')" />
+                </div>
+              </div>
+            </div>
             <t t-set="flow" t-value="state.partners[view_index]" />
             <div class="nfc-records__odoo" t-if="flow and flow.step === 'apps'">
               <p class="nfc__message" t-esc="t('nfc.odoo.choose_app')" />
@@ -297,10 +447,10 @@ export class NfcRecordsViewComponent extends EnhancedComponent {
             </div>
             <p class="nfc__message" role="status" t-if="state.flash and state.flash.index === view_index"
                t-esc="state.flash.text" />
-            <p t-if="state.notes[view_index]"
-               t-att-class="state.ok[view_index] ? 'nfc__message' : 'nfc-records__error'"
-               t-esc="state.notes[view_index]" />
           </t>
+          <p t-if="state.notes[view_index]"
+             t-att-class="state.ok[view_index] ? 'nfc__message' : 'nfc-records__error'"
+             t-esc="state.notes[view_index]" />
         </li>
       </t>
     </ol>
@@ -310,6 +460,12 @@ export class NfcRecordsViewComponent extends EnhancedComponent {
 
 	static props = {
 		records: { type: Array },
+		/** The screen showing the read: "nfc" hides the NFC button, which would write where the card was read. */
+		medium: { type: String, optional: true },
+		/** Receives the record's contents and the target ("qr" or "nfc"); without it no handoff button shows. */
+		onReemit: { type: Function, optional: true },
+		/** True for a history row whose secrets are masked. */
+		masked: { type: Boolean, optional: true },
 	};
 
 	/** Record indexes whose note is being stored. */
@@ -317,12 +473,22 @@ export class NfcRecordsViewComponent extends EnhancedComponent {
 	/** Record indexes being handed to another app. */
 	private readonly launching = new Set<number>();
 	private flashTimer: ReturnType<typeof setTimeout> | null = null;
+	/**
+	 * Android API level, read once the records first show a "Connect"
+	 * (readSdk); null until it is read, and when it cannot be. Unknown, it
+	 * takes the path that copies the password first.
+	 */
+	private androidSdk: number | null = null;
+	private sdkAsked = false;
+
+	readonly secretMask = SECRET_MASK;
 
 	get views(): RecordView[] {
 		return recordViews(this.props.records);
 	}
 
 	setup() {
+		registerBuiltinWriters();
 		this.state = useState<NfcRecordsViewState>({
 			notes: {},
 			ok: {},
@@ -331,7 +497,12 @@ export class NfcRecordsViewComponent extends EnhancedComponent {
 			picking: null,
 			flash: null,
 			partners: {},
+			shown: {},
+			link: null,
+			share: null,
+			sdkPending: false,
 		});
+		void this.readSdk(this.props.records);
 		onWillUpdateProps((next) => {
 			if (next.records !== this.props.records) {
 				this.state.notes = {};
@@ -340,7 +511,11 @@ export class NfcRecordsViewComponent extends EnhancedComponent {
 				this.state.created = {};
 				this.state.picking = null;
 				this.state.partners = {};
+				this.state.shown = {};
+				this.state.link = null;
+				this.state.share = null;
 				this.clearFlash();
+				void this.readSdk(next.records);
 			}
 		});
 		onWillDestroy(() => this.clearFlash());
@@ -360,15 +535,250 @@ export class NfcRecordsViewComponent extends EnhancedComponent {
 		return recordNote(view, this.fieldLine) !== null;
 	}
 
-	/** True for a record that "Add to a note" appends (recordEntries); the
-	 *  actions row shows for these records only. */
+	/** True for a record that "Add to a note" appends (recordEntries): the
+	 *  buttons of the actions row other than « Share… », « Generate a QR » and
+	 *  « On an NFC card » show for these records only. */
 	canAppend(view: RecordView): boolean {
 		return recordEntries(view, this.fieldLine).length > 0;
+	}
+
+	/** The contents of record `index` (recordViews is 1:1 with the records), password included. */
+	handoffOf(index: number): CardHandoff {
+		return handoffFromRecords([this.props.records[index]], !!this.props.masked);
+	}
+
+	/**
+	 * True when record `index` of a masked read bears a secret no editor can
+	 * ask for (notRetypable): it is handed nowhere. A masked record that can
+	 * be retyped is handed masked, and the wizard asks for its secret.
+	 */
+	lostSecret(index: number): boolean {
+		return !!this.props.masked && notRetypable({ records: [this.props.records[index]], masked: true });
+	}
+
+	/** True when onReemit is given and the record gives exactly one item a QR writer carries, its secret not lost (lostSecret). */
+	canToQr(index: number): boolean {
+		if (!this.props.onReemit || this.lostSecret(index)) return false;
+		const items = itemsFromRecords([this.props.records[index]]).items;
+		return items.length === 1 && !!getWriter(items[0].writerId)?.media.includes("qr");
+	}
+
+	/** True when onReemit is given on a native platform outside the NFC screen, for a record with at least one item, its secret not lost (lostSecret). */
+	canToNfc(index: number): boolean {
+		if (!this.props.onReemit || this.props.medium === "nfc" || !Capacitor.isNativePlatform()) return false;
+		if (this.lostSecret(index)) return false;
+		return itemsFromRecords([this.props.records[index]]).items.length > 0;
+	}
+
+	/** Hands the record's contents to the QR generator through onReemit. */
+	toQr(index: number): void {
+		this.props.onReemit?.(this.handoffOf(index), "qr");
+	}
+
+	/** Hands the record's contents to the NFC write panel through onReemit. */
+	toNfc(index: number): void {
+		this.props.onReemit?.(this.handoffOf(index), "nfc");
+	}
+
+	/** The text a QR code of record `index` carries, or null when it carries none or the record cannot be decoded. */
+	shareText(index: number): string | null {
+		try {
+			return qrTextOf([this.props.records[index]]);
+		} catch {
+			return null;
+		}
+	}
+
+	/** True when record `index` has a text to share. */
+	canShare(index: number): boolean {
+		return this.shareText(index) !== null;
+	}
+
+	/**
+	 * The message key saying why record `index` cannot be shared as a QR image,
+	 * or null when it can: a masked read whose text still bears the mask or an
+	 * emptied Wi-Fi password, or a text over one QR code's capacity.
+	 */
+	imageBlocked(index: number): string | null {
+		const text = this.shareText(index);
+		if (text === null) return null;
+		if (this.props.masked && (text.includes(MASK) || hasEmptyWifiPassword(text))) return "card.share.masked";
+		return utf8Length(text) > QR_MAX_BYTES ? "card.share.too_big" : null;
+	}
+
+	/** Shows the share sheet of record `index`. */
+	openShare(index: number): void {
+		this.state.share = { index };
+	}
+
+	/** Hides the share sheet. */
+	closeShare(): void {
+		this.state.share = null;
+	}
+
+	/**
+	 * Shares record `index` as a QR image: after the secret question when the
+	 * record holds a secret, the text is drawn as a PNG, staged in the share
+	 * cache and handed to Android's chooser. The sheet closes first; a refusal
+	 * other than the chooser being closed sets the record's message.
+	 */
+	async shareImage(index: number): Promise<void> {
+		const text = this.shareText(index);
+		if (text === null || this.imageBlocked(index)) return;
+		this.closeShare();
+		try {
+			const secrets = recordSecrets([this.props.records[index]]);
+			if (secrets.length > 0) {
+				const { value } = await Dialog.confirm({
+					title: this.t("qr.secret_title"),
+					message: this.t("qr.secret_warning", { keys: secretNames(secrets, this.t("card.wifi.secret")) }),
+				});
+				if (!value) return;
+			}
+			const image = await renderQr(text);
+			if (!image.ok) {
+				this.say(index, this.t("card.share.too_big"), false);
+				return;
+			}
+			const uri = await stageShareData(qrShareName(""), image.dataUrl.slice(image.dataUrl.indexOf(",") + 1));
+			await Share.share({ files: [uri], title: this.t("card.share.title") });
+		} catch (e) {
+			this.shareFailed(index, e);
+		}
+	}
+
+	/**
+	 * Shares the text of record `index` through Android's chooser; the sheet
+	 * closes first. A text carrying a Wi-Fi password asks first whether the
+	 * password goes along (wifiForText).
+	 */
+	async shareAsText(index: number): Promise<void> {
+		let text = this.shareText(index);
+		if (text === null) return;
+		this.closeShare();
+		try {
+			const view = this.views[index];
+			if (view && asksPassword(view)) {
+				const asked = await this.wifiForText(view);
+				if (asked.kind === "wifi" || asked.kind === "text") text = asked.text;
+			}
+			await Share.share({ text, dialogTitle: this.t("card.share.title") });
+		} catch (e) {
+			this.shareFailed(index, e);
+		}
+	}
+
+	/**
+	 * The view a text leaves the app with: a view carrying a Wi-Fi password
+	 * (asksPassword) asks whether to include it, naming the network of a Wi-Fi
+	 * view; « Include » keeps the view, « Leave out » or a dismissed dialog
+	 * gives it back without its passwords (withoutWifiPassword). Any other
+	 * view comes back without a question.
+	 */
+	private async wifiForText(view: RecordView): Promise<RecordView> {
+		if (!asksPassword(view)) return view;
+		const { value } = await Dialog.confirm({
+			title: this.t("card.wifi.include_title"),
+			message:
+				view.kind === "wifi"
+					? this.t("card.wifi.include_message", { ssid: view.ssid })
+					: this.t("card.wifi.include_message_text"),
+			okButtonTitle: this.t("card.wifi.include_yes"),
+			cancelButtonTitle: this.t("card.wifi.include_no"),
+		});
+		return value === true ? view : withoutWifiPassword(view);
+	}
+
+	/**
+	 * wifiForText with the record marked as saving while the question is open,
+	 * so a second tap does not ask again. null when the records changed
+	 * meanwhile: the view no longer belongs to what is shown.
+	 */
+	private async askedView(index: number, view: RecordView): Promise<RecordView | null> {
+		const records = this.props.records;
+		this.saving.add(index);
+		try {
+			const asked = await this.wifiForText(view);
+			return this.props.records === records ? asked : null;
+		} finally {
+			this.saving.delete(index);
+		}
+	}
+
+	/** Says « Sharing failed » under record `index` unless the user closed the chooser. */
+	private shareFailed(index: number, error: unknown): void {
+		if (isShareCancelled(error)) return;
+		console.warn("[card] share failed:", error);
+		this.say(index, this.t("card.share.failed"), false);
 	}
 
 	/** True for a record that "Copy" copies (recordCopyText). */
 	canCopy(view: RecordView): boolean {
 		return recordCopyText(view) !== null;
+	}
+
+	/** Text of "Copy": a Wi-Fi network copies its password, a text its text. */
+	copyLabel(view: RecordView): string {
+		if (view.kind === "wifi") return this.t("card.wifi.copy_password");
+		if (view.kind === "text") return this.t("nfc.record.copy_text");
+		return this.t("nfc.record.copy");
+	}
+
+	/** True for a link that « Open… » offers: http, https, mailto or tel
+	 *  (linkCheck), where the plugin exists. A point keeps its map button. */
+	canOpenLink(view: RecordView): boolean {
+		return view.kind === "uri" && cardActionsAvailable() && linkCheck(view.uri) !== null;
+	}
+
+	/**
+	 * True for a Wi-Fi network that "Connect" can add, where the plugin
+	 * exists: not an enterprise network, and open or with its password (a
+	 * history row keeps none).
+	 */
+	canConnect(view: RecordView): boolean {
+		return (
+			view.kind === "wifi" &&
+			view.connectable &&
+			(view.security === "open" || !!view.password) &&
+			cardActionsAvailable()
+		);
+	}
+
+	/** Label of a network's security. */
+	securityLabel(security: Extract<RecordView, { kind: "wifi" }>["security"]): string {
+		switch (security) {
+			case "sae":
+				return this.t("card.wifi.sec.sae");
+			case "wep":
+				return this.t("card.wifi.sec.wep");
+			case "open":
+				return this.t("card.wifi.sec.open");
+			default:
+				return this.t("card.wifi.sec.wpa");
+		}
+	}
+
+	/** Shows the Wi-Fi password of the record at `index` in clear, or hides it again. */
+	toggleSecret(index: number): void {
+		this.state.shown[index] = !this.state.shown[index];
+	}
+
+	/** Host and warnings of a link record, shown under it on every platform;
+	 *  null for any other record and for a scheme the app does not open. */
+	linkInfo(view: RecordView): { host: string; warnings: LinkWarning[] } | null {
+		return view.kind === "uri" ? linkCheck(view.uri) : null;
+	}
+
+	/** Text of one warning of the « Open… » sheet; `host` is the one the link opens. */
+	warningText(warning: LinkWarning, host: string): string {
+		switch (warning) {
+			case "http":
+				return this.t("card.link.warn_http");
+			case "userinfo":
+				return this.t("card.link.warn_userinfo", { host });
+			default:
+				return this.t("card.link.warn_long");
+		}
 	}
 
 	/** True for a contact that "Add to the phone's Contacts" hands to the
@@ -556,6 +966,126 @@ export class NfcRecordsViewComponent extends EnhancedComponent {
 	}
 
 	/**
+	 * Reads the Android API level once, the first time `records` show a
+	 * "Connect" (canConnect), which stays disabled until the read settles; a
+	 * failure leaves the level unknown.
+	 */
+	private async readSdk(records: WireRecord[]): Promise<void> {
+		if (this.sdkAsked || !recordViews(records).some((v) => this.canConnect(v))) return;
+		this.sdkAsked = true;
+		this.state.sdkPending = true;
+		try {
+			this.androidSdk = (await Device.getInfo()).androidSDKVersion ?? null;
+		} catch (e) {
+			console.warn("[card] Android version unreadable:", e);
+			this.androidSdk = null;
+		} finally {
+			this.state.sdkPending = false;
+		}
+	}
+
+	/**
+	 * "Connect" of the Wi-Fi network at `index`: CardActions.addWifi shows
+	 * the system's confirmation from WIFI_CONFIRM_SDK on, for wpa, sae and
+	 * open. Below it, with the level unknown, or for wep, addWifi opens the
+	 * Wi-Fi settings instead, so a password is first copied, inside the tap
+	 * as the clipboard asks, to be pasted there. The outcome sets the
+	 * record's message: saved, exists, failed (a refusal of the plugin
+	 * included), or settings, which says whether the password was copied; a
+	 * dismissal says nothing. Taps while it runs, or while the level is
+	 * read, are ignored, and an outcome that arrives after the records
+	 * changed is not shown.
+	 */
+	async connectWifi(index: number, view: RecordView): Promise<void> {
+		if (view.kind !== "wifi" || !this.canConnect(view) || this.state.sdkPending || this.launching.has(index)) return;
+		const records = this.props.records;
+		const password = view.password ?? "";
+		const viaSettings = view.security === "wep" || this.androidSdk === null || this.androidSdk < WIFI_CONFIRM_SDK;
+		this.clearMessage(index);
+		this.launching.add(index);
+		let copied = false;
+		let outcome: WifiOutcome;
+		try {
+			if (viaSettings && password) {
+				try {
+					await navigator.clipboard.writeText(password);
+					copied = true;
+				} catch (e) {
+					console.warn("[card] password copy refused:", e);
+				}
+			}
+			try {
+				({ outcome } = await CardActions.addWifi({ ssid: view.ssid, security: view.security, password, hidden: view.hidden }));
+			} catch (e) {
+				console.warn("[card] addWifi failed:", e);
+				outcome = "failed";
+			}
+		} finally {
+			this.launching.delete(index);
+		}
+		if (this.props.records !== records) return;
+		switch (outcome) {
+			case "saved":
+				this.say(index, this.t("card.wifi.saved"), true);
+				break;
+			case "exists":
+				this.say(index, this.t("card.wifi.exists"), true);
+				break;
+			case "settings":
+				this.say(index, copied ? this.t("card.wifi.settings_copied") : this.t("card.wifi.settings_open"), true);
+				break;
+			case "failed":
+				this.say(index, this.t("card.wifi.failed"), false);
+				break;
+			default:
+				break;
+		}
+	}
+
+	/** Shows the « Open… » sheet of the link at `index`, as linkCheck reads it. */
+	openLinkSheet(index: number, view: RecordView): void {
+		if (view.kind !== "uri") return;
+		const checked = linkCheck(view.uri);
+		if (!checked) return;
+		this.clearMessage(index);
+		this.state.link = { index, ...checked };
+	}
+
+	/** Closes the « Open… » sheet; nothing opens. */
+	closeLink(): void {
+		this.state.link = null;
+	}
+
+	/**
+	 * « Open » of the sheet: closes it and hands the address it showed to
+	 * CardActions.openUrl. A refusal sets the record's message, "no_app"
+	 * saying that no app opens the link; an outcome that arrives after the
+	 * records changed is not shown.
+	 */
+	async confirmLink(): Promise<void> {
+		const link = this.state.link;
+		if (!link || this.launching.has(link.index)) return;
+		const records = this.props.records;
+		this.state.link = null;
+		this.launching.add(link.index);
+		let error: unknown = null;
+		try {
+			await CardActions.openUrl({ url: link.url });
+		} catch (e) {
+			error = e;
+		} finally {
+			this.launching.delete(link.index);
+		}
+		if (error === null || this.props.records !== records) return;
+		if ((error as { code?: unknown } | null)?.code === "no_app") {
+			this.say(link.index, this.t("card.link.no_app"), false);
+		} else {
+			console.warn("[card] link not opened:", error);
+			this.say(link.index, this.t("card.link.failed"), false);
+		}
+	}
+
+	/**
 	 * Adds the note card of the record at `index` to the local notes as a new
 	 * note, at most once per record shown: an import in progress or done
 	 * ignores further taps. Data that holds no title and no readable entry
@@ -571,18 +1101,18 @@ export class NfcRecordsViewComponent extends EnhancedComponent {
 			// Data that is not JSON reads as no note.
 		}
 		if (!card) {
-			this.state.notes[index] = this.t("nfc.note.import_invalid");
+			this.say(index, this.t("nfc.note.import_invalid"), false);
 			return;
 		}
 		const note = noteFromCard(card, this.factories(), new Date().toISOString());
 		const outcome = await this.save(index, () => this.noteService.crud.add(note));
 		if (outcome === "stale") return;
 		if (outcome === "failed") {
-			this.state.notes[index] = this.t("nfc.note.import_failed");
+			this.say(index, this.t("nfc.note.import_failed"), false);
 			return;
 		}
 		this.state.imported[index] = note.id;
-		this.state.notes[index] = this.t("nfc.note.imported", { title: this.titleOf(note) });
+		this.say(index, this.t("nfc.note.imported", { title: this.titleOf(note) }), true);
 	}
 
 	/**
@@ -592,7 +1122,10 @@ export class NfcRecordsViewComponent extends EnhancedComponent {
 	 */
 	async newNote(index: number, view: RecordView): Promise<void> {
 		if (this.state.created[index] || this.saving.has(index)) return;
-		const card = recordNote(view, this.fieldLine);
+		if (recordNote(view, this.fieldLine) === null) return;
+		const asked = asksPassword(view) ? await this.askedView(index, view) : view;
+		if (!asked) return;
+		const card = recordNote(asked, this.fieldLine);
 		if (!card) return;
 		this.clearMessage(index);
 		const note = noteFromCard(card, this.factories(), new Date().toISOString());
@@ -628,8 +1161,10 @@ export class NfcRecordsViewComponent extends EnhancedComponent {
 	async appendToNote(index: number, view: RecordView, picked: Note): Promise<void> {
 		this.state.picking = null;
 		if (this.saving.has(index)) return;
-		const entries = recordEntries(view, this.fieldLine);
-		if (entries.length === 0) return;
+		if (recordEntries(view, this.fieldLine).length === 0) return;
+		const asked = asksPassword(view) ? await this.askedView(index, view) : view;
+		if (!asked) return;
+		const entries = recordEntries(asked, this.fieldLine);
 		this.clearMessage(index);
 		const ns = this.noteService;
 		const make = this.factories();
@@ -653,7 +1188,7 @@ export class NfcRecordsViewComponent extends EnhancedComponent {
 
 	/**
 	 * Copies what the record at `index` holds (recordCopyText), then shows
-	 * « Copied » under it for FLASH_MS; a clipboard missing or refusing shows
+	 * « Copied » (a Wi-Fi network: « Password copied ») under it for FLASH_MS; a clipboard missing or refusing shows
 	 * that the copy failed. The write starts inside the tap, as the clipboard
 	 * asks.
 	 */
@@ -669,7 +1204,8 @@ export class NfcRecordsViewComponent extends EnhancedComponent {
 			copied = false;
 		}
 		if (this.props.records !== records) return;
-		this.showFlash(index, this.t(copied ? "nfc.record.copied" : "nfc.record.copy_failed"));
+		if (!copied) this.showFlash(index, this.t("nfc.record.copy_failed"));
+		else this.showFlash(index, view.kind === "wifi" ? this.t("card.wifi.copied") : this.t("nfc.record.copied"));
 	}
 
 	/**

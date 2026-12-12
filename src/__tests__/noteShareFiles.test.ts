@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { fs } = vi.hoisted(() => ({
-    fs: { rmdir: vi.fn(), mkdir: vi.fn(), copy: vi.fn(), getUri: vi.fn() },
+    fs: { rmdir: vi.fn(), mkdir: vi.fn(), copy: vi.fn(), getUri: vi.fn(), writeFile: vi.fn() },
 }));
 vi.mock("@capacitor/filesystem", () => ({
     Filesystem: fs,
@@ -9,7 +9,8 @@ vi.mock("@capacitor/filesystem", () => ({
 }));
 
 import {
-    clearShareCache, fileUri, noteFolderNames, SHARE_CACHE_DIR, shareFileNames, stageShareFiles, uriPath, zipPaths,
+    clearShareCache, fileUri, noteFolderNames, SHARE_CACHE_DIR, shareFileNames, stageShareData, stageShareFiles, uriPath,
+    zipPaths,
 } from "../services/share/noteShareFiles";
 import type { ShareMedia } from "../services/share/noteShareTypes";
 
@@ -21,6 +22,7 @@ beforeEach(() => {
     fs.rmdir.mockResolvedValue(undefined);
     fs.mkdir.mockResolvedValue(undefined);
     fs.copy.mockResolvedValue({ uri: "" });
+    fs.writeFile.mockResolvedValue({ uri: "" });
     fs.getUri.mockImplementation(async ({ path }: { path: string }) => ({ uri: `file:///cache/${path}` }));
 });
 
@@ -63,6 +65,24 @@ describe("clearShareCache", () => {
     it("ignores a folder that does not exist", async () => {
         fs.rmdir.mockRejectedValue(new Error("Directory does not exist"));
         await expect(clearShareCache()).resolves.toBeUndefined();
+    });
+});
+
+describe("stageShareData", () => {
+    it("stageShareData writes into the share cache and returns its URI", async () => {
+        const uri = await stageShareData("qr-x.png", "iVBORw0KGgo=");
+        const order = [fs.rmdir, fs.mkdir, fs.writeFile, fs.getUri].map((f) => f.mock.invocationCallOrder[0]);
+        expect(order).toEqual([...order].sort((a, b) => a - b));
+        expect(fs.rmdir).toHaveBeenCalledWith({ path: "share", directory: "CACHE", recursive: true });
+        expect(fs.mkdir).toHaveBeenCalledWith({ path: "share", directory: "CACHE", recursive: true });
+        expect(fs.writeFile).toHaveBeenCalledWith({ path: "share/qr-x.png", data: "iVBORw0KGgo=", directory: "CACHE" });
+        expect(fs.getUri).toHaveBeenCalledWith({ path: "share/qr-x.png", directory: "CACHE" });
+        expect(uri).toBe("file:///cache/share/qr-x.png");
+    });
+
+    it("never writes outside share/", async () => {
+        await stageShareData("../x.png", "AA==");
+        expect(fs.writeFile).toHaveBeenCalledWith({ path: "share/.._x.png", data: "AA==", directory: "CACHE" });
     });
 });
 

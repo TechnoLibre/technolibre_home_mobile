@@ -1,6 +1,6 @@
 import { xml } from "@odoo/owl";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
-import type { WriterPart } from "../../../services/nfc/writer";
+import type { WriterPart } from "../../../services/card/writer";
 
 /**
  * Step-2 card preview: one row per writer part, in the order given. A row
@@ -60,10 +60,11 @@ export class NfcPartsPreviewComponent extends EnhancedComponent {
 		this.props.onValue?.(key, value);
 	}
 
-	/** The short byte size of a part whose size is known (`nfc.size_short`),
-	 *  `""` otherwise. */
+	/** The short byte size of a part whose size is known and not negative
+	 *  (`nfc.size_short`), `""` otherwise: a part that shortens the content,
+	 *  such as a flag whose "on" value is the shorter word, shows no size. */
 	sizeText(key: string): string {
 		const size: number | null | undefined = this.props.sizes[key];
-		return typeof size === "number" ? this.t("nfc.size_short", { size }) : "";
+		return typeof size === "number" && size >= 0 ? this.t("nfc.size_short", { size }) : "";
 	}
 }

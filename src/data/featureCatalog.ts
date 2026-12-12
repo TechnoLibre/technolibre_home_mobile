@@ -669,7 +669,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "content:// files are shared, zipped and sent like media, named by "
                         + "their params; a separate-files share copies a linked file into the "
                         + "cache. In .zip mode a linked file is read through the "
-                        + "ContentResolver, never copied first.",
+                        + "ContentResolver, never copied first. « As QR », while exactly one "
+                        + "note has something checked, hands that whole note to the QR "
+                        + "generator (qr.shortcuts).",
                     fr: "Partager, dans la barre du haut d'une note en mode options, résout "
                         + "la note (buildShareNote : étiquettes, liens Odoo, tailles des "
                         + "médias) et ouvre NoteShareSheetComponent. Tout est coché à "
@@ -708,7 +710,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "content:// se partagent, se zippent et s'envoient comme les médias, "
                         + "nommés par leurs params ; un partage en fichiers séparés copie un "
                         + "fichier lié dans le cache. En mode .zip, un fichier lié est lu "
-                        + "par le ContentResolver, sans copie préalable.",
+                        + "par le ContentResolver, sans copie préalable. « En QR », tant "
+                        + "qu'une seule note a quelque chose de coché, remet la note entière "
+                        + "au générateur QR (qr.shortcuts).",
                 },
                 status: "experimental",
                 dependsOn: ["notes.service", "nfc"],
@@ -3240,7 +3244,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "arms the plugin from storage, except (2) stored "
                         + "on with keepAwake off: boot turns (2) off, never "
                         + "keepAwake on, and writes one Stream Deck journal "
-                        + "line saying so.",
+                        + "line saying so. KeepAwakePlugin.setBrightness sets "
+                        + "the window's screenBrightness, clamped to 0..1, or "
+                        + "gives the system value back for null "
+                        + "(BRIGHTNESS_OVERRIDE_NONE).",
                     fr: "Deux toggles, persistés en "
                         + "localStorage et réappliqués au boot. "
                         + "(1) Empêcher la mise en veille — KeepAwakePlugin "
@@ -3272,7 +3279,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "depuis le stockage, sauf (2) enregistré coché avec "
                         + "keepAwake désactivé : le démarrage décoche (2), "
                         + "sans jamais cocher keepAwake, et l'écrit sur une "
-                        + "ligne du journal du Stream Deck.",
+                        + "ligne du journal du Stream Deck. "
+                        + "KeepAwakePlugin.setBrightness règle le "
+                        + "screenBrightness de la fenêtre, borné à 0..1, ou "
+                        + "rend la valeur du système pour null "
+                        + "(BRIGHTNESS_OVERRIDE_NONE).",
                 },
                 demo: { kind: "options", sectionId: "keep-awake" },
                 files: [
@@ -3839,8 +3850,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                             fr: "Écran de lecture QR propre à l'app : aperçu caméra et décodeur ML Kit inclus dans l'APK, hors ligne, rien de téléchargé de Google Play.",
                         },
                         howItWorks: {
-                            en: "QrScanPlugin asks for the camera permission at the first scan, then starts QrScanActivity: a CameraX preview and an analysis keeping the latest frame, decoded by ML Kit barcode-scanning limited to QR codes. The first non-empty value wins once (QrScanGate) and closes the screen. Cancel or Back gives null; a refused permission says to scan again, or, once Android no longer asks, to allow it in the app settings; no camera reads as unavailable and offers the pasted link. The torch shows when the camera has a flash.",
-                            fr: "QrScanPlugin demande la permission caméra au premier scan, puis lance QrScanActivity : un aperçu CameraX et une analyse qui garde la dernière image, décodée par ML Kit barcode-scanning limité aux codes QR. La première valeur non vide l'emporte une seule fois (QrScanGate) et ferme l'écran. Annuler ou Retour donne null ; une permission refusée invite à scanner de nouveau ou, quand Android ne la demande plus, à l'autoriser dans les réglages de l'app ; sans caméra, le scan est indisponible et propose le lien collé. La lampe s'affiche quand la caméra a un flash.",
+                            en: "QrScanPlugin asks for the camera permission at the first scan, then starts QrScanActivity: a CameraX preview and an analysis keeping the latest frame, decoded by ML Kit barcode-scanning limited to QR codes. The first non-empty value wins once (QrScanGate) and closes the screen. Cancel or Back gives null; a refused permission says to scan again, or, once Android no longer asks, to allow it in the app settings; no camera reads as unavailable and offers the pasted link. The torch shows when the camera has a flash. decodeImage reads a QR code from an image file (path, file: or content: URI) with the same ML Kit model bundled in the APK, on the plugin's own worker, without the camera and without Google Play services; the chat's QR photo goes through it (decodeQrImage). A failure rejects « decodeImage failed », never with the cause.",
+                            fr: "QrScanPlugin demande la permission caméra au premier scan, puis lance QrScanActivity : un aperçu CameraX et une analyse qui garde la dernière image, décodée par ML Kit barcode-scanning limité aux codes QR. La première valeur non vide l'emporte une seule fois (QrScanGate) et ferme l'écran. Annuler ou Retour donne null ; une permission refusée invite à scanner de nouveau ou, quand Android ne la demande plus, à l'autoriser dans les réglages de l'app ; sans caméra, le scan est indisponible et propose le lien collé. La lampe s'affiche quand la caméra a un flash. decodeImage lit un code QR dans un fichier image (chemin, URI file: ou content:) avec le même modèle ML Kit inclus dans l'APK, sur le fil de travail propre au plugin, sans la caméra et sans les services Google Play ; la photo de QR du clavardage passe par lui (decodeQrImage). Un échec rejette « decodeImage failed », jamais avec la cause.",
                         },
                         permissions: ["camera"],
                         files: [
@@ -4255,14 +4266,20 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "uses it for, the link to its source and the LICENSE text the package ships, "
                         + "bundled as a text asset. The chat's emoji data follows, under the Unicode licence "
                         + "of CLDR, with the Odoo 18 web module (LGPL-3.0) it is converted from; an entry "
-                        + "without a base licence shows no button for one.",
+                        + "without a base licence shows no button for one. The QR code generator qrcode "
+                        + "and dijkstrajs, the one of its dependencies the browser bundle carries, follow "
+                        + "under MIT, each with the copyright notice of its LICENSE (copyrightOf) and the "
+                        + "whole text it ships.",
                     fr: "Une entrée dépliable des Options liste THIRD_PARTY_NOTICES : pour l'encodeur MP3 "
                         + "@breezystack/lamejs (LGPL-3.0), elle montre sa version, une phrase sur l'usage "
                         + "qu'en fait l'application, le lien vers son code source et le texte LICENSE "
                         + "livré par le paquet, embarqué comme ressource texte. Les données d'émojis du "
                         + "clavardage suivent, sous la licence Unicode de CLDR, avec le module web d'Odoo 18 "
                         + "(LGPL-3.0) dont elles sont converties ; une entrée sans licence de base ne montre "
-                        + "aucun bouton pour en afficher une.",
+                        + "aucun bouton pour en afficher une. Le générateur de codes QR qrcode et "
+                        + "dijkstrajs, la seule de ses dépendances que porte le paquet du navigateur, suivent "
+                        + "sous MIT, chacune avec la mention de droit d'auteur de sa LICENSE (copyrightOf) "
+                        + "et le texte entier qu'elle livre.",
                 },
                 demo: { kind: "options", sectionId: "licenses" },
                 files: [
@@ -4272,6 +4289,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/assets/licenses/LGPL-3.0.txt",
                     "src/assets/licenses/GPL-3.0.txt",
                     "src/assets/licenses/unicode-cldr.LICENSE.txt",
+                    "src/assets/licenses/qrcode.LICENSE.txt",
+                    "src/assets/licenses/dijkstrajs.LICENSE.txt",
                 ],
             },
             {
@@ -6586,8 +6605,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         id: "chat.notifications.native",
                         label: { en: "Native ntfy client", fr: "Client ntfy natif" },
                         description: {
-                            en: "Java side of the closed-app chat push: Web Push decryption, sealed keys, and the ntfy client (live stream, poll from a cursor, read check, message and push parsing, de-duplication), the mirror of the phone and per-server preferences (climbing thresholds, browser mode, filter, inbox, quiet hours, Odoo's channel setting), and the engine: one connection per ntfy, reconnect backoff whose first waits keep the device awake with a bounded wakelock (screen off and in Doze), the phone-side filter and inbox switch, silent posts in quiet hours, the browser-active hold (a chat push sent while a browser is active waits 10 s for its read, kept as ciphertext so a restart never loses it), Odoo-direct summary following Odoo's channel settings, status and health; then the Android side: per-server channels, conversation notifications, a lock-screen choice applied at once to the notifications already shown, tap to open, the reply, mark read, mute and 👍 buttons with their retry job and handoff notification, the plugin and QR decoding; the automatic climbing of the level on battery saver and low battery with its job waiting for the charger, and the permanent service of levels 1 and 2 (left out by -PnoChatRealtime), its 15-minute job, the boot restart, and its own low-priority notification on its own « Realtime chat » channel, independent of the SMS gateway's.",
-                            fr: "Côté Java de la poussée du clavardage app fermée : déchiffrement Web Push, clés scellées et client ntfy (flux continu, relève depuis un curseur, vérification de lecture, analyse des messages et des poussées, dédoublonnage), le miroir des préférences du téléphone et de chaque serveur (seuils de montée, mode navigateur, filtre, boîte de réception, heures calmes, réglage des canaux d'Odoo), et le moteur : une connexion par ntfy, reconnexion espacée dont les premières attentes gardent l'appareil éveillé par un wakelock borné (écran éteint et en Doze), le filtre côté téléphone et l'interrupteur de la boîte de réception, notifications silencieuses pendant les heures calmes, l'attente du navigateur actif (une poussée de discussion envoyée pendant qu'un navigateur est actif attend 10 s sa lecture, gardée chiffrée pour qu'un redémarrage ne la perde jamais), sommaire direct d'Odoo qui suit les réglages des canaux d'Odoo, état et santé ; puis le côté Android : canaux par serveur, notifications de conversation, un choix d'écran verrouillé appliqué aussitôt aux notifications déjà affichées, ouverture au toucher, les boutons répondre, marquer lu, muet et 👍 avec leur tâche de reprise et leur notification de relais, le plugin et le décodage de QR ; la montée automatique du niveau sur économiseur et batterie faible avec sa tâche qui attend le branchement, et le service permanent des niveaux 1 et 2 (retiré par -PnoChatRealtime), sa tâche aux 15 minutes, la relance au démarrage et sa propre notification discrète sur son propre canal « Clavardage en temps réel », indépendante de celle de la passerelle SMS.",
+                            en: "Java side of the closed-app chat push: Web Push decryption, sealed keys, and the ntfy client (live stream, poll from a cursor, read check, message and push parsing, de-duplication), the mirror of the phone and per-server preferences (climbing thresholds, browser mode, filter, inbox, quiet hours, Odoo's channel setting), and the engine: one connection per ntfy, reconnect backoff whose first waits keep the device awake with a bounded wakelock (screen off and in Doze), the phone-side filter and inbox switch, silent posts in quiet hours, the browser-active hold (a chat push sent while a browser is active waits 10 s for its read, kept as ciphertext so a restart never loses it), Odoo-direct summary following Odoo's channel settings, status and health; then the Android side: per-server channels, conversation notifications, a lock-screen choice applied at once to the notifications already shown, tap to open, the reply, mark read, mute and 👍 buttons with their retry job and handoff notification, the plugin, with the QR photo decoded by QrScanPlugin; the automatic climbing of the level on battery saver and low battery with its job waiting for the charger, and the permanent service of levels 1 and 2 (left out by -PnoChatRealtime), its 15-minute job, the boot restart, and its own low-priority notification on its own « Realtime chat » channel, independent of the SMS gateway's.",
+                            fr: "Côté Java de la poussée du clavardage app fermée : déchiffrement Web Push, clés scellées et client ntfy (flux continu, relève depuis un curseur, vérification de lecture, analyse des messages et des poussées, dédoublonnage), le miroir des préférences du téléphone et de chaque serveur (seuils de montée, mode navigateur, filtre, boîte de réception, heures calmes, réglage des canaux d'Odoo), et le moteur : une connexion par ntfy, reconnexion espacée dont les premières attentes gardent l'appareil éveillé par un wakelock borné (écran éteint et en Doze), le filtre côté téléphone et l'interrupteur de la boîte de réception, notifications silencieuses pendant les heures calmes, l'attente du navigateur actif (une poussée de discussion envoyée pendant qu'un navigateur est actif attend 10 s sa lecture, gardée chiffrée pour qu'un redémarrage ne la perde jamais), sommaire direct d'Odoo qui suit les réglages des canaux d'Odoo, état et santé ; puis le côté Android : canaux par serveur, notifications de conversation, un choix d'écran verrouillé appliqué aussitôt aux notifications déjà affichées, ouverture au toucher, les boutons répondre, marquer lu, muet et 👍 avec leur tâche de reprise et leur notification de relais, le plugin, la photo de QR étant décodée par QrScanPlugin ; la montée automatique du niveau sur économiseur et batterie faible avec sa tâche qui attend le branchement, et le service permanent des niveaux 1 et 2 (retiré par -PnoChatRealtime), sa tâche aux 15 minutes, la relance au démarrage et sa propre notification discrète sur son propre canal « Clavardage en temps réel », indépendante de celle de la passerelle SMS.",
                         },
                         status: "experimental",
                         howItWorks: {
@@ -6661,6 +6680,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "android/app/src/main/java/ca/erplibre/home/chatpush/ChatActionJob.java",
                             "android/app/src/main/java/ca/erplibre/home/chatpush/ChatPushRuntime.java",
                             "android/app/src/main/java/ca/erplibre/home/ChatPushPlugin.java",
+                            "android/app/src/main/java/ca/erplibre/home/QrScanPlugin.java",
+                            "src/plugins/qrScanPlugin.ts",
                             "android/app/src/main/java/ca/erplibre/home/BatteryExemption.java",
                             "android/app/src/main/java/ca/erplibre/home/chatpush/RealtimeNotice.java",
                             "android/app/src/main/java/ca/erplibre/home/ForegroundNotice.java",
@@ -6679,8 +6700,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         id: "chat.notifications.settings",
                         label: { en: "Notification bridge", fr: "Pont des notifications" },
                         description: {
-                            en: "TypeScript bridge to the native chat push (settings mirror, ntfy servers, subscriptions, session copies, health, tap to open, the drain of notification actions, QR decoding), the per-account ntfy (setup link, registration with Odoo, unregistering on removal), and the settings screen: levels with the level the battery climbed to and why, the direct battery exemption request read back on resume, battery climbing and its thresholds, the browser mode, link by QR or paste, and per account the lock screen, the chat filter, the inbox and record-mentions switches, quiet hours and what the browser mode does on that server; live status, the « not listening » banner in the chat list, opening from a tap.",
-                            fr: "Pont TypeScript vers la poussée native du clavardage (miroir des réglages, serveurs ntfy, abonnements, copies de session, santé, ouverture au toucher, relève des actions des notifications, décodage de QR), le ntfy par compte (lien de configuration, enregistrement auprès d'Odoo, désinscription au retrait) et l'écran de réglages : niveaux avec celui où la batterie a fait monter et pourquoi, demande directe de dispense de batterie relue au retour dans l'app, montée selon la batterie et ses seuils, mode navigateur, lien par QR ou collé, et par compte l'écran verrouillé, le filtre des conversations, les interrupteurs de la boîte de réception et des mentions dans un enregistrement, les heures calmes et ce que le mode navigateur fait sur ce serveur ; état en direct, bandeau « le téléphone n'écoute pas » dans la liste, ouverture au toucher.",
+                            en: "TypeScript bridge to the native chat push (settings mirror, ntfy servers, subscriptions, session copies, health, tap to open, the drain of notification actions), the per-account ntfy (setup link, registration with Odoo, unregistering on removal), and the settings screen: levels with the level the battery climbed to and why, the direct battery exemption request read back on resume, battery climbing and its thresholds, the browser mode, link by QR photo (decoded by QrScan.decodeImage) or paste, and per account the lock screen, the chat filter, the inbox and record-mentions switches, quiet hours and what the browser mode does on that server; live status, the « not listening » banner in the chat list, opening from a tap.",
+                            fr: "Pont TypeScript vers la poussée native du clavardage (miroir des réglages, serveurs ntfy, abonnements, copies de session, santé, ouverture au toucher, relève des actions des notifications), le ntfy par compte (lien de configuration, enregistrement auprès d'Odoo, désinscription au retrait) et l'écran de réglages : niveaux avec celui où la batterie a fait monter et pourquoi, demande directe de dispense de batterie relue au retour dans l'app, montée selon la batterie et ses seuils, mode navigateur, lien par photo de QR (décodée par QrScan.decodeImage) ou collé, et par compte l'écran verrouillé, le filtre des conversations, les interrupteurs de la boîte de réception et des mentions dans un enregistrement, les heures calmes et ce que le mode navigateur fait sur ce serveur ; état en direct, bandeau « le téléphone n'écoute pas » dans la liste, ouverture au toucher.",
                         },
                         status: "experimental",
                         howItWorks: {
@@ -6766,7 +6787,7 @@ export const FEATURE_TREE: FeatureNode[] = [
         status: "experimental",
         demo: { kind: "route", url: "/options/nfc" },
         permissions: ["nfc"],
-        files: ["src/services/nfc/erplibreJson.ts", "src/services/nfc/vcard.ts", "src/services/nfc/geo.ts", "src/services/nfc/writer.ts", "src/services/nfc/writerRegistry.ts", "src/services/nfc/gauge.ts", "src/services/nfc/approach.ts", "src/services/nfc/writers/contact.ts", "src/services/nfc/writers/text.ts", "src/services/nfc/writers/link.ts", "src/services/nfc/writers/json.ts", "src/services/nfc/noteCard.ts", "src/services/nfc/writers/note.ts", "src/services/nfc/writers/geo.ts", "src/services/nfc/geoFix.ts", "src/services/nfc/ndef.ts", "src/services/nfc/nfcStore.ts", "src/services/nfc/nfcSettings.ts", "src/services/migrations/addNfcTables.ts", "src/plugins/nfcPlugin.ts", "android/app/src/main/java/ca/erplibre/home/nfc/NfcPlugin.java", "android/app/src/main/java/ca/erplibre/home/nfc/NfcChipGuess.java", "android/app/src/main/java/ca/erplibre/home/nfc/NfcLaunchGuard.java"],
+        files: ["src/services/nfc/erplibreJson.ts", "src/services/nfc/vcard.ts", "src/services/nfc/geo.ts", "src/services/card/writer.ts", "src/services/card/writerRegistry.ts", "src/services/nfc/gauge.ts", "src/services/nfc/approach.ts", "src/services/card/writers/contact.ts", "src/services/card/writers/text.ts", "src/services/card/writers/link.ts", "src/services/card/writers/json.ts", "src/services/nfc/noteCard.ts", "src/services/card/writers/note.ts", "src/services/card/writers/geo.ts", "src/services/nfc/geoFix.ts", "src/services/nfc/ndef.ts", "src/services/nfc/nfcStore.ts", "src/services/nfc/nfcSettings.ts", "src/services/migrations/addNfcTables.ts", "src/plugins/nfcPlugin.ts", "android/app/src/main/java/ca/erplibre/home/nfc/NfcPlugin.java", "android/app/src/main/java/ca/erplibre/home/nfc/NfcChipGuess.java", "android/app/src/main/java/ca/erplibre/home/nfc/NfcLaunchGuard.java"],
         tests: ["src/__tests__/nfcErplibreJson.test.ts", "src/__tests__/nfcVcard.test.ts", "src/__tests__/nfcGeo.test.ts", "src/__tests__/nfcWriterRegistry.test.ts", "src/__tests__/nfcGauge.test.ts", "src/__tests__/nfcApproach.test.ts", "src/__tests__/nfcWritersBasic.test.ts", "src/__tests__/nfcNoteCard.test.ts", "src/__tests__/nfcGeoWriter.test.ts", "src/__tests__/nfcNdef.test.ts", "src/__tests__/nfcStore.test.ts", "src/__tests__/nfcSettings.test.ts", "android/app/src/test/java/ca/erplibre/home/nfc/NfcChipGuessTest.java", "android/app/src/test/java/ca/erplibre/home/nfc/NfcLaunchGuardTest.java"],
         children: [
             {
@@ -6846,6 +6867,140 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/__tests__/nfcTagSummary.test.ts",
                             "src/__tests__/nfcSettings.test.ts",
                             "android/app/src/test/java/ca/erplibre/home/nfc/NfcGeoTest.java",
+                        ],
+                    },
+                    {
+                        id: "nfc.read.wifi",
+                        label: { en: "Wi-Fi network read", fr: "Réseau Wi-Fi lu" },
+                        description: {
+                            en: "A WIFI: text, on a card or in a QR code, shows its network, security and hidden password, and adds the network on a tap of Connect.",
+                            fr: "Un texte WIFI:, sur une carte ou dans un QR code, affiche son réseau, sa sécurité et son mot de passe masqué, et ajoute le réseau au toucher de Se connecter.",
+                        },
+                        howItWorks: {
+                            en: "recordViews turns a text that parseWifi reads into a Wi-Fi view: name, security, "
+                                + "hidden flag, password shown as dots until Show, and whether the network is "
+                                + "connectable (not an enterprise network). Copy the password copies it inside the tap, "
+                                + "without a question. New note, Add to a note and Share as text ask first whether the "
+                                + "password goes along, as for a text holding a WIFI: line with a password; Leave out, "
+                                + "or a dismissed question, empties P and keeps T. Generate a QR and On an NFC card "
+                                + "keep it. Connect shows where CardActions exists, for a network open or with its "
+                                + "password: a history row whose password was removed says it was not kept instead. The "
+                                + "Android API level is read once, when a view first offers Connect. From API 30, for "
+                                + "WPA, WPA3 or open, addWifi shows the system's confirmation and the view says saved, "
+                                + "already saved or refused; below it, with the level unknown, or for WEP, the password "
+                                + "is copied first, then the Wi-Fi settings open and the view says to choose the "
+                                + "network there. When the system opens the settings from API 30, nothing was copied "
+                                + "and Copy the password stays offered.",
+                            fr: "recordViews fait d'un texte que parseWifi lit une vue Wi-Fi : nom, sécurité, réseau "
+                                + "masqué, mot de passe en points jusqu'à Afficher, et si le réseau est connectable "
+                                + "(pas un réseau d'entreprise). Copier le mot de passe le copie pendant le toucher, "
+                                + "sans question. Nouvelle note, Ajouter à une note et Partager en texte demandent "
+                                + "d'abord si le mot de passe suit, comme pour un texte qui porte une ligne WIFI: avec "
+                                + "mot de passe ; Retirer, ou une question fermée, vide P et garde T. Générer un QR et "
+                                + "Sur une carte NFC le gardent. Se connecter s'affiche là où CardActions existe, pour "
+                                + "un réseau ouvert ou qui a son mot de passe : une ligne d'historique dont le mot de "
+                                + "passe a été retiré dit plutôt qu'il n'a pas été conservé. Le niveau d'API Android "
+                                + "est lu une fois, quand une vue offre Se connecter pour la première fois. À partir de "
+                                + "l'API 30, pour WPA, WPA3 ou un réseau ouvert, addWifi affiche la confirmation du "
+                                + "système et la vue dit ajouté, déjà enregistré ou refusé ; en deçà, niveau inconnu ou "
+                                + "WEP, le mot de passe est d'abord copié, puis les réglages Wi-Fi s'ouvrent et la vue "
+                                + "invite à y choisir le réseau. Quand le système ouvre les réglages à partir de l'API "
+                                + "30, rien n'a été copié et Copier le mot de passe reste offert.",
+                        },
+                        files: [
+                            "src/services/nfc/tagSummary.ts",
+                            "src/components/options/nfc/nfc_records_view_component.ts",
+                            "src/plugins/cardActionsPlugin.ts",
+                        ],
+                        tests: [
+                            "src/__tests__/nfcTagSummary.test.ts",
+                            "src/__tests__/nfcRecordToNote.test.ts",
+                            "src/__tests__/nfcRecordsViewActions.test.ts",
+                            "src/__tests__/cardReadActionsMount.test.ts",
+                        ],
+                    },
+                    {
+                        id: "nfc.read.open-link",
+                        label: { en: "Open a link read", fr: "Ouvrir un lien lu" },
+                        description: {
+                            en: "A link read shows its domain and warnings under its address, and offers Open…, a sheet that shows them again with the whole address before anything opens.",
+                            fr: "Un lien lu montre son domaine et ses avertissements sous son adresse, et offre Ouvrir…, une feuille qui les montre de nouveau avec l'adresse complète avant toute ouverture.",
+                        },
+                        howItWorks: {
+                            en: "linkCheck parses the link with the URL parser and keeps only http, https, mailto "
+                                + "and tel; anything else, javascript:, intent:, file: or content: included, offers "
+                                + "no Open…, and a geo: point keeps its map button. Under the address of a link it "
+                                + "keeps, on every platform, the view shows the domain in bold in its ASCII "
+                                + "(punycode) form and the warnings: an unencrypted http link, a user or password "
+                                + "before the domain (naming the real host), an address over 200 characters. The "
+                                + "sheet shows them again with the whole address as parsed, which is the one "
+                                + "opened. Open hands "
+                                + "the address to CardActions.openUrl, which checks the same schemes natively; no "
+                                + "app for it says so. The button shows where CardActions exists.",
+                            fr: "linkCheck lit le lien avec l'analyseur d'URL et ne garde que http, https, mailto "
+                                + "et tel ; tout le reste, javascript:, intent:, file: ou content: compris, n'offre "
+                                + "pas Ouvrir…, et un point geo: garde son bouton de carte. Sous l'adresse d'un lien "
+                                + "qu'il garde, sur toute plateforme, la vue montre le domaine en gras sous sa forme "
+                                + "ASCII (punycode) et les avertissements : lien http non chiffré, utilisateur ou "
+                                + "mot de passe avant le domaine (en nommant l'hôte réel), adresse de plus de 200 "
+                                + "caractères. La feuille les montre de nouveau avec l'adresse complète telle que "
+                                + "lue, qui est celle ouverte. Ouvrir passe l'adresse à CardActions.openUrl, qui "
+                                + "vérifie les mêmes schémas côté natif ; l'absence d'app pour l'ouvrir est dite. "
+                                + "Le bouton s'affiche là où CardActions existe.",
+                        },
+                        files: [
+                            "src/services/card/openLink.ts",
+                            "src/components/options/nfc/nfc_records_view_component.ts",
+                        ],
+                        tests: [
+                            "src/__tests__/cardOpenLink.test.ts",
+                            "src/__tests__/nfcRecordsViewActions.test.ts",
+                        ],
+                    },
+                    {
+                        id: "nfc.read.reemit-share",
+                        label: { en: "A read to a QR, an NFC card or the share sheet", fr: "Une lecture vers un QR, une carte NFC ou le partage" },
+                        description: {
+                            en: "Under a content read, Generate a QR and On an NFC card open it, editable, in the matching wizard, and Share… sends it as a QR image or as text.",
+                            fr: "Sous un contenu lu, Générer un QR et Sur une carte NFC l'ouvrent, modifiable, dans l'assistant voulu, et Partager… l'envoie en image QR ou en texte.",
+                        },
+                        howItWorks: {
+                            en: "The records view hands the contents of one record (handoffFromRecords, the "
+                                + "Wi-Fi password included) to the screen's onReemit with the target: Generate a "
+                                + "QR shows when a QR writer carries the record's item, On an NFC card on a native "
+                                + "platform outside the NFC screen. The QR and NFC screens and the NFC rows of the "
+                                + "history give onReemit; a QR row keeps its own Show the QR and On an NFC card. "
+                                + "A masked row hands its contents masked, and the wizard asks for the secret; a "
+                                + "masked record whose secret cannot be retyped (notRetypable) offers neither. "
+                                + "Share… opens a sheet: As a QR image draws the text as the generator does, "
+                                + "after the secret question for a Wi-Fi, disabled with its reason for a masked "
+                                + "read or a text over one QR code's capacity; As text hands the text to the "
+                                + "Android share sheet. Closing the chooser says nothing (isShareCancelled).",
+                            fr: "La vue des enregistrements remet le contenu d'un enregistrement "
+                                + "(handoffFromRecords, mot de passe Wi-Fi compris) à l'onReemit de l'écran avec "
+                                + "la cible : Générer un QR s'affiche quand un rédacteur QR porte l'élément de "
+                                + "l'enregistrement, Sur une carte NFC sur plateforme native hors de l'écran NFC. "
+                                + "Les écrans QR et NFC et les lignes NFC de l'historique fournissent onReemit ; "
+                                + "une ligne QR garde ses propres Afficher le QR et Sur une carte NFC. Une ligne "
+                                + "masquée remet son contenu masqué, et l'assistant demande le secret ; un "
+                                + "enregistrement masqué dont le secret ne peut être retapé (notRetypable) "
+                                + "n'offre ni l'un ni l'autre. Partager… ouvre une feuille : En image QR dessine "
+                                + "le texte comme le générateur, après la question du secret pour un Wi-Fi, "
+                                + "désactivé avec sa raison pour une lecture masquée ou un texte trop long pour "
+                                + "un QR ; En texte passe le texte à la feuille de partage Android. Fermer le "
+                                + "sélecteur ne dit rien (isShareCancelled).",
+                        },
+                        files: [
+                            "src/components/options/nfc/nfc_records_view_component.ts",
+                            "src/components/options/nfc/nfc_history_component.ts",
+                            "src/services/card/handoff.ts",
+                            "src/services/share/shareCancel.ts",
+                        ],
+                        tests: [
+                            "src/__tests__/cardReadActionsMount.test.ts",
+                            "src/__tests__/nfcHistoryMaskedMount.test.ts",
+                            "src/__tests__/cardHandoff.test.ts",
+                            "src/__tests__/shareCancel.test.ts",
                         ],
                     },
                     {
@@ -7028,7 +7183,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/options/nfc/nfc_gauge_component.ts",
                     "src/components/options/nfc/nfc_fill_banner_component.ts",
                     "src/components/options/nfc/nfc_wizard.scss",
-                    "src/services/nfc/writerRegistry.ts",
+                    "src/services/card/writerRegistry.ts",
                     "src/services/nfc/composer.ts",
                     "src/services/nfc/reach.ts",
                 ],
@@ -7038,6 +7193,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/nfcWizardParts.test.ts",
                     "src/__tests__/nfcWriterRegistry.test.ts",
                     "src/__tests__/nfcGauge.test.ts",
+                    "src/__tests__/cardGolden.test.ts",
                 ],
                 children: [
                     {
@@ -7069,7 +7225,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "seulement, une ligne d'au plus 256 points de code par champ.",
                         },
                         files: [
-                            "src/services/nfc/writers/contact.ts",
+                            "src/services/card/writers/contact.ts",
                             "src/components/options/nfc/writers/contact_editor.ts",
                             "src/services/nfc/sharedContact.ts",
                             "src/services/nfc/vcard.ts",
@@ -7106,7 +7262,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "non synchronisé.",
                         },
                         files: [
-                            "src/services/nfc/writers/note.ts",
+                            "src/services/card/writers/note.ts",
                             "src/services/nfc/noteCard.ts",
                             "src/components/options/nfc/writers/note_editor.ts",
                             "src/components/options/nfc/nfc_note_picker_component.ts",
@@ -7121,7 +7277,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                             fr: "Un enregistrement texte avec sa langue, lisible par tout téléphone.",
                         },
                         files: [
-                            "src/services/nfc/writers/text.ts",
+                            "src/services/card/writers/text.ts",
                             "src/components/options/nfc/writers/text_editor.ts",
                         ],
                         tests: ["src/__tests__/nfcWritersBasic.test.ts", "src/__tests__/nfcEditors.test.ts"],
@@ -7134,7 +7290,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                             fr: "Une adresse http(s) qui ouvre la page au toucher ; un lien http simple affiche un avertissement.",
                         },
                         files: [
-                            "src/services/nfc/writers/link.ts",
+                            "src/services/card/writers/link.ts",
                             "src/components/options/nfc/writers/link_editor.ts",
                         ],
                         tests: ["src/__tests__/nfcWritersBasic.test.ts", "src/__tests__/nfcEditors.test.ts"],
@@ -7147,7 +7303,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                             fr: "Une enveloppe JSON ERPLibre typée, éditée en lignes clé/valeur ou en texte ; elle ouvre l'app au toucher.",
                         },
                         files: [
-                            "src/services/nfc/writers/json.ts",
+                            "src/services/card/writers/json.ts",
                             "src/components/options/nfc/writers/json_editor.ts",
                         ],
                         tests: [
@@ -7187,7 +7343,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "attend la fonctionnalité de cartes.",
                         },
                         files: [
-                            "src/services/nfc/writers/geo.ts",
+                            "src/services/card/writers/geo.ts",
                             "src/services/nfc/geo.ts",
                             "src/services/nfc/geoFix.ts",
                             "src/components/options/nfc/writers/geo_editor.ts",
@@ -7197,6 +7353,32 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/__tests__/nfcGeoWriter.test.ts",
                             "src/__tests__/nfcGeo.test.ts",
                         ],
+                    },
+                    {
+                        id: "nfc.write.wifi",
+                        label: { en: "Wi-Fi", fr: "Wi-Fi" },
+                        description: {
+                            en: "A Wi-Fi network as a WIFI: text record, read by ERPLibre and NFC apps, not by the system.",
+                            fr: "Un réseau Wi-Fi en enregistrement texte WIFI:, lu par ERPLibre et les applis NFC, pas par le système.",
+                        },
+                        howItWorks: {
+                            en: "The card holds one text record without language whose text is the network's "
+                                + "WIFI: string (wifiString). Android opens no app for a text record, so another "
+                                + "phone needs ERPLibre or an NFC app; the reach line says so, and the open-app box "
+                                + "is not offered. A text record read back that parseWifi finds connectable "
+                                + "reloads as a Wi-Fi content, in a template or the history.",
+                            fr: "La carte porte un enregistrement texte sans langue dont le texte est la chaîne "
+                                + "WIFI: du réseau (wifiString). Android n'ouvre aucune app pour un enregistrement "
+                                + "texte : un autre téléphone demande ERPLibre ou une appli NFC ; la ligne de portée "
+                                + "le dit, et la case d'ouverture de l'app n'est pas proposée. Un enregistrement "
+                                + "texte relu que parseWifi trouve connectable revient en contenu Wi-Fi, dans un "
+                                + "modèle ou l'historique.",
+                        },
+                        files: [
+                            "src/services/card/writers/wifi.ts",
+                            "src/components/options/nfc/writers/wifi_editor.ts",
+                        ],
+                        tests: ["src/__tests__/cardWifiWriter.test.ts"],
                     },
                     {
                         id: "nfc.write.copy",
@@ -7217,7 +7399,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "même contrôle des secrets qu'une écriture.",
                         },
                         files: [
-                            "src/services/nfc/writers/copy.ts",
+                            "src/services/card/writers/copy.ts",
                             "src/components/options/nfc/writers/copy_editor.ts",
                             "src/services/nfc/serialCopy.ts",
                         ],
@@ -7261,29 +7443,49 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "nfc.templates",
                 label: { en: "Templates", fr: "Modèles" },
                 description: {
-                    en: "Names a composed content to load it again, rename or delete it.",
-                    fr: "Nomme un contenu composé pour le recharger, le renommer ou le supprimer.",
+                    en: "Names a composed content to load it again, on an NFC card or as a QR code, rename or delete it.",
+                    fr: "Nomme un contenu composé pour le recharger, sur une carte NFC ou en QR code, le renommer ou le supprimer.",
                 },
                 howItWorks: {
                     en: "A template stores the composed records in SQLite; loading one rebuilds the "
                         + "contents with itemsFromRecords(), each record going to the writer that recognizes "
                         + "it, the open-app marker, or an older card's AAR of the app, becoming the \"Open "
                         + "ERPLibre on touch\" checkbox. The three latest "
-                        + "show under \"Recent\" on the first step. Saving runs the same secret warning as writing.",
+                        + "show under \"Recent\" on the first step. Saving runs the same secret warning as writing. "
+                        + "The NFC and QR wizards share the templates: each carries a badge of the medium it "
+                        + "was made in (made on NFC, made as QR), which filters nothing; an update keeps it. "
+                        + "In QR, a template whose records, the marker and AARs aside, are not exactly one "
+                        + "content of a writer offered on QR (templateForQr) is greyed, in the list and "
+                        + "among the recents, with \"NFC only · n contents\", and does not load; a QR "
+                        + "recent gives its size as the UTF-8 QR text. Contents handed from the history "
+                        + "(handoff.ts) open the wizard the same way.",
                     fr: "Un modèle conserve les enregistrements composés dans SQLite ; le charger "
                         + "reconstruit les contenus par itemsFromRecords(), chaque enregistrement allant au "
                         + "rédacteur qui le reconnaît, le marqueur d'ouverture, ou l'AAR de l'application d'une "
                         + "carte plus ancienne, redevenant la case « Ouvrir ERPLibre au toucher ». "
                         + "Les trois plus récents s'affichent sous « Récents » à la première étape. "
-                        + "L'enregistrement passe par le même avertissement de secrets que l'écriture.",
+                        + "L'enregistrement passe par le même avertissement de secrets que l'écriture. "
+                        + "Les assistants NFC et QR partagent les modèles : chacun porte un badge du support "
+                        + "où il a été créé (créé en NFC, créé en QR), qui ne filtre rien ; une mise à jour le "
+                        + "garde. En QR, un modèle dont les enregistrements, marqueur et AAR à part, ne font "
+                        + "pas exactement un contenu d'un rédacteur proposé en QR (templateForQr) est grisé, "
+                        + "dans la liste et parmi les récents, avec « NFC seulement · n contenus », et ne se "
+                        + "charge pas ; un récent QR donne sa taille en texte QR UTF-8. Les contenus remis "
+                        + "par l'historique (handoff.ts) ouvrent l'assistant de la même façon.",
                 },
                 demo: { kind: "route", url: "/options/nfc" },
                 files: [
                     "src/components/options/nfc/nfc_write_component.ts",
-                    "src/services/nfc/writerRegistry.ts",
+                    "src/services/card/writerRegistry.ts",
+                    "src/services/card/handoff.ts",
                     "src/services/nfc/nfcStore.ts",
                 ],
-                tests: ["src/__tests__/nfcWriteComponent.test.ts", "src/__tests__/nfcStore.test.ts"],
+                tests: [
+                    "src/__tests__/nfcWriteComponent.test.ts",
+                    "src/__tests__/nfcStore.test.ts",
+                    "src/__tests__/cardHandoff.test.ts",
+                    "src/__tests__/qrGenerateMount.test.ts",
+                ],
             },
             {
                 id: "nfc.copy",
@@ -7300,7 +7502,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "\"checked\" and counts in a \"not read back\" line under the counter, until a "
                         + "later write of it is read back. A failed card "
                         + "keeps the run armed; Stop disarms the plugin. Records with secret-looking JSON "
-                        + "keys, or words in JSON values or in text, vCard or URI records (recordSecrets), "
+                        + "keys, or words in JSON values or in text, vCard or URI records, or a WIFI: "
+                        + "line with a password in a text, a URI or a JSON string value (recordSecrets), "
                         + "ask for the same confirmation as a write before arming.",
                     fr: "SerialCopy garde les enregistrements et les UID écrits pendant la série. Chaque "
                         + "événement d'écriture compte son UID une fois et réarme les mêmes "
@@ -7311,7 +7514,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "soit relue. Une carte en échec laisse la série armée ; "
                         + "Arrêter désarme le plugin. Des enregistrements aux clés JSON, ou aux mots d'une "
                         + "valeur JSON, d'un texte, d'une vCard ou d'une URI, qui ressemblent à des "
-                        + "secrets (recordSecrets) "
+                        + "secrets, ou une ligne WIFI: avec un mot de passe dans un texte, une URI ou une "
+                        + "valeur JSON (recordSecrets) "
                         + "demandent la même confirmation qu'une écriture avant d'armer.",
                 },
                 demo: { kind: "route", url: "/options/nfc" },
@@ -7366,26 +7570,75 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "nfc.history",
                 label: { en: "Read history", fr: "Historique des lectures" },
                 description: {
-                    en: "The newest 500 reads, each reopened, copied to cards, saved as a template or deleted.",
-                    fr: "Les 500 lectures les plus récentes, chacune rouverte, copiée sur des cartes, enregistrée en modèle ou supprimée.",
+                    en: "The newest 500 NFC cards and QR codes, filtered by medium, each reopened, emitted again, saved as a template or deleted.",
+                    fr: "Les 500 cartes NFC et QR codes les plus récents, filtrés par support, chacun rouvert, réémis, enregistré en modèle ou supprimé.",
                 },
                 howItWorks: {
-                    en: "Every read is stored in SQLite as read, pruned to the newest 500. The list shows "
-                        + "date, chip, UID and the first record; an entry opens on its decoded records. "
-                        + "Saving one as a template runs the secret warning on its records; "
-                        + "clearing the whole history asks for a confirmation.",
-                    fr: "Chaque lecture est conservée telle quelle dans SQLite, réduite aux 500 plus "
-                        + "récentes. La liste montre la date, la puce, l'UID et le premier enregistrement ; "
-                        + "une entrée s'ouvre sur ses enregistrements décodés. L'enregistrer en modèle passe "
-                        + "par l'avertissement de secrets sur ses enregistrements ; vider tout "
-                        + "l'historique demande une confirmation.",
+                    en: "Every read, and every QR code made, is stored in SQLite with its secrets "
+                        + "masked (card/secrets.ts), "
+                        + "pruned to the newest 500 NFC and QR rows together; each row carries its medium "
+                        + "(nfc, qr) and origin (read, made). Masking, with no dialog: a WIFI: password is "
+                        + "emptied, and one on a WIFI: line of a text, a URI or a JSON string becomes •••; "
+                        + "the value after a secret word (password, token, mot de passe, mdp...) in "
+                        + "a text, vCard or URI, and every value under a secret JSON key, become •••. A row "
+                        + "changed so carries masked = 1 and says the secret is to be retyped. Rows stored "
+                        + "before the addCardMedium migration are kept as they were (NFC, read, not "
+                        + "masked). The NFC and QR screens show the same "
+                        + "history, filtered by the chips All / NFC / QR; each row has a badge (NFC, QR read, "
+                        + "QR made) and a title: chip and UID for a card, the first content for a QR code "
+                        + "(the SSID of a Wi-Fi, never its password). An NFC row is copied to cards or saved "
+                        + "as a template; a QR row shows its QR again (the text scanned, or the text the "
+                        + "wizard drew, with no new row), goes on an NFC card (on a native platform), or is "
+                        + "saved as a template of its medium after the secret warning, in QR words. Rows go from one screen's wizard to the "
+                        + "other through handoff.ts. Every action of a masked row opens the wizard instead, "
+                        + "where Write, Show the QR code and Save stay disabled while the content still holds "
+                        + "••• or a Wi-Fi password is empty (a masked Wi-Fi without T reopens as WPA); a masked "
+                        + "row whose secret no editor can ask for (an enterprise Wi-Fi, a masked record no "
+                        + "writer recognizes) has its actions disabled. Clearing removes the rows the filter shows, after a confirmation.",
+                    fr: "Chaque lecture, et chaque QR code généré, est conservé dans SQLite, ses "
+                        + "secrets masqués (card/secrets.ts), "
+                        + "réduite aux 500 lignes NFC et QR les plus récentes, ensemble ; chaque ligne porte "
+                        + "son support (nfc, qr) et son origine (lue, générée). Le masquage, sans dialogue : "
+                        + "le mot de passe d'un WIFI: est vidé, et celui d'une ligne WIFI: d'un texte, d'une "
+                        + "URI ou d'une chaîne JSON devient ••• ; la valeur qui suit un mot secret (password, "
+                        + "token, mot de passe, mdp…) dans un texte, une vCard ou un lien, et toute valeur "
+                        + "sous une clé JSON secrète, deviennent •••. Une ligne ainsi changée porte "
+                        + "masked = 1 et dit que le secret est à retaper. Les lignes conservées avant la "
+                        + "migration addCardMedium restent telles quelles (NFC, lue, non masquée). "
+                        + "Les écrans NFC et QR montrent le même historique, filtré par les puces Tout / "
+                        + "NFC / QR ; chaque ligne porte un badge (NFC, QR lu, QR généré) et un titre : "
+                        + "puce et UID pour une carte, premier contenu pour un QR code (le SSID d'un Wi-Fi, "
+                        + "jamais son mot de passe). Une ligne NFC se copie sur des cartes ou s'enregistre en "
+                        + "modèle ; une ligne QR réaffiche son QR (le texte lu, ou le texte que l'assistant a "
+                        + "dessiné, sans nouvelle ligne), passe sur une carte NFC (sur une plateforme native), "
+                        + "ou s'enregistre en modèle de son support après l'avertissement de secrets, en "
+                        + "termes de QR. Les lignes passent de "
+                        + "l'assistant d'un écran à l'autre par handoff.ts. Toute action d'une ligne masquée "
+                        + "ouvre plutôt l'assistant, où Écrire, Afficher le QR code et Enregistrer restent "
+                        + "désactivés tant que le contenu porte encore ••• ou qu'un mot de passe Wi-Fi est "
+                        + "vide (un Wi-Fi masqué sans T se rouvre en WPA) ; une ligne masquée dont aucun "
+                        + "éditeur ne peut redemander le secret (Wi-Fi d'entreprise, enregistrement masqué "
+                        + "qu'aucun rédacteur ne reconnaît) a ses actions désactivées. "
+                        + "Vider retire les lignes que le filtre montre, après une confirmation.",
                 },
                 demo: { kind: "route", url: "/options/nfc" },
                 files: [
                     "src/components/options/nfc/nfc_history_component.ts",
                     "src/services/nfc/nfcStore.ts",
+                    "src/services/card/secrets.ts",
+                    "src/services/card/handoff.ts",
+                    "src/services/migrations/addCardMedium.ts",
                 ],
-                tests: ["src/__tests__/nfcSerialCopy.test.ts", "src/__tests__/nfcStore.test.ts", "src/__tests__/nfcHistoryFirstRecord.test.ts"],
+                tests: [
+                    "src/__tests__/nfcSerialCopy.test.ts",
+                    "src/__tests__/nfcStore.test.ts",
+                    "src/__tests__/nfcHistoryFirstRecord.test.ts",
+                    "src/__tests__/cardSecrets.test.ts",
+                    "src/__tests__/nfcHistoryMaskedMount.test.ts",
+                    "src/__tests__/cardHistoryMount.test.ts",
+                    "src/__tests__/cardHandoff.test.ts",
+                    "src/__tests__/migrations.test.ts",
+                ],
             },
             {
                 id: "nfc.receive",
@@ -7479,6 +7732,406 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/nfc/nfcSettings.ts",
                 ],
                 tests: ["src/__tests__/nfcSettings.test.ts"],
+            },
+        ],
+    },
+    {
+        id: "qr",
+        label: { en: "QR codes", fr: "QR code" },
+        description: {
+            en: "Read and generate QR codes with the content of NFC cards.",
+            fr: "Lire et générer des QR codes avec le contenu des cartes NFC.",
+        },
+        howItWorks: {
+            en: "Options › QR codes opens a screen with tabs in the style of the NFC tool, without "
+                + "its NFC adapter checks. The Read tab shows the reader; on web, where scanning and "
+                + "image decoding are not available, it says that reading needs the Android app. The "
+                + "Generate tab shows the NFC write wizard set to QR codes.",
+            fr: "Options › QR code ouvre un écran à onglets dans le style de l'outil NFC, sans ses "
+                + "vérifications de l'adaptateur NFC. L'onglet Lire montre le lecteur ; sur le web, où "
+                + "le scan et le décodage d'image ne sont pas offerts, il dit que la lecture demande "
+                + "l'app Android. L'onglet Générer montre l'assistant d'écriture NFC réglé sur les QR "
+                + "codes.",
+        },
+        status: "experimental",
+        demo: { kind: "route", url: "/options/qr" },
+        dependsOn: ["nfc", "deployment.pairing.qr-scan"],
+        files: ["src/components/options/qr/options_qr_component.ts"],
+        tests: ["src/__tests__/optionsQrRead.test.ts"],
+        children: [
+            {
+                id: "qr.scan",
+                label: { en: "Scan a QR code", fr: "Scanner un QR code" },
+                description: {
+                    en: "The app's scanner reads a QR code and shows its content as a card read, with the same actions.",
+                    fr: "Le lecteur de l'app lit un QR code et en montre le contenu comme une carte lue, avec les mêmes actions.",
+                },
+                howItWorks: {
+                    en: "Scan a QR code runs scanQrCode once at a time: a cancel says nothing, a refused "
+                        + "camera asks to allow it, a camera refused for good offers the app settings, and "
+                        + "any other failure says the scanner is unavailable. qrRecords turns the text into "
+                        + "one record, shown by the shared records view with the actions of a card read: "
+                        + "note, contact, Odoo, map, copy, Wi-Fi and link. When the history switch is on, "
+                        + "the read is stored as a QR read, its secrets masked (NfcStore.addRead).",
+                    fr: "Scanner un QR code lance scanQrCode une fois à la fois : une annulation ne dit "
+                        + "rien, une caméra refusée invite à l'autoriser, une caméra refusée pour de bon "
+                        + "propose les réglages de l'app, et tout autre échec dit que le lecteur n'est pas "
+                        + "disponible. qrRecords fait du texte un enregistrement, montré par la vue "
+                        + "d'enregistrements commune avec les actions d'une carte lue : note, contact, Odoo, "
+                        + "carte, copie, Wi-Fi et lien. Quand l'historique est actif, la lecture est "
+                        + "conservée comme lecture QR, ses secrets masqués (NfcStore.addRead).",
+                },
+                permissions: ["camera"],
+                demo: { kind: "route", url: "/options/qr" },
+                files: ["src/components/options/qr/qr_read_panel_component.ts"],
+                tests: ["src/__tests__/optionsQrRead.test.ts"],
+                children: [
+                    {
+                        id: "qr.scan.image",
+                        label: { en: "QR code from an image", fr: "QR code depuis une image" },
+                        description: {
+                            en: "From an image… reads the QR code of a picture picked in the gallery, without the camera.",
+                            fr: "Depuis une image… lit le QR code d'une image choisie dans la galerie, sans la caméra.",
+                        },
+                        howItWorks: {
+                            en: "Camera.chooseFromGallery picks one photo; QrScan.decodeImage decodes it with "
+                                + "the ML Kit model bundled in the APK, offline. A closed picker says nothing, an "
+                                + "image without a QR code says so, and an image that cannot be decoded says it "
+                                + "could not be read, its cause going to the console only. The text read follows "
+                                + "the path of a scan.",
+                            fr: "Camera.chooseFromGallery choisit une photo ; QrScan.decodeImage la décode avec "
+                                + "le modèle ML Kit inclus dans l'APK, hors ligne. Un sélecteur fermé ne dit rien, "
+                                + "une image sans QR code le dit, et une image indécodable dit qu'elle n'a pas pu "
+                                + "être lue, sa cause allant à la console seulement. Le texte lu suit le chemin "
+                                + "d'un scan.",
+                        },
+                        files: [
+                            "src/plugins/qrScanPlugin.ts",
+                            "android/app/src/main/java/ca/erplibre/home/QrScanPlugin.java",
+                        ],
+                        tests: ["src/__tests__/optionsQrRead.test.ts", "src/__tests__/qrScanPlugin.test.ts"],
+                    },
+                ],
+            },
+            {
+                id: "qr.generate",
+                label: { en: "Generate a QR code", fr: "Générer un QR code" },
+                description: {
+                    en: "The NFC write wizard makes a QR code of one content: contact, note, text, link, ERPLibre data, point or Wi-Fi.",
+                    fr: "L'assistant d'écriture NFC fait un QR code d'un contenu : contact, note, texte, lien, données ERPLibre, point ou Wi-Fi.",
+                },
+                howItWorks: {
+                    en: "The Generate tab mounts the shared write wizard with medium \"qr\". A medium "
+                        + "adapter (medium.ts) emits, measures and gauges the contents: in QR, one content as "
+                        + "its QR text (toQrText), its UTF-8 bytes against the versions 10 to 25 at error "
+                        + "correction M, refused past 997 bytes with the heaviest part named. Copy, \"add a "
+                        + "content\" and the open-app box are left out; each content says whether any camera "
+                        + "or only ERPLibre reads it. Show the QR code draws one PNG (renderQr, the qrcode "
+                        + "library), refused above version 25, and shows it with its summary; Edit goes back "
+                        + "to the wizard, kept mounted behind the image with its contents. No secret check "
+                        + "here: the image is checked where it leaves the app.",
+                    fr: "L'onglet Générer monte l'assistant d'écriture commun avec le support « qr ». Un "
+                        + "adaptateur de support (medium.ts) émet, mesure et jauge les contenus : en QR, un "
+                        + "contenu sous forme de texte QR (toQrText), ses octets UTF-8 comparés aux versions "
+                        + "10 à 25 en correction d'erreur M, refusé au-delà de 997 octets avec la partie la "
+                        + "plus lourde nommée. La copie, « ajouter un contenu » et la case d'ouverture de "
+                        + "l'app sont absentes ; chaque contenu dit si tout appareil photo ou seulement "
+                        + "ERPLibre le lit. Afficher le QR code dessine une image PNG (renderQr, bibliothèque "
+                        + "qrcode), refusée au-delà de la version 25, et la montre avec son résumé ; Modifier "
+                        + "revient à l'assistant, gardé monté derrière l'image avec ses contenus. Pas de "
+                        + "contrôle des secrets ici : l'image est contrôlée là où elle quitte l'app.",
+                },
+                demo: { kind: "route", url: "/options/qr" },
+                files: [
+                    "src/services/card/medium.ts",
+                    "src/services/card/qrImage.ts",
+                    "src/components/options/qr/qr_output_component.ts",
+                    "src/components/options/nfc/nfc_write_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/cardMedium.test.ts",
+                    "src/__tests__/cardQrImage.test.ts",
+                    "src/__tests__/qrGenerateMount.test.ts",
+                    "src/__tests__/nfcGauge.test.ts",
+                ],
+                children: [
+                    {
+                        id: "qr.generate.wifi",
+                        label: { en: "Wi-Fi QR code", fr: "QR code Wi-Fi" },
+                        description: {
+                            en: "A QR code that joins a Wi-Fi network from any phone camera.",
+                            fr: "Un QR code qui connecte à un réseau Wi-Fi depuis tout appareil photo.",
+                        },
+                        howItWorks: {
+                            en: "The editor takes the network name, the security (WPA/WPA2, WPA3 or none; WEP "
+                                + "only for a network that already is WEP), the password with a show button, and "
+                                + "the hidden-network box. The name is required, and the password unless the "
+                                + "network is open. The QR code holds the WIFI: string (wifiString); the preview "
+                                + "and the summary never show the password. A 64-hex-digit WPA key gets a warning: "
+                                + "quoted, a reader takes it as a passphrase longer than WPA allows.",
+                            fr: "L'éditeur prend le nom du réseau, la sécurité (WPA/WPA2, WPA3 ou aucune ; WEP "
+                                + "seulement pour un réseau qui l'est déjà), le mot de passe avec un bouton pour "
+                                + "l'afficher, et la case réseau masqué. Le nom est obligatoire, et le mot de passe "
+                                + "sauf pour un réseau ouvert. Le QR code porte la chaîne WIFI: (wifiString) ; "
+                                + "l'aperçu et le résumé ne montrent jamais le mot de passe. Une clé WPA de 64 "
+                                + "chiffres hexadécimaux est signalée : entre guillemets, un lecteur la prend pour "
+                                + "une phrase de passe plus longue que WPA ne l'admet.",
+                        },
+                        files: [
+                            "src/services/card/writers/wifi.ts",
+                            "src/components/options/nfc/writers/wifi_editor.ts",
+                        ],
+                        tests: ["src/__tests__/cardWifiWriter.test.ts", "src/__tests__/qrGenerateMount.test.ts"],
+                    },
+                ],
+            },
+            {
+                id: "qr.outputs",
+                label: { en: "Use a QR code made", fr: "Utiliser un QR code généré" },
+                description: {
+                    en: "Full screen, share as an image, print, save as a template; each QR code made goes to the history.",
+                    fr: "Plein écran, partage en image, impression, enregistrement comme modèle ; chaque QR code généré va dans l'historique.",
+                },
+                howItWorks: {
+                    en: "One PNG serves the preview, the full screen, the share and the print. Full screen "
+                        + "shows it white over the whole screen, as the largest square that fits above its "
+                        + "title; while it shows, ScreenHold sets the brightness to its maximum and keeps the "
+                        + "screen on, then gives back the system brightness and the earlier keep-awake state "
+                        + "on close, on Android's back (its own history entry) and on pause, and holds again "
+                        + "on resume while it is open. Share opens a sheet asking "
+                        + "as a QR image, as text or cancel, and shares nothing until one is chosen. The "
+                        + "image is the PNG written to cache/share (stageShareData) and handed to "
+                        + "Android's chooser; the text is the QR's text, with the Wi-Fi password left "
+                        + "out unless the user includes it; a closed chooser says nothing. Print renders a "
+                        + "document with the writer label, the QR code at 8 cm and the content title "
+                        + "(composeQrPrintHtml, NoteShare.print). Save as template, with the templates "
+                        + "switch on, stores a QR template. Share, print and save first ask when the "
+                        + "content holds a Wi-Fi password or another secret, and then go out under the "
+                        + "writer label alone (a Wi-Fi network keeps its name), so the file name, the "
+                        + "share subject and the print never carry a text's first characters; full "
+                        + "screen asks nothing. One output runs at a time. With the history switch on, each "
+                        + "« Show the QR code » adds one history row of origin \"made\", secrets masked; "
+                        + "showing, sharing or printing it again adds none.",
+                    fr: "Une seule image PNG sert à l'aperçu, au plein écran, au partage et à l'impression. "
+                        + "Le plein écran la montre sur fond blanc sur tout l'écran, au plus grand carré qui "
+                        + "tient au-dessus de son titre ; tant qu'il est ouvert, ScreenHold met la luminosité "
+                        + "au maximum et tient l'écran allumé, puis rend la luminosité du système et l'état "
+                        + "antérieur du maintien allumé à la fermeture, au retour arrière d'Android (sa propre "
+                        + "entrée d'historique) et à la mise en pause, et les réapplique à la reprise s'il "
+                        + "est encore ouvert. Partager ouvre une fiche qui demande en image QR, en texte ou "
+                        + "annuler, et ne partage rien avant un choix. L'image est le PNG écrit dans "
+                        + "cache/share (stageShareData) puis confié au sélecteur d'Android ; le texte est "
+                        + "celui du QR code, sans le mot de passe Wi-Fi sauf si l'utilisateur l'inclut ; "
+                        + "un sélecteur fermé ne dit rien. Imprimer rend un "
+                        + "document avec le libellé de l'écrivain, le QR code de 8 cm et le titre du contenu "
+                        + "(composeQrPrintHtml, NoteShare.print). Enregistrer comme modèle, avec "
+                        + "l'interrupteur des modèles, garde un modèle QR. Partager, imprimer et enregistrer "
+                        + "demandent d'abord quand le contenu porte un mot de passe Wi-Fi ou un autre "
+                        + "secret, puis sortent sous le seul libellé de l'écrivain (un réseau Wi-Fi garde "
+                        + "son nom) : le nom du fichier, le sujet du partage et l'impression ne portent "
+                        + "jamais les premiers caractères d'un texte ; le plein écran ne demande rien. Une "
+                        + "seule sortie à la fois. Avec "
+                        + "l'interrupteur de l'historique, chaque « Afficher le QR code » ajoute une ligne "
+                        + "d'historique d'origine « made », secrets masqués ; le réafficher, le repartager "
+                        + "ou le réimprimer n'en ajoute aucune.",
+                },
+                demo: { kind: "route", url: "/options/qr" },
+                files: [
+                    "src/components/options/qr/qr_output_component.ts",
+                    "src/components/options/qr/qr_fullscreen_component.ts",
+                    "src/services/card/screenHold.ts",
+                    "src/services/share/noteShareFiles.ts",
+                    "src/services/share/noteSharePrint.ts",
+                    "src/services/share/shareCancel.ts",
+                ],
+                tests: [
+                    "src/__tests__/cardScreenHold.test.ts",
+                    "src/__tests__/shareCancel.test.ts",
+                    "src/__tests__/noteShareFiles.test.ts",
+                    "src/__tests__/noteSharePrint.test.ts",
+                    "src/__tests__/qrOutputMount.test.ts",
+                ],
+            },
+            {
+                id: "qr.shortcuts",
+                label: { en: "Shortcuts between notes, NFC and QR", fr: "Raccourcis entre notes, NFC et QR" },
+                description: {
+                    en: "« As QR » from a note's share sheet and from the NFC write wizard, « On an NFC card » from a QR code made.",
+                    fr: "« En QR » depuis la feuille de partage d'une note et depuis l'assistant d'écriture NFC, « Sur une carte NFC » depuis un QR code généré.",
+                },
+                howItWorks: {
+                    en: "Each shortcut hands one content, a writer id and a JSON copy of its draft, to the "
+                        + "other screen through handoff.ts: putHandoff keeps one handoff per target medium, "
+                        + "a newer one replacing one not taken, and the screen of that medium takes it once "
+                        + "(takeHandoff), at setup for the QR screen, once its write panel can show for the "
+                        + "NFC screen; the wizard opens on it at step 2. A note's share sheet offers « As QR » "
+                        + "while exactly one note has something checked: the note becomes a note draft in "
+                        + "the ERPLibre format with every part on (fillNoteDraft, no Odoo task), whatever the "
+                        + "sheet checked, and the sheet goes back over its history entry before /options/qr "
+                        + "opens. Step 2 of the NFC wizard offers « As QR » for a single content whose writer "
+                        + "is offered on QR; several contents or a card copy leave it off with the reason, "
+                        + "and a content whose masked secret is still to retype stays masked in QR. The QR "
+                        + "output offers « On an NFC card », on a native platform only, when the QR code "
+                        + "holds exactly one content a writer recognizes; it opens /options/nfc on Write.",
+                    fr: "Chaque raccourci remet un contenu, un id d'écrivain et une copie JSON de son "
+                        + "brouillon, à l'autre écran par handoff.ts : putHandoff garde une remise par "
+                        + "support cible, une plus récente remplaçant celle qui n'a pas été prise, et l'écran "
+                        + "de ce support la prend une fois (takeHandoff), au démarrage pour l'écran QR, dès "
+                        + "que son panneau d'écriture peut s'afficher pour l'écran NFC ; l'assistant s'ouvre "
+                        + "dessus à l'étape 2. La feuille de partage d'une note offre « En QR » tant qu'une "
+                        + "seule note a quelque chose de coché : la note devient un brouillon de note au "
+                        + "format ERPLibre, toutes les parties cochées (fillNoteDraft, sans tâche Odoo), quoi "
+                        + "que la feuille ait coché, et la feuille revient sur son entrée d'historique avant "
+                        + "d'ouvrir /options/qr. L'étape 2 de l'assistant NFC offre « En QR » pour un seul "
+                        + "contenu dont l'écrivain est proposé en QR ; plusieurs contenus ou une copie de "
+                        + "carte le grisent avec la raison, et un contenu dont le secret masqué reste à "
+                        + "retaper reste masqué en QR. La sortie QR offre « Sur une carte NFC », sur une "
+                        + "plateforme native seulement, quand le QR code porte exactement un contenu qu'un "
+                        + "écrivain reconnaît ; elle ouvre /options/nfc sur Écrire.",
+                },
+                demo: { kind: "route", url: "/options/qr" },
+                files: [
+                    "src/components/note/share_sheet/note_share_sheet_component.ts",
+                    "src/components/options/nfc/nfc_write_component.ts",
+                    "src/components/options/qr/qr_output_component.ts",
+                    "src/components/options/qr/options_qr_component.ts",
+                    "src/services/card/handoff.ts",
+                ],
+                tests: [
+                    "src/__tests__/qrShortcutsMount.test.ts",
+                    "src/__tests__/noteShareSheetMount.test.ts",
+                ],
+            },
+        ],
+    },
+    {
+        id: "card",
+        label: { en: "Card content", fr: "Contenu des cartes" },
+        description: {
+            en: "The content shared by NFC cards and QR codes.",
+            fr: "Le contenu commun aux cartes NFC et aux QR codes.",
+        },
+        status: "experimental",
+        demo: { kind: "none" },
+        children: [
+            {
+                id: "card.content",
+                label: { en: "Medium-neutral content", fr: "Contenu indépendant du support" },
+                description: {
+                    en: "One content model for both media: the writers compose it, NFC encodes it as NDEF records, QR as the text of the code.",
+                    fr: "Un même modèle de contenu pour les deux supports : les écrivains le composent, le NFC l'encode en enregistrements NDEF, le QR en texte du code.",
+                },
+                howItWorks: {
+                    en: "Writers compose CardContent values: a vCard text, a text with its language, "
+                        + "a URI, an ERPLibre envelope as compact JSON, a Wi-Fi network, or an NDEF "
+                        + "record kept byte for byte (card copy, NFC only). Each writer lists the "
+                        + "media it is offered on and gives its reach per medium. NFC encodes each "
+                        + "content as one NDEF record with toNdef, and contentOfRecord turns a record "
+                        + "read back into the content the writers recognize; a Wi-Fi network goes on "
+                        + "a card as a text record holding its WIFI: string. QR encodes the one "
+                        + "content as the text of the code with toQrText, in the formats phone cameras "
+                        + "read: a vCard 3.0, a URL or geo: URI as is, plain text, the compact envelope "
+                        + "without prefix, and WIFI:T:…;S:…;P:…;H:…;; whose S and P escape \\ ; , : \" "
+                        + "and quote even-length hex. A QR text read is classified by qrContent in this "
+                        + "order: connectable Wi-Fi, vCard, valid envelope, other WIFI: text as text, URI "
+                        + "without whitespace, text; qrRecords turns it into one record holding the text "
+                        + "byte for byte, for the read views. The QR gauge measures UTF-8 bytes against "
+                        + "byte-mode capacities at error correction M: 213, 412, 666 and 997 bytes for "
+                        + "versions 10, 15, 20 and 25, the ceiling.",
+                    fr: "Les écrivains composent des CardContent : un texte vCard, un texte et sa "
+                        + "langue, une URI, une enveloppe ERPLibre en JSON compact, un réseau Wi-Fi, "
+                        + "ou un enregistrement NDEF gardé octet pour octet (copie de carte, NFC "
+                        + "seulement). Chaque écrivain liste les supports où il est offert et donne "
+                        + "sa portée par support. Le NFC encode chaque contenu en un enregistrement "
+                        + "NDEF avec toNdef, et contentOfRecord ramène un enregistrement lu au "
+                        + "contenu que les écrivains reconnaissent ; un réseau Wi-Fi va sur une carte "
+                        + "en enregistrement texte portant sa chaîne WIFI:. Le QR encode l'unique "
+                        + "contenu en texte du code avec toQrText, dans les formats que lisent les "
+                        + "caméras de téléphone : une vCard 3.0, une URL ou une URI geo: telle quelle, du "
+                        + "texte brut, l'enveloppe compacte sans préfixe, et WIFI:T:…;S:…;P:…;H:…;; dont "
+                        + "S et P échappent \\ ; , : \" et mettent entre guillemets l'hexa de longueur "
+                        + "paire. Un texte QR lu est classé par qrContent dans cet ordre : Wi-Fi "
+                        + "connectable, vCard, enveloppe valide, autre texte WIFI: en texte, URI sans "
+                        + "espace, texte ; qrRecords en fait un enregistrement qui garde le texte octet "
+                        + "pour octet, pour les vues de lecture. La jauge QR mesure les octets UTF-8 "
+                        + "face aux capacités en mode octet au niveau de correction M : 213, 412, 666 "
+                        + "et 997 octets pour les versions 10, 15, 20 et 25, le plafond.",
+                },
+                files: [
+                    "src/services/card/content.ts",
+                    "src/services/card/nfcEncode.ts",
+                    "src/services/card/qrCapacity.ts",
+                    "src/services/card/qrDecode.ts",
+                    "src/services/card/qrEncode.ts",
+                    "src/services/card/wifi.ts",
+                    "src/services/card/writer.ts",
+                    "src/services/card/writerRegistry.ts",
+                    "src/services/card/writers/contact.ts",
+                    "src/services/card/writers/copy.ts",
+                    "src/services/card/writers/geo.ts",
+                    "src/services/card/writers/json.ts",
+                    "src/services/card/writers/link.ts",
+                    "src/services/card/writers/note.ts",
+                    "src/services/card/writers/text.ts",
+                ],
+                tests: [
+                    "src/__tests__/cardContent.test.ts",
+                    "src/__tests__/cardGolden.test.ts",
+                    "src/__tests__/cardQrCapacity.test.ts",
+                    "src/__tests__/cardQrCodec.test.ts",
+                    "src/__tests__/cardWifi.test.ts",
+                ],
+            },
+            {
+                id: "card.actions",
+                label: { en: "Wi-Fi and link actions", fr: "Actions Wi-Fi et lien" },
+                description: {
+                    en: "Joins a Wi-Fi network through Android's own screen and opens an http, https, mailto or tel link, with no new permission.",
+                    fr: "Rejoint un réseau Wi-Fi par l'écran d'Android lui-même et ouvre un lien http, https, mailto ou tel, sans nouvelle permission.",
+                },
+                howItWorks: {
+                    en: "CardActionsPlugin adds a Wi-Fi network and opens a link, without a "
+                        + "manifest permission. addWifi on Android 11+ (API 30), for WPA, WPA3 (sae) or "
+                        + "open, starts Settings.ACTION_WIFI_ADD_NETWORKS with one "
+                        + "WifiNetworkSuggestion, addressed to the package of a system activity only "
+                        + "since it carries the password (a <queries> entry, not a permission, makes "
+                        + "it visible): the system asks the user and saves the network, and "
+                        + "its result list gives saved, exists or failed, a dismissal cancelled. A "
+                        + "value the builder refuses, such as an empty WPA password, gives failed. "
+                        + "Below API 30, for WEP, or without that system screen, it opens the Wi-Fi panel "
+                        + "(API 29+) or the Wi-Fi settings and resolves settings. openUrl checks the "
+                        + "scheme in Java too (UrlPolicy: http, https, mailto, tel; bad_scheme "
+                        + "otherwise) and starts ACTION_VIEW with CATEGORY_BROWSABLE on the URI "
+                        + "with its scheme lower-cased (normalizeScheme); no_app when "
+                        + "nothing opens it. cardActionsAvailable is true on Android only.",
+                    fr: "CardActionsPlugin ajoute un réseau Wi-Fi et ouvre un lien, sans permission "
+                        + "au manifeste. addWifi sur Android 11+ (API 30), pour WPA, WPA3 (sae) ou "
+                        + "ouvert, lance Settings.ACTION_WIFI_ADD_NETWORKS avec une "
+                        + "WifiNetworkSuggestion, adressée au seul paquet d'une activité système "
+                        + "puisqu'elle porte le mot de passe (une entrée <queries>, pas une "
+                        + "permission, la rend visible) : le système demande à l'utilisateur et enregistre "
+                        + "le réseau, et sa liste de résultats donne saved, exists ou failed, un "
+                        + "refus cancelled. Une valeur que le constructeur refuse, comme un mot de "
+                        + "passe WPA vide, donne failed. Sous l'API 30, pour le WEP, ou sans cet "
+                        + "écran système, il ouvre le panneau Wi-Fi (API 29+) ou les réglages Wi-Fi et rend "
+                        + "settings. openUrl vérifie le schéma en Java aussi (UrlPolicy : http, "
+                        + "https, mailto, tel ; bad_scheme sinon) et lance ACTION_VIEW avec "
+                        + "CATEGORY_BROWSABLE sur l'URI au schéma mis en minuscules "
+                        + "(normalizeScheme) ; no_app quand rien ne l'ouvre. cardActionsAvailable "
+                        + "n'est vrai que sur Android.",
+                },
+                demo: { kind: "none" },
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/card/CardActionsPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/card/UrlPolicy.java",
+                    "android/app/src/main/java/ca/erplibre/home/card/WifiRequest.java",
+                    "src/plugins/cardActionsPlugin.ts",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/card/UrlPolicyTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/card/WifiRequestTest.java",
+                    "src/__tests__/cardActionsPlugin.test.ts",
+                ],
             },
         ],
     },

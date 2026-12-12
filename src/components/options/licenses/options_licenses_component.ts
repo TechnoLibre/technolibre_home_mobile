@@ -5,6 +5,8 @@ import lamejsLicense from "../../../assets/licenses/breezystack-lamejs.LICENSE.t
 import lgplText from "../../../assets/licenses/LGPL-3.0.txt?raw";
 import gplText from "../../../assets/licenses/GPL-3.0.txt?raw";
 import unicodeLicense from "../../../assets/licenses/unicode-cldr.LICENSE.txt?raw";
+import qrcodeLicense from "../../../assets/licenses/qrcode.LICENSE.txt?raw";
+import dijkstrajsLicense from "../../../assets/licenses/dijkstrajs.LICENSE.txt?raw";
 
 /** One bundled third-party library or data set whose licence asks to be named in the app. */
 export interface ThirdPartyNotice {
@@ -28,12 +30,29 @@ export interface ThirdPartyNotice {
 }
 
 /**
+ * The copyright notice of a licence text: from its first line starting with
+ * « Copyright » up to the next blank line, so a notice that names its authors
+ * on the lines below stays whole. Empty when the text has none.
+ */
+export function copyrightOf(text: string): string {
+    const lines = text.split(/\r?\n/);
+    const start = lines.findIndex((line) => /^\s*Copyright\b/i.test(line));
+    if (start < 0) return "";
+    const end = lines.findIndex((line, i) => i > start && line.trim() === "");
+    return lines.slice(start, end < 0 ? undefined : end).join("\n").trim();
+}
+
+/**
  * The libraries the app bundles under a licence that requires a notice. The
  * MP3 encoder of the chat voice messages is LGPL-3.0 and is linked as a
  * separate module of the bundle, which the licence allows when the app names
  * it and links to its source. The emoji names, keywords and shortcodes are
  * Unicode CLDR data under the Unicode licence, which asks for its notice to
- * be kept, converted from a file of Odoo 18's LGPL-3.0 `web` module.
+ * be kept, converted from a file of Odoo 18's LGPL-3.0 `web` module. The QR
+ * code generator `qrcode` and the `dijkstrajs` it imports are MIT, which asks
+ * for the copyright and permission notice in every copy; of qrcode's
+ * dependencies only dijkstrajs reaches the browser bundle, `pngjs` and
+ * `yargs` serve its Node entry and command line.
  */
 export const THIRD_PARTY_NOTICES: ThirdPartyNotice[] = [
     {
@@ -56,6 +75,24 @@ export const THIRD_PARTY_NOTICES: ThirdPartyNotice[] = [
         authorsNotice: "Emoji data are generated from Unicode CLDR, falling under the following licence:",
         authorsKey: "options.licenses_authors_emoji",
         licenseText: unicodeLicense,
+    },
+    {
+        name: "qrcode",
+        version: "1.5.4",
+        license: "MIT",
+        useKey: "options.licenses_use_qrcode",
+        sourceUrl: "https://github.com/soldair/node-qrcode",
+        authorsNotice: copyrightOf(qrcodeLicense),
+        licenseText: qrcodeLicense,
+    },
+    {
+        name: "dijkstrajs",
+        version: "1.0.3",
+        license: "MIT",
+        useKey: "options.licenses_use_dijkstrajs",
+        sourceUrl: "https://github.com/tcort/dijkstrajs",
+        authorsNotice: copyrightOf(dijkstrajsLicense),
+        licenseText: dijkstrajsLicense,
     },
 ];
 

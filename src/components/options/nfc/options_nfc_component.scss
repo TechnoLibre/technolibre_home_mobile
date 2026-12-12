@@ -192,8 +192,94 @@
 
 .nfc-records__error {
   margin: 0;
-  color: #b3261e;
+  color: var(--text-danger, #b3261e);
   font-size: 0.85rem;
+}
+
+.nfc-records__secret {
+  font-family: monospace;
+  overflow-wrap: anywhere;
+}
+
+.nfc-records__reveal {
+  flex: 0 0 auto;
+  min-height: 2.75rem;
+  margin-left: 0.5rem;
+  padding: 0.3rem 0.75rem;
+  font-size: 0.85rem;
+}
+
+.nfc-records__muted {
+  color: var(--text-secondary, #6b6b6b);
+  font-style: italic;
+}
+
+// « Open… » sheet of a link: the whole address, its domain and its warnings
+// above the page, the choice anchored at the bottom of the screen.
+.card-link {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.card-link__sheet {
+  width: 100%;
+  max-width: 36rem;
+  max-height: 80vh;
+  overflow-y: auto;
+  padding: 1rem 0 calc(1rem + env(safe-area-inset-bottom, 0px));
+  border-radius: 0.75rem 0.75rem 0 0;
+  background: var(--card-hover-bg, #fff);
+  border: 1px solid var(--surface-subtle, rgba(128, 128, 128, 0.35));
+  color: var(--text-primary, inherit);
+}
+
+.card-link__title {
+  margin: 0 1rem 0.5rem;
+  font-size: 1.05rem;
+}
+
+.card-link__reason {
+  margin: 0 1rem 0.5rem;
+}
+
+.card-link__domain,
+.card-link__url {
+  margin: 0.35rem 1rem;
+  overflow-wrap: anywhere;
+}
+
+.card-link__url {
+  font-family: monospace;
+  font-size: 0.85rem;
+}
+
+.nfc-records__link-check {
+  margin: 0.25rem 0;
+  font-size: 0.85rem;
+
+  p {
+    margin: 0;
+  }
+
+  .card-link__warnings {
+    margin: 0.25rem 0 0;
+  }
+}
+
+.card-link__warnings {
+  margin: 0.5rem 1rem;
+  padding-left: 1.25rem;
+  color: var(--text-danger, #b3261e);
+  font-size: 0.85rem;
+
+  li::marker {
+    content: "⚠ ";
+  }
 }
 
 // Write editor
@@ -370,6 +456,51 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 0.85rem;
+}
+
+// History filter chips: All / NFC / QR, the one shown pressed.
+.card-filter {
+  display: flex;
+  gap: 0.4rem;
+  margin: 0.5rem 1rem 0;
+}
+
+.card-filter__chip {
+  min-height: 2.25rem;
+  padding: 0.25rem 0.9rem;
+  border: 1px solid var(--border-color, rgba(128, 128, 128, 0.35));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-primary, inherit);
+  cursor: pointer;
+
+  &[aria-pressed="true"] {
+    border-color: #1d4fc4;
+    background: #e8eefb;
+    color: #1d4fc4;
+    font-weight: 600;
+  }
+}
+
+// Medium or origin of a history row or a template.
+.card-badge {
+  align-self: flex-start;
+  padding: 0 0.45rem;
+  border-radius: 0.5rem;
+  background: rgba(128, 128, 128, 0.15);
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-family: inherit;
+}
+
+.nfc__card-title .card-badge {
+  margin-right: 0.4rem;
+  vertical-align: middle;
+}
+
+// A template QR cannot carry, in the QR wizard.
+.nfc-write__template--off .nfc-write__template-name {
+  opacity: 0.55;
 }
 
 // Above the records of the received screen: their origin is not checked.

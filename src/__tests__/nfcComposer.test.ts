@@ -1,9 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { compose, draftsFromRecords, recordSecrets } from "../services/nfc/composer";
+import { compose, draftsFromRecords, recordSecrets, secretNames } from "../services/nfc/composer";
 import type { ContentDraft } from "../services/nfc/composer";
 import { noteEnvelopeRecord } from "../services/nfc/noteCard";
 import type { CardNote } from "../services/nfc/noteCard";
-import { MIME_ERPLIBRE_JSON, MIME_VCARD, aarRecord, decodeRecord, mimeRecord, textRecord, toWire, uriRecord } from "../services/nfc/ndef";
+import { MIME_ERPLIBRE_JSON, MIME_VCARD, aarRecord, decodeRecord, mimeRecord, openAppRecord, textRecord, toWire, uriRecord } from "../services/nfc/ndef";
+import type { NdefRecord } from "../services/nfc/ndef";
+import { toNdef } from "../services/card/nfcEncode";
 
 const VCARD: ContentDraft = {
   kind: "vcard",
@@ -19,58 +21,60 @@ const JSON_DRAFT: ContentDraft = {
   dataText: JSON.stringify({ room: "12", seats: 8 }, null, 2),
 };
 
-function kinds(result: ReturnType<typeof compose>): string[] {
+function recordsOf(result: ReturnType<typeof compose>): NdefRecord[] {
   if (!result.ok) throw new Error(`compose refused: ${result.error}`);
-  return result.records.map((r) => decodeRecord(r).kind);
+  return result.contents.map(toNdef);
+}
+
+function kinds(result: ReturnType<typeof compose>): string[] {
+  return recordsOf(result).map((r) => decodeRecord(r).kind);
 }
 
 describe("NFC composer", () => {
-  it("puts the open-app marker first, only when asked, and never an AAR", () => {
-    expect(kinds(compose([VCARD, TEXT], true))).toEqual(["open_app", "vcard", "text"]);
-    expect(kinds(compose([VCARD], false))).toEqual(["vcard"]);
+  it("composes the contents alone, never an open-app marker nor an AAR", () => {
+    expect(kinds(compose([VCARD, TEXT]))).toEqual(["vcard", "text"]);
+    expect(kinds(compose([VCARD]))).toEqual(["vcard"]);
   });
 
   it("reads an older card's AAR of the app as open-app, a foreign one as nothing", () => {
-    const result = compose([TEXT], false);
-    if (!result.ok) throw new Error("compose refused");
-    const records = result.records.map(toWire);
+    const records = recordsOf(compose([TEXT])).map(toWire);
     expect(draftsFromRecords([...records, toWire(aarRecord())])).toEqual({ drafts: [TEXT], openApp: true });
     expect(draftsFromRecords([...records, toWire(aarRecord("other.pkg"))])).toEqual({ drafts: [TEXT], openApp: false });
   });
 
   it("keeps multi-content order", () => {
-    expect(kinds(compose([JSON_DRAFT, TEXT], false))).toEqual(["json", "text"]);
+    expect(kinds(compose([JSON_DRAFT, TEXT]))).toEqual(["json", "text"]);
   });
 
   it("reports secrets from JSON drafts", () => {
-    const result = compose([{ kind: "json", type: "erplibre.demo", dataText: '{"token":"x"}' }], false);
+    const result = compose([{ kind: "json", type: "erplibre.demo", dataText: '{"token":"x"}' }]);
     expect(result.ok && result.secrets).toEqual(["token"]);
   });
 
   it("refuses invalid drafts", () => {
-    expect(compose([], false)).toMatchObject({ ok: false, error: "empty" });
-    expect(compose([{ kind: "json", type: "erplibre.demo", dataText: "{nope" }], false)).toEqual({
+    expect(compose([])).toMatchObject({ ok: false, error: "empty" });
+    expect(compose([{ kind: "json", type: "erplibre.demo", dataText: "{nope" }])).toEqual({
       ok: false,
       error: "invalid_json",
       index: 0,
     });
-    expect(compose([TEXT, { ...JSON_DRAFT, type: "" }], false)).toEqual({
+    expect(compose([TEXT, { ...JSON_DRAFT, type: "" }])).toEqual({
       ok: false,
       error: "missing_type",
       index: 1,
     });
-    expect(compose([{ ...VCARD, fields: { fn: "" } }], false)).toEqual({
+    expect(compose([{ ...VCARD, fields: { fn: "" } }])).toEqual({
       ok: false,
       error: "missing_fn",
       index: 0,
     });
     // A draft filled from an untyped source can lack fn: refused, not thrown.
-    expect(compose([{ ...VCARD, fields: { fn: false as unknown as string } }], false)).toEqual({
+    expect(compose([{ ...VCARD, fields: { fn: false as unknown as string } }])).toEqual({
       ok: false,
       error: "missing_fn",
       index: 0,
     });
-    expect(compose([TEXT, { kind: "text", text: "  ", lang: "fr" }], false)).toEqual({
+    expect(compose([TEXT, { kind: "text", text: "  ", lang: "fr" }])).toEqual({
       ok: false,
       error: "empty",
       index: 1,
@@ -78,9 +82,7 @@ describe("NFC composer", () => {
   });
 
   it("writes the JSON envelope compact", () => {
-    const result = compose([JSON_DRAFT], false);
-    if (!result.ok) throw new Error("compose refused");
-    const decoded = decodeRecord(result.records[0]);
+    const decoded = decodeRecord(recordsOf(compose([JSON_DRAFT]))[0]);
     expect(decoded).toEqual({
       kind: "json",
       text: '{"type":"erplibre.demo","version":1,"data":{"room":"12","seats":8}}',
@@ -89,19 +91,23 @@ describe("NFC composer", () => {
 
   it("rebuilds drafts from records", () => {
     const d = [VCARD, TEXT, JSON_DRAFT];
-    const result = compose(d, true);
-    if (!result.ok) throw new Error("compose refused");
-    expect(draftsFromRecords(result.records.map(toWire))).toEqual({ drafts: d, openApp: true });
+    const records = [openAppRecord(), ...recordsOf(compose(d))].map(toWire);
+    expect(draftsFromRecords(records)).toEqual({ drafts: d, openApp: true });
   });
 
   it("skips records that have no draft kind", () => {
     const uri = { tnf: 1, type: btoa("U"), id: "", payload: btoa("\u0004example.org") };
-    const result = compose([TEXT], false);
-    if (!result.ok) throw new Error("compose refused");
-    expect(draftsFromRecords([uri, ...result.records.map(toWire)])).toEqual({
+    expect(draftsFromRecords([uri, ...recordsOf(compose([TEXT])).map(toWire)])).toEqual({
       drafts: [TEXT],
       openApp: false,
     });
+  });
+});
+
+describe("secretNames", () => {
+  it("lists the secrets for a dialog, the Wi-Fi marker under the label given", () => {
+    expect(secretNames(["password", "WIFI:P"], "Wi-Fi password")).toBe("password, Wi-Fi password");
+    expect(secretNames([], "Wi-Fi password")).toBe("");
   });
 });
 
@@ -145,10 +151,9 @@ describe("NFC composer › depth cap", () => {
   it("refuses data nested past the envelope's depth cap, without throwing", () => {
     const nested = (n: number) => `${"[".repeat(n)}${"]".repeat(n)}`;
     const draft = (n: number): ContentDraft => ({ kind: "json", type: "erplibre.demo", dataText: nested(n) });
-    expect(compose([draft(4200)], false)).toEqual({ ok: false, error: "invalid_json", index: 0 });
-    expect(compose([draft(32)], false)).toEqual({ ok: false, error: "invalid_json", index: 0 });
-    const kept = compose([draft(31)], false);
-    if (!kept.ok) throw new Error(`compose refused: ${kept.error}`);
-    expect(draftsFromRecords(kept.records.map(toWire)).drafts[0]).toMatchObject({ type: "erplibre.demo" });
+    expect(compose([draft(4200)])).toEqual({ ok: false, error: "invalid_json", index: 0 });
+    expect(compose([draft(32)])).toEqual({ ok: false, error: "invalid_json", index: 0 });
+    const kept = recordsOf(compose([draft(31)]));
+    expect(draftsFromRecords(kept.map(toWire)).drafts[0]).toMatchObject({ type: "erplibre.demo" });
   });
 });

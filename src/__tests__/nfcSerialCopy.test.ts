@@ -310,8 +310,8 @@ describe("NFC history", () => {
     ),
   );
   const READS: NfcRead[] = [
-    { id: "r2", readAt: "2026-01-02T10:00:00.000Z", uid: "04:0B:0C:0D:0E:0F:10", chip: "NTAG215", records: RECORDS },
-    { id: "r1", readAt: "2026-01-01T10:00:00.000Z", uid: "", chip: "NTAG213", records: [secretJson] },
+    { id: "r2", readAt: "2026-01-02T10:00:00.000Z", uid: "04:0B:0C:0D:0E:0F:10", chip: "NTAG215", records: RECORDS, medium: "nfc", origin: "read", masked: false },
+    { id: "r1", readAt: "2026-01-01T10:00:00.000Z", uid: "", chip: "NTAG213", records: [secretJson], medium: "nfc", origin: "read", masked: false },
   ];
 
   beforeEach(() => {
@@ -329,7 +329,7 @@ describe("NFC history", () => {
     const onTemplateSaved = vi.fn();
     const c = new (NfcHistoryComponent as any)();
     c.env = { databaseService: {} };
-    c.props = { settings: getNfcSettings(), busy: false, revision: 0, onCopy, onTemplateSaved, ...props };
+    c.props = { settings: getNfcSettings(), busy: false, revision: 0, screen: "nfc", onCopy, onReemit: vi.fn(), onTemplateSaved, ...props };
     c.setup();
     await c.load();
     return { c, onCopy, onTemplateSaved };
@@ -364,7 +364,7 @@ describe("NFC history", () => {
 
     (Dialog.prompt as any).mockResolvedValueOnce({ value: " Badge ", cancelled: false });
     await c.saveTemplate(READS[1]);
-    expect(save).toHaveBeenCalledWith("Badge", [secretJson]);
+    expect(save).toHaveBeenCalledWith("Badge", [secretJson], undefined, "nfc");
     expect(onTemplateSaved).toHaveBeenCalledTimes(1);
     expect(c.state.message).toBe("Template “Badge” saved.");
   });

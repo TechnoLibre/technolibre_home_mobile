@@ -4,7 +4,7 @@ import { NfcFillBannerComponent } from "../components/options/nfc/nfc_fill_banne
 import { NfcGaugeComponent } from "../components/options/nfc/nfc_gauge_component";
 import { NfcPartsPreviewComponent } from "../components/options/nfc/nfc_parts_preview_component";
 import type { Gauge } from "../services/nfc/gauge";
-import type { WriterPart } from "../services/nfc/writer";
+import type { WriterPart } from "../services/card/writer";
 
 function stubEnglish() {
   vi.stubGlobal("localStorage", {

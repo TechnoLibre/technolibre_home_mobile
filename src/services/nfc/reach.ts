@@ -1,7 +1,7 @@
 // Which phones read each content of the write screen once it sits at its
 // place on the card. Pure.
 
-import type { WriterReach } from "./writer";
+import type { WriterReach } from "../card/writer";
 
 /** Wider first: a phone that reads a reach reads every narrower one. */
 const BREADTH: Record<WriterReach, number> = { anywhere: 2, nfc_app: 1, erplibre: 0 };

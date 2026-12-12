@@ -13,6 +13,7 @@ import {
   recordEntries,
   recordNote,
   titleFromText,
+  withoutWifiPassword,
 } from "../services/nfc/recordToNote";
 import { recordViews } from "../services/nfc/tagSummary";
 import { NoteService } from "../services/note/noteService";
@@ -121,6 +122,19 @@ describe("recordToNote", () => {
     expect(recordEntries(view(toWire(uriRecord(GEO_BARE))))).toEqual([
       { type: "geolocation", text: "12.250000, -34.500000", latitude: 12.25, longitude: -34.5 },
     ]);
+  });
+
+  it("a wifi view copies its password and makes the note its text would", () => {
+    const wifi = "WIFI:T:WPA;S:Atelier-Exemple;P:exemple-secret;;";
+    const w = view(toWire(textRecord(wifi, "")));
+    const asText = { kind: "text", text: wifi, lang: "" } as const;
+    expect(w.kind).toBe("wifi");
+    expect(recordCopyText(w)).toBe("exemple-secret");
+    expect(recordNote(w)).toEqual(recordNote(asText));
+    expect(recordNote(w)).toEqual({ title: wifi, entries: [{ type: "text", text: wifi }] });
+    expect(recordEntries(w)).toEqual(recordEntries(asText));
+    const emptied = view(toWire(textRecord("WIFI:T:WPA;S:Atelier-Exemple;P:;;", "")));
+    expect(recordCopyText(emptied)).toBeNull();
   });
 
   it("copies the text, the URI, or a point's coordinates", () => {
@@ -464,5 +478,29 @@ describe("NFC › a received contact to a note or the phone's Contacts", () => {
 
     await c.addToContacts(0, c.views[0]);
     expect(c.state.notes[0]).toBeUndefined();
+  });
+});
+
+describe("withoutWifiPassword", () => {
+  it("empties P and keeps T", () => {
+    const wifi = view(toWire(textRecord("WIFI:T:WPA;S:Maison;P:secret123;;", "")));
+    expect(wifi.kind).toBe("wifi");
+    const out = withoutWifiPassword(wifi) as typeof wifi;
+    expect(out.text).not.toContain("secret123");
+    expect(out.text).toContain("T:WPA");
+    expect(out.text).toContain("S:Maison");
+    expect((out as any).password).toBeNull();
+  });
+
+  it("returns any other view unchanged", () => {
+    const uri = view(toWire(uriRecord(LINK)));
+    expect(withoutWifiPassword(uri)).toEqual(uri);
+  });
+
+  it("empties P and keeps T on every WIFI: line of a text, the other lines kept", () => {
+    const text = view(toWire(textRecord("Accès invité\nWIFI:T:WPA;S:Maison;P:secret123;;\n  WIFI:T:SAE;S:Atelier;P:autre456;;", "")));
+    expect(text.kind).toBe("text");
+    const out = withoutWifiPassword(text) as typeof text & { text: string };
+    expect(out.text).toBe("Accès invité\nWIFI:T:WPA;S:Maison;P:;;\n  WIFI:T:SAE;S:Atelier;P:;;");
   });
 });

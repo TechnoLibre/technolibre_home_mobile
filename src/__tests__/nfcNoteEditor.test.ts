@@ -5,9 +5,9 @@ import { NfcWriteComponent } from "../components/options/nfc/nfc_write_component
 import { NoteWriterEditor } from "../components/options/nfc/writers/note_editor";
 import type { Note } from "../models/note";
 import { getNfcSettings } from "../services/nfc/nfcSettings";
-import type { WriterContext } from "../services/nfc/writer";
-import { fillNoteDraft, noteWriter } from "../services/nfc/writers/note";
-import type { NoteDraft } from "../services/nfc/writers/note";
+import type { WriterContext } from "../services/card/writer";
+import { fillNoteDraft, noteWriter } from "../services/card/writers/note";
+import type { NoteDraft } from "../services/card/writers/note";
 
 function stubEnglish() {
   vi.stubGlobal("localStorage", {
@@ -19,7 +19,7 @@ function stubEnglish() {
 
 /** Read once the English storage is stubbed: the settings come from localStorage. */
 function context(): WriterContext {
-  return { settings: getNfcSettings(), apps: [], lastTag: null, locale: "en" };
+  return { settings: getNfcSettings(), apps: [], lastTag: null, locale: "en", medium: "nfc" };
 }
 
 function note(id: string, title: string, date?: string, entries: Note["entries"] = []): Note {
@@ -194,6 +194,6 @@ describe("NFC note picker and note editor", () => {
     expect(parts.map((p: any) => p.key)).toEqual(["title", "text", "date", "photo"]);
     const photo = parts.find((p: any) => p.key === "photo");
     expect(photo.on).toBe(false);
-    expect(photo.disabledReason).toBe("Too large for a card");
+    expect(photo.disabledReason).toBe("Too large for a card or a QR code");
   });
 });

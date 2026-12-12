@@ -1,0 +1,96 @@
+// QR code screen: its tabs, its read panel, the QR code made and its full screen. The records view and the
+// buttons are the NFC tool's (options_nfc_component.scss).
+
+#options-qr-component {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow-y: auto;
+  padding-bottom: 2rem;
+}
+
+.qr-read__actions .nfc__btn {
+  flex: 1 1 12rem;
+}
+
+// The read panel and the history sit on the theme's background. The shared
+// NFC styles there read --text-secondary and --text-danger, which no theme
+// defines, and otherwise fall back to a grey and a red chosen for a light
+// background; bound here to the theme's greyed-out and error text, they stay
+// readable on the dark themes too.
+.qr-read,
+#options-qr-component .nfc-history {
+  --text-secondary: var(--text-greyed-out);
+  --text-danger: var(--status-error-text);
+}
+
+// The QR code made: its PNG at most as wide as the screen, square.
+.qr-output {
+  align-items: center;
+  text-align: center;
+}
+
+.qr-output__img {
+  display: block;
+  width: min(100%, 20rem);
+  height: auto;
+  aspect-ratio: 1;
+  image-rendering: pixelated;
+  background: #fff;
+}
+
+.qr-output__summary {
+  margin: 0;
+  font-weight: 600;
+}
+
+// The QR code full screen: white over everything, the QR as the largest square that fits above
+// its title, ✕ in a corner.
+.qr-full {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  // Room above for ✕, so it never covers the QR code.
+  padding: calc(4rem + env(safe-area-inset-top, 0px)) 0 calc(1rem + env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+  background: #fff;
+  color: #000;
+}
+
+// The image takes the height the title leaves; contain keeps the QR square, quiet zone included.
+.qr-full__img {
+  display: block;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.qr-full__title {
+  margin: 0;
+  max-width: 100%;
+  padding: 0 1rem;
+  font-size: 1.2rem;
+  font-weight: 600;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.qr-full__close {
+  position: absolute;
+  top: calc(0.5rem + env(safe-area-inset-top, 0px));
+  right: 0.5rem;
+  width: 3rem;
+  height: 3rem;
+  border: none;
+  border-radius: 50%;
+  background: #eee;
+  color: #000;
+  font-size: 1.4rem;
+}

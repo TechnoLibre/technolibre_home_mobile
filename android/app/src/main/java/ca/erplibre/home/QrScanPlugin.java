@@ -20,12 +20,28 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
+import com.google.android.gms.tasks.Task;
+import com.google.mlkit.vision.barcode.BarcodeScanner;
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions;
+import com.google.mlkit.vision.barcode.BarcodeScanning;
+import com.google.mlkit.vision.barcode.common.Barcode;
+import com.google.mlkit.vision.common.InputImage;
+
+import org.json.JSONObject;
+
+import java.io.File;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 /**
  * Capacitor plugin reading one QR code through the app's own scan screen,
  * QrScanActivity: a CameraX preview decoded by the ML Kit barcode model
  * bundled in the APK. Nothing is downloaded, Google Play is not involved,
  * and the scan works offline. The screen needs the CAMERA permission
- * (alias "camera"), asked by scan() when it is not granted.
+ * (alias "camera"), asked by scan() when it is not granted. decodeImage()
+ * reads a QR code from an image file with the same bundled model, on the
+ * plugin's own worker thread, without the camera.
  *
  * JavaScript surface:
  *   scan({ labels? }) → { value }   raw text of the first QR code read;
@@ -33,6 +49,9 @@ import com.getcapacitor.annotation.PermissionCallback;
  *       in the app's language
  *   openAppSettings()               this app's page of the system settings,
  *       where a camera permission refused for good is granted again
+ *   decodeImage({ path }) → { text }  text of the first QR code in the image
+ *       at path (a file path, or a file: or content: URI), null when it
+ *       holds none; rejects "decodeImage failed", never with the cause
  *
  * scan() rejections:
  *   "CANCELLED"      the user left the scan screen
@@ -41,7 +60,7 @@ import com.getcapacitor.annotation.PermissionCallback;
  *                    only the system settings grant it
  *   "UNAVAILABLE"    no camera, or the camera could not start
  *
- * The scanned value is never logged: it may carry a pairing token.
+ * The scanned or decoded value is never logged: it may carry a pairing token.
  */
 @CapacitorPlugin(
         name = "QrScan",
@@ -55,6 +74,15 @@ public class QrScanPlugin extends Plugin {
 
     /** Key of the call data holding the camera permission state before the request. */
     private static final String STATE_BEFORE = "_cameraStateBefore";
+
+    /** Worker of decodeImage: reading and decoding a file stays off the Capacitor thread. */
+    private final ExecutorService work = Executors.newSingleThreadExecutor();
+
+    @Override
+    protected void handleOnDestroy() {
+        work.shutdown();
+        super.handleOnDestroy();
+    }
 
     @PluginMethod
     public void scan(PluginCall call) {
@@ -164,5 +192,52 @@ public class QrScanPlugin extends Plugin {
         } catch (ActivityNotFoundException | SecurityException e) {
             call.reject("no_settings");
         }
+    }
+
+    /**
+     * The text of the first QR code in the image at path (a file path, or a
+     * file: or content: URI), or null when there is none. The scanner is
+     * closed on every path; any failure, an Error such as OutOfMemoryError on
+     * a large picture included, rejects "decodeImage failed" and leaves the
+     * worker running.
+     */
+    @PluginMethod
+    public void decodeImage(PluginCall call) {
+        work.execute(() -> {
+            try {
+                String path = call.getString("path");
+                if (path == null || path.isEmpty()) throw new IllegalArgumentException("path");
+                Uri uri = path.startsWith("content:") || path.startsWith("file:")
+                        ? Uri.parse(path) : Uri.fromFile(new File(path));
+                InputImage image = InputImage.fromFilePath(getContext(), uri);
+                final BarcodeScanner scanner = BarcodeScanning.getClient(new BarcodeScannerOptions.Builder()
+                        .setBarcodeFormats(Barcode.FORMAT_QR_CODE).build());
+                Task<List<Barcode>> task;
+                try {
+                    task = scanner.process(image);
+                } catch (Throwable t) {
+                    scanner.close();
+                    throw t;
+                }
+                task.addOnSuccessListener((List<Barcode> codes) -> {
+                    String text = null;
+                    for (Barcode b : codes) {
+                        if (b.getRawValue() != null) {
+                            text = b.getRawValue();
+                            break;
+                        }
+                    }
+                    JSObject out = new JSObject();
+                    out.put("text", text == null ? JSONObject.NULL : text);
+                    call.resolve(out);
+                    scanner.close();
+                }).addOnFailureListener(e -> {
+                    call.reject("decodeImage failed");
+                    scanner.close();
+                });
+            } catch (Throwable t) {
+                call.reject("decodeImage failed");
+            }
+        });
     }
 }

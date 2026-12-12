@@ -1,8 +1,6 @@
-// Web link writer: one URI record that opens a page on touch. Pure.
+// Web link writer: one URI that opens a page on touch or scan. Pure.
 
-import { readMapLink } from "../geo";
-import { decodeRecord, fromWire, uriRecord } from "../ndef";
-import type { WireRecord } from "../ndef";
+import { readMapLink } from "../../nfc/geo";
 import type { WriterLogic } from "../writer";
 
 export interface LinkDraft {
@@ -38,11 +36,12 @@ export const linkWriter: WriterLogic<LinkDraft> = {
   tint: "#f3ecfb",
   ink: "#6b3fb5",
   order: 40,
+  media: ["nfc", "qr"],
   available: () => true,
   newDraft: () => ({ url: "" }),
   compose(draft) {
     if (!parseWebUrl(draft.url)) return { ok: false, error: "bad_url" };
-    return { ok: true, records: [uriRecord(draft.url.trim())] };
+    return { ok: true, contents: [{ kind: "uri", uri: draft.url.trim() }] };
   },
   parts: (draft, t) => [{ key: "link", label: t("nfc.part.link"), detail: draft.url.trim(), on: true, fixed: true }],
   setPart: () => undefined,
@@ -51,9 +50,8 @@ export const linkWriter: WriterLogic<LinkDraft> = {
   reach: () => "anywhere",
   // The link writer comes before the geo writer in the registry, so it
   // leaves the map links the geo writer writes (readMapLink) to it.
-  recognize(record: WireRecord) {
-    const decoded = decodeRecord(fromWire(record));
-    if (decoded.kind !== "uri" || readMapLink(decoded.uri)) return null;
-    return parseWebUrl(decoded.uri) ? { url: decoded.uri } : null;
+  recognize(c) {
+    if (c.kind !== "uri" || readMapLink(c.uri)) return null;
+    return parseWebUrl(c.uri) ? { url: c.uri } : null;
   },
 };

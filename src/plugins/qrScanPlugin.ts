@@ -1,4 +1,4 @@
-import { registerPlugin } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 
 import { t } from "../i18n";
 
@@ -23,6 +23,13 @@ interface QrScanPluginApi {
     scan(options: { labels: QrScanLabels }): Promise<{ value: string }>;
     /** Opens this app's page of the system settings. */
     openAppSettings(): Promise<void>;
+    /**
+     * The text of the first QR code in the image at path (a file path, or a
+     * file: or content: URI), or null when the image holds none. Decoded by
+     * the same bundled ML Kit model, without the camera permission. Rejects
+     * with "decodeImage failed" when the image cannot be read or decoded.
+     */
+    decodeImage(options: { path: string }): Promise<{ text: string | null }>;
 }
 
 export const QrScan = registerPlugin<QrScanPluginApi>("QrScan");
@@ -74,7 +81,25 @@ export async function scanQrCode(): Promise<string | null> {
     }
 }
 
+/**
+ * The text of the first QR code in the image at path (a file path, or a
+ * file: or content: URI), or null when there is none. Rejects as
+ * QrScan.decodeImage does.
+ */
+export async function decodeQrImage(path: string): Promise<string | null> {
+    const { text } = await QrScan.decodeImage({ path });
+    return text ?? null;
+}
+
 /** Opens this app's page of the system settings, where the camera is allowed again. */
 export async function openQrScanSettings(): Promise<void> {
     await QrScan.openAppSettings();
+}
+
+/**
+ * Whether QR codes can be read here, by the camera or from an image: the
+ * scanner and the image decoder are native, Android only.
+ */
+export function qrReadAvailable(): boolean {
+    return Capacitor.getPlatform() === "android";
 }

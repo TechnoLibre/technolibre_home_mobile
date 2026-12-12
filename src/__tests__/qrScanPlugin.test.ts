@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 
 import { __setPluginMock, __clearPluginMocks } from "@capacitor/core";
 import {
+    decodeQrImage,
     scanQrCode,
     QrScanPermissionError,
     QrScanUnavailableError,
@@ -94,5 +95,37 @@ describe("scanQrCode", () => {
         const error = await scanQrCode().catch((e) => e);
         expect(error).toBeInstanceOf(QrScanUnavailableError);
         expect(error.message).toBe("QR scanner unavailable");
+    });
+});
+
+describe("decodeQrImage", () => {
+    beforeEach(() => {
+        __clearPluginMocks();
+    });
+
+    it("decodeQrImage returns the text", async () => {
+        let received: any = null;
+        __setPluginMock("QrScan", {
+            decodeImage: async (o: any) => {
+                received = o;
+                return { text: "https://example.org" };
+            },
+        });
+        await expect(decodeQrImage("file:///x/qr.png")).resolves.toBe("https://example.org");
+        expect(received).toEqual({ path: "file:///x/qr.png" });
+    });
+
+    it("decodeQrImage returns null when the image holds no QR", async () => {
+        __setPluginMock("QrScan", { decodeImage: async () => ({ text: null }) });
+        await expect(decodeQrImage("file:///x/qr.png")).resolves.toBeNull();
+    });
+
+    it("decodeQrImage rejects on failure", async () => {
+        __setPluginMock("QrScan", {
+            decodeImage: async () => {
+                throw rejection("decodeImage failed", "");
+            },
+        });
+        await expect(decodeQrImage("file:///x/qr.png")).rejects.toThrow("decodeImage failed");
     });
 });

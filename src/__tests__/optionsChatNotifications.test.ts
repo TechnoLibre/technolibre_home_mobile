@@ -8,6 +8,7 @@ import { LocalNotifications } from "@capacitor/local-notifications";
 import { Camera } from "@capacitor/camera";
 import { Directory, Filesystem } from "@capacitor/filesystem";
 import { App } from "@capacitor/app";
+import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
 
 import { OptionsChatNotificationsComponent } from "../components/options/chat_notifications/options_chat_notifications_component";
 import { OptionsChatPushAccountComponent } from "../components/options/chat_notifications/options_chat_push_account_component";
@@ -117,7 +118,7 @@ function holdCalls(setter: any, then: (...args: any[]) => void = () => {}): { re
     };
 }
 
-afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); vi.clearAllMocks(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); vi.clearAllMocks(); __clearPluginMocks(); });
 beforeEach(() => {
     (Dialog.confirm as any).mockResolvedValue({ value: true });
     (LocalNotifications.checkPermissions as any).mockResolvedValue({ display: "granted" });
@@ -403,36 +404,39 @@ describe("OptionsChatNotificationsComponent", () => {
         expect(c.state.message).toBe("ntfy refused: http not allowed.");
     });
 
-    it("a scanned photo goes through decodeQr", async () => {
-        const { c, native, push } = setup();
+    it("a scanned photo goes through QrScan.decodeImage", async () => {
+        const { c, push } = setup();
+        const decodeImage = vi.fn(async () => ({ text: LINK }));
+        __setPluginMock("QrScan", { decodeImage });
         (Camera.getPhoto as any).mockResolvedValue({ path: "file:///data/qr.jpg" });
-        native.qrText = LINK;
         await c.load();
         await c.onScan(A);
-        expect(native.callsOf("decodeQr")).toEqual([{ path: "file:///data/qr.jpg" }]);
+        expect(decodeImage).toHaveBeenCalledTimes(1);
+        expect(decodeImage).toHaveBeenCalledWith({ path: "file:///data/qr.jpg" });
         expect(push.applyLink).toHaveBeenCalledTimes(1);
         expect(push.applyLink.mock.calls[0][1]).toMatchObject({ prefix: "upab12cd34" });
+        expect((Filesystem.deleteFile as any).mock.calls[0][0]).toEqual({ path: "file:///data/qr.jpg" });
     });
 
     it("a photo without a QR code, or a cancelled one, changes nothing", async () => {
-        const { c, native, push } = setup();
+        const { c, push } = setup();
         await c.load();
         (Camera.getPhoto as any).mockResolvedValue({ path: "file:///data/qr.jpg" });
-        native.qrText = null;
+        __setPluginMock("QrScan", { decodeImage: async () => ({ text: null }) });
         await c.onScan(A);
-        expect(c.state.message).toContain("No QR code");
+        expect(c.state.message).toBe(t("chat.push_qr_none"));
         (Camera.getPhoto as any).mockRejectedValue(new Error("User cancelled photos app"));
         await c.onScan(A);
         expect(push.applyLink).not.toHaveBeenCalled();
     });
 
     it("the photo of a QR code and its original are deleted once read, whatever the answer", async () => {
-        const { c, native } = setup();
+        const { c } = setup();
         await c.load();
         const photo = "file:///data/user/0/ca.erplibre.home/cache/JPEG_20261028_101500_123.jpg";
         (Camera.getPhoto as any).mockResolvedValue({ path: photo });
         const deleted = () => (Filesystem.deleteFile as any).mock.calls.map((call: any[]) => call[0]);
-        native.qrText = null;
+        __setPluginMock("QrScan", { decodeImage: async () => ({ text: null }) });
         await c.onScan(A);
         expect(deleted()).toEqual([
             { path: photo },
@@ -440,10 +444,17 @@ describe("OptionsChatNotificationsComponent", () => {
         ]);
         (Filesystem.deleteFile as any).mockClear();
         (Filesystem.deleteFile as any).mockRejectedValue(new Error("File does not exist"));
-        native.failNext("decodeQr");
+        __setPluginMock("QrScan", {
+            decodeImage: async () => {
+                throw new Error("decodeImage failed");
+            },
+        });
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
         await c.onScan(A);
         expect(deleted()).toHaveLength(2);
         expect(c.state.message).toBe("The change failed. Try again.");
+        expect(warn).toHaveBeenCalledWith("chat notifications:", "decodeImage failed");
+        warn.mockRestore();
     });
 
     it("the account's ntfy line is one sentence of the language", () => {

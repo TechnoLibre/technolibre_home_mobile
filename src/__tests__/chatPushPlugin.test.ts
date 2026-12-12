@@ -37,7 +37,6 @@ const CASES: [keyof ChatPushNative, unknown, unknown, unknown?][] = [
     ["clear", { configId: "a", channelId: 4 }, undefined],
     ["shown", undefined, { tags: [{ tag: "chat:a:4" }] }, [{ tag: "chat:a:4" }]],
     ["takeLaunchUrl", undefined, { url: "/chat/a/4" }],
-    ["decodeQr", { path: "/data/files/qr.jpg" }, { text: "ntfy://x" }],
     ["batteryExempt", undefined, { exempt: true }],
     ["requestBatteryExemption", undefined, undefined],
     ["actions", undefined, { actions: [action] }, [action]],
@@ -62,6 +61,14 @@ describe("chatPushPlugin bridge", () => {
             if (args === undefined) expect(plugin[name], name).toHaveBeenCalledWith();
             else expect(plugin[name], name).toHaveBeenCalledWith(args);
         }
+    });
+
+    it("has no QR image decoder, which belongs to QrScan", () => {
+        // No "decode…" key at all: neither the old ChatPush method nor a bridge to QrScan's
+        const decoders = (o: object) => Object.keys(o).filter((k) => k.startsWith("decode"));
+        const bridge = createChatPushNative(fakePlugin() as unknown as ChatPushPluginApi);
+        expect(decoders(bridge)).toEqual([]);
+        expect(decoders(fakeChatPushNative())).toEqual([]);
     });
 
     it("maps a rejected call to an Error naming the method", async () => {

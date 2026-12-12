@@ -63,8 +63,9 @@
 	--tag-bg: #1e2e93;
 	--tag-color: #f0f0f0;
 
-	// Status backgrounds
+	// Status backgrounds, and the error text on the theme background
 	--status-error-bg: #1a0000;
+	--status-error-text: #ff8a80;
 	--status-warning-bg: #1a1100;
 	--status-debug-bg: #0d1a12;
 }
@@ -120,8 +121,9 @@
 	--tag-bg: #2038a0;
 	--tag-color: #dbeafe;
 
-	// Status backgrounds
+	// Status backgrounds, and the error text on the theme background
 	--status-error-bg: #2a0808;
+	--status-error-text: #ff8a80;
 	--status-warning-bg: #2a1a00;
 	--status-debug-bg: #0d1a12;
 }
@@ -177,8 +179,9 @@
 	--tag-bg: #fde68a;
 	--tag-color: #78350f;
 
-	// Status backgrounds
+	// Status backgrounds, and the error text on the theme background
 	--status-error-bg: #fee2e2;
+	--status-error-text: #b3261e;
 	--status-warning-bg: #fef3c7;
 	--status-debug-bg: #dcfce7;
 }
@@ -234,8 +237,9 @@
 	--tag-bg: #dbeafe;
 	--tag-color: #1e3a8a;
 
-	// Status backgrounds
+	// Status backgrounds, and the error text on the theme background
 	--status-error-bg: #fef2f2;
+	--status-error-text: #b3261e;
 	--status-warning-bg: #fefce8;
 	--status-debug-bg: #f0fdf4;
 }

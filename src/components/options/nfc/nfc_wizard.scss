@@ -1,11 +1,13 @@
 // Visual language of the NFC write wizard: step bar, content tiles, card
 // preview, size gauge, fill banner, bottom bar and the dark approach screen.
-// The palette lives in custom properties on the wizard root and on the
-// approach overlay, which the tool screen renders outside the wizard.
+// The palette lives in custom properties on the wizard root, on the
+// approach overlay, which the tool screen renders outside the wizard, and on
+// any light card rendered outside it (.nfc-palette).
 // Every control is at least 44 px high.
 
 .nfc-wizard,
-.nfc-approach {
+.nfc-approach,
+.nfc-palette {
   --nfc-ground: #f4f6f9;
   --nfc-ink: #141a23;
   --nfc-muted: #4b5565;
@@ -241,6 +243,12 @@
   & + & {
     border-top: 1px solid #e6eaf0;
   }
+}
+
+// A recent template QR cannot carry: greyed, its tap does nothing.
+.nfc-recent--off {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .nfc-recent__badge {
@@ -982,5 +990,94 @@
 
   .nfc-wizard__link {
     color: var(--accent-color);
+  }
+}
+
+// QR versions of the gauge: one row each, the ones too small greyed.
+.nfc-gauge__tiers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+
+.nfc-gauge__tier {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.nfc-gauge__tier--off {
+  color: var(--nfc-muted);
+}
+
+.nfc-gauge__tier-mark {
+  width: 1em;
+  text-align: center;
+}
+
+.nfc-gauge__tier-size {
+  margin-left: auto;
+  color: var(--nfc-muted);
+}
+
+// Wi-Fi editor: the security radios and the password with its eye button.
+.nfc-wifi__security {
+  border: 0;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+
+  legend {
+    padding: 0;
+    margin-bottom: 4px;
+    font-size: 0.85rem;
+    color: var(--text-secondary, #6b6b6b);
+  }
+}
+
+.nfc-wifi__password-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+
+  .nfc-write__label {
+    min-width: 0;
+  }
+
+  .nfc-wifi__eye {
+    margin-bottom: 0.5rem;
+  }
+}
+
+// A white card rendered outside the wizard, such as the QR code made: the
+// wizard's ink and fonts, and the theme variables the tool's shared styles
+// read (.nfc__btn, .nfc__hint) bound to the palette, so nothing in the card
+// takes a dark theme's light text. The primary button is filled with the
+// accent, like the wizard's own primary action.
+.nfc-palette {
+  --text-primary: var(--nfc-ink);
+  --text-secondary: var(--nfc-muted);
+  --surface-raised: var(--nfc-ground);
+  --border-color: var(--nfc-line);
+  --accent-color: var(--nfc-accent);
+  color: var(--nfc-ink);
+  font-family: var(--nfc-body-font);
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--nfc-heading-font);
+  }
+
+  .nfc__btn--primary {
+    border-color: var(--nfc-accent);
+    background: var(--nfc-accent);
+    color: #ffffff;
   }
 }

@@ -86,9 +86,14 @@ export function isEmptyCard(card: CardNote): boolean {
   return !card.title.trim() && card.entries.length === 0;
 }
 
+/** The compact JSON of the card's `note` envelope. */
+export function noteEnvelopeText(card: CardNote): string {
+  return JSON.stringify(wrapEnvelope(NOTE_TYPE, card));
+}
+
 /** One MIME record holding the compact `note` envelope of the card. */
 export function noteEnvelopeRecord(card: CardNote): NdefRecord {
-  return mimeRecord(MIME_ERPLIBRE_JSON, JSON.stringify(wrapEnvelope(NOTE_TYPE, card)));
+  return mimeRecord(MIME_ERPLIBRE_JSON, noteEnvelopeText(card));
 }
 
 /**

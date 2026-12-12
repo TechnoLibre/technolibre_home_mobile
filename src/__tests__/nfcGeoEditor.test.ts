@@ -9,9 +9,9 @@ import { GeoWriterEditor } from "../components/options/nfc/writers/geo_editor";
 import type { Note } from "../models/note";
 import { getCurrentFix } from "../services/nfc/geoFix";
 import { getNfcSettings } from "../services/nfc/nfcSettings";
-import type { WriterContext } from "../services/nfc/writer";
-import { geoWriter } from "../services/nfc/writers/geo";
-import type { GeoDraft } from "../services/nfc/writers/geo";
+import type { WriterContext } from "../services/card/writer";
+import { geoWriter } from "../services/card/writers/geo";
+import type { GeoDraft } from "../services/card/writers/geo";
 
 const fix = getCurrentFix as unknown as ReturnType<typeof vi.fn>;
 
@@ -24,7 +24,7 @@ function stubEnglish() {
 }
 
 function context(): WriterContext {
-  return { settings: getNfcSettings(), apps: [], lastTag: null, locale: "en" };
+  return { settings: getNfcSettings(), apps: [], lastTag: null, locale: "en", medium: "nfc" };
 }
 
 function editor(draft: GeoDraft = geoWriter.newDraft(context())) {

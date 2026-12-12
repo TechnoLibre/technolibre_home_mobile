@@ -13,10 +13,11 @@ import { Geolocation } from "@capacitor/geolocation";
 import { getCurrentFix } from "../services/nfc/geoFix";
 import { parseGeoInput } from "../services/nfc/geo";
 import { decodeRecord, toWire, uriRecord } from "../services/nfc/ndef";
-import { itemsFromRecords, registerWriter, unregisterWriter } from "../services/nfc/writerRegistry";
-import { GEO_SOURCES, geoWriter } from "../services/nfc/writers/geo";
-import { linkWriter } from "../services/nfc/writers/link";
-import type { GeoDraft } from "../services/nfc/writers/geo";
+import { contentOfRecord, toNdef } from "../services/card/nfcEncode";
+import { itemsFromRecords, registerWriter, unregisterWriter } from "../services/card/writerRegistry";
+import { GEO_SOURCES, geoWriter, pointUri } from "../services/card/writers/geo";
+import { linkWriter } from "../services/card/writers/link";
+import type { GeoDraft } from "../services/card/writers/geo";
 
 const geo = Geolocation as unknown as {
   checkPermissions: ReturnType<typeof vi.fn>;
@@ -44,8 +45,8 @@ const GOOGLE = "https://www.google.com/maps/search/?api=1&query=45.501700,-73.56
 function composedUri(d: GeoDraft): string {
   const r = geoWriter.compose(d);
   if (!r.ok) throw new Error("compose failed");
-  expect(r.records).toHaveLength(1);
-  const decoded = decodeRecord(r.records[0]);
+  expect(r.contents).toHaveLength(1);
+  const decoded = decodeRecord(toNdef(r.contents[0]));
   if (decoded.kind !== "uri") throw new Error("not a URI record");
   return decoded.uri;
 }
@@ -53,16 +54,16 @@ function composedUri(d: GeoDraft): string {
 describe("geographic point writer", () => {
   it("composes a geo URI record with or without its label", () => {
     const withLabel = geoWriter.compose(draft());
-    expect(withLabel.ok && withLabel.records).toHaveLength(1);
+    expect(withLabel.ok && withLabel.contents).toHaveLength(1);
     if (withLabel.ok) {
-      expect(decodeRecord(withLabel.records[0])).toEqual({
+      expect(decodeRecord(toNdef(withLabel.contents[0]))).toEqual({
         kind: "uri",
         uri: "geo:45.501700,-73.567300?q=45.501700,-73.567300(Bureau)",
       });
     }
     const bare = geoWriter.compose(draft({ labelOn: false }));
     if (!bare.ok) throw new Error("compose failed");
-    expect(decodeRecord(bare.records[0])).toEqual({ kind: "uri", uri: "geo:45.501700,-73.567300?q=45.501700,-73.567300" });
+    expect(decodeRecord(toNdef(bare.contents[0]))).toEqual({ kind: "uri", uri: "geo:45.501700,-73.567300?q=45.501700,-73.567300" });
   });
 
   it("refuses a missing or out-of-range point", () => {
@@ -99,6 +100,9 @@ describe("geographic point writer", () => {
   it("writes an OpenStreetMap or Google Maps link without the label", () => {
     expect(composedUri(draft({ format: "osm" }))).toBe(OSM);
     expect(composedUri(draft({ format: "google" }))).toBe(GOOGLE);
+    for (const format of ["osm", "google", "geo"] as const) {
+      expect(pointUri(draft({ format }), 45.5017, -73.5673)).toBe(composedUri(draft({ format })));
+    }
     expect(composedUri(draft({ format: "osm", lat: -0.0000001, lon: 0 }))).toBe(
       "https://www.openstreetmap.org/?mlat=0.000000&mlon=0.000000#map=17/0.000000/0.000000",
     );
@@ -108,8 +112,9 @@ describe("geographic point writer", () => {
     for (const format of ["osm", "google"] as const) {
       const r = geoWriter.compose(draft({ format }));
       if (!r.ok) throw new Error("compose failed");
-      expect(r.records[0].payload[0]).toBe(0x02);
-      expect(r.records[0].payload.length).toBe(1 + composedUri(draft({ format })).length - "https://www.".length);
+      const record = toNdef(r.contents[0]);
+      expect(record.payload[0]).toBe(0x02);
+      expect(record.payload.length).toBe(1 + composedUri(draft({ format })).length - "https://www.".length);
     }
   });
 
@@ -117,7 +122,7 @@ describe("geographic point writer", () => {
     for (const format of ["geo", "osm", "google"] as const) {
       const uri = composedUri(draft({ format }));
       expect(parseGeoInput(uri)).toMatchObject({ ok: true, point: { lat: 45.5017, lon: -73.5673 } });
-      expect(geoWriter.recognize!(toWire(uriRecord(uri)))).toMatchObject({ format, lat: 45.5017, lon: -73.5673 });
+      expect(geoWriter.recognize!(contentOfRecord(toWire(uriRecord(uri))))).toMatchObject({ format, lat: 45.5017, lon: -73.5673 });
     }
   });
 
@@ -136,9 +141,9 @@ describe("geographic point writer", () => {
   });
 
   it("reaches any phone and leaves the open-app option out with a web link", () => {
-    expect(geoWriter.reach(draft({ format: "osm" }))).toBe("anywhere");
-    expect(geoWriter.reach(draft({ format: "google" }))).toBe("anywhere");
-    expect(geoWriter.reach(draft({ format: "geo" }))).toBe("nfc_app");
+    expect(geoWriter.reach(draft({ format: "osm" }), "nfc")).toBe("anywhere");
+    expect(geoWriter.reach(draft({ format: "google" }), "nfc")).toBe("anywhere");
+    expect(geoWriter.reach(draft({ format: "geo" }), "nfc")).toBe("nfc_app");
     expect(geoWriter.offersOpenApp(draft({ format: "osm" }))).toBe(false);
     expect(geoWriter.offersOpenApp(draft({ format: "google" }))).toBe(false);
     expect(geoWriter.offersOpenApp(draft({ format: "geo" }))).toBe(true);
@@ -149,9 +154,9 @@ describe("geographic point writer", () => {
   });
 
   it("recognizes a geo record and nothing else", () => {
-    const rec = toWire(uriRecord("geo:45.501700,-73.567300?q=45.501700,-73.567300(Bureau)"));
+    const rec = contentOfRecord(toWire(uriRecord("geo:45.501700,-73.567300?q=45.501700,-73.567300(Bureau)")));
     expect(geoWriter.recognize!(rec)).toMatchObject({ source: "manual", lat: 45.5017, lon: -73.5673, label: "Bureau" });
-    expect(geoWriter.recognize!(toWire(uriRecord("https://example.org")))).toBeNull();
+    expect(geoWriter.recognize!(contentOfRecord(toWire(uriRecord("https://example.org"))))).toBeNull();
   });
 
   it("claims only map links in its own form, the others staying links", () => {
@@ -163,11 +168,11 @@ describe("geographic point writer", () => {
       "https://www.openstreetmap.org/#map=17/45.501700/-73.567300",
     ];
     for (const uri of others) {
-      expect(geoWriter.recognize!(toWire(uriRecord(uri)))).toBeNull();
-      expect(linkWriter.recognize!(toWire(uriRecord(uri)))).toEqual({ url: uri });
+      expect(geoWriter.recognize!(contentOfRecord(toWire(uriRecord(uri))))).toBeNull();
+      expect(linkWriter.recognize!(contentOfRecord(toWire(uriRecord(uri))))).toEqual({ url: uri });
     }
-    expect(linkWriter.recognize!(toWire(uriRecord(OSM)))).toBeNull();
-    expect(linkWriter.recognize!(toWire(uriRecord(GOOGLE)))).toBeNull();
+    expect(linkWriter.recognize!(contentOfRecord(toWire(uriRecord(OSM))))).toBeNull();
+    expect(linkWriter.recognize!(contentOfRecord(toWire(uriRecord(GOOGLE))))).toBeNull();
   });
 
   it("gives a map link in its own form to the geo writer in the registry", () => {

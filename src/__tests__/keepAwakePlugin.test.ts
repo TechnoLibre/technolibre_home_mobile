@@ -1,14 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { mockSetEnabled, mockIsEnabled } = vi.hoisted(() => ({
+const { mockSetEnabled, mockIsEnabled, mockSetBrightness } = vi.hoisted(() => ({
     mockSetEnabled: vi.fn(),
     mockIsEnabled: vi.fn(),
+    mockSetBrightness: vi.fn(),
 }));
 
 vi.mock("@capacitor/core", () => ({
     registerPlugin: () => ({
         setEnabled: mockSetEnabled,
         isEnabled: mockIsEnabled,
+        setBrightness: mockSetBrightness,
     }),
 }));
 
@@ -18,6 +20,7 @@ describe("KeepAwakePlugin TS bridge", () => {
     beforeEach(() => {
         mockSetEnabled.mockReset();
         mockIsEnabled.mockReset();
+        mockSetBrightness.mockReset();
     });
 
     it("setEnabled forwards the flag and returns the new state", async () => {
@@ -39,5 +42,12 @@ describe("KeepAwakePlugin TS bridge", () => {
         expect((await KeepAwakePlugin.isEnabled()).enabled).toBe(true);
         mockIsEnabled.mockResolvedValue({ enabled: false });
         expect((await KeepAwakePlugin.isEnabled()).enabled).toBe(false);
+    });
+
+    it("setBrightness forwards to the plugin (type-surface smoke test: the mock records the calls)", async () => {
+        mockSetBrightness.mockResolvedValue(undefined);
+        await KeepAwakePlugin.setBrightness({ level: 1 });
+        await KeepAwakePlugin.setBrightness({ level: null });
+        expect(mockSetBrightness.mock.calls).toEqual([[{ level: 1 }], [{ level: null }]]);
     });
 });

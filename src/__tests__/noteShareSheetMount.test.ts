@@ -36,6 +36,8 @@ import { NoteShareSheetComponent } from "../components/note/share_sheet/note_sha
 import { toShareJson } from "../services/share/noteShareJson";
 import { composeShareText } from "../services/share/noteShareText";
 import { DEFAULT_SHARE_SETTINGS, NOTE_SHARE_SETTINGS_KEY } from "../services/share/noteShareSettings";
+import { Events } from "../constants/events";
+import { takeHandoff } from "../services/card/handoff";
 import type { ShareNote } from "../services/share/noteShareTypes";
 
 let store: Record<string, string>;
@@ -110,11 +112,11 @@ describe("NoteShareSheetComponent mounted", () => {
         window.history.replaceState({}, "");
     });
 
-    async function mounted(notes: ShareNote[] = [shareNote()]) {
+    async function mounted(notes: ShareNote[] = [shareNote()], env: Record<string, unknown> = {}) {
         const host = document.createElement("div");
         document.body.appendChild(host);
         const onClose = vi.fn();
-        const sheet: any = await mount(NoteShareSheetComponent as any, host, { props: { notes, onClose }, env: {} } as any);
+        const sheet: any = await mount(NoteShareSheetComponent as any, host, { props: { notes, onClose }, env } as any);
         apps.push({ destroy: () => sheet.__owl__.app.destroy() });
         return { host, sheet, onClose };
     }
@@ -459,6 +461,62 @@ describe("NoteShareSheetComponent mounted", () => {
         const second = native.zip.mock.calls[1][0];
         expect(second.texts.map((t: any) => t.name)).toEqual(["Inspection/note.txt", "Inspection/note.json"]);
         expect(second.files).toEqual([{ path: "/src/2.jpg", name: "Inspection/media/door.jpg" }]);
+    });
+
+    it("As QR needs exactly one checked note and opens the generator on it", async () => {
+        takeHandoff("qr");
+        const navigations: string[] = [];
+        const eventBus = new EventTarget();
+        eventBus.addEventListener(Events.ROUTER_NAVIGATION, (ev: any) => navigations.push(ev.detail.url));
+        const { host, sheet, onClose } = await mounted([shareNote(), secondNote("Atelier")], { eventBus });
+        const toQr = () => host.querySelector<HTMLButtonElement>(".note-share__to-qr")!;
+        expect(toQr().textContent).toBe("En QR");
+        expect(toQr().disabled).toBe(true);
+        toQr().click();
+        expect(takeHandoff("qr")).toBeNull();
+
+        // The second note left with nothing checked; the first one's text unchecked.
+        sheet.toggleNote("n2", false);
+        sheet.toggle("n1", "e1");
+        await until(() => expect(toQr().disabled).toBe(false));
+        toQr().click();
+        await until(() => expect(navigations).toEqual(["/options/qr"]));
+        expect(onClose).toHaveBeenCalledTimes(1);
+
+        const handoff = takeHandoff("qr")!;
+        expect(handoff.masked).toBe(false);
+        expect(handoff.items).toHaveLength(1);
+        expect(handoff.items[0].writerId).toBe("note");
+        const draft = handoff.items[0].draft as any;
+        expect(draft).toMatchObject({ noteId: "n1", format: "erplibre", off: [], odoo: null, lang: "fr" });
+        // Every part of the note, whatever the sheet had checked.
+        expect(draft.card).toEqual({
+            title: "Inspection",
+            entries: [
+                { type: "text", text: "Porte à réparer" },
+                { type: "geolocation", text: "", latitude: 45.5, longitude: -73.6 },
+            ],
+        });
+        expect(draft.media).toEqual({ photo: 1, audio: 0, video: 0, file: 0 });
+    });
+
+    it("a second tap on As QR while the sheet leaves does nothing", async () => {
+        takeHandoff("qr");
+        const navigations: string[] = [];
+        const eventBus = new EventTarget();
+        eventBus.addEventListener(Events.ROUTER_NAVIGATION, (ev: any) => navigations.push(ev.detail.url));
+        const go = vi.spyOn(window.history, "go");
+        const { host, onClose } = await mounted([shareNote()], { eventBus });
+        const toQr = host.querySelector<HTMLButtonElement>(".note-share__to-qr")!;
+        toQr.click();
+        toQr.click();
+        await until(() => expect(navigations).toEqual(["/options/qr"]));
+        // Past leaveAll's own wait: a second leave would have navigated by now.
+        await new Promise((r) => setTimeout(r, 1100));
+        expect(navigations).toEqual(["/options/qr"]);
+        expect(onClose).toHaveBeenCalledTimes(1);
+        expect(go).toHaveBeenCalledTimes(1);
+        go.mockRestore();
     });
 
     it("Android's back during zip cancels it before onClose", async () => {

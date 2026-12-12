@@ -1,4 +1,5 @@
-// Write-editor drafts <-> NDEF records. Pure: no DOM, no Capacitor.
+// Write-editor drafts -> card contents, NDEF records -> drafts. Pure: no
+// DOM, no Capacitor.
 
 import {
   MAX_JSON_DEPTH,
@@ -9,19 +10,20 @@ import {
   parseEnvelope,
   wrapEnvelope,
 } from "./erplibreJson";
-import {
-  MIME_ERPLIBRE_JSON,
-  MIME_VCARD,
-  decodeRecord,
-  fromWire,
-  mimeRecord,
-  openAppRecord,
-  opensApp,
-  textRecord,
-} from "./ndef";
-import type { NdefRecord, WireRecord } from "./ndef";
+import type { CardContent } from "../card/content";
+import { hasWifiPasswordIn } from "../card/wifi";
+import { decodeRecord, fromWire, opensApp } from "./ndef";
+import type { WireRecord } from "./ndef";
 import { VCARD_FIELD_ORDER, buildVCard, parseVCard } from "./vcard";
 import type { VCardFieldKey, VCardFields } from "./vcard";
+
+/** The secret recordSecrets names for a Wi-Fi password. */
+export const WIFI_PASSWORD_MARKER = "WIFI:P";
+
+/** The secrets of recordSecrets as a secret dialog lists them: WIFI_PASSWORD_MARKER reads `wifiPassword`. */
+export function secretNames(secrets: string[], wifiPassword: string): string {
+  return secrets.map((secret) => (secret === WIFI_PASSWORD_MARKER ? wifiPassword : secret)).join(", ");
+}
 
 export type ContentDraft =
   | { kind: "vcard"; fields: VCardFields; include: VCardFieldKey[] }
@@ -31,7 +33,7 @@ export type ContentDraft =
 export type ComposeError = "empty" | "invalid_json" | "missing_type" | "missing_fn";
 
 export type ComposeResult =
-  | { ok: true; records: NdefRecord[]; secrets: string[] }
+  | { ok: true; contents: CardContent[]; secrets: string[] }
   | { ok: false; error: ComposeError; index: number };
 
 /** Keys holding a non-empty value, `fn` excepted, in VCARD_FIELD_ORDER. */
@@ -40,24 +42,24 @@ export function presentKeys(fields: VCardFields): VCardFieldKey[] {
 }
 
 /**
- * Drafts -> records, in draft order, behind the open-app marker when
- * `openApp`. The first invalid draft refuses the whole message with its
- * index: no drafts or a blank text is `empty` (index -1 for no drafts).
- * JSON data is wrapped in a compact envelope of version 1; `secrets` lists
- * the secret-looking keys of every JSON draft, each once.
+ * Drafts -> contents, in draft order. The first invalid draft refuses the
+ * whole message with its index: no drafts or a blank text is `empty`
+ * (index -1 for no drafts). A vCard content holds the vCard text; JSON data
+ * is wrapped in a compact envelope of version 1; `secrets` lists the
+ * secret-looking keys of every JSON draft, each once.
  */
-export function compose(drafts: ContentDraft[], openApp: boolean): ComposeResult {
+export function compose(drafts: ContentDraft[]): ComposeResult {
   if (drafts.length === 0) return { ok: false, error: "empty", index: -1 };
-  const records: NdefRecord[] = openApp ? [openAppRecord()] : [];
+  const contents: CardContent[] = [];
   const secrets = new Set<string>();
   for (let index = 0; index < drafts.length; index++) {
     const draft = drafts[index];
     if (draft.kind === "vcard") {
       if (!(draft.fields.fn || "").trim()) return { ok: false, error: "missing_fn", index };
-      records.push(mimeRecord(MIME_VCARD, buildVCard(draft.fields, new Set(draft.include))));
+      contents.push({ kind: "vcard", text: buildVCard(draft.fields, new Set(draft.include)) });
     } else if (draft.kind === "text") {
       if (!draft.text.trim()) return { ok: false, error: "empty", index };
-      records.push(textRecord(draft.text, draft.lang));
+      contents.push({ kind: "text", text: draft.text, lang: draft.lang });
     } else {
       if (!draft.type.trim()) return { ok: false, error: "missing_type", index };
       // The envelope adds one level: data nested past MAX_JSON_DEPTH - 1
@@ -70,10 +72,22 @@ export function compose(drafts: ContentDraft[], openApp: boolean): ComposeResult
         return { ok: false, error: "invalid_json", index };
       }
       for (const key of findSecretKeys(data)) secrets.add(key);
-      records.push(mimeRecord(MIME_ERPLIBRE_JSON, JSON.stringify(wrapEnvelope(draft.type, data))));
+      contents.push({ kind: "json", text: JSON.stringify(wrapEnvelope(draft.type, data)) });
     }
   }
-  return { ok: true, records, secrets: [...secrets] };
+  return { ok: true, contents, secrets: [...secrets] };
+}
+
+/**
+ * The draft of an ERPLibre JSON text: the envelope's type and its data
+ * pretty-printed with two spaces, or, for a text without an envelope, the
+ * raw text with an empty type.
+ */
+export function jsonDraftOf(text: string): Extract<ContentDraft, { kind: "json" }> {
+  const parsed = parseEnvelope(text);
+  return parsed.ok
+    ? { kind: "json", type: parsed.envelope.type, dataText: JSON.stringify(parsed.envelope.data, null, 2) }
+    : { kind: "json", type: "", dataText: text };
 }
 
 /**
@@ -98,16 +112,7 @@ export function draftsFromRecords(records: WireRecord[]): {
     } else if (decoded.kind === "text") {
       drafts.push({ kind: "text", text: decoded.text, lang: decoded.lang });
     } else if (decoded.kind === "json") {
-      const parsed = parseEnvelope(decoded.text);
-      drafts.push(
-        parsed.ok
-          ? {
-              kind: "json",
-              type: parsed.envelope.type,
-              dataText: JSON.stringify(parsed.envelope.data, null, 2),
-            }
-          : { kind: "json", type: "", dataText: decoded.text },
-      );
+      drafts.push(jsonDraftOf(decoded.text));
     } else if (opensApp(decoded)) {
       openApp = true;
     }
@@ -116,24 +121,46 @@ export function draftsFromRecords(records: WireRecord[]): {
 }
 
 /**
+ * True when a string of a parsed JSON value, down to MAX_JSON_DEPTH, holds
+ * a `WIFI:` line with a password (hasWifiPasswordIn).
+ */
+function wifiPasswordInStrings(node: unknown, depth = 0): boolean {
+  if (typeof node === "string") return hasWifiPasswordIn(node);
+  if (depth >= MAX_JSON_DEPTH || typeof node !== "object" || node === null) return false;
+  return Object.values(node).some((child) => wifiPasswordInStrings(child, depth + 1));
+}
+
+/** The parsed value of a text that is JSON, or undefined for any other text or one nested too deep. */
+function jsonOfText(text: string): unknown {
+  if (jsonTooDeep(text, MAX_JSON_DEPTH)) return undefined;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Secrets the records seem to carry, each once, in record order: the
  * secret-looking keys and the secret-looking words of the string values of
  * ERPLibre JSON records, such as the free text of a note envelope, and the
- * secret-looking words of text records, vCards and URIs. The data of an
- * envelope is searched; a JSON record without an envelope is searched
- * whole, and invalid JSON contributes nothing. Used before any message is
- * written or saved.
+ * secret-looking words of text records, vCards and URIs. The marker
+ * `WIFI:P` stands for a Wi-Fi password: a `WIFI:` line with a non-empty
+ * `P` field (hasWifiPasswordIn, the predicate the history masking uses) in
+ * a text record, a vCard, a URI, or a string value of a JSON record or of
+ * a text record holding JSON. The data of an envelope is searched; a JSON
+ * record without an envelope is searched whole, and invalid JSON
+ * contributes nothing. Used before any message is written or saved.
  */
 export function recordSecrets(records: WireRecord[]): string[] {
   const secrets = new Set<string>();
   for (const wire of records) {
     const decoded = decodeRecord(fromWire(wire));
-    if (decoded.kind === "text" || decoded.kind === "vcard") {
-      for (const word of findSecretWords(decoded.text)) secrets.add(word);
-      continue;
-    }
-    if (decoded.kind === "uri") {
-      for (const word of findSecretWords(decoded.uri)) secrets.add(word);
+    if (decoded.kind === "text" || decoded.kind === "vcard" || decoded.kind === "uri") {
+      const text = decoded.kind === "uri" ? decoded.uri : decoded.text;
+      for (const word of findSecretWords(text)) secrets.add(word);
+      const inJson = decoded.kind === "text" && wifiPasswordInStrings(jsonOfText(text));
+      if (hasWifiPasswordIn(text) || inJson) secrets.add(WIFI_PASSWORD_MARKER);
       continue;
     }
     if (decoded.kind !== "json") continue;
@@ -150,6 +177,7 @@ export function recordSecrets(records: WireRecord[]): string[] {
     }
     for (const key of findSecretKeys(data)) secrets.add(key);
     for (const word of findSecretValueWords(data)) secrets.add(word);
+    if (wifiPasswordInStrings(data)) secrets.add(WIFI_PASSWORD_MARKER);
   }
   return [...secrets];
 }

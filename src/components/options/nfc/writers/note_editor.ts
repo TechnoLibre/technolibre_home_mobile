@@ -1,8 +1,8 @@
 import { useState, xml } from "@odoo/owl";
 import { EnhancedComponent } from "../../../../js/enhancedComponent";
 import type { Note } from "../../../../models/note";
-import { fillNoteDraft, noteWriter } from "../../../../services/nfc/writers/note";
-import type { NoteDraft, NoteFormat } from "../../../../services/nfc/writers/note";
+import { fillNoteDraft, noteWriter } from "../../../../services/card/writers/note";
+import type { NoteDraft, NoteFormat } from "../../../../services/card/writers/note";
 import { NfcFillBannerComponent } from "../nfc_fill_banner_component";
 import { NfcNotePickerComponent } from "../nfc_note_picker_component";
 

@@ -1,7 +1,6 @@
 package ca.erplibre.home;
 
 import android.content.Intent;
-import android.net.Uri;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -10,17 +9,9 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
-import com.google.android.gms.tasks.Task;
-import com.google.mlkit.vision.barcode.BarcodeScanner;
-import com.google.mlkit.vision.barcode.BarcodeScannerOptions;
-import com.google.mlkit.vision.barcode.BarcodeScanning;
-import com.google.mlkit.vision.barcode.common.Barcode;
-import com.google.mlkit.vision.common.InputImage;
-
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -41,7 +32,7 @@ import ca.erplibre.home.chatpush.PhonePrefs;
  * Every call that changes the runtime's state runs on one serial worker in
  * the order the calls arrive, so setNtfy's network check never holds the
  * Capacitor thread and a subscribe that follows it sees the stored server.
- * checkNow and decodeQr run on a second worker. A rejection names the step
+ * checkNow runs on a second worker. A rejection names the step
  * that failed, never a token, a session id, a URL or an exception message.
  *
  * publishSettings ends by aligning the 15-minute job and the permanent
@@ -292,45 +283,6 @@ public class ChatPushPlugin extends Plugin {
         JSObject out = new JSObject();
         out.put("url", url == null ? JSONObject.NULL : url);
         call.resolve(out);
-    }
-
-    /**
-     * The text of the first QR code in the image at path (a file path, or a
-     * file: or content: URI), or null when there is none.
-     */
-    @PluginMethod
-    public void decodeQr(PluginCall call) {
-        on(work, call, "decodeQr", c -> {
-            String path = required(c, "path");
-            Uri uri = path.startsWith("content:") || path.startsWith("file:")
-                    ? Uri.parse(path) : Uri.fromFile(new File(path));
-            InputImage image = InputImage.fromFilePath(getContext(), uri);
-            final BarcodeScanner scanner = BarcodeScanning.getClient(new BarcodeScannerOptions.Builder()
-                    .setBarcodeFormats(Barcode.FORMAT_QR_CODE).build());
-            Task<List<Barcode>> task;
-            try {
-                task = scanner.process(image);
-            } catch (RuntimeException e) {
-                scanner.close();
-                throw e;
-            }
-            task.addOnSuccessListener((List<Barcode> codes) -> {
-                String text = null;
-                for (Barcode b : codes) {
-                    if (b.getRawValue() != null) {
-                        text = b.getRawValue();
-                        break;
-                    }
-                }
-                JSObject out = new JSObject();
-                out.put("text", text == null ? JSONObject.NULL : text);
-                c.resolve(out);
-                scanner.close();
-            }).addOnFailureListener(e -> {
-                c.reject("decodeQr failed");
-                scanner.close();
-            });
-        });
     }
 
     @PluginMethod

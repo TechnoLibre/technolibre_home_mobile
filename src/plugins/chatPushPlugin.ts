@@ -179,8 +179,6 @@ export interface ChatPushNative {
     shown(): Promise<{ tag: string }[]>;
     /** The app path of the notification tap that launched the app, once; null afterwards. */
     takeLaunchUrl(): Promise<{ url: string | null }>;
-    /** The text of the first QR code in the image file (path or file:/content: URI), or null. */
-    decodeQr(o: { path: string }): Promise<{ text: string | null }>;
     batteryExempt(): Promise<{ exempt: boolean }>;
     /** Asks Android for the battery-optimisation exemption (its dialog, else its list); answers once the screen opens. */
     requestBatteryExemption(): Promise<void>;
@@ -233,7 +231,6 @@ export function createChatPushNative(p: ChatPushPluginApi): ChatPushNative {
         clear: (o) => done("clear", () => p.clear(o)),
         shown: async () => (await bridged("shown", () => p.shown())).tags ?? [],
         takeLaunchUrl: () => bridged("takeLaunchUrl", () => p.takeLaunchUrl()),
-        decodeQr: (o) => bridged("decodeQr", () => p.decodeQr(o)),
         batteryExempt: () => bridged("batteryExempt", () => p.batteryExempt()),
         requestBatteryExemption: () => done("requestBatteryExemption", () => p.requestBatteryExemption()),
         actions: async () => (await bridged("actions", () => p.actions())).actions ?? [],

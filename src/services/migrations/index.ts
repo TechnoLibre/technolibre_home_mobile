@@ -43,6 +43,7 @@ import { addChatPushPrefs } from "./addChatPushPrefs";
 import { addChatProfiles } from "./addChatProfiles";
 import { addNfcTables } from "./addNfcTables";
 import { addApplicationPairingColumns } from "./addApplicationPairingColumns";
+import { addCardMedium } from "./addCardMedium";
 
 /**
  * The app's database migrations, in version order: runMigrations runs at
@@ -273,5 +274,10 @@ export const APP_MIGRATIONS: Migration[] = [
 		version: 2026121101,
 		description: "Colonnes d'appariement par clé API sur les applications",
 		run: addApplicationPairingColumns,
+	},
+	{
+		version: 2026121102,
+		description: "Cartes : support NFC/QR, origine et masquage de l'historique",
+		run: addCardMedium,
 	},
 ];

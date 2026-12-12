@@ -3,10 +3,8 @@
 // an app reading NFC records shows. The draft records where the point came
 // from; the editor fills lat/lon from that source. Pure.
 
-import { formatLatLon, geoUri, googleMapsLink, inRange, osmLink, parseGeoUri, readMapLink } from "../geo";
-import type { GeoFormat } from "../geo";
-import { decodeRecord, fromWire, uriRecord } from "../ndef";
-import type { WireRecord } from "../ndef";
+import { formatLatLon, geoUri, googleMapsLink, inRange, osmLink, parseGeoUri, readMapLink } from "../../nfc/geo";
+import type { GeoFormat } from "../../nfc/geo";
 import type { Translate, WriterLogic, WriterPart } from "../writer";
 
 export type GeoSource = "current" | "note" | "manual" | "map";
@@ -43,7 +41,7 @@ function chosenLabel(draft: GeoDraft): string {
 }
 
 /** The URI of the point in the draft's format; lat/lon must be in range. */
-function pointUri(draft: GeoDraft, lat: number, lon: number): string {
+export function pointUri(draft: GeoDraft, lat: number, lon: number): string {
   if (draft.format === "osm") return osmLink(lat, lon);
   if (draft.format === "google") return googleMapsLink(lat, lon);
   return geoUri({ lat, lon, label: chosenLabel(draft) });
@@ -64,6 +62,7 @@ export const geoWriter: WriterLogic<GeoDraft> = {
   tint: "#fcebee",
   ink: "#b4233c",
   order: 60,
+  media: ["nfc", "qr"],
   available: () => true,
   newDraft: () => ({
     source: "current",
@@ -77,7 +76,7 @@ export const geoWriter: WriterLogic<GeoDraft> = {
   compose(draft) {
     if (draft.lat === null || draft.lon === null) return { ok: false, error: "missing_point" };
     if (!inRange(draft.lat, draft.lon)) return { ok: false, error: "out_of_range" };
-    return { ok: true, records: [uriRecord(pointUri(draft, draft.lat, draft.lon))] };
+    return { ok: true, contents: [{ kind: "uri", uri: pointUri(draft, draft.lat, draft.lon) }] };
   },
   // The point is always on. Once the label has text, it is a toggleable
   // part with `geo`, and a disabled one with a web link, which carries none.
@@ -106,17 +105,17 @@ export const geoWriter: WriterLogic<GeoDraft> = {
   offersOpenApp: (draft) => draft.format === "geo",
   // Android's NfcDispatcher starts no ACTION_VIEW for an NDEF URI: a `geo:`
   // record goes only to an app with an NDEF_DISCOVERED filter on `geo`. A
-  // web link goes to the browser, or to the map app that claims it.
-  reach: (draft) => (draft.format === "geo" ? "nfc_app" : "anywhere"),
+  // web link goes to the browser, or to the map app that claims it. A
+  // camera reading a QR code opens any of the three formats.
+  reach: (draft, medium) => (medium === "nfc" && draft.format === "geo" ? "nfc_app" : "anywhere"),
   // A `geo:` URI, or a link exactly as this writer writes it (readMapLink);
   // any other map link is left to the link writer.
-  recognize(record: WireRecord) {
-    const decoded = decodeRecord(fromWire(record));
-    if (decoded.kind !== "uri") return null;
-    const point = parseGeoUri(decoded.uri);
+  recognize(c) {
+    if (c.kind !== "uri") return null;
+    const point = parseGeoUri(c.uri);
     const base = { source: "manual" as const, labelOn: true, accuracy: null };
     if (point) return { ...base, format: "geo", lat: point.lat, lon: point.lon, label: point.label ?? "" };
-    const link = readMapLink(decoded.uri);
+    const link = readMapLink(c.uri);
     if (!link) return null;
     return { ...base, format: link.format, lat: link.lat, lon: link.lon, label: "" };
   },
