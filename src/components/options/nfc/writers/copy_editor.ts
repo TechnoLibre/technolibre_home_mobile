@@ -29,7 +29,11 @@ export class CopyWriterEditor extends EnhancedComponent {
     </div>
   `;
 
-	static components = { NfcRecordsViewComponent };
+	// A getter: the records view imports the built-in writers, which import this editor, so the
+	// view may not be defined yet when this class is.
+	static get components() {
+		return { NfcRecordsViewComponent };
+	}
 
 	static props = {
 		draft: Object,

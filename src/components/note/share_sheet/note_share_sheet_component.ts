@@ -14,11 +14,12 @@ import type {
     NoteEntry, NoteEntryDateParams, NoteEntryGeolocationParams, NoteEntryTextParams,
 } from "../../../models/note";
 import { noteShareSettings, setNoteShareSettings } from "../../../services/share/noteShareSettings";
-import { NOTE_SHARE_CANCELLED, NoteShare } from "../../../plugins/noteSharePlugin";
+import { NoteShare } from "../../../plugins/noteSharePlugin";
 import type { NoteShareProgress, ZipText } from "../../../plugins/noteSharePlugin";
 import {
     fileUri, noteFolderNames, shareFileNames, stageShareFiles, zipPaths,
 } from "../../../services/share/noteShareFiles";
+import { isShareCancelled } from "../../../services/share/shareCancel";
 import { toShareJson } from "../../../services/share/noteShareJson";
 import { composePrintHtml, printThumbs } from "../../../services/share/noteSharePrint";
 import { composeShareText } from "../../../services/share/noteShareText";
@@ -33,9 +34,6 @@ export const SHARE_WARN_BYTES = 25 * 1024 * 1024;
 
 /** How long « Copied », or the copy's refusal, stays in view. */
 const FLASH_MS = 1500;
-
-/** The rejection @capacitor/share gives when the user leaves Android's chooser. */
-const SHARE_CANCELED = "Share canceled";
 
 /** Sequence of the zip ids this app run hands to NoteShare. */
 let zipSeq = 0;
@@ -463,10 +461,9 @@ export class NoteShareSheetComponent extends EnhancedComponent {
                 dialogTitle: this.t("note_share.dialog_title"),
             });
         } catch (e: any) {
-            const message = String(e?.message ?? e);
-            if (e?.code !== NOTE_SHARE_CANCELLED && message !== SHARE_CANCELED) {
+            if (!isShareCancelled(e)) {
                 console.warn("note share: share failed", e);
-                await Dialog.alert({ title: this.t("note_share.dialog_title"), message });
+                await Dialog.alert({ title: this.t("note_share.dialog_title"), message: String(e?.message ?? e) });
             }
         } finally {
             this.state.busy = false;

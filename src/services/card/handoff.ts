@@ -81,14 +81,19 @@ function itemsOfRecord(record: WireRecord, masked: boolean): HandoffItem[] {
 }
 
 /**
- * The contents of a history row: the items its records give
- * (itemsFromRecords, which needs the writers registered), records no
- * writer recognizes left out, and the row's `masked` flag. A masked row's
- * Wi-Fi secured without `T` comes back WPA (itemsOfRecord).
+ * The contents of some records: the items they give (itemsFromRecords,
+ * which needs the writers registered), records no writer recognizes left
+ * out, and the `masked` flag. Masked, a Wi-Fi secured without `T` comes back
+ * WPA (itemsOfRecord).
  */
+export function handoffFromRecords(records: WireRecord[], masked: boolean): CardHandoff {
+  if (!masked) return { items: itemsFromRecords(records).items, masked: false };
+  return { items: records.flatMap((record) => itemsOfRecord(record, true)), masked: true };
+}
+
+/** The contents of a history row (handoffFromRecords on its records and `masked` flag). */
 export function handoffFromRead(read: NfcRead): CardHandoff {
-  if (!read.masked) return { items: itemsFromRecords(read.records).items, masked: false };
-  return { items: read.records.flatMap((record) => itemsOfRecord(record, true)), masked: true };
+  return handoffFromRecords(read.records, read.masked);
 }
 
 /** A record that bears masking: its text holds MASK, or it is a `WIFI:` text with an emptied `P`. */
@@ -105,7 +110,7 @@ function bearsMask(record: WireRecord): boolean {
  * masked, so it would be dropped or emitted as it is. Such a row is not
  * re-emitted at all.
  */
-export function notRetypable(read: NfcRead): boolean {
+export function notRetypable(read: Pick<NfcRead, "records" | "masked">): boolean {
   if (!read.masked) return false;
   let anyStillMasked = false;
   for (const record of read.records) {

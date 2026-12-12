@@ -99,7 +99,7 @@ export class OptionsQrComponent extends EnhancedComponent {
       </div>
 
       <div t-att-class="{ 'nfc__hidden': state.panel !== 'read' }">
-        <QrReadPanelComponent settings="state.settings" onStored.bind="onStored" />
+        <QrReadPanelComponent settings="state.settings" onStored.bind="onStored" onReemit.bind="onReemit" />
       </div>
 
       <div t-if="state.generateOpened" t-att-class="{ 'nfc__hidden': state.panel !== 'generate' }">

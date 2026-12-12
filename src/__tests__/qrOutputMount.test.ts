@@ -82,6 +82,14 @@ function type(input: HTMLInputElement, value: string): void {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
+/** « Share » then one choice of the sheet it opens, settled. */
+async function shareAs(host: ParentNode, key: "card.share.image" | "card.share.text" | "card.share.cancel"): Promise<void> {
+  button(host, en["qr.output.share"]).click();
+  await flush();
+  button(host, en[key]).click();
+  await flush();
+}
+
 const SHOW = en["qr.write.show"];
 const FULL = en["qr.output.fullscreen"];
 
@@ -274,7 +282,7 @@ describe("QrOutputComponent mounted › the outputs", () => {
     const host = await wifiOutput();
     vi.mocked(Dialog.confirm).mockResolvedValue({ value: false });
 
-    button(host, en["qr.output.share"]).click();
+    await shareAs(host, "card.share.image");
     await flush();
     expect(Dialog.confirm).toHaveBeenCalledTimes(1);
     const asked = vi.mocked(Dialog.confirm).mock.calls[0][0];
@@ -302,7 +310,7 @@ describe("QrOutputComponent mounted › the outputs", () => {
 
   it("an accepted share stages the PNG and hands it to the chooser", async () => {
     const host = await wifiOutput();
-    button(host, en["qr.output.share"]).click();
+    await shareAs(host, "card.share.image");
     await flush();
     expect(stageMock).toHaveBeenCalledWith("qr-Wi-Fi-Atelier-Exemple.png", "iVBORw0KGgo=");
     expect(shareMock).toHaveBeenCalledWith({ files: ["file:///cache/share/qr.png"], title: "Wi-Fi · Atelier-Exemple" });
@@ -310,7 +318,7 @@ describe("QrOutputComponent mounted › the outputs", () => {
 
   it("a link shares without any question", async () => {
     const host = await linkOutput();
-    button(host, en["qr.output.share"]).click();
+    await shareAs(host, "card.share.image");
     await flush();
     expect(Dialog.confirm).not.toHaveBeenCalled();
     expect(shareMock).toHaveBeenCalledTimes(1);
@@ -319,22 +327,138 @@ describe("QrOutputComponent mounted › the outputs", () => {
   it("a cancelled share says nothing", async () => {
     const host = await linkOutput();
     shareMock.mockRejectedValueOnce(new Error("Share canceled"));
-    button(host, en["qr.output.share"]).click();
+    await shareAs(host, "card.share.image");
     await flush();
     expect(host.textContent).not.toContain(en["qr.output.share_failed"]);
     expect(Dialog.alert).not.toHaveBeenCalled();
 
     shareMock.mockRejectedValueOnce(Object.assign(new Error("stopped"), { code: "CANCELLED" }));
-    button(host, en["qr.output.share"]).click();
+    await shareAs(host, "card.share.image");
     await flush();
     expect(host.textContent).not.toContain(en["qr.output.share_failed"]);
 
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     shareMock.mockRejectedValueOnce(new Error("no app"));
-    button(host, en["qr.output.share"]).click();
+    await shareAs(host, "card.share.image");
     await flush();
     expect(host.textContent).toContain(en["qr.output.share_failed"]);
     expect(warn).toHaveBeenCalled();
+  });
+
+  describe("the share choice", () => {
+    const WIFI_TEXT = "WIFI:T:WPA;S:Atelier-Exemple;P:motdepasse-invente;;";
+
+    it("Share opens the sheet and shares nothing; Cancel closes it", async () => {
+      const host = await linkOutput();
+      expect(host.querySelector(".card-link")).toBeNull();
+      button(host, en["qr.output.share"]).click();
+      await flush();
+      const sheet = host.querySelector(".card-link")!;
+      expect(sheet.getAttribute("role")).toBe("dialog");
+      expect(sheet.textContent).toContain(en["card.share.title"]);
+      expect(labels(sheet)).toEqual([en["card.share.cancel"], en["card.share.image"], en["card.share.text"]]);
+      expect(shareMock).not.toHaveBeenCalled();
+      expect(stageMock).not.toHaveBeenCalled();
+      button(host, en["card.share.cancel"]).click();
+      await flush();
+      expect(host.querySelector(".card-link")).toBeNull();
+      expect(shareMock).not.toHaveBeenCalled();
+      expect(Dialog.confirm).not.toHaveBeenCalled();
+    });
+
+    it("As a QR image stages the PNG and closes the sheet first", async () => {
+      const host = await linkOutput();
+      await shareAs(host, "card.share.image");
+      expect(host.querySelector(".card-link")).toBeNull();
+      expect(stageMock).toHaveBeenCalledTimes(1);
+      expect(shareMock).toHaveBeenCalledWith(expect.objectContaining({ files: ["file:///cache/share/qr.png"] }));
+    });
+
+    it("As text on a link shares the link", async () => {
+      const host = await linkOutput();
+      await shareAs(host, "card.share.text");
+      expect(host.querySelector(".card-link")).toBeNull();
+      expect(Dialog.confirm).not.toHaveBeenCalled();
+      expect(stageMock).not.toHaveBeenCalled();
+      expect(shareMock).toHaveBeenCalledTimes(1);
+      const sent = shareMock.mock.calls[0][0];
+      expect(sent.text).toMatch(/^https?:\/\//);
+      expect(sent.dialogTitle).toBe(en["card.share.title"]);
+      expect(sent.files).toBeUndefined();
+    });
+
+    it("As text on a Wi-Fi asks the include question only, and Leave out drops the password", async () => {
+      const host = await wifiOutput();
+      vi.mocked(Dialog.confirm).mockResolvedValue({ value: false });
+      await shareAs(host, "card.share.text");
+      expect(Dialog.confirm).toHaveBeenCalledTimes(1);
+      const asked = vi.mocked(Dialog.confirm).mock.calls[0][0];
+      expect(asked.title).toBe(en["card.wifi.include_title"]);
+      expect(asked.okButtonTitle).toBe(en["card.wifi.include_yes"]);
+      expect(asked.cancelButtonTitle).toBe(en["card.wifi.include_no"]);
+      const text = shareMock.mock.calls[0][0].text as string;
+      expect(text).toContain("S:Atelier-Exemple;");
+      expect(text).toContain("T:WPA;");
+      expect(text).not.toContain("motdepasse");
+    });
+
+    it("As text on a Wi-Fi keeps the password on Include", async () => {
+      const host = await wifiOutput();
+      vi.mocked(Dialog.confirm).mockResolvedValue({ value: true });
+      await shareAs(host, "card.share.text");
+      expect(Dialog.confirm).toHaveBeenCalledTimes(1);
+      expect(shareMock.mock.calls[0][0].text).toContain("motdepasse1");
+    });
+
+    it("As text with a Wi-Fi line inside a text asks the include question, not the secret warning", async () => {
+      const host = await textOutput(WIFI_TEXT);
+      vi.mocked(Dialog.confirm).mockResolvedValue({ value: false });
+      await shareAs(host, "card.share.text");
+      expect(Dialog.confirm).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(Dialog.confirm).mock.calls[0][0].title).toBe(en["card.wifi.include_title"]);
+      expect(shareMock.mock.calls[0][0].text).not.toContain("motdepasse-invente");
+    });
+
+    it("As text with another secret asks the QR warning naming it; No shares nothing", async () => {
+      const host = await textOutput("password: hunter2");
+      vi.mocked(Dialog.confirm).mockResolvedValue({ value: false });
+      await shareAs(host, "card.share.text");
+      expect(Dialog.confirm).toHaveBeenCalledTimes(1);
+      const asked = vi.mocked(Dialog.confirm).mock.calls[0][0];
+      expect(asked.title).toBe(en["qr.secret_title"]);
+      expect(asked.message).not.toContain(en["card.wifi.secret"]);
+      expect(shareMock).not.toHaveBeenCalled();
+
+      vi.mocked(Dialog.confirm).mockResolvedValue({ value: true });
+      await shareAs(host, "card.share.text");
+      expect(shareMock).toHaveBeenCalledWith(expect.objectContaining({ text: "password: hunter2" }));
+    });
+
+    it("As text on a note holding a Wi-Fi password in JSON asks the QR warning naming it", async () => {
+      const wifi = "WIFI:T:WPA;S:Atelier-Exemple;P:motdepasse-invente;H:false;;";
+      const host = await noteOutput({ title: "Salle 12", entries: [{ type: "text", text: wifi }] });
+      vi.mocked(Dialog.confirm).mockResolvedValue({ value: false });
+      await shareAs(host, "card.share.text");
+      expect(Dialog.confirm).toHaveBeenCalledTimes(1);
+      const asked = vi.mocked(Dialog.confirm).mock.calls[0][0];
+      expect(asked.title).toBe(en["qr.secret_title"]);
+      expect(asked.message).toContain(en["card.wifi.secret"]);
+      expect(shareMock).not.toHaveBeenCalled();
+    });
+
+    it("As text: a closed chooser says nothing, another refusal shows the failure", async () => {
+      const host = await linkOutput();
+      shareMock.mockRejectedValueOnce(new Error("Share canceled"));
+      await shareAs(host, "card.share.text");
+      expect(host.textContent).not.toContain(en["qr.output.share_failed"]);
+      expect(Dialog.alert).not.toHaveBeenCalled();
+
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      shareMock.mockRejectedValueOnce(new Error("no app"));
+      await shareAs(host, "card.share.text");
+      expect(host.textContent).toContain(en["qr.output.share_failed"]);
+      expect(warn).toHaveBeenCalled();
+    });
   });
 
   it("one made row per generation, none on re-display", async () => {
@@ -350,7 +474,7 @@ describe("QrOutputComponent mounted › the outputs", () => {
     await flush();
     host.querySelector<HTMLButtonElement>(`button[aria-label="${en["qr.full.close"]}"]`)!.click();
     await flush();
-    button(host, en["qr.output.share"]).click();
+    await shareAs(host, "card.share.image");
     await flush();
     button(host, en["qr.output.print"]).click();
     await flush();
@@ -409,7 +533,7 @@ describe("QrOutputComponent mounted › the outputs", () => {
   ]) {
     it(`a Text QR holding a secret goes out under the writer label alone (${secret})`, async () => {
       const host = await textOutput(text);
-      button(host, en["qr.output.share"]).click();
+      await shareAs(host, "card.share.image");
       await flush();
       expect(Dialog.confirm).toHaveBeenCalledTimes(1);
       const [name] = stageMock.mock.calls[0];
@@ -430,7 +554,7 @@ describe("QrOutputComponent mounted › the outputs", () => {
 
   it("a Text QR without a secret keeps its title on the outputs", async () => {
     const host = await textOutput("Bonjour Atelier");
-    button(host, en["qr.output.share"]).click();
+    await shareAs(host, "card.share.image");
     await flush();
     expect(Dialog.confirm).not.toHaveBeenCalled();
     expect(stageMock.mock.calls[0][0]).toBe("qr-Text-Bonjour-Atelier.png");
@@ -452,9 +576,11 @@ describe("QrOutputComponent mounted › the outputs", () => {
     expect(Dialog.prompt).toHaveBeenCalledTimes(1);
     expect(await new NfcStore(db).listTemplates()).toHaveLength(1);
 
-    const share = button(host, en["qr.output.share"]);
-    share.click();
-    share.click();
+    button(host, en["qr.output.share"]).click();
+    await flush();
+    const image = button(host, en["card.share.image"]);
+    image.click();
+    image.click();
     await flush();
     expect(Dialog.confirm).toHaveBeenCalledTimes(2);
     expect(shareMock).toHaveBeenCalledTimes(1);
@@ -530,7 +656,7 @@ describe("QrOutputComponent mounted › the outputs", () => {
   it("a note holding a Wi-Fi password goes out under the writer label alone", async () => {
     const wifi = "WIFI:T:WPA;S:Atelier-Exemple;P:motdepasse-invente;H:false;;";
     const host = await noteOutput({ title: wifi, entries: [{ type: "text", text: wifi }] });
-    button(host, en["qr.output.share"]).click();
+    await shareAs(host, "card.share.image");
     await flush();
     expect(Dialog.confirm).toHaveBeenCalledTimes(1);
     expect(vi.mocked(Dialog.confirm).mock.calls[0][0].message).toContain(en["card.wifi.secret"]);
@@ -547,7 +673,7 @@ describe("QrOutputComponent mounted › the outputs", () => {
 
   it("a note without a secret keeps its title on the outputs", async () => {
     const host = await noteOutput({ title: "Salle 12", entries: [{ type: "text", text: "Clé au comptoir" }] });
-    button(host, en["qr.output.share"]).click();
+    await shareAs(host, "card.share.image");
     await flush();
     expect(Dialog.confirm).not.toHaveBeenCalled();
     expect(stageMock.mock.calls[0][0]).toBe("qr-Note-Salle-12.png");

@@ -36,7 +36,11 @@ interface NfcHistoryState {
  * code. A row opens on its decoded records.
  *
  * Actions of an NFC row: copy onto cards and save as a template; of a QR
- * row: show the QR, put it on an NFC card, save as a template. A row not
+ * row: show the QR, put it on an NFC card, save as a template. The records
+ * view of an NFC row receives `onReemit` as the NFC screen's own read does,
+ * so each of its contents offers « Generate a QR » toward the QR wizard,
+ * masked for a masked row; a QR row's view receives none, its row buttons
+ * covering both media. A row not
  * masked is copied through `onCopy` on the NFC screen, and saved as a
  * template of its own medium after the secret-key warning. Everything else
  * goes through `onReemit(handoff, target)`, which hands the row's contents
@@ -79,7 +83,8 @@ export class NfcHistoryComponent extends EnhancedComponent {
             <t t-esc="rowTitle(open)" />
           </h2>
           <p class="nfc__card-line" t-esc="formatDate(open.readAt)" />
-          <NfcRecordsViewComponent records="open.records" />
+          <NfcRecordsViewComponent records="open.records" masked="open.masked" medium="'nfc'"
+                                   onReemit="open.medium === 'qr' ? undefined : props.onReemit" />
         </section>
         <p class="nfc__note" t-if="open.masked" t-esc="t('card.history.masked')" />
         <div class="nfc__actions">

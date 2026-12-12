@@ -6,6 +6,7 @@ vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist
 
 import { mount } from "@odoo/owl";
 import { NfcHistoryComponent } from "../components/options/nfc/nfc_history_component";
+import { Capacitor } from "@capacitor/core";
 import { Dialog } from "@capacitor/dialog";
 import { translations as en } from "../i18n/en";
 import { textRecord, toWire } from "../services/nfc/ndef";
@@ -93,5 +94,35 @@ describe("NfcHistoryComponent mounted › a masked row", () => {
     await flush();
     expect(onCopy).toHaveBeenCalledWith([toWire(textRecord("WIFI:T:WPA;S:Atelier-Exemple;P:;;", ""))]);
     expect(onReemit).not.toHaveBeenCalled();
+  });
+
+  /** Every button of the open row, those of its records view included, by label. */
+  const anyButtons = (host: HTMLElement, label: string) =>
+    Array.from(host.querySelectorAll<HTMLButtonElement>("button")).filter((b) => b.textContent?.trim() === label);
+
+  it("an NFC row offers Generate a QR from its records, masked for a masked row", async () => {
+    const host = await opened(read("g", "WIFI:T:WPA;S:Atelier-Exemple;P:;;", true));
+    const [toQr] = anyButtons(host, en["card.read.to_qr"]);
+    toQr.click();
+    await flush();
+    expect(onReemit).toHaveBeenCalledTimes(1);
+    const [h, target] = onReemit.mock.calls[0];
+    expect(target).toBe("qr");
+    expect(h.masked).toBe(true);
+    expect(h.items[0]).toMatchObject({ writerId: "wifi", draft: { ssid: "Atelier-Exemple", password: "" } });
+    expect(anyButtons(host, en["card.history.to_nfc"])).toEqual([]);
+  });
+
+  it("a masked NFC row whose secret cannot be retyped offers no Generate a QR", async () => {
+    const host = await opened(read("n", "WIFI:T:nopass;S:Atelier-Exemple;P:;;", true));
+    expect(anyButtons(host, en["card.read.to_qr"])).toEqual([]);
+  });
+
+  it("a QR row keeps its own buttons: no Generate a QR, one On an NFC card", async () => {
+    vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+    const host = await opened({ ...read("q", "https://example.org/a", false), medium: "qr" });
+    expect(anyButtons(host, en["card.read.to_qr"])).toEqual([]);
+    expect(anyButtons(host, en["card.history.show_qr"])).toHaveLength(1);
+    expect(anyButtons(host, en["card.history.to_nfc"])).toHaveLength(1);
   });
 });

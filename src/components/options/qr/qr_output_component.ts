@@ -1,23 +1,23 @@
 import { Dialog } from "@capacitor/dialog";
 import { Share } from "@capacitor/share";
 import { Capacitor } from "@capacitor/core";
-import { useState, xml } from "@odoo/owl";
+import { onWillUpdateProps, useState, xml } from "@odoo/owl";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { getCurrentLocale } from "../../../i18n";
-import { NOTE_SHARE_CANCELLED, NoteShare } from "../../../plugins/noteSharePlugin";
+import { NoteShare } from "../../../plugins/noteSharePlugin";
 import { qrReachText } from "../../../services/card/medium";
+import { qrTextOf } from "../../../services/card/qrDecode";
+import { hasWifiPasswordIn, maskWifiLines, parseWifi } from "../../../services/card/wifi";
 import type { WriterReach } from "../../../services/card/writer";
 import { getWriter } from "../../../services/card/writerRegistry";
-import { recordSecrets, secretNames } from "../../../services/nfc/composer";
+import { WIFI_PASSWORD_MARKER, recordSecrets, secretNames } from "../../../services/nfc/composer";
 import type { WireRecord } from "../../../services/nfc/ndef";
 import { NfcStore } from "../../../services/nfc/nfcStore";
 import { stageShareData } from "../../../services/share/noteShareFiles";
+import { isShareCancelled } from "../../../services/share/shareCancel";
 import { composeQrPrintHtml } from "../../../services/share/noteSharePrint";
 import type { WriteSummary } from "../nfc/nfc_write_component";
 import { QrFullscreenComponent } from "./qr_fullscreen_component";
-
-/** The message of the rejection Share.share gives when the chooser is closed. */
-const SHARE_CANCELED = "Share canceled";
 
 /** Longest title part of a shared file name, in code points. */
 const MAX_SHARE_TITLE = 40;
@@ -57,8 +57,14 @@ export function qrShareName(title: string): string {
  * markup), the summary label with its size, the line naming who reads it
  * (`reach`, a writer reach), and its outputs:
  * - « Plein écran »: QrFullscreenComponent, which asks nothing;
- * - « Partager »: the PNG written to the share cache (stageShareData),
- *   then Android's chooser; a closed chooser says nothing;
+ * - « Partager »: opens a sheet asking « En image QR », « En texte » or
+ *   « Annuler » (nothing is shared until one is chosen, and the sheet
+ *   closes when `records` or `dataUrl` change). The image is the PNG
+ *   written to the share cache (stageShareData), then Android's chooser.
+ *   The text is the QR's text (qrTextOf), unavailable when there is none:
+ *   a Wi-Fi password in it asks whether to include it (« Leave out »
+ *   or a dismissed question empties it, maskWifiLines), any other secret
+ *   asks the QR warning; then the chooser. A closed chooser says nothing;
  * - « Imprimer »: the document of composeQrPrintHtml, the writer label as
  *   heading and the content title as caption, through NoteShare.print;
  * - « Enregistrer comme modèle » (only with the `templates` setting on): a
@@ -70,7 +76,10 @@ export function qrShareName(title: string): string {
  * Share, print and template first look for secrets in `records`
  * (recordSecrets): when there are any, they go on only once the user
  * accepts the QR warning, and the words they send out (outward) drop the
- * content title, which a text's first characters can make a secret. One
+ * content title, which a text's first characters can make a secret. The
+ * text share is the exception: a Wi-Fi password in its text asks the
+ * include / leave out question instead, the QR warning names only the other
+ * secrets, and the whole text goes out. One
  * output runs at a time: a second tap while one asks or works does nothing.
  */
 export class QrOutputComponent extends EnhancedComponent {
@@ -83,7 +92,7 @@ export class QrOutputComponent extends EnhancedComponent {
       <div class="nfc__actions">
         <button type="button" class="nfc__btn nfc__btn--primary" t-on-click="() => this.openFullscreen()"
                 t-esc="t('qr.output.fullscreen')" />
-        <button type="button" class="nfc__btn" t-att-disabled="state.busy" t-on-click="() => this.share()"
+        <button type="button" class="nfc__btn" t-att-disabled="state.busy" t-on-click="() => this.openSheet()"
                 t-esc="t('qr.output.share')" />
         <button type="button" class="nfc__btn" t-att-disabled="state.busy" t-on-click="() => this.print()"
                 t-esc="t('qr.output.print')" />
@@ -93,6 +102,17 @@ export class QrOutputComponent extends EnhancedComponent {
                 t-esc="t('qr.output.to_nfc')" />
         <button type="button" class="nfc__btn" t-on-click="() => this.props.onEdit()"
                 t-esc="t('qr.output.edit')" />
+      </div>
+      <div class="card-link" t-if="state.sheet" role="dialog" aria-modal="true" aria-labelledby="qr-share-title">
+        <div class="card-link__sheet">
+          <h3 class="card-link__title" id="qr-share-title" t-esc="t('card.share.title')" />
+          <div class="nfc__actions">
+            <button type="button" class="nfc__btn" t-on-click="() => this.closeSheet()" t-esc="t('card.share.cancel')" />
+            <button type="button" class="nfc__btn" t-on-click="() => this.shareImage()" t-esc="t('card.share.image')" />
+            <button type="button" class="nfc__btn nfc__btn--primary" t-att-disabled="shareText === null"
+                    t-on-click="() => this.shareAsText()" t-esc="t('card.share.text')" />
+          </div>
+        </div>
       </div>
       <p class="nfc__message" role="alert" t-if="state.message" t-esc="state.message" />
       <QrFullscreenComponent t-if="state.fullscreen" dataUrl="props.dataUrl" title="props.summary.label"
@@ -116,7 +136,10 @@ export class QrOutputComponent extends EnhancedComponent {
 	nfcWritable = Capacitor.isNativePlatform();
 
 	setup() {
-		this.state = useState({ fullscreen: false, busy: false, message: null as string | null });
+		this.state = useState({ fullscreen: false, busy: false, sheet: false, message: null as string | null });
+		onWillUpdateProps((next) => {
+			if (next.records !== this.props.records || next.dataUrl !== this.props.dataUrl) this.state.sheet = false;
+		});
 	}
 
 	get summary(): WriteSummary {
@@ -174,20 +197,88 @@ export class QrOutputComponent extends EnhancedComponent {
 		this.state.fullscreen = false;
 	}
 
-	/** Writes the PNG to the share cache and opens Android's chooser with it. */
-	async share(): Promise<void> {
+	/** The text the QR code carries, or null when it carries none or `records` cannot be decoded. */
+	get shareText(): string | null {
+		try {
+			return qrTextOf(this.props.records as WireRecord[]);
+		} catch {
+			return null;
+		}
+	}
+
+	/** « Partager »: shows the sheet, unless an output is running. */
+	openSheet(): void {
+		if (!this.state.busy) this.state.sheet = true;
+	}
+
+	closeSheet(): void {
+		this.state.sheet = false;
+	}
+
+	/** « En image QR »: the sheet closes, then the PNG goes to Android's chooser. */
+	async shareImage(): Promise<void> {
+		this.closeSheet();
 		await this.output(this.t("qr.output.share_failed"), async () => {
 			const { label } = this.outward;
 			const base64 = this.props.dataUrl.slice(this.props.dataUrl.indexOf(",") + 1);
 			const uri = await stageShareData(qrShareName(label), base64);
 			try {
 				await Share.share({ files: [uri], title: label });
-			} catch (error: any) {
-				const message = String(error?.message ?? error);
-				if (error?.code === NOTE_SHARE_CANCELLED || message === SHARE_CANCELED) return;
+			} catch (error) {
+				if (isShareCancelled(error)) return;
 				throw error;
 			}
 		});
+	}
+
+	/**
+	 * « En texte »: the sheet closes, then the QR's text goes to Android's
+	 * chooser. A Wi-Fi password in the text asks whether to include it, and
+	 * only that question: the QR warning then names the other secrets alone,
+	 * and is not asked when there are none. A password held where the text
+	 * cannot mask it (inside JSON) stays with the QR warning.
+	 */
+	async shareAsText(): Promise<void> {
+		const original = this.shareText;
+		if (original === null) return;
+		this.closeSheet();
+		let masked = false;
+		await this.output(
+			this.t("qr.output.share_failed"),
+			async () => {
+				try {
+					await Share.share({
+						text: masked ? maskWifiLines(original) : original,
+						dialogTitle: this.t("card.share.title"),
+					});
+				} catch (error) {
+					if (isShareCancelled(error)) return;
+					throw error;
+				}
+			},
+			async () => {
+				let secrets = recordSecrets(this.props.records as WireRecord[]);
+				if (hasWifiPasswordIn(original)) {
+					secrets = secrets.filter((secret) => secret !== WIFI_PASSWORD_MARKER);
+					const { value } = await Dialog.confirm({
+						title: this.t("card.wifi.include_title"),
+						message: this.wifiQuestion(original),
+						okButtonTitle: this.t("card.wifi.include_yes"),
+						cancelButtonTitle: this.t("card.wifi.include_no"),
+					});
+					masked = value !== true;
+				}
+				return this.confirmNamed(secrets);
+			},
+		);
+	}
+
+	/** The include question: it names the network when the whole text is one Wi-Fi network. */
+	private wifiQuestion(text: string): string {
+		const ssid = parseWifi(text)?.config.ssid;
+		return ssid && /^\s*WIFI:/i.test(text) && text.trim().split("\n").length === 1
+			? this.t("card.wifi.include_message", { ssid })
+			: this.t("card.wifi.include_message_text");
 	}
 
 	/** Prints the QR code at 8 cm under the writer label, the content title below. */
@@ -228,7 +319,11 @@ export class QrOutputComponent extends EnhancedComponent {
 
 	/** True when `records` hold no secret, or the user accepts the QR warning. */
 	private async confirmSecrets(): Promise<boolean> {
-		const secrets = recordSecrets(this.props.records as WireRecord[]);
+		return this.confirmNamed(recordSecrets(this.props.records as WireRecord[]));
+	}
+
+	/** True when `secrets` is empty, or the user accepts the QR warning naming them. */
+	private async confirmNamed(secrets: string[]): Promise<boolean> {
 		if (secrets.length === 0) return true;
 		const { value } = await Dialog.confirm({
 			title: this.t("qr.secret_title"),
@@ -238,15 +333,20 @@ export class QrOutputComponent extends EnhancedComponent {
 	}
 
 	/**
-	 * Runs one output at a time, busy from the secret question on, once the
-	 * secrets are accepted; a failure is logged and shown as `failed`.
+	 * Runs one output at a time, busy from its question on, once `confirm`
+	 * (the QR warning by default) accepts; a failure is logged and shown as
+	 * `failed`.
 	 */
-	private async output(failed: string, run: () => Promise<void>): Promise<void> {
+	private async output(
+		failed: string,
+		run: () => Promise<void>,
+		confirm: () => Promise<boolean> = () => this.confirmSecrets(),
+	): Promise<void> {
 		if (this.state.busy) return;
 		this.state.busy = true;
 		this.state.message = null;
 		try {
-			if (!(await this.confirmSecrets())) return;
+			if (!(await confirm())) return;
 			await run();
 		} catch (error) {
 			console.warn("[qr] output failed:", error);

@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { registerBuiltinWriters } from "../components/options/nfc/writers/builtin";
 import { stillMasked, templateForQr } from "../components/options/nfc/nfc_write_component";
 import type { WizardItem } from "../components/options/nfc/nfc_write_component";
-import { handoffFromRead, notRetypable, putHandoff, takeHandoff } from "../services/card/handoff";
+import { handoffFromRead, handoffFromRecords, notRetypable, putHandoff, takeHandoff } from "../services/card/handoff";
 import type { CardHandoff } from "../services/card/handoff";
 import { MASK, maskRecords } from "../services/card/secrets";
 import { aarRecord, openAppRecord, textRecord, toWire, uriRecord } from "../services/nfc/ndef";
@@ -69,6 +69,18 @@ describe("card handoff", () => {
     expect(wifi("WIFI:S:Atelier-Exemple;;", true)).toMatchObject({ security: "open" });
     expect(wifi("WIFI:T:nopass;S:Atelier-Exemple;;", true)).toMatchObject({ security: "open" });
     expect(wifi("WIFI:T:nopass;S:Atelier-Exemple;P:;;", true)).toMatchObject({ security: "open" });
+  });
+
+  it("handoffFromRecords gives the items of unmasked records", () => {
+    const h = handoffFromRecords([toWire(uriRecord("https://example.org/a"))], false);
+    expect(h.masked).toBe(false);
+    expect(h.items).toMatchObject([{ writerId: "link" }]);
+  });
+
+  it("handoffFromRecords on masked Wi-Fi without T comes back WPA", () => {
+    const h = handoffFromRecords([toWire(textRecord("WIFI:S:Atelier-Exemple;P:;;", ""))], true);
+    expect(h.masked).toBe(true);
+    expect(h.items[0].draft).toMatchObject({ security: "wpa", password: "" });
   });
 
   it("notRetypable: a masked row whose secret no editor can ask for", () => {

@@ -81,7 +81,7 @@ export class QrReadPanelComponent extends EnhancedComponent {
 
       <section class="nfc__card" t-if="state.last" t-att-aria-label="t('qr.read.last')">
         <h2 class="nfc__card-title" t-esc="t('qr.read.last')" />
-        <NfcRecordsViewComponent records="state.last" />
+        <NfcRecordsViewComponent records="state.last" medium="'qr'" onReemit="props.onReemit" />
       </section>
     </div>
   `;
@@ -91,6 +91,7 @@ export class QrReadPanelComponent extends EnhancedComponent {
 	static props = {
 		settings: { type: Object },
 		onStored: { type: Function },
+		onReemit: { type: Function, optional: true },
 	};
 
 	/** Whether this platform reads QR codes (qrReadAvailable), fixed at setup. */

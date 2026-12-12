@@ -6955,6 +6955,52 @@ export const FEATURE_TREE: FeatureNode[] = [
                         ],
                     },
                     {
+                        id: "nfc.read.reemit-share",
+                        label: { en: "A read to a QR, an NFC card or the share sheet", fr: "Une lecture vers un QR, une carte NFC ou le partage" },
+                        description: {
+                            en: "Under a content read, Generate a QR and On an NFC card open it, editable, in the matching wizard, and Share… sends it as a QR image or as text.",
+                            fr: "Sous un contenu lu, Générer un QR et Sur une carte NFC l'ouvrent, modifiable, dans l'assistant voulu, et Partager… l'envoie en image QR ou en texte.",
+                        },
+                        howItWorks: {
+                            en: "The records view hands the contents of one record (handoffFromRecords, the "
+                                + "Wi-Fi password included) to the screen's onReemit with the target: Generate a "
+                                + "QR shows when a QR writer carries the record's item, On an NFC card on a native "
+                                + "platform outside the NFC screen. The QR and NFC screens and the NFC rows of the "
+                                + "history give onReemit; a QR row keeps its own Show the QR and On an NFC card. "
+                                + "A masked row hands its contents masked, and the wizard asks for the secret; a "
+                                + "masked record whose secret cannot be retyped (notRetypable) offers neither. "
+                                + "Share… opens a sheet: As a QR image draws the text as the generator does, "
+                                + "after the secret question for a Wi-Fi, disabled with its reason for a masked "
+                                + "read or a text over one QR code's capacity; As text hands the text to the "
+                                + "Android share sheet. Closing the chooser says nothing (isShareCancelled).",
+                            fr: "La vue des enregistrements remet le contenu d'un enregistrement "
+                                + "(handoffFromRecords, mot de passe Wi-Fi compris) à l'onReemit de l'écran avec "
+                                + "la cible : Générer un QR s'affiche quand un rédacteur QR porte l'élément de "
+                                + "l'enregistrement, Sur une carte NFC sur plateforme native hors de l'écran NFC. "
+                                + "Les écrans QR et NFC et les lignes NFC de l'historique fournissent onReemit ; "
+                                + "une ligne QR garde ses propres Afficher le QR et Sur une carte NFC. Une ligne "
+                                + "masquée remet son contenu masqué, et l'assistant demande le secret ; un "
+                                + "enregistrement masqué dont le secret ne peut être retapé (notRetypable) "
+                                + "n'offre ni l'un ni l'autre. Partager… ouvre une feuille : En image QR dessine "
+                                + "le texte comme le générateur, après la question du secret pour un Wi-Fi, "
+                                + "désactivé avec sa raison pour une lecture masquée ou un texte trop long pour "
+                                + "un QR ; En texte passe le texte à la feuille de partage Android. Fermer le "
+                                + "sélecteur ne dit rien (isShareCancelled).",
+                        },
+                        files: [
+                            "src/components/options/nfc/nfc_records_view_component.ts",
+                            "src/components/options/nfc/nfc_history_component.ts",
+                            "src/services/card/handoff.ts",
+                            "src/services/share/shareCancel.ts",
+                        ],
+                        tests: [
+                            "src/__tests__/cardReadActionsMount.test.ts",
+                            "src/__tests__/nfcHistoryMaskedMount.test.ts",
+                            "src/__tests__/cardHandoff.test.ts",
+                            "src/__tests__/shareCancel.test.ts",
+                        ],
+                    },
+                    {
                         id: "nfc.read.note-import",
                         label: { en: "Import a note card", fr: "Importer une carte de note" },
                         description: {
@@ -7849,8 +7895,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "title; while it shows, ScreenHold sets the brightness to its maximum and keeps the "
                         + "screen on, then gives back the system brightness and the earlier keep-awake state "
                         + "on close, on Android's back (its own history entry) and on pause, and holds again "
-                        + "on resume while it is open. Share writes the PNG to cache/share (stageShareData) "
-                        + "and opens Android's chooser; a closed chooser says nothing. Print renders a "
+                        + "on resume while it is open. Share opens a sheet asking "
+                        + "as a QR image, as text or cancel, and shares nothing until one is chosen. The "
+                        + "image is the PNG written to cache/share (stageShareData) and handed to "
+                        + "Android's chooser; the text is the QR's text, with the Wi-Fi password left "
+                        + "out unless the user includes it; a closed chooser says nothing. Print renders a "
                         + "document with the writer label, the QR code at 8 cm and the content title "
                         + "(composeQrPrintHtml, NoteShare.print). Save as template, with the templates "
                         + "switch on, stores a QR template. Share, print and save first ask when the "
@@ -7866,8 +7915,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "au maximum et tient l'écran allumé, puis rend la luminosité du système et l'état "
                         + "antérieur du maintien allumé à la fermeture, au retour arrière d'Android (sa propre "
                         + "entrée d'historique) et à la mise en pause, et les réapplique à la reprise s'il "
-                        + "est encore ouvert. Partager écrit le PNG dans cache/share (stageShareData) et "
-                        + "ouvre le sélecteur d'Android ; un sélecteur fermé ne dit rien. Imprimer rend un "
+                        + "est encore ouvert. Partager ouvre une fiche qui demande en image QR, en texte ou "
+                        + "annuler, et ne partage rien avant un choix. L'image est le PNG écrit dans "
+                        + "cache/share (stageShareData) puis confié au sélecteur d'Android ; le texte est "
+                        + "celui du QR code, sans le mot de passe Wi-Fi sauf si l'utilisateur l'inclut ; "
+                        + "un sélecteur fermé ne dit rien. Imprimer rend un "
                         + "document avec le libellé de l'écrivain, le QR code de 8 cm et le titre du contenu "
                         + "(composeQrPrintHtml, NoteShare.print). Enregistrer comme modèle, avec "
                         + "l'interrupteur des modèles, garde un modèle QR. Partager, imprimer et enregistrer "
@@ -7887,9 +7939,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/card/screenHold.ts",
                     "src/services/share/noteShareFiles.ts",
                     "src/services/share/noteSharePrint.ts",
+                    "src/services/share/shareCancel.ts",
                 ],
                 tests: [
                     "src/__tests__/cardScreenHold.test.ts",
+                    "src/__tests__/shareCancel.test.ts",
                     "src/__tests__/noteShareFiles.test.ts",
                     "src/__tests__/noteSharePrint.test.ts",
                     "src/__tests__/qrOutputMount.test.ts",

@@ -199,7 +199,7 @@ export class OptionsNfcComponent extends EnhancedComponent {
             <span class="nfc__flag" t-esc="summary.flags.writable ? t('nfc.read.writable') : t('nfc.read.read_only')" />
             <span class="nfc__flag" t-if="summary.flags.lockable" t-esc="t('nfc.read.lockable')" />
           </p>
-          <NfcRecordsViewComponent records="state.lastTag.records" />
+          <NfcRecordsViewComponent records="state.lastTag.records" medium="'nfc'" onReemit.bind="onReemit" />
         </section>
 
         <NfcHistoryComponent t-if="state.panel === 'history'" settings="state.settings"
