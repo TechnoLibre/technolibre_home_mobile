@@ -560,6 +560,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Git URL is remembered from one opening to the next
 
 ### Fixed
+- **Native calls no longer wait behind a request to an unreachable
+  server** — every request to Odoo held the one thread Capacitor shares
+  between native plugins for up to its 30 s connect and 30 s read
+  timeouts, so opening the QR or pairing scanner, like any other native
+  call, started 30 to 60 s late while the server did not answer. Requests
+  now run on a thread pool of their own: the scanner opens at once
 - **A video's transcription is kept once the note is left** — the text of
   a video, a long job on a big file, was lost when the note was left before
   the end; it is now stored in its entry, as an audio's is. A

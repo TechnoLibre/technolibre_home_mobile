@@ -566,6 +566,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Git URL is remembered from one opening to the next
 
 ### Fixed
+- **Native calls no longer wait behind a request to an unreachable
+  server** — every request to Odoo held the one thread Capacitor shares
+  between native plugins for up to its 30 s connect and 30 s read
+  timeouts, so opening the QR or pairing scanner, like any other native
+  call, started 30 to 60 s late while the server did not answer. Requests
+  now run on a thread pool of their own: the scanner opens at once
 - **A video's transcription is kept once the note is left** — the text of
   a video, a long job on a big file, was lost when the note was left before
   the end; it is now stored in its entry, as an audio's is. A
@@ -1650,6 +1656,14 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ou Git URL est mémorisé d'une ouverture à l'autre
 
 ### Corrigé
+- **Les appels natifs n'attendent plus derrière une requête à un serveur
+  injoignable** — chaque requête à Odoo occupait le seul fil que
+  Capacitor partage entre les plugins natifs jusqu'à ses délais de 30 s
+  de connexion et de 30 s de lecture, si bien qu'ouvrir le lecteur de QR
+  ou d'appariement, comme tout autre appel natif, démarrait 30 à 60 s en
+  retard tant que le serveur ne répondait pas. Les requêtes tournent
+  désormais sur un pool de fils qui leur est propre : le lecteur s'ouvre
+  aussitôt
 - **La transcription d'une vidéo est gardée une fois la note quittée** —
   le texte d'une vidéo, long travail sur un gros fichier, était perdu quand
   la note était quittée avant la fin ; il est désormais enregistré dans son
