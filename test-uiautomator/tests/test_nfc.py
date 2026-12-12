@@ -66,7 +66,7 @@ class RegistrationTest(unittest.TestCase):
         self.assertFalse(getattr(nfc_ui, "SEMI_AUTOMATIC", False))
         self.assertIn("nfc_ui", DEFAULT)
         self.assertNotIn("nfc_card", DEFAULT)
-        self.assertEqual(DEFAULT, [n for n in SCENARIOS if n != "nfc_card"])
+        self.assertEqual(DEFAULT, [n for n in SCENARIOS if n not in ("nfc_card", "nfc_read_actions")])
 
     def test_key_known(self):
         self.assertIn("UIA_NFC_CARD", KNOWN_KEYS)

@@ -12,6 +12,7 @@ from . import (
     maps,
     migration_history,
     nfc_card,
+    nfc_read_actions,
     nfc_ui,
     note_share,
     qr_generate,
@@ -29,6 +30,7 @@ SCENARIOS = {
         nfc_ui,
         maps,
         nfc_card,
+        nfc_read_actions,
         qr_generate,
         note_share,
     )
