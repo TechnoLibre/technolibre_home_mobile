@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { compose, draftsFromRecords, recordSecrets } from "../services/nfc/composer";
+import { compose, draftsFromRecords, recordSecrets, secretNames } from "../services/nfc/composer";
 import type { ContentDraft } from "../services/nfc/composer";
 import { noteEnvelopeRecord } from "../services/nfc/noteCard";
 import type { CardNote } from "../services/nfc/noteCard";
@@ -101,6 +101,13 @@ describe("NFC composer", () => {
       drafts: [TEXT],
       openApp: false,
     });
+  });
+});
+
+describe("secretNames", () => {
+  it("lists the secrets for a dialog, the Wi-Fi marker under the label given", () => {
+    expect(secretNames(["password", "WIFI:P"], "Wi-Fi password")).toBe("password, Wi-Fi password");
+    expect(secretNames([], "Wi-Fi password")).toBe("");
   });
 });
 

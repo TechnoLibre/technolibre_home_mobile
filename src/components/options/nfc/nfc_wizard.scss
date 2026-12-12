@@ -1,11 +1,13 @@
 // Visual language of the NFC write wizard: step bar, content tiles, card
 // preview, size gauge, fill banner, bottom bar and the dark approach screen.
-// The palette lives in custom properties on the wizard root and on the
-// approach overlay, which the tool screen renders outside the wizard.
+// The palette lives in custom properties on the wizard root, on the
+// approach overlay, which the tool screen renders outside the wizard, and on
+// any light card rendered outside it (.nfc-palette).
 // Every control is at least 44 px high.
 
 .nfc-wizard,
-.nfc-approach {
+.nfc-approach,
+.nfc-palette {
   --nfc-ground: #f4f6f9;
   --nfc-ink: #141a23;
   --nfc-muted: #4b5565;
@@ -1044,5 +1046,32 @@
 
   .nfc-wifi__eye {
     margin-bottom: 0.5rem;
+  }
+}
+
+// A white card rendered outside the wizard, such as the QR code made: the
+// wizard's ink and fonts, and the theme variables the tool's shared styles
+// read (.nfc__btn, .nfc__hint) bound to the palette, so nothing in the card
+// takes a dark theme's light text. The primary button is filled with the
+// accent, like the wizard's own primary action.
+.nfc-palette {
+  --text-primary: var(--nfc-ink);
+  --text-secondary: var(--nfc-muted);
+  --surface-raised: var(--nfc-ground);
+  --border-color: var(--nfc-line);
+  --accent-color: var(--nfc-accent);
+  color: var(--nfc-ink);
+  font-family: var(--nfc-body-font);
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--nfc-heading-font);
+  }
+
+  .nfc__btn--primary {
+    border-color: var(--nfc-accent);
+    background: var(--nfc-accent);
+    color: #ffffff;
   }
 }

@@ -28,7 +28,7 @@ import {
 	approachWritten,
 } from "../../../services/nfc/approach";
 import type { ApproachState, ApproachSummary } from "../../../services/nfc/approach";
-import { recordSecrets } from "../../../services/nfc/composer";
+import { recordSecrets, secretNames } from "../../../services/nfc/composer";
 import { LOCK_WORD, lockWordMatches } from "../../../services/nfc/lockConfirm";
 import type { WireRecord } from "../../../services/nfc/ndef";
 import { getNfcSettings } from "../../../services/nfc/nfcSettings";
@@ -437,7 +437,7 @@ export class OptionsNfcComponent extends EnhancedComponent {
 		if (secrets.length > 0) {
 			const { value } = await Dialog.confirm({
 				title: this.t("nfc.secret_title"),
-				message: this.t("nfc.secret_warning", { keys: secrets.join(", ") }),
+				message: this.t("nfc.secret_warning", { keys: secretNames(secrets, this.t("card.wifi.secret")) }),
 			});
 			if (!value || this.state.mode !== "idle") return;
 		}

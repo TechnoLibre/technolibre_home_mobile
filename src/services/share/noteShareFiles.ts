@@ -112,6 +112,19 @@ export async function stageShareFiles(media: ShareMedia[]): Promise<string[]> {
   return uris;
 }
 
+/**
+ * Writes base64 data as cache/share/<name> after clearing what an earlier
+ * share left there, and returns its file:// URI. The name is cleaned as one
+ * path segment, so the file never lands outside cache/share/.
+ */
+export async function stageShareData(name: string, base64: string): Promise<string> {
+  await clearShareCache();
+  await Filesystem.mkdir({ path: SHARE_CACHE_DIR, directory: Directory.Cache, recursive: true });
+  const path = `${SHARE_CACHE_DIR}/${segment(name)}`;
+  await Filesystem.writeFile({ path, data: base64, directory: Directory.Cache });
+  return (await Filesystem.getUri({ path, directory: Directory.Cache })).uri;
+}
+
 /** The absolute path of a file:// URI, percent-escapes decoded; any other text as is. */
 export function uriPath(uri: string): string {
   if (!uri.startsWith("file://")) return uri;

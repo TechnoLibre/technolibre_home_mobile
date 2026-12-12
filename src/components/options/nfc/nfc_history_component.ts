@@ -3,7 +3,7 @@ import { Dialog } from "@capacitor/dialog";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { getCurrentLocale } from "../../../i18n";
 import { NfcRecordsViewComponent } from "./nfc_records_view_component";
-import { recordSecrets } from "../../../services/nfc/composer";
+import { recordSecrets, secretNames } from "../../../services/nfc/composer";
 import type { WireRecord } from "../../../services/nfc/ndef";
 import { NfcStore } from "../../../services/nfc/nfcStore";
 import type { NfcRead } from "../../../services/nfc/nfcStore";
@@ -151,7 +151,7 @@ export class NfcHistoryComponent extends EnhancedComponent {
 		if (secrets.length > 0) {
 			const { value } = await Dialog.confirm({
 				title: this.t("nfc.secret_title"),
-				message: this.t("nfc.secret_warning", { keys: secrets.join(", ") }),
+				message: this.t("nfc.secret_warning", { keys: secretNames(secrets, this.t("card.wifi.secret")) }),
 			});
 			if (!value) return;
 		}

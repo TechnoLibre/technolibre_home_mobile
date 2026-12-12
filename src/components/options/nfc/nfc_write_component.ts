@@ -4,7 +4,7 @@ import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { getCurrentLocale } from "../../../i18n";
 import type { Application } from "../../../models/application";
 import type { NfcWireTag } from "../../../plugins/nfcPlugin";
-import { recordSecrets } from "../../../services/nfc/composer";
+import { recordSecrets, secretNames } from "../../../services/nfc/composer";
 import type { Gauge } from "../../../services/nfc/gauge";
 import { fromWire, messageSize, toWire } from "../../../services/nfc/ndef";
 import type { NdefRecord, WireRecord } from "../../../services/nfc/ndef";
@@ -792,13 +792,14 @@ export class NfcWriteComponent extends EnhancedComponent {
 
 	// ── write and templates ────────────────────────────────────────────
 
-	/** True when there is nothing secret-looking, or the user accepts it. */
+	/** True when there is nothing secret-looking, or the user accepts it;
+	 *  the warning speaks of a QR code in QR and of a card in NFC. */
 	private async confirmSecrets(secrets: string[]): Promise<boolean> {
 		if (secrets.length === 0) return true;
-		const { value } = await Dialog.confirm({
-			title: this.t("nfc.secret_title"),
-			message: this.t("nfc.secret_warning", { keys: secrets.join(", ") }),
-		});
+		const keys = secretNames(secrets, this.t("card.wifi.secret"));
+		const { value } = await Dialog.confirm(this.isQr
+			? { title: this.t("qr.secret_title"), message: this.t("qr.secret_warning", { keys }) }
+			: { title: this.t("nfc.secret_title"), message: this.t("nfc.secret_warning", { keys }) });
 		return value;
 	}
 
@@ -886,10 +887,11 @@ export class NfcWriteComponent extends EnhancedComponent {
 		return cancelled ? "" : (value ?? "").trim();
 	}
 
+	/** Saves a new template in the wizard's medium, or rewrites the one of
+	 *  `id`, which keeps its own medium. */
 	private async storeTemplate(name: string, records: WireRecord[], id?: string): Promise<void> {
 		try {
-			if (id) await this.store().saveTemplate(name, records, id);
-			else await this.store().saveTemplate(name, records);
+			await this.store().saveTemplate(name, records, id, this.medium);
 		} catch {
 			this.state.message = this.t("nfc.template.failed");
 			return;

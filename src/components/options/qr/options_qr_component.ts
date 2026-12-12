@@ -6,6 +6,7 @@ import { getWriter } from "../../../services/card/writerRegistry";
 import type { WireRecord } from "../../../services/nfc/ndef";
 import { getNfcSettings } from "../../../services/nfc/nfcSettings";
 import type { NfcSettings } from "../../../services/nfc/nfcSettings";
+import { NfcStore } from "../../../services/nfc/nfcStore";
 import { HeadingComponent } from "../../heading/heading_component";
 import { NfcWriteComponent } from "../nfc/nfc_write_component";
 import type { WriteSummary } from "../nfc/nfc_write_component";
@@ -21,6 +22,8 @@ export interface QrOutput {
 	dataUrl: string;
 	summary: WriteSummary;
 	reach: WriterReach | null;
+	/** The records of the QR text, as the history and a template keep them. */
+	records: WireRecord[];
 }
 
 interface OptionsQrState {
@@ -48,7 +51,9 @@ interface OptionsQrState {
  * Générer is the shared write wizard in QR (`medium` "qr"). Its "Show the
  * QR code" draws the PNG (renderQr) and shows it in QrOutputComponent while
  * the wizard stays mounted behind it, hidden, so « Modifier » finds the
- * same contents.
+ * same contents. With the history switch on, each QR code drawn adds one
+ * history row of origin "made"; what the output does with it afterwards
+ * (full screen, share, print) adds none.
  */
 export class OptionsQrComponent extends EnhancedComponent {
 	static template = xml`
@@ -78,6 +83,7 @@ export class OptionsQrComponent extends EnhancedComponent {
         <p class="nfc__message" role="alert" t-if="state.message" t-esc="state.message" />
         <QrOutputComponent t-if="state.output" dataUrl="state.output.dataUrl"
                            summary="state.output.summary" reach="state.output.reach"
+                           records="state.output.records" settings="state.settings"
                            onEdit.bind="onEdit" />
       </div>
     </div>
@@ -113,12 +119,12 @@ export class OptionsQrComponent extends EnhancedComponent {
 
 	/**
 	 * "Show the QR code": draws the PNG of `summary.text` and shows it, the
-	 * reach being the first content's in QR; keeps `summary.items`. A text
-	 * too dense, or an image that cannot be drawn, leaves the wizard with
-	 * a message. The wizard's `busy` holds its button while the image is
-	 * drawn.
+	 * reach being the first content's in QR; keeps `summary.items`, then
+	 * stores the history row (storeMade). A text too dense, or an image that
+	 * cannot be drawn, leaves the wizard with a message and stores nothing.
+	 * The wizard's `busy` holds its button while the image is drawn.
 	 */
-	async onGenerate(_records: WireRecord[], summary: WriteSummary): Promise<void> {
+	async onGenerate(records: WireRecord[], summary: WriteSummary): Promise<void> {
 		if (this.state.rendering) return;
 		this.state.rendering = true;
 		this.state.message = null;
@@ -136,12 +142,30 @@ export class OptionsQrComponent extends EnhancedComponent {
 				dataUrl: result.dataUrl,
 				summary,
 				reach: writer && first ? writer.reach(first.draft, "qr") : null,
+				records,
 			};
+			await this.storeMade(records);
 		} catch (error) {
 			console.warn("[qr] renderQr failed:", error);
 			this.state.message = this.t("qr.error.render_failed");
 		} finally {
 			this.state.rendering = false;
+		}
+	}
+
+	/**
+	 * With the history switch on, one row of the QR code made, its secrets
+	 * masked by NfcStore.addRead; a row that cannot be stored leaves the QR
+	 * code shown, with a message.
+	 */
+	private async storeMade(records: WireRecord[]): Promise<void> {
+		if (!this.state.settings.history) return;
+		try {
+			await new NfcStore(this.databaseService).addRead({ uid: "", chip: "qr", records, medium: "qr", origin: "made" });
+			this.state.historyRevision++;
+		} catch (error) {
+			console.warn("[qr] made QR code not stored:", error);
+			this.state.message = this.t("qr.output.history_failed");
 		}
 	}
 

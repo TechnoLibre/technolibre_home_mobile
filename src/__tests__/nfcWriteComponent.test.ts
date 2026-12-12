@@ -417,7 +417,7 @@ describe("NFC write wizard", () => {
     const composed = contactWriter.compose(c.state.items[0].draft);
     if (!composed.ok) throw new Error("compose refused");
     const records = composed.contents.map(toNdef).map(toWire);
-    expect(save).toHaveBeenCalledWith("Carte", records);
+    expect(save).toHaveBeenCalledWith("Carte", records, undefined, "nfc");
 
     const stored = { ...tpl, records };
     c.setPartValue(0, "fn", "Autre Nom");
@@ -432,7 +432,7 @@ describe("NFC write wizard", () => {
 
     (Dialog.prompt as any).mockResolvedValueOnce({ value: "Carte bleue", cancelled: false });
     await c.renameTemplate(stored);
-    expect(save).toHaveBeenLastCalledWith("Carte bleue", records, "t1");
+    expect(save).toHaveBeenLastCalledWith("Carte bleue", records, "t1", "nfc");
 
     await c.deleteTemplate(stored);
     expect(remove).toHaveBeenCalledWith("t1");

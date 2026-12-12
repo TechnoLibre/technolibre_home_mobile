@@ -7501,7 +7501,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     fr: "Les 500 lectures les plus récentes, chacune rouverte, copiée sur des cartes, enregistrée en modèle ou supprimée.",
                 },
                 howItWorks: {
-                    en: "Every read is stored in SQLite with its secrets masked (card/secrets.ts), "
+                    en: "Every read, and every QR code made, is stored in SQLite with its secrets "
+                        + "masked (card/secrets.ts), "
                         + "pruned to the newest 500 NFC and QR rows together; each row carries its medium "
                         + "(nfc, qr) and origin (read, made). Masking, with no dialog: a WIFI: password is "
                         + "emptied, and one on a WIFI: line of a text, a URI or a JSON string becomes •••; "
@@ -7513,7 +7514,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "first record; an entry opens on its decoded records. Saving one as a template "
                         + "runs the secret warning on its records; clearing the whole history asks for a "
                         + "confirmation.",
-                    fr: "Chaque lecture est conservée dans SQLite, ses secrets masqués (card/secrets.ts), "
+                    fr: "Chaque lecture, et chaque QR code généré, est conservé dans SQLite, ses "
+                        + "secrets masqués (card/secrets.ts), "
                         + "réduite aux 500 lignes NFC et QR les plus récentes, ensemble ; chaque ligne porte "
                         + "son support (nfc, qr) et son origine (lue, générée). Le masquage, sans dialogue : "
                         + "le mot de passe d'un WIFI: est vidé, et celui d'une ligne WIFI: d'un texte, d'une "
@@ -7786,6 +7788,65 @@ export const FEATURE_TREE: FeatureNode[] = [
                         ],
                         tests: ["src/__tests__/cardWifiWriter.test.ts", "src/__tests__/qrGenerateMount.test.ts"],
                     },
+                ],
+            },
+            {
+                id: "qr.outputs",
+                label: { en: "Use a QR code made", fr: "Utiliser un QR code généré" },
+                description: {
+                    en: "Full screen, share as an image, print, save as a template; each QR code made goes to the history.",
+                    fr: "Plein écran, partage en image, impression, enregistrement comme modèle ; chaque QR code généré va dans l'historique.",
+                },
+                howItWorks: {
+                    en: "One PNG serves the preview, the full screen, the share and the print. Full screen "
+                        + "shows it white over the whole screen, as the largest square that fits above its "
+                        + "title; while it shows, ScreenHold sets the brightness to its maximum and keeps the "
+                        + "screen on, then gives back the system brightness and the earlier keep-awake state "
+                        + "on close, on Android's back (its own history entry) and on pause, and holds again "
+                        + "on resume while it is open. Share writes the PNG to cache/share (stageShareData) "
+                        + "and opens Android's chooser; a closed chooser says nothing. Print renders a "
+                        + "document with the writer label, the QR code at 8 cm and the content title "
+                        + "(composeQrPrintHtml, NoteShare.print). Save as template, with the templates "
+                        + "switch on, stores a QR template. Share, print and save first ask when the "
+                        + "content holds a Wi-Fi password or another secret, and then go out under the "
+                        + "writer label alone (a Wi-Fi network keeps its name), so the file name, the "
+                        + "share subject and the print never carry a text's first characters; full "
+                        + "screen asks nothing. One output runs at a time. With the history switch on, each "
+                        + "« Show the QR code » adds one history row of origin \"made\", secrets masked; "
+                        + "showing, sharing or printing it again adds none.",
+                    fr: "Une seule image PNG sert à l'aperçu, au plein écran, au partage et à l'impression. "
+                        + "Le plein écran la montre sur fond blanc sur tout l'écran, au plus grand carré qui "
+                        + "tient au-dessus de son titre ; tant qu'il est ouvert, ScreenHold met la luminosité "
+                        + "au maximum et tient l'écran allumé, puis rend la luminosité du système et l'état "
+                        + "antérieur du maintien allumé à la fermeture, au retour arrière d'Android (sa propre "
+                        + "entrée d'historique) et à la mise en pause, et les réapplique à la reprise s'il "
+                        + "est encore ouvert. Partager écrit le PNG dans cache/share (stageShareData) et "
+                        + "ouvre le sélecteur d'Android ; un sélecteur fermé ne dit rien. Imprimer rend un "
+                        + "document avec le libellé de l'écrivain, le QR code de 8 cm et le titre du contenu "
+                        + "(composeQrPrintHtml, NoteShare.print). Enregistrer comme modèle, avec "
+                        + "l'interrupteur des modèles, garde un modèle QR. Partager, imprimer et enregistrer "
+                        + "demandent d'abord quand le contenu porte un mot de passe Wi-Fi ou un autre "
+                        + "secret, puis sortent sous le seul libellé de l'écrivain (un réseau Wi-Fi garde "
+                        + "son nom) : le nom du fichier, le sujet du partage et l'impression ne portent "
+                        + "jamais les premiers caractères d'un texte ; le plein écran ne demande rien. Une "
+                        + "seule sortie à la fois. Avec "
+                        + "l'interrupteur de l'historique, chaque « Afficher le QR code » ajoute une ligne "
+                        + "d'historique d'origine « made », secrets masqués ; le réafficher, le repartager "
+                        + "ou le réimprimer n'en ajoute aucune.",
+                },
+                demo: { kind: "route", url: "/options/qr" },
+                files: [
+                    "src/components/options/qr/qr_output_component.ts",
+                    "src/components/options/qr/qr_fullscreen_component.ts",
+                    "src/services/card/screenHold.ts",
+                    "src/services/share/noteShareFiles.ts",
+                    "src/services/share/noteSharePrint.ts",
+                ],
+                tests: [
+                    "src/__tests__/cardScreenHold.test.ts",
+                    "src/__tests__/noteShareFiles.test.ts",
+                    "src/__tests__/noteSharePrint.test.ts",
+                    "src/__tests__/qrOutputMount.test.ts",
                 ],
             },
         ],

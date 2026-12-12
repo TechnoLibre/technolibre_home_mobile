@@ -20,6 +20,11 @@ import type { VCardFieldKey, VCardFields } from "./vcard";
 /** The secret recordSecrets names for a Wi-Fi password. */
 export const WIFI_PASSWORD_MARKER = "WIFI:P";
 
+/** The secrets of recordSecrets as a secret dialog lists them: WIFI_PASSWORD_MARKER reads `wifiPassword`. */
+export function secretNames(secrets: string[], wifiPassword: string): string {
+  return secrets.map((secret) => (secret === WIFI_PASSWORD_MARKER ? wifiPassword : secret)).join(", ");
+}
+
 export type ContentDraft =
   | { kind: "vcard"; fields: VCardFields; include: VCardFieldKey[] }
   | { kind: "text"; text: string; lang: string }

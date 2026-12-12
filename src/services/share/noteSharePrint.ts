@@ -20,7 +20,7 @@ img { display: block; max-width: 100%; height: auto; margin: 0.4em 0; }
 `;
 
 /** Text safe inside an element or a double-quoted attribute. */
-function esc(text: string): string {
+export function esc(text: string): string {
   return text
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -143,4 +143,26 @@ export async function printThumbs(notes: ShareNote[], selection: ShareSelection)
     }
   }
   return thumbs;
+}
+
+const QR_STYLE = `
+body { font-family: sans-serif; font-size: 12pt; margin: 0; text-align: center; }
+h1 { font-size: 18pt; margin: 0 0 0.6em; overflow-wrap: anywhere; }
+img { display: block; margin: 0 auto; image-rendering: pixelated; }
+p { margin: 0.6em 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+`;
+
+/**
+ * The complete HTML document that prints one QR code: the title as its
+ * heading, the PNG of `dataUrl` centred at 8 × 8 cm, the caption below
+ * (no caption line when it is empty), in the `locale` language. Every
+ * datum is escaped; the document holds no script.
+ */
+export function composeQrPrintHtml(title: string, caption: string, dataUrl: string, locale: string): string {
+  return `<!DOCTYPE html><html lang="${esc(locale)}"><head><meta charset="utf-8"/>`
+    + `<title>${esc(title)}</title><style>${QR_STYLE}</style></head><body>`
+    + `<h1>${esc(title)}</h1>`
+    + `<img src="${esc(dataUrl)}" alt="${esc(title)}" style="width:8cm;height:8cm"/>`
+    + (caption === "" ? "" : `<p>${esc(caption)}</p>`)
+    + `</body></html>`;
 }
