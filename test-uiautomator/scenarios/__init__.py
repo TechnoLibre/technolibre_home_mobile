@@ -5,11 +5,31 @@ A module with ``SEMI_AUTOMATIC = True`` needs a person during the run
 named (DEFAULT leaves it out).
 """
 
-from . import bench_setup, chat_push, create_and_sync, maps, migration_history, nfc_card, nfc_ui, sync_stars
+from . import (
+    bench_setup,
+    chat_push,
+    create_and_sync,
+    maps,
+    migration_history,
+    nfc_card,
+    nfc_ui,
+    qr_generate,
+    sync_stars,
+)
 
 SCENARIOS = {
     module.NAME: module
-    for module in (bench_setup, migration_history, create_and_sync, sync_stars, chat_push, nfc_ui, maps, nfc_card)
+    for module in (
+        bench_setup,
+        migration_history,
+        create_and_sync,
+        sync_stars,
+        chat_push,
+        nfc_ui,
+        maps,
+        nfc_card,
+        qr_generate,
+    )
 }
 
 #: The scenarios a run without names runs, in order: every one but the semi-automatic.

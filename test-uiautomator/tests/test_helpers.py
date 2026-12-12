@@ -339,6 +339,7 @@ class ScenarioRegistryTest(unittest.TestCase):
                 "nfc_ui",
                 "maps",
                 "nfc_card",
+                "qr_generate",
             ],
         )
         for name, module in SCENARIOS.items():

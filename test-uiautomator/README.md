@@ -502,6 +502,27 @@ touchés, et l'étape attend que son titre ait quitté le dump.
 le téléphone, supprimée à l'étape c. La carte n'est **jamais verrouillée
 ni effacée**, rien d'autre n'est supprimé, rien ne va vers un serveur.
 
+### `qr_generate` — générer des QR codes
+
+Options › QR code › Générer. Chaque vérification part de l'accueil et peut
+échouer seule ; les textes sont uniques à la seconde :
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `texte_jauge_plein_ecran` | Texte, `UIA QR AAAAMMJJ-HHMMSS` tapé : la jauge « Place utilisée » donne sa taille et les versions v10 à v25, « v10 · se lit de loin » cochée ; « Afficher le QR code » montre « QR code prêt » et le résumé « Texte · <texte> · N octets » ; « Plein écran » ouvre la couche, son ✕ la ferme |
+| `partager_annuler` | « Partager » ouvre la feuille « Partager ce contenu » : « Annuler », « En image QR », « En texte », dans cet ordre ; « Annuler » la ferme sans choix de partage d'Android |
+| `wifi_texte_sans_mot_de_passe` | Wi-Fi, le réseau `UIA-QR-AAAAMMJJ-HHMMSS` et un mot de passe de test inventé (affiché par l'œil, pour se relire) ; « Partager » › « En texte » pose « Inclure le mot de passe Wi-Fi ? » en nommant ce réseau ; « Retirer », puis le choix de partage d'Android, fermé par retour ; son aperçu porte le réseau et jamais le mot de passe ; aucun « Le partage a échoué » |
+| `historique_qr_genere` | l'onglet « Historique » liste une ligne « QR généré » pour le texte et une pour le réseau de ce lancement ; ignorée si l'historique est désactivé dans Réglages NFC, ou si aucune vérification n'a fait de QR code |
+
+La feuille de partage est fixée au bas de la fenêtre, par-dessus la barre
+de navigation de l'app : ses boutons sont touchés là où le dump les montre,
+sans défiler.
+
+Écrit : les lignes « QR généré » de ce lancement, gardées dans l'historique.
+Rien ne part vers une autre app : aucune cible du choix de partage n'est
+touchée. Ni « Imprimer », ni « Enregistrer comme modèle », ni « Sur une
+carte NFC », ni « Inclure ».
+
 ### Ce que les tests ne touchent jamais
 
 Supprimer, archiver, désinstaller, `pm clear`, « Réinitialiser
@@ -516,7 +537,8 @@ seulement si une seule note porte ce nom, ainsi que sa zone `UIA zone …`,
 sur une confirmation qui la nomme. Ni
 verrouiller, ni effacer une carte, ni vider l'historique NFC. Un dialogue natif se
 ferme par la touche retour (annuler), le choix d'app d'Android aussi
-(jamais « Une seule fois » ni « Toujours »), le panneau de synchro par
+(jamais « Une seule fois » ni « Toujours »), le choix de partage d'Android
+aussi (aucune cible touchée : rien ne quitte le téléphone), le panneau de synchro par
 « Annuler », la vue web intégrée par sa croix.
 
 ## Tests hors ligne des outils
@@ -553,8 +575,15 @@ par l'accueil qui répond à une fenêtre illisible ; pour la lecture rapide,
 la traduction du DOM en dump (rôles, classes, text et content-desc, bornes,
 dialogue modal), l'écran d'approche reconstruit qui se lit comme sa fixture,
 le relais `adb forward` unique et retiré, le repli sur uiautomator et la
-comparaison de `--compare-dump`. Les fixtures de `tests/fixtures/` sont **inventées** ; un dump
-réel n'y va jamais (il porte les notes et les serveurs du téléphone).
+comparaison de `--compare-dump` ; pour `qr_generate`, la sortie et son
+résumé, les versions de la jauge, la feuille de partage touchée sans
+défiler, la question du mot de passe Wi-Fi répondue par « Retirer » et
+toute autre annulée, le choix de partage d'Android reconnu, fermé par un
+seul retour et jamais touché, un aperçu qui garde le mot de passe refusé,
+les lignes d'historique. Les fixtures de `tests/fixtures/`
+sont **inventées**, ou tirées d'écrans qui ne montrent que des données de
+test `UIA` (les applis du choix de partage y sont renommées) ; un dump des
+données du téléphone n'y va jamais (il porte ses notes et ses serveurs).
 
 ## Limites
 
@@ -790,6 +819,17 @@ Python standard library only, nothing installed on the phone.
   « Retour », « Réessayer », « Annuler ») may lie below the screen: they
   are swiped into view inside it before the tap, then the heading must
   leave the dump.
+- `qr_generate`: Options › QR code › Générer. A text `UIA QR <stamp>`:
+  the gauge's size and versions, « QR code prêt » with its summary, full
+  screen opened and closed by ✕; « Partager » shows « Annuler », « En
+  image QR », « En texte », and « Annuler » closes it; a Wi-Fi network
+  `UIA-QR-<stamp>` with an invented password, « Partager » › « En texte »
+  asks the password question naming it, « Retirer », then Android's share
+  chooser is closed by back (its preview never holds the password); the
+  history lists a « QR généré » row for each. The rows are kept; nothing
+  is shared, printed or saved as a template.
+- Android's share chooser is always closed by back: no target is ever
+  tapped.
 - Under each check that sent the phone at least one command, a line
   tells where its time went: the adb commands by kind (DOM reads,
   uiautomator reads, taps, swipes, text inputs, keys, launches, other),
