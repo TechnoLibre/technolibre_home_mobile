@@ -280,11 +280,13 @@ def reset_to_home(d: Device, timeout: float = 30, max_backs: int = 4) -> list[No
     navigation, and a tap meant for "Accueil" would type into the focused
     field instead. Then, from a fresh dump: Android's app chooser, which
     a card near the phone brings up, by back (android.dismiss_app_chooser,
-    MAX_DISMISSALS times at most, then UiError); another app in front is
-    answered by launch; a native dialog by back, which cancels it; the
-    sync panel by its "Annuler", which records nothing; the in-app web
-    view by its native close button; any other screen by a tap on
-    "Accueil". A mounted screen (see mounted) without the navigation, or
+    MAX_DISMISSALS times at most, then UiError); a runtime permission
+    request (android.is_permission_request) by back, which dismisses it
+    without refusing, where launch would bring it back as it was; another
+    app in front is answered by launch; a native dialog by back, which
+    cancels it; the sync panel by its "Annuler", which records nothing;
+    the in-app web view by its native close button; any other screen by a
+    tap on "Accueil". A mounted screen (see mounted) without the navigation, or
     still there after two taps on "Accueil" (an editor, a modal), gets
     back, at most max_backs times in all; a back that leaves the app is
     answered by launch. The boot screen is waited for, never backed out
@@ -315,6 +317,8 @@ def _reset_to_home(d: Device, timeout: float, max_backs: int) -> list[Node]:
         acted = True
         if android.dismiss_app_chooser(d, nodes):
             pass
+        elif android.is_permission_request(nodes):
+            d.back()
         elif nodes and not any(n.package == PACKAGE for n in nodes):
             d.launch()
         elif find_all(nodes, resource_id="android:id/alertTitle") or find_all(nodes, resource_id="android:id/message"):

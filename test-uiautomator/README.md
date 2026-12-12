@@ -577,8 +577,9 @@ réel n'y va jamais (il porte les notes et les serveurs du téléphone).
   clavier est fermé d'abord : il couvre la barre du bas, et une touche
   visant « Accueil » tomberait dans le champ ouvert. Un écran sans la
   barre, ou qui ignore « Accueil », reçoit Retour (quatre fois au plus) ;
-  l'écran de démarrage est attendu. Rien ne ferme l'app ni n'efface ses
-  données.
+  l'écran de démarrage est attendu. Une demande de permission d'Android
+  reçoit Retour, qui l'écarte sans la refuser : relancer l'app la
+  ramènerait telle quelle. Rien ne ferme l'app ni n'efface ses données.
 - **Nœuds de la WebView** : `aria-label` → content-desc, `id` HTML →
   resource-id, texte visible → text. Mais une case à cocher enveloppée dans
   son `<label>` n'expose ni son libellé ni son état (`checked="false"`

@@ -40,6 +40,12 @@ CHOOSER_BUTTON_IDS = ("/button_once", "/button_always")
 #: The start of its title (« Continuer avec ERPLibre »), in pairs: Android's
 #: French « Continuer avec » is its English « Complete action using ».
 CHOOSER_TITLES = ("Continuer avec", "Complete action", "Ouvrir avec", "Open with")
+#: The packages of a runtime permission request (« Autoriser ERPLibre à… »),
+#: AOSP's then Google's build. The request is an activity in front of the
+#: app; back dismisses it, which from Android 11 is not counted as a refusal:
+#: it comes back at the next ask, and no « ne plus demander » is recorded.
+PERMISSION_PACKAGES = frozenset({"com.android.permissioncontroller", "com.google.android.permissioncontroller"})
+
 #: Dismissals per step of nfc_card, and per reset_to_home.
 MAX_DISMISSALS = 3
 #: Seconds left to the screen under the chooser to come back after back.
@@ -64,6 +70,11 @@ def is_app_chooser(nodes: list[Node]) -> bool:
         if text in CHOOSER_BUTTONS or text.startswith(CHOOSER_TITLES) or n.resource_id.endswith(CHOOSER_BUTTON_IDS):
             return True
     return False
+
+
+def is_permission_request(nodes: list[Node]) -> bool:
+    """Whether the dump shows a runtime permission request: a node of PERMISSION_PACKAGES."""
+    return any(n.package in PERMISSION_PACKAGES for n in nodes)
 
 
 @contextlib.contextmanager
