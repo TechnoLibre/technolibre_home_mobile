@@ -8,6 +8,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **QR codes** (Options › QR codes) — Read scans a QR code with the app's
+  own camera screen, or reads one from a picture with « From an image… »,
+  and shows it with the same views and actions as an NFC card: new note,
+  add to a note, contact, Odoo, map, copy. A Wi-Fi code offers
+  « Connect », which hands the network to Android's own add-network screen
+  (the Wi-Fi settings before Android 11), and « Copy the password »; a
+  link opens only through « Open… », which first shows the whole address
+  and accepts http, https, mailto and tel only. NFC cards get the same
+  Wi-Fi view and the same link opening. Generate makes a QR code from the
+  NFC write forms (contact, link, position, text, note, ERPLibre data) and
+  from a new Wi-Fi form; a gauge measures the content against the QR
+  capacity at error correction level M and refuses it past 997 bytes,
+  naming the heaviest part. The code shows full screen at full brightness
+  with the screen kept on, and is printed or shared, Share asking whether
+  to send a QR image, the text or nothing (as text, a Wi-Fi password asks
+  whether to include or leave it out); sharing,
+  printing or saving a content that holds a password or another secret
+  asks first. « As QR » turns a note, from its share sheet, or the content
+  of the NFC write wizard into a QR code, and « On an NFC card » takes a
+  QR code to NFC writing. Nothing is downloaded from Google Play: the
+  decoder is bundled in the APK and works offline. Migration 2026121102
+- **A read goes on to a QR, an NFC card or a share** — a QR read, an NFC
+  read and a history row show a link's domain in bold and its warnings
+  under the address as soon as it is read, before « Open… ». Each content
+  offers « Generate a QR », which opens the generator's form prefilled and
+  editable, « On an NFC card », which opens NFC writing, and « Share… », as
+  a QR image or as text; the Wi-Fi password goes along to the QR and the
+  card. An NFC history row offers « Generate a QR » too; a masked row
+  hands its content to the wizard, which asks for the secret again
+- **Wi-Fi password asked before it leaves as text** — New note, Add to a
+  note and Share as text, on a Wi-Fi read or on a text holding a WIFI:
+  line, ask whether the password goes along; « Leave out » or a dismissed
+  question empties the password and keeps the security type. Generate a
+  QR, On an NFC card and Copy the password do not ask
 - **Linked files in a note** — File, which takes the place of Image in a
   note's bottom bar, offers Video, Image or Other: Android's file picker
   opens, and the chosen file is linked where it lies, never copied, its
@@ -520,6 +554,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   follows. An error shows a short message and nothing is tried again
 
 ### Changed
+- **NFC history and templates shared with QR codes** — the history holds
+  NFC cards and QR codes, read or made, filtered by All / NFC / QR, each
+  row badged « NFC », « QR read » or « QR made »; a QR row shows its QR
+  code again or goes on an NFC card. Templates are shared by both tools
+  and badged by the medium they were made in; in the QR generator, a
+  template of several contents is greyed with its reason
 - **Icons on the Chat, Chat notifications and Third-party licences
   sections** — like the other Options sections, they open on an icon
   (💬, 📳, ⚖️), hidden from screen readers, and their ▼ sits at the right
@@ -728,6 +768,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `package.json` and checks the guard in the installed source
 
 ### Security
+- **Secrets masked in the history** — before a read or a QR code made
+  reaches the history, NFC reads included, a Wi-Fi password is removed,
+  and the value after a secret word (password, token…) or under a secret
+  JSON key becomes •••. A masked row says so, and asks for the secret
+  again before it is written, shown as a QR code or saved as a template.
+  Rows stored before this version are kept as they were
 - **The Odoo auto-login fills only the configured server's pages** — the
   login script that opens Odoo in the app (a note, an activity, a chat
   message or profile, an application's card) filled the Odoo login form of
