@@ -208,7 +208,9 @@ class Approach:
         return (high, low) if above else (low, high)
 
 
-def tap_in_view(d: Device, max_swipes: int = 8, nodes: list[Node] | None = None, **criteria) -> Node:
+def tap_in_view(
+    d: Device, max_swipes: int = 8, nodes: list[Node] | None = None, hold_ms: int | None = None, **criteria
+) -> Node:
     """Taps the first node meeting the criteria once its centre is clear of the page's edges.
 
     A node hidden under the bottom navigation, below the screen, above it
@@ -223,7 +225,9 @@ def tap_in_view(d: Device, max_swipes: int = 8, nodes: list[Node] | None = None,
     the page to stand still (a uiautomator dump waits for an idle screen,
     a DOM read for INPUT_SETTLE and a page that no longer scrolls). nodes,
     when given, is the dump the caller has just read of the same screen:
-    the first look uses it instead of reading again.
+    the first look uses it instead of reading again. hold_ms, when given,
+    turns the tap into a touch held that many milliseconds on the same
+    point (Device.long_press).
     """
     width, height = d.screen_size()
     approach = Approach(max_swipes)
@@ -234,7 +238,10 @@ def tap_in_view(d: Device, max_swipes: int = 8, nodes: list[Node] | None = None,
         shown = [n for n in found if n.visible]
         top, bottom = page_top(nodes), safe_bottom(d, nodes)
         if shown and 0 < shown[0].center[1] < bottom - 10 and clear_of_top(shown[0], top):
-            d.tap(shown[0])
+            if hold_ms is None:
+                d.tap(shown[0])
+            else:
+                d.long_press(shown[0], hold_ms)
             return shown[0]
         target = (shown or found or [None])[0]
         if not approach.another(nodes, target):

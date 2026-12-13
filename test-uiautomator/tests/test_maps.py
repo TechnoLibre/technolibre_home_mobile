@@ -561,6 +561,285 @@ class ZoneCheckTest(unittest.TestCase):
         self.assertEqual(ctx.manual_items, [])
 
 
+class Clock:
+    """time.monotonic and time.sleep of a run that waits without waiting: sleep moves the clock."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+    def patch(self):
+        return mock.patch.multiple("time", monotonic=self.monotonic, sleep=self.sleep)
+
+
+# The recorder bar of the Maps screen, then its lock layer: a track 16 CSS px from each edge of a
+# 1080 px screen at 2.75 px per CSS px, its handle 60 CSS px square at its left end.
+PAUSE_B, STOP_B, LOCK_B = "[28,1650][400,1760]", "[420,1650][900,1760]", "[920,1650][1050,1760]"
+RECORD_B = "[28,1650][1050,1760]"
+TRACK_B, HANDLE_B = "[44,2180][1036,2345]", "[44,2180][209,2345]"
+HANDLE_CENTRE = ("126", "2262")
+TRACK_END = "1032"  # 4 px before the track's right edge
+
+
+def maps_screen(state: str, locked: bool = False, track: bool = True) -> str:
+    """The Maps screen with its recorder in state (idle, recording, paused), under the lock layer when locked.
+
+    track=False lists the handle without the track around it, as a dump
+    that drops a container without a label would.
+    """
+    bar = {
+        "idle": [node(text="⏺ Enregistrer", cls=BUTTON, bounds=RECORD_B)],
+        "recording": [node(text="⏸ Pause", cls=BUTTON, bounds=PAUSE_B)],
+        "paused": [node(text="▶ Reprendre", cls=BUTTON, bounds=PAUSE_B)],
+    }[state]
+    if state != "idle":
+        bar.append(node(text="0.12 km · 0:00:05", bounds="[28,1590][1050,1640]"))
+        bar.append(node(text="⏹ Arrêter", cls=BUTTON, bounds=STOP_B))
+        bar.append(node(text="Maintenir pour arrêter", bounds="[420,1650][421,1651]"))
+        if not locked:
+            bar.append(node(desc=maps.LOCK, cls=BUTTON, bounds=LOCK_B))
+    layer = []
+    if locked:
+        handle = node(desc=maps.UNLOCK, cls="android.widget.SeekBar", bounds=HANDLE_B)
+        layer.append(node(bounds=TRACK_B).replace("/>", f">{handle}</node>") if track else handle)
+    return dump(
+        node(text="Cartes", bounds="[28,128][924,299]"),
+        node(text="Map", bounds="[31,320][1047,1569]"),
+        *bar,
+        node(text="Sources de carte", cls=BUTTON, bounds="[548,1780][1050,1880]"),
+        node(text="Navigation principale", rid="nav", bounds="[0,2094][1080,2337]"),
+        *layer,
+    )
+
+
+class RecorderPhone(RecordingDevice):
+    """The Maps screen of an app whose recorder answers the inputs as the app does.
+
+    A tap on a button acts, unless the lock layer is up: then every tap is
+    swallowed. A hold (a swipe that does not move) of 1 s or more on
+    « Arrêter » stops; a swipe from the handle past 95 % of its travel
+    lifts the lock; back leaves the screen unless the lock is up.
+    tap_stops plays an app where a single touch on « Arrêter » stops;
+    swallow=False one whose lock layer lets taps through; back_leaves=True
+    one where back leaves the screen though it is locked; lose_slides is
+    the number of first slides the WebView loses; release_starts=True one
+    where the release of the hold that stopped lands on « Enregistrer »
+    and starts a new recording, which the dump after next shows.
+    """
+
+    def __init__(
+        self, state="idle", tap_stops=False, swallow=True, back_leaves=False, lose_slides=0, release_starts=False
+    ):
+        super().__init__()
+        self.state, self.locked, self.left = state, False, False
+        self.tap_stops, self.swallow, self.back_leaves = tap_stops, swallow, back_leaves
+        self.lose_slides = lose_slides
+        self.release_starts = release_starts
+        #: Dumps left before the restart release_starts plays shows; 0 when none is due.
+        self.restart_in = 0
+
+    def screen_size(self):
+        return 1080, 2400
+
+    def dump(self, retries=3):
+        if self.left:
+            return parse_dump(dump(node(rid="home-component")))
+        screen = parse_dump(maps_screen(self.state, self.locked))
+        if self.restart_in:
+            self.restart_in -= 1
+            if not self.restart_in:
+                self.state = "recording"
+        return screen
+
+    def on(self, bounds: str, x: int, y: int) -> bool:
+        x1, y1, x2, y2 = (int(v) for v in bounds.replace("][", ",").strip("[]").split(","))
+        return x1 <= x < x2 and y1 <= y < y2
+
+    def adb(self, *args, timeout=30, check=True):
+        if args[1:3] == ("input", "tap") and not (self.locked and self.swallow):
+            x, y = int(args[3]), int(args[4])
+            if self.state == "idle" and self.on(RECORD_B, x, y):
+                self.state = "recording"
+            elif self.state != "idle" and self.on(PAUSE_B, x, y):
+                self.state = "paused" if self.state == "recording" else "recording"
+            elif self.state != "idle" and self.on(STOP_B, x, y) and self.tap_stops:
+                self.state = "idle"
+            elif self.state != "idle" and self.on(LOCK_B, x, y) and not self.locked:
+                self.locked = True
+        elif args[1:3] == ("input", "swipe"):
+            x1, y1, x2, y2, ms = (int(v) for v in args[3:8])
+            if (x1, y1) == (x2, y2):
+                if not self.locked and self.state != "idle" and self.on(STOP_B, x1, y1) and ms >= 1000:
+                    self.state = "idle"
+                    if self.release_starts:
+                        self.release_starts, self.restart_in = False, 1
+            elif self.lose_slides:
+                self.lose_slides -= 1
+            elif self.locked and self.on(HANDLE_B, x1, y1) and x2 - x1 >= 0.95 * (992 - 165):
+                self.locked = False
+        elif args[1:4] == ("input", "keyevent", "4") and (not self.locked or self.back_leaves):
+            self.left = True
+        return super().adb(*args, timeout=timeout, check=check)
+
+    def swipes(self):
+        return [c for c in self.calls if c[1:3] == ("input", "swipe")]
+
+
+class HoldAndLockTest(unittest.TestCase):
+    """Stop by a hold, the lock layer and its slide, as the helpers drive them."""
+
+    def test_hold_button_uses_hold_press_ms(self):
+        d = Scrolling([maps_screen("recording")])
+        maps.hold_button(d, maps.STOP)
+        self.assertEqual(maps.HOLD_PRESS_MS, 1600)
+        self.assertEqual(d.calls, [("shell", "input", "swipe", "660", "1705", "660", "1705", "1600")])
+
+    def test_recorder_state(self):
+        for state in ("idle", "recording", "paused"):
+            self.assertEqual(maps.recorder_state(parse_dump(maps_screen(state))), state)
+            self.assertEqual(maps.recorder_state(parse_dump(maps_screen(state, locked=True))), state)
+        self.assertEqual(maps.recorder_state(parse_dump(dump(node(rid="home-component")))), "")
+
+    def test_lock_screen_taps_the_lock_button(self):
+        d = Scrolling([maps_screen("paused"), maps_screen("paused", locked=True)])
+        maps.lock_screen(d)
+        self.assertEqual(d.taps(), [("shell", "input", "tap", "985", "1705")])
+
+    def test_lock_screen_without_its_button_names_the_setting(self):
+        without = maps_screen("paused").replace(f'content-desc="{maps.LOCK}"', 'content-desc=""')
+        d = Scrolling([without])
+        with self.assertRaisesRegex(UiError, maps.LOCK_ENABLED):
+            maps.lock_screen(d)
+        self.assertEqual(d.taps(), [])
+
+    def test_slide_unlock_swipes_handle_to_track_end(self):
+        for track in (True, False):  # the track's own edge, else the handle's left edge mirrored
+            d = Scrolling([maps_screen("paused", locked=True, track=track), maps_screen("paused")])
+            with Clock().patch():
+                maps.slide_unlock(d)
+            self.assertEqual(d.calls, [("shell", "input", "swipe", *HANDLE_CENTRE, TRACK_END, HANDLE_CENTRE[1], "800")])
+
+    def test_track_right_skips_a_full_width_parent(self):
+        layer = node(bounds="[0,0][1080,2400]").replace(
+            "/>", f">{node(desc=maps.UNLOCK, cls='android.widget.SeekBar', bounds=HANDLE_B)}</node>"
+        )
+        nodes = parse_dump(dump(layer))
+        handle = maps.unlock_handle(nodes)
+        self.assertEqual(maps.track_right(nodes, handle, 1080), 1080 - 44)
+
+    def test_labels_match_with_what_a_webview_appends(self):
+        for desc in ("Arrêter", "⏹ Arrêter", f"Arrêter {maps.STOP_HOLD}", f"Arrêter, {maps.STOP_HOLD}"):
+            self.assertTrue(maps.STOP.search(desc), desc)
+        for desc in (maps.STOP_HOLD, "Arrêter l'enregistrement", "Arrêter la lecture"):
+            self.assertFalse(maps.STOP.search(desc), desc)
+        for desc in (maps.LOCK, f"{maps.LOCK} {maps.LOCK}", f"{maps.LOCK}, {maps.LOCK}"):
+            self.assertTrue(maps.LOCK_LABEL.search(desc), desc)
+        self.assertFalse(maps.LOCK_LABEL.search(maps.LOCK_ENABLED))
+        for desc in (maps.UNLOCK, f"{maps.UNLOCK} 0", f"{maps.UNLOCK}, 40 %", f"{maps.UNLOCK} 100%"):
+            self.assertTrue(maps.UNLOCK_LABEL.search(desc), desc)
+        self.assertFalse(maps.UNLOCK_LABEL.search(f"{maps.UNLOCK} maintenant"))
+
+    def test_slide_unlock_retries_once_then_raises(self):
+        d = RecorderPhone("paused", lose_slides=2)
+        d.locked = True
+        with Clock().patch(), self.assertRaisesRegex(UiError, "verrou"):
+            maps.slide_unlock(d)
+        self.assertEqual(len(d.swipes()), 2)
+        self.assertTrue(d.locked)
+
+    def test_slide_unlock_second_slide_succeeds(self):
+        d = RecorderPhone("paused", lose_slides=1)
+        d.locked = True
+        with Clock().patch():
+            maps.slide_unlock(d)
+        self.assertEqual(len(d.swipes()), 2)
+        self.assertFalse(d.locked)
+
+    def test_slide_unlock_without_handle_raises(self):
+        d = Scrolling([maps_screen("paused")])
+        with self.assertRaisesRegex(UiError, maps.UNLOCK):
+            maps.slide_unlock(d)
+        self.assertEqual(d.calls, [])
+
+
+class RecordCheckTest(unittest.TestCase):
+    """enregistrer_depuis_cartes against RecorderPhone: the short tap, the lock, back, the slide, the hold."""
+
+    def run_check(self, phone):
+        ctx = Context("maps", phone, {})
+        state = maps_scenario.MapsRun(ctx)
+
+        def remember(row):
+            state.notes.append("Trajet essai")
+            state.unnamed_note = ""
+
+        with (
+            Clock().patch(),
+            mock.patch.object(maps, "open_maps", lambda d: d.dump()),
+            mock.patch.object(state, "new_tracks", return_value=["Trajet essai 3 mars 2031 · 0.00 km"]),
+            mock.patch.object(state, "remember_note", side_effect=remember),
+            mock.patch("builtins.print"),
+        ):
+            result = ctx.check("enregistrer_depuis_cartes", state.record_from_maps)
+        return result
+
+    def test_passes_against_the_guarded_app(self):
+        phone = RecorderPhone()
+        result = self.run_check(phone)
+        self.assertEqual(result.status, PASS, result.detail)
+        self.assertEqual(phone.state, "idle")
+        self.assertFalse(phone.locked)
+        holds = [c for c in phone.swipes() if c[3:5] == c[5:7]]
+        self.assertEqual(holds, [("shell", "input", "swipe", "660", "1705", "660", "1705", "1600")])
+
+    def test_a_tap_that_stops_fails(self):
+        result = self.run_check(RecorderPhone(tap_stops=True))
+        self.assertEqual(result.status, FAIL)
+        self.assertIn("Arrêter", result.detail)
+
+    def test_a_lock_that_lets_taps_through_fails(self):
+        phone = RecorderPhone(swallow=False)
+        result = self.run_check(phone)
+        self.assertEqual(result.status, FAIL)
+        self.assertIn("verrou", result.detail)
+        self.assertEqual(phone.state, "idle")  # stopped again by stop_from_maps
+
+    def test_back_that_leaves_the_locked_screen_fails(self):
+        result = self.run_check(RecorderPhone(back_leaves=True))
+        self.assertEqual(result.status, FAIL)
+        self.assertIn("Retour", result.detail)
+
+    def test_a_release_that_starts_again_fails(self):
+        result = self.run_check(RecorderPhone(release_starts=True))
+        self.assertEqual(result.status, FAIL)
+        self.assertIn("relâché depuis", result.detail)
+
+
+class StopFromMapsTest(unittest.TestCase):
+    def test_stop_from_maps_unlocks_first(self):
+        phone = RecorderPhone("paused")
+        phone.locked = True
+        ctx = Context("maps", phone, {})
+        state = maps_scenario.MapsRun(ctx)
+        opened = []
+
+        def open_maps(d):
+            opened.append(d.locked)
+            return d.dump()
+
+        with Clock().patch(), mock.patch.object(maps, "open_maps", open_maps), mock.patch("builtins.print"):
+            state.stop_from_maps()
+        self.assertEqual(opened, [False])  # the layer was lifted before the screen was opened again
+        self.assertEqual(phone.state, "idle")
+        self.assertEqual(ctx.manual_items, [])
+        self.assertEqual(phone.swipes()[-1], ("shell", "input", "swipe", "660", "1705", "660", "1705", "1600"))
+
+
 class ScenarioTest(unittest.TestCase):
     def test_registered_and_run_by_default(self):
         self.assertIs(SCENARIOS["maps"], maps_scenario)

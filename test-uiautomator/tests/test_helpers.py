@@ -278,6 +278,13 @@ class DeviceTest(unittest.TestCase):
         self.assertIn(("shell", "input", "tap", "500", "640"), d.calls)
         self.assertIn(("shell", "input", "text", "uia%s1"), d.calls)
 
+    def test_tap_in_view_hold_ms_long_presses(self):
+        d = FakeDevice([fixture("note_screen.xml")])
+        d._screen_size = (1080, 2400)
+        app.tap_in_view(d, hold_ms=1600, resource_id="note__title")
+        self.assertIn(("shell", "input", "swipe", "500", "640", "500", "640", "1600"), d.calls)
+        self.assertFalse([c for c in d.calls if c[:3] == ("shell", "input", "tap")])
+
     def test_serial_and_tcp(self):
         self.assertFalse(FakeDevice([""]).is_tcp)
         tcp = FakeDevice([""])

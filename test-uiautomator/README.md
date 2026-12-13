@@ -398,8 +398,8 @@ L'aperçu d'une trace, cadré sur une ligne courte, tolère 99 %. Chaque vérifi
 | `zones_openfreemap` | Zones hors ligne la dessine, la nomme et estime la zone cadrée en tuiles et en Mo ; aucune zone créée |
 | `zone_telechargee_supprimee` | OpenFreeMap active, la zone que cadre la carte, ramenée à un seul zoom (« Zoom maximal » mis au minimum) quand elle demande plus de 4 parties, est créée sous le nom `UIA zone AAAAMMJJ-HHMMSS` ; chaque partie est lancée puis attendue jusqu'à « Téléchargée », 90 s au plus ; une tuile en échec, un fichier de style manquant ou l'alerte « Erreur de zone hors ligne : … » font échouer la vérification. La zone est supprimée ensuite quoi qu'il arrive, la confirmation acceptée seulement si elle la nomme ; une zone restée laisse une ligne `À LA MAIN :` |
 | `formulaire_source` | « Ajouter une source » refuse un nom vide (« Un nom est requis. ») ; « Annuler » ferme le formulaire, la liste garde ses sources ; rien d'enregistré |
-| `enregistrer_depuis_cartes` | « Enregistrer » : « Pause », « Arrêter » et la distance et la durée en direct ; « Pause » montre « Reprendre » ; « Arrêter » ramène « Enregistrer » et liste la nouvelle trace, plus « en cours » |
-| `trace_dans_une_note` | une note `UIA trace AAAAMMJJ-HHMMSS` reçoit une trace par son bouton « Trace » (sous « Plus ») : « Pause » et « Arrêter » ; arrêtée après 12 s, elle garde sa ligne de statistiques ; son aperçu dessine la trace si le GPS a donné des points, sinon lit « Aucun point enregistré. » (lu dans le DOM, APK de débogage) ; l'aperçu ouvre l'écran Cartes, carte dessinée |
+| `enregistrer_depuis_cartes` | « Enregistrer » : « Pause », « Arrêter » et la distance et la durée en direct ; un simple toucher sur « Arrêter » n'arrête rien ; « Pause » montre « Reprendre » ; « Verrouiller l'écran » pose le verrou, sous lequel un toucher sur « Reprendre » et le Retour d'Android ne changent rien ; la poignée glissée jusqu'au bout de sa piste le lève ; « Arrêter » maintenu 1,6 s ramène « Enregistrer », encore là 2 s après le relâchement, et liste la nouvelle trace, plus « en cours » |
+| `trace_dans_une_note` | une note `UIA trace AAAAMMJJ-HHMMSS` reçoit une trace par son bouton « Trace » (sous « Plus ») : « Pause » et « Arrêter » ; arrêtée après 12 s par « Arrêter » maintenu, elle garde sa ligne de statistiques ; son aperçu dessine la trace si le GPS a donné des points, sinon lit « Aucun point enregistré. » (lu dans le DOM, APK de débogage) ; l'aperçu ouvre l'écran Cartes, carte dessinée |
 | `partage_trace` | la feuille de partage de cette note liste la trace « 🗺️ nom — 0.00 km — 0:00:00 » ; « Fermer » la ferme, rien n'est partagé |
 | `notes_supprimees` | les deux notes des enregistrements sont supprimées par le mode édition de la liste, ce qui retire aussi leurs points |
 
@@ -826,8 +826,10 @@ Python standard library only, nothing installed on the phone.
   then deleted whatever happened once its confirmation names it (a MANUAL
   line otherwise); a frame missing, collapsed or empty quotes the DOM
   sizes of the map view, its container and the canvas; the source form refuses an
-  empty name and Annuler saves nothing; a recording from Cartes (Pause,
-  Reprendre, Arrêter, the new track listed); a track entry in a
+  empty name and Annuler saves nothing; a recording from Cartes (a tap
+  on Arrêter stops nothing, Pause, Reprendre, the lock swallowing a tap
+  and back until its handle slides, Arrêter held, the new track listed);
+  a track entry in a
   `UIA trace …` note, its preview drawn or « Aucun point enregistré. »
   (read in the DOM, debug APK), opening the map; that note's share sheet
   lists « 🗺️ name — km — time ». Both notes are deleted, the active

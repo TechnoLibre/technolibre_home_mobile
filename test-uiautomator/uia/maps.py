@@ -73,7 +73,17 @@ FRAME_ERRORS = (STYLE_ERROR, VIEW_ERROR, NO_WEBGL)
 RECORD = re.compile(r"Enregistrer$")  # map.record, after the ⏺ icon a uiautomator dump may keep
 PAUSE = re.compile(r"Pause$")  # map.pause
 RESUME = re.compile(r"Reprendre$")  # map.resume
-STOP = re.compile(r"Arrêter$")  # map.stop
+STOP_LABEL = "Arrêter"  # map.stop
+STOP_HOLD = "Maintenir pour arrêter"  # map.stop_hold, the button's aria-describedby and the bubble's text
+# The three labels below match the name alone or followed by what a WebView
+# may append to a node's content-desc: the description, the title, the value.
+# A hold of 1 s on STOP stops (HOLD_PRESS_MS), a tap does nothing.
+STOP = re.compile(re.escape(STOP_LABEL) + r"(\W+" + re.escape(STOP_HOLD) + ")?$")
+LOCK = "Verrouiller l'écran"  # map.lock, aria-label and title of the lock button beside « Arrêter »
+LOCK_LABEL = re.compile("^" + re.escape(LOCK) + r"(\W+" + re.escape(LOCK) + ")?$")
+UNLOCK = "Glisser jusqu'au bout pour déverrouiller"  # map.unlock_slide, the aria-label of the slide handle
+UNLOCK_LABEL = re.compile("^" + re.escape(UNLOCK) + r"(\W+\d+\s*%?)?$")  # role=slider, aria-valuenow 0..100
+LOCK_ENABLED = "Verrou d'écran pendant l'enregistrement"  # map.lock_enabled, the setting the lock button needs
 LIVE_STATS = re.compile(r"^\d+\.\d\d km · \d+:\d\d:\d\d$")  # map.live_stats
 ZONES = "Zones hors ligne"  # map.zones
 SOURCES = "Sources de carte"  # map.sources
@@ -165,6 +175,14 @@ DRAW_POLL = 1.0
 ZONE_FORM_WAIT = 30.0
 #: Seconds one zone part is given to end, downloaded or with tiles in error.
 PART_WAIT = 90.0
+#: Milliseconds a hold on « Arrêter » lasts: the app stops after 1 s held, the rest is margin.
+HOLD_PRESS_MS = 1600
+#: Milliseconds of the swipe that slides the lock's handle along its track.
+UNLOCK_SWIPE_MS = 800
+#: Seconds the lock layer is given to go once its handle reached the end of the track.
+UNLOCK_WAIT = 3.0
+#: Pixels short of the track's right edge where the slide ends: still inside the track.
+UNLOCK_END_MARGIN = 4
 
 
 @dataclass(frozen=True)
@@ -761,6 +779,109 @@ def wait_recorder(d: Device, pattern: re.Pattern[str], timeout: float = 20) -> l
 def tap_button(d: Device, pattern: re.Pattern[str], nodes: list[Node] | None = None) -> None:
     """Taps the first visible Button whose text matches pattern, brought into view first (app.tap_in_view)."""
     app.tap_in_view(d, nodes=nodes, regex=pattern, class_name="Button")
+
+
+def hold_button(d: Device, pattern: re.Pattern[str], nodes: list[Node] | None = None) -> None:
+    """Holds the first visible Button whose text matches pattern HOLD_PRESS_MS, brought into view first.
+
+    The touch stays on the button's centre (app.tap_in_view with hold_ms):
+    « Arrêter » acts only on a press held 1 s, a single tap does nothing.
+    """
+    app.tap_in_view(d, nodes=nodes, hold_ms=HOLD_PRESS_MS, regex=pattern, class_name="Button")
+
+
+def recorder_state(nodes: list[Node]) -> str:
+    """« idle », « recording » or « paused » as the Maps screen's recorder buttons read; "" for any other set.
+
+    Idle shows « Enregistrer » alone; a running recorder « Pause » and
+    « Arrêter », a paused one « Reprendre » and « Arrêter ». The buttons
+    are read whether the lock layer covers them or not.
+    """
+    shown = {
+        name
+        for name, pattern in (("record", RECORD), ("pause", PAUSE), ("resume", RESUME), ("stop", STOP))
+        if find_all(nodes, regex=pattern, class_name="Button")
+    }
+    return {
+        frozenset({"record"}): "idle",
+        frozenset({"pause", "stop"}): "recording",
+        frozenset({"resume", "stop"}): "paused",
+    }.get(frozenset(shown), "")
+
+
+def unlock_handle(nodes: list[Node]) -> Node | None:
+    """The lock layer's slide handle: the first visible node labelled UNLOCK, or None when the screen is not locked."""
+    return next((n for n in find_all(nodes, regex=UNLOCK_LABEL) if n.visible), None)
+
+
+def track_right(nodes: list[Node], handle: Node, width: int) -> int:
+    """The x of the right edge of the track the handle slides along.
+
+    The track is the handle's parent: the nearest node before it one
+    level up, taken when it spans the handle and stops short of the
+    screen's right edge. A parent reaching that edge is the full-width
+    layer of a dump that dropped the track, not the track: then, as with
+    no parent, the layout decides. The layer pads the track equally on
+    both sides and the handle starts at the track's left edge, so the
+    right edge mirrors the handle's left one across the screen.
+    """
+    parent = next((n for n in reversed(nodes[: handle.index]) if n.depth < handle.depth), None)
+    if parent is not None and parent.bounds[0] <= handle.bounds[0] and handle.bounds[2] < parent.bounds[2] < width:
+        return parent.bounds[2]
+    return width - handle.bounds[0]
+
+
+def lock_screen(d: Device) -> list[Node]:
+    """Taps the lock button of the Maps screen; returns the dump once the slide handle shows.
+
+    UiError naming the setting when the button does not show: the screen
+    offers it only while a track records or pauses, with « Verrou d'écran
+    pendant l'enregistrement » on.
+    """
+    nodes = d.dump()
+    if not find_all(nodes, regex=LOCK_LABEL, class_name="Button"):
+        raise UiError(
+            tr(
+                f"bouton « {LOCK} » absent (réglage « {LOCK_ENABLED} » coupé ?)",
+                f"« {LOCK} » button missing (setting « {LOCK_ENABLED} » off?)",
+            )
+        )
+    app.tap_in_view(d, nodes=nodes, regex=LOCK_LABEL, class_name="Button")
+    return d.wait_dump(timeout=10, regex=UNLOCK_LABEL)
+
+
+def slide_unlock(d: Device) -> None:
+    """Slides the lock's handle to the end of its track; returns once no UNLOCK node shows.
+
+    The swipe runs from the handle's centre to UNLOCK_END_MARGIN pixels
+    before the track's right edge (track_right) in UNLOCK_SWIPE_MS, past
+    the share of the travel the app asks for. Whether it worked is read on
+    the screen: a swipe the WebView loses leaves the layer, and one more
+    is made. UiError when no handle shows, or when the layer stays after
+    the second swipe.
+    """
+    width, _ = d.screen_size()
+    for attempt in range(2):
+        nodes = d.dump()
+        handle = unlock_handle(nodes)
+        if handle is None:
+            if attempt:
+                return
+            raise UiError(tr(f"poignée « {UNLOCK} » absente", f"« {UNLOCK} » handle missing"))
+        x, y = handle.center
+        end = track_right(nodes, handle, width) - UNLOCK_END_MARGIN
+        d.shell("input", "swipe", str(x), str(y), str(end), str(y), str(UNLOCK_SWIPE_MS))
+        try:
+            d.wait_gone(timeout=UNLOCK_WAIT, regex=UNLOCK_LABEL)
+            return
+        except UiTimeout:
+            continue
+    raise UiError(
+        tr(
+            "verrou toujours posé après deux glissements de la poignée",
+            "lock still on after two slides of the handle",
+        )
+    )
 
 
 def open_share_sheet(d: Device) -> list[Node]:
