@@ -4390,20 +4390,59 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "meta.options",
                 label: { en: "Options shell", fr: "Coquille Options" },
                 description: {
-                    en: "Parent component listing every options sub-feature.",
-                    fr: "Composant parent listant chaque sous-option.",
+                    en: "The Options page: six sections of rows, search, favourites, recents and states.",
+                    fr: "La page Options : six sections de lignes, recherche, favoris, récents et états.",
                 },
                 status: "stable",
                 howItWorks: {
-                    en: "Routes-style options listing using URL hash sections "
-                        + "(/options#streamdeck) so deep-links from the catalogue, the changelog "
-                        + "or external sources can scroll the page to the right row. Each "
-                        + "sub-feature mounts on demand to keep the initial render cheap.",
-                    fr: "Liste options style routes utilisant les sections hash URL "
-                        + "(/options#streamdeck) — les deep-links depuis le catalogue, le "
-                        + "changelog ou des sources externes peuvent scroller la page sur la "
-                        + "bonne ligne. Chaque sous-feature monte à la demande pour garder le "
-                        + "render initial léger.",
+                    en: "optionsRegistry.ts lists the sections and every row in display order: "
+                        + "its id (the <li> id and the /options#id deep link), kind (route, action, "
+                        + "panel), title, keywords, icon (a stroke icon of optionsIcons.ts, one per "
+                        + "row), url or component, and optional debugOnly, available and status. "
+                        + "The page renders route rows itself and each action or panel row through "
+                        + "its component, which keeps its <li id>, takes a hidden prop, an icon slot "
+                        + "opening its header and an aside slot (state, star). Rows hide by the "
+                        + "hidden attribute, never by t-if, so components stay mounted. Search folds "
+                        + "case and accents and needs every word in the title or keywords. "
+                        + "Favourites (localStorage options.favorites) show as a two-column grid "
+                        + "of chips and sort by pin, name or hand; by hand, « Arrange » shows "
+                        + "them as a list dragged by its handles (SortableJS), with ↑ ↓ buttons "
+                        + "beside each handle to move one without dragging; a "
+                        + "/options#id link to a route or action row scrolls it into view; "
+                        + "recents (options.recents) keep twelve uses and "
+                        + "show four, read once per visit. The sync row tells how long ago the app "
+                        + "last synced: the newer of the end of the last sync without error "
+                        + "(lastSyncRun.ts) and the newest last_synced_at of the notes. The states "
+                        + "are read again each minute, on the return to the foreground and after "
+                        + "each sync (OPTIONS_STATUS_CHANGED). A shortcut never mounts a row twice: a "
+                        + "route navigates, an action touches its data-options-primary control, a "
+                        + "panel unfolds on OPTIONS_REVEAL, which useFeatureSection also hears.",
+                    fr: "optionsRegistry.ts liste les sections et chaque ligne dans l'ordre "
+                        + "d'affichage : son id (celui du <li> et du lien /options#id), son genre "
+                        + "(route, action, panneau), titre, mots-clés, icône (une icône au trait "
+                        + "d'optionsIcons.ts, propre à la ligne), url ou composant, et au besoin "
+                        + "debugOnly, available et status. La page rend elle-même les routes, et "
+                        + "chaque action ou panneau par son composant, qui garde son <li id>, reçoit "
+                        + "une prop hidden, un slot icon en tête de son en-tête et un slot aside "
+                        + "(état, étoile). Une "
+                        + "ligne se cache par l'attribut hidden, jamais par t-if : les composants "
+                        + "restent montés. La recherche ignore casse et accents et exige chaque mot "
+                        + "dans le titre ou les mots-clés. Les favoris (localStorage "
+                        + "options.favorites) forment une grille de pastilles sur deux colonnes "
+                        + "et se trient par épinglage, nom ou à la main ; à la main, « Ranger » "
+                        + "les montre en liste glissée par ses poignées (SortableJS), avec des "
+                        + "boutons ↑ ↓ à côté de chaque poignée pour déplacer sans glisser ; un lien "
+                        + "/options#id vers une route ou une action la fait "
+                        + "défiler en vue ; les récents (options.recents) gardent douze "
+                        + "usages et en montrent quatre, lus une fois par visite. La ligne de "
+                        + "synchronisation dit depuis quand l'app s'est synchronisée : le plus "
+                        + "récent de la fin de la dernière synchro sans erreur (lastSyncRun.ts) "
+                        + "et du last_synced_at le plus récent des notes. Les états sont relus "
+                        + "chaque minute, au retour au premier plan et après chaque synchro "
+                        + "(OPTIONS_STATUS_CHANGED). Un raccourci ne "
+                        + "monte jamais une ligne deux fois : une route navigue, une action touche "
+                        + "son contrôle data-options-primary, un panneau se déplie sur "
+                        + "OPTIONS_REVEAL, qu'écoute aussi useFeatureSection.",
                 },
                 demo: { kind: "route", url: "/options" },
                 files: [
