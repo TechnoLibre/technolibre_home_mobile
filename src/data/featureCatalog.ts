@@ -7679,7 +7679,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "where Write, Show the QR code and Save stay disabled while the content still holds "
                         + "••• or a Wi-Fi password is empty (a masked Wi-Fi without T reopens as WPA); a masked "
                         + "row whose secret no editor can ask for (an enterprise Wi-Fi, a masked record no "
-                        + "writer recognizes) has its actions disabled. Clearing removes the rows the filter shows, after a confirmation.",
+                        + "writer recognizes) has its actions disabled. Deleting a row asks first, naming its "
+                        + "badge, title and date; clearing removes the rows the filter shows, after a confirmation.",
                     fr: "Chaque lecture, et chaque QR code généré, est conservé dans SQLite, ses "
                         + "secrets masqués (card/secrets.ts), "
                         + "réduite aux 500 lignes NFC et QR les plus récentes, ensemble ; chaque ligne porte "
@@ -7704,6 +7705,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "vide (un Wi-Fi masqué sans T se rouvre en WPA) ; une ligne masquée dont aucun "
                         + "éditeur ne peut redemander le secret (Wi-Fi d'entreprise, enregistrement masqué "
                         + "qu'aucun rédacteur ne reconnaît) a ses actions désactivées. "
+                        + "Supprimer une ligne demande d'abord, en nommant son badge, son titre et sa date ; "
                         + "Vider retire les lignes que le filtre montre, après une confirmation.",
                 },
                 demo: { kind: "route", url: "/options/nfc" },

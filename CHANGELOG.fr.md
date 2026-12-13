@@ -704,6 +704,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sont communs aux deux outils et marqués du support où ils ont été
   créés ; dans le générateur QR, un modèle de plusieurs contenus est grisé
   avec sa raison
+- **Supprimer une ligne de l'historique des cartes demande d'abord** —
+  « Supprimer » sur une ligne de l'historique NFC / QR ne supprime plus au
+  premier toucher : une confirmation nomme la ligne par son badge, son
+  titre et sa date, et la refuser garde la ligne
 - **Un serveur Odoo en http demande un accord avant la synchro** — la
   synchro refuse un serveur joint en `http://` tant que « Autoriser http
   (non chiffré) » n'est pas coché dans ses options, car le mot de passe et

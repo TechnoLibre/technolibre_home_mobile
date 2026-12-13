@@ -631,6 +631,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   code again or goes on an NFC card. Templates are shared by both tools
   and badged by the medium they were made in; in the QR generator, a
   template of several contents is greyed with its reason
+- **Deleting a card history row asks first** — « Delete » on a row of the
+  NFC / QR history no longer deletes on the first tap: a confirmation
+  names the row by its badge, title and date, and declining keeps it
 - **An http Odoo server needs consent before sync** — sync refuses a server
   reached over `http://` until « Allow http (unencrypted) » is on in the sync
   options, since the password and session would cross the network in clear
@@ -1837,6 +1840,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sont communs aux deux outils et marqués du support où ils ont été
   créés ; dans le générateur QR, un modèle de plusieurs contenus est grisé
   avec sa raison
+- **Supprimer une ligne de l'historique des cartes demande d'abord** —
+  « Supprimer » sur une ligne de l'historique NFC / QR ne supprime plus au
+  premier toucher : une confirmation nomme la ligne par son badge, son
+  titre et sa date, et la refuser garde la ligne
 - **Un serveur Odoo en http demande un accord avant la synchro** — la
   synchro refuse un serveur joint en `http://` tant que « Autoriser http
   (non chiffré) » n'est pas coché dans ses options, car le mot de passe et

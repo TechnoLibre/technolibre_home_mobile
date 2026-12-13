@@ -56,9 +56,10 @@ interface NfcHistoryState {
  * a handoff. The secret warning of a template speaks of a QR code for a QR
  * row and of a card for an NFC row.
  *
- * Deleting asks nothing; clearing removes the rows the filter shows after
- * a confirmation. The list reloads on mount, on a filter change and
- * whenever `revision` changes, which the screen bumps after storing a row.
+ * Deleting a row asks first, naming its badge, title and date; clearing
+ * removes the rows the filter shows after a confirmation. The list
+ * reloads on mount, on a filter change and whenever `revision` changes,
+ * which the screen bumps after storing a row.
  */
 export class NfcHistoryComponent extends EnhancedComponent {
 	static template = xml`
@@ -318,7 +319,18 @@ export class NfcHistoryComponent extends EnhancedComponent {
 		this.props.onTemplateSaved();
 	}
 
+	/** After a confirmation naming the row (badge, title, date), removes it;
+	 *  a refusal leaves the row and its view as they were. */
 	async deleteEntry(read: NfcRead): Promise<void> {
+		const { value } = await Dialog.confirm({
+			title: this.t("nfc.history.delete"),
+			message: this.t("nfc.history.delete_confirm", {
+				badge: this.badgeOf(read),
+				title: this.rowTitle(read),
+				date: this.formatDate(read.readAt),
+			}),
+		});
+		if (!value) return;
 		try {
 			await this.store().deleteRead(read.id);
 		} catch {

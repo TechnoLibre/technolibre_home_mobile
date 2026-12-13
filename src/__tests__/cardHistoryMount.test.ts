@@ -174,6 +174,49 @@ describe("Card history, shared by the NFC and QR screens", () => {
     expect((await store.listReads()).map((r) => r.medium)).toEqual(["nfc"]);
   });
 
+  /** The confirmation of a row's deletion: its badge and title, then its date as the list shows it. */
+  const deleteMessage = (badge: string, title: string, readAt: string) =>
+    en["nfc.history.delete_confirm"]
+      .replace("{badge}", badge)
+      .replace("{title}", title)
+      .replace("{date}", new Date(readAt).toLocaleString("en-CA", { dateStyle: "short", timeStyle: "short" }));
+
+  it("deleting a row asks first, naming it, and keeps the row until confirmed", async () => {
+    await add([toWire(textRecord("Salle 12", "fr"))], "nfc", "read", "NTAG215");
+    const kept = await add(qrRecords("https://example.org/a"), "qr", "read");
+    let answer!: (r: { value: boolean }) => void;
+    vi.mocked(Dialog.confirm).mockImplementationOnce(() => new Promise((r) => (answer = r)));
+    const host = await qrHistory();
+    await open(host);
+
+    button(host, en["nfc.history.delete"]).click();
+    await flush();
+    const asked = vi.mocked(Dialog.confirm).mock.calls.at(-1)?.[0];
+    expect(asked?.title).toBe(en["nfc.history.delete"]);
+    expect(asked?.message).toBe(deleteMessage(en["card.badge.qr_read"], "Link · https://example.org/a", kept.readAt));
+    expect((await store.listReads()).map((r) => r.id)).toContain(kept.id);
+
+    answer({ value: true });
+    await flush();
+    expect((await store.listReads()).map((r) => r.medium)).toEqual(["nfc"]);
+    expect(rows(host)).toHaveLength(1);
+  });
+
+  it("cancelling the deletion keeps the row and its view", async () => {
+    const kept = await add([toWire(textRecord("Salle 12", "fr"))], "nfc", "read", "NTAG215");
+    vi.mocked(Dialog.confirm).mockResolvedValueOnce({ value: false });
+    const host = await qrHistory();
+    await open(host);
+
+    button(host, en["nfc.history.delete"]).click();
+    await flush();
+    expect(vi.mocked(Dialog.confirm).mock.calls.at(-1)?.[0].message).toBe(
+      deleteMessage(en["card.medium.nfc"], "NTAG215 · 04:0B:…:10", kept.readAt),
+    );
+    expect((await store.listReads()).map((r) => r.id)).toEqual([kept.id]);
+    expect(host.querySelector(".nfc__card-title")?.textContent).toContain("NTAG215 · 04:0B:…:10");
+  });
+
   it("an unmasked QR row shows its QR without a new row", async () => {
     await add(qrRecords("https://example.org/a"), "qr", "read");
     const host = await qrHistory();
