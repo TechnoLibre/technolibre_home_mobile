@@ -330,20 +330,39 @@ class CardRun:
         (app.reset_to_home): a « Carte reçue » left by an earlier run
         never stands in front of the writer. reset_to_home starts the app
         again and reads until its home screen shows, so no pause follows
-        the stop; the tool is opened from that home screen's dump. Once the
-        card reads written and verified, the person takes it off (step b
-        reads it only when it comes back into the field) and presses Enter
+        the stop; the tool is opened from that home screen's dump (fill),
+        then the write armed (arm). Once the card reads written and
+        verified (wait_written), the person takes it off (step b reads it
+        only when it comes back into the field) and presses Enter
         (wait_enter); then the overlay's « Terminé » is brought into view
         and tapped, and the overlay must close (nfc.close_approach). A
         failed write is left by « Retour » (nfc.back_from_approach) before
         the step fails.
         """
-        ctx, d = self.ctx, self.ctx.device
+        d = self.ctx.device
         d.force_stop()
         home = app.reset_to_home(d, timeout=60)
+        self.fill(home)
+        self.arm()
+        self.wait_written()
+
+    def fill(self, home: list[Node]) -> None:
+        """Step a's contents, from the home screen's dump.
+
+        Écrire › Texte, self.text typed, « Ouvrir ERPLibre au toucher »
+        ticked.
+        """
+        d = self.ctx.device
         nfc.open_text_editor(d, self.text, home=home)
         nfc.tick_open_app(d)
-        nfc.arm(d)
+
+    def arm(self) -> None:
+        """« Écrire sur la carte », until the approach screen shows (nfc.arm)."""
+        nfc.arm(self.ctx.device)
+
+    def wait_written(self) -> None:
+        """Step a once armed: PUT, the outcome read, then REMOVE, Enter and « Terminé » (see write)."""
+        ctx, d = self.ctx, self.ctx.device
         prompt(ctx, PROMPT_WRITE)
 
         def poll() -> tuple[str, str] | None:

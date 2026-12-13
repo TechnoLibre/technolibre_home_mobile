@@ -13,12 +13,13 @@ python3 run.py --list                        # les scénarios
 python3 run.py migration_history             # un scénario
 python3 run.py                               # tous, dans l'ordre, sauf les semi-automatiques
 UIA_NFC_CARD=1 python3 run.py nfc_card       # semi-automatique : une carte NFC tenue par une personne
+UIA_NFC_CARD=1 python3 run.py nfc_read_actions  # semi-automatique : une carte Wi-Fi écrite, lue, puis ses actions
 python3 run.py create_and_sync --serial XYZ  # plusieurs téléphones branchés
 python3 run.py sync_stars --verbose          # affiche chaque commande adb
 python3 run.py --compare-dump --serial XYZ   # écran actuel : dump uiautomator contre dump DOM, lecture seule
 ```
 
-Un scénario **semi-automatique** (`nfc_card`) demande une personne
+Un scénario **semi-automatique** (`nfc_card`, `nfc_read_actions`) demande une personne
 pendant le lancement : il ne tourne jamais avec les autres, seulement
 quand il est nommé, et `--list` le marque comme tel. Chaque demande
 s'affiche dans le terminal dans un cadre, entre deux lignes vides, la
@@ -136,14 +137,14 @@ UIA_BENCH_SETUP=1                          # sans lui, bench_setup ne fait rien
 UIA_NTFY_LINK=erplibre-ntfy:setup?v=1&…    # le lien ntfy à coller pour le compte du banc
 ```
 
-Pour `nfc_card`, le scénario semi-automatique :
+Pour `nfc_card` et `nfc_read_actions`, les scénarios semi-automatiques :
 
 ```bash
 UIA_NFC_CARD=1                             # 1, true, yes, oui ou vrai : une personne tient une carte NFC de test
 ```
 
-Sans elle (ou avec `0`, `non`…), chaque vérification de `nfc_card` est
-ignorée en le disant. `UIA_NFC_CARD=1` passé en variable d'environnement
+Sans elle (ou avec `0`, `non`…), chaque vérification de ces deux scénarios
+est ignorée en le disant. `UIA_NFC_CARD=1` passé en variable d'environnement
 l'active pour un seul lancement, sans toucher au fichier.
 
 Pour la lecture de l'écran, dans tous les scénarios :
@@ -502,21 +503,81 @@ touchés, et l'étape attend que son titre ait quitté le dump.
 le téléphone, supprimée à l'étape c. La carte n'est **jamais verrouillée
 ni effacée**, rien d'autre n'est supprimé, rien ne va vers un serveur.
 
+### `nfc_read_actions` — actions d'une carte lue, semi-automatique
+
+Lancé seulement quand il est nommé **et** que `UIA_NFC_CARD` est activée,
+avec les demandes encadrées et les attentes de `nfc_card`. Une personne
+tient une carte NFC **de test** : son contenu est remplacé par un réseau
+Wi-Fi. Chaque étape ne tourne que si la précédente a réussi.
+
+| Étape | Vérification | Ce que la personne fait | Ce qui est prouvé |
+|-------|--------------|-------------------------|-------------------|
+| 0 | `preparer_carte` | ✋ « RETIREZ LA CARTE DU TÉLÉPHONE », puis Entrée | comme `nfc_card` |
+| a | `ecrire_wifi` | 👉 🪪 POSEZ, gardée jusqu'à « Carte écrite et vérifiée » ; ✋ RETIREZ, puis Entrée | l'app arrêtée puis relancée ; Écrire › Wi-Fi, le réseau `UIA-NFC-AAAAMMJJ-HHMMSS` et un mot de passe de test inventé ; « Écrire sur la carte » demande « Secrets sur la carte », accepté seulement quand son message ne nomme que le mot de passe Wi-Fi ; la carte écrite et relue égale ; « Terminé » |
+| b | `lire_carte` | 👉 🪪 POSEZ ; ✋ « RETIREZ LA CARTE : VOUS N'EN AVEZ PLUS BESOIN », puis Entrée | l'onglet « Lire » : « Dernière carte lue » montre le réseau ; l'Entrée vient avant tout appui, pour qu'aucune relecture ne redessine la vue pendant les étapes suivantes |
+| c | `partager_sans_mot_de_passe` | rien | la lecture offre « Partager… » et « Générer un QR », et pas « Sur une carte NFC » (l'écran NFC laisse cette action à l'écran QR et à l'historique) ; « Partager… » › « En texte » pose la question du mot de passe en nommant le réseau ; « Retirer », puis le choix de partage d'Android fermé par retour ; son aperçu ne porte jamais le mot de passe |
+| d | `generer_un_qr` | rien | « Générer un QR » ouvre le générateur QR, le champ du réseau rempli ; « Afficher le QR code » montre une sortie qui offre « Sur une carte NFC » (non touché) |
+
+Écrit : le réseau sur la carte ; sur le téléphone, la lecture dans
+l'historique NFC et une ligne « QR généré », gardées. La carte n'est
+**jamais verrouillée ni effacée** ; jamais touchés : « Se connecter »,
+« Copier le mot de passe », « Effacer une carte », « Verrouiller cette
+carte », « Inclure ».
+
+### `qr_generate` — générer des QR codes
+
+Options › QR code › Générer. Chaque vérification part de l'accueil et peut
+échouer seule ; les textes sont uniques à la seconde :
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `texte_jauge_plein_ecran` | Texte, `UIA QR AAAAMMJJ-HHMMSS` tapé : la jauge « Place utilisée » donne sa taille et les versions v10 à v25, « v10 · se lit de loin » cochée ; « Afficher le QR code » montre « QR code prêt » et le résumé « Texte · <texte> · N octets » ; « Plein écran » ouvre la couche, son ✕ la ferme |
+| `partager_annuler` | « Partager » ouvre la feuille « Partager ce contenu » : « Annuler », « En image QR », « En texte », dans cet ordre ; « Annuler » la ferme sans choix de partage d'Android |
+| `wifi_texte_sans_mot_de_passe` | Wi-Fi, le réseau `UIA-QR-AAAAMMJJ-HHMMSS` et un mot de passe de test inventé (affiché par l'œil, pour se relire) ; « Partager » › « En texte » pose « Inclure le mot de passe Wi-Fi ? » en nommant ce réseau ; « Retirer », puis le choix de partage d'Android, fermé par retour ; son aperçu porte le réseau et jamais le mot de passe ; aucun « Le partage a échoué » |
+| `historique_qr_genere` | l'onglet « Historique » liste une ligne « QR généré » pour le texte et une pour le réseau de ce lancement ; ignorée si l'historique est désactivé dans Réglages NFC, ou si aucune vérification n'a fait de QR code |
+
+La feuille de partage est fixée au bas de la fenêtre, par-dessus la barre
+de navigation de l'app : ses boutons sont touchés là où le dump les montre,
+sans défiler.
+
+Écrit : les lignes « QR généré » de ce lancement, gardées dans l'historique.
+Rien ne part vers une autre app : aucune cible du choix de partage n'est
+touchée. Ni « Imprimer », ni « Enregistrer comme modèle », ni « Sur une
+carte NFC », ni « Inclure ».
+
+### `note_share` — partager une note
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `feuille_de_partage` | Notes › Nouvelle note `UIA partage AAAAMMJJ-HHMMSS`, « Ajouter du texte » `UIA texte AAAAMMJJ-HHMMSS` ; Options de la note › Partager montre « Tout », « Titre et étiquettes » et le titre, l'entrée, les options, les formats « Texte simple » et « Markdown », les modes « Texte et fichiers » et « Archive .zip », « Partager », « Copier », « Imprimer / PDF », « En QR » et « Fermer » ; « Fermer » la referme sans rien partager |
+| `partager_en_texte` | la note rouverte, sa feuille de nouveau : « Texte simple » choisi si le DOM montre un autre format, puis remis ; « Partager » amène le choix de partage d'Android, fermé par retour ; un aperçu de texte porte l'entrée ; la feuille reste, sans dialogue d'erreur, et « Fermer » la referme |
+| `note_supprimee` | la note supprimée par le mode édition de la liste (l'app peut demander le capteur biométrique) ; ignorée si aucune note n'a été créée ; une note non supprimée laisse une ligne `À LA MAIN :` qui la nomme |
+
+La feuille enregistre son format et son mode à chaque changement. Le mode
+reste celui du téléphone : « Archive .zip » écrit une archive dans le
+cache de l'app avant le choix d'Android. Un format que le dump n'expose
+pas (lecture uiautomator) est laissé tel quel.
+
+Écrit : une note sur le téléphone, supprimée par `note_supprimee`. Ni
+« Copier », ni « Imprimer / PDF », ni « En QR » ; rien ne part vers une
+autre app ni vers un serveur.
+
 ### Ce que les tests ne touchent jamais
 
 Supprimer, archiver, désinstaller, `pm clear`, « Réinitialiser
 navigateur », « Retirer ntfy », quitter une conversation, le bouton
 positif d'un dialogue inconnu, ni le dialogue d'exemption de batterie
 d'Android. Seule exception à « Supprimer » : le modèle et la note que
-`nfc_ui` et `nfc_card` viennent de créer sous un nom `uia`/`UIA` unique,
-après avoir lu que le dialogue de confirmation est bien le leur, et les
-deux notes de `maps` : la sienne, `UIA trace …`, et celle que son
-enregistrement depuis Cartes vient de nommer « Trajet … », supprimée
-seulement si une seule note porte ce nom, ainsi que sa zone `UIA zone …`,
-sur une confirmation qui la nomme. Ni
+`nfc_ui`, `nfc_card` et `note_share` viennent de créer sous un nom
+`uia`/`UIA` unique, après avoir lu que le dialogue de confirmation est
+bien le leur, et les deux notes de `maps` : la sienne, `UIA trace …`, et
+celle que son enregistrement depuis Cartes vient de nommer « Trajet … »,
+supprimée seulement si une seule note porte ce nom, ainsi que sa zone
+`UIA zone …`, sur une confirmation qui la nomme. Ni
 verrouiller, ni effacer une carte, ni vider l'historique NFC. Un dialogue natif se
 ferme par la touche retour (annuler), le choix d'app d'Android aussi
-(jamais « Une seule fois » ni « Toujours »), le panneau de synchro par
+(jamais « Une seule fois » ni « Toujours »), le choix de partage d'Android
+aussi (aucune cible touchée : rien ne quitte le téléphone), le panneau de synchro par
 « Annuler », la vue web intégrée par sa croix.
 
 ## Tests hors ligne des outils
@@ -553,8 +614,20 @@ par l'accueil qui répond à une fenêtre illisible ; pour la lecture rapide,
 la traduction du DOM en dump (rôles, classes, text et content-desc, bornes,
 dialogue modal), l'écran d'approche reconstruit qui se lit comme sa fixture,
 le relais `adb forward` unique et retiré, le repli sur uiautomator et la
-comparaison de `--compare-dump`. Les fixtures de `tests/fixtures/` sont **inventées** ; un dump
-réel n'y va jamais (il porte les notes et les serveurs du téléphone).
+comparaison de `--compare-dump` ; pour `qr_generate`, la sortie et son
+résumé, les versions de la jauge, la feuille de partage touchée sans
+défiler, la question du mot de passe Wi-Fi répondue par « Retirer » et
+toute autre annulée, le choix de partage d'Android reconnu, fermé par un
+seul retour et jamais touché, un aperçu qui garde le mot de passe refusé,
+les lignes d'historique ; pour `note_share`, la feuille complète, les
+formats lus dans le DOM et inconnus sans lui, le format remis, la note non
+supprimée nommée ; pour `nfc_read_actions`, la clé, l'ordre des étapes,
+la lecture reconnue hors du champ caché, l'avertissement de secret
+accepté seulement s'il ne nomme que le mot de passe Wi-Fi, les actions de
+la lecture et le générateur rempli. Les fixtures de `tests/fixtures/`
+sont **inventées**, ou tirées d'écrans qui ne montrent que des données de
+test `UIA` (les applis du choix de partage y sont renommées) ; un dump des
+données du téléphone n'y va jamais (il porte ses notes et ses serveurs).
 
 ## Limites
 
@@ -683,8 +756,8 @@ Python standard library only, nothing installed on the phone.
   ways (uiautomator, DOM) without touching it, prints what differs for the
   helpers and writes both dumps under `out/`; 0 = same, 1 = differences,
   2 = no DOM.
-  Without names, every scenario but the semi-automatic ones (`nfc_card`),
-  which run only when named.
+  Without names, every scenario but the semi-automatic ones (`nfc_card`,
+  `nfc_read_actions`), which run only when named.
 - Config: `private/mobile/uiautomator.env` (never committed), `KEY=VALUE`;
   environment variables win. `UIA_SYNC_SERVER` names the server URL to pick
   in the sync panel; the app must already be configured for it (the tests
@@ -790,6 +863,32 @@ Python standard library only, nothing installed on the phone.
   « Retour », « Réessayer », « Annuler ») may lie below the screen: they
   are swiped into view inside it before the tap, then the heading must
   leave the dump.
+- `qr_generate`: Options › QR code › Générer. A text `UIA QR <stamp>`:
+  the gauge's size and versions, « QR code prêt » with its summary, full
+  screen opened and closed by ✕; « Partager » shows « Annuler », « En
+  image QR », « En texte », and « Annuler » closes it; a Wi-Fi network
+  `UIA-QR-<stamp>` with an invented password, « Partager » › « En texte »
+  asks the password question naming it, « Retirer », then Android's share
+  chooser is closed by back (its preview never holds the password); the
+  history lists a « QR généré » row for each. The rows are kept; nothing
+  is shared, printed or saved as a template.
+- `note_share`: a note `UIA partage <stamp>` with one text entry; its
+  share sheet lists every row, format, mode and action, and « Fermer »
+  closes it; « Texte simple » chosen (and put back) when the DOM shows
+  another format, « Partager » brings Android's chooser, closed by back;
+  the note is then deleted (MANUAL line otherwise). The mode stays the
+  phone's.
+- `nfc_read_actions` (semi-automatic, `UIA_NFC_CARD`, nfc_card's prompts
+  and waits): writes a Wi-Fi network `UIA-NFC-<stamp>` with an invented
+  password on a test card (the secret warning accepted only when it names
+  the Wi-Fi password alone), reads it back in the tool's « Lire » tab,
+  then, card off: the read offers « Partager… » and « Générer un QR » but
+  not « Sur une carte NFC » on the NFC screen; « Partager… » › « En
+  texte » › « Retirer », Android's chooser closed by back; « Générer un
+  QR » opens the QR generator holding the network, whose output offers
+  « Sur une carte NFC » (not tapped). Never locks nor erases the card.
+- Android's share chooser is always closed by back: no target is ever
+  tapped.
 - Under each check that sent the phone at least one command, a line
   tells where its time went: the adb commands by kind (DOM reads,
   uiautomator reads, taps, swipes, text inputs, keys, launches, other),

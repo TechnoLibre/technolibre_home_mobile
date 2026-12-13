@@ -708,6 +708,11 @@ def _wait_until(d: Device, ready: Callable[[list[Node]], bool], timeout: float, 
 def arm(d: Device) -> None:
     """Taps « Écrire sur la carte » and waits for the approach overlay, its heading reading anything."""
     app.tap_in_view(d, text=SUBMIT)
+    wait_approach(d)
+
+
+def wait_approach(d: Device) -> None:
+    """Waits 10 seconds at most for the approach overlay, its heading reading anything (UiTimeout)."""
     _wait_until(
         d,
         lambda nodes: approach_title(nodes) is not None,

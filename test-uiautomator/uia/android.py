@@ -19,6 +19,12 @@ Within ``watch_chooser(d, n)``, every screen the device reads
 (Device.dump) is looked at: a chooser in it is dismissed and the screen
 read again, so each helper's own reads get past it, with no read of
 their own.
+
+The share chooser (« Partager ce contenu », the targets of a text or a
+file the app hands to Android's share) is another sheet of the same
+packages. A scenario that shares waits for it (close_share_chooser) and
+closes it by back: no target is tapped, nothing leaves the phone, and
+the app takes the closed chooser as a cancelled share.
 """
 
 from __future__ import annotations
@@ -27,7 +33,7 @@ import contextlib
 import time
 from typing import Iterator
 
-from .errors import UiError
+from .errors import UiError, UiTimeout
 from .lang import tr
 from .nodes import Node
 
@@ -50,6 +56,12 @@ PERMISSION_PACKAGES = frozenset({"com.android.permissioncontroller", "com.google
 MAX_DISMISSALS = 3
 #: Seconds left to the screen under the chooser to come back after back.
 SETTLE = 1.0
+
+#: The end of the resource-ids only the share chooser carries (ChooserActivity),
+#: never the « Continuer avec » chooser of an NFC card.
+SHARE_CHOOSER_IDS = ("/chooser_header", "/content_preview_text", "/content_preview_title", "/profile_pager")
+#: Seconds a share chooser is waited for once the app shares.
+SHARE_CHOOSER_WAIT = 10.0
 
 WARNING = (
     "⚠ Android a proposé un choix d'app : une carte était trop près du téléphone ; éloignez-la.",
@@ -141,3 +153,48 @@ def dismiss_app_chooser(d, nodes: list[Node] | None = None) -> bool:
     d.back()
     time.sleep(SETTLE)
     return True
+
+
+def is_share_chooser(nodes: list[Node]) -> bool:
+    """Whether the dump shows Android's share chooser: a node of CHOOSER_PACKAGES carrying one of SHARE_CHOOSER_IDS."""
+    return any(n.package in CHOOSER_PACKAGES and n.resource_id.endswith(SHARE_CHOOSER_IDS) for n in nodes)
+
+
+def close_share_chooser(d, timeout: float = SHARE_CHOOSER_WAIT) -> list[Node]:
+    """Waits for Android's share chooser, closes it by back, and returns the dump that showed it.
+
+    Nothing in the chooser is tapped: back cancels the share. The app's
+    page must then be in front again, with no chooser: the chooser is
+    read again after back, and a second back is never sent (it would
+    leave the app's screen). Raises UiTimeout when no chooser shows within
+    timeout seconds, UiError when it is still there after back.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        nodes = d.dump()
+        if is_share_chooser(nodes):
+            break
+        if time.monotonic() > deadline:
+            raise UiTimeout(
+                tr(
+                    f"le choix de partage d'Android n'est pas apparu en {timeout:.0f}s",
+                    f"Android's share chooser did not show within {timeout:.0f}s",
+                )
+            )
+        time.sleep(0.3)
+    shown = nodes
+    d.back()
+    deadline = time.monotonic() + timeout
+    while is_share_chooser(d.dump()):
+        if time.monotonic() > deadline:
+            raise UiError(
+                tr("le choix de partage reste ouvert après retour", "the share chooser stays open after back")
+            )
+        time.sleep(0.3)
+    return shown
+
+
+def share_preview(nodes: list[Node]) -> str:
+    """The text Android's share chooser previews (content_preview_text), or "" when it shows none (a file)."""
+    found = [n for n in nodes if n.package in CHOOSER_PACKAGES and n.resource_id.endswith("/content_preview_text")]
+    return found[0].text if found else ""
