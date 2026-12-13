@@ -98,9 +98,11 @@ export class NotificationService {
     void this.network.onWifi(() => { void this.flushDue(); });
     // A row that fails on a tap, or anywhere else, moves the next retry
     this.syncService.onRetryScheduled = () => { void this.scheduleRetry(); };
-    // A sync ending in the background (one begun in front) changes what the closed app's notice says
+    // A sync ending in the background (one begun in front) changes what the closed app's notice says;
+    // any sync that ends changes the sync state an open Options page shows
     this.syncService.onAfterSync = () => {
       if (!this.active) void publishPending(this.syncService.db, false);
+      this.eventBus.trigger(Events.OPTIONS_STATUS_CHANGED, {});
     };
 
     // Start immediately (app is active at boot)

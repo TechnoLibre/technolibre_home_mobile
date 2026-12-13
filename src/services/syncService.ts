@@ -43,6 +43,7 @@ import {
 } from "./odoo/odooRpcClient";
 import { v4 as uuidv4 } from "uuid";
 import { chatPushNative, type ChatPushNative } from "../plugins/chatPushPlugin";
+import { recordSyncRun } from "./lastSyncRun";
 
 export {
   KeyRefusedError,
@@ -3184,6 +3185,7 @@ export class SyncService {
    *    pull: a day before the oldest link synced, else everything), then
    *    move the cursor to the highest write_date read
    * 3. In key mode, send the activity ping (see ping())
+   * 4. With no error, store the time it ended (recordSyncRun)
    *
    * A note is pushed when some kind of it has something due (see
    * hasDueKind); its kinds whose creation waits out its retry delay or
@@ -3264,6 +3266,7 @@ export class SyncService {
     }
 
     if (isKeyMode(creds)) await this.ping(creds);
+    if (result.errors.length === 0) recordSyncRun(new Date().toISOString());
     return result;
   }
 

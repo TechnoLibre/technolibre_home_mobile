@@ -7,10 +7,13 @@ import { EnhancedComponent } from "../../../js/enhancedComponent";
  * row's header, never inside a link or a `role="button"`, so that its own
  * controls are not nested in another one.
  *
- * Props: `row`, the OptionsRow it belongs to.
+ * Props: `row`, the OptionsRow it belongs to; `status`, its short state
+ * (« Activée », a language…), or null/undefined for none.
  */
 export class OptionsRowAsideComponent extends EnhancedComponent {
 	static template = xml`
-    <span class="options-row-aside" t-att-data-options-aside="props.row.id"/>
+    <span class="options-row-aside" t-att-data-options-aside="props.row.id">
+      <span t-if="props.status" class="options-row-aside__status" t-esc="props.status"/>
+    </span>
   `;
 }

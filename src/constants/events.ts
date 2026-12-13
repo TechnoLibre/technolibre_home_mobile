@@ -50,4 +50,6 @@ export const Events: Record<string, string> = {
 	/** receiveLaunchTag → NfcReceivedNoticeComponent: a card's records wait
 	 *  for the received screen while another screen is shown. */
 	NFC_RECEIVED_WAITING: "nfc_received_waiting",
+	/** A state an Options row shows may have changed (a setting, a sync that ended): the page reads its states again. */
+	OPTIONS_STATUS_CHANGED: "options_status_changed",
 }

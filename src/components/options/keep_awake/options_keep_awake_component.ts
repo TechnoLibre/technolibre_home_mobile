@@ -11,7 +11,8 @@ import {
 } from "../../../services/deckSleepCoupling";
 import { loadDeckPowerOptions } from "../../../services/streamDeckPowerOptions";
 
-const STORAGE_KEY = "options.keepAwake.enabled";
+/** localStorage key of the screen-on flag, "true" when on; the Options status reads it too. */
+export const KEEP_AWAKE_STORAGE_KEY = "options.keepAwake.enabled";
 
 /**
  * Single-toggle option: prevent the phone from going to sleep. Backed
@@ -104,7 +105,7 @@ export class OptionsKeepAwakeComponent extends EnhancedComponent {
         });
         onMounted(async () => {
             try {
-                const stored = localStorage.getItem(STORAGE_KEY);
+                const stored = localStorage.getItem(KEEP_AWAKE_STORAGE_KEY);
                 const want = stored === "true";
                 this.state.enabled = want;
                 if (want) {
@@ -137,7 +138,8 @@ export class OptionsKeepAwakeComponent extends EnhancedComponent {
         try {
             const r = await KeepAwakePlugin.setEnabled({ enabled: checked });
             this.state.enabled = r.enabled;
-            localStorage.setItem(STORAGE_KEY, r.enabled ? "true" : "false");
+            localStorage.setItem(KEEP_AWAKE_STORAGE_KEY, r.enabled ? "true" : "false");
+            this._bus?.trigger(Events.OPTIONS_STATUS_CHANGED, {});
         } catch (e) {
             this.state.error = e instanceof Error ? e.message : String(e);
             this.state.enabled = !checked;

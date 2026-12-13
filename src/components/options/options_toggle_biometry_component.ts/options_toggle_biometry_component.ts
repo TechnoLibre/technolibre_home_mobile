@@ -4,6 +4,7 @@ import { ConfirmResult, Dialog } from "@capacitor/dialog";
 
 import { BiometryUtils } from "../../../utils/biometryUtils";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
+import { Events } from "../../../constants/events";
 import { StorageConstants } from "../../../constants/storage";
 import { StorageGetResult, StorageUtils } from "../../../utils/storageUtils";
 
@@ -96,6 +97,7 @@ export class OptionsToggleBiometryComponent extends EnhancedComponent {
 		await StorageUtils.setKeyValuePair(StorageConstants.BIOMETRY_ENABLED_STORAGE_KEY, newIsBiometryEnabledValue);
 
 		this.state.hasUserEnabledBiometry = await this.checkHasUserEnabledBiometry();
+		this.eventBus.trigger(Events.OPTIONS_STATUS_CHANGED, {});
 
 		Dialog.alert({
 			message: successMessage,

@@ -92,6 +92,12 @@ describe("options registry", () => {
         expect(keys.filter((k) => !dict[k]?.trim())).toEqual([]);
     });
 
+    it("shows a state only on the rows where one helps", () => {
+        expect(OPTIONS_ROWS.filter((r) => r.status).map((r) => r.id)).toEqual([
+            "sync", "erplibre", "language", "keep-awake", "biometry",
+        ]);
+    });
+
     it("gives each row its own keyword key", () => {
         for (const row of OPTIONS_ROWS) expect(row.keywordsKey).toBe(`options.keywords.${row.id}`);
     });

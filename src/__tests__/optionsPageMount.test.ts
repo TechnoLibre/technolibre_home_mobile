@@ -40,9 +40,9 @@ vi.mock("../components/options/optionsRegistry", async () => {
             { id: "about", titleKey: "options.section.about" },
         ],
         OPTIONS_ROWS: [
-            { id: "nfc", section: "tools", titleKey: "options.nfc", keywordsKey: "options.keywords.nfc", icon: "nfc", kind: "route", url: "/options/nfc" },
-            { id: "stub-panel", section: "tools", titleKey: "section.sleep", keywordsKey: "options.keywords.keep-awake", icon: "sun", kind: "panel", component: StubPanel },
-            { id: "qr", section: "tools", titleKey: "options.qr", keywordsKey: "options.keywords.qr", icon: "qr", kind: "route", url: "/options/qr" },
+            { id: "nfc", section: "tools", titleKey: "options.nfc", keywordsKey: "options.keywords.nfc", icon: "nfc", kind: "route", url: "/options/nfc", status: () => (globalThis as any).__nfcStatus },
+            { id: "stub-panel", section: "tools", titleKey: "section.sleep", keywordsKey: "options.keywords.keep-awake", icon: "sun", kind: "panel", component: StubPanel, status: async () => "Ouvert" },
+            { id: "qr", section: "tools", titleKey: "options.qr", keywordsKey: "options.keywords.qr", icon: "qr", kind: "route", url: "/options/qr", status: () => { throw new Error("unreadable"); } },
             { id: "stub-action", section: "about", titleKey: "button.reset_browser", keywordsKey: "options.keywords.clear-cache", icon: "trash", kind: "action", component: StubAction },
             { id: "gone", section: "about", titleKey: "options.biometry", keywordsKey: "options.keywords.biometry", icon: "fingerprint", kind: "route", url: "/options/x", available: () => false },
             { id: "database", section: "about", titleKey: "options.database", keywordsKey: "options.keywords.database", icon: "database", kind: "route", url: "/options/database", debugOnly: true },
@@ -94,6 +94,7 @@ beforeEach(() => {
     document.body.appendChild(host);
     app = null;
     (globalThis as any).__stubActionClicks = 0;
+    (globalThis as any).__nfcStatus = "Prêt";
 });
 
 afterEach(() => {
@@ -269,5 +270,53 @@ describe("Options page search", () => {
         expect(host.querySelector<HTMLElement>("#dev-unlock")!.hidden).toBe(true);
         await type(" ");
         expect(host.querySelector<HTMLElement>("#dev-unlock")!.hidden).toBe(false);
+    });
+});
+
+const statusOf = (id: string) => host.querySelector<HTMLElement>(`#${id} > .options-row-aside .options-row-aside__status`)?.textContent ?? null;
+
+describe("Options page states", () => {
+    it("shows each row's state once read, beside its title", async () => {
+        await mountPage();
+        expect(statusOf("nfc")).toBe("Prêt");
+        expect(statusOf("stub-panel")).toBe("Ouvert");
+    });
+
+    it("shows no state for a row without one, nor for a reader that fails", async () => {
+        await mountPage();
+        expect(statusOf("stub-action")).toBeNull();
+        expect(statusOf("qr")).toBeNull();
+    });
+
+    it("reads the states again when a setting announces a change", async () => {
+        await mountPage();
+        (globalThis as any).__nfcStatus = "Occupé";
+        bus.trigger(Events.OPTIONS_STATUS_CHANGED, {});
+        await flush();
+        await flush();
+        expect(statusOf("nfc")).toBe("Occupé");
+    });
+
+    it("reads the states again on the return to the foreground, and each minute", async () => {
+        const every = vi.spyOn(globalThis, "setInterval");
+        await mountPage();
+        (globalThis as any).__nfcStatus = "Occupé";
+        document.dispatchEvent(new Event("visibilitychange"));
+        await flush();
+        await flush();
+        expect(statusOf("nfc")).toBe("Occupé");
+        // jsdom times its animation frames by setInterval too: the page's is the one of a minute
+        const [tick] = every.mock.calls.find(([, ms]) => ms === 60_000)!;
+        (globalThis as any).__nfcStatus = "Libre";
+        (tick as () => void)();
+        await flush();
+        await flush();
+        expect(statusOf("nfc")).toBe("Libre");
+        const stop = vi.spyOn(globalThis, "clearInterval");
+        app!.destroy();
+        app = null;
+        expect(stop).toHaveBeenCalled();
+        every.mockRestore();
+        stop.mockRestore();
     });
 });

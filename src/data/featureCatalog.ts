@@ -4413,6 +4413,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/options/optionsIcons.ts",
                     "src/components/options/row_aside/options_row_aside_component.ts",
                     "src/services/options/optionsSearch.ts",
+                    "src/services/options/optionsStatus.ts",
+                    "src/services/lastSyncRun.ts",
+                    "src/utils/relativeTime.ts",
                     "src/utils/foldText.ts",
                 ],
                 tests: [
@@ -4420,6 +4423,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/optionsPageMount.test.ts",
                     "src/__tests__/optionsRowComponents.test.ts",
                     "src/__tests__/optionsSearch.test.ts",
+                    "src/__tests__/optionsStatus.test.ts",
+                    "src/__tests__/relativeTime.test.ts",
                 ],
             },
             {

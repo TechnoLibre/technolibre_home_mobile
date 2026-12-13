@@ -290,6 +290,15 @@ describe("DatabaseService", () => {
       expect(info.odooUrl).toBe("https://erp.example.com");
     });
 
+    it("getLastNoteSyncedAt gives the newest sync time of the notes, null before any", async () => {
+      await db.addNote({ id: "s1", title: "T", done: false, archived: false, pinned: false, tags: [], entries: [] });
+      await db.addNote({ id: "s2", title: "T", done: false, archived: false, pinned: false, tags: [], entries: [] });
+      expect(await db.getLastNoteSyncedAt()).toBeNull();
+      await db.setNoteSyncInfo("s1", { lastSyncedAt: "2026-03-01T10:00:00.000Z" });
+      await db.setNoteSyncInfo("s2", { lastSyncedAt: "2026-03-02T09:00:00.000Z" });
+      expect(await db.getLastNoteSyncedAt()).toBe("2026-03-02T09:00:00.000Z");
+    });
+
     it("setNoteSyncInfo persists syncStatus", async () => {
       await db.addNote({ id: "n3", title: "T", done: false, archived: false, pinned: false, tags: [], entries: [] });
       await db.setNoteSyncInfo("n3", { syncStatus: "synced" });

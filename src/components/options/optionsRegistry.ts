@@ -1,5 +1,13 @@
 import type { AppService } from "../../services/appService";
+import type { DatabaseService } from "../../services/databaseService";
 import { BiometryUtils } from "../../utils/biometryUtils";
+import {
+	biometryStatus,
+	keepAwakeStatus,
+	languageStatus,
+	lastSyncStatus,
+	serversStatus,
+} from "../../services/options/optionsStatus";
 import type { OptionsIconName } from "./optionsIcons";
 
 import { OptionsCameraStreamComponent } from "./camera_stream/options_camera_stream_component";
@@ -28,6 +36,7 @@ export type OptionsRowKind = "route" | "action" | "panel";
 /** What the availability and status readers of a row receive. */
 export interface OptionsContext {
 	appService: AppService;
+	databaseService: DatabaseService;
 }
 
 export interface OptionsSection {
@@ -87,23 +96,24 @@ export const OPTIONS_ROWS: OptionsRow[] = [
 	{ id: "streamdeck", section: "tools", titleKey: "options.streamdeck", keywordsKey: kw("streamdeck"), icon: "deck", kind: "panel", component: OptionsStreamDeckComponent },
 	{ id: "camera-stream", section: "tools", titleKey: "section.camera_to_deck", keywordsKey: kw("camera-stream"), icon: "camera", kind: "panel", component: OptionsCameraStreamComponent },
 
-	{ id: "sync", section: "sync-odoo", titleKey: "button.odoo_sync", keywordsKey: kw("sync"), icon: "sync", kind: "panel", component: OptionsSyncComponent },
-	{ id: "erplibre", section: "sync-odoo", titleKey: "options.erplibre", keywordsKey: kw("erplibre"), icon: "server", kind: "route", url: "/options/erplibre" },
+	{ id: "sync", section: "sync-odoo", titleKey: "button.odoo_sync", keywordsKey: kw("sync"), icon: "sync", kind: "panel", component: OptionsSyncComponent, status: lastSyncStatus },
+	{ id: "erplibre", section: "sync-odoo", titleKey: "options.erplibre", keywordsKey: kw("erplibre"), icon: "server", kind: "route", url: "/options/erplibre", status: serversStatus },
 	{ id: "sms-gateway", section: "sync-odoo", titleKey: "options.sms_gateway", keywordsKey: kw("sms-gateway"), icon: "sms", kind: "route", url: "/options/sms_gateway" },
 
 	{ id: "chat", section: "communication", titleKey: "chat.options", keywordsKey: kw("chat"), icon: "chat", kind: "panel", component: OptionsChatComponent },
 	{ id: "chat-notifications", section: "communication", titleKey: "chat.push_title", keywordsKey: kw("chat-notifications"), icon: "bell", kind: "panel", component: OptionsChatNotificationsComponent },
 	{ id: "reminders", section: "communication", titleKey: "button.reminders", keywordsKey: kw("reminders"), icon: "clock", kind: "panel", component: OptionsRemindersComponent },
 
-	{ id: "language", section: "display", titleKey: "options.language", keywordsKey: kw("language"), icon: "globe", kind: "route", url: "/options/language" },
+	{ id: "language", section: "display", titleKey: "options.language", keywordsKey: kw("language"), icon: "globe", kind: "route", url: "/options/language", status: languageStatus },
 	{ id: "graphic", section: "display", titleKey: "button.appearance", keywordsKey: kw("graphic"), icon: "chart", kind: "panel", component: OptionsGraphicComponent },
 	{ id: "code-style", section: "display", titleKey: "section.code_style", keywordsKey: kw("code-style"), icon: "lines", kind: "panel", component: OptionsCodeStyleComponent },
-	{ id: "keep-awake", section: "display", titleKey: "section.sleep", keywordsKey: kw("keep-awake"), icon: "sun", kind: "panel", component: OptionsKeepAwakeComponent },
+	{ id: "keep-awake", section: "display", titleKey: "section.sleep", keywordsKey: kw("keep-awake"), icon: "sun", kind: "panel", component: OptionsKeepAwakeComponent, status: keepAwakeStatus },
 
 	{
 		id: "biometry", section: "security-device", titleKey: "options.biometry", keywordsKey: kw("biometry"), icon: "fingerprint", kind: "action",
 		component: OptionsToggleBiometryComponent,
 		available: () => BiometryUtils.isBiometryAvailable(),
+		status: biometryStatus,
 	},
 	{ id: "permissions", section: "security-device", titleKey: "button.permissions", keywordsKey: kw("permissions"), icon: "shield", kind: "action", component: OptionsPermissionsComponent },
 	{ id: "device-info", section: "security-device", titleKey: "button.device_info", keywordsKey: kw("device-info"), icon: "phone", kind: "action", component: OptionsDeviceInfoComponent },

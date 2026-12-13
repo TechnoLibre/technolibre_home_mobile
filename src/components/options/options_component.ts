@@ -14,6 +14,9 @@ import { OPTIONS_ROWS, OPTIONS_SECTIONS, OptionsRow, OptionsSection } from "./op
 import { OptionsIconComponent } from "./optionsIcons";
 import { isSearching, matchingRowIds } from "../../services/options/optionsSearch";
 
+/** How often the shown states are read again: a relative time moves by the minute. */
+const STATUS_REFRESH_MS = 60_000;
+
 /** A section with the rows the registry places in it, in display order. */
 interface SectionView extends OptionsSection {
 	rows: OptionsRow[];
@@ -72,14 +75,14 @@ export class OptionsComponent extends EnhancedComponent {
                   <OptionsIconComponent name="row.icon"/>
                   <span t-esc="title(row)"/>
                 </a>
-                <OptionsRowAsideComponent row="row"/>
+                <OptionsRowAsideComponent row="row" status="state.statuses[row.id]"/>
               </li>
               <t t-else="" t-component="row.component" hidden="!visible.has(row.id)">
                 <t t-set-slot="icon">
                   <OptionsIconComponent name="row.icon"/>
                 </t>
                 <t t-set-slot="aside">
-                  <OptionsRowAsideComponent row="row"/>
+                  <OptionsRowAsideComponent row="row" status="state.statuses[row.id]"/>
                 </t>
               </t>
             </t>
@@ -100,12 +103,22 @@ export class OptionsComponent extends EnhancedComponent {
 	setup() {
 		// `available` holds the answer of each row that has an `available`
 		// reader; such a row stays hidden until its answer is true.
-		this.state = useState({ isDebug: IS_DEBUG_BUILD, available: {} as Record<string, boolean>, query: "" });
+		this.state = useState({ isDebug: IS_DEBUG_BUILD, available: {} as Record<string, boolean>, query: "",
+			statuses: {} as Record<string, string | null> });
 		this.searchInput = useRef("searchInput");
 
 		onMounted(async () => {
 			this.eventBus.addEventListener(Events.DEV_MODE_UNLOCKED, this._onDevModeUnlocked);
+			this.eventBus.addEventListener(Events.OPTIONS_STATUS_CHANGED, this._onStatusChanged);
 			this.resolveAvailability();
+			this.resolveStatuses();
+			// A relative time ages and the app may come back from the background
+			// changed: the states are read again each minute while shown, and on
+			// the return to the foreground.
+			document.addEventListener("visibilitychange", this._onVisibilityChange);
+			this.statusTimer = setInterval(() => {
+				if (document.visibilityState === "visible") this.resolveStatuses();
+			}, STATUS_REFRESH_MS);
 			if (!IS_DEBUG_BUILD) {
 				try {
 					const stored = await SecureStoragePlugin.get({ key: StorageConstants.DEV_MODE_UNLOCKED_KEY });
@@ -118,6 +131,9 @@ export class OptionsComponent extends EnhancedComponent {
 
 		onWillDestroy(() => {
 			this.eventBus.removeEventListener(Events.DEV_MODE_UNLOCKED, this._onDevModeUnlocked);
+			this.eventBus.removeEventListener(Events.OPTIONS_STATUS_CHANGED, this._onStatusChanged);
+			document.removeEventListener("visibilitychange", this._onVisibilityChange);
+			if (this.statusTimer !== undefined) clearInterval(this.statusTimer);
 		});
 	}
 
@@ -125,9 +141,36 @@ export class OptionsComponent extends EnhancedComponent {
 		this.state.isDebug = true;
 	};
 
+	_onStatusChanged = () => {
+		this.resolveStatuses();
+	};
+
+	_onVisibilityChange = () => {
+		if (document.visibilityState === "visible") this.resolveStatuses();
+	};
+
+	/** The timer that reads the states again each minute, while the page is mounted. */
+	statusTimer: ReturnType<typeof setInterval> | undefined;
+
+	/**
+	 * Reads every row's state, all at once; the page is already drawn and
+	 * each state appears as its reader answers. A reader that throws gives
+	 * the row no state.
+	 */
+	resolveStatuses(): void {
+		const ctx = { appService: this.appService, databaseService: this.databaseService };
+		for (const row of OPTIONS_ROWS) {
+			if (!row.status) continue;
+			Promise.resolve()
+				.then(() => row.status!(ctx))
+				.then((value) => { this.state.statuses[row.id] = value ?? null; })
+				.catch(() => { this.state.statuses[row.id] = null; });
+		}
+	}
+
 	/** Asks each row's `available` reader once; a reader that throws leaves its row hidden. */
 	resolveAvailability(): void {
-		const ctx = { appService: this.appService };
+		const ctx = { appService: this.appService, databaseService: this.databaseService };
 		for (const row of OPTIONS_ROWS) {
 			if (!row.available) continue;
 			Promise.resolve()

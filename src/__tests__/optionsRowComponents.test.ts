@@ -93,4 +93,10 @@ describe("Options row components", () => {
             expect(templateOf(name)).toContain(`t('${key}')`);
         },
     );
+
+    it.each([["biometry"], ["keep-awake"]])("%s announces a change of the state its row shows", (id) => {
+        const row = OPTIONS_ROWS.find((r) => r.id === id)!;
+        expect(row.status).toBeDefined();
+        expect(sourceOf(row.component.name)).toContain(".trigger(Events.OPTIONS_STATUS_CHANGED");
+    });
 });

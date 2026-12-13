@@ -916,6 +916,12 @@ export class DatabaseService {
     };
   }
 
+  /** The newest `last_synced_at` of the notes (ISO 8601), or null when no note ever synced. */
+  async getLastNoteSyncedAt(): Promise<string | null> {
+    const result = await this.db.query("SELECT MAX(last_synced_at) AS last FROM notes");
+    return result.values?.[0]?.last ?? null;
+  }
+
   async setNoteSyncInfo(noteId: string, info: Partial<NoteSyncInfo>): Promise<void> {
     const fields: string[] = [];
     const values: any[] = [];
