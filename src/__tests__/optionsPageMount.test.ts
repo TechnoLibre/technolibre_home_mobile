@@ -64,6 +64,7 @@ let host: HTMLElement;
 let app: { destroy(): void } | null;
 let bus: EventBus;
 let navigated: string[];
+let store: Map<string, string>;
 
 /** Owl renders on the next animation frame. */
 const flush = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -85,10 +86,11 @@ const shownRowIds = (root: ParentNode) =>
     [...root.querySelectorAll<HTMLElement>(".options-list > li")].filter((li) => !li.hidden).map((li) => li.id);
 
 beforeEach(() => {
+    store = new Map([["app_lang", "fr"]]);
     vi.stubGlobal("localStorage", {
-        getItem: (k: string) => (k === "app_lang" ? "fr" : null),
-        setItem: () => {},
-        removeItem: () => {},
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => { store.set(k, v); },
+        removeItem: (k: string) => { store.delete(k); },
     });
     (SecureStoragePlugin as any)._store.clear();
     bus = new EventBus();
@@ -379,5 +381,104 @@ describe("Options page reveal", () => {
         const page = await mountPage();
         expect(() => page.revealRow("nowhere")).not.toThrow();
         expect(navigated).toEqual([]);
+    });
+});
+
+const star = (id: string) => host.querySelector<HTMLButtonElement>(`#${id} > .options-row-aside .options-row-aside__star`)!;
+const favoriteIds = () =>
+    [...host.querySelectorAll<HTMLElement>("#options-favorites [data-options-row]")].map((e) => e.dataset.optionsRow);
+
+describe("Options page favourites", () => {
+    it("gives each row a star, labelled with what it does, not pressed", async () => {
+        await mountPage();
+        expect(star("nfc").getAttribute("aria-pressed")).toBe("false");
+        expect(star("nfc").getAttribute("aria-label")).toBe("Épingler : Cartes NFC");
+        expect(star("stub-panel").getAttribute("aria-label")).toBe("Épingler : Mise en veille");
+        expect(iconOf(star("nfc"))).toBe(OPTIONS_ICONS.star);
+    });
+
+    it("says how to pin a row while there is no favourite", async () => {
+        await mountPage();
+        const hint = host.querySelector<HTMLElement>("#options-favorites .options-shortcuts__hint")!;
+        expect(hint.textContent).toBe("Touchez l'étoile d'une ligne pour l'épingler ici.");
+        expect(host.querySelector("#options-favorites-title")!.textContent).toBe("Favoris");
+        expect(favoriteIds()).toEqual([]);
+        star("qr").click();
+        await flush();
+        expect(host.querySelector("#options-favorites .options-shortcuts__hint")).toBeNull();
+    });
+
+    it("pins a row with its star, above the sections, and stores it", async () => {
+        await mountPage();
+        star("qr").click();
+        await flush();
+        star("nfc").click();
+        await flush();
+        expect(star("qr").getAttribute("aria-pressed")).toBe("true");
+        expect(star("qr").getAttribute("aria-label")).toBe("Retirer des favoris : QR code");
+        expect(favoriteIds()).toEqual(["qr", "nfc"]);
+        const favorites = host.querySelector("#options-favorites")!;
+        expect(favorites.compareDocumentPosition(host.querySelector("section.options-section")!))
+            .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        expect(JSON.parse(store.get("options.favorites")!).pinned).toEqual(["qr", "nfc"]);
+    });
+
+    it("unpins a row with its star again", async () => {
+        store.set("options.favorites", JSON.stringify({ pinned: ["qr"], mode: "pinned", manual: [] }));
+        await mountPage();
+        expect(favoriteIds()).toEqual(["qr"]);
+        star("qr").click();
+        await flush();
+        expect(star("qr").getAttribute("aria-pressed")).toBe("false");
+        expect(star("qr").getAttribute("aria-label")).toBe("Épingler : QR code");
+        expect(favoriteIds()).toEqual([]);
+        expect(host.querySelector("#options-favorites .options-shortcuts__hint")).not.toBeNull();
+        expect(JSON.parse(store.get("options.favorites")!).pinned).toEqual([]);
+    });
+
+    it("shows a favourite as a chip of the two-column grid: its row's icon and title, no state, no star", async () => {
+        store.set("options.favorites", JSON.stringify({ pinned: ["nfc", "qr"], mode: "pinned", manual: [] }));
+        await mountPage();
+        const grid = host.querySelector<HTMLElement>("#options-favorites ul.options-shortcuts__list")!;
+        expect(grid.children).toHaveLength(2);
+        const shortcut = host.querySelector<HTMLElement>('#options-favorites [data-options-row="nfc"]')!;
+        expect(shortcut.classList.contains("options-shortcut--favorite")).toBe(true);
+        const button = shortcut.querySelector("button")!;
+        expect(button.getAttribute("aria-label")).toBe("Cartes NFC");
+        expect(button.textContent!.trim()).toBe("Cartes NFC");
+        expect(iconOf(button)).toBe(OPTIONS_ICONS.nfc);
+        expect(shortcut.querySelector(".options-row-aside__star")).toBeNull();
+    });
+
+    it("makes a route shortcut navigate, an action shortcut touch its row, a panel shortcut unfold it", async () => {
+        store.set("options.favorites", JSON.stringify({ pinned: ["nfc", "stub-action", "stub-panel"], mode: "pinned", manual: [] }));
+        await mountPage();
+        const tap = (id: string) => host.querySelector<HTMLElement>(`#options-favorites [data-options-row="${id}"] button`)!.click();
+        tap("nfc");
+        expect(navigated).toEqual(["/options/nfc"]);
+        tap("stub-action");
+        expect((globalThis as any).__stubActionClicks).toBe(1);
+        tap("stub-panel");
+        await flush();
+        expect(host.querySelector(".stub-panel__body")).not.toBeNull();
+        expect(host.querySelectorAll("#stub-panel")).toHaveLength(1);
+    });
+
+    it("keeps a hidden favourite stored without showing it", async () => {
+        store.set("options.favorites", JSON.stringify({ pinned: ["database", "qr"], mode: "pinned", manual: [] }));
+        await mountPage();
+        expect(favoriteIds()).toEqual(["qr"]);
+        bus.trigger(Events.DEV_MODE_UNLOCKED, {});
+        await flush();
+        expect(favoriteIds()).toEqual(["database", "qr"]);
+    });
+
+    it("hides the favourites during a search", async () => {
+        store.set("options.favorites", JSON.stringify({ pinned: ["qr"], mode: "pinned", manual: [] }));
+        await mountPage();
+        await type("cartes");
+        expect(host.querySelector("#options-favorites")).toBeNull();
+        await type("");
+        expect(favoriteIds()).toEqual(["qr"]);
     });
 });

@@ -13,6 +13,8 @@ import { OptionsRowAsideComponent } from "./row_aside/options_row_aside_componen
 import { OPTIONS_ROWS, OPTIONS_SECTIONS, OptionsRow, OptionsSection } from "./optionsRegistry";
 import { OptionsIconComponent } from "./optionsIcons";
 import { isSearching, matchingRowIds } from "../../services/options/optionsSearch";
+import { orderedFavorites, readFavorites, togglePin, writeFavorites } from "../../services/options/optionsFavorites";
+import { getCurrentLocale } from "../../i18n";
 
 /** How often the shown states are read again: a relative time moves by the minute. */
 const STATUS_REFRESH_MS = 60_000;
@@ -56,6 +58,26 @@ export class OptionsComponent extends EnhancedComponent {
       </div>
       <p role="status" class="options-search__empty"><t t-if="noMatch" t-esc="t('options.search.empty', { query: state.query.trim() })"/></p>
       <t t-set="visible" t-value="visibleIds"/>
+      <t t-set="favorites" t-value="favoriteRows"/>
+      <section t-if="!searching"
+               id="options-favorites"
+               class="options-shortcuts"
+               aria-labelledby="options-favorites-title">
+        <h2 id="options-favorites-title" class="options-section__title" t-esc="t('options.favorites')"/>
+        <ul class="options-shortcuts__list">
+          <li t-foreach="favorites" t-as="row" t-key="row.id"
+              class="options-shortcut options-shortcut--favorite"
+              t-att-data-options-row="row.id">
+            <button type="button" class="options-shortcut__button"
+                    t-att-aria-label="title(row)"
+                    t-on-click="() => this.revealRow(row.id)">
+              <OptionsIconComponent name="row.icon"/>
+              <span class="options-shortcut__title" t-esc="title(row)"/>
+            </button>
+          </li>
+        </ul>
+        <p t-if="!favorites.length" class="options-shortcuts__hint" t-esc="t('options.favorites_empty')"/>
+      </section>
       <t t-foreach="sections" t-as="section" t-key="section.id">
         <section class="options-section"
                  t-att-hidden="!section.rows.some((r) => visible.has(r.id))"
@@ -75,14 +97,18 @@ export class OptionsComponent extends EnhancedComponent {
                   <OptionsIconComponent name="row.icon"/>
                   <span t-esc="title(row)"/>
                 </a>
-                <OptionsRowAsideComponent row="row" status="state.statuses[row.id]"/>
+                <OptionsRowAsideComponent row="row" title="title(row)" status="state.statuses[row.id]"
+                                          pinned="state.favorites.pinned.includes(row.id)"
+                                          onTogglePin.bind="onTogglePin"/>
               </li>
               <t t-else="" t-component="row.component" hidden="!visible.has(row.id)">
                 <t t-set-slot="icon">
                   <OptionsIconComponent name="row.icon"/>
                 </t>
                 <t t-set-slot="aside">
-                  <OptionsRowAsideComponent row="row" status="state.statuses[row.id]"/>
+                  <OptionsRowAsideComponent row="row" title="title(row)" status="state.statuses[row.id]"
+                                            pinned="state.favorites.pinned.includes(row.id)"
+                                            onTogglePin.bind="onTogglePin"/>
                 </t>
               </t>
             </t>
@@ -104,7 +130,8 @@ export class OptionsComponent extends EnhancedComponent {
 		// `available` holds the answer of each row that has an `available`
 		// reader; such a row stays hidden until its answer is true.
 		this.state = useState({ isDebug: IS_DEBUG_BUILD, available: {} as Record<string, boolean>, query: "",
-			statuses: {} as Record<string, string | null> });
+			statuses: {} as Record<string, string | null>,
+			favorites: readFavorites(OPTIONS_ROWS.map((r) => r.id)) });
 		this.searchInput = useRef("searchInput");
 
 		onMounted(async () => {
@@ -227,6 +254,21 @@ export class OptionsComponent extends EnhancedComponent {
 			keywords: (row) => this.t(row.keywordsKey),
 			isShown: (row) => this.isShown(row),
 		}));
+	}
+
+	/** The favourites that show, in their sort order. */
+	get favoriteRows(): OptionsRow[] {
+		return orderedFavorites(this.state.favorites, OPTIONS_ROWS, {
+			title: (row) => this.title(row),
+			isShown: (row) => this.isShown(row),
+			locale: getCurrentLocale(),
+		});
+	}
+
+	/** Pins the row, or unpins it, and stores the favourites. */
+	onTogglePin(id: string): void {
+		this.state.favorites = togglePin(this.state.favorites, id);
+		writeFavorites(this.state.favorites);
 	}
 
 	/** True when a search leaves no row to show. */
