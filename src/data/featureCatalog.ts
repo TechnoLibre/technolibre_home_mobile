@@ -4412,11 +4412,14 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/options/optionsRegistry.ts",
                     "src/components/options/optionsIcons.ts",
                     "src/components/options/row_aside/options_row_aside_component.ts",
+                    "src/services/options/optionsSearch.ts",
+                    "src/utils/foldText.ts",
                 ],
                 tests: [
                     "src/__tests__/optionsRegistry.test.ts",
                     "src/__tests__/optionsPageMount.test.ts",
                     "src/__tests__/optionsRowComponents.test.ts",
+                    "src/__tests__/optionsSearch.test.ts",
                 ],
             },
             {

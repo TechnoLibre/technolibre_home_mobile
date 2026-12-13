@@ -83,6 +83,80 @@
 	display: none !important;
 }
 
+#options-component .options-icon {
+	flex: none;
+	height: 1.375rem;
+	width: 1.375rem;
+}
+
+// ── Search field, its clear button and its no-result message ──────────────────
+#options-component .options-search {
+	align-items: center;
+	background-color: var(--options-field-bg);
+	border: 1px solid var(--options-field-border);
+	border-radius: 0.75rem;
+	box-sizing: border-box;
+	color: var(--options-muted);
+	display: flex;
+	gap: 0.625rem;
+	margin: 0 auto 1rem;
+	max-width: 46rem;
+	min-height: 3rem;
+	padding: 0 0.25rem 0 0.75rem;
+	width: calc(100% - 2em);
+
+	&:focus-within {
+		outline: 2px solid var(--options-icon);
+		outline-offset: 2px;
+	}
+}
+
+#options-component .options-search__input {
+	background: transparent;
+	border: 0;
+	color: var(--options__item__color);
+	flex: 1;
+	font: inherit;
+	font-size: 1rem;
+	min-width: 0;
+	outline: none;
+	padding: 0.75em 0;
+
+	// The page draws its own clear button.
+	&::-webkit-search-cancel-button {
+		-webkit-appearance: none;
+		appearance: none;
+	}
+}
+
+#options-component .options-search__clear {
+	align-items: center;
+	background: none;
+	border: 0;
+	color: var(--options__item__color);
+	cursor: pointer;
+	display: flex;
+	height: 2.75rem;
+	justify-content: center;
+	padding: 0;
+	width: 2.75rem;
+}
+
+// The live region stays rendered, empty while some row matches: a region
+// that appears together with its text is not reliably announced.
+#options-component .options-search__empty {
+	color: var(--options-muted);
+	margin: 0 auto 1rem;
+	max-width: 48rem;
+	padding: 1.5rem 1em;
+	text-align: center;
+
+	&:empty {
+		margin-bottom: 0;
+		padding: 0;
+	}
+}
+
 // ── Sections of the Options page ──────────────────────────────────────────────
 #options-component .options-section {
 	margin: 0 auto 1.25rem;

@@ -1,4 +1,4 @@
-import { onMounted, onWillDestroy, useState, xml } from "@odoo/owl";
+import { onMounted, onWillDestroy, useRef, useState, xml } from "@odoo/owl";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import { EnhancedComponent } from "../../js/enhancedComponent";
 import { Events } from "../../constants/events";
@@ -12,6 +12,7 @@ import { OptionsDevUnlockComponent } from "./dev_unlock/options_dev_unlock_compo
 import { OptionsRowAsideComponent } from "./row_aside/options_row_aside_component";
 import { OPTIONS_ROWS, OPTIONS_SECTIONS, OptionsRow, OptionsSection } from "./optionsRegistry";
 import { OptionsIconComponent } from "./optionsIcons";
+import { isSearching, matchingRowIds } from "../../services/options/optionsSearch";
 
 /** A section with the rows the registry places in it, in display order. */
 interface SectionView extends OptionsSection {
@@ -32,8 +33,29 @@ export class OptionsComponent extends EnhancedComponent {
 	static template = xml`
     <div id="options-component">
       <HeadingComponent title="t('options.title')" />
+      <div class="options-search">
+        <OptionsIconComponent name="'search'"/>
+        <input type="search"
+               id="options-search"
+               class="options-search__input"
+               t-ref="searchInput"
+               t-att-aria-label="t('options.search.label')"
+               t-att-placeholder="t('options.search.placeholder')"
+               t-att-value="state.query"
+               t-on-input="onSearchInput"/>
+        <button t-if="state.query"
+                type="button"
+                class="options-search__clear"
+                t-att-aria-label="t('options.search.clear')"
+                t-on-click="onClearSearch">
+          <OptionsIconComponent name="'clear'"/>
+        </button>
+      </div>
+      <p role="status" class="options-search__empty"><t t-if="noMatch" t-esc="t('options.search.empty', { query: state.query.trim() })"/></p>
+      <t t-set="visible" t-value="visibleIds"/>
       <t t-foreach="sections" t-as="section" t-key="section.id">
         <section class="options-section"
+                 t-att-hidden="!section.rows.some((r) => visible.has(r.id))"
                  t-att-id="'options-section-' + section.id"
                  t-att-aria-labelledby="'options-section-title-' + section.id">
           <h2 class="options-section__title"
@@ -44,7 +66,7 @@ export class OptionsComponent extends EnhancedComponent {
               <li t-if="row.kind === 'route'"
                   t-att-id="row.id"
                   class="options-list__item"
-                  t-att-hidden="!isShown(row)">
+                  t-att-hidden="!visible.has(row.id)">
                 <a href="#" role="button" t-att-aria-label="title(row)"
                    t-on-click.stop.prevent="() => this.onRouteClick(row)">
                   <OptionsIconComponent name="row.icon"/>
@@ -52,7 +74,7 @@ export class OptionsComponent extends EnhancedComponent {
                 </a>
                 <OptionsRowAsideComponent row="row"/>
               </li>
-              <t t-else="" t-component="row.component" hidden="!isShown(row)">
+              <t t-else="" t-component="row.component" hidden="!visible.has(row.id)">
                 <t t-set-slot="icon">
                   <OptionsIconComponent name="row.icon"/>
                 </t>
@@ -61,7 +83,7 @@ export class OptionsComponent extends EnhancedComponent {
                 </t>
               </t>
             </t>
-            <OptionsDevUnlockComponent t-if="section.id === 'about'"/>
+            <OptionsDevUnlockComponent t-if="section.id === 'about'" hidden="searching"/>
           </ul>
         </section>
       </t>
@@ -73,10 +95,13 @@ export class OptionsComponent extends EnhancedComponent {
 		rows: OPTIONS_ROWS.filter((r) => r.section === s.id),
 	}));
 
+	searchInput!: { el: HTMLInputElement | null };
+
 	setup() {
 		// `available` holds the answer of each row that has an `available`
 		// reader; such a row stays hidden until its answer is true.
-		this.state = useState({ isDebug: IS_DEBUG_BUILD, available: {} as Record<string, boolean> });
+		this.state = useState({ isDebug: IS_DEBUG_BUILD, available: {} as Record<string, boolean>, query: "" });
+		this.searchInput = useRef("searchInput");
 
 		onMounted(async () => {
 			this.eventBus.addEventListener(Events.DEV_MODE_UNLOCKED, this._onDevModeUnlocked);
@@ -122,6 +147,38 @@ export class OptionsComponent extends EnhancedComponent {
 		if (row.debugOnly && !this.state.isDebug) return false;
 		if (row.available && this.state.available[row.id] !== true) return false;
 		return true;
+	}
+
+	/** True while the search field holds a non-blank query. */
+	get searching(): boolean {
+		return isSearching(this.state.query);
+	}
+
+	/** Ids of the rows to show: every shown row, or those matching the query. */
+	get visibleIds(): Set<string> {
+		return new Set(matchingRowIds(OPTIONS_ROWS, this.state.query, {
+			title: (row) => this.title(row),
+			keywords: (row) => this.t(row.keywordsKey),
+			isShown: (row) => this.isShown(row),
+		}));
+	}
+
+	/** True when a search leaves no row to show. */
+	get noMatch(): boolean {
+		return this.searching && this.visibleIds.size === 0;
+	}
+
+	onSearchInput(ev: Event): void {
+		this.state.query = (ev.target as HTMLInputElement).value;
+	}
+
+	/** Empties the search and gives the focus back to its field, the clear button being gone. */
+	onClearSearch(): void {
+		this.state.query = "";
+		if (this.searchInput.el) {
+			this.searchInput.el.value = "";
+			this.searchInput.el.focus();
+		}
 	}
 
 	onRouteClick(row: OptionsRow): void {

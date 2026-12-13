@@ -21,6 +21,7 @@ export class OptionsDevUnlockComponent extends EnhancedComponent {
         id="dev-unlock"
         class="options-list__item options-list__item--dev-unlock"
         t-att-class="devUnlockClass"
+        t-att-hidden="props.hidden"
         t-on-click="onDevModeClick">
       <OptionsIconComponent name="'unlock'"/>
       <span t-if="state.clicks === 0" t-esc="t('button.unlock_dev_mode')"/>

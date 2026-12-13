@@ -180,3 +180,94 @@ describe("Options page sections", () => {
         expect(host.querySelector(".stub-panel__body")).not.toBeNull();
     });
 });
+
+async function type(query: string) {
+    const input = host.querySelector<HTMLInputElement>("#options-search")!;
+    input.value = query;
+    input.dispatchEvent(new Event("input"));
+    await flush();
+}
+
+const shownSectionIds = () =>
+    [...host.querySelectorAll<HTMLElement>("section.options-section")].filter((s) => !s.hidden).map((s) => s.id);
+
+describe("Options page search", () => {
+    it("labels its search field", async () => {
+        await mountPage();
+        const input = host.querySelector<HTMLInputElement>("#options-search")!;
+        expect(input.type).toBe("search");
+        expect(input.getAttribute("aria-label")).toBe("Rechercher dans les options");
+        expect(input.placeholder).toBe("Rechercher (NFC, langue, cache…)");
+    });
+
+    it("offers a clear button while the field holds text, which empties it and gives the focus back", async () => {
+        await mountPage();
+        const clear = () => host.querySelector<HTMLButtonElement>(".options-search__clear");
+        expect(clear()).toBeNull();
+        await type("qr");
+        expect(clear()!.getAttribute("aria-label")).toBe("Effacer la recherche");
+        expect(clear()!.type).toBe("button");
+        clear()!.click();
+        await flush();
+        const input = host.querySelector<HTMLInputElement>("#options-search")!;
+        expect(input.value).toBe("");
+        expect(document.activeElement).toBe(input);
+        expect(clear()).toBeNull();
+        expect(shownRowIds(host)).toEqual(["nfc", "stub-panel", "qr", "stub-action", "dev-unlock"]);
+    });
+
+    it("filters the rows as one types, without case or accents", async () => {
+        await mountPage();
+        await type("CARTES");
+        expect(shownRowIds(host)).toEqual(["nfc"]);
+        await type("reinitialiser");
+        expect(shownRowIds(host)).toEqual(["stub-action"]);
+    });
+
+    it("hides the sections left without a matching row", async () => {
+        await mountPage();
+        await type("qr");
+        expect(shownSectionIds()).toEqual(["options-section-tools"]);
+        await type("");
+        expect(shownSectionIds()).toEqual(["options-section-tools", "options-section-about"]);
+    });
+
+    it("says so when no row matches", async () => {
+        await mountPage();
+        const status = host.querySelector<HTMLElement>(".options-search__empty")!;
+        expect(status.getAttribute("role")).toBe("status");
+        expect(status.hidden).toBe(false);
+        expect(status.textContent).toBe("");
+        await type("zzuia");
+        expect(host.querySelector(".options-search__empty")).toBe(status);
+        expect(status.textContent).toBe("Aucune option ne correspond à « zzuia ».");
+        expect(shownSectionIds()).toEqual([]);
+        await type("");
+        expect(status.textContent).toBe("");
+    });
+
+    it("never finds the developer row outside developer mode", async () => {
+        await mountPage();
+        await type("sqlite");
+        expect(shownRowIds(host)).toEqual([]);
+    });
+
+    it("keeps an unfolded panel unfolded through a search that hides it", async () => {
+        await mountPage();
+        host.querySelector<HTMLElement>("#stub-panel .options-sync__header")!.click();
+        await flush();
+        await type("qr");
+        expect(host.querySelector<HTMLElement>("#stub-panel")!.hidden).toBe(true);
+        await type("");
+        expect(host.querySelector<HTMLElement>("#stub-panel")!.hidden).toBe(false);
+        expect(host.querySelector(".stub-panel__body")).not.toBeNull();
+    });
+
+    it("hides the developer unlock row during a search", async () => {
+        await mountPage();
+        await type("qr");
+        expect(host.querySelector<HTMLElement>("#dev-unlock")!.hidden).toBe(true);
+        await type(" ");
+        expect(host.querySelector<HTMLElement>("#dev-unlock")!.hidden).toBe(false);
+    });
+});
