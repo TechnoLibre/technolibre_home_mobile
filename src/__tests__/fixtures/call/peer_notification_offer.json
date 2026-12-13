@@ -1,0 +1,11 @@
+{
+  "kind": "bus",
+  "type": "discuss.channel.rtc.session/peer_notification",
+  "payload": {
+    "sender": 5,
+    "notifications": [
+      "{\"event\":\"offer\",\"channelId\":3,\"payload\":{\"sdp\":{\"type\":\"offer\",\"sdp\":\"v=0\\r\\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\\r\\na=mid:0\\r\\na=sctp-port:5000\\r\\n\"},\"sequence\":1}}",
+      "{\"event\":\"ice-candidate\",\"channelId\":3,\"payload\":{\"candidate\":{\"candidate\":\"candidate:1466597169 1 udp 2122260223 192.0.2.100 36276 typ host generation 0 ufrag lgRQ network-id 1 network-cost 10\",\"sdpMid\":\"0\",\"sdpMLineIndex\":0,\"usernameFragment\":\"lgRQ\"}}}"
+    ]
+  }
+}

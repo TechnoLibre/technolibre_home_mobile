@@ -1,0 +1,87 @@
+{
+  "kind": "rpc",
+  "url": "/discuss/channel/ping",
+  "request": {
+    "id": 11,
+    "jsonrpc": "2.0",
+    "method": "call",
+    "params": {
+      "channel_id": 3,
+      "check_rtc_session_ids": [
+        4,
+        5
+      ],
+      "rtc_session_id": 4
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 11,
+    "result": {
+      "discuss.channel": [
+        {
+          "id": 3,
+          "rtcSessions": [
+            [
+              "ADD",
+              [
+                4,
+                5
+              ]
+            ],
+            [
+              "DELETE",
+              []
+            ]
+          ]
+        }
+      ],
+      "discuss.channel.member": [
+        {
+          "id": 6,
+          "persona": {
+            "id": 8,
+            "type": "partner"
+          },
+          "thread": {
+            "id": 3,
+            "model": "discuss.channel"
+          }
+        },
+        {
+          "id": 7,
+          "persona": {
+            "id": 9,
+            "type": "partner"
+          },
+          "thread": {
+            "id": 3,
+            "model": "discuss.channel"
+          }
+        }
+      ],
+      "discuss.channel.rtc.session": [
+        {
+          "channelMember": 6,
+          "id": 4
+        },
+        {
+          "channelMember": 7,
+          "id": 5
+        }
+      ],
+      "res.partner": [
+        {
+          "id": 8,
+          "im_status": "online",
+          "name": "Bench peer"
+        },
+        {
+          "id": 9,
+          "im_status": "online",
+          "name": "Bench emulator"
+        }
+      ]
+    }
+  }
+}

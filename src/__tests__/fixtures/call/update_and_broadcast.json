@@ -1,0 +1,21 @@
+{
+  "kind": "rpc",
+  "url": "/mail/rtc/session/update_and_broadcast",
+  "request": {
+    "id": 7,
+    "jsonrpc": "2.0",
+    "method": "call",
+    "params": {
+      "session_id": 4,
+      "values": {
+        "is_camera_on": false,
+        "is_muted": true,
+        "is_screen_sharing_on": false
+      }
+    }
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 7
+  }
+}

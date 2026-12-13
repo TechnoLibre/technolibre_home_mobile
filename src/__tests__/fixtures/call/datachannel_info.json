@@ -1,0 +1,14 @@
+{
+  "kind": "dc_send",
+  "label": "notifications",
+  "data": {
+    "event": "info",
+    "channelId": 3,
+    "payload": {
+      "isRaisingHand": false,
+      "isTalking": false,
+      "isCameraOn": false,
+      "isScreenSharingOn": false
+    }
+  }
+}

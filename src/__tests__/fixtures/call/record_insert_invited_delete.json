@@ -1,0 +1,39 @@
+{
+  "kind": "bus",
+  "type": "mail.record/insert",
+  "payload": {
+    "discuss.channel": [
+      {
+        "id": 5,
+        "invitedMembers": [
+          [
+            "DELETE",
+            [
+              11
+            ]
+          ]
+        ]
+      }
+    ],
+    "discuss.channel.member": [
+      {
+        "id": 11,
+        "persona": {
+          "id": 9,
+          "type": "partner"
+        },
+        "thread": {
+          "id": 5,
+          "model": "discuss.channel"
+        }
+      }
+    ],
+    "res.partner": [
+      {
+        "id": 9,
+        "im_status": "online",
+        "name": "Bench emulator"
+      }
+    ]
+  }
+}

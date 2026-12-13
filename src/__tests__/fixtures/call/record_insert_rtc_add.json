@@ -1,0 +1,45 @@
+{
+  "kind": "bus",
+  "type": "mail.record/insert",
+  "payload": {
+    "discuss.channel": [
+      {
+        "id": 3,
+        "rtcSessions": [
+          [
+            "ADD",
+            [
+              4
+            ]
+          ]
+        ]
+      }
+    ],
+    "discuss.channel.member": [
+      {
+        "id": 6,
+        "persona": {
+          "id": 8,
+          "type": "partner"
+        },
+        "thread": {
+          "id": 3,
+          "model": "discuss.channel"
+        }
+      }
+    ],
+    "discuss.channel.rtc.session": [
+      {
+        "channelMember": 6,
+        "id": 4
+      }
+    ],
+    "res.partner": [
+      {
+        "id": 8,
+        "im_status": "offline",
+        "name": "Bench peer"
+      }
+    ]
+  }
+}
