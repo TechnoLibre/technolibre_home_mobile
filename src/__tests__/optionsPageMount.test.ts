@@ -620,3 +620,107 @@ describe("Options page favourites order", () => {
         expect(arrangeIds()).toEqual(["nfc", "stub-panel", "qr"]);
     });
 });
+
+const recents = () => JSON.parse(store.get("options.recents") ?? "[]");
+const recentIds = () =>
+    [...host.querySelectorAll<HTMLElement>("#options-recents [data-options-row]")].map((e) => e.dataset.optionsRow);
+
+describe("Options page recents", () => {
+    it("counts a touch on a route, on an action that stops the event, and inside a panel", async () => {
+        await mountPage();
+        host.querySelector<HTMLElement>("#nfc a")!.click();
+        host.querySelector<HTMLElement>("#stub-action [data-options-primary]")!.click();
+        expect((globalThis as any).__stubActionClicks).toBe(1);
+        host.querySelector<HTMLElement>("#stub-panel .options-sync__header")!.click();
+        expect(recents()).toEqual(["stub-panel", "stub-action", "nfc"]);
+    });
+
+    it("counts Enter on a row, not other keys", async () => {
+        await mountPage();
+        const header = host.querySelector<HTMLElement>("#stub-panel .options-sync__header")!;
+        header.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+        expect(recents()).toEqual([]);
+        header.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        expect(recents()).toEqual(["stub-panel"]);
+    });
+
+    it("does not count a key typed in a field of a row, nor Space on a link", async () => {
+        await mountPage();
+        const field = document.createElement("input");
+        host.querySelector("#stub-panel")!.appendChild(field);
+        field.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+        field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        host.querySelector<HTMLElement>("#nfc a")!.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+        expect(recents()).toEqual([]);
+    });
+
+    it("does not count the star, the sort and arrange buttons, the list to arrange or the search", async () => {
+        await mountArranging(["qr", "nfc"]);
+        star("stub-panel").click();
+        await flush();
+        handles()[0]!.click();
+        host.querySelector<HTMLElement>("#options-favorites .options-arrange__title")!.click();
+        host.querySelector<HTMLElement>("#options-favorites .options-arrange__move")!.click();
+        await flush();
+        arrangeButton()!.click();
+        await flush();
+        sortButton()!.click();
+        await flush();
+        host.querySelector<HTMLElement>("#options-search")!.click();
+        await type("qr");
+        host.querySelector<HTMLElement>(".options-search__clear")!.click();
+        expect(recents()).toEqual([]);
+    });
+
+    it("counts a touch on a favourite shortcut", async () => {
+        pin(["qr"]);
+        await mountPage();
+        host.querySelector<HTMLElement>('#options-favorites [data-options-row="qr"] button')!.click();
+        expect(recents()).toEqual(["qr"]);
+    });
+
+    it("shows a recent as a neutral chip of the two-column grid: its row's icon and title", async () => {
+        store.set("options.recents", JSON.stringify(["qr", "stub-action"]));
+        await mountPage();
+        const shortcut = host.querySelector<HTMLElement>('#options-recents ul.options-shortcuts__list [data-options-row="qr"]')!;
+        expect(shortcut.classList.contains("options-shortcut--recent")).toBe(true);
+        expect(shortcut.classList.contains("options-shortcut--favorite")).toBe(false);
+        expect(shortcut.querySelector("button")!.textContent!.trim()).toBe("QR code");
+        expect(iconOf(shortcut)).toBe(OPTIONS_ICONS.qr);
+    });
+
+    it("shows the recents read when the page opened, which do not move under the finger", async () => {
+        store.set("options.recents", JSON.stringify(["qr", "stub-action"]));
+        await mountPage();
+        expect(recentIds()).toEqual(["qr", "stub-action"]);
+        host.querySelector<HTMLElement>("#nfc a")!.click();
+        await flush();
+        expect(recentIds()).toEqual(["qr", "stub-action"]);
+        expect(recents()).toEqual(["nfc", "qr", "stub-action"]);
+    });
+
+    it("leaves the favourites out of the recents, and brings back one unpinned", async () => {
+        store.set("options.recents", JSON.stringify(["qr", "nfc"]));
+        pin(["qr"]);
+        await mountPage();
+        expect(recentIds()).toEqual(["nfc"]);
+        star("qr").click();
+        await flush();
+        expect(recentIds()).toEqual(["qr", "nfc"]);
+    });
+
+    it("places the recents under the favourites, and hides them during a search", async () => {
+        store.set("options.recents", JSON.stringify(["nfc"]));
+        pin(["qr"]);
+        await mountPage();
+        const favorites = host.querySelector("#options-favorites")!;
+        expect(favorites.compareDocumentPosition(host.querySelector("#options-recents")!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        await type("qr");
+        expect(host.querySelector("#options-recents")).toBeNull();
+    });
+
+    it("has no recents row while nothing was used", async () => {
+        await mountPage();
+        expect(host.querySelector("#options-recents")).toBeNull();
+    });
+});

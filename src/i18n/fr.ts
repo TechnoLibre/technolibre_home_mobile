@@ -66,6 +66,7 @@ export const translations: Record<string, string> = {
   "options.status.servers_one": "1 serveur",
   "options.status.servers_other": "{count} serveurs",
   "options.favorites": "Favoris",
+  "options.recents": "Récents",
   "options.favorites_empty": "Touchez l'étoile d'une ligne pour l'épingler ici.",
   "options.pin": "Épingler : {title}",
   "options.unpin": "Retirer des favoris : {title}",

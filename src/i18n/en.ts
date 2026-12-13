@@ -66,6 +66,7 @@ export const translations: Record<string, string> = {
   "options.status.servers_one": "1 server",
   "options.status.servers_other": "{count} servers",
   "options.favorites": "Favourites",
+  "options.recents": "Recent",
   "options.favorites_empty": "Tap a row's star to pin it here.",
   "options.pin": "Pin: {title}",
   "options.unpin": "Remove from favourites: {title}",

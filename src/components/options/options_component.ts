@@ -24,6 +24,17 @@ import {
 	writeFavorites,
 } from "../../services/options/optionsFavorites";
 import { getCurrentLocale } from "../../i18n";
+import { readRecents, recordUse, shownRecents } from "../../services/options/optionsRecents";
+
+/** Ids of every registry row: what favourites and recents may hold. */
+const ROW_IDS = OPTIONS_ROWS.map((r) => r.id);
+
+/** How many recents the page shows. */
+const RECENTS_SHOWN = 4;
+
+/** Controls of the page that are not a use of a row: the list being arranged is none either. */
+const NOT_A_USE =
+	".options-row-aside__star, .options-arrange, .options-shortcuts__sort, .options-shortcuts__arrange, .options-search";
 
 /** How often the shown states are read again: a relative time moves by the minute. */
 const STATUS_REFRESH_MS = 60_000;
@@ -41,11 +52,17 @@ interface SectionView extends OptionsSection {
  *
  * A row is hidden through the `hidden` attribute (the `hidden` prop of a row
  * component), never by `t-if`: a component stays mounted, so an unfolded
- * panel and its plugin listeners survive while rows show and hide.
+ * panel and its plugin listeners survive while rows show and hide. A row
+ * component receives its registry icon through its `icon` slot, which it
+ * places first in its header.
+ *
+ * Above the sections, outside a search: the favourites as a grid of
+ * shortcuts (or, in the order by hand, a list to arrange by drag), then
+ * the recents.
  */
 export class OptionsComponent extends EnhancedComponent {
 	static template = xml`
-    <div id="options-component">
+    <div id="options-component" t-on-click.capture="onUse" t-on-keydown.capture="onUseKey">
       <HeadingComponent title="t('options.title')" />
       <div class="options-search">
         <OptionsIconComponent name="'search'"/>
@@ -68,6 +85,7 @@ export class OptionsComponent extends EnhancedComponent {
       <p role="status" class="options-search__empty"><t t-if="noMatch" t-esc="t('options.search.empty', { query: state.query.trim() })"/></p>
       <t t-set="visible" t-value="visibleIds"/>
       <t t-set="favorites" t-value="favoriteRows"/>
+      <t t-set="recents" t-value="recentRows"/>
       <section t-if="!searching"
                id="options-favorites"
                class="options-shortcuts"
@@ -129,6 +147,24 @@ export class OptionsComponent extends EnhancedComponent {
         </ul>
         <p t-else="" class="options-shortcuts__hint" t-esc="t('options.favorites_empty')"/>
       </section>
+      <section t-if="!searching and recents.length"
+               id="options-recents"
+               class="options-shortcuts"
+               aria-labelledby="options-recents-title">
+        <h2 id="options-recents-title" class="options-section__title" t-esc="t('options.recents')"/>
+        <ul class="options-shortcuts__list">
+          <li t-foreach="recents" t-as="row" t-key="row.id"
+              class="options-shortcut options-shortcut--recent"
+              t-att-data-options-row="row.id">
+            <button type="button" class="options-shortcut__button"
+                    t-att-aria-label="title(row)"
+                    t-on-click="() => this.revealRow(row.id)">
+              <OptionsIconComponent name="row.icon"/>
+              <span class="options-shortcut__title" t-esc="title(row)"/>
+            </button>
+          </li>
+        </ul>
+      </section>
       <t t-foreach="sections" t-as="section" t-key="section.id">
         <section class="options-section"
                  t-att-hidden="!section.rows.some((r) => visible.has(r.id))"
@@ -179,16 +215,24 @@ export class OptionsComponent extends EnhancedComponent {
 
 	searchInput!: { el: HTMLInputElement | null };
 
+	/** The favourite and the control of it that take the focus after the next render. */
+	focusAfterMove: { id: string; control: string } | null = null;
+
 	setup() {
-		// `available` holds the answer of each row that has an `available`
-		// reader; such a row stays hidden until its answer is true.
-		this.state = useState({ isDebug: IS_DEBUG_BUILD, available: {} as Record<string, boolean>, query: "",
+		this.state = useState({
+			isDebug: IS_DEBUG_BUILD,
+			// The answer of each row that has an `available` reader; such a
+			// row stays hidden until its answer is true.
+			available: {} as Record<string, boolean>,
+			query: "",
 			// The favourites show as the list to arrange rather than as
 			// shortcuts; only while sorted by hand. Not stored.
 			arranging: false,
 			statuses: {} as Record<string, string | null>,
-			favorites: readFavorites(OPTIONS_ROWS.map((r) => r.id)) });
-		this.searchInput = useRef("searchInput");
+			favorites: readFavorites(ROW_IDS),
+			// Read once: the row of recents stays as it was when the page opened.
+			recents: readRecents(ROW_IDS),
+		});
 
 		onMounted(async () => {
 			this.eventBus.addEventListener(Events.DEV_MODE_UNLOCKED, this._onDevModeUnlocked);
@@ -215,6 +259,7 @@ export class OptionsComponent extends EnhancedComponent {
 		// SortableJS lives on the list to arrange, which exists only while
 		// the favourites are arranged; a new list element replaces it.
 		this.arrangeList = useRef("arrangeList");
+		this.searchInput = useRef("searchInput");
 		useEffect(
 			(el: HTMLElement | null) => {
 				if (!el) return;
@@ -347,9 +392,6 @@ export class OptionsComponent extends EnhancedComponent {
 		});
 	}
 
-	/** The favourite and the control of it that take the focus after the next render. */
-	focusAfterMove: { id: string; control: string } | null = null;
-
 	/** The current sort mode, as the sort button says it. */
 	get sortModeLabel(): string {
 		switch (this.state.favorites.mode) {
@@ -417,6 +459,42 @@ export class OptionsComponent extends EnhancedComponent {
 	/** Position of the favourite among those shown, -1 when it does not show. */
 	favoriteIndex(id: string): number {
 		return this.favoriteRows.findIndex((r) => r.id === id);
+	}
+
+	/** The recents shown: the first four of the page's opening that are not favourites and show. */
+	get recentRows(): OptionsRow[] {
+		const byId = new Map(OPTIONS_ROWS.map((r) => [r.id, r]));
+		return shownRecents(this.state.recents, this.state.favorites.pinned, (id) => this.isShown(byId.get(id)!), RECENTS_SHOWN)
+			.map((id) => byId.get(id)!);
+	}
+
+	/**
+	 * Records a use of the row a touch lands on: a shortcut (its
+	 * `data-options-row`) or a row of a section (its `<li id>`). It listens
+	 * in the capture phase, since row links stop the event's propagation.
+	 * The star, the list to arrange, the sort and arrange buttons and the
+	 * search field are no use.
+	 */
+	onUse(ev: Event): void {
+		const target = ev.target as HTMLElement | null;
+		if (!target?.closest || target.closest(NOT_A_USE)) return;
+		const shortcut = target.closest<HTMLElement>("[data-options-row]");
+		const row = shortcut ?? target.closest<HTMLElement>(".options-section .options-list > li[id]");
+		const id = shortcut ? shortcut.dataset.optionsRow : row?.id;
+		if (id) recordUse(id, ROW_IDS);
+	}
+
+	/**
+	 * Enter and Space on a header `role="button"` count as a touch: such a
+	 * header opens on the key without a click event. A native button, and a
+	 * link on Enter, fire a click that onUse counts already; a key typed in
+	 * a field of an unfolded panel, or Space on a link, is no use.
+	 */
+	onUseKey(ev: KeyboardEvent): void {
+		if (ev.key !== "Enter" && ev.key !== " ") return;
+		const target = ev.target as HTMLElement | null;
+		if (!target?.matches?.('[role="button"]') || target.matches("a, button")) return;
+		this.onUse(ev);
 	}
 
 	/** Pins the row, or unpins it, and stores the favourites. */
