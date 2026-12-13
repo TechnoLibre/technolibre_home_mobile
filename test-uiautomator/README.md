@@ -371,6 +371,60 @@ serait écrite.
 un modèle qu'elle n'a pas pu supprimer laisse une ligne `À LA MAIN :` qui le
 nomme. Rien vers un serveur.
 
+### `maps` — les écrans Cartes, leurs sources, zones et traces
+
+Vérifie ce que Vitest et un navigateur sans écran ne voient pas : que la
+WebView du téléphone **dessine** chaque carte, lu sur les pixels de
+l'écran comme une personne la voit. Le cadre d'une carte est le canevas
+de MapLibre, que les deux lectures nomment « Map » ; `screencap` brut
+(sans `-p`) donne les pixels, dont une grille de 40 × 40 points est lue
+à l'intérieur du cadre, loin du bouton ◎ en haut et de l'attribution en
+bas. Un cadre absent ou de hauteur nulle, un cadre à plus de 90 % sombre
+(canevas noir, ou fond sombre de la page derrière un canevas qui ne dessine
+rien) ou d'une seule couleur à plus de 97 % (fond du style avant ses
+tuiles, fond clair de la page) n'est pas une carte ; la carte a 45 s
+pour charger ses tuiles du réseau. Une seule couleur ni sombre ni
+presque blanche (de l'eau, un bois au zoom de la rue), gardée 10 s,
+compte comme une carte : la ligne le dit, pour qu'une personne regarde.
+L'aperçu d'une trace, cadré sur une ligne courte, tolère 99 %. Chaque vérification part de l'accueil :
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `ecran_cartes` | la carte « Cartes » de l'accueil ouvre l'écran : « Cartes », « Zones hors ligne », « Sources de carte », « Traces » ; la source active est lue pour être remise à la fin |
+| `carte_openstreetmap` | OpenStreetMap (tuiles matricielles) rendue active dans Sources de carte : l'écran Cartes la dessine |
+| `zones_openstreetmap` | Zones hors ligne la dessine, nomme la source et refuse les téléchargements hors ligne |
+| `carte_openfreemap` | OpenFreeMap (style vectoriel) rendue active : l'écran Cartes la dessine |
+| `zones_openfreemap` | Zones hors ligne la dessine, la nomme et estime la zone cadrée en tuiles et en Mo ; aucune zone créée |
+| `zone_telechargee_supprimee` | OpenFreeMap active, la zone que cadre la carte, ramenée à un seul zoom (« Zoom maximal » mis au minimum) quand elle demande plus de 4 parties, est créée sous le nom `UIA zone AAAAMMJJ-HHMMSS` ; chaque partie est lancée puis attendue jusqu'à « Téléchargée », 90 s au plus ; une tuile en échec, un fichier de style manquant ou l'alerte « Erreur de zone hors ligne : … » font échouer la vérification. La zone est supprimée ensuite quoi qu'il arrive, la confirmation acceptée seulement si elle la nomme ; une zone restée laisse une ligne `À LA MAIN :` |
+| `formulaire_source` | « Ajouter une source » refuse un nom vide (« Un nom est requis. ») ; « Annuler » ferme le formulaire, la liste garde ses sources ; rien d'enregistré |
+| `enregistrer_depuis_cartes` | « Enregistrer » : « Pause », « Arrêter » et la distance et la durée en direct ; « Pause » montre « Reprendre » ; « Arrêter » ramène « Enregistrer » et liste la nouvelle trace, plus « en cours » |
+| `trace_dans_une_note` | une note `UIA trace AAAAMMJJ-HHMMSS` reçoit une trace par son bouton « Trace » (sous « Plus ») : « Pause » et « Arrêter » ; arrêtée après 12 s, elle garde sa ligne de statistiques ; son aperçu dessine la trace si le GPS a donné des points, sinon lit « Aucun point enregistré. » (lu dans le DOM, APK de débogage) ; l'aperçu ouvre l'écran Cartes, carte dessinée |
+| `partage_trace` | la feuille de partage de cette note liste la trace « 🗺️ nom — 0.00 km — 0:00:00 » ; « Fermer » la ferme, rien n'est partagé |
+| `notes_supprimees` | les deux notes des enregistrements sont supprimées par le mode édition de la liste, ce qui retire aussi leurs points |
+
+Un cadre absent, écrasé ou vide cite aussi les tailles lues dans le DOM
+quand l'APK sert DevTools : la vue de la carte, le conteneur où MapLibre
+dessine et sa position CSS, le canevas, par exemple « conteneur 386×0
+(position relative) ».
+
+Un enregistrement déjà en cours au départ n'est jamais touché : les deux
+vérifications qui enregistrent sont alors ignorées. Un enregistrement que
+le test a lancé est arrêté même quand sa vérification échoue. La demande
+de position que fait l'écran Cartes se ferme par retour, ce qui ne refuse
+rien (Android 11 et plus) : la carte s'affiche sans position. Celle qu'un
+enregistrement exige (localisation, notifications) n'est jamais
+répondue : la vérification qui la rencontre est ignorée, à relancer une
+fois la demande répondue à la main. Pour un aperçu avec sa trace, lancer
+le scénario dehors, GPS actif.
+
+Écrit : deux notes portant une trace, supprimées par la dernière
+vérification (une note non supprimée laisse une ligne `À LA MAIN :` qui la
+nomme) ; une zone, ses tuiles et ses fichiers de style, téléchargés
+d'OpenFreeMap dans ses limites puis supprimés avec elle (les tuiles
+qu'une autre zone couvre restent) ; la source active, remise comme elle a
+été lue (sinon `À LA MAIN :`). Télécharge des tuiles du réseau, comme
+l'écran. Aucune source enregistrée ; rien vers un serveur.
+
 ### `nfc_card` — carte NFC, semi-automatique
 
 Lancé seulement quand il est nommé **et** que `UIA_NFC_CARD` est activée.
@@ -455,7 +509,11 @@ navigateur », « Retirer ntfy », quitter une conversation, le bouton
 positif d'un dialogue inconnu, ni le dialogue d'exemption de batterie
 d'Android. Seule exception à « Supprimer » : le modèle et la note que
 `nfc_ui` et `nfc_card` viennent de créer sous un nom `uia`/`UIA` unique,
-après avoir lu que le dialogue de confirmation est bien le leur. Ni
+après avoir lu que le dialogue de confirmation est bien le leur, et les
+deux notes de `maps` : la sienne, `UIA trace …`, et celle que son
+enregistrement depuis Cartes vient de nommer « Trajet … », supprimée
+seulement si une seule note porte ce nom, ainsi que sa zone `UIA zone …`,
+sur une confirmation qui la nomme. Ni
 verrouiller, ni effacer une carte, ni vider l'historique NFC. Un dialogue natif se
 ferme par la touche retour (annuler), le choix d'app d'Android aussi
 (jamais « Une seule fois » ni « Toujours »), le panneau de synchro par
@@ -480,7 +538,14 @@ qui attend Entrée (et échoue sans terminal ou sur une entrée fermée, avant
 tout arrêt de l'app), le choix d'app d'Android reconnu en français et en
 anglais et annulé par retour seulement, trois fois au plus, l'attente de
 60 s par étape et l'annulation d'une écriture sans carte, et la lecture de
-l'écran d'approche, de l'historique et des modèles ; pour la sortie, la
+l'écran d'approche, de l'historique et des modèles ; pour `maps`, la
+lecture d'une capture brute, le cadre dessiné, noir ou d'une seule couleur,
+la géométrie du DOM citée par un cadre en échec, la demande de permission
+fermée par retour, les sources et leur bouton « Utiliser », les traces,
+leur note et leur ligne de partage, la section de la nouvelle zone
+(permise, refusée, trop grande), les zones enregistrées et leurs parties,
+la suppression qui n'accepte que sa propre confirmation et la zone
+supprimée ou nommée `À LA MAIN :` quand le téléchargement échoue ; pour la sortie, la
 langue (`UIA_LANG`), l'absence de toute paire « français / English » dans
 les sources, le cadre des demandes, le décompte en terminal et en journal,
 les statuts et le message d'un `uiautomator dump` refusé, et l'aller-retour
@@ -501,7 +566,9 @@ réel n'y va jamais (il porte les notes et les serveurs du téléphone).
   page jusqu'à ce qu'il soit au-dessus de la barre de navigation (ou du
   pied de l'assistant NFC) et à plus de 10 px sous le haut de la page ;
   les glissements partent et finissent dans la page, jamais sur une barre
-  fixe. La WebView liste aussi les éléments hors de
+  fixe. Sur l'écran des zones, ils passent dans la marge à côté de la
+  carte : un glissement sur la carte la déplace au lieu de faire défiler
+  la page. La WebView liste aussi les éléments hors de
   l'écran : un élément entièrement dessous se lit `[0,0][0,0]`, un
   élément entièrement dessus est écrasé sur le haut de la page. Un élément
   ainsi listé est cherché par glissements d'une demi-page vers lui, puis
@@ -672,6 +739,29 @@ Python standard library only, nothing installed on the phone.
   `uia-nfc-…` template survives a stop and start of the app, then is
   deleted; with a read in the history, its « Ajouter à une note » picker
   is saved as a PNG under `out/`, then closed. Nothing goes to a server.
+- `maps`: the Maps screens, the map read **drawn** on the screen's
+  pixels (raw `screencap`, a 40 × 40 grid inside MapLibre's canvas, which
+  both readers name « Map »): a frame missing or 0 px high, over 90 %
+  dark or over 97 % one colour is no map; 45 s for the tiles. One colour
+  neither dark nor near white (water, a wood), held 10 s, counts as a map
+  and is logged as such; a track preview allows 99 %. Each
+  built-in source (OpenStreetMap, OpenFreeMap) made active and drawn on
+  Cartes and on Zones hors ligne (downloads refused for OpenStreetMap, an
+  estimate for OpenFreeMap); a zone `UIA zone <stamp>` of OpenFreeMap,
+  narrowed to one zoom past 4 parts, is created, each part downloaded (a
+  tile in error, a missing style file or the zone error alert fails),
+  then deleted whatever happened once its confirmation names it (a MANUAL
+  line otherwise); a frame missing, collapsed or empty quotes the DOM
+  sizes of the map view, its container and the canvas; the source form refuses an
+  empty name and Annuler saves nothing; a recording from Cartes (Pause,
+  Reprendre, Arrêter, the new track listed); a track entry in a
+  `UIA trace …` note, its preview drawn or « Aucun point enregistré. »
+  (read in the DOM, debug APK), opening the map; that note's share sheet
+  lists « 🗺️ name — km — time ». Both notes are deleted, the active
+  source put back. A recording running at the start is never touched;
+  the position request of the Maps screen is dismissed by back (not a
+  refusal from Android 11), the one a recording needs is never answered
+  (the check skips).
 - `nfc_card` (semi-automatic): runs only when named and with
   `UIA_NFC_CARD` on (1, true, yes, oui, vrai); a person holds a test card,
   which gets rewritten, never locked nor erased. Each request prints as a box,
@@ -743,7 +833,8 @@ Python standard library only, nothing installed on the phone.
 - Scrolling: before a tap, the helpers swipe the page until the element
   is above the navigation bar (or the NFC wizard's footer) and more than
   10 px below the page's top; swipes start and end inside the page, never
-  on a fixed bar. The WebView
+  on a fixed bar. On the zones screen they run in the margin beside the
+  map: a swipe on the map pans it instead of scrolling the page. The WebView
   lists off-screen elements too: wholly below reads `[0,0][0,0]`, wholly
   above is collapsed onto the page's top. Such an element is swiped
   toward by half a page at a time, then by short swipes once it shows

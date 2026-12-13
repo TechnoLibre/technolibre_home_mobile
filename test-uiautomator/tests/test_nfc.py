@@ -615,6 +615,14 @@ class WriterTileTest(unittest.TestCase):
         # then the tap at the tile's centre, above the footer's top
         self.assertEqual(d.gestures(), [SWIPE_IN_PAGE, ("shell", "input", "tap", "379", "1745")])
 
+    def test_swipe_x_sets_the_column_of_the_swipes(self):
+        d = Screens(CHOOSE, CHOOSE_SCROLLED)
+        with fast_clock():
+            nfc.tap_found(
+                d, lambda nodes: nfc.writer_tile(nodes, nfc.WRITER_TEXT), nfc.WRITER_TEXT, swipe_x=lambda nodes, w: 22
+            )
+        self.assertEqual(d.gestures()[0], ("shell", "input", "swipe", "22", "1131", "22", "786", "400"))
+
     def test_tile_already_above_the_footer_is_tapped_at_once(self):
         d = Screens(CHOOSE)
         with fast_clock():

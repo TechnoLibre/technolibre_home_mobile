@@ -460,6 +460,7 @@ def bring_into_view(
     what: str,
     max_swipes: int = 8,
     nodes: list[Node] | None = None,
+    swipe_x: Callable[[list[Node], int], int] | None = None,
 ) -> Node:
     """The node finder picks in a dump, once its centre lies in the reach band (reach_band); returns it untouched.
 
@@ -476,6 +477,11 @@ def bring_into_view(
     screen: the first look uses it instead of reading again. No pause
     follows a swipe: the next read waits for the page to stand still
     (see app.tap_in_view).
+
+    Swipes run down the middle of the screen; swipe_x, when given, picks
+    their column from the read dump and the screen width instead, for a
+    page whose middle holds a view that takes the swipe for itself (a map
+    pans rather than letting the page scroll).
     """
     width, height = d.screen_size()
     approach = app.Approach(max_swipes)
@@ -492,7 +498,8 @@ def bring_into_view(
             (node.visible and node.center[1] <= top) or (not node.visible and app.scrolled_above(node, height))
         )
         low, high = approach.span(top, bottom, node, above)
-        d.shell("input", "swipe", str(width // 2), str(low), str(width // 2), str(high), "400")
+        x = width // 2 if swipe_x is None else swipe_x(nodes, width)
+        d.shell("input", "swipe", str(x), str(low), str(x), str(high), "400")
     raise UiError(tr(f"pas atteignable : {what}", f"not reachable: {what}"))
 
 
@@ -502,12 +509,14 @@ def tap_found(
     what: str,
     max_swipes: int = 8,
     nodes: list[Node] | None = None,
+    swipe_x: Callable[[list[Node], int], int] | None = None,
 ) -> Node:
     """Taps the node finder picks once bring_into_view has it clear of the footer and the navigation bar.
 
-    nodes: the dump the caller has just read, if any (see bring_into_view).
+    nodes: the dump the caller has just read, if any; swipe_x: the swipes'
+    column (both: see bring_into_view).
     """
-    node = bring_into_view(d, finder, what, max_swipes, nodes)
+    node = bring_into_view(d, finder, what, max_swipes, nodes, swipe_x)
     d.tap(node)
     return node
 
