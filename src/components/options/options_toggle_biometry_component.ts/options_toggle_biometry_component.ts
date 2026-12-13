@@ -9,30 +9,35 @@ import { StorageGetResult, StorageUtils } from "../../../utils/storageUtils";
 
 export class OptionsToggleBiometryComponent extends EnhancedComponent {
 	static template = xml`
-    <li class="options-list__item" t-if="state.isBiometryActivated">
-      <a
-        href="#"
-        t-on-click.stop.prevent="onEnableBiometryClick"
-        t-if="state.hasUserEnabledBiometry === false"
-        t-esc="t('button.enable_biometry')"
-      />
-      <a
-        href="#"
-        t-on-click.stop.prevent="onDisableBiometryClick"
-        t-if="state.hasUserEnabledBiometry === true"
-        t-esc="t('button.disable_biometry')"
-      />
+    <li id="biometry" class="options-list__item" t-att-hidden="props.hidden">
+      <a href="#" role="button" t-att-aria-label="t('options.biometry')" t-on-click.stop.prevent="onBiometryClick">
+        <t t-slot="icon"/>
+        <span t-esc="t('options.biometry')"/>
+      </a>
+      <t t-slot="aside"/>
     </li>
   `;
 
-	async setup() {
-		this.state = useState({
-			isBiometryActivated: undefined,
-			hasUserEnabledBiometry: undefined
-		});
+	/** The stored choice, read once at setup; onBiometryClick waits for it. */
+	enabledRead!: Promise<boolean>;
 
-		this.state.isBiometryActivated = await BiometryUtils.isBiometryAvailable();
-		this.state.hasUserEnabledBiometry = await this.checkHasUserEnabledBiometry();
+	/** Whether the device can use biometry is the Options registry's `available`: the page hides the row otherwise. */
+	setup() {
+		this.state = useState({ hasUserEnabledBiometry: undefined });
+		this.enabledRead = this.checkHasUserEnabledBiometry().then((enabled) => {
+			this.state.hasUserEnabledBiometry = enabled;
+			return enabled;
+		});
+	}
+
+	/**
+	 * Offers to enable biometry when it is off, to disable it when it is on.
+	 * A touch that comes before the stored choice is read waits for it, so
+	 * the dialog never offers to enable a biometry already on.
+	 */
+	async onBiometryClick() {
+		const enabled = this.state.hasUserEnabledBiometry ?? (await this.enabledRead);
+		return enabled ? this.onDisableBiometryClick() : this.onEnableBiometryClick();
 	}
 
 	async onEnableBiometryClick() {

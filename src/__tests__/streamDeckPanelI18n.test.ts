@@ -94,20 +94,20 @@ describe("Options › Stream Deck — labels in each language", () => {
         stubLocale("fr");
         const c = panel();
         c.state.decks = [deck("A")];
-        expect(c.headerLabel()).toBe("🎛️ Stream Deck — 1 connecté");
+        expect(c.headerLabel()).toBe("Stream Deck — 1 connecté");
         c.state.decks = [deck("A"), deck("B")];
-        expect(c.headerLabel()).toBe("🎛️ Stream Deck — 2 connectés");
+        expect(c.headerLabel()).toBe("Stream Deck — 2 connectés");
         c.state.decks = [];
-        expect(c.headerLabel()).toBe("🎛️ Stream Deck — 0 connectés");
+        expect(c.headerLabel()).toBe("Stream Deck — 0 connectés");
     });
 
     it("counts the connected decks in English", () => {
         stubLocale("en");
         const c = panel();
         c.state.decks = [deck("A")];
-        expect(c.headerLabel()).toBe("🎛️ Stream Deck — 1 connected");
+        expect(c.headerLabel()).toBe("Stream Deck — 1 connected");
         c.state.decks = [deck("A"), deck("B")];
-        expect(c.headerLabel()).toBe("🎛️ Stream Deck — 2 connected");
+        expect(c.headerLabel()).toBe("Stream Deck — 2 connected");
     });
 
     it("names the default brightness in each language, and a set one as a percent", () => {

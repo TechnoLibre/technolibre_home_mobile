@@ -109,4 +109,10 @@ describe("options registry", () => {
         const paths = Object.values(OPTIONS_ICONS);
         expect(new Set(paths).size).toBe(paths.length);
     });
+
+    it.each(DICTS)("titles no row with a pictograph in %s: the row draws its icon", (_lang, dict) => {
+        const wrong = OPTIONS_ROWS.filter((r) => LEADING_ICON.test(dict[r.titleKey]))
+            .map((r) => `${r.id}: ${dict[r.titleKey]}`);
+        expect(wrong).toEqual([]);
+    });
 });

@@ -17,7 +17,7 @@ const MAX_LIMIT_MB = 1048576;
 
 export class OptionsChatComponent extends EnhancedComponent {
     static template = xml`
-    <li id="chat" class="options-list__item options-sync">
+    <li id="chat" class="options-list__item options-sync" t-att-hidden="props.hidden">
       <div
         class="options-sync__header"
         role="button"
@@ -27,9 +27,11 @@ export class OptionsChatComponent extends EnhancedComponent {
         t-on-click="toggleExpanded"
         t-on-keydown="(ev) => (ev.key === 'Enter' || ev.key === ' ') ? toggleExpanded() : null"
       >
-        <span><span aria-hidden="true">💬</span> <t t-esc="t('chat.options')"/></span>
+        <t t-slot="icon"/>
+        <span t-esc="t('chat.options')"/>
         <span aria-hidden="true" t-esc="state.expanded ? '▲' : '▼'" />
       </div>
+      <t t-slot="aside"/>
       <div t-if="state.expanded" id="options-chat__body" class="options-sync__body">
         <label class="options-sync__checkbox-label">
           <input type="checkbox" t-att-checked="state.settings.sendRead" t-on-change="(ev) => this.onToggle('sendRead', ev)" />

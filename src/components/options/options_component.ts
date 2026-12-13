@@ -8,118 +8,79 @@ import { StorageConstants } from "../../constants/storage";
 const IS_DEBUG_BUILD = import.meta.env.VITE_DEBUG_DEV === "true";
 
 import { HeadingComponent } from "../heading/heading_component";
-import { OptionsClearCacheComponent } from "./clear_cache/options_clear_cache_component";
-import { OptionsToggleBiometryComponent } from "./options_toggle_biometry_component.ts/options_toggle_biometry_component";
-import { OptionsChangelogComponent } from "./changelog/options_changelog_component";
-import { OptionsLicensesComponent } from "./licenses/options_licenses_component";
-import { OptionsDeviceInfoComponent } from "./device_info/options_device_info_component";
 import { OptionsDevUnlockComponent } from "./dev_unlock/options_dev_unlock_component";
-import { OptionsPermissionsComponent } from "./permissions/options_permissions_component";
-import { OptionsMigrationHistoryComponent } from "./migration_history/options_migration_history_component";
-import { OptionsSyncComponent } from "./sync/options_sync_component";
-import { OptionsChatComponent } from "./chat/options_chat_component";
-import { OptionsChatNotificationsComponent } from "./chat_notifications/options_chat_notifications_component";
-import { OptionsRemindersComponent } from "./reminders/options_reminders_component";
-import { OptionsGraphicComponent } from "./graphic/options_graphic_component";
-import { OptionsCodeStyleComponent } from "./code_style/options_code_style_component";
-import { OptionsStreamDeckComponent } from "./streamdeck/options_streamdeck_component";
-import { OptionsCameraStreamComponent } from "./camera_stream/options_camera_stream_component";
-import { OptionsKeepAwakeComponent } from "./keep_awake/options_keep_awake_component";
-import { OptionsErplibreComponent } from "./erplibre/options_erplibre_component";
-import { OptionsTranscriptionComponent } from "./transcription/options_transcription_component";
-import { OptionsTranslationComponent } from "./translation/options_translation_component";
-import { OptionsProcessesComponent } from "./processes/options_processes_component";
-import { OptionsCodeComponent } from "./code/options_code_component";
-import { OptionsLanguageComponent } from "./language/options_language_component";
+import { OptionsRowAsideComponent } from "./row_aside/options_row_aside_component";
+import { OPTIONS_ROWS, OPTIONS_SECTIONS, OptionsRow, OptionsSection } from "./optionsRegistry";
+import { OptionsIconComponent } from "./optionsIcons";
 
+/** A section with the rows the registry places in it, in display order. */
+interface SectionView extends OptionsSection {
+	rows: OptionsRow[];
+}
+
+/**
+ * The Options page: one `<section>` per registry section, its title, then a
+ * list of its rows. A route row is written here; an action or panel row is
+ * its own component, which renders its `<li id>` and receives the row's
+ * aside through its `aside` slot.
+ *
+ * A row is hidden through the `hidden` attribute (the `hidden` prop of a row
+ * component), never by `t-if`: a component stays mounted, so an unfolded
+ * panel and its plugin listeners survive while rows show and hide.
+ */
 export class OptionsComponent extends EnhancedComponent {
 	static template = xml`
     <div id="options-component">
       <HeadingComponent title="t('options.title')" />
-      <ul id="options-list" t-att-aria-label="t('options.title')">
-        <OptionsClearCacheComponent />
-        <OptionsToggleBiometryComponent />
-        <li class="options-list__item" t-if="state.isDebug">
-          <a href="#" role="button" t-att-aria-label="t('options.database')" t-on-click.stop.prevent="onDatabaseClick">
-            🗄️ <t t-esc="t('options.database')"/> ›
-          </a>
-        </li>
-        <OptionsPermissionsComponent />
-        <OptionsDeviceInfoComponent />
-        <li id="resources" class="options-list__item">
-          <a href="#" t-on-click.stop.prevent="onResourcesClick" t-esc="t('button.system_resources')" />
-        </li>
-        <OptionsDevUnlockComponent />
-        <OptionsStreamDeckComponent />
-        <OptionsCameraStreamComponent />
-        <OptionsKeepAwakeComponent />
-        <OptionsMigrationHistoryComponent />
-        <OptionsSyncComponent />
-        <OptionsRemindersComponent />
-        <OptionsChatComponent />
-        <OptionsChatNotificationsComponent />
-        <OptionsGraphicComponent />
-        <OptionsCodeStyleComponent />
-        <OptionsChangelogComponent />
-        <OptionsLicensesComponent />
-        <li class="options-list__item">
-          <a href="#" role="button" t-att-aria-label="t('options.transcription')" t-on-click.stop.prevent="onTranscriptionClick">
-            🎙️ <t t-esc="t('options.transcription')"/> ›
-          </a>
-        </li>
-        <li class="options-list__item">
-          <a href="#" role="button" t-att-aria-label="t('options.translation')" t-on-click.stop.prevent="onTranslationClick">
-            🌐 <t t-esc="t('options.translation')"/> ›
-          </a>
-        </li>
-        <li class="options-list__item">
-          <a href="#" role="button" t-att-aria-label="t('options.processes')" t-on-click.stop.prevent="onProcessesClick">
-            ⚙️ <t t-esc="t('options.processes')"/> ›
-          </a>
-        </li>
-        <li class="options-list__item">
-          <a href="#" role="button" t-att-aria-label="t('aria.code')" t-on-click.stop.prevent="onCodeClick">
-            💻 Code ›
-          </a>
-        </li>
-        <li class="options-list__item">
-          <a href="#" role="button" t-att-aria-label="t('options.language')" t-on-click.stop.prevent="onLanguageClick">
-            🌐 <t t-esc="t('options.language')"/> ›
-          </a>
-        </li>
-        <li class="options-list__item">
-          <a href="#" role="button" t-att-aria-label="t('aria.features')" t-on-click.stop.prevent="onFeaturesClick">
-            🗺️ Fonctionnalités ›
-          </a>
-        </li>
-        <li class="options-list__item">
-          <a href="#" role="button" t-att-aria-label="t('options.sms_gateway')" t-on-click.stop.prevent="onSmsGatewayClick">
-            📨 <t t-esc="t('options.sms_gateway')"/> ›
-          </a>
-        </li>
-        <li class="options-list__item">
-          <a href="#" role="button" t-att-aria-label="t('options.nfc')" t-on-click.stop.prevent="onNfcClick">
-            📇 <t t-esc="t('options.nfc')"/> ›
-          </a>
-        </li>
-        <li class="options-list__item">
-          <a href="#" role="button" t-att-aria-label="t('options.qr')" t-on-click.stop.prevent="onQrClick">
-            🔳 <t t-esc="t('options.qr')"/> ›
-          </a>
-        </li>
-        <li class="options-list__item">
-          <a href="#" role="button" t-att-aria-label="t('options.erplibre')" t-on-click.stop.prevent="onErplibreClick">
-            🏠 <t t-esc="t('options.erplibre')"/> ›
-          </a>
-        </li>
-      </ul>
+      <t t-foreach="sections" t-as="section" t-key="section.id">
+        <section class="options-section"
+                 t-att-id="'options-section-' + section.id"
+                 t-att-aria-labelledby="'options-section-title-' + section.id">
+          <h2 class="options-section__title"
+              t-att-id="'options-section-title-' + section.id"
+              t-esc="t(section.titleKey)"/>
+          <ul class="options-list">
+            <t t-foreach="section.rows" t-as="row" t-key="row.id">
+              <li t-if="row.kind === 'route'"
+                  t-att-id="row.id"
+                  class="options-list__item"
+                  t-att-hidden="!isShown(row)">
+                <a href="#" role="button" t-att-aria-label="title(row)"
+                   t-on-click.stop.prevent="() => this.onRouteClick(row)">
+                  <OptionsIconComponent name="row.icon"/>
+                  <span t-esc="title(row)"/>
+                </a>
+                <OptionsRowAsideComponent row="row"/>
+              </li>
+              <t t-else="" t-component="row.component" hidden="!isShown(row)">
+                <t t-set-slot="icon">
+                  <OptionsIconComponent name="row.icon"/>
+                </t>
+                <t t-set-slot="aside">
+                  <OptionsRowAsideComponent row="row"/>
+                </t>
+              </t>
+            </t>
+            <OptionsDevUnlockComponent t-if="section.id === 'about'"/>
+          </ul>
+        </section>
+      </t>
     </div>
   `;
 
+	sections: SectionView[] = OPTIONS_SECTIONS.map((s) => ({
+		...s,
+		rows: OPTIONS_ROWS.filter((r) => r.section === s.id),
+	}));
+
 	setup() {
-		this.state = useState({ isDebug: IS_DEBUG_BUILD });
+		// `available` holds the answer of each row that has an `available`
+		// reader; such a row stays hidden until its answer is true.
+		this.state = useState({ isDebug: IS_DEBUG_BUILD, available: {} as Record<string, boolean> });
 
 		onMounted(async () => {
+			this.eventBus.addEventListener(Events.DEV_MODE_UNLOCKED, this._onDevModeUnlocked);
+			this.resolveAvailability();
 			if (!IS_DEBUG_BUILD) {
 				try {
 					const stored = await SecureStoragePlugin.get({ key: StorageConstants.DEV_MODE_UNLOCKED_KEY });
@@ -128,7 +89,6 @@ export class OptionsComponent extends EnhancedComponent {
 					// not unlocked yet
 				}
 			}
-			this.eventBus.addEventListener(Events.DEV_MODE_UNLOCKED, this._onDevModeUnlocked);
 		});
 
 		onWillDestroy(() => {
@@ -140,74 +100,38 @@ export class OptionsComponent extends EnhancedComponent {
 		this.state.isDebug = true;
 	};
 
-	onDatabaseClick() {
-		this.navigate("/options/database");
+	/** Asks each row's `available` reader once; a reader that throws leaves its row hidden. */
+	resolveAvailability(): void {
+		const ctx = { appService: this.appService };
+		for (const row of OPTIONS_ROWS) {
+			if (!row.available) continue;
+			Promise.resolve()
+				.then(() => row.available!(ctx))
+				.then((ok) => { this.state.available[row.id] = ok === true; })
+				.catch(() => { this.state.available[row.id] = false; });
+		}
 	}
 
-	onResourcesClick() {
-		this.navigate("/options/resources");
+	/** The row's title in the current language. */
+	title(row: OptionsRow): string {
+		return this.t(row.titleKey);
 	}
 
-	onTranscriptionClick() {
-		this.navigate("/options/transcription");
+	/** Whether the row applies here: developer rows in developer mode, rows with `available` once it says yes. */
+	isShown(row: OptionsRow): boolean {
+		if (row.debugOnly && !this.state.isDebug) return false;
+		if (row.available && this.state.available[row.id] !== true) return false;
+		return true;
 	}
 
-	onTranslationClick() {
-		this.navigate("/options/translation");
-	}
-
-	onProcessesClick() {
-		this.navigate("/options/processes");
-	}
-
-	onSmsGatewayClick() {
-		this.navigate("/options/sms_gateway");
-	}
-
-	onNfcClick() {
-		this.navigate("/options/nfc");
-	}
-
-	onQrClick() {
-		this.navigate("/options/qr");
-	}
-
-	onCodeClick() {
-		this.navigate("/options/code");
-	}
-
-	onLanguageClick() {
-		this.navigate("/options/language");
-	}
-
-	onErplibreClick() {
-		this.navigate("/options/erplibre");
+	onRouteClick(row: OptionsRow): void {
+		this.navigate(row.url!);
 	}
 
 	static components = {
 		HeadingComponent,
-		OptionsClearCacheComponent,
-		OptionsToggleBiometryComponent,
-		OptionsChangelogComponent,
-		OptionsLicensesComponent,
-		OptionsDeviceInfoComponent,
 		OptionsDevUnlockComponent,
-		OptionsPermissionsComponent,
-		OptionsMigrationHistoryComponent,
-		OptionsSyncComponent,
-		OptionsChatComponent,
-		OptionsChatNotificationsComponent,
-		OptionsRemindersComponent,
-		OptionsGraphicComponent,
-		OptionsCodeStyleComponent,
-		OptionsStreamDeckComponent,
-		OptionsCameraStreamComponent,
-		OptionsKeepAwakeComponent,
-		OptionsErplibreComponent,
-		OptionsTranscriptionComponent,
-		OptionsTranslationComponent,
-		OptionsProcessesComponent,
-		OptionsCodeComponent,
-		OptionsLanguageComponent,
+		OptionsIconComponent,
+		OptionsRowAsideComponent,
 	};
 }

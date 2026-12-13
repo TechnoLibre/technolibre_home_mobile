@@ -40,7 +40,7 @@ type EventLogEntry = StreamDeckEventLogEntry;
  */
 export class OptionsStreamDeckComponent extends EnhancedComponent {
     static template = xml`
-        <li id="streamdeck" class="options-list__item options-streamdeck">
+        <li id="streamdeck" class="options-list__item options-streamdeck" t-att-hidden="props.hidden">
           <div
               class="options-streamdeck__header"
               role="button"
@@ -48,9 +48,11 @@ export class OptionsStreamDeckComponent extends EnhancedComponent {
               t-att-aria-expanded="state.expanded ? 'true' : 'false'"
               t-on-click="toggle"
               t-on-keydown="onHeaderKey">
+            <t t-slot="icon"/>
             <span t-esc="headerLabel()"/>
             <span t-esc="state.expanded ? '▲' : '▼'"/>
           </div>
+          <t t-slot="aside"/>
 
           <div t-if="state.expanded" class="options-streamdeck__body">
             <div class="options-streamdeck__toolbar">

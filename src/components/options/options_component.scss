@@ -1,9 +1,157 @@
+// #options-list is the list of the database page, which shares this root.
 #options-component #options-list {
 	list-style: none;
 	margin: 0 auto 1rem;
 	max-width: 48rem;
 	padding: 0 1em;
 	width: 100%;
+}
+
+// ── Colours of the page, per theme ────────────────────────────────────────────
+// The green of the icons, the grey of states, titles and hints, the tints of
+// the favourites and recents, and the star. Every text colour keeps 4.5:1 on
+// its background, every icon and the star 3:1. The dark theme's values are
+// the defaults, for a page drawn before a theme is set.
+#options-component {
+	--options-icon: #31d53d;
+	--options-on-icon: #000;
+	--options-muted: #b8b8b8;
+	--options-separator: #333;
+	--options-field-bg: #1c1c1c;
+	--options-field-border: #3a3a3a;
+	--options-favorite-bg: #1f2a1f;
+	--options-favorite-border: #2c4a2c;
+	--options-recent-bg: #1a1a1a;
+	--options-recent-border: #333;
+	--options-arrange-bg: #1f1f1f;
+	--options-arrange-border: #4a4a4a;
+	--options-star: #f5c542;
+	--options-star-off: #8a8a8a;
+}
+
+:root[data-theme="dark-grey"] #options-component {
+	--options-icon: #4ade80;
+	--options-muted: #b0b0b0;
+	--options-separator: #383838;
+	--options-field-bg: #262626;
+	--options-field-border: #444;
+	--options-recent-bg: #262626;
+	--options-recent-border: #3a3a3a;
+	--options-arrange-bg: #262626;
+	--options-arrange-border: #555;
+}
+
+:root[data-theme="light"] #options-component {
+	--options-icon: #15803d;
+	--options-on-icon: #fff;
+	--options-muted: #555;
+	--options-separator: #e5e5e5;
+	--options-field-bg: #fff;
+	--options-field-border: #c8c8c8;
+	--options-favorite-bg: #e6f4e8;
+	--options-favorite-border: #9fd3a8;
+	--options-recent-bg: #fff;
+	--options-recent-border: #d4d4d4;
+	--options-arrange-bg: #fafafa;
+	--options-arrange-border: #b5b5b5;
+	// A darker amber keeps the pinned star above 3:1 on white.
+	--options-star: #b07800;
+	--options-star-off: #767676;
+}
+
+:root[data-theme="light-warm"] #options-component {
+	--options-icon: #15803d;
+	--options-on-icon: #fff;
+	--options-muted: #6b4c28;
+	--options-separator: #ead9c1;
+	--options-field-bg: #fffbf5;
+	--options-field-border: #d9c3a3;
+	--options-favorite-bg: #e9f1dc;
+	--options-favorite-border: #a9c48b;
+	--options-recent-bg: #fffbf5;
+	--options-recent-border: #e2cfb4;
+	--options-arrange-bg: #fdf3e4;
+	--options-arrange-border: #c9b292;
+	--options-star: #b07800;
+	--options-star-off: #8a6d4b;
+}
+
+// A filtered, unavailable or developer-only row keeps its component mounted
+// and is hidden by the attribute; the rules below set `display` on rows, so
+// the attribute needs its own rule to win.
+#options-component [hidden] {
+	display: none !important;
+}
+
+// ── Sections of the Options page ──────────────────────────────────────────────
+#options-component .options-section {
+	margin: 0 auto 1.25rem;
+	max-width: 48rem;
+	padding: 0 1em;
+	width: 100%;
+}
+
+#options-component .options-section__title {
+	color: var(--options-muted);
+	font-size: 0.8125rem;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	margin: 0 0 0.5rem 0.25rem;
+	text-transform: uppercase;
+}
+
+// The rows of a section, one card: rows are separated by a line, the first
+// shown row of the card has none.
+#options-component .options-section .options-list {
+	background-color: var(--options__item__background-color);
+	border-radius: 0.875rem;
+	list-style: none;
+	margin: 0;
+	overflow: hidden;
+	padding: 0;
+
+	& > li:not([hidden]) ~ li:not([hidden]) {
+		border-top: 1px solid var(--options-separator);
+	}
+
+	// The card clips what overflows its corners: focus rings go inside.
+	& :focus-visible {
+		outline-offset: -2px;
+	}
+}
+
+// The body of an unfolded panel keeps its bold text and its block links;
+// the header rule below sets its own.
+#options-component .options-list__item {
+	color: var(--options__item__color);
+	font-weight: 700;
+	text-decoration: none;
+	& a {
+		color: var(--options__item__color);
+		display: block;
+		padding: 1em;
+		text-decoration: none;
+	}
+}
+
+// A row of a section: its header on the left, its aside (state, star) on the
+// right, and an unfolded panel body below them on the full width.
+#options-component .options-section .options-list__item:not(.options-list__item--dev-unlock) {
+	align-items: center;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+
+	& > .options-row-aside {
+		align-items: center;
+		display: flex;
+		gap: 0.25rem;
+		grid-column: 2;
+		grid-row: 1;
+		padding-right: 0.5em;
+	}
+	& > :not(.options-row-aside):not(:first-child) {
+		grid-column: 1 / -1;
+	}
 }
 
 #options-component .options-list__item {

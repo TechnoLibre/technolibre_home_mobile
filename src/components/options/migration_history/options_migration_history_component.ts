@@ -13,10 +13,12 @@ function formatDate(iso: string): string {
 
 export class OptionsMigrationHistoryComponent extends EnhancedComponent {
   static template = xml`
-    <li id="migration-history" class="options-list__item">
+    <li id="migration-history" class="options-list__item" t-att-hidden="props.hidden">
       <a href="#" t-on-click.stop.prevent="onShowHistoryClick">
-        🗃️ Historique migrations
+        <t t-slot="icon"/>
+        <span t-esc="t('options.migration_history')"/>
       </a>
+      <t t-slot="aside"/>
     </li>
   `;
 

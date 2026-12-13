@@ -92,7 +92,7 @@ KIND_SHOWN_WHEN_TICKED = {
 
 # Options page (OptionsComponent and its children)
 OPTIONS_ID = "options-component"  # OptionsComponent root <div id="options-component">
-OPTIONS_MIGRATION_HISTORY = "🗃️ Historique migrations"  # OptionsMigrationHistoryComponent
+OPTIONS_MIGRATION_HISTORY = "Historique des migrations"  # options.migration_history: the row link's name
 MIGRATION_DIALOG_TITLE = "Historique migrations"  # its Dialog.alert title
 BOOT_ERROR_RE = re.compile(r"^Erreur : ")  # boot.error
 
@@ -749,7 +749,7 @@ def create_and_sync_task(d: Device, url: str, title: str, project: str = "") -> 
 
 
 def read_migration_history(d: Device) -> str:
-    """Opens Options › Historique migrations, returns the dialog's text and closes it with back.
+    """Opens Options › Historique des migrations, returns the dialog's text and closes it with back.
 
     The history is a native Dialog.alert: its whole text is in
     ``android:id/message``, scrolled or not.

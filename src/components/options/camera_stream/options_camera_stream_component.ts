@@ -13,7 +13,7 @@ import { useFeatureSection } from "../../../utils/featureSection";
  */
 export class OptionsCameraStreamComponent extends EnhancedComponent {
     static template = xml`
-        <li id="camera-stream" class="options-list__item options-camera-stream">
+        <li id="camera-stream" class="options-list__item options-camera-stream" t-att-hidden="props.hidden">
           <div
               class="options-camera-stream__header"
               role="button"
@@ -21,9 +21,11 @@ export class OptionsCameraStreamComponent extends EnhancedComponent {
               t-att-aria-expanded="state.expanded ? 'true' : 'false'"
               t-on-click="toggle"
               t-on-keydown="onHeaderKey">
+            <t t-slot="icon"/>
             <span t-esc="t('section.camera_to_deck')"/>
             <span t-esc="state.expanded ? '▲' : '▼'"/>
           </div>
+          <t t-slot="aside"/>
 
           <div t-if="state.expanded" class="options-camera-stream__body">
             <p class="options-camera-stream__hint"

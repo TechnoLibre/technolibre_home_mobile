@@ -3150,7 +3150,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "aucune biométrie enrolée — pas de soft-lock sur device vierge.",
                 },
                 dependsOn: ["security.secure-storage"],
-                demo: { kind: "route", url: "/options" },
+                demo: { kind: "options", sectionId: "biometry" },
                 files: [
                     "src/utils/biometryUtils.ts",
                     "src/components/options/options_toggle_biometry_component.ts/options_toggle_biometry_component.ts",
@@ -4411,9 +4411,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/options/options_component.scss",
                     "src/components/options/optionsRegistry.ts",
                     "src/components/options/optionsIcons.ts",
+                    "src/components/options/row_aside/options_row_aside_component.ts",
                 ],
                 tests: [
                     "src/__tests__/optionsRegistry.test.ts",
+                    "src/__tests__/optionsPageMount.test.ts",
+                    "src/__tests__/optionsRowComponents.test.ts",
                 ],
             },
             {

@@ -167,7 +167,7 @@ sont jamais affichés.
 
 ### `migration_history` — lecture seule
 
-Options › 🗃️ Historique migrations : les migrations de synchro
+Options › Historique des migrations : les migrations de synchro
 `2026102201` → `2026102302` sont listées **une fois chacune**, dans l'ordre,
 avec la description de la source. La liste est relue à chaque lancement dans
 `src/services/migrations/index.ts` (toute migration de cette plage est

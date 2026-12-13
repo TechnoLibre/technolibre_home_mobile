@@ -25,7 +25,7 @@ const STORAGE_KEY = "options.keepAwake.enabled";
  */
 export class OptionsKeepAwakeComponent extends EnhancedComponent {
     static template = xml`
-        <li id="keep-awake" class="options-list__item">
+        <li id="keep-awake" class="options-list__item" t-att-hidden="props.hidden">
           <div
               class="options-camera-stream__header"
               role="button"
@@ -33,9 +33,11 @@ export class OptionsKeepAwakeComponent extends EnhancedComponent {
               t-att-aria-expanded="state.expanded ? 'true' : 'false'"
               t-on-click="toggle"
               t-on-keydown="onHeaderKey">
+            <t t-slot="icon"/>
             <span t-esc="t('section.sleep')"/>
             <span t-esc="state.expanded ? '▲' : '▼'"/>
           </div>
+          <t t-slot="aside"/>
           <div t-if="state.expanded" class="options-camera-stream__body">
             <div class="options-camera-stream__setting">
               <label class="options-camera-stream__checkbox-label">

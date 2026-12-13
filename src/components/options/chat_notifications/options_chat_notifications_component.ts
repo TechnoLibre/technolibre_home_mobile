@@ -69,7 +69,7 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
     static components = { OptionsChatPushAccountComponent };
 
     static template = xml`
-    <li id="chat-notifications" class="options-list__item options-sync">
+    <li id="chat-notifications" class="options-list__item options-sync" t-att-hidden="props.hidden">
       <div
         class="options-sync__header"
         role="button"
@@ -79,9 +79,11 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
         t-on-click="toggleExpanded"
         t-on-keydown="(ev) => (ev.key === 'Enter' || ev.key === ' ') ? toggleExpanded() : null"
       >
-        <span><span aria-hidden="true">📳</span> <t t-esc="t('chat.push_title')"/></span>
+        <t t-slot="icon"/>
+        <span t-esc="t('chat.push_title')"/>
         <span aria-hidden="true" t-esc="state.expanded ? '▲' : '▼'" />
       </div>
+      <t t-slot="aside"/>
       <div t-if="state.expanded" id="options-chat-notifications__body" class="options-sync__body">
         <p t-if="!state.available" class="options-sync__info" t-esc="t('chat.push_unavailable')"/>
         <t t-else="">

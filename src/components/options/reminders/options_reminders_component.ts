@@ -5,14 +5,16 @@ import { getCurrentLocale } from "../../../i18n";
 
 export class OptionsRemindersComponent extends EnhancedComponent {
   static template = xml`
-    <li id="reminders" class="options-list__item options-reminders">
+    <li id="reminders" class="options-list__item options-reminders" t-att-hidden="props.hidden">
       <div class="options-reminders__header" t-on-click="toggleExpanded">
+        <t t-slot="icon"/>
         <span t-esc="t('button.reminders')"/>
         <span class="options-reminders__count" t-if="activeCount > 0">
           <t t-esc="activeCount"/> <t t-esc="t('label.active_count')"/>
         </span>
         <span t-esc="state.expanded ? '▲' : '▼'" />
       </div>
+      <t t-slot="aside"/>
 
       <div t-if="state.expanded" class="options-reminders__body">
 
