@@ -8214,8 +8214,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "map.stop-guard",
                 label: { en: "Stop guard and screen lock", fr: "Garde d'arrêt et verrou d'écran" },
                 description: {
-                    en: "Stop ends a track only after a 1 s hold, on the Maps screen and in a note, with a fill that sweeps the button while held.",
-                    fr: "Arrêter ne clôt une trace qu'après un appui maintenu d'une seconde, sur l'écran Cartes comme dans une note, avec un remplissage qui balaie le bouton pendant l'appui.",
+                    en: "Stop ends a track only after a 1 s hold, on the Maps screen and in a note, with a fill that sweeps the button while held; while a track records, the Maps screen can be locked against touches and Android back.",
+                    fr: "Arrêter ne clôt une trace qu'après un appui maintenu d'une seconde, sur l'écran Cartes comme dans une note, avec un remplissage qui balaie le bouton pendant l'appui ; pendant l'enregistrement, l'écran Cartes peut être verrouillé contre les touchers et le Retour d'Android.",
+                },
+                howItWorks: {
+                    en: "The hold's timer decides the stop; the CSS fill only shows its progress. The button's touchstart is default-prevented, so the WebView runs no long-press for that touch: no text gets selected and the long-press sends no pointercancel; a pointercancel from the system (the app leaving the foreground, a system gesture) still ends the hold; a blur ends a key hold only. The lock is a transparent layer over the whole viewport that swallows every press while the map keeps drawing; it counts as a holder in backGuard, which the root's back listener consults, and only a slide of its handle over 95 % of the track removes it. It also drops when the recorder goes idle, when the screen unmounts and, unless map.lock.releaseOnSleep is off, when the screen sleeps (visibilitychange to hidden or the App pause event); map.lock.enabled off hides the lock button. Both switches live on the Maps screen and default to on. A screen reader's double-tap is a click, which the button ignores, so with TalkBack the notification's Stop action is the way to stop.",
+                    fr: "Le minuteur de l'appui décide de l'arrêt ; le remplissage CSS n'en montre que la progression. Le touchstart du bouton est annulé, si bien que la WebView ne lance aucun appui long pour ce toucher : aucun texte n'est sélectionné et l'appui long n'envoie aucun pointercancel ; un pointercancel du système (l'app qui passe en arrière-plan, un geste système) met toujours fin à l'appui ; une perte de focus ne termine qu'un appui au clavier. Le verrou est une couche transparente sur toute la fenêtre qui avale chaque appui pendant que la carte continue de se dessiner ; il compte comme un détenteur dans backGuard, que consulte l'écouteur Retour de la racine, et seul un glissement de sa poignée sur 95 % de la piste le lève. Il tombe aussi quand l'enregistreur passe au repos, quand l'écran est démonté et, sauf si map.lock.releaseOnSleep est désactivé, à la mise en veille (visibilitychange vers hidden ou l'événement App pause) ; map.lock.enabled désactivé masque le bouton cadenas. Les deux réglages sont sur l'écran Cartes, activés par défaut. Le double toucher d'un lecteur d'écran est un clic, que le bouton ignore : avec TalkBack, l'action Arrêter de la notification est le moyen d'arrêter.",
                 },
                 status: "experimental",
                 demo: { kind: "route", url: "/map" },
@@ -8223,6 +8227,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/hold_button/hold_button_component.ts",
                     "src/components/hold_button/hold_button_component.scss",
                     "src/utils/holdGesture.ts",
+                    "src/components/map/lock/map_lock_component.ts",
+                    "src/components/map/lock/map_lock_component.scss",
+                    "src/utils/slideUnlock.ts",
+                    "src/js/backGuard.ts",
+                    "src/services/map/mapLockSettings.ts",
                 ],
                 tests: [
                     "src/__tests__/holdGesture.test.ts",
@@ -8230,6 +8239,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/holdButtonStyle.test.ts",
                     "src/__tests__/mapTrackGuardMount.test.ts",
                     "src/__tests__/noteEntryTrackHold.test.ts",
+                    "src/__tests__/slideUnlock.test.ts",
+                    "src/__tests__/backGuard.test.ts",
+                    "src/__tests__/mapLockSettings.test.ts",
                 ],
             },
             {

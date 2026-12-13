@@ -4,6 +4,7 @@ import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
 import { StatusBar, Style } from "@capacitor/status-bar";
 
+import { androidBack } from "../../js/backGuard";
 import { EnhancedComponent } from "../../js/enhancedComponent";
 import { Events } from "../../constants/events";
 import { StorageConstants } from "../../constants/storage";
@@ -94,12 +95,9 @@ export class RootComponent extends EnhancedComponent {
 
 	private setupAndroidBackButton() {
 		if (!Capacitor.isNativePlatform()) return;
+		// Back goes back, or leaves the app at the first screen; nothing while a screen blocks it (backGuard).
 		App.addListener("backButton", data => {
-			if (data.canGoBack) {
-				window.history.back();
-			} else {
-				App.exitApp();
-			}
+			androidBack(data, { back: () => window.history.back(), exit: () => void App.exitApp() });
 		});
 	}
 

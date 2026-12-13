@@ -1,14 +1,17 @@
 import { onMounted, onWillUnmount, useState, xml } from "@odoo/owl";
+import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
 import type { PluginListenerHandle } from "@capacitor/core";
 import { Geolocation } from "@capacitor/geolocation";
 import { LocalNotifications } from "@capacitor/local-notifications";
 
+import { blockBack } from "../../js/backGuard";
 import { EnhancedComponent } from "../../js/enhancedComponent";
 import { Events } from "../../constants/events";
 import { getCurrentLocale, t } from "../../i18n";
 import { HeadingComponent } from "../heading/heading_component";
 import { HoldButtonComponent } from "../hold_button/hold_button_component";
+import { MapLockComponent } from "./lock/map_lock_component";
 import { MapViewComponent, MapViewLine, MapViewPosition } from "./map_view/map_view_component";
 import { MapTiles } from "../../plugins/mapTilesPlugin";
 import {
@@ -19,6 +22,7 @@ import {
     TrackRecorderStateEvent,
 } from "../../plugins/trackRecorderPlugin";
 import { Note, NoteEntry, NoteEntryTrackParams } from "../../models/note";
+import { getMapLockSettings, MapLockSettings, setMapLockSetting } from "../../services/map/mapLockSettings";
 import { DEFAULT_SOURCE_ID, MapSource } from "../../services/map/mapSources";
 import { rasterStyle, resolveVectorStyle } from "../../services/map/mapStyle";
 import { STYLE_ASSET_PATH } from "../../services/map/zoneFiles";
@@ -197,6 +201,10 @@ interface MapState {
     selectedId: string | null;
     busy: boolean;
     message: string;
+    /** The lock layer covers the screen and Android back is blocked. */
+    locked: boolean;
+    /** The two switches of the lock, read from localStorage at setup. */
+    lockSettings: MapLockSettings;
 }
 
 /**
@@ -213,9 +221,17 @@ interface MapState {
  * it. Writes run one after the other on `chain`. The source, the style
  * and the lines stay outside the reactive state, because MapLibre posts
  * them to its worker and a reactive proxy cannot be cloned there.
+ *
+ * While a track records or pauses, the lock button lays MapLockComponent
+ * over the whole viewport and blocks Android back (`blockBack`). The lock
+ * drops on a full slide of its handle, when the recorder goes idle (the
+ * notification's Stop included) and when the screen unmounts; it drops
+ * when the screen goes to sleep (`visibilitychange` to hidden, or the App
+ * `pause` event) unless `map.lock.releaseOnSleep` is off. With
+ * `map.lock.enabled` off there is no lock button.
  */
 export class MapComponent extends EnhancedComponent {
-    static components = { HeadingComponent, HoldButtonComponent, MapViewComponent };
+    static components = { HeadingComponent, HoldButtonComponent, MapLockComponent, MapViewComponent };
 
     static template = xml`
       <div class="map-component">
@@ -269,12 +285,32 @@ export class MapComponent extends EnhancedComponent {
                                  disabled="state.busy"
                                  btnClass="'map-component__btn map-component__btn--stop'"
                                  onConfirm.bind="onStop"/>
+            <button t-if="state.lockSettings.enabled and !state.locked" type="button"
+                    class="map-component__btn map-component__btn--lock"
+                    t-att-aria-label="t('map.lock')" t-att-title="t('map.lock')"
+                    t-on-click="onLock">
+              <span aria-hidden="true">🔒</span>
+            </button>
           </t>
         </div>
 
         <div class="map-component__links">
           <button type="button" class="map-component__link" t-on-click="onZonesClick" t-esc="t('map.zones')"/>
           <button type="button" class="map-component__link" t-on-click="onSourcesClick" t-esc="t('map.sources')"/>
+        </div>
+
+        <div class="map-component__settings">
+          <label class="map-component__setting">
+            <input type="checkbox" t-att-checked="state.lockSettings.enabled"
+                   t-on-change="(ev) => this.onLockSettingChange('enabled', ev.target.checked)"/>
+            <span t-esc="t('map.lock_enabled')"/>
+          </label>
+          <label class="map-component__setting">
+            <input type="checkbox" t-att-checked="state.lockSettings.releaseOnSleep"
+                   t-att-disabled="!state.lockSettings.enabled"
+                   t-on-change="(ev) => this.onLockSettingChange('releaseOnSleep', ev.target.checked)"/>
+            <span t-esc="t('map.lock_release_on_sleep')"/>
+          </label>
         </div>
 
         <section class="map-component__tracks">
@@ -295,6 +331,8 @@ export class MapComponent extends EnhancedComponent {
             </li>
           </ul>
         </section>
+
+        <MapLockComponent t-if="state.locked" onUnlock.bind="onUnlock"/>
       </div>
     `;
 
@@ -316,6 +354,8 @@ export class MapComponent extends EnhancedComponent {
     private watchId: string | null = null;
     private watchStarting = false;
     private destroyed = false;
+    /** Unblocks Android back; set while the lock is on. */
+    private releaseBack: (() => void) | null = null;
     private readonly onVisibility = () => this.visibilityChanged();
 
     setup() {
@@ -331,6 +371,8 @@ export class MapComponent extends EnhancedComponent {
             selectedId: null,
             busy: false,
             message: "",
+            locked: false,
+            lockSettings: getMapLockSettings(),
         });
         onMounted(() => void this.init(entryId));
         onWillUnmount(() => this.teardown());
@@ -366,6 +408,7 @@ export class MapComponent extends EnhancedComponent {
         document.addEventListener("visibilitychange", this.onVisibility);
         void this.startWatch();
         void this.loadSource();
+        void this.listenAppPause();
         try {
             this.listeners.push(
                 await TrackRecorder.addListener("point", (e) => this.onPoint(e)),
@@ -382,6 +425,7 @@ export class MapComponent extends EnhancedComponent {
 
     private teardown(): void {
         this.destroyed = true;
+        this.unlock();
         this.releaseSession();
         document.removeEventListener("visibilitychange", this.onVisibility);
         this.stopWatch();
@@ -439,14 +483,30 @@ export class MapComponent extends EnhancedComponent {
         this.watchId = null;
     }
 
-    /** Hidden: the watch stops. Visible again: it restarts and the journal is drained. */
+    /**
+     * Hidden: the watch stops and the screen sleeps. Visible again: the
+     * watch restarts, the journal is drained and the recorder's status is
+     * read again, since a stateChanged sent while hidden can be missed.
+     */
     private visibilityChanged(): void {
         if (document.hidden) {
             this.stopWatch();
+            this.sleeping();
             return;
         }
         void this.startWatch();
         if (this.session) this.enqueue(() => this.drain([]));
+        void this.refreshRecorder();
+    }
+
+    /** Applies the recorder's current status; a failed read changes nothing. */
+    private async refreshRecorder(): Promise<void> {
+        try {
+            const status = await TrackRecorder.status();
+            if (!this.destroyed) this.onRecorderState(status);
+        } catch (e) {
+            console.warn("[map] recorder status unavailable:", e);
+        }
     }
 
     // ── Recording ───────────────────────────────────────────────────────
@@ -463,6 +523,7 @@ export class MapComponent extends EnhancedComponent {
 
     private onRecorderState(e: TrackRecorderStateEvent): void {
         this.state.recorder = e.state;
+        if (e.state === "idle") this.unlock();
         if (e.state !== "idle" && e.journalError) this.state.message = t("map.journal_error");
         if (e.state !== "idle" && e.entryId) {
             if (this.session?.entryId !== e.entryId) this.openSession(e.entryId);
@@ -624,6 +685,50 @@ export class MapComponent extends EnhancedComponent {
         } finally {
             this.state.busy = false;
         }
+    }
+
+    // ── Screen lock ─────────────────────────────────────────────────────
+
+    /** Lays the lock over the screen and blocks back, while a track records or pauses. */
+    onLock(): void {
+        if (this.state.locked || !this.state.lockSettings.enabled || this.state.recorder === "idle") return;
+        this.state.locked = true;
+        this.releaseBack = blockBack();
+    }
+
+    onUnlock(): void {
+        this.unlock();
+    }
+
+    /** Removes the lock and unblocks back; nothing when unlocked. */
+    private unlock(): void {
+        this.releaseBack?.();
+        this.releaseBack = null;
+        if (this.state.locked && !this.destroyed) this.state.locked = false;
+    }
+
+    /** The screen went to sleep: the lock drops unless `releaseOnSleep` is off. */
+    private sleeping(): void {
+        if (this.state.lockSettings.releaseOnSleep) this.unlock();
+    }
+
+    /**
+     * The App `pause` event also marks the screen going to sleep; a
+     * platform without the App plugin keeps `visibilitychange` alone.
+     */
+    private async listenAppPause(): Promise<void> {
+        try {
+            const handle = await App.addListener("pause", () => this.sleeping());
+            if (this.destroyed) void handle.remove();
+            else this.listeners.push(handle);
+        } catch (e) {
+            console.warn("[map] app pause unavailable:", e);
+        }
+    }
+
+    onLockSettingChange(key: keyof MapLockSettings, on: boolean): void {
+        setMapLockSetting(key, on);
+        this.state.lockSettings = { ...this.state.lockSettings, [key]: on };
     }
 
     // ── Camera and tracks ───────────────────────────────────────────────
