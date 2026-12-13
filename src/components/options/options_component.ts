@@ -1,4 +1,5 @@
-import { onMounted, onWillDestroy, useRef, useState, xml } from "@odoo/owl";
+import { onMounted, onPatched, onWillDestroy, useEffect, useRef, useState, xml } from "@odoo/owl";
+import { Sortable } from "sortablejs";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import { EnhancedComponent } from "../../js/enhancedComponent";
 import { Events } from "../../constants/events";
@@ -13,7 +14,15 @@ import { OptionsRowAsideComponent } from "./row_aside/options_row_aside_componen
 import { OPTIONS_ROWS, OPTIONS_SECTIONS, OptionsRow, OptionsSection } from "./optionsRegistry";
 import { OptionsIconComponent } from "./optionsIcons";
 import { isSearching, matchingRowIds } from "../../services/options/optionsSearch";
-import { orderedFavorites, readFavorites, togglePin, writeFavorites } from "../../services/options/optionsFavorites";
+import {
+	cycleMode,
+	moveItem,
+	orderedFavorites,
+	placeShown,
+	readFavorites,
+	togglePin,
+	writeFavorites,
+} from "../../services/options/optionsFavorites";
 import { getCurrentLocale } from "../../i18n";
 
 /** How often the shown states are read again: a relative time moves by the minute. */
@@ -63,8 +72,50 @@ export class OptionsComponent extends EnhancedComponent {
                id="options-favorites"
                class="options-shortcuts"
                aria-labelledby="options-favorites-title">
-        <h2 id="options-favorites-title" class="options-section__title" t-esc="t('options.favorites')"/>
-        <ul class="options-shortcuts__list">
+        <div class="options-shortcuts__header">
+          <h2 id="options-favorites-title" class="options-section__title" t-esc="t('options.favorites')"/>
+          <div class="options-shortcuts__tools">
+            <button t-if="canArrange"
+                    type="button"
+                    id="options-favorites-arrange"
+                    class="options-shortcuts__arrange"
+                    t-att-class="{ 'options-shortcuts__arrange--on': arranging }"
+                    t-on-click="onToggleArrange"
+                    t-esc="arranging ? t('options.arrange_done') : t('options.arrange')"/>
+            <button type="button"
+                    id="options-favorites-sort"
+                    class="options-shortcuts__sort"
+                    aria-describedby="options-favorites-sort-hint"
+                    t-on-click="onCycleSort">
+              <OptionsIconComponent name="'sort'"/>
+              <span t-esc="t('options.sort.label', { mode: sortModeLabel })"/>
+            </button>
+            <span id="options-favorites-sort-hint" hidden="" t-esc="t('options.sort.hint')"/>
+          </div>
+        </div>
+        <t t-if="arranging">
+          <ul class="options-arrange" t-ref="arrangeList" aria-describedby="options-arrange-hint">
+            <li t-foreach="favorites" t-as="row" t-key="row.id"
+                class="options-arrange__item"
+                t-att-data-options-arrange="row.id">
+              <OptionsIconComponent name="row.icon"/>
+              <span class="options-arrange__title" t-esc="title(row)"/>
+              <button type="button"
+                      class="options-arrange__move options-arrange__move--earlier"
+                      t-att-aria-label="t('options.moveEarlier', { title: title(row) })"
+                      t-att-aria-disabled="row_first ? 'true' : undefined"
+                      t-on-click="() => this.onMoveClick(row.id, -1, 'earlier')">↑</button>
+              <button type="button"
+                      class="options-arrange__move options-arrange__move--later"
+                      t-att-aria-label="t('options.moveLater', { title: title(row) })"
+                      t-att-aria-disabled="row_last ? 'true' : undefined"
+                      t-on-click="() => this.onMoveClick(row.id, 1, 'later')">↓</button>
+              <span class="options-arrange__handle" aria-hidden="true"><OptionsIconComponent name="'grip'"/></span>
+            </li>
+          </ul>
+          <p id="options-arrange-hint" class="options-shortcuts__hint" t-esc="t('options.arrange_hint')"/>
+        </t>
+        <ul t-elif="favorites.length" class="options-shortcuts__list">
           <li t-foreach="favorites" t-as="row" t-key="row.id"
               class="options-shortcut options-shortcut--favorite"
               t-att-data-options-row="row.id">
@@ -76,7 +127,7 @@ export class OptionsComponent extends EnhancedComponent {
             </button>
           </li>
         </ul>
-        <p t-if="!favorites.length" class="options-shortcuts__hint" t-esc="t('options.favorites_empty')"/>
+        <p t-else="" class="options-shortcuts__hint" t-esc="t('options.favorites_empty')"/>
       </section>
       <t t-foreach="sections" t-as="section" t-key="section.id">
         <section class="options-section"
@@ -124,12 +175,17 @@ export class OptionsComponent extends EnhancedComponent {
 		rows: OPTIONS_ROWS.filter((r) => r.section === s.id),
 	}));
 
+	arrangeList!: { el: HTMLElement | null };
+
 	searchInput!: { el: HTMLInputElement | null };
 
 	setup() {
 		// `available` holds the answer of each row that has an `available`
 		// reader; such a row stays hidden until its answer is true.
 		this.state = useState({ isDebug: IS_DEBUG_BUILD, available: {} as Record<string, boolean>, query: "",
+			// The favourites show as the list to arrange rather than as
+			// shortcuts; only while sorted by hand. Not stored.
+			arranging: false,
 			statuses: {} as Record<string, string | null>,
 			favorites: readFavorites(OPTIONS_ROWS.map((r) => r.id)) });
 		this.searchInput = useRef("searchInput");
@@ -154,6 +210,32 @@ export class OptionsComponent extends EnhancedComponent {
 					// not unlocked yet
 				}
 			}
+		});
+
+		// SortableJS lives on the list to arrange, which exists only while
+		// the favourites are arranged; a new list element replaces it.
+		this.arrangeList = useRef("arrangeList");
+		useEffect(
+			(el: HTMLElement | null) => {
+				if (!el) return;
+				const sortable = Sortable.create(el, {
+					animation: 150,
+					ghostClass: "sortable-ghost",
+					handle: ".options-arrange__handle",
+					onEnd: (evt: any) => this.onSortEnd(evt),
+				});
+				return () => sortable.destroy?.();
+			},
+			() => [this.arrangeList.el],
+		);
+
+		// After a move by a move button, the focus returns to the same
+		// button of the moved favourite.
+		onPatched(() => {
+			if (!this.focusAfterMove) return;
+			const { id, control } = this.focusAfterMove;
+			this.focusAfterMove = null;
+			document.querySelector<HTMLElement>(`#options-favorites [data-options-arrange="${id}"] ${control}`)?.focus();
 		});
 
 		onWillDestroy(() => {
@@ -263,6 +345,78 @@ export class OptionsComponent extends EnhancedComponent {
 			isShown: (row) => this.isShown(row),
 			locale: getCurrentLocale(),
 		});
+	}
+
+	/** The favourite and the control of it that take the focus after the next render. */
+	focusAfterMove: { id: string; control: string } | null = null;
+
+	/** The current sort mode, as the sort button says it. */
+	get sortModeLabel(): string {
+		switch (this.state.favorites.mode) {
+			case "alpha": return this.t("options.sort.alpha");
+			case "manual": return this.t("options.sort.manual");
+			default: return this.t("options.sort.pinned");
+		}
+	}
+
+	/** Moves to the next sort mode and stores it; the favourites show as shortcuts again. */
+	onCycleSort(): void {
+		const byId = new Map(OPTIONS_ROWS.map((r) => [r.id, r]));
+		this.state.favorites = cycleMode(this.state.favorites, (id) => this.title(byId.get(id)!), getCurrentLocale());
+		this.state.arranging = false;
+		writeFavorites(this.state.favorites);
+	}
+
+	/** True when the favourites can be arranged: sorted by hand, two of them at least. */
+	get canArrange(): boolean {
+		return this.state.favorites.mode === "manual" && this.favoriteRows.length >= 2;
+	}
+
+	/** True while the favourites show as the list to arrange. */
+	get arranging(): boolean {
+		return this.state.arranging && this.canArrange;
+	}
+
+	/** « Ranger » shows the list to arrange, « Terminé » the shortcuts again. */
+	onToggleArrange(): void {
+		this.state.arranging = !this.arranging;
+	}
+
+	/** Moves the shown favourite at `from` to `to`; the order by hand is stored. */
+	moveFavorite(from: number, to: number): void {
+		const shown = moveItem(this.favoriteRows.map((r) => r.id), from, to);
+		const manual = placeShown(this.state.favorites.manual, shown);
+		this.state.favorites = { ...this.state.favorites, manual };
+		writeFavorites(this.state.favorites);
+	}
+
+	/**
+	 * End of a drag: SortableJS has moved the node itself; it goes back to
+	 * its place first, so that Owl alone redraws the list from the state.
+	 */
+	onSortEnd(evt: { from: HTMLElement; item: HTMLElement; oldIndex: number; newIndex: number }): void {
+		const { from, item, oldIndex, newIndex } = evt;
+		item.remove();
+		from.insertBefore(item, from.children[oldIndex] ?? null);
+		if (oldIndex !== newIndex) this.moveFavorite(oldIndex, newIndex);
+	}
+
+	/**
+	 * A move button moves its favourite one step, earlier (-1) or later (1):
+	 * the order by hand without dragging (WCAG 2.5.7), by a single tap, a
+	 * screen reader's double tap or the keyboard. The buttons show on every
+	 * row of the list to arrange, beside the handle. At either end of the
+	 * list the favourite stays in place; the button that would move it out
+	 * says so by aria-disabled, and keeps its focus.
+	 */
+	onMoveClick(id: string, step: number, side: "earlier" | "later"): void {
+		this.focusAfterMove = { id, control: `.options-arrange__move--${side}` };
+		this.moveFavorite(this.favoriteIndex(id), this.favoriteIndex(id) + step);
+	}
+
+	/** Position of the favourite among those shown, -1 when it does not show. */
+	favoriteIndex(id: string): number {
+		return this.favoriteRows.findIndex((r) => r.id === id);
 	}
 
 	/** Pins the row, or unpins it, and stores the favourites. */

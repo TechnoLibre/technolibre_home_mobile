@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
     FAVORITES_KEY,
+    cycleMode,
+    moveItem,
+    nextMode,
     orderedFavorites,
+    placeShown,
     readFavorites,
     togglePin,
     writeFavorites,
@@ -105,5 +109,71 @@ describe("pinning", () => {
         const shown = (id: string) => id !== "database";
         expect(orderedFavorites(s, rows, { title: (r) => r.id, isShown: (r) => shown(r.id), locale: "fr" }).map((r) => r.id))
             .toEqual(["sync", "nfc"]);
+    });
+});
+
+const TITLES: Record<string, Record<string, string>> = {
+    fr: { nfc: "Cartes NFC", qr: "QR code", sync: "Synchronisation Odoo", "keep-awake": "Écran allumé", language: "Langue" },
+    en: { nfc: "NFC cards", qr: "QR codes", sync: "Odoo sync", "keep-awake": "Screen on", language: "Language" },
+};
+const ROWS = ["nfc", "qr", "sync", "keep-awake", "language"].map((id) => ({ id }));
+const order = (state: FavoritesState, locale = "fr") =>
+    orderedFavorites(state, ROWS, { title: (r) => TITLES[locale][r.id], isShown: () => true, locale }).map((r) => r.id);
+const titleOf = (locale: string) => (id: string) => TITLES[locale][id];
+
+describe("favourites sort modes", () => {
+    it("cycles pin order, then by name, then by hand, then pin order", () => {
+        expect(nextMode("pinned")).toBe("alpha");
+        expect(nextMode("alpha")).toBe("manual");
+        expect(nextMode("manual")).toBe("pinned");
+    });
+
+    it("sorts by translated title, an accented capital among its letter", () => {
+        const s: FavoritesState = { pinned: ["sync", "keep-awake", "nfc", "language"], mode: "alpha", manual: [] };
+        expect(order(s, "fr")).toEqual(["nfc", "keep-awake", "language", "sync"]);
+        expect(order(s, "en")).toEqual(["language", "nfc", "sync", "keep-awake"]);
+    });
+
+    it("starts the order by hand from the order by name of the moment", () => {
+        const s = cycleMode({ pinned: ["sync", "keep-awake", "nfc"], mode: "alpha", manual: ["sync", "nfc", "keep-awake"] }, titleOf("fr"), "fr");
+        expect(s.mode).toBe("manual");
+        expect(s.manual).toEqual(["nfc", "keep-awake", "sync"]);
+        expect(order(s)).toEqual(["nfc", "keep-awake", "sync"]);
+    });
+
+    it("leaves the order by hand alone when cycling to the other modes", () => {
+        const s = cycleMode({ pinned: ["sync", "nfc"], mode: "pinned", manual: ["nfc", "sync"] }, titleOf("fr"), "fr");
+        expect(s).toEqual({ pinned: ["sync", "nfc"], mode: "alpha", manual: ["nfc", "sync"] });
+    });
+
+    it("adds a pin at the end of the order by hand", () => {
+        const s = togglePin({ pinned: ["sync", "nfc"], mode: "manual", manual: ["nfc", "sync"] }, "qr");
+        expect(s.manual).toEqual(["nfc", "sync", "qr"]);
+        expect(order(s)).toEqual(["nfc", "sync", "qr"]);
+    });
+
+    it("shows a pin missing from the order by hand at its end", () => {
+        expect(order({ pinned: ["sync", "qr", "nfc"], mode: "manual", manual: ["nfc", "sync"] })).toEqual(["nfc", "sync", "qr"]);
+    });
+});
+
+describe("moving a favourite by hand", () => {
+    it("moves an item forward and back", () => {
+        expect(moveItem(["a", "b", "c", "d"], 0, 2)).toEqual(["b", "c", "a", "d"]);
+        expect(moveItem(["a", "b", "c", "d"], 3, 1)).toEqual(["a", "d", "b", "c"]);
+    });
+
+    it("changes nothing for the same index, and keeps to the bounds", () => {
+        const list = ["a", "b", "c"];
+        expect(moveItem(list, 1, 1)).toEqual(["a", "b", "c"]);
+        expect(moveItem(list, 0, -1)).toEqual(["a", "b", "c"]);
+        expect(moveItem(list, 2, 9)).toEqual(["a", "b", "c"]);
+        expect(moveItem(list, 1, 9)).toEqual(["a", "c", "b"]);
+        expect(moveItem(list, 7, 0)).toEqual(["a", "b", "c"]);
+        expect(list).toEqual(["a", "b", "c"]);
+    });
+
+    it("puts the new order of the shown favourites back, hidden ones keeping their place", () => {
+        expect(placeShown(["a", "hidden", "b", "c"], ["c", "a", "b"])).toEqual(["c", "hidden", "a", "b"]);
     });
 });

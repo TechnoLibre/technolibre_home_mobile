@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // The suite's Owl stub renders nothing: this file mounts the page on the real Owl
 vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
 
+const sortableCreate = vi.hoisted(() => vi.fn((el: HTMLElement, opts: any) => ({ el, opts, destroy: vi.fn() })));
+vi.mock("sortablejs", () => ({ Sortable: { create: sortableCreate } }));
+
 // A small registry stands in for the real one, so the page is tested without
 // mounting the 16 real row components and their plugins.
 vi.mock("../components/options/optionsRegistry", async () => {
@@ -102,6 +105,7 @@ beforeEach(() => {
     document.body.appendChild(host);
     app = null;
     (globalThis as any).__stubActionClicks = 0;
+    sortableCreate.mockClear();
     (globalThis as any).__nfcStatus = "Prêt";
 });
 
@@ -480,5 +484,139 @@ describe("Options page favourites", () => {
         expect(host.querySelector("#options-favorites")).toBeNull();
         await type("");
         expect(favoriteIds()).toEqual(["qr"]);
+    });
+});
+
+const sortButton = () => host.querySelector<HTMLButtonElement>("#options-favorites-sort");
+const sortText = () => sortButton()!.textContent!.trim();
+const arrangeButton = () => host.querySelector<HTMLButtonElement>("#options-favorites-arrange");
+const handles = () => [...host.querySelectorAll<HTMLElement>("#options-favorites .options-arrange__handle")];
+const arrangeIds = () =>
+    [...host.querySelectorAll<HTMLElement>("#options-favorites [data-options-arrange]")].map((e) => e.dataset.optionsArrange);
+const pin = (pinned: string[], mode = "pinned", manual: string[] = []) =>
+    store.set("options.favorites", JSON.stringify({ pinned, mode, manual }));
+
+/** Mounts the page with favourites sorted by hand in `order`, and touches « Ranger ». */
+async function mountArranging(order: string[]) {
+    pin(order, "manual", order);
+    const page = await mountPage();
+    arrangeButton()!.click();
+    await flush();
+    return page;
+}
+
+describe("Options page favourites order", () => {
+    it("offers the sort button with or without favourites, its mode in its text", async () => {
+        await mountPage();
+        expect(sortText()).toBe("Tri : Épinglage");
+        expect(iconOf(sortButton())).toBe(OPTIONS_ICONS.sort);
+        expect(sortButton()!.hasAttribute("aria-label")).toBe(false);
+        // Its name is its text; what a press does is its description.
+        const hint = host.querySelector<HTMLElement>(`#${sortButton()!.getAttribute("aria-describedby")}`)!;
+        expect(hint.textContent).toBe("Changer l'ordre des favoris");
+        expect(hint.hidden).toBe(true);
+    });
+
+    it("cycles the sort mode, says it, and stores it", async () => {
+        pin(["qr", "stub-panel", "nfc"]);
+        await mountPage();
+        expect(favoriteIds()).toEqual(["qr", "stub-panel", "nfc"]);
+        sortButton()!.click();
+        await flush();
+        expect(sortText()).toBe("Tri : Alphabétique");
+        expect(favoriteIds()).toEqual(["nfc", "stub-panel", "qr"]);
+        expect(JSON.parse(store.get("options.favorites")!).mode).toBe("alpha");
+        sortButton()!.click();
+        await flush();
+        expect(sortText()).toBe("Tri : Réordonnable");
+        expect(JSON.parse(store.get("options.favorites")!).manual).toEqual(["nfc", "stub-panel", "qr"]);
+        sortButton()!.click();
+        await flush();
+        expect(sortText()).toBe("Tri : Épinglage");
+        expect(favoriteIds()).toEqual(["qr", "stub-panel", "nfc"]);
+    });
+
+    it("offers « Ranger » in the order by hand only, from two favourites on", async () => {
+        pin(["qr", "nfc"], "alpha");
+        await mountPage();
+        expect(arrangeButton()).toBeNull();
+        sortButton()!.click();
+        await flush();
+        expect(arrangeButton()!.textContent).toBe("Ranger");
+        // Still the chips until « Ranger » is touched
+        expect(favoriteIds()).toEqual(["nfc", "qr"]);
+        expect(handles()).toHaveLength(0);
+        expect(sortableCreate).not.toHaveBeenCalled();
+        star("qr").click();
+        await flush();
+        expect(arrangeButton()).toBeNull();
+    });
+
+    it("arranges the favourites in a list with handles, then « Terminé » shows the chips again", async () => {
+        await mountArranging(["qr", "nfc"]);
+        expect(arrangeButton()!.textContent).toBe("Terminé");
+        expect(favoriteIds()).toEqual([]);
+        expect(arrangeIds()).toEqual(["qr", "nfc"]);
+        expect(handles()).toHaveLength(2);
+        expect(handles().every((h) => h.getAttribute("aria-hidden") === "true")).toBe(true);
+        expect(iconOf(handles()[0])).toBe(OPTIONS_ICONS.grip);
+        expect(host.querySelector("#options-arrange-hint")!.textContent).toBe("Glissez une poignée ou touchez une flèche pour changer l'ordre.");
+        expect(sortableCreate).toHaveBeenCalledTimes(1);
+        expect(sortableCreate.mock.calls[0][1].handle).toBe(".options-arrange__handle");
+        const { destroy } = sortableCreate.mock.results[0].value;
+        arrangeButton()!.click();
+        await flush();
+        expect(arrangeButton()!.textContent).toBe("Ranger");
+        expect(arrangeIds()).toEqual([]);
+        expect(favoriteIds()).toEqual(["qr", "nfc"]);
+        expect(destroy).toHaveBeenCalled();
+    });
+
+    it("leaves the list to arrange when the sort mode changes", async () => {
+        await mountArranging(["qr", "nfc"]);
+        sortButton()!.click();
+        await flush();
+        expect(arrangeIds()).toEqual([]);
+        expect(arrangeButton()).toBeNull();
+        expect(favoriteIds()).toEqual(["qr", "nfc"]);
+    });
+
+    it("reorders and stores the favourites when a drag ends", async () => {
+        await mountArranging(["qr", "nfc", "stub-panel"]);
+        const { el, opts } = sortableCreate.mock.results.at(-1)!.value;
+        // SortableJS has moved the node; the page puts it back and lets Owl redraw.
+        const item = el.children[0];
+        el.appendChild(item);
+        opts.onEnd({ from: el, item, oldIndex: 0, newIndex: 2 });
+        await flush();
+        expect(arrangeIds()).toEqual(["nfc", "stub-panel", "qr"]);
+        expect(JSON.parse(store.get("options.favorites")!).manual).toEqual(["nfc", "stub-panel", "qr"]);
+    });
+
+    it("moves a favourite one step with its move buttons, shown on each row, the focus following", async () => {
+        const moves = (side: string) => [...host.querySelectorAll<HTMLButtonElement>(`#options-favorites .options-arrange__move--${side}`)];
+        await mountArranging(["qr", "nfc", "stub-panel"]);
+        expect(moves("earlier").map((b) => b.getAttribute("aria-label"))).toEqual([
+            "Avancer « QR code »",
+            "Avancer « Cartes NFC »",
+            "Avancer « Mise en veille »",
+        ]);
+        expect(moves("later")[0].getAttribute("aria-label")).toBe("Reculer « QR code »");
+        expect([...moves("earlier"), ...moves("later")].some((b) => b.classList.contains("sr-only"))).toBe(false);
+        // Only the moves out of the list are marked: the first earlier, the last later.
+        const disabled = (b: HTMLButtonElement) => b.getAttribute("aria-disabled") === "true";
+        expect(moves("earlier").map(disabled)).toEqual([true, false, false]);
+        expect(moves("later").map(disabled)).toEqual([false, false, true]);
+        moves("later")[0].click();
+        await flush();
+        expect(arrangeIds()).toEqual(["nfc", "qr", "stub-panel"]);
+        expect(JSON.parse(store.get("options.favorites")!).manual).toEqual(["nfc", "qr", "stub-panel"]);
+        expect(document.activeElement).toBe(host.querySelector('[data-options-arrange="qr"] .options-arrange__move--later'));
+        moves("earlier")[0].click();
+        await flush();
+        expect(arrangeIds()).toEqual(["nfc", "qr", "stub-panel"]);
+        moves("earlier")[2].click();
+        await flush();
+        expect(arrangeIds()).toEqual(["nfc", "stub-panel", "qr"]);
     });
 });
