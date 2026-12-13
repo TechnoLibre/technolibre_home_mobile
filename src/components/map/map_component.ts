@@ -8,6 +8,7 @@ import { EnhancedComponent } from "../../js/enhancedComponent";
 import { Events } from "../../constants/events";
 import { getCurrentLocale, t } from "../../i18n";
 import { HeadingComponent } from "../heading/heading_component";
+import { HoldButtonComponent } from "../hold_button/hold_button_component";
 import { MapViewComponent, MapViewLine, MapViewPosition } from "./map_view/map_view_component";
 import { MapTiles } from "../../plugins/mapTilesPlugin";
 import {
@@ -214,7 +215,7 @@ interface MapState {
  * them to its worker and a reactive proxy cannot be cloned there.
  */
 export class MapComponent extends EnhancedComponent {
-    static components = { HeadingComponent, MapViewComponent };
+    static components = { HeadingComponent, HoldButtonComponent, MapViewComponent };
 
     static template = xml`
       <div class="map-component">
@@ -264,11 +265,10 @@ export class MapComponent extends EnhancedComponent {
               <span aria-hidden="true">▶</span>
               <span t-esc="t('map.resume')"/>
             </button>
-            <button type="button" class="map-component__btn map-component__btn--stop"
-                    t-att-disabled="state.busy" t-on-click="onStop">
-              <span aria-hidden="true">⏹</span>
-              <span t-esc="t('map.stop')"/>
-            </button>
+            <HoldButtonComponent label="t('map.stop')" icon="'⏹'" hint="t('map.stop_hold')"
+                                 disabled="state.busy"
+                                 btnClass="'map-component__btn map-component__btn--stop'"
+                                 onConfirm.bind="onStop"/>
           </t>
         </div>
 

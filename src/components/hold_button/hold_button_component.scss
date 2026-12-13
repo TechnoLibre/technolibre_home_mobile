@@ -1,0 +1,96 @@
+// Hold-to-confirm button: the screen's own button classes give its look;
+// this sheet adds the fill that sweeps it while held and the hint bubble.
+// The fill only shows progress: the component's timer decides the confirm.
+
+@keyframes hold-button-fill {
+	from {
+		transform: scaleX(0);
+	}
+	to {
+		transform: scaleX(1);
+	}
+}
+
+.hold-button {
+	position: relative;
+	display: inline-flex;
+	// A 1 s touch is a long-press for the WebView, which selects the nearest
+	// selectable text: nothing of the button, its fill, labels or hint is.
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+
+	&__btn {
+		position: relative;
+		overflow: hidden;
+		// No pan nor zoom starts on the button: the touch stays a hold.
+		touch-action: none;
+
+		&--holding .hold-button__fill {
+			animation: hold-button-fill var(--hold-ms, 1000ms) linear forwards;
+		}
+	}
+
+	&__fill {
+		position: absolute;
+		inset: 0;
+		z-index: 0;
+		pointer-events: none;
+		background: rgba(220, 38, 38, 0.35);
+		transform: scaleX(0);
+		transform-origin: left;
+	}
+
+	&__icon,
+	&__label {
+		position: relative;
+		z-index: 1;
+	}
+
+	// The status region: out of sight and empty until --shown gives it the text.
+	&__hint {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
+		clip-path: inset(50%);
+		white-space: nowrap;
+
+		// Aligned on the button's right edge: Stop ends its bar, so a
+		// centred bubble wider than the button would leave the screen.
+		&--shown {
+			bottom: calc(100% + 4px);
+			right: 0;
+			z-index: 10;
+			width: auto;
+			height: auto;
+			overflow: visible;
+			clip: auto;
+			clip-path: none;
+			padding: 6px 10px;
+			border-radius: 8px;
+			background: rgba(17, 24, 39, 0.92);
+			color: #fff;
+			font-size: 0.875rem;
+			pointer-events: none;
+		}
+	}
+}
+
+// style.scss cuts every animation to 0.01 ms under reduced motion, which
+// would draw the fill full at once: the fill keeps the hold's duration and
+// moves in four steps instead of a sweep.
+@media (prefers-reduced-motion: reduce) {
+	.hold-button__btn--holding .hold-button__fill {
+		animation-duration: var(--hold-ms, 1000ms) !important;
+		animation-timing-function: steps(4, end) !important;
+	}
+}
+
+[data-reduce-motion="true"] {
+	.hold-button__btn--holding .hold-button__fill {
+		animation-duration: var(--hold-ms, 1000ms) !important;
+		animation-timing-function: steps(4, end) !important;
+	}
+}

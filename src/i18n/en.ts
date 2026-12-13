@@ -2239,6 +2239,7 @@ export const translations: Record<string, string> = {
   "map.pause": "Pause",
   "map.resume": "Resume",
   "map.stop": "Stop",
+  "map.stop_hold": "Hold to stop",
   "map.live_stats": "{distance} km · {duration}",
   "map.permission_denied": "Recording a track needs precise location and notifications.",
   "map.recorder_error": "The track recorder refused: {error}",

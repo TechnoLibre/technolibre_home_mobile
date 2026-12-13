@@ -8211,6 +8211,28 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "map.stop-guard",
+                label: { en: "Stop guard and screen lock", fr: "Garde d'arrêt et verrou d'écran" },
+                description: {
+                    en: "Stop ends a track only after a 1 s hold, on the Maps screen and in a note, with a fill that sweeps the button while held.",
+                    fr: "Arrêter ne clôt une trace qu'après un appui maintenu d'une seconde, sur l'écran Cartes comme dans une note, avec un remplissage qui balaie le bouton pendant l'appui.",
+                },
+                status: "experimental",
+                demo: { kind: "route", url: "/map" },
+                files: [
+                    "src/components/hold_button/hold_button_component.ts",
+                    "src/components/hold_button/hold_button_component.scss",
+                    "src/utils/holdGesture.ts",
+                ],
+                tests: [
+                    "src/__tests__/holdGesture.test.ts",
+                    "src/__tests__/holdButtonMount.test.ts",
+                    "src/__tests__/holdButtonStyle.test.ts",
+                    "src/__tests__/mapTrackGuardMount.test.ts",
+                    "src/__tests__/noteEntryTrackHold.test.ts",
+                ],
+            },
+            {
                 id: "map.recorder",
                 label: { en: "Track recorder", fr: "Enregistreur de trace" },
                 description: {
