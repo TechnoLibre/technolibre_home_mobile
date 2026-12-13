@@ -8,6 +8,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Maps and GPS tracks** — a Maps screen with a MapLibre view, and a track
+  entry type in notes. Recording runs in a `location` foreground service
+  that keeps going with the screen off, writes every point to an encrypted
+  journal before the app sees it, and recovers it after the app is killed;
+  pause and resume draw two pieces. Sources are presets (OpenFreeMap,
+  OpenStreetMap) or custom raster and vector ones; a map that cannot draw
+  says so in its frame instead of staying black. Offline zones download
+  through a native plugin with the app's User-Agent, are split into parts
+  within each source's limits, and OpenStreetMap refuses bulk download; a
+  failed tile is logged under the `MapTiles` tag.
+  Note sharing writes a track as its name, distance and time in the sheet,
+  the text and the print; the zip's note.json keeps its summary, not its
+  points.
+  Migration 2026121201
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,

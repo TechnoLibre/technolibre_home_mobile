@@ -1,0 +1,49 @@
+.map-view-component {
+	position: relative;
+	width: 100%;
+	height: 100%;
+	min-height: 12rem;
+	overflow: hidden;
+
+	// MapLibre adds `maplibregl-map` to this element, and its sheet, loaded
+	// with the library after this one, sets `position: relative` there. Two
+	// classes outrank its one whatever the order of the sheets, so the
+	// element keeps the frame's size instead of collapsing to 0 px high.
+	.map-view__map {
+		position: absolute;
+		inset: 0;
+	}
+
+	// Over the canvas and MapLibre's controls (z-index 2).
+	.map-view__error {
+		position: absolute;
+		inset: 0;
+		z-index: 3;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 0.5rem;
+		padding: 1rem;
+		background: rgba(0, 0, 0, 0.8);
+		color: #ffffff;
+		text-align: center;
+	}
+}
+
+.map-view__error-title,
+.map-view__error-detail {
+	margin: 0;
+}
+
+.map-view__error-detail {
+	font-size: 0.8rem;
+	opacity: 0.8;
+	overflow-wrap: anywhere;
+}
+
+.map-view__no-webgl {
+	margin: 0;
+	padding: 1rem;
+	text-align: center;
+}

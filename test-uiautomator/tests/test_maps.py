@@ -1,0 +1,581 @@
+"""Offline tests of the Maps helpers and scenario: no phone, no adb.
+
+Screens are raw screencaps built here, dumps are made of the fakes of
+test_bench_setup; every name and size is invented.
+"""
+
+from __future__ import annotations
+
+import os
+import struct
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+# The messages these tests read are the French ones, whatever UIA_LANG the shell exports.
+os.environ["UIA_LANG"] = "fr"
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # test_bench_setup's fakes
+
+from test_bench_setup import RecordingDevice, Scrolling, dump, node  # noqa: E402
+
+from scenarios import DEFAULT, SCENARIOS  # noqa: E402
+from scenarios import maps as maps_scenario  # noqa: E402
+from uia import android, maps  # noqa: E402
+from uia.errors import ScenarioSkipped, UiError  # noqa: E402
+from uia.nodes import find_all, parse_dump  # noqa: E402
+from uia.runner import FAIL, PASS, Context  # noqa: E402
+
+BUTTON = "android.widget.Button"
+BACK = ("shell", "input", "keyevent", "4")
+
+WIDTH, HEIGHT = 60, 80
+
+
+def screencap(pixel, width=WIDTH, height=HEIGHT, fmt=1, header=16) -> bytes:
+    """A raw screencap of width × height whose pixel (x, y) is pixel(x, y), an (r, g, b)."""
+    head = struct.pack("<III", width, height, fmt) + (struct.pack("<I", 1) if header == 16 else b"")
+    body = bytearray()
+    for y in range(height):
+        for x in range(width):
+            r, g, b = pixel(x, y)
+            body += bytes((r, g, b, 255))
+    return head + bytes(body)
+
+
+def flat(colour):
+    return lambda x, y: colour
+
+
+def checker(x, y):
+    """Four colours in 10-pixel squares: what a drawn map with streets and blocks looks like to the sampler."""
+    palette = ((240, 236, 228), (250, 220, 150), (170, 210, 160), (160, 200, 240))
+    return palette[(x // 10 + y // 10 * 2) % 4]
+
+
+FULL = (0, 0, WIDTH, HEIGHT)
+
+
+class ScreencapTest(unittest.TestCase):
+    def test_reads_both_header_sizes(self):
+        for header in (12, 16):
+            screen = maps.parse_screencap(screencap(flat((1, 2, 3)), header=header))
+            self.assertEqual((screen.width, screen.height, screen.offset), (WIDTH, HEIGHT, header))
+            self.assertEqual(screen.rgb(WIDTH - 1, HEIGHT - 1), (1, 2, 3))
+
+    def test_pixel_order_is_rows_then_columns(self):
+        screen = maps.parse_screencap(screencap(lambda x, y: (x, y, 0)))
+        self.assertEqual(screen.rgb(7, 3), (7, 3, 0))
+
+    def test_refuses_what_it_cannot_read(self):
+        with self.assertRaises(ValueError):
+            maps.parse_screencap(b"\x00" * 8)
+        with self.assertRaises(ValueError):  # RGB_565: two bytes per pixel
+            maps.parse_screencap(screencap(flat((0, 0, 0)), fmt=4))
+        with self.assertRaises(ValueError):  # truncated pixels
+            maps.parse_screencap(screencap(flat((0, 0, 0)))[:-40])
+
+
+class DrawnTest(unittest.TestCase):
+    def stats(self, pixel, box=FULL):
+        return maps.frame_stats(maps.parse_screencap(screencap(pixel)), box, grid=20)
+
+    def test_black_canvas_is_not_drawn(self):
+        stats = self.stats(flat((0, 0, 0)))
+        self.assertEqual(stats.dark, 1.0)
+        self.assertFalse(maps.drawn(stats))
+
+    def test_one_flat_colour_is_not_drawn(self):
+        # A style's background before its tiles, or a light page behind an empty frame
+        stats = self.stats(flat((248, 244, 240)))
+        self.assertEqual((stats.dark, stats.dominant), (0.0, 1.0))
+        self.assertFalse(maps.drawn(stats))
+
+    def test_varied_frame_is_drawn(self):
+        stats = self.stats(checker)
+        self.assertLess(stats.dominant, 0.5)
+        self.assertTrue(maps.drawn(stats))
+
+    def test_overlays_at_the_edges_are_left_out(self):
+        # A black canvas with a white attribution bar at the bottom and a button at the top
+        def black_with_overlays(x, y):
+            return (255, 255, 255) if y >= HEIGHT - 8 or y < 8 else (0, 0, 0)
+
+        stats = self.stats(black_with_overlays)
+        self.assertEqual(stats.dark, 1.0)
+        self.assertFalse(maps.drawn(stats))
+
+    def test_only_the_box_is_sampled(self):
+        def map_in_lower_half(x, y):
+            return checker(x, y) if y >= HEIGHT // 2 else (0, 0, 0)
+
+        self.assertTrue(maps.drawn(self.stats(map_in_lower_half, (0, HEIGHT // 2, WIDTH, HEIGHT))))
+        self.assertFalse(maps.drawn(self.stats(map_in_lower_half, (0, 0, WIDTH, HEIGHT // 2))))
+
+    def test_empty_box_reads_no_sample(self):
+        stats = self.stats(checker, (10, 10, 10, 10))
+        self.assertEqual(stats.samples, 0)
+        self.assertFalse(maps.drawn(stats))
+
+    def test_preview_bound_accepts_a_mostly_flat_map(self):
+        def line_on_background(x, y):
+            # A short stretch of track, 9 pixels square, on the style's background
+            return (37, 99, 235) if abs(x - 30) < 5 and abs(y - 40) < 5 else (242, 239, 233)
+
+        stats = self.stats(line_on_background)
+        self.assertGreater(stats.dominant, maps.MAX_DOMINANT)
+        self.assertFalse(maps.drawn(stats))
+        self.assertTrue(maps.drawn(stats, maps.PREVIEW_MAX_DOMINANT))
+        self.assertFalse(maps.drawn(self.stats(flat((242, 239, 233))), maps.PREVIEW_MAX_DOMINANT))
+
+    def test_uniform_water_but_not_a_light_or_dark_page(self):
+        water = self.stats(flat((170, 211, 223)))
+        self.assertFalse(maps.drawn(water))
+        self.assertTrue(maps.uniform(water))
+        self.assertEqual(water.colour, (168, 216, 216))
+        self.assertFalse(maps.uniform(self.stats(flat((248, 244, 240)))))  # style background, light page
+        self.assertFalse(maps.uniform(self.stats(flat((0, 0, 0)))))  # canvas drawing nothing, dark page
+
+    def test_describe_names_the_shares(self):
+        self.assertIn("100% sombres", self.stats(flat((0, 0, 0))).describe())
+
+
+MAPS_SCREEN = dump(
+    node(text="Cartes", bounds="[28,128][924,299]"),
+    node(text="Map", bounds="[31,320][1047,1569]"),
+    node(text="Suivre la position", cls="android.widget.ToggleButton", bounds="[908,341][1026,459]"),
+    node(text="Enregistrer", cls="android.widget.Button", bounds="[28,1590][1050,1708]"),
+    node(text="Zones hors ligne", cls="android.widget.Button", bounds="[28,1727][530,1834]"),
+    node(text="Sources de carte", cls="android.widget.Button", bounds="[548,1727][1050,1834]"),
+    node(text="Traces", bounds="[28,1874][1050,1939]"),
+    node(
+        text="Trajet 3 mars 2031, 10:15 3 mars 2031 · 1.20 km · en cours",
+        cls="android.widget.ToggleButton",
+        bounds="[28,1947][1050,2079]",
+    ),
+    node(text="Trajet 2 mars 2031, 08:00 2 mars 2031 · 0.00 km", cls="android.widget.ToggleButton"),
+    node(text="Navigation principale", rid="nav", bounds="[0,2094][1080,2337]"),
+)
+
+
+class DumpHelpersTest(unittest.TestCase):
+    def test_map_frame_is_the_canvas(self):
+        nodes = parse_dump(MAPS_SCREEN)
+        frame = maps.map_frame(nodes, 2094)
+        self.assertEqual(frame.bounds, (31, 320, 1047, 1569))
+
+    def test_collapsed_canvas_is_no_frame(self):
+        collapsed = dump(node(text="Map", bounds="[31,320][1047,320]"))
+        self.assertIsNone(maps.map_frame(parse_dump(collapsed), 2094))
+
+    def test_frame_under_the_navigation_is_no_frame(self):
+        low = dump(node(desc="Map", bounds="[31,2080][1047,2300]"))
+        self.assertIsNone(maps.map_frame(parse_dump(low), 2094))
+        self.assertIsNotNone(maps.map_frame(parse_dump(low), 2400))
+
+    def test_beside_map_is_the_wider_margin_beside_the_canvas(self):
+        left = parse_dump(dump(node(desc="Map", bounds="[45,483][1396,1652]")))
+        self.assertEqual(maps.beside_map(left, 1440), 22)
+        right = parse_dump(dump(node(desc="Map", bounds="[20,483][1340,1652]")))
+        self.assertEqual(maps.beside_map(right, 1440), 1390)
+
+    def test_beside_map_without_a_margin_or_a_canvas_is_the_middle(self):
+        self.assertEqual(maps.beside_map(parse_dump(dump(node(desc="Map", bounds="[3,483][1437,1652]"))), 1440), 720)
+        self.assertEqual(maps.beside_map(parse_dump(dump(node(desc="Map", bounds="[0,0][0,0]"))), 1440), 720)
+        self.assertEqual(maps.beside_map(parse_dump(dump(node("Nom de la zone"))), 1440), 720)
+
+    def test_frame_error_reads_the_detail(self):
+        shown = dump(
+            node(text="La carte ne peut pas être affichée."),
+            node(text="HTTP 503 for https://tiles.example.org/style"),
+        )
+        self.assertEqual(
+            maps.frame_error(parse_dump(shown)),
+            "La carte ne peut pas être affichée. HTTP 503 for https://tiles.example.org/style",
+        )
+        self.assertEqual(maps.frame_error(parse_dump(MAPS_SCREEN)), "")
+
+    def test_permission_request(self):
+        prompt = dump(node(text="Allow?", pkg="com.android.permissioncontroller"))
+        self.assertTrue(android.is_permission_request(parse_dump(prompt)))
+        self.assertFalse(android.is_permission_request(parse_dump(MAPS_SCREEN)))
+        with self.assertRaises(ScenarioSkipped):
+            maps.refuse_permission_prompt(parse_dump(prompt))
+
+    def test_wait_screen_dismisses_a_permission_request_by_back(self):
+        prompt = dump(node(text="Refuser", cls=BUTTON, pkg="com.google.android.permissioncontroller"))
+        d = Scrolling([prompt, MAPS_SCREEN])
+        with mock.patch.object(maps.time, "sleep", lambda s: None):
+            nodes = maps.wait_screen(d, text=maps.SOURCES, class_name="Button")
+        self.assertTrue(find_all(nodes, text=maps.SOURCES))
+        self.assertEqual(d.calls, [BACK])
+
+    def test_geometry_text(self):
+        value = {"frame": [386, 409], "container": [386, 0], "position": "relative", "canvas": [386, 300]}
+        self.assertEqual(
+            maps.geometry_text(value),
+            "DOM : cadre 386×409, conteneur 386×0 (position relative), toile 386×300 px CSS",
+        )
+        self.assertIn("conteneur absent", maps.geometry_text({"frame": [386, 409], "container": None}))
+        self.assertEqual(maps.geometry_text(None), "")
+
+    def test_frame_error_quotes_the_geometry(self):
+        shown = dump(node(text="La carte ne peut pas être affichée."), node(text="HTTP 503"))
+        d = Scrolling([shown])
+        collapsed = {"frame": [386, 409], "container": [386, 0], "position": "static", "canvas": None}
+        with (
+            mock.patch.object(maps, "page_value", return_value=collapsed),
+            self.assertRaisesRegex(
+                UiError, r"affichée\. HTTP 503 ».*conteneur 386×0 \(position static\), toile absent"
+            ),
+        ):
+            maps.wait_drawn(d)
+
+    def test_missing_frame_quotes_the_geometry_when_read(self):
+        d = Scrolling([dump(node(text="Cartes"))] * 2)
+        with (
+            mock.patch.object(maps, "page_value", return_value=None),
+            self.assertRaisesRegex(UiError, r"hauteur nulle\)$"),
+        ):
+            maps.wait_drawn(d, timeout=0)
+
+    def test_track_items_newest_first(self):
+        self.assertEqual(
+            maps.track_items(parse_dump(MAPS_SCREEN)),
+            [
+                "Trajet 3 mars 2031, 10:15 3 mars 2031 · 1.20 km · en cours",
+                "Trajet 2 mars 2031, 08:00 2 mars 2031 · 0.00 km",
+            ],
+        )
+
+    def test_live_stats_pattern(self):
+        self.assertTrue(maps.LIVE_STATS.match("0.00 km · 0:00:00"))
+        self.assertTrue(maps.LIVE_STATS.match("12.35 km · 1:02:05"))
+        self.assertFalse(maps.LIVE_STATS.match(""))
+
+    def test_preview_is_a_frame_of_its_own(self):
+        note = dump(
+            node(desc="Ouvrir la trace sur la carte", cls="android.widget.Button", bounds="[63,760][1017,1180]"),
+            node(text="Trajet 3 mars 2031, 10:15", bounds="[63,1201][1017,1258]"),
+        )
+        nodes = parse_dump(note)
+        self.assertEqual(maps.map_frame(nodes, 2094, maps.TRACK_OPEN_MAP).bounds, (63, 760, 1017, 1180))
+        self.assertIsNone(maps.map_frame(nodes, 2094))
+
+    def test_preview_state(self):
+        self.assertEqual(maps.preview_state({"map": True}), "map")
+        self.assertEqual(
+            maps.preview_state({"map": False, "text": "Aucun point enregistré."}), "Aucun point enregistré."
+        )
+        self.assertIsNone(maps.preview_state(None))
+        self.assertIsNone(maps.preview_state({"map": False}))
+        self.assertIsNone(maps.preview_state("map"))
+
+
+SOURCES_SCREEN = dump(
+    node(text="Sources de carte"),
+    node(text="Atlas Nord"),
+    node(text="Intégrée"),
+    node(text="Active"),
+    node(text="Vectorielle (style) · zoom jusqu'à 14"),
+    node(text="https://tiles.example.org/style"),
+    node(text="Atlas Sud"),
+    node(text="Intégrée"),
+    node(text="Matricielle (tuiles) · zoom jusqu'à 19"),
+    node(text="Utiliser", cls="android.widget.Button", bounds="[65,956][251,1061]"),
+    node(text="Relevés"),
+    node(text="Matricielle (tuiles) · zoom jusqu'à 18"),
+    node(text="Utiliser", cls="android.widget.Button", bounds="[65,1356][251,1461]"),
+    node(text="Modifier", cls="android.widget.Button"),
+    node(text="Ajouter une source", cls="android.widget.Button"),
+)
+
+
+class SourcesTest(unittest.TestCase):
+    def test_items_with_badges_and_buttons(self):
+        items = maps.source_items(parse_dump(SOURCES_SCREEN))
+        self.assertEqual(
+            [(s.name, s.active, s.preset) for s in items],
+            [
+                ("Atlas Nord", True, True),
+                ("Atlas Sud", False, True),
+                ("Relevés", False, False),
+            ],
+        )
+        self.assertIsNone(items[0].use)
+        self.assertEqual(items[1].use.bounds, (65, 956, 251, 1061))
+        self.assertEqual(items[2].use.bounds, (65, 1356, 251, 1461))
+
+    def test_active_source(self):
+        self.assertEqual(maps.active_source(parse_dump(SOURCES_SCREEN)), "Atlas Nord")
+        self.assertIsNone(maps.active_source(parse_dump(dump(node(text="Sources de carte")))))
+
+    def test_use_source_taps_the_row_button_then_reads_it_active(self):
+        maps_screen = MAPS_SCREEN
+        after = SOURCES_SCREEN.replace('text="Active"', 'text="Vectorielle"', 1)
+        after = after.replace(
+            '<node text="Matricielle (tuiles) · zoom jusqu\'à 19"',
+            '<node text="Active" resource-id="" class="android.view.View" package="ca.erplibre.home" '
+            'content-desc="" bounds="[0,0][100,50]" /><node text="Matricielle (tuiles) · zoom jusqu\'à 19"',
+        )
+        home = dump(node(rid="home-component"), node(text="CARTES", bounds="[553,861][1013,1115]"))
+        d = Scrolling([home, maps_screen, maps_screen, SOURCES_SCREEN, after])
+        d.launch = lambda: None
+        d.hide_keyboard = lambda: None
+        self.assertTrue(maps.use_source(d, "Atlas Sud"))
+        taps = d.taps()
+        self.assertEqual(taps[-1][-2:], ("158", "1008"))
+
+    def test_use_source_refuses_an_unknown_name(self):
+        home = dump(node(rid="home-component"), node(text="CARTES", bounds="[553,861][1013,1115]"))
+        d = Scrolling([home, MAPS_SCREEN, MAPS_SCREEN, SOURCES_SCREEN])
+        d.launch = lambda: None
+        d.hide_keyboard = lambda: None
+        with self.assertRaises(UiError):
+            maps.use_source(d, "Atlas Ouest")
+
+
+class TrackNoteTest(unittest.TestCase):
+    def test_note_title_for_a_track_row(self):
+        descs = [
+            "Ouvrir la note : Trajet 3 mars 2031, 10:1",
+            "Ouvrir la note : Trajet 3 mars 2031, 10:15",
+            "Ouvrir la note : Courses",
+            "Nouvelle note",
+        ]
+        row = "Trajet 3 mars 2031, 10:15 3 mars 2031 · 1.20 km"
+        self.assertEqual(maps.note_title_for(row, descs), "Trajet 3 mars 2031, 10:15")
+        self.assertIsNone(maps.note_title_for(row, ["Ouvrir la note : Courses"]))
+
+    def test_track_share_row(self):
+        sheet = dump(
+            node(text="Tout"),
+            node(text="🗺️ Trajet 3 mars 2031, 10:15 — 1.20 km — 0:12:30"),
+            node(text="Fermer", cls="android.widget.Button"),
+        )
+        self.assertEqual(maps.track_share_row(parse_dump(sheet)), "🗺️ Trajet 3 mars 2031, 10:15 — 1.20 km — 0:12:30")
+        no_track = dump(node(text="🎬 video.mp4"), node(text="Fermer", cls="android.widget.Button"))
+        self.assertIsNone(maps.track_share_row(parse_dump(no_track)))
+
+    def test_track_stats_pattern(self):
+        self.assertTrue(maps.TRACK_STATS.match("0.00 km · 0:00:12 · 0:00:00 en mouvement · – /km"))
+
+
+def zones_screen(*extra: str) -> str:
+    """The zones screen of OpenFreeMap: its new zone section, then two saved zones; extra nodes at the top."""
+    return dump(
+        *extra,
+        node(text="Map", bounds="[31,320][1047,900]"),
+        node(text="Source : OpenFreeMap"),
+        node(text="Zoom minimal"),
+        node(text="12", extra='clickable="true"'),
+        node(text="Zoom maximal"),
+        node(text="14", extra='clickable="true"'),
+        node(text="21 tuiles · environ 0.4 Mo"),
+        node(text="2 partie(s), chacune lancée séparément, dans les conditions de la source."),
+        node(text="Nom de la zone"),
+        node(cls="android.widget.EditText", extra='clickable="true"'),
+        node(text="Créer la zone", cls=BUTTON),
+        node(text="Zones enregistrées"),
+        node(text="UIA zone essai", bounds="[60,1000][700,1050]"),
+        node(text="Supprimer la zone", cls=BUTTON, bounds="[700,1000][1000,1100]"),
+        node(text="OpenFreeMap · zoom 14–14 · 5 tuiles · 0.1 Mo"),
+        node(text="Fichiers de style (libellés, icônes)"),
+        node(text="3 manquant(s)"),
+        node(text="Réessayer", cls=BUTTON),
+        node(text="Partie 1 · ne2_shaded · zoom 6–6 · 1 tuiles · 0.0 Mo"),
+        node(text="Téléchargée"),
+        node(text="Partie 2 · openmaptiles · zoom 14–14 · 4 tuiles · 0.1 Mo"),
+        node(text="0 / 4 (4 en échec)"),
+        node(text="Reprendre", cls=BUTTON, bounds="[60,1200][400,1300]"),
+        node(text="Zone voisine"),
+        node(text="Supprimer la zone", cls=BUTTON, bounds="[700,1400][1000,1500]"),
+        node(text="OpenFreeMap · zoom 3–3 · 2 tuiles · 0.1 Mo"),
+        node(text="Partie 1 · openmaptiles · zoom 3–3 · 2 tuiles · 0.1 Mo"),
+        node(text="1 / 2 (0 en échec)"),
+        node(text="Annuler", cls=BUTTON),
+        node(text="Navigation principale", rid="nav", bounds="[0,2094][1080,2337]"),
+    )
+
+
+ZONES_SCREEN = zones_screen()
+
+
+class ZonesTest(unittest.TestCase):
+    def test_form_of_an_allowed_source(self):
+        form = maps.zone_form(parse_dump(ZONES_SCREEN))
+        self.assertEqual(form.source, maps.OPENFREEMAP)
+        self.assertTrue(form.allowed)
+        self.assertEqual(form.estimate, (21, "0.4"))
+        self.assertEqual(form.parts, 2)
+        self.assertFalse(form.too_many)
+        self.assertEqual((form.min_zoom, form.max_zoom), ("12", "14"))
+        self.assertEqual(maps.zone_name_field(parse_dump(ZONES_SCREEN)).class_name, "android.widget.EditText")
+
+    def test_form_of_a_refused_source(self):
+        refused = dump(node(text="Source : OpenStreetMap"), node(text=maps.ZONE_NOT_ALLOWED))
+        form = maps.zone_form(parse_dump(refused))
+        self.assertEqual(form.source, maps.OPENSTREETMAP)
+        self.assertFalse(form.allowed)
+        self.assertIsNone(form.estimate)
+
+    def test_form_of_a_zone_too_large(self):
+        too_many = ZONES_SCREEN.replace(
+            "2 partie(s), chacune lancée séparément, dans les conditions de la source.",
+            "Cette zone demande plus de 50 téléchargements : rapprochez la carte ou abaissez le zoom maximal.",
+        )
+        form = maps.zone_form(parse_dump(too_many))
+        self.assertTrue(form.too_many)
+        self.assertIsNone(form.parts)
+
+    def test_saved_zones_and_their_parts(self):
+        first, second = maps.zones(parse_dump(ZONES_SCREEN))
+        self.assertEqual((first.name, second.name), ("UIA zone essai", "Zone voisine"))
+        self.assertEqual(first.meta, "OpenFreeMap · zoom 14–14 · 5 tuiles · 0.1 Mo")
+        self.assertEqual(first.assets, "3 manquant(s)")
+        self.assertEqual([p.state for p in first.parts], ["Téléchargée", "0 / 4 (4 en échec)"])
+        self.assertEqual([p.button.text if p.button else None for p in first.parts], [None, "Reprendre"])
+        self.assertIsNone(second.assets)
+        self.assertEqual(second.parts[0].button.text, "Annuler")
+        self.assertIsNone(maps.zone_named(parse_dump(ZONES_SCREEN), "Absente"))
+
+    def test_a_row_without_button_merged_into_one_node(self):
+        """The DOM read merges a part or style files row left without its button: its state is the node's tail."""
+        merged = ZONES_SCREEN.replace(
+            node(text="Partie 1 · ne2_shaded · zoom 6–6 · 1 tuiles · 0.0 Mo") + node(text="Téléchargée"),
+            node(text="Partie 1 · ne2_shaded · zoom 6–6 · 1 tuiles · 0.0 MoTéléchargée"),
+        ).replace(
+            node(text="Fichiers de style (libellés, icônes)")
+            + node(text="3 manquant(s)")
+            + node(text="Réessayer", cls=BUTTON),
+            node(text="Fichiers de style (libellés, icônes)Téléchargement…"),
+        )
+        self.assertNotEqual(merged, ZONES_SCREEN)
+        first = maps.zone_named(parse_dump(merged), "UIA zone essai")
+        self.assertEqual(first.assets, "Téléchargement…")
+        self.assertEqual(
+            [(p.text, p.state) for p in first.parts],
+            [
+                ("Partie 1 · ne2_shaded · zoom 6–6 · 1 tuiles · 0.0 Mo", "Téléchargée"),
+                ("Partie 2 · openmaptiles · zoom 14–14 · 4 tuiles · 0.1 Mo", "0 / 4 (4 en échec)"),
+            ],
+        )
+        self.assertEqual(maps.part_outcome(first.parts[0]), "done")
+        self.assertEqual(first.parts[1].button.text, "Reprendre")
+
+    def test_part_outcome(self):
+        first, second = maps.zones(parse_dump(ZONES_SCREEN))
+        self.assertEqual(maps.part_outcome(first.parts[0]), "done")
+        self.assertEqual(maps.part_outcome(first.parts[1]), "failed")
+        self.assertIsNone(maps.part_outcome(second.parts[0]))  # still running
+        self.assertIsNone(maps.part_outcome(maps.Part("Partie 1", "Non téléchargée", None)))
+
+    def test_download_parts_skips_a_done_part_and_reports_a_failed_one(self):
+        d = Scrolling([ZONES_SCREEN] * 6)
+        lines = []
+        with mock.patch.object(maps.time, "sleep", lambda s: None):
+            failed = maps.download_parts(d, "UIA zone essai", lines.append)
+        self.assertEqual(failed, ["Partie 2 · openmaptiles · zoom 14–14 · 4 tuiles · 0.1 Mo (0 / 4 (4 en échec))"])
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(d.taps(), [("shell", "input", "tap", "230", "1250")])  # « Reprendre » of part 2 only
+
+    def test_download_parts_stops_on_the_zone_error(self):
+        error = zones_screen(node(text="Erreur de zone hors ligne : HTTP 429"))
+        d = Scrolling([ZONES_SCREEN, ZONES_SCREEN, error])
+        with self.assertRaisesRegex(UiError, "HTTP 429"):
+            maps.download_parts(d, "UIA zone essai", lambda line: None)
+
+    def test_delete_confirms_only_its_own_zone(self):
+        dialog = dump(
+            node(
+                "Supprimer la zone « Zone voisine » et ses tuiles qu'aucune autre zone n'utilise ?",
+                rid="android:id/message",
+            ),
+            node("OK", rid="android:id/button1", cls=BUTTON),
+        )
+        d = Scrolling([ZONES_SCREEN, ZONES_SCREEN, dialog])
+        with self.assertRaisesRegex(UiError, "inattendu"):
+            maps.delete_zone(d, "UIA zone essai")
+        self.assertEqual(d.taps(), [("shell", "input", "tap", "850", "1050")])  # its delete button; never OK
+        self.assertEqual(d.calls[-1], BACK)
+
+
+class ZoneCheckTest(unittest.TestCase):
+    """zone_telechargee_supprimee with the phone's steps replaced: what is deleted, and what a person is told."""
+
+    FORM = maps.ZoneForm(maps.OPENFREEMAP, True, (21, "0.4"), 2, False, "12", "14")
+
+    def run_check(self, download=None, delete=None, form=FORM):
+        device = RecordingDevice()
+        device.dump = lambda retries=3: []
+        ctx = Context("maps", device, {})
+        state = maps_scenario.MapsRun(ctx)
+        steps = {
+            "use_source": mock.DEFAULT,
+            "open_zones": mock.DEFAULT,
+            "wait_zone_form": mock.Mock(return_value=form),
+            "type_zone_name": mock.DEFAULT,
+            "create_zone": mock.DEFAULT,
+            "zone_named": mock.Mock(return_value=None),
+            "download_parts": mock.Mock(side_effect=download, return_value=[]),
+            "delete_zone": mock.Mock(side_effect=delete),
+        }
+        with mock.patch.multiple(maps, **steps), mock.patch("builtins.print"):
+            result = ctx.check("zone_telechargee_supprimee", state.zone_download)
+            deleted = [c.args[1] for c in maps.delete_zone.call_args_list]
+        return state, ctx, result, deleted
+
+    def test_zone_downloaded_then_deleted(self):
+        state, ctx, result, deleted = self.run_check()
+        self.assertEqual(result.status, PASS)
+        self.assertEqual(deleted, [state.zone])
+        self.assertEqual(ctx.manual_items, [])
+        self.assertRegex(state.zone, r"^UIA zone \d{8}-\d{6}$")
+
+    def test_zone_deleted_when_the_download_fails(self):
+        state, ctx, result, deleted = self.run_check(download=UiError("partie bloquée"))
+        self.assertEqual(result.status, FAIL)
+        self.assertIn("partie bloquée", result.detail)
+        self.assertEqual(deleted, [state.zone])
+        self.assertEqual(ctx.manual_items, [])
+
+    def test_zone_left_behind_is_a_manual_line(self):
+        state, ctx, result, _ = self.run_check(delete=UiError("dialogue inattendu"))
+        self.assertEqual(result.status, FAIL)
+        self.assertIn("dialogue inattendu", result.detail)
+        self.assertEqual(len(ctx.manual_items), 1)
+        self.assertIn(state.zone, ctx.manual_items[0])
+
+    def test_download_failure_stays_the_one_shown_when_the_zone_stays_too(self):
+        state, ctx, result, _ = self.run_check(download=UiError("partie bloquée"), delete=UiError("introuvable"))
+        self.assertIn("partie bloquée", result.detail)
+        self.assertIn(state.zone, ctx.manual_items[0])
+
+    def test_nothing_deleted_before_the_zone_is_created(self):
+        refused = maps.ZoneForm(maps.OPENFREEMAP, False, None, None, False, "", "")
+        _, ctx, result, deleted = self.run_check(form=refused)
+        self.assertEqual(result.status, FAIL)
+        self.assertEqual(deleted, [])
+        self.assertEqual(ctx.manual_items, [])
+
+
+class ScenarioTest(unittest.TestCase):
+    def test_registered_and_run_by_default(self):
+        self.assertIs(SCENARIOS["maps"], maps_scenario)
+        self.assertIn("maps", DEFAULT)
+
+    def test_checks_match_steps(self):
+        self.assertEqual(len(maps_scenario.CHECKS), len(set(maps_scenario.CHECKS)))
+        self.assertEqual(maps_scenario.CHECKS[-1], "notes_supprimees")
+
+    def test_recording_checks_skip_when_a_recording_ran_before(self):
+        run = maps_scenario.MapsRun.__new__(maps_scenario.MapsRun)
+        run.recording_before = True
+        with self.assertRaises(ScenarioSkipped):
+            run.refuse_when_recording()
+
+
+if __name__ == "__main__":
+    unittest.main()

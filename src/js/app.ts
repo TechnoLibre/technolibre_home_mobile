@@ -3,6 +3,7 @@ import { RootComponent } from "../components/root/root_component";
 import { EventBus, mount } from "@odoo/owl";
 import { Capacitor } from "@capacitor/core";
 import { SplashScreen } from "@capacitor/splash-screen";
+import { App } from "@capacitor/app";
 import { SimpleRouter } from "./router";
 import { AppService } from "../services/appService";
 import { IntentService } from "../services/intentService";
@@ -10,6 +11,10 @@ import { NoteService } from "../services/note/noteService";
 import { DatabaseService } from "../services/databaseService";
 import { runMigrations } from "../services/migrationService";
 import { APP_MIGRATIONS } from "../services/migrations";
+import { TrackStore } from "../services/map/trackStore";
+import { MapStore } from "../services/map/mapStore";
+import { discardNoteTracks, reconcileAtBoot, reconcileTracks } from "../services/map/trackReconcile";
+import { TrackRecorder } from "../plugins/trackRecorderPlugin";
 import { RepoExtractorService } from "../services/repoExtractorService";
 import { RepoEditService } from "../services/repoEditService";
 import { CodeStyleService } from "../services/codeStyleService";
@@ -234,6 +239,8 @@ async function startApp() {
 			console.warn("[pairing] notification reload failed:", e instanceof Error ? e.name : typeof e),
 		);
 	};
+	const trackStore = new TrackStore(db);
+	const mapStore = new MapStore(db);
 
 	// The transcription service fires SET_ENTRY_TRANSCRIPTION when a job
 	// ends; this listener lives as long as the app, so the text of an
@@ -323,7 +330,31 @@ async function startApp() {
 		console.warn("[boot] fillChatSearchText failed:", e)
 	);
 
-	const env = { eventBus, router, appService, tagService, noteService, intentService, databaseService: db, syncService, notificationService, serverService, deploymentService, transcriptionService, translationService, marianService, processService, promptService, pairingClient, keyRenewalService, pairingService, repoExtractorService, repoEditService, codeStyleService, streamDeckController, streamDeckCameraStreamer, streamDeckLcdTextRenderer };
+	// Startup: a recording whose note was deleted is stopped and discarded,
+	// track entries left open by a recording the system ended get their
+	// journal stored and are closed, and the points of deleted entries are
+	// dropped; this runs before the first screen reads any track. Deleting a
+	// note discards its tracks. On each return to the foreground every open
+	// entry not drained by the Maps screen is reconciled, the one still
+	// recording included, and an open note picks up the new params.
+	if (isNative) {
+		const trackDeps = { recorder: TrackRecorder, store: trackStore, notes: noteService };
+		try {
+			await reconcileAtBoot(trackDeps);
+		} catch (e) {
+			console.warn("[boot] track reconciliation failed:", e);
+		}
+		noteService.crud.onBeforeDelete((note) => discardNoteTracks(note, trackDeps));
+		App.addListener("resume", () => {
+			reconcileTracks(trackDeps)
+				.then((changes) => {
+					for (const c of changes) eventBus.trigger(Events.SET_TRACK_PARAMS, c);
+				})
+				.catch((e) => console.warn("[track] resume reconciliation failed:", e));
+		}).catch(() => {});
+	}
+
+	const env = { eventBus, router, appService, tagService, noteService, intentService, databaseService: db, syncService, notificationService, serverService, deploymentService, transcriptionService, translationService, marianService, processService, promptService, pairingClient, keyRenewalService, pairingService, repoExtractorService, repoEditService, codeStyleService, streamDeckController, streamDeckCameraStreamer, streamDeckLcdTextRenderer, trackStore, mapStore };
 
 	if (import.meta.env.MODE === "development") {
 		// ERPLibre's device tests set the app up through it; absent from a production build

@@ -26,7 +26,9 @@ import {
   NoteEntryGeolocationParams,
   NoteEntryTextParams,
   NoteEntryDateParams,
+  NoteEntryTrackParams,
 } from "../models/note";
+import { trackSummary } from "./map/trackFormat";
 import { syncConfigIdFor } from "../models/syncConfig";
 import { fitPartnerValues, PHONE_MIN_DIGITS, phoneDigits, samePhone, type PartnerValues } from "./nfc/contactToPartner";
 import {
@@ -1150,6 +1152,11 @@ export class SyncService {
         case "file":
           parts.push(this.fileHtml("📎 Fichier", files?.[entry.id]));
           break;
+        case "track": {
+          const p = entry.params as NoteEntryTrackParams;
+          parts.push(`<p>🗺️ Trace : ${this.escapeHtml(trackSummary(p))}</p>`);
+          break;
+        }
       }
     }
     return parts.join("\n");

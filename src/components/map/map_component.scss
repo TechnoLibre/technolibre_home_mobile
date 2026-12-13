@@ -1,0 +1,156 @@
+.map-component {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 0 12px 24px;
+
+	&__map {
+		position: relative;
+		height: 55vh;
+		min-height: 16rem;
+		border-radius: 12px;
+		overflow: hidden;
+		border: 1px solid rgba(128, 128, 128, 0.35);
+	}
+
+	&__notice {
+		margin: 0;
+		padding: 1rem;
+		text-align: center;
+	}
+
+	&__float {
+		position: absolute;
+		top: 8px;
+		right: 8px;
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	&__round {
+		width: 44px;
+		height: 44px;
+		border-radius: 50%;
+		border: 1px solid rgba(128, 128, 128, 0.5);
+		background: #ffffff;
+		color: #1f2937;
+		font-size: 1.3rem;
+		cursor: pointer;
+
+		&--on {
+			background: #2563eb;
+			color: #ffffff;
+		}
+	}
+
+	&__message {
+		margin: 0;
+		color: #d9534f;
+		font-size: 0.9rem;
+	}
+
+	&__bar {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		flex-wrap: wrap;
+	}
+
+	&__live {
+		flex: 1;
+		font-variant-numeric: tabular-nums;
+		font-weight: 600;
+	}
+
+	&__btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		min-height: 44px;
+		padding: 0 16px;
+		border: 1px solid rgba(128, 128, 128, 0.35);
+		border-radius: 10px;
+		background: transparent;
+		color: inherit;
+		cursor: pointer;
+
+		&--record {
+			flex: 1;
+			justify-content: center;
+			background: #dc2626;
+			border-color: #dc2626;
+			color: #ffffff;
+		}
+
+		&--stop {
+			border-color: #dc2626;
+		}
+
+		&:disabled {
+			opacity: 0.5;
+		}
+	}
+
+	&__links {
+		display: flex;
+		gap: 8px;
+	}
+
+	&__link {
+		flex: 1;
+		min-height: 40px;
+		border: 1px solid rgba(128, 128, 128, 0.35);
+		border-radius: 10px;
+		background: transparent;
+		color: inherit;
+		cursor: pointer;
+	}
+
+	&__tracks-title {
+		margin: 8px 0 4px;
+		font-size: 1.1rem;
+	}
+
+	&__empty {
+		margin: 0;
+		opacity: 0.7;
+	}
+
+	&__track-list {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	&__track {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		width: 100%;
+		padding: 8px 12px;
+		border: 1px solid rgba(128, 128, 128, 0.35);
+		border-radius: 10px;
+		background: transparent;
+		color: inherit;
+		text-align: left;
+		cursor: pointer;
+
+		&--selected {
+			border-color: #2563eb;
+			box-shadow: inset 3px 0 0 #2563eb;
+		}
+	}
+
+	&__track-name {
+		font-weight: 600;
+	}
+
+	&__track-meta {
+		font-size: 0.85rem;
+		opacity: 0.75;
+	}
+}

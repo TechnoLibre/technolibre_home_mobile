@@ -19,6 +19,8 @@ import { PromptService } from "../services/pairing/promptService";
 import { PairingClient } from "../services/pairing/pairingClient";
 import { KeyRenewalService } from "../services/pairing/keyRenewalService";
 import { PairingService } from "../services/pairing/pairingService";
+import { TrackStore } from "../services/map/trackStore";
+import { MapStore } from "../services/map/mapStore";
 import { Events } from "../constants/events";
 
 export abstract class EnhancedComponent extends Component {
@@ -102,6 +104,14 @@ export abstract class EnhancedComponent extends Component {
 
 	public get pairingService(): PairingService {
 		return this.env.pairingService;
+	}
+
+	public get trackStore(): TrackStore {
+		return this.env.trackStore;
+	}
+
+	public get mapStore(): MapStore {
+		return this.env.mapStore;
 	}
 
 	/** Translation function — call as `t("key")` in templates and code. */

@@ -1,0 +1,145 @@
+.map-zones-component {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 0 12px 24px;
+
+	&__map {
+		position: relative;
+		height: 45vh;
+		min-height: 14rem;
+		border-radius: 12px;
+		overflow: hidden;
+		border: 1px solid rgba(128, 128, 128, 0.35);
+	}
+
+	&__notice,
+	&__hint,
+	&__source,
+	&__estimate,
+	&__meta,
+	&__empty {
+		margin: 0;
+	}
+
+	&__notice {
+		padding: 1rem;
+		text-align: center;
+	}
+
+	&__hint,
+	&__meta,
+	&__empty {
+		font-size: 0.9rem;
+		opacity: 0.75;
+	}
+
+	&__message,
+	&__warning {
+		margin: 0;
+		color: #d9534f;
+		font-size: 0.9rem;
+	}
+
+	&__estimate {
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+	}
+
+	&__new,
+	&__zone {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		padding: 10px 12px;
+		border: 1px solid rgba(128, 128, 128, 0.35);
+		border-radius: 10px;
+	}
+
+	&__zooms {
+		display: flex;
+		gap: 8px;
+	}
+
+	&__field {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		flex: 1;
+
+		select,
+		input {
+			min-height: 40px;
+			padding: 0 8px;
+			border: 1px solid rgba(128, 128, 128, 0.5);
+			border-radius: 8px;
+			background: transparent;
+			color: inherit;
+		}
+	}
+
+	&__btn {
+		min-height: 40px;
+		padding: 0 14px;
+		border: 1px solid rgba(128, 128, 128, 0.35);
+		border-radius: 10px;
+		background: transparent;
+		color: inherit;
+		cursor: pointer;
+
+		&--primary {
+			background: #2563eb;
+			border-color: #2563eb;
+			color: #ffffff;
+		}
+
+		&--danger {
+			border-color: #dc2626;
+			color: #dc2626;
+		}
+	}
+
+	&__list {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	&__title {
+		margin: 8px 0 0;
+		font-size: 1.1rem;
+	}
+
+	&__zone-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+	}
+
+	&__parts {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	&__part {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px 10px;
+		font-size: 0.9rem;
+	}
+
+	&__part-text {
+		flex: 1 1 12rem;
+	}
+
+	&__part-state {
+		font-variant-numeric: tabular-nums;
+		opacity: 0.8;
+	}
+}

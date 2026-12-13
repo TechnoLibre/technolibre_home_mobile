@@ -11,8 +11,9 @@ import type { WriterContext } from "../../../services/card/writer";
 import { fillNoteDraft, noteWriter } from "../../../services/card/writers/note";
 import { getNfcSettings } from "../../../services/nfc/nfcSettings";
 import type {
-    NoteEntry, NoteEntryDateParams, NoteEntryGeolocationParams, NoteEntryTextParams,
+    NoteEntry, NoteEntryDateParams, NoteEntryGeolocationParams, NoteEntryTextParams, NoteEntryTrackParams,
 } from "../../../models/note";
+import { trackSummary } from "../../../services/map/trackFormat";
 import { noteShareSettings, setNoteShareSettings } from "../../../services/share/noteShareSettings";
 import { NoteShare } from "../../../plugins/noteSharePlugin";
 import type { NoteShareProgress, ZipText } from "../../../plugins/noteSharePlugin";
@@ -343,7 +344,10 @@ export class NoteShareSheetComponent extends EnhancedComponent {
         return [share.note.title, tags].filter(Boolean).join(" ");
     }
 
-    /** What an entry's box shows: its text's first line, its date, its point or its file name. */
+    /**
+     * What an entry's box shows: its text's first line, its date, its point,
+     * a track's name, distance and elapsed time, or its file name.
+     */
     entryLabel(share: ShareNote, entry: NoteEntry): string {
         switch (entry.type) {
             case "text":
@@ -357,6 +361,8 @@ export class NoteShareSheetComponent extends EnhancedComponent {
                 const p = entry.params as NoteEntryGeolocationParams;
                 return `📍 ${p.latitude.toFixed(6)}, ${p.longitude.toFixed(6)}`;
             }
+            case "track":
+                return `🗺️ ${trackSummary(entry.params as NoteEntryTrackParams)}`;
             default: {
                 const icon = entry.type === "photo" ? "📷" : entry.type === "audio" ? "🎤" : entry.type === "file" ? "📎" : "🎬";
                 const media = share.media.find((m) => m.entryId === entry.id);

@@ -448,6 +448,29 @@ export const FEATURE_TREE: FeatureNode[] = [
                         files: ["src/components/note_entry/geolocation/note_entry_geolocation_component.ts"],
                     },
                     {
+                        id: "notes.entries.track",
+                        label: { en: "GPS track", fr: "Trace GPS" },
+                        description: {
+                            en: "A recorded GPS track inside a note: map preview, statistics and recording controls.",
+                            fr: "Une trace GPS enregistrée dans une note : aperçu sur la carte, statistiques et commandes d'enregistrement.",
+                        },
+                        permissions: ["location", "notifications"],
+                        status: "experimental",
+                        howItWorks: {
+                            en: "The Track button asks for location and notification permissions, adds a track entry and starts the native recorder on it. The entry shows its line on a static map of the active source, distance, elapsed and moving time and pace, and Pause / Resume / Stop until it is done; tapping the map opens /map/track/<entry>. At startup and on each return to the foreground, every open track entry not drained by the Maps screen is reconciled, the one still recording included: its journal points are stored, the journal acknowledged, the summary rewritten, and an entry the recorder no longer records is closed at its last point. While the entry is shown, it is also reconciled on its first point, every 10 points and when the recorder stops. Deleting the entry or its note stops its recording and deletes its journal and points; at startup, a recording whose entry no longer exists is stopped and discarded.",
+                            fr: "Le bouton Trace demande les permissions de localisation et de notifications, ajoute une entrée trace et démarre l'enregistreur natif sur elle. L'entrée montre sa ligne sur une carte statique de la source active, la distance, les durées totale et en mouvement et l'allure, et Pause / Reprendre / Arrêter tant qu'elle n'est pas terminée ; toucher la carte ouvre /map/track/<entrée>. Au démarrage et à chaque retour au premier plan, chaque entrée trace ouverte que l'écran Cartes ne vide pas est réconciliée, celle en cours d'enregistrement comprise : les points de son journal sont stockés, le journal acquitté, le résumé réécrit, et une entrée que l'enregistreur n'enregistre plus est close à son dernier point. Tant que l'entrée est affichée, elle est aussi réconciliée à son premier point, tous les 10 points et à l'arrêt de l'enregistreur. Supprimer l'entrée ou sa note arrête son enregistrement et efface son journal et ses points ; au démarrage, un enregistrement dont l'entrée n'existe plus est arrêté et effacé.",
+                        },
+                        dependsOn: ["notes.entries.framework", "map.recorder", "map.view"],
+                        demo: { kind: "route", url: "/note/demo" },
+                        files: [
+                            "src/components/note_entry/track/note_entry_track_component.ts",
+                            "src/components/note_entry/track/note_entry_track_component.scss",
+                            "src/services/map/trackReconcile.ts",
+                            "src/assets/icon/track.svg",
+                        ],
+                        tests: ["src/__tests__/mapTrackReconcile.test.ts", "src/__tests__/noteService.test.ts"],
+                    },
+                    {
                         id: "notes.entries.framework",
                         label: { en: "Framework (drag, delete)", fr: "Cadre commun (drag, delete)" },
                         description: {
@@ -8131,6 +8154,162 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/test/java/ca/erplibre/home/card/UrlPolicyTest.java",
                     "android/app/src/test/java/ca/erplibre/home/card/WifiRequestTest.java",
                     "src/__tests__/cardActionsPlugin.test.ts",
+                ],
+            },
+        ],
+    },
+    {
+        id: "map",
+        label: { en: "Maps", fr: "Cartes" },
+        description: {
+            en: "Maps and recorded GPS tracks.",
+            fr: "Cartes et traces GPS enregistrées.",
+        },
+        status: "experimental",
+        demo: { kind: "route", url: "/map" },
+        files: [
+            "src/services/map/trackStats.ts",
+            "src/services/map/trackFormat.ts",
+            "src/services/map/tiles.ts",
+            "src/services/map/mapSources.ts",
+            "src/services/map/mapStyle.ts",
+            "src/services/map/trackStore.ts",
+            "src/services/map/mapStore.ts",
+            "src/services/migrations/addMapTables.ts",
+        ],
+        tests: [
+            "src/__tests__/mapTrackStats.test.ts",
+            "src/__tests__/mapTrackFormat.test.ts",
+            "src/__tests__/mapTiles.test.ts",
+            "src/__tests__/mapSources.test.ts",
+            "src/__tests__/mapStores.test.ts",
+        ],
+        children: [
+            {
+                id: "map.screen",
+                label: { en: "Maps screen", fr: "Écran Cartes" },
+                description: {
+                    en: "Map of the active source, current position, live track recording and the list of recorded tracks.",
+                    fr: "Carte de la source active, position courante, enregistrement de trace en direct et liste des traces enregistrées.",
+                },
+                howItWorks: {
+                    en: "Record asks for location and notification permissions, creates a note holding one track entry and starts the native recorder on it. Each point event drains the encrypted journal into a session that remembers every seq, so a point received live and again from the journal is drawn and stored once; the journal is acknowledged only after the points are stored. The entry summary is rewritten every 10 new points, at each pause or resume and on stop. The position is watched only while the screen is visible.",
+                    fr: "Enregistrer demande les permissions de localisation et de notifications, crée une note portant une entrée trace et démarre l'enregistreur natif sur elle. Chaque événement de point vide le journal chiffré dans une session qui retient chaque seq : un point reçu en direct puis du journal est dessiné et stocké une fois ; le journal n'est acquitté qu'une fois les points stockés. Le résumé de l'entrée est réécrit tous les 10 nouveaux points, à chaque pause ou reprise et à l'arrêt. La position n'est suivie que lorsque l'écran est visible.",
+                },
+                permissions: ["location", "notifications"],
+                status: "experimental",
+                demo: { kind: "route", url: "/map" },
+                files: [
+                    "src/components/map/map_component.ts",
+                    "src/components/map/map_component.scss",
+                    "src/services/map/trackSession.ts",
+                    "src/components/home/home_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/mapTrackSession.test.ts",
+                    "src/__tests__/mapPositionWatch.test.ts",
+                ],
+            },
+            {
+                id: "map.recorder",
+                label: { en: "Track recorder", fr: "Enregistreur de trace" },
+                description: {
+                    en: "Records GPS points in a foreground service, screen off included.",
+                    fr: "Enregistre les points GPS dans un service au premier plan, écran éteint compris.",
+                },
+                howItWorks: {
+                    en: "LocationManager GPS fixes at 1 s; fixes over 30 m accuracy or within 5 m of the last kept one are dropped. Kept points go to a per-entry journal sealed with AES-GCM under an Android Keystore key, then to the app as events; the app acknowledges what it stored.",
+                    fr: "Positions GPS de LocationManager à 1 s ; celles de plus de 30 m de précision ou à moins de 5 m du dernier point gardé sont écartées. Les points gardés vont dans un journal par entrée scellé en AES-GCM sous une clé du Keystore Android, puis à l'application en événements ; l'application acquitte ce qu'elle a stocké.",
+                },
+                permissions: ["location", "notifications"],
+                status: "experimental",
+                demo: NONE_BG,
+                files: [
+                    "src/plugins/trackRecorderPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/track/TrackRecorderPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/track/TrackRecorderService.java",
+                    "android/app/src/main/java/ca/erplibre/home/track/TrackFilter.java",
+                    "android/app/src/main/java/ca/erplibre/home/track/TrackJournal.java",
+                    "android/app/src/main/java/ca/erplibre/home/track/JournalCipher.java",
+                    "android/app/src/main/java/ca/erplibre/home/track/KeystoreJournalCipher.java",
+                    "android/app/src/main/java/ca/erplibre/home/track/JournalBase64.java",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/track/TrackFilterTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/track/TrackJournalTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/track/TrackRecorderServiceTest.java",
+                ],
+            },
+            {
+                id: "map.zones",
+                label: { en: "Offline zones", fr: "Zones hors ligne" },
+                description: {
+                    en: "Downloads the framed area of the map, tiles and style assets, for use without network, within the source's terms.",
+                    fr: "Télécharge la région cadrée de la carte, tuiles et ressources de style, pour un usage sans réseau, dans les conditions de la source.",
+                },
+                howItWorks: {
+                    en: "The zone is the map view's bbox over the chosen zooms, for every tiled source of the style, each clamped to its own max zoom. The source's limits cut it into parts (by zoom, then by area) that the user starts one by one, at most 50 per zone (a larger zone cannot be created and its parts are never built); the first part of a vector source also stores the resolved style, the sprite and two glyph ranges per font stack. The MapTiles plugin fetches with the app's own User-Agent (ERPLibre-mobile/<version>) into files/map_tiles/<source>/tiles/<layer>/<z>/<x>/<y>, a temporary file renamed once complete, so a resumed part skips what is on disk; HTTP 204/404 leaves an empty file. Deleting a zone deletes only the tiles no other zone of the source covers.",
+                    fr: "La zone est la bbox de la vue de la carte sur les zooms choisis, pour chaque source tuilée du style, chacune bornée à son propre zoom maximal. Les limites de la source la découpent en parties (par zoom, puis par surface) que l'utilisateur lance une à une, 50 au plus par zone (une zone plus grande ne peut être créée et ses parties ne sont jamais construites) ; la première partie d'une source vectorielle stocke aussi le style résolu, le sprite et deux plages de glyphes par pile de polices. Le plugin MapTiles télécharge avec le User-Agent de l'application (ERPLibre-mobile/<version>) vers files/map_tiles/<source>/tiles/<couche>/<z>/<x>/<y>, un fichier temporaire renommé une fois complet : une partie reprise saute ce qui est sur disque ; HTTP 204/404 laisse un fichier vide. Supprimer une zone ne supprime que les tuiles qu'aucune autre zone de la source ne couvre.",
+                },
+                permissions: ["internet"],
+                status: "experimental",
+                demo: { kind: "route", url: "/map/zones" },
+                files: [
+                    "src/components/map/zones/map_zones_component.ts",
+                    "src/components/map/zones/map_zones_component.scss",
+                    "src/services/map/zoneFiles.ts",
+                    "src/plugins/mapTilesPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/map/MapTilesPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/map/TileUrl.java",
+                ],
+                tests: [
+                    "src/__tests__/mapZoneFiles.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/map/TileUrlTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/map/MapTilesPluginTest.java",
+                ],
+            },
+            {
+                id: "map.sources",
+                label: { en: "Map sources", fr: "Sources de carte" },
+                description: {
+                    en: "Chooses the active map source; adds, edits and deletes the user's own vector or raster sources.",
+                    fr: "Choisit la source de carte active ; ajoute, modifie et supprime les sources vectorielles ou matricielles de l'utilisateur.",
+                },
+                howItWorks: {
+                    en: "Presets are code and stay read-only; a user source is checked by validateSource (https only, z/x/y template for raster, zoom 0 to 22, positive limits) and stored in map_sources. Deleting a user source deletes its zones and its directory under the tile root, and so does saving a new url or kind after a confirmation, since stored files are served before the network; the default source becomes active when it was the active one.",
+                    fr: "Les sources prédéfinies sont du code et restent en lecture seule ; une source de l'utilisateur est vérifiée par validateSource (https seulement, gabarit z/x/y en matriciel, zoom de 0 à 22, limites positives) et stockée dans map_sources. Supprimer une source de l'utilisateur supprime ses zones et son répertoire sous la racine des tuiles, comme enregistrer une nouvelle adresse ou un nouveau type après confirmation, puisque les fichiers stockés passent avant le réseau ; la source par défaut devient active quand c'était l'active.",
+                },
+                status: "experimental",
+                demo: { kind: "route", url: "/map/sources" },
+                files: [
+                    "src/components/map/sources/map_sources_component.ts",
+                    "src/components/map/sources/map_sources_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/mapSources.test.ts",
+                ],
+            },
+            {
+                id: "map.view",
+                label: { en: "Map view", fr: "Vue carte" },
+                description: {
+                    en: "MapLibre map showing track lines and the current position, stored tiles first.",
+                    fr: "Carte MapLibre qui montre les traces et la position courante, tuiles stockées d'abord.",
+                },
+                howItWorks: {
+                    en: "MapLibre GL JS is imported on first display, in its own chunk. A source that allows downloads has its style rewritten to erplibre-tiles://, a protocol that reads files/map_tiles through convertFileSrc and fetches the original URL when the file is missing; an empty file is a tile the server does not have. Lines and the position dot with its accuracy circle are GeoJSON layers; the camera follows the position until the user drags the map.",
+                    fr: "MapLibre GL JS est importé au premier affichage, dans son propre fragment. Une source qui permet les téléchargements voit son style réécrit vers erplibre-tiles://, un protocole qui lit files/map_tiles par convertFileSrc et récupère l'URL d'origine quand le fichier manque ; un fichier vide est une tuile que le serveur n'a pas. Les traces et le point de position avec son cercle de précision sont des couches GeoJSON ; la caméra suit la position jusqu'à ce que l'utilisateur déplace la carte.",
+                },
+                permissions: ["internet"],
+                status: "experimental",
+                files: [
+                    "src/components/map/map_view/map_view_component.ts",
+                    "src/components/map/map_view/map_view_component.scss",
+                    "src/services/map/offlineProtocol.ts",
+                ],
+                tests: [
+                    "src/__tests__/mapOfflineProtocol.test.ts",
+                    "src/__tests__/mapViewCamera.test.ts",
                 ],
             },
         ],

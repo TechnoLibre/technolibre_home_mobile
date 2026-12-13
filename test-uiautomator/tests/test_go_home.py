@@ -45,9 +45,17 @@ SCREENS = {
     "modal": dump(CONTENT, node("Une fenêtre", cls="android.widget.TextView"), *NAV),
     "boot": dump(node("Vérification migrations…", rid=app.BOOT_SCREEN_ID, bounds="[0,0][1440,2700]")),
     "launcher": dump(node("Horloge", pkg="com.example.launcher")),
+    "permission": dump(node("Refuser", pkg="com.google.android.permissioncontroller")),
 }
 # Where back leads from each screen; the home screen's back leaves the app
-BACK = {"editor": "list", "editor_no_nav": "list", "list": "home", "modal": "editor", "home": "launcher"}
+BACK = {
+    "editor": "list",
+    "editor_no_nav": "list",
+    "list": "home",
+    "modal": "editor",
+    "home": "launcher",
+    "permission": "list",
+}
 KEYBOARD_TOP = 1600  # the soft keyboard covers y >= this
 
 
@@ -159,6 +167,13 @@ class ResetToHomeTest(unittest.TestCase):
         d = PhoneApp("launcher", launch_misses=1)
         self.go(d)
         self.assertEqual(d.events, ["launch", "launch"])
+        self.assertEqual(d.screen, "home")
+
+    def test_permission_request_is_dismissed_by_back_not_launch(self):
+        # Launch leaves the request in front: back dismisses it
+        d = PhoneApp("permission")
+        self.go(d)
+        self.assertEqual(d.events, ["launch", "back:permission", "accueil:list"])
         self.assertEqual(d.screen, "home")
 
     def test_boot_screen_is_waited_for(self):

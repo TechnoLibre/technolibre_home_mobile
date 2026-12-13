@@ -3,8 +3,12 @@ import { Note } from "../../models/note";
 import { NoteService } from "./noteService";
 import { mergeLocalEdit } from "./noteEditMerge";
 
+/** Runs on a note about to be deleted; a rejection does not stop the deletion. */
+export type BeforeNoteDelete = (note: Note) => Promise<void>;
+
 export class NoteCrudSubservice {
 	private _noteService: NoteService;
+	private _beforeDelete: BeforeNoteDelete[] = [];
 
 	constructor(newNoteService: NoteService) {
 		this._noteService = newNoteService;
@@ -23,11 +27,31 @@ export class NoteCrudSubservice {
 	}
 
 	/**
+	 * Registers `hook`, run on every note before `delete` or `clear` removes
+	 * it, in registration order; data held outside the note (track points,
+	 * a running recording) is released there.
+	 */
+	public onBeforeDelete(hook: BeforeNoteDelete): void {
+		this._beforeDelete.push(hook);
+	}
+
+	private async runBeforeDelete(note: Note): Promise<void> {
+		for (const hook of this._beforeDelete) {
+			try {
+				await hook(note);
+			} catch (e) {
+				console.warn("[note] before-delete hook failed:", e);
+			}
+		}
+	}
+
+	/**
 	 * Clears the list of notes.
 	 */
 	public async clear(): Promise<boolean> {
 		const notes = await this._noteService.getNotes();
 		for (const note of notes) {
+			await this.runBeforeDelete(note);
 			await this._noteService.db.deleteNote(note.id);
 		}
 		return true;
@@ -52,6 +76,7 @@ export class NoteCrudSubservice {
 			throw new NoNoteMatchError();
 		}
 
+		await this.runBeforeDelete(matchingNote);
 		await this._noteService.db.deleteNote(matchingNote.id);
 		return true;
 	}

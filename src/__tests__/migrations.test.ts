@@ -45,6 +45,7 @@ import { DatabaseService } from "../services/databaseService";
 import { addApplicationPairingColumns }
     from "../services/migrations/addApplicationPairingColumns";
 import { addCardMedium } from "../services/migrations/addCardMedium";
+import { addMapTables } from "../services/migrations/addMapTables";
 
 // Each migration is a thin wrapper that delegates to one DatabaseService
 // method and returns { counts: {} }. The contract under test is that
@@ -93,6 +94,7 @@ const cases: Array<{
                                           migration: addApplicationPairingColumns,
                                           method: "addPairingColumnsToApplications" },
     { name: "addCardMedium",             migration: addCardMedium,             method: "addCardMediumColumns" },
+    { name: "addMapTables",               migration: addMapTables,               method: "createMapTables" },
 ];
 
 describe("schema migrations (one-method wrappers)", () => {
@@ -228,7 +230,7 @@ describe("addCardMedium on a real database", () => {
     it("2026121102 follows the previous last migration and runs twice", async () => {
         SecureStoragePlugin._store.clear();
         const versions = APP_MIGRATIONS.map((m) => m.version);
-        expect(versions[versions.length - 1]).toBe(2026121102);
+        expect(versions[versions.indexOf(2026121102) + 1]).toBe(2026121201);
         expect(versions[versions.indexOf(2026121102) - 1]).toBe(2026121101);
         expect(new Set(versions).size).toBe(versions.length);
         expect([...versions].sort((a, b) => a - b)).toEqual(versions);
@@ -269,5 +271,18 @@ describe("addCardMedium on a real database", () => {
         expect(await db.rawQuery("SELECT id, medium FROM nfc_templates")).toEqual([
             { id: "t1", medium: "nfc" },
         ]);
+    });
+});
+
+describe("addMapTables in the app's migrations", () => {
+    it("2026121201 is the last migration, after 2026121102", () => {
+        const versions = APP_MIGRATIONS.map((m) => m.version);
+        expect(versions[versions.length - 1]).toBe(2026121201);
+        expect(versions[versions.indexOf(2026121201) - 1]).toBe(2026121102);
+        expect(new Set(versions).size).toBe(versions.length);
+        expect([...versions].sort((a, b) => a - b)).toEqual(versions);
+        const migration = APP_MIGRATIONS.find((m) => m.version === 2026121201)!;
+        expect(migration.run).toBe(addMapTables);
+        expect(migration.description).toBe("Tables track_points, map_sources, map_zones des cartes");
     });
 });

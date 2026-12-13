@@ -9,6 +9,7 @@ import AttachFileIcon from "../../../assets/icon/attach_file.svg";
 import AudioIcon from "../../../assets/icon/audio.svg";
 import GlobeLocationIcon from "../../../assets/icon/globe_location.svg";
 import TextIcon from "../../../assets/icon/text-selection-svgrepo-com.svg";
+import TrackIcon from "../../../assets/icon/track.svg";
 
 export class NoteBottomControlsComponent extends EnhancedComponent {
     // Module-level constants exposed to the static template so the xml`...`
@@ -20,12 +21,13 @@ export class NoteBottomControlsComponent extends EnhancedComponent {
     audioIcon = AudioIcon;
     textIcon = TextIcon;
     addDateIcon = AddDateIcon;
+    trackIcon = TrackIcon;
 
     state!: { expanded: boolean };
 
     setup() {
         // Collapsed by default — only File and Text are reachable in
-        // one tap. Pressing the … toggle expands to all seven entry
+        // one tap. Pressing the … toggle expands to all eight entry
         // types. Pressing it again collapses back.
         this.state = useState({ expanded: false });
     }
@@ -112,6 +114,17 @@ export class NoteBottomControlsComponent extends EnhancedComponent {
         >
             <img t-att-src="addDateIcon" alt="" aria-hidden="true"/>
             <span t-esc="t('label.date')"/>
+        </a>
+        <a t-if="state.expanded"
+           id="note__control__track"
+           class="note__control"
+           href="#"
+           role="button"
+           t-att-aria-label="t('track.add')"
+           t-on-click.stop.prevent="props.addTrack"
+        >
+            <img t-att-src="trackIcon" alt="" aria-hidden="true"/>
+            <span t-esc="t('track.label')"/>
         </a>
         <button type="button"
                 id="note__control__more"

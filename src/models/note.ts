@@ -1,3 +1,5 @@
+import type { Bbox } from "../services/map/trackStats";
+
 export interface Note {
 	id: string;
 	title: string;
@@ -84,13 +86,35 @@ export interface NoteEntryFileParams extends NoteFileRef {
 	mimeType: string;
 }
 
-export type NoteEntryType = "audio" | "date" | "file" | "geolocation" | "photo" | "text" | "video";
+/**
+ * Summary of a recorded GPS track. The points themselves live in the
+ * `track_points` table under the entry id; these figures are refreshed from
+ * them while recording, so a note shows its track without reading the points.
+ */
+export interface NoteEntryTrackParams {
+	name: string;
+	state: "recording" | "paused" | "done";
+	/** Epoch milliseconds when the recording started. */
+	startedAt: number;
+	/** Epoch milliseconds when the recording stopped; null until then. */
+	endedAt: number | null;
+	distanceM: number;
+	/** Time inside segments, user pauses excluded. */
+	elapsedS: number;
+	/** Elapsed time minus stops. */
+	movingS: number;
+	pointCount: number;
+	bbox: Bbox | null;
+}
+
+export type NoteEntryType = "audio" | "date" | "file" | "geolocation" | "photo" | "text" | "track" | "video";
 export type NoteEntryParams = NoteEntryAudioParams |
 	NoteEntryDateParams |
 	NoteEntryFileParams |
 	NoteEntryGeolocationParams |
 	NoteEntryPhotoParams |
 	NoteEntryTextParams |
+	NoteEntryTrackParams |
 	NoteEntryVideoParams;
 
 export interface NoteEntry {

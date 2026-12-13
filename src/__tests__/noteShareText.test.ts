@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { osmLink } from "../services/nfc/geo";
 import { composeShareText } from "../services/share/noteShareText";
 import { DEFAULT_SHARE_SETTINGS } from "../services/share/noteShareSettings";
+import type { NoteEntryTrackParams } from "../models/note";
 import type { ShareNote, ShareOptions, ShareSelection } from "../services/share/noteShareTypes";
 
 const ALL_ON: ShareOptions = { ...DEFAULT_SHARE_SETTINGS.options };
@@ -28,6 +29,8 @@ function note(id = "n1", title = "Visite chantier"): ShareNote {
 function allChecked(n: ShareNote): ShareSelection {
   return { [n.note.id]: new Set(["header", ...n.note.entries.map((e) => e.id)]) };
 }
+
+const TRACK: NoteEntryTrackParams = { name: "Trajet <matin>", state: "done", startedAt: 1_000, endedAt: 3_726_000, distanceM: 12_345.6, elapsedS: 3725, movingS: 3600, pointCount: 900, bbox: [20, 10, 20.1, 10.1] };
 
 const OSM = "https://www.openstreetmap.org/?mlat=46.813878&mlon=-71.207981#map=17/46.813878/-71.207981";
 
@@ -63,6 +66,16 @@ describe("composeShareText", () => {
       + "\n\nOdoo: https://o.example/a\n\nOdoo: https://o.example/b");
     expect(composeShareText([n], { n1: new Set(["e1"]) }, { ...ALL_OFF, odooLink: true }, "text", "en")).toBe(
       "Mur fissuré\nOdoo: https://o.example/a\nOdoo: https://o.example/b");
+  });
+
+  it("a track entry: map icon, name, distance and elapsed time, in text and Markdown", () => {
+    const n = note();
+    n.note.entries.push({ id: "e6", type: "track", params: TRACK });
+    const sel = { n1: new Set(["e1", "e6"]) };
+    expect(composeShareText([n], sel, ALL_OFF, "text", "fr")).toBe(
+      "Mur fissuré\n🗺️ Trajet <matin> — 12.35 km — 1:02:05");
+    expect(composeShareText([n], sel, ALL_OFF, "markdown", "en")).toBe(
+      "Mur fissuré\n\n🗺️ Trajet <matin> — 12.35 km — 1:02:05");
   });
 
   it("a point out of range keeps its line without a map link", () => {

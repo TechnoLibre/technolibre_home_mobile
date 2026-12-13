@@ -8,6 +8,7 @@ vi.mock("@capacitor/filesystem", () => ({
 
 import { composePrintHtml, composeQrPrintHtml, esc, printThumbs } from "../services/share/noteSharePrint";
 import { DEFAULT_SHARE_SETTINGS } from "../services/share/noteShareSettings";
+import type { NoteEntryTrackParams } from "../models/note";
 import type { ShareNote, ShareOptions, ShareSelection } from "../services/share/noteShareTypes";
 
 const ON: ShareOptions = { ...DEFAULT_SHARE_SETTINGS.options };
@@ -36,6 +37,8 @@ function note(title = "Visite <chantier> & \"co\""): ShareNote {
     ],
   };
 }
+
+const TRACK: NoteEntryTrackParams = { name: "Trajet <matin>", state: "done", startedAt: 1_000, endedAt: 3_726_000, distanceM: 12_345.6, elapsedS: 3725, movingS: 3600, pointCount: 900, bbox: [20, 10, 20.1, 10.1] };
 
 const sel = (n: ShareNote, ids: string[]): ShareSelection => ({ [n.note.id]: new Set(ids) });
 const THUMBS = new Map([["e2", "file:///data/img%20a.jpg"], ["e3", "file:///t/clip.jpg"]]);
@@ -91,6 +94,14 @@ describe("composePrintHtml", () => {
 });
 
 describe("file entries in print", () => {
+  it("a track entry prints as its summary line, its name escaped", () => {
+    const n = note();
+    n.note.entries.push({ id: "e7", type: "track", params: TRACK });
+    const html = composePrintHtml([n], sel(n, ["e7"]), OFF, "fr", new Map());
+    expect(html).toContain("<p>🗺️ Trajet &lt;matin&gt; — 12.35 km — 1:02:05</p>");
+    expect(html).not.toContain("<matin>");
+  });
+
   it("a file entry prints as its name line", () => {
     const n = note();
     n.note.entries.push({ id: "e7", type: "file", params: { path: "content://com.example.docs/document/43", name: "devis.pdf" } });

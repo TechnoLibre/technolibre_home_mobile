@@ -59,4 +59,16 @@ describe("note bottom bar", () => {
         await mountBar(vi.fn());
         expect(host.querySelector("#note__control__image")).toBeNull();
     });
+
+    it("keeps the expanded grid in main's order, Track on the third row before More", async () => {
+        await mountBar(vi.fn());
+        host.querySelector<HTMLElement>("#note__control__more")!.click();
+        await flush();
+        const ids = [...host.querySelectorAll<HTMLElement>("#note__bottom-controls > .note__control")].map((e) => e.id);
+        expect(ids).toEqual([
+            "note__control__location", "note__control__photo", "note__control__file",
+            "note__control__video", "note__control__audio", "note__control__text",
+            "note__control__date", "note__control__track", "note__control__more",
+        ]);
+    });
 });

@@ -31,6 +31,8 @@ function makeWired() {
         pairingClient: { _: "pairingClient" },
         keyRenewalService: { _: "keyRenewal" },
         pairingService: { _: "pairing" },
+        trackStore: { _: "track" },
+        mapStore: { _: "map" },
     };
     c.env = env;
     return { c, env };
@@ -56,6 +58,8 @@ describe("EnhancedComponent", () => {
         expect(c.pairingClient).toBe(env.pairingClient);
         expect(c.keyRenewalService).toBe(env.keyRenewalService);
         expect(c.pairingService).toBe(env.pairingService);
+        expect(c.trackStore).toBe(env.trackStore);
+        expect(c.mapStore).toBe(env.mapStore);
     });
 
     describe("navigate", () => {

@@ -2,12 +2,16 @@
  * Mock of @capacitor-community/sqlite.
  *
  * Simulates a SQLite database in memory using Maps.
- * Handles basic CREATE TABLE, INSERT, SELECT, UPDATE, DELETE. A SELECT
+ * Handles basic CREATE TABLE, INSERT, SELECT, UPDATE, DELETE.
+ * INSERT OR IGNORE / OR REPLACE key rows on the table's declared primary
+ * key (column or table constraint), the first column when none is declared,
+ * and accept several value tuples in one statement. A SELECT
  * takes `col = ?`, `col != ?`, `col > ?`, `col < ?`,
- * `col LIKE ? ESCAPE '\'`, `col IS NULL` and `(a = 1 OR b = 1 …)` (integer
- * literals) conditions joined by AND, then
+ * `col LIKE ? ESCAPE '\'`, `col IS NULL`, `col [NOT] IN (?, ...)` and
+ * `(a = 1 OR b = 1 …)` (integer literals) conditions joined by AND, then
  * an optional `ORDER BY col [ASC|DESC][, col [ASC|DESC]]…` (`rowid` is the row's
- * place in the table) and `LIMIT n` or `LIMIT ?`. The DELETE and UPDATE
+ * place in the table) and `LIMIT n` or `LIMIT ?`, with or without a WHERE.
+ * A DELETE takes `col = ?` and `col [NOT] IN (?, ...)` joined by AND. The DELETE and UPDATE
  * that move a config id's rows under another (`? || substr(id, length(?)
  * + 1)`) are read as such. Anything else (a virtual table, a trigger,
  * sqlite_master) is accepted and does nothing.
@@ -36,9 +40,51 @@ function sqliteLike(value: any, pattern: string, escape: string): boolean {
 
 type Row = Record<string, any>;
 
+/**
+ * Row predicate of a WHERE clause whose conditions consume `values` in
+ * order. A condition of another shape compares the column before its `=`
+ * with the next value.
+ */
+function wherePredicate(clause: string, values: any[]): (row: Row) => boolean {
+  let next = 0;
+  const tests = clause.split(/\s+AND\s+/i).map((cond) => {
+    const c = cond.trim();
+    const inMatch = c.match(/^(\w+)\s+(NOT\s+)?IN\s*\(([^)]*)\)$/i);
+    if (inMatch) {
+      const col = inMatch[1];
+      const negate = !!inMatch[2];
+      const count = (inMatch[3].match(/\?/g) ?? []).length;
+      const set = values.slice(next, next + count);
+      next += count;
+      return (row: Row) => set.includes(row[col]) !== negate;
+    }
+    const col = c.split(/\s*=\s*/)[0].trim();
+    const value = values[next++];
+    return (row: Row) => row[col] === value;
+  });
+  return (row) => tests.every((test) => test(row));
+}
+
 class MockDBConnection {
   private tables: Map<string, Row[]> = new Map();
   private columns: Map<string, string[]> = new Map();
+  private primaryKeys: Map<string, string[]> = new Map();
+
+  /** Rows of `values` laid out as consecutive tuples of `cols`. */
+  private tuples(cols: string[], values: any[]): Row[] {
+    const rows: Row[] = [];
+    for (let i = 0; i + cols.length <= values.length; i += cols.length) {
+      const row: Row = {};
+      cols.forEach((col, j) => { row[col] = values[i + j]; });
+      rows.push(row);
+    }
+    return rows;
+  }
+
+  private sameKey(table: string, cols: string[], a: Row, b: Row): boolean {
+    const pk = this.primaryKeys.get(table) ?? [cols[0]];
+    return pk.every((col) => a[col] === b[col]);
+  }
 
   async open() {
     return {};
@@ -54,12 +100,21 @@ class MockDBConnection {
     );
     if (createMatch) {
       const table = createMatch[1];
-      const colDefs = createMatch[2]
-        .split(",")
-        .map((c) => c.trim().split(/\s+/)[0]);
+      let body = createMatch[2];
+      let pk: string[] | undefined;
+      const tablePk = body.match(/,\s*PRIMARY KEY\s*\(([^)]+)\)/i);
+      if (tablePk) {
+        pk = tablePk[1].split(",").map((c) => c.trim());
+        body = body.replace(tablePk[0], "");
+      }
+      const defs = body.split(",").map((c) => c.trim());
+      const colDefs = defs.map((c) => c.split(/\s+/)[0]);
+      const columnPk = defs.find((d) => /\bPRIMARY KEY\b/i.test(d));
+      if (!pk && columnPk) pk = [columnPk.split(/\s+/)[0]];
       if (!this.tables.has(table)) {
         this.tables.set(table, []);
         this.columns.set(table, colDefs);
+        if (pk) this.primaryKeys.set(table, pk);
       }
     }
 
@@ -90,18 +145,15 @@ class MockDBConnection {
       const table = insertOrIgnoreMatch[1];
       const cols = insertOrIgnoreMatch[2].split(",").map((c) => c.trim());
       const rows = this.tables.get(table) || [];
-      // Ignore if a row with matching first-column value exists (PK check)
-      const pkCol = cols[0];
-      const pkValue = values[0];
-      const exists = rows.some((r) => r[pkCol] === pkValue);
-      if (!exists) {
-        const row: Row = {};
-        cols.forEach((col, i) => { row[col] = values[i]; });
-        rows.push(row);
-        this.tables.set(table, rows);
-        return { changes: { changes: 1 } };
+      let changes = 0;
+      for (const row of this.tuples(cols, values)) {
+        if (!rows.some((r) => this.sameKey(table, cols, r, row))) {
+          rows.push(row);
+          changes++;
+        }
       }
-      return { changes: { changes: 0 } };
+      this.tables.set(table, rows);
+      return { changes: { changes } };
     }
 
     const insertOrReplaceMatch = sql.match(
@@ -110,16 +162,14 @@ class MockDBConnection {
     if (insertOrReplaceMatch && values) {
       const table = insertOrReplaceMatch[1];
       const cols = insertOrReplaceMatch[2].split(",").map((c) => c.trim());
-      const pkCol = cols[0]; // assume first column is primary key
-      const pkValue = values[0];
-      const rows = (this.tables.get(table) || []).filter(
-        (r) => r[pkCol] !== pkValue
-      );
-      const row: Row = {};
-      cols.forEach((col, i) => { row[col] = values[i]; });
-      rows.push(row);
+      let rows = this.tables.get(table) || [];
+      const added = this.tuples(cols, values);
+      for (const row of added) {
+        rows = rows.filter((r) => !this.sameKey(table, cols, r, row));
+        rows.push(row);
+      }
       this.tables.set(table, rows);
-      return { changes: { changes: 1 } };
+      return { changes: { changes: added.length } };
     }
 
     const insertMatch = sql.match(
@@ -181,12 +231,8 @@ class MockDBConnection {
     if (deleteMatch && values) {
       const table = deleteMatch[1];
       const rows = this.tables.get(table) || [];
-      const whereCols = deleteMatch[2]
-        .split(/\s+AND\s+/i)
-        .map((c) => c.trim().split(/\s*=\s*/)[0]);
-      const filtered = rows.filter((row) => {
-        return !whereCols.every((col, i) => row[col] === values[i]);
-      });
+      const matches = wherePredicate(deleteMatch[2], values);
+      const filtered = rows.filter((row) => !matches(row));
       const changes = rows.length - filtered.length;
       this.tables.set(table, filtered);
       return { changes: { changes } };
@@ -252,34 +298,40 @@ class MockDBConnection {
   }
 
   async query(sql: string, values?: any[]) {
-    // PRAGMA table_info(tableName)
-    const pragmaMatch = sql.match(/PRAGMA\s+table_info\((\w+)\)/i);
+    // PRAGMA table_info(tableName), the name bare or double-quoted
+    const pragmaMatch = sql.match(/PRAGMA\s+table_info\(\s*"?(\w+)"?\s*\)/i);
     if (pragmaMatch) {
       const table = pragmaMatch[1];
       const cols = this.columns.get(table) ?? [];
       return { values: cols.map((name) => ({ name })) };
     }
 
-    // SELECT [* | col1, col2, ...] FROM table [WHERE ...]
-    const selectMatch = sql.match(
-      /SELECT\s+(.+?)\s+FROM\s+(\w+)(?:\s+WHERE\s+(.+))?/i
+    // SELECT [* | col1, col2, ...] FROM table [WHERE ...] [ORDER BY ...] [LIMIT n|?]
+    let statement = sql.trim();
+    const limitMatch = statement.match(/\s*\bLIMIT\s+(\d+|\?)\s*$/i);
+    if (limitMatch) statement = statement.slice(0, limitMatch.index);
+    const orderMatch = statement.match(/\s*\bORDER BY\s+(\w+(?:\s+(?:ASC|DESC))?(?:\s*,\s*\w+(?:\s+(?:ASC|DESC))?)*)\s*$/i);
+    if (orderMatch) statement = statement.slice(0, orderMatch.index);
+    const selectMatch = statement.match(
+      /SELECT\s+(.+?)\s+FROM\s+(\w+)(?:\s+WHERE\s+(.+))?/is
     );
     if (selectMatch) {
       const colList = selectMatch[1].trim();
       const table = selectMatch[2];
       let rows = this.tables.get(table) ?? [];
 
-      let where = selectMatch[3] ?? "";
-      const limitMatch = where.match(/\s*\bLIMIT\s+(\d+|\?)\s*$/i);
-      if (limitMatch) where = where.slice(0, limitMatch.index);
-      const orderMatch = where.match(/\s*\bORDER BY\s+(\w+(?:\s+(?:ASC|DESC))?(?:\s*,\s*\w+(?:\s+(?:ASC|DESC))?)*)\s*$/i);
-      if (orderMatch) where = where.slice(0, orderMatch.index);
+      const where = selectMatch[3] ?? "";
       const conds = where.trim()
         ? where
             .split(/\s+AND\s+/i)
             .map((c) => {
               const isNull = c.trim().match(/^(\w+)\s+IS\s+NULL$/i);
               if (isNull) return { col: isNull[1], op: "IS NULL", escape: "", at: -1 };
+              const inList = c.trim().match(/^(\w+)\s+(NOT\s+)?IN\s*\(([^)]*)\)$/i);
+              if (inList) {
+                const count = (inList[3].match(/\?/g) ?? []).length;
+                return { col: inList[1], op: inList[2] ? "NOT IN" : "IN", escape: "", at: 0, count };
+              }
               const anyOf = c.trim().match(/^\((\w+\s*=\s*\d+(?:\s+OR\s+\w+\s*=\s*\d+)*)\)$/i);
               if (anyOf) {
                 const pairs = anyOf[1].split(/\s+OR\s+/i).map((x) => x.split("=").map((y) => y.trim()));
@@ -288,17 +340,24 @@ class MockDBConnection {
               const m = c.trim().match(/^(\w+)\s*(!=|>|<|=|LIKE)\s*\?(?:\s+ESCAPE\s+'(.)')?$/i);
               return m ? { col: m[1], op: m[2].toUpperCase(), escape: m[3] ?? "", at: 0 } : { col: "", op: "=", escape: "", at: 0 };
             })
-        : [] as { col: string; op: string; escape: string; at: number; pairs?: [string, number][] }[];
-      // Each `?` condition takes the next value; `IS NULL` takes none
+        : [] as { col: string; op: string; escape: string; at: number; count?: number; pairs?: [string, number][] }[];
+      // Each `?` condition takes the next value, an IN list one per `?`; `IS NULL` takes none
       let bound = 0;
-      for (const c of conds) if (c.at >= 0) c.at = bound++;
+      for (const c of conds) {
+        if (c.at < 0) continue;
+        c.at = bound;
+        bound += c.count ?? 1;
+      }
       if (conds.length > 0 && (values || conds.some((c) => c.at < 0))) {
         const test = (v: any, c: { op: string; escape: string }, x: any): boolean =>
           c.op === "IS NULL" ? v === null || v === undefined
             : c.op === "=" ? v === x : c.op === "!=" ? v !== x : c.op === ">" ? v > x : c.op === "<" ? v < x : sqliteLike(v, x, c.escape);
+        const inList = (c: { at: number; count?: number }) => (values ?? []).slice(c.at, c.at + (c.count ?? 0));
         rows = rows.filter((row) => conds.every((c) => c.op === "ANY"
           ? c.pairs!.some(([k, v]) => row[k] === v)
-          : test(row[c.col], c, c.at >= 0 ? values?.[c.at] : undefined)));
+          : c.op === "IN" || c.op === "NOT IN"
+            ? inList(c).includes(row[c.col]) !== (c.op === "NOT IN")
+            : test(row[c.col], c, c.at >= 0 ? values?.[c.at] : undefined)));
       }
       if (orderMatch) {
         const keys = orderMatch[1].split(",").map((k) => {

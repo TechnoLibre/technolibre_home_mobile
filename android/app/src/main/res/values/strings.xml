@@ -12,4 +12,9 @@
     <string name="in_call_ringing">Appel entrant</string>
     <string name="in_call_active">En communication</string>
     <string name="in_call_ended">Terminé</string>
+    <string name="track_channel_name">Enregistrement de trace</string>
+    <string name="track_recording">Trace en cours d\'enregistrement</string>
+    <string name="track_paused">Trace en pause</string>
+    <string name="track_stop">Arrêter</string>
+    <string name="track_journal_error">Trace : points non protégés, gardez l\'app ouverte</string>
 </resources>

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { EventBus } from "@odoo/owl";
 import { NoteService } from "../services/note/noteService";
 import { DatabaseService } from "../services/databaseService";
@@ -126,6 +126,31 @@ describe("NoteService with SQLite", () => {
       expect(notes).toEqual([]);
     });
 
+    it("runs the before-delete hooks on the note while it still exists", async () => {
+      const note = makeNote({ entries: [{ id: "entry-1", type: "text", params: { text: "x" } }] });
+      await noteService.crud.add(note);
+      const seen: Array<{ id: string; stillStored: boolean }> = [];
+      noteService.crud.onBeforeDelete(async (n) => {
+        const stored = await noteService.getNotes();
+        seen.push({ id: n.id, stillStored: stored.some((s) => s.id === n.id) });
+      });
+      await noteService.crud.delete("note-1");
+      expect(seen).toEqual([{ id: "note-1", stillStored: true }]);
+      expect(await noteService.getNotes()).toEqual([]);
+    });
+
+    it("deletes the note even when a before-delete hook rejects", async () => {
+      await noteService.crud.add(makeNote());
+      noteService.crud.onBeforeDelete(async () => {
+        throw new Error("recorder unavailable");
+      });
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      expect(await noteService.crud.delete("note-1")).toBe(true);
+      expect(warn).toHaveBeenCalledTimes(1);
+      warn.mockRestore();
+      expect(await noteService.getNotes()).toEqual([]);
+    });
+
     it("should throw NoNoteMatchError if not found", async () => {
       try {
         await noteService.crud.delete("nonexistent");
@@ -217,6 +242,17 @@ describe("NoteService with SQLite", () => {
   });
 
   describe("crud.clear", () => {
+    it("runs the before-delete hooks on every note", async () => {
+      await noteService.crud.add(makeNote({ id: "n1" }));
+      await noteService.crud.add(makeNote({ id: "n2" }));
+      const seen: string[] = [];
+      noteService.crud.onBeforeDelete(async (n) => {
+        seen.push(n.id);
+      });
+      await noteService.crud.clear();
+      expect(seen.sort()).toEqual(["n1", "n2"]);
+    });
+
     it("should remove all notes", async () => {
       await noteService.crud.add(makeNote({ id: "n1" }));
       await noteService.crud.add(makeNote({ id: "n2" }));
