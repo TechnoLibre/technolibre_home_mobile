@@ -13,6 +13,7 @@ import { OptionsToggleBiometryComponent } from "./options_toggle_biometry_compon
 import { OptionsChangelogComponent } from "./changelog/options_changelog_component";
 import { OptionsLicensesComponent } from "./licenses/options_licenses_component";
 import { OptionsDeviceInfoComponent } from "./device_info/options_device_info_component";
+import { OptionsDevUnlockComponent } from "./dev_unlock/options_dev_unlock_component";
 import { OptionsPermissionsComponent } from "./permissions/options_permissions_component";
 import { OptionsMigrationHistoryComponent } from "./migration_history/options_migration_history_component";
 import { OptionsSyncComponent } from "./sync/options_sync_component";
@@ -45,6 +46,10 @@ export class OptionsComponent extends EnhancedComponent {
         </li>
         <OptionsPermissionsComponent />
         <OptionsDeviceInfoComponent />
+        <li id="resources" class="options-list__item">
+          <a href="#" t-on-click.stop.prevent="onResourcesClick" t-esc="t('button.system_resources')" />
+        </li>
+        <OptionsDevUnlockComponent />
         <OptionsStreamDeckComponent />
         <OptionsCameraStreamComponent />
         <OptionsKeepAwakeComponent />
@@ -139,6 +144,10 @@ export class OptionsComponent extends EnhancedComponent {
 		this.navigate("/options/database");
 	}
 
+	onResourcesClick() {
+		this.navigate("/options/resources");
+	}
+
 	onTranscriptionClick() {
 		this.navigate("/options/transcription");
 	}
@@ -182,6 +191,7 @@ export class OptionsComponent extends EnhancedComponent {
 		OptionsChangelogComponent,
 		OptionsLicensesComponent,
 		OptionsDeviceInfoComponent,
+		OptionsDevUnlockComponent,
 		OptionsPermissionsComponent,
 		OptionsMigrationHistoryComponent,
 		OptionsSyncComponent,

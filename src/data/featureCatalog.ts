@@ -3195,23 +3195,26 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "security.dev-mode",
                 label: { en: "Dev mode unlock", fr: "Déverrouillage dev mode" },
                 description: {
-                    en: "Tap-counter on device-info row reveals debug screens.",
-                    fr: "Tap-counter sur la ligne info appareil débloque les écrans debug.",
+                    en: "Its own Options row, tapped ten times, reveals the debug screens.",
+                    fr: "Sa propre ligne d'Options, touchée dix fois, révèle les écrans de débogage.",
                 },
                 status: "stable",
                 howItWorks: {
-                    en: "Tap the device-info row 7 times within 3 s to flip a localStorage "
-                        + "flag that exposes the developer screens (DB inspector, raw HTTP "
-                        + "plugin tester, processes panel). Counter resets on each render so "
-                        + "taps must be rapid. No restart required.",
-                    fr: "Tap la ligne info-appareil 7 fois en 3 s pour flipper un flag "
-                        + "localStorage qui expose les écrans dev (DB inspector, testeur plugin "
-                        + "HTTP brut, panel processus). Le compteur reset à chaque render — les "
-                        + "taps doivent être rapides. Pas besoin de restart.",
+                    en: "The « Enable dev mode » row of Options counts down "
+                        + "from ten taps; a pause of 2 s starts the count over. The tenth "
+                        + "tap stores dev_mode_unlocked in secure storage and fires "
+                        + "DEV_MODE_UNLOCKED, which shows the developer rows (database) at once "
+                        + "and hides the unlock row. No restart required.",
+                    fr: "La ligne « Activer mode dev » des Options "
+                        + "décompte dix touchers ; une pause de 2 s remet le compte à zéro. Le "
+                        + "dixième toucher écrit dev_mode_unlocked dans le stockage sécurisé et "
+                        + "émet DEV_MODE_UNLOCKED, qui montre aussitôt les lignes de développeur "
+                        + "(base de données) et cache la ligne de déblocage. Pas de redémarrage.",
                 },
                 dependsOn: ["system.device-info"],
-                demo: { kind: "options", sectionId: "device-info" },
-                files: ["src/components/options/device_info/options_device_info_component.ts"],
+                demo: { kind: "options", sectionId: "dev-unlock" },
+                files: ["src/components/options/dev_unlock/options_dev_unlock_component.ts"],
+                tests: ["src/__tests__/optionsDevUnlockMount.test.ts"],
             },
         ],
     },
