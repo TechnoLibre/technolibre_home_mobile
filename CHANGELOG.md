@@ -22,6 +22,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the text and the print; the zip's note.json keeps its summary, not its
   points.
   Migration 2026121201
+- **Stop guard and Maps lock** — Stop, on the Maps screen and in a note's
+  track, stops a recording only when held for 1 s, its fill showing the
+  progress; a short touch stops nothing and shows « Hold to stop ». Pause
+  stays one touch. While a track records or is paused, a padlock button on
+  the Maps screen lays a lock over the whole screen, header and navigation
+  bar included: touches and Android back are ignored until a slide reaches
+  95 % of the track. The lock is released when the recording stops, when
+  the Maps screen is left, and when the phone's screen goes to sleep. Two
+  settings of the Maps screen, both on by default, offer the lock and
+  release it on sleep; with the second off, the lock outlasts sleep
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,

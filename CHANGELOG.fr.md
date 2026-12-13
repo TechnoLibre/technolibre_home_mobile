@@ -24,6 +24,18 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   texte et l'impression ; le note.json du zip en garde le résumé, sans ses
   points.
   Migration 2026121201
+- **Garde d'arrêt et verrou de Cartes** — Arrêter, sur l'écran Cartes et
+  dans la trace d'une note, n'arrête un enregistrement que maintenu 1 s, son
+  remplissage montrant la progression ; un toucher court n'arrête rien et
+  affiche « Maintenir pour arrêter ». Pause reste en un toucher. Pendant
+  qu'une trace s'enregistre ou est en pause, un bouton cadenas de l'écran
+  Cartes pose un verrou sur tout l'écran, en-tête et barre de navigation
+  compris : touchers et Retour d'Android sont ignorés jusqu'à un glissement
+  qui atteint 95 % de la piste. Le verrou est levé à l'arrêt de
+  l'enregistrement, en quittant l'écran Cartes et à la mise en veille de
+  l'écran du téléphone. Deux réglages de l'écran Cartes, activés par
+  défaut, proposent le verrou et le lèvent à la mise en veille ; le second
+  coupé, le verrou survit à la mise en veille
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :
