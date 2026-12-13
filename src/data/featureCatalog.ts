@@ -3988,7 +3988,7 @@ export const FEATURE_TREE: FeatureNode[] = [
             },
             {
                 id: "data.migration-history",
-                label: { en: "Migration history", fr: "Historique migrations" },
+                label: { en: "Migration history", fr: "Historique des migrations" },
                 description: {
                     en: "List of applied migrations with timestamps.",
                     fr: "Liste des migrations appliquées avec timestamps.",
@@ -4406,6 +4406,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                 files: [
                     "src/components/options/options_component.ts",
                     "src/components/options/options_component.scss",
+                    "src/components/options/optionsRegistry.ts",
+                    "src/components/options/optionsIcons.ts",
+                ],
+                tests: [
+                    "src/__tests__/optionsRegistry.test.ts",
                 ],
             },
             {
