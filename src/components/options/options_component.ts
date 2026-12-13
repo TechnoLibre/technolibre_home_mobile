@@ -110,7 +110,7 @@ export class OptionsComponent extends EnhancedComponent {
 		onMounted(async () => {
 			this.eventBus.addEventListener(Events.DEV_MODE_UNLOCKED, this._onDevModeUnlocked);
 			this.eventBus.addEventListener(Events.OPTIONS_STATUS_CHANGED, this._onStatusChanged);
-			this.resolveAvailability();
+			this.resolveAvailability().then(() => this.scrollToHashRow());
 			this.resolveStatuses();
 			// A relative time ages and the app may come back from the background
 			// changed: the states are read again each minute while shown, and on
@@ -168,16 +168,39 @@ export class OptionsComponent extends EnhancedComponent {
 		}
 	}
 
-	/** Asks each row's `available` reader once; a reader that throws leaves its row hidden. */
-	resolveAvailability(): void {
+	/**
+	 * Asks each row's `available` reader once; a reader that throws leaves
+	 * its row hidden. Resolves once every reader has answered.
+	 */
+	resolveAvailability(): Promise<void> {
 		const ctx = { appService: this.appService, databaseService: this.databaseService };
-		for (const row of OPTIONS_ROWS) {
-			if (!row.available) continue;
+		const answers = OPTIONS_ROWS.filter((row) => row.available).map((row) =>
 			Promise.resolve()
 				.then(() => row.available!(ctx))
 				.then((ok) => { this.state.available[row.id] = ok === true; })
-				.catch(() => { this.state.available[row.id] = false; });
-		}
+				.catch(() => { this.state.available[row.id] = false; }),
+		);
+		return Promise.all(answers).then(() => undefined);
+	}
+
+	/**
+	 * A deep link `/options#<id>` to a row of the page that is not a panel
+	 * (a route, an action, the developer unlock row) scrolls that row into
+	 * view. It runs once the rows' availability is known, two frames later,
+	 * so that a row shown by its answer is drawn. A panel row does it
+	 * itself, unfolded, through useFeatureSection; an id that names no row
+	 * of the page leaves it at its top.
+	 */
+	scrollToHashRow(): void {
+		if (typeof window === "undefined") return;
+		const id = window.location.hash.replace(/^#/, "");
+		if (!id || OPTIONS_ROWS.some((r) => r.id === id && r.kind === "panel")) return;
+		requestAnimationFrame(() => requestAnimationFrame(() => {
+			const el = document.getElementById(id);
+			if (el?.tagName === "LI" && el.closest("#options-component")) {
+				el.scrollIntoView({ behavior: "smooth", block: "start" });
+			}
+		}));
 	}
 
 	/** The row's title in the current language. */
@@ -221,6 +244,25 @@ export class OptionsComponent extends EnhancedComponent {
 		if (this.searchInput.el) {
 			this.searchInput.el.value = "";
 			this.searchInput.el.focus();
+		}
+	}
+
+	/**
+	 * Does what touching the row does, for a shortcut that is not the row:
+	 * a route navigates, an action touches the row's control marked
+	 * `data-options-primary` (same dialog, same confirmation), a panel is
+	 * unfolded by Events.OPTIONS_REVEAL. The row component is never
+	 * mounted twice.
+	 */
+	revealRow(id: string): void {
+		const row = OPTIONS_ROWS.find((r) => r.id === id);
+		if (!row) return;
+		if (row.kind === "route") {
+			this.navigate(row.url!);
+		} else if (row.kind === "action") {
+			document.getElementById(row.id)?.querySelector<HTMLElement>("[data-options-primary]")?.click();
+		} else {
+			this.eventBus.trigger(Events.OPTIONS_REVEAL, { id: row.id });
 		}
 	}
 

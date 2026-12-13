@@ -1,5 +1,6 @@
 import { onMounted, useState, xml } from "@odoo/owl";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
+import { useFeatureSection } from "../../../utils/featureSection";
 import { CODE_STYLE_ENTRIES } from "../../../services/codeStyleService";
 
 interface CodeStyleRow {
@@ -76,6 +77,7 @@ export class OptionsCodeStyleComponent extends EnhancedComponent {
     });
 
     setup(): void {
+        useFeatureSection("code-style", () => { this.state.expanded = true; });
         onMounted(async () => {
             await this._reload();
         });

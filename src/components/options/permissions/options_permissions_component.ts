@@ -25,7 +25,7 @@ function label(status: string): string {
 export class OptionsPermissionsComponent extends EnhancedComponent {
 	static template = xml`
     <li id="permissions" class="options-list__item" t-att-hidden="props.hidden">
-      <a href="#" t-on-click.stop.prevent="onShowPermissionsClick">
+      <a data-options-primary="" href="#" t-on-click.stop.prevent="onShowPermissionsClick">
         <t t-slot="icon"/>
         <span t-esc="t('button.permissions')"/>
       </a>

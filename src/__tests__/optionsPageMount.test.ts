@@ -8,6 +8,7 @@ vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist
 // mounting the 16 real row components and their plugins.
 vi.mock("../components/options/optionsRegistry", async () => {
     const { Component, useState, xml } = await import("@odoo/owl");
+    const { useFeatureSection } = await import("../utils/featureSection");
     const real = await vi.importActual<typeof import("../components/options/optionsRegistry")>(
         "../components/options/optionsRegistry",
     );
@@ -28,7 +29,10 @@ vi.mock("../components/options/optionsRegistry", async () => {
             <t t-slot="aside"/>
             <div t-if="state.expanded" class="stub-panel__body">open</div>
           </li>`;
-        setup() { this.state = useState({ expanded: false }); }
+        setup() {
+            this.state = useState({ expanded: false });
+            useFeatureSection("stub-panel", () => { this.state.expanded = true; });
+        }
         state: any;
         toggle() { this.state.expanded = !this.state.expanded; }
     }
@@ -90,6 +94,8 @@ beforeEach(() => {
     bus = new EventBus();
     navigated = [];
     bus.addEventListener(Events.ROUTER_NAVIGATION, (ev: any) => navigated.push(ev.detail.url));
+    // jsdom lays nothing out and has no scrollIntoView
+    Element.prototype.scrollIntoView = vi.fn();
     host = document.createElement("div");
     document.body.appendChild(host);
     app = null;
@@ -98,6 +104,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    window.location.hash = "";
     app?.destroy();
     host.remove();
     vi.unstubAllGlobals();
@@ -318,5 +325,59 @@ describe("Options page states", () => {
         expect(stop).toHaveBeenCalled();
         every.mockRestore();
         stop.mockRestore();
+    });
+});
+
+describe("Options page reveal", () => {
+    it("navigates for a route row", async () => {
+        const page = await mountPage();
+        page.revealRow("qr");
+        expect(navigated).toEqual(["/options/qr"]);
+    });
+
+    it("touches the primary control of an action row, once", async () => {
+        const page = await mountPage();
+        page.revealRow("stub-action");
+        expect((globalThis as any).__stubActionClicks).toBe(1);
+    });
+
+    it("unfolds a panel row, and unfolds it only once", async () => {
+        const page = await mountPage();
+        page.revealRow("stub-panel");
+        await flush();
+        expect(host.querySelector(".stub-panel__body")).not.toBeNull();
+        page.revealRow("stub-panel");
+        await flush();
+        expect(host.querySelector(".stub-panel__body")).not.toBeNull();
+    });
+
+    it("scrolls a deep-linked action row into view once, and leaves a panel to its own reveal", async () => {
+        const scrolled: string[] = [];
+        Element.prototype.scrollIntoView = vi.fn(function (this: Element) { scrolled.push(this.id); });
+        window.location.hash = "#stub-action";
+        await mountPage();
+        await flush();
+        expect(scrolled).toEqual(["stub-action"]);
+        app!.destroy();
+        app = null;
+        scrolled.length = 0;
+        window.location.hash = "#stub-panel";
+        await mountPage();
+        await flush();
+        expect(scrolled).toEqual(["stub-panel"]);
+        expect(host.querySelector(".stub-panel__body")).not.toBeNull();
+    });
+
+    it("stays at the top for a deep link that names no row", async () => {
+        window.location.hash = "#options-search";
+        await mountPage();
+        await flush();
+        expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+    });
+
+    it("ignores an id the registry does not know", async () => {
+        const page = await mountPage();
+        expect(() => page.revealRow("nowhere")).not.toThrow();
+        expect(navigated).toEqual([]);
     });
 });

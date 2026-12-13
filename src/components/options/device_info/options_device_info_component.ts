@@ -8,7 +8,7 @@ import { NetworkScanPlugin } from "../../../plugins/networkScanPlugin";
 export class OptionsDeviceInfoComponent extends EnhancedComponent {
 	static template = xml`
     <li id="device-info" class="options-list__item" t-att-hidden="props.hidden">
-      <a href="#" t-on-click.stop.prevent="onShowDeviceInfoClick">
+      <a data-options-primary="" href="#" t-on-click.stop.prevent="onShowDeviceInfoClick">
         <t t-slot="icon"/>
         <span t-esc="t('button.device_info')"/>
       </a>

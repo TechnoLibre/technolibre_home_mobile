@@ -1,6 +1,7 @@
 import { useState, xml } from "@odoo/owl";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
+import { useFeatureSection } from "../../../utils/featureSection";
 import { isHttpAllowed, setHttpAllowed } from "../../../services/odoo/httpPolicy";
 import { reminderSettings, scheduleReminders, setReminderSettings } from "../../../services/calendarReminders";
 import { attachmentSettings, setAttachmentSettings } from "../../../services/attachmentService";
@@ -59,6 +60,7 @@ export class OptionsSyncComponent extends EnhancedComponent {
   `;
 
   setup() {
+    useFeatureSection("sync", () => { this.state.expanded = true; });
     this.state = useState({
       expanded: false, allowHttp: isHttpAllowed(), reminders: { ...reminderSettings() }, attachments: { ...attachmentSettings() },
     });

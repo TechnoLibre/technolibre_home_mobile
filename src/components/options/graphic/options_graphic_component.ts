@@ -1,5 +1,6 @@
 import { onMounted, useState, xml } from "@odoo/owl";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
+import { useFeatureSection } from "../../../utils/featureSection";
 import {
   COLOR_THEME_LABELS,
   DEFAULT_GRAPHIC_PREFS,
@@ -117,6 +118,7 @@ export class OptionsGraphicComponent extends EnhancedComponent {
   themeOptions = THEME_OPTIONS;
 
   setup() {
+    useFeatureSection("graphic", () => { this.state.expanded = true; });
     this.state = useState({
       expanded: false,
       fontFamily: DEFAULT_GRAPHIC_PREFS.fontFamily as FontFamily,

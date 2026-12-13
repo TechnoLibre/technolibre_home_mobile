@@ -99,4 +99,29 @@ describe("Options row components", () => {
         expect(row.status).toBeDefined();
         expect(sourceOf(row.component.name)).toContain(".trigger(Events.OPTIONS_STATUS_CHANGED");
     });
+
+    it.each(OPTIONS_ROWS.filter((r) => r.kind === "panel").map((r) => [r.id, r.component.name]))(
+        "%s unfolds on a deep link or a reveal through useFeatureSection",
+        (id, name) => {
+            expect(sourceOf(name)).toContain(`useFeatureSection("${id}"`);
+        },
+    );
+
+    it.each(OPTIONS_ROWS.filter((r) => r.kind === "panel").map((r) => [r.id, r.component.name]))(
+        "%s opens on a header that takes the focus before the aside's star",
+        (_id, name) => {
+            const template = templateOf(name);
+            const header = Math.min(
+                ...['role="button"', "<a href", "<button"].map((m) => template.indexOf(m)).filter((i) => i >= 0),
+            );
+            expect(header).toBeLessThan(template.indexOf('t-slot="aside"'));
+        },
+    );
+
+    it.each(OPTIONS_ROWS.filter((r) => r.kind === "action").map((r) => [r.id, r.component.name]))(
+        "%s marks the one control a shortcut touches",
+        (_id, name) => {
+            expect(templateOf(name).match(/\bdata-options-primary\b/g)).toHaveLength(1);
+        },
+    );
 });

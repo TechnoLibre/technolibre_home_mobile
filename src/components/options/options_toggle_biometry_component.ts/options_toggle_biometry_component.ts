@@ -11,7 +11,7 @@ import { StorageGetResult, StorageUtils } from "../../../utils/storageUtils";
 export class OptionsToggleBiometryComponent extends EnhancedComponent {
 	static template = xml`
     <li id="biometry" class="options-list__item" t-att-hidden="props.hidden">
-      <a href="#" role="button" t-att-aria-label="t('options.biometry')" t-on-click.stop.prevent="onBiometryClick">
+      <a data-options-primary="" href="#" role="button" t-att-aria-label="t('options.biometry')" t-on-click.stop.prevent="onBiometryClick">
         <t t-slot="icon"/>
         <span t-esc="t('options.biometry')"/>
       </a>

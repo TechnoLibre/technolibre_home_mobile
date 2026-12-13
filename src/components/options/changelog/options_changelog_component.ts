@@ -20,7 +20,7 @@ import {
 export class OptionsChangelogComponent extends EnhancedComponent {
   static template = xml`
     <li id="changelog" class="options-list__item" t-att-hidden="props.hidden">
-      <a href="#" role="button" t-att-aria-label="t('options.changelog')"
+      <a data-options-primary="" href="#" role="button" t-att-aria-label="t('options.changelog')"
          t-on-click.stop.prevent="onChangelogClick">
         <t t-slot="icon"/>
         <span t-esc="label"/>

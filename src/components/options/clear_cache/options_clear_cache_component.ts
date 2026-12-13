@@ -8,7 +8,7 @@ import { WebViewUtils } from "../../../utils/webViewUtils";
 export class OptionsClearCacheComponent extends EnhancedComponent {
 	static template = xml`
     <li id="clear-cache" class="options-list__item" t-att-hidden="props.hidden">
-      <a
+      <a data-options-primary=""
         href="#"
         t-on-click.stop.prevent="onClearCacheClick">
         <t t-slot="icon"/>

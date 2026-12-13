@@ -1,24 +1,52 @@
-import { onMounted } from "@odoo/owl";
+import { onMounted, onWillUnmount, useEnv } from "@odoo/owl";
+import { Events } from "../constants/events";
+
+/** The first control of a row, its header in a collapsible panel. */
+const ROW_HEADER = '[role="button"], a[href], button';
 
 /**
- * Wire an Options sub-component to the location hash. When the page
- * mounts with `#<sectionId>` matching, run `autoExpand()` (typically
- * to flip the panel's expanded flag to true) and smooth-scroll the
- * matching DOM element into view on the next frame.
+ * Wire an Options sub-component to the ways a row is revealed:
+ * - the location hash: when the page mounts with `#<sectionId>`;
+ * - Events.OPTIONS_REVEAL on the env's bus, whose detail `{ id }` names
+ *   the row (a favourite or recent shortcut of the Options page).
  *
- * The DOM element must carry `id="<sectionId>"` for the scroll to
- * land. Pair this with the matching attribute in the template.
+ * Either way `autoExpand()` runs (typically flipping the panel's expanded
+ * flag to true, so a second call changes nothing), then, on the next frame,
+ * the element `id="<sectionId>"` scrolls into view. A reveal by event also
+ * moves the focus to the row's header, without scrolling again.
+ *
+ * Call from a component's setup(); without an env bus only the hash works.
  */
 export function useFeatureSection(sectionId: string, autoExpand: () => void): void {
-    onMounted(() => {
-        if (typeof window === "undefined") return;
-        const hash = window.location.hash.replace(/^#/, "");
-        if (hash !== sectionId) return;
+    let bus: EventTarget | undefined;
+    try {
+        bus = useEnv()?.eventBus;
+    } catch {
+        bus = undefined;
+    }
+
+    const reveal = (focus: boolean): void => {
         try { autoExpand(); } catch { /* swallow — scroll still useful */ }
         // Defer to next frame so expand has rendered before we scroll.
         requestAnimationFrame(() => {
             const el = document.getElementById(sectionId);
             el?.scrollIntoView({ behavior: "smooth", block: "start" });
+            if (focus) el?.querySelector<HTMLElement>(ROW_HEADER)?.focus({ preventScroll: true });
         });
+    };
+
+    const onReveal = (ev: Event): void => {
+        if ((ev as CustomEvent).detail?.id === sectionId) reveal(true);
+    };
+
+    onMounted(() => {
+        if (typeof window === "undefined") return;
+        bus?.addEventListener(Events.OPTIONS_REVEAL, onReveal);
+        const hash = window.location.hash.replace(/^#/, "");
+        if (hash === sectionId) reveal(false);
+    });
+
+    onWillUnmount(() => {
+        bus?.removeEventListener(Events.OPTIONS_REVEAL, onReveal);
     });
 }

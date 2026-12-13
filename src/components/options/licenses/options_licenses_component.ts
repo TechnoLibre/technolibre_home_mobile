@@ -1,6 +1,7 @@
 import { useState, xml } from "@odoo/owl";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
+import { useFeatureSection } from "../../../utils/featureSection";
 import lamejsLicense from "../../../assets/licenses/breezystack-lamejs.LICENSE.txt?raw";
 import lgplText from "../../../assets/licenses/LGPL-3.0.txt?raw";
 import gplText from "../../../assets/licenses/GPL-3.0.txt?raw";
@@ -141,6 +142,7 @@ export class OptionsLicensesComponent extends EnhancedComponent {
 
     setup() {
         this.state = useState({ expanded: false, base: false });
+        useFeatureSection("licenses", () => { this.state.expanded = true; });
     }
 
     get notices(): ThirdPartyNotice[] {
