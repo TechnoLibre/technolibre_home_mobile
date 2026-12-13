@@ -15,6 +15,7 @@ from . import (
     nfc_read_actions,
     nfc_ui,
     note_share,
+    options,
     qr_generate,
     sync_stars,
 )
@@ -33,6 +34,7 @@ SCENARIOS = {
         nfc_read_actions,
         qr_generate,
         note_share,
+        options,
     )
 }
 

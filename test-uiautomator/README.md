@@ -572,6 +572,26 @@ pas (lecture uiautomator) est laissé tel quel.
 « Copier », ni « Imprimer / PDF », ni « En QR » ; rien ne part vers une
 autre app ni vers un serveur.
 
+### `options` — recherche, favoris et récents de la page Options
+
+Options, la page en sections. Chaque vérification part de l'accueil et peut
+échouer seule ; une ligne est reconnue à son id HTML (`qr`, `language`,
+`keep-awake`…), qui est son resource-id :
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `recherche_filtre` | « QR » (majuscules) garde « QR code » et cache « Langue » ; « ecran » (sans accent) trouve « Mise en veille » par son mot-clé « écran allumé » ; « zzuia » montre « Aucune option ne correspond à « zzuia ». » et aucune ligne ; le champ vidé rend la page |
+| `epingler_desepingler` | une ligne de route hors des favoris, prise parmi des candidates (« Traduction », « Processus », « Transcription audio »…) : son étoile (« Épingler : … ») la met dans Favoris, touchée de nouveau (« Retirer des favoris : … ») elle en sort ; sur un téléphone sans favori, Favoris dit comment épingler avant et après |
+| `mode_de_tri` | le mode de départ est lu sur le bouton de tri (« Tri : … »), présent avec ou sans favori ; deux candidates épinglées, le bouton passe à « Alphabétique », les favoris se lisent alors dans l'ordre des noms, et « Réordonnable » part de cet ordre ; « Ranger » les liste dans cet ordre avec « Glissez une poignée… », « Terminé » rend les pastilles ; le mode de départ est remis. **Ignorée** si ce mode est « Réordonnable » : entrer dans « Réordonnable » réécrit toujours l'ordre à la main par l'ordre des noms (règle du propriétaire), et l'ordre trouvé reste intact. Depuis un autre mode, l'ordre à la main gardé d'avant est remplacé, ordre que la page ne peut plus montrer de toute façon. Le glisser-déposer n'est pas vérifié (geste trop fragile par `input`) |
+| `recents_deux_outils` | deux lignes de route hors des favoris ouvertes l'une après l'autre, puis Options de nouveau : Récents les montre, la dernière ouverte d'abord |
+
+Une vérification qui épingle désépingle, et celle qui change le mode de tri
+le remet, dans un `finally`. Écrit : deux usages dans les récents des
+Options (`options.recents`), que l'interface ne permet pas de retirer ; les
+favoris et leur mode de tri restent tels que trouvés. Aucun réglage d'une
+ligne n'est touché : seulement les étoiles, les boutons de tri et « Ranger »
+et le champ de recherche.
+
 ### Ce que les tests ne touchent jamais
 
 Supprimer, archiver, désinstaller, `pm clear`, « Réinitialiser
@@ -631,7 +651,14 @@ toute autre annulée, le choix de partage d'Android reconnu, fermé par un
 seul retour et jamais touché, un aperçu qui garde le mot de passe refusé,
 les lignes d'historique ; pour `note_share`, la feuille complète, les
 formats lus dans le DOM et inconnus sans lui, le format remis, la note non
-supprimée nommée ; pour `nfc_read_actions`, la clé, l'ordre des étapes,
+supprimée nommée ; pour `options`, la lecture des favoris (boutons de tri,
+« Ranger » et de déplacement exclus), de la liste à ranger, de l'indication
+sans favori, des récents, du mode de tri, des étoiles, des lignes montrées
+et du message de recherche vide, l'ordre des noms sans casse ni accents, le
+nombre de touchers du bouton de tri, les candidates hors des favoris, la
+vérification du tri ignorée sur un téléphone « Réordonnable », même sans
+favori, le mode et les épinglages remis après un échec, « Ranger » puis
+« Terminé », et l'ordre des récents ; pour `nfc_read_actions`, la clé, l'ordre des étapes,
 la lecture reconnue hors du champ caché, l'avertissement de secret
 accepté seulement s'il ne nomme que le mot de passe Wi-Fi, les actions de
 la lecture et le générateur rempli. Les fixtures de `tests/fixtures/`
@@ -897,6 +924,20 @@ Python standard library only, nothing installed on the phone.
   another format, « Partager » brings Android's chooser, closed by back;
   the note is then deleted (MANUAL line otherwise). The mode stays the
   phone's.
+- `options`: the Options page in sections. « QR » keeps « QR code » and
+  hides « Langue », « ecran » finds « Mise en veille » by a keyword,
+  « zzuia » shows the no-match line, the field emptied brings the page
+  back; a route row outside the favourites is pinned by its star, then
+  unpinned (on a phone without favourites, the hint shows before and
+  after); the starting mode is read on the sort button, there with or
+  without favourites; two rows pinned, it goes to « Alphabétique »
+  (favourites in order by name) and « Réordonnable » starts from that
+  order, « Ranger » lists them so and « Terminé » brings the chips back;
+  the starting mode is put back (skipped when it is « Réordonnable »:
+  entering it rewrites the order by hand by name, the owner's rule; the
+  drag is not checked); two route rows
+  opened in turn show in Récents, the last first. Pins and mode are put
+  back; two uses stay in the Options recents.
 - `nfc_read_actions` (semi-automatic, `UIA_NFC_CARD`, nfc_card's prompts
   and waits): writes a Wi-Fi network `UIA-NFC-<stamp>` with an invented
   password on a test card (the secret warning accepted only when it names
