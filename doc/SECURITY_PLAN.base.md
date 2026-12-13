@@ -45,7 +45,7 @@ This security plan is the output of a coordinated analysis by seven specialist r
 **system-architect**, **security-specialist**, **compliance-specialist**,
 **data-governance**, **risk-manager**, **penetration-tester**, and
 **legal-license-advisor**. Each role independently analyzed the current source code
-under `/home/leo/erplibre01/mobile/erplibre_home_mobile/` and produced findings that
+of the mobile app (`mobile/erplibre_home_mobile/`) and produced findings that
 were cross-referenced to produce this unified plan.
 
 **Overall assessment**: The application has a *solid foundation* in several areas
@@ -1202,8 +1202,8 @@ financières.
 Ce plan de sécurité est le fruit d'une analyse coordonnée par sept rôles spécialisés :
 **system-architect**, **security-specialist**, **compliance-specialist**,
 **data-governance**, **risk-manager**, **penetration-tester** et
-**legal-license-advisor**. Chaque rôle a analysé indépendamment le code source actuel sous
-`/home/leo/erplibre01/mobile/erplibre_home_mobile/` et produit des constats qui ont été
+**legal-license-advisor**. Chaque rôle a analysé indépendamment le code source actuel de l'appli mobile
+(`mobile/erplibre_home_mobile/`) et produit des constats qui ont été
 recoupés pour former ce plan unifié.
 
 **Évaluation globale** : l'application repose sur des *fondations solides* dans plusieurs

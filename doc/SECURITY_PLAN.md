@@ -40,7 +40,7 @@ This security plan is the output of a coordinated analysis by seven specialist r
 **system-architect**, **security-specialist**, **compliance-specialist**,
 **data-governance**, **risk-manager**, **penetration-tester**, and
 **legal-license-advisor**. Each role independently analyzed the current source code
-under `/home/leo/erplibre01/mobile/erplibre_home_mobile/` and produced findings that
+of the mobile app (`mobile/erplibre_home_mobile/`) and produced findings that
 were cross-referenced to produce this unified plan.
 
 **Overall assessment**: The application has a *solid foundation* in several areas

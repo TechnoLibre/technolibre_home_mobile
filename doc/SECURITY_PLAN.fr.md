@@ -40,8 +40,8 @@ financières.
 Ce plan de sécurité est le fruit d'une analyse coordonnée par sept rôles spécialisés :
 **system-architect**, **security-specialist**, **compliance-specialist**,
 **data-governance**, **risk-manager**, **penetration-tester** et
-**legal-license-advisor**. Chaque rôle a analysé indépendamment le code source actuel sous
-`/home/leo/erplibre01/mobile/erplibre_home_mobile/` et produit des constats qui ont été
+**legal-license-advisor**. Chaque rôle a analysé indépendamment le code source actuel de l'appli mobile
+(`mobile/erplibre_home_mobile/`) et produit des constats qui ont été
 recoupés pour former ce plan unifié.
 
 **Évaluation globale** : l'application repose sur des *fondations solides* dans plusieurs
