@@ -1,4 +1,5 @@
 import { t } from "../../i18n";
+import { foldText } from "../../utils/foldText";
 
 /** Tags of a received body that are kept; every other tag is unwrapped or dropped. */
 const KEEP = new Set([
@@ -165,14 +166,8 @@ export function bodyText(html: string): string {
   return parseBody(html.replace(/<br\s*\/?>/gi, "\n")).body.textContent ?? "";
 }
 
-/**
- * Text lowered and stripped of its accents (NFD, combining marks removed;
- * Odoo's `cleanTerm`): the form names, terms and message texts are
- * compared in, so « Élan » and « elan » match.
- */
-export function foldText(text: string): string {
-  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-}
+/** foldText lives in utils/foldText.ts; the chat modules import it from here. */
+export { foldText };
 
 /** The client marker as text (`erplibre-mobile:<uuid>`, outboxMarker.ts), which a record's chatter post shows in a `<small>`. */
 const MARKER_TEXT = /erplibre-mobile:[0-9A-Za-z-]*/g;

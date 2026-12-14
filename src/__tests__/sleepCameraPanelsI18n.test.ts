@@ -132,13 +132,13 @@ describe("Options › Sleep and Camera — dictionaries", () => {
 describe("Options › Sleep and Camera — labels in each language", () => {
     afterEach(() => vi.unstubAllGlobals());
 
-    it("names the section headers with a single emoji", () => {
+    it("names the section headers without an icon, which the Options page draws", () => {
         stubLocale("fr");
-        expect(t("section.sleep")).toBe("🌙 Mise en veille");
-        expect(t("section.camera_to_deck")).toBe("📷 Caméra → Stream Deck");
+        expect(t("section.sleep")).toBe("Mise en veille");
+        expect(t("section.camera_to_deck")).toBe("Caméra → Stream Deck");
         stubLocale("en");
-        expect(t("section.sleep")).toBe("🌙 Sleep");
-        expect(t("section.camera_to_deck")).toBe("📷 Camera → Stream Deck");
+        expect(t("section.sleep")).toBe("Sleep");
+        expect(t("section.camera_to_deck")).toBe("Camera → Stream Deck");
     });
 
     it("keeps the screen-on option's French wording, and says it in English", () => {

@@ -612,16 +612,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   version is refused. `install-android.sh` installs `cmake` and `g++` and
   builds both after the clones. `marian_jni` links the abseil targets the
   `v0.2.3` public header includes from, which it does not export
+- **Options grouped in sections, with search, favourites and recents** —
+  the Options page is six titled sections (Tools, Sync & Odoo,
+  Communication, Display, Security & device, About & maintenance) read
+  from one registry. A search field filters the rows live on their title
+  and keywords, without case or accents, and a × empties it. A star pins
+  a row to Favourites at the top, two chips per line, sorted by pin, by
+  name or by hand: « Arrange » then lists them to drag by their handles,
+  or to move by their ↑ ↓ buttons; Recent shows the last four rows
+  used. Each row opens on its own stroke icon. Language, biometry, the
+  screen kept on, the number of Odoo servers and the time since the last
+  sync show their state on their row. The biometry row is now titled
+  « Biometry » and offers to turn it on or off; the developer mode unlock
+  is its own row
 - **NFC history and templates shared with QR codes** — the history holds
   NFC cards and QR codes, read or made, filtered by All / NFC / QR, each
   row badged « NFC », « QR read » or « QR made »; a QR row shows its QR
   code again or goes on an NFC card. Templates are shared by both tools
   and badged by the medium they were made in; in the QR generator, a
   template of several contents is greyed with its reason
-- **Icons on the Chat, Chat notifications and Third-party licences
-  sections** — like the other Options sections, they open on an icon
-  (💬, 📳, ⚖️), hidden from screen readers, and their ▼ sits at the right
-  edge like the others'
 - **An http Odoo server needs consent before sync** — sync refuses a server
   reached over `http://` until « Allow http (unencrypted) » is on in the sync
   options, since the password and session would cross the network in clear
@@ -1806,6 +1815,21 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   installe `cmake` et `g++` et construit les deux après les clones.
   `marian_jni` lie les cibles abseil dont l'en-tête public de `v0.2.3`
   inclut des fichiers, qu'il n'exporte pas
+- **Options regroupées en sections, avec recherche, favoris et récents** —
+  la page Options compte six sections titrées (Outils, Synchronisation &
+  Odoo, Communication, Affichage, Sécurité & appareil, À propos &
+  maintenance) lues dans un seul registre. Un champ de recherche filtre
+  les lignes en direct sur leur titre et leurs mots-clés, sans casse ni
+  accents, et un × le vide. Une étoile épingle une ligne aux Favoris, en
+  haut, deux pastilles par rang, triés par épinglage, par nom ou à la
+  main : « Ranger » les liste alors à glisser par leurs poignées, ou à
+  déplacer par leurs boutons ↑ ↓ ; Récents montre les
+  quatre dernières lignes utilisées. Chaque ligne s'ouvre sur sa propre
+  icône au trait. La langue, la biométrie, l'écran allumé, le nombre de
+  serveurs Odoo et le temps écoulé depuis la dernière synchronisation affichent leur
+  état sur leur ligne. La ligne de biométrie s'intitule « Biométrie » et
+  propose de l'activer ou de la désactiver ; le déblocage du mode
+  développeur est sa propre ligne
 - **Historique et modèles NFC partagés avec les QR codes** — l'historique
   tient les cartes NFC et les QR codes, lus ou générés, filtrés par Tout /
   NFC / QR, chaque ligne marquée « NFC », « QR lu » ou « QR généré » ; une
@@ -1813,10 +1837,6 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sont communs aux deux outils et marqués du support où ils ont été
   créés ; dans le générateur QR, un modèle de plusieurs contenus est grisé
   avec sa raison
-- **Icônes des sections Clavardage, Notifications du clavardage et Licences
-  tierces** — comme les autres sections des Options, elles s'ouvrent sur une
-  icône (💬, 📳, ⚖️), masquée aux lecteurs d'écran, et leur ▼ se place au
-  bord droit comme celui des autres
 - **Un serveur Odoo en http demande un accord avant la synchro** — la
   synchro refuse un serveur joint en `http://` tant que « Autoriser http
   (non chiffré) » n'est pas coché dans ses options, car le mot de passe et

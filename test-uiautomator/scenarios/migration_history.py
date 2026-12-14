@@ -1,4 +1,4 @@
-"""Options › Historique migrations lists the sync migrations, once each, in order.
+"""Options › Historique des migrations lists the sync migrations, once each, in order.
 
 Read-only: the scenario opens the Options tab, the history dialog, and
 closes it with back. It prints the installed app version.

@@ -399,6 +399,14 @@ class MockDBConnection {
         return { values: [{ [alias]: rows.reduce((sum, row) => sum + (row[a] ?? 0), 0) }] };
       }
 
+      // MAX(a) AS alias: the largest value that is not null, null without one
+      const maxOne = colList.match(/^MAX\((\w+)\) AS (\w+)$/i);
+      if (maxOne) {
+        const [, a, alias] = maxOne;
+        const present = rows.map((row) => row[a]).filter((v) => v !== null && v !== undefined);
+        return { values: [{ [alias]: present.length ? present.reduce((m, v) => (v > m ? v : m)) : null }] };
+      }
+
       // Project specific columns
       const requestedCols = colList.split(",").map((c) => c.trim());
       return {

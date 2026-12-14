@@ -1,3 +1,4 @@
+// #options-list is the list of the database page, which shares this root.
 #options-component #options-list {
 	list-style: none;
 	margin: 0 auto 1rem;
@@ -6,9 +7,197 @@
 	width: 100%;
 }
 
-#options-component .options-list__item {
+// ── Colours of the page, per theme ────────────────────────────────────────────
+// The green of the icons, the grey of states, titles and hints, the tints of
+// the favourites and recents, and the star. Every text colour keeps 4.5:1 on
+// its background, every icon and the star 3:1. The dark theme's values are
+// the defaults, for a page drawn before a theme is set.
+#options-component {
+	--options-icon: #31d53d;
+	--options-on-icon: #000;
+	--options-muted: #b8b8b8;
+	--options-separator: #333;
+	--options-field-bg: #1c1c1c;
+	--options-field-border: #3a3a3a;
+	--options-favorite-bg: #1f2a1f;
+	--options-favorite-border: #2c4a2c;
+	--options-recent-bg: #1a1a1a;
+	--options-recent-border: #333;
+	--options-arrange-bg: #1f1f1f;
+	--options-arrange-border: #4a4a4a;
+	--options-star: #f5c542;
+	--options-star-off: #8a8a8a;
+}
+
+:root[data-theme="dark-grey"] #options-component {
+	--options-icon: #4ade80;
+	--options-muted: #b0b0b0;
+	--options-separator: #383838;
+	--options-field-bg: #262626;
+	--options-field-border: #444;
+	--options-recent-bg: #262626;
+	--options-recent-border: #3a3a3a;
+	--options-arrange-bg: #262626;
+	--options-arrange-border: #555;
+}
+
+:root[data-theme="light"] #options-component {
+	--options-icon: #15803d;
+	--options-on-icon: #fff;
+	--options-muted: #555;
+	--options-separator: #e5e5e5;
+	--options-field-bg: #fff;
+	--options-field-border: #c8c8c8;
+	--options-favorite-bg: #e6f4e8;
+	--options-favorite-border: #9fd3a8;
+	--options-recent-bg: #fff;
+	--options-recent-border: #d4d4d4;
+	--options-arrange-bg: #fafafa;
+	--options-arrange-border: #b5b5b5;
+	// A darker amber keeps the pinned star above 3:1 on white.
+	--options-star: #b07800;
+	--options-star-off: #767676;
+}
+
+:root[data-theme="light-warm"] #options-component {
+	--options-icon: #15803d;
+	--options-on-icon: #fff;
+	--options-muted: #6b4c28;
+	--options-separator: #ead9c1;
+	--options-field-bg: #fffbf5;
+	--options-field-border: #d9c3a3;
+	--options-favorite-bg: #e9f1dc;
+	--options-favorite-border: #a9c48b;
+	--options-recent-bg: #fffbf5;
+	--options-recent-border: #e2cfb4;
+	--options-arrange-bg: #fdf3e4;
+	--options-arrange-border: #c9b292;
+	--options-star: #b07800;
+	--options-star-off: #8a6d4b;
+}
+
+// A filtered, unavailable or developer-only row keeps its component mounted
+// and is hidden by the attribute; the rules below set `display` on rows, so
+// the attribute needs its own rule to win.
+#options-component [hidden] {
+	display: none !important;
+}
+
+#options-component .options-icon {
+	flex: none;
+	height: 1.375rem;
+	width: 1.375rem;
+}
+
+// ── Search field, its clear button and its no-result message ──────────────────
+#options-component .options-search {
+	align-items: center;
+	background-color: var(--options-field-bg);
+	border: 1px solid var(--options-field-border);
+	border-radius: 0.75rem;
+	box-sizing: border-box;
+	color: var(--options-muted);
+	display: flex;
+	gap: 0.625rem;
+	margin: 0 auto 1rem;
+	max-width: 46rem;
+	min-height: 3rem;
+	padding: 0 0.25rem 0 0.75rem;
+	width: calc(100% - 2em);
+
+	&:focus-within {
+		outline: 2px solid var(--options-icon);
+		outline-offset: 2px;
+	}
+}
+
+#options-component .options-search__input {
+	background: transparent;
+	border: 0;
+	color: var(--options__item__color);
+	flex: 1;
+	font: inherit;
+	font-size: 1rem;
+	min-width: 0;
+	outline: none;
+	padding: 0.75em 0;
+
+	// The page draws its own clear button.
+	&::-webkit-search-cancel-button {
+		-webkit-appearance: none;
+		appearance: none;
+	}
+}
+
+#options-component .options-search__clear {
+	align-items: center;
+	background: none;
+	border: 0;
+	color: var(--options__item__color);
+	cursor: pointer;
+	display: flex;
+	height: 2.75rem;
+	justify-content: center;
+	padding: 0;
+	width: 2.75rem;
+}
+
+// The live region stays rendered, empty while some row matches: a region
+// that appears together with its text is not reliably announced.
+#options-component .options-search__empty {
+	color: var(--options-muted);
+	margin: 0 auto 1rem;
+	max-width: 48rem;
+	padding: 1.5rem 1em;
+	text-align: center;
+
+	&:empty {
+		margin-bottom: 0;
+		padding: 0;
+	}
+}
+
+// ── Sections of the Options page ──────────────────────────────────────────────
+#options-component .options-section,
+#options-component .options-shortcuts {
+	margin: 0 auto 1.25rem;
+	max-width: 48rem;
+	padding: 0 1em;
+	width: 100%;
+}
+
+#options-component .options-section__title {
+	color: var(--options-muted);
+	font-size: 0.8125rem;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	margin: 0 0 0.5rem 0.25rem;
+	text-transform: uppercase;
+}
+
+// The rows of a section, one card: rows are separated by a line, the first
+// shown row of the card has none.
+#options-component .options-section .options-list {
 	background-color: var(--options__item__background-color);
-	border-radius: 0.25em;
+	border-radius: 0.875rem;
+	list-style: none;
+	margin: 0;
+	overflow: hidden;
+	padding: 0;
+
+	& > li:not([hidden]) ~ li:not([hidden]) {
+		border-top: 1px solid var(--options-separator);
+	}
+
+	// The card clips what overflows its corners: focus rings go inside.
+	& :focus-visible {
+		outline-offset: -2px;
+	}
+}
+
+// The body of an unfolded panel keeps its bold text and its block links;
+// the header rule below sets its own.
+#options-component .options-list__item {
 	color: var(--options__item__color);
 	font-weight: 700;
 	text-decoration: none;
@@ -18,23 +207,76 @@
 		padding: 1em;
 		text-decoration: none;
 	}
-	// Uniform height for accordion-style headers (div as first child)
-	& > div:first-child {
-		padding: 1em;
+}
+
+// A row of a section: its header on the left, its aside (state, star) on the
+// right, and an unfolded panel body below them on the full width.
+#options-component .options-section .options-list__item:not(.options-list__item--dev-unlock) {
+	align-items: center;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+
+	& > .options-row-aside {
+		align-items: center;
+		display: flex;
+		gap: 0.25rem;
+		grid-column: 2;
+		grid-row: 1;
 	}
-	& + .options-list__item {
-		margin-top: 0.5em;
+	& > :not(.options-row-aside):not(:first-child) {
+		grid-column: 1 / -1;
 	}
+
+	// The header, a link or a role="button": its icon, its title, and for a
+	// panel the ▼ and any count, in grey after the title.
+	& > :first-child {
+		align-items: center;
+		box-sizing: border-box;
+		color: var(--options__item__color);
+		display: flex;
+		font-size: 1rem;
+		font-weight: 400;
+		gap: 0.75rem;
+		min-height: 3.5rem;
+		padding: 0.375rem 0.5rem 0.375rem 0.875rem;
+		text-decoration: none;
+
+		& > .options-icon {
+			color: var(--options-icon);
+		}
+		& > .options-icon + span {
+			flex: 1 1 auto;
+			min-width: 0;
+		}
+		& > .options-icon + span ~ span {
+			color: var(--options-muted);
+			font-size: 0.8125rem;
+		}
+	}
+}
+
+// The short state of a row (a language, « Activée »…), in grey before the star.
+#options-component .options-row-aside__status {
+	color: var(--options-muted);
+	font-size: 0.8125rem;
+	font-weight: 400;
+	white-space: nowrap;
 }
 
 // ── Dev-mode unlock button ────────────────────────────────────────────────────
 #options-component .options-list__item--dev-unlock {
+	align-items: center;
 	cursor: pointer;
-	display: block;
-	padding: 1em;
-	text-align: center;
+	display: flex;
+	font-weight: 400;
+	gap: 0.75rem;
+	min-height: 3.5rem;
+	padding: 0.375rem 0.875rem;
 	transition: background-color 0.2s, color 0.2s;
 
+	& > .options-icon {
+		color: var(--options-icon);
+	}
 	&.dev-unlock--counting {
 		background-color: #3a3000;
 		color: #ffd54f;
@@ -46,6 +288,9 @@
 	&.dev-unlock--imminent {
 		background-color: #5a0000;
 		color: #ff3d00;
+	}
+	&[class*="dev-unlock--"] > .options-icon {
+		color: inherit;
 	}
 }
 
@@ -59,4 +304,211 @@
 	user-select: none;
 
 	> span:last-child { margin-left: auto; }
+}
+
+// ── Star of a row ─────────────────────────────────────────────────────────────
+// Grey outline when the row is not pinned, filled yellow when it is.
+#options-component .options-row-aside__star {
+	align-items: center;
+	background: none;
+	border: 0;
+	color: var(--options-star-off);
+	cursor: pointer;
+	display: flex;
+	justify-content: center;
+	min-height: 3.5rem;
+	padding: 0;
+	width: 3rem;
+
+	&[aria-pressed="true"] {
+		color: var(--options-star);
+
+		.options-icon {
+			fill: currentColor;
+		}
+	}
+}
+
+// ── Favourites and recents: shortcuts to rows, two per line ───────────────────
+// Title of the favourites with the arrange and sort buttons at the right.
+#options-component .options-shortcuts__header {
+	align-items: center;
+	display: flex;
+	gap: 0.5rem;
+	justify-content: space-between;
+	margin-bottom: 0.5rem;
+
+	& > .options-section__title {
+		margin-bottom: 0;
+	}
+}
+
+#options-component .options-shortcuts__tools {
+	display: flex;
+	gap: 0.5rem;
+}
+
+#options-component .options-shortcuts__sort,
+#options-component .options-shortcuts__arrange {
+	align-items: center;
+	border-radius: 1.375rem;
+	cursor: pointer;
+	display: flex;
+	font: inherit;
+	font-size: 0.8125rem;
+	gap: 0.375rem;
+	justify-content: center;
+	min-height: 2.75rem;
+	min-width: 2.75rem;
+	padding: 0 0.75rem;
+}
+
+#options-component .options-shortcuts__sort {
+	background-color: var(--surface-btn);
+	border: 1px solid var(--options-field-border);
+	color: var(--options__item__color);
+
+	.options-icon {
+		height: 1rem;
+		width: 1rem;
+	}
+}
+
+// « Ranger » outlined in green; « Terminé » filled.
+#options-component .options-shortcuts__arrange {
+	background: transparent;
+	border: 1px solid var(--options-icon);
+	color: var(--options-icon);
+	font-weight: 600;
+
+	&--on {
+		background-color: var(--options-icon);
+		color: var(--options-on-icon);
+	}
+}
+
+#options-component .options-shortcuts__hint {
+	color: var(--options-muted);
+	font-size: 0.875rem;
+	margin: 0.5rem 0 0;
+}
+
+#options-component .options-shortcuts__list {
+	display: grid;
+	gap: 0.5rem;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+#options-component .options-shortcut__button {
+	align-items: center;
+	border: 1px solid var(--options-recent-border);
+	border-radius: 0.75rem;
+	box-sizing: border-box;
+	background-color: var(--options-recent-bg);
+	color: var(--options__item__color);
+	cursor: pointer;
+	display: flex;
+	font: inherit;
+	font-size: 0.9375rem;
+	gap: 0.625rem;
+	height: 100%;
+	min-height: 3rem;
+	padding: 0.5rem 0.75rem;
+	text-align: left;
+	width: 100%;
+
+	& > .options-icon {
+		color: var(--options-muted);
+	}
+}
+
+#options-component .options-shortcut__title {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+// Favourites: tinted green, a little taller, their icon green.
+#options-component .options-shortcut--favorite .options-shortcut__button {
+	background-color: var(--options-favorite-bg);
+	border-color: var(--options-favorite-border);
+	min-height: 3.25rem;
+
+	& > .options-icon {
+		color: var(--options-icon);
+	}
+}
+
+// ── Favourites being arranged: one per line, a handle to drag ─────────────────
+#options-component .options-arrange {
+	display: flex;
+	flex-direction: column;
+	gap: 0.375rem;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+#options-component .options-arrange__item {
+	align-items: center;
+	background-color: var(--options-arrange-bg);
+	border: 1px dashed var(--options-arrange-border);
+	border-radius: 0.75rem;
+	color: var(--options__item__color);
+	display: flex;
+	gap: 0.5rem;
+	min-height: 3.25rem;
+	padding: 0 0.5rem 0 0.75rem;
+
+	& > .options-icon {
+		color: var(--options-icon);
+	}
+	&.sortable-ghost {
+		opacity: 0.4;
+	}
+}
+
+#options-component .options-arrange__title {
+	flex: 1;
+	font-size: 1rem;
+	min-width: 0;
+}
+
+#options-component .options-arrange__handle {
+	align-items: center;
+	color: var(--options-muted);
+	cursor: grab;
+	display: flex;
+	height: 2.75rem;
+	justify-content: center;
+	touch-action: none;
+	width: 2.75rem;
+}
+
+// The move buttons, ↑ and ↓ beside the handle: the order without dragging,
+// for a tap as for a screen reader or the keyboard. The button that would
+// move a favourite past an end is dimmed, and stays focusable.
+#options-component .options-arrange__move {
+	align-items: center;
+	background: none;
+	border: 1px solid var(--options-arrange-border);
+	border-radius: 0.5rem;
+	color: var(--options__item__color);
+	cursor: pointer;
+	display: flex;
+	flex-shrink: 0;
+	font: inherit;
+	font-size: 1.125rem;
+	height: 2.75rem;
+	justify-content: center;
+	margin: 0;
+	padding: 0;
+	width: 2.75rem;
+
+	&[aria-disabled="true"] {
+		cursor: default;
+		opacity: 0.4;
+	}
 }

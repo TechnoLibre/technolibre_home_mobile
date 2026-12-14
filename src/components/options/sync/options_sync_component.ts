@@ -1,13 +1,14 @@
 import { useState, xml } from "@odoo/owl";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
+import { useFeatureSection } from "../../../utils/featureSection";
 import { isHttpAllowed, setHttpAllowed } from "../../../services/odoo/httpPolicy";
 import { reminderSettings, scheduleReminders, setReminderSettings } from "../../../services/calendarReminders";
 import { attachmentSettings, setAttachmentSettings } from "../../../services/attachmentService";
 
 export class OptionsSyncComponent extends EnhancedComponent {
   static template = xml`
-    <li id="sync" class="options-list__item options-sync">
+    <li id="sync" class="options-list__item options-sync" t-att-hidden="props.hidden">
       <div
         class="options-sync__header"
         role="button"
@@ -17,9 +18,11 @@ export class OptionsSyncComponent extends EnhancedComponent {
         t-on-click="toggleExpanded"
         t-on-keydown="(ev) => (ev.key === 'Enter' || ev.key === ' ') ? toggleExpanded() : null"
       >
+        <t t-slot="icon"/>
         <span t-esc="t('button.odoo_sync')"/>
         <span aria-hidden="true" t-esc="state.expanded ? '▲' : '▼'" />
       </div>
+      <t t-slot="aside"/>
       <div t-if="state.expanded" id="options-sync__body" class="options-sync__body">
         <p class="options-sync__info" t-esc="t('message.sync_config_info')" />
         <label class="options-sync__checkbox-label">
@@ -57,6 +60,7 @@ export class OptionsSyncComponent extends EnhancedComponent {
   `;
 
   setup() {
+    useFeatureSection("sync", () => { this.state.expanded = true; });
     this.state = useState({
       expanded: false, allowHttp: isHttpAllowed(), reminders: { ...reminderSettings() }, attachments: { ...attachmentSettings() },
     });

@@ -1,5 +1,6 @@
 import { onMounted, useState, xml } from "@odoo/owl";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
+import { useFeatureSection } from "../../../utils/featureSection";
 import {
   COLOR_THEME_LABELS,
   DEFAULT_GRAPHIC_PREFS,
@@ -24,7 +25,7 @@ const THEME_OPTIONS: { key: ColorTheme; label: string; icon: string }[] = [
 
 export class OptionsGraphicComponent extends EnhancedComponent {
   static template = xml`
-    <li id="graphic" class="options-list__item options-graphic">
+    <li id="graphic" class="options-list__item options-graphic" t-att-hidden="props.hidden">
       <div
         class="options-graphic__header"
         role="button"
@@ -33,9 +34,11 @@ export class OptionsGraphicComponent extends EnhancedComponent {
         t-on-click="toggleExpanded"
         t-on-keydown="(ev) => ev.key === 'Enter' || ev.key === ' ' ? toggleExpanded() : null"
       >
-        <span><t t-esc="t('button.appearance')"/></span>
+        <t t-slot="icon"/>
+        <span t-esc="t('button.appearance')"/>
         <span t-esc="state.expanded ? '▲' : '▼'"/>
       </div>
+      <t t-slot="aside"/>
 
       <div t-if="state.expanded" class="options-graphic__body">
 
@@ -115,6 +118,7 @@ export class OptionsGraphicComponent extends EnhancedComponent {
   themeOptions = THEME_OPTIONS;
 
   setup() {
+    useFeatureSection("graphic", () => { this.state.expanded = true; });
     this.state = useState({
       expanded: false,
       fontFamily: DEFAULT_GRAPHIC_PREFS.fontFamily as FontFamily,

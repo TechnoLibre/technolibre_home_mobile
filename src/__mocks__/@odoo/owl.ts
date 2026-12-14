@@ -40,5 +40,7 @@ export function onWillUpdateProps(_cb: (nextProps: any) => Promise<void> | void)
 // stubs. Real Owl behaviour (DOM mounting, reactive refs) is exercised
 // in browser builds, not vitest.
 export function useRef(_name: string): { el: null } { return { el: null }; }
+/** No component runs here, so no env: an empty one. */
+export function useEnv(): Record<string, unknown> { return {}; }
 export async function mount(..._args: unknown[]): Promise<unknown> { return null; }
 export const App: any = class { static registerTemplate() {} };

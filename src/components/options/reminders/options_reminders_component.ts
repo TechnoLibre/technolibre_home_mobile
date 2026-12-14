@@ -1,18 +1,28 @@
 import { onMounted, useState, xml } from "@odoo/owl";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
+import { useFeatureSection } from "../../../utils/featureSection";
 import { ReminderService, Reminder, INTERVAL_OPTIONS } from "../../../services/reminderService";
 import { getCurrentLocale } from "../../../i18n";
 
 export class OptionsRemindersComponent extends EnhancedComponent {
   static template = xml`
-    <li id="reminders" class="options-list__item options-reminders">
-      <div class="options-reminders__header" t-on-click="toggleExpanded">
+    <li id="reminders" class="options-list__item options-reminders" t-att-hidden="props.hidden">
+      <div
+        class="options-reminders__header"
+        role="button"
+        tabindex="0"
+        t-att-aria-expanded="state.expanded ? 'true' : 'false'"
+        t-on-click="toggleExpanded"
+        t-on-keydown="(ev) => (ev.key === 'Enter' || ev.key === ' ') ? toggleExpanded() : null"
+      >
+        <t t-slot="icon"/>
         <span t-esc="t('button.reminders')"/>
         <span class="options-reminders__count" t-if="activeCount > 0">
           <t t-esc="activeCount"/> <t t-esc="t('label.active_count')"/>
         </span>
         <span t-esc="state.expanded ? '▲' : '▼'" />
       </div>
+      <t t-slot="aside"/>
 
       <div t-if="state.expanded" class="options-reminders__body">
 
@@ -95,6 +105,7 @@ export class OptionsRemindersComponent extends EnhancedComponent {
   private svc!: ReminderService;
 
   setup() {
+    useFeatureSection("reminders", () => { this.state.expanded = true; });
     this.svc = new ReminderService(this.databaseService);
     this.state = useState({
       expanded: false,

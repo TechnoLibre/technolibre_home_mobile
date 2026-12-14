@@ -606,16 +606,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   version is refused. `install-android.sh` installs `cmake` and `g++` and
   builds both after the clones. `marian_jni` links the abseil targets the
   `v0.2.3` public header includes from, which it does not export
+- **Options grouped in sections, with search, favourites and recents** —
+  the Options page is six titled sections (Tools, Sync & Odoo,
+  Communication, Display, Security & device, About & maintenance) read
+  from one registry. A search field filters the rows live on their title
+  and keywords, without case or accents, and a × empties it. A star pins
+  a row to Favourites at the top, two chips per line, sorted by pin, by
+  name or by hand: « Arrange » then lists them to drag by their handles,
+  or to move by their ↑ ↓ buttons; Recent shows the last four rows
+  used. Each row opens on its own stroke icon. Language, biometry, the
+  screen kept on, the number of Odoo servers and the time since the last
+  sync show their state on their row. The biometry row is now titled
+  « Biometry » and offers to turn it on or off; the developer mode unlock
+  is its own row
 - **NFC history and templates shared with QR codes** — the history holds
   NFC cards and QR codes, read or made, filtered by All / NFC / QR, each
   row badged « NFC », « QR read » or « QR made »; a QR row shows its QR
   code again or goes on an NFC card. Templates are shared by both tools
   and badged by the medium they were made in; in the QR generator, a
   template of several contents is greyed with its reason
-- **Icons on the Chat, Chat notifications and Third-party licences
-  sections** — like the other Options sections, they open on an icon
-  (💬, 📳, ⚖️), hidden from screen readers, and their ▼ sits at the right
-  edge like the others'
 - **An http Odoo server needs consent before sync** — sync refuses a server
   reached over `http://` until « Allow http (unencrypted) » is on in the sync
   options, since the password and session would cross the network in clear

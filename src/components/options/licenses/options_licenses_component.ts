@@ -1,6 +1,7 @@
 import { useState, xml } from "@odoo/owl";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
+import { useFeatureSection } from "../../../utils/featureSection";
 import lamejsLicense from "../../../assets/licenses/breezystack-lamejs.LICENSE.txt?raw";
 import lgplText from "../../../assets/licenses/LGPL-3.0.txt?raw";
 import gplText from "../../../assets/licenses/GPL-3.0.txt?raw";
@@ -99,7 +100,7 @@ export const THIRD_PARTY_NOTICES: ThirdPartyNotice[] = [
 /** The Options entry that lists the bundled third-party libraries with their licence. */
 export class OptionsLicensesComponent extends EnhancedComponent {
     static template = xml`
-    <li id="licenses" class="options-list__item options-sync">
+    <li id="licenses" class="options-list__item options-sync" t-att-hidden="props.hidden">
       <div
         class="options-sync__header"
         role="button"
@@ -109,9 +110,11 @@ export class OptionsLicensesComponent extends EnhancedComponent {
         t-on-click="toggleExpanded"
         t-on-keydown="(ev) => (ev.key === 'Enter' || ev.key === ' ') ? toggleExpanded() : null"
       >
-        <span><span aria-hidden="true">⚖️</span> <t t-esc="t('options.licenses')"/></span>
+        <t t-slot="icon"/>
+        <span t-esc="t('options.licenses')"/>
         <span aria-hidden="true" t-esc="state.expanded ? '▲' : '▼'" />
       </div>
+      <t t-slot="aside"/>
       <div t-if="state.expanded" id="options-licenses__body" class="options-sync__body">
         <p class="options-sync__info" t-esc="t('options.licenses_intro')"/>
         <t t-foreach="notices" t-as="notice" t-key="notice.name">
@@ -139,6 +142,7 @@ export class OptionsLicensesComponent extends EnhancedComponent {
 
     setup() {
         this.state = useState({ expanded: false, base: false });
+        useFeatureSection("licenses", () => { this.state.expanded = true; });
     }
 
     get notices(): ThirdPartyNotice[] {

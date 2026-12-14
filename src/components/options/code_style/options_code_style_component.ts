@@ -1,5 +1,6 @@
 import { onMounted, useState, xml } from "@odoo/owl";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
+import { useFeatureSection } from "../../../utils/featureSection";
 import { CODE_STYLE_ENTRIES } from "../../../services/codeStyleService";
 
 interface CodeStyleRow {
@@ -23,7 +24,7 @@ interface CodeStyleRow {
  */
 export class OptionsCodeStyleComponent extends EnhancedComponent {
     static template = xml`
-        <li id="code-style" class="options-list__item options-code-style">
+        <li id="code-style" class="options-list__item options-code-style" t-att-hidden="props.hidden">
           <div
               class="options-code-style__header"
               role="button"
@@ -31,9 +32,11 @@ export class OptionsCodeStyleComponent extends EnhancedComponent {
               t-att-aria-expanded="state.expanded ? 'true' : 'false'"
               t-on-click="toggle"
               t-on-keydown="onHeaderKey">
-            <span><t t-esc="t('section.code_style')"/></span>
+            <t t-slot="icon"/>
+            <span t-esc="t('section.code_style')"/>
             <span t-esc="state.expanded ? '▲' : '▼'"/>
           </div>
+          <t t-slot="aside"/>
 
           <div t-if="state.expanded" class="options-code-style__body">
             <p class="options-code-style__hint">
@@ -74,6 +77,7 @@ export class OptionsCodeStyleComponent extends EnhancedComponent {
     });
 
     setup(): void {
+        useFeatureSection("code-style", () => { this.state.expanded = true; });
         onMounted(async () => {
             await this._reload();
         });

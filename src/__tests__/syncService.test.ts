@@ -11,6 +11,7 @@ import { OutboxBlockedError } from "../services/outboxService";
 import { Note, NoteEntry } from "../models/note";
 import { syncConfigIdFor } from "../models/syncConfig";
 import { addNoteLinksTable } from "../services/migrations/addNoteLinksTable";
+import { LAST_SYNC_RUN_KEY } from "../services/lastSyncRun";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -1092,6 +1093,26 @@ describe("SyncService.syncAll", () => {
     const result = await svc.syncAll(CREDS);
     expect(result.pushed).toBe(1);
     expect(result.errors).toHaveLength(1);
+  });
+
+  it("stores the end of a sync without error, not of one with an error", async () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => stored.get(k) ?? null,
+      setItem: (k: string, v: string) => { stored.set(k, v); },
+    });
+    vi.stubGlobal("fetch", mockFetch({ result: [] }));
+    await svc.syncAll(CREDS);
+    expect(Number.isNaN(Date.parse(stored.get(LAST_SYNC_RUN_KEY) ?? ""))).toBe(false);
+
+    stored.clear();
+    await db.addNote(makeNote({ id: "sa-run" }));
+    await db.markNotePendingForConfigs("sa-run", [CONFIG_ID]);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+      { ok: true, status: 200, text: async () => JSON.stringify({ error: { message: "boom", data: { message: "Server exploded" } } }) }));
+    const result = await svc.syncAll(CREDS);
+    expect(result.errors.length).toBeGreaterThan(0);
+    expect(stored.has(LAST_SYNC_RUN_KEY)).toBe(false);
   });
 
   it("uses syncConfigId to filter notes when provided", async () => {

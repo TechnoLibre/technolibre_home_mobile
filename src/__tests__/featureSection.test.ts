@@ -1,19 +1,26 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-const { mockOnMounted } = vi.hoisted(() => ({
-    // Capture the callback so the test runs it under controlled conditions.
+const { mockOnMounted, mockOnWillUnmount, env } = vi.hoisted(() => ({
+    // Capture the callbacks so the test runs them under controlled conditions.
     mockOnMounted: vi.fn(),
+    mockOnWillUnmount: vi.fn(),
+    env: { eventBus: new EventTarget() as EventTarget | undefined },
 }));
 
 vi.mock("@odoo/owl", () => ({
     onMounted: (cb: () => void) => mockOnMounted(cb),
+    onWillUnmount: (cb: () => void) => mockOnWillUnmount(cb),
+    useEnv: () => env,
 }));
 
 import { useFeatureSection } from "../utils/featureSection";
+import { Events } from "../constants/events";
 
 describe("useFeatureSection", () => {
     beforeEach(() => {
         mockOnMounted.mockReset();
+        mockOnWillUnmount.mockReset();
+        env.eventBus = new EventTarget();
         vi.useFakeTimers();
     });
     afterEach(() => {
@@ -36,7 +43,9 @@ describe("useFeatureSection", () => {
         rafImmediate?: boolean;
     }) {
         const scrollIntoView = vi.fn();
-        const el = sectionId ? { scrollIntoView } : null;
+        const focus = vi.fn();
+        const header = { focus };
+        const el = sectionId ? { scrollIntoView, querySelector: vi.fn(() => header) } : null;
         vi.stubGlobal("window", { location: { hash } });
         vi.stubGlobal("document", {
             getElementById: vi.fn((id: string) => (id === sectionId ? el : null)),
@@ -45,8 +54,11 @@ describe("useFeatureSection", () => {
             if (rafImmediate) cb();
             return 1;
         });
-        return { scrollIntoView };
+        return { scrollIntoView, focus, el };
     }
+
+    const reveal = (id: string) =>
+        env.eventBus!.dispatchEvent(new CustomEvent(Events.OPTIONS_REVEAL, { detail: { id } }));
 
     it("does nothing when the hash does not match", () => {
         const expand = vi.fn();
@@ -90,5 +102,46 @@ describe("useFeatureSection", () => {
         useFeatureSection("x", expand);
         expect(() => runMount()).not.toThrow();
         expect(expand).not.toHaveBeenCalled();
+    });
+
+    it("unfolds, scrolls to and focuses its row when OPTIONS_REVEAL names it", () => {
+        const expand = vi.fn();
+        const { scrollIntoView, focus, el } = stubBrowser({ hash: "", sectionId: "sync" });
+        useFeatureSection("sync", expand);
+        runMount();
+        expect(expand).not.toHaveBeenCalled();
+        reveal("sync");
+        expect(expand).toHaveBeenCalledTimes(1);
+        expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+        expect(el!.querySelector).toHaveBeenCalledWith('[role="button"], a[href], button');
+        expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    });
+
+    it("ignores OPTIONS_REVEAL for another row", () => {
+        const expand = vi.fn();
+        stubBrowser({ hash: "", sectionId: "sync" });
+        useFeatureSection("sync", expand);
+        runMount();
+        reveal("graphic");
+        expect(expand).not.toHaveBeenCalled();
+    });
+
+    it("stops listening once unmounted", () => {
+        const expand = vi.fn();
+        stubBrowser({ hash: "", sectionId: "sync" });
+        useFeatureSection("sync", expand);
+        runMount();
+        mockOnWillUnmount.mock.calls.at(-1)![0]();
+        reveal("sync");
+        expect(expand).not.toHaveBeenCalled();
+    });
+
+    it("works without an event bus, from the hash alone", () => {
+        env.eventBus = undefined;
+        const expand = vi.fn();
+        stubBrowser({ hash: "#sync", sectionId: "sync" });
+        useFeatureSection("sync", expand);
+        expect(() => runMount()).not.toThrow();
+        expect(expand).toHaveBeenCalledTimes(1);
     });
 });
