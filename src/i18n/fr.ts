@@ -1408,6 +1408,7 @@ export const translations: Record<string, string> = {
   "nfc.history.empty": "Aucune carte lue pour l'instant.",
   "nfc.history.failed": "L'historique n'a pas pu être lu ou modifié.",
   "nfc.history.delete": "Supprimer",
+  "nfc.history.delete_confirm": "Supprimer cette ligne de l'historique ?\n{badge} · {title}\n{date}",
   "nfc.history.back": "Retour à la liste",
   "nfc.history.clear": "Vider l'historique",
   "nfc.history.clear_confirm": "Supprimer les {count} lectures de l'historique ?",

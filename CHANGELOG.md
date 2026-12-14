@@ -625,6 +625,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   code again or goes on an NFC card. Templates are shared by both tools
   and badged by the medium they were made in; in the QR generator, a
   template of several contents is greyed with its reason
+- **Deleting a card history row asks first** — « Delete » on a row of the
+  NFC / QR history no longer deletes on the first tap: a confirmation
+  names the row by its badge, title and date, and declining keeps it
 - **An http Odoo server needs consent before sync** — sync refuses a server
   reached over `http://` until « Allow http (unencrypted) » is on in the sync
   options, since the password and session would cross the network in clear

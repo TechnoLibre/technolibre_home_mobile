@@ -1408,6 +1408,7 @@ export const translations: Record<string, string> = {
   "nfc.history.empty": "No card read yet.",
   "nfc.history.failed": "The history could not be read or changed.",
   "nfc.history.delete": "Delete",
+  "nfc.history.delete_confirm": "Delete this row of the history?\n{badge} · {title}\n{date}",
   "nfc.history.back": "Back to the list",
   "nfc.history.clear": "Clear the history",
   "nfc.history.clear_confirm": "Delete the {count} reads of the history?",
