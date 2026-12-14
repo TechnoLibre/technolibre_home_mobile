@@ -3206,7 +3206,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "entries show their transcribe button only when transcription is enabled and "
                         + "TranscriptionService.isReady() is true: Groq enabled with a key, or "
                         + "the selected model downloaded. A failed transcription shows its "
-                        + "translated message.",
+                        + "translated message. A model is downloaded once, or imported from a "
+                        + "file for a phone with no internet: « Import a file » takes a "
+                        + "ggml-<model>.bin, which the native ModelImport writes beside the "
+                        + "model and accepts only with whisper.cpp's file magic; the old model "
+                        + "is kept until the new one is complete, and a refused file shows its "
+                        + "error.",
                     fr: "Liste chaque modèle whisper disponible avec taille + langues "
                         + "couvertes. Tap un modèle déclenche le download (queue un process), "
                         + "affiche le progrès live, et le sélectionne au complete. Inclut un "
@@ -3217,7 +3222,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "leur bouton de transcription que si la transcription est activée et que "
                         + "TranscriptionService.isReady() est vrai : Groq activé avec une clé, ou "
                         + "le modèle sélectionné téléchargé. Une transcription échouée affiche "
-                        + "son message traduit.",
+                        + "son message traduit. Un modèle se télécharge une fois, ou s'importe "
+                        + "d'un fichier pour un téléphone sans internet : « Importer un "
+                        + "fichier » prend un ggml-<modèle>.bin, que le ModelImport natif écrit "
+                        + "à côté du modèle et n'accepte qu'avec la signature de fichier de "
+                        + "whisper.cpp ; l'ancien modèle reste jusqu'à ce que le nouveau soit "
+                        + "complet, et un fichier refusé affiche son erreur.",
                 },
                 dependsOn: [
                     "transcription.bridge",
@@ -3230,9 +3240,15 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/options/transcription/options_transcription_component.scss",
                     "src/components/note_entry/audio/note_entry_audio_component.ts",
                     "src/components/note_entry/video/note_entry_video_component.ts",
+                    "src/services/transcriptionService.ts",
+                    "src/plugins/whisperPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/WhisperPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/ModelImport.java",
                 ],
                 tests: [
                     "src/__tests__/noteEntryTranscribeReady.test.ts",
+                    "src/__tests__/modelImport.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/ModelImportTest.java",
                 ],
             },
         ],
@@ -4876,20 +4892,37 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "libmarian_jni.so failed to load, so the app still runs when "
                         + "sentencepiece was never compiled. Each model is downloaded once from "
                         + "Options › Translation; a failed download says that internet is needed "
-                        + "that once, and translating without the model names where to get it.",
+                        + "that once, and translating without the model names where to get it. "
+                        + "With no internet, « Import a file » takes a .zip holding encoder.onnx, "
+                        + "decoder.onnx, source.spm and target.spm, at its root or in a folder: "
+                        + "the native ModelImport writes only those four names beside the model, "
+                        + "refuses a zip where one is missing or twice, and keeps the old model "
+                        + "until the new one is complete.",
                     fr: "Le plugin Java tokenise avec SentencePiece, execute l'encodeur ONNX, "
                         + "puis decode en recherche par faisceau. MarianLib.isAvailable() rend "
                         + "faux quand libmarian_jni.so n'a pas pu etre charge : l'application "
                         + "tourne quand meme si sentencepiece n'a jamais ete compile. Chaque "
                         + "modèle se télécharge une fois depuis Options › Traduction ; un "
                         + "téléchargement échoué dit qu'il faut internet cette fois-là, et "
-                        + "traduire sans le modèle indique où l'obtenir.",
+                        + "traduire sans le modèle indique où l'obtenir. Sans internet, "
+                        + "« Importer un fichier » prend un .zip contenant encoder.onnx, "
+                        + "decoder.onnx, source.spm et target.spm, à sa racine ou dans un "
+                        + "dossier : le ModelImport natif n'écrit que ces quatre noms à côté du "
+                        + "modèle, refuse un zip où l'un manque ou figure deux fois, et garde "
+                        + "l'ancien modèle jusqu'à ce que le nouveau soit complet.",
                 },
                 demo: { kind: "route", url: "/options/translation" },
                 files: [
                     "src/services/marianService.ts",
                     "src/plugins/marianPlugin.ts",
                     "src/components/options/translation/options_translation_component.ts",
+                    "src/components/options/translation/options_translation_component.scss",
+                    "android/app/src/main/java/ca/erplibre/home/MarianPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/ModelImport.java",
+                ],
+                tests: [
+                    "src/__tests__/modelImport.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/ModelImportTest.java",
                 ],
             },
         ],

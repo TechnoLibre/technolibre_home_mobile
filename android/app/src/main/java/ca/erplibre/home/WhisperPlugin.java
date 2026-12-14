@@ -44,6 +44,7 @@ import java.net.URL;
  *   transcribe({ audioPath, lang? })           → { text }   (path or content:// URI)
  *   unloadModel()                              → void
  *   deleteModel({ model })                     → void
+ *   importModel({ model, uri })                → { path }   (content:// file, magic checked)
  *
  * Events fired during transcribe():
  *   "progress"          → { ratio: number, text: string }
@@ -805,6 +806,51 @@ public class WhisperPlugin extends Plugin {
 
         Log.i(TAG, "Model deleted: " + model);
         call.resolve();
+    }
+
+    // ─── Import ───────────────────────────────────────────────────────────────
+
+    /**
+     * Imports a ggml-<model>.bin file the user picked (content:// URI) as
+     * the model, for a phone with no internet. The model is unloaded first
+     * when it is the loaded one, as deleteModel does; the copy runs on a
+     * background thread through ModelImport.importWhisper, which refuses a
+     * file without whisper.cpp's magic and leaves the old model in place.
+     * Resolves { path }; rejects with the import's message.
+     */
+    @PluginMethod
+    public void importModel(PluginCall call) {
+        String model = call.getString("model");
+        String uri   = call.getString("uri");
+        if (model == null || model.isEmpty()) { call.reject("model required"); return; }
+        if (uri == null || uri.isEmpty())     { call.reject("uri required"); return; }
+        // The name becomes part of a file path: a separator or « .. » could leave whisper/
+        if (!model.matches("[A-Za-z0-9._-]+") || model.contains("..")) {
+            call.reject("Unknown model: " + model);
+            return;
+        }
+
+        if (model.equals(loadedModel) && contextPtr != 0) {
+            WhisperLib.freeContext(contextPtr);
+            contextPtr  = 0;
+            loadedModel = null;
+            Log.i(TAG, "Model unloaded before import: " + model);
+        }
+
+        File target = modelFile(model);
+        new Thread(() -> {
+            try (InputStream in = getContext().getContentResolver().openInputStream(Uri.parse(uri))) {
+                if (in == null) throw new IOException("cannot open the file");
+                ModelImport.importWhisper(in, target);
+                Log.i(TAG, "Model imported: " + model);
+                JSObject result = new JSObject();
+                result.put("path", target.getAbsolutePath());
+                call.resolve(result);
+            } catch (Exception e) {
+                Log.e(TAG, "Import failed: " + model, e);
+                call.reject(e.getMessage() != null ? e.getMessage() : "Import failed");
+            }
+        }).start();
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────

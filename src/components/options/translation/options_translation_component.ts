@@ -5,8 +5,10 @@ import { HeadingComponent } from "../../heading/heading_component";
 import type { TranslationApiType } from "../../../services/translationService";
 import { MARIAN_MODELS } from "../../../plugins/marianPlugin";
 import type { MarianModel, MarianModelInfo } from "../../../plugins/marianPlugin";
+import { NoteFile } from "../../../plugins/noteFilePlugin";
+import type { PickedFile } from "../../../plugins/noteFilePlugin";
 
-type ModelUI = { ready: boolean; downloading: boolean; percent: number };
+type ModelUI = { ready: boolean; downloading: boolean; importing: boolean; percent: number };
 
 const BREADCRUMBS = [{ label: "Options", url: "/options" }];
 
@@ -106,8 +108,14 @@ export class OptionsTranslationComponent extends EnhancedComponent {
                                                 <span class="tr-model__badge tr-model__badge--pending"
                                                       t-esc="t('label.model_to_download')"/>
                                                 <button class="tr-model__dl-btn"
+                                                        t-att-disabled="state.models[info.model].importing"
                                                         t-on-click.stop="() => this.downloadMarian(info.model)"
                                                         t-esc="t('button.download')"/>
+                                                <button type="button"
+                                                        class="tr-model__dl-btn tr-model__dl-btn--import"
+                                                        t-att-disabled="state.models[info.model].importing or state.models[info.model].downloading"
+                                                        t-on-click.stop="() => this.importModel(info.model)"
+                                                        t-esc="t('label.model_import')"/>
                                             </div>
                                         </t>
                                     </div>
@@ -180,14 +188,21 @@ export class OptionsTranslationComponent extends EnhancedComponent {
                                                 <span class="tr-model__badge tr-model__badge--pending"
                                                       t-esc="t('label.model_to_download')"/>
                                                 <button class="tr-model__dl-btn"
+                                                        t-att-disabled="state.models[info.model].importing"
                                                         t-on-click.stop="() => this.downloadMarian(info.model)"
                                                         t-esc="t('button.download')"/>
+                                                <button type="button"
+                                                        class="tr-model__dl-btn tr-model__dl-btn--import"
+                                                        t-att-disabled="state.models[info.model].importing or state.models[info.model].downloading"
+                                                        t-on-click.stop="() => this.importModel(info.model)"
+                                                        t-esc="t('label.model_import')"/>
                                             </div>
                                         </t>
                                     </div>
                                 </div>
                             </t>
                         </div>
+                        <p class="tr-hint" t-esc="t('hint.model_import_marian')"/>
                     </div>
 
                     <!-- Ollama -->
@@ -303,7 +318,7 @@ export class OptionsTranslationComponent extends EnhancedComponent {
         // Build initial per-model UI state
         const initModels = {} as Record<MarianModel, ModelUI>;
         for (const { model } of MARIAN_MODELS) {
-            initModels[model] = { ready: false, downloading: false, percent: 0 };
+            initModels[model] = { ready: false, downloading: false, importing: false, percent: 0 };
         }
 
         this.state = useState({
@@ -449,6 +464,34 @@ export class OptionsTranslationComponent extends EnhancedComponent {
             const msg = e instanceof Error ? e.message : String(e);
             this.state.models[model].downloading = false;
             await Dialog.alert({ message: this.t("error.model_download_failed", { error: msg }) });
+        }
+    }
+
+    /**
+     * Import the model from a .zip the user picks: a closed picker does
+     * nothing; a picked file is handed to the service, then the row shows
+     * whether the model is now on the phone. The file's persistable read
+     * permission is given back afterwards, on success or failure; a failure
+     * shows its message.
+     */
+    async importModel(model: MarianModel): Promise<void> {
+        const row = this.state.models[model];
+        if (row.importing) return;
+        let file: PickedFile | null = null;
+        row.importing = true;
+        try {
+            file = (await NoteFile.pick({ kind: "any" })).file;
+            if (file === null) return;
+            await this.marianService.importModel(model, file.uri);
+            row.ready = await this.marianService.isModelDownloaded(model);
+        } catch (e: unknown) {
+            const msg = e instanceof Error ? e.message : String(e);
+            await Dialog.alert({ message: this.t("error.model_import_failed", { error: msg }) });
+        } finally {
+            if (file?.persisted) {
+                try { await NoteFile.release({ uri: file.uri }); } catch { /* already released */ }
+            }
+            row.importing = false;
         }
     }
 

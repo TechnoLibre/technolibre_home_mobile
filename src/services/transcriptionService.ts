@@ -535,6 +535,19 @@ export class TranscriptionService {
         await WhisperPlugin.deleteModel({ model });
     }
 
+    /**
+     * Import the model from a file the user picked (content:// uri), for a
+     * phone with no internet. Rejects with error.model_import_failed off
+     * native; a native refusal (not a whisper.cpp model, a copy failure)
+     * rejects with the plugin's message.
+     */
+    async importModel(model: WhisperModel, uri: string): Promise<void> {
+        if (!Capacitor.isNativePlatform()) {
+            throw new Error(t("error.model_import_failed", { error: "Android only" }));
+        }
+        await WhisperPlugin.importModel({ model, uri });
+    }
+
     // ── Transcription ─────────────────────────────────────────────────────────
 
     /**

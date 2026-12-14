@@ -1,5 +1,6 @@
 package ca.erplibre.home;
 
+import android.net.Uri;
 import android.util.Log;
 
 import com.getcapacitor.JSObject;
@@ -9,6 +10,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
@@ -51,11 +53,20 @@ import ai.onnxruntime.OrtSession;
  *   tiny  — quantized (int8)    ~82 MB   fast, lower quality
  *   base  — float32             ~182 MB  balanced (recommended)
  *
- * Downloaded at runtime to <filesDir>/marian/{model}/  e.g. marian/fr-en-base/
+ * Downloaded at runtime, or imported from a .zip, to <filesDir>/marian/{model}/
+ *   e.g. marian/fr-en-base/
  *   encoder.onnx  — ONNX encoder
  *   decoder.onnx  — ONNX decoder
  *   source.spm    — SentencePiece vocab for source language
  *   target.spm    — SentencePiece vocab for target language
+ *
+ * ── JavaScript surface ─────────────────────────────────────────────────────
+ *   isModelDownloaded({ model })   → { exists }
+ *   downloadModel({ model })       → void     ("downloadProgress" events)
+ *   translate({ text, model })     → { text }
+ *   deleteModel({ model })         → void
+ *   importModel({ model, uri })    → { path }  (content:// .zip holding the four files)
+ *   cancelDownload()               → void
  *
  * ── Special tokens ─────────────────────────────────────────────────────────
  * EOS = 0 for all Helsinki-NLP opus-mt models.
@@ -262,6 +273,43 @@ public class MarianPlugin extends Plugin {
             dir.delete();
         }
         call.resolve();
+    }
+
+    /**
+     * Imports a .zip the user picked (content:// URI) holding the four
+     * FILE_NAMES, at its root or in a folder, as the model, for a phone with
+     * no internet. Runs on the serial executor, so no translation reads the
+     * model while it changes: a cached session of that model is dropped, as
+     * deleteModel does, then ModelImport.importMarianZip writes the files
+     * beside the model and replaces it only when all four are there.
+     * Resolves { path }; rejects with the import's message.
+     */
+    @PluginMethod
+    public void importModel(PluginCall call) {
+        final String model = call.getString("model");
+        final String uri   = call.getString("uri");
+        if (model == null || model.isEmpty()) { call.reject("model required"); return; }
+        if (uri == null || uri.isEmpty())     { call.reject("uri required"); return; }
+        if (!MODEL_VARIANTS.containsKey(model)) {
+            call.reject("Unknown model: " + model);
+            return;
+        }
+
+        executor.submit(() -> {
+            final File dir = modelDir(model);
+            try (InputStream in = getContext().getContentResolver().openInputStream(Uri.parse(uri))) {
+                if (in == null) throw new IOException("cannot open the file");
+                if (model.equals(loadedModel)) unloadSessions();
+                ModelImport.importMarianZip(in, dir, FILE_NAMES);
+                Log.i(TAG, "Model imported: " + model);
+                final JSObject out = new JSObject();
+                out.put("path", dir.getAbsolutePath());
+                call.resolve(out);
+            } catch (Exception e) {
+                Log.e(TAG, "Import failed: " + model, e);
+                call.reject(e.getMessage() != null ? e.getMessage() : "Import failed");
+            }
+        });
     }
 
     @PluginMethod

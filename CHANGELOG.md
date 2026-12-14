@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Model import from a file** — with no internet, Options › Transcription
+  and Options › Translation offer « Import a file » beside each model's
+  download: a `ggml-<model>.bin` for Whisper, a `.zip` holding
+  `encoder.onnx`, `decoder.onnx`, `source.spm` and `target.spm` for
+  MarianMT, copied to the phone by cable, SD card or a file manager. A
+  Whisper file without whisper.cpp's signature, or a zip where a file is
+  missing or found twice, is refused with its cause, and the model already
+  on the phone stays as it was until the new one is complete
 - **Maps and GPS tracks** — a Maps screen with a MapLibre view, and a track
   entry type in notes. Recording runs in a `location` foreground service
   that keeps going with the screen off, writes every point to an encrypted

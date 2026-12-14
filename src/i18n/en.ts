@@ -152,6 +152,7 @@ export const translations: Record<string, string> = {
   "error.translation_failed": "Translation failed: {error}",
   "error.translation_model_missing": "No translation model: download it in Options › Translation.",
   "error.model_download_failed": "The model could not be downloaded: {error}. Internet is needed once, to download it.",
+  "error.model_import_failed": "The model could not be imported: {error}",
   "error.transcription_failed": "Transcription failed: {error}",
 
   // Common buttons
@@ -303,6 +304,7 @@ export const translations: Record<string, string> = {
   "label.download_mode": "Download mode",
   "label.download_history": "Download history",
   "label.model_to_download": "To download",
+  "label.model_import": "Import a file",
   "label.recommended": "Recommended",
   "label.downloaded": "Downloaded",
   "label.wakelock_description": "WakeLock + auto-resume",
@@ -489,6 +491,8 @@ export const translations: Record<string, string> = {
   // Hints
   "hint.ntfy_config": "Configure the same topic in Odoo (Settings → ERPLibre Mobile).",
   "hint.whisper_model": "A larger model is slower but more accurate.",
+  "hint.model_import_whisper": "Without internet, copy the ggml-<model>.bin file to the phone, then import it.",
+  "hint.model_import_marian": "Without internet, copy to the phone a .zip file holding encoder.onnx, decoder.onnx, source.spm and target.spm, then import it.",
   "hint.translation_marian": "MarianMT runs entirely on the device — no internet, no server needed. Choose a variant: Tiny (fast, quantized) or Base (balanced, recommended). Apache 2.0 license (Helsinki-NLP).",
   "hint.translation_ollama": "Ollama must run on a server on your network (e.g. your ERPLibre server). No internet connection required. The address must use https: the app refuses http. Example URL: https://ollama.example.com",
   "hint.translation_libretranslate": "LibreTranslate can be self-hosted so it works without internet. The address must use https: the app refuses http. Example URL: https://translate.example.com/translate",

@@ -152,6 +152,7 @@ export const translations: Record<string, string> = {
   "error.translation_failed": "Traduction échouée : {error}",
   "error.translation_model_missing": "Modèle de traduction absent : téléchargez-le dans Options › Traduction.",
   "error.model_download_failed": "Téléchargement du modèle impossible : {error}. Il faut internet une seule fois, pour le télécharger.",
+  "error.model_import_failed": "Importation du modèle impossible : {error}",
   "error.transcription_failed": "Transcription échouée : {error}",
 
   // Common buttons
@@ -303,6 +304,7 @@ export const translations: Record<string, string> = {
   "label.download_mode": "Mode de téléchargement",
   "label.download_history": "Historique des téléchargements",
   "label.model_to_download": "À télécharger",
+  "label.model_import": "Importer un fichier",
   "label.recommended": "Recommandé",
   "label.downloaded": "Téléchargé",
   "label.wakelock_description": "WakeLock + reprise auto",
@@ -489,6 +491,8 @@ export const translations: Record<string, string> = {
   // Hints
   "hint.ntfy_config": "Configurez le même topic dans Odoo (Paramètres → ERPLibre Mobile).",
   "hint.whisper_model": "Un modèle plus grand est plus lent mais plus précis.",
+  "hint.model_import_whisper": "Sans internet, copiez le fichier ggml-<modèle>.bin sur le téléphone, puis importez-le.",
+  "hint.model_import_marian": "Sans internet, copiez sur le téléphone un fichier .zip contenant encoder.onnx, decoder.onnx, source.spm et target.spm, puis importez-le.",
   "hint.translation_marian": "MarianMT tourne directement sur l'appareil — aucune connexion internet, aucun serveur requis. Choisissez une variante : Léger (rapide, quantisé) ou Base (équilibré, recommandé). Licence Apache 2.0 (Helsinki-NLP).",
   "hint.translation_ollama": "Ollama doit tourner sur un serveur de votre réseau (ex. : serveur ERPLibre). Aucune connexion internet n'est nécessaire. L'adresse doit être en https : l'application refuse le http. URL exemple : https://ollama.example.com",
   "hint.translation_libretranslate": "LibreTranslate peut être hébergé sur votre propre serveur pour fonctionner sans internet. L'adresse doit être en https : l'application refuse le http. URL exemple : https://translate.example.com/translate",

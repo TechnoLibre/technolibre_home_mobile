@@ -8,6 +8,15 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Non publié]
 
 ### Ajouté
+- **Import d'un modèle depuis un fichier** — sans internet, Options ›
+  Transcription et Options › Traduction offrent « Importer un fichier » à
+  côté du téléchargement de chaque modèle : un `ggml-<modèle>.bin` pour
+  Whisper, un `.zip` contenant `encoder.onnx`, `decoder.onnx`, `source.spm`
+  et `target.spm` pour MarianMT, copié sur le téléphone par câble, carte SD
+  ou gestionnaire de fichiers. Un fichier Whisper sans la signature de
+  whisper.cpp, ou un zip où un fichier manque ou figure deux fois, est
+  refusé avec sa cause, et le modèle déjà sur le téléphone reste tel quel
+  jusqu'à ce que le nouveau soit complet
 - **Cartes et traces GPS** — un écran Cartes avec une vue MapLibre, et un
   type d'entrée trace dans les notes. L'enregistrement tourne dans un
   service de premier plan `location` qui continue écran éteint, écrit
