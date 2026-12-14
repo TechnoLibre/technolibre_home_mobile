@@ -27,7 +27,9 @@ import {
 	permissionDeniedText,
 } from "../services/streamDeckEventLog";
 import { StreamDeckPlugin } from "../plugins/streamDeckPlugin";
+import { KeepAwakePlugin } from "../plugins/keepAwakePlugin";
 import { restoreDeckSleepAtBoot } from "../services/deckSleepCoupling";
+import { restoreKeepAwakeAtBoot } from "../services/keepAwakePreference";
 import { NfcPlugin } from "../plugins/nfcPlugin";
 import { getNfcSettings } from "../services/nfc/nfcSettings";
 import { receiveLaunchTag } from "../services/nfc/received";
@@ -271,6 +273,11 @@ async function startApp() {
 	const streamDeckController = new StreamDeckController(eventBus, noteService);
 	streamDeckController.start().catch((e) =>
 		console.warn("[boot] StreamDeckController.start failed:", e),
+	);
+	// The window starts without FLAG_KEEP_SCREEN_ON: set it again when
+	// the stored « prevent sleep » choice is on.
+	restoreKeepAwakeAtBoot(KeepAwakePlugin).catch((e) =>
+		console.warn("[boot] restoreKeepAwakeAtBoot failed:", e),
 	);
 	// After the controller exists: it follows the restored deck-lit
 	// option through STREAMDECK_KEEP_AWAKE.

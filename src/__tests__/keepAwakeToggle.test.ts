@@ -3,10 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // vitest.config.ts aliases @capacitor/core to src/__mocks__, whose
 // registerPlugin resolves each method against __setPluginMock.
 import { __setPluginMock, __clearPluginMocks } from "@capacitor/core";
-import {
-    KEEP_AWAKE_STORAGE_KEY,
-    OptionsKeepAwakeComponent,
-} from "../components/options/keep_awake/options_keep_awake_component";
+import { KEEP_AWAKE_STORAGE_KEY } from "../services/keepAwakePreference";
+import { OptionsKeepAwakeComponent } from "../components/options/keep_awake/options_keep_awake_component";
 
 /** localStorage does not exist in the node environment; i18n reads it. */
 function stubStorage(initial: Record<string, string> = {}): Map<string, string> {
@@ -76,5 +74,17 @@ describe("Options › Sleep › prevent sleep", () => {
         expect(box.checked).toBe(false);
         expect(c.state.enabled).toBe(false);
         expect(c.state.error).toBe("no_activity");
+    });
+
+    it("mounting shows the stored choice without calling the plugin", () => {
+        stubStorage({ [KEEP_AWAKE_STORAGE_KEY]: "true" });
+        const setEnabled = vi.fn(async (o: { enabled: boolean }) => o);
+        __setPluginMock("KeepAwakePlugin", { setEnabled });
+        const c = panel();
+
+        c.showStored();
+
+        expect(c.state.enabled).toBe(true);
+        expect(setEnabled).not.toHaveBeenCalled();
     });
 });

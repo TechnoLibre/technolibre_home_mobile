@@ -4151,7 +4151,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "answer is the state the window carries; the box, "
                         + "and the stored choice, take that answer, and a "
                         + "refused or failed change puts the box back. "
-                        + "(2) Garder le Stream Deck allumé en veille "
+                        + "App start (restoreKeepAwakeAtBoot, "
+                        + "keepAwakePreference) sets the flag again when the "
+                        + "stored choice is on; the Options row only shows "
+                        + "the stored choice. (2) Garder le Stream Deck allumé en veille "
                         + "— signals StreamDeckController to skip the "
                         + "brightness=0 dim on visibilitychange:hidden, AND "
                         + "calls StreamDeckPlugin.setWakeOnKeyPress(true) "
@@ -4190,7 +4193,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "(KeepAwakeSwitch) : la réponse est l'état que "
                         + "porte la fenêtre ; la case et le choix enregistré "
                         + "prennent cette réponse, et un changement refusé "
-                        + "ou en échec remet la case. (2) Garder le Stream "
+                        + "ou en échec remet la case. Le démarrage de l'app "
+                        + "(restoreKeepAwakeAtBoot, keepAwakePreference) "
+                        + "repose le drapeau quand le choix enregistré est "
+                        + "activé ; la ligne d'Options ne fait qu'afficher "
+                        + "le choix enregistré. (2) Garder le Stream "
                         + "Deck allumé en veille — indique à "
                         + "StreamDeckController de sauter le dim "
                         + "brightness=0 sur visibilitychange:hidden, ET "
@@ -4233,6 +4240,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/plugins/keepAwakePlugin.ts",
                     "src/services/streamDeckController.ts",
                     "src/services/deckSleepCoupling.ts",
+                    "src/services/keepAwakePreference.ts",
                     "src/components/options/keep_awake/options_keep_awake_component.ts",
                     "src/js/app.ts",
                 ],
@@ -4242,6 +4250,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/deckSleepPanels.test.ts",
                     "src/__tests__/sleepCameraPanelsI18n.test.ts",
                     "src/__tests__/keepAwakeToggle.test.ts",
+                    "src/__tests__/keepAwakePreference.test.ts",
                     "android/app/src/test/java/ca/erplibre/home/streamdeck/DeckPowerOptionsTest.java",
                     "android/app/src/test/java/ca/erplibre/home/KeepAwakeSwitchTest.java",
                 ],

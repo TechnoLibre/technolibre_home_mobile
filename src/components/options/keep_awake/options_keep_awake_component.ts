@@ -12,9 +12,10 @@ import {
     storedWakeOnKeyPress,
 } from "../../../services/deckSleepCoupling";
 import { loadDeckPowerOptions } from "../../../services/streamDeckPowerOptions";
-
-/** localStorage key of the screen-on flag, "true" when on; the Options status reads it too. */
-export const KEEP_AWAKE_STORAGE_KEY = "options.keepAwake.enabled";
+import {
+    KEEP_AWAKE_STORAGE_KEY,
+    storedKeepAwake,
+} from "../../../services/keepAwakePreference";
 
 /**
  * Single-toggle option: prevent the phone from going to sleep. Backed
@@ -24,7 +25,8 @@ export const KEEP_AWAKE_STORAGE_KEY = "options.keepAwake.enabled";
  * screen timeout.
  *
  * The toggle persists in localStorage so the preference survives an
- * app restart; on mount we re-apply the saved value.
+ * app restart; app boot (restoreKeepAwakeAtBoot) sets the flag again,
+ * and mounting only shows the stored values.
  */
 export class OptionsKeepAwakeComponent extends EnhancedComponent {
     static template = xml`
@@ -111,22 +113,19 @@ export class OptionsKeepAwakeComponent extends EnhancedComponent {
                 );
             }
         });
-        onMounted(async () => {
-            try {
-                const stored = localStorage.getItem(KEEP_AWAKE_STORAGE_KEY);
-                const want = stored === "true";
-                this.state.enabled = want;
-                if (want) {
-                    // Re-apply on app start so the flag survives a reboot.
-                    await KeepAwakePlugin.setEnabled({ enabled: true });
-                }
-                // Shown as stored; app boot (restoreDeckSleepAtBoot)
-                // arms the plugin and keeps it coupled with keepAwake.
-                this.state.deckEnabled = storedWakeOnKeyPress();
-            } catch (e) {
-                this.state.error = e instanceof Error ? e.message : String(e);
-            }
-        });
+        onMounted(() => this.showStored());
+    }
+
+    /** Shows both choices as stored, without calling a plugin: app boot
+     *  applies them (restoreKeepAwakeAtBoot, restoreDeckSleepAtBoot, the
+     *  latter keeping wake-on-key-press coupled with keepAwake). */
+    showStored(): void {
+        try {
+            this.state.enabled = storedKeepAwake();
+            this.state.deckEnabled = storedWakeOnKeyPress();
+        } catch (e) {
+            this.state.error = e instanceof Error ? e.message : String(e);
+        }
     }
 
     toggle(): void {

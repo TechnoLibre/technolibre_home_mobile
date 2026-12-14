@@ -4,7 +4,7 @@ import { StorageUtils } from "../../utils/storageUtils";
 import { loadSyncConfigs } from "../../models/syncConfig";
 import { relativeTime } from "../../utils/relativeTime";
 import { readLastSyncRun } from "../lastSyncRun";
-import { KEEP_AWAKE_STORAGE_KEY } from "../../components/options/keep_awake/options_keep_awake_component";
+import { KEEP_AWAKE_STORAGE_KEY } from "../keepAwakePreference";
 import type { OptionsContext } from "../../components/options/optionsRegistry";
 
 /**
