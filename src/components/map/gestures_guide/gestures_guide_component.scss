@@ -259,10 +259,6 @@ $gg-cycle: 2.4s;
 		animation: gg-slide-v $gg-cycle ease-in-out infinite;
 	}
 
-	.gestures-guide__art--slide-h .gg-move {
-		animation: gg-slide-h $gg-cycle ease-in-out infinite;
-	}
-
 	.gestures-guide__art--drag .gg-move {
 		animation: gg-drag $gg-cycle ease-in-out infinite;
 	}
@@ -309,11 +305,6 @@ $gg-cycle: 2.4s;
 @keyframes gg-slide-v {
 	0%, 100% { transform: translateY(8px); }
 	50% { transform: translateY(-10px); }
-}
-
-@keyframes gg-slide-h {
-	0%, 100% { transform: translateX(-12px); }
-	50% { transform: translateX(12px); }
 }
 
 @keyframes gg-drag {

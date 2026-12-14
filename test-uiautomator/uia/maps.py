@@ -49,7 +49,7 @@ its name (active_profile).
 
 The gestures guide opens by itself over the Maps screen until it has been
 closed, or left open by leaving the screen, once: open_maps closes it
-(wait_maps) so every check reaches the screen under it. Its counter « Fiche n sur 9 » is a text; each of its dots
+(wait_maps) so every check reaches the screen under it. Its counter « Fiche n sur 7 » is a text; each of its dots
 is a button whose label reads the same (guide_card).
 
 The pure functions (parse_screencap, frame_stats, drawn, map_frame,
@@ -165,8 +165,8 @@ GUIDE_TITLE = "Gestes sur la carte"  # map.gestures.title, the dialog's heading
 GUIDE_COUNTER = re.compile(r"^Fiche (\d+) sur (\d+)$")  # map.gestures.counter, also each dot's aria-label
 GUIDE_NEXT = "Suivant"  # map.gestures.next
 GUIDE_CLOSE = "Fermer"  # map.gestures.close
-GUIDE_CARDS = 9  # GESTURE_CARDS in src/components/map/gestures_guide/gestureCards.ts
-GUIDE_SECOND = "Changer de profil"  # map.gestures.profile.title, the second card's heading
+GUIDE_CARDS = 7  # GESTURE_CARDS in src/components/map/gestures_guide/gestureCards.ts
+GUIDE_SECOND = "Recentrer"  # map.gestures.recenter.title, the second card's heading
 #: Either ends the wait for the Maps screen: the guide is modal, so a dump may hide the links under it.
 MAPS_OR_GUIDE = re.compile("^(" + re.escape(SOURCES) + "|" + re.escape(GUIDE_TITLE) + ")$")
 

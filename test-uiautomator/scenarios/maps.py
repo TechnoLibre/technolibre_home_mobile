@@ -52,8 +52,8 @@ fail alone:
   Auto, one of them « Actif », and the north choice (« Nord géographique
   (vrai) », « Nord magnétique »); Android back returns to Cartes;
 - ``guide_gestes``: the round button « Aide sur les gestes » opens the
-  guide « Gestes sur la carte » on « Fiche 1 sur 9 »; « Suivant » shows
-  « Fiche 2 sur 9 », « Changer de profil »; « Fermer » closes it and the
+  guide « Gestes sur la carte » on « Fiche 1 sur 7 »; « Suivant » shows
+  « Fiche 2 sur 7 », « Recentrer »; « Fermer » closes it and the
   Maps screen shows again. The guide that opens by itself the first time
   is closed by every opening of the Maps screen (maps.wait_maps);
 - ``notes_supprimees``: the notes the two recordings made are deleted

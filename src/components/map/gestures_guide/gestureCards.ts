@@ -15,7 +15,7 @@
  * module imports nothing, so a script can render the SVGs outside the app.
  */
 
-export type GestureMotion = "slide-v" | "slide-h" | "tap" | "double-tap" | "drag" | "pinch" | "rotate";
+export type GestureMotion = "slide-v" | "tap" | "double-tap" | "drag" | "pinch" | "rotate";
 
 /** Follow mode after the gesture: unchanged, turned off, or turned on. */
 export type GestureFollow = "keeps" | "leaves" | "starts";
@@ -33,11 +33,9 @@ export interface GestureCard {
 /** The guide's cards, in the order they show: the app's own gestures first, then MapLibre's. */
 export const GESTURE_CARDS: readonly GestureCard[] = [
     { id: "tilt", fingers: 3, motion: "slide-v", follow: "keeps", effect: true },
-    { id: "profile", fingers: 3, motion: "slide-h", follow: "keeps", effect: true },
-    { id: "align", fingers: 2, motion: "tap", follow: "keeps", effect: true },
     { id: "recenter", fingers: 3, motion: "tap", follow: "starts", effect: true },
     { id: "pan", fingers: 1, motion: "drag", follow: "leaves", effect: true },
-    { id: "zoom", fingers: 2, motion: "pinch", follow: "leaves", effect: false },
+    { id: "zoom", fingers: 2, motion: "pinch", follow: "leaves", effect: true },
     { id: "rotate", fingers: 2, motion: "rotate", follow: "leaves", effect: true },
     { id: "tilt2", fingers: 2, motion: "slide-v", follow: "leaves", effect: true },
     { id: "double_tap", fingers: 1, motion: "double-tap", follow: "leaves", effect: false },
@@ -155,7 +153,6 @@ function tipOf(finger: Finger): Pt {
 /** Placement of the hand in the 120 × 120 view for each motion: the tips near the middle, room for the arrows. */
 const PLACE: Record<GestureMotion, Pt> = {
     "slide-v": [-4, 14],
-    "slide-h": [2, 26],
     tap: [2, 22],
     "double-tap": [8, 22],
     drag: [2, 26],
@@ -198,9 +195,6 @@ export function gestureArt(card: GestureCard): string {
     switch (card.motion) {
         case "slide-v":
             motion = arrow([right + 22, top - 14], [right + 22, top + 24]);
-            break;
-        case "slide-h":
-            motion = arrow([left - 16, top - 14], [right + 16, top - 14]);
             break;
         case "drag": {
             const [x, y] = tips[0].at;

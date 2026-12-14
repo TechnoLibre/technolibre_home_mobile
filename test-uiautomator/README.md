@@ -404,7 +404,7 @@ L'aperçu d'une trace, cadré sur une ligne courte, tolère 99 %. Chaque vérifi
 | `partage_trace` | la feuille de partage de cette note liste la trace « 🗺️ nom — 0.00 km — 0:00:00 » ; « Fermer » la ferme, rien n'est partagé |
 | `profil_auto` | le profil actif est lu dans « Réglages de la carte », puis « Auto » est choisi par le bouton rond « Choisir un profil » ; en suivant la position (« Suivre la position » touché seulement si le DOM lit le suivi coupé), la carte s'incline à 60° en 20 s au plus (`data-pitch` de la vue, lu dans le DOM, APK de débogage ; sur un APK de publication : « non vérifié ») ; sans position dessinée (`data-position` de la vue), la vérification est ignorée. Le profil lu au départ est remis quoi qu'il arrive (sinon `À LA MAIN :`) |
 | `reglages_carte` | « Réglages de la carte » liste Marche, Vélo et Auto, un seul « Actif », et le choix du nord (« Nord géographique (vrai) », « Nord magnétique ») ; le Retour d'Android ramène à Cartes |
-| `guide_gestes` | le bouton rond « Aide sur les gestes » ouvre le guide « Gestes sur la carte » sur « Fiche 1 sur 9 » ; « Suivant » montre « Fiche 2 sur 9 », « Changer de profil » ; « Fermer » le ferme et l'écran Cartes revient |
+| `guide_gestes` | le bouton rond « Aide sur les gestes » ouvre le guide « Gestes sur la carte » sur « Fiche 1 sur 7 » ; « Suivant » montre « Fiche 2 sur 7 », « Recentrer » ; « Fermer » le ferme et l'écran Cartes revient |
 | `notes_supprimees` | les deux notes des enregistrements sont supprimées par le mode édition de la liste, ce qui retire aussi leurs points |
 
 Le guide des gestes s'ouvre de lui-même avec l'écran Cartes tant qu'il
@@ -889,8 +889,8 @@ Python standard library only, nothing installed on the phone.
   the profile read first is put back; « Réglages de la carte » lists
   Marche, Vélo, Auto, one « Actif », and the true or magnetic north
   choice; « Aide sur les
-  gestes » opens the guide « Gestes sur la carte » on card 1 of 9,
-  « Suivant » shows card 2 « Changer de profil », « Fermer » closes it
+  gestes » opens the guide « Gestes sur la carte » on card 1 of 7,
+  « Suivant » shows card 2 « Recentrer », « Fermer » closes it
   (the guide that opens by itself on a first visit is closed by every
   opening of Cartes). The 20 % of the
   frame's width along its right edge, where the round buttons stack, is

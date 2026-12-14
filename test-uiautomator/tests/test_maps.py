@@ -7,6 +7,7 @@ test_bench_setup; every name and size is invented.
 from __future__ import annotations
 
 import os
+import re
 import struct
 import sys
 import unittest
@@ -1100,7 +1101,7 @@ class CarProfileCheckTest(unittest.TestCase):
 # The gestures guide over the Maps screen: its buttons, then the « ? » button down the map's right edge.
 HELP_B = "[908,901][1026,1019]"
 PREVIOUS_B, NEXT_B, CLOSE_B = "[80,1500][540,1620]", "[560,1500][1000,1620]", "[80,1650][1000,1770]"
-GUIDE_TITLES = ("Incliner la carte", "Changer de profil", "Nord en haut ou direction")
+GUIDE_TITLES = ("Incliner la carte", "Recentrer", "Déplacer la carte")
 
 
 class GuidePhone(RecordingDevice):
@@ -1137,12 +1138,12 @@ class GuidePhone(RecordingDevice):
         if self.open:
             self.seen.append(self.index)
             dots = [
-                node(desc=f"Fiche {i + 1} sur 9", cls=BUTTON, bounds=f"[{100 + i * 90},1400][{180 + i * 90},1480]")
-                for i in range(9)
+                node(desc=f"Fiche {i + 1} sur 7", cls=BUTTON, bounds=f"[{100 + i * 90},1400][{180 + i * 90},1480]")
+                for i in range(7)
             ]
             guide = [
                 node(text="Gestes sur la carte", bounds="[80,400][700,480]"),
-                node(text=f"Fiche {self.index + 1} sur 9", bounds="[720,400][1000,480]"),
+                node(text=f"Fiche {self.index + 1} sur 7", bounds="[720,400][1000,480]"),
                 node(text=GUIDE_TITLES[self.index], bounds="[80,900][1000,980]"),
                 *dots,
                 node(text="Précédent", cls=BUTTON, bounds=PREVIOUS_B),
@@ -1170,14 +1171,23 @@ class GuidePhone(RecordingDevice):
 class GuideTest(unittest.TestCase):
     """The gestures guide: closed when it opens by itself, then guide_gestes against GuidePhone."""
 
+    def test_guide_constants_match_the_app(self):
+        root = Path(__file__).resolve().parents[2]
+        cards = (root / "src/components/map/gestures_guide/gestureCards.ts").read_text(encoding="utf-8")
+        block = cards[cards.index("export const GESTURE_CARDS") :]
+        ids = re.findall(r'\{ id: "(\w+)"', block[: block.index("];")])
+        self.assertEqual(len(ids), maps.GUIDE_CARDS)
+        fr = (root / "src/i18n/fr.ts").read_text(encoding="utf-8")
+        self.assertIn(f'"map.gestures.{ids[1]}.title": "{maps.GUIDE_SECOND}"', fr)
+
     def test_guide_card_reads_the_counter_not_the_dots(self):
         phone = GuidePhone(auto=True)
         nodes = phone.dump()
         self.assertTrue(maps.guide_shown(nodes))
-        self.assertEqual(maps.guide_card(nodes), (1, 9))
+        self.assertEqual(maps.guide_card(nodes), (1, 7))
         # A dump may give each dot its label as text, before the counter.
-        dots = [node(text=f"Fiche {i} sur 9", cls=BUTTON) for i in range(1, 10)]
-        self.assertEqual(maps.guide_card(parse_dump(dump(*dots, node(text="Fiche 3 sur 9")))), (3, 9))
+        dots = [node(text=f"Fiche {i} sur 7", cls=BUTTON) for i in range(1, 8)]
+        self.assertEqual(maps.guide_card(parse_dump(dump(*dots, node(text="Fiche 3 sur 7")))), (3, 7))
         self.assertIsNone(maps.guide_card(parse_dump(dump(*dots))))
         self.assertFalse(maps.guide_shown(GuidePhone().dump()))
 
@@ -1227,7 +1237,7 @@ class GuideTest(unittest.TestCase):
         self.assertEqual(result.status, PASS, result.detail)
         self.assertFalse(phone.open)
         self.assertIn(1, phone.seen)
-        self.assertTrue(any("Changer de profil" in line for line in logged), logged)
+        self.assertTrue(any("Recentrer" in line for line in logged), logged)
 
     def test_guide_open_on_arrival_is_closed_first_then_checked(self):
         phone = GuidePhone(auto=True)
@@ -1239,7 +1249,7 @@ class GuideTest(unittest.TestCase):
     def test_a_next_that_does_not_step_fails(self):
         result, _ = self.run_check(GuidePhone(stuck_next=True))
         self.assertEqual(result.status, FAIL)
-        self.assertIn("Fiche 2 sur 9", result.detail)
+        self.assertIn("Fiche 2 sur 7", result.detail)
 
     def test_a_close_that_leaves_the_guide_fails(self):
         result, _ = self.run_check(GuidePhone(stuck_close=True))

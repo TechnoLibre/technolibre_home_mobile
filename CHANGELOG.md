@@ -51,7 +51,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   button ◎ brings the map back to the position, as the 3-finger tap does.
   MapLibre's 1- and 2-finger gestures (pan, pinch, the double-tap zoom-in,
   the 2-finger tap zoom-out) are unchanged. A « ? »
-  button on the map opens a guide of nine cards, one per gesture, each
+  button on the map opens a guide of seven cards, one per gesture, each
   with an animated hand and whether it keeps or leaves follow; the guide
   also opens by itself the first time the Maps screen opens
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's

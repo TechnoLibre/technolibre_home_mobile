@@ -58,7 +58,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Les gestes à 1 et 2 doigts de MapLibre (déplacement, pincement, double
   toucher qui zoome, toucher à 2 doigts qui dézoome) restent inchangés. Un
   bouton « ? » sur la carte ouvre un guide de
-  neuf fiches, une par geste, chacune avec une main animée et ce que le
+  sept fiches, une par geste, chacune avec une main animée et ce que le
   geste fait du suivi ; le guide s'ouvre aussi de lui-même la première
   fois que l'écran Cartes s'ouvre
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran

@@ -29,17 +29,17 @@ afterEach(() => {
 // ── Cards ────────────────────────────────────────────────────────────────
 
 describe("Gesture cards", () => {
-    it("lists the nine gestures in the guide's order, with distinct ids", () => {
+    it("lists the seven gestures in the guide's order, with distinct ids", () => {
         expect(GESTURE_CARDS.map((c) => c.id)).toEqual([
-            "tilt", "profile", "align", "recenter", "pan", "zoom", "rotate", "tilt2", "double_tap",
+            "tilt", "recenter", "pan", "zoom", "rotate", "tilt2", "double_tap",
         ]);
-        expect(new Set(GESTURE_CARDS.map((c) => c.id)).size).toBe(9);
+        expect(new Set(GESTURE_CARDS.map((c) => c.id)).size).toBe(7);
     });
 
     it("says which gestures keep, leave or start follow", () => {
         const follow = Object.fromEntries(GESTURE_CARDS.map((c) => [c.id, c.follow]));
         expect(follow).toEqual({
-            tilt: "keeps", profile: "keeps", align: "keeps", recenter: "starts",
+            tilt: "keeps", recenter: "starts",
             pan: "leaves", zoom: "leaves", rotate: "leaves", tilt2: "leaves", double_tap: "leaves",
         });
     });
@@ -77,13 +77,28 @@ describe("Gesture cards", () => {
     it("draws the motion: arrows for a slide, a ring for a tap, two rings for a double tap", () => {
         const art = (id: string) => gestureArt(GESTURE_CARDS.find((c) => c.id === id)!);
         expect(art("tilt").match(/gg-arrow-head/g)).toHaveLength(2);
-        expect(art("profile").match(/gg-arrow-head/g)).toHaveLength(2);
-        expect(art("align").match(/gg-ripple /g)).toHaveLength(1);
         expect(art("recenter").match(/gg-ripple /g)).toHaveLength(1);
         expect(art("double_tap").match(/gg-ripple /g)).toHaveLength(2);
         expect(art("double_tap")).toContain("2×");
         expect(art("zoom")).toContain("gg-tip-thumb");
         expect(art("rotate")).toMatch(/gg-arrow" d="M[^"]*A/);
+    });
+
+    it("says on the zoom card that a 2-finger tap zooms out, in both languages", () => {
+        expect(GESTURE_CARDS.find((c) => c.id === "zoom")!.effect).toBe(true);
+        expect(fr["map.gestures.zoom.effect"]).toBe("Un toucher à 2 doigts dézoome d'un cran.");
+        expect(en["map.gestures.zoom.effect"]).toBe("A 2-finger tap zooms out one step.");
+    });
+
+    it("keeps no key of a card that is gone", () => {
+        const ids = new Set(GESTURE_CARDS.map((c) => c.id));
+        for (const dict of [fr, en]) {
+            const orphans = Object.keys(dict)
+                .map((k) => /^map\.gestures\.(\w+)\.(title|how|effect)$/.exec(k))
+                .filter((m): m is RegExpExecArray => m !== null && !ids.has(m[1]))
+                .map((m) => m[0]);
+            expect(orphans).toEqual([]);
+        }
     });
 });
 
@@ -103,11 +118,11 @@ function makeGuide() {
 const key = (k: string, shiftKey = false) => ({ key: k, shiftKey, preventDefault: vi.fn() });
 
 describe("Gestures guide", () => {
-    it("opens on the first card, counted « 1 of 9 »", () => {
+    it("opens on the first card, counted « 1 of 7 »", () => {
         const { c } = makeGuide();
         expect(c.state.index).toBe(0);
         expect(c.card().id).toBe("tilt");
-        expect(c.counter(0)).toBe(fr["map.gestures.counter"].replace("{n}", "1").replace("{total}", "9"));
+        expect(c.counter(0)).toBe(fr["map.gestures.counter"].replace("{n}", "1").replace("{total}", "7"));
         expect(c.isFirst()).toBe(true);
     });
 
@@ -116,18 +131,18 @@ describe("Gestures guide", () => {
         c.previous();
         expect(c.state.index).toBe(0);
         for (let i = 0; i < 12; i++) c.next();
-        expect(c.state.index).toBe(8);
+        expect(c.state.index).toBe(6);
         expect(c.isLast()).toBe(true);
         c.previous();
-        expect(c.state.index).toBe(7);
+        expect(c.state.index).toBe(5);
     });
 
     it("jumps to the card of a dot", () => {
         const { c } = makeGuide();
-        c.go(5);
+        c.go(3);
         expect(c.card().id).toBe("zoom");
         c.go(42);
-        expect(c.state.index).toBe(8);
+        expect(c.state.index).toBe(6);
     });
 
     it("closes through onClose, and by Escape", () => {
