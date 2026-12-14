@@ -9,9 +9,20 @@ vi.mock("@capacitor/geolocation", () => ({
     },
 }));
 
+/** The Capacitor App listeners the screen registered, by event name. */
+const appListeners = vi.hoisted(() => new Map<string, () => void>());
+vi.mock("@capacitor/app", () => ({
+    App: {
+        addListener: vi.fn(async (name: string, fn: () => void) => {
+            appListeners.set(name, fn);
+            return { remove: vi.fn(async () => undefined) };
+        }),
+    },
+}));
+
 import { Geolocation } from "@capacitor/geolocation";
 import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
-import { fixOf, MapComponent } from "../components/map/map_component";
+import { FIX_STALE_MS, fixOf, MapComponent } from "../components/map/map_component";
 import { BUILTIN_PROFILES } from "../services/map/mapProfiles";
 
 /** The page as the screen reads it: `hidden` is flipped by the tests. */
@@ -101,6 +112,7 @@ beforeEach(() => {
     watchCb = null;
     compassCb = null;
     vi.mocked(Geolocation.watchPosition).mockReset();
+    vi.mocked(Geolocation.clearWatch).mockClear();
     vi.mocked(Geolocation.watchPosition).mockImplementation(async (_opts: any, cb: any) => {
         watchCb = cb;
         return "watch-1";
@@ -117,6 +129,7 @@ beforeEach(() => {
         }),
     };
     __setPluginMock("Compass", compass);
+    appListeners.clear();
 });
 
 afterEach(() => {
@@ -245,13 +258,59 @@ describe("Maps screen heading", () => {
         compassCb!(heading(10));
         watchCb!(position({ speed: 3, course: 90 }));
         await flush();
-        for (let i = 0; i < 50; i++) {
+        for (let i = 1; i <= 50; i++) {
             vi.advanceTimersByTime(100);
+            // The watch sends a fix every second.
+            if (i % 10 === 0) watchCb!(position({ speed: 3, course: 90 }));
             compassCb!(heading(10));
         }
         vi.advanceTimersByTime(100);
         // Within the 1-degree step under which the shown heading is kept.
         expect(Math.abs(c.state.position.heading - 90)).toBeLessThan(1);
+    });
+
+    it("a GPS fix is stale after three fix intervals", () => {
+        expect(FIX_STALE_MS).toBe(3000);
+    });
+
+    it("lets the compass take over from a stale GPS fix", async () => {
+        vi.useFakeTimers();
+        const c = make();
+        await c.startWatch();
+        await c.startCompass();
+        watchCb!(position({ speed: 3, course: 90 }));
+        await flush();
+        expect(c.state.position.heading).toBeCloseTo(90, 6);
+        vi.advanceTimersByTime(4000);
+        for (let i = 0; i < 50; i++) {
+            vi.advanceTimersByTime(100);
+            compassCb!(heading(10));
+        }
+        vi.advanceTimersByTime(100);
+        expect(Math.abs(c.state.position.heading - 10)).toBeLessThan(1);
+    });
+
+    it("forgets the GPS fix when the watch stops", async () => {
+        vi.useFakeTimers();
+        const c = make();
+        await c.startWatch();
+        await c.startCompass();
+        watchCb!(position({ speed: 3, course: 90 }));
+        await flush();
+        doc.hidden = true;
+        c.visibilityChanged();
+        doc.hidden = false;
+        c.visibilityChanged();
+        await flush();
+        expect(c.fix).toBeNull();
+        // Well within FIX_STALE_MS of the fix: only the stop can drop it, so
+        // the heading leaves the GPS course for the compass.
+        for (let i = 0; i < 20; i++) {
+            vi.advanceTimersByTime(100);
+            compassCb!(heading(10));
+        }
+        vi.advanceTimersByTime(100);
+        expect(c.state.position.heading).toBeLessThan(45);
     });
 
     it("turns the compass to true north with the declination", async () => {
@@ -404,5 +463,87 @@ describe("Maps screen profiles and north", () => {
         expect(c.iconSrc("car")).toBe(first);
         expect(first.startsWith("data:image/svg+xml;charset=utf-8,")).toBe(true);
         expect(encode.mock.calls.length).toBeLessThanOrEqual(1);
+    });
+});
+
+describe("Maps screen App pause and resume", () => {
+    it("registers one pause and one resume listener", async () => {
+        const c = make();
+        await c.listenAppPause();
+        expect([...appListeners.keys()].sort()).toEqual(["pause", "resume"]);
+    });
+
+    it("the App pause stops the watch and the compass, the resume restarts them", async () => {
+        const c = make();
+        await c.listenAppPause();
+        await c.startWatch();
+        await c.startCompass();
+
+        appListeners.get("pause")!();
+        expect(Geolocation.clearWatch).toHaveBeenCalledWith({ id: "watch-1" });
+        expect(compass.stop).toHaveBeenCalledTimes(1);
+        expect(handle.remove).toHaveBeenCalledTimes(1);
+
+        appListeners.get("resume")!();
+        await flush();
+        expect(Geolocation.watchPosition).toHaveBeenCalledTimes(2);
+        expect(compass.start).toHaveBeenCalledTimes(2);
+    });
+
+    it("the App resume restarts nothing while the page is hidden or after teardown", async () => {
+        const c = make();
+        await c.listenAppPause();
+        await c.startWatch();
+        await c.startCompass();
+        appListeners.get("pause")!();
+        doc.hidden = true;
+        appListeners.get("resume")!();
+        await flush();
+        expect(Geolocation.watchPosition).toHaveBeenCalledTimes(1);
+        expect(compass.start).toHaveBeenCalledTimes(1);
+
+        doc.hidden = false;
+        c.teardown();
+        appListeners.get("resume")!();
+        await flush();
+        expect(Geolocation.watchPosition).toHaveBeenCalledTimes(1);
+        expect(compass.start).toHaveBeenCalledTimes(1);
+    });
+
+    it("a watch that starts while the App is paused is cleared", async () => {
+        let answer!: (id: string) => void;
+        vi.mocked(Geolocation.watchPosition).mockImplementation(
+            (_opts: any, cb: any) => new Promise((r) => {
+                watchCb = cb;
+                answer = r;
+            }),
+        );
+        const c = make();
+        await c.listenAppPause();
+        const starting = c.startWatch();
+        appListeners.get("pause")!();
+        answer("watch-2");
+        await starting;
+        expect(Geolocation.clearWatch).toHaveBeenCalledWith({ id: "watch-2" });
+        expect(c.watchId).toBeNull();
+    });
+
+    it("the App pause and a hidden page together stop each once", async () => {
+        const c = make();
+        await c.listenAppPause();
+        await c.startWatch();
+        await c.startCompass();
+        appListeners.get("pause")!();
+        doc.hidden = true;
+        c.visibilityChanged();
+        expect(Geolocation.clearWatch).toHaveBeenCalledTimes(1);
+        expect(compass.stop).toHaveBeenCalledTimes(1);
+
+        doc.hidden = false;
+        c.visibilityChanged();
+        appListeners.get("resume")!();
+        await flush();
+        expect(Geolocation.watchPosition).toHaveBeenCalledTimes(2);
+        expect(compass.start).toHaveBeenCalledTimes(2);
     });
 });

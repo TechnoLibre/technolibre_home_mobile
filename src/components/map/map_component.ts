@@ -194,6 +194,8 @@ export async function activeMap(
 
 /** The position watch asks a fix this often, in milliseconds. */
 export const FIX_INTERVAL_MS = 1000;
+/** A fix older than this, in milliseconds, gives no speed or course to the heading. */
+export const FIX_STALE_MS = 3 * FIX_INTERVAL_MS;
 /** `state.position` takes a new heading at most this often, in milliseconds. */
 export const HEADING_WRITE_MS = 100;
 /** A heading closer than this to the shown one, in degrees, is not written. */
@@ -312,11 +314,12 @@ interface MapState {
  * turned to true north by the declination (see `selectHeading`), smoothed,
  * then written into `state.position` at most every `HEADING_WRITE_MS` and
  * only when it moved `HEADING_MIN_STEP_DEG` or more: each new position
- * re-renders the whole screen. The compass runs only while the page is
- * visible; without one, the heading comes from the GPS alone. The active
- * profile gives the map its camera; the north button turns the map north,
- * and its glyph follows the map's bearing outside the reactive state,
- * since the bearing changes at every frame.
+ * re-renders the whole screen. A fix older than `FIX_STALE_MS` gives no
+ * course. The watch and the compass run only while the page is visible and
+ * the App is not paused; without a compass, the heading comes from the GPS
+ * alone. The active profile gives the map its camera; the north button
+ * turns the map north, and its glyph follows the map's bearing outside
+ * the reactive state, since the bearing changes at every frame.
  */
 export class MapComponent extends EnhancedComponent {
     static components = { HeadingComponent, HoldButtonComponent, MapLockComponent, MapViewComponent };
@@ -473,6 +476,8 @@ export class MapComponent extends EnhancedComponent {
     private watchStarting = false;
     /** Last GPS fix; outside the state, as are the raw heading inputs below. */
     private fix: GpsFix | null = null;
+    /** `Date.now()` when `fix` arrived. */
+    private fixAtMs = 0;
     /** Last compass reading, magnetic; null while the compass is stopped. */
     private compassDeg: number | null = null;
     private declinationDeg: number | null = null;
@@ -495,6 +500,8 @@ export class MapComponent extends EnhancedComponent {
     private compassMissing = false;
     private compassWarned = false;
     private destroyed = false;
+    /** Between the App `pause` and `resume` events: nothing starts the watch or the compass. */
+    private appPaused = false;
     /** The north glyph, turned by `onMove`. */
     private needleRef: { el: HTMLElement | null } | null = null;
     /**
@@ -614,8 +621,13 @@ export class MapComponent extends EnhancedComponent {
 
     // ── Position ────────────────────────────────────────────────────────
 
+    /** The page is hidden or the App paused: the watch and the compass stay stopped. */
+    private asleep(): boolean {
+        return document.hidden || this.appPaused;
+    }
+
     private async startWatch(): Promise<void> {
-        if (this.watchId !== null || this.watchStarting || this.destroyed) return;
+        if (this.watchId !== null || this.watchStarting || this.destroyed || this.appPaused) return;
         this.watchStarting = true;
         try {
             const options = {
@@ -626,7 +638,7 @@ export class MapComponent extends EnhancedComponent {
             const id = await Geolocation.watchPosition(options, (pos) => {
                 if (pos) this.onFix(fixOf(pos));
             });
-            if (this.destroyed || document.hidden) void clearPositionWatch(id);
+            if (this.destroyed || this.asleep()) void clearPositionWatch(id);
             else this.watchId = id;
         } catch (e) {
             console.warn("[map] position unavailable:", e);
@@ -635,7 +647,9 @@ export class MapComponent extends EnhancedComponent {
         }
     }
 
+    /** Clears the watch and forgets the last fix, whose course would go stale. */
     private stopWatch(): void {
+        this.fix = null;
         if (this.watchId === null) return;
         void clearPositionWatch(this.watchId);
         this.watchId = null;
@@ -644,6 +658,7 @@ export class MapComponent extends EnhancedComponent {
     /** Takes a fix as the position, with the heading as it stands after it. */
     private onFix(fix: GpsFix): void {
         this.fix = fix;
+        this.fixAtMs = Date.now();
         this.askDeclination(fix);
         this.updateHeading();
         this.state.position = { lat: fix.lat, lon: fix.lon, acc: fix.acc, heading: this.heading };
@@ -652,13 +667,13 @@ export class MapComponent extends EnhancedComponent {
 
     /**
      * Starts the compass and listens to it, unless it is running, starting,
-     * missing, or the page is hidden or gone; the page is checked again after
-     * each await, so a page hidden meanwhile never starts it. A sensor that
-     * is absent or refuses to start marks the compass missing.
+     * missing, or the page is hidden, paused or gone; the page is checked
+     * again after each await, so a page hidden meanwhile never starts it. A
+     * sensor that is absent or refuses to start marks the compass missing.
      */
     private async startCompass(): Promise<void> {
         if (this.compassHandle || this.compassStarting || this.compassMissing || this.destroyed) return;
-        if (document.hidden) return;
+        if (this.asleep()) return;
         this.compassStarting = true;
         let handle: PluginListenerHandle | null = null;
         try {
@@ -669,15 +684,15 @@ export class MapComponent extends EnhancedComponent {
                     return;
                 }
                 this.compassAvailable = true;
-                if (this.destroyed || document.hidden) return;
+                if (this.destroyed || this.asleep()) return;
             }
             handle = await Compass.addListener("heading", (e) => this.onCompass(e));
-            if (this.destroyed || document.hidden) {
+            if (this.destroyed || this.asleep()) {
                 void handle.remove();
                 return;
             }
             await Compass.start();
-            if (this.destroyed || document.hidden) {
+            if (this.destroyed || this.asleep()) {
                 void handle.remove();
                 void Compass.stop().catch(() => undefined);
                 return;
@@ -735,15 +750,17 @@ export class MapComponent extends EnhancedComponent {
 
     /**
      * Selects the heading from the last fix and compass reading, and pushes
-     * it into the smoother of its source; true when `heading` changed. A
+     * it into the smoother of its source; true when `heading` changed. A fix
+     * older than `FIX_STALE_MS` counts as no speed and no course. A
      * change of source starts a smoother seeded with the current heading,
      * so the heading glides to the new source instead of jumping.
      */
     private updateHeading(): boolean {
+        const fix = this.fix && Date.now() - this.fixAtMs <= FIX_STALE_MS ? this.fix : null;
         const { trueDeg, source } = selectHeading(
             {
-                speedMps: this.fix?.speedMps ?? null,
-                courseDeg: this.fix?.courseDeg ?? null,
+                speedMps: fix?.speedMps ?? null,
+                courseDeg: fix?.courseDeg ?? null,
                 compassMagneticDeg: this.compassDeg,
                 declinationDeg: this.declinationDeg,
             },
@@ -1027,17 +1044,39 @@ export class MapComponent extends EnhancedComponent {
     }
 
     /**
-     * The App `pause` event also marks the screen going to sleep; a
-     * platform without the App plugin keeps `visibilitychange` alone.
+     * The App `pause` event also marks the screen going to sleep, since
+     * `visibilitychange` may not fire when the screen turns off: the watch
+     * and the compass stop and stay stopped until the App `resume`, which
+     * restarts them when the page is visible. A platform without the App
+     * plugin keeps `visibilitychange` alone.
      */
     private async listenAppPause(): Promise<void> {
-        try {
-            const handle = await App.addListener("pause", () => this.sleeping());
+        const keep = (handle: PluginListenerHandle): void => {
             if (this.destroyed) void handle.remove();
             else this.listeners.push(handle);
+        };
+        try {
+            keep(await App.addListener("pause", () => this.appPause()));
+            keep(await App.addListener("resume", () => this.appResume()));
         } catch (e) {
             console.warn("[map] app pause unavailable:", e);
         }
+    }
+
+    /** Stops the watch and the compass until `appResume`; the lock drops as on sleep. */
+    private appPause(): void {
+        this.appPaused = true;
+        this.stopWatch();
+        this.stopCompass();
+        this.sleeping();
+    }
+
+    /** Restarts the watch and the compass, unless the page is hidden or gone. */
+    private appResume(): void {
+        this.appPaused = false;
+        if (this.destroyed || document.hidden) return;
+        void this.startWatch();
+        void this.startCompass();
     }
 
     onLockSettingChange(key: keyof MapLockSettings, on: boolean): void {
