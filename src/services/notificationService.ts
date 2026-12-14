@@ -69,8 +69,9 @@ export class NotificationService {
 
   /**
    * Registers app lifecycle listeners and starts polling if configured.
-   * Listens to network reconnection to flush the offline queue, and
-   * flushes what is due now. The launch (an APK update ends with one) and
+   * Listens to network reconnection to flush the offline queue, flushes
+   * when a track is finished (Events.TRACK_FINISHED), and flushes what is
+   * due now. The launch (an APK update ends with one) and
    * each return to the foreground flush with the chat's retry delays
    * skipped (flushDue). Call once at app startup.
    */
@@ -96,6 +97,8 @@ export class NotificationService {
     void this.network.onReconnect(() => this.onNetworkRestore());
     // Onto Wi-Fi, files held back for it can go: only the servers with due work
     void this.network.onWifi(() => { void this.flushDue(); });
+    // A finished track goes out without waiting for the next resume or reconnect
+    this.eventBus.addEventListener(Events.TRACK_FINISHED, () => { void this.flushDue(); });
     // A row that fails on a tap, or anywhere else, moves the next retry
     this.syncService.onRetryScheduled = () => { void this.scheduleRetry(); };
     // A sync ending in the background (one begun in front) changes what the closed app's notice says;
@@ -113,7 +116,8 @@ export class NotificationService {
 
   /**
    * Syncs, when online, each server that has due work (see
-   * SyncService.hasDueWork), then arms the timer of the next automatic
+   * SyncService.hasDueWork), the GPS track uploads planned first
+   * (SyncService.planTrackUploads), then arms the timer of the next automatic
    * retry. Covers the queue left by a session that ended offline, which
    * no reconnect event would ever flush. A pull that changes a note queues
    * its other servers, those synced earlier in the pass included: a server
@@ -155,6 +159,8 @@ export class NotificationService {
   private async flushDueNow(chatForce: boolean): Promise<void> {
     try {
       if (!(await this.network.isOnline())) return;
+      // The track rows it queues are due work: hasDueWork sees them below
+      await this.syncService.planTrackUploads();
       const apps = (await this.appService.getApps()).filter((a) => a.database);
       let synced = false;
       const pendingAfter = new Map<string, Set<string>>();

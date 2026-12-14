@@ -54,6 +54,7 @@ import { MapComponent } from "../components/map/map_component";
 import { HOLD_TO_CONFIRM_MS } from "../utils/holdGesture";
 import { isBackBlocked } from "../js/backGuard";
 import { t } from "../i18n";
+import { Events } from "../constants/events";
 
 const recorder = vi.mocked(TrackRecorder) as any;
 
@@ -91,10 +92,13 @@ function env() {
     };
 }
 
-async function mountMap(): Promise<void> {
-    const c: any = await mount(MapComponent as any, host, { props: {}, env: env() } as any);
+/** Mounts the Maps screen; resolves to the env it was given. */
+async function mountMap(): Promise<ReturnType<typeof env>> {
+    const e = env();
+    const c: any = await mount(MapComponent as any, host, { props: {}, env: e } as any);
     app = { destroy: () => c.__owl__.app.destroy() };
     for (let i = 0; i < 4; i++) await flush();
+    return e;
 }
 
 /** A pointer event at `clientX`, as the WebView sends it. */
@@ -235,6 +239,12 @@ describe("Maps screen, Stop guard", () => {
         button(t("map.pause"))!.click();
         await flush();
         expect(recorder.pause).toHaveBeenCalledTimes(1);
+    });
+    it("a native stop announces the finished track", async () => {
+        const env = await mountMap();
+        stateListener!({ state: "idle", entryId: null });
+        for (let i = 0; i < 4; i++) await flush();
+        expect(env.eventBus.trigger).toHaveBeenCalledWith(Events.TRACK_FINISHED, { entryId: "e1" });
     });
 });
 

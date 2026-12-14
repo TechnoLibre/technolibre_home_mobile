@@ -1076,10 +1076,11 @@ export class DatabaseService {
 
   /**
    * Ids of the applications that can sync — those with a database, the set
-   * loadSyncConfigs builds.
+   * loadSyncConfigs builds — in the order the applications were added: the
+   * first one is the server of a track whose note has no link.
    */
   async getLiveSyncConfigIds(): Promise<Set<string>> {
-    const result = await this.db.query("SELECT url, username, database FROM applications");
+    const result = await this.db.query("SELECT url, username, database FROM applications ORDER BY rowid");
     return new Set(
       (result.values ?? [])
         .filter((a: any) => a.database)

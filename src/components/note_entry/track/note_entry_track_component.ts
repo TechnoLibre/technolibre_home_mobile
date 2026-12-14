@@ -260,7 +260,8 @@ export class NoteEntryTrackComponent extends EnhancedComponent {
     /**
      * Pause and resume reach the recorder only while it records this entry,
      * then set the entry's state. Stop, or a recorder busy elsewhere or idle,
-     * ends in a reconciliation of this entry.
+     * ends in a reconciliation of this entry; a Stop then announces the
+     * finished track (Events.TRACK_FINISHED).
      */
     private async control(action: "pause" | "resume" | "stop"): Promise<void> {
         const entryId: string = this.props.id;
@@ -284,6 +285,7 @@ export class NoteEntryTrackComponent extends EnhancedComponent {
                 { entryId },
             );
             for (const c of changes) this.eventBus.trigger(Events.SET_TRACK_PARAMS, c);
+            if (action === "stop") this.eventBus.trigger(Events.TRACK_FINISHED, { entryId });
         } catch (e) {
             this.state.message = t("map.recorder_error", { error: e instanceof Error ? e.message : String(e) });
         } finally {

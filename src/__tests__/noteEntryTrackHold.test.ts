@@ -32,6 +32,7 @@ import { NoteEntryTrackComponent } from "../components/note_entry/track/note_ent
 import type { NoteEntryTrackParams } from "../models/note";
 import { HOLD_TO_CONFIRM_MS } from "../utils/holdGesture";
 import { t } from "../i18n";
+import { Events } from "../constants/events";
 
 const recorder = vi.mocked(TrackRecorder) as any;
 
@@ -60,7 +61,7 @@ const PARAMS: NoteEntryTrackParams = {
     bbox: null,
 };
 
-async function mountEntry(): Promise<{ outer: ReturnType<typeof vi.fn> }> {
+async function mountEntry(): Promise<{ outer: ReturnType<typeof vi.fn>; env: { eventBus: { trigger: ReturnType<typeof vi.fn> } } }> {
     const env = {
         mapStore: {
             getActiveSourceId: vi.fn(async () => "osm"),
@@ -77,7 +78,7 @@ async function mountEntry(): Promise<{ outer: ReturnType<typeof vi.fn> }> {
     const c: any = await mount(NoteEntryTrackComponent as any, host, { props: { id: "e1", params: PARAMS }, env } as any);
     app = { destroy: () => c.__owl__.app.destroy() };
     for (let i = 0; i < 3; i++) await flush();
-    return { outer };
+    return { outer, env };
 }
 
 /** The button whose label reads `label`. */
@@ -132,6 +133,17 @@ describe("Track entry, Stop guard", () => {
         await vi.advanceTimersByTimeAsync(HOLD_TO_CONFIRM_MS);
         expect(recorder.status).toHaveBeenCalledTimes(1);
         expect(recorder.stop).toHaveBeenCalledTimes(1);
+    });
+
+    it("a confirmed Stop announces the finished track", async () => {
+        const { env } = await mountEntry();
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        button(t("map.stop"))!.dispatchEvent(pointer("pointerdown"));
+        await vi.advanceTimersByTimeAsync(HOLD_TO_CONFIRM_MS);
+        vi.useRealTimers();
+        for (let i = 0; i < 3; i++) await flush();
+        expect(recorder.stop).toHaveBeenCalledTimes(1);
+        expect(env.eventBus.trigger).toHaveBeenCalledWith(Events.TRACK_FINISHED, { entryId: "e1" });
     });
 
     it("Pause stays a single tap", async () => {

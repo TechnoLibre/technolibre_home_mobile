@@ -3117,6 +3117,11 @@ export class SyncService {
 
   // ─── Sync all ────────────────────────────────────────────────────────────
 
+  /** Queues the geo.track uploads and deletions due on every live server; see TrackSyncService.plan. */
+  planTrackUploads(): Promise<number> {
+    return this.tracks.plan();
+  }
+
   /** Notes syncAll would push to this config: pending or in error. */
   async pendingNoteIds(configId: string): Promise<string[]> {
     return this.db.getNoteIdsPendingForConfig(configId);
@@ -3182,6 +3187,7 @@ export class SyncService {
 
   /**
    * Full bidirectional sync for one server:
+   * 0. Queue the GPS track uploads and deletions due (TrackSyncService.plan)
    * 1. Push every note pending (or in error) for this config — syncConfigId,
    *    or the id derived from creds — then run the server's other due
    *    outbox operations
@@ -3218,6 +3224,7 @@ export class SyncService {
     configId: string,
     options: { force?: boolean }
   ): Promise<SyncResult> {
+    await this.tracks.plan();
     const result: SyncResult = { pushed: 0, pulled: 0, errors: [] };
 
     const pushed = new Set<string>();

@@ -330,13 +330,19 @@ async function startApp() {
 		console.warn("[boot] fillChatSearchText failed:", e)
 	);
 
+	// Deleting a note first forgets its tracks' Odoo uploads (their copies
+	// stay in Odoo), on every platform; registered before the native hook
+	// below, so it runs while the points are still stored.
+	noteService.crud.onBeforeDelete((note) => syncService.tracks.forgetNoteTracks(note));
+
 	// Startup: a recording whose note was deleted is stopped and discarded,
 	// track entries left open by a recording the system ended get their
 	// journal stored and are closed, and the points of deleted entries are
 	// dropped; this runs before the first screen reads any track. Deleting a
 	// note discards its tracks. On each return to the foreground every open
 	// entry not drained by the Maps screen is reconciled, the one still
-	// recording included, and an open note picks up the new params.
+	// recording included, and an open note picks up the new params; an
+	// entry it closes is announced as finished, which flushes its upload.
 	if (isNative) {
 		const trackDeps = { recorder: TrackRecorder, store: trackStore, notes: noteService };
 		try {
@@ -348,7 +354,10 @@ async function startApp() {
 		App.addListener("resume", () => {
 			reconcileTracks(trackDeps)
 				.then((changes) => {
-					for (const c of changes) eventBus.trigger(Events.SET_TRACK_PARAMS, c);
+					for (const c of changes) {
+						eventBus.trigger(Events.SET_TRACK_PARAMS, c);
+						if (c.params.state === "done") eventBus.trigger(Events.TRACK_FINISHED, { entryId: c.entryId });
+					}
 				})
 				.catch((e) => console.warn("[track] resume reconciliation failed:", e));
 		}).catch(() => {});

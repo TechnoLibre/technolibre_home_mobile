@@ -77,6 +77,7 @@ function makeServices(apps: any[]) {
         syncAll: vi.fn().mockResolvedValue(undefined),
         pendingNoteIds: vi.fn().mockResolvedValue([]),
         hasDueWork: vi.fn().mockResolvedValue(false),
+        planTrackUploads: vi.fn().mockResolvedValue(0),
         nextRetryAt: vi.fn().mockResolvedValue(null),
         chat: { flushAll: vi.fn().mockResolvedValue(undefined), reconnectNow: vi.fn() },
     } as any;
@@ -273,6 +274,35 @@ describe("NotificationService", () => {
     });
 
     describe("due work", () => {
+        it("plans track uploads before looking for due work", async () => {
+            const { appService, syncService, bus } = makeServices([fakeApp({ database: "a" })]);
+            new NotificationService(syncService, appService, bus, network).start();
+            for (let i = 0; i < 20; i++) await Promise.resolve();
+            expect(syncService.planTrackUploads).toHaveBeenCalledTimes(1);
+            expect(syncService.planTrackUploads.mock.invocationCallOrder[0])
+                .toBeLessThan(syncService.hasDueWork.mock.invocationCallOrder[0]);
+        });
+
+        it("a finished track starts a flush", async () => {
+            const { appService, syncService, bus } = makeServices([fakeApp({ database: "a" })]);
+            new NotificationService(syncService, appService, bus, network).start();
+            for (let i = 0; i < 20; i++) await Promise.resolve();
+            syncService.planTrackUploads.mockClear();
+            bus.trigger(Events.TRACK_FINISHED, { entryId: "e1" });
+            for (let i = 0; i < 20; i++) await Promise.resolve();
+            expect(syncService.planTrackUploads).toHaveBeenCalledTimes(1);
+        });
+
+        it("plans nothing offline", async () => {
+            const { appService, syncService, bus } = makeServices([fakeApp({ database: "a" })]);
+            network.isOnline.mockResolvedValue(false);
+            new NotificationService(syncService, appService, bus, network).start();
+            for (let i = 0; i < 20; i++) await Promise.resolve();
+            bus.trigger(Events.TRACK_FINISHED, { entryId: "e1" });
+            for (let i = 0; i < 20; i++) await Promise.resolve();
+            expect(syncService.planTrackUploads).not.toHaveBeenCalled();
+        });
+
         it("syncs at startup only the apps with due work, retry delays respected", async () => {
             const { appService, syncService, bus } = makeServices([
                 fakeApp({ database: "a" }),

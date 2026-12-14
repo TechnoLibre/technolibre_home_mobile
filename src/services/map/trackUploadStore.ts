@@ -56,6 +56,11 @@ export class TrackUploadStore {
         );
     }
 
+    /** Removes the rows of the entry, on every sync config. */
+    async deleteEntry(entryId: string): Promise<void> {
+        await this.db.rawRun("DELETE FROM track_uploads WHERE entry_id = ?", [entryId]);
+    }
+
     /** Every row; [] while the table does not exist (before its migration). */
     async list(): Promise<TrackUpload[]> {
         try {

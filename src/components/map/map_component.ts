@@ -997,7 +997,10 @@ export class MapComponent extends EnhancedComponent {
         if (release) void this.chain.then(release);
     }
 
-    /** The recorder went idle: last drain, final summary, entry `done`, line kept selected. */
+    /**
+     * The recorder went idle: last drain, final summary, entry `done`
+     * announced (Events.TRACK_FINISHED), line kept selected.
+     */
     private finish(session: TrackSession): void {
         this.session = null;
         this.state.liveStats = "";
@@ -1005,6 +1008,8 @@ export class MapComponent extends EnhancedComponent {
             await drainJournal(session, [], { recorder: TrackRecorder, store: this.trackStore })
                 .catch((e) => console.warn("[map] final drain failed:", e));
             await this.saveSummary(session, { state: "done", endedAt: Date.now() });
+            // Starts a flush that nothing here waits for: Stop never waits on the network
+            this.eventBus.trigger(Events.TRACK_FINISHED, { entryId: session.entryId });
             this.liveLine = null;
             if (this.destroyed) return;
             await this.loadTracks();

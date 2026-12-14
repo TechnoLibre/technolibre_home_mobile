@@ -25,6 +25,8 @@ export const Events: Record<string, string> = {
 	SET_ENTRY_TRANSLATION: "set_entry_translation",
 	/** `{ entryId, params }`: new params of a track entry, for the note showing it. */
 	SET_TRACK_PARAMS: "set_track_params",
+	/** `{ entryId }`: a track entry was just closed (done); a flush queues its upload. */
+	TRACK_FINISHED: "track_finished",
 	NOTE_TAGS_UPDATED: "note_tags_updated",
 	TAGS_UPDATED: "tags_updated",
 	STREAMDECK_NOTE_PAGE_ACTIVE: "streamdeck_note_page_active",

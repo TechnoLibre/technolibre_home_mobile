@@ -8573,6 +8573,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                     en: "Sends each finished track to Odoo as a geo.track, simplified",
                     fr: "Envoie chaque trace terminée à Odoo comme geo.track, simplifiée",
                 },
+                howItWorks: {
+                    en: "A planner runs before every flush of the queue and every full sync, and a finished track starts a flush. Each finished track of two points or more is queued as one track.upload per server: the servers of its note's links, or else the first server added. A server known for less than 24 h to lack geo.track is skipped, and so is a track whose copy, refusal or « no line » record on that server already holds its signature. A track entry deleted from a note that stays, once its points are gone, gets one track.delete per server holding its copy; a whole note deleted keeps its copies in Odoo, tied to their task or opportunity. The « Send my tracks to Odoo » setting stops new uploads; deletions still follow.",
+                    fr: "Un planificateur passe avant chaque vidage de la file et chaque synchronisation complète, et une trace terminée lance un vidage. Chaque trace terminée d'au moins deux points est mise en file, un track.upload par serveur : les serveurs des liens de sa note, sinon le premier serveur ajouté. Un serveur dont on sait depuis moins de 24 h qu'il n'a pas geo.track est sauté, comme une trace dont la copie, le refus ou la mention « pas de ligne » sur ce serveur porte déjà la signature. Une entrée de trace supprimée d'une note qui reste, une fois ses points effacés, reçoit un track.delete par serveur qui en garde une copie ; une note supprimée en entier garde ses copies dans Odoo, rattachées à leur tâche ou à leur opportunité. Le réglage « Envoyer mes traces à Odoo » arrête les nouveaux envois ; les suppressions suivent toujours.",
+                },
                 status: "experimental",
                 demo: { kind: "route", url: "/map/settings" },
                 files: [
