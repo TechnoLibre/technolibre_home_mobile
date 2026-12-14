@@ -51,6 +51,11 @@ fail alone:
 - ``reglages_carte``: « Réglages de la carte » lists Marche, Vélo and
   Auto, one of them « Actif », and the north choice (« Nord géographique
   (vrai) », « Nord magnétique »); Android back returns to Cartes;
+- ``guide_gestes``: the round button « Aide sur les gestes » opens the
+  guide « Gestes sur la carte » on « Fiche 1 sur 9 »; « Suivant » shows
+  « Fiche 2 sur 9 », « Changer de profil »; « Fermer » closes it and the
+  Maps screen shows again. The guide that opens by itself the first time
+  is closed by every opening of the Maps screen (maps.wait_maps);
 - ``notes_supprimees``: the notes the two recordings made are deleted
   through the note list's edit mode (nfc.delete_own_note), which also
   discards their points.
@@ -102,6 +107,7 @@ CHECKS = (
     "partage_trace",
     "profil_auto",
     "reglages_carte",
+    "guide_gestes",
     "notes_supprimees",
 )
 # Each item is a (French, English) pair.
@@ -717,6 +723,38 @@ class MapsRun:
         d.back()
         maps.wait_screen(d, text=maps.SOURCES, class_name="Button")
 
+    def gestures_guide(self) -> None:
+        """« Aide sur les gestes » opens the guide on its first card; « Suivant » shows the second; « Fermer » closes."""
+        ctx, d = self.ctx, self.ctx.device
+        maps.open_maps(d)
+        nodes = maps.open_guide(d)
+        first = maps.guide_card(nodes)
+        if first != (1, maps.GUIDE_CARDS):
+            raise UiError(
+                tr(
+                    f"le guide s'ouvre sur la fiche {first}, attendue (1, {maps.GUIDE_CARDS})",
+                    f"the guide opens on card {first}, expected (1, {maps.GUIDE_CARDS})",
+                )
+            )
+        app.tap_in_view(d, nodes=nodes, text=maps.GUIDE_NEXT, class_name="Button")
+        second = f"Fiche 2 sur {maps.GUIDE_CARDS}"
+        nodes = d.wait_dump(timeout=10, text=second)
+        if not find_all(nodes, text=maps.GUIDE_SECOND):
+            raise UiError(
+                tr(
+                    f"« {maps.GUIDE_SECOND} » absent de la fiche 2",
+                    f"« {maps.GUIDE_SECOND} » missing from card 2",
+                )
+            )
+        maps.close_guide(d, nodes)
+        maps.wait_screen(d, text=maps.SOURCES, class_name="Button")
+        ctx.log(
+            tr(
+                f"guide : fiche 1 puis « {maps.GUIDE_SECOND} », fermé",
+                f"guide: card 1 then « {maps.GUIDE_SECOND} », closed",
+            )
+        )
+
     def delete_notes(self) -> None:
         """Deletes the notes this run made; each one it cannot delete leaves a MANUAL line."""
         ctx = self.ctx
@@ -751,6 +789,7 @@ def run(ctx) -> None:
         state.share_track,
         state.car_profile,
         state.map_settings,
+        state.gestures_guide,
         state.delete_notes,
     )
     try:

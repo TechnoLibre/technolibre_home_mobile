@@ -1067,6 +1067,156 @@ class CarProfileCheckTest(unittest.TestCase):
         self.assertEqual(phone.calls[-1], BACK)
 
 
+# The gestures guide over the Maps screen: its buttons, then the « ? » button down the map's right edge.
+HELP_B = "[908,901][1026,1019]"
+PREVIOUS_B, NEXT_B, CLOSE_B = "[80,1500][540,1620]", "[560,1500][1000,1620]", "[80,1650][1000,1770]"
+GUIDE_TITLES = ("Incliner la carte", "Changer de profil", "Nord en haut ou direction")
+
+
+class GuidePhone(RecordingDevice):
+    """The Maps screen of an app whose gestures guide answers as the app's does.
+
+    auto=True opens the guide with the screen, as the first visit does;
+    modal_hides=True gives dumps that hide the screen under the open guide,
+    as a WebView honouring aria-modal may. While the guide is open, taps
+    outside it are swallowed. stuck_next plays a Suivant that changes
+    nothing, stuck_close a Fermer that leaves the guide open.
+    """
+
+    on = RecorderPhone.on
+
+    def __init__(self, auto=False, modal_hides=False, stuck_next=False, stuck_close=False):
+        super().__init__()
+        self.open, self.index = auto, 0
+        self.modal_hides, self.stuck_next, self.stuck_close = modal_hides, stuck_next, stuck_close
+        #: Indexes of the cards a dump showed, in order.
+        self.seen: list[int] = []
+
+    def screen_size(self):
+        return 1080, 2400
+
+    def dump(self, retries=3):
+        screen = [
+            node(text="Cartes", bounds="[28,128][924,299]"),
+            node(text="Map", bounds="[31,320][1047,1569]"),
+            node(text="?", desc="Aide sur les gestes Aide sur les gestes", cls=BUTTON, bounds=HELP_B),
+            node(text="Sources de carte", cls=BUTTON, bounds="[548,1780][1050,1880]"),
+            node(text="Navigation principale", rid="nav", bounds="[0,2094][1080,2337]"),
+        ]
+        guide = []
+        if self.open:
+            self.seen.append(self.index)
+            dots = [
+                node(desc=f"Fiche {i + 1} sur 9", cls=BUTTON, bounds=f"[{100 + i * 90},1400][{180 + i * 90},1480]")
+                for i in range(9)
+            ]
+            guide = [
+                node(text="Gestes sur la carte", bounds="[80,400][700,480]"),
+                node(text=f"Fiche {self.index + 1} sur 9", bounds="[720,400][1000,480]"),
+                node(text=GUIDE_TITLES[self.index], bounds="[80,900][1000,980]"),
+                *dots,
+                node(text="Précédent", cls=BUTTON, bounds=PREVIOUS_B),
+                node(text="Suivant", cls=BUTTON, bounds=NEXT_B),
+                node(text="Fermer", cls=BUTTON, bounds=CLOSE_B),
+            ]
+        return parse_dump(dump(*([] if self.open and self.modal_hides else screen), *guide))
+
+    def adb(self, *args, timeout=30, check=True):
+        if args[1:3] == ("input", "tap"):
+            x, y = int(args[3]), int(args[4])
+            if self.open:
+                if self.on(NEXT_B, x, y) and not self.stuck_next:
+                    self.index += 1
+                elif self.on(CLOSE_B, x, y) and not self.stuck_close:
+                    self.open, self.index = False, 0
+            elif self.on(HELP_B, x, y):
+                self.open = True
+        return super().adb(*args, timeout=timeout, check=check)
+
+    def taps(self):
+        return [c for c in self.calls if c[1:3] == ("input", "tap")]
+
+
+class GuideTest(unittest.TestCase):
+    """The gestures guide: closed when it opens by itself, then guide_gestes against GuidePhone."""
+
+    def test_guide_card_reads_the_counter_not_the_dots(self):
+        phone = GuidePhone(auto=True)
+        nodes = phone.dump()
+        self.assertTrue(maps.guide_shown(nodes))
+        self.assertEqual(maps.guide_card(nodes), (1, 9))
+        # A dump may give each dot its label as text, before the counter.
+        dots = [node(text=f"Fiche {i} sur 9", cls=BUTTON) for i in range(1, 10)]
+        self.assertEqual(maps.guide_card(parse_dump(dump(*dots, node(text="Fiche 3 sur 9")))), (3, 9))
+        self.assertIsNone(maps.guide_card(parse_dump(dump(*dots))))
+        self.assertFalse(maps.guide_shown(GuidePhone().dump()))
+
+    def test_help_label_matches_with_the_title_a_webview_appends(self):
+        self.assertTrue(maps.GUIDE_HELP.search("Aide sur les gestes"))
+        self.assertTrue(maps.GUIDE_HELP.search("Aide sur les gestes Aide sur les gestes"))
+
+    def test_wait_maps_closes_the_guide_that_opened_by_itself(self):
+        for hides in (False, True):
+            with self.subTest(modal_hides=hides):
+                phone = GuidePhone(auto=True, modal_hides=hides)
+                with Clock().patch():
+                    nodes = maps.wait_maps(phone)
+                self.assertFalse(phone.open)
+                self.assertTrue(find_all(nodes, text=maps.SOURCES, class_name="Button"))
+                self.assertEqual(len(phone.taps()), 1)
+                self.assertEqual(phone.taps()[0][3:5], ("540", "1710"))  # the centre of « Fermer »
+
+    def test_wait_maps_leaves_the_screen_alone_without_the_guide(self):
+        phone = GuidePhone()
+        with Clock().patch():
+            nodes = maps.wait_maps(phone)
+        self.assertTrue(find_all(nodes, text=maps.SOURCES))
+        self.assertEqual(phone.taps(), [])
+
+    def test_wait_maps_fails_on_a_guide_that_does_not_close(self):
+        phone = GuidePhone(auto=True, stuck_close=True)
+        with Clock().patch(), self.assertRaises(UiError):
+            maps.wait_maps(phone)
+
+    def run_check(self, phone):
+        ctx = Context("maps", phone, {})
+        state = maps_scenario.MapsRun(ctx)
+        logged = []
+        with (
+            Clock().patch(),
+            mock.patch.object(maps, "open_maps", lambda d: maps.wait_maps(d)),
+            mock.patch.object(ctx, "log", side_effect=logged.append),
+            mock.patch("builtins.print"),
+        ):
+            result = ctx.check("guide_gestes", state.gestures_guide)
+        return result, logged
+
+    def test_guide_opens_steps_once_and_closes(self):
+        phone = GuidePhone()
+        result, logged = self.run_check(phone)
+        self.assertEqual(result.status, PASS, result.detail)
+        self.assertFalse(phone.open)
+        self.assertIn(1, phone.seen)
+        self.assertTrue(any("Changer de profil" in line for line in logged), logged)
+
+    def test_guide_open_on_arrival_is_closed_first_then_checked(self):
+        phone = GuidePhone(auto=True)
+        result, _ = self.run_check(phone)
+        self.assertEqual(result.status, PASS, result.detail)
+        self.assertFalse(phone.open)
+        self.assertEqual(len(phone.taps()), 4)  # Fermer, « ? », Suivant, Fermer
+
+    def test_a_next_that_does_not_step_fails(self):
+        result, _ = self.run_check(GuidePhone(stuck_next=True))
+        self.assertEqual(result.status, FAIL)
+        self.assertIn("Fiche 2 sur 9", result.detail)
+
+    def test_a_close_that_leaves_the_guide_fails(self):
+        result, _ = self.run_check(GuidePhone(stuck_close=True))
+        self.assertEqual(result.status, FAIL)
+        self.assertIn("Gestes sur la carte", result.detail)
+
+
 class ScenarioTest(unittest.TestCase):
     def test_registered_and_run_by_default(self):
         self.assertIs(SCENARIOS["maps"], maps_scenario)
@@ -1075,7 +1225,7 @@ class ScenarioTest(unittest.TestCase):
     def test_checks_match_steps(self):
         self.assertEqual(len(maps_scenario.CHECKS), len(set(maps_scenario.CHECKS)))
         self.assertEqual(maps_scenario.CHECKS[-1], "notes_supprimees")
-        self.assertEqual(maps_scenario.CHECKS[-3:-1], ("profil_auto", "reglages_carte"))
+        self.assertEqual(maps_scenario.CHECKS[-4:-1], ("profil_auto", "reglages_carte", "guide_gestes"))
         ctx = mock.Mock()
         with mock.patch.object(maps_scenario.MapsRun, "restore_source"):
             maps_scenario.run(ctx)  # zip(strict=True) raises when CHECKS and the steps differ in length
