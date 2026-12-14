@@ -8257,8 +8257,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "map.screen",
                 label: { en: "Maps screen", fr: "Écran Cartes" },
                 description: {
-                    en: "Map of the active source, current position and heading, a profile button (walk, bike, car), a north button, multi-finger gestures (tilt, profile, north or heading up, recenter), live track recording and the list of recorded tracks.",
-                    fr: "Carte de la source active, position et cap courants, bouton de profil (marche, vélo, auto), bouton nord, gestes à plusieurs doigts (inclinaison, profil, nord ou direction en haut, recentrage), enregistrement de trace en direct et liste des traces enregistrées.",
+                    en: "Map of the active source, current position and heading, a profile button (walk, bike, car), a north button, multi-finger gestures (tilt, profile, north or heading up, recenter) explained by a « ? » guide, live track recording and the list of recorded tracks.",
+                    fr: "Carte de la source active, position et cap courants, bouton de profil (marche, vélo, auto), bouton nord, gestes à plusieurs doigts (inclinaison, profil, nord ou direction en haut, recentrage) expliqués par un guide « ? », enregistrement de trace en direct et liste des traces enregistrées.",
                 },
                 howItWorks: {
                     en: "Record asks for location and notification permissions, creates a note holding one track entry and starts the native recorder on it. Each point event drains the encrypted journal into a session that remembers every seq, so a point received live and again from the journal is drawn and stored once; the journal is acknowledged only after the points are stored. The entry summary is rewritten every 10 new points, at each pause or resume and on stop. The position is watched only while the screen is visible, one fix per second. The heading is the GPS course above 1.4 m/s, else the compass turned to true north by the declination (asked at the first fix and after each 10 km), smoothed and written into the position at most every 100 ms when it moved 1 degree or more; the compass runs only while the screen is visible, and without one the heading comes from the GPS alone. The profile button lists the profiles and stores the chosen one, which gives the map its icon, tilt, alignment and follow zoom; the north button turns the map north, its needle turned by the map's bearing. On the map, a 3-finger vertical drag tilts it (up raises the tilt, 0 to 60 degrees) and stores the tilt in the active profile when the fingers lift; a 3-finger horizontal swipe steps to the next profile (left) or the previous one (right), walk, bike, car in a loop; a 2-finger tap flips the profile between north up and heading up and stores it; a 3-finger tap recenters and turns follow on. Only the recenter changes follow. A toast over the map names each result for about a second.",
@@ -8414,6 +8414,31 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 tests: [
                     "src/__tests__/mapSettings.test.ts",
+                ],
+            },
+            {
+                id: "map.gestures-guide",
+                label: { en: "Map gestures guide", fr: "Guide des gestes sur la carte" },
+                description: {
+                    en: "A « ? » button on the map opens a guide of nine cards, one per gesture, each with an animated hand and whether follow is kept or left; it also opens by itself the first time.",
+                    fr: "Un bouton « ? » sur la carte ouvre un guide de neuf fiches, une par geste, chacune avec une main animée et l'effet sur le suivi ; il s'ouvre aussi de lui-même la première fois.",
+                },
+                howItWorks: {
+                    en: "The cards are data (gestureCards.ts): 3-finger tilt, 3-finger profile swipe, 2-finger tap for north or heading up, 3-finger tap to recenter, then MapLibre's pan, pinch, rotate, 2-finger tilt and double tap. Each illustration is an inline SVG of a hand whose touching fingers carry a dot; it holds no colour, so the theme's variables colour it, and CSS keyframes move the hand, the fingers or tap rings. With reduced motion (the system's or the app's setting) the drawing stays on its resting frame, where arrows and rings show the motion. The dialog is modal: the focus moves into it and Tab stays inside, Escape, Close and the last card's Done close it, Previous and Next do not wrap and each dot jumps to its card. The Maps screen waits up to 500 ms for the map.gestures_guide_seen preference before its first render and opens the guide while it is unset; the first close sets it and the focus returns to « ? », which never resets it.",
+                    fr: "Les fiches sont des données (gestureCards.ts) : inclinaison à 3 doigts, profil à 3 doigts, toucher à 2 doigts pour le nord ou la direction en haut, toucher à 3 doigts pour recentrer, puis le déplacement, le pincement, la rotation, l'inclinaison à 2 doigts et le double toucher de MapLibre. Chaque illustration est un SVG en ligne d'une main dont les doigts posés portent un point ; il ne contient aucune couleur, si bien que les variables du thème le colorent, et des images clés CSS déplacent la main, les doigts ou des anneaux de toucher. Avec les animations réduites (réglage du système ou de l'app), le dessin reste sur son image de repos, où flèches et anneaux montrent le mouvement. Le dialogue est modal : le focus y entre et Tab y reste, Échap, Fermer et Terminer sur la dernière fiche le ferment, Précédent et Suivant ne bouclent pas et chaque point mène à sa fiche. L'écran Cartes attend jusqu'à 500 ms la préférence map.gestures_guide_seen avant son premier rendu et ouvre le guide tant qu'elle n'est pas posée ; la première fermeture la pose et le focus revient sur « ? », qui ne la remet jamais à zéro.",
+                },
+                status: "experimental",
+                demo: { kind: "route", url: "/map" },
+                files: [
+                    "src/components/map/gestures_guide/gestures_guide_component.ts",
+                    "src/components/map/gestures_guide/gestures_guide_component.scss",
+                    "src/components/map/gestures_guide/gestureCards.ts",
+                    "src/components/map/map_component.ts",
+                    "src/services/map/mapStore.ts",
+                ],
+                tests: [
+                    "src/__tests__/mapGesturesGuide.test.ts",
+                    "src/__tests__/mapStores.test.ts",
                 ],
             },
             {

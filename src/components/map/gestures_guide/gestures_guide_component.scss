@@ -1,0 +1,364 @@
+// Map gestures guide: a dialog over the whole viewport, one card at a time.
+// The illustrations (gestureCards.ts) hold no colour: the `--gg-*`
+// variables below give them the theme's, and the keyframes move their
+// parts. `--still`, set for reduced motion, keeps every part on its
+// resting frame, where arrows and rings already show the motion.
+.gestures-guide {
+	--gg-line: var(--text);
+	--gg-hand: var(--background);
+	--gg-screen: var(--surface-btn);
+	--gg-dot: #60a5fa;
+	--gg-arrow: var(--accent-color);
+
+	align-items: center;
+	background: rgba(0, 0, 0, 0.6);
+	display: flex;
+	inset: 0;
+	justify-content: center;
+	padding: 1rem;
+	position: fixed;
+	z-index: 1000;
+
+	&__box {
+		background: var(--background);
+		border: 1px solid var(--surface-subtle);
+		border-radius: 12px;
+		color: var(--text);
+		display: flex;
+		flex-direction: column;
+		gap: 0.6rem;
+		max-height: 100%;
+		max-width: 24rem;
+		overflow-y: auto;
+		padding: 1rem 1.25rem 1.25rem;
+		width: 100%;
+
+		&:focus {
+			outline: none;
+		}
+
+		&:focus-visible {
+			outline: 2px solid var(--accent-color);
+		}
+	}
+
+	&__head {
+		align-items: baseline;
+		display: flex;
+		gap: 0.5rem;
+		justify-content: space-between;
+	}
+
+	&__title {
+		font-size: 1.15rem;
+		margin: 0;
+	}
+
+	&__counter {
+		color: var(--text-greyed-out);
+		font-size: 0.85rem;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+	}
+
+	// Tall enough for the longest card, so the buttons under it stay put from card to card.
+	&__card {
+		align-items: center;
+		display: flex;
+		flex-direction: column;
+		gap: 0.35rem;
+		min-height: 19rem;
+		text-align: center;
+	}
+
+	&__art {
+		height: 10rem;
+		width: 10rem;
+	}
+
+	&__svg {
+		display: block;
+		height: 100%;
+		width: 100%;
+	}
+
+	&__name {
+		font-size: 1.1rem;
+		margin: 0.25rem 0 0;
+	}
+
+	&__line {
+		margin: 0;
+
+		&--effect {
+			color: var(--text-greyed-out);
+			font-size: 0.95rem;
+		}
+	}
+
+	&__badge {
+		border: 1px solid currentColor;
+		border-radius: 999px;
+		font-size: 0.85rem;
+		font-weight: 600;
+		margin-top: 0.25rem;
+		padding: 0.15rem 0.75rem;
+
+		&--keeps,
+		&--starts {
+			color: var(--accent-color);
+		}
+
+		&--leaves {
+			color: var(--text-greyed-out);
+		}
+	}
+
+	&__dots {
+		display: flex;
+		justify-content: center;
+	}
+
+	// The dot is drawn small; the button around it keeps a 32 px touch target.
+	&__dot {
+		background: transparent;
+		border: none;
+		cursor: pointer;
+		height: 32px;
+		padding: 0;
+		position: relative;
+		width: 32px;
+
+		&::after {
+			background: var(--surface-subtle);
+			border-radius: 50%;
+			content: "";
+			height: 10px;
+			inset: 0;
+			margin: auto;
+			position: absolute;
+			width: 10px;
+		}
+
+		&--on::after {
+			background: var(--accent-color);
+			height: 14px;
+			width: 14px;
+		}
+	}
+
+	&__nav {
+		display: flex;
+		gap: 0.5rem;
+	}
+
+	&__btn,
+	&__close {
+		background: var(--surface-btn);
+		border: 1px solid var(--surface-subtle);
+		border-radius: 10px;
+		color: var(--text);
+		cursor: pointer;
+		flex: 1;
+		font-size: 1rem;
+		min-height: 44px;
+		padding: 0 1rem;
+
+		&:disabled {
+			cursor: default;
+			opacity: 0.45;
+		}
+	}
+
+	&__btn--main {
+		background: var(--btn-blue-color);
+		border-color: var(--btn-blue-color);
+		color: var(--btn-on-color-text);
+	}
+
+	&__close {
+		background: transparent;
+		flex: none;
+	}
+}
+
+:root[data-theme="light"] .gestures-guide,
+:root[data-theme="light-warm"] .gestures-guide {
+	--gg-dot: #1d4ed8;
+}
+
+// ── Illustration ────────────────────────────────────────────────────────────
+
+.gestures-guide__svg {
+	.gg-screen {
+		fill: var(--gg-screen);
+	}
+
+	.gg-hand-outline {
+		fill: var(--gg-line);
+		stroke: var(--gg-line);
+		stroke-linejoin: round;
+		stroke-width: 5;
+	}
+
+	.gg-hand-fill {
+		fill: var(--gg-hand);
+	}
+
+	.gg-tip {
+		fill: var(--gg-dot);
+		stroke: var(--gg-hand);
+		stroke-width: 1.5;
+	}
+
+	.gg-ripple {
+		fill: none;
+		stroke: var(--gg-dot);
+		stroke-width: 2.5;
+	}
+
+	.gg-arrow {
+		fill: none;
+		stroke: var(--gg-arrow);
+		stroke-linecap: round;
+		stroke-width: 3.5;
+	}
+
+	.gg-arrow-head,
+	.gg-label {
+		fill: var(--gg-arrow);
+	}
+
+	.gg-label {
+		font-size: 14px;
+		font-weight: 700;
+	}
+
+	// Moving parts turn and scale about their own box, the hand about the
+	// point set inline on it.
+	.gg-ripple,
+	[class^="gg-part-"],
+	[class*=" gg-tip-"] {
+		transform-box: fill-box;
+		transform-origin: center;
+	}
+
+	.gg-move {
+		transform-box: view-box;
+	}
+}
+
+$gg-cycle: 2.4s;
+
+.gestures-guide:not(.gestures-guide--still) {
+	.gg-motion {
+		opacity: 0.55;
+	}
+
+	.gestures-guide__art--slide-v .gg-move {
+		animation: gg-slide-v $gg-cycle ease-in-out infinite;
+	}
+
+	.gestures-guide__art--slide-h .gg-move {
+		animation: gg-slide-h $gg-cycle ease-in-out infinite;
+	}
+
+	.gestures-guide__art--drag .gg-move {
+		animation: gg-drag $gg-cycle ease-in-out infinite;
+	}
+
+	.gestures-guide__art--rotate .gg-move {
+		animation: gg-rotate $gg-cycle ease-in-out infinite;
+	}
+
+	.gestures-guide__art--tap,
+	.gestures-guide__art--double-tap {
+		.gg-move {
+			animation: gg-press $gg-cycle ease-in-out infinite;
+		}
+
+		.gg-ripple {
+			animation: gg-ripple $gg-cycle ease-out infinite;
+		}
+	}
+
+	.gestures-guide__art--double-tap {
+		.gg-move {
+			animation-name: gg-press-twice;
+		}
+
+		.gg-ripple-2 {
+			animation-delay: 0.3s;
+		}
+	}
+
+	// The thumb and the index part along the line between their tips.
+	.gestures-guide__art--pinch {
+		.gg-part-thumb,
+		.gg-tip-thumb {
+			animation: gg-pinch-thumb $gg-cycle ease-in-out infinite;
+		}
+
+		.gg-part-index,
+		.gg-tip-index {
+			animation: gg-pinch-index $gg-cycle ease-in-out infinite;
+		}
+	}
+}
+
+@keyframes gg-slide-v {
+	0%, 100% { transform: translateY(8px); }
+	50% { transform: translateY(-10px); }
+}
+
+@keyframes gg-slide-h {
+	0%, 100% { transform: translateX(-12px); }
+	50% { transform: translateX(12px); }
+}
+
+@keyframes gg-drag {
+	0%, 100% { transform: translate(-8px, 6px); }
+	50% { transform: translate(12px, -9px); }
+}
+
+@keyframes gg-rotate {
+	0%, 100% { transform: rotate(-18deg); }
+	50% { transform: rotate(18deg); }
+}
+
+@keyframes gg-press {
+	0%, 30%, 100% { transform: translateY(-3px); }
+	40%, 50% { transform: translateY(1px); }
+}
+
+@keyframes gg-press-twice {
+	0%, 25%, 45%, 100% { transform: translateY(-3px); }
+	32%, 52% { transform: translateY(1px); }
+}
+
+@keyframes gg-ripple {
+	0%, 40% { opacity: 0; transform: scale(0.5); }
+	50% { opacity: 1; transform: scale(0.7); }
+	85%, 100% { opacity: 0; transform: scale(1.4); }
+}
+
+@keyframes gg-pinch-thumb {
+	0%, 100% { transform: translate(3px, -3px); }
+	50% { transform: translate(-6px, 6px); }
+}
+
+@keyframes gg-pinch-index {
+	0%, 100% { transform: translate(-3px, 3px); }
+	50% { transform: translate(6px, -6px); }
+}
+
+// The OS setting alone, before the component reads it, keeps the frames still too.
+@media (prefers-reduced-motion: reduce) {
+	.gestures-guide .gestures-guide__svg * {
+		animation: none !important;
+	}
+
+	.gestures-guide .gg-motion {
+		opacity: 1 !important;
+	}
+}

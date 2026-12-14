@@ -1,4 +1,4 @@
-import { onMounted, onWillUnmount, useRef, useState, xml } from "@odoo/owl";
+import { onMounted, onWillStart, onWillUnmount, useRef, useState, xml } from "@odoo/owl";
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
 import type { PluginListenerHandle } from "@capacitor/core";
@@ -12,6 +12,7 @@ import { Events } from "../../constants/events";
 import { getCurrentLocale, t } from "../../i18n";
 import { HeadingComponent } from "../heading/heading_component";
 import { HoldButtonComponent } from "../hold_button/hold_button_component";
+import { GesturesGuideComponent } from "./gestures_guide/gestures_guide_component";
 import { MapLockComponent } from "./lock/map_lock_component";
 import {
     MapViewCamera,
@@ -203,6 +204,11 @@ export const HEADING_WRITE_MS = 100;
 export const HEADING_MIN_STEP_DEG = 1;
 /** How long a gesture's toast stays over the map, in milliseconds. */
 export const TOAST_MS = 1000;
+/**
+ * The first render waits this long, in milliseconds, for the guide's
+ * « seen » preference; a later answer still opens the guide.
+ */
+export const GUIDE_PREF_WAIT_MS = 500;
 /** The declination is asked again once the position is this far, in metres, from the last request. */
 export const DECLINATION_REFRESH_M = 10_000;
 
@@ -292,6 +298,8 @@ interface MapState {
     tilt: number | null;
     /** Text of the gesture toast; empty when none shows. */
     toast: string;
+    /** The gestures guide is open over the screen. */
+    guideOpen: boolean;
 }
 
 /**
@@ -331,9 +339,20 @@ interface MapState {
  * Multi-finger gestures on the map (see `onGesture`) tilt the active
  * profile, step to the next or previous profile, flip its alignment or
  * recenter, each named for `TOAST_MS` by a toast over the map.
+ *
+ * The « ? » button opens the gestures guide (GesturesGuideComponent). The
+ * guide also opens by itself in the screen's first render until it has
+ * been closed once, which `map.gestures_guide_seen` records; closing it
+ * puts the focus back on « ? ».
  */
 export class MapComponent extends EnhancedComponent {
-    static components = { HeadingComponent, HoldButtonComponent, MapLockComponent, MapViewComponent };
+    static components = {
+        GesturesGuideComponent,
+        HeadingComponent,
+        HoldButtonComponent,
+        MapLockComponent,
+        MapViewComponent,
+    };
 
     static template = xml`
       <div class="map-component">
@@ -389,6 +408,9 @@ export class MapComponent extends EnhancedComponent {
             <button t-if="!state.follow and state.position" type="button" class="map-component__round"
                     t-att-aria-label="t('map.recenter')" t-att-title="t('map.recenter')"
                     t-on-click="onRecenter">⌖</button>
+            <button type="button" class="map-component__round map-component__round--help" t-ref="gesturesHelp"
+                    t-att-aria-label="t('map.gestures.help')" t-att-title="t('map.gestures.help')"
+                    t-on-click="onGuideOpen">?</button>
           </div>
         </div>
 
@@ -466,6 +488,7 @@ export class MapComponent extends EnhancedComponent {
           </ul>
         </section>
 
+        <GesturesGuideComponent t-if="state.guideOpen" onClose.bind="onGuideClose"/>
         <MapLockComponent t-if="state.locked" onUnlock.bind="onUnlock"/>
       </div>
     `;
@@ -523,6 +546,10 @@ export class MapComponent extends EnhancedComponent {
      */
     private needleDeg = 0;
     private toastTimer: ReturnType<typeof setTimeout> | null = null;
+    /** The « ? » button, which takes the focus back when the guide closes. */
+    private helpRef: { el: HTMLElement | null } | null = null;
+    /** The guide was closed once; true until the preference says otherwise, so a failed read opens nothing. */
+    private guideSeen = true;
     /** Unblocks Android back; set while the lock is on. */
     private releaseBack: (() => void) | null = null;
     private readonly onVisibility = () => this.visibilityChanged();
@@ -548,8 +575,11 @@ export class MapComponent extends EnhancedComponent {
             northRequest: 0,
             tilt: null,
             toast: "",
+            guideOpen: false,
         });
         this.needleRef = useRef("needle");
+        this.helpRef = useRef("gesturesHelp");
+        onWillStart(() => this.waitGuideSeen());
         onMounted(() => void this.init(entryId));
         onWillUnmount(() => this.teardown());
     }
@@ -1263,6 +1293,47 @@ export class MapComponent extends EnhancedComponent {
         if (turn === 0) return;
         this.needleDeg += turn;
         el.style.transform = `rotate(${this.needleDeg}deg)`;
+    }
+
+    // ── Gestures guide ──────────────────────────────────────────────────
+
+    /**
+     * Reads the guide's preference for at most `GUIDE_PREF_WAIT_MS`, so the
+     * guide shows in the first render; a slower read opens it once it
+     * answers.
+     */
+    waitGuideSeen(): Promise<void> {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const late = new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, GUIDE_PREF_WAIT_MS);
+        });
+        return Promise.race([this.loadGuideSeen(), late]).finally(() => clearTimeout(timer));
+    }
+
+    /** Opens the guide when it was never closed; a failed read leaves it closed. */
+    async loadGuideSeen(): Promise<void> {
+        try {
+            this.guideSeen = await this.mapStore.getGesturesGuideSeen();
+        } catch (e) {
+            console.warn("[map] gestures guide preference unavailable:", e);
+            return;
+        }
+        if (!this.guideSeen && !this.destroyed) this.state.guideOpen = true;
+    }
+
+    /** « ? » opens the guide; the preference stays as it is. */
+    onGuideOpen(): void {
+        this.state.profilesOpen = false;
+        this.state.guideOpen = true;
+    }
+
+    /** Closes the guide, records it as seen the first time, and focuses « ? ». */
+    onGuideClose(): void {
+        this.state.guideOpen = false;
+        this.helpRef?.el?.focus();
+        if (this.guideSeen) return;
+        this.guideSeen = true;
+        this.mapStore.setGesturesGuideSeen().catch((e) => console.warn("[map] gestures guide not marked seen:", e));
     }
 
     // ── Camera and tracks ───────────────────────────────────────────────
