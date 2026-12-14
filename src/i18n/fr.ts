@@ -152,6 +152,7 @@ export const translations: Record<string, string> = {
   "error.translation_failed": "Traduction échouée : {error}",
   "error.translation_model_missing": "Modèle de traduction absent : téléchargez-le dans Options › Traduction.",
   "error.model_download_failed": "Téléchargement du modèle impossible : {error}. Il faut internet une seule fois, pour le télécharger.",
+  "error.transcription_failed": "Transcription échouée : {error}",
 
   // Common buttons
   "button.add": "+ Ajouter",
@@ -2322,6 +2323,8 @@ export const translations: Record<string, string> = {
   "note_file.not_persisted": "Ce fournisseur ne permet pas de lien durable vers le fichier.",
   "transcription.groq_too_big": "Trop volumineux pour Groq ({size}, limite 25 Mo) : utilisez Whisper local.",
   "transcription.groq_size_unknown": "Taille inconnue : non envoyé à Groq (limite 25 Mo). Utilisez Whisper local.",
+  "transcription.groq_offline": "Groq injoignable et aucun modèle local : téléchargez un modèle dans Options › Transcription.",
+  "transcription.model_missing": "Modèle de transcription non téléchargé : téléchargez-le dans Options › Transcription.",
 
   // Maps
   "map.title": "Cartes",

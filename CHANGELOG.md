@@ -722,6 +722,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the search field, the status list and the view menu follow the theme, a
   feature without a demo says why in plain text instead of a disabled
   button, and the header, ✕ and ▸/▾ buttons are larger to touch
+- **Transcription without network** — when Groq cannot be reached, a
+  transcription now runs on the phone's Whisper model if it is downloaded,
+  and otherwise reads « Groq unreachable and no local model: download a
+  model in Options › Transcription. ». A refusal from Groq, such as a bad
+  key, is still shown, without the fallback. Without Groq, a model never
+  downloaded reads « Transcription model not downloaded: download it in
+  Options › Transcription. ». The transcribe button of an audio or video
+  entry shows only when Groq has a key or the model is downloaded,
+  and a failed Whisper download says that internet is needed once
 - **Translation on the phone by default** — with no backend saved,
   translation now uses MarianMT on the phone instead of Ollama at the
   phone's own address, which never answered; an install that stored an

@@ -728,6 +728,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the search field, the status list and the view menu follow the theme, a
   feature without a demo says why in plain text instead of a disabled
   button, and the header, ✕ and ▸/▾ buttons are larger to touch
+- **Transcription without network** — when Groq cannot be reached, a
+  transcription now runs on the phone's Whisper model if it is downloaded,
+  and otherwise reads « Groq unreachable and no local model: download a
+  model in Options › Transcription. ». A refusal from Groq, such as a bad
+  key, is still shown, without the fallback. Without Groq, a model never
+  downloaded reads « Transcription model not downloaded: download it in
+  Options › Transcription. ». The transcribe button of an audio or video
+  entry shows only when Groq has a key or the model is downloaded,
+  and a failed Whisper download says that internet is needed once
 - **Translation on the phone by default** — with no backend saved,
   translation now uses MarianMT on the phone instead of Ollama at the
   phone's own address, which never answered; an install that stored an
@@ -2042,6 +2051,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   vues suivent le thème, une fonctionnalité sans démo en donne la raison en
   texte au lieu d'un bouton désactivé, et les boutons d'en-tête, ✕ et ▸/▾
   sont plus grands au toucher
+- **Transcription sans réseau** — quand Groq est injoignable, une
+  transcription passe désormais par le modèle Whisper du téléphone s'il est
+  téléchargé, et sinon affiche « Groq injoignable et aucun modèle local :
+  téléchargez un modèle dans Options › Transcription. ». Un refus de Groq,
+  comme une clé invalide, reste affiché, sans repli. Sans Groq, un modèle
+  jamais téléchargé affiche « Modèle de transcription non téléchargé :
+  téléchargez-le dans Options › Transcription. ». Le bouton de
+  transcription d'une entrée audio ou vidéo ne s'affiche que si Groq a une
+  clé ou que le modèle est téléchargé, et un téléchargement Whisper échoué dit qu'il faut
+  internet une seule fois
 - **Traduction sur le téléphone par défaut** — sans service enregistré, la
   traduction utilise désormais MarianMT sur le téléphone au lieu d'Ollama à
   l'adresse du téléphone lui-même, qui ne répondait jamais ; une

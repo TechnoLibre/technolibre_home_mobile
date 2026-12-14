@@ -1,5 +1,6 @@
 import { onMounted, onWillDestroy, useState, xml } from "@odoo/owl";
 import { Capacitor } from "@capacitor/core";
+import { Dialog } from "@capacitor/dialog";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { HeadingComponent } from "../../heading/heading_component";
 import type { WhisperModel } from "../../../plugins/whisperPlugin";
@@ -580,6 +581,7 @@ export class OptionsTranscriptionComponent extends EnhancedComponent {
             const msg = e instanceof Error ? e.message : String(e);
             if (!msg.toLowerCase().includes("cancelled")) {
                 console.warn("[Transcription] Download error:", msg);
+                await Dialog.alert({ message: this.t("error.model_download_failed", { error: msg }) });
             }
         }
     }

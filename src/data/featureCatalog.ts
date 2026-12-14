@@ -3048,12 +3048,31 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "cpp/whisper and built as a static lib by CMake. The "
                         + "JNI shim (whisper_jni.cpp) wraps it as "
                         + "libwhisper_jni.so. WhisperLib statically loads the "
-                        + "library; WhisperPlugin exposes load/transcribe to JS.",
+                        + "library; WhisperPlugin exposes load/transcribe to JS. "
+                        + "This local model is also the fallback of Groq: when "
+                        + "Groq cannot be reached (fetch rejects, "
+                        + "GroqUnreachableError), transcribe() runs the selected "
+                        + "model if it is downloaded, and otherwise says that "
+                        + "Groq is unreachable and no local model is there. An "
+                        + "HTTP answer from Groq, a refused key included, is "
+                        + "shown as is, without the fallback. Without Groq, a "
+                        + "model never downloaded gives the message to download "
+                        + "it in Options › Transcription before loadModel runs.",
                     fr: "whisper.cpp est cloné dans android/app/src/main/cpp/"
                         + "whisper et compilé en lib statique par CMake. Le "
                         + "shim JNI (whisper_jni.cpp) l'enveloppe en "
                         + "libwhisper_jni.so. WhisperLib charge la lib en "
-                        + "static; WhisperPlugin expose load/transcribe à JS.",
+                        + "static; WhisperPlugin expose load/transcribe à JS. "
+                        + "Ce modèle local sert aussi de repli à Groq : quand "
+                        + "Groq est injoignable (fetch rejette, "
+                        + "GroqUnreachableError), transcribe() lance le modèle "
+                        + "sélectionné s'il est téléchargé, et sinon dit que "
+                        + "Groq est injoignable et qu'aucun modèle local n'est "
+                        + "là. Une réponse HTTP de Groq, clé refusée comprise, "
+                        + "est affichée telle quelle, sans repli. Sans Groq, un "
+                        + "modèle jamais téléchargé donne le message de le "
+                        + "télécharger dans Options › Transcription avant "
+                        + "loadModel.",
                 },
                 demo: NONE_PLUMBING,
                 files: [
@@ -3061,6 +3080,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/main/cpp/CMakeLists.txt",
                     "android/app/src/main/java/ca/erplibre/home/WhisperPlugin.java",
                     "android/app/src/main/java/ca/erplibre/home/WhisperLib.java",
+                ],
+                tests: [
+                    "src/__tests__/transcriptionGroq.test.ts",
+                    "src/__tests__/transcriptionService.test.ts",
                 ],
             },
             {
@@ -3178,12 +3201,23 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "Tapping one downloads it (queues a process), shows live progress, and "
                         + "selects it when complete. Includes a 'test transcription' recorder "
                         + "that runs a short clip end-to-end so the user can verify the pipeline "
-                        + "works.",
+                        + "works. A failed download shows its error and that internet is needed "
+                        + "once; a download the user cancelled shows nothing. The audio and video "
+                        + "entries show their transcribe button only when transcription is enabled and "
+                        + "TranscriptionService.isReady() is true: Groq enabled with a key, or "
+                        + "the selected model downloaded. A failed transcription shows its "
+                        + "translated message.",
                     fr: "Liste chaque modèle whisper disponible avec taille + langues "
                         + "couvertes. Tap un modèle déclenche le download (queue un process), "
                         + "affiche le progrès live, et le sélectionne au complete. Inclut un "
                         + "enregistreur 'test de transcription' qui run un clip court end-to-end "
-                        + "pour vérifier le pipeline.",
+                        + "pour vérifier le pipeline. Un téléchargement échoué affiche son erreur "
+                        + "et qu'il faut internet une seule fois ; un téléchargement annulé par "
+                        + "l'utilisateur n'affiche rien. Les entrées audio et vidéo n'affichent "
+                        + "leur bouton de transcription que si la transcription est activée et que "
+                        + "TranscriptionService.isReady() est vrai : Groq activé avec une clé, ou "
+                        + "le modèle sélectionné téléchargé. Une transcription échouée affiche "
+                        + "son message traduit.",
                 },
                 dependsOn: [
                     "transcription.bridge",
@@ -3194,6 +3228,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                 files: [
                     "src/components/options/transcription/options_transcription_component.ts",
                     "src/components/options/transcription/options_transcription_component.scss",
+                    "src/components/note_entry/audio/note_entry_audio_component.ts",
+                    "src/components/note_entry/video/note_entry_video_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/noteEntryTranscribeReady.test.ts",
                 ],
             },
         ],

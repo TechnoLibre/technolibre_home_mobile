@@ -811,6 +811,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   vues suivent le thème, une fonctionnalité sans démo en donne la raison en
   texte au lieu d'un bouton désactivé, et les boutons d'en-tête, ✕ et ▸/▾
   sont plus grands au toucher
+- **Transcription sans réseau** — quand Groq est injoignable, une
+  transcription passe désormais par le modèle Whisper du téléphone s'il est
+  téléchargé, et sinon affiche « Groq injoignable et aucun modèle local :
+  téléchargez un modèle dans Options › Transcription. ». Un refus de Groq,
+  comme une clé invalide, reste affiché, sans repli. Sans Groq, un modèle
+  jamais téléchargé affiche « Modèle de transcription non téléchargé :
+  téléchargez-le dans Options › Transcription. ». Le bouton de
+  transcription d'une entrée audio ou vidéo ne s'affiche que si Groq a une
+  clé ou que le modèle est téléchargé, et un téléchargement Whisper échoué dit qu'il faut
+  internet une seule fois
 - **Traduction sur le téléphone par défaut** — sans service enregistré, la
   traduction utilise désormais MarianMT sur le téléphone au lieu d'Ollama à
   l'adresse du téléphone lui-même, qui ne répondait jamais ; une

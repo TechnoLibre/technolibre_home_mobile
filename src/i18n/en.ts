@@ -152,6 +152,7 @@ export const translations: Record<string, string> = {
   "error.translation_failed": "Translation failed: {error}",
   "error.translation_model_missing": "No translation model: download it in Options › Translation.",
   "error.model_download_failed": "The model could not be downloaded: {error}. Internet is needed once, to download it.",
+  "error.transcription_failed": "Transcription failed: {error}",
 
   // Common buttons
   "button.add": "+ Add",
@@ -2322,6 +2323,8 @@ export const translations: Record<string, string> = {
   "note_file.not_persisted": "This provider does not allow a lasting link to the file.",
   "transcription.groq_too_big": "Too large for Groq ({size}, limit 25 MB): use local Whisper.",
   "transcription.groq_size_unknown": "Size unknown: not sent to Groq (limit 25 MB). Use local Whisper.",
+  "transcription.groq_offline": "Groq unreachable and no local model: download a model in Options › Transcription.",
+  "transcription.model_missing": "Transcription model not downloaded: download it in Options › Transcription.",
 
   // Maps
   "map.title": "Maps",

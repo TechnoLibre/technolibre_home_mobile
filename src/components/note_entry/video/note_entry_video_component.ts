@@ -201,11 +201,8 @@ export class NoteEntryVideoComponent extends EnhancedComponent {
 			this.state.transcriptionPercent = 0;
 		};
 
-		this.transcriptionService.isEnabled()
-			.then((enabled) => {
-				this.state.transcriptionEnabled = enabled && Capacitor.isNativePlatform();
-			})
-			.catch(() => {});
+		// Non-blocking check: the button stays hidden until it resolves.
+		this.loadTranscriptionEnabled();
 
 		onMounted(() => {
 			const raw = this.props.params?.path;
@@ -245,6 +242,21 @@ export class NoteEntryVideoComponent extends EnhancedComponent {
 			afterEntryId: this.props.id,
 			text,
 		});
+	}
+
+	/**
+	 * Shows the transcribe button when transcription is enabled, the app runs on
+	 * the device, and a backend is ready (Groq with a key, or the selected
+	 * local model downloaded). Any failure of the check leaves it hidden.
+	 */
+	async loadTranscriptionEnabled(): Promise<void> {
+		try {
+			this.state.transcriptionEnabled = Capacitor.isNativePlatform()
+				&& await this.transcriptionService.isEnabled()
+				&& await this.transcriptionService.isReady();
+		} catch {
+			this.state.transcriptionEnabled = false;
+		}
 	}
 
 	/**
@@ -402,7 +414,7 @@ export class NoteEntryVideoComponent extends EnhancedComponent {
 			await this.transcriptionService.transcribe(path, "fr", noteId, this.props.id, rawPath);
 		} catch (e: unknown) {
 			const msg = e instanceof Error ? e.message : String(e);
-			Dialog.alert({ message: `Transcription échouée : ${msg}` });
+			Dialog.alert({ message: this.t("error.transcription_failed", { error: msg }) });
 		} finally {
 			unsubProgress();
 			this.state.isTranscribing = false;

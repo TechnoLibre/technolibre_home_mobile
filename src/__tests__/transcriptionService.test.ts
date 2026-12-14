@@ -1,7 +1,9 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { Capacitor } from "@capacitor/core";
 import { TranscriptionService } from "../services/transcriptionService";
 import { DatabaseService } from "../services/databaseService";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { t } from "../i18n";
 
 // vi.mock is hoisted to the top of the file, so the factory must not reference
 // const/let declared below it. Use vi.fn() inline; grab refs via vi.mocked() later.
@@ -250,6 +252,55 @@ describe("TranscriptionService", () => {
             await expect(service.transcribe("recording.m4a")).rejects.toThrow();
             expect(WhisperPlugin.isModelLoaded).not.toHaveBeenCalled();
             expect(WhisperPlugin.transcribe).not.toHaveBeenCalled();
+        });
+    });
+
+    // ── On the device: a missing model and isReady ────────────────────────────
+
+    describe("on the device", () => {
+        let nativeSpy: ReturnType<typeof vi.spyOn>;
+
+        beforeEach(() => {
+            nativeSpy = vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+            vi.mocked(WhisperPlugin.getModelPath).mockResolvedValue({ path: "/p", exists: true });
+        });
+
+        afterEach(() => {
+            nativeSpy.mockRestore();
+            vi.mocked(WhisperPlugin.getModelPath)
+                .mockResolvedValue({ path: "/data/whisper/ggml-tiny.bin", exists: true });
+        });
+
+        it("the local path without a model raises a translated message", async () => {
+            vi.mocked(WhisperPlugin.getModelPath).mockResolvedValue({ path: "/p", exists: false });
+            await expect(service.transcribe("recording.m4a"))
+                .rejects.toThrow(t("transcription.model_missing"));
+            expect(WhisperPlugin.loadModel).not.toHaveBeenCalled();
+            expect(WhisperPlugin.transcribe).not.toHaveBeenCalled();
+        });
+
+        it("the local path with the model downloaded loads it and transcribes", async () => {
+            expect(await service.transcribe("recording.m4a")).toBe("Bonjour le monde");
+            expect(WhisperPlugin.loadModel).toHaveBeenCalledWith({ model: "tiny" });
+        });
+
+        it("isReady is true with Groq enabled and a key, without a model", async () => {
+            vi.mocked(WhisperPlugin.getModelPath).mockResolvedValue({ path: "/p", exists: false });
+            await service.setGroqEnabled(true);
+            await service.setGroqApiKey("gsk_x");
+            expect(await service.isReady()).toBe(true);
+        });
+
+        it("isReady is true with the selected model downloaded", async () => {
+            await service.setSelectedModel("small");
+            expect(await service.isReady()).toBe(true);
+            expect(WhisperPlugin.getModelPath).toHaveBeenCalledWith({ model: "small" });
+        });
+
+        it("isReady is false with neither Groq and a key nor a model", async () => {
+            vi.mocked(WhisperPlugin.getModelPath).mockResolvedValue({ path: "/p", exists: false });
+            await service.setGroqEnabled(true);
+            expect(await service.isReady()).toBe(false);
         });
     });
 });
