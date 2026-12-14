@@ -1,6 +1,8 @@
 // The guide page lays its text in one scrolling column: the introduction,
 // the diagram (three boxes in a row that wraps on a narrow screen, then its
-// two notes), then the list of actions.
+// two notes), then the list of actions, then the live state: one group per
+// server, each row a label followed by its counts, wrapping on a narrow
+// screen, the open list right under its row.
 
 #options-sync-data-component {
 	display: flex;
@@ -75,4 +77,88 @@
 	color: var(--text-greyed-out);
 	font-size: 0.9rem;
 	margin: 0.25rem 0 0;
+}
+
+.sync-data__state {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+}
+
+.sync-data__state-title {
+	font-size: 1.1rem;
+	margin: 0;
+}
+
+.sync-data__state-line {
+	color: var(--text-greyed-out);
+	font-size: 0.9rem;
+	margin: 0;
+
+	&--error {
+		color: var(--btn-red-color);
+	}
+}
+
+.sync-data__group {
+	border: 1px solid var(--section-border-color);
+	border-radius: 8px;
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	padding: 0.75rem;
+}
+
+.sync-data__group-title {
+	font-size: 1rem;
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.sync-data__row {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}
+
+.sync-data__row-label {
+	font-weight: 600;
+	min-width: 6rem;
+}
+
+.sync-data__counts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.4rem;
+}
+
+.sync-data__count {
+	background: var(--card-bg);
+	border: 1px solid var(--accent-color);
+	border-radius: 6px;
+	color: inherit;
+	font-size: 0.85rem;
+	padding: 0.35rem 0.6rem;
+
+	&[aria-expanded="true"] {
+		background: var(--accent-color);
+		color: var(--card-bg);
+	}
+
+	&--error {
+		border-color: var(--btn-red-color);
+	}
+
+	&--zero {
+		border-color: var(--section-border-color);
+		color: var(--text-greyed-out);
+	}
+}
+
+.sync-data__list {
+	font-size: 0.9rem;
+	margin: 0;
+	overflow-wrap: anywhere;
+	padding-left: 1.25rem;
 }

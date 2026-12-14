@@ -2457,7 +2457,15 @@ export const FEATURE_TREE: FeatureNode[] = [
             {
                 id: "sync.data-map",
                 label: { en: "Where is my data?", fr: "Où sont mes données ?" },
+                description: {
+                    en: "A guide to where notes and GPS tracks live, and live per-server counts of notes, tasks and tracks synced, pending or in error",
+                    fr: "Un guide de l'endroit où vivent notes et traces GPS, et le compte en direct, par serveur, des notes, tâches et traces synchronisées, en attente ou en erreur",
+                },
                 status: "experimental",
+                howItWorks: {
+                    en: "Opening the page reads a read-only snapshot of the local tables once (loadDataMapInput: notes, per-server statuses, links, outbox rows, track uploads, live servers, geo.track capability, upload switch; no network call, no write) and buildDataMap sorts it per live server into synced, pending and error. Pending is what the outbox still runs by itself, an unreachable server included: a failed row waits for its retry and is never an error. Error is what waits for the user: a blocked or incomplete row, a conflict, a refused track signature. A task counts on a server when the note holds an ok project.task « create » link or a task.create row there. The record.unlink rows, and the track.delete rows of a track no note holds, are listed as that server's pending deletions. What has a place on no live server is counted under « Only on this phone ». Each count above 0 opens the list of the notes, tasks or tracks it counts, one list at a time.",
+                    fr: "L'ouverture de la page lit une seule fois un instantané en lecture seule des tables locales (loadDataMapInput : notes, statuts par serveur, liens, lignes de la file, envois de traces, serveurs actifs, présence de geo.track, interrupteur d'envoi ; aucun appel réseau, aucune écriture) et buildDataMap le répartit, par serveur actif, en synchronisé, en attente et en erreur. En attente, c'est ce que la file exécute encore seule, serveur injoignable compris : une ligne failed attend son nouvel essai et n'est jamais une erreur. En erreur, c'est ce qui attend l'utilisateur : une ligne blocked ou incomplete, un conflit, une signature de trace refusée. Une tâche compte sur un serveur quand la note y a un lien ok « create » vers project.task ou une ligne task.create. Les lignes record.unlink, et les lignes track.delete d'une trace qu'aucune note ne garde, sont listées comme suppressions en attente de ce serveur. Ce qui n'a de place sur aucun serveur actif est compté sous « Seulement sur ce téléphone ». Chaque compte au-dessus de 0 ouvre la liste des notes, tâches ou traces qu'il compte, une liste à la fois.",
+                },
                 demo: { kind: "route", url: "/options/sync_data" },
                 files: [
                     "src/services/dataMap.ts",
@@ -2467,6 +2475,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/dataMap.test.ts",
                     "src/__tests__/dataMapLoad.test.ts",
                     "src/__tests__/optionsSyncData.test.ts",
+                    "src/__tests__/optionsSyncDataState.test.ts",
                 ],
                 dependsOn: ["sync.outbox", "sync.note-delete"],
             },
