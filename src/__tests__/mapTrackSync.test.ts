@@ -903,12 +903,50 @@ describe("TrackSyncService — plan", () => {
 
   it("an upload that ends after its note's deletion leaves its copy in Odoo", async () => {
     await start();
-    const note = trackNote("n-trk", "trk-1");
-    await svc.tracks.forgetNoteTracks(note);
-    // The row a running upload writes once it ends, the note and its points gone
-    await sentRow("trk-1", CONFIG_ID, "s");
+    const noteService = notesWithHooks();
+    await db.addNote(trackNote("n-trk", "trk-1"));
+    await seedPoints(db, "trk-1");
+    await queueUpload(svc, "trk-1", CONFIG_ID, "n-trk");
+    const server = geoServer();
+    // The note is deleted while the create is on the wire
+    const fetchMock = vi.fn(async (url: string, opts: { body: string }) => {
+      const { model, method } = JSON.parse(opts.body).params ?? {};
+      if (model === "geo.track" && method === "create") await noteService.crud.delete("n-trk");
+      return server(url, opts);
+    });
+    vi.stubGlobal("fetch", fetchMock);
 
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+
+    expect(sent(fetchMock, "geo.track", "create")).toHaveLength(1);
+    expect(await svc.tracks.uploads.list()).toEqual([]);
     expect(await svc.tracks.plan()).toBe(0);
+    // A restart: a new service over the same database, nothing forgotten in memory
+    const restarted = new SyncService(db);
+    expect(await restarted.tracks.plan()).toBe(0);
+    expect(await queued(db)).toEqual([]);
+  });
+
+  it("a refusal that ends after its note's deletion records nothing", async () => {
+    await start();
+    const noteService = notesWithHooks();
+    await db.addNote(trackNote("n-trk", "trk-1"));
+    await seedPoints(db, "trk-1");
+    await queueUpload(svc, "trk-1", CONFIG_ID, "n-trk");
+    const server = geoServer({
+      refuse: { model: "geo.track", method: "create", name: "odoo.exceptions.ValidationError" },
+    });
+    const fetchMock = vi.fn(async (url: string, opts: { body: string }) => {
+      const { model, method } = JSON.parse(opts.body).params ?? {};
+      if (model === "geo.track" && method === "create") await noteService.crud.delete("n-trk");
+      return server(url, opts);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+
+    expect(await svc.tracks.uploads.list()).toEqual([]);
+    expect(await new SyncService(db).tracks.plan()).toBe(0);
     expect(await queued(db)).toEqual([]);
   });
 

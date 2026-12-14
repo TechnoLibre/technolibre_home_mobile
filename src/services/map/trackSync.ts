@@ -15,7 +15,7 @@ import { MapStore } from "./mapStore";
 import { TrackStore } from "./trackStore";
 import { trackGeoJson } from "./trackSimplify";
 import { GEO_TRACK_MODEL, geoTrackValues, sendableTracks, trackSignature, trackTargets } from "./trackOdoo";
-import { TrackUploadStore } from "./trackUploadStore";
+import { TrackUpload, TrackUploadStore } from "./trackUploadStore";
 
 export const TRACK_UPLOAD = "track.upload";
 export const TRACK_DELETE = "track.delete";
@@ -35,7 +35,9 @@ export class TrackSyncService {
     /**
      * Track entries of the notes forgetNoteTracks released. Entry ids are
      * never reused, so the set only grows while the app runs: plan()
-     * leaves these entries alone and runUpload sends nothing for them.
+     * leaves these entries alone, runUpload sends nothing for them and
+     * upsert keeps no track_uploads row for them, so nothing about them
+     * outlives the set.
      */
     private readonly forgotten = new Set<string>();
     /** The last plan() started: plans run one after the other. */
@@ -68,6 +70,9 @@ export class TrackSyncService {
      *   search: a record found then is written and adopted, none records
      *   the refusal. A write Odoo refuses records the refusal too. A
      *   transport failure is thrown and leaves the row as it was.
+     * An entry forgetNoteTracks released while the call was running gets
+     * no row: a row left on a live server, its entry in no note and its
+     * points gone, would make a later plan() queue a delete of the copy.
      */
     async upsert(call: OdooCall, configId: string, entryId: string, p: NoteEntryTrackParams): Promise<number | null> {
         const row = await this.uploads.get(entryId, configId);
@@ -77,8 +82,11 @@ export class TrackSyncService {
 
         const toleranceM = await this.maps.getTrackSimplifyM();
         const geometry = trackGeoJson(await this.points.listPoints(entryId), toleranceM);
+        const save = async (r: TrackUpload): Promise<void> => {
+            if (!this.forgotten.has(entryId)) await this.uploads.put(r);
+        };
         const refuse = async (error: string, remoteId: number | null = null): Promise<null> => {
-            await this.uploads.put({
+            await save({
                 entryId, configId,
                 remoteId: remoteId ?? row?.remoteId ?? null,
                 sig: row?.sig ?? null,
@@ -116,7 +124,7 @@ export class TrackSyncService {
                 id = crossed;
             }
         }
-        await this.uploads.put({
+        await save({
             entryId, configId, remoteId: id, sig, refusedSig: null, error: null,
             updatedAt: this.now().toISOString(),
         });
