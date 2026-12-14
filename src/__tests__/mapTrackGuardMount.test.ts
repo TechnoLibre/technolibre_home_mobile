@@ -495,4 +495,27 @@ describe("Maps screen, GPX export", () => {
         await flush();
         expect(shareTrackGpx).toHaveBeenCalledWith("t-done", "Tour", env.trackStore);
     });
+
+    it("a second tap while the chooser is open shares nothing more", async () => {
+        let finish!: (outcome: "shared") => void;
+        vi.mocked(shareTrackGpx).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+        const note = {
+            id: "n1", title: "Visite", done: false, archived: false, pinned: false, tags: [],
+            entries: [track("t-done", "Tour", "done")],
+        };
+        await mountMap([note]);
+        const gpx = () => host.querySelector<HTMLButtonElement>(".map-component__track-gpx")!;
+
+        gpx().click();
+        await flush();
+        expect(gpx().disabled).toBe(true);
+        gpx().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        await flush();
+        expect(shareTrackGpx).toHaveBeenCalledTimes(1);
+
+        finish("shared");
+        await flush();
+        expect(gpx().disabled).toBe(false);
+        expect(host.textContent).not.toContain("Le fichier GPX n'a pu être partagé");
+    });
 });

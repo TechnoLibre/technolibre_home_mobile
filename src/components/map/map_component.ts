@@ -283,6 +283,8 @@ interface MapState {
     tracks: TrackItem[];
     selectedId: string | null;
     busy: boolean;
+    /** A GPX share of the list runs: its button is disabled and another tap does nothing. */
+    gpxBusy: boolean;
     message: string;
     /** The lock layer covers the screen and Android back is blocked. */
     locked: boolean;
@@ -484,6 +486,7 @@ export class MapComponent extends EnhancedComponent {
               </button>
               <button t-if="track.state === 'done'" type="button" class="map-component__track-gpx"
                       t-att-aria-label="t('track.export_gpx_named', { name: track.name })"
+                      t-att-disabled="state.gpxBusy"
                       t-on-click="() => this.onTrackGpx(track)">GPX</button>
             </li>
           </ul>
@@ -567,6 +570,7 @@ export class MapComponent extends EnhancedComponent {
             tracks: [],
             selectedId: null,
             busy: false,
+            gpxBusy: false,
             message: "",
             locked: false,
             lockSettings: getMapLockSettings(),
@@ -1372,9 +1376,12 @@ export class MapComponent extends EnhancedComponent {
     /**
      * Shares a finished track of the list as a .gpx; a track without a
      * point, or a failure, is said in the screen's message. A closed
-     * chooser says nothing.
+     * chooser says nothing. One share at a time (state.gpxBusy): a second
+     * one would clear cache/share while the open chooser reads it.
      */
     async onTrackGpx(track: TrackItem): Promise<void> {
+        if (this.state.gpxBusy) return;
+        this.state.gpxBusy = true;
         this.state.message = "";
         try {
             const outcome = await shareTrackGpx(track.entryId, track.name, this.trackStore);
@@ -1383,6 +1390,8 @@ export class MapComponent extends EnhancedComponent {
             if (!this.destroyed) {
                 this.state.message = t("track.export_error", { error: e instanceof Error ? e.message : String(e) });
             }
+        } finally {
+            if (!this.destroyed) this.state.gpxBusy = false;
         }
     }
 
