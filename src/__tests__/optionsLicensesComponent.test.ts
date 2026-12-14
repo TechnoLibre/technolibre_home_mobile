@@ -2,8 +2,10 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 
 import {
+    authorsNoticeShown,
     copyrightOf,
     OptionsLicensesComponent,
+    paragraphsOf,
     THIRD_PARTY_NOTICES,
 } from "../components/options/licenses/options_licenses_component";
 
@@ -128,6 +130,50 @@ describe("OptionsLicensesComponent", () => {
         expect(copyrightOf("MIT\n\nCopyright (C) 2001\n  Jeanne Exemple\n\nPermission")).toBe("Copyright (C) 2001\n  Jeanne Exemple");
         expect(copyrightOf("MIT\r\nCopyright (c) 2001 Jeanne Exemple")).toBe("Copyright (c) 2001 Jeanne Exemple");
         expect(copyrightOf("no notice here")).toBe("");
+    });
+
+    const words = (s: string) => s.split(/\s+/).filter(Boolean);
+
+    it("joins hard-wrapped lines and splits on blank lines and list items", () => {
+        expect(paragraphsOf("a\nb\n\nc")).toEqual(["a b", "c"]);
+        expect(paragraphsOf("a\r\nb\r\n\r\nc")).toEqual(["a b", "c"]);
+        expect(paragraphsOf("Intro:\na) one\nwrapped\n(b) two\n1. three\n- four"))
+            .toEqual(["Intro:", "a) one wrapped", "(b) two", "1. three", "- four"]);
+        expect(paragraphsOf("```\nText\n```\n")).toEqual(["Text"]);
+    });
+
+    it("does not cut a wrapped sentence that opens like a list item", () => {
+        expect(paragraphsOf("under section\n7.  This requirement")).toHaveLength(1);
+        expect(paragraphsOf("versions of\nit) with")).toHaveLength(1);
+        expect(paragraphsOf("part of\nit.  (Additional")).toHaveLength(1);
+        const gplText = readFileSync("src/assets/licenses/GPL-3.0.txt", "utf8");
+        for (const p of paragraphsOf(gplText)) {
+            expect(p).not.toMatch(/^7\.  This/);
+            expect(p).not.toMatch(/^it\b/);
+        }
+        expect(paragraphsOf(gplText).some((p) => p.startsWith("17. Interpretation of Sections 15 and 16."))).toBe(true);
+        expect(paragraphsOf(gplText).some((p) => p.startsWith("f) Requiring indemnification"))).toBe(true);
+    });
+
+    it("keeps every word of every shipped text", () => {
+        for (const n of THIRD_PARTY_NOTICES) {
+            for (const text of [n.licenseText, n.baseLicenseText, n.authorsNotice].filter((t): t is string => !!t)) {
+                const paras = paragraphsOf(text);
+                expect(words(paras.join(" "))).toEqual(words(text.replace(/^```\s*$/gm, "")));
+                for (const p of paras) { expect(p).not.toContain("\n"); expect(p).not.toContain("```"); }
+            }
+        }
+    });
+
+    it("shows the authors' notice unless the licence text already carries it", () => {
+        const by = (name: string) => THIRD_PARTY_NOTICES.find((n) => n.name === name)!;
+        expect(authorsNoticeShown(by("qrcode"))).toBe(false);
+        expect(authorsNoticeShown(by("dijkstrajs"))).toBe(false);
+        expect(authorsNoticeShown(by("@breezystack/lamejs"))).toBe(true);
+        expect(authorsNoticeShown(by("Unicode CLDR emoji data"))).toBe(true);
+        expect(authorsNoticeShown({ ...by("qrcode"), authorsNotice: "  " })).toBe(false);
+        for (const n of THIRD_PARTY_NOTICES)
+            expect(authorsNoticeShown(n) || n.licenseText.includes(n.authorsNotice), n.name).toBe(true);
     });
 
     it("lists no qrcode dependency that stays out of the browser bundle", () => {

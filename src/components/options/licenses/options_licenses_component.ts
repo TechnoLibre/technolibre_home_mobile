@@ -44,6 +44,46 @@ export function copyrightOf(text: string): string {
 }
 
 /**
+ * The paragraphs of a licence text for reading on a narrow screen: blank
+ * lines split paragraphs, and inside one a hard-wrapped line joins the
+ * previous with one space unless it opens a list item (« a) », « (b) »,
+ * « 1. », « 17. », « - »). An item mark is one letter or one or two digits
+ * followed by exactly one space, so a wrapped sentence that starts with
+ * « 7.  This » or « it) with » stays in its paragraph. Lines are trimmed,
+ * `\r\n` line ends are accepted, and lines holding only a Markdown code
+ * fence, which a LICENSE.md wraps around its text, are dropped. The words
+ * are unchanged and the shipped files stay untouched: only the line breaks
+ * of the fixed-width layout go.
+ */
+export function paragraphsOf(text: string): string[] {
+    const item = /^\s*(\(?([a-z]|\d{1,2})[.)]|[-*•]) (?=\S)/i;
+    const out: string[] = [];
+    for (const block of text.replace(/^```\s*$/gm, "").trim().split(/\n\s*\n/)) {
+        let cur: string[] = [];
+        for (const line of block.split(/\r?\n/).filter((l) => l.trim())) {
+            if (cur.length && item.test(line)) {
+                out.push(cur.join(" "));
+                cur = [];
+            }
+            cur.push(line.trim());
+        }
+        if (cur.length) out.push(cur.join(" "));
+    }
+    return out;
+}
+
+/**
+ * Whether the authors' notice of an entry is shown on its own: `false` when
+ * it is blank or when the licence text already contains it word for word
+ * (an MIT text carries its copyright line), so each notice is shown exactly
+ * once, either alone or inside the licence text.
+ */
+export function authorsNoticeShown(notice: ThirdPartyNotice): boolean {
+    const authors = notice.authorsNotice;
+    return authors.trim() !== "" && !notice.licenseText.includes(authors);
+}
+
+/**
  * The libraries the app bundles under a licence that requires a notice. The
  * MP3 encoder of the chat voice messages is LGPL-3.0 and is linked as a
  * separate module of the bundle, which the licence allows when the app names
