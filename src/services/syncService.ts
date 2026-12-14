@@ -1,7 +1,7 @@
 import { DatabaseService, NoteLink, NoteLinkKind, OutboxOp } from "./databaseService";
 import { CHAT_NOTE } from "./chat/chatOutbox";
 import { ChatService } from "./chat/chatService";
-import { CREATE_QUIET_WINDOW_MS, clientMarker } from "./outboxMarker";
+import { CREATE_QUIET_WINDOW_MS, clientMarker, clientMarkerBlock } from "./outboxMarker";
 
 export { CREATE_QUIET_WINDOW_MS, clientMarker };
 import { OutboxBlockedError, OutboxRetryLaterError, OutboxService } from "./outboxService";
@@ -917,6 +917,7 @@ export class SyncService {
       (creds, fn) => this.callWithAuth(creds, (sessionId) =>
         fn((model, method, args, kwargs) => this.jsonRpc(creds.odooUrl, sessionId, model, method, args, kwargs))),
       { [TASK_CREATE]: "project.task", [LEAD_CREATE]: "crm.lead" },
+      (creds) => this.rpc.currentUid(creds),
     );
     this.projects = new ProjectService(db, rpc);
     this.invoiceForms = new InvoiceFormService(db, rpc);
@@ -2785,7 +2786,7 @@ export class SyncService {
   /** html followed by the marker of clientUuid (see clientMarker), when given. */
   private withMarker(html: string, clientUuid: string | null): string {
     return clientUuid
-      ? [html, `<p><small>${clientMarker(clientUuid)}</small></p>`].filter(Boolean).join("\n")
+      ? [html, `<p>${clientMarkerBlock(clientMarker(clientUuid))}</p>`].filter(Boolean).join("\n")
       : html;
   }
 

@@ -8,6 +8,7 @@ import { Note, NoteEntryTrackParams } from "../models/note";
 import { TrackStore } from "../services/map/trackStore";
 import { TrackPoint } from "../services/map/trackStats";
 import { TRACK_DELETE, TRACK_UPLOAD } from "../services/map/trackSync";
+import { odooDatetime } from "../services/map/trackOdoo";
 import { RECORD_UNLINK, serverLabel } from "../services/noteRemoteDelete";
 import { CREATE_QUIET_WINDOW_MS } from "../services/outboxMarker";
 
@@ -87,6 +88,17 @@ async function linkLead(db: DatabaseService, noteId: string, resId: number, conf
   });
 }
 
+/** The uid get_session_info answers for the session of the tests. */
+const SELF_UID = 2;
+
+/** A record as a search_read with create_uid and create_date answers it. */
+interface MarkerRecord {
+  id: number;
+  description: string;
+  create_uid: [number, string];
+  create_date: string;
+}
+
 type RpcBody = { params: { model?: string; method?: string; args?: any[]; kwargs?: any; login?: string } };
 
 /** fetch mock answering each call through handler(url, parsed JSON body). */
@@ -156,19 +168,23 @@ async function seedPoints(db: DatabaseService, entryId: string): Promise<void> {
 /**
  * Server for the deletions. fields_get answers a description field on
  * project.task and crm.lead (KeyError for a model in missing) and
- * client_uuid on geo.track; a search by id finds the record unless
- * "<model>#<id>" is in gone; a search by marker finds the ids in marker;
- * a geo.track search finds 7; refuse answers that call with an Odoo
- * error; offline fails every call before it reaches the server.
+ * client_uuid on geo.track; get_session_info answers uid SELF_UID; a
+ * search by id finds the record unless "<model>#<id>" is in gone; a
+ * search by marker answers the records of marker whose description holds
+ * the searched text and whose creator matches the domain's create_uid
+ * clause, as Odoo does; a geo.track search finds 7; refuse answers that
+ * call with an Odoo error; offline fails every call before it reaches the
+ * server.
  */
 function deleteServer(over: {
   gone?: string[];
   refuse?: { model: string; method: string; name: string };
-  marker?: number[];
+  marker?: MarkerRecord[];
   offline?: boolean;
   missing?: string[];
 } = {}) {
-  const handler = routeFetch((_url, body) => {
+  const handler = routeFetch((url, body) => {
+    if (url.endsWith("/web/session/get_session_info")) return { result: { uid: SELF_UID, partner_id: 3 } };
     const { model, method } = body.params as any;
     const kwargs = (body.params as any).kwargs ?? {};
     if (over.refuse && over.refuse.model === model && over.refuse.method === method) {
@@ -180,10 +196,19 @@ function deleteServer(over: {
         : { result: { description: { type: "html" } } };
     }
     if ((model === "project.task" || model === "crm.lead") && method === "search_read") {
-      const [field, , value] = kwargs.domain?.[0] ?? [];
-      if (field === "id") return { result: over.gone?.includes(`${model}#${value}`) ? [] : [{ id: value }] };
-      if (field === "description") return { result: (over.marker ?? []).map((id) => ({ id })) };
-      return { result: [] };
+      const domain: any[][] = kwargs.domain ?? [];
+      const clause = (f: string) => domain.find((c) => c[0] === f);
+      const byId = clause("id");
+      if (byId) return { result: over.gone?.includes(`${model}#${byId[2]}`) ? [] : [{ id: byId[2] }] };
+      const text = clause("description")?.[2];
+      if (text === undefined) return { result: [] };
+      const creator = clause("create_uid")?.[2];
+      return {
+        result: (over.marker ?? [])
+          .filter((r) => r.description.toLowerCase().includes(String(text).toLowerCase()))
+          .filter((r) => creator === undefined || r.create_uid[0] === creator)
+          .slice(0, kwargs.limit ?? undefined),
+      };
     }
     if (model === "geo.track" && method === "fields_get") return { result: { client_uuid: { type: "char" } } };
     if (model === "geo.track" && method === "search_read") return { result: [{ id: 7 }] };
@@ -498,11 +523,13 @@ describe("NoteRemoteDeleteService — delete everywhere", () => {
     expect(sent(fetchMock, "crm.lead", "unlink")).toHaveLength(1);
   });
 
-  it.each([
-    { marker: [77], ambiguous: false },
-    { marker: [77, 78], ambiguous: true },
-  ])("a creation already sent is found by its marker after the quiet window (%o)", async ({ marker, ambiguous }) => {
-    const T = Date.UTC(2026, 5, 1, 12, 0, 0);
+  /**
+   * Note n1 whose task.create (client uuid c-1) was sent at T with no
+   * answer, deleted everywhere; the clock then stands past the quiet
+   * window.
+   */
+  const T = Date.UTC(2026, 5, 1, 12, 0, 0);
+  async function sentCreationDeleted(): Promise<void> {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(T);
     await start();
@@ -514,7 +541,43 @@ describe("NoteRemoteDeleteService — delete everywhere", () => {
     await db.updateOutboxOp(create.id, {
       attempts: 1, status: "failed", updatedAt: new Date(T - 60 * 60 * 1000).toISOString(),
     });
+    await notes().crud.delete("n1", "everywhere");
+    vi.setSystemTime(T + CREATE_QUIET_WINDOW_MS + 1000);
+  }
 
+  /** A task record: the block withMarker writes for c-1, by SELF_UID, created at T + 2 s. */
+  const record = (id: number, over: Partial<MarkerRecord> = {}): MarkerRecord => ({
+    id,
+    description: "<p>Walk</p>\n<p><small>erplibre-mobile:c-1</small></p>",
+    create_uid: [SELF_UID, "Me"],
+    create_date: odooDatetime(T + 2000),
+    ...over,
+  });
+
+  /** Drains CONFIG_ID once, forced, against deleteServer({ marker }); the fetch mock and console.warn spy. */
+  async function drainMarker(marker: MarkerRecord[]) {
+    const fetchMock = deleteServer({ marker });
+    vi.stubGlobal("fetch", fetchMock);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await svc.outbox.drain(CREDS, CONFIG_ID, { force: true });
+    return { fetchMock, warn };
+  }
+
+  const refusedLogged = (warn: ReturnType<typeof vi.spyOn>) =>
+    warn.mock.calls.some((c: unknown[]) => c[0] === "[note] remote deletion refused:");
+
+  it("a creation already sent waits for the quiet window, then its single exact match is unlinked", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(T);
+    await start();
+    await db.addNote(plainNote("n1"));
+    const create = await svc.outbox.enqueue({
+      noteId: "n1", configId: CONFIG_ID, kind: TASK_CREATE,
+      params: { createSentAt: new Date(T).toISOString() }, clientUuid: "c-1",
+    });
+    await db.updateOutboxOp(create.id, {
+      attempts: 1, status: "failed", updatedAt: new Date(T - 60 * 60 * 1000).toISOString(),
+    });
     await notes().crud.delete("n1", "everywhere");
     let fetchMock = deleteServer();
     vi.stubGlobal("fetch", fetchMock);
@@ -526,24 +589,86 @@ describe("NoteRemoteDeleteService — delete everywhere", () => {
     expect(waiting!.params.notBefore).toBe(new Date(T + CREATE_QUIET_WINDOW_MS).toISOString());
 
     vi.setSystemTime(T + CREATE_QUIET_WINDOW_MS + 1000);
-    fetchMock = deleteServer({ marker });
-    vi.stubGlobal("fetch", fetchMock);
-    await svc.outbox.drain(CREDS, CONFIG_ID, { force: true });
+    ({ fetchMock } = await drainMarker([record(77)]));
 
     const [search] = sent(fetchMock, "project.task", "search_read");
     expect(search.body.params.kwargs).toMatchObject({
-      domain: [["description", "ilike", "erplibre-mobile:c-1"]], fields: ["id"], limit: 2,
+      domain: [["create_uid", "=", SELF_UID], ["description", "ilike", "erplibre-mobile:c-1"]],
+      fields: ["id", "description", "create_uid", "create_date"],
       context: { active_test: false },
     });
-    if (ambiguous) {
-      expect(sent(fetchMock, "project.task", "unlink")).toHaveLength(0);
-      expect(await unlinkRow("project.task")).toMatchObject({
-        status: "blocked", params: { blockedReason: "ambiguous", candidates: [77, 78] },
-      });
-    } else {
-      expect(unlinks(fetchMock)).toEqual(["project.task [[77]]"]);
-      expect(await unlinkRow("project.task")).toBeUndefined();
-    }
+    expect(unlinks(fetchMock)).toEqual(["project.task [[77]]"]);
+    expect(await unlinkRow("project.task")).toBeUndefined();
+  });
+
+  it("a copy of the record by another user is never unlinked", async () => {
+    await sentCreationDeleted();
+
+    const { fetchMock } = await drainMarker([record(78, { create_uid: [9, "Other"] })]);
+
+    expect(sent(fetchMock, "project.task", "search_read")).toHaveLength(1);
+    expect(sent(fetchMock, "project.task", "unlink")).toHaveLength(0);
+    expect(await unlinkRow("project.task")).toBeUndefined();
+  });
+
+  /** A copy of record 77 the same user makes in Odoo a day after the creation. */
+  const laterCopy = () => record(78, { create_date: odooDatetime(T + 24 * 60 * 60 * 1000) });
+
+  it("the original is unlinked, not the user's own later copy", async () => {
+    await sentCreationDeleted();
+
+    const { fetchMock } = await drainMarker([record(77), laterCopy()]);
+
+    expect(unlinks(fetchMock)).toEqual(["project.task [[77]]"]);
+    expect(await unlinkRow("project.task")).toBeUndefined();
+  });
+
+  it("the user's own later copy alone is never unlinked", async () => {
+    await sentCreationDeleted();
+
+    const { fetchMock, warn } = await drainMarker([laterCopy()]);
+
+    expect(sent(fetchMock, "project.task", "unlink")).toHaveLength(0);
+    expect(await unlinkRow("project.task")).toMatchObject({
+      status: "blocked", params: { blockedReason: "unverified", candidates: [78] },
+    });
+    expect(refusedLogged(warn)).toBe(true);
+  });
+
+  it("a description holding the marker text but not its block is never unlinked", async () => {
+    await sentCreationDeleted();
+
+    const { fetchMock, warn } = await drainMarker([
+      record(77, { description: "<p>See erplibre-mobile:c-1 on the phone</p>" }),
+    ]);
+
+    expect(sent(fetchMock, "project.task", "unlink")).toHaveLength(0);
+    expect(await unlinkRow("project.task")).toMatchObject({
+      status: "blocked", params: { blockedReason: "unverified", candidates: [77] },
+    });
+    expect(refusedLogged(warn)).toBe(true);
+  });
+
+  it("several exact matches block the row, nothing unlinked", async () => {
+    await sentCreationDeleted();
+
+    const { fetchMock, warn } = await drainMarker([record(77), record(78, { create_date: odooDatetime(T + 3000) })]);
+
+    expect(sent(fetchMock, "project.task", "unlink")).toHaveLength(0);
+    expect(await unlinkRow("project.task")).toMatchObject({
+      status: "blocked", params: { blockedReason: "ambiguous", candidates: [77, 78] },
+    });
+    expect(refusedLogged(warn)).toBe(true);
+  });
+
+  it("no match ends the row: the creation never committed, nothing to delete", async () => {
+    await sentCreationDeleted();
+
+    const { fetchMock } = await drainMarker([]);
+
+    expect(sent(fetchMock, "project.task", "search_read")).toHaveLength(1);
+    expect(sent(fetchMock, "project.task", "unlink")).toHaveLength(0);
+    expect(await unlinkRow("project.task")).toBeUndefined();
   });
 
   it("forgetting on this phone leaves Odoo untouched", async () => {

@@ -12,7 +12,7 @@ import { DatabaseService, NoteLink, OutboxOp } from "./databaseService";
 import { OutboxBlockedError, OutboxRetryLaterError, OutboxService } from "./outboxService";
 import { CapabilityService } from "./odoo/capabilityService";
 import { OdooRpcError, SyncCredentials } from "./odoo/odooRpcClient";
-import { CREATE_QUIET_WINDOW_MS, clientMarker } from "./outboxMarker";
+import { CREATE_QUIET_WINDOW_MS, clientMarker, clientMarkerBlock } from "./outboxMarker";
 import { OdooCall, TRACK_UPLOAD, TrackSyncService } from "./map/trackSync";
 import { Note } from "../models/note";
 
@@ -66,11 +66,37 @@ const isOdooRefusal = (e: unknown): e is OdooRpcError => e instanceof OdooRpcErr
 
 const isRemoteModel = (model: string): model is RemoteModel => (REMOTE_MODELS as string[]).includes(model);
 
+/**
+ * Records a marker search reads at most. A search that fills it is
+ * ambiguous: a candidate beyond it may pass the checks too.
+ */
+const MARKER_SEARCH_LIMIT = 5;
+
+/**
+ * Gap allowed between the phone's clock, which dates the sending of a
+ * creation, and the server's, which dates the record (create_date).
+ */
+const CLOCK_MARGIN_MS = 5 * 60 * 1000;
+
+/** A record a marker search answers (fields MARKER_FIELDS). */
+interface MarkerCandidate {
+  id: number;
+  description: string | false;
+  create_uid: [number, string] | false;
+  create_date: string | false;
+}
+const MARKER_FIELDS = ["id", "description", "create_uid", "create_date"];
+
+/** An Odoo datetime ("YYYY-MM-DD HH:MM:SS", UTC) in epoch milliseconds; NaN when it does not parse. */
+const odooTime = (value: string | false): number =>
+  typeof value === "string" ? Date.parse(`${value.replace(" ", "T")}Z`) : NaN;
+
 export class NoteRemoteDeleteService {
   /**
    * creates maps the outbox kind of each creation (task.create,
    * lead.create) to the model it creates; it is passed in rather than
-   * imported, syncService importing this module.
+   * imported, syncService importing this module. uid gives the id of the
+   * user the credentials log in as.
    */
   constructor(
     private db: DatabaseService,
@@ -79,6 +105,7 @@ export class NoteRemoteDeleteService {
     private capabilities: Pick<CapabilityService, "ensure">,
     private call: ScopedCall,
     private creates: Record<string, RemoteModel>,
+    private uid: (creds: SyncCredentials) => Promise<number>,
     private now: () => Date = () => new Date(),
   ) {
     outbox.registerHandler(RECORD_UNLINK, (creds, op) => this.run(creds, op));
@@ -184,12 +211,11 @@ export class NoteRemoteDeleteService {
    * (OutboxRetryLaterError). Then probes the model: not probed fails
    * (retried); a model the server no longer has (its module uninstalled)
    * ends the row with no other call. Then finds the record, archived ones
-   * included (active_test false), by id or by marker, and unlinks it:
-   * none found ends the row; two found by marker block it as "ambiguous"
-   * with their ids. Any error Odoo names, on the search or on the unlink
-   * (access rights, a record its own rules keep), is a warning and blocks
-   * the row as "refused", never retried; any other error is thrown and
-   * retried with the outbox's backoff.
+   * included (active_test false), by id or by marker (see marked), and
+   * unlinks it; none found ends the row. Any error Odoo names, on the
+   * search or on the unlink (access rights, a record its own rules keep),
+   * is a warning and blocks the row as "refused", never retried; any other
+   * error is thrown and retried with the outbox's backoff.
    */
   private async run(creds: SyncCredentials, op: OutboxOp): Promise<void> {
     await this.outbox.attempt(op.id, async (row) => {
@@ -200,24 +226,14 @@ export class NoteRemoteDeleteService {
       const cap = await this.capabilities.ensure(creds, model, { online: true });
       if (!cap) throw new Error(`${model} not probed`);
       if (cap.exists === false) return;
+      const byId = resId !== null && resId !== undefined;
+      const uid = byId ? null : await this.uid(creds);
       await this.call(creds, async (call) => {
-        const byId = resId !== null && resId !== undefined;
         try {
-          const found = await call(model, "search_read", [], {
-            domain: byId ? [["id", "=", resId]] : [["description", "ilike", marker]],
-            fields: ["id"],
-            limit: byId ? 1 : 2,
-            context: { active_test: false },
-          });
-          const ids: number[] = Array.isArray(found) ? found.map((r: { id: number }) => r.id) : [];
-          if (ids.length === 0) return;
-          if (ids.length > 1) {
-            throw new OutboxBlockedError(
-              `Several ${model} records carry ${marker}: ${ids.map((id) => `#${id}`).join(", ")}`,
-              "ambiguous", ids, RECORD_UNLINK, op.id,
-            );
-          }
-          await call(model, "unlink", [[ids[0]]]);
+          const id = byId
+            ? await this.byId(call, model, resId)
+            : await this.marked(call, model, uid!, marker!, quietUntil!, op.id);
+          if (id !== null) await call(model, "unlink", [[id]]);
         } catch (e: unknown) {
           if (!isOdooRefusal(e)) throw e;
           console.warn("[note] remote deletion refused:", `${model} #${resId ?? marker}`, e.message);
@@ -225,5 +241,58 @@ export class NoteRemoteDeleteService {
         }
       });
     });
+  }
+
+  /** The id of model's record resId when it still exists, archived included; null otherwise. */
+  private async byId(call: OdooCall, model: RemoteModel, resId: number): Promise<number | null> {
+    const found = await call(model, "search_read", [], {
+      domain: [["id", "=", resId]], fields: ["id"], limit: 1, context: { active_test: false },
+    });
+    return Array.isArray(found) && found.length > 0 ? Number(found[0].id) : null;
+  }
+
+  /**
+   * The record a creation sent without an answer left, found by its
+   * marker, archived included. Odoo copies a description with the record
+   * (« Duplicate », a copy by hand), so the marker alone does not name the
+   * record the app created: the search keeps the records uid created, and
+   * a candidate must hold the exact block withMarker writes
+   * (clientMarkerBlock) and be created between the sending of the creation
+   * (quietUntil less the quiet window) and quietUntil, each widened by
+   * CLOCK_MARGIN_MS; a later copy by the same user fails that test. None
+   * found: the creation never committed, null. Exactly one candidate
+   * passing: its id. Otherwise nothing is unlinked: several passing, or a
+   * search filling MARKER_SEARCH_LIMIT, block the row as "ambiguous"; none
+   * passing blocks it as "unverified"; both with the ids found, and a
+   * warning.
+   */
+  private async marked(
+    call: OdooCall, model: RemoteModel, uid: number, marker: string, quietUntil: string, opId: string,
+  ): Promise<number | null> {
+    const found: MarkerCandidate[] = await call(model, "search_read", [], {
+      domain: [["create_uid", "=", uid], ["description", "ilike", marker]],
+      fields: MARKER_FIELDS,
+      limit: MARKER_SEARCH_LIMIT,
+      context: { active_test: false },
+    });
+    const rows = Array.isArray(found) ? found : [];
+    if (rows.length === 0) return null;
+    const block = clientMarkerBlock(marker);
+    const until = Date.parse(quietUntil);
+    const from = until - CREATE_QUIET_WINDOW_MS - CLOCK_MARGIN_MS;
+    const passing = rows.filter((r) => {
+      const created = odooTime(r.create_date);
+      return Array.isArray(r.create_uid) && r.create_uid[0] === uid
+        && typeof r.description === "string" && r.description.includes(block)
+        && created >= from && created <= until + CLOCK_MARGIN_MS;
+    });
+    if (passing.length === 1 && rows.length < MARKER_SEARCH_LIMIT) return passing[0].id;
+    const ids = rows.map((r) => r.id);
+    const reason = passing.length === 0 ? "unverified" : "ambiguous";
+    const message = reason === "ambiguous"
+      ? `Several ${model} records carry ${marker}: ${ids.map((id) => `#${id}`).join(", ")}`
+      : `No ${model} record carrying ${marker} is the one the app created: ${ids.map((id) => `#${id}`).join(", ")}`;
+    console.warn("[note] remote deletion refused:", `${model} #${marker}`, message);
+    throw new OutboxBlockedError(message, reason, ids, RECORD_UNLINK, opId);
   }
 }
