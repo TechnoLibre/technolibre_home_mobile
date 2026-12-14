@@ -11,6 +11,7 @@ const native = vi.hoisted(() => ({
     stopSensors: vi.fn(),
     startGnss: vi.fn(),
     stopGnss: vi.fn(),
+    requestPermissions: vi.fn(),
     addListener: vi.fn(),
 }));
 
@@ -136,6 +137,13 @@ describe("DeviceStatsPlugin TS bridge", () => {
         native.stopGnss.mockResolvedValue(undefined);
         await DeviceStatsPlugin.stopGnss();
         expect(native.stopGnss).toHaveBeenCalledTimes(1);
+    });
+
+    it("asks READ_PHONE_STATE through the phone alias", async () => {
+        native.requestPermissions.mockResolvedValue({ bluetooth: "granted", phone: "granted" });
+        const states = await DeviceStatsPlugin.requestPermissions({ permissions: ["phone"] });
+        expect(native.requestPermissions).toHaveBeenCalledWith({ permissions: ["phone"] });
+        expect(states.phone).toBe("granted");
     });
 
     it("forwards sensor and gnss listeners", async () => {

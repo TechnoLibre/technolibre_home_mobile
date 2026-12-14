@@ -145,6 +145,9 @@ export interface GnssStatusEvent {
     used: number;
 }
 
+/** Capacitor permission aliases: `bluetooth` is BLUETOOTH_CONNECT, `phone` READ_PHONE_STATE. */
+export type DeviceStatsPermission = "bluetooth" | "phone";
+
 /**
  * Native device measures (Android). Snapshots are read at each call.
  * `sensor` and `gnss` events flow only between their start and stop, are
@@ -169,10 +172,15 @@ export interface DeviceStatsPluginInterface {
     /** Rejects `no_location_permission`, `no_gnss` or `location_disabled`. */
     startGnss(): Promise<void>;
     stopGnss(): Promise<void>;
-    /** BLUETOOTH_CONNECT state under the `bluetooth` alias; meaningful from Android 12, where it exists. */
-    checkPermissions(): Promise<{ bluetooth: PermissionState }>;
-    /** Asks for BLUETOOTH_CONNECT when the system still may, then resolves its state. */
-    requestPermissions(options: { permissions: "bluetooth"[] }): Promise<{ bluetooth: PermissionState }>;
+    /**
+     * BLUETOOTH_CONNECT state under the `bluetooth` alias, meaningful from
+     * Android 12 where it exists, and READ_PHONE_STATE under `phone`.
+     */
+    checkPermissions(): Promise<Record<DeviceStatsPermission, PermissionState>>;
+    /** Asks for the aliased permissions the system still may ask for, then resolves their state. */
+    requestPermissions(options: {
+        permissions: DeviceStatsPermission[];
+    }): Promise<Record<DeviceStatsPermission, PermissionState>>;
     addListener(
         eventName: "sensor",
         listener: (event: SensorReading) => void,

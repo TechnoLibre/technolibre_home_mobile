@@ -1,7 +1,7 @@
 import { Component, xml } from "@odoo/owl";
 import { t } from "../../../i18n";
 
-export type Grant = "location" | "bluetooth";
+export type Grant = "location" | "bluetooth" | "phone";
 
 /** One line of a Ressources section: a label and its value. */
 export interface ResourceRow {

@@ -471,6 +471,34 @@ describe("Options › Ressources page", () => {
         expect(row("resources.section.networks", t("resources.bluetooth.connected")).textContent).toContain("1");
     });
 
+    it("cellular network type asks READ_PHONE_STATE through the plugin alias", async () => {
+        const n = networks();
+        n.cellular = { ...n.cellular, typeName: null, generation: null, typeNeedsPermission: true };
+        native.getNetworks.mockResolvedValueOnce(n);
+        native.requestPermissions.mockResolvedValueOnce({ bluetooth: "granted", phone: "granted" });
+        await mountPage();
+        const cell = row("resources.section.networks", t("resources.cellular"));
+        expect(cell.textContent).toContain(t("resources.permission_required"));
+        cell.querySelector("button")!.click();
+        await settle();
+        expect(native.requestPermissions).toHaveBeenCalledWith({ permissions: ["phone"] });
+        const after = row("resources.section.networks", t("resources.cellular"));
+        expect(after.textContent).toContain("LTE");
+        expect(after.querySelector("button")).toBeNull();
+    });
+
+    it("a refused READ_PHONE_STATE keeps the button and says where to allow it", async () => {
+        const n = networks();
+        n.cellular = { ...n.cellular, typeName: null, generation: null, typeNeedsPermission: true };
+        native.getNetworks.mockResolvedValue(n);
+        native.requestPermissions.mockResolvedValueOnce({ bluetooth: "granted", phone: "denied" });
+        await mountPage();
+        row("resources.section.networks", t("resources.cellular")).querySelector("button")!.click();
+        await settle();
+        expect(row("resources.section.networks", t("resources.cellular")).querySelector("button")).not.toBeNull();
+        expect(section("resources.section.networks").textContent).toContain(t("resources.permission_refused"));
+    });
+
     it("shows the web notice and calls nothing outside the app", async () => {
         vi.mocked(Capacitor.isNativePlatform).mockReturnValue(false);
         await mountPage();

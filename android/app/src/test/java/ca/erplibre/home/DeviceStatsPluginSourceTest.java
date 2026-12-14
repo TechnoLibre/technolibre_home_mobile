@@ -130,6 +130,19 @@ public class DeviceStatsPluginSourceTest {
     }
 
     @Test
+    public void read_phone_state_is_asked_only_through_its_alias() throws IOException {
+        String src = source();
+        assertTrue("alias constant", src.contains("static final String PHONE = \"phone\""));
+        assertTrue("alias declared on the plugin", src.matches(
+            "(?s).*@Permission\\(\\s*alias\\s*=\\s*DeviceStatsPlugin\\.PHONE\\s*,"
+                + "\\s*strings\\s*=\\s*\\{\\s*Manifest\\.permission\\.READ_PHONE_STATE\\s*\\}.*"));
+        // The cellular type reads null with typeNeedsPermission until it is granted.
+        String cellular = body("private JSObject cellularInfo()");
+        assertTrue(cellular.contains("granted(Manifest.permission.READ_PHONE_STATE)"));
+        assertTrue(cellular.contains("typeNeedsPermission = true"));
+    }
+
+    @Test
     public void an_unreadable_gpu_file_is_not_read_again() throws IOException {
         String gpu = body("private Double readGpuBusy()");
         assertTrue(gpu.contains("gpuUnreadable"));

@@ -3376,7 +3376,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "getStorage from StatFs, getGpu from the first readable kgsl or "
                         + "/sys/kernel/gpu load file, never retried once none is. A measure "
                         + "behind a permission not granted is null with a NeedsPermission flag; "
-                        + "missing hardware reads as absent; nothing is requested. startSensors "
+                        + "missing hardware reads as absent; nothing is requested, the page asks "
+                        + "through the bluetooth and phone aliases. startSensors "
                         + "emits sensor events at most 5 per second per sensor, startGnss gnss "
                         + "satellite counts; both stop with the app's pause and resume with it. "
                         + "DeviceSensorsMath holds the pure conversions.",
@@ -3387,7 +3388,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "kgsl ou /sys/kernel/gpu lisible, jamais relu quand aucun ne l'est. Une "
                         + "mesure derrière une permission non accordée vaut null avec un drapeau "
                         + "NeedsPermission ; un matériel absent se lit absent ; rien n'est "
-                        + "demandé. startSensors émet des événements sensor, au plus 5 par "
+                        + "demandé, la page demande par les alias bluetooth et phone. "
+                        + "startSensors émet des événements sensor, au plus 5 par "
                         + "seconde et par capteur, startGnss les satellites ; les deux s'arrêtent "
                         + "avec la pause de l'application et reprennent avec elle. "
                         + "DeviceSensorsMath porte les conversions pures.",
@@ -3412,7 +3414,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     en: "Options › Resources: system, battery, networks, storage, live sensors and GPS satellites, in collapsible sections.",
                     fr: "Options › Ressources : système, batterie, réseaux, stockage, capteurs en direct et satellites GPS, en sections repliables.",
                 },
-                permissions: ["location", "bluetooth"],
+                permissions: ["location", "bluetooth", "phone_state"],
                 dependsOn: ["system.device-measures"],
                 status: "experimental",
                 howItWorks: {
@@ -3423,8 +3425,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "leaves one listener at most. Sensor readings are shown at most "
                         + "MAX_SENSOR_HZ times a second. A hidden page, the app's pause or "
                         + "leaving the page stops polling, sensors and GNSS. A measure needing "
-                        + "location or BLUETOOTH_CONNECT offers a button that asks through the "
-                        + "Geolocation plugin or the DeviceStatsPlugin bluetooth alias; a refusal, "
+                        + "location, BLUETOOTH_CONNECT or READ_PHONE_STATE (cellular type) offers "
+                        + "a button that asks through the Geolocation plugin or the "
+                        + "DeviceStatsPlugin bluetooth or phone alias; a refusal, "
                         + "or location turned off on the device, leaves a note saying where to act "
                         + "while the row still asks. Missing "
                         + "hardware or a failed read shows « Non disponible ». The GPU name "
@@ -3437,9 +3440,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "écouteur. Les valeurs des capteurs s'affichent au plus MAX_SENSOR_HZ "
                         + "fois par seconde. Page cachée, pause de l'application ou sortie de la "
                         + "page arrêtent le rafraîchissement, les capteurs et le GNSS. Une mesure "
-                        + "qui exige la localisation ou BLUETOOTH_CONNECT offre un bouton qui la "
-                        + "demande par le plugin Geolocation ou l'alias bluetooth de "
-                        + "DeviceStatsPlugin ; un refus, ou la localisation désactivée sur "
+                        + "qui exige la localisation, BLUETOOTH_CONNECT ou READ_PHONE_STATE (type "
+                        + "cellulaire) offre un bouton qui la demande par le plugin Geolocation "
+                        + "ou l'alias bluetooth ou phone de DeviceStatsPlugin ; un refus, ou la "
+                        + "localisation désactivée sur "
                         + "l'appareil, laisse une note qui dit où agir tant que la ligne la "
                         + "demande. Un matériel absent ou une lecture ratée affiche "
                         + "« Non disponible ». Le nom du GPU vient de WebGL "

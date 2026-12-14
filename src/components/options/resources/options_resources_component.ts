@@ -318,7 +318,7 @@ export class OptionsResourcesComponent extends EnhancedComponent {
             gnss:          null as GnssStatusEvent | null,
             gnssStatus:    "idle" as "idle" | "live" | GnssFailure,
             /** A permission request came back refused. */
-            refused:       { location: false, bluetooth: false } as Record<Grant, boolean>,
+            refused:       { location: false, bluetooth: false, phone: false } as Record<Grant, boolean>,
             /** The location request failed because location is off on the device. */
             locationOff:   false,
         });
@@ -638,7 +638,7 @@ export class OptionsResourcesComponent extends EnhancedComponent {
         try {
             granted = kind === "location"
                 ? (await Geolocation.requestPermissions()).location === "granted"
-                : (await DeviceStatsPlugin.requestPermissions({ permissions: ["bluetooth"] })).bluetooth === "granted";
+                : (await DeviceStatsPlugin.requestPermissions({ permissions: [kind] }))[kind] === "granted";
         } catch (e) {
             locationOff = kind === "location" && isLocationServicesOff(e);
         }
@@ -681,7 +681,7 @@ export class OptionsResourcesComponent extends EnhancedComponent {
         if (asked.has("location") && this.state.locationOff) {
             notes.push(this.t("resources.location_services_off"));
         }
-        if ((asked.has("location") && refused.location) || (asked.has("bluetooth") && refused.bluetooth)) {
+        if ((["location", "bluetooth", "phone"] as Grant[]).some((kind) => asked.has(kind) && refused[kind])) {
             notes.push(this.t("resources.permission_refused"));
         }
         return notes;
@@ -800,6 +800,8 @@ export class OptionsResourcesComponent extends EnhancedComponent {
                     ? (cellular.generation ? `${cellular.typeName} (${cellular.generation})` : cellular.typeName)
                 : cellular.typeNeedsPermission ? required
                 : this.na,
+            grant: cellular.present && cellular.simReady && cellular.typeName === null
+                && cellular.typeNeedsPermission ? "phone" : undefined,
         });
         if (cellular.present && cellular.simReady) {
             rows.push({

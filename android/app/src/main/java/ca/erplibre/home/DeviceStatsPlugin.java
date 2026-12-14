@@ -72,8 +72,8 @@ import java.util.Set;
  * listSensors. Hardware the device lacks reads as absent or null, a
  * measure behind a permission not granted as null with a
  * {@code ...NeedsPermission} flag; no method requests a permission. The
- * page asks for BLUETOOTH_CONNECT through Capacitor's requestPermissions
- * with the {@link #BLUETOOTH} alias.
+ * page asks for BLUETOOTH_CONNECT and READ_PHONE_STATE through Capacitor's
+ * requestPermissions with the {@link #BLUETOOTH} and {@link #PHONE} aliases.
  *
  * Live readings: startSensors emits {@code sensor} events, at most
  * {@link DeviceSensorsMath#MAX_SENSOR_HZ} per sensor, and startGnss emits
@@ -87,12 +87,16 @@ import java.util.Set;
     name = "DeviceStatsPlugin",
     permissions = {
         @Permission(alias = DeviceStatsPlugin.BLUETOOTH, strings = { Manifest.permission.BLUETOOTH_CONNECT }),
+        @Permission(alias = DeviceStatsPlugin.PHONE, strings = { Manifest.permission.READ_PHONE_STATE }),
     }
 )
 public class DeviceStatsPlugin extends Plugin {
 
     /** Permission alias of BLUETOOTH_CONNECT (Android 12+), for checkPermissions and requestPermissions. */
     static final String BLUETOOTH = "bluetooth";
+
+    /** Permission alias of READ_PHONE_STATE, which the cellular network type needs. */
+    static final String PHONE = "phone";
 
     // ── CPU delta state ───────────────────────────────────────────────────────
     // static: survives plugin re-instantiation across component lifecycle
