@@ -60,7 +60,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Exif); GPS tags are never read. thumbnail({path, out, maxEdge}) writes a
  * JPEG of a video's first frame or an image, its long edge at most maxEdge,
  * to out (relative to the external files folder); {uri: null} when no
- * thumbnail can be made. probe and thumbnail share two threads.
+ * thumbnail can be made. probe and thumbnail share two threads; a pick
+ * is described on a thread of its own.
  *
  * copyIn({id, path, to}) copies on a thread of its own through NoteFileCopy
  * to to, relative to the external files folder and kept inside it by
@@ -95,6 +96,8 @@ public class NoteFilePlugin extends Plugin {
     private final ExecutorService copies = Executors.newCachedThreadPool();
     /** Threads of probe and thumbnail: two at a time, so many entries never decode many full-size frames at once. */
     private final ExecutorService readers = Executors.newFixedThreadPool(2);
+    /** Thread of the picks' descriptions: a pick is described without waiting behind the thumbnails queued on readers. */
+    private final ExecutorService picks = Executors.newSingleThreadExecutor();
     /** The cancel flag of each copy running, by id. */
     private final Map<String, AtomicBoolean> running = new ConcurrentHashMap<>();
 
@@ -139,8 +142,9 @@ public class NoteFilePlugin extends Plugin {
      * is asked for first, on the main thread while the picker's grant is
      * fresh; a provider that refuses it (SecurityException) gives
      * persisted: false, the URI then readable until the app stops. The
-     * provider's columns and type are read on the readers pool, which
-     * resolves or rejects the call: a slow provider never blocks the UI.
+     * provider's columns and type are read on the picks thread, which
+     * resolves or rejects the call: a slow provider never blocks the UI,
+     * and the probes and thumbnails of the note's entries never delay it.
      */
     @ActivityCallback
     private void picked(PluginCall call, ActivityResult result) {
@@ -161,7 +165,7 @@ public class NoteFilePlugin extends Plugin {
             persisted = false;
         }
         final boolean held = persisted;
-        readers.execute(() -> describePicked(call, uri, held, answer));
+        picks.execute(() -> describePicked(call, uri, held, answer));
     }
 
     /**
@@ -670,6 +674,7 @@ public class NoteFilePlugin extends Plugin {
     protected void handleOnDestroy() {
         copies.shutdownNow();
         readers.shutdownNow();
+        picks.shutdownNow();
     }
 
     /** Emits copyProgress for id, skipping updates that come within 250 ms of the last one sent. */
