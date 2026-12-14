@@ -32,13 +32,13 @@ describe("options registry", () => {
         ]));
         expect(bySection).toEqual({
             tools: ["nfc", "qr", "transcription", "translation", "processes", "code", "streamdeck", "camera-stream"],
-            "sync-odoo": ["sync", "erplibre", "sms-gateway"],
+            "sync-odoo": ["sync", "sync-data", "erplibre", "sms-gateway"],
             communication: ["chat", "chat-notifications", "reminders"],
             display: ["language", "graphic", "code-style", "keep-awake"],
             "security-device": ["biometry", "permissions", "device-info", "resources"],
             about: ["changelog", "features", "licenses", "migration-history", "clear-cache", "database"],
         });
-        expect(OPTIONS_ROWS).toHaveLength(28);
+        expect(OPTIONS_ROWS).toHaveLength(29);
     });
 
     it("keeps the rows of one section together, so the array order is the display order", () => {

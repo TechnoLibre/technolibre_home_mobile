@@ -2458,15 +2458,16 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "sync.data-map",
                 label: { en: "Where is my data?", fr: "Où sont mes données ?" },
                 status: "experimental",
-                demo: {
-                    kind: "none",
-                    reason: {
-                        en: "Service only for now: the guide page shows it.",
-                        fr: "Service seulement pour l'instant : la page guide le montre.",
-                    },
-                },
-                files: ["src/services/dataMap.ts"],
-                tests: ["src/__tests__/dataMap.test.ts", "src/__tests__/dataMapLoad.test.ts"],
+                demo: { kind: "route", url: "/options/sync_data" },
+                files: [
+                    "src/services/dataMap.ts",
+                    "src/components/options/sync_data/options_sync_data_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/dataMap.test.ts",
+                    "src/__tests__/dataMapLoad.test.ts",
+                    "src/__tests__/optionsSyncData.test.ts",
+                ],
                 dependsOn: ["sync.outbox", "sync.note-delete"],
             },
             {

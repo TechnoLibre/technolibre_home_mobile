@@ -17,6 +17,7 @@ export const OPTIONS_ICONS = {
 	deck: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
 	camera: "M4 8h3l2-3h6l2 3h3v11H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
 	sync: "M4 12a8 8 0 0 1 14-5l2 2M20 12a8 8 0 0 1-14 5l-2-2M20 4v5h-5M4 20v-5h5",
+	where: "M12 21s-7-6.5-7-12a7 7 0 0 1 14 0c0 5.5-7 12-7 12zM12 11.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z",
 	server: "M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01",
 	sms: "M4 5h16v11H9l-5 4zM8 9h8M8 12h5",
 	chat: "M4 5h16v11H8l-4 4zM9 10h.01M12 10h.01M15 10h.01",

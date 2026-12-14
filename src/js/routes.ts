@@ -28,6 +28,7 @@ import { OptionsResourcesComponent } from "../components/options/resources/optio
 import { OptionsCodeComponent } from "../components/options/code/options_code_component";
 import { OptionsLanguageComponent } from "../components/options/language/options_language_component";
 import { OptionsFeaturesComponent } from "../components/options/features/options_features_component";
+import { OptionsSyncDataComponent } from "../components/options/sync_data/options_sync_data_component";
 import { ApplicationsGalleryComponent } from "../components/applications/gallery/applications_gallery_component";
 import { OptionsSmsGatewayComponent } from "../components/options/sms_gateway/options_sms_gateway_component";
 import { OptionsNfcComponent } from "../components/options/nfc/options_nfc_component";
@@ -92,6 +93,7 @@ export const routes: Route[] = [
 	{ pathname: "/options/resources", component: OptionsResourcesComponent },
 	{ pathname: "/options/code", component: OptionsCodeComponent },
 	{ pathname: "/options/features", component: OptionsFeaturesComponent },
+	{ pathname: "/options/sync_data", component: OptionsSyncDataComponent },
 	{ pathname: "/options", component: OptionsComponent },
 	{ pathname: "*", component: HomeComponent }
 ];
