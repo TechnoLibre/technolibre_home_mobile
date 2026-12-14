@@ -728,6 +728,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the search field, the status list and the view menu follow the theme, a
   feature without a demo says why in plain text instead of a disabled
   button, and the header, ✕ and ▸/▾ buttons are larger to touch
+- **Calendar and notes without a server** — the calendar shows the dated
+  notes, which need no server: each date entry counts on its day and the
+  day lists it under « Notes », opening the note; a note an activity came
+  from shows once, as the activity. The filters, the team panel and the
+  offline line show only with an Odoo server. Without a server, a day's
+  « New note » opens the note alone, the note's sync button is hidden, and
+  a sync asked from the note offers to add a server instead of an alert
 - **Sync to an unreachable server waits quietly** — a server that does not
   answer (connection failure, timeout, a gateway answering 502, 503 or 504)
   no longer puts the note in error with a dialog: the note stays pending
@@ -2016,6 +2023,14 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   vues suivent le thème, une fonctionnalité sans démo en donne la raison en
   texte au lieu d'un bouton désactivé, et les boutons d'en-tête, ✕ et ▸/▾
   sont plus grands au toucher
+- **Calendrier et notes sans serveur** — le calendrier affiche les notes
+  datées, qui n'ont besoin d'aucun serveur : chaque entrée date compte sur
+  son jour et le jour la liste sous « Notes », ouvrant la note ; une note
+  dont vient une activité s'affiche une fois, comme l'activité. Les
+  filtres, le panneau d'équipe et la ligne hors ligne ne s'affichent
+  qu'avec un serveur Odoo. Sans serveur, « Nouvelle note » d'un jour ouvre
+  la note seule, le bouton de sync de la note est caché, et une sync
+  demandée depuis la note propose d'ajouter un serveur au lieu d'une alerte
 - **La synchronisation vers un serveur injoignable attend sans bruit** — un
   serveur qui ne répond pas (échec de connexion, délai dépassé, passerelle
   qui répond 502, 503 ou 504) ne met plus la note en erreur avec une boîte

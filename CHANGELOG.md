@@ -722,6 +722,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the search field, the status list and the view menu follow the theme, a
   feature without a demo says why in plain text instead of a disabled
   button, and the header, ✕ and ▸/▾ buttons are larger to touch
+- **Calendar and notes without a server** — the calendar shows the dated
+  notes, which need no server: each date entry counts on its day and the
+  day lists it under « Notes », opening the note; a note an activity came
+  from shows once, as the activity. The filters, the team panel and the
+  offline line show only with an Odoo server. Without a server, a day's
+  « New note » opens the note alone, the note's sync button is hidden, and
+  a sync asked from the note offers to add a server instead of an alert
 - **Sync to an unreachable server waits quietly** — a server that does not
   answer (connection failure, timeout, a gateway answering 502, 503 or 504)
   no longer puts the note in error with a dialog: the note stays pending

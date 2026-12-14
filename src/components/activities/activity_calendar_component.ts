@@ -13,8 +13,11 @@ import {
 	activitiesOn,
 	CALENDAR_HANDOFF_KEY,
 	CalendarFilter,
+	CalendarNote,
+	datedNotes,
 	DayCell,
 	monthCells,
+	notesOn,
 	overdueActivities,
 	shiftMonth,
 	todayDay,
@@ -50,12 +53,16 @@ interface CalendarState {
 	team: Record<string, CalendarUser[]>;
 	teamQuery: Record<string, string>;
 	teamFound: Record<string, CalendarUser[]>;
+	/** The date entries of the local notes, those an activity already shows left out. */
+	datedNotes: CalendarNote[];
 }
 
 /**
- * The activity calendar: a month of the activities of every sync server,
- * the connected user's and those of the users chosen per server, coloured
- * by server, from the cache when offline. A day lists its activities, each
+ * The calendar: a month of the dated local notes, which need no server,
+ * and of the activities of every sync server, the connected user's and
+ * those of the users chosen per server, coloured by server, from the cache
+ * when offline. The filters, the team panel and the offline line show only
+ * with a server. A day lists its activities, each
  * openable in the app (or as its note), markable done or reschedulable;
  * today also lists the overdue ones. "New note" creates a note dated on
  * the selected day and hands that day to the note screen, which opens the
@@ -75,18 +82,18 @@ export class ActivityCalendarComponent extends EnhancedComponent {
 					<t t-esc="state.loading ? t('label.sync_target_loading') : t('label.calendar_refresh')"/>
 				</button>
 			</nav>
-			<p t-if="state.configs.length === 0 and !state.loading" class="activity-calendar__note"><t t-esc="t('label.calendar_no_server')"/></p>
+			<p t-if="!hasServer and !state.loading" class="activity-calendar__note"><t t-esc="t('label.calendar_no_server')"/></p>
 			<p t-if="state.offline" class="activity-calendar__note"><t t-esc="t('label.calendar_offline')"/></p>
 			<p t-if="state.truncated" class="activity-calendar__note activity-calendar__note--warn"><t t-esc="t('label.calendar_truncated')"/></p>
 			<t t-foreach="errorLines" t-as="line" t-key="line_index">
 				<p class="activity-calendar__note activity-calendar__note--warn" t-esc="line"/>
 			</t>
-			<div class="activity-calendar__filters">
+			<div t-if="hasServer" class="activity-calendar__filters">
 				<label><input type="checkbox" t-att-checked="state.filter.mine" t-on-change="(ev) => this.setFilter('mine', ev.target.checked)"/> <t t-esc="t('label.calendar_mine')"/></label>
 				<label><input type="checkbox" t-att-checked="state.filter.others" t-on-change="(ev) => this.setFilter('others', ev.target.checked)"/> <t t-esc="t('label.calendar_team')"/></label>
 				<button type="button" class="activity-calendar__link" t-on-click="() => this.toggleTeam()"><t t-esc="t('label.calendar_team_edit')"/></button>
 			</div>
-			<div t-if="state.teamOpen" class="activity-calendar__team">
+			<div t-if="hasServer and state.teamOpen" class="activity-calendar__team">
 				<t t-foreach="state.configs" t-as="cfg" t-key="cfg.id">
 					<p class="activity-calendar__section" t-esc="cfg.name or cfg.appUrl"/>
 					<t t-foreach="state.team[cfg.id] or []" t-as="user" t-key="user.id">
@@ -130,13 +137,14 @@ export class ActivityCalendarComponent extends EnhancedComponent {
 						<span t-if="cell.overdue" class="activity-calendar__count activity-calendar__count--overdue" t-esc="cell.overdue"/>
 						<span t-if="cell.open" class="activity-calendar__count" t-esc="cell.open"/>
 						<span t-if="cell.done" class="activity-calendar__count activity-calendar__count--done" t-esc="cell.done"/>
+						<span t-if="cell.notes" class="activity-calendar__count activity-calendar__count--note" t-esc="cell.notes"/>
 					</button>
 				</t>
 			</div>
 			<div class="activity-calendar__day">
 				<p class="activity-calendar__section" t-esc="state.selected"/>
 				<button type="button" class="activity-calendar__new" t-on-click="() => this.newNoteOn(state.selected)"><t t-esc="t('label.calendar_new_note')"/></button>
-				<p t-if="dayActivities.length === 0" class="activity-calendar__note"><t t-esc="t('label.calendar_empty_day')"/></p>
+				<p t-if="dayActivities.length === 0 and dayNotes.length === 0" class="activity-calendar__note"><t t-esc="t('label.calendar_empty_day')"/></p>
 				<t t-foreach="listed" t-as="row" t-key="(row.overdue ? 'o#' : 'd#') + activityKey(row.a)">
 					<p t-if="row.first" t-att-class="'activity-calendar__section' + (row.overdue ? ' activity-calendar__section--warn' : '')"
 						t-esc="row.overdue ? t('label.calendar_overdue') : t('label.calendar_of_day')"/>
@@ -165,6 +173,13 @@ export class ActivityCalendarComponent extends EnhancedComponent {
 						</div>
 					</div>
 				</t>
+				<t t-if="dayNotes.length">
+					<p class="activity-calendar__section"><t t-esc="t('label.calendar_notes')"/></p>
+					<t t-foreach="dayNotes" t-as="n" t-key="n.noteId + '#' + n_index">
+						<button type="button" class="activity-calendar__note-row" t-on-click="() => this.openNote(n.noteId)"
+							t-esc="(n.title or t('label.untitled')) + (n.done ? ' ✓' : '')"/>
+					</t>
+				</t>
 			</div>
 		</div>
 	`;
@@ -190,6 +205,7 @@ export class ActivityCalendarComponent extends EnhancedComponent {
 			team: {},
 			teamQuery: {},
 			teamFound: {},
+			datedNotes: [],
 		});
 		onMounted(() => this.refresh());
 	}
@@ -207,8 +223,17 @@ export class ActivityCalendarComponent extends EnhancedComponent {
 		return visibleActivities(this.state.activities, this.state.filter, this.state.uids);
 	}
 
+	/** Some Odoo server is configured: the activities, filters and team panel apply. */
+	get hasServer(): boolean {
+		return this.state.configs.length > 0;
+	}
+
 	get cells(): DayCell[] {
-		return monthCells(this.state.month, this.shown, this.state.today);
+		return monthCells(this.state.month, this.shown, this.state.today, this.state.datedNotes);
+	}
+
+	get dayNotes(): CalendarNote[] {
+		return notesOn(this.state.datedNotes, this.state.selected);
 	}
 
 	get dayActivities(): CalendarActivity[] {
@@ -296,9 +321,12 @@ export class ActivityCalendarComponent extends EnhancedComponent {
 	}
 
 	/**
-	 * Reads every server's activities (online, else the cache), the notes
-	 * they came from, and the users chosen per server, then reschedules the
-	 * reminders of the connected user's open activities.
+	 * Reads the dated local notes, every server's activities (online, else
+	 * the cache), the notes they came from, and the users chosen per server,
+	 * then reschedules the reminders of the connected user's open activities.
+	 * A note an activity came from shows only as that activity; a failing
+	 * note read leaves the calendar without dated notes. offline is set only
+	 * with a server, whose activities it is about.
 	 */
 	async refresh() {
 		this.state.loading = true;
@@ -327,11 +355,21 @@ export class ActivityCalendarComponent extends EnhancedComponent {
 				}
 				team[cfg.id] = await this.syncService.calendar.users(cfg.id);
 			}));
-			Object.assign(this.state, { configs, activities, uids, errors, notes, team, truncated, offline: !online });
+			const linked = new Set(Object.values(notes).flatMap((byRes) => Object.values(byRes)));
+			const localNotes = await this.noteService.getNotes().catch(() => []);
+			Object.assign(this.state, {
+				configs, activities, uids, errors, notes, team, truncated,
+				datedNotes: datedNotes(localNotes, linked),
+				offline: configs.length > 0 && !online,
+			});
 			await this.replanReminders();
 		} finally {
 			this.state.loading = false;
 		}
+	}
+
+	openNote(noteId: string) {
+		this.eventBus.trigger(Events.ROUTER_NAVIGATION, { url: `/note/${noteId}` });
 	}
 
 	async openActivity(a: CalendarActivity) {

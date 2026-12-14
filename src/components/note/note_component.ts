@@ -154,7 +154,7 @@ export class NoteComponent extends EnhancedComponent {
 						t-att-disabled="!hasNext"
 						t-on-click.stop.prevent="navigateNext"
 					>›</button>
-					<div class="breadcrumb__sync-wrap">
+					<div t-if="showSyncButton" class="breadcrumb__sync-wrap">
 						<button
 							type="button"
 							t-att-class="'breadcrumb__sync-btn breadcrumb__sync-btn--' + state.syncStatus + (state.isPressing ? ' breadcrumb__sync-btn--pressing' : '')"
@@ -966,12 +966,31 @@ export class NoteComponent extends EnhancedComponent {
 		this.state.isPressing = false;
 	}
 
+	/**
+	 * The sync button shows once some Odoo server is configured, or when
+	 * the note already has a sync state (pushed, pending, in error) that the
+	 * user must still see after the server was removed.
+	 */
+	get showSyncButton(): boolean {
+		return this.state.syncConfigs.length > 0 || this.state.syncStatus !== "local";
+	}
+
+	/** Without any Odoo server: offers to add one, and opens the add screen on yes. */
+	private async offerServer(): Promise<void> {
+		const { value } = await Dialog.confirm({
+			message: this.t("label.sync_no_server"),
+			okButtonTitle: this.t("label.sync_add_server"),
+			cancelButtonTitle: this.t("button.cancel"),
+		});
+		if (value) this.eventBus.trigger(Events.ROUTER_NAVIGATION, { url: "/applications/add" });
+	}
+
 	async openSyncPicker() {
 		if (this.state.showConfigPicker) return;
 		const configs = await loadSyncConfigs(this.appService);
 		this.state.syncConfigs = configs;
 		if (configs.length === 0) {
-			await Dialog.alert({ message: "Configurez la synchronisation dans les options." });
+			await this.offerServer();
 			return;
 		}
 		if (this.state.selectedConfigIds.length === 0) {
@@ -1296,7 +1315,9 @@ export class NoteComponent extends EnhancedComponent {
 	/**
 	 * A note the calendar just created for a day (see
 	 * ActivityCalendarComponent.newNoteOn) opens the sync picker with an
-	 * activity due that day, on the first selected server.
+	 * activity due that day, on the first selected server. Without any
+	 * server the handoff is dropped and nothing opens: the note stays a
+	 * local dated note.
 	 */
 	private async consumeCalendarHandoff() {
 		let handoff: { noteId?: string; day?: string } | null = null;
@@ -1307,6 +1328,9 @@ export class NoteComponent extends EnhancedComponent {
 		}
 		if (!handoff || handoff.noteId !== this.state.noteId || !handoff.day) return;
 		try { sessionStorage.removeItem(CALENDAR_HANDOFF_KEY); } catch { /* read once anyway */ }
+		const configs = await loadSyncConfigs(this.appService);
+		this.state.syncConfigs = configs;
+		if (configs.length === 0) return;
 		await this.openSyncPicker();
 		const cfg = this.state.syncConfigs.find((c: SyncConfig) => this.state.selectedConfigIds.includes(c.id));
 		if (!cfg || !this.state.showConfigPicker) return;
@@ -1469,7 +1493,7 @@ export class NoteComponent extends EnhancedComponent {
 		this.state.syncConfigs = configs;
 
 		if (configs.length === 0) {
-			await Dialog.alert({ message: "Configurez la synchronisation dans les options." });
+			await this.offerServer();
 			return;
 		}
 

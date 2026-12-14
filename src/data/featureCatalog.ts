@@ -2124,8 +2124,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "sync.calendar",
                 label: { en: "Activity calendar", fr: "Calendrier des activités" },
                 description: {
-                    en: "A month of the activities of every server, mine and my team's, with done, reschedule and reminders.",
-                    fr: "Un mois des activités de tous les serveurs, les miennes et celles de l'équipe, avec fait, report et rappels.",
+                    en: "A month of the dated notes, with no server needed, plus the activities of every server, mine and my team's, with done, reschedule and reminders.",
+                    fr: "Un mois des notes datées, sans serveur, plus les activités de tous les serveurs, les miennes et celles de l'équipe, avec fait, report et rappels.",
                 },
                 status: "experimental",
                 permissions: ["internet", "notifications"],
@@ -2133,9 +2133,19 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/activityCalendarService.test.ts",
                     "src/__tests__/calendarView.test.ts",
                     "src/__tests__/calendarReminders.test.ts",
+                    "src/__tests__/calendarLocalNotes.test.ts",
+                    "src/__tests__/noteNoServer.test.ts",
                 ],
                 howItWorks: {
-                    en: "Per server, the open mail.activity of the connected user (uid from "
+                    en: "The local notes are a first source, read with no server: each date "
+                        + "entry of a note that is not archived counts on its local day and is "
+                        + "listed under « Notes » in the day, opening the note; a note an "
+                        + "activity came from shows only as that activity. The Odoo activities "
+                        + "are added per configured server; the mine and team filters, the team "
+                        + "panel and the offline line show only with a server. Without a server, "
+                        + "a day's \"New note\" opens the note alone, and its sync button stays "
+                        + "hidden until a server is added. "
+                        + "Per server, the open mail.activity of the connected user (uid from "
                         + "get_session_info) and of the users chosen, due up to 90 days ahead, "
                         + "overdue ones included, plus on Odoo 17+ those done (archived) in the "
                         + "last 30 days, kept in activities_cache for offline. Team: users "
@@ -2147,7 +2157,15 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "due that day. Each refresh, and the app's start from the cache (an "
                         + "update or a forced stop cancels alarms), reschedules local reminders "
                         + "of the user's open activities (hour and days before, in the sync options).",
-                    fr: "Par serveur, les mail.activity ouvertes de l'utilisateur connecté (uid "
+                    fr: "Les notes locales sont une première source, lue sans serveur : chaque "
+                        + "entrée date d'une note non archivée compte sur son jour local et est "
+                        + "listée sous « Notes » dans le jour, ouvrant la note ; une note dont "
+                        + "vient une activité ne s'affiche que comme cette activité. Les activités "
+                        + "Odoo s'ajoutent par serveur configuré ; les filtres miennes et équipe, "
+                        + "le panneau d'équipe et la ligne hors ligne ne s'affichent qu'avec un "
+                        + "serveur. Sans serveur, « Nouvelle note » d'un jour ouvre la note seule, "
+                        + "et son bouton de sync reste caché jusqu'à l'ajout d'un serveur. "
+                        + "Par serveur, les mail.activity ouvertes de l'utilisateur connecté (uid "
                         + "de get_session_info) et des utilisateurs choisis, dues jusqu'à 90 jours, "
                         + "celles en retard comprises, plus en Odoo 17+ celles faites (archivées) "
                         + "depuis 30 jours, gardées dans activities_cache hors ligne. Équipe : des "

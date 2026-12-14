@@ -811,6 +811,14 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   vues suivent le thème, une fonctionnalité sans démo en donne la raison en
   texte au lieu d'un bouton désactivé, et les boutons d'en-tête, ✕ et ▸/▾
   sont plus grands au toucher
+- **Calendrier et notes sans serveur** — le calendrier affiche les notes
+  datées, qui n'ont besoin d'aucun serveur : chaque entrée date compte sur
+  son jour et le jour la liste sous « Notes », ouvrant la note ; une note
+  dont vient une activité s'affiche une fois, comme l'activité. Les
+  filtres, le panneau d'équipe et la ligne hors ligne ne s'affichent
+  qu'avec un serveur Odoo. Sans serveur, « Nouvelle note » d'un jour ouvre
+  la note seule, le bouton de sync de la note est caché, et une sync
+  demandée depuis la note propose d'ajouter un serveur au lieu d'une alerte
 - **La synchronisation vers un serveur injoignable attend sans bruit** — un
   serveur qui ne répond pas (échec de connexion, délai dépassé, passerelle
   qui répond 502, 503 ou 504) ne met plus la note en erreur avec une boîte
