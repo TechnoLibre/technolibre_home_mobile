@@ -320,16 +320,20 @@ describe("note screen wiring", () => {
     let eventBus: EventBus;
     let stored: Note;
     let screen: any;
+    /** The open-note count of the screen mounted last. */
+    let opened: { markOpen: ReturnType<typeof vi.fn>; markClosed: ReturnType<typeof vi.fn> };
 
     /** Owl renders on the next animation frame; the note's loads are promises. */
     const flush = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
     function env() {
         let n = 0;
+        opened = { markOpen: vi.fn(), markClosed: vi.fn() };
         return {
             eventBus,
             router: { getRouteParams: () => new Map([["id", "n1"]]) },
             noteService: {
+                ...opened,
                 getNewNote: (id?: string) => ({ ...note(), id: id ?? "" }),
                 getMatch: async () => stored,
                 getNotes: async () => [stored],
@@ -378,6 +382,16 @@ describe("note screen wiring", () => {
         host.remove();
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
+    });
+
+    it("the screen holds its note open while it listens for transcriptions", async () => {
+        await mountScreen([]);
+        expect(opened.markOpen).toHaveBeenCalledWith("n1");
+        expect(opened.markClosed).not.toHaveBeenCalled();
+        screen.__owl__.app.destroy();
+        screen = null;
+        expect(opened.markClosed).toHaveBeenCalledWith("n1");
+        expect(opened.markOpen).toHaveBeenCalledTimes(1);
     });
 
     it("RELINK_ENTRY picks the entry's kind and probes the new file", async () => {

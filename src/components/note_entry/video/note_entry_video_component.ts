@@ -416,8 +416,9 @@ export class NoteEntryVideoComponent extends EnhancedComponent {
 
 		try {
 			// Given the entry id, the service fires SET_ENTRY_TRANSCRIPTION on
-			// success, and the app's boot listener stores the text in the note,
-			// whether or not this component is still mounted.
+			// success, whether or not this component is still mounted: the
+			// note screen's listener stores the text while the note is open,
+			// the app's boot listener once it is closed.
 			await this.transcriptionService.transcribe(path, "fr", noteId, this.props.id, rawPath);
 		} catch (e: unknown) {
 			const msg = e instanceof Error ? e.message : String(e);

@@ -21,6 +21,8 @@ export class NoteService {
 	private _intent: NoteIntentSubservice;
 	private _entry: NoteEntrySubservice;
 	private _crud: NoteCrudSubservice;
+	/** Per note id, the note screens holding it open (markOpen minus markClosed). */
+	private _open = new Map<string, number>();
 
 	constructor(newEventBus: EventBus, db: DatabaseService) {
 		this._db = db;
@@ -108,6 +110,28 @@ export class NoteService {
 		}
 
 		return matches[0];
+	}
+
+	/**
+	 * Counts a note screen holding noteId open. The screen calls it where it
+	 * starts listening for SET_ENTRY_TRANSCRIPTION, and markClosed where it
+	 * stops: while the count is above zero, isOpen answers true and the boot
+	 * transcription writer leaves the note to that screen.
+	 */
+	public markOpen(noteId: string): void {
+		this._open.set(noteId, (this._open.get(noteId) ?? 0) + 1);
+	}
+
+	/** Undoes one markOpen of noteId; a note with no screen left is forgotten. */
+	public markClosed(noteId: string): void {
+		const count = (this._open.get(noteId) ?? 0) - 1;
+		if (count > 0) this._open.set(noteId, count);
+		else this._open.delete(noteId);
+	}
+
+	/** Whether a note screen holds noteId open: more markOpen than markClosed. */
+	public isOpen(noteId: string): boolean {
+		return (this._open.get(noteId) ?? 0) > 0;
 	}
 
 	/**

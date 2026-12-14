@@ -3911,8 +3911,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "ceiling. A link goes to Groq under its provider's name, given the "
                         + "extension of its MIME type when it has none, Groq telling the "
                         + "format by the extension. A finished transcription is stored in its "
-                        + "audio or video entry by a listener set at boot (persistEntryTranscription), "
-                        + "the note screen open or not. The service never blocks the UI — long jobs go "
+                        + "audio or video entry: a closed note by a listener set at boot "
+                        + "(persistEntryTranscription), a note open on a screen (NoteService.isOpen, "
+                        + "counted by markOpen / markClosed) by that screen's own listener, so the "
+                        + "stored copy never goes back over what the screen saved. The service never "
+                        + "blocks the UI — long jobs go "
                         + "through the processService queue and emit progress events.",
                     fr: "Surface TS autour de WhisperPlugin : isEnabled / setEnabled protègent "
                         + "la feature, getSelectedModel + isModelDownloaded pilotent l'UI "
@@ -3925,8 +3928,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "lien part vers Groq sous le nom donné par son fournisseur, complété de "
                         + "l'extension de son type MIME s'il n'en a pas, Groq reconnaissant le "
                         + "format à l'extension. Une transcription terminée est enregistrée dans son "
-                        + "entrée audio ou vidéo par un écouteur posé au démarrage "
-                        + "(persistEntryTranscription), l'écran de la note ouvert ou non. Le "
+                        + "entrée audio ou vidéo : une note fermée par un écouteur posé au "
+                        + "démarrage (persistEntryTranscription), une note ouverte à l'écran "
+                        + "(NoteService.isOpen, compté par markOpen / markClosed) par l'écouteur "
+                        + "de cet écran, si bien que la copie stockée ne repasse jamais sur ce que "
+                        + "l'écran a enregistré. Le "
                         + "service ne bloque jamais l'UI — les jobs longs passent par la queue "
                         + "processService et émettent des events de progression.",
                 },
@@ -3940,6 +3946,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/transcriptionService.test.ts",
                     "src/__tests__/whisperPlugin.test.ts",
                     "src/__tests__/transcriptionGroq.test.ts",
+                    "src/__tests__/transcriptionPersistence.test.ts",
                 ],
             },
             {

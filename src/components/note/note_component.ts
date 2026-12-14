@@ -2879,6 +2879,9 @@ export class NoteComponent extends EnhancedComponent {
 		this.eventBus.addEventListener(Events.SET_PHOTO,              onPhoto);
 		this.eventBus.addEventListener(Events.ADD_TRANSCRIPTION_TEXT, onTranscription);
 		this.eventBus.addEventListener(Events.SET_ENTRY_TRANSCRIPTION, onSetTranscript);
+		// While this listener stores the note's transcriptions, the boot writer leaves the note alone
+		const openNoteId = this.state.noteId;
+		this.noteService.markOpen(openNoteId);
 		this.eventBus.addEventListener(Events.SET_ENTRY_TRANSLATION,   onSetTranslation);
 		this.eventBus.addEventListener(Events.NOTE_TAGS_UPDATED,       onTagsUpdated);
 		this.eventBus.addEventListener(Events.NOTE_PULLED,             onNotePulled);
@@ -2901,6 +2904,7 @@ export class NoteComponent extends EnhancedComponent {
 			this.eventBus.removeEventListener(Events.SET_PHOTO,              onPhoto);
 			this.eventBus.removeEventListener(Events.ADD_TRANSCRIPTION_TEXT, onTranscription);
 			this.eventBus.removeEventListener(Events.SET_ENTRY_TRANSCRIPTION, onSetTranscript);
+			this.noteService.markClosed(openNoteId);
 			this.eventBus.removeEventListener(Events.SET_ENTRY_TRANSLATION,   onSetTranslation);
 			this.eventBus.removeEventListener(Events.NOTE_TAGS_UPDATED,       onTagsUpdated);
 			this.eventBus.removeEventListener(Events.NOTE_PULLED,             onNotePulled);

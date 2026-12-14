@@ -265,8 +265,9 @@ async function startApp() {
 	// The transcription service fires SET_ENTRY_TRANSCRIPTION when a job
 	// ends; this listener lives as long as the app, so the text of an
 	// audio or video entry is stored even once the note screen, or the
-	// entry's component, is unmounted. NoteComponent's own listener
-	// updates the open note's in-memory state.
+	// entry's component, is unmounted. A note open on a screen
+	// (noteService.isOpen) is left to NoteComponent's own listener, which
+	// stores the text through the copy the screen holds.
 	eventBus.addEventListener(Events.SET_ENTRY_TRANSCRIPTION, (e: any) => {
 		persistEntryTranscription(noteService, e?.detail).catch((err) =>
 			console.warn("[boot] persist transcription failed:", err),

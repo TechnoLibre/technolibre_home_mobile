@@ -265,13 +265,10 @@ export class NoteEntryAudioComponent extends EnhancedComponent {
 		);
 
 		try {
-			// Pass entryId so the service can fire SET_ENTRY_TRANSCRIPTION
-			// on completion regardless of whether this component is still
-			// mounted by then. The previous version fired the event from
-			// here, after the await — but if the user navigated away
-			// (e.g. to /options/processes) the audio component was
-			// destroyed, the parent NoteComponent's listener was gone, and
-			// the result was silently dropped.
+			// Given the entry id, the service fires SET_ENTRY_TRANSCRIPTION on
+			// success, whether or not this component is still mounted: the
+			// note screen's listener stores the text while the note is open,
+			// the app's boot listener once it is closed.
 			await this.transcriptionService.transcribe(
 				path, "fr", noteId, this.props.id,
 			);

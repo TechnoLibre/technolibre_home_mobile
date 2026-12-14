@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EventBus } from "@odoo/owl";
 
 import { NoteComponent } from "../components/note/note_component";
@@ -19,7 +19,7 @@ describe("A track moved out of the open note", () => {
         const eventBus = new EventBus();
         const c = new (NoteComponent as any)();
         c.state = { noteId: "n1", note: note([track("e1"), text("t1")]), whereTarget: null };
-        c.env = { eventBus };
+        c.env = { eventBus, noteService: { markOpen: vi.fn(), markClosed: vi.fn() } };
         c.listenForEvents();
         eventBus.trigger(Events.TRACK_ENTRY_MOVED, { fromNoteId: "n9", toNoteId: "n2", entryId: "e1" });
         expect(c.state.note.entries.map((e: NoteEntry) => e.id)).toEqual(["e1", "t1"]);
