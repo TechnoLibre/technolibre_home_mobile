@@ -8524,12 +8524,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "map.settings",
                 label: { en: "Map settings", fr: "Réglages de la carte" },
                 description: {
-                    en: "Chooses true or magnetic north and edits the icon, tilt, alignment and follow zoom of the walk, bike and car profiles.",
-                    fr: "Choisit le nord vrai ou magnétique et modifie l'icône, l'inclinaison, l'alignement et le zoom de suivi des profils marche, vélo et auto.",
+                    en: "Chooses true or magnetic north, edits the icon, tilt, alignment and follow zoom of the walk, bike and car profiles, and, with a server, whether tracks go to Odoo and how much they are simplified.",
+                    fr: "Choisit le nord vrai ou magnétique, modifie l'icône, l'inclinaison, l'alignement et le zoom de suivi des profils marche, vélo et auto et, avec un serveur, si les traces partent vers Odoo et de combien elles sont simplifiées.",
                 },
                 howItWorks: {
-                    en: "Built-in profiles are code; saving stores only the fields that differ from the profile shown, after a range check (tilt 0 to 60, follow zoom empty or a whole number from 2 to 20). Reset clears the override and appears only when one exists. The north choice is saved on change.",
-                    fr: "Les profils prédéfinis sont du code ; l'enregistrement ne stocke que les champs qui diffèrent du profil affiché, après contrôle des bornes (inclinaison de 0 à 60, zoom de suivi vide ou entier de 2 à 20). Rétablir efface la modification et n'apparaît que s'il y en a une. Le choix du nord est enregistré dès qu'il change.",
+                    en: "Built-in profiles are code; saving stores only the fields that differ from the profile shown, after a range check (tilt 0 to 60, follow zoom empty or a whole number from 2 to 20). Reset clears the override and appears only when one exists. The north choice is saved on change. The « Odoo » section shows only when a live sync config exists (a failed read counts as none): its switch « Send my tracks to Odoo », on by default, and its simplification (None, 5, 15, 30 or 50 m, 5 m by default) are saved on change; the simplification stays editable with the switch off, since it also applies to the tracks of notes linked to a task or an opportunity.",
+                    fr: "Les profils prédéfinis sont du code ; l'enregistrement ne stocke que les champs qui diffèrent du profil affiché, après contrôle des bornes (inclinaison de 0 à 60, zoom de suivi vide ou entier de 2 à 20). Rétablir efface la modification et n'apparaît que s'il y en a une. Le choix du nord est enregistré dès qu'il change. La section « Odoo » n'apparaît que s'il existe une configuration de synchronisation active (une lecture en échec compte pour aucune) : son interrupteur « Envoyer mes traces à Odoo », activé par défaut, et sa simplification (Aucune, 5, 15, 30 ou 50 m, 5 m par défaut) sont enregistrés dès qu'ils changent ; la simplification reste modifiable l'interrupteur coupé, car elle vaut aussi pour les traces des notes liées à une tâche ou à une opportunité.",
                 },
                 status: "experimental",
                 demo: { kind: "route", url: "/map/settings" },
@@ -8539,6 +8539,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 tests: [
                     "src/__tests__/mapSettings.test.ts",
+                    "src/__tests__/mapSettingsOdooMount.test.ts",
                 ],
             },
             {

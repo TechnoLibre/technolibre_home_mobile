@@ -70,6 +70,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   disponible ». Capteurs et satellites ne tournent que section ouverte et
   page affichée, et s'arrêtent quand la page se cache ou que l'app passe en
   pause
+- **Traces GPS vers Odoo** — quand le serveur a `geo_track`, chaque trace
+  GPS terminée part vers Odoo comme `geo.track`, vers le serveur de sa note
+  ou sinon vers le premier serveur. « Réglages de la carte » n'affiche une
+  section « Odoo » qu'avec un serveur : « Envoyer mes traces à Odoo »,
+  activé par défaut, et la simplification des traces envoyées (aucune, 5,
+  15, 30 ou 50 m). Les traces d'une note liée à une tâche ou à une
+  opportunité apparaissent dans son onglet « Traces ». Supprimer une trace
+  sur le téléphone supprime sa copie dans Odoo ; supprimer une note entière
+  garde ses traces dans Odoo. Sans serveur, rien ne change.
+  Migration 2026121401
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :

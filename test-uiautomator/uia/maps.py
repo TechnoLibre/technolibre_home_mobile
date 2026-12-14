@@ -158,6 +158,9 @@ NORTH_TRUE = "Nord géographique (vrai)"  # map.settings.north_true
 NORTH_MAGNETIC = "Nord magnétique"  # map.settings.north_magnetic
 #: What the settings page shows, in its order.
 SETTINGS_LABELS = (SETTINGS_NORTH, NORTH_TRUE, NORTH_MAGNETIC, *PROFILES)
+#: The Odoo section of the settings page, shown only with a server configured:
+#: map.settings.odoo, map.track_upload, map.simplify_label.
+ODOO_LABELS = ("Odoo", "Envoyer mes traces à Odoo", "Simplification des traces envoyées à Odoo")
 
 # The gestures guide: a modal dialog over the Maps screen, opened by the round « ? » button.
 GUIDE_HELP = re.compile(r"^Aide sur les gestes")  # map.gestures.help, aria-label and title of « ? »
@@ -540,6 +543,12 @@ def settings_missing(nodes: list[Node]) -> list[str]:
     """The SETTINGS_LABELS the settings page does not show, in their order."""
     shown = {n.text.strip() for n in nodes} | {name for name, _ in _profile_rows(nodes)}
     return [label for label in SETTINGS_LABELS if label not in shown]
+
+
+def odoo_section_shown(nodes: list[Node]) -> bool:
+    """Whether the settings page shows every ODOO_LABELS, each as a whole node text."""
+    shown = {n.text.strip() for n in nodes}
+    return all(label in shown for label in ODOO_LABELS)
 
 
 # The geometry of the page's first map view, in CSS pixels: the view

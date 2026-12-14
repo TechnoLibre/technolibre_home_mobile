@@ -133,4 +133,10 @@
 		flex-direction: column;
 		gap: 4px;
 	}
+
+	// The Odoo section, set apart from the north choice above it
+	&__odoo {
+		padding-top: 8px;
+		border-top: 1px solid rgba(128, 128, 128, 0.35);
+	}
 }

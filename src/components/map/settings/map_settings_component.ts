@@ -12,6 +12,7 @@ import {
     North,
     ProfilePatch,
 } from "../../../services/map/mapProfiles";
+import { DEFAULT_SIMPLIFY_M, SIMPLIFY_CHOICES_M } from "../../../services/map/trackSimplify";
 
 /** The profile form; numbers stay text until saved. */
 interface ProfileForm {
@@ -29,6 +30,12 @@ interface SettingsState {
     north: North;
     form: ProfileForm | null;
     error: string;
+    /** Whether a live sync config exists; the Odoo section shows only then. */
+    hasServer: boolean;
+    /** MapStore.getTrackUploadEnabled, as stored. */
+    trackUpload: boolean;
+    /** MapStore.getTrackSimplifyM, one of SIMPLIFY_CHOICES_M. */
+    simplifyM: number;
 }
 
 function formOf(p: MapProfile): ProfileForm {
@@ -72,6 +79,10 @@ export function patchOf(
  * refer to (saved on change), and the built-in profiles, each with its
  * override edited through `patchOf`. Only the changed fields are stored;
  * Reset clears the override and shows only for a profile that has one.
+ * With at least one live sync config, an « Odoo » section holds the switch
+ * that sends finished tracks to Odoo on their own and the tolerance they
+ * are simplified with, both saved on change. The tolerance stays editable
+ * with the switch off: it also applies to the tracks of linked notes.
  */
 export class MapSettingsComponent extends EnhancedComponent {
     static components = { HeadingComponent };
@@ -91,6 +102,25 @@ export class MapSettingsComponent extends EnhancedComponent {
             <input type="radio" name="north" value="magnetic" t-att-checked="state.north === 'magnetic'"
                    t-on-change="() => this.onNorth('magnetic')"/>
             <span t-esc="t('map.settings.north_magnetic')"/>
+          </label>
+        </section>
+
+        <section t-if="state.hasServer" class="map-settings-component__section map-settings-component__odoo">
+          <h2 class="map-settings-component__title" t-esc="t('map.settings.odoo')"/>
+          <label class="map-settings-component__check">
+            <input type="checkbox" t-att-checked="state.trackUpload"
+                   t-on-change="(ev) => this.onTrackUpload(ev.target.checked)"/>
+            <span t-esc="t('map.track_upload')"/>
+          </label>
+          <p class="map-settings-component__meta" t-esc="t('map.track_upload_help')"/>
+          <label class="map-settings-component__field">
+            <span t-esc="t('map.simplify_label')"/>
+            <select class="map-settings-component__simplify"
+                    t-on-change="(ev) => this.onSimplify(+ev.target.value)">
+              <option t-foreach="simplifyChoices" t-as="m" t-key="m" t-att-value="m"
+                      t-att-selected="state.simplifyM === m"
+                      t-esc="m === 0 ? t('map.simplify_none') : t('map.simplify_m', { m: m })"/>
+            </select>
           </label>
         </section>
 
@@ -152,6 +182,7 @@ export class MapSettingsComponent extends EnhancedComponent {
 
     state!: SettingsState;
     icons = ICON_IDS;
+    simplifyChoices = SIMPLIFY_CHOICES_M;
     breadcrumbs = [
         { label: t("nav.home"), url: "/" },
         { label: t("map.title"), url: "/map" },
@@ -164,19 +195,33 @@ export class MapSettingsComponent extends EnhancedComponent {
             north: "true",
             form: null,
             error: "",
+            hasServer: false,
+            trackUpload: true,
+            simplifyM: DEFAULT_SIMPLIFY_M,
         });
         onMounted(() => void this.load());
     }
 
+    /**
+     * Reads the profiles, the north and the two Odoo preferences in one
+     * pass, so the page renders them together. Servers that cannot be read
+     * count as none: the Odoo section stays hidden.
+     */
     async load(): Promise<void> {
-        const [profiles, activeId, north] = await Promise.all([
+        const [profiles, activeId, north, servers, trackUpload, simplifyM] = await Promise.all([
             this.mapStore.listProfiles(),
             this.mapStore.getActiveProfileId(),
             this.mapStore.getNorth(),
+            this.databaseService.getLiveSyncConfigIds().catch(() => new Set<string>()),
+            this.mapStore.getTrackUploadEnabled(),
+            this.mapStore.getTrackSimplifyM(),
         ]);
         this.state.profiles = profiles;
         this.state.activeId = activeId;
         this.state.north = north;
+        this.state.hasServer = servers.size > 0;
+        this.state.trackUpload = trackUpload;
+        this.state.simplifyM = simplifyM;
     }
 
     /** True when the profile differs from its built-in, so Reset has something to clear. */
@@ -191,6 +236,17 @@ export class MapSettingsComponent extends EnhancedComponent {
     async onNorth(n: North): Promise<void> {
         await this.mapStore.setNorth(n);
         this.state.north = n;
+    }
+
+    async onTrackUpload(on: boolean): Promise<void> {
+        await this.mapStore.setTrackUploadEnabled(on);
+        this.state.trackUpload = on;
+    }
+
+    /** Stores the tolerance `m`, one of SIMPLIFY_CHOICES_M (MapStore throws for any other). */
+    async onSimplify(m: number): Promise<void> {
+        await this.mapStore.setTrackSimplifyM(m);
+        this.state.simplifyM = m;
     }
 
     async onActivate(id: string): Promise<void> {

@@ -50,7 +50,9 @@ fail alone:
   drawing no position skips); the profile read first is chosen again;
 - ``reglages_carte``: « Réglages de la carte » lists Marche, Vélo and
   Auto, one of them « Actif », and the north choice (« Nord géographique
-  (vrai) », « Nord magnétique »); Android back returns to Cartes;
+  (vrai) », « Nord magnétique »); whether its « Odoo » section shows is
+  logged, never a failure, since it follows the servers the phone holds;
+  Android back returns to Cartes;
 - ``guide_gestes``: the round button « Aide sur les gestes » opens the
   guide « Gestes sur la carte » on « Fiche 1 sur 7 »; « Suivant » shows
   « Fiche 2 sur 7 », « Recentrer »; « Fermer » closes it and the
@@ -71,7 +73,7 @@ Left to a person, printed as ``MANUAL: …`` on every run (MANUAL): what
 the heading does in a person's hand, at standstill, in a car mount and
 when the screen sleeps; the map's 2- and 3-finger gestures (tilt,
 sideways drag, 2-finger zoom out, recenter), since ``adb shell input``
-injects a single pointer.
+injects a single pointer; a stopped track reaching Odoo's GPS tracks.
 
 Writes: two notes with one track each, deleted by the last check (a note
 it could not delete leaves a ``MANUAL:`` line naming it); one zone, its
@@ -134,6 +136,16 @@ MANUAL = (
         "dézoome d'un cran ; un toucher à 3 doigts recentre",
         "map gestures: 3 fingers dragged up or down tilt the map (toast « Tilt N° »), left or right do nothing "
         "and never pan the map; a 2-finger tap zooms out one step; a 3-finger tap recenters",
+    ),
+    (
+        (
+            "avec un serveur Odoo muni de geo_track : une trace arrêtée apparaît dans Odoo › Traces GPS"
+            " après le retour au premier plan"
+        ),
+        (
+            "with an Odoo server that has geo_track: a stopped track shows in Odoo › GPS Tracks"
+            " after returning to the foreground"
+        ),
     ),
 )
 #: Seconds a stopped track entry's preview is given to load, then to draw.
@@ -697,7 +709,11 @@ class MapsRun:
             )
 
     def map_settings(self) -> None:
-        """« Réglages de la carte » lists the three profiles, one active, and the north choice; back returns."""
+        """« Réglages de la carte » lists the three profiles, one active, and the north choice; back returns.
+
+        Its « Odoo » section is logged as shown or absent, never failed: it
+        shows only when the phone holds a server.
+        """
         ctx, d = self.ctx, self.ctx.device
         maps.open_maps(d)
         nodes = maps.open_map_settings(d)
@@ -721,6 +737,10 @@ class MapsRun:
                 f"profiles {profiles}, active: {active}; north: {north}",
             )
         )
+        if maps.odoo_section_shown(nodes):
+            ctx.log(tr("section Odoo : affichée", "Odoo section: shown"))
+        else:
+            ctx.log(tr("section Odoo : absente", "Odoo section: absent"))
         d.back()
         maps.wait_screen(d, text=maps.SOURCES, class_name="Button")
 

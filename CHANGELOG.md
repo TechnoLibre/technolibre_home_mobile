@@ -63,6 +63,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   asked at startup, and missing hardware reads « Not available ». Sensors
   and satellites run only while their section is open and the page is
   shown, and stop when the page hides or the app pauses
+- **GPS tracks to Odoo** — when the server has `geo_track`, every
+  finished GPS track goes to Odoo as a `geo.track`, to the server of its
+  note or else to the first server. « Map settings » shows an « Odoo »
+  section only with a server: « Send my tracks to Odoo », on by default,
+  and the simplification of the tracks sent (none, 5, 15, 30 or 50 m).
+  The tracks of a note linked to a task or an opportunity appear in its
+  « Tracks » tab. Deleting a track on the phone deletes its Odoo copy;
+  deleting a whole note keeps its tracks in Odoo. Without a server,
+  nothing changes.
+  Migration 2026121401
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,
