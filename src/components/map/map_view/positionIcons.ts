@@ -12,15 +12,15 @@ export const ICON_SVG: Record<IconId, string> = {
     arrow:
         `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 64 64"><g fill="#2563eb" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"><path d="M32 4 L54 58 L32 46 L10 58 Z"/></g></svg>`,
     walker:
-        `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 64 64"><g fill="#2563eb" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"><ellipse cx="32" cy="32" rx="20" ry="9"/><circle cx="32" cy="32" r="8"/><path d="M32 4 L40 18 L24 18 Z"/></g></svg>`,
+        `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 64 64"><g fill="#2563eb" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"><ellipse cx="32" cy="42" rx="20" ry="10"/><ellipse cx="11" cy="34" rx="4" ry="9"/><ellipse cx="53" cy="34" rx="4" ry="9"/><circle cx="32" cy="24" r="10"/></g></svg>`,
     bike:
-        `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 64 64"><g fill="#2563eb" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"><rect x="29" y="4" width="6" height="56" rx="3"/><rect x="14" y="20" width="36" height="6" rx="3"/><ellipse cx="32" cy="36" rx="7" ry="10"/></g></svg>`,
+        `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 64 64"><g fill="#2563eb" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"><ellipse cx="32" cy="12" rx="4" ry="10"/><ellipse cx="32" cy="52" rx="4" ry="10"/><rect x="30.5" y="18" width="3" height="28"/><rect x="21" y="15" width="22" height="4" rx="2"/></g></svg>`,
     car:
         `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 64 64"><g fill="#2563eb" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"><rect x="16" y="4" width="32" height="56" rx="12"/><rect x="21" y="14" width="22" height="10" rx="3" fill="#ffffff" stroke="none"/><rect x="21" y="42" width="22" height="8" rx="3" fill="#ffffff" stroke="none"/></g></svg>`,
     truck:
         `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 64 64"><g fill="#2563eb" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"><rect x="18" y="4" width="28" height="16" rx="5"/><rect x="16" y="22" width="32" height="38" rx="3"/></g></svg>`,
     motorcycle:
-        `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 64 64"><g fill="#2563eb" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"><rect x="28" y="4" width="8" height="56" rx="4"/><rect x="12" y="16" width="40" height="6" rx="3"/><ellipse cx="32" cy="34" rx="9" ry="12"/></g></svg>`,
+        `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 64 64"><g fill="#2563eb" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"><ellipse cx="32" cy="10" rx="5" ry="8"/><ellipse cx="32" cy="54" rx="6" ry="9"/><rect x="20" y="19" width="24" height="19" rx="9"/><rect x="24" y="36" width="16" height="14" rx="6"/><rect x="12" y="15" width="40" height="6" rx="3"/></g></svg>`,
     boat:
         `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 64 64"><g fill="#2563eb" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"><path d="M32 4 C48 18 50 40 46 60 L18 60 C14 40 16 18 32 4 Z"/></g></svg>`,
 };
