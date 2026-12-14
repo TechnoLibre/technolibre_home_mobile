@@ -46,6 +46,7 @@ import { addApplicationPairingColumns }
     from "../services/migrations/addApplicationPairingColumns";
 import { addCardMedium } from "../services/migrations/addCardMedium";
 import { addMapTables } from "../services/migrations/addMapTables";
+import { addTrackUploadsTable } from "../services/migrations/addTrackUploadsTable";
 
 // Each migration is a thin wrapper that delegates to one DatabaseService
 // method and returns { counts: {} }. The contract under test is that
@@ -95,6 +96,7 @@ const cases: Array<{
                                           method: "addPairingColumnsToApplications" },
     { name: "addCardMedium",             migration: addCardMedium,             method: "addCardMediumColumns" },
     { name: "addMapTables",               migration: addMapTables,               method: "createMapTables" },
+    { name: "addTrackUploadsTable",       migration: addTrackUploadsTable,       method: "createTrackUploadsTable" },
 ];
 
 describe("schema migrations (one-method wrappers)", () => {
@@ -275,14 +277,27 @@ describe("addCardMedium on a real database", () => {
 });
 
 describe("addMapTables in the app's migrations", () => {
-    it("2026121201 is the last migration, after 2026121102", () => {
+    it("2026121201 is followed by 2026121401, after 2026121102", () => {
         const versions = APP_MIGRATIONS.map((m) => m.version);
-        expect(versions[versions.length - 1]).toBe(2026121201);
+        expect(versions[versions.indexOf(2026121201) + 1]).toBe(2026121401);
         expect(versions[versions.indexOf(2026121201) - 1]).toBe(2026121102);
         expect(new Set(versions).size).toBe(versions.length);
         expect([...versions].sort((a, b) => a - b)).toEqual(versions);
         const migration = APP_MIGRATIONS.find((m) => m.version === 2026121201)!;
         expect(migration.run).toBe(addMapTables);
         expect(migration.description).toBe("Tables track_points, map_sources, map_zones des cartes");
+    });
+});
+
+describe("addTrackUploadsTable in the app's migrations", () => {
+    it("2026121401 is the last migration, after 2026121201", () => {
+        const versions = APP_MIGRATIONS.map((m) => m.version);
+        expect(versions[versions.length - 1]).toBe(2026121401);
+        expect(versions[versions.indexOf(2026121401) - 1]).toBe(2026121201);
+        expect(new Set(versions).size).toBe(versions.length);
+        expect([...versions].sort((a, b) => a - b)).toEqual(versions);
+        const migration = APP_MIGRATIONS.find((m) => m.version === 2026121401)!;
+        expect(migration.run).toBe(addTrackUploadsTable);
+        expect(migration.description).toBe("Table track_uploads des traces envoyées à Odoo");
     });
 });

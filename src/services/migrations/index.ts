@@ -45,6 +45,7 @@ import { addNfcTables } from "./addNfcTables";
 import { addApplicationPairingColumns } from "./addApplicationPairingColumns";
 import { addCardMedium } from "./addCardMedium";
 import { addMapTables } from "./addMapTables";
+import { addTrackUploadsTable } from "./addTrackUploadsTable";
 
 /**
  * The app's database migrations, in version order: runMigrations runs at
@@ -285,5 +286,10 @@ export const APP_MIGRATIONS: Migration[] = [
 		version: 2026121201,
 		description: "Tables track_points, map_sources, map_zones des cartes",
 		run: addMapTables,
+	},
+	{
+		version: 2026121401,
+		description: "Table track_uploads des traces envoyées à Odoo",
+		run: addTrackUploadsTable,
 	},
 ];

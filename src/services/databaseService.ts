@@ -1274,7 +1274,8 @@ export class DatabaseService {
    * Re-keys every sync record of one target after its application's url
    * was respelled: links, queued operations, pull cursor, last-used
    * config, remembered selections, per-server statuses, remembered
-   * targets (sync_target_prefs) and the calendar's activities; its probes
+   * targets (sync_target_prefs), the calendar's activities and the track
+   * uploads (track_uploads, skipped when the table is missing); its probes
    * and cached records are dropped and fetched again. Without it the next push finds no
    * link under the new id and creates a duplicate remote record. The
    * chat cache moves last, in one transaction (renameChatRows): when it
@@ -1318,6 +1319,7 @@ export class DatabaseService {
         delete perServer[oldId];
       });
     }
+    await this.db.run("UPDATE track_uploads SET config_id = ? WHERE config_id = ?", [newId, oldId]).catch(() => {});
     await this.renameChatRows(oldId, newId);
   }
 
@@ -2895,6 +2897,18 @@ export class DatabaseService {
         created_at TEXT NOT NULL
       )
     `);
+  }
+
+  /**
+   * Per track entry and sync config, what the geo.track upload left: the
+   * remote id, the signature last sent, the signature refused (by the
+   * server, or for a track that draws no line) with its error, and when.
+   * See TrackUploadStore.
+   */
+  async createTrackUploadsTable(): Promise<void> {
+    await this.db.execute(
+      "CREATE TABLE IF NOT EXISTS track_uploads (entry_id TEXT NOT NULL, config_id TEXT NOT NULL, remote_id INTEGER, sig TEXT, refused_sig TEXT, error TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (entry_id, config_id))"
+    );
   }
 
   // Tags

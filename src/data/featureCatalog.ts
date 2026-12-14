@@ -8367,6 +8367,7 @@ export const FEATURE_TREE: FeatureNode[] = [
             "src/services/map/mapProfiles.ts",
             "src/services/map/gestures.ts",
             "src/services/migrations/addMapTables.ts",
+            "src/services/migrations/addTrackUploadsTable.ts",
         ],
         tests: [
             "src/__tests__/mapTrackStats.test.ts",
@@ -8577,10 +8578,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                 files: [
                     "src/services/map/trackSimplify.ts",
                     "src/services/map/trackOdoo.ts",
+                    "src/services/map/trackUploadStore.ts",
+                    "src/services/map/trackSync.ts",
                 ],
                 tests: [
                     "src/__tests__/mapTrackSimplify.test.ts",
                     "src/__tests__/mapTrackOdoo.test.ts",
+                    "src/__tests__/mapTrackSync.test.ts",
                 ],
             },
             {

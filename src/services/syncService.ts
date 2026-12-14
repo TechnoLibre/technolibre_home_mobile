@@ -29,6 +29,7 @@ import {
   NoteEntryTrackParams,
 } from "../models/note";
 import { trackSummary } from "./map/trackFormat";
+import { TrackSyncService } from "./map/trackSync";
 import { syncConfigIdFor } from "../models/syncConfig";
 import { fitPartnerValues, PHONE_MIN_DIGITS, phoneDigits, samePhone, type PartnerValues } from "./nfc/contactToPartner";
 import {
@@ -850,6 +851,8 @@ export class SyncService {
   readonly outbox: OutboxService;
   /** Cached probes of what each server allows per model. */
   readonly capabilities: CapabilityService;
+  /** The geo.track copies of finished tracks: their outbox kinds and upload records. */
+  readonly tracks: TrackSyncService;
   /** Projects a new task can go to, per server, cached for offline. */
   readonly projects: ProjectService;
   /** Partner search for a new opportunity, with the found ones cached. */
@@ -905,6 +908,7 @@ export class SyncService {
     this.rpc = rpc;
     this.outbox = outbox;
     this.capabilities = new CapabilityService(db, rpc);
+    this.tracks = new TrackSyncService(db, rpc, outbox, this.capabilities);
     this.projects = new ProjectService(db, rpc);
     this.invoiceForms = new InvoiceFormService(db, rpc);
     this.partners = new RecordSearchService(db, rpc, PARTNER_MODEL);

@@ -1,0 +1,188 @@
+/**
+ * The two outbox kinds that keep an Odoo `geo.track` per finished track
+ * entry and server: `track.upload` creates or updates it, `track.delete`
+ * removes it. A row's `noteId` is the track ENTRY id; the record is found
+ * on the server by `client_uuid`, which is that entry id.
+ */
+
+import { DatabaseService, OutboxOp } from "../databaseService";
+import { OutboxBlockedError, OutboxService } from "../outboxService";
+import { CapabilityService } from "../odoo/capabilityService";
+import { OdooRpcClient, OdooRpcError, SyncCredentials } from "../odoo/odooRpcClient";
+import { NoteEntry, NoteEntryTrackParams } from "../../models/note";
+import { MapStore } from "./mapStore";
+import { TrackStore } from "./trackStore";
+import { trackGeoJson } from "./trackSimplify";
+import { GEO_TRACK_MODEL, geoTrackValues, trackSignature } from "./trackOdoo";
+import { TrackUploadStore } from "./trackUploadStore";
+
+export const TRACK_UPLOAD = "track.upload";
+export const TRACK_DELETE = "track.delete";
+
+/** One model call on one server, inside an authenticated session. */
+export type OdooCall = (model: string, method: string, args: any[], kwargs?: Record<string, any>) => Promise<any>;
+
+/** A refusal by Odoo itself (an exception it names), as opposed to a transport failure. */
+const isOdooRefusal = (e: unknown): e is OdooRpcError => e instanceof OdooRpcError && !!e.odooName;
+
+export class TrackSyncService {
+    readonly uploads: TrackUploadStore;
+    private readonly points: TrackStore;
+    private readonly maps: MapStore;
+
+    constructor(
+        private db: DatabaseService,
+        private rpc: OdooRpcClient,
+        private outbox: OutboxService,
+        private capabilities: CapabilityService,
+        private now: () => Date = () => new Date(),
+    ) {
+        this.uploads = new TrackUploadStore(db);
+        this.points = new TrackStore(db);
+        this.maps = new MapStore(db);
+        outbox.registerHandler(TRACK_UPLOAD, (creds, op) => this.runUpload(creds, op));
+        outbox.registerHandler(TRACK_DELETE, (creds, op) => this.runDelete(creds, op));
+    }
+
+    /**
+     * Makes the server hold the current copy of a track and resolves to its
+     * geo.track id, or null when it is not sent:
+     * - a signature already refused on this server sends nothing;
+     * - a signature already sent resolves to the stored id, without a call;
+     * - points that draw no line are recorded as refused ("no line"),
+     *   without a call, the earlier remote id kept for a later delete;
+     * - otherwise the record found by client_uuid is written, or one is
+     *   created. A create Odoo refuses (a concurrent create of the same
+     *   client_uuid answers as a constraint error) is followed by a second
+     *   search: a record found then is written and adopted, none records
+     *   the refusal. A write Odoo refuses records the refusal too. A
+     *   transport failure is thrown and leaves the row as it was.
+     */
+    async upsert(call: OdooCall, configId: string, entryId: string, p: NoteEntryTrackParams): Promise<number | null> {
+        const row = await this.uploads.get(entryId, configId);
+        const sig = trackSignature(p);
+        if (row?.refusedSig === sig) return null;
+        if (row?.sig === sig && row.remoteId) return row.remoteId;
+
+        const toleranceM = await this.maps.getTrackSimplifyM();
+        const geometry = trackGeoJson(await this.points.listPoints(entryId), toleranceM);
+        const refuse = async (error: string, remoteId: number | null = null): Promise<null> => {
+            await this.uploads.put({
+                entryId, configId,
+                remoteId: remoteId ?? row?.remoteId ?? null,
+                sig: row?.sig ?? null,
+                refusedSig: sig,
+                error,
+                updatedAt: this.now().toISOString(),
+            });
+            return null;
+        };
+        if (geometry.coordinates.length === 0) return refuse("no line");
+
+        const values = geoTrackValues(entryId, p, geometry, toleranceM);
+        const write = async (id: number): Promise<boolean> => {
+            try {
+                await call(GEO_TRACK_MODEL, "write", [[id], values]);
+                return true;
+            } catch (e: unknown) {
+                if (!isOdooRefusal(e)) throw e;
+                await refuse(e.message, id);
+                return false;
+            }
+        };
+
+        let id = await this.findRemote(call, entryId);
+        if (id !== null) {
+            if (!(await write(id))) return null;
+        } else {
+            try {
+                id = Number(await call(GEO_TRACK_MODEL, "create", [values]));
+            } catch (e: unknown) {
+                if (!isOdooRefusal(e)) throw e;
+                const crossed = await this.findRemote(call, entryId);
+                if (crossed === null) return refuse(e.message);
+                if (!(await write(crossed))) return null;
+                id = crossed;
+            }
+        }
+        await this.uploads.put({
+            entryId, configId, remoteId: id, sig, refusedSig: null, error: null,
+            updatedAt: this.now().toISOString(),
+        });
+        return id;
+    }
+
+    /** The id of the geo.track whose client_uuid is entryId, or null. */
+    private async findRemote(call: OdooCall, entryId: string): Promise<number | null> {
+        const found = await call(GEO_TRACK_MODEL, "search_read", [], {
+            domain: [["client_uuid", "=", entryId]], fields: ["id"], limit: 1,
+        });
+        return Array.isArray(found) && found.length > 0 ? found[0].id : null;
+    }
+
+    private callFor(odooUrl: string, sessionId: string): OdooCall {
+        return (model, method, args, kwargs = {}) =>
+            this.rpc.jsonRpc(odooUrl, sessionId, model, method, args, kwargs);
+    }
+
+    /** The track entry of that id in any note, archived ones included, or null. */
+    private async findEntry(entryId: string): Promise<NoteEntry | null> {
+        for (const note of await this.db.getAllNotes()) {
+            const entry = note.entries.find((e) => e.id === entryId && e.type === "track");
+            if (entry) return entry;
+        }
+        return null;
+    }
+
+    /**
+     * A `track.upload` row: ends with nothing sent when the upload setting
+     * is off, the entry is in no note or is not done, or the server has no
+     * geo.track model; fails (retried) when the model could not be probed;
+     * otherwise upserts the track.
+     */
+    private async runUpload(creds: SyncCredentials, op: OutboxOp): Promise<void> {
+        await this.outbox.attempt(op.id, async () => {
+            if (!(await this.maps.getTrackUploadEnabled())) return;
+            const entry = await this.findEntry(op.noteId);
+            if (!entry) return;
+            const p = entry.params as NoteEntryTrackParams;
+            if (p.state !== "done") return;
+            const cap = await this.capabilities.ensure(creds, GEO_TRACK_MODEL, { online: true });
+            if (!cap) throw new Error("geo.track not probed");
+            if (!cap.exists) return;
+            await this.rpc.callWithRpc(creds, (sessionId) =>
+                this.upsert(this.callFor(creds.odooUrl, sessionId), op.configId, op.noteId, p));
+        });
+    }
+
+    /**
+     * A `track.delete` row: ends with nothing sent when the entry is in a
+     * note again; fails (retried) when geo.track could not be probed;
+     * forgets the upload on a server without the model; otherwise unlinks
+     * the record found by client_uuid, if any, then forgets the upload. An
+     * unlink Odoo refuses blocks the row, the upload row kept.
+     */
+    private async runDelete(creds: SyncCredentials, op: OutboxOp): Promise<void> {
+        await this.outbox.attempt(op.id, async () => {
+            if (await this.findEntry(op.noteId)) return;
+            const cap = await this.capabilities.ensure(creds, GEO_TRACK_MODEL, { online: true });
+            if (!cap) throw new Error("geo.track not probed");
+            if (cap.exists) {
+                await this.rpc.callWithRpc(creds, async (sessionId) => {
+                    const call = this.callFor(creds.odooUrl, sessionId);
+                    const id = await this.findRemote(call, op.noteId);
+                    if (id === null) return;
+                    try {
+                        await call(GEO_TRACK_MODEL, "unlink", [[id]]);
+                    } catch (e: unknown) {
+                        if (isOdooRefusal(e)) {
+                            throw new OutboxBlockedError(e.message, "refused", [], TRACK_DELETE, op.id);
+                        }
+                        throw e;
+                    }
+                });
+            }
+            await this.uploads.delete(op.noteId, op.configId);
+        });
+    }
+}
