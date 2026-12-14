@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { EventBus } from "@odoo/owl";
 import { NoteService } from "../services/note/noteService";
 import { DatabaseService } from "../services/databaseService";
-import { Note } from "../models/note";
+import { Note, NoteEntryVideoParams } from "../models/note";
 import { NoNoteMatchError } from "../js/errors";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import { OutboxService } from "../services/outboxService";
@@ -382,6 +382,14 @@ describe("NoteService with SQLite", () => {
       expect(notes).toHaveLength(1);
       expect(notes[0].entries).toHaveLength(1);
       expect(notes[0].entries[0].type).toBe("video");
+    });
+
+    it("a shared video is a picked video", async () => {
+      const id = await noteService.intent.newNoteWithVideo({ url: "content://com.example.docs/document/42" });
+      await noteService.intent.addVideoToNote(id, { url: "content://com.example.docs/document/77" });
+      const [note] = await noteService.getNotes();
+      expect(note.entries).toHaveLength(2);
+      expect(note.entries.map((e) => (e.params as NoteEntryVideoParams).source)).toEqual(["gallery", "gallery"]);
     });
   });
 

@@ -106,13 +106,14 @@ export class NoteIntentSubservice {
 	}
 
 	/**
-	 * Creates a new note with a video entry.
+	 * Creates a new note with a video entry. Its source is "gallery": the
+	 * file comes from another app, like a picked video, not the camera.
 	 *
 	 * @param intent - The video intent
 	 */
 	public async newNoteWithVideo(intent: VideoIntent): Promise<string> {
 		const note = this._noteService.getNewNote(this._noteService.getNewId());
-		const entry = this._noteService.entry.getNewVideoEntry();
+		const entry = this._noteService.entry.getNewVideoEntry("gallery");
 		const params = entry.params as NoteEntryVideoParams;
 
 		note.title = `Nouvelle ${ENV.LABEL_NOTE}`;
@@ -127,7 +128,7 @@ export class NoteIntentSubservice {
 	}
 
 	/**
-	 * Adds a video entry to a note.
+	 * Adds a video entry to a note, of source "gallery" as above.
 	 *
 	 * @param id - The note's id
 	 *
@@ -136,7 +137,7 @@ export class NoteIntentSubservice {
 	public async addVideoToNote(id: string, intent: VideoIntent): Promise<string> {
 		let matchingNote = await this._noteService.getMatch(id);
 
-		const entry = this._noteService.entry.getNewVideoEntry();
+		const entry = this._noteService.entry.getNewVideoEntry("gallery");
 
 		const params = entry.params as NoteEntryVideoParams;
 		params.path = intent.url;

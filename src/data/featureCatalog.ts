@@ -409,7 +409,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "found » block. « Link again… » picks a video again for the same "
                                 + "entry, its thumbnail made again; the attachment the sync "
                                 + "remembers for the entry keeps the old path, so the next sync "
-                                + "sends the new file.",
+                                + "sends the new file. A video shared to the app (newNoteWithVideo, "
+                                + "addVideoToNote) gets source \"gallery\", like a picked one: the "
+                                + "entry does not offer to record it again.",
                             fr: "VideoCameraComponent enregistre par @capacitor-community/video-recorder, "
                                 + "piloté par VideoRecordSession : l'écran reste allumé pendant "
                                 + "l'enregistrement (KeepAwakePlugin, son état d'avant restauré) et "
@@ -427,7 +429,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "« Relier de nouveau… » choisit de nouveau une vidéo pour la même "
                                 + "entrée, sa miniature refaite ; la pièce jointe dont la sync se "
                                 + "souvient pour l'entrée garde l'ancien chemin, si bien que la "
-                                + "prochaine sync envoie le nouveau fichier.",
+                                + "prochaine sync envoie le nouveau fichier. Une vidéo partagée vers "
+                                + "l'app (newNoteWithVideo, addVideoToNote) reçoit la source "
+                                + "\"gallery\", comme une vidéo choisie : l'entrée ne propose pas "
+                                + "de l'enregistrer de nouveau.",
                         },
                         dependsOn: ["notes.entries.framework"],
                         demo: { kind: "route", url: "/note/demo" },
