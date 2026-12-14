@@ -104,7 +104,7 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
             <button type="button" class="chat-new__chip" t-on-click="onUseLevel3" t-esc="t('chat.push_use_level_3')"/>
           </div>
           <p t-if="state.permDenied" class="options-sync__info chat-notifications__alarm" role="alert" t-esc="t('chat.push_perm_denied')"/>
-          <label class="options-sync__checkbox-label">
+          <label class="options-check">
             <input type="checkbox" t-att-checked="state.climb.auto" t-on-change="onClimbAuto" />
             <t t-esc="t('chat.push_climb_auto')"/>
           </label>
@@ -129,7 +129,7 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
                     t-att-class="{'chat-new__chip--on': state.browserMode === b.value}"
                     t-att-disabled="state.busy" t-on-click="() => this.onBrowserMode(b.value)" t-esc="t(b.label)"/>
           </div>
-          <label class="options-sync__checkbox-label">
+          <label class="options-check">
             <input type="checkbox" t-att-checked="state.applyOthers" t-on-change="onApplyOthers" />
             <t t-esc="t('chat.push_apply_others')"/>
           </label>

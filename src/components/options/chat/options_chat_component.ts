@@ -33,21 +33,21 @@ export class OptionsChatComponent extends EnhancedComponent {
       </div>
       <t t-slot="aside"/>
       <div t-if="state.expanded" id="options-chat__body" class="options-sync__body">
-        <label class="options-sync__checkbox-label">
+        <label class="options-check">
           <input type="checkbox" t-att-checked="state.settings.sendRead" t-on-change="(ev) => this.onToggle('sendRead', ev)" />
           <t t-esc="t('chat.send_read')"/>
         </label>
-        <p class="options-sync__info" t-esc="t('chat.send_read_hint')" />
-        <label class="options-sync__checkbox-label">
+        <p class="options-check__hint" t-esc="t('chat.send_read_hint')" />
+        <label class="options-check">
           <input type="checkbox" t-att-checked="state.settings.sendTyping" t-on-change="(ev) => this.onToggle('sendTyping', ev)" />
           <t t-esc="t('chat.send_typing')"/>
         </label>
-        <p class="options-sync__info" t-esc="t('chat.send_typing_hint')" />
-        <label class="options-sync__checkbox-label">
+        <p class="options-check__hint" t-esc="t('chat.send_typing_hint')" />
+        <label class="options-check">
           <input type="checkbox" t-att-checked="state.settings.askCompress" t-on-change="(ev) => this.onToggle('askCompress', ev)" />
           <t t-esc="t('chat.ask_compress')"/>
         </label>
-        <p class="options-sync__info" t-esc="t('chat.ask_compress_hint')" />
+        <p class="options-check__hint" t-esc="t('chat.ask_compress_hint')" />
         <h4 t-esc="t('chat.list_order')"/>
         <div class="chat-new__chips" role="radiogroup" t-att-aria-label="t('chat.list_order')">
           <button t-foreach="listOrders" t-as="o" t-key="o.value" class="chat-new__chip" role="radio"
@@ -58,12 +58,12 @@ export class OptionsChatComponent extends EnhancedComponent {
         <h4 t-esc="t('chat.attachment_files')"/>
         <p class="options-sync__info" t-esc="t('chat.cache_space', {size: state.spaceText})" />
         <button class="chat-new__chip" t-att-disabled="state.busy" t-on-click="onClearAll" t-esc="t('chat.cache_clear_all')"/>
-        <label class="options-sync__checkbox-label">
+        <label class="options-check">
           <input type="checkbox" t-att-checked="state.settings.cachePurge" t-on-change="(ev) => this.onToggle('cachePurge', ev)" />
           <t t-esc="t('chat.cache_purge')"/>
         </label>
-        <p class="options-sync__info" t-esc="t('chat.cache_purge_hint')" />
-        <label class="options-sync__checkbox-label">
+        <p class="options-check__hint" t-esc="t('chat.cache_purge_hint')" />
+        <label class="options-sync__info">
           <t t-esc="t('chat.cache_limit')"/>
           <input type="number" min="1" step="1" inputmode="numeric" class="options-chat__limit"
                  t-att-value="state.settings.cacheLimitMb" t-on-change="onLimitChange" />
