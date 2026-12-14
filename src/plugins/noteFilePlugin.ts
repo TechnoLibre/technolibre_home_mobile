@@ -77,6 +77,8 @@ export interface NoteFilePluginApi {
     freeSpace(): Promise<{ bytes: number }>;
     /** Gives back the persistable read permission of a content:// URI; one already released is no error. */
     release(options: { uri: string }): Promise<void>;
+    /** content:// URIs whose persistable read permission the app holds (getPersistedUriPermissions). */
+    persisted(): Promise<{ uris: string[] }>;
     /** Hands the file to Android's « open with » chooser; mimeType defaults to the provider's or the extension's. */
     open(options: { path: string; mimeType?: string }): Promise<void>;
     /** At most one event every 250 ms per copy. */

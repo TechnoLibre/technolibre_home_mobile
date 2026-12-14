@@ -470,7 +470,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "(probeFileEntries) without blocking the display; an entry whose "
                                 + "probe finds the file gone or its access removed shows the shared "
                                 + "NoteEntryMissingComponent, with « Link again… » (RELINK_ENTRY). "
-                                + "Without a probe (web, iOS, a rejected probe) entries display as before.",
+                                + "Without a probe (web, iOS, a rejected probe) entries display as before. "
+                                + "At app start, releaseUnusedGrants reads the persistable read "
+                                + "permissions held (NoteFile.persisted), then every note, and gives "
+                                + "back (NoteFile.release) each one no entry references as path or "
+                                + "originalUri: Android keeps a bounded number of them and drops the "
+                                + "oldest silently. A read that fails releases nothing.",
                             fr: "Une entrée `file` garde l'URI content:// du fichier choisi comme path, "
                                 + "avec son nom, son type MIME et sa taille. NoteEntryFileComponent "
                                 + "affiche une icône de la famille MIME (mimeFamily), le nom, la taille "
@@ -480,7 +485,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "l'affichage ; une entrée dont la sonde trouve le fichier absent ou "
                                 + "son accès retiré affiche le NoteEntryMissingComponent commun, avec "
                                 + "« Relier de nouveau… » (RELINK_ENTRY). Sans sonde (web, iOS, sonde "
-                                + "rejetée), les entrées s'affichent comme avant.",
+                                + "rejetée), les entrées s'affichent comme avant. Au démarrage de "
+                                + "l'app, releaseUnusedGrants lit les permissions de lecture "
+                                + "persistantes détenues (NoteFile.persisted), puis toutes les notes, "
+                                + "et rend (NoteFile.release) chacune qu'aucune entrée ne référence "
+                                + "comme path ou originalUri : Android en garde un nombre borné et "
+                                + "retire les plus anciennes sans prévenir. Une lecture qui échoue "
+                                + "ne rend rien.",
                         },
                         dependsOn: ["notes.entries.framework"],
                         demo: { kind: "route", url: "/note/demo" },
@@ -488,12 +499,14 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/components/note_entry/file/note_entry_file_component.ts",
                             "src/components/note_entry/missing/note_entry_missing_component.ts",
                             "src/services/note/noteFileEntry.ts",
+                            "src/services/note/noteFileGrants.ts",
                             "src/plugins/noteFilePlugin.ts",
                             "android/app/src/main/java/ca/erplibre/home/notefile/NoteFilePlugin.java",
                         ],
                         tests: [
                             "src/__tests__/noteFileEntry.test.ts",
                             "src/__tests__/noteEntryFileMount.test.ts",
+                            "src/__tests__/noteFileGrants.test.ts",
                         ],
                     },
                     {

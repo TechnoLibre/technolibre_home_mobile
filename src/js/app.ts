@@ -8,6 +8,8 @@ import { SimpleRouter } from "./router";
 import { AppService } from "../services/appService";
 import { IntentService } from "../services/intentService";
 import { NoteService } from "../services/note/noteService";
+import { releaseUnusedGrants } from "../services/note/noteFileGrants";
+import { NoteFile, noteFileAvailable } from "../plugins/noteFilePlugin";
 import { DatabaseService } from "../services/databaseService";
 import { runMigrations } from "../services/migrationService";
 import { APP_MIGRATIONS } from "../services/migrations";
@@ -194,6 +196,14 @@ async function startApp() {
 	const appService = new AppService(db);
 	const tagService = new TagService(db);
 	const noteService = new NoteService(eventBus, db);
+	// Gives back the link permissions no note references, off the boot path
+	if (noteFileAvailable()) {
+		releaseUnusedGrants({
+			persisted: () => NoteFile.persisted(),
+			notes: () => db.getAllNotes(),
+			release: (o) => NoteFile.release(o),
+		}).catch((e) => console.warn("[boot] releaseUnusedGrants failed:", e));
+	}
 	const intentService = new IntentService(eventBus);
 	const syncService = new SyncService(db);
 	syncService.onNotePulled = (noteId) => eventBus.trigger(Events.NOTE_PULLED, { noteId });

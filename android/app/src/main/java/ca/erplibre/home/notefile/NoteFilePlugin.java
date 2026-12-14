@@ -1,5 +1,6 @@
 package ca.erplibre.home.notefile;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -76,7 +77,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * thumbnail, copyIn and freeSpace reject « no storage » while the external
  * files folder is unavailable. release({uri}) gives a persistable
- * permission back. open({path, mimeType}) hands the file to Android's
+ * permission back; persisted() lists the ones held. open({path, mimeType}) hands the file to Android's
  * chooser: a content:// URI as is, a local file through the app's
  * FileProvider, which rejects « no uri » for a file outside file_paths.xml.
  */
@@ -605,6 +606,22 @@ public class NoteFilePlugin extends Plugin {
         }
         releaseQuietly(Uri.parse(uri));
         call.resolve();
+    }
+
+    /** Resolves {uris}: the URIs of the persistable read permissions the app holds, as Uri.toString() gives them. */
+    @PluginMethod
+    public void persisted(PluginCall call) {
+        try {
+            JSArray uris = new JSArray();
+            for (UriPermission p : resolver().getPersistedUriPermissions()) {
+                if (p.isReadPermission()) uris.put(p.getUri().toString());
+            }
+            JSObject answer = new JSObject();
+            answer.put("uris", uris);
+            call.resolve(answer);
+        } catch (RuntimeException e) {
+            call.reject("NoteFile persisted: " + e.getMessage(), e);
+        }
     }
 
     @PluginMethod
