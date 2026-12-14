@@ -863,8 +863,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   serveur qui ne répond pas (échec de connexion, délai dépassé, passerelle
   qui répond 502, 503 ou 504) ne met plus la note en erreur avec une boîte
   de dialogue : la note reste en attente et part à la synchronisation
-  suivante, et une synchronisation complète s'arrête à la première note
-  dans ce cas au lieu d'attendre un délai pour chacune des autres. Un refus
+  suivante. Une synchronisation complète s'arrête à la première requête
+  qui n'est pas partie, et au deuxième délai dépassé ou réponse de
+  passerelle de suite au lieu d'attendre un délai pour chaque note, sans
+  qu'une note dont la requête échoue toujours retienne les autres. Un refus
   (mot de passe erroné, HTTP 500, erreur d'Odoo) montre toujours l'erreur,
   tout comme une erreur de configuration, telle une redirection ou une page
   qui n'est pas le JSON d'Odoo, dont la boîte de dialogue montre le début

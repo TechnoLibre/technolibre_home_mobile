@@ -768,8 +768,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Sync to an unreachable server waits quietly** — a server that does not
   answer (connection failure, timeout, a gateway answering 502, 503 or 504)
   no longer puts the note in error with a dialog: the note stays pending
-  and is sent at the next sync, and a full sync stops at the first such
-  note instead of waiting out a timeout for each of the others. A refusal
+  and is sent at the next sync. A full sync stops at the first request
+  that never left, and at the second timeout or gateway answer in a row
+  instead of waiting out a timeout for each note, while one note whose
+  request always fails does not hold back the others. A refusal
   (wrong password, HTTP 500, an Odoo error) still shows the error, and so
   does a configuration error, such as a redirect or a page that is not
   Odoo's JSON, whose dialog shows the start of the answer. In key mode the

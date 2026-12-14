@@ -469,4 +469,16 @@ describe("isServerUnreachable", () => {
     expect(isServerUnreachable(new Error("Authentication failed — invalid credentials"))).toBe(false);
     expect(isServerUnreachable(new TypeError("x is not a function"))).toBe(false);
   });
+
+  it("is true for the TypeError each WebView's fetch raises when no answer came", () => {
+    for (const m of ["Failed to fetch", "NetworkError when attempting to fetch resource.",
+      "Load failed", "Network request failed"]) {
+      expect(isServerUnreachable(new TypeError(m))).toBe(true);
+    }
+  });
+
+  it("is false for a programming TypeError that names a fetch or network property", () => {
+    expect(isServerUnreachable(new TypeError("this.fetchTasks is not a function"))).toBe(false);
+    expect(isServerUnreachable(new TypeError("Cannot read properties of undefined (reading 'network')"))).toBe(false);
+  });
 });

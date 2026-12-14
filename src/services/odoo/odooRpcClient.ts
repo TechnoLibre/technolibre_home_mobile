@@ -205,15 +205,32 @@ export class RequestNotSentError extends Error {}
 export class ServerUnreachableError extends Error {}
 
 /**
+ * The messages of the TypeError fetch() raises when no answer came, one per
+ * engine: Chromium ("Failed to fetch"), Firefox ("NetworkError when
+ * attempting to fetch resource."), WebKit ("Load failed") and the fetch
+ * polyfills ("Network request failed"). Anchored so that a programming
+ * TypeError naming a fetch or network property does not match.
+ */
+const FETCH_FAILED_MESSAGE = /^Failed to fetch$|NetworkError|Load failed|Network request failed/;
+
+/**
+ * Whether e is the TypeError fetch() raises on the web path when no answer
+ * came (FETCH_FAILED_MESSAGE): the request never reached the server.
+ */
+function isFetchFailure(e: unknown): boolean {
+  return e instanceof TypeError && FETCH_FAILED_MESSAGE.test(e.message);
+}
+
+/**
  * Whether e says the server could not be reached, as opposed to a refusal:
- * a RequestNotSentError, a ServerUnreachableError, or the TypeError fetch()
- * raises on the web path when no answer came (its message names the fetch
- * or the network). Every other error — HTTP 3xx, 4xx or 500, a body that is
- * not JSON, an Odoo error, an auth refusal — is a refusal the user must see.
+ * a RequestNotSentError, a ServerUnreachableError, or a fetch failure
+ * (isFetchFailure). Every other error — HTTP 3xx, 4xx or 500, a body that
+ * is not JSON, an Odoo error, an auth refusal, any other TypeError — is a
+ * refusal the user must see.
  */
 export function isServerUnreachable(e: unknown): boolean {
   if (e instanceof RequestNotSentError || e instanceof ServerUnreachableError) return true;
-  return e instanceof TypeError && /fetch|network/i.test(e.message);
+  return isFetchFailure(e);
 }
 
 /**
