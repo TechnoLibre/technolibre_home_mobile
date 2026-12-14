@@ -811,6 +811,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   vues suivent le thème, une fonctionnalité sans démo en donne la raison en
   texte au lieu d'un bouton désactivé, et les boutons d'en-tête, ✕ et ▸/▾
   sont plus grands au toucher
+- **Cartes et aperçus de trace sans réseau** — quand le style de la carte
+  ne vient ni du réseau ni d'une zone hors ligne, l'écran Cartes et
+  l'aperçu d'une trace dans une note dessinent sur un fond uni au lieu
+  d'une erreur : la position et les traces restent affichées, sous le
+  bandeau « Fond de carte indisponible hors ligne ». Chaque requête de
+  style abandonne après 5 s, si bien qu'un Wi-Fi bloqué atteint en
+  quelques secondes le style stocké par la zone ; le fond uni n'est jamais
+  conservé, et la vraie carte revient avec le réseau. L'écran des zones
+  hors ligne exige toujours le vrai style. Une source qui interdit les
+  téléchargements affiche « En ligne seulement : aucune zone hors ligne »
 - **Calendrier et notes sans serveur** — le calendrier affiche les notes
   datées, qui n'ont besoin d'aucun serveur : chaque entrée date compte sur
   son jour et le jour la liste sous « Notes », ouvrant la note ; une note

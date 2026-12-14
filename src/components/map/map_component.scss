@@ -19,6 +19,21 @@
 		text-align: center;
 	}
 
+	// Over the plain fallback map, left of the 44px float column; touches reach the map.
+	&__banner {
+		position: absolute;
+		top: 8px;
+		left: 8px;
+		right: 60px;
+		margin: 0;
+		padding: 6px 10px;
+		border-radius: 8px;
+		background: rgba(17, 24, 39, 0.8);
+		color: #ffffff;
+		font-size: 0.85rem;
+		pointer-events: none;
+	}
+
 	&__float {
 		position: absolute;
 		top: 8px;

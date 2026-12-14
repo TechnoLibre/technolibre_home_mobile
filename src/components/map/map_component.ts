@@ -35,7 +35,7 @@ import {
 import { Note, NoteEntry, NoteEntryTrackParams } from "../../models/note";
 import { getMapLockSettings, MapLockSettings, setMapLockSetting } from "../../services/map/mapLockSettings";
 import { DEFAULT_SOURCE_ID, MapSource } from "../../services/map/mapSources";
-import { rasterStyle, resolveVectorStyle } from "../../services/map/mapStyle";
+import { fallbackStyle, rasterStyle, resolveVectorStyle } from "../../services/map/mapStyle";
 import { STYLE_ASSET_PATH } from "../../services/map/zoneFiles";
 import { ownTrack } from "../../services/map/trackReconcile";
 import { drainJournal, TrackSession } from "../../services/map/trackSession";
@@ -145,10 +145,24 @@ export function clearPositionWatch(id: string): Promise<void> {
 /** Styles resolved since startup, by source id: a style is fetched once per session. */
 const STYLES = new Map<string, object>();
 
-async function fetchJson(url: string): Promise<any> {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
-    return res.json();
+/** Each style or TileJSON request is aborted past this delay, in milliseconds. */
+export const STYLE_FETCH_TIMEOUT_MS = 5000;
+
+/**
+ * GETs `url` as JSON, aborted after `timeoutMs` through an AbortController,
+ * so a network that accepts the request and never answers rejects in
+ * bounded time. Rejects on a non-2xx status.
+ */
+async function fetchJson(url: string, timeoutMs = STYLE_FETCH_TIMEOUT_MS): Promise<any> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        const res = await fetch(url, { signal: controller.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
+        return await res.json();
+    } finally {
+        clearTimeout(timer);
+    }
 }
 
 /** Drops the style kept for a source, so an edited source is resolved again. */
@@ -159,7 +173,9 @@ export function forgetSourceStyle(sourceId: string): void {
 /**
  * Style of a source. A vector style is resolved from the network first,
  * then read from `<tile root>/<sourceId>/style/style.json`, where an
- * offline zone download stores it; rejects when neither answers.
+ * offline zone download stores it; rejects when neither answers. Each
+ * request is aborted past `STYLE_FETCH_TIMEOUT_MS`, so a stalled network
+ * reaches the stored style in bounded time.
  */
 export async function sourceStyle(source: MapSource): Promise<object> {
     const cached = STYLES.get(source.id);
@@ -184,15 +200,23 @@ export async function sourceStyle(source: MapSource): Promise<object> {
 
 /**
  * The active source of `mapStore` (the default source when the active one
- * is gone) and its style.
+ * is gone) and its style. When `sourceStyle` rejects, the style is
+ * `fallbackStyle()` and `fallback` is true; the fallback is never kept in
+ * `STYLES`, so the next call tries the network and the zone again. Rejects
+ * only when the store does.
  */
 export async function activeMap(
     mapStore: Pick<MapStore, "getActiveSourceId" | "listSources">,
-): Promise<{ source: MapSource; style: object }> {
+): Promise<{ source: MapSource; style: object; fallback: boolean }> {
     const [activeId, sources] = await Promise.all([mapStore.getActiveSourceId(), mapStore.listSources()]);
     const source = sources.find((s) => s.id === activeId)
         ?? sources.find((s) => s.id === DEFAULT_SOURCE_ID)!;
-    return { source, style: await sourceStyle(source) };
+    try {
+        return { source, style: await sourceStyle(source), fallback: false };
+    } catch (e) {
+        console.warn("[map] style unavailable, plain background shown:", e);
+        return { source, style: fallbackStyle(), fallback: true };
+    }
 }
 
 /** The position watch asks a fix this often, in milliseconds. */
@@ -276,6 +300,8 @@ interface MapState {
     /** Bumped whenever the source, the style or a line changes; see `viewLines`. */
     viewVersion: number;
     styleError: boolean;
+    /** The view shows `fallbackStyle()`: the banner says the basemap is missing. */
+    basemapMissing: boolean;
     position: MapViewPosition | null;
     follow: boolean;
     recorder: TrackRecorderState;
@@ -375,6 +401,7 @@ export class MapComponent extends EnhancedComponent {
                             onGesture.bind="onGesture"/>
           <p t-elif="state.styleError" class="map-component__notice" t-esc="t('map.style_error')"/>
           <p t-else="" class="map-component__notice" t-esc="t('map.loading')"/>
+          <p t-if="state.basemapMissing" class="map-component__banner" role="status" t-esc="t('map.basemap_offline')"/>
           <p class="map-component__toast" role="status" t-esc="state.toast"/>
           <div class="map-component__float">
             <div t-if="activeProfile()" class="map-component__profile">
@@ -563,6 +590,7 @@ export class MapComponent extends EnhancedComponent {
         this.state = useState<MapState>({
             viewVersion: 0,
             styleError: false,
+            basemapMissing: false,
             position: null,
             follow: !entryId,
             recorder: "idle",
@@ -662,10 +690,11 @@ export class MapComponent extends EnhancedComponent {
 
     private async loadSource(): Promise<void> {
         try {
-            const { source, style } = await activeMap(this.mapStore);
+            const { source, style, fallback } = await activeMap(this.mapStore);
             if (this.destroyed) return;
             this.source = source;
             this.style = style;
+            this.state.basemapMissing = fallback;
             this.bumpView();
         } catch (e) {
             console.warn("[map] style unavailable:", e);

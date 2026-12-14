@@ -722,6 +722,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the search field, the status list and the view menu follow the theme, a
   feature without a demo says why in plain text instead of a disabled
   button, and the header, ✕ and ▸/▾ buttons are larger to touch
+- **Maps and track previews without network** — when the map style comes
+  neither from the network nor from an offline zone, the Maps screen and a
+  note's track preview draw on a plain background instead of an error: the
+  position and the tracks stay shown, under the banner « Basemap
+  unavailable offline ». Each style request gives up after 5 s, so a
+  stalled Wi-Fi reaches the zone's stored style within seconds; the plain
+  background is never kept, and the real map returns once the network
+  does. The offline zones screen still needs the real style. A source that
+  forbids downloads reads « Online only: no offline zone »
 - **Calendar and notes without a server** — the calendar shows the dated
   notes, which need no server: each date entry counts on its day and the
   day lists it under « Notes », opening the note; a note an activity came
