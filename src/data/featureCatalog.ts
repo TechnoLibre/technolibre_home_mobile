@@ -3361,6 +3361,51 @@ export const FEATURE_TREE: FeatureNode[] = [
                 tests: ["src/__tests__/deviceStatsPlugin.test.ts"],
             },
             {
+                id: "system.device-measures",
+                label: { en: "Device measures (native)", fr: "Mesures de l'appareil (natif)" },
+                description: {
+                    en: "Battery, radios, storage, GPU load, sensors and satellites, read by the native plugin.",
+                    fr: "Batterie, radios, stockage, charge GPU, capteurs et satellites, lus par le plugin natif.",
+                },
+                permissions: ["location", "bluetooth", "wifi_state", "phone_state"],
+                status: "experimental",
+                howItWorks: {
+                    en: "DeviceStatsPlugin reads snapshots at each call: getBattery from the sticky "
+                        + "ACTION_BATTERY_CHANGED and the thermal status (Android 10+), getNetworks "
+                        + "from WifiManager, TelephonyManager, BluetoothManager and NfcAdapter, "
+                        + "getStorage from StatFs, getGpu from the first readable kgsl or "
+                        + "/sys/kernel/gpu load file, never retried once none is. A measure "
+                        + "behind a permission not granted is null with a NeedsPermission flag; "
+                        + "missing hardware reads as absent; nothing is requested. startSensors "
+                        + "emits sensor events at most 5 per second per sensor, startGnss gnss "
+                        + "satellite counts; both stop with the app's pause and resume with it. "
+                        + "DeviceSensorsMath holds the pure conversions.",
+                    fr: "DeviceStatsPlugin lit un instantané à chaque appel : getBattery depuis "
+                        + "ACTION_BATTERY_CHANGED et l'état thermique (Android 10+), getNetworks "
+                        + "depuis WifiManager, TelephonyManager, BluetoothManager et NfcAdapter, "
+                        + "getStorage depuis StatFs, getGpu depuis le premier fichier de charge "
+                        + "kgsl ou /sys/kernel/gpu lisible, jamais relu quand aucun ne l'est. Une "
+                        + "mesure derrière une permission non accordée vaut null avec un drapeau "
+                        + "NeedsPermission ; un matériel absent se lit absent ; rien n'est "
+                        + "demandé. startSensors émet des événements sensor, au plus 5 par "
+                        + "seconde et par capteur, startGnss les satellites ; les deux s'arrêtent "
+                        + "avec la pause de l'application et reprennent avec elle. "
+                        + "DeviceSensorsMath porte les conversions pures.",
+                },
+                demo: { kind: "route", url: "/options/resources" },
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/DeviceStatsPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/DeviceSensorsMath.java",
+                    "src/plugins/deviceStatsPlugin.ts",
+                    "android/app/src/main/AndroidManifest.xml",
+                ],
+                tests: [
+                    "src/__tests__/deviceStatsPlugin.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/DeviceSensorsMathTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/DeviceStatsPluginSourceTest.java",
+                ],
+            },
+            {
                 id: "system.webview-check",
                 label: { en: "WebView too old at boot", fr: "WebView trop ancienne au démarrage" },
                 description: {

@@ -348,6 +348,12 @@
     <uses-feature android:name="android.hardware.sensor.compass" android:required="false" />
     <!-- Stream Deck USB Host -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+    <!-- Resources page: Wi-Fi state (install-time permission) and connected
+         Bluetooth devices (BLUETOOTH up to Android 11; BLUETOOTH_CONNECT from
+         Android 12, asked from the page, never at startup). -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- NFC card tool: reader mode; phones without NFC can still install -->
     <uses-permission android:name="android.permission.NFC" />
     <uses-feature android:name="android.hardware.nfc" android:required="false" />
