@@ -270,8 +270,10 @@ export class TrackSyncService {
      *   uploads there are cancelled. A point count that cannot be read
      *   counts as points stored. An upload left for such an entry without
      *   a row is cancelled; one already tried (attempts > 0) may have
-     *   created the record, so a delete is queued for it first. A running
-     *   row is never cancelled.
+     *   created the record, so a delete is queued for it first, but only
+     *   while the note that queued it (params.noteId) still exists: that
+     *   note gone, the whole note was deleted and its Odoo copies stay. A
+     *   running row is never cancelled.
      * - Uploads, only with the setting on: each sendable track goes to the
      *   live servers of its note's links, or else to the first live
      *   server, unless that server is known for less than
@@ -325,6 +327,7 @@ export class TrackSyncService {
             };
 
             const liveSet = new Set(live);
+            const noteIds = new Set(notes.map((n) => n.id));
             const rowOf = new Map(rows.map((r) => [`${r.entryId}|${r.configId}`, r]));
             for (const row of rows) {
                 if (!liveSet.has(row.configId) || !(await isGone(row.entryId))) continue;
@@ -341,7 +344,7 @@ export class TrackSyncService {
                 for (const op of [...ops.get(configId)!]) {
                     if (op.kind !== TRACK_UPLOAD || op.status === "running") continue;
                     if (rowOf.has(`${op.noteId}|${configId}`) || !(await isGone(op.noteId))) continue;
-                    if (op.attempts > 0 && !has(configId, op.noteId, TRACK_DELETE)) {
+                    if (op.attempts > 0 && noteIds.has(op.params?.noteId) && !has(configId, op.noteId, TRACK_DELETE)) {
                         await queue(op.noteId, configId, TRACK_DELETE, {});
                     }
                     await cancel(configId, op);
@@ -432,7 +435,9 @@ export class TrackSyncService {
      * is off, the entry belongs to a note being deleted (forgetNoteTracks),
      * is in no note or is not done, or the server has no geo.track model;
      * fails (retried) when the model could not be probed; otherwise
-     * upserts the track.
+     * upserts the track. A failure once forgetNoteTracks has released the
+     * entry ends the row instead: the note is deleted, its copy stays as
+     * the server holds it, and nothing is left to retry.
      */
     private async runUpload(creds: SyncCredentials, op: OutboxOp): Promise<void> {
         await this.outbox.attempt(op.id, async () => {
@@ -442,11 +447,16 @@ export class TrackSyncService {
             if (!entry) return;
             const p = entry.params as NoteEntryTrackParams;
             if (p.state !== "done") return;
-            const cap = await this.capabilities.ensure(creds, GEO_TRACK_MODEL, { online: true });
-            if (!cap) throw new Error("geo.track not probed");
-            if (!cap.exists) return;
-            await this.rpc.callWithRpc(creds, (sessionId) =>
-                this.upsert(this.callFor(creds.odooUrl, sessionId), op.configId, op.noteId, p));
+            try {
+                const cap = await this.capabilities.ensure(creds, GEO_TRACK_MODEL, { online: true });
+                if (!cap) throw new Error("geo.track not probed");
+                if (!cap.exists) return;
+                await this.rpc.callWithRpc(creds, (sessionId) =>
+                    this.upsert(this.callFor(creds.odooUrl, sessionId), op.configId, op.noteId, p));
+            } catch (e: unknown) {
+                if (this.forgotten.has(op.noteId)) return;
+                throw e;
+            }
         });
     }
 

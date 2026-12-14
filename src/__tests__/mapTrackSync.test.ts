@@ -721,8 +721,9 @@ describe("TrackSyncService — plan", () => {
 
   it("queues a delete for an upload that may have reached the server, without a row", async () => {
     await start();
-    // A track entry somewhere, so the plan reads further than the notes
-    await db.addNote(trackNote("n-rec", "trk-r", { state: "recording", endedAt: null }));
+    // n1, the note that queued both uploads, still exists; its track entry
+    // also makes the plan read further than the notes
+    await db.addNote(trackNote("n1", "trk-r", { state: "recording", endedAt: null }));
     const tried = await queueUpload(svc, "gone-1");
     await db.updateOutboxOp(tried.id, { attempts: 1, status: "failed" });
     const fresh = await queueUpload(svc, "gone-2");
@@ -731,6 +732,46 @@ describe("TrackSyncService — plan", () => {
     expect(await queued(db)).toEqual([{ kind: TRACK_DELETE, noteId: "gone-1", configId: CONFIG_ID }]);
     expect(await db.getOutboxOp(tried.id)).toBeNull();
     expect(await db.getOutboxOp(fresh.id)).toBeNull();
+  });
+
+  it("a tried upload whose note is gone queues no delete", async () => {
+    await start();
+    // A track entry somewhere, so the plan reads further than the notes
+    await db.addNote(trackNote("n-rec", "trk-r", { state: "recording", endedAt: null }));
+    const tried = await queueUpload(svc, "gone-1", CONFIG_ID, "n-deleted");
+    await db.updateOutboxOp(tried.id, { attempts: 1, status: "failed" });
+
+    expect(await svc.tracks.plan()).toBe(0);
+    expect(await queued(db)).toEqual([]);
+    expect(await db.getOutboxOp(tried.id)).toBeNull();
+  });
+
+  it("an upload that fails after its note's deletion queues no delete after a restart", async () => {
+    await start();
+    await db.addNote(trackNote("n-rec", "trk-r", { state: "recording", endedAt: null }));
+    await db.addNote(trackNote("n-trk", "trk-1"));
+    await seedPoints(db, "trk-1");
+    const upload = await queueUpload(svc, "trk-1", CONFIG_ID, "n-trk");
+    const noteService = notesWithHooks();
+    const server = geoServer();
+    const fetchMock = vi.fn(async (url: string, opts: { body: string }) => {
+      const { model, method } = JSON.parse(opts.body).params ?? {};
+      if (model === "geo.track" && method === "create") {
+        await noteService.crud.delete("n-trk");
+        throw new TypeError("Failed to fetch");
+      }
+      return server(url, opts);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+    expect(sent(fetchMock as any, "geo.track", "create")).toHaveLength(1);
+    expect(await db.getOutboxOp(upload.id)).toBeNull();
+
+    const restarted = new SyncService(db);
+    expect(await restarted.tracks.plan()).toBe(0);
+    expect(await queued(db)).toEqual([]);
+    expect(await db.getOutboxOp(upload.id)).toBeNull();
   });
 
   it("never queues a delete while the entry's points are stored", async () => {
