@@ -618,9 +618,11 @@ Rien n'est modifié ni accordé.
 
 ### `data_map` — où sont mes données
 
-Options › Synchronisation & Odoo › « Où sont mes données ? ». La page est
-lue jusqu'en bas, écran par écran : un dump uiautomator ne tient que ce qui
-est à l'écran. Chaque vérification peut échouer seule :
+Options › Synchronisation & Odoo › « Où sont mes données ? ». La WebView
+liste aussi les éléments sous l'écran : un seul dump tient toute la page,
+lue sans défiler. L'état est attendu jusqu'à ce que la page ait lu les
+tables du téléphone (« Seulement sur ce téléphone » ou la ligne d'erreur
+de lecture). Chaque vérification peut échouer seule :
 
 | Vérification | Ce qui est prouvé |
 |--------------|-------------------|
@@ -701,7 +703,7 @@ vérification du tri ignorée sur un téléphone « Réordonnable », même sans
 favori, le mode et les épinglages remis après un échec, « Ranger » puis
 « Terminé », et l'ordre des récents ; pour `data_map`, les huit actions du
 guide, les compteurs par serveur et du téléphone lus hors de la barre de
-navigation et fusionnés d'un écran à l'autre, l'état refusé sans ses neuf
+navigation, l'état attendu tant que la page n'a pas lu ses tables, l'état refusé sans ses neuf
 compteurs, le titre de la note tapable, les lignes du seul dialogue de
 l'inspecteur et son absence citée avec l'écran ; pour `nfc_read_actions`, la clé, l'ordre des étapes,
 la lecture reconnue hors du champ caché, l'avertissement de secret
@@ -997,8 +999,9 @@ Python standard library only, nothing installed on the phone.
   (0-100), or « Non disponible » (logged, passes). Live sensor values and
   GNSS satellites are MANUAL lines.
 - `data_map`: Options › Synchronisation & Odoo › « Où sont mes
-  données ? », read down screen by screen (a uiautomator dump holds only
-  what is on screen): the guide's eight action titles; either « Aucun
+  données ? », read from one dump (the WebView lists the elements below
+  the screen too), the state waited for until the page has read the
+  phone's tables: the guide's eight action titles; either « Aucun
   serveur configuré… » and no server, or each server with three rows
   (« Notes », « Tâches », « Traces GPS ») of three counts, then
   « Seulement sur ce téléphone » with two; a note `UIA donnees <stamp>`,

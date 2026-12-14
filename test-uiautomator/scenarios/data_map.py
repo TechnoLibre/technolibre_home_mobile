@@ -4,9 +4,10 @@ Each check may fail alone; the note is made by the third and deleted by
 the last:
 
 - ``guide_complet``: Options › Synchronisation & Odoo › « Où sont mes
-  données ? »; the page, read down to its end, shows the eight action
-  titles of the guide (« Synchroniser » … « Sans serveur »);
-- ``etat_par_serveur``: the same page read down: either « Aucun serveur
+  données ? »; the page shows the eight action titles of the guide
+  (« Synchroniser » … « Sans serveur »);
+- ``etat_par_serveur``: the same page, once it has read the phone's
+  tables (up to data_map.SETTLE seconds): either « Aucun serveur
   configuré… » and no server, or each server's host with its three rows
   (« Notes », « Tâches », « Traces GPS ») of three counts
   (« Synchronisées », « En attente », « En erreur ou bloquées »); then
@@ -40,7 +41,7 @@ CHECKS = ("guide_complet", "etat_par_serveur", "inspecteur_note", "note_supprime
 
 
 def check_state(found: dict, no_server_shown: bool) -> str:
-    """Checks the merged counts of the page; returns a line describing them, UiError otherwise.
+    """Checks the counts of the page (data_map.counts); returns a line describing them, UiError otherwise.
 
     Each server needs its three rows of three counts and the phone-only
     group its two counts; with no server, the page must say so, and with
@@ -82,25 +83,21 @@ class DataMapRun:
         self.created = False
 
     def guide(self) -> None:
-        """The page read down shows the guide's eight action titles."""
+        """The page shows the guide's eight action titles."""
         ctx, d = self.ctx, self.ctx.device
         data_map.open_page(d)
-        nodes = [n for screen in data_map.page_dumps(d) for n in screen]
-        missing = data_map.missing_actions(nodes)
-        if missing:
-            raise UiError(tr(f"guide sans {missing}", f"guide without {missing}"))
+        data_map.read_guide(d)
         ctx.log(tr(f"guide : {len(data_map.ACTION_TITLES)} actions", f"guide: {len(data_map.ACTION_TITLES)} actions"))
 
     def state(self) -> None:
-        """The page read down shows nine counts per server, or « Aucun serveur configuré… », then two on the phone."""
+        """Once read, the state shows nine counts per server, or « Aucun serveur configuré… », then two on the phone."""
         ctx, d = self.ctx, self.ctx.device
         data_map.open_page(d)
-        screens = data_map.page_dumps(d)
-        shown = {t for screen in screens for t in data_map.texts(screen)}
+        nodes = data_map.read_state(d)
+        shown = set(data_map.texts(data_map.page_nodes(nodes)))
         if data_map.LOAD_ERROR in shown:
             raise UiError(tr(f"« {data_map.LOAD_ERROR} »", f"« {data_map.LOAD_ERROR} »"))
-        found = data_map.merge_counts([data_map.counts(screen) for screen in screens])
-        ctx.log(check_state(found, no_server_shown=data_map.NO_SERVER in shown))
+        ctx.log(check_state(data_map.counts(nodes), no_server_shown=data_map.NO_SERVER in shown))
 
     def inspector(self) -> None:
         """A new note's ℹ says where it is, phone only or on a server; « Fermer » closes it."""

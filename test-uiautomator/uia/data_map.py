@@ -6,11 +6,12 @@ and the inspector ``data_where_dialog_component.ts`` in the same folder.
 The page shows the guide (each action's title, then its text), then the
 state: one group per server, its title the server's host followed by
 three rows (« Notes », « Tâches », « Traces GPS »), each row three
-counts, then the phone-only group and its two counts. A uiautomator dump
-holds only what is on screen, so the page is read in screens scrolled
-down (page_dumps) and the counts of each screen merged (merge_counts).
+counts, then the phone-only group and its two counts. The WebView lists
+the page's elements below the screen too, so one dump holds the whole
+page and it is read without scrolling. The state is read from the
+phone's tables after the page mounts: read_state waits for it.
 
-The pure functions (``missing_actions``, ``page_nodes``, ``counts``, ``merge_counts``,
+The pure functions (``missing_actions``, ``page_nodes``, ``counts``, ``state_read``,
 ``note_title``, ``dialog_nodes``, ``where_lines``, ``where_shown``) take a dump or data and
 return data; the others drive the phone. Nothing here writes: the page
 and the inspector are read-only, and the inspector is closed by « Fermer ».
@@ -68,7 +69,7 @@ WHERE_PHONE_ONLY = "Seulement sur ce téléphone."  # data_map.where.phone_only
 #: data_map.where.state.synced, .pending, .error: the state line under each server of the inspector
 WHERE_STATES = ("Synchronisée", "En attente", "En erreur ou bloquée")
 
-#: Seconds a screen of the page or of the inspector is waited for.
+#: Seconds the page's guide, its state or the inspector is waited for.
 SETTLE = 10.0
 #: Texts of the dump quoted by an error, at most.
 QUOTED = 12
@@ -124,9 +125,9 @@ def counts(nodes: list[Node]) -> dict[str, dict[str, list[int]] | list[int]]:
     a count's text excluded (the last count of a row precedes the next
     row's label), and each row label is followed by its counts, read by COUNT_PREFIXES
     in order; the phone-only group starts at LOCAL, its counts read by
-    LOCAL_PREFIXES in order. Counts seen before any group's title (the
-    title scrolled above the screen) belong to no group and are dropped;
-    a row cut by the screen's edge keeps the counts shown.
+    LOCAL_PREFIXES in order. Counts seen before any group's title belong
+    to no group and are dropped; a row missing counts keeps the ones read,
+    so check_state finds it short.
     """
     seq = texts(page_nodes(nodes))
     out: dict[str, dict[str, list[int]] | list[int]] = {}
@@ -158,24 +159,15 @@ def counts(nodes: list[Node]) -> dict[str, dict[str, list[int]] | list[int]]:
     return out
 
 
-def merge_counts(screens: list[dict]) -> dict[str, dict[str, list[int]] | list[int]]:
-    """The counts of several screens of the page as one: per group and row, the longest list seen.
+def state_read(nodes: list[Node]) -> bool:
+    """Whether the page's state has been read: its root holds LOCAL or LOAD_ERROR.
 
-    Screens overlap as the page scrolls, so a row cut by one screen's edge
-    shows whole on another; the longest reading is the whole one.
+    Until the page has read the phone's tables, nothing shows under the
+    state's title. Once read, the phone-only group always shows, with or
+    without servers; a read that failed shows LOAD_ERROR instead.
     """
-    out: dict[str, dict[str, list[int]] | list[int]] = {}
-    for found in screens:
-        for group, value in found.items():
-            if isinstance(value, list):
-                kept = out.get(group, [])
-                out[group] = list(value) if len(value) > len(kept) else kept  # type: ignore[arg-type]
-                continue
-            rows = out.setdefault(group, {})
-            for row, values in value.items():
-                if len(values) > len(rows.get(row, [])):  # type: ignore[union-attr]
-                    rows[row] = list(values)  # type: ignore[index]
-    return out
+    shown = texts(page_nodes(nodes))
+    return LOCAL in shown or LOAD_ERROR in shown
 
 
 def note_title(stamp: str) -> str:
@@ -237,29 +229,6 @@ def open_page(d: Device) -> list[Node]:
     return d.wait_dump(timeout=SETTLE, resource_id=PAGE_ID)
 
 
-def page_dumps(d: Device, max_swipes: int = 12) -> list[list[Node]]:
-    """The dumps of the open page from its current screen down to its end, one per screen.
-
-    The page is swiped up by 40 % of the screen between reads, so each
-    screen overlaps the one before; two reads in a row with the same texts
-    mark the end.
-    """
-    width, height = d.screen_size()
-    screens: list[list[Node]] = []
-    previous: list[str] | None = None
-    for _ in range(max_swipes + 1):
-        nodes = d.dump()
-        shown = texts(nodes)
-        if shown == previous:
-            break
-        screens.append(nodes)
-        previous = shown
-        start, end = height * 7 // 10, height * 3 // 10
-        d.shell("input", "swipe", str(width // 2), str(start), str(width // 2), str(end), "300")
-        time.sleep(0.5)
-    return screens
-
-
 def _wait(d: Device, ready, timeout: float) -> tuple[list[Node], bool]:
     """Dumps until ready(nodes) holds or timeout seconds pass; returns the last dump and whether it was ready."""
     deadline = time.monotonic() + timeout
@@ -270,6 +239,37 @@ def _wait(d: Device, ready, timeout: float) -> tuple[list[Node], bool]:
         if time.monotonic() >= deadline:
             return nodes, False
         time.sleep(0.3)
+
+
+def read_guide(d: Device, timeout: float = SETTLE) -> list[Node]:
+    """The dump of the open page once it shows the guide's eight action titles.
+
+    UiError naming the titles still missing after timeout seconds.
+    """
+    nodes, done = _wait(d, lambda n: not missing_actions(n), timeout)
+    if not done:
+        missing = missing_actions(nodes)
+        raise UiError(tr(f"guide sans {missing}", f"guide without {missing}"))
+    return nodes
+
+
+def read_state(d: Device, timeout: float = SETTLE) -> list[Node]:
+    """The dump of the open page once its state has been read (state_read).
+
+    The page reads every note, track, link and queued operation before it
+    shows a count, so a dump taken as soon as the page's root shows may
+    hold no group yet. UiError quoting the screen when the state does not
+    show within timeout seconds.
+    """
+    nodes, done = _wait(d, state_read, timeout)
+    if not done:
+        raise UiError(
+            tr(
+                f"« {LOCAL} » absent après {timeout:.0f}s ; écran : {quote(nodes)}",
+                f"« {LOCAL} » missing after {timeout:.0f}s; screen: {quote(nodes)}",
+            )
+        )
+    return nodes
 
 
 def open_note_inspector(d: Device, title: str, timeout: float = SETTLE) -> list[Node]:

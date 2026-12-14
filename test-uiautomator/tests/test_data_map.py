@@ -42,8 +42,8 @@ def guide_dump(titles) -> list:
 def state_dump(start: int = 0, stop: int | None = None) -> list:
     """The state: one server with nine counts, then the phone-only group with two.
 
-    start and stop cut the page's texts as a scrolled screen shows them,
-    the page's root and the navigation bar kept.
+    start and stop cut the page's texts, the page's root and the
+    navigation bar kept.
     """
     rows = {"Notes": (3, 1, 0), "Tâches": (2, 1, 0), "Traces GPS": (1, 0, 1)}
     items = [node(text="État actuel"), node(text="odoo.example.com")]
@@ -142,15 +142,11 @@ class CountsTest(unittest.TestCase):
         )
         self.assertEqual(data_map.counts(nodes), {"odoo.example.com": {"notes": [3, 0, 0]}})
 
-    def test_screens_of_a_scrolled_page_merge_to_the_longest_rows(self):
-        top = data_map.counts(state_dump(stop=5))  # the screen ends after the notes row's second count
-        bottom = data_map.counts(state_dump(start=6))  # the server's title scrolled away: its rows are nobody's
-        whole = data_map.counts(state_dump())
+    def test_a_short_row_is_kept_short_and_counts_without_a_title_dropped(self):
+        top = data_map.counts(state_dump(stop=5))  # the notes row ends after its second count
+        bottom = data_map.counts(state_dump(start=6))  # no server title: its rows are nobody's
         self.assertEqual(top, {"odoo.example.com": {"notes": [3, 1]}})
         self.assertEqual(bottom, {"Seulement sur ce téléphone": [2, 0]})
-        self.assertEqual(data_map.merge_counts([top, bottom]), {**top, **bottom})
-        self.assertEqual(data_map.merge_counts([top, whole, bottom]), FULL_COUNTS)
-        self.assertEqual(data_map.merge_counts([whole, top]), FULL_COUNTS)
 
 
 class StateCheckTest(unittest.TestCase):
@@ -198,33 +194,71 @@ class FakeContext:
         self.lines.append(line)
 
 
+def page_dump(*items: str) -> list:
+    """A dump of the page: its root holding items."""
+    root = (
+        f'<node text="" resource-id="{data_map.PAGE_ID}" class="android.view.View" package="ca.erplibre.home" '
+        'content-desc="" bounds="[0,200][1080,2200]">' + "".join(items) + "</node>"
+    )
+    return parse_dump(dump(root))
+
+
+def loading_dump() -> list:
+    """The page as it mounts: the guide and the state's title, no group yet."""
+    return page_dump(*(node(text=title) for title in data_map.ACTION_TITLES), node(text="État actuel"))
+
+
 class PageChecksTest(unittest.TestCase):
-    def run_check(self, method, screens):
-        ctx = FakeContext()
+    def run_check(self, method, *dumps):
+        d = FakeDevice(*dumps)
+        ctx = FakeContext(d)
         with (
-            mock.patch.object(data_map, "open_page", return_value=screens[0]),
-            mock.patch.object(data_map, "page_dumps", return_value=screens),
+            mock.patch.object(data_map, "open_page", return_value=dumps[0]),
+            mock.patch.object(data_map.time, "sleep"),
         ):
             getattr(scenario.DataMapRun(ctx), method)()
-        return ctx
+        return ctx, d
 
-    def test_guide_read_over_two_screens(self):
-        titles = data_map.ACTION_TITLES
-        ctx = self.run_check("guide", [guide_dump(titles[:5]), guide_dump(titles[4:])])
+    def test_guide_read_from_one_dump(self):
+        ctx, _ = self.run_check("guide", guide_dump(data_map.ACTION_TITLES))
         self.assertTrue(ctx.lines)
 
-    def test_guide_missing_a_title_fails(self):
-        with self.assertRaises(UiError):
-            self.run_check("guide", [guide_dump(data_map.ACTION_TITLES[:7])])
+    def test_guide_waits_for_its_titles(self):
+        root = parse_dump(dump(node(rid=data_map.PAGE_ID)))
+        ctx, d = self.run_check("guide", root, guide_dump(data_map.ACTION_TITLES))
+        self.assertTrue(ctx.lines)
+        self.assertEqual(len(d.dumps), 1)
 
-    def test_state_merged_over_screens(self):
-        ctx = self.run_check("state", [state_dump(stop=5), state_dump(start=6), state_dump()])
+    def test_guide_missing_a_title_fails_naming_it(self):
+        d = FakeDevice(guide_dump(data_map.ACTION_TITLES[:7]))
+        with self.assertRaises(UiError) as caught:
+            data_map.read_guide(d, timeout=0)
+        self.assertIn("Sans serveur", str(caught.exception))
+
+    def test_state_read_from_one_dump_of_the_whole_page(self):
+        ctx, _ = self.run_check("state", state_dump())
         self.assertIn("odoo.example.com", ctx.lines[-1])
 
+    def test_state_waits_until_the_page_has_read_its_tables(self):
+        self.assertFalse(data_map.state_read(loading_dump()))
+        self.assertTrue(data_map.state_read(state_dump()))
+        ctx, d = self.run_check("state", loading_dump(), loading_dump(), state_dump())
+        self.assertIn("odoo.example.com", ctx.lines[-1])
+        self.assertEqual(len(d.dumps), 1)
+
     def test_state_load_error_fails(self):
-        error = parse_dump(dump(node(rid=data_map.PAGE_ID), node(text=data_map.LOAD_ERROR)))
-        with self.assertRaises(UiError):
-            self.run_check("state", [error])
+        error = page_dump(node(text="État actuel"), node(text=data_map.LOAD_ERROR))
+        self.assertTrue(data_map.state_read(error))
+        with self.assertRaises(UiError) as caught:
+            self.run_check("state", loading_dump(), error)
+        self.assertIn(data_map.LOAD_ERROR, str(caught.exception))
+
+    def test_state_never_read_raises_quoting_the_screen(self):
+        with self.assertRaises(UiError) as caught:
+            data_map.read_state(FakeDevice(loading_dump()), timeout=0)
+        message = str(caught.exception)
+        self.assertIn(data_map.LOCAL, message)
+        self.assertIn("État actuel", message)
 
 
 class NoteTitleTest(unittest.TestCase):
