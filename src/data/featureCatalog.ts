@@ -4146,7 +4146,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "(1) Empêcher la mise en veille — KeepAwakePlugin "
                         + "sets FLAG_KEEP_SCREEN_ON on the activity window, "
                         + "Android leaves the screen on, USB stays at full "
-                        + "power. (2) Garder le Stream Deck allumé en veille "
+                        + "power. setEnabled answers once the flag is set or "
+                        + "cleared on the UI thread (KeepAwakeSwitch), so the "
+                        + "answer is the state the window carries; the box, "
+                        + "and the stored choice, take that answer, and a "
+                        + "refused or failed change puts the box back. "
+                        + "(2) Garder le Stream Deck allumé en veille "
                         + "— signals StreamDeckController to skip the "
                         + "brightness=0 dim on visibilitychange:hidden, AND "
                         + "calls StreamDeckPlugin.setWakeOnKeyPress(true) "
@@ -4180,7 +4185,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "(1) Empêcher la mise en veille — KeepAwakePlugin "
                         + "pose FLAG_KEEP_SCREEN_ON sur la window de "
                         + "l'activity, Android garde l'écran on, l'USB "
-                        + "reste à pleine puissance. (2) Garder le Stream "
+                        + "reste à pleine puissance. setEnabled répond une "
+                        + "fois le drapeau posé ou retiré sur le thread UI "
+                        + "(KeepAwakeSwitch) : la réponse est l'état que "
+                        + "porte la fenêtre ; la case et le choix enregistré "
+                        + "prennent cette réponse, et un changement refusé "
+                        + "ou en échec remet la case. (2) Garder le Stream "
                         + "Deck allumé en veille — indique à "
                         + "StreamDeckController de sauter le dim "
                         + "brightness=0 sur visibilitychange:hidden, ET "
@@ -4215,6 +4225,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 demo: { kind: "options", sectionId: "keep-awake" },
                 files: [
                     "android/app/src/main/java/ca/erplibre/home/KeepAwakePlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/KeepAwakeSwitch.java",
                     "android/app/src/main/java/ca/erplibre/home/streamdeck/StreamDeckPlugin.java",
                     "android/app/src/main/java/ca/erplibre/home/streamdeck/DeckSession.java",
                     "android/app/src/main/java/ca/erplibre/home/streamdeck/DeckPowerOptions.java",
@@ -4230,7 +4241,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/deckSleepCoupling.test.ts",
                     "src/__tests__/deckSleepPanels.test.ts",
                     "src/__tests__/sleepCameraPanelsI18n.test.ts",
+                    "src/__tests__/keepAwakeToggle.test.ts",
                     "android/app/src/test/java/ca/erplibre/home/streamdeck/DeckPowerOptionsTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/KeepAwakeSwitchTest.java",
                 ],
             },
             {

@@ -133,8 +133,12 @@ export class OptionsKeepAwakeComponent extends EnhancedComponent {
         this.fold.toggle();
     }
 
+    /** Stores and shows the state the plugin answers once the window flag
+     *  is applied. A refused or failed change puts the box back by hand,
+     *  as onToggleDeck does: an unchanged state renders nothing. */
     async onToggle(ev: Event): Promise<void> {
-        const checked = (ev.target as HTMLInputElement).checked;
+        const box = ev.target as HTMLInputElement;
+        const checked = box.checked;
         this.state.error = "";
         try {
             const r = await KeepAwakePlugin.setEnabled({ enabled: checked });
@@ -145,6 +149,7 @@ export class OptionsKeepAwakeComponent extends EnhancedComponent {
             this.state.error = e instanceof Error ? e.message : String(e);
             this.state.enabled = !checked;
         }
+        box.checked = this.state.enabled;
     }
 
     /** Turning it on first turns on the Stream Deck keepAwake power
