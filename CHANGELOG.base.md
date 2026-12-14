@@ -595,6 +595,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   follows. An error shows a short message and nothing is tried again
 
 ### Changed
+- **Host protoc in a shared cache** — `android/tools/build-host-protoc.sh`
+  builds the host `protoc` into
+  `${XDG_CACHE_HOME:-~/.cache}/erplibre/protoc-<version>/bin/protoc`,
+  reused by every checkout and worktree, instead of `android/tools/protoc/`
+  in each one. `--print-path` gives that path, and nothing when no `protoc`
+  is needed; Gradle reads it there. A SentencePiece that embeds
+  protobuf-lite needs none, where the script used to stop on an unreadable
+  version; a per-checkout `protoc` of the right version is copied into the
+  cache, and a built binary of another version is refused
 - **NFC history and templates shared with QR codes** — the history holds
   NFC cards and QR codes, read or made, filtered by All / NFC / QR, each
   row badged « NFC », « QR read » or « QR made »; a QR row shows its QR
@@ -1771,6 +1780,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   court message et rien n'est retenté
 
 ### Modifié
+- **protoc hôte dans un cache partagé** — `android/tools/build-host-protoc.sh`
+  construit le `protoc` hôte dans
+  `${XDG_CACHE_HOME:-~/.cache}/erplibre/protoc-<version>/bin/protoc`,
+  réutilisé par chaque checkout et chaque worktree, au lieu
+  d'`android/tools/protoc/` dans chacun. `--print-path` donne ce chemin, et
+  rien quand aucun `protoc` n'est requis ; Gradle l'y lit. Un SentencePiece
+  qui embarque protobuf-lite n'en exige aucun, là où le script s'arrêtait
+  sur une version illisible ; un `protoc` par checkout de la bonne version
+  est copié dans le cache, et un binaire construit d'une autre version est
+  refusé
 - **Historique et modèles NFC partagés avec les QR codes** — l'historique
   tient les cartes NFC et les QR codes, lus ou générés, filtrés par Tout /
   NFC / QR, chaque ligne marquée « NFC », « QR lu » ou « QR généré » ; une

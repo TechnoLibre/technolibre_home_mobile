@@ -21,6 +21,30 @@
   cible de Vite et qu'aucun script en ligne de la page n'a de syntaxe
   ES2015+
 
+### protoc hôte
+
+Un SentencePiece (`android/app/src/main/cpp/sentencepiece/`, cloné à la
+main) qui récupère protobuf construit `protoc` pour le téléphone, puis
+l'exécute sur la machine de compilation : la compilation native s'arrête
+sur « Exec format error ». Gradle lui passe à la place un `protoc` construit
+pour l'hôte (`SPM_PROTOC_EXECUTABLE`), dans la version exacte de protobuf
+que nomme le `CMakeLists.txt` de SentencePiece.
+
+`android/tools/build-host-protoc.sh` le construit une fois par version et
+par machine, dans un cache partagé par chaque checkout et chaque worktree :
+`${XDG_CACHE_HOME:-~/.cache}/erplibre/protoc-<version>/bin/protoc`. Il
+réutilise les sources protobuf que Gradle a déjà récupérées, sinon les
+clone, et refuse un binaire d'une autre version. `--print-path` écrit le
+chemin attendu sans rien construire, et rien quand aucun `protoc` n'est
+requis (pas de SentencePiece, ou un qui embarque protobuf-lite) ; Gradle y
+lit le chemin. Le `protobuf-compiler` de Debian est d'une autre version et
+ne convient pas.
+
+L'installation mobile d'ERPLibre (`./mobile/install_mobile_dev.sh`) le
+construit, et `./mobile/compile_and_run.sh` propose de le construire quand
+il manque. `BUNDLE_SKIP_WHISPER=1` saute la compilation native, et le
+besoin avec elle.
+
 ## Commandes npm
 
 | Commande | Description |

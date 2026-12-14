@@ -400,6 +400,10 @@ absent, `libmarian_jni.so` n'est pas compilée, `MarianLib.isAvailable()` renvoi
 l'exécution, et tous les appels à `translate` sont rejetés proprement. Le téléchargement et
 la gestion des modèles fonctionnent malgré tout sans la bibliothèque native.
 
+Un SentencePiece qui récupère protobuf (l'amont récent) exige aussi un `protoc` construit
+pour l'hôte, dans la version exacte de protobuf qu'il récupère : voir « protoc hôte » dans
+[BUILD.fr.md](BUILD.fr.md). Celui qui embarque protobuf-lite n'en exige aucun.
+
 ### Limites connues
 
 - **Android seulement.** `MarianPlugin` n'est pas enregistré sur iOS ni dans le navigateur.
