@@ -463,17 +463,14 @@ export class OptionsFeaturesComponent extends EnhancedComponent {
 
                         <t t-if="selectedNode.demo">
                             <h3>Démo</h3>
-                            <button class="features__demo-btn"
-                                    t-att-disabled="selectedNode.demo.kind === 'none'"
-                                    t-on-click="onDemo">
+                            <p t-if="selectedNode.demo.kind === 'none'" class="features__demo-reason"
+                               t-esc="reasonOf(selectedNode.demo)"/>
+                            <button t-else="" class="features__demo-btn" t-on-click="onDemo">
                                 <t t-if="selectedNode.demo.kind === 'route'">
                                     Ouvrir <t t-esc="selectedNode.demo.url"/>
                                 </t>
                                 <t t-if="selectedNode.demo.kind === 'options'">
                                     Ouvrir Options
-                                </t>
-                                <t t-if="selectedNode.demo.kind === 'none'">
-                                    <t t-esc="reasonOf(selectedNode.demo)"/>
                                 </t>
                             </button>
                         </t>

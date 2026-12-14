@@ -8,6 +8,7 @@ import {
     contrast,
     declsOf,
     outranks,
+    px,
     resolveVar,
     rules,
     sheet,
@@ -91,5 +92,23 @@ describe("features view theme", () => {
 
     it("a graph node's label keeps its width instead of shrinking to a column of words", () => {
         expect(declsOf(CSS, "#options-features .features__graph-node > .features__label").flex).toBe("0 1 auto");
+    });
+});
+
+describe("Fonctionnalités touch targets", () => {
+    it.each([
+        ["#options-features .features__header button", 40, 40],
+        ["#options-features .features__detail-close", 36, 36],
+        ["#options-features .features__toggle", 36, 36],
+        ["#options-features .features__demo-btn", 0, 44],
+    ])("%s takes a tap on %d × %d px at least", (selector, w, h) => {
+        const d = declsOf(CSS, selector);
+        expect(Math.max(px(d["min-width"]) || 0, px(d.width) || 0)).toBeGreaterThanOrEqual(w);
+        expect(Math.max(px(d["min-height"]) || 0, px(d.height) || 0)).toBeGreaterThanOrEqual(h);
+    });
+    it("the « · » spacer keeps the toggle's width and gets no min-height", () => {
+        const spacer = declsOf(CSS, "#options-features .features__toggle-spacer");
+        expect(spacer.width).toBe(declsOf(CSS, "#options-features .features__toggle").width);
+        expect(spacer["min-height"]).toBeUndefined();
     });
 });

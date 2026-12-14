@@ -30,6 +30,8 @@
             padding: 0.25rem 0.5rem;
             font-size: 0.85rem;
             cursor: pointer;
+            min-height: 2.5rem;
+            min-width: 2.5rem;
         }
     }
 
@@ -370,7 +372,7 @@
     .features__toggle, .features__toggle-spacer {
         background: transparent;
         border: 0;
-        width: 1.4rem;
+        width: 2.25rem;
         text-align: center;
         cursor: pointer;
         padding: 0;
@@ -378,6 +380,10 @@
         color: var(--text-greyed-out, #888);
     }
     .features__toggle-spacer { cursor: default; }
+    // Only the ▸/▾ button gets the tap height: the « · » spacer is a span
+    // aligned on the row's text, and a min-height would lift its glyph to
+    // the top of a taller box.
+    .features__toggle { min-height: 2.25rem; }
 
     .features__label {
         background: transparent;
@@ -435,6 +441,8 @@
         background: transparent;
         border: 1px solid var(--border-color, #ddd);
         border-radius: 4px;
+        min-height: 2.25rem;
+        min-width: 2.25rem;
         cursor: pointer;
         font-size: 0.9rem;
         line-height: 1;
@@ -514,14 +522,18 @@
     .features__description { color: var(--text-secondary, #555); }
 
     .features__demo-btn {
-        padding: 0.4rem 0.8rem;
+        padding: 0.6rem 1rem;
+        min-height: 2.75rem;
         border: 1px solid var(--border-color, #ddd);
-        border-radius: 6px;
-        background: var(--accent-bg, #f3f7ff);
+        border-radius: 0.5rem;
+        background: var(--surface-btn);
         cursor: pointer;
         font: inherit;
-        &[disabled] { cursor: not-allowed; opacity: 0.6; }
+        font-weight: 600;
+        &:active { background: var(--surface-btn-active); }
     }
+
+    .features__demo-reason { color: var(--text-secondary); }
 
     .features__files {
         list-style: none;
