@@ -151,6 +151,26 @@ describe("NoteService with SQLite", () => {
       expect(await noteService.getNotes()).toEqual([]);
     });
 
+    it("delete hands its mode to every hook, local by default", async () => {
+      await noteService.crud.add(makeNote({ id: "n1" }));
+      await noteService.crud.add(makeNote({ id: "n2" }));
+      await noteService.crud.add(makeNote({ id: "n3" }));
+      const modes: string[] = [];
+      noteService.crud.onBeforeDelete(async (_n, mode) => { modes.push(mode); });
+      noteService.crud.onBeforeDelete(async (_n, mode) => { modes.push(mode); });
+
+      await noteService.crud.delete("n1", "everywhere");
+      expect(modes).toEqual(["everywhere", "everywhere"]);
+
+      modes.length = 0;
+      await noteService.crud.delete("n2");
+      expect(modes).toEqual(["local", "local"]);
+
+      modes.length = 0;
+      await noteService.crud.clear();
+      expect(modes).toEqual(["local", "local"]);
+    });
+
     it("should throw NoNoteMatchError if not found", async () => {
       try {
         await noteService.crud.delete("nonexistent");

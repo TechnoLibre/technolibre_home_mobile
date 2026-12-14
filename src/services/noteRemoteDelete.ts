@@ -1,0 +1,229 @@
+/**
+ * « Delete everywhere » of a note: the deletion, on each live server, of
+ * the records the note is mirrored to there (its task, its opportunity)
+ * and of its GPS track copies. A record goes through an outbox row of kind
+ * `record.unlink` keyed `unlink:<note id>` rather than by the note id: the
+ * note's own deletion drops the outbox rows of its id, and this row must
+ * outlive it. Track copies go through TrackSyncService (`track.delete`).
+ * Only project.task and crm.lead records are deleted; an invoice stays.
+ */
+
+import { DatabaseService, NoteLink, OutboxOp } from "./databaseService";
+import { OutboxBlockedError, OutboxRetryLaterError, OutboxService } from "./outboxService";
+import { CapabilityService } from "./odoo/capabilityService";
+import { OdooRpcError, SyncCredentials } from "./odoo/odooRpcClient";
+import { CREATE_QUIET_WINDOW_MS, clientMarker } from "./outboxMarker";
+import { OdooCall, TRACK_UPLOAD, TrackSyncService } from "./map/trackSync";
+import { Note } from "../models/note";
+
+export const RECORD_UNLINK = "record.unlink";
+
+/** The models a note's deletion everywhere deletes, in the order they are listed. */
+export type RemoteModel = "project.task" | "crm.lead";
+const REMOTE_MODELS: RemoteModel[] = ["project.task", "crm.lead"];
+
+/** A record of the note in Odoo: resId null for a creation sent whose answer never came. */
+export interface RemoteRecord {
+  model: RemoteModel;
+  resId: number | null;
+}
+
+/** What one live server holds of a note: its records and its number of track copies. */
+export interface RemoteDeletion {
+  configId: string;
+  /** The server's host, for the user (serverLabel). */
+  server: string;
+  records: RemoteRecord[];
+  tracks: number;
+}
+
+/**
+ * The params of a record.unlink row: a linked record by its id, or a
+ * creation already sent by its marker, searched once quietUntil is past.
+ */
+interface UnlinkParams {
+  model: RemoteModel;
+  resId: number | null;
+  marker?: string;
+  quietUntil?: string;
+}
+
+/** The host of the url part of a config id ("<url>|<username>|<database>"); the url itself when it does not parse. */
+export function serverLabel(configId: string): string {
+  const url = configId.split("|")[0];
+  try {
+    return new URL(url).host || url;
+  } catch {
+    return url;
+  }
+}
+
+/** Runs fn with a call on the server of creds, inside an authenticated session. */
+export type ScopedCall = <T>(creds: SyncCredentials, fn: (call: OdooCall) => Promise<T>) => Promise<T>;
+
+/** A refusal by Odoo itself (an exception it names), as opposed to a transport failure. */
+const isOdooRefusal = (e: unknown): e is OdooRpcError => e instanceof OdooRpcError && !!e.odooName;
+
+const isRemoteModel = (model: string): model is RemoteModel => (REMOTE_MODELS as string[]).includes(model);
+
+export class NoteRemoteDeleteService {
+  /**
+   * creates maps the outbox kind of each creation (task.create,
+   * lead.create) to the model it creates; it is passed in rather than
+   * imported, syncService importing this module.
+   */
+  constructor(
+    private db: DatabaseService,
+    private outbox: OutboxService,
+    private tracks: TrackSyncService,
+    private capabilities: Pick<CapabilityService, "ensure">,
+    private call: ScopedCall,
+    private creates: Record<string, RemoteModel>,
+    private now: () => Date = () => new Date(),
+  ) {
+    outbox.registerHandler(RECORD_UNLINK, (creds, op) => this.run(creds, op));
+  }
+
+  /**
+   * What each live server holds of the note, in the order of
+   * getLiveSyncConfigIds, a server holding nothing left out; [] when no
+   * server holds anything. Records: the ok "create" links to a task or an
+   * opportunity, then the creations already sent (a creation row whose
+   * params.createSentAt is set) of a model with no such link there, with
+   * resId null. A creation row without createSentAt sent nothing, whatever
+   * its attempts. Tracks: the note's track entries with a copy there (a
+   * track_uploads row with a remote id) or an upload already tried there
+   * (attempts > 0). Rejects on a database error.
+   */
+  async preview(note: Note): Promise<RemoteDeletion[]> {
+    const records = await this.records(note);
+    const entryIds = new Set(note.entries.filter((e) => e.type === "track").map((e) => e.id));
+    const rows = entryIds.size > 0 ? (await this.tracks.uploads.list()).filter((r) => entryIds.has(r.entryId)) : [];
+    const result: RemoteDeletion[] = [];
+    for (const [configId, params] of records) {
+      let tracks = 0;
+      if (entryIds.size > 0) {
+        const tried = new Set((await this.db.getOutboxOpsForConfig(configId))
+          .filter((op) => op.kind === TRACK_UPLOAD && op.attempts > 0 && entryIds.has(op.noteId))
+          .map((op) => op.noteId));
+        for (const id of entryIds) {
+          const copy = rows.some((r) => r.entryId === id && r.configId === configId && r.remoteId !== null);
+          if (copy || tried.has(id)) tracks++;
+        }
+      }
+      if (params.length === 0 && tracks === 0) continue;
+      result.push({
+        configId,
+        server: serverLabel(configId),
+        records: params.map(({ model, resId }) => ({ model, resId })),
+        tracks,
+      });
+    }
+    return result;
+  }
+
+  /**
+   * The before-delete work of a deletion everywhere, run while the note
+   * and its links are still stored: the deletion of its track copies
+   * (TrackSyncService.deleteNoteTracks) first, then one record.unlink row
+   * per record preview lists, on its server. Resolves to the rows queued.
+   * Never throws: an error is a warning and resolves to the rows queued
+   * before it.
+   */
+  async queue(note: Note): Promise<number> {
+    let queued = await this.tracks.deleteNoteTracks(note);
+    try {
+      for (const [configId, records] of await this.records(note)) {
+        for (const params of records) {
+          await this.outbox.enqueue({ noteId: `unlink:${note.id}`, configId, kind: RECORD_UNLINK, params: { ...params } });
+          queued++;
+        }
+      }
+    } catch (e: unknown) {
+      console.warn("[note] remote deletions not queued:", e);
+    }
+    return queued;
+  }
+
+  /**
+   * The unlink params of the note's records per live server, in the order
+   * of getLiveSyncConfigIds, every live server present. A creation's
+   * quiet window starts at its createSentAt, taken as now when later.
+   */
+  private async records(note: Note): Promise<Map<string, UnlinkParams[]>> {
+    const links = (await this.db.getNoteLinks(note.id)).filter((l): l is NoteLink & { model: RemoteModel } =>
+      l.kind === "create" && l.remoteState === "ok" && isRemoteModel(l.model));
+    links.sort((a, b) => REMOTE_MODELS.indexOf(a.model) - REMOTE_MODELS.indexOf(b.model));
+    const creations = (await this.db.getOutboxOpsForNote(note.id))
+      .filter((op) => !!this.creates[op.kind] && !!op.params?.createSentAt);
+    const now = this.now().getTime();
+    const result = new Map<string, UnlinkParams[]>();
+    for (const configId of await this.db.getLiveSyncConfigIds()) {
+      const params: UnlinkParams[] = links
+        .filter((l) => l.configId === configId)
+        .map((l) => ({ model: l.model, resId: l.resId }));
+      for (const op of creations) {
+        const model = this.creates[op.kind];
+        if (op.configId !== configId || params.some((p) => p.model === model && p.resId !== null)) continue;
+        const sentAt = Date.parse(op.params.createSentAt);
+        const from = Number.isNaN(sentAt) ? now : Math.min(sentAt, now);
+        params.push({
+          model,
+          resId: null,
+          marker: clientMarker(op.clientUuid),
+          quietUntil: new Date(from + CREATE_QUIET_WINDOW_MS).toISOString(),
+        });
+      }
+      result.set(configId, params);
+    }
+    return result;
+  }
+
+  /**
+   * A record.unlink row. Before quietUntil, waits without a call
+   * (OutboxRetryLaterError). Then probes the model: not probed fails
+   * (retried); a model the server no longer has (its module uninstalled)
+   * ends the row with no other call. Then finds the record, archived ones
+   * included (active_test false), by id or by marker, and unlinks it:
+   * none found ends the row; two found by marker block it as "ambiguous"
+   * with their ids. Any error Odoo names, on the search or on the unlink
+   * (access rights, a record its own rules keep), is a warning and blocks
+   * the row as "refused", never retried; any other error is thrown and
+   * retried with the outbox's backoff.
+   */
+  private async run(creds: SyncCredentials, op: OutboxOp): Promise<void> {
+    await this.outbox.attempt(op.id, async (row) => {
+      const { model, resId, marker, quietUntil } = row.params as UnlinkParams;
+      if (quietUntil && Date.parse(quietUntil) > this.now().getTime()) {
+        throw new OutboxRetryLaterError("creation may still be running", quietUntil);
+      }
+      const cap = await this.capabilities.ensure(creds, model, { online: true });
+      if (!cap) throw new Error(`${model} not probed`);
+      if (cap.exists === false) return;
+      await this.call(creds, async (call) => {
+        const byId = resId !== null && resId !== undefined;
+        try {
+          const found = await call(model, "search_read", [], {
+            domain: byId ? [["id", "=", resId]] : [["description", "ilike", marker]],
+            fields: ["id"],
+            limit: byId ? 1 : 2,
+            context: { active_test: false },
+          });
+          const ids: number[] = Array.isArray(found) ? found.map((r: { id: number }) => r.id) : [];
+          if (ids.length === 0) return;
+          if (ids.length > 1) {
+            throw new OutboxBlockedError(
+              `Several ${model} records carry ${marker}: ${ids.map((id) => `#${id}`).join(", ")}`,
+              "ambiguous", ids, RECORD_UNLINK, op.id,
+            );
+          }
+          await call(model, "unlink", [[ids[0]]]);
+        } catch (e: unknown) {
+          if (!isOdooRefusal(e)) throw e;
+          console.warn("[note] remote deletion refused:", `${model} #${resId ?? marker}`, e.message);
+          throw new OutboxBlockedError(e.message, "refused", [], RECORD_UNLINK, op.id);
+        }
+      });
+    });
+  }
+}

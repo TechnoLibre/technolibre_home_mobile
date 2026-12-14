@@ -293,6 +293,16 @@ describe("NotificationService", () => {
             expect(syncService.planTrackUploads).toHaveBeenCalledTimes(1);
         });
 
+        it("queued outbox rows start a flush", async () => {
+            const { appService, syncService, bus } = makeServices([fakeApp({ database: "a" })]);
+            new NotificationService(syncService, appService, bus, network).start();
+            for (let i = 0; i < 20; i++) await Promise.resolve();
+            syncService.planTrackUploads.mockClear();
+            bus.trigger(Events.OUTBOX_QUEUED, {});
+            for (let i = 0; i < 20; i++) await Promise.resolve();
+            expect(syncService.planTrackUploads).toHaveBeenCalledTimes(1);
+        });
+
         it("plans nothing offline", async () => {
             const { appService, syncService, bus } = makeServices([fakeApp({ database: "a" })]);
             network.isOnline.mockResolvedValue(false);

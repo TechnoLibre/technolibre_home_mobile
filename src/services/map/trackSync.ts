@@ -42,6 +42,13 @@ export class TrackSyncService {
      * outlives the set.
      */
     private readonly forgotten = new Set<string>();
+    /**
+     * Track entries of the notes deleteNoteTracks is deleting everywhere,
+     * for the app's lifetime (entry ids are never reused): plan() queues no
+     * upload for them, runUpload sends nothing for them, and runDelete
+     * unlinks their copy even while their note is still stored.
+     */
+    private readonly deleting = new Set<string>();
     /** Whether a model has geo_track_ids, by `configId|model`, for the app's lifetime. */
     private readonly linkFields = new Map<string, boolean>();
     /** The last plan() started: plans run one after the other. */
@@ -263,7 +270,8 @@ export class TrackSyncService {
      * overlap, so one never queues a row the other is queuing.
      *
      * - No live server, unreadable notes, or neither a track entry in any
-     *   note nor a `track_uploads` row: nothing is queued.
+     *   note, nor a `track_uploads` row, nor an entry deleteNoteTracks is
+     *   deleting: nothing is queued.
      * - Deletions, whatever the upload setting: a row of a live server
      *   whose entry is in no note (an archived note holds its entries) and
      *   has no stored point gets one `track.delete`, and its queued
@@ -271,8 +279,9 @@ export class TrackSyncService {
      *   counts as points stored. An upload left for such an entry without
      *   a row is cancelled; one already tried (attempts > 0) may have
      *   created the record, so a delete is queued for it first, but only
-     *   while the note that queued it (params.noteId) still exists: that
-     *   note gone, the whole note was deleted and its Odoo copies stay. A
+     *   while the note that queued it (params.noteId) still exists, or
+     *   while the entry is being deleted everywhere (deleteNoteTracks):
+     *   otherwise the whole note was forgotten and its Odoo copies stay. A
      *   running row is never cancelled.
      * - Uploads, only with the setting on: each sendable track goes to the
      *   live servers of its note's links, or else to the first live
@@ -281,7 +290,8 @@ export class TrackSyncService {
      *   that signature as sent or refused, or an upload is queued there.
      *
      * Entries forgetNoteTracks released are skipped in both passes: their
-     * note is being deleted and its Odoo copies stay.
+     * note is being deleted and its Odoo copies stay. Entries
+     * deleteNoteTracks is deleting are skipped in the upload pass.
      */
     plan(): Promise<number> {
         const run = this.planning.catch(() => 0).then(() => this.planNow());
@@ -300,7 +310,7 @@ export class TrackSyncService {
             for (const note of notes) {
                 for (const e of note.entries) if (e.type === "track") held.add(e.id);
             }
-            if (held.size === 0 && rows.length === 0) return 0;
+            if (held.size === 0 && rows.length === 0 && this.deleting.size === 0) return 0;
 
             const ops = new Map<string, OutboxOp[]>();
             for (const configId of live) {
@@ -344,7 +354,8 @@ export class TrackSyncService {
                 for (const op of [...ops.get(configId)!]) {
                     if (op.kind !== TRACK_UPLOAD || op.status === "running") continue;
                     if (rowOf.has(`${op.noteId}|${configId}`) || !(await isGone(op.noteId))) continue;
-                    if (op.attempts > 0 && noteIds.has(op.params?.noteId) && !has(configId, op.noteId, TRACK_DELETE)) {
+                    const deleted = noteIds.has(op.params?.noteId) || this.deleting.has(op.noteId);
+                    if (op.attempts > 0 && deleted && !has(configId, op.noteId, TRACK_DELETE)) {
                         await queue(op.noteId, configId, TRACK_DELETE, {});
                     }
                     await cancel(configId, op);
@@ -362,7 +373,7 @@ export class TrackSyncService {
                 return lacking.get(configId)!;
             };
             for (const note of notes) {
-                const entries = sendableTracks(note).filter((e) => !this.forgotten.has(e.id));
+                const entries = sendableTracks(note).filter((e) => !this.forgotten.has(e.id) && !this.deleting.has(e.id));
                 if (entries.length === 0) continue;
                 const targets = trackTargets(await this.db.getLiveLinkConfigIds(note.id), live);
                 for (const entry of entries) {
@@ -384,7 +395,8 @@ export class TrackSyncService {
     }
 
     /**
-     * Before-delete hook of a whole note: forgets its track entries. Their
+     * Before-delete hook of a whole note forgotten on this phone (mode
+     * "local"): forgets its track entries. Their
      * `track_uploads` rows are removed and their queued `track.upload` and
      * `track.delete` rows, on every live server, cancelled unless running.
      * Nothing is queued and no server is called: the Odoo copies stay,
@@ -406,6 +418,53 @@ export class TrackSyncService {
         } catch (e: unknown) {
             console.warn("[track] tracks of a deleted note not forgotten:", e);
         }
+    }
+
+    /**
+     * Before-delete hook of a whole note deleted everywhere: queues the
+     * deletion of its tracks' Odoo copies and resolves to the rows queued.
+     * On every live server, each queued track.upload of its entries is
+     * cancelled unless running, a track.delete queued first when it was
+     * already tried (attempts > 0) and no track_uploads row exists there,
+     * since it may have created the record; then each track_uploads row of
+     * its entries gets one track.delete unless one is queued. A copy tied
+     * to a task or opportunity is deleted too. An upload running meanwhile
+     * is left to end: the track_uploads row it saves makes the next plan()
+     * queue its delete once the entry's points are gone. Never throws: an
+     * error is a warning and resolves to the rows queued before it.
+     */
+    async deleteNoteTracks(note: Note): Promise<number> {
+        const ids = new Set(note.entries.filter((e) => e.type === "track").map((e) => e.id));
+        if (ids.size === 0) return 0;
+        // Before any await: a plan or a drain running meanwhile already sees them
+        for (const id of ids) this.deleting.add(id);
+        let queued = 0;
+        try {
+            const rows = (await this.uploads.list()).filter((r) => ids.has(r.entryId));
+            for (const configId of await this.db.getLiveSyncConfigIds()) {
+                const ops = (await this.db.getOutboxOpsForConfig(configId))
+                    .filter((op) => isTrackOp(op) && ids.has(op.noteId));
+                const deleteQueued = new Set(ops.filter((op) => op.kind === TRACK_DELETE).map((op) => op.noteId));
+                const queueDelete = async (entryId: string): Promise<void> => {
+                    if (deleteQueued.has(entryId)) return;
+                    await this.outbox.enqueue({ noteId: entryId, configId, kind: TRACK_DELETE, params: {} });
+                    deleteQueued.add(entryId);
+                    queued++;
+                };
+                const hasRow = (entryId: string) => rows.some((r) => r.entryId === entryId && r.configId === configId);
+                for (const op of ops) {
+                    if (op.kind !== TRACK_UPLOAD || op.status === "running") continue;
+                    if (op.attempts > 0 && !hasRow(op.noteId)) await queueDelete(op.noteId);
+                    await this.outbox.cancel(op.id);
+                }
+                for (const row of rows) {
+                    if (row.configId === configId) await queueDelete(row.entryId);
+                }
+            }
+        } catch (e: unknown) {
+            console.warn("[track] tracks of a deleted note not queued for deletion:", e);
+        }
+        return queued;
     }
 
     /** The id of the geo.track whose client_uuid is entryId, or null. */
@@ -432,8 +491,8 @@ export class TrackSyncService {
 
     /**
      * A `track.upload` row: ends with nothing sent when the upload setting
-     * is off, the entry belongs to a note being deleted (forgetNoteTracks),
-     * is in no note or is not done, or the server has no geo.track model;
+     * is off, the entry belongs to a note being deleted (forgetNoteTracks,
+     * deleteNoteTracks), is in no note or is not done, or the server has no geo.track model;
      * fails (retried) when the model could not be probed; otherwise
      * upserts the track. A failure once forgetNoteTracks has released the
      * entry ends the row instead: the note is deleted, its copy stays as
@@ -441,7 +500,7 @@ export class TrackSyncService {
      */
     private async runUpload(creds: SyncCredentials, op: OutboxOp): Promise<void> {
         await this.outbox.attempt(op.id, async () => {
-            if (this.forgotten.has(op.noteId)) return;
+            if (this.forgotten.has(op.noteId) || this.deleting.has(op.noteId)) return;
             if (!(await this.maps.getTrackUploadEnabled())) return;
             const entry = await this.findEntry(op.noteId);
             if (!entry) return;
@@ -462,14 +521,15 @@ export class TrackSyncService {
 
     /**
      * A `track.delete` row: ends with nothing sent when the entry is in a
-     * note again; fails (retried) when geo.track could not be probed;
+     * note again, unless deleteNoteTracks is deleting it (its note is still
+     * stored until the before-delete hooks end); fails (retried) when geo.track could not be probed;
      * forgets the upload on a server without the model; otherwise unlinks
      * the record found by client_uuid, if any, then forgets the upload. An
      * unlink Odoo refuses blocks the row, the upload row kept.
      */
     private async runDelete(creds: SyncCredentials, op: OutboxOp): Promise<void> {
         await this.outbox.attempt(op.id, async () => {
-            if (await this.findEntry(op.noteId)) return;
+            if (!this.deleting.has(op.noteId) && await this.findEntry(op.noteId)) return;
             const cap = await this.capabilities.ensure(creds, GEO_TRACK_MODEL, { online: true });
             if (!cap) throw new Error("geo.track not probed");
             if (cap.exists) {

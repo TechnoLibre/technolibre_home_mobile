@@ -1030,6 +1030,194 @@ describe("TrackSyncService — plan", () => {
   });
 });
 
+describe("TrackSyncService — note deleted everywhere", () => {
+  let svc: SyncService;
+  let db: DatabaseService;
+
+  /** Every sync_outbox row of both configs: kind, entry id and config. */
+  const queued = async () => {
+    const rows = [
+      ...await db.getOutboxOpsForConfig(CONFIG_ID),
+      ...await db.getOutboxOpsForConfig(OTHER_CONFIG_ID),
+    ];
+    return rows.map((op) => ({ kind: op.kind, noteId: op.noteId, configId: op.configId }));
+  };
+
+  async function start(apps: SyncCredentials[] = [CREDS]): Promise<void> {
+    await prepare(db, apps);
+    svc = new SyncService(db);
+    for (const creds of [CREDS, OTHER_CREDS]) {
+      await SecureStoragePlugin.set({
+        key: syncSessionKey(creds),
+        value: JSON.stringify({ sessionId: "fake-session", odooMajorVersion: 18 }),
+      });
+    }
+  }
+
+  const sentRow = (entryId: string, configId: string, sig: string | null, remoteId: number | null = 7) =>
+    svc.tracks.uploads.put({
+      entryId, configId, remoteId, sig, refusedSig: null, error: null,
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+
+  /**
+   * A NoteService whose delete hooks run in the app.ts order: the mode
+   * hook (delete the tracks' copies everywhere, or forget them), then
+   * between, then one dropping the tracks' points.
+   */
+  function notes(between?: () => Promise<void>): NoteService {
+    const noteService = new NoteService(new EventBus(), db);
+    noteService.crud.onBeforeDelete((note, mode) => mode === "everywhere"
+      ? svc.tracks.deleteNoteTracks(note).then(() => undefined)
+      : svc.tracks.forgetNoteTracks(note));
+    if (between) noteService.crud.onBeforeDelete(between);
+    noteService.crud.onBeforeDelete(async (note) => {
+      const store = new TrackStore(db);
+      for (const e of note.entries) if (e.type === "track") await store.deletePoints(e.id);
+    });
+    return noteService;
+  }
+
+  beforeEach(async () => {
+    SecureStoragePlugin._store.clear();
+    db = new DatabaseService();
+    await db.initialize();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("queues a delete for every copy, on every server", async () => {
+    await start([CREDS, OTHER_CREDS]);
+    await db.addNote(trackNote("n-trk", "trk-1"));
+    await seedPoints(db, "trk-1");
+    await sentRow("trk-1", CONFIG_ID, "s");
+    await sentRow("trk-1", OTHER_CONFIG_ID, "s");
+    const upload = await queueUpload(svc, "trk-1", CONFIG_ID, "n-trk");
+
+    await notes().crud.delete("n-trk", "everywhere");
+
+    expect(await queued()).toEqual(expect.arrayContaining([
+      { kind: TRACK_DELETE, noteId: "trk-1", configId: CONFIG_ID },
+      { kind: TRACK_DELETE, noteId: "trk-1", configId: OTHER_CONFIG_ID },
+    ]));
+    expect(await queued()).toHaveLength(2);
+    expect(await db.getOutboxOp(upload.id)).toBeNull();
+  });
+
+  it("a tried upload without a row gets a delete", async () => {
+    await start();
+    await db.addNote(trackNote("n-trk", "trk-1"));
+    await seedPoints(db, "trk-1");
+    const upload = await queueUpload(svc, "trk-1", CONFIG_ID, "n-trk");
+    await db.updateOutboxOp(upload.id, { attempts: 1, status: "failed", updatedAt: new Date().toISOString() });
+
+    await notes().crud.delete("n-trk", "everywhere");
+
+    expect(await queued()).toEqual([{ kind: TRACK_DELETE, noteId: "trk-1", configId: CONFIG_ID }]);
+    expect(await db.getOutboxOp(upload.id)).toBeNull();
+  });
+
+  it("a delete drained before the note is gone still unlinks", async () => {
+    await start();
+    const fetchMock = geoServer({ found: [{ id: 7 }] });
+    vi.stubGlobal("fetch", fetchMock);
+    await db.addNote(trackNote("n-trk", "trk-1"));
+    await seedPoints(db, "trk-1");
+    await sentRow("trk-1", CONFIG_ID, "s");
+    const noteService = notes(async () => {
+      expect(await db.getNoteById("n-trk")).not.toBeNull();
+      await svc.outbox.drain(CREDS, CONFIG_ID);
+    });
+
+    await noteService.crud.delete("n-trk", "everywhere");
+
+    expect(sent(fetchMock, "geo.track", "unlink").map((c) => c.body.params.args)).toEqual([[[7]]]);
+    expect(await queued()).toEqual([]);
+    expect(await svc.tracks.uploads.list()).toEqual([]);
+  });
+
+  it("an upload running during the deletion gets its copy deleted after", async () => {
+    await start();
+    await db.addNote(trackNote("n-trk", "trk-1"));
+    await seedPoints(db, "trk-1");
+    await queueUpload(svc, "trk-1", CONFIG_ID, "n-trk");
+    const server = geoServer();
+    let release!: () => void;
+    const answer = new Promise<void>((resolve) => { release = resolve; });
+    let reached!: () => void;
+    const atCreate = new Promise<void>((resolve) => { reached = resolve; });
+    const fetchMock = vi.fn(async (url: string, opts: { body: string }) => {
+      const { model, method } = JSON.parse(opts.body).params ?? {};
+      if (model === "geo.track" && method === "create") {
+        reached();
+        await answer;
+      }
+      return server(url, opts);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const draining = svc.outbox.drain(CREDS, CONFIG_ID);
+    await atCreate;
+    await notes().crud.delete("n-trk", "everywhere");
+    release();
+    await draining;
+
+    expect((await svc.tracks.uploads.get("trk-1", CONFIG_ID))?.remoteId).toBe(7);
+    expect(await svc.tracks.plan()).toBe(1);
+    expect(await queued()).toEqual([{ kind: TRACK_DELETE, noteId: "trk-1", configId: CONFIG_ID }]);
+  });
+
+  it("no upload is queued again for a note being deleted", async () => {
+    await start();
+    await db.addNote(trackNote("n-trk", "trk-1"));
+    await seedPoints(db, "trk-1");
+    let during = -1;
+    const noteService = notes(async () => {
+      during = await svc.tracks.plan();
+    });
+
+    await noteService.crud.delete("n-trk", "everywhere");
+
+    expect(during).toBe(0);
+    expect(await queued()).toEqual([]);
+  });
+
+  it("an upload queued while its note is being deleted everywhere sends nothing", async () => {
+    await start();
+    const note = trackNote("n-trk", "trk-1");
+    await db.addNote(note);
+    await seedPoints(db, "trk-1");
+    await svc.tracks.deleteNoteTracks(note);
+    await queueUpload(svc, "trk-1", CONFIG_ID, "n-trk");
+    const fetchMock = geoServer();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+
+    expect(geoCalls(fetchMock)).toHaveLength(0);
+    expect(await queued()).toEqual([]);
+  });
+
+  it("an upload that fails after the deletion gets a delete from the next plan", async () => {
+    await start();
+    await db.addNote(trackNote("n-trk", "trk-1"));
+    await seedPoints(db, "trk-1");
+    const upload = await queueUpload(svc, "trk-1", CONFIG_ID, "n-trk");
+    await db.updateOutboxOp(upload.id, { status: "running", attempts: 1, updatedAt: new Date().toISOString() });
+
+    await notes().crud.delete("n-trk", "everywhere");
+    expect(await queued()).toEqual([{ kind: TRACK_UPLOAD, noteId: "trk-1", configId: CONFIG_ID }]);
+    // The running upload's answer is lost: the row turns failed, no track_uploads row
+    await db.updateOutboxOp(upload.id, { status: "failed", updatedAt: new Date().toISOString() });
+
+    expect(await svc.tracks.plan()).toBe(1);
+    expect(await queued()).toEqual([{ kind: TRACK_DELETE, noteId: "trk-1", configId: CONFIG_ID }]);
+  });
+});
+
 describe("TrackSyncService — linked to a task or opportunity", () => {
   let svc: SyncService;
   let db: DatabaseService;

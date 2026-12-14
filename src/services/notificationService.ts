@@ -70,7 +70,8 @@ export class NotificationService {
   /**
    * Registers app lifecycle listeners and starts polling if configured.
    * Listens to network reconnection to flush the offline queue, flushes
-   * when a track is finished (Events.TRACK_FINISHED), and flushes what is
+   * when a track is finished (Events.TRACK_FINISHED) or rows are queued
+   * outside a sync (Events.OUTBOX_QUEUED), and flushes what is
    * due now. The launch (an APK update ends with one) and
    * each return to the foreground flush with the chat's retry delays
    * skipped (flushDue). Call once at app startup.
@@ -99,6 +100,8 @@ export class NotificationService {
     void this.network.onWifi(() => { void this.flushDue(); });
     // A finished track goes out without waiting for the next resume or reconnect
     this.eventBus.addEventListener(Events.TRACK_FINISHED, () => { void this.flushDue(); });
+    // Rows queued outside a sync (a note deleted everywhere) go the same way
+    this.eventBus.addEventListener(Events.OUTBOX_QUEUED, () => { void this.flushDue(); });
     // A row that fails on a tap, or anywhere else, moves the next retry
     this.syncService.onRetryScheduled = () => { void this.scheduleRetry(); };
     // A sync ending in the background (one begun in front) changes what the closed app's notice says;

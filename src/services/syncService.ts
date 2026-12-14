@@ -30,6 +30,7 @@ import {
 } from "../models/note";
 import { trackSummary } from "./map/trackFormat";
 import { TrackSyncService } from "./map/trackSync";
+import { NoteRemoteDeleteService } from "./noteRemoteDelete";
 import { syncConfigIdFor } from "../models/syncConfig";
 import { fitPartnerValues, PHONE_MIN_DIGITS, phoneDigits, samePhone, type PartnerValues } from "./nfc/contactToPartner";
 import {
@@ -853,6 +854,8 @@ export class SyncService {
   readonly capabilities: CapabilityService;
   /** The geo.track copies of finished tracks: their outbox kinds and upload records. */
   readonly tracks: TrackSyncService;
+  /** The deletion in Odoo of a note's task, opportunity and track copies (« Delete everywhere »). */
+  readonly remoteDelete: NoteRemoteDeleteService;
   /** Projects a new task can go to, per server, cached for offline. */
   readonly projects: ProjectService;
   /** Partner search for a new opportunity, with the found ones cached. */
@@ -909,6 +912,12 @@ export class SyncService {
     this.outbox = outbox;
     this.capabilities = new CapabilityService(db, rpc);
     this.tracks = new TrackSyncService(db, rpc, outbox, this.capabilities);
+    this.remoteDelete = new NoteRemoteDeleteService(
+      db, outbox, this.tracks, this.capabilities,
+      (creds, fn) => this.callWithAuth(creds, (sessionId) =>
+        fn((model, method, args, kwargs) => this.jsonRpc(creds.odooUrl, sessionId, model, method, args, kwargs))),
+      { [TASK_CREATE]: "project.task", [LEAD_CREATE]: "crm.lead" },
+    );
     this.projects = new ProjectService(db, rpc);
     this.invoiceForms = new InvoiceFormService(db, rpc);
     this.partners = new RecordSearchService(db, rpc, PARTNER_MODEL);

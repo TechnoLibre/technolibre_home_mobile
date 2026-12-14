@@ -330,10 +330,14 @@ async function startApp() {
 		console.warn("[boot] fillChatSearchText failed:", e)
 	);
 
-	// Deleting a note first forgets its tracks' Odoo uploads (their copies
-	// stay in Odoo), on every platform; registered before the native hook
-	// below, so it runs while the points are still stored.
-	noteService.crud.onBeforeDelete((note) => syncService.tracks.forgetNoteTracks(note));
+	// Deleting a note first settles what Odoo holds of it, on every
+	// platform: « everywhere » queues the deletion of its task, opportunity
+	// and track copies; « local » forgets its tracks' uploads, the copies
+	// staying in Odoo. Registered before the native hook below, so it runs
+	// while the points are still stored.
+	noteService.crud.onBeforeDelete((note, mode) => mode === "everywhere"
+		? syncService.remoteDelete.queue(note).then(() => undefined)
+		: syncService.tracks.forgetNoteTracks(note));
 
 	// Startup: a recording whose note was deleted is stopped and discarded,
 	// track entries left open by a recording the system ended get their
