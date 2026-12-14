@@ -56,3 +56,18 @@ describe("controls sized for the page font", () => {
         expect(declsOf(sheet("components/map/map_component.scss"), ".map-component__round")["line-height"]).toBe("1");
     });
 });
+
+// The NFC wizard and the cards that borrow its palette are light surfaces,
+// the approach overlay a dark one, whatever the app theme: each declares its
+// own scheme, so a field or checkbox it leaves without a background is drawn
+// by the WebView on a surface of its own lightness.
+describe("NFC surfaces declare their own colour scheme", () => {
+    const nfc = () => sheet("components/options/nfc/nfc_wizard.scss");
+    it.each([
+        [".nfc-wizard", "light"],
+        [".nfc-palette", "light"],
+        [".nfc-approach", "dark"],
+    ] as const)("%s declares color-scheme %s", (selector, scheme) => {
+        expect(declsOf(nfc(), selector)["color-scheme"]).toBe(scheme);
+    });
+});

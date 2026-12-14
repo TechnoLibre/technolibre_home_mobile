@@ -22,7 +22,12 @@
   --nfc-body-font: Inter, var(--app-font-family);
 }
 
+// A light surface inside a dark theme declares its own scheme: the WebView
+// then draws the fields and checkboxes it leaves unstyled (the note picker's
+// search, the editors' radios) light, under the ink they inherit. The
+// approach overlay and the light cards outside the wizard do the same below.
 .nfc-wizard {
+  color-scheme: light;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -649,6 +654,7 @@
 
 // Step 3: full-screen dark overlay.
 .nfc-approach {
+  color-scheme: dark;
   position: fixed;
   inset: 0;
   z-index: 1000;
@@ -1061,6 +1067,7 @@
 // takes a dark theme's light text. The primary button is filled with the
 // accent, like the wizard's own primary action.
 .nfc-palette {
+  color-scheme: light;
   --text-primary: var(--nfc-ink);
   --text-secondary: var(--nfc-muted);
   --surface-raised: var(--nfc-ground);

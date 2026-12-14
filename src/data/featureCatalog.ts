@@ -7356,7 +7356,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "app after the first record by contentReaches, so every content when the marker comes "
                         + "first); with the marker on, a line says a phone without ERPLibre opens no app. A card read that is too small blocks the write; "
                         + "secret-looking words or keys ask for a confirmation before the plugin is armed. With the "
-                        + "multi-content setting, \"Add content\" picks one more through the same tiles.",
+                        + "multi-content setting, \"Add content\" picks one more through the same tiles. The "
+                        + "wizard declares a light color-scheme and the approach screen a dark one, so the WebView "
+                        + "draws the fields and checkboxes they leave unstyled on their own surface in any theme.",
                     fr: "L'assistant ne nomme aucun type de contenu : l'étape 1 montre une tuile par rédacteur "
                         + "du registre (registerBuiltinWriters() joint la logique de chacun à son éditeur), les "
                         + "trois derniers modèles et la dernière carte lue. L'étape 2 montre, par contenu, l'éditeur "
@@ -7370,7 +7372,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "vient en premier) ; avec le marqueur, une ligne dit qu'un téléphone sans ERPLibre "
                         + "n'ouvre aucune app. Une carte lue trop petite bloque l'écriture ; des mots ou des clés qui ressemblent "
                         + "à des secrets demandent une confirmation avant d'armer le plugin. Avec le réglage "
-                        + "multi-contenu, « Ajouter un contenu » en choisit un de plus par les mêmes tuiles.",
+                        + "multi-contenu, « Ajouter un contenu » en choisit un de plus par les mêmes tuiles. "
+                        + "L'assistant déclare un color-scheme clair et l'écran d'approche un sombre : la WebView "
+                        + "dessine les champs et les cases qu'ils laissent sans style sur leur propre surface, quel "
+                        + "que soit le thème.",
                 },
                 demo: { kind: "route", url: "/options/nfc" },
                 files: [
@@ -7392,6 +7397,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/nfcWriterRegistry.test.ts",
                     "src/__tests__/nfcGauge.test.ts",
                     "src/__tests__/cardGolden.test.ts",
+                    "src/__tests__/themeControls.test.ts",
                 ],
                 children: [
                     {
