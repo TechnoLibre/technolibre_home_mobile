@@ -448,7 +448,7 @@ export class OptionsTranslationComponent extends EnhancedComponent {
         } catch (e: unknown) {
             const msg = e instanceof Error ? e.message : String(e);
             this.state.models[model].downloading = false;
-            await Dialog.alert({ message: msg });
+            await Dialog.alert({ message: this.t("error.model_download_failed", { error: msg }) });
         }
     }
 

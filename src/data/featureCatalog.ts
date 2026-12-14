@@ -4789,11 +4789,39 @@ export const FEATURE_TREE: FeatureNode[] = [
                     en: "One of several translation backends, chosen in Options and persisted.",
                     fr: "Un service de traduction parmi plusieurs, choisi dans Options et conservé.",
                 },
+                howItWorks: {
+                    en: "MarianMT on the phone is the default when no backend is saved; an "
+                        + "install that stored an Ollama URL without saving the backend keeps "
+                        + "Ollama. TranslationService.isReady(direction) says whether a direction "
+                        + "can answer: MarianMT on Android with that direction's model "
+                        + "downloaded, Ollama or LibreTranslate at an https address (the "
+                        + "WebView's CSP refuses http), MyMemory always. The text, audio and "
+                        + "video entries load it on mount and show the FR→EN and EN→FR buttons "
+                        + "only for a ready direction; a missing MarianMT model is a "
+                        + "TranslationModelMissingError whose message points to Options.",
+                    fr: "MarianMT sur le téléphone est le service par défaut quand aucun n'est "
+                        + "enregistré ; une installation qui a enregistré une URL Ollama sans "
+                        + "enregistrer le service garde Ollama. TranslationService.isReady(sens) "
+                        + "dit si un sens peut répondre : MarianMT sur Android avec le modèle de "
+                        + "ce sens téléchargé, Ollama ou LibreTranslate à une adresse https (la "
+                        + "CSP de la WebView refuse le http), MyMemory toujours. Les entrées "
+                        + "texte, audio et vidéo le chargent au montage et n'affichent les "
+                        + "boutons FR→EN et EN→FR que pour un sens prêt ; un modèle MarianMT "
+                        + "absent est une TranslationModelMissingError dont le message renvoie "
+                        + "aux Options.",
+                },
                 demo: { kind: "route", url: "/options/translation" },
                 files: [
                     "src/services/translationService.ts",
                     "src/components/options/translation/options_translation_component.ts",
                     "src/components/options/translation/options_translation_component.scss",
+                    "src/components/note_entry/text/note_entry_text_component.ts",
+                    "src/components/note_entry/audio/note_entry_audio_component.ts",
+                    "src/components/note_entry/video/note_entry_video_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/translationService.test.ts",
+                    "src/__tests__/noteEntryTranslateReady.test.ts",
                 ],
             },
             {
@@ -4807,16 +4835,22 @@ export const FEATURE_TREE: FeatureNode[] = [
                     en: "The Java plugin tokenises with SentencePiece, runs the ONNX encoder, "
                         + "then beam-search decodes. MarianLib.isAvailable() returns false when "
                         + "libmarian_jni.so failed to load, so the app still runs when "
-                        + "sentencepiece was never compiled.",
+                        + "sentencepiece was never compiled. Each model is downloaded once from "
+                        + "Options › Translation; a failed download says that internet is needed "
+                        + "that once, and translating without the model names where to get it.",
                     fr: "Le plugin Java tokenise avec SentencePiece, execute l'encodeur ONNX, "
                         + "puis decode en recherche par faisceau. MarianLib.isAvailable() rend "
                         + "faux quand libmarian_jni.so n'a pas pu etre charge : l'application "
-                        + "tourne quand meme si sentencepiece n'a jamais ete compile.",
+                        + "tourne quand meme si sentencepiece n'a jamais ete compile. Chaque "
+                        + "modèle se télécharge une fois depuis Options › Traduction ; un "
+                        + "téléchargement échoué dit qu'il faut internet cette fois-là, et "
+                        + "traduire sans le modèle indique où l'obtenir.",
                 },
                 demo: { kind: "route", url: "/options/translation" },
                 files: [
                     "src/services/marianService.ts",
                     "src/plugins/marianPlugin.ts",
+                    "src/components/options/translation/options_translation_component.ts",
                 ],
             },
         ],

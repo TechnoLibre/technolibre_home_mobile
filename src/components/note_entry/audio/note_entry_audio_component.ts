@@ -8,6 +8,7 @@ import { VoiceRecorder } from "capacitor-voice-recorder";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { ErrorMessages } from "../../../constants/errorMessages";
 import { Events } from "../../../constants/events";
+import { TranslationModelMissingError } from "../../../services/translationService";
 
 import PlayIcon from "../../../assets/icon/play.svg";
 import RecordIcon from "../../../assets/icon/mic.svg";
@@ -97,6 +98,7 @@ export class NoteEntryAudioComponent extends EnhancedComponent {
 					<button
 						type="button"
 						class="note-entry--audio__translate-btn"
+						t-if="state.translateReady.en"
 						t-att-disabled="state.isTranslating"
 						t-att-aria-busy="state.translatingTarget === 'en' ? 'true' : 'false'"
 						t-att-aria-label="t('button.translate_fr_en')"
@@ -108,6 +110,7 @@ export class NoteEntryAudioComponent extends EnhancedComponent {
 					<button
 						type="button"
 						class="note-entry--audio__translate-btn"
+						t-if="state.translateReady.fr"
 						t-att-disabled="state.isTranslating"
 						t-att-aria-busy="state.translatingTarget === 'fr' ? 'true' : 'false'"
 						t-att-aria-label="t('button.translate_en_fr')"
@@ -136,6 +139,7 @@ export class NoteEntryAudioComponent extends EnhancedComponent {
 			transcriptionEnabled:  false,
 			isTranslating:         false,
 			translatingTarget:     null as "fr" | "en" | null,
+			translateReady:        { en: false, fr: false },
 		});
 
 		let _unsubProgress: (() => void) | null = null;
@@ -170,6 +174,8 @@ export class NoteEntryAudioComponent extends EnhancedComponent {
 				);
 			}
 		});
+
+		onMounted(() => this.loadTranslateReady());
 
 		onWillDestroy(() => {
 			if (_unsubProgress) _unsubProgress();
@@ -292,6 +298,23 @@ export class NoteEntryAudioComponent extends EnhancedComponent {
 		});
 	}
 
+	/**
+	 * Which translate buttons to show: en for the fr-en direction, fr for
+	 * en-fr, each true only when TranslationService.isReady says that
+	 * direction can answer. A failed check hides both.
+	 */
+	async loadTranslateReady(): Promise<void> {
+		try {
+			const [en, fr] = await Promise.all([
+				this.translationService.isReady("fr-en"),
+				this.translationService.isReady("en-fr"),
+			]);
+			this.state.translateReady = { en, fr };
+		} catch {
+			this.state.translateReady = { en: false, fr: false };
+		}
+	}
+
 	async translateTranscription(source: "fr" | "en", target: "fr" | "en") {
 		const text = this.props.params?.transcription;
 		if (!text?.trim() || this.state.isTranslating) return;
@@ -307,9 +330,12 @@ export class NoteEntryAudioComponent extends EnhancedComponent {
 				field: "transcription",
 			});
 		} catch (e: unknown) {
+			// A missing model has its own message, which says what to do.
 			const msg = e instanceof Error ? e.message : String(e);
 			await Dialog.alert({
-				message: this.t("error.translation_failed", { error: msg }),
+				message: e instanceof TranslationModelMissingError
+					? msg
+					: this.t("error.translation_failed", { error: msg }),
 			});
 		} finally {
 			this.state.isTranslating     = false;

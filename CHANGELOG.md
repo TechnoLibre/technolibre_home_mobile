@@ -722,6 +722,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the search field, the status list and the view menu follow the theme, a
   feature without a demo says why in plain text instead of a disabled
   button, and the header, ✕ and ▸/▾ buttons are larger to touch
+- **Translation on the phone by default** — with no backend saved,
+  translation now uses MarianMT on the phone instead of Ollama at the
+  phone's own address, which never answered; an install that stored an
+  Ollama URL keeps Ollama. A note's FR→EN and EN→FR buttons, on text,
+  audio and video, show only for a direction that can answer: its MarianMT
+  model downloaded, or an https Ollama or LibreTranslate address, the app
+  refusing http. A missing model reads « No translation model: download it
+  in Options › Translation. », and a failed download says that internet is
+  needed once
 - **Maps and track previews without network** — when the map style comes
   neither from the network nor from an offline zone, the Maps screen and a
   note's track preview draw on a plain background instead of an error: the

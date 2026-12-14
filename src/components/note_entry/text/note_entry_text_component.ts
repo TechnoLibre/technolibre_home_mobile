@@ -2,6 +2,7 @@ import { onMounted, onPatched, useRef, useState, xml } from "@odoo/owl";
 import { Dialog } from "@capacitor/dialog";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { Events } from "../../../constants/events";
+import { TranslationModelMissingError } from "../../../services/translationService";
 
 export class NoteEntryTextComponent extends EnhancedComponent {
 	static template = xml`
@@ -15,10 +16,11 @@ export class NoteEntryTextComponent extends EnhancedComponent {
 				t-ref="text"
 				t-on-input="onInput"
 			></textarea>
-			<div class="note-entry-text__actions" t-if="props.params.text">
+			<div class="note-entry-text__actions" t-if="props.params.text and (state.translateReady.en or state.translateReady.fr)">
 				<button
 					type="button"
 					class="note-entry-text__translate-btn"
+					t-if="state.translateReady.en"
 					t-att-disabled="state.isTranslating"
 					t-att-aria-busy="state.translatingTarget === 'en' ? 'true' : 'false'"
 					t-att-aria-label="t('button.translate_fr_en')"
@@ -30,6 +32,7 @@ export class NoteEntryTextComponent extends EnhancedComponent {
 				<button
 					type="button"
 					class="note-entry-text__translate-btn"
+					t-if="state.translateReady.fr"
 					t-att-disabled="state.isTranslating"
 					t-att-aria-busy="state.translatingTarget === 'fr' ? 'true' : 'false'"
 					t-att-aria-label="t('button.translate_en_fr')"
@@ -51,8 +54,10 @@ export class NoteEntryTextComponent extends EnhancedComponent {
 		this.state = useState({
 			isTranslating:     false,
 			translatingTarget: null as "fr" | "en" | null,
+			translateReady:    { en: false, fr: false },
 		});
 		onMounted(() => this.showText());
+		onMounted(() => this.loadTranslateReady());
 		onPatched(() => this.showText());
 	}
 
@@ -82,6 +87,23 @@ export class NoteEntryTextComponent extends EnhancedComponent {
 		this.props.params.text = this.shownText;
 	}
 
+	/**
+	 * Which translate buttons to show: en for the fr-en direction, fr for
+	 * en-fr, each true only when TranslationService.isReady says that
+	 * direction can answer. A failed check hides both.
+	 */
+	async loadTranslateReady(): Promise<void> {
+		try {
+			const [en, fr] = await Promise.all([
+				this.translationService.isReady("fr-en"),
+				this.translationService.isReady("en-fr"),
+			]);
+			this.state.translateReady = { en, fr };
+		} catch {
+			this.state.translateReady = { en: false, fr: false };
+		}
+	}
+
 	async translateText(source: "fr" | "en", target: "fr" | "en") {
 		const text = this.props.params?.text;
 		if (!text?.trim() || this.state.isTranslating) return;
@@ -97,9 +119,12 @@ export class NoteEntryTextComponent extends EnhancedComponent {
 				field: "text",
 			});
 		} catch (e: unknown) {
+			// A missing model has its own message, which says what to do.
 			const msg = e instanceof Error ? e.message : String(e);
 			await Dialog.alert({
-				message: this.t("error.translation_failed", { error: msg }),
+				message: e instanceof TranslationModelMissingError
+					? msg
+					: this.t("error.translation_failed", { error: msg }),
 			});
 		} finally {
 			this.state.isTranslating     = false;

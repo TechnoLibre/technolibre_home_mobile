@@ -150,6 +150,8 @@ export const translations: Record<string, string> = {
   "error.failed_to_read_device_info": "Error reading device info:\n{error}",
   "error.notification_permission_denied": "Notification permission denied.",
   "error.translation_failed": "Translation failed: {error}",
+  "error.translation_model_missing": "No translation model: download it in Options › Translation.",
+  "error.model_download_failed": "The model could not be downloaded: {error}. Internet is needed once, to download it.",
 
   // Common buttons
   "button.add": "+ Add",
@@ -487,8 +489,8 @@ export const translations: Record<string, string> = {
   "hint.ntfy_config": "Configure the same topic in Odoo (Settings → ERPLibre Mobile).",
   "hint.whisper_model": "A larger model is slower but more accurate.",
   "hint.translation_marian": "MarianMT runs entirely on the device — no internet, no server needed. Choose a variant: Tiny (fast, quantized) or Base (balanced, recommended). Apache 2.0 license (Helsinki-NLP).",
-  "hint.translation_ollama": "Ollama must run locally or on a server on your network (e.g. your ERPLibre server). No internet connection required. Example URL: http://192.168.1.100:11434",
-  "hint.translation_libretranslate": "LibreTranslate can be self-hosted so it works without internet. Example URL: http://192.168.1.100:5000/translate",
+  "hint.translation_ollama": "Ollama must run on a server on your network (e.g. your ERPLibre server). No internet connection required. The address must use https: the app refuses http. Example URL: https://ollama.example.com",
+  "hint.translation_libretranslate": "LibreTranslate can be self-hosted so it works without internet. The address must use https: the app refuses http. Example URL: https://translate.example.com/translate",
 
   // Aria labels
   "aria.options": "Options",

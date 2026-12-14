@@ -811,6 +811,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   vues suivent le thème, une fonctionnalité sans démo en donne la raison en
   texte au lieu d'un bouton désactivé, et les boutons d'en-tête, ✕ et ▸/▾
   sont plus grands au toucher
+- **Traduction sur le téléphone par défaut** — sans service enregistré, la
+  traduction utilise désormais MarianMT sur le téléphone au lieu d'Ollama à
+  l'adresse du téléphone lui-même, qui ne répondait jamais ; une
+  installation qui a enregistré une URL Ollama garde Ollama. Les boutons
+  FR→EN et EN→FR d'une note, sur le texte, l'audio et la vidéo, ne
+  s'affichent que pour un sens qui peut répondre : son modèle MarianMT
+  téléchargé, ou une adresse Ollama ou LibreTranslate en https,
+  l'application refusant le http. Un modèle absent affiche « Modèle de
+  traduction absent : téléchargez-le dans Options › Traduction. », et un
+  téléchargement échoué dit qu'il faut internet une seule fois
 - **Cartes et aperçus de trace sans réseau** — quand le style de la carte
   ne vient ni du réseau ni d'une zone hors ligne, l'écran Cartes et
   l'aperçu d'une trace dans une note dessinent sur un fond uni au lieu
