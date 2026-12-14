@@ -21,13 +21,28 @@ import { BUILTIN_PROFILES } from "../services/map/mapProfiles";
 
 type Pt = [number, number];
 
-/** A TouchEvent as the view reads it, with spies on its two calls. */
-function touch(type: string, pts: Pt[], tMs: number, ids?: number[]) {
+/** Targets of a touch on the map, and of one on the rest of the screen. */
+const ON_MAP = { name: "canvas" };
+const OFF_MAP = { name: "record bar" };
+
+/** The map element the listeners sit on: it contains `ON_MAP` only. */
+function fakeEl() {
+    return { contains: (n: unknown) => n === ON_MAP };
+}
+
+/**
+ * A TouchEvent as the view reads it, with spies on its two calls. Every
+ * touch targets the map, except those whose identifier is in `off`.
+ */
+function touch(type: string, pts: Pt[], tMs: number, ids?: number[], off: number[] = []) {
     return {
         type,
         timeStamp: tMs,
         cancelable: true,
-        touches: pts.map(([x, y], i) => ({ identifier: ids ? ids[i] : i, clientX: x, clientY: y })),
+        touches: pts.map(([x, y], i) => {
+            const id = ids ? ids[i] : i;
+            return { identifier: id, clientX: x, clientY: y, target: off.includes(id) ? OFF_MAP : ON_MAP };
+        }),
         stopPropagation: vi.fn(),
         preventDefault: vi.fn(),
     };
@@ -53,6 +68,7 @@ function makeView(map = fakeMap()) {
     const onGesture = vi.fn();
     c.props = { follow: true, position: null, lines: [], onGesture };
     c.map = map;
+    c.gestureEl = fakeEl();
     return { c, map, onGesture };
 }
 
@@ -165,6 +181,35 @@ describe("Map view gesture interception", () => {
         expect(stopped(big)).toBe(false);
         expect(stopped(end0)).toBe(true);
         expect(cancels(map)).toHaveLength(1);
+        expect(onGesture).not.toHaveBeenCalled();
+    });
+
+    it("counts only the fingers on the map, not one resting elsewhere on the screen", () => {
+        const { c, map, onGesture } = makeView();
+        // Finger 7 rests on the record bar; its own touchstart and touchend
+        // go to the bar, so the view only sees it listed in `touches`.
+        const REST: Pt = [300, 700];
+        const events = send(c, [
+            touch("touchstart", [REST, [100, 100]], 0, [7, 0], [7]),
+            touch("touchend", [REST], 80, [7], [7]),
+        ]);
+        expect(events.some(stopped)).toBe(false);
+        expect(cancels(map)).toHaveLength(0);
+        expect(onGesture).not.toHaveBeenCalled();
+        // The map finger's touchend closed the session.
+        expect(c.touchFingers).toBe(0);
+        expect(c.touchHeld).toBe(false);
+        expect(c.recognizer.claims()).toBe(false);
+        // A 1-finger double tap next, the outside finger still resting,
+        // goes through untouched.
+        const tap = send(c, [
+            touch("touchstart", [REST, [100, 100]], 300, [7, 1], [7]),
+            touch("touchend", [REST], 360, [7], [7]),
+            touch("touchstart", [REST, [101, 101]], 450, [7, 2], [7]),
+            touch("touchend", [REST], 510, [7], [7]),
+        ]);
+        expect(tap.some(stopped)).toBe(false);
+        expect(cancels(map)).toHaveLength(0);
         expect(onGesture).not.toHaveBeenCalled();
     });
 

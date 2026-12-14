@@ -421,12 +421,22 @@ export class MapViewComponent extends EnhancedComponent {
      *   on, MapLibre is cancelled once, so a pan or pinch begun by the first
      *   two stops where it is, and every touch up to the last finger up is
      *   withheld.
+     *
+     * Only the touches whose target lies inside the map element count, the
+     * same filter as MapLibre's `HandlerManager._getMapTouches`:
+     * `TouchEvent.touches` also lists fingers resting elsewhere on the
+     * screen, which would turn a 1-finger tap into a 2-finger one. A finger
+     * outside the map sends its touchend to its own target, never here, so
+     * the session ends when the last finger on the map lifts.
      */
     private touch(e: TouchEvent): void {
         const map = this.map;
+        const el = this.gestureEl;
         const type = TOUCH_PHASES[e.type];
-        if (!map || !type || this.cancelling) return;
-        const touches = Array.from(e.touches, (t) => ({ id: t.identifier, x: t.clientX, y: t.clientY }));
+        if (!map || !el || !type || this.cancelling) return;
+        const touches = Array.from(e.touches)
+            .filter((t) => el.contains(t.target as Node))
+            .map((t) => ({ id: t.identifier, x: t.clientX, y: t.clientY }));
         if (touches.length > this.touchFingers) this.touchFingers = touches.length;
         const gesture = this.recognizer.push({ type, touches, tMs: e.timeStamp });
         const last = type === "cancel" || (type === "end" && touches.length === 0);
