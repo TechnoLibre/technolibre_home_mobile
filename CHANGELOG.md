@@ -684,6 +684,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Git URL is remembered from one opening to the next
 
 ### Fixed
+- **Buttons, fields and lists follow the theme** — a button, field or list
+  the app left unstyled kept the WebView's black text in a small system
+  font, black on black in Night and Contrast; each now takes the page's
+  text colour, font and size, and an unstyled control is drawn in the
+  theme's light or dark scheme. In Options › Features, links, descriptions,
+  the search field, the status list and the view menu follow the theme, a
+  feature without a demo says why in plain text instead of a disabled
+  button, and the header, ✕ and ▸/▾ buttons are larger to touch
 - **Native calls no longer wait behind a request to an unreachable
   server** — every request to Odoo held the one thread Capacitor shares
   between native plugins for up to its 30 s connect and 30 s read

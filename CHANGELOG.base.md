@@ -690,6 +690,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Git URL is remembered from one opening to the next
 
 ### Fixed
+- **Buttons, fields and lists follow the theme** — a button, field or list
+  the app left unstyled kept the WebView's black text in a small system
+  font, black on black in Night and Contrast; each now takes the page's
+  text colour, font and size, and an unstyled control is drawn in the
+  theme's light or dark scheme. In Options › Features, links, descriptions,
+  the search field, the status list and the view menu follow the theme, a
+  feature without a demo says why in plain text instead of a disabled
+  button, and the header, ✕ and ▸/▾ buttons are larger to touch
 - **Native calls no longer wait behind a request to an unreachable
   server** — every request to Odoo held the one thread Capacitor shares
   between native plugins for up to its 30 s connect and 30 s read
@@ -1926,6 +1934,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ou Git URL est mémorisé d'une ouverture à l'autre
 
 ### Corrigé
+- **Les boutons, champs et listes suivent le thème** — un bouton, un champ
+  ou une liste que l'app laissait sans style gardait le texte noir de la
+  WebView, dans une petite police système, noir sur noir en Nuit et en
+  Contraste ; chacun prend désormais la couleur, la police et la taille du
+  texte de la page, et un contrôle sans style est dessiné dans le jeu clair
+  ou sombre du thème. Dans Options › Fonctionnalités, les liens, les
+  descriptions, le champ de recherche, la liste des statuts et le menu des
+  vues suivent le thème, une fonctionnalité sans démo en donne la raison en
+  texte au lieu d'un bouton désactivé, et les boutons d'en-tête, ✕ et ▸/▾
+  sont plus grands au toucher
 - **Les appels natifs n'attendent plus derrière une requête à un serveur
   injoignable** — chaque requête à Odoo occupait le seul fil que
   Capacitor partage entre les plugins natifs jusqu'à ses délais de 30 s

@@ -770,6 +770,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ou Git URL est mémorisé d'une ouverture à l'autre
 
 ### Corrigé
+- **Les boutons, champs et listes suivent le thème** — un bouton, un champ
+  ou une liste que l'app laissait sans style gardait le texte noir de la
+  WebView, dans une petite police système, noir sur noir en Nuit et en
+  Contraste ; chacun prend désormais la couleur, la police et la taille du
+  texte de la page, et un contrôle sans style est dessiné dans le jeu clair
+  ou sombre du thème. Dans Options › Fonctionnalités, les liens, les
+  descriptions, le champ de recherche, la liste des statuts et le menu des
+  vues suivent le thème, une fonctionnalité sans démo en donne la raison en
+  texte au lieu d'un bouton désactivé, et les boutons d'en-tête, ✕ et ▸/▾
+  sont plus grands au toucher
 - **Les appels natifs n'attendent plus derrière une requête à un serveur
   injoignable** — chaque requête à Odoo occupait le seul fil que
   Capacitor partage entre les plugins natifs jusqu'à ses délais de 30 s
