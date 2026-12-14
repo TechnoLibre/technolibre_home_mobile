@@ -4398,25 +4398,30 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 status: "stable",
                 howItWorks: {
-                    en: "An expandable Options entry lists THIRD_PARTY_NOTICES: for the MP3 encoder "
-                        + "@breezystack/lamejs (LGPL-3.0) it shows its version, a sentence on what the app "
-                        + "uses it for, the link to its source and the LICENSE text the package ships, "
-                        + "bundled as a text asset. The chat's emoji data follows, under the Unicode licence "
-                        + "of CLDR, with the Odoo 18 web module (LGPL-3.0) it is converted from; an entry "
-                        + "without a base licence shows no button for one. The QR code generator qrcode "
-                        + "and dijkstrajs, the one of its dependencies the browser bundle carries, follow "
-                        + "under MIT, each with the copyright notice of its LICENSE (copyrightOf) and the "
-                        + "whole text it ships.",
-                    fr: "Une entrée dépliable des Options liste THIRD_PARTY_NOTICES : pour l'encodeur MP3 "
-                        + "@breezystack/lamejs (LGPL-3.0), elle montre sa version, une phrase sur l'usage "
-                        + "qu'en fait l'application, le lien vers son code source et le texte LICENSE "
-                        + "livré par le paquet, embarqué comme ressource texte. Les données d'émojis du "
-                        + "clavardage suivent, sous la licence Unicode de CLDR, avec le module web d'Odoo 18 "
-                        + "(LGPL-3.0) dont elles sont converties ; une entrée sans licence de base ne montre "
-                        + "aucun bouton pour en afficher une. Le générateur de codes QR qrcode et "
-                        + "dijkstrajs, la seule de ses dépendances que porte le paquet du navigateur, suivent "
-                        + "sous MIT, chacune avec la mention de droit d'auteur de sa LICENSE (copyrightOf) "
-                        + "et le texte entier qu'elle livre.",
+                    en: "An expandable Options entry lists THIRD_PARTY_NOTICES as one folding card per "
+                        + "library: the MP3 encoder @breezystack/lamejs (LGPL-3.0), the chat's emoji data "
+                        + "(Unicode license of CLDR, converted from the Odoo 18 web module), the QR code "
+                        + "generator qrcode and dijkstrajs, the one of its dependencies the browser bundle "
+                        + "carries (MIT). Folded, a card shows the name, the version, a license badge and "
+                        + "a purpose line. Open, it shows what the app uses the library for, the source "
+                        + "link, the authors' notice only when the license text lacks it "
+                        + "(authorsNoticeShown: an MIT text carries its copyright), then the license text "
+                        + "and any base license text (the GPL-3.0 under the LGPL-3.0), each folded. Texts "
+                        + "are reflowed for display by paragraphsOf, once per text; the shipped files, "
+                        + "bundled as text assets, stay unchanged.",
+                    fr: "Une entrée dépliable des Options liste THIRD_PARTY_NOTICES en une carte repliable "
+                        + "par bibliothèque : l'encodeur MP3 @breezystack/lamejs (LGPL-3.0), les données "
+                        + "d'émojis du clavardage (licence Unicode de CLDR, converties depuis le module web "
+                        + "d'Odoo 18), le générateur de codes QR qrcode et dijkstrajs, la seule de ses "
+                        + "dépendances que porte le paquet du navigateur (MIT). Repliée, une carte montre "
+                        + "le nom, la version, une pastille de licence et une ligne d'usage. Ouverte, elle "
+                        + "montre l'usage qu'en fait l'application, le lien vers le code source, la mention "
+                        + "des auteurs seulement quand le texte de la licence ne la porte pas "
+                        + "(authorsNoticeShown : un texte MIT porte son droit d'auteur), puis le texte de la "
+                        + "licence et celui de la licence de base s'il y en a un (la GPL-3.0 sous la "
+                        + "LGPL-3.0), chacun replié. Les textes sont remis en paragraphes pour l'affichage "
+                        + "par paragraphsOf, une fois par texte ; les fichiers livrés, embarqués comme "
+                        + "ressources texte, restent inchangés.",
                 },
                 demo: { kind: "options", sectionId: "licenses" },
                 files: [
