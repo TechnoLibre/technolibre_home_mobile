@@ -41,10 +41,11 @@ export function fileRefFromPicked(p: PickedFile, now: Date): NoteFileRef {
  * the picker, never the camera.
  */
 export function relinkParams<T extends NoteFileRef>(params: T, p: PickedFile, now: Date, type: NoteEntryType): T {
-    const next: T & { thumbnailPath?: string; source?: string } = { ...params, ...fileRefFromPicked(p, now) };
+    const next: T & { thumbnailPath?: string; thumbnailVersion?: number; source?: string } = { ...params, ...fileRefFromPicked(p, now) };
     delete next.copiedAt;
     delete next.originalUri;
     delete next.thumbnailPath;
+    delete next.thumbnailVersion;
     if (p.size === null) delete next.size;
     if (type === "photo" || type === "video") next.source = "gallery";
     return next;
@@ -214,12 +215,18 @@ async function videoThumbnail(entryId: string, path: string, deps: AttachDeps): 
  * the screen holds it now, read again after each wait: the screen may load
  * the note anew during the pick. A video's thumbnail comes after: once
  * made, it is set on the entry the note holds under the same id (a pull
- * may have replaced the entries meanwhile, a deletion removed it) and the
- * note is saved again; a video without a thumbnail stays as it is. A
+ * may have replaced the entries meanwhile, a deletion removed it) with
+ * thumbnailVersion now, and the note is saved again; a video without a
+ * thumbnail stays as it is. A
  * closed picker or a file that cannot be kept as a link adds nothing and
  * saves nothing. Returns the new entry, or null.
  */
-export async function attachFromPicker(note: () => Note, kind: PickKind, deps: AttachDeps): Promise<NoteEntry | null> {
+export async function attachFromPicker(
+    note: () => Note,
+    kind: PickKind,
+    deps: AttachDeps,
+    now: Date = new Date(),
+): Promise<NoteEntry | null> {
     const picked = await deps.pick(kind);
     if (!picked || !(await linkable(picked, deps))) return null;
     const entry = deps.newEntry(kind, picked);
@@ -229,7 +236,9 @@ export async function attachFromPicker(note: () => Note, kind: PickKind, deps: A
         const thumb = await videoThumbnail(entry.id, picked.uri, deps);
         const held = note().entries.find((e) => e.id === entry.id);
         if (thumb && held) {
-            (held.params as NoteEntryVideoParams).thumbnailPath = thumb;
+            const params = held.params as NoteEntryVideoParams;
+            params.thumbnailPath = thumb;
+            params.thumbnailVersion = now.getTime();
             await deps.save();
         }
     }
@@ -239,8 +248,9 @@ export async function attachFromPicker(note: () => Note, kind: PickKind, deps: A
 /**
  * Points the file entry entryId at a newly picked file, chosen in the
  * picker of the entry's own kind (pickKindOf): relinkParams replaces the
- * file's description, a video's thumbnail is made again, and the note is
- * saved. note gives the note as the screen holds it now; the change goes
+ * file's description, a video's thumbnail is made again (thumbnailVersion
+ * set to now: the file name stays thumb_<entryId>.jpg, the URL changes),
+ * and the note is saved. note gives the note as the screen holds it now; the change goes
  * to the entry it holds under entryId once the file is chosen, a pull or
  * a reload during the pick having possibly replaced the entries or the
  * note. The entry keeps its id and its other params (transcription).
@@ -266,8 +276,12 @@ export async function relinkFromPicker(
     const entry = note().entries.find((e) => e.id === entryId);
     if (!entry) return null;
     const before: NoteEntry = JSON.parse(JSON.stringify(entry));
-    const params: NoteFileRef & { thumbnailPath?: string } = relinkParams(entry.params as NoteFileRef, picked, now, entry.type);
-    if (thumb) params.thumbnailPath = thumb;
+    const params: NoteFileRef & { thumbnailPath?: string; thumbnailVersion?: number } =
+        relinkParams(entry.params as NoteFileRef, picked, now, entry.type);
+    if (thumb) {
+        params.thumbnailPath = thumb;
+        params.thumbnailVersion = now.getTime();
+    }
     entry.params = params as NoteEntry["params"];
     await deps.save();
     return { before, after: entry };

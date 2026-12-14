@@ -218,6 +218,17 @@ describe("linked file entries", () => {
         expect(host.querySelector(".note-entry__video__open-camera span")!.textContent).toBe("Video");
     });
 
+    it("the poster URL changes with the thumbnail version", async () => {
+        const params = { path: URI, linked: true, source: "gallery", thumbnailPath: "file:///storage/x/files/thumb_e1.jpg" };
+        const versioned: any = await mountEntry(NoteEntryVideoComponent, { params: { ...params, thumbnailVersion: 1767268800000 } });
+        expect(versioned.getThumbnailSrc()).toMatch(/\?v=1767268800000$/);
+        host.remove();
+        host = newHost();
+        const plain: any = await mountEntry(NoteEntryVideoComponent, { params });
+        expect(plain.getThumbnailSrc()).toBeDefined();
+        expect(plain.getThumbnailSrc()).not.toContain("?");
+    });
+
     it("an image that fails to decode while readable shows the file fallback", async () => {
         await mountEntry(NoteEntryPhotoComponent, {
             params: { path: URI, linked: true, name: "IMG_1.heic", mimeType: "image/heic", source: "gallery" },

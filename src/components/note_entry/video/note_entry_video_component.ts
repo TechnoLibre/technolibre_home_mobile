@@ -367,10 +367,17 @@ export class NoteEntryVideoComponent extends EnhancedComponent {
 		this.state.videoSrc = "";
 	}
 
+	/**
+	 * The poster's URL. A relinked video's thumbnail is written to the same
+	 * file, which the WebView serves from its cache under the same URL:
+	 * thumbnailVersion, appended as ?v=, makes the URL change with it.
+	 */
 	getThumbnailSrc(): string | undefined {
 		const params = this.props.params as NoteEntryVideoParams;
 		if (!params.thumbnailPath) return undefined;
-		return Capacitor.convertFileSrc(params.thumbnailPath);
+		const src = Capacitor.convertFileSrc(params.thumbnailPath);
+		if (params.thumbnailVersion === undefined) return src;
+		return `${src}${src.includes("?") ? "&" : "?"}v=${params.thumbnailVersion}`;
 	}
 
 	/**

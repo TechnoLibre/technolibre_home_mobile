@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { NoteEntrySubservice } from "../services/note/noteEntrySubservice";
 import {
     fileRefFromPicked,
@@ -9,6 +9,7 @@ import {
     pickKindOf,
     playsInApp,
     probeFileEntries,
+    relinkFromPicker,
     relinkParams,
     setAppFilePath,
 } from "../services/note/noteFileEntry";
@@ -92,6 +93,29 @@ describe("note file entries", () => {
         expect(p.copiedAt).toBeUndefined();
         expect(p.originalUri).toBeUndefined();
         expect((p as any).thumbnailPath).toBeUndefined();
+    });
+
+    it("a relinked video records when its thumbnail was written", async () => {
+        const video = () => ({
+            id: "v",
+            type: "video" as const,
+            params: { path: "content://com.example.docs/document/7", linked: true, source: "gallery" as const, thumbnailVersion: 1 },
+        });
+        const deps = (thumb: string | undefined) => ({
+            pick: vi.fn(async () => picked),
+            newEntry: vi.fn(),
+            thumbnail: vi.fn(async () => thumb),
+            alert: vi.fn(async () => {}),
+            save: vi.fn(async () => {}),
+        });
+        const withThumb = { id: "n", title: "", done: false, archived: false, pinned: false, tags: [], entries: [video()] };
+        await relinkFromPicker(() => withThumb, "v", deps("file:///storage/x/files/thumb_v.jpg"), now);
+        expect((withThumb.entries[0].params as any).thumbnailVersion).toBe(now.getTime());
+
+        const without = { id: "n", title: "", done: false, archived: false, pinned: false, tags: [], entries: [video()] };
+        await relinkFromPicker(() => without, "v", deps(undefined), now);
+        expect(without.entries[0].params).not.toHaveProperty("thumbnailVersion");
+        expect(without.entries[0].params).not.toHaveProperty("thumbnailPath");
     });
 
     it("reads the probe state", () => {
