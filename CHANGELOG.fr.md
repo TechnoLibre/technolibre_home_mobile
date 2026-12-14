@@ -664,6 +664,24 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   court message et rien n'est retenté
 
 ### Modifié
+- **Sources natives à des tags publiés, protoc et flatc hôtes dans un
+  cache partagé** — `install-android.sh` clone SentencePiece `v0.2.3` et
+  whisper.cpp `v1.9.6` au lieu de leur `master` mouvant, chaque tag dans
+  une variable en tête. SentencePiece `v0.2.3` exige aussi un `flatc`
+  hôte : `android/tools/build-host-tools.sh`, qui remplace
+  `build-host-protoc.sh`, construit `protoc` et `flatc` dans
+  `${XDG_CACHE_HOME:-~/.cache}/erplibre/<outil>-<version>/bin/<outil>`,
+  réutilisés par chaque checkout et chaque worktree, au lieu
+  d'`android/tools/protoc/` dans chacun. `--print-path protoc|flatc` donne
+  chaque chemin, et rien quand cet outil n'est pas requis ; Gradle les y
+  lit et passe `SPM_PROTOC_EXECUTABLE` et `SPM_FLATC_EXECUTABLE`. Un
+  SentencePiece qui embarque protobuf-lite, comme `v0.2.1`, n'en exige
+  aucun, là où le script s'arrêtait sur une version illisible ; un
+  `protoc` par checkout de la bonne version est copié dans le cache, et un
+  binaire construit d'une autre version est refusé. `install-android.sh`
+  installe `cmake` et `g++` et construit les deux après les clones.
+  `marian_jni` lie les cibles abseil dont l'en-tête public de `v0.2.3`
+  inclut des fichiers, qu'il n'exporte pas
 - **Historique et modèles NFC partagés avec les QR codes** — l'historique
   tient les cartes NFC et les QR codes, lus ou générés, filtrés par Tout /
   NFC / QR, chaque ligne marquée « NFC », « QR lu » ou « QR généré » ; une

@@ -36,9 +36,10 @@ target_link_libraries(whisper_jni
 )
 
 # ── MarianMT / SentencePiece ─────────────────────────────────────────────────
-# Requires sentencepiece cloned at android/app/src/main/cpp/sentencepiece/
+# Requires sentencepiece cloned at android/app/src/main/cpp/sentencepiece/,
+# at the tag install-android.sh pins:
 #
-#   git clone --depth=1 https://github.com/google/sentencepiece \
+#   git clone --depth=1 --branch v0.2.3 https://github.com/google/sentencepiece \
 #       android/app/src/main/cpp/sentencepiece
 #
 # The marian_jni target is only built when the source is present.
@@ -104,10 +105,23 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/sentencepiece/CMakeLists.txt)
         sentencepiece-static
         ${log-lib}
     )
+
+    # Un SentencePiece qui récupère abseil par FetchContent (v0.2.3) inclut
+    # "absl/status/status.h", "absl/strings/string_view.h" et
+    # "absl/types/span.h" depuis son en-tête public, mais ne lie abseil qu'en
+    # PRIVATE : ces chemins d'inclusion n'arrivent pas jusqu'à marian_jni.
+    # Lier les cibles abseil correspondantes les apporte. Un SentencePiece qui
+    # embarque son abseil (third_party/absl, v0.2.1) ne définit pas ces cibles
+    # et n'en a pas besoin.
+    foreach(_absl absl::status absl::strings absl::span)
+        if(TARGET ${_absl})
+            target_link_libraries(marian_jni ${_absl})
+        endif()
+    endforeach()
 else()
     message(WARNING
         "sentencepiece not found — MarianMT will not be available.\n"
-        "Clone it with: git clone --depth=1 "
+        "Clone it with: git clone --depth=1 --branch v0.2.3 "
         "https://github.com/google/sentencepiece "
         "${CMAKE_CURRENT_SOURCE_DIR}/sentencepiece"
     )

@@ -10,6 +10,26 @@ apply plugin: 'com.android.application'
 //                            arm64-v8a only — modern phones — which trims
 //                            another ~50% off the native libs.
 def skipWhisper = System.getenv("BUNDLE_SKIP_WHISPER") == "1"
+// Rend le chemin de l'outil hôte `tool` (protoc ou flatc) qu'exige
+// sentencepiece, tel que l'écrit `tools/build-host-tools.sh --print-path
+// <tool>` ; "" quand il n'est pas requis, ou quand le script échoue, ce qu'un
+// avertissement dit alors. N'est appelé que si la compilation native a lieu.
+def hostToolPath = { String tool ->
+    def script = rootProject.file("tools/build-host-tools.sh")
+    if (!script.exists()) {
+        return ""
+    }
+    def run = providers.exec {
+        commandLine "bash", script.absolutePath, "--print-path", tool
+        ignoreExitValue = true
+    }
+    if (run.result.get().exitValue != 0) {
+        logger.warn("tools/build-host-tools.sh --print-path ${tool} a échoué : " +
+                    run.standardError.asText.get().trim())
+        return ""
+    }
+    return run.standardOutput.asText.get().trim()
+}
 def allAbis = System.getenv("ALL_ABIS") == "1"
 def chatRealtime = !project.hasProperty('noChatRealtime')
 // `-PsyncTest` ajoute aussi src/synctest/ : la porte de test des
@@ -86,25 +106,37 @@ android {
                     cppFlags "-std=c++17"
                     arguments "-DANDROID_STL=c++_shared"
 
-                    // sentencepiece récupère protobuf, dont le CMake construit
-                    // `protoc` pour la CIBLE puis tente de l'exécuter sur l'hôte
-                    // afin de générer les .pb.cc. Comme la cible est arm64 et
-                    // l'hôte x86_64, cela échoue sur « Exec format error ».
+                    // Un sentencepiece qui récupère protobuf et flatbuffers
+                    // fait construire `protoc` et `flatc` pour la CIBLE, puis
+                    // tente de les exécuter sur l'hôte afin de générer son
+                    // code. Comme la cible est arm64 et l'hôte x86_64, cela
+                    // échoue sur « Exec format error ».
                     //
-                    // sentencepiece prévoit le cas : SPM_PROTOC_EXECUTABLE
-                    // désigne un protoc hôte et désactive celui de la cible. Le
-                    // binaire est produit par tools/build-host-protoc.sh, dans
-                    // la version que sentencepiece exige — code généré et
-                    // bibliothèque d'exécution vont par paire.
+                    // sentencepiece prévoit le cas : SPM_PROTOC_EXECUTABLE et
+                    // SPM_FLATC_EXECUTABLE désignent des outils hôtes et
+                    // désactivent ceux de la cible. Les binaires sont produits
+                    // par tools/build-host-tools.sh, dans les versions que
+                    // sentencepiece exige — code généré et bibliothèque
+                    // d'exécution vont par paire — et rangés dans un cache
+                    // partagé par tous les checkouts. Leurs chemins viennent du
+                    // script lui-même (`--print-path <outil>`) : le calcul des
+                    // versions et du cache n'existe qu'à un endroit. Un chemin
+                    // vide dit que l'outil n'est pas requis (sentencepiece
+                    // absent, ou qui embarque protobuf-lite sans flatbuffers).
                     //
                     // Rien à faire quand BUNDLE_SKIP_WHISPER=1 : la compilation
                     // native est alors sautée, sentencepiece avec.
-                    def hostProtoc = rootProject.file("tools/protoc/bin/protoc")
-                    if (hostProtoc.exists()) {
-                        arguments "-DSPM_PROTOC_EXECUTABLE=${hostProtoc.absolutePath}"
-                    } else {
-                        logger.warn("protoc hôte absent : lancez android/tools/build-host-protoc.sh, " +
-                                    "sinon la compilation native échouera sur « Exec format error ».")
+                    [protoc: "SPM_PROTOC_EXECUTABLE",
+                     flatc : "SPM_FLATC_EXECUTABLE"].each { tool, option ->
+                        def path = hostToolPath(tool)
+                        if (path && new File(path).canExecute()) {
+                            arguments "-D${option}=${path}"
+                        } else if (path) {
+                            logger.warn("${tool} hôte absent (${path}) : lancez une fois " +
+                                        "android/tools/build-host-tools.sh, il sert ensuite à " +
+                                        "chaque checkout ; sinon la compilation native échouera " +
+                                        "sur « Exec format error ».")
+                        }
                     }
                 }
             }

@@ -20,6 +20,35 @@
   follows Vite's target and that no inline script of the page holds
   ES2015+ syntax
 
+### Host protoc and flatc
+
+`install-android.sh` clones the native sources at published tags:
+SentencePiece `v0.2.3` (`android/app/src/main/cpp/sentencepiece/`) and
+whisper.cpp `v1.9.6` (`android/app/src/main/cpp/whisper/`); ERPLibre's
+mobile manifest pins the same tags. SentencePiece `v0.2.3` fetches protobuf
+and flatbuffers, whose CMake builds `protoc` and `flatc` for the phone, then
+runs them on the build machine: the native build stops on « Exec format
+error ». Gradle passes it tools built for the host instead
+(`SPM_PROTOC_EXECUTABLE`, `SPM_FLATC_EXECUTABLE`), in the exact versions
+SentencePiece's `CMakeLists.txt` names.
+
+`android/tools/build-host-tools.sh` builds them once per version and per
+machine, in a cache shared by every checkout and worktree:
+`${XDG_CACHE_HOME:-~/.cache}/erplibre/protoc-<version>/bin/protoc` and
+`…/flatc-<version>/bin/flatc`. It reuses the sources Gradle already
+fetched, otherwise clones them, and refuses a binary whose version differs;
+`build-host-tools.sh protoc` or `flatc` builds only that one.
+`--print-path protoc|flatc` writes the expected path without building
+anything, and nothing when that tool is not needed (no SentencePiece, or
+one that embeds protobuf-lite, such as `v0.2.1`); Gradle reads the paths
+from it. Debian's `protobuf-compiler` and `flatbuffers-compiler` are other
+versions and do not fit.
+
+`install-android.sh` and ERPLibre's mobile setup
+(`./mobile/install_mobile_dev.sh`) build them, and
+`./mobile/compile_and_run.sh` offers to build whatever is missing.
+`BUNDLE_SKIP_WHISPER=1` skips the native build, and with it the need.
+
 ## npm commands
 
 | Command | Description |
