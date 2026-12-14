@@ -48,4 +48,34 @@ public class CompassPluginSourceTest {
     public void heading_is_never_retained() throws IOException {
         assertFalse(source().matches("(?s).*notifyListeners\\(\\s*\"heading\"[^;]*,\\s*true\\s*\\).*"));
     }
+
+    @Test
+    public void start_does_not_register_while_paused() throws IOException {
+        String start = body("public void start(PluginCall call)");
+        assertTrue(start.contains("paused"));
+        assertTrue(start.contains("synchronized"));
+    }
+
+    @Test
+    public void pause_marks_the_plugin_paused() throws IOException {
+        String pause = body("protected void handleOnPause()");
+        assertTrue(pause.contains("paused = true"));
+        assertTrue(pause.contains("synchronized"));
+    }
+
+    @Test
+    public void resume_registers_only_when_started_and_not_paused() throws IOException {
+        String resume = body("protected void handleOnResume()");
+        assertTrue(resume.contains("paused = false"));
+        assertTrue(resume.contains("if (started) register()"));
+        assertTrue(resume.contains("synchronized"));
+    }
+
+    @Test
+    public void stop_and_destroy_clear_started_under_the_lock() throws IOException {
+        assertTrue(body("public void stop(PluginCall call)").contains("synchronized"));
+        String destroy = body("protected void handleOnDestroy()");
+        assertTrue(destroy.contains("synchronized"));
+        assertTrue(destroy.contains("paused = true"));
+    }
 }

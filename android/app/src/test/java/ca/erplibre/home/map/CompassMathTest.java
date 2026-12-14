@@ -36,10 +36,27 @@ public class CompassMathTest {
     @Test
     public void flat_device_in_landscape_faces_the_screen_top() {
         float[] identity = flat(0);
-        // Rotation 1: screen-up is device -X, which points west.
-        assertEquals(270, CompassMath.headingDeg(identity, 1), EPS);
-        // Rotation 3: screen-up is device +X, which points east.
-        assertEquals(90, CompassMath.headingDeg(identity, 3), EPS);
+        // Rotation 1 is the device turned 90° counter-clockwise: its top
+        // points left, so screen-up is device +X, which points east here.
+        assertEquals(90, CompassMath.headingDeg(identity, 1), EPS);
+        // Rotation 3 is the device turned 90° clockwise: screen-up is
+        // device -X, which points west here.
+        assertEquals(270, CompassMath.headingDeg(identity, 3), EPS);
+    }
+
+    @Test
+    public void flat_device_keeps_its_heading_across_a_turn_to_landscape() {
+        // Portrait, top towards north: the screen faces north.
+        assertEquals(0, CompassMath.headingDeg(flat(0), 0), EPS);
+        // Turned 90° counter-clockwise (rotation 1): the top points west
+        // and screen-up, device +X, still points north.
+        assertEquals(0, CompassMath.headingDeg(flat(270), 1), EPS);
+        // Turned 90° clockwise (rotation 3): the top points east and
+        // screen-up, device -X, still points north.
+        assertEquals(0, CompassMath.headingDeg(flat(90), 3), EPS);
+        // Upside down (rotation 2): the top points south and screen-up,
+        // device -Y, still points north.
+        assertEquals(0, CompassMath.headingDeg(flat(180), 2), EPS);
     }
 
     @Test

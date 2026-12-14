@@ -32,8 +32,9 @@ import org.json.JSONObject;
  * none is retained: a listener added later waits for the next reading.
  *
  * The sensors stop while the activity is paused and resume with it if
- * {@code start} was called; {@code stop} and the plugin's destruction stop
- * them for good. {@code declination} gives the angle of magnetic north
+ * {@code start} was called; a {@code start} that lands while paused
+ * registers them only at the resume. {@code stop} and the plugin's
+ * destruction stop them for good. {@code declination} gives the angle of magnetic north
  * from true north at a position, from the World Magnetic Model.
  */
 @CapacitorPlugin(name = "Compass")
@@ -46,8 +47,15 @@ public class CompassPlugin extends Plugin {
     private volatile int magneticStatus = -1;
     /** {@code elapsedRealtime} of the last {@code heading} event. */
     private long lastEmitMs;
-    /** Set by {@code start}, cleared by {@code stop}: whether a resume registers again. */
-    private volatile boolean started;
+    /**
+     * Set by {@code start}, cleared by {@code stop}: whether a resume
+     * registers again. Plugin methods run on the plugin thread and the
+     * lifecycle hooks on the main thread, so {@code started} and
+     * {@code paused} change only under the lock on this plugin.
+     */
+    private boolean started;
+    /** Set while the activity is paused: {@code start} then waits for the resume. */
+    private boolean paused;
     private final float[] rotation = new float[9];
 
     private final SensorEventListener listener = new SensorEventListener() {
@@ -76,17 +84,21 @@ public class CompassPlugin extends Plugin {
             call.reject("no_sensor", "no_sensor");
             return;
         }
-        if (!started) {
-            started = true;
-            register();
+        synchronized (this) {
+            if (!started) {
+                started = true;
+                if (!paused) register();
+            }
         }
         call.resolve();
     }
 
     @PluginMethod
     public void stop(PluginCall call) {
-        started = false;
-        sensorManager().unregisterListener(listener);
+        synchronized (this) {
+            started = false;
+            sensorManager().unregisterListener(listener);
+        }
         call.resolve();
     }
 
@@ -119,20 +131,29 @@ public class CompassPlugin extends Plugin {
 
     @Override
     protected void handleOnPause() {
-        sensorManager().unregisterListener(listener);
+        synchronized (this) {
+            paused = true;
+            sensorManager().unregisterListener(listener);
+        }
         super.handleOnPause();
     }
 
     @Override
     protected void handleOnResume() {
         super.handleOnResume();
-        if (started) register();
+        synchronized (this) {
+            paused = false;
+            if (started) register();
+        }
     }
 
     @Override
     protected void handleOnDestroy() {
-        started = false;
-        sensorManager().unregisterListener(listener);
+        synchronized (this) {
+            started = false;
+            paused = true;
+            sensorManager().unregisterListener(listener);
+        }
         super.handleOnDestroy();
     }
 

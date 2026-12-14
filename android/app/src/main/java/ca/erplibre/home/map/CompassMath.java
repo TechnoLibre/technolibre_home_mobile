@@ -24,9 +24,13 @@ final class CompassMath {
      * A device held upright (its z-axis within 45° of horizontal) faces
      * where its back camera points, the device direction (0, 0, -1),
      * whatever the display rotation. A device held flat faces the top of
-     * the screen as displayed: device +Y in portrait, -X for
-     * {@code displayRotation} 1, -Y for 2, +X for 3 (the
-     * {@code Surface.ROTATION_*} values).
+     * the screen as displayed: device +Y in portrait, +X for
+     * {@code displayRotation} 1, -Y for 2, -X for 3 (the
+     * {@code Surface.ROTATION_*} values). Rotation 1 is the device turned
+     * 90° counter-clockwise from its natural orientation, its top to the
+     * left, so the screen's top is the device's right edge, +X; this is
+     * the axis {@code remapCoordinateSystem(AXIS_Y, AXIS_MINUS_X)} takes
+     * as the new Y.
      *
      * @param r row-major 3x3 rotation matrix, device to world
      * @param displayRotation 0 to 3; any other value counts as 0
@@ -42,7 +46,7 @@ final class CompassMath {
             double uy;
             switch (displayRotation) {
                 case 1:
-                    ux = -1;
+                    ux = 1;
                     uy = 0;
                     break;
                 case 2:
@@ -50,7 +54,7 @@ final class CompassMath {
                     uy = -1;
                     break;
                 case 3:
-                    ux = 1;
+                    ux = -1;
                     uy = 0;
                     break;
                 default:
