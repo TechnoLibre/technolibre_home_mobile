@@ -280,4 +280,83 @@ describe("Maps screen gestures guide", () => {
         await c.loadGuideSeen();
         expect(c.state.guideOpen).toBe(false);
     });
+
+    /** `teardown` removes its visibilitychange listener from `document`, which the node env lacks. */
+    function stubDocument() {
+        const doc = { removeEventListener: vi.fn() };
+        vi.stubGlobal("document", doc);
+        return doc;
+    }
+
+    it("marks it seen when the screen leaves with the guide open (Android back, a navigation)", async () => {
+        const { c, mapStore } = makeScreen(false);
+        await c.loadGuideSeen();
+        expect(c.state.guideOpen).toBe(true);
+        stubDocument();
+        c.teardown();
+        await flush();
+        expect(mapStore.setGesturesGuideSeen).toHaveBeenCalledTimes(1);
+        expect(c.destroyed).toBe(true);
+    });
+
+    it("writes once when the guide was closed before the screen left", async () => {
+        const { c, mapStore } = makeScreen(false);
+        await c.loadGuideSeen();
+        c.onGuideClose();
+        c.onGuideOpen();
+        stubDocument();
+        c.teardown();
+        await flush();
+        expect(mapStore.setGesturesGuideSeen).toHaveBeenCalledTimes(1);
+    });
+
+    it("writes nothing when the guide « ? » opened was already seen, or its read failed", async () => {
+        const { c, mapStore } = makeScreen(true);
+        await c.loadGuideSeen();
+        c.onGuideOpen();
+        stubDocument();
+        c.teardown();
+        await flush();
+        expect(mapStore.setGesturesGuideSeen).not.toHaveBeenCalled();
+
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        const failed = makeScreen(new Error("db closed"));
+        await failed.c.loadGuideSeen();
+        failed.c.onGuideOpen();
+        failed.c.teardown();
+        await flush();
+        expect(failed.mapStore.setGesturesGuideSeen).not.toHaveBeenCalled();
+        warn.mockRestore();
+    });
+
+    it("writes nothing when the screen leaves before a slow read opened the guide", async () => {
+        let answer!: (seen: boolean) => void;
+        const { c, mapStore } = makeScreen(false);
+        mapStore.getGesturesGuideSeen = vi.fn(() => new Promise<boolean>((resolve) => (answer = resolve)));
+        const read = c.loadGuideSeen();
+        stubDocument();
+        c.teardown();
+        answer(false);
+        await read;
+        await flush();
+        expect(c.state.guideOpen).toBe(false);
+        expect(mapStore.setGesturesGuideSeen).not.toHaveBeenCalled();
+    });
+
+    it("still tears the screen down when the seen write is refused", async () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        const { c, mapStore } = makeScreen(false);
+        mapStore.setGesturesGuideSeen = vi.fn(async () => {
+            throw new Error("db closed");
+        });
+        await c.loadGuideSeen();
+        const doc = stubDocument();
+        c.teardown();
+        await flush();
+        expect(doc.removeEventListener).toHaveBeenCalledWith("visibilitychange", expect.any(Function));
+        expect(c.destroyed).toBe(true);
+        expect(mapStore.setGesturesGuideSeen).toHaveBeenCalledTimes(1);
+        expect(warn).toHaveBeenCalledWith("[map] gestures guide not marked seen:", expect.any(Error));
+        warn.mockRestore();
+    });
 });

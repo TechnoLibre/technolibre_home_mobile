@@ -342,8 +342,9 @@ interface MapState {
  *
  * The « ? » button opens the gestures guide (GesturesGuideComponent). The
  * guide also opens by itself in the screen's first render until it has
- * been closed once, which `map.gestures_guide_seen` records; closing it
- * puts the focus back on « ? ».
+ * been closed, or left open by leaving the screen, once;
+ * `map.gestures_guide_seen` records it. Closing it puts the focus back on
+ * « ? ».
  */
 export class MapComponent extends EnhancedComponent {
     static components = {
@@ -548,7 +549,7 @@ export class MapComponent extends EnhancedComponent {
     private toastTimer: ReturnType<typeof setTimeout> | null = null;
     /** The « ? » button, which takes the focus back when the guide closes. */
     private helpRef: { el: HTMLElement | null } | null = null;
-    /** The guide was closed once; true until the preference says otherwise, so a failed read opens nothing. */
+    /** The guide is recorded as seen; true until the preference says otherwise, so a failed read opens nothing. */
     private guideSeen = true;
     /** Unblocks Android back; set while the lock is on. */
     private releaseBack: (() => void) | null = null;
@@ -643,6 +644,7 @@ export class MapComponent extends EnhancedComponent {
         if (this.toastTimer !== null) clearTimeout(this.toastTimer);
         this.toastTimer = null;
         this.removeListeners();
+        if (this.state.guideOpen) this.markGuideSeen();
     }
 
     private removeListeners(): void {
@@ -1327,10 +1329,21 @@ export class MapComponent extends EnhancedComponent {
         this.state.guideOpen = true;
     }
 
-    /** Closes the guide, records it as seen the first time, and focuses « ? ». */
+    /** Closes the guide, records it as seen, and focuses « ? ». */
     onGuideClose(): void {
         this.state.guideOpen = false;
         this.helpRef?.el?.focus();
+        this.markGuideSeen();
+    }
+
+    /**
+     * Stores `map.gestures_guide_seen` the first time the guide closes or
+     * the screen unmounts with it open (Android back, a navigation), so it
+     * never opens by itself again. Nothing when it is already seen or its
+     * read failed (`guideSeen` true). A refused write is only logged: the
+     * caller's teardown never depends on it.
+     */
+    private markGuideSeen(): void {
         if (this.guideSeen) return;
         this.guideSeen = true;
         this.mapStore.setGesturesGuideSeen().catch((e) => console.warn("[map] gestures guide not marked seen:", e));

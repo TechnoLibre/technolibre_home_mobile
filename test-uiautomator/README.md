@@ -408,9 +408,10 @@ L'aperçu d'une trace, cadré sur une ligne courte, tolère 99 %. Chaque vérifi
 | `notes_supprimees` | les deux notes des enregistrements sont supprimées par le mode édition de la liste, ce qui retire aussi leurs points |
 
 Le guide des gestes s'ouvre de lui-même avec l'écran Cartes tant qu'il
-n'a jamais été fermé : chaque ouverture de l'écran le ferme par « Fermer »
-quand il s'y montre, que le relevé montre l'écran sous lui ou seulement le
-dialogue modal, pour que les autres vérifications atteignent l'écran.
+n'a jamais été fermé ni laissé ouvert en quittant l'écran : chaque
+ouverture de l'écran le ferme par « Fermer » quand il s'y montre, que le
+relevé montre l'écran sous lui ou seulement le dialogue modal, pour que
+les autres vérifications atteignent l'écran.
 
 Un cadre absent, écrasé ou vide cite aussi les tailles lues dans le DOM
 quand l'APK sert DevTools : la vue de la carte, le conteneur où MapLibre
