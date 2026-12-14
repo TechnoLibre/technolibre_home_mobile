@@ -11,6 +11,20 @@
   padding-bottom: 2rem;
 }
 
+// The shared NFC styles read their secondary and error text through
+// --text-secondary and --text-danger, which no theme defines; their fallbacks
+// (#6b6b6b, #b3261e) are chosen for a light ground. Every NFC and QR screen
+// root binds both to the theme's greyed-out and error text, so notes, hints,
+// history lines and errors stay readable on the dark themes. The wizard and
+// its white cards rebind them to their own palette (nfc_wizard.scss).
+#options-nfc-component,
+#options-nfc-settings-component,
+#nfc-received-component,
+#options-qr-component {
+  --text-secondary: var(--text-greyed-out);
+  --text-danger: var(--status-error-text);
+}
+
 .nfc__section {
   padding: 0 1rem 1rem;
 }
