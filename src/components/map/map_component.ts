@@ -1,4 +1,4 @@
-import { onMounted, onWillUnmount, useState, xml } from "@odoo/owl";
+import { onMounted, onWillUnmount, useRef, useState, xml } from "@odoo/owl";
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
 import type { PluginListenerHandle } from "@capacitor/core";
@@ -232,6 +232,14 @@ export function fixOf(pos: Position): GpsFix {
     return { lat: c.latitude, lon: c.longitude, acc: c.accuracy, speedMps, courseDeg, altitudeM };
 }
 
+/** Data URL of each profile icon, built once. */
+const ICON_SRC = new Map<IconId, string>();
+
+/** Signed difference `to - from` brought into [-180, 180), in degrees. */
+function turnDeg(from: number, to: number): number {
+    return ((((to - from) % 360) + 540) % 360) - 180;
+}
+
 /** Smallest angle between two headings, in degrees from 0 to 180. */
 function angleBetween(a: number, b: number): number {
     const d = Math.abs(a - b) % 360;
@@ -275,8 +283,6 @@ interface MapState {
     profilesOpen: boolean;
     /** Incremented to have the map turn north; see `MapViewComponent`. */
     northRequest: number;
-    /** Map bearing of the last frame, rounded to the degree. */
-    bearing: number;
 }
 
 /**
@@ -308,7 +314,9 @@ interface MapState {
  * only when it moved `HEADING_MIN_STEP_DEG` or more: each new position
  * re-renders the whole screen. The compass runs only while the page is
  * visible; without one, the heading comes from the GPS alone. The active
- * profile gives the map its camera; the north button turns the map north.
+ * profile gives the map its camera; the north button turns the map north,
+ * and its glyph follows the map's bearing outside the reactive state,
+ * since the bearing changes at every frame.
  */
 export class MapComponent extends EnhancedComponent {
     static components = { HeadingComponent, HoldButtonComponent, MapLockComponent, MapViewComponent };
@@ -353,7 +361,7 @@ export class MapComponent extends EnhancedComponent {
             <button type="button" class="map-component__round"
                     t-att-aria-label="t('map.north')" t-att-title="t('map.north')"
                     t-on-click="onNorth">
-              <span class="map-component__needle" aria-hidden="true" t-att-style="northStyle()">
+              <span class="map-component__needle" aria-hidden="true" t-ref="needle">
                 <span class="map-component__needle-tip">▲</span>N
               </span>
             </button>
@@ -487,6 +495,13 @@ export class MapComponent extends EnhancedComponent {
     private compassMissing = false;
     private compassWarned = false;
     private destroyed = false;
+    /** The north glyph, turned by `onMove`. */
+    private needleRef: { el: HTMLElement | null } | null = null;
+    /**
+     * Rotation of the north glyph, in degrees, unwrapped: it moves by the
+     * shortest turn, so its CSS transition never spins the long way.
+     */
+    private needleDeg = 0;
     /** Unblocks Android back; set while the lock is on. */
     private releaseBack: (() => void) | null = null;
     private readonly onVisibility = () => this.visibilityChanged();
@@ -510,8 +525,8 @@ export class MapComponent extends EnhancedComponent {
             profileId: "",
             profilesOpen: false,
             northRequest: 0,
-            bearing: 0,
         });
+        this.needleRef = useRef("needle");
         onMounted(() => void this.init(entryId));
         onWillUnmount(() => this.teardown());
     }
@@ -1058,7 +1073,12 @@ export class MapComponent extends EnhancedComponent {
     }
 
     iconSrc(icon: IconId): string {
-        return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(ICON_SVG[icon]);
+        let src = ICON_SRC.get(icon);
+        if (src === undefined) {
+            src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(ICON_SVG[icon]);
+            ICON_SRC.set(icon, src);
+        }
+        return src;
     }
 
     onProfilesToggle(): void {
@@ -1080,15 +1100,19 @@ export class MapComponent extends EnhancedComponent {
         this.state.northRequest++;
     }
 
-    /** Keeps the rounded bearing for the north glyph; writes it only when it changes. */
+    /**
+     * Turns the north glyph by minus the map's bearing, rounded to the
+     * degree, so it points to north on screen. It sets the element's
+     * transform directly: written into the state, the bearing would render
+     * the whole screen at every frame of a heading-up follow.
+     */
     onMove(frame: MapViewFrame): void {
-        const bearing = Math.round(frame.bearing);
-        if (bearing !== this.state.bearing) this.state.bearing = bearing;
-    }
-
-    /** The glyph points to north on screen: turned by minus the map's bearing. */
-    northStyle(): string {
-        return `transform: rotate(${-this.state.bearing}deg)`;
+        const el = this.needleRef?.el;
+        if (!el) return;
+        const turn = turnDeg(this.needleDeg, -Math.round(frame.bearing));
+        if (turn === 0) return;
+        this.needleDeg += turn;
+        el.style.transform = `rotate(${this.needleDeg}deg)`;
     }
 
     // ── Camera and tracks ───────────────────────────────────────────────

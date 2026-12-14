@@ -90,7 +90,8 @@
 		}
 	}
 
-	// Turned by minus the map's bearing, so the tip points to north.
+	// Turned by minus the map's bearing, so the tip points to north. onMove
+	// sets the transform on an unwrapped angle: the transition takes the short way.
 	&__needle {
 		display: inline-flex;
 		flex-direction: column;

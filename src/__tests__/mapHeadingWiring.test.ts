@@ -77,7 +77,6 @@ function make() {
         profileId: "walk",
         profilesOpen: false,
         northRequest: 0,
-        bearing: 0,
     };
     return c;
 }
@@ -361,22 +360,49 @@ describe("Maps screen profiles and north", () => {
         expect(c.state.northRequest).toBe(2);
     });
 
-    it("turns the north glyph by the map's bearing, written only when it changes", () => {
+    it("turns the north glyph without writing the reactive state", () => {
         const c = make();
-        const frame = { bbox: [0, 0, 1, 1], zoom: 15, bearing: 30.2, pitch: 0 };
-        c.onMove(frame);
-        expect(c.state.bearing).toBe(30);
-        expect(c.northStyle()).toBe("transform: rotate(-30deg)");
+        const needle = { style: { transform: "" } };
+        c.needleRef = { el: needle };
         let writes = 0;
-        let bearing = c.state.bearing;
-        Object.defineProperty(c.state, "bearing", {
-            get: () => bearing,
-            set: (v) => {
+        c.state = new Proxy(c.state, {
+            set(target, key, value) {
                 writes++;
-                bearing = v;
+                return Reflect.set(target, key, value);
             },
         });
+        const frame = { bbox: [0, 0, 1, 1], zoom: 15, bearing: 30.2, pitch: 0 };
+        c.onMove(frame);
+        expect(needle.style.transform).toBe("rotate(-30deg)");
         c.onMove({ ...frame, bearing: 29.8 });
+        c.onMove({ ...frame, bearing: 45 });
+        expect(needle.style.transform).toBe("rotate(-45deg)");
         expect(writes).toBe(0);
+        expect("bearing" in c.state).toBe(false);
+    });
+
+    it("turns the north glyph the short way across 180 degrees", () => {
+        const c = make();
+        const needle = { style: { transform: "" } };
+        c.needleRef = { el: needle };
+        const frame = { bbox: [0, 0, 1, 1], zoom: 15, bearing: 170, pitch: 0 };
+        c.onMove(frame);
+        expect(needle.style.transform).toBe("rotate(-170deg)");
+        // Bearing 170 to -170 is 20 degrees: the glyph goes on to -190, not back to 170.
+        c.onMove({ ...frame, bearing: -170 });
+        expect(needle.style.transform).toBe("rotate(-190deg)");
+        c.onMove({ ...frame, bearing: 179 });
+        expect(needle.style.transform).toBe("rotate(-179deg)");
+        c.onMove({ ...frame, bearing: -179 });
+        expect(needle.style.transform).toBe("rotate(-181deg)");
+    });
+
+    it("encodes each profile icon once", () => {
+        const c = make();
+        const encode = vi.spyOn(globalThis, "encodeURIComponent");
+        const first = c.iconSrc("car");
+        expect(c.iconSrc("car")).toBe(first);
+        expect(first.startsWith("data:image/svg+xml;charset=utf-8,")).toBe(true);
+        expect(encode.mock.calls.length).toBeLessThanOrEqual(1);
     });
 });
