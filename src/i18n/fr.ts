@@ -2617,7 +2617,7 @@ export const translations: Record<string, string> = {
   "data_map.where.track_gone": "Cette trace n'est plus dans aucune note de ce téléphone.",
   "data_map.where.phone": "Sur ce téléphone",
   "data_map.where.phone_only": "Seulement sur ce téléphone.",
-  "data_map.where.phone_also": "Enregistrée ici, et aussi dans Odoo :",
+  "data_map.where.phone_also": "Enregistrée ici. Serveurs liés :",
   "data_map.where.reason.no_server": "Aucune application Odoo n'est configurée.",
   "data_map.where.reason.recording": "La trace est encore en cours d'enregistrement.",
   "data_map.where.reason.no_line": "La trace n'a pas assez de points pour tracer une ligne.",

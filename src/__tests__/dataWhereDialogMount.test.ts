@@ -112,6 +112,21 @@ describe("DataWhereDialogComponent mounted", () => {
         expect(onClose).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+        ["fr", "Où est cette note ?", /dans Odoo/],
+        ["en", "Where is this note?", /in Odoo/],
+    ])("%s: a note only queued for a server is not said to be in Odoo", async (lang, title, claim) => {
+        stubStorage(lang);
+        const { host } = await mountDialog(synced([], {
+            syncRows: [{ id: "n1", perServer: { [A]: "pending" } }], links: [],
+        }));
+        await until(() => expect(text(host)).toContain(t("data_map.where.state.pending")));
+        expect(text(host)).toContain(title);
+        const phone = host.querySelector<HTMLElement>(".data-where-dialog__phone")!.textContent!;
+        expect(phone).toContain(t("data_map.where.phone_also"));
+        expect(phone).not.toMatch(claim);
+    });
+
     it("lists the note's tracks with their server and state", async () => {
         const data = synced([{ id: "e1", type: "track", params: { ...PARAMS } }], {
             uploads: [{

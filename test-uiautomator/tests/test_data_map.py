@@ -285,7 +285,7 @@ class WhereLinesTest(unittest.TestCase):
 
     def test_where_shown_reads_phone_only_or_a_server(self):
         self.assertTrue(data_map.where_shown(data_map.where_lines(dialog_dump(["Seulement sur ce téléphone."]))))
-        server = dialog_dump(["Enregistrée ici, et aussi dans Odoo :", "odoo.example.com", "En attente"])
+        server = dialog_dump(["Enregistrée ici. Serveurs liés :", "odoo.example.com", "En attente"])
         self.assertTrue(data_map.where_shown(data_map.where_lines(server)))
         self.assertFalse(data_map.where_shown(data_map.where_lines(dialog_dump(["Lecture…"]))))
 
