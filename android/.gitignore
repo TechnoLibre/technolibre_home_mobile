@@ -101,10 +101,10 @@ app/src/main/assets/capacitor.plugins.json
 app/src/main/res/xml/config.xml
 
 # Outillage de compilation croisée
-# tools/build-host-protoc.sh range le protoc pour la machine hôte dans un
-# cache partagé hors du dépôt (~/.cache/erplibre/protoc-<version>/). Ces
-# chemins sont ceux de ses versions antérieures, qui construisaient dans le
-# checkout : ignorés tant qu'un checkout en garde.
+# tools/build-host-tools.sh range protoc et flatc pour la machine hôte dans
+# un cache partagé hors du dépôt (~/.cache/erplibre/<outil>-<version>/). Ces
+# chemins sont ceux des versions antérieures du script, qui construisaient
+# dans le checkout : ignorés tant qu'un checkout en garde.
 tools/protoc/
 tools/.protobuf-src/
 tools/.protoc-build/
