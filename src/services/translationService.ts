@@ -61,10 +61,11 @@ export class TranslationService {
         if (v === "marian" || v === "libretranslate" || v === "mymemory" || v === "ollama") return v;
         // MarianMT runs on the phone and is the default: Ollama's default
         // address is the phone's own localhost over http, which never answers
-        // (no Ollama runs there, and the WebView's CSP blocks http). An Ollama
-        // URL stored without a saved backend keeps Ollama selected.
+        // (no Ollama runs there, and the WebView's CSP blocks http). An https
+        // Ollama URL stored without a saved backend keeps Ollama selected; an
+        // http one could never answer and gives MarianMT.
         const ollamaUrl = await this.db.getUserGraphicPref(PREF_OLLAMA_URL).catch(() => null);
-        return ollamaUrl?.trim() ? "ollama" : "marian";
+        return isHttpsUrl(ollamaUrl ?? "") ? "ollama" : "marian";
     }
 
     async setApiType(type: TranslationApiType): Promise<void> {

@@ -57,9 +57,14 @@ describe("TranslationService", () => {
             expect(await service.getApiType()).toBe("marian");
         });
 
-        it("keeps Ollama when no backend is stored but an Ollama URL is", async () => {
+        it("keeps Ollama when no backend is stored but an https Ollama URL is", async () => {
             await db.setUserGraphicPref("translation_ollama_url", "https://ollama.example.com");
             expect(await service.getApiType()).toBe("ollama");
+        });
+
+        it("returns 'marian' when no backend is stored and the Ollama URL is http", async () => {
+            await db.setUserGraphicPref("translation_ollama_url", "http://localhost:11434");
+            expect(await service.getApiType()).toBe("marian");
         });
 
         it("returns 'marian' when stored as 'marian'", async () => {

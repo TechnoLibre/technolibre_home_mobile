@@ -4852,8 +4852,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 howItWorks: {
                     en: "MarianMT on the phone is the default when no backend is saved; an "
-                        + "install that stored an Ollama URL without saving the backend keeps "
-                        + "Ollama. TranslationService.isReady(direction) says whether a direction "
+                        + "install that stored an https Ollama URL without saving the backend "
+                        + "keeps Ollama, an http one gets MarianMT. TranslationService.isReady(direction) says whether a direction "
                         + "can answer: MarianMT on Android with that direction's model "
                         + "downloaded, Ollama or LibreTranslate at an https address (the "
                         + "WebView's CSP refuses http), MyMemory always. The text, audio and "
@@ -4861,8 +4861,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "only for a ready direction; a missing MarianMT model is a "
                         + "TranslationModelMissingError whose message points to Options.",
                     fr: "MarianMT sur le téléphone est le service par défaut quand aucun n'est "
-                        + "enregistré ; une installation qui a enregistré une URL Ollama sans "
-                        + "enregistrer le service garde Ollama. TranslationService.isReady(sens) "
+                        + "enregistré ; une installation qui a enregistré une URL Ollama en "
+                        + "https sans enregistrer le service garde Ollama, une URL en http passe "
+                        + "à MarianMT. TranslationService.isReady(sens) "
                         + "dit si un sens peut répondre : MarianMT sur Android avec le modèle de "
                         + "ce sens téléchargé, Ollama ou LibreTranslate à une adresse https (la "
                         + "CSP de la WebView refuse le http), MyMemory toujours. Les entrées "

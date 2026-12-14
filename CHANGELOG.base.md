@@ -748,7 +748,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Translation on the phone by default** — with no backend saved,
   translation now uses MarianMT on the phone instead of Ollama at the
   phone's own address, which never answered; an install that stored an
-  Ollama URL keeps Ollama. A note's FR→EN and EN→FR buttons, on text,
+  https Ollama URL keeps Ollama. A note's FR→EN and EN→FR buttons, on text,
   audio and video, show only for a direction that can answer: its MarianMT
   model downloaded, or an https Ollama or LibreTranslate address, the app
   refusing http. A missing model reads « No translation model: download it
@@ -2083,8 +2083,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Traduction sur le téléphone par défaut** — sans service enregistré, la
   traduction utilise désormais MarianMT sur le téléphone au lieu d'Ollama à
   l'adresse du téléphone lui-même, qui ne répondait jamais ; une
-  installation qui a enregistré une URL Ollama garde Ollama. Les boutons
-  FR→EN et EN→FR d'une note, sur le texte, l'audio et la vidéo, ne
+  installation qui a enregistré une URL Ollama en https garde Ollama. Les
+  boutons FR→EN et EN→FR d'une note, sur le texte, l'audio et la vidéo, ne
   s'affichent que pour un sens qui peut répondre : son modèle MarianMT
   téléchargé, ou une adresse Ollama ou LibreTranslate en https,
   l'application refusant le http. Un modèle absent affiche « Modèle de
