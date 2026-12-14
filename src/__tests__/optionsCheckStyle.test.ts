@@ -101,6 +101,17 @@ const TASK1 = [
     "components/options/chat_notifications/options_chat_push_account_component.ts",
 ];
 
+const TASK2 = [
+    "components/options/keep_awake/options_keep_awake_component.ts",
+    "components/options/camera_stream/options_camera_stream_component.ts",
+    "components/options/streamdeck/options_streamdeck_component.ts",
+    "components/options/graphic/options_graphic_component.ts",
+    "components/options/sms_gateway/options_sms_gateway_component.ts",
+    "components/options/nfc/options_nfc_settings_component.ts",
+    "components/options/nfc/writers/wifi_editor.ts",
+    "components/options/nfc/nfc_write_component.ts",
+];
+
 describe("options check style", () => {
     const scss = read("components/options/options_component.scss");
 
@@ -185,5 +196,61 @@ describe("options check style", () => {
         for (const file of sourcesUnder(["components", "css"]))
             for (const name of ["options-sync__checkbox-label", "options-sync__toggle"])
                 expect(readFileSync(file, "utf8"), `${name} in ${file}`).not.toMatch(OBSOLETE(name));
+    });
+
+    it.each(TASK2)("every box of %s sits in an options-check label", (rel) => {
+        const labels = boxLabels(read(rel));
+        expect(labels.length).toBeGreaterThan(0);
+        for (const cls of labels) expect(cls).toMatch(/(^|\s)options-check(\s|$)/);
+    });
+
+    it("radios share the check row", () => {
+        expect(block(scss, ".options-check {")).toMatch(/input\[type="checkbox"\],\s*input\[type="radio"\]\s*\{/);
+        expect(boxLabels(read(TASK2[6])).length).toBe(2); // security radio label (in t-foreach) + hidden network
+    });
+
+    it("Apparence puts its box on the left like everywhere", () => {
+        expect(read(TASK2[3])).toMatch(/<label class="options-check">\s*<input\s+type="checkbox"/);
+    });
+
+    it("hints under a check are options-check__hint on the other screens", () => {
+        const cases: [number, string][] = [
+            [0, "sleep.screen_on_hint"],
+            [0, "sleep.deck_awake_hint"],
+            [1, "camera_stream.skip_identical_hint"],
+            [1, "camera_stream.face_detect_hint"],
+            [2, "streamdeck.power_show_over_lock_screen_hint"],
+            [2, "streamdeck.power_keep_awake_hint"],
+            [2, "streamdeck.border_compensation_hint"],
+            [5, "nfc.setting.tool_hint"],
+            [7, "nfc.write.open_app_hint"],
+        ];
+        for (const [i, key] of cases) expect(hintClass(read(TASK2[i]), key), key).toBe("options-check__hint");
+        expect(hintClass(read(TASK2[1]), "camera_stream.quality_hint")).toBe("options-camera-stream__setting-hint");
+    });
+
+    it("the duplicate per-screen checkbox styles are gone", () => {
+        const names = [
+            "options-camera-stream__checkbox-label",
+            "options-streamdeck__checkbox-label",
+            "sms-gateway__check",
+            "nfc__check",
+            "options-graphic__toggle-row",
+            "options-graphic__toggle",
+            "options-graphic__label--inline",
+        ];
+        for (const file of sourcesUnder(["components", "css"]))
+            for (const name of names) expect(readFileSync(file, "utf8"), `${name} in ${file}`).not.toMatch(OBSOLETE(name));
+    });
+
+    it("the keep-awake and camera body is inset like the header", () => {
+        const cam = read("components/options/camera_stream/options_camera_stream_component.scss");
+        expect(own(block(cam, "&__body"))).toMatch(/padding:\s*0\.25rem 1rem 1rem/);
+    });
+
+    it("a hint in the NFC write wizard takes the wizard's muted ink, not the theme's grey", () => {
+        const nfc = read("components/options/nfc/options_nfc_component.scss");
+        expect(own(block(nfc, ".nfc-wizard {"))).toMatch(/--options-muted:\s*var\(--nfc-muted\)/);
+        expect(read("components/options/nfc/nfc_write_component.ts")).toMatch(/<section class="nfc-wizard">/);
     });
 });

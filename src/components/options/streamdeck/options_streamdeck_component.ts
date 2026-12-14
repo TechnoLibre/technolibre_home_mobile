@@ -93,24 +93,24 @@ export class OptionsStreamDeckComponent extends EnhancedComponent {
             <div class="options-streamdeck__power">
               <div class="options-streamdeck__deck-params-header"
                    t-esc="t('streamdeck.power_title')" />
-              <label class="options-streamdeck__checkbox-label">
+              <label class="options-check">
                 <input type="checkbox"
                        t-att-checked="state.power.showOverLockScreen"
                        t-on-change="(ev) => this.togglePowerOption('showOverLockScreen', ev.target.checked, ev.target)" />
                 <t t-esc="t('streamdeck.power_show_over_lock_screen')" />
               </label>
-              <p class="options-streamdeck__hint options-streamdeck__hint--inline"
+              <p class="options-check__hint"
                  t-esc="t('streamdeck.power_show_over_lock_screen_hint')" />
-              <label class="options-streamdeck__checkbox-label">
+              <label class="options-check">
                 <input type="checkbox"
                        t-att-checked="state.power.keepAwake"
                        t-on-change="(ev) => this.togglePowerOption('keepAwake', ev.target.checked, ev.target)" />
                 <t t-esc="t('streamdeck.power_keep_awake')" />
               </label>
-              <p class="options-streamdeck__hint options-streamdeck__hint--inline"
+              <p class="options-check__hint"
                  t-esc="t('streamdeck.power_keep_awake_hint')" />
               <p t-if="state.powerNotice"
-                 class="options-streamdeck__hint options-streamdeck__hint--inline"
+                 class="options-check__hint"
                  t-esc="state.powerNotice" />
             </div>
 
@@ -192,14 +192,14 @@ export class OptionsStreamDeckComponent extends EnhancedComponent {
                     </div>
 
                     <div class="options-streamdeck__deck-params-row">
-                      <label class="options-streamdeck__checkbox-label">
+                      <label class="options-check">
                         <input type="checkbox"
                                t-att-checked="state.borderCompensation[row.info.deckId]"
                                t-on-change="(ev) => this.toggleBorderCompensation(row.info.deckId, ev.target.checked)" />
                         <t t-esc="t('streamdeck.border_compensation')"/>
                       </label>
                     </div>
-                    <p class="options-streamdeck__hint options-streamdeck__hint--inline"
+                    <p class="options-check__hint"
                        t-esc="t('streamdeck.border_compensation_hint')"/>
 
                     <t t-if="row.info.lcd">

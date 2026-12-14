@@ -97,26 +97,26 @@ export class OptionsCameraStreamComponent extends EnhancedComponent {
               </div>
 
               <div class="options-camera-stream__setting">
-                <label class="options-camera-stream__checkbox-label">
+                <label class="options-check">
                   <input type="checkbox"
                          t-att-checked="state.skipIdentical"
                          t-on-change="onSkipIdenticalChange" />
                   <t t-esc="t('camera_stream.skip_identical')"/>
                 </label>
-                <p class="options-camera-stream__setting-hint"
+                <p class="options-check__hint"
                    t-esc="t('camera_stream.skip_identical_hint')"/>
               </div>
 
               <div class="options-camera-stream__setting">
-                <label class="options-camera-stream__checkbox-label">
+                <label class="options-check">
                   <input type="checkbox"
                          t-att-checked="state.faceDetect"
                          t-on-change="onFaceDetectChange" />
                   <t t-esc="t('camera_stream.face_detect')"/>
                 </label>
-                <p class="options-camera-stream__setting-hint"
+                <p class="options-check__hint"
                    t-esc="t('camera_stream.face_detect_hint')"/>
-                <p t-if="state.faceDetect" class="options-camera-stream__setting-hint">
+                <p t-if="state.faceDetect" class="options-check__hint">
                   <t t-esc="t('camera_stream.face_calls')"/> <strong t-esc="state.faceCalls" />,
                   <t t-esc="t('camera_stream.face_hits')"/> <strong t-esc="state.faceHits" />,
                   <t t-esc="t('camera_stream.face_current')"/> <strong t-esc="state.faceLast" />

@@ -32,7 +32,7 @@ export class WifiWriterEditor extends EnhancedComponent {
       <fieldset class="nfc-wifi__security">
         <legend t-esc="t('nfc.wifi.security')" />
         <t t-foreach="securities" t-as="choice" t-key="choice.id">
-          <label class="nfc__check">
+          <label class="options-check">
             <input type="radio" t-att-name="radioName" t-att-value="choice.id"
                    t-att-checked="props.draft.security === choice.id"
                    t-on-change="() => this.setSecurity(choice.id)" />
@@ -58,7 +58,7 @@ export class WifiWriterEditor extends EnhancedComponent {
         </button>
       </div>
       <p class="nfc__hint" role="status" t-if="rawHexKey" t-esc="t('nfc.wifi.hex_key')" />
-      <label class="nfc__check">
+      <label class="options-check">
         <input type="checkbox" t-att-checked="props.draft.hidden"
                t-on-change="(ev) => this.setHidden(ev.target.checked)" />
         <span t-esc="t('nfc.wifi.hidden')" />

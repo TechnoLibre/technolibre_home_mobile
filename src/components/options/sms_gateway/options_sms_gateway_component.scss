@@ -169,23 +169,6 @@
   margin: 0 0 0.75rem;
 }
 
-.sms-gateway__check {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.6rem;
-  font-size: 0.9rem;
-
-  input {
-    // Cible tactile confortable : la case bascule la journalisation du
-    // contenu des messages, un réglage qu'on ne veut pas voir coché par
-    // mégarde avec le pouce.
-    width: 1.35rem;
-    height: 1.35rem;
-    flex: 0 0 auto;
-  }
-}
-
 .sms-gateway__filters {
   display: flex;
   flex-wrap: wrap;
