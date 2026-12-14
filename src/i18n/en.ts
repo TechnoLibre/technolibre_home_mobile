@@ -31,7 +31,7 @@ export const translations: Record<string, string> = {
   "options.changelog_version": "Version {version}",
   "options.licenses": "Third-party licenses",
   "options.licenses_intro": "The app bundles the libraries below. Their licenses are reproduced as shipped.",
-  "options.licenses_use": "{name} is bundled under the {license} license: it encodes the MP3 of chat voice messages. It is linked as a separate module of the app, and its source is available at the address below.",
+  "options.licenses_use": "{name} is bundled under the {license} license: it encodes the MP3 of chat voice messages. It is linked as a separate module of the app, and its source is available through the link below.",
   "options.licenses_use_emoji": "The chat's emoji names, keywords and shortcodes come from {name}, under the {license} license (Unicode License Agreement – Data Files and Software), whose text is below. The app carries them as converted in the file emoji_data.js of the web module of Odoo 18, distributed under the LGPL-3.0 license, whose text is in the @breezystack/lamejs entry.",
   "options.licenses_use_qrcode": "{name} is bundled under the {license} license: it draws the QR codes the app generates.",
   "options.licenses_use_dijkstrajs": "{name} is bundled under the {license} license: the QR code library uses it to pick the most compact encoding of a text.",
