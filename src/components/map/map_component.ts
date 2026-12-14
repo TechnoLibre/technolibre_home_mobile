@@ -337,8 +337,7 @@ interface MapState {
  * the reactive state, since the bearing changes at every frame.
  *
  * Multi-finger gestures on the map (see `onGesture`) tilt the active
- * profile, step to the next or previous profile, flip its alignment or
- * recenter, each named for `TOAST_MS` by a toast over the map.
+ * profile or recenter, each named for `TOAST_MS` by a toast over the map.
  *
  * The « ? » button opens the gestures guide (GesturesGuideComponent). The
  * guide also opens by itself in the screen's first render until it has
@@ -1194,17 +1193,13 @@ export class MapComponent extends EnhancedComponent {
     // ── Gestures ────────────────────────────────────────────────────────
 
     /**
-     * Applies a multi-finger gesture of the map view. None of them changes
-     * follow, except recenter, which turns it on.
+     * Applies a 3-finger gesture of the map view: a tilt keeps follow as it
+     * is, a recenter turns it on.
      */
     async onGesture(g: MapViewGesture): Promise<void> {
         switch (g.kind) {
             case "tilt":
                 return this.tiltGesture(g.pitch, g.phase);
-            case "profile":
-                return this.stepProfile(g.step);
-            case "toggleAlign":
-                return this.toggleAlign();
             case "recenter":
                 this.state.follow = true;
                 this.showToast(t("map.gesture.recenter"));
@@ -1233,35 +1228,12 @@ export class MapComponent extends EnhancedComponent {
         if (p.builtin) await this.saveOverride(p.id, { pitch: deg });
     }
 
-    /** Makes the next (1) or previous (-1) profile of the list active, in a loop. */
-    private async stepProfile(step: 1 | -1): Promise<void> {
-        const list = this.state.profiles;
-        if (!list.length) return;
-        const at = list.findIndex((p) => p.id === this.state.profileId);
-        const next = list[(at + step + list.length) % list.length];
-        this.showToast(t(next.nameKey));
-        await this.onProfileChoose(next.id);
-    }
-
-    /**
-     * Flips the active profile between north up and heading up, and stores
-     * it. The new `camera.align` also ends a north hold of the map view.
-     */
-    private async toggleAlign(): Promise<void> {
-        const p = this.activeProfile();
-        if (!p) return;
-        const align = p.align === "north" ? "heading" : "north";
-        this.replaceProfile({ ...p, align });
-        this.showToast(t(align === "north" ? "map.gesture.align_north" : "map.gesture.align_heading"));
-        if (p.builtin) await this.saveOverride(p.id, { align });
-    }
-
     /** Puts `profile` in place of the profile with its id. */
     private replaceProfile(profile: MapProfile): void {
         this.state.profiles = this.state.profiles.map((p) => (p.id === profile.id ? profile : p));
     }
 
-    private async saveOverride(id: string, patch: { pitch?: number; align?: MapProfile["align"] }): Promise<void> {
+    private async saveOverride(id: string, patch: { pitch: number }): Promise<void> {
         try {
             await this.mapStore.saveProfileOverride(id as BuiltinProfileId, patch);
         } catch (e) {

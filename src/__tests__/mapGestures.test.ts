@@ -39,7 +39,7 @@ describe("GestureRecognizer", () => {
         expect(sum).toBeCloseTo(20, 5);
         const last = out[out.length - 1];
         expect(last).toEqual({ kind: "tilt", deltaDeg: 0, phase: "end" });
-        expect(out.some((g) => g.kind === "profile")).toBe(false);
+        expect(out.every((g) => g.kind === "tilt")).toBe(true);
     });
 
     it("3-finger drag down lowers tilt", () => {
@@ -55,57 +55,48 @@ describe("GestureRecognizer", () => {
         expect(sum).toBeCloseTo(-20, 5);
     });
 
-    it("3-finger left 60 px steps the profile once", () => {
+    it("emits nothing for a sideways 3-finger drag, even when it turns vertical or lifts one by one", () => {
         const r = new GestureRecognizer();
-        const out = run(r, [
-            ev("start", three(0, 0), 0),
-            ev("move", three(-30, 0), 20),
-            ev("move", three(-60, 0), 40),
-            ev("move", three(-90, 0), 60),
-            ev("end", [], 80),
-        ]);
-        expect(out).toEqual([{ kind: "profile", step: 1 }]);
-    });
-
-    it("3-finger right steps the profile back", () => {
-        const r = new GestureRecognizer();
-        const out = run(r, [
-            ev("start", three(0, 0), 0),
-            ev("move", three(60, 0), 40),
-            ev("end", [], 80),
-        ]);
-        expect(out).toEqual([{ kind: "profile", step: -1 }]);
-    });
-
-    it("one step per swipe across successive swipes", () => {
-        const r = new GestureRecognizer();
+        const t3 = three(-60, -80);
         const out = run(r, [
             ev("start", three(0, 0), 0),
             ev("move", three(-60, 0), 40),
-            ev("move", three(-120, 0), 60),
-            ev("end", [], 80),
-            ev("start", three(0, 0), 100),
-            ev("move", three(-60, 0), 140),
-            ev("end", [], 180),
+            ev("move", three(-60, -80), 80),
         ]);
-        expect(out).toEqual([
-            { kind: "profile", step: 1 },
-            { kind: "profile", step: 1 },
-        ]);
+        expect(r.claims()).toBe(true);
+        out.push(...run(r, [
+            ev("end", t3.slice(0, 2), 120),
+            ev("end", t3.slice(0, 1), 140),
+            ev("end", [], 160),
+        ]));
+        expect(out).toEqual([]);
+        expect(r.claims()).toBe(false);
     });
 
-    it("2-finger tap toggles align", () => {
+    it("emits nothing for a 2-finger tap: MapLibre zooms out", () => {
         const r = new GestureRecognizer();
-        const two: T[] = [
-            { id: 1, x: 100, y: 100 },
-            { id: 2, x: 160, y: 100 },
-        ];
+        const two: T[] = [{ id: 1, x: 100, y: 100 }, { id: 2, x: 160, y: 100 }];
         const out = run(r, [
             ev("start", two, 0),
             ev("move", [{ ...two[0], x: 102 }, two[1]], 50),
+            ev("end", [two[1]], 100),
             ev("end", [], 120),
         ]);
-        expect(out).toEqual([{ kind: "toggleAlign" }]);
+        expect(out).toEqual([]);
+        expect(r.claims()).toBe(false);
+    });
+
+    it("holds a 2-finger session only while it may still become a 3-finger gesture", () => {
+        const two = (dx: number): T[] => [{ id: 1, x: 100 + dx, y: 100 }, { id: 2, x: 160, y: 100 }];
+        const moved = new GestureRecognizer();
+        moved.push(ev("start", two(0), 0));
+        expect(moved.claims()).toBe(true);
+        moved.push(ev("move", two(12), 40));
+        expect(moved.claims()).toBe(false);
+        const slow = new GestureRecognizer();
+        slow.push(ev("start", two(0), 0));
+        slow.push(ev("move", two(1), 260));
+        expect(slow.claims()).toBe(false);
     });
 
     it("3-finger tap recenters", () => {
@@ -186,7 +177,7 @@ describe("GestureRecognizer", () => {
             ev("end", t3.slice(0, 1), 450),
             ev("end", [], 500),
         ]);
-        expect(out).toEqual([{ kind: "profile", step: 1 }]);
+        expect(out).toEqual([]);
         expect(r.claims()).toBe(false);
     });
 
@@ -268,7 +259,7 @@ describe("GestureRecognizer", () => {
             expect(d[0].deltaDeg).toBeCloseTo(5, 5);
         });
 
-        it("a finger bouncing before the axis is decided steps no profile", () => {
+        it("a finger bouncing before the axis is decided emits nothing", () => {
             const r = new GestureRecognizer();
             const out = run(r, [
                 ev("start", three(0, 0), 0),
@@ -276,7 +267,7 @@ describe("GestureRecognizer", () => {
                 ev("start", [...three(0, 0).slice(0, 2), { id: 3, x: 280, y: 200 }], 40),
                 ev("move", [...three(0, 0).slice(0, 2), { id: 3, x: 282, y: 200 }], 60),
             ]);
-            expect(out.filter((g) => g.kind === "profile")).toHaveLength(0);
+            expect(out).toEqual([]);
         });
     });
 });

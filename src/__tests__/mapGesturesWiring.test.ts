@@ -151,7 +151,7 @@ describe("Map view gesture interception", () => {
         expect(onGesture).not.toHaveBeenCalled();
     });
 
-    it("keeps a 2-finger tap from MapLibre's zoom-out: cancel, then the last touchend stopped", () => {
+    it("lets a 2-finger tap reach MapLibre, which zooms out: no cancel, the last touchend goes through", () => {
         const { c, map, onGesture } = makeView();
         const [s1, s2, wiggle, end1, end0] = send(c, [
             touch("touchstart", [[100, 100]], 0),
@@ -163,15 +163,15 @@ describe("Map view gesture interception", () => {
         // MapLibre sees both fingers land, so a pinch can start.
         expect(stopped(s1)).toBe(false);
         expect(stopped(s2)).toBe(false);
-        // A small wiggle within the tap would pan the map and end follow.
+        // A wiggle could still be the start of a 3-finger gesture.
         expect(stopped(wiggle)).toBe(true);
         expect(stopped(end1)).toBe(true);
-        expect(stopped(end0)).toBe(true);
-        expect(cancels(map)).toHaveLength(1);
-        expect(onGesture).toHaveBeenCalledWith({ kind: "toggleAlign" });
+        expect(stopped(end0)).toBe(false);
+        expect(cancels(map)).toHaveLength(0);
+        expect(onGesture).not.toHaveBeenCalled();
     });
 
-    it("hands a pinch to MapLibre once it moves, and still cancels at the last finger up", () => {
+    it("hands a pinch to MapLibre once it moves, up to the last finger up", () => {
         const { c, map, onGesture } = makeView();
         const [s1, s2, small, big, end0] = send(c, [
             touch("touchstart", [[100, 100]], 0),
@@ -184,8 +184,8 @@ describe("Map view gesture interception", () => {
         expect(stopped(s2)).toBe(false);
         expect(stopped(small)).toBe(true);
         expect(stopped(big)).toBe(false);
-        expect(stopped(end0)).toBe(true);
-        expect(cancels(map)).toHaveLength(1);
+        expect(stopped(end0)).toBe(false);
+        expect(cancels(map)).toHaveLength(0);
         expect(onGesture).not.toHaveBeenCalled();
     });
 
@@ -224,11 +224,10 @@ describe("Map view gesture interception", () => {
             c.onTouch(e);
             return true;
         });
-        send(c, [
-            touch("touchstart", [[100, 100], [200, 100]], 0),
-            touch("touchend", [], 50),
-        ]);
-        expect(onGesture).toHaveBeenCalledWith({ kind: "toggleAlign" });
+        // A re-entered cancel would end the session before its tap.
+        send(c, [touch("touchstart", THREE, 0), touch("touchend", [], 50)]);
+        expect(onGesture).toHaveBeenCalledTimes(1);
+        expect(onGesture).toHaveBeenCalledWith({ kind: "recenter" });
     });
 
     it("tilts the map live, up raising it, and reports the pitch", () => {
@@ -268,17 +267,67 @@ describe("Map view gesture interception", () => {
         expect(low.map.setPitch).toHaveBeenCalledWith(0);
     });
 
-    it("reports a horizontal 3-finger swipe as one profile step", () => {
+    it("withholds a sideways 3-finger drag and reports nothing", () => {
+        const { c, map, onGesture } = makeView();
+        const events = send(c, [
+            touch("touchstart", THREE, 0),
+            touch("touchmove", right(THREE, -40), 50),
+            touch("touchmove", up(right(THREE, -40), 60), 100),
+            touch("touchend", [], 150),
+        ]);
+        expect(events.every(stopped)).toBe(true);
+        expect(cancels(map)).toHaveLength(1);
+        expect(onGesture).not.toHaveBeenCalled();
+        expect(map.setPitch).not.toHaveBeenCalled();
+    });
+
+    it("withholds a 2-finger wiggle before the third finger lands, so a tilt keeps follow", () => {
+        const { c, map, onGesture } = makeView();
+        const [, , wiggle] = send(c, [
+            touch("touchstart", THREE.slice(0, 1), 0),
+            touch("touchstart", THREE.slice(0, 2), 10),
+            touch("touchmove", [[103, 300], [152, 301]], 30),
+            touch("touchstart", THREE, 60),
+            touch("touchmove", up(THREE, 30), 100),
+            touch("touchend", [], 150),
+        ]);
+        expect(stopped(wiggle)).toBe(true);
+        expect(cancels(map)).toHaveLength(1);
+        expect(onGesture.mock.calls[0][0]).toMatchObject({ kind: "tilt", phase: "move" });
+    });
+
+    it("lets a 2-finger tap right after a 3-finger tilt reach MapLibre", () => {
         const { c, map, onGesture } = makeView();
         send(c, [
             touch("touchstart", THREE, 0),
-            touch("touchmove", right(THREE, -40), 50),
-            touch("touchmove", right(THREE, -120), 100),
-            touch("touchend", [], 150),
+            touch("touchmove", up(THREE, 30), 50),
+            touch("touchend", [], 100),
         ]);
+        const [, , end0] = send(c, [
+            touch("touchstart", [[100, 100]], 1000),
+            touch("touchstart", [[100, 100], [200, 100]], 1005),
+            touch("touchend", [], 1080),
+        ]);
+        expect(stopped(end0)).toBe(false);
+        expect(cancels(map)).toHaveLength(1);
+        expect(c.touchHeld).toBe(false);
+        expect(onGesture).not.toHaveBeenCalledWith({ kind: "recenter" });
+    });
+
+    it("recenters once for a 3-finger tap landed and lifted finger by finger, MapLibre cancelled", () => {
+        const { c, map, onGesture } = makeView();
+        const events = send(c, [
+            touch("touchstart", THREE.slice(0, 1), 0),
+            touch("touchstart", THREE.slice(0, 2), 10),
+            touch("touchstart", THREE, 20),
+            touch("touchend", THREE.slice(0, 2), 60),
+            touch("touchend", THREE.slice(0, 1), 70),
+            touch("touchend", [], 80),
+        ]);
+        expect(events.slice(2).every(stopped)).toBe(true);
+        expect(cancels(map)).toHaveLength(1);
         expect(onGesture).toHaveBeenCalledTimes(1);
-        expect(onGesture).toHaveBeenCalledWith({ kind: "profile", step: 1 });
-        expect(map.setPitch).not.toHaveBeenCalled();
+        expect(onGesture).toHaveBeenCalledWith({ kind: "recenter" });
     });
 
     it("reports a 3-finger tap as recenter", () => {
@@ -348,44 +397,11 @@ describe("Maps screen gestures", () => {
         expect(c.state.follow).toBe(false);
     });
 
-    it("steps through the profiles in a loop and stores the active one", async () => {
-        const { c, mapStore } = makeScreen();
-        await c.onGesture({ kind: "profile", step: 1 });
-        expect(c.state.profileId).toBe("bike");
-        expect(mapStore.setActiveProfileId).toHaveBeenLastCalledWith("bike");
-        expect(c.state.toast).toBe(t("map.profile.name_bike"));
-        expect(c.camera()).toMatchObject({ icon: "bike", pitch: 30, align: "heading" });
-
-        await c.onGesture({ kind: "profile", step: 1 });
-        await c.onGesture({ kind: "profile", step: 1 });
-        expect(c.state.profileId).toBe("walk");
-
-        await c.onGesture({ kind: "profile", step: -1 });
-        expect(c.state.profileId).toBe("car");
-        expect(mapStore.setActiveProfileId).toHaveBeenLastCalledWith("car");
-        expect(c.state.toast).toBe(t("map.profile.name_car"));
-        expect(c.state.follow).toBe(true);
-    });
-
     it("drops a live tilt when the profile changes", async () => {
         const { c } = makeScreen();
         await c.onGesture({ kind: "tilt", phase: "move", pitch: 40 });
-        await c.onGesture({ kind: "profile", step: 1 });
+        await c.onProfileChoose("bike");
         expect(c.camera().pitch).toBe(30);
-    });
-
-    it("toggles and saves the active profile's alignment", async () => {
-        const { c, mapStore } = makeScreen();
-        await c.onGesture({ kind: "toggleAlign" });
-        expect(c.camera().align).toBe("heading");
-        expect(mapStore.saveProfileOverride).toHaveBeenLastCalledWith("walk", { align: "heading" });
-        expect(c.state.toast).toBe(t("map.gesture.align_heading"));
-
-        await c.onGesture({ kind: "toggleAlign" });
-        expect(c.camera().align).toBe("north");
-        expect(mapStore.saveProfileOverride).toHaveBeenLastCalledWith("walk", { align: "north" });
-        expect(c.state.toast).toBe(t("map.gesture.align_north"));
-        expect(c.state.follow).toBe(true);
     });
 
     it("recenters: follow on", async () => {
@@ -404,10 +420,20 @@ describe("Maps screen gestures", () => {
         vi.advanceTimersByTime(200);
         expect(c.state.toast).toBe("");
     });
+
+    it("has no profile step nor alignment toggle any more, nor their toasts", () => {
+        expect((MapComponent.prototype as any).stepProfile).toBeUndefined();
+        expect((MapComponent.prototype as any).toggleAlign).toBeUndefined();
+        for (const key of ["map.gesture.align_north", "map.gesture.align_heading"]) {
+            expect(fr[key], key).toBeUndefined();
+            expect(en[key], key).toBeUndefined();
+        }
+        expect(fr["map.profile.align_north"]).toBe("Nord en haut");
+    });
 });
 
 describe("Map view north lock", () => {
-    it("drops the north lock when the gesture flips the profile's alignment", () => {
+    it("drops the north lock when the profile's alignment changes", () => {
         const map = { resetNorth: vi.fn() };
         const c = new (MapViewComponent as any)();
         const CAR = { icon: "car", pitch: 60, align: "heading", followZoom: null };

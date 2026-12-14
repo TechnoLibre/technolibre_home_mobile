@@ -5,12 +5,12 @@
 // A session runs from the first finger down to the last finger up.
 //  - 3 fingers dragging: the axis is decided once the touch centroid has
 //    moved AXIS_PX. Vertical turns into tilt moves (up raises the tilt),
-//    ending with a single "end" when a finger lifts; horizontal turns into
-//    exactly one profile step (left = +1, right = -1) per session.
-//  - 2 or 3 fingers touching briefly without moving: a tap, reported when
-//    the last finger lifts (2 = toggleAlign, 3 = recenter). A session that
-//    ever had a third finger is never a 2-finger tap, so lifting fingers
-//    one by one after a 3-finger gesture emits nothing more.
+//    ending with a single "end" when a finger lifts; horizontal emits
+//    nothing for the rest of the session.
+//  - 3 fingers touching briefly without moving: a tap, reported as
+//    recenter when the last finger lifts; lifting them one by one emits
+//    nothing more. A 2-finger session emits nothing: its tap is
+//    MapLibre's zoom out.
 
 export const TAP_MAX_MS = 250;
 export const TAP_MAX_PX = 10;
@@ -25,13 +25,11 @@ export type GestureEvent = {
 
 export type Gesture =
     | { kind: "tilt"; deltaDeg: number; phase: "move" | "end" }
-    | { kind: "profile"; step: 1 | -1 }
-    | { kind: "toggleAlign" }
     | { kind: "recenter" }
     | null;
 
 type Pt = { x: number; y: number };
-type Axis = "none" | "tilt" | "profile";
+type Axis = "none" | "tilt" | "sideways";
 
 export class GestureRecognizer {
     private active = false;
@@ -47,6 +45,12 @@ export class GestureRecognizer {
     // the centroid jumps without any finger moving, so the anchor follows.
     private anchorIds = "";
 
+    /**
+     * True while the view keeps this session's touches from MapLibre: from
+     * the third finger on, and before that while two fingers are still
+     * short and under TAP_MAX_PX, since they may be the start of a 3-finger
+     * gesture and their wiggle would pan the map.
+     */
     claims(): boolean {
         if (!this.active) return false;
         if (this.maxCount >= 3) return true;
@@ -124,8 +128,8 @@ export class GestureRecognizer {
                 this.lastY = c.y;
                 return { kind: "tilt", deltaDeg: delta, phase: "move" };
             }
-            this.axis = "profile";
-            return { kind: "profile", step: dx < 0 ? 1 : -1 };
+            this.axis = "sideways";
+            return null;
         }
 
         if (this.axis === "tilt" && this.tiltOpen) {
@@ -142,9 +146,8 @@ export class GestureRecognizer {
         let out: Gesture = null;
         if (this.tiltOpen) {
             out = { kind: "tilt", deltaDeg: 0, phase: "end" };
-        } else if (!cancelled && this.tapValid && this.axis === "none") {
-            if (this.maxCount === 3) out = { kind: "recenter" };
-            else if (this.maxCount === 2) out = { kind: "toggleAlign" };
+        } else if (!cancelled && this.tapValid && this.axis === "none" && this.maxCount === 3) {
+            out = { kind: "recenter" };
         }
         this.active = false;
         this.maxCount = 0;

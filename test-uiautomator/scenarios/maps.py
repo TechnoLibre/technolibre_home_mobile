@@ -69,9 +69,9 @@ that check is skipped, to run again once a person has answered it.
 
 Left to a person, printed as ``MANUAL: …`` on every run (MANUAL): what
 the heading does in a person's hand, at standstill, in a car mount and
-when the screen sleeps; the map's 2- and 3-finger gestures (tilt, profile
-step, north or heading up, recenter), since ``adb shell input`` injects a
-single pointer.
+when the screen sleeps; the map's 2- and 3-finger gestures (tilt,
+sideways drag, 2-finger zoom out, recenter), since ``adb shell input``
+injects a single pointer.
 
 Writes: two notes with one track each, deleted by the last check (a note
 it could not delete leaves a ``MANUAL:`` line naming it); one zone, its
@@ -130,11 +130,10 @@ MANUAL = (
     ),
     (
         "gestes sur la carte : 3 doigts glissés vers le haut ou le bas l'inclinent (bulle « Inclinaison N° »), "
-        "vers la gauche ou la droite passent au profil suivant ou précédent ; un toucher à 2 doigts bascule "
-        "nord ou direction en haut sans dézoomer ; un toucher à 3 doigts recentre",
-        "map gestures: 3 fingers dragged up or down tilt the map (toast « Tilt N° »), left or right step to "
-        "the next or previous profile; a 2-finger tap flips between north up and heading up without zooming "
-        "out; a 3-finger tap recenters",
+        "vers la gauche ou la droite ne font rien et ne déplacent pas la carte ; un toucher à 2 doigts "
+        "dézoome d'un cran ; un toucher à 3 doigts recentre",
+        "map gestures: 3 fingers dragged up or down tilt the map (toast « Tilt N° »), left or right do nothing "
+        "and never pan the map; a 2-finger tap zooms out one step; a 3-finger tap recenters",
     ),
 )
 #: Seconds a stopped track entry's preview is given to load, then to draw.

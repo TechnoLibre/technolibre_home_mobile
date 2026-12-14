@@ -1267,18 +1267,14 @@ class ScenarioTest(unittest.TestCase):
         lines = [item for item in maps_scenario.MANUAL if "3 doigts" in item[0]]
         self.assertEqual(len(lines), 1, maps_scenario.MANUAL)
         french, english = lines[0]
-        for word in (
-            "incline",
-            "profil suivant",
-            "précédent",
-            "toucher à 2 doigts",
-            "dézoom",
-            "toucher à 3 doigts",
-            "recentre",
-        ):
+        for word in ("incline", "ne font rien", "toucher à 2 doigts dézoome", "toucher à 3 doigts", "recentre"):
             self.assertIn(word, french)
-        for word in ("tilt", "next", "previous", "2-finger tap", "zoom", "3-finger tap", "recenters"):
+        for word in ("tilt", "do nothing", "2-finger tap zooms out", "3-finger tap", "recenters"):
             self.assertIn(word, english)
+        for gone in ("profil", "nord", "bascule"):
+            self.assertNotIn(gone, french)
+        for gone in ("profile", "north"):
+            self.assertNotIn(gone, english)
         self.assertNotIn("inclinaison_3_doigts", maps_scenario.CHECKS)
 
     def test_recording_checks_skip_when_a_recording_ran_before(self):

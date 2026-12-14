@@ -65,8 +65,6 @@ export interface MapViewCamera {
  */
 export type MapViewGesture =
     | { kind: "tilt"; phase: "move" | "end"; pitch: number }
-    | { kind: "profile"; step: 1 | -1 }
-    | { kind: "toggleAlign" }
     | { kind: "recenter" };
 
 /** Touch event types the view reads, with the recognizer's name for each. */
@@ -405,18 +403,16 @@ export class MapViewComponent extends EnhancedComponent {
      *
      * - One finger: every touch goes through; pan and the double tap that
      *   zooms in stay MapLibre's.
-     * - Two fingers: the touchstarts go through, so MapLibre's pinch, rotate
-     *   and tilt know both fingers. While the recognizer still claims a tap
-     *   (`claims()`: short, under 10 px), the moves and the first finger up
-     *   are withheld: a tap's wiggle would otherwise pan the map and end
-     *   follow. Past that, MapLibre gets the moves and catches up on the
-     *   distance it missed. The last finger up never reaches MapLibre: its
-     *   TapZoomHandler zooms out on the touchend that lifts the last of two
-     *   fingers that landed together, within 500 ms and 30 px
-     *   (`TapRecognizer({ numTouches: 2, numTaps: 1 })`), which the view
-     *   prevents by cancelling MapLibre's touches first (`cancelMapTouches`)
-     *   and withholding that touchend. The one-finger double tap is another
-     *   recognizer, fed by one-finger sessions only, so it still zooms in.
+     * - Two fingers: the touchstarts go through, so MapLibre's pinch,
+     *   rotate, tilt and 2-finger tap know both fingers. While the
+     *   recognizer still claims the session (`claims()`: short, under
+     *   10 px, maybe the start of a 3-finger gesture), the moves and the
+     *   first finger up are withheld: a wiggle would otherwise pan the map
+     *   and end follow. Past that, MapLibre gets the moves and catches up
+     *   on the distance it missed. The last finger up always reaches
+     *   MapLibre, whose TapZoomHandler zooms out on a 2-finger tap
+     *   (`TapRecognizer({ numTouches: 2, numTaps: 1 })`, 500 ms, 30 px), a
+     *   recognizer that reads neither the moves nor the first finger up.
      * - Three fingers or more: from the touch that brings the third finger
      *   on, MapLibre is cancelled once, so a pan or pinch begun by the first
      *   two stops where it is, and every touch up to the last finger up is
@@ -447,9 +443,6 @@ export class MapViewComponent extends EnhancedComponent {
                 this.touchHeld = true;
                 this.cancelMapTouches(map);
             }
-            withhold = true;
-        } else if (this.touchFingers === 2 && last) {
-            this.cancelMapTouches(map);
             withhold = true;
         } else {
             withhold = type !== "start" && this.recognizer.claims();

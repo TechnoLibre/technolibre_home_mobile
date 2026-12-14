@@ -438,9 +438,8 @@ Cartes, la boussole s'arrête (batterie) et reprend au réveil.
 Les gestes à plusieurs doigts de la carte s'impriment aussi en `À LA MAIN :`,
 car `adb shell input` n'injecte qu'un seul doigt : 3 doigts glissés vers le
 haut ou le bas inclinent la carte (bulle « Inclinaison N° »), vers la
-gauche ou la droite passent au profil suivant ou précédent ; un toucher à
-2 doigts bascule nord ou direction en haut sans dézoomer ; un toucher à
-3 doigts recentre.
+gauche ou la droite ne font rien et ne déplacent pas la carte ; un toucher
+à 2 doigts dézoome d'un cran ; un toucher à 3 doigts recentre.
 
 Écrit : deux notes portant une trace, supprimées par la dernière
 vérification (une note non supprimée laisse une ligne `À LA MAIN :` qui la
@@ -898,7 +897,7 @@ Python standard library only, nothing installed on the phone.
   never sampled. Both notes are deleted, the active source put back. What
   the heading does in the hand, at a standstill, in a car mount and when
   the screen sleeps prints as MANUAL lines, and so do the map's 2- and
-  3-finger gestures (tilt, profile step, north or heading up, recenter),
+  3-finger gestures (tilt, sideways drag, 2-finger zoom out, recenter),
   `adb shell input` injecting a single pointer. A recording running at the start is never touched;
   the position request of the Maps screen is dismissed by back (not a
   refusal from Android 11), the one a recording needs is never answered

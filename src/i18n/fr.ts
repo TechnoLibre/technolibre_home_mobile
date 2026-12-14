@@ -2393,8 +2393,6 @@ export const translations: Record<string, string> = {
   "map.profile.name_car": "Auto",
   "map.north": "Nord en haut",
   "map.gesture.tilt": "Inclinaison {deg}°",
-  "map.gesture.align_north": "Carte orientée nord",
-  "map.gesture.align_heading": "Carte orientée selon la direction",
   "map.gesture.recenter": "Recentrée",
   "map.gestures.help": "Aide sur les gestes",
   "map.gestures.title": "Gestes sur la carte",
