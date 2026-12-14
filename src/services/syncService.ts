@@ -1395,7 +1395,8 @@ export class SyncService {
           const named = await this.named((await this.db.getNoteById(noteId)) ?? note);
           const result = await this.sendAttachments(creds, sessionId, created.id, def.model, created.resId, named);
           await this.writeFileRefs(creds, sessionId, created.id, kind, named);
-          return result;
+          const tracks = await this.linkTracks(creds, sessionId, kind, created, named);
+          return { held: result.held || tracks.held };
         });
         await this.keepPendingFor(noteId, configId, files.held);
       }
@@ -1460,12 +1461,33 @@ export class SyncService {
         if (!(e instanceof OdooRpcError) || e.odooName !== "odoo.exceptions.MissingError") throw e;
         throw await gone();
       }
+      const tracks = await this.linkTracks(creds, sessionId, kind, link, current);
       const now = new Date().toISOString();
       await this.db.setNoteLinkSyncedAt(link.id, now);
       // The fingerprint of the push's start: a change since, the pull's included, stays to send
       await this.settlePush(noteId, configId, fingerprint, now, null);
-      await this.keepPendingFor(noteId, configId, files.held);
+      await this.keepPendingFor(noteId, configId, files.held || tracks.held);
     });
+  }
+
+  /**
+   * After writeFileRefs: ties the note's finished tracks to the record of
+   * a task or opportunity link (TrackSyncService.linkTracks), through the
+   * session's company-scoped calls. Other kinds have no geo_track_ids and
+   * make no call. held: the server stays pending, the tie to try again.
+   */
+  private linkTracks(
+    creds: SyncCredentials,
+    sessionId: string,
+    kind: TargetKind,
+    link: NoteLink,
+    note: Note
+  ): Promise<{ held: boolean }> {
+    if (kind !== "task" && kind !== "lead") return Promise.resolve({ held: false });
+    return this.tracks.linkTracks(
+      (model, method, args, kwargs) => this.jsonRpc(creds.odooUrl, sessionId, model, method, args, kwargs),
+      syncConfigIdOf(creds), link.id, KINDS[kind].model, link.resId, note
+    );
   }
 
   /**

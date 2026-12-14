@@ -14,7 +14,9 @@ import { Note, NoteEntry, NoteEntryTrackParams } from "../../models/note";
 import { MapStore } from "./mapStore";
 import { TrackStore } from "./trackStore";
 import { trackGeoJson } from "./trackSimplify";
-import { GEO_TRACK_MODEL, geoTrackValues, sendableTracks, trackSignature, trackTargets } from "./trackOdoo";
+import {
+    GEO_TRACK_MODEL, TRACK_LINK_FIELD, geoTrackValues, sendableTracks, trackSignature, trackTargets,
+} from "./trackOdoo";
 import { TrackUpload, TrackUploadStore } from "./trackUploadStore";
 
 export const TRACK_UPLOAD = "track.upload";
@@ -40,6 +42,8 @@ export class TrackSyncService {
      * outlives the set.
      */
     private readonly forgotten = new Set<string>();
+    /** Whether a model has geo_track_ids, by `configId|model`, for the app's lifetime. */
+    private readonly linkFields = new Map<string, boolean>();
     /** The last plan() started: plans run one after the other. */
     private planning: Promise<number> = Promise.resolve(0);
 
@@ -129,6 +133,127 @@ export class TrackSyncService {
             updatedAt: this.now().toISOString(),
         });
         return id;
+    }
+
+    /**
+     * Ties the note's sendable tracks to one linked record (a project.task
+     * or crm.lead) through its geo_track_ids, and resolves to whether the
+     * server stays pending for them. Never throws.
+     *
+     * - A link with neither a sendable track nor a tied one makes no call;
+     *   a leftover trackError is dropped.
+     * - A model without geo_track_ids (fields_get, cached per configId and
+     *   model for the app's lifetime) is left alone, nothing stored.
+     * - A tied track no longer sendable is detached with command 3, its
+     *   trackError dropped; the geo.track itself is never unlinked here.
+     * - Each sendable track is upserted whatever the upload setting, then
+     *   tied with command 4 (3 then 4 when it was tied to another id). A
+     *   tie Odoo refuses is checked by client_uuid, since a refusal by the
+     *   record (validation, access) and a deleted geo.track answer alike:
+     *   none found records the geo.track as refused at this signature, so
+     *   it is not created again while unchanged; one found keeps the
+     *   message in this link's trackError only, the shared track_uploads
+     *   row going on (its remoteId taken from the search when a crossing
+     *   create replaced it), and the tie is tried again at the next push.
+     * - trackLinks and trackError are saved after each step on a fresh
+     *   read of the link's params. An error Odoo does not name (network)
+     *   stops the round with held; one it names elsewhere stops it without.
+     */
+    async linkTracks(
+        call: OdooCall,
+        configId: string,
+        linkId: string,
+        resModel: string,
+        resId: number,
+        note: Note,
+    ): Promise<{ held: boolean }> {
+        const save = async (links: Record<string, number>, errors: Record<string, string>): Promise<void> => {
+            const fresh = (await this.db.getNoteLinks(note.id)).find((l) => l.id === linkId);
+            if (!fresh) return;
+            await this.db.setNoteLinkParams(linkId, { ...(fresh.params ?? {}), trackLinks: links, trackError: errors });
+        };
+        try {
+            const link = (await this.db.getNoteLinks(note.id)).find((l) => l.id === linkId);
+            if (!link) return { held: false };
+            const sendable = sendableTracks(note);
+            const linked: Record<string, number> = { ...(link.params?.trackLinks ?? {}) };
+            const errors: Record<string, string> = { ...(link.params?.trackError ?? {}) };
+            if (sendable.length === 0 && Object.keys(linked).length === 0) {
+                if (Object.keys(errors).length > 0) await save(linked, {});
+                return { held: false };
+            }
+            if (!(await this.hasLinkField(call, configId, resModel))) return { held: false };
+
+            const sendableIds = new Set(sendable.map((e) => e.id));
+            for (const key of Object.keys(errors)) if (!sendableIds.has(key)) delete errors[key];
+            for (const [entryId, remoteId] of Object.entries(linked)) {
+                if (sendableIds.has(entryId)) continue;
+                await call(resModel, "write", [[resId], { [TRACK_LINK_FIELD]: [[3, remoteId]] }]);
+                delete linked[entryId];
+                await save(linked, errors);
+            }
+
+            for (const entry of sendable) {
+                const p = entry.params as NoteEntryTrackParams;
+                const id = await this.upsert(call, configId, entry.id, p);
+                if (id === null || linked[entry.id] === id) continue;
+                const previous = linked[entry.id];
+                try {
+                    await call(resModel, "write", [[resId], {
+                        [TRACK_LINK_FIELD]: previous ? [[3, previous], [4, id]] : [[4, id]],
+                    }]);
+                } catch (e: unknown) {
+                    if (!isOdooRefusal(e)) throw e;
+                    await this.tieRefused(call, configId, entry.id, trackSignature(p), e.message, errors);
+                    await save(linked, errors);
+                    continue;
+                }
+                linked[entry.id] = id;
+                delete errors[entry.id];
+                await save(linked, errors);
+            }
+            return { held: false };
+        } catch (e: unknown) {
+            console.warn("[track] tracks not tied to the linked record:", e);
+            return { held: !isOdooRefusal(e) };
+        }
+    }
+
+    /**
+     * After Odoo refused tying entryId's geo.track: searches it by
+     * client_uuid. Gone, its track_uploads row takes sig as refused with
+     * the message; found, the message goes to errors (the link's
+     * trackError) and the row takes the found id when it differs. An entry
+     * forgetNoteTracks released keeps no row, as in upsert.
+     */
+    private async tieRefused(
+        call: OdooCall,
+        configId: string,
+        entryId: string,
+        sig: string,
+        message: string,
+        errors: Record<string, string>,
+    ): Promise<void> {
+        const found = await this.findRemote(call, entryId);
+        const row = await this.uploads.get(entryId, configId);
+        const keep = !!row && !this.forgotten.has(entryId);
+        const updatedAt = this.now().toISOString();
+        if (found === null) {
+            if (keep) await this.uploads.put({ ...row!, refusedSig: sig, error: message, updatedAt });
+            return;
+        }
+        errors[entryId] = message;
+        if (keep && row!.remoteId !== found) await this.uploads.put({ ...row!, remoteId: found, updatedAt });
+    }
+
+    /** Whether resModel has geo_track_ids on this server, asked once per configId and model. */
+    private async hasLinkField(call: OdooCall, configId: string, resModel: string): Promise<boolean> {
+        const key = `${configId}|${resModel}`;
+        if (!this.linkFields.has(key)) {
+            const fields = await call(resModel, "fields_get", [[TRACK_LINK_FIELD]], { attributes: ["type"] });
+            this.linkFields.set(key, !!fields && typeof fields === "object" && TRACK_LINK_FIELD in fields);
+        }
+        return this.linkFields.get(key)!;
     }
 
     /**

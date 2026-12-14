@@ -101,18 +101,21 @@ const geoCalls = (fetchMock: ReturnType<typeof routeFetch>) =>
 const odooError = (name: string) =>
   ({ error: { code: 200, message: "Odoo Server Error", data: { name, message: "nope" } } });
 
+type Refusal = { model: string; method: string; name: string; field?: string };
+
 /**
  * Server with a geo.track model (unless noModule) and the link field on
  * project.task and crm.lead (unless noLinkField). Creates answer 41
  * (task), 51 (lead), 7 (geo.track); a geo.track search answers found,
  * or, when found is a list of answers, the next one at each search (the
- * last one repeats); refuse answers that call with an Odoo error.
+ * last one repeats); refuse answers that call with an Odoo error, only
+ * when its values (args[1]) hold `field` if one is given.
  */
 function geoServer(over: {
   noModule?: boolean;
   noLinkField?: boolean;
   found?: any[];
-  refuse?: { model: string; method: string; name: string } | { model: string; method: string; name: string }[];
+  refuse?: Refusal | Refusal[];
 } = {}) {
   const refusals = over.refuse ? (Array.isArray(over.refuse) ? over.refuse : [over.refuse]) : [];
   const answers: any[][] = over.found && over.found.length > 0 && Array.isArray(over.found[0])
@@ -122,7 +125,9 @@ function geoServer(over: {
   return routeFetch((_url, body) => {
     const { model, method } = body.params as any;
     const kwargs = (body.params as any).kwargs ?? {};
-    const refusal = refusals.find((r) => r.model === model && r.method === method);
+    const values = (body.params as any).args?.[1];
+    const refusal = refusals.find((r) => r.model === model && r.method === method
+      && (!r.field || (!!values && typeof values === "object" && r.field in values)));
     if (refusal) return odooError(refusal.name);
     if (model === "geo.track" && method === "fields_get") {
       return over.noModule ? odooError("builtins.KeyError") : { result: { client_uuid: { type: "char" } } };
@@ -981,5 +986,232 @@ describe("TrackSyncService — plan", () => {
     expect(await db.getOutboxOp(running.id)).not.toBeNull();
     expect(await db.getOutboxOp(del.id)).toBeNull();
     expect(await svc.tracks.plan()).toBe(0);
+  });
+});
+
+describe("TrackSyncService — linked to a task or opportunity", () => {
+  let svc: SyncService;
+  let db: DatabaseService;
+
+  /** The writes of model that carry geo_track_ids, as their args. */
+  const ties = (fetchMock: ReturnType<typeof routeFetch>, model: string) =>
+    sent(fetchMock, model, "write")
+      .map((c) => c.body.params.args!)
+      .filter((args) => !!args[1] && "geo_track_ids" in args[1]);
+
+  /** The params of the note's create link to model on CONFIG_ID. */
+  const linkParams = async (model: string, noteId = "n-trk"): Promise<Record<string, any>> =>
+    (await db.getNoteLinks(noteId)).find((l) => l.model === model && l.kind === "create")?.params ?? {};
+
+  /** The note asks for a task and an opportunity on CONFIG_ID. */
+  async function bothTargets(): Promise<void> {
+    await svc.setTarget("n-trk", CONFIG_ID, "task", { projectId: null });
+    await svc.setTarget("n-trk", CONFIG_ID, "lead", { partnerId: null });
+  }
+
+  /** The note's title changed, so its next push writes it. */
+  async function editTitle(title: string): Promise<void> {
+    const note = (await db.getNoteById("n-trk"))!;
+    await db.updateNote("n-trk", { ...note, title });
+  }
+
+  const TIE_REFUSAL = (name: string): Refusal =>
+    ({ model: "project.task", method: "write", name, field: "geo_track_ids" });
+
+  beforeEach(async () => {
+    SecureStoragePlugin._store.clear();
+    db = new DatabaseService();
+    await db.initialize();
+    await prepare(db);
+    svc = new SyncService(db);
+    await SecureStoragePlugin.set({
+      key: syncSessionKey(CREDS),
+      value: JSON.stringify({ sessionId: "fake-session", odooMajorVersion: 18 }),
+    });
+    await db.addNote(trackNote("n-trk", "trk-1"));
+    await seedPoints(db, "trk-1");
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("ties a finished track to the new task", async () => {
+    const fetchMock = geoServer();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await svc.pushNote(CREDS, "n-trk");
+
+    expect(sent(fetchMock, "geo.track", "create")).toHaveLength(1);
+    expect(ties(fetchMock, "project.task")).toEqual([[[41], { geo_track_ids: [[4, 7]] }]]);
+    const calls = rpcCalls(fetchMock);
+    const createAt = calls.findIndex((c) => c.body.params.model === "geo.track" && c.body.params.method === "create");
+    const tieAt = calls.findIndex((c) => c.body.params.model === "project.task" && c.body.params.method === "write");
+    expect(createAt).toBeLessThan(tieAt);
+    expect((await linkParams("project.task")).trackLinks).toEqual({ "trk-1": 7 });
+  });
+
+  it("shares one geo.track between the task, the opportunity and the autonomous upload", async () => {
+    await bothTargets();
+    const fetchMock = geoServer();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await svc.pushNote(CREDS, "n-trk", { userInitiated: true });
+    await svc.tracks.plan();
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+
+    expect(sent(fetchMock, "geo.track", "create")).toHaveLength(1);
+    expect(ties(fetchMock, "project.task")).toEqual([[[41], { geo_track_ids: [[4, 7]] }]]);
+    expect(ties(fetchMock, "crm.lead")).toEqual([[[51], { geo_track_ids: [[4, 7]] }]]);
+  });
+
+  it("detaches with command 3 only when the track leaves the note", async () => {
+    const fetchMock = geoServer();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.pushNote(CREDS, "n-trk");
+    expect((await linkParams("project.task")).trackLinks).toEqual({ "trk-1": 7 });
+
+    const note = (await db.getNoteById("n-trk"))!;
+    await db.updateNote("n-trk", { ...note, entries: [] });
+    fetchMock.mockClear();
+    await svc.pushNote(CREDS, "n-trk");
+
+    expect(ties(fetchMock, "project.task")).toEqual([[[41], { geo_track_ids: [[3, 7]] }]]);
+    expect(rpcCalls(fetchMock).some((c) =>
+      c.body.params.method === "unlink_orphans" || c.body.params.method === "unlink")).toBe(false);
+    expect((await linkParams("project.task")).trackLinks).toEqual({});
+  });
+
+  it("ties linked tracks with the setting off", async () => {
+    await new MapStore(db).setTrackUploadEnabled(false);
+    const fetchMock = geoServer();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await svc.pushNote(CREDS, "n-trk");
+
+    expect(ties(fetchMock, "project.task")).toEqual([[[41], { geo_track_ids: [[4, 7]] }]]);
+  });
+
+  it("sends nothing to geo.track when the server has no geo_track_ids", async () => {
+    const fetchMock = geoServer({ noLinkField: true });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await svc.pushNote(CREDS, "n-trk");
+
+    expect(geoCalls(fetchMock)).toHaveLength(0);
+    expect((await db.getNoteSyncInfo("n-trk")).syncStatus).toBe("synced");
+    expect(await linkParams("project.task")).not.toHaveProperty("trackLinks");
+  });
+
+  it("makes no extra call for a note without tracks", async () => {
+    await db.addNote({ ...trackNote("n-plain", "unused"), entries: [] });
+    const fetchMock = geoServer();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await svc.pushNote(CREDS, "n-plain");
+
+    expect(sent(fetchMock, "project.task", "create")).toHaveLength(1);
+    expect(rpcCalls(fetchMock).some((c) => c.body.params.method === "fields_get"
+      && JSON.stringify(c.body.params.args ?? []).includes("geo_track_ids"))).toBe(false);
+    expect(geoCalls(fetchMock)).toHaveLength(0);
+    expect(await linkParams("project.task", "n-plain")).not.toHaveProperty("trackLinks");
+  });
+
+  it("keeps the server pending after a network error on the tie and ties it next push without a second create", async () => {
+    const server = geoServer();
+    let failed = false;
+    const fetchMock = vi.fn(async (url: string, opts: { body: string }) => {
+      const { model, method, args } = JSON.parse(opts.body).params ?? {};
+      if (!failed && model === "project.task" && method === "write" && args?.[1]?.geo_track_ids) {
+        failed = true;
+        throw new TypeError("Failed to fetch");
+      }
+      return server(url, opts);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await svc.pushNote(CREDS, "n-trk");
+
+    expect(failed).toBe(true);
+    expect(await db.getNotePerServerStatus("n-trk")).toEqual({ [CONFIG_ID]: "pending" });
+    expect((await linkParams("project.task")).trackLinks ?? {}).toEqual({});
+    expect(sent(fetchMock, "geo.track", "create")).toHaveLength(1);
+
+    fetchMock.mockClear();
+    await svc.pushNote(CREDS, "n-trk");
+
+    expect(sent(fetchMock, "geo.track", "create")).toHaveLength(0);
+    expect(ties(fetchMock, "project.task")).toEqual([[[41], { geo_track_ids: [[4, 7]] }]]);
+    expect((await linkParams("project.task")).trackLinks).toEqual({ "trk-1": 7 });
+  });
+
+  it("does not recreate a geo.track deleted in Odoo while the track is unchanged", async () => {
+    const fetchMock = geoServer({ found: [[], []], refuse: TIE_REFUSAL("odoo.exceptions.ValidationError") });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await svc.pushNote(CREDS, "n-trk");
+
+    const calls = rpcCalls(fetchMock);
+    const tieAt = calls.findIndex((c) => c.body.params.model === "project.task" && c.body.params.method === "write");
+    expect(tieAt).toBeGreaterThan(-1);
+    expect(calls.slice(tieAt + 1).filter((c) =>
+      c.body.params.model === "geo.track" && c.body.params.method === "search_read")).toHaveLength(1);
+    const row = await svc.tracks.uploads.get("trk-1", CONFIG_ID);
+    expect(row?.refusedSig).toBe(trackSignature(trackParams()));
+    expect(row?.error).toBeTruthy();
+
+    fetchMock.mockClear();
+    await editTitle("Walk again");
+    await svc.pushNote(CREDS, "n-trk");
+    await svc.tracks.plan();
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+
+    expect(geoCalls(fetchMock)).toHaveLength(0);
+  });
+
+  it.each(["odoo.exceptions.ValidationError", "odoo.exceptions.AccessError"])(
+    "a tie the task refuses stays on that link, the track still goes (%s)",
+    async (name) => {
+      await bothTargets();
+      const fetchMock = geoServer({ found: [[], [{ id: 7 }]], refuse: TIE_REFUSAL(name) });
+      vi.stubGlobal("fetch", fetchMock);
+
+      await svc.pushNote(CREDS, "n-trk", { userInitiated: true });
+
+      expect(await svc.tracks.uploads.get("trk-1", CONFIG_ID)).toMatchObject({ remoteId: 7, refusedSig: null });
+      const task = await linkParams("project.task");
+      expect(task.trackError?.["trk-1"]).toBeTruthy();
+      expect(task.trackLinks).toEqual({});
+      expect(ties(fetchMock, "crm.lead")).toEqual([[[51], { geo_track_ids: [[4, 7]] }]]);
+      expect((await linkParams("crm.lead")).trackLinks).toEqual({ "trk-1": 7 });
+
+      fetchMock.mockClear();
+      await svc.tracks.plan();
+      await svc.outbox.drain(CREDS, CONFIG_ID);
+
+      expect(sent(fetchMock, "geo.track", "create")).toHaveLength(0);
+      expect(sent(fetchMock, "geo.track", "write")).toHaveLength(0);
+    },
+  );
+
+  it("ties the track at the next push once the task accepts it", async () => {
+    await bothTargets();
+    vi.stubGlobal("fetch", geoServer({
+      found: [[], [{ id: 7 }]], refuse: TIE_REFUSAL("odoo.exceptions.ValidationError"),
+    }));
+    await svc.pushNote(CREDS, "n-trk", { userInitiated: true });
+    expect((await linkParams("project.task")).trackError?.["trk-1"]).toBeTruthy();
+
+    const fetchMock = geoServer({ found: [{ id: 7 }] });
+    vi.stubGlobal("fetch", fetchMock);
+    await editTitle("Walk again");
+    await svc.pushNote(CREDS, "n-trk", { userInitiated: true });
+
+    expect(ties(fetchMock, "project.task")).toEqual([[[41], { geo_track_ids: [[4, 7]] }]]);
+    expect(ties(fetchMock, "crm.lead")).toEqual([]);
+    const task = await linkParams("project.task");
+    expect(task.trackLinks).toEqual({ "trk-1": 7 });
+    expect(task.trackError ?? {}).not.toHaveProperty("trk-1");
   });
 });
