@@ -101,9 +101,10 @@ app/src/main/assets/capacitor.plugins.json
 app/src/main/res/xml/config.xml
 
 # Outillage de compilation croisée
-# Le protoc pour la machine hôte est construit localement par
-# tools/build-host-protoc.sh : c'est un binaire de 8 Mo propre à
-# l'architecture de qui compile, il n'a rien à faire dans le dépôt.
+# tools/build-host-protoc.sh range le protoc pour la machine hôte dans un
+# cache partagé hors du dépôt (~/.cache/erplibre/protoc-<version>/). Ces
+# chemins sont ceux de ses versions antérieures, qui construisaient dans le
+# checkout : ignorés tant qu'un checkout en garde.
 tools/protoc/
 tools/.protobuf-src/
 tools/.protoc-build/
