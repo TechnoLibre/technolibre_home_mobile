@@ -42,12 +42,12 @@
 	font-weight: 600;
 
 	&--synced { color: var(--btn-green-color, inherit); }
-	&--error { color: var(--btn-red-color, inherit); }
+	&--error { color: var(--status-error-text, inherit); }
 }
 
 .data-where-dialog__line--error,
 .data-where-dialog__op-error {
-	color: var(--btn-red-color, inherit);
+	color: var(--status-error-text, inherit);
 }
 
 .data-where-dialog__reason,
