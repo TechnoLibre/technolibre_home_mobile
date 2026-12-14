@@ -94,16 +94,29 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "the notes table only (DatabaseService.reorderNotes): links, queued "
                         + "sync and sync columns stay. Search filters client-side "
                         + "on title and entry text; tag chips toggle a Set of active tag ids "
-                        + "that AND with the text query. Biometry gate (BiometryUtils) wraps "
-                        + "risky actions like delete.",
+                        + "that AND with the text query. Deleting a note, from the list or a "
+                        + "tag's note list, opens NoteDeleteDialogComponent: it reads what each "
+                        + "server holds of the note (NoteRemoteDeleteService.preview) and offers "
+                        + "« Delete everywhere », naming per server the task, opportunity and GPS "
+                        + "tracks it also deletes in Odoo through the outbox, « Forget on this "
+                        + "phone », which leaves Odoo untouched, and « Cancel »; a note Odoo never "
+                        + "saw gets « Delete » and « Cancel ». The biometry gate (BiometryUtils) "
+                        + "runs before the deletion.",
                     fr: "Composant Owl rend les notes en liste Sortable.js — les poignées "
                         + "réordonnent par NoteService.setNotes, qui ne déplace que des lignes "
                         + "de la table notes (DatabaseService.reorderNotes) : liens, "
                         + "synchronisation en file et colonnes de synchro restent. La recherche "
                         + "filtre côté client "
                         + "sur titre + texte des entrées; les chips de tags togglent un Set "
-                        + "d'ids qui AND avec la query texte. Garde biométrique (BiometryUtils) "
-                        + "protège les actions risquées (suppression).",
+                        + "d'ids qui AND avec la query texte. Supprimer une note, depuis la liste "
+                        + "ou la liste d'un tag, ouvre NoteDeleteDialogComponent : il lit ce que "
+                        + "chaque serveur garde de la note (NoteRemoteDeleteService.preview) et "
+                        + "offre « Supprimer partout », qui nomme par serveur la tâche, "
+                        + "l'opportunité et les traces GPS aussi supprimées dans Odoo par la file "
+                        + "d'envoi, « Oublier sur ce téléphone », qui laisse Odoo intact, et "
+                        + "« Annuler » ; une note qu'Odoo n'a jamais vue offre « Supprimer » et "
+                        + "« Annuler ». La garde biométrique (BiometryUtils) passe avant la "
+                        + "suppression.",
                 },
                 dependsOn: ["security.biometry"],
                 demo: { kind: "route", url: "/notes" },
@@ -113,7 +126,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/note_list/controls/note_list_controls_component.ts",
                     "src/components/note_list/item/note_list_item_component.ts",
                     "src/components/note_list/item/handle/note_list_item_handle_component.ts",
+                    "src/components/note_list/delete_dialog/note_delete_dialog_component.ts",
+                    "src/components/note_list/delete_dialog/note_delete_dialog_component.scss",
                 ],
+                tests: ["src/__tests__/noteDeleteDialogMount.test.ts"],
             },
             {
                 id: "notes.editor",

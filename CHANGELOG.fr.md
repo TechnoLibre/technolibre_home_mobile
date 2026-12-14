@@ -77,9 +77,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   activé par défaut, et la simplification des traces envoyées (aucune, 5,
   15, 30 ou 50 m). Les traces d'une note liée à une tâche ou à une
   opportunité apparaissent dans son onglet « Traces ». Supprimer une trace
-  sur le téléphone supprime sa copie dans Odoo ; supprimer une note entière
-  garde ses traces dans Odoo. Sans serveur, rien ne change.
+  sur le téléphone supprime sa copie dans Odoo ; une note oubliée sur ce
+  téléphone garde ses traces dans Odoo. Sans serveur, rien ne change.
   Migration 2026121401
+- **Supprimer une note demande ce qu'Odoo garde** — la confirmation offre
+  « Supprimer partout », qui supprime aussi la tâche, l'opportunité et les
+  traces GPS de la note sur chaque serveur où elle est liée, telles que le
+  dialogue les nomme (hors ligne, ces suppressions attendent le réseau ;
+  celle qu'un Odoo refuse reste bloquée), « Oublier sur ce téléphone », qui
+  laisse Odoo intact, et « Annuler ». Une note sans rien dans Odoo affiche
+  « Supprimer » et « Annuler ».
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :

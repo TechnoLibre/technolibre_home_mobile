@@ -911,6 +911,76 @@ class ConfirmDialogTest(unittest.TestCase):
         self.assertIn(("shell", "input", "tap", "60", "35"), d.calls)
 
 
+class NoteDeleteDialogTest(unittest.TestCase):
+    """The note list's delete dialog, an HTML dialog of the WebView: its title names the note."""
+
+    TITLE = "uia-note-20260102-100000"
+
+    def device(self, *nodes: str) -> RecordingDevice:
+        d = RecordingDevice()
+        d.dump = lambda retries=3: parse_dump(dump(*nodes))
+        return d
+
+    @staticmethod
+    def taps(d: RecordingDevice) -> list[tuple[str, ...]]:
+        return [c for c in d.calls if "tap" in c]
+
+    def test_taps_supprimer_partout_when_offered(self):
+        d = self.device(
+            node(nfc.DELETE_NOTE_TITLE.format(title=self.TITLE), cls=TEXT_VIEW),
+            node(nfc.DELETE_EVERYWHERE, cls=BUTTON, bounds="[10,100][210,150]"),
+            node("Oublier sur ce téléphone", cls=BUTTON, bounds="[10,200][210,250]"),
+            node("Annuler", cls=BUTTON, bounds="[10,300][210,350]"),
+        )
+        self.assertEqual(nfc.confirm_note_delete(d, self.TITLE), "Supprimer partout")
+        self.assertEqual(self.taps(d), [("shell", "input", "tap", "110", "125")])
+
+    def test_taps_supprimer_for_a_note_odoo_never_saw(self):
+        d = self.device(
+            node(nfc.DELETE_NOTE_TITLE.format(title=self.TITLE), cls=TEXT_VIEW),
+            node(nfc.DELETE_PLAIN, cls=BUTTON, bounds="[10,100][210,150]"),
+            node("Annuler", cls=BUTTON, bounds="[10,300][210,350]"),
+        )
+        self.assertEqual(nfc.confirm_note_delete(d, self.TITLE), "Supprimer")
+        self.assertEqual(self.taps(d), [("shell", "input", "tap", "110", "125")])
+
+    def test_refuses_a_dialog_for_another_title(self):
+        d = self.device(
+            node("Supprimer « autre » ?", cls=TEXT_VIEW),
+            node(nfc.DELETE_EVERYWHERE, cls=BUTTON),
+            node("Annuler", cls=BUTTON),
+        )
+        with self.assertRaises(UiError) as raised:
+            nfc.confirm_note_delete(d, self.TITLE)
+        self.assertIn("Supprimer « autre » ?", str(raised.exception))
+        self.assertEqual(self.taps(d), [])
+        self.assertIn(("shell", "input", "keyevent", "4"), d.calls)
+
+    def test_refuses_a_native_dialog(self):
+        d = self.device(
+            node("Effacer tout ?", rid=nfc.DIALOG_MESSAGE),
+            node("OK", rid=nfc.DIALOG_OK, cls=BUTTON),
+        )
+        with self.assertRaises(UiError) as raised:
+            nfc.confirm_note_delete(d, self.TITLE)
+        self.assertIn("Effacer tout ?", str(raised.exception))
+        self.assertEqual(self.taps(d), [])
+        self.assertIn(("shell", "input", "keyevent", "4"), d.calls)
+
+    def test_waits_while_only_annuler_shows(self):
+        title = node(nfc.DELETE_NOTE_TITLE.format(title=self.TITLE), cls=TEXT_VIEW)
+        cancel = node("Annuler", cls=BUTTON, bounds="[10,300][210,350]")
+        screens = [
+            dump(title, cancel),
+            dump(title, node(nfc.DELETE_PLAIN, cls=BUTTON, bounds="[10,100][210,150]"), cancel),
+        ]
+        d = RecordingDevice()
+        d.dump = lambda retries=3: parse_dump(screens.pop(0) if len(screens) > 1 else screens[0])
+        with mock.patch.object(nfc.time, "sleep", lambda s: None):
+            self.assertEqual(nfc.confirm_note_delete(d, self.TITLE), "Supprimer")
+        self.assertEqual(self.taps(d), [("shell", "input", "tap", "110", "125")])
+
+
 class CleanupTest(unittest.TestCase):
     """What a check created is deleted, or named in a MANUAL line, from the tap that creates it."""
 

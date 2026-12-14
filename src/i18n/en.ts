@@ -456,7 +456,6 @@ export const translations: Record<string, string> = {
   "dialog.database_not_found": "Database not found: {choice}",
   "dialog.fullscreen_photo": "Fullscreen photo",
   "dialog.confirm_clear_history": "Delete all processes from history?",
-  "dialog.confirm_delete_note": "Are you sure you want to delete this note?",
 
   // Messages
   "message.changelog_unavailable": "Changelog not found in the bundle. Rebuild the app (npm run build).",
@@ -2152,6 +2151,21 @@ export const translations: Record<string, string> = {
   "qr.full.close": "Close",
   "qr.secret_title": "Secret in the QR code",
   "qr.secret_warning": "This QR code holds a password or a secret: {keys}. Anyone who sees it can read it. Continue?",
+
+  // Deleting a note: what « Delete everywhere » deletes in Odoo
+  "note.delete.title": "Delete « {title} »?",
+  "note.delete.everywhere": "Delete everywhere",
+  "note.delete.forget": "Forget on this phone",
+  "note.delete.odoo_intro": "« Delete everywhere » also deletes in Odoo:",
+  "note.delete.server_line": "{server}: {items}",
+  "note.delete.task": "task #{id}",
+  "note.delete.lead": "opportunity #{id}",
+  "note.delete.task_pending": "the task being created",
+  "note.delete.lead_pending": "the opportunity being created",
+  "note.delete.tracks": "{count} GPS track(s)",
+  "note.delete.unknown": "What Odoo holds of this note could not be read: « Delete everywhere » deletes what it finds there.",
+  "note.delete.offline_hint": "Offline, the deletions in Odoo go once the network is back.",
+  "note.delete.forget_help": "« Forget on this phone » removes the note from this phone only: Odoo keeps everything.",
 
   // Note sharing
   "note_share.dialog_title": "Share the note",

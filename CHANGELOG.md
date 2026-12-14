@@ -70,9 +70,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and the simplification of the tracks sent (none, 5, 15, 30 or 50 m).
   The tracks of a note linked to a task or an opportunity appear in its
   « Tracks » tab. Deleting a track on the phone deletes its Odoo copy;
-  deleting a whole note keeps its tracks in Odoo. Without a server,
-  nothing changes.
+  a note forgotten on this phone keeps its tracks in Odoo. Without a
+  server, nothing changes.
   Migration 2026121401
+- **Deleting a note asks what Odoo keeps** — the confirmation offers
+  « Delete everywhere », which also deletes the note's task, opportunity
+  and GPS tracks on each server it is linked to, as named in the dialog
+  (offline, these deletions wait for the network; one Odoo refuses stays
+  blocked), « Forget on this phone », which leaves Odoo untouched, and
+  « Cancel ». A note with nothing in Odoo shows « Delete » and « Cancel ».
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,

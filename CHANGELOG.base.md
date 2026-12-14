@@ -76,9 +76,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and the simplification of the tracks sent (none, 5, 15, 30 or 50 m).
   The tracks of a note linked to a task or an opportunity appear in its
   « Tracks » tab. Deleting a track on the phone deletes its Odoo copy;
-  deleting a whole note keeps its tracks in Odoo. Without a server,
-  nothing changes.
+  a note forgotten on this phone keeps its tracks in Odoo. Without a
+  server, nothing changes.
   Migration 2026121401
+- **Deleting a note asks what Odoo keeps** — the confirmation offers
+  « Delete everywhere », which also deletes the note's task, opportunity
+  and GPS tracks on each server it is linked to, as named in the dialog
+  (offline, these deletions wait for the network; one Odoo refuses stays
+  blocked), « Forget on this phone », which leaves Odoo untouched, and
+  « Cancel ». A note with nothing in Odoo shows « Delete » and « Cancel ».
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,
@@ -1261,9 +1267,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   activé par défaut, et la simplification des traces envoyées (aucune, 5,
   15, 30 ou 50 m). Les traces d'une note liée à une tâche ou à une
   opportunité apparaissent dans son onglet « Traces ». Supprimer une trace
-  sur le téléphone supprime sa copie dans Odoo ; supprimer une note entière
-  garde ses traces dans Odoo. Sans serveur, rien ne change.
+  sur le téléphone supprime sa copie dans Odoo ; une note oubliée sur ce
+  téléphone garde ses traces dans Odoo. Sans serveur, rien ne change.
   Migration 2026121401
+- **Supprimer une note demande ce qu'Odoo garde** — la confirmation offre
+  « Supprimer partout », qui supprime aussi la tâche, l'opportunité et les
+  traces GPS de la note sur chaque serveur où elle est liée, telles que le
+  dialogue les nomme (hors ligne, ces suppressions attendent le réseau ;
+  celle qu'un Odoo refuse reste bloquée), « Oublier sur ce téléphone », qui
+  laisse Odoo intact, et « Annuler ». Une note sans rien dans Odoo affiche
+  « Supprimer » et « Annuler ».
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :

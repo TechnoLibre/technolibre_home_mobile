@@ -60,7 +60,8 @@ fail alone:
   is closed by every opening of the Maps screen (maps.wait_maps);
 - ``notes_supprimees``: the notes the two recordings made are deleted
   through the note list's edit mode (nfc.delete_own_note), which also
-  discards their points.
+  discards their points; its dialog's « Supprimer partout », when
+  offered, also deletes the copies their tracks sent to Odoo.
 
 A recording already running when the scenario starts is never touched:
 the two recording checks are then skipped. Android's permission request

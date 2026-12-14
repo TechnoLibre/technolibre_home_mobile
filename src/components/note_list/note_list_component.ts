@@ -2,10 +2,8 @@ import { onMounted, useRef, useState, xml } from "@odoo/owl";
 
 import { Sortable } from "sortablejs";
 
-import { BiometryUtils } from "../../utils/biometryUtils";
 import { Dialog } from "@capacitor/dialog";
 import { EnhancedComponent } from "../../js/enhancedComponent";
-import { ErrorMessages } from "../../constants/errorMessages";
 import { Events } from "../../constants/events";
 import { Note } from "../../models/note";
 import { Tag } from "../../models/tag";
@@ -17,6 +15,7 @@ import { HeadingComponent } from "../heading/heading_component";
 import { NotesItemComponent } from "./item/note_list_item_component";
 import { NoteListControlsComponent } from "./controls/note_list_controls_component";
 import { NoteShareSheetComponent } from "../note/share_sheet/note_share_sheet_component";
+import { NoteDeleteDialogComponent } from "./delete_dialog/note_delete_dialog_component";
 
 // @ts-ignore
 import NoteAddIcon from "../../assets/icon/note_add.svg";
@@ -172,10 +171,13 @@ export class NoteListComponent extends EnhancedComponent {
 				</div>
 			</div>
 			<NoteShareSheetComponent t-if="state.shareNotes" notes="state.shareNotes" onClose.bind="closeShareSheet"/>
+			<NoteDeleteDialogComponent t-if="state.deleting" note="state.deleting" onDone.bind="onDeleteDone"/>
 		</div>
 	`;
 
-	static components = { HeadingComponent, NotesItemComponent, NoteListControlsComponent, NoteShareSheetComponent };
+	static components = {
+		HeadingComponent, NotesItemComponent, NoteListControlsComponent, NoteShareSheetComponent, NoteDeleteDialogComponent,
+	};
 
 	pinnedSortable: any = undefined;
 	unpinnedSortable: any = undefined;
@@ -197,6 +199,8 @@ export class NoteListComponent extends EnhancedComponent {
 			selection: new Set<string>(),
 			/** The notes the share sheet is open on; null while it is closed. */
 			shareNotes: null as ShareNote[] | null,
+			/** The note the delete dialog is open on; null while it is closed. */
+			deleting: null as Note | null,
 		});
 		onMounted(this.onMounted.bind(this));
 		// Load tags first so tagMap is populated before notes render
@@ -437,35 +441,15 @@ export class NoteListComponent extends EnhancedComponent {
 		});
 	}
 
-	async deleteNote(noteId: string) {
-		const deleteConfirmed = confirm(this.t("dialog.confirm_delete_note"));
+	/** Opens the delete dialog on the note; it asks how far the deletion goes (NoteDeleteDialogComponent). */
+	deleteNote(noteId: string) {
+		this.state.deleting = this.state.notes.find((note: Note) => note.id === noteId) ?? null;
+	}
 
-		if (!deleteConfirmed) {
-			return;
-		}
-
-		const isBiometricAuthSuccessful: boolean = await BiometryUtils.authenticateIfAvailable();
-
-		if (!isBiometricAuthSuccessful) {
-			Dialog.alert({ message: ErrorMessages.BIOMETRIC_AUTH });
-			return;
-		}
-
-		let deleteSucceeded: boolean = false;
-
-		try {
-			deleteSucceeded = await this.noteService.crud.delete(noteId);
-		} catch (error: unknown) {
-			Dialog.alert({ message: ErrorMessages.NOTE_DELETE });
-			return;
-		}
-
-		if (!deleteSucceeded) {
-			Dialog.alert({ message: ErrorMessages.NOTE_DELETE });
-			return;
-		}
-
-		this.getNotes();
+	/** The delete dialog closed: the list is read again when the note was deleted. */
+	onDeleteDone(deleted: boolean) {
+		this.state.deleting = null;
+		if (deleted) this.getNotes();
 	}
 
 	private get notes(): Array<Note> {

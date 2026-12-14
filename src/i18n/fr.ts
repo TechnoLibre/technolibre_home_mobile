@@ -456,7 +456,6 @@ export const translations: Record<string, string> = {
   "dialog.database_not_found": "Base de données introuvable : {choice}",
   "dialog.fullscreen_photo": "Photo en plein écran",
   "dialog.confirm_clear_history": "Supprimer tous les processus de l'historique ?",
-  "dialog.confirm_delete_note": "Voulez-vous vraiment supprimer cette note?",
 
   // Messages
   "message.changelog_unavailable": "Changelog introuvable dans le bundle. Recompilez l'app (npm run build).",
@@ -2152,6 +2151,21 @@ export const translations: Record<string, string> = {
   "qr.full.close": "Fermer",
   "qr.secret_title": "Secret dans le QR code",
   "qr.secret_warning": "Ce QR contient un mot de passe ou un secret : {keys}. Quiconque le voit peut le lire. Continuer ?",
+
+  // Suppression d'une note : ce que « Supprimer partout » supprime dans Odoo
+  "note.delete.title": "Supprimer « {title} » ?",
+  "note.delete.everywhere": "Supprimer partout",
+  "note.delete.forget": "Oublier sur ce téléphone",
+  "note.delete.odoo_intro": "« Supprimer partout » supprime aussi dans Odoo :",
+  "note.delete.server_line": "{server} : {items}",
+  "note.delete.task": "la tâche #{id}",
+  "note.delete.lead": "l'opportunité #{id}",
+  "note.delete.task_pending": "la tâche en cours de création",
+  "note.delete.lead_pending": "l'opportunité en cours de création",
+  "note.delete.tracks": "{count} trace(s) GPS",
+  "note.delete.unknown": "Ce qu'Odoo garde de cette note n'a pu être lu : « Supprimer partout » supprime ce qui y sera trouvé.",
+  "note.delete.offline_hint": "Hors ligne, les suppressions dans Odoo partent au retour du réseau.",
+  "note.delete.forget_help": "« Oublier sur ce téléphone » retire la note de ce téléphone seulement : Odoo garde tout.",
 
   // Partage d'une note
   "note_share.dialog_title": "Partager la note",
