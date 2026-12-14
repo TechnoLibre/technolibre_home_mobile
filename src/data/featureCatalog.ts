@@ -8341,11 +8341,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                 files: [
                     "src/components/map/map_view/map_view_component.ts",
                     "src/components/map/map_view/map_view_component.scss",
+                    "src/components/map/map_view/positionIcons.ts",
                     "src/services/map/offlineProtocol.ts",
                 ],
                 tests: [
                     "src/__tests__/mapOfflineProtocol.test.ts",
                     "src/__tests__/mapViewCamera.test.ts",
+                    "src/__tests__/mapPositionIcons.test.ts",
                 ],
             },
         ],
