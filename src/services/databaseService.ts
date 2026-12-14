@@ -737,10 +737,35 @@ export class DatabaseService {
 
   // Notes
 
+  /** Every note, in the note list's order: rowid order (see reorderNotes). */
   async getAllNotes(): Promise<Note[]> {
-    const result = await this.db.query("SELECT * FROM notes");
+    const result = await this.db.query("SELECT * FROM notes ORDER BY rowid");
     const rows = result.values || [];
     return rows.map((row: any) => this.rowToNote(row));
+  }
+
+  /**
+   * Puts the given notes last in rowid order, in the order given: the note
+   * list's order is rowid order. Each row is read as stored, then deleted
+   * and inserted again with every column it holds (content and sync
+   * columns), all in one transaction. Only the notes table is touched: the
+   * note's links and queued sync operations stay, and the list's in-memory
+   * copy of a note never overwrites its row. Ids without a row are skipped.
+   */
+  async reorderNotes(ids: string[]): Promise<void> {
+    const set: { statement: string; values: any[] }[] = [];
+    for (const id of ids) {
+      const result = await this.db.query("SELECT * FROM notes WHERE id = ?", [id]);
+      const row = result.values?.[0];
+      if (!row) continue;
+      const cols = Object.keys(row);
+      set.push({ statement: "DELETE FROM notes WHERE id = ?", values: [id] });
+      set.push({
+        statement: `INSERT INTO notes (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`,
+        values: cols.map((col) => row[col]),
+      });
+    }
+    await this.rawRunSet(set);
   }
 
   async addNote(note: Note): Promise<void> {

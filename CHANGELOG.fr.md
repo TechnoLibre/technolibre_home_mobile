@@ -799,6 +799,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   vues suivent le thème, une fonctionnalité sans démo en donne la raison en
   texte au lieu d'un bouton désactivé, et les boutons d'en-tête, ✕ et ▸/▾
   sont plus grands au toucher
+- **Réordonner les notes garde leurs liens Odoo** — glisser une note
+  dans la liste n'oublie plus la tâche, l'opportunité et la
+  synchronisation en attente de chaque note.
 - **Les appels natifs n'attendent plus derrière une requête à un serveur
   injoignable** — chaque requête à Odoo occupait le seul fil que
   Capacitor partage entre les plugins natifs jusqu'à ses délais de 30 s

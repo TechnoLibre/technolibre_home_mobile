@@ -90,12 +90,17 @@ export const FEATURE_TREE: FeatureNode[] = [
                 status: "stable",
                 howItWorks: {
                     en: "Owl component renders the notes array as Sortable.js list — drag "
-                        + "handles reorder via persistDisplayOrder. Search filters client-side "
+                        + "handles reorder through NoteService.setNotes, which moves rows of "
+                        + "the notes table only (DatabaseService.reorderNotes): links, queued "
+                        + "sync and sync columns stay. Search filters client-side "
                         + "on title and entry text; tag chips toggle a Set of active tag ids "
                         + "that AND with the text query. Biometry gate (BiometryUtils) wraps "
                         + "risky actions like delete.",
-                    fr: "Composant Owl rend les notes en liste Sortable.js — handles de drag "
-                        + "réordonnent via persistDisplayOrder. La recherche filtre côté client "
+                    fr: "Composant Owl rend les notes en liste Sortable.js — les poignées "
+                        + "réordonnent par NoteService.setNotes, qui ne déplace que des lignes "
+                        + "de la table notes (DatabaseService.reorderNotes) : liens, "
+                        + "synchronisation en file et colonnes de synchro restent. La recherche "
+                        + "filtre côté client "
                         + "sur titre + texte des entrées; les chips de tags togglent un Set "
                         + "d'ids qui AND avec la query texte. Garde biométrique (BiometryUtils) "
                         + "protège les actions risquées (suppression).",
