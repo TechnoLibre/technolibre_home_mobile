@@ -9,10 +9,18 @@
 
 import { DatabaseService } from "../databaseService";
 import { DEFAULT_SOURCE_ID, MapSource, PRESET_SOURCES } from "./mapSources";
+import {
+    BUILTIN_PROFILES, BuiltinProfileId, DEFAULT_PROFILE_ID, MapProfile,
+    ProfilePatch, applyPatch, cleanPatch,
+} from "./mapProfiles";
+import type { North } from "./heading";
 import { Bbox } from "./trackStats";
 import { ZonePart } from "./tiles";
 
 const ACTIVE_SOURCE_PREF = "map.active_source";
+const ACTIVE_PROFILE_PREF = "map.active_profile";
+const NORTH_PREF = "map.north";
+const profileOverridePref = (id: string) => `map.profile_override.${id}`;
 
 /**
  * One download of a zone: the tiles of one layer (a tiled source of the
@@ -78,6 +86,61 @@ export class MapStore {
 
     async setActiveSourceId(id: string): Promise<void> {
         await this.db.setUserGraphicPref(ACTIVE_SOURCE_PREF, id);
+    }
+
+    /**
+     * Built-in profiles, each with its stored override applied. A missing,
+     * empty or corrupt override leaves the built-in as is.
+     */
+    async listProfiles(): Promise<MapProfile[]> {
+        const out: MapProfile[] = [];
+        for (const base of BUILTIN_PROFILES) {
+            out.push(applyPatch(base, await this.readOverride(base.id)));
+        }
+        return out;
+    }
+
+    private async readOverride(id: string): Promise<ProfilePatch> {
+        const raw = await this.db.getUserGraphicPref(profileOverridePref(id));
+        if (!raw) return {};
+        try {
+            return cleanPatch(JSON.parse(raw));
+        } catch {
+            return {};
+        }
+    }
+
+    /** Merges the valid fields of `patch` over the stored override; throws for an unknown id. */
+    async saveProfileOverride(id: BuiltinProfileId, patch: ProfilePatch): Promise<void> {
+        if (!BUILTIN_PROFILES.some((p) => p.id === id)) {
+            throw new Error(`map profile "${id}" is not a built-in`);
+        }
+        const merged = { ...(await this.readOverride(id)), ...cleanPatch(patch) };
+        await this.db.setUserGraphicPref(profileOverridePref(id), JSON.stringify(merged));
+    }
+
+    /** Clears the override; the preference has no delete, so it is set to "". */
+    async resetProfile(id: BuiltinProfileId): Promise<void> {
+        await this.db.setUserGraphicPref(profileOverridePref(id), "");
+    }
+
+    /** The active profile id; an empty or unknown value gives the default. */
+    async getActiveProfileId(): Promise<string> {
+        const id = await this.db.getUserGraphicPref(ACTIVE_PROFILE_PREF);
+        return id && BUILTIN_PROFILES.some((p) => p.id === id) ? id : DEFAULT_PROFILE_ID;
+    }
+
+    async setActiveProfileId(id: string): Promise<void> {
+        await this.db.setUserGraphicPref(ACTIVE_PROFILE_PREF, id);
+    }
+
+    /** Reference of the displayed degrees: "magnetic" or, for anything else, "true". */
+    async getNorth(): Promise<North> {
+        return (await this.db.getUserGraphicPref(NORTH_PREF)) === "magnetic" ? "magnetic" : "true";
+    }
+
+    async setNorth(n: North): Promise<void> {
+        await this.db.setUserGraphicPref(NORTH_PREF, n);
     }
 
     /** Zones oldest first, only those of `sourceId` when given. */

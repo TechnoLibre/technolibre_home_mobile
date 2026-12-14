@@ -225,6 +225,47 @@ describe("MapStore", () => {
         store = new MapStore(await freshDb());
     });
 
+    it("merges a stored override", async () => {
+        await store.saveProfileOverride("car", { pitch: 45 });
+        await store.saveProfileOverride("car", { icon: "truck" });
+        const car = (await store.listProfiles()).find((p) => p.id === "car")!;
+        expect(car).toMatchObject({ pitch: 45, icon: "truck", align: "heading" });
+    });
+
+    it("keeps defaults when the override is corrupt", async () => {
+        const db = await freshDb();
+        await db.setUserGraphicPref("map.profile_override.car", "{");
+        const car = (await new MapStore(db).listProfiles()).find((p) => p.id === "car")!;
+        expect(car.pitch).toBe(60);
+    });
+
+    it("resets a profile", async () => {
+        await store.saveProfileOverride("bike", { pitch: 10 });
+        await store.resetProfile("bike");
+        const bike = (await store.listProfiles()).find((p) => p.id === "bike")!;
+        expect(bike.pitch).toBe(30);
+    });
+
+    it("refuses an unknown profile id", async () => {
+        await expect(store.saveProfileOverride("boat" as any, {})).rejects.toThrow();
+    });
+
+    it("falls back to walk for an unknown active profile", async () => {
+        expect(await store.getActiveProfileId()).toBe("walk");
+        await store.setActiveProfileId("car");
+        expect(await store.getActiveProfileId()).toBe("car");
+        await store.setActiveProfileId("nope");
+        expect(await store.getActiveProfileId()).toBe("walk");
+    });
+
+    it("reads magnetic north, true otherwise", async () => {
+        expect(await store.getNorth()).toBe("true");
+        await store.setNorth("magnetic");
+        expect(await store.getNorth()).toBe("magnetic");
+        await store.setNorth("true");
+        expect(await store.getNorth()).toBe("true");
+    });
+
     it("lists the presets when no custom source exists", async () => {
         expect(await store.listSources()).toEqual(PRESET_SOURCES);
     });
