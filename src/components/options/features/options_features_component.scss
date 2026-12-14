@@ -401,10 +401,12 @@
         color: var(--accent, #3884ff);
     }
 
+    // The chip draws its own surface: its digits take the full text colour,
+    // the greyed one reading under 4.5:1 on the button surface of Nuit.
     .features__count {
         background: var(--row-selected-bg, rgba(0, 0, 0, 0.08));
         border-radius: 0.7rem;
-        color: var(--text-greyed-out, #888);
+        color: var(--text);
         font-size: 0.65rem;
         font-variant-numeric: tabular-nums;
         padding: 0.05rem 0.4rem;
