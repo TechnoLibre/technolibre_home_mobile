@@ -733,8 +733,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   day lists it under « Notes », opening the note; a note an activity came
   from shows once, as the activity. The filters, the team panel and the
   offline line show only with an Odoo server. Without a server, a day's
-  « New note » opens the note alone, the note's sync button is hidden, and
-  a sync asked from the note offers to add a server instead of an alert
+  « New note » opens the note alone, both sync buttons of a local note
+  (breadcrumb and control bar) are hidden, and a sync asked from the note
+  offers to add a server instead of an alert
 - **Sync to an unreachable server waits quietly** — a server that does not
   answer (connection failure, timeout, a gateway answering 502, 503 or 504)
   no longer puts the note in error with a dialog: the note stays pending
@@ -2029,8 +2030,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   dont vient une activité s'affiche une fois, comme l'activité. Les
   filtres, le panneau d'équipe et la ligne hors ligne ne s'affichent
   qu'avec un serveur Odoo. Sans serveur, « Nouvelle note » d'un jour ouvre
-  la note seule, le bouton de sync de la note est caché, et une sync
-  demandée depuis la note propose d'ajouter un serveur au lieu d'une alerte
+  la note seule, les deux boutons de sync d'une note locale (fil d'Ariane
+  et barre de contrôle) sont cachés, et une sync demandée depuis la note
+  propose d'ajouter un serveur au lieu d'une alerte
 - **La synchronisation vers un serveur injoignable attend sans bruit** — un
   serveur qui ne répond pas (échec de connexion, délai dépassé, passerelle
   qui répond 502, 503 ou 504) ne met plus la note en erreur avec une boîte

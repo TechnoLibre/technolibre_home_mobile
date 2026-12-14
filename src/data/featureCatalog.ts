@@ -2135,6 +2135,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/calendarReminders.test.ts",
                     "src/__tests__/calendarLocalNotes.test.ts",
                     "src/__tests__/noteNoServer.test.ts",
+                    "src/__tests__/noteTopControlsMount.test.ts",
                 ],
                 howItWorks: {
                     en: "The local notes are a first source, read with no server: each date "
@@ -2143,8 +2144,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "activity came from shows only as that activity. The Odoo activities "
                         + "are added per configured server; the mine and team filters, the team "
                         + "panel and the offline line show only with a server. Without a server, "
-                        + "a day's \"New note\" opens the note alone, and its sync button stays "
-                        + "hidden until a server is added. "
+                        + "a day's \"New note\" opens the note alone, and both its sync buttons "
+                        + "(breadcrumb and control bar) stay hidden until a server is added. "
                         + "Per server, the open mail.activity of the connected user (uid from "
                         + "get_session_info) and of the users chosen, due up to 90 days ahead, "
                         + "overdue ones included, plus on Odoo 17+ those done (archived) in the "
@@ -2164,7 +2165,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "Odoo s'ajoutent par serveur configuré ; les filtres miennes et équipe, "
                         + "le panneau d'équipe et la ligne hors ligne ne s'affichent qu'avec un "
                         + "serveur. Sans serveur, « Nouvelle note » d'un jour ouvre la note seule, "
-                        + "et son bouton de sync reste caché jusqu'à l'ajout d'un serveur. "
+                        + "et ses deux boutons de sync (fil d'Ariane et barre de contrôle) restent "
+                        + "cachés jusqu'à l'ajout d'un serveur. "
                         + "Par serveur, les mail.activity ouvertes de l'utilisateur connecté (uid "
                         + "de get_session_info) et des utilisateurs choisis, dues jusqu'à 90 jours, "
                         + "celles en retard comprises, plus en Odoo 17+ celles faites (archivées) "

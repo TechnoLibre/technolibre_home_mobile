@@ -620,6 +620,7 @@ export class NoteComponent extends EnhancedComponent {
 				toggleDone.bind="toggleDone"
 				toggleOptionMode.bind="toggleOptionMode"
 				optionMode="state.optionMode"
+				showSync="showSyncButton"
 				syncStatus="state.syncStatus"
 				syncLabel="syncLabel"
 				isSyncing="state.isSyncing"
@@ -967,9 +968,10 @@ export class NoteComponent extends EnhancedComponent {
 	}
 
 	/**
-	 * The sync button shows once some Odoo server is configured, or when
-	 * the note already has a sync state (pushed, pending, in error) that the
-	 * user must still see after the server was removed.
+	 * Both sync buttons, the breadcrumb one and the control bar one, show
+	 * once some Odoo server is configured, or when the note already has a
+	 * sync state (pushed, pending, in error) that the user must still see
+	 * after the server was removed.
 	 */
 	get showSyncButton(): boolean {
 		return this.state.syncConfigs.length > 0 || this.state.syncStatus !== "local";

@@ -817,8 +817,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   dont vient une activité s'affiche une fois, comme l'activité. Les
   filtres, le panneau d'équipe et la ligne hors ligne ne s'affichent
   qu'avec un serveur Odoo. Sans serveur, « Nouvelle note » d'un jour ouvre
-  la note seule, le bouton de sync de la note est caché, et une sync
-  demandée depuis la note propose d'ajouter un serveur au lieu d'une alerte
+  la note seule, les deux boutons de sync d'une note locale (fil d'Ariane
+  et barre de contrôle) sont cachés, et une sync demandée depuis la note
+  propose d'ajouter un serveur au lieu d'une alerte
 - **La synchronisation vers un serveur injoignable attend sans bruit** — un
   serveur qui ne répond pas (échec de connexion, délai dépassé, passerelle
   qui répond 502, 503 ou 504) ne met plus la note en erreur avec une boîte
