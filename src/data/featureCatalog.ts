@@ -8241,6 +8241,7 @@ export const FEATURE_TREE: FeatureNode[] = [
             "src/services/map/mapStore.ts",
             "src/services/map/heading.ts",
             "src/services/map/mapProfiles.ts",
+            "src/services/map/gestures.ts",
             "src/services/migrations/addMapTables.ts",
         ],
         tests: [
@@ -8249,18 +8250,19 @@ export const FEATURE_TREE: FeatureNode[] = [
             "src/__tests__/mapTiles.test.ts",
             "src/__tests__/mapSources.test.ts",
             "src/__tests__/mapStores.test.ts",
+            "src/__tests__/mapGestures.test.ts",
         ],
         children: [
             {
                 id: "map.screen",
                 label: { en: "Maps screen", fr: "Écran Cartes" },
                 description: {
-                    en: "Map of the active source, current position and heading, a profile button (walk, bike, car), a north button, live track recording and the list of recorded tracks.",
-                    fr: "Carte de la source active, position et cap courants, bouton de profil (marche, vélo, auto), bouton nord, enregistrement de trace en direct et liste des traces enregistrées.",
+                    en: "Map of the active source, current position and heading, a profile button (walk, bike, car), a north button, a follow button, 3-finger gestures (tilt, recenter) explained by a « ? » guide, live track recording and the list of recorded tracks.",
+                    fr: "Carte de la source active, position et cap courants, bouton de profil (marche, vélo, auto), bouton nord, bouton de suivi, gestes à 3 doigts (inclinaison, recentrage) expliqués par un guide « ? », enregistrement de trace en direct et liste des traces enregistrées.",
                 },
                 howItWorks: {
-                    en: "Record asks for location and notification permissions, creates a note holding one track entry and starts the native recorder on it. Each point event drains the encrypted journal into a session that remembers every seq, so a point received live and again from the journal is drawn and stored once; the journal is acknowledged only after the points are stored. The entry summary is rewritten every 10 new points, at each pause or resume and on stop. The position is watched only while the screen is visible, one fix per second. The heading is the GPS course above 1.4 m/s, else the compass turned to true north by the declination (asked at the first fix and after each 10 km), smoothed and written into the position at most every 100 ms when it moved 1 degree or more; the compass runs only while the screen is visible, and without one the heading comes from the GPS alone. The profile button lists the profiles and stores the chosen one, which gives the map its icon, tilt, alignment and follow zoom; the north button turns the map north, its needle turned by the map's bearing.",
-                    fr: "Enregistrer demande les permissions de localisation et de notifications, crée une note portant une entrée trace et démarre l'enregistreur natif sur elle. Chaque événement de point vide le journal chiffré dans une session qui retient chaque seq : un point reçu en direct puis du journal est dessiné et stocké une fois ; le journal n'est acquitté qu'une fois les points stockés. Le résumé de l'entrée est réécrit tous les 10 nouveaux points, à chaque pause ou reprise et à l'arrêt. La position n'est suivie que lorsque l'écran est visible, un point par seconde. Le cap est la route GPS au-delà de 1,4 m/s, sinon la boussole ramenée au nord vrai par la déclinaison (demandée au premier point puis après chaque 10 km), lissé et écrit dans la position au plus toutes les 100 ms quand il a bougé d'au moins 1 degré ; la boussole ne tourne que lorsque l'écran est visible, et sans elle le cap vient du GPS seul. Le bouton de profil liste les profils et retient celui choisi, qui donne à la carte son icône, son inclinaison, son alignement et son zoom de suivi ; le bouton nord tourne la carte vers le nord, son aiguille tournée selon l'orientation de la carte.",
+                    en: "Record asks for location and notification permissions, creates a note holding one track entry and starts the native recorder on it. Each point event drains the encrypted journal into a session that remembers every seq, so a point received live and again from the journal is drawn and stored once; the journal is acknowledged only after the points are stored. The entry summary is rewritten every 10 new points, at each pause or resume and on stop. The position is watched only while the screen is visible, one fix per second. The heading is the GPS course above 1.4 m/s, else the compass turned to true north by the declination (asked at the first fix and after each 10 km), smoothed and written into the position at most every 100 ms when it moved 1 degree or more; the compass runs only while the screen is visible, and without one the heading comes from the GPS alone. The profile button lists the profiles and stores the chosen one, which gives the map its icon, tilt, alignment and follow zoom; the north button turns the map north, its needle turned by the map's bearing. The follow button ◎ turns follow on or off; turned on, the camera goes back to the position, so no separate recenter button exists. On the map, a 3-finger vertical drag tilts it (up raises the tilt, 0 to 60 degrees) and stores the tilt in the active profile when the fingers lift; a 3-finger horizontal drag does nothing; a 3-finger tap recenters and turns follow on. Of these, only the recenter changes follow; a 2-finger tap is MapLibre's: it zooms out one step and, like a pinch, ends follow. A toast over the map names each result for about a second.",
+                    fr: "Enregistrer demande les permissions de localisation et de notifications, crée une note portant une entrée trace et démarre l'enregistreur natif sur elle. Chaque événement de point vide le journal chiffré dans une session qui retient chaque seq : un point reçu en direct puis du journal est dessiné et stocké une fois ; le journal n'est acquitté qu'une fois les points stockés. Le résumé de l'entrée est réécrit tous les 10 nouveaux points, à chaque pause ou reprise et à l'arrêt. La position n'est suivie que lorsque l'écran est visible, un point par seconde. Le cap est la route GPS au-delà de 1,4 m/s, sinon la boussole ramenée au nord vrai par la déclinaison (demandée au premier point puis après chaque 10 km), lissé et écrit dans la position au plus toutes les 100 ms quand il a bougé d'au moins 1 degré ; la boussole ne tourne que lorsque l'écran est visible, et sans elle le cap vient du GPS seul. Le bouton de profil liste les profils et retient celui choisi, qui donne à la carte son icône, son inclinaison, son alignement et son zoom de suivi ; le bouton nord tourne la carte vers le nord, son aiguille tournée selon l'orientation de la carte. Le bouton de suivi ◎ active ou coupe le suivi ; activé, la caméra revient sur la position, si bien qu'aucun bouton de recentrage distinct n'existe. Sur la carte, un glissé vertical à 3 doigts l'incline (vers le haut, plus incliné, de 0 à 60 degrés) et enregistre l'inclinaison dans le profil actif quand les doigts se lèvent ; un glissé horizontal à 3 doigts ne fait rien ; un toucher à 3 doigts recentre et active le suivi. Seul le recentrage change le suivi ; un toucher à 2 doigts reste celui de MapLibre : il dézoome d'un cran et, comme un pincement, quitte le suivi. Une bulle sur la carte nomme chaque résultat pendant environ une seconde.",
                 },
                 permissions: ["location", "notifications"],
                 status: "experimental",
@@ -8277,6 +8279,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/mapTrackSession.test.ts",
                     "src/__tests__/mapPositionWatch.test.ts",
                     "src/__tests__/mapHeadingWiring.test.ts",
+                    "src/__tests__/mapGesturesWiring.test.ts",
                 ],
             },
             {
@@ -8414,6 +8417,31 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "map.gestures-guide",
+                label: { en: "Map gestures guide", fr: "Guide des gestes sur la carte" },
+                description: {
+                    en: "A « ? » button on the map opens a guide of seven cards, one per gesture, each with an animated hand and whether follow is kept or left; it also opens by itself the first time.",
+                    fr: "Un bouton « ? » sur la carte ouvre un guide de sept fiches, une par geste, chacune avec une main animée et l'effet sur le suivi ; il s'ouvre aussi de lui-même la première fois.",
+                },
+                howItWorks: {
+                    en: "The cards are data (gestureCards.ts): 3-finger tilt and 3-finger tap to recenter, then MapLibre's pan, pinch (whose card adds that a 2-finger tap zooms out), rotate, 2-finger tilt and double tap. Each illustration is an inline SVG of a hand whose touching fingers carry a dot; it holds no colour, so the theme's variables colour it, and CSS keyframes move the hand, the fingers or tap rings. With reduced motion (the system's or the app's setting) the drawing stays on its resting frame, where arrows and rings show the motion. The dialog is modal: the focus moves into it and Tab stays inside, Escape, Close and the last card's Done close it, Previous and Next do not wrap and each dot jumps to its card. Next and Done are one button and Previous on the first card is only aria-disabled, so no click drops the focus out of the dialog. The Maps screen waits up to 500 ms for the map.gestures_guide_seen preference before its first render and opens the guide while it is unset; the first close sets it, and so does leaving the Maps screen while the guide shows (Android back, a navigation); the focus returns to « ? », which never resets it.",
+                    fr: "Les fiches sont des données (gestureCards.ts) : inclinaison à 3 doigts et toucher à 3 doigts pour recentrer, puis le déplacement, le pincement (dont la fiche ajoute qu'un toucher à 2 doigts dézoome), la rotation, l'inclinaison à 2 doigts et le double toucher de MapLibre. Chaque illustration est un SVG en ligne d'une main dont les doigts posés portent un point ; il ne contient aucune couleur, si bien que les variables du thème le colorent, et des images clés CSS déplacent la main, les doigts ou des anneaux de toucher. Avec les animations réduites (réglage du système ou de l'app), le dessin reste sur son image de repos, où flèches et anneaux montrent le mouvement. Le dialogue est modal : le focus y entre et Tab y reste, Échap, Fermer et Terminer sur la dernière fiche le ferment, Précédent et Suivant ne bouclent pas et chaque point mène à sa fiche. Suivant et Terminer sont un seul bouton et Précédent sur la première fiche n'est que aria-disabled, si bien qu'aucun clic ne fait sortir le focus du dialogue. L'écran Cartes attend jusqu'à 500 ms la préférence map.gestures_guide_seen avant son premier rendu et ouvre le guide tant qu'elle n'est pas posée ; la première fermeture la pose, tout comme quitter l'écran Cartes pendant que le guide s'affiche (Retour d'Android, une navigation) ; le focus revient sur « ? », qui ne la remet jamais à zéro.",
+                },
+                status: "experimental",
+                demo: { kind: "route", url: "/map" },
+                files: [
+                    "src/components/map/gestures_guide/gestures_guide_component.ts",
+                    "src/components/map/gestures_guide/gestures_guide_component.scss",
+                    "src/components/map/gestures_guide/gestureCards.ts",
+                    "src/components/map/map_component.ts",
+                    "src/services/map/mapStore.ts",
+                ],
+                tests: [
+                    "src/__tests__/mapGesturesGuide.test.ts",
+                    "src/__tests__/mapStores.test.ts",
+                ],
+            },
+            {
                 id: "map.view",
                 label: { en: "Map view", fr: "Vue carte" },
                 description: {
@@ -8421,8 +8449,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     fr: "Carte MapLibre qui montre les traces et la position courante, tuiles stockées d'abord.",
                 },
                 howItWorks: {
-                    en: "MapLibre GL JS is imported on first display, in its own chunk. A source that allows downloads has its style rewritten to erplibre-tiles://, a protocol that reads files/map_tiles through convertFileSrc and fetches the original URL when the file is missing; an empty file is a tile the server does not have. Lines and the position with its accuracy circle are GeoJSON layers; the position shows as the profile's icon turned to the heading, or as the blue dot when no heading is known. While following, the camera takes the profile's tilt, zoom and bearing (the heading, or north), and follows until the user drags, rotates, tilts or pinches the map.",
-                    fr: "MapLibre GL JS est importé au premier affichage, dans son propre fragment. Une source qui permet les téléchargements voit son style réécrit vers erplibre-tiles://, un protocole qui lit files/map_tiles par convertFileSrc et récupère l'URL d'origine quand le fichier manque ; un fichier vide est une tuile que le serveur n'a pas. Les traces et la position avec son cercle de précision sont des couches GeoJSON ; la position s'affiche comme l'icône du profil tournée vers le cap, ou comme le point bleu quand aucun cap n'est connu. En suivi, la caméra prend l'inclinaison, le zoom et l'orientation du profil (le cap, ou le nord), et suit jusqu'à ce que l'utilisateur déplace, tourne, incline ou pince la carte.",
+                    en: "MapLibre GL JS is imported on first display, in its own chunk. A source that allows downloads has its style rewritten to erplibre-tiles://, a protocol that reads files/map_tiles through convertFileSrc and fetches the original URL when the file is missing; an empty file is a tile the server does not have. Lines and the position with its accuracy circle are GeoJSON layers; the position shows as the profile's icon turned to the heading, or as the blue dot when no heading is known. The root element carries the rounded pitch and bearing of the last frame as data-pitch and data-bearing, and data-position while a position is drawn. While following, the camera takes the profile's tilt, zoom and bearing (the heading, or north), and follows until the user drags, rotates, tilts or pinches the map. Given onGesture, the view listens to touches on the map's container in the capture phase, before MapLibre's canvas container: from the third finger on, MapLibre's touch handlers get a touchcancel and every touch of that session is withheld; a 2-finger touch reaches MapLibre (pinch, rotate, tilt, the 2-finger tap that zooms out) except, while still short and under 10 px, its moves and first finger up, so a wiggle before a third finger lands never pans the map; the 1-finger double tap still zooms in. A 3-finger vertical drag sets the pitch itself, without ending follow.",
+                    fr: "MapLibre GL JS est importé au premier affichage, dans son propre fragment. Une source qui permet les téléchargements voit son style réécrit vers erplibre-tiles://, un protocole qui lit files/map_tiles par convertFileSrc et récupère l'URL d'origine quand le fichier manque ; un fichier vide est une tuile que le serveur n'a pas. Les traces et la position avec son cercle de précision sont des couches GeoJSON ; la position s'affiche comme l'icône du profil tournée vers le cap, ou comme le point bleu quand aucun cap n'est connu. L'élément racine porte l'inclinaison et l'orientation arrondies de la dernière image en data-pitch et data-bearing, et data-position tant qu'une position est dessinée. En suivi, la caméra prend l'inclinaison, le zoom et l'orientation du profil (le cap, ou le nord), et suit jusqu'à ce que l'utilisateur déplace, tourne, incline ou pince la carte. Avec onGesture, la vue écoute les touchers sur le conteneur de la carte en phase de capture, avant le conteneur du canevas de MapLibre : dès le troisième doigt, les gestionnaires tactiles de MapLibre reçoivent un touchcancel et chaque toucher de la séance est retenu ; un toucher à 2 doigts atteint MapLibre (pincer, tourner, incliner, le toucher à 2 doigts qui dézoome) sauf, tant qu'il reste bref et sous 10 px, ses mouvements et son premier doigt levé, si bien qu'un frémissement avant l'arrivée d'un troisième doigt ne déplace jamais la carte ; le double toucher à 1 doigt zoome toujours. Un glissé vertical à 3 doigts règle lui-même l'inclinaison, sans quitter le suivi.",
                 },
                 permissions: ["internet"],
                 status: "experimental",
@@ -8437,6 +8465,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/mapViewCamera.test.ts",
                     "src/__tests__/mapViewIcon.test.ts",
                     "src/__tests__/mapPositionIcons.test.ts",
+                    "src/__tests__/mapGesturesWiring.test.ts",
                 ],
             },
             {

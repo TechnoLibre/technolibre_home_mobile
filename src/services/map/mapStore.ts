@@ -20,6 +20,7 @@ import { ZonePart } from "./tiles";
 const ACTIVE_SOURCE_PREF = "map.active_source";
 const ACTIVE_PROFILE_PREF = "map.active_profile";
 const NORTH_PREF = "map.north";
+const GESTURES_GUIDE_SEEN_PREF = "map.gestures_guide_seen";
 const profileOverridePref = (id: string) => `map.profile_override.${id}`;
 
 /**
@@ -141,6 +142,15 @@ export class MapStore {
 
     async setNorth(n: North): Promise<void> {
         await this.db.setUserGraphicPref(NORTH_PREF, n);
+    }
+
+    /** Whether the map gestures guide was closed once; false until `setGesturesGuideSeen`. */
+    async getGesturesGuideSeen(): Promise<boolean> {
+        return (await this.db.getUserGraphicPref(GESTURES_GUIDE_SEEN_PREF)) === "true";
+    }
+
+    async setGesturesGuideSeen(): Promise<void> {
+        await this.db.setUserGraphicPref(GESTURES_GUIDE_SEEN_PREF, "true");
     }
 
     /** Zones oldest first, only those of `sourceId` when given. */

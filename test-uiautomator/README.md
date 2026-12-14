@@ -380,7 +380,7 @@ l'écran comme une personne la voit. Le cadre d'une carte est le canevas
 de MapLibre, que les deux lectures nomment « Map » ; `screencap` brut
 (sans `-p`) donne les pixels, dont une grille de 40 × 40 points est lue
 à l'intérieur du cadre, loin des boutons ronds empilés le long de son bord
-droit (profil, nord, suivi : 20 % de la largeur laissés de côté) et de
+droit (profil, nord, suivi, aide : 20 % de la largeur laissés de côté) et de
 l'attribution en bas. Un cadre absent ou de hauteur nulle, un cadre à plus de 90 % sombre
 (canevas noir, ou fond sombre de la page derrière un canevas qui ne dessine
 rien) ou d'une seule couleur à plus de 97 % (fond du style avant ses
@@ -402,9 +402,16 @@ L'aperçu d'une trace, cadré sur une ligne courte, tolère 99 %. Chaque vérifi
 | `enregistrer_depuis_cartes` | « Enregistrer » : « Pause », « Arrêter » et la distance et la durée en direct ; un simple toucher sur « Arrêter » n'arrête rien ; « Pause » montre « Reprendre » ; « Verrouiller l'écran » pose le verrou, sous lequel un toucher sur « Reprendre » et le Retour d'Android ne changent rien ; la poignée glissée jusqu'au bout de sa piste le lève ; « Arrêter » maintenu 1,6 s ramène « Enregistrer », encore là 2 s après le relâchement, et liste la nouvelle trace, plus « en cours » |
 | `trace_dans_une_note` | une note `UIA trace AAAAMMJJ-HHMMSS` reçoit une trace par son bouton « Trace » (sous « Plus ») : « Pause » et « Arrêter » ; arrêtée après 12 s par « Arrêter » maintenu, elle garde sa ligne de statistiques ; son aperçu dessine la trace si le GPS a donné des points, sinon lit « Aucun point enregistré. » (lu dans le DOM, APK de débogage) ; l'aperçu ouvre l'écran Cartes, carte dessinée |
 | `partage_trace` | la feuille de partage de cette note liste la trace « 🗺️ nom — 0.00 km — 0:00:00 » ; « Fermer » la ferme, rien n'est partagé |
-| `profil_auto` | le profil actif est lu dans « Réglages de la carte », puis « Auto » est choisi par le bouton rond « Choisir un profil » ; en suivant la position, la carte s'incline à 60° en 20 s au plus (`data-pitch` de la vue, lu dans le DOM, APK de débogage ; sur un APK de publication : « non vérifié ») ; sans position reçue, la vérification est ignorée. Le profil lu au départ est remis quoi qu'il arrive (sinon `À LA MAIN :`) |
+| `profil_auto` | le profil actif est lu dans « Réglages de la carte », puis « Auto » est choisi par le bouton rond « Choisir un profil » ; en suivant la position (« Suivre la position » touché seulement si le DOM lit le suivi coupé), la carte s'incline à 60° en 20 s au plus (`data-pitch` de la vue, lu dans le DOM, APK de débogage ; sur un APK de publication : « non vérifié ») ; sans position dessinée (`data-position` de la vue), la vérification est ignorée. Le profil lu au départ est remis quoi qu'il arrive (sinon `À LA MAIN :`) |
 | `reglages_carte` | « Réglages de la carte » liste Marche, Vélo et Auto, un seul « Actif », et le choix du nord (« Nord géographique (vrai) », « Nord magnétique ») ; le Retour d'Android ramène à Cartes |
+| `guide_gestes` | le bouton rond « Aide sur les gestes » ouvre le guide « Gestes sur la carte » sur « Fiche 1 sur 7 » ; « Suivant » montre « Fiche 2 sur 7 », « Recentrer » ; « Fermer » le ferme et l'écran Cartes revient |
 | `notes_supprimees` | les deux notes des enregistrements sont supprimées par le mode édition de la liste, ce qui retire aussi leurs points |
+
+Le guide des gestes s'ouvre de lui-même avec l'écran Cartes tant qu'il
+n'a jamais été fermé ni laissé ouvert en quittant l'écran : chaque
+ouverture de l'écran le ferme par « Fermer » quand il s'y montre, que le
+relevé montre l'écran sous lui ou seulement le dialogue modal, pour que
+les autres vérifications atteignent l'écran.
 
 Un cadre absent, écrasé ou vide cite aussi les tailles lues dans le DOM
 quand l'APK sert DevTools : la vue de la carte, le conteneur où MapLibre
@@ -427,6 +434,12 @@ la direction de la marche ; à l'arrêt, elle suit la boussole quand on
 tourne le téléphone ; profil Auto, téléphone debout sur un support de
 voiture, la direction reste juste en roulant ; écran mis en veille sur
 Cartes, la boussole s'arrête (batterie) et reprend au réveil.
+
+Les gestes à plusieurs doigts de la carte s'impriment aussi en `À LA MAIN :`,
+car `adb shell input` n'injecte qu'un seul doigt : 3 doigts glissés vers le
+haut ou le bas inclinent la carte (bulle « Inclinaison N° »), vers la
+gauche ou la droite ne font rien et ne déplacent pas la carte ; un toucher
+à 2 doigts dézoome d'un cran ; un toucher à 3 doigts recentre.
 
 Écrit : deux notes portant une trace, supprimées par la dernière
 vérification (une note non supprimée laisse une ligne `À LA MAIN :` qui la
@@ -871,13 +884,21 @@ Python standard library only, nothing installed on the phone.
   (read in the DOM, debug APK), opening the map; that note's share sheet
   lists « 🗺️ name — km — time »; « Auto » chosen by the round profile
   button tilts the followed map to 60° (`data-pitch`, read in the DOM,
-  debug APK; skipped without a position), then the profile read first is
-  put back; « Réglages de la carte » lists Marche, Vélo, Auto, one
-  « Actif », and the true or magnetic north choice. The 20 % of the
+  debug APK; « Suivre la position » tapped only when the DOM reads follow
+  off; skipped while the view draws no position, `data-position`), then
+  the profile read first is put back; « Réglages de la carte » lists
+  Marche, Vélo, Auto, one « Actif », and the true or magnetic north
+  choice; « Aide sur les
+  gestes » opens the guide « Gestes sur la carte » on card 1 of 7,
+  « Suivant » shows card 2 « Recentrer », « Fermer » closes it
+  (the guide that opens by itself on a first visit is closed by every
+  opening of Cartes). The 20 % of the
   frame's width along its right edge, where the round buttons stack, is
   never sampled. Both notes are deleted, the active source put back. What
   the heading does in the hand, at a standstill, in a car mount and when
-  the screen sleeps prints as MANUAL lines. A recording running at the start is never touched;
+  the screen sleeps prints as MANUAL lines, and so do the map's 2- and
+  3-finger gestures (tilt, sideways drag, 2-finger zoom out, recenter),
+  `adb shell input` injecting a single pointer. A recording running at the start is never touched;
   the position request of the Maps screen is dismissed by back (not a
   refusal from Android 11), the one a recording needs is never answered
   (the check skips).

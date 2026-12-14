@@ -46,11 +46,16 @@ fail alone:
 - ``profil_auto``: the active profile read on « Réglages de la carte »,
   « Auto » is chosen through the round button « Choisir un profil »; on a
   debug APK the map view's ``data-pitch`` reads CAR_PITCH within TILT_WAIT
-  seconds of following (a release APK leaves it « non vérifié », a screen
-  without a position skips); the profile read first is chosen again;
+  seconds of following (a release APK leaves it « non vérifié », a view
+  drawing no position skips); the profile read first is chosen again;
 - ``reglages_carte``: « Réglages de la carte » lists Marche, Vélo and
   Auto, one of them « Actif », and the north choice (« Nord géographique
   (vrai) », « Nord magnétique »); Android back returns to Cartes;
+- ``guide_gestes``: the round button « Aide sur les gestes » opens the
+  guide « Gestes sur la carte » on « Fiche 1 sur 7 »; « Suivant » shows
+  « Fiche 2 sur 7 », « Recentrer »; « Fermer » closes it and the
+  Maps screen shows again. The guide that opens by itself the first time
+  is closed by every opening of the Maps screen (maps.wait_maps);
 - ``notes_supprimees``: the notes the two recordings made are deleted
   through the note list's edit mode (nfc.delete_own_note), which also
   discards their points.
@@ -64,7 +69,9 @@ that check is skipped, to run again once a person has answered it.
 
 Left to a person, printed as ``MANUAL: …`` on every run (MANUAL): what
 the heading does in a person's hand, at standstill, in a car mount and
-when the screen sleeps.
+when the screen sleeps; the map's 2- and 3-finger gestures (tilt,
+sideways drag, 2-finger zoom out, recenter), since ``adb shell input``
+injects a single pointer.
 
 Writes: two notes with one track each, deleted by the last check (a note
 it could not delete leaves a ``MANUAL:`` line naming it); one zone, its
@@ -100,6 +107,7 @@ CHECKS = (
     "partage_trace",
     "profil_auto",
     "reglages_carte",
+    "guide_gestes",
     "notes_supprimees",
 )
 # Each item is a (French, English) pair.
@@ -119,6 +127,13 @@ MANUAL = (
     (
         "écran mis en veille sur Cartes : la boussole s'arrête (batterie), reprend au réveil",
         "screen put to sleep on Cartes: the compass stops (battery), resumes on wake",
+    ),
+    (
+        "gestes sur la carte : 3 doigts glissés vers le haut ou le bas l'inclinent (bulle « Inclinaison N° »), "
+        "vers la gauche ou la droite ne font rien et ne déplacent pas la carte ; un toucher à 2 doigts "
+        "dézoome d'un cran ; un toucher à 3 doigts recentre",
+        "map gestures: 3 fingers dragged up or down tilt the map (toast « Tilt N° »), left or right do nothing "
+        "and never pan the map; a 2-finger tap zooms out one step; a 3-finger tap recenters",
     ),
 )
 #: Seconds a stopped track entry's preview is given to load, then to draw.
@@ -614,15 +629,14 @@ class MapsRun:
         """The followed map's data-pitch reaches CAR_PITCH within TILT_WAIT seconds; read in the DOM (debug APK).
 
         A release APK, which serves no DevTools, leaves it unchecked. The
-        camera tilts only while following a position: « Recentrer sur la
-        position », shown when follow is off, is tapped first; a map still
-        flat after TILT_WAIT is skipped when the screen holds no position
-        (maps.follow_has_position), else fails.
+        camera tilts only while following a position: when the first read
+        finds follow off, « Suivre la position » turns it on
+        (maps.ensure_follow); a map still flat after TILT_WAIT is skipped
+        when the view draws no position (maps.camera_has_position), else
+        fails.
         """
         ctx, d = self.ctx, self.ctx.device
-        recenter = next((n for n in find_all(d.dump(), regex=maps.RECENTER) if n.visible), None)
-        if recenter is not None:
-            d.tap(recenter)
+        followed = False
         deadline = time.monotonic() + TILT_WAIT
         while True:
             value = maps.page_value(d, maps.CAMERA_EXPRESSION)
@@ -634,6 +648,9 @@ class MapsRun:
                     )
                 )
                 return
+            if not followed:
+                maps.ensure_follow(d, value)
+                followed = True
             angles = maps.camera_angles(value)
             if angles is not None and angles[0] == maps.CAR_PITCH:
                 ctx.log(
@@ -647,7 +664,7 @@ class MapsRun:
                 break
             time.sleep(0.5)
         read = f"{angles[0]}°" if angles else "?"
-        if not maps.follow_has_position(d):
+        if not maps.camera_has_position(value):
             raise ScenarioSkipped(
                 tr(
                     f"aucune position reçue : la carte ne s'incline qu'en suivant une position (lu {read})",
@@ -707,6 +724,38 @@ class MapsRun:
         d.back()
         maps.wait_screen(d, text=maps.SOURCES, class_name="Button")
 
+    def gestures_guide(self) -> None:
+        """« Aide sur les gestes » opens the guide on its first card; « Suivant » shows the second; « Fermer » closes."""
+        ctx, d = self.ctx, self.ctx.device
+        maps.open_maps(d)
+        nodes = maps.open_guide(d)
+        first = maps.guide_card(nodes)
+        if first != (1, maps.GUIDE_CARDS):
+            raise UiError(
+                tr(
+                    f"le guide s'ouvre sur la fiche {first}, attendue (1, {maps.GUIDE_CARDS})",
+                    f"the guide opens on card {first}, expected (1, {maps.GUIDE_CARDS})",
+                )
+            )
+        app.tap_in_view(d, nodes=nodes, text=maps.GUIDE_NEXT, class_name="Button")
+        second = f"Fiche 2 sur {maps.GUIDE_CARDS}"
+        nodes = d.wait_dump(timeout=10, text=second)
+        if not find_all(nodes, text=maps.GUIDE_SECOND):
+            raise UiError(
+                tr(
+                    f"« {maps.GUIDE_SECOND} » absent de la fiche 2",
+                    f"« {maps.GUIDE_SECOND} » missing from card 2",
+                )
+            )
+        maps.close_guide(d, nodes)
+        maps.wait_screen(d, text=maps.SOURCES, class_name="Button")
+        ctx.log(
+            tr(
+                f"guide : fiche 1 puis « {maps.GUIDE_SECOND} », fermé",
+                f"guide: card 1 then « {maps.GUIDE_SECOND} », closed",
+            )
+        )
+
     def delete_notes(self) -> None:
         """Deletes the notes this run made; each one it cannot delete leaves a MANUAL line."""
         ctx = self.ctx
@@ -741,6 +790,7 @@ def run(ctx) -> None:
         state.share_track,
         state.car_profile,
         state.map_settings,
+        state.gestures_guide,
         state.delete_notes,
     )
     try:

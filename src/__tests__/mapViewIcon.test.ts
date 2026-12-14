@@ -98,6 +98,19 @@ describe("MapViewComponent position icon", () => {
         expect(source.setData).toHaveBeenCalledTimes(3);
     });
 
+    it("marks the root with data-position while a position is drawn", () => {
+        const source = { setData: vi.fn() };
+        const map = { getSource: () => source };
+        const c = make();
+        const root = { dataset: {} as Record<string, string> };
+        c.rootRef = { el: root };
+        c.syncPosition(map, POS);
+        expect(root.dataset.position).toBe("1");
+        c.syncPosition(map, null);
+        expect(root.dataset.position).toBeUndefined();
+        expect(source.setData).toHaveBeenCalledTimes(2);
+    });
+
     for (const event of ["rotatestart", "pitchstart", "zoomstart"]) {
         it(`ignores programmatic ${event}`, () => {
             const handlers: Record<string, (e: unknown) => void> = {};

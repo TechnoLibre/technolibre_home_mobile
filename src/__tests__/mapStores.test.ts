@@ -277,6 +277,12 @@ describe("MapStore", () => {
         expect(await store.getNorth()).toBe("true");
     });
 
+    it("reads the gestures guide unseen until it is marked seen", async () => {
+        expect(await store.getGesturesGuideSeen()).toBe(false);
+        await store.setGesturesGuideSeen();
+        expect(await store.getGesturesGuideSeen()).toBe(true);
+    });
+
     it("lists the presets when no custom source exists", async () => {
         expect(await store.listSources()).toEqual(PRESET_SOURCES);
     });

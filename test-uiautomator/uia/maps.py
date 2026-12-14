@@ -39,14 +39,23 @@ a native list of CheckedTextView rows (SELECT_ROW_ID), the zooms below
 the minimum disabled.
 
 The Maps screen's camera is read on its map view's root, which carries
-the rounded pitch and bearing as ``data-pitch`` and ``data-bearing``
-(CAMERA_EXPRESSION, camera_angles), through DevTools on a debug APK only.
+the rounded pitch and bearing as ``data-pitch`` and ``data-bearing``, and
+``data-position`` while it draws a position; the same read takes follow
+from « Suivre la position »'s aria-pressed (CAMERA_EXPRESSION,
+camera_angles, camera_has_position, camera_following), through DevTools
+on a debug APK only.
 The settings page names the active profile by the « Actif » badge after
 its name (active_profile).
 
+The gestures guide opens by itself over the Maps screen until it has been
+closed, or left open by leaving the screen, once: open_maps closes it
+(wait_maps) so every check reaches the screen under it. Its counter « Fiche n sur 7 » is a text; each of its dots
+is a button whose label reads the same (guide_card).
+
 The pure functions (parse_screencap, frame_stats, drawn, map_frame,
-frame_error, geometry_text, preview_state, camera_angles, active_profile,
-settings_missing, source_items, track_items, note_title_for,
+frame_error, geometry_text, preview_state, camera_angles,
+camera_has_position, camera_following, active_profile,
+settings_missing, guide_shown, guide_card, source_items, track_items, note_title_for,
 track_share_row, zone_form, zones, part_outcome) take
 data and return data; the others drive the phone. Nothing here deletes a
 note: the scenario deletes the notes it made with nfc.delete_own_note. A
@@ -138,8 +147,7 @@ SELECT_ROW_ID = "android:id/text1"
 
 # The round buttons down the map's right edge; a WebView may append the title to the aria-label.
 PROFILE_BUTTON = re.compile(r"^Choisir un profil")  # map.profile.choose, opens the profile list
-FOLLOW = re.compile(r"^Suivre la position")  # map.follow, turns follow on or off
-RECENTER = re.compile(r"^Recentrer sur la position")  # map.recenter, shown with follow off and a position
+FOLLOW = re.compile(r"^Suivre la position")  # map.follow, a toggle: the screen opens following, a tap turns follow off or on
 PROFILE_WALK, PROFILE_BIKE, PROFILE_CAR = "Marche", "Vélo", "Auto"  # map.profile.name_*
 PROFILES = (PROFILE_WALK, PROFILE_BIKE, PROFILE_CAR)
 PROFILE_ACTIVE = "Actif"  # map.profile.active, the badge after the active profile's name on /map/settings
@@ -150,6 +158,17 @@ NORTH_TRUE = "Nord géographique (vrai)"  # map.settings.north_true
 NORTH_MAGNETIC = "Nord magnétique"  # map.settings.north_magnetic
 #: What the settings page shows, in its order.
 SETTINGS_LABELS = (SETTINGS_NORTH, NORTH_TRUE, NORTH_MAGNETIC, *PROFILES)
+
+# The gestures guide: a modal dialog over the Maps screen, opened by the round « ? » button.
+GUIDE_HELP = re.compile(r"^Aide sur les gestes")  # map.gestures.help, aria-label and title of « ? »
+GUIDE_TITLE = "Gestes sur la carte"  # map.gestures.title, the dialog's heading
+GUIDE_COUNTER = re.compile(r"^Fiche (\d+) sur (\d+)$")  # map.gestures.counter, also each dot's aria-label
+GUIDE_NEXT = "Suivant"  # map.gestures.next
+GUIDE_CLOSE = "Fermer"  # map.gestures.close
+GUIDE_CARDS = 7  # GESTURE_CARDS in src/components/map/gestures_guide/gestureCards.ts
+GUIDE_SECOND = "Recentrer"  # map.gestures.recenter.title, the second card's heading
+#: Either ends the wait for the Maps screen: the guide is modal, so a dump may hide the links under it.
+MAPS_OR_GUIDE = re.compile("^(" + re.escape(SOURCES) + "|" + re.escape(GUIDE_TITLE) + ")$")
 
 TRACK_ADD_ID = "note__control__track"  # NoteBottomControlsComponent, aria-label track.add
 NOTE_MORE_ID = "note__control__more"  # the toggle « Plus » that shows the track control among others
@@ -439,14 +458,17 @@ def preview_state(value: object) -> str | None:
     return text if isinstance(text, str) else None
 
 
-# The Maps screen's map view root's data-pitch and data-bearing, strings or
-# null each: {pitch, bearing}, both null without a map view. Only reads the
-# DOM.
+# The Maps screen's map view root's data-pitch, data-bearing and
+# data-position, and « Suivre la position »'s aria-pressed, strings or null
+# each: {pitch, bearing, position, follow}, all null without a map view.
+# Only reads the DOM.
 CAMERA_EXPRESSION = (
     "(() => {"
     " const v = document.querySelector('.map-component .map-view-component');"
     " const d = v ? v.dataset : {};"
-    " return { pitch: d.pitch ?? null, bearing: d.bearing ?? null };"
+    " const f = document.querySelector('.map-component__float .map-component__round[aria-pressed]');"
+    " return { pitch: d.pitch ?? null, bearing: d.bearing ?? null, position: d.position ?? null,"
+    " follow: f ? f.getAttribute('aria-pressed') : null };"
     " })()"
 )
 _ANGLE = re.compile(r"^-?\d+$")
@@ -463,6 +485,31 @@ def camera_angles(value: object) -> tuple[int, int] | None:
     if not all(isinstance(v, str) and _ANGLE.match(v) for v in (pitch, bearing)):
         return None
     return int(pitch), int(bearing)
+
+
+def camera_has_position(value: object) -> bool:
+    """Whether a CAMERA_EXPRESSION result says the map view draws a position (``data-position`` "1")."""
+    return isinstance(value, dict) and value.get("position") == "1"
+
+
+def camera_following(value: object) -> bool | None:
+    """Follow as « Suivre la position »'s aria-pressed reads in a CAMERA_EXPRESSION result; None when unread."""
+    if not isinstance(value, dict):
+        return None
+    follow = value.get("follow")
+    return True if follow == "true" else False if follow == "false" else None
+
+
+def ensure_follow(d: Device, value: object) -> bool:
+    """Taps « Suivre la position » when value reads follow off; returns whether it tapped.
+
+    The button is a toggle: a follow read on, or not read, is never
+    tapped, since the tap would turn follow off.
+    """
+    if camera_following(value) is not False:
+        return False
+    app.tap_in_view(d, regex=FOLLOW)
+    return True
 
 
 def _profile_rows(nodes: list[Node]) -> list[tuple[str, bool]]:
@@ -511,6 +558,23 @@ GEOMETRY_EXPRESSION = (
     " canvas: size(view.querySelector('canvas')) };"
     " })()"
 )
+
+
+def guide_shown(nodes: list[Node]) -> bool:
+    """Whether the gestures guide is open: its heading shows."""
+    return any(n.visible for n in find_all(nodes, text=GUIDE_TITLE))
+
+
+def guide_card(nodes: list[Node]) -> tuple[int, int] | None:
+    """The guide's counter « Fiche n sur total » as (n, total); None when it does not show.
+
+    Only a text counts: each dot is a button whose label reads the same.
+    """
+    for n in nodes:
+        found = GUIDE_COUNTER.match(n.text)
+        if found and not _is_button(n):
+            return int(found.group(1)), int(found.group(2))
+    return None
 
 
 def geometry_text(value: object) -> str:
@@ -708,11 +772,41 @@ def refuse_permission_prompt(nodes: list[Node]) -> None:
 
 
 def open_maps(d: Device) -> list[Node]:
-    """From anywhere: home, then the « Cartes » card; returns the dump once its links show."""
+    """From anywhere: home, then the « Cartes » card; returns the dump once its links show (wait_maps)."""
     home = app.reset_to_home(d)
     card = find_all(home, regex=HOME_CARD)
     d.tap(card[0] if card else d.wait_for(timeout=10, regex=HOME_CARD))
-    return wait_screen(d, text=SOURCES, class_name="Button")
+    return wait_maps(d)
+
+
+def wait_maps(d: Device, timeout: float = 15) -> list[Node]:
+    """Waits for the Maps screen's links; returns that dump, the gestures guide closed first when it shows.
+
+    The guide opens by itself with the screen until it has been closed
+    once, in the same render as the links: a dump that shows them shows it
+    too, or shows only the guide, which is modal. Closing it lets the
+    checks reach the screen under it.
+    """
+    nodes = wait_screen(d, timeout, regex=MAPS_OR_GUIDE)
+    if not guide_shown(nodes):
+        return nodes
+    close_guide(d, nodes)
+    return wait_screen(d, timeout, text=SOURCES, class_name="Button")
+
+
+def open_guide(d: Device) -> list[Node]:
+    """On the Maps screen: the round button « Aide sur les gestes »; returns the dump once the guide shows."""
+    app.tap_in_view(d, regex=GUIDE_HELP, class_name="Button")
+    return d.wait_dump(timeout=10, text=GUIDE_TITLE)
+
+
+def close_guide(d: Device, nodes: list[Node]) -> None:
+    """Closes the gestures guide by its « Fermer » button; returns once its heading is gone."""
+    close = [n for n in find_all(nodes, text=GUIDE_CLOSE, class_name="Button") if n.visible]
+    if not close:
+        raise UiError(tr(f"« {GUIDE_CLOSE} » absent du guide", f"« {GUIDE_CLOSE} » missing from the guide"))
+    d.tap(close[-1])
+    d.wait_gone(timeout=10, text=GUIDE_TITLE)
 
 
 def wait_screen(d: Device, timeout: float = 15, **criteria) -> list[Node]:
@@ -750,24 +844,6 @@ def choose_profile(d: Device, name: str) -> None:
     row = re.compile(r"(^|\s)" + re.escape(name) + "$")
     d.tap(d.wait_for(timeout=10, regex=row))
     d.wait_gone(timeout=10, regex=row)
-
-
-def follow_has_position(d: Device) -> bool:
-    """Whether the Maps screen holds a position, read by turning follow off; follow is on again after.
-
-    The screen must be following. « Suivre la position » turns follow
-    off; « Recentrer sur la position » then shows only with a position,
-    and its tap turns follow back on. Without a position, a second tap on
-    « Suivre la position » turns it back on.
-    """
-    app.tap_in_view(d, regex=FOLLOW)
-    time.sleep(DRAW_POLL)
-    recenter = next((n for n in find_all(d.dump(), regex=RECENTER) if n.visible), None)
-    if recenter is None:
-        app.tap_in_view(d, regex=FOLLOW)
-        return False
-    d.tap(recenter)
-    return True
 
 
 def open_sources(d: Device) -> list[Node]:

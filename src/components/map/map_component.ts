@@ -1,4 +1,4 @@
-import { onMounted, onWillUnmount, useRef, useState, xml } from "@odoo/owl";
+import { onMounted, onWillStart, onWillUnmount, useRef, useState, xml } from "@odoo/owl";
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
 import type { PluginListenerHandle } from "@capacitor/core";
@@ -12,11 +12,13 @@ import { Events } from "../../constants/events";
 import { getCurrentLocale, t } from "../../i18n";
 import { HeadingComponent } from "../heading/heading_component";
 import { HoldButtonComponent } from "../hold_button/hold_button_component";
+import { GesturesGuideComponent } from "./gestures_guide/gestures_guide_component";
 import { MapLockComponent } from "./lock/map_lock_component";
 import {
     MapViewCamera,
     MapViewComponent,
     MapViewFrame,
+    MapViewGesture,
     MapViewLine,
     MapViewPosition,
 } from "./map_view/map_view_component";
@@ -46,7 +48,7 @@ import {
     HeadingSource,
     selectHeading,
 } from "../../services/map/heading";
-import type { IconId, MapProfile } from "../../services/map/mapProfiles";
+import type { BuiltinProfileId, IconId, MapProfile } from "../../services/map/mapProfiles";
 import { summarize } from "../../services/map/trackStore";
 import type { MapStore } from "../../services/map/mapStore";
 
@@ -200,6 +202,13 @@ export const FIX_STALE_MS = 3 * FIX_INTERVAL_MS;
 export const HEADING_WRITE_MS = 100;
 /** A heading closer than this to the shown one, in degrees, is not written. */
 export const HEADING_MIN_STEP_DEG = 1;
+/** How long a gesture's toast stays over the map, in milliseconds. */
+export const TOAST_MS = 1000;
+/**
+ * The first render waits this long, in milliseconds, for the guide's
+ * « seen » preference; a later answer still opens the guide.
+ */
+export const GUIDE_PREF_WAIT_MS = 500;
 /** The declination is asked again once the position is this far, in metres, from the last request. */
 export const DECLINATION_REFRESH_M = 10_000;
 
@@ -285,6 +294,12 @@ interface MapState {
     profilesOpen: boolean;
     /** Incremented to have the map turn north; see `MapViewComponent`. */
     northRequest: number;
+    /** Tilt of the active profile during a 3-finger drag, rounded; null otherwise. */
+    tilt: number | null;
+    /** Text of the gesture toast; empty when none shows. */
+    toast: string;
+    /** The gestures guide is open over the screen. */
+    guideOpen: boolean;
 }
 
 /**
@@ -320,9 +335,24 @@ interface MapState {
  * alone. The active profile gives the map its camera; the north button
  * turns the map north, and its glyph follows the map's bearing outside
  * the reactive state, since the bearing changes at every frame.
+ *
+ * Multi-finger gestures on the map (see `onGesture`) tilt the active
+ * profile or recenter, each named for `TOAST_MS` by a toast over the map.
+ *
+ * The « ? » button opens the gestures guide (GesturesGuideComponent). The
+ * guide also opens by itself in the screen's first render until it has
+ * been closed, or left open by leaving the screen, once;
+ * `map.gestures_guide_seen` records it. Closing it puts the focus back on
+ * « ? ».
  */
 export class MapComponent extends EnhancedComponent {
-    static components = { HeadingComponent, HoldButtonComponent, MapLockComponent, MapViewComponent };
+    static components = {
+        GesturesGuideComponent,
+        HeadingComponent,
+        HoldButtonComponent,
+        MapLockComponent,
+        MapViewComponent,
+    };
 
     static template = xml`
       <div class="map-component">
@@ -338,9 +368,11 @@ export class MapComponent extends EnhancedComponent {
                             camera="camera()"
                             northRequest="state.northRequest"
                             onMove.bind="onMove"
-                            onUserPan.bind="onUserPan"/>
+                            onUserPan.bind="onUserPan"
+                            onGesture.bind="onGesture"/>
           <p t-elif="state.styleError" class="map-component__notice" t-esc="t('map.style_error')"/>
           <p t-else="" class="map-component__notice" t-esc="t('map.loading')"/>
+          <p class="map-component__toast" role="status" t-esc="state.toast"/>
           <div class="map-component__float">
             <div t-if="activeProfile()" class="map-component__profile">
               <button type="button" class="map-component__round"
@@ -373,9 +405,9 @@ export class MapComponent extends EnhancedComponent {
                     t-att-aria-pressed="state.follow ? 'true' : 'false'"
                     t-att-aria-label="t('map.follow')" t-att-title="t('map.follow')"
                     t-on-click="onFollowToggle">◎</button>
-            <button t-if="!state.follow and state.position" type="button" class="map-component__round"
-                    t-att-aria-label="t('map.recenter')" t-att-title="t('map.recenter')"
-                    t-on-click="onRecenter">⌖</button>
+            <button type="button" class="map-component__round map-component__round--help" t-ref="gesturesHelp"
+                    t-att-aria-label="t('map.gestures.help')" t-att-title="t('map.gestures.help')"
+                    t-on-click="onGuideOpen">?</button>
           </div>
         </div>
 
@@ -453,6 +485,7 @@ export class MapComponent extends EnhancedComponent {
           </ul>
         </section>
 
+        <GesturesGuideComponent t-if="state.guideOpen" onClose.bind="onGuideClose"/>
         <MapLockComponent t-if="state.locked" onUnlock.bind="onUnlock"/>
       </div>
     `;
@@ -509,6 +542,11 @@ export class MapComponent extends EnhancedComponent {
      * shortest turn, so its CSS transition never spins the long way.
      */
     private needleDeg = 0;
+    private toastTimer: ReturnType<typeof setTimeout> | null = null;
+    /** The « ? » button, which takes the focus back when the guide closes. */
+    private helpRef: { el: HTMLElement | null } | null = null;
+    /** The guide is recorded as seen; true until the preference says otherwise, so a failed read opens nothing. */
+    private guideSeen = true;
     /** Unblocks Android back; set while the lock is on. */
     private releaseBack: (() => void) | null = null;
     private readonly onVisibility = () => this.visibilityChanged();
@@ -532,8 +570,13 @@ export class MapComponent extends EnhancedComponent {
             profileId: "",
             profilesOpen: false,
             northRequest: 0,
+            tilt: null,
+            toast: "",
+            guideOpen: false,
         });
         this.needleRef = useRef("needle");
+        this.helpRef = useRef("gesturesHelp");
+        onWillStart(() => this.waitGuideSeen());
         onMounted(() => void this.init(entryId));
         onWillUnmount(() => this.teardown());
     }
@@ -594,7 +637,10 @@ export class MapComponent extends EnhancedComponent {
         this.stopCompass();
         if (this.headingTimer !== null) clearTimeout(this.headingTimer);
         this.headingTimer = null;
+        if (this.toastTimer !== null) clearTimeout(this.toastTimer);
+        this.toastTimer = null;
         this.removeListeners();
+        if (this.state.guideOpen) this.markGuideSeen();
     }
 
     private removeListeners(): void {
@@ -1105,10 +1151,14 @@ export class MapComponent extends EnhancedComponent {
         return this.state.profiles.find((p) => p.id === this.state.profileId) ?? null;
     }
 
-    /** Camera of the active profile; undefined, the view's default, before it is known. */
+    /**
+     * Camera of the active profile, with the live tilt of a 3-finger drag
+     * when one runs; undefined, the view's default, before it is known.
+     */
     camera(): MapViewCamera | undefined {
         const p = this.activeProfile();
-        return p ? { icon: p.icon, pitch: p.pitch, align: p.align, followZoom: p.followZoom } : undefined;
+        if (!p) return undefined;
+        return { icon: p.icon, pitch: this.state.tilt ?? p.pitch, align: p.align, followZoom: p.followZoom };
     }
 
     iconSrc(icon: IconId): string {
@@ -1126,6 +1176,7 @@ export class MapComponent extends EnhancedComponent {
 
     /** Makes `id` the active profile and closes the list; follow stays as it is. */
     async onProfileChoose(id: string): Promise<void> {
+        this.state.tilt = null;
         this.state.profileId = id;
         this.state.profilesOpen = false;
         try {
@@ -1137,6 +1188,67 @@ export class MapComponent extends EnhancedComponent {
 
     onNorth(): void {
         this.state.northRequest++;
+    }
+
+    // ── Gestures ────────────────────────────────────────────────────────
+
+    /**
+     * Applies a 3-finger gesture of the map view: a tilt keeps follow as it
+     * is, a recenter turns it on.
+     */
+    async onGesture(g: MapViewGesture): Promise<void> {
+        switch (g.kind) {
+            case "tilt":
+                return this.tiltGesture(g.pitch, g.phase);
+            case "recenter":
+                this.state.follow = true;
+                this.showToast(t("map.gesture.recenter"));
+        }
+    }
+
+    /**
+     * During the drag, the rounded pitch becomes the camera's tilt (`tilt`),
+     * written only when it changes since each write renders the screen. At
+     * the end it becomes the active profile's pitch, stored in its override
+     * for a built-in profile, and `tilt` is cleared.
+     */
+    private async tiltGesture(pitch: number, phase: "move" | "end"): Promise<void> {
+        const deg = Math.round(pitch);
+        if (phase === "move") {
+            if (this.state.tilt === deg) return;
+            this.state.tilt = deg;
+            this.showToast(t("map.gesture.tilt", { deg }));
+            return;
+        }
+        this.state.tilt = null;
+        this.showToast(t("map.gesture.tilt", { deg }));
+        const p = this.activeProfile();
+        if (!p) return;
+        this.replaceProfile({ ...p, pitch: deg });
+        if (p.builtin) await this.saveOverride(p.id, { pitch: deg });
+    }
+
+    /** Puts `profile` in place of the profile with its id. */
+    private replaceProfile(profile: MapProfile): void {
+        this.state.profiles = this.state.profiles.map((p) => (p.id === profile.id ? profile : p));
+    }
+
+    private async saveOverride(id: string, patch: { pitch: number }): Promise<void> {
+        try {
+            await this.mapStore.saveProfileOverride(id as BuiltinProfileId, patch);
+        } catch (e) {
+            console.warn("[map] profile not saved:", e);
+        }
+    }
+
+    /** Shows `text` in the toast for `TOAST_MS`; a newer text restarts the delay. */
+    private showToast(text: string): void {
+        this.state.toast = text;
+        if (this.toastTimer !== null) clearTimeout(this.toastTimer);
+        this.toastTimer = setTimeout(() => {
+            this.toastTimer = null;
+            if (!this.destroyed) this.state.toast = "";
+        }, TOAST_MS);
     }
 
     /**
@@ -1154,6 +1266,58 @@ export class MapComponent extends EnhancedComponent {
         el.style.transform = `rotate(${this.needleDeg}deg)`;
     }
 
+    // ── Gestures guide ──────────────────────────────────────────────────
+
+    /**
+     * Reads the guide's preference for at most `GUIDE_PREF_WAIT_MS`, so the
+     * guide shows in the first render; a slower read opens it once it
+     * answers.
+     */
+    waitGuideSeen(): Promise<void> {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const late = new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, GUIDE_PREF_WAIT_MS);
+        });
+        return Promise.race([this.loadGuideSeen(), late]).finally(() => clearTimeout(timer));
+    }
+
+    /** Opens the guide when it was never closed; a failed read leaves it closed. */
+    async loadGuideSeen(): Promise<void> {
+        try {
+            this.guideSeen = await this.mapStore.getGesturesGuideSeen();
+        } catch (e) {
+            console.warn("[map] gestures guide preference unavailable:", e);
+            return;
+        }
+        if (!this.guideSeen && !this.destroyed) this.state.guideOpen = true;
+    }
+
+    /** « ? » opens the guide; the preference stays as it is. */
+    onGuideOpen(): void {
+        this.state.profilesOpen = false;
+        this.state.guideOpen = true;
+    }
+
+    /** Closes the guide, records it as seen, and focuses « ? ». */
+    onGuideClose(): void {
+        this.state.guideOpen = false;
+        this.helpRef?.el?.focus();
+        this.markGuideSeen();
+    }
+
+    /**
+     * Stores `map.gestures_guide_seen` the first time the guide closes or
+     * the screen unmounts with it open (Android back, a navigation), so it
+     * never opens by itself again. Nothing when it is already seen or its
+     * read failed (`guideSeen` true). A refused write is only logged: the
+     * caller's teardown never depends on it.
+     */
+    private markGuideSeen(): void {
+        if (this.guideSeen) return;
+        this.guideSeen = true;
+        this.mapStore.setGesturesGuideSeen().catch((e) => console.warn("[map] gestures guide not marked seen:", e));
+    }
+
     // ── Camera and tracks ───────────────────────────────────────────────
 
     onUserPan(): void {
@@ -1162,10 +1326,6 @@ export class MapComponent extends EnhancedComponent {
 
     onFollowToggle(): void {
         this.state.follow = !this.state.follow;
-    }
-
-    onRecenter(): void {
-        this.state.follow = true;
     }
 
     /** Every track entry of every note, newest first. */
