@@ -251,7 +251,7 @@ describe("OptionsLicensesComponent", () => {
         const scss = readFileSync("src/components/options/licenses/options_licenses_component.scss", "utf8");
         const link = block(scss, "#options-component .options-licenses a {");
         expect(link).toMatch(/display:\s*inline-flex/);
-        expect(link).toMatch(/padding:\s*0/);
+        expect(link).toMatch(/padding:\s*0;/);
         expect(link).toMatch(/text-decoration:\s*underline/);
         expect(link).toMatch(/color:\s*var\(--options-icon\)/);
         // An inline-flex box drops the space between « Code source » and « ↗ »: a gap stands in for it.
@@ -264,7 +264,7 @@ describe("OptionsLicensesComponent", () => {
         expect(list).toMatch(/display:\s*flex/);
         expect(list).toMatch(/flex-direction:\s*column/);
         expect(list).toMatch(/gap:\s*0\.5rem/);
-        expect(list).toMatch(/padding:\s*0/);
+        expect(list).toMatch(/padding:\s*0;/);
         expect(scss).not.toMatch(/pre-wrap|monospace/);
     });
 
