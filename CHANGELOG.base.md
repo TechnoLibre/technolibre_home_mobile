@@ -760,9 +760,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   position and the tracks stay shown, under the banner « Basemap
   unavailable offline ». Each style request gives up after 5 s, so a
   stalled Wi-Fi reaches the zone's stored style within seconds; the plain
-  background is never kept, and the real map returns once the network
-  does. The offline zones screen still needs the real style. A source that
-  forbids downloads reads « Online only: no offline zone »
+  background is never kept, and the real map returns the next time the
+  map opens. The offline zones screen still needs the real style. A
+  source that forbids downloads reads « Online only: no offline zone »
 - **Calendar and notes without a server** — the calendar shows the dated
   notes, which need no server: each date entry counts on its day and the
   day lists it under « Notes », opening the note; a note an activity came
@@ -2078,8 +2078,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   jamais téléchargé affiche « Modèle de transcription non téléchargé :
   téléchargez-le dans Options › Transcription. ». Le bouton de
   transcription d'une entrée audio ou vidéo ne s'affiche que si Groq a une
-  clé ou que le modèle est téléchargé, et un téléchargement Whisper échoué dit qu'il faut
-  internet une seule fois
+  clé ou que le modèle est téléchargé, et un téléchargement Whisper échoué
+  dit qu'il faut internet une seule fois
 - **Traduction sur le téléphone par défaut** — sans service enregistré, la
   traduction utilise désormais MarianMT sur le téléphone au lieu d'Ollama à
   l'adresse du téléphone lui-même, qui ne répondait jamais ; une
@@ -2097,9 +2097,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   bandeau « Fond de carte indisponible hors ligne ». Chaque requête de
   style abandonne après 5 s, si bien qu'un Wi-Fi bloqué atteint en
   quelques secondes le style stocké par la zone ; le fond uni n'est jamais
-  conservé, et la vraie carte revient avec le réseau. L'écran des zones
-  hors ligne exige toujours le vrai style. Une source qui interdit les
-  téléchargements affiche « En ligne seulement : aucune zone hors ligne »
+  conservé, et la vraie carte revient à la prochaine ouverture de la
+  carte. L'écran des zones hors ligne exige toujours le vrai style. Une
+  source qui interdit les téléchargements affiche « En ligne seulement :
+  aucune zone hors ligne »
 - **Calendrier et notes sans serveur** — le calendrier affiche les notes
   datées, qui n'ont besoin d'aucun serveur : chaque entrée date compte sur
   son jour et le jour la liste sous « Notes », ouvrant la note ; une note
