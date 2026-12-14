@@ -583,6 +583,7 @@ export class MapViewComponent extends EnhancedComponent {
         if (ids === this.fittedIds) return;
         this.fittedIds = ids;
         const bounds = linesBounds(lines);
-        if (bounds) map.fitBounds(bounds, { padding: 32, maxZoom: 17, duration: 0 });
+        // fitBounds turns the map north unless given a bearing; pitch it keeps.
+        if (bounds) map.fitBounds(bounds, { padding: 32, maxZoom: 17, duration: 0, bearing: map.getBearing() });
     }
 }

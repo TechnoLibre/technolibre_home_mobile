@@ -122,7 +122,8 @@ describe("MapViewComponent camera", () => {
     });
 
     it("does not touch bearing or pitch when not following", () => {
-        const map = fakeMap();
+        // fitBounds turns the map north unless told the bearing to keep.
+        const map = { ...fakeMap(), getBearing: () => 37 };
         const c = make({ follow: false, position: { ...POS, heading: 90 }, lines: [DONE], camera: CAR });
         c.syncCamera(map);
         expect(map.easeTo).not.toHaveBeenCalled();
@@ -130,7 +131,7 @@ describe("MapViewComponent camera", () => {
         expect(map.fitBounds).toHaveBeenCalledTimes(1);
         const options = map.fitBounds.mock.calls[0][1];
         expect(options).not.toHaveProperty("pitch");
-        expect(options).not.toHaveProperty("bearing");
+        expect(options).toHaveProperty("bearing", 37);
     });
 
     it("northRequest resets the bearing once", () => {
