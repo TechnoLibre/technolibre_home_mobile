@@ -8333,8 +8333,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     fr: "Carte MapLibre qui montre les traces et la position courante, tuiles stockées d'abord.",
                 },
                 howItWorks: {
-                    en: "MapLibre GL JS is imported on first display, in its own chunk. A source that allows downloads has its style rewritten to erplibre-tiles://, a protocol that reads files/map_tiles through convertFileSrc and fetches the original URL when the file is missing; an empty file is a tile the server does not have. Lines and the position dot with its accuracy circle are GeoJSON layers; the camera follows the position until the user drags the map.",
-                    fr: "MapLibre GL JS est importé au premier affichage, dans son propre fragment. Une source qui permet les téléchargements voit son style réécrit vers erplibre-tiles://, un protocole qui lit files/map_tiles par convertFileSrc et récupère l'URL d'origine quand le fichier manque ; un fichier vide est une tuile que le serveur n'a pas. Les traces et le point de position avec son cercle de précision sont des couches GeoJSON ; la caméra suit la position jusqu'à ce que l'utilisateur déplace la carte.",
+                    en: "MapLibre GL JS is imported on first display, in its own chunk. A source that allows downloads has its style rewritten to erplibre-tiles://, a protocol that reads files/map_tiles through convertFileSrc and fetches the original URL when the file is missing; an empty file is a tile the server does not have. Lines and the position with its accuracy circle are GeoJSON layers; the position shows as the profile's icon turned to the heading, or as the blue dot when no heading is known. While following, the camera takes the profile's tilt, zoom and bearing (the heading, or north), and follows until the user drags, rotates, tilts or pinches the map.",
+                    fr: "MapLibre GL JS est importé au premier affichage, dans son propre fragment. Une source qui permet les téléchargements voit son style réécrit vers erplibre-tiles://, un protocole qui lit files/map_tiles par convertFileSrc et récupère l'URL d'origine quand le fichier manque ; un fichier vide est une tuile que le serveur n'a pas. Les traces et la position avec son cercle de précision sont des couches GeoJSON ; la position s'affiche comme l'icône du profil tournée vers le cap, ou comme le point bleu quand aucun cap n'est connu. En suivi, la caméra prend l'inclinaison, le zoom et l'orientation du profil (le cap, ou le nord), et suit jusqu'à ce que l'utilisateur déplace, tourne, incline ou pince la carte.",
                 },
                 permissions: ["internet"],
                 status: "experimental",
@@ -8347,6 +8347,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 tests: [
                     "src/__tests__/mapOfflineProtocol.test.ts",
                     "src/__tests__/mapViewCamera.test.ts",
+                    "src/__tests__/mapViewIcon.test.ts",
                     "src/__tests__/mapPositionIcons.test.ts",
                 ],
             },
