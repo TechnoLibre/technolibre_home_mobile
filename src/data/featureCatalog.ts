@@ -2438,7 +2438,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                     fr: "État en ligne et type de lien ; vide la file au retour du réseau.",
                 },
                 status: "experimental",
-                tests: ["src/__tests__/networkService.test.ts", "src/__tests__/notificationService.test.ts"],
+                tests: [
+                    "src/__tests__/networkService.test.ts",
+                    "src/__tests__/notificationService.test.ts",
+                    "src/__tests__/notePushUnreachable.test.ts",
+                ],
                 howItWorks: {
                     en: "NetworkService reads @capacitor/network (Android "
                         + "ConnectivityManager), falling back to navigator.onLine and the "
@@ -2452,7 +2456,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "quiet window. The timer waits at least 5 s. The plugin's own connected flag needs a "
                         + "validated internet link, so any Wi-Fi or cellular link counts as "
                         + "connected (Ethernet and tethering report \"unknown\"): a server on "
-                        + "a LAN without internet stays reachable.",
+                        + "a LAN without internet stays reachable. A request to a server that "
+                        + "does not answer (connection failure, timeout, gateway 502-504) "
+                        + "leaves the note pending without a dialog, and syncAll stops at the "
+                        + "first such note. A refusal keeps \"error\", and so does a "
+                        + "configuration error (a redirect, a page that is not Odoo's JSON), "
+                        + "whose dialog shows the start of the answer. In key mode the key is "
+                        + "masked in every error.",
                     fr: "NetworkService lit @capacitor/network (ConnectivityManager "
                         + "d'Android), avec repli sur navigator.onLine et l'événement online "
                         + "de la fenêtre pour un APK construit sans le plugin. "
@@ -2467,7 +2477,14 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "« connected » du plugin exige un lien internet validé : tout lien "
                         + "Wi-Fi ou cellulaire compte donc comme connecté (Ethernet et partage "
                         + "de connexion donnent « unknown »), et un serveur sur un réseau "
-                        + "local sans internet reste joignable.",
+                        + "local sans internet reste joignable. Une requête à un serveur qui "
+                        + "ne répond pas (échec de connexion, délai dépassé, passerelle "
+                        + "502-504) laisse la note en attente, sans boîte de dialogue, et "
+                        + "syncAll s'arrête à la première note dans ce cas. Un refus garde "
+                        + "« erreur », tout comme une erreur de configuration (une "
+                        + "redirection, une page qui n'est pas le JSON d'Odoo), dont la boîte "
+                        + "de dialogue montre le début de la réponse. En mode clé, la clé est "
+                        + "masquée dans toute erreur.",
                 },
                 dependsOn: ["sync.outbox"],
                 demo: NONE_BG,

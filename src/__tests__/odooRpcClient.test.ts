@@ -1,7 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import { Capacitor, __clearPluginMocks, __setPluginMock } from "@capacitor/core";
-import { OdooRpcClient, OdooRpcError, RequestNotSentError, SessionRequiredError, SyncCredentials, syncSessionKey } from "../services/odoo/odooRpcClient";
+import {
+  isServerUnreachable, OdooRpcClient, OdooRpcError, RequestNotSentError, ServerUnreachableError, SessionRequiredError,
+  SyncCredentials, syncSessionKey,
+} from "../services/odoo/odooRpcClient";
+import { ALLOW_HTTP_KEY } from "../services/odoo/httpPolicy";
 
 const CREDS: SyncCredentials = { odooUrl: "https://odoo.example.com", username: "u", password: "p", database: "db" };
 
@@ -354,6 +358,7 @@ describe("OdooRpcClient helpers", () => {
 describe("OdooRpcClient over the native RawHttp", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     __clearPluginMocks();
   });
 
@@ -377,5 +382,91 @@ describe("OdooRpcClient over the native RawHttp", () => {
     const failure = rpc.callWithAuth(CREDS, (sid) => rpc.jsonRoute(CREDS.odooUrl, sid, "/mail/message/post", {}));
     await expect(failure).rejects.toThrow("Read timed out");
     await expect(failure).rejects.not.toBeInstanceOf(RequestNotSentError);
+  });
+
+  /** RawHttp answering every request with this status and body. */
+  const nativeAnswering = (status: number, data: unknown) => {
+    vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+    __setPluginMock("RawHttp", { post: vi.fn(async () => ({ status, headers: {}, data })) });
+  };
+
+  /** The rejection of a promise that must reject. */
+  const rejectionOf = async (p: Promise<unknown>): Promise<any> => {
+    try {
+      await p;
+    } catch (e: unknown) {
+      return e;
+    }
+    throw new Error("expected a rejection");
+  };
+
+  it("a read timeout is a ServerUnreachableError, not a RequestNotSentError", async () => {
+    nativeRejecting(new Error("RawHttp error: Read timed out"));
+    await storeSession(18);
+    const rpc = new OdooRpcClient();
+    const failure = rpc.callWithAuth(CREDS, (sid) => rpc.jsonRoute(CREDS.odooUrl, sid, "/mail/message/post", {}));
+    await expect(failure).rejects.toBeInstanceOf(ServerUnreachableError);
+    await expect(failure).rejects.not.toBeInstanceOf(RequestNotSentError);
+  });
+
+  it.each([502, 503, 504])("HTTP %i is a ServerUnreachableError", async (status) => {
+    nativeAnswering(status, "<html>Bad gateway</html>");
+    await storeSession(18);
+    const rpc = new OdooRpcClient();
+    await expect(rpc.callWithAuth(CREDS, (sid) => rpc.jsonRoute(CREDS.odooUrl, sid, "/mail/message/post", {})))
+      .rejects.toBeInstanceOf(ServerUnreachableError);
+  });
+
+  it.each([
+    ["https://odoo.example.com", 301, "<html>Moved</html>", "Moved"],
+    ["https://odoo.example.com", 200, "<html>site</html>", "site"],
+    ["http://odoo.example.com", 301, "<html>Moved</html>", "Moved"],
+    ["http://odoo.example.com", 200, "<html>site</html>", "site"],
+  ])("HTTP 301 and a 200 HTML page stay refusals, over https and http (%s, HTTP %i)", async (url, status, body, preview) => {
+    nativeAnswering(status, body);
+    // http:// is contacted only with the user's option on
+    vi.stubGlobal("localStorage", { getItem: (k: string) => (k === ALLOW_HTTP_KEY ? "true" : null) });
+    await storeSession(18);
+    const creds = { ...CREDS, odooUrl: url };
+    const rpc = new OdooRpcClient();
+    const err = await rejectionOf(rpc.callWithAuth(creds, (sid) => rpc.jsonRoute(creds.odooUrl, sid, "/mail/message/post", {})));
+    expect(Object.getPrototypeOf(err)).toBe(Error.prototype);
+    expect(err.message).toContain(preview);
+    expect(isServerUnreachable(err)).toBe(false);
+  });
+
+  it.each([500, 404])("HTTP 500 and 404 stay plain errors (HTTP %i)", async (status) => {
+    nativeAnswering(status, "x");
+    await storeSession(18);
+    const rpc = new OdooRpcClient();
+    const err = await rejectionOf(rpc.callWithAuth(CREDS, (sid) => rpc.jsonRoute(CREDS.odooUrl, sid, "/mail/message/post", {})));
+    expect(err.message).toContain(`HTTP ${status}`);
+    expect(Object.getPrototypeOf(err)).toBe(Error.prototype);
+  });
+
+  it("key mode: a 502 that echoes the key is a ServerUnreachableError with the key masked", async () => {
+    const keyed: SyncCredentials = { ...CREDS, password: "", authMode: "apikey", key: { uid: 2, key: "k-example", deviceUuid: "d-example" } };
+    const rpc = new OdooRpcClient();
+    rpc.setKeyGuard({ fresh: async () => keyed, noteServerState: async () => {} });
+    nativeAnswering(502, '<html>Bad gateway {"args":["db",2,"k-example","res.partner"]}</html>');
+    const err = await rejectionOf(rpc.callWithRpc(keyed, (h) => rpc.jsonRpc(keyed.odooUrl, h, "res.partner", "read", [[1]])));
+    expect(err).toBeInstanceOf(ServerUnreachableError);
+    expect(err.message).not.toContain("k-example");
+    expect(err.message).toContain("***");
+  });
+});
+
+describe("isServerUnreachable", () => {
+  it("is true for a request never sent, a server that did not answer and a failed fetch", () => {
+    expect(isServerUnreachable(new RequestNotSentError("x"))).toBe(true);
+    expect(isServerUnreachable(new ServerUnreachableError("x"))).toBe(true);
+    expect(isServerUnreachable(new TypeError("Failed to fetch"))).toBe(true);
+  });
+
+  it("is false for HTTP 500, an Odoo error and an auth refusal", () => {
+    expect(isServerUnreachable(new Error("HTTP 500 depuis /x — y"))).toBe(false);
+    expect(isServerUnreachable(new OdooRpcError("denied", "odoo.exceptions.AccessError"))).toBe(false);
+    expect(isServerUnreachable(new Error("Authentication failed — invalid credentials"))).toBe(false);
+    expect(isServerUnreachable(new TypeError("x is not a function"))).toBe(false);
   });
 });

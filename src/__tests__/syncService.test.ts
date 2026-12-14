@@ -1095,6 +1095,25 @@ describe("SyncService.syncAll", () => {
     expect(result.errors).toHaveLength(1);
   });
 
+  it("stops at the first unreachable note and leaves the notes pending", async () => {
+    await db.addNote(makeNote({ id: "ur-1" }));
+    await db.markNotePendingForConfigs("ur-1", [CONFIG_ID]);
+    await db.addNote(makeNote({ id: "ur-2" }));
+    await db.markNotePendingForConfigs("ur-2", [CONFIG_ID]);
+
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await svc.syncAll(CREDS);
+    expect(result.unreachable).toBe(true);
+    expect(result.errors.length).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await db.getNotePerServerStatus("ur-1")).toEqual({ [CONFIG_ID]: "pending" });
+    expect((await db.getNoteSyncInfo("ur-1")).syncStatus).toBe("pending");
+    expect(await db.getNotePerServerStatus("ur-2")).toEqual({ [CONFIG_ID]: "pending" });
+    expect((await db.getNoteSyncInfo("ur-2")).syncStatus).toBe("pending");
+  });
+
   it("stores the end of a sync without error, not of one with an error", async () => {
     const stored = new Map<string, string>();
     vi.stubGlobal("localStorage", {

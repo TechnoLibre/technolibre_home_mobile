@@ -722,6 +722,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the search field, the status list and the view menu follow the theme, a
   feature without a demo says why in plain text instead of a disabled
   button, and the header, ✕ and ▸/▾ buttons are larger to touch
+- **Sync to an unreachable server waits quietly** — a server that does not
+  answer (connection failure, timeout, a gateway answering 502, 503 or 504)
+  no longer puts the note in error with a dialog: the note stays pending
+  and is sent at the next sync, and a full sync stops at the first such
+  note instead of waiting out a timeout for each of the others. A refusal
+  (wrong password, HTTP 500, an Odoo error) still shows the error, and so
+  does a configuration error, such as a redirect or a page that is not
+  Odoo's JSON, whose dialog shows the start of the answer. In key mode the
+  key is masked in every error
 - **Reordering notes keeps their Odoo links** — dragging a note in the
   list no longer forgets every note's task, opportunity and pending sync.
 - **Native calls no longer wait behind a request to an unreachable

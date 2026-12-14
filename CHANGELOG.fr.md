@@ -811,6 +811,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   vues suivent le thème, une fonctionnalité sans démo en donne la raison en
   texte au lieu d'un bouton désactivé, et les boutons d'en-tête, ✕ et ▸/▾
   sont plus grands au toucher
+- **La synchronisation vers un serveur injoignable attend sans bruit** — un
+  serveur qui ne répond pas (échec de connexion, délai dépassé, passerelle
+  qui répond 502, 503 ou 504) ne met plus la note en erreur avec une boîte
+  de dialogue : la note reste en attente et part à la synchronisation
+  suivante, et une synchronisation complète s'arrête à la première note
+  dans ce cas au lieu d'attendre un délai pour chacune des autres. Un refus
+  (mot de passe erroné, HTTP 500, erreur d'Odoo) montre toujours l'erreur,
+  tout comme une erreur de configuration, telle une redirection ou une page
+  qui n'est pas le JSON d'Odoo, dont la boîte de dialogue montre le début
+  de la réponse. En mode clé, la clé est masquée dans toute erreur
 - **Réordonner les notes garde leurs liens Odoo** — glisser une note
   dans la liste n'oublie plus la tâche, l'opportunité et la
   synchronisation en attente de chaque note.

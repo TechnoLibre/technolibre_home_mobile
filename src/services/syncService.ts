@@ -36,6 +36,7 @@ import { fitPartnerValues, PHONE_MIN_DIGITS, phoneDigits, samePhone, type Partne
 import {
   credentialsOf,
   isKeyMode,
+  isServerUnreachable,
   KeyGuard,
   OdooRpcClient,
   OdooRpcError,
@@ -92,6 +93,8 @@ export interface SyncResult {
   pushed: number;
   pulled: number;
   errors: string[];
+  /** The server did not answer (isServerUnreachable): the run stopped, its notes stay pending. */
+  unreachable?: boolean;
 }
 
 /** Remote model a note is mirrored to by pushNote / pullNotes. */
@@ -3229,6 +3232,10 @@ export class SyncService {
    * 3. In key mode, send the activity ping (see ping())
    * 4. With no error, store the time it ended (recordSyncRun)
    *
+   * A push the server does not answer (isServerUnreachable) leaves its note
+   * pending and ends the run at once, with result.unreachable set: no other
+   * note, no outbox operation, no pull, no ping, no recordSyncRun.
+   *
    * A note is pushed when some kind of it has something due (see
    * hasDueKind); its kinds whose creation waits out its retry delay or
    * for the user (blocked, incomplete) are skipped within the push. force
@@ -3272,6 +3279,15 @@ export class SyncService {
         result.pushed++;
       } catch (e: unknown) {
         result.errors.push(`Push ${noteId}: ${e instanceof Error ? e.message : String(e)}`);
+        // A server that did not answer would make each next request wait out
+        // its own timeout: the note stays pending and the run stops here,
+        // with no other note, outbox operation or pull
+        if (isServerUnreachable(e)) {
+          await this.db.setNotePerServerStatus(noteId, configId, "pending").catch(() => {});
+          await this.db.refreshNoteSyncStatus(noteId).catch(() => {});
+          result.unreachable = true;
+          return result;
+        }
         // Deleted remote task: already dropped from the queue by pushNote;
         // a conflict: the server's status says so already
         if (e instanceof RemoteRecordDeletedError || e instanceof SyncConflictError) continue;

@@ -32,7 +32,7 @@ import {
 	TARGET_KINDS,
 	USER_MODEL,
 } from "../../services/syncService";
-import { credentialsOf } from "../../services/odoo/odooRpcClient";
+import { credentialsOf, isServerUnreachable } from "../../services/odoo/odooRpcClient";
 import { getCurrentLocale, t } from "../../i18n";
 import { mergeLocalEdit } from "../../services/note/noteEditMerge";
 import { attachFromPicker, probeFileEntries, relinkFromPicker, setAppFilePath, sheetKinds } from "../../services/note/noteFileEntry";
@@ -1441,13 +1441,18 @@ export class NoteComponent extends EnhancedComponent {
 		else if (this.state.debugDialog.visible) { ev.preventDefault(); this.closeDebugDialog(); }
 	}
 
-	private announceSyncStatus(status: string, offline = false) {
+	/**
+	 * Sets the screen reader announcement of a sync status; reason says why
+	 * a "pending" note waits (no network, or a server that did not answer).
+	 */
+	private announceSyncStatus(status: string, reason: "offline" | "unreachable" | null = null) {
+		const pending = reason === "offline" ? this.t("label.sync_announce_pending_offline")
+			: reason === "unreachable" ? this.t("label.sync_announce_pending_unreachable")
+			: this.t("label.sync_announce_pending");
 		const messages: Record<string, string> = {
-			synced:  "Note synchronisée.",
-			error:   "Erreur de synchronisation.",
-			pending: offline
-				? "Synchronisation en attente — hors ligne."
-				: "Synchronisation en attente.",
+			synced:  this.t("label.sync_announce_synced"),
+			error:   this.t("label.sync_announce_error"),
+			pending,
 		};
 		this.state.syncAnnouncement = messages[status] ?? "";
 		// Clear after screen reader has time to read it
@@ -1617,7 +1622,7 @@ export class NoteComponent extends EnhancedComponent {
 		if (queued.length === 0) return;
 		await this.databaseService.markNotePendingForConfigs(this.state.noteId, queued.map((c) => c.id));
 		this.state.syncStatus = "pending";
-		this.announceSyncStatus("pending", true);
+		this.announceSyncStatus("pending", "offline");
 	}
 
 	/** Reads which of the note's files some servers did not get, and the dates they propose. */
@@ -1805,6 +1810,13 @@ export class NoteComponent extends EnhancedComponent {
 			this.announceSyncStatus(await this.refreshSyncStatusFromDb());
 			await this.loadSyncNotices();
 		} catch (e: unknown) {
+			// A server that did not answer: the note waits for it, without a dialog
+			if (isServerUnreachable(e)) {
+				await this.databaseService.markNotePendingForConfigs(this.state.noteId, [cfg.id]).catch(() => {});
+				this.state.syncStatus = "pending";
+				this.announceSyncStatus("pending", "unreachable");
+				return;
+			}
 			await this.databaseService.setNotePerServerStatus(this.state.noteId, cfg.id, "error").catch(() => {});
 			await this.databaseService.refreshNoteSyncStatus(this.state.noteId).catch(() => {});
 			this.state.syncStatus = "error";
@@ -1816,15 +1828,26 @@ export class NoteComponent extends EnhancedComponent {
 		}
 	}
 
+	/**
+	 * Pushes the note to every server of configs. A server that did not
+	 * answer (isServerUnreachable) leaves the note pending for it; the
+	 * dialog lists the refusals only, and with none the note shows pending.
+	 */
 	private async doPushAll(configs: SyncConfig[]) {
 		this.state.isSyncing = true;
 		const errors: string[] = [];
+		const unreachable: string[] = [];
 		try {
 			await this.syncService.pushEach(this.state.noteId, configs.map((c) => c.id), async (configId) => {
 				const cfg = configs.find((c) => c.id === configId)!;
 				try {
 					return await this.doPushCore(cfg);
 				} catch (e: unknown) {
+					if (isServerUnreachable(e)) {
+						await this.databaseService.markNotePendingForConfigs(this.state.noteId, [cfg.id]).catch(() => {});
+						unreachable.push(cfg.id);
+						return false;
+					}
 					await this.databaseService.setNotePerServerStatus(this.state.noteId, cfg.id, "error").catch(() => {});
 					await this.databaseService.refreshNoteSyncStatus(this.state.noteId).catch(() => {});
 					errors.push(`${cfg.name || cfg.appUrl}: ${e instanceof Error ? e.message : String(e)}`);
@@ -1842,6 +1865,9 @@ export class NoteComponent extends EnhancedComponent {
 			this.announceSyncStatus("error");
 			const msg = errors.join("\n");
 			this.showErrorDialog(`Erreurs sync :\n${msg}`);
+		} else if (unreachable.length > 0) {
+			this.state.syncStatus = "pending";
+			this.announceSyncStatus("pending", "unreachable");
 		} else {
 			this.announceSyncStatus(await this.refreshSyncStatusFromDb());
 		}
