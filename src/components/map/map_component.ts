@@ -406,6 +406,7 @@ export class MapComponent extends EnhancedComponent {
         <div class="map-component__links">
           <button type="button" class="map-component__link" t-on-click="onZonesClick" t-esc="t('map.zones')"/>
           <button type="button" class="map-component__link" t-on-click="onSourcesClick" t-esc="t('map.sources')"/>
+          <button type="button" class="map-component__link" t-on-click="onSettingsClick" t-esc="t('map.settings')"/>
         </div>
 
         <div class="map-component__settings">
@@ -1157,5 +1158,9 @@ export class MapComponent extends EnhancedComponent {
 
     onSourcesClick(): void {
         this.eventBus.trigger(Events.ROUTER_NAVIGATION, { url: "/map/sources" });
+    }
+
+    onSettingsClick(): void {
+        this.eventBus.trigger(Events.ROUTER_NAVIGATION, { url: "/map/settings" });
     }
 }

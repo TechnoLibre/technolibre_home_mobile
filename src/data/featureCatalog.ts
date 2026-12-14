@@ -8329,6 +8329,27 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "map.settings",
+                label: { en: "Map settings", fr: "Réglages de la carte" },
+                description: {
+                    en: "Chooses true or magnetic north and edits the icon, tilt, alignment and follow zoom of the walk, bike and car profiles.",
+                    fr: "Choisit le nord vrai ou magnétique et modifie l'icône, l'inclinaison, l'alignement et le zoom de suivi des profils marche, vélo et auto.",
+                },
+                howItWorks: {
+                    en: "Built-in profiles are code; saving stores only the fields that differ from the profile shown, after a range check (tilt 0 to 60, follow zoom empty or a whole number from 2 to 20). Reset clears the override and appears only when one exists. The north choice is saved on change.",
+                    fr: "Les profils prédéfinis sont du code ; l'enregistrement ne stocke que les champs qui diffèrent du profil affiché, après contrôle des bornes (inclinaison de 0 à 60, zoom de suivi vide ou entier de 2 à 20). Rétablir efface la modification et n'apparaît que s'il y en a une. Le choix du nord est enregistré dès qu'il change.",
+                },
+                status: "experimental",
+                demo: { kind: "route", url: "/map/settings" },
+                files: [
+                    "src/components/map/settings/map_settings_component.ts",
+                    "src/components/map/settings/map_settings_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/mapSettings.test.ts",
+                ],
+            },
+            {
                 id: "map.view",
                 label: { en: "Map view", fr: "Vue carte" },
                 description: {
