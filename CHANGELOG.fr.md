@@ -1307,6 +1307,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Réordonner les notes garde leurs liens Odoo** — glisser une note
   dans la liste n'oublie plus la tâche, l'opportunité et la
   synchronisation en attente de chaque note.
+- **Écrans NFC et QR lisibles en thème sombre** — les notes, indications,
+  lignes d'historique et erreurs de l'outil NFC, de ses paramètres, de
+  l'écran de carte reçue et de l'écran QR prennent le gris atténué et la
+  couleur d'erreur du thème ; l'assistant d'écriture et les cartes
+  blanches gardent leur palette claire
 - **Les appels natifs n'attendent plus derrière une requête à un serveur
   injoignable** — chaque requête à Odoo occupait le seul fil que
   Capacitor partage entre les plugins natifs jusqu'à ses délais de 30 s

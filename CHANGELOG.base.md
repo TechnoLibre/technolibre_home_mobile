@@ -1152,6 +1152,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   pending saves
 - **Reordering notes keeps their Odoo links** — dragging a note in the
   list no longer forgets every note's task, opportunity and pending sync.
+- **NFC and QR screens readable on the dark themes** — notes, hints,
+  history lines and errors of the NFC tool, its settings, the
+  received-card screen and the QR screen take the theme's greyed-out and
+  error colours; the write wizard and the white cards keep their light
+  palette
 - **Native calls no longer wait behind a request to an unreachable
   server** — every request to Odoo held the one thread Capacitor shares
   between native plugins for up to its 30 s connect and 30 s read
@@ -2961,6 +2966,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Réordonner les notes garde leurs liens Odoo** — glisser une note
   dans la liste n'oublie plus la tâche, l'opportunité et la
   synchronisation en attente de chaque note.
+- **Écrans NFC et QR lisibles en thème sombre** — les notes, indications,
+  lignes d'historique et erreurs de l'outil NFC, de ses paramètres, de
+  l'écran de carte reçue et de l'écran QR prennent le gris atténué et la
+  couleur d'erreur du thème ; l'assistant d'écriture et les cartes
+  blanches gardent leur palette claire
 - **Les appels natifs n'attendent plus derrière une requête à un serveur
   injoignable** — chaque requête à Odoo occupait le seul fil que
   Capacitor partage entre les plugins natifs jusqu'à ses délais de 30 s
