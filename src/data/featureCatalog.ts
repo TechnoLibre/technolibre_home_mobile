@@ -8566,6 +8566,24 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "map.odoo-tracks",
+                label: { en: "Tracks to Odoo", fr: "Traces vers Odoo" },
+                description: {
+                    en: "Sends each finished track to Odoo as a geo.track, simplified",
+                    fr: "Envoie chaque trace terminée à Odoo comme geo.track, simplifiée",
+                },
+                status: "experimental",
+                demo: { kind: "route", url: "/map/settings" },
+                files: [
+                    "src/services/map/trackSimplify.ts",
+                    "src/services/map/trackOdoo.ts",
+                ],
+                tests: [
+                    "src/__tests__/mapTrackSimplify.test.ts",
+                    "src/__tests__/mapTrackOdoo.test.ts",
+                ],
+            },
+            {
                 id: "map.view",
                 label: { en: "Map view", fr: "Vue carte" },
                 description: {
