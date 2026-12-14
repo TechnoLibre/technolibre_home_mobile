@@ -27,12 +27,17 @@ fail alone:
   refuses an empty name (« Un nom est requis. »); « Annuler » closes it
   and the list keeps its sources; nothing is saved;
 - ``enregistrer_depuis_cartes``: « Enregistrer » starts a recording
-  (« Pause », « Arrêter », the live distance and time); « Pause » shows
-  « Reprendre »; « Arrêter » brings « Enregistrer » back and lists the
+  (« Pause », « Arrêter », the live distance and time); a single tap on
+  « Arrêter » stops nothing; « Pause » shows « Reprendre »; the lock
+  button (« Verrouiller l'écran ») lays its layer over the screen, under
+  which a tap on « Reprendre » and Android back change nothing; a slide
+  of the handle to the end of its track lifts it; « Arrêter » held
+  (maps.HOLD_PRESS_MS) brings « Enregistrer » back, which AFTER_HOLD
+  seconds later still shows (the release started nothing), and lists the
   new track, no longer « en cours »;
 - ``trace_dans_une_note``: a note ``UIA trace <stamp>`` gets a track
   entry from its « Trace » control: « Pause » and « Arrêter » show, then,
-  NOTE_RECORD_SPAN seconds later, « Arrêter » closes the entry, which
+  NOTE_RECORD_SPAN seconds later, « Arrêter » held closes the entry, which
   keeps its stats line; its preview
   draws the track when the phone recorded points, else reads « Aucun
   point enregistré. », and opens the Maps screen, which draws its map;
@@ -66,7 +71,7 @@ import time
 from uia import app, maps, nfc
 from uia.errors import ScenarioSkipped, UiError
 from uia.lang import tr
-from uia.nodes import find_all
+from uia.nodes import Node, find_all
 
 NAME = "maps"
 TITLE = ("Cartes, sources, zones et traces", "Maps, sources, zones and tracks")
@@ -91,6 +96,10 @@ RECORD_SPAN = 3.0
 NOTE_RECORD_SPAN = 12.0
 #: A framed zone of more parts is narrowed to its minimum zoom before it is created.
 ZONE_MAX_PARTS = 4
+#: Seconds left to the app after a touch that must change nothing, before its recorder buttons are read.
+SETTLE = 1.5
+#: Seconds after the hold that stopped a recording during which « Enregistrer » must stay: its release starts nothing.
+AFTER_HOLD = 2.0
 
 
 class MapsRun:
@@ -281,8 +290,9 @@ class MapsRun:
             )
 
     def record_from_maps(self) -> None:
-        """Enregistrer, Pause, Reprendre shown, Arrêter: the new track listed, done; its note kept for deletion.
+        """Enregistrer; a tap on Arrêter stops nothing; Pause; the lock (check_lock); Arrêter held stops.
 
+        The new track is then listed, done, and its note kept for deletion.
         A recording this check started is stopped again whatever fails
         (stop_from_maps), and its note is looked for even then, so the
         last check deletes it.
@@ -302,10 +312,23 @@ class MapsRun:
             live = d.wait_for(timeout=10, regex=maps.LIVE_STATS)
             ctx.log(tr(f"en direct : « {live.text} »", f"live: « {live.text} »"))
             time.sleep(RECORD_SPAN)
+            maps.tap_button(d, maps.STOP)
+            self.expect_recorder(
+                "recording", tr(f"un toucher sur « {maps.STOP_LABEL} »", f"a tap on « {maps.STOP_LABEL} »")
+            )
             maps.tap_button(d, maps.PAUSE)
             maps.wait_recorder(d, maps.RESUME)
-            maps.tap_button(d, maps.STOP)
+            self.check_lock()
+            maps.hold_button(d, maps.STOP)
             maps.wait_recorder(d, maps.RECORD)
+            self.expect_recorder(
+                "idle",
+                tr(
+                    f"l'appui maintenu sur « {maps.STOP_LABEL} », relâché depuis {AFTER_HOLD:.0f} s",
+                    f"the hold on « {maps.STOP_LABEL} », released {AFTER_HOLD:.0f} s ago",
+                ),
+                AFTER_HOLD,
+            )
             stopped = True
         finally:
             if not stopped:
@@ -321,18 +344,80 @@ class MapsRun:
         if self.unnamed_note:
             raise UiError(tr(f"note de « {new[0]} » introuvable", f"note of « {new[0]} » not found"))
 
+    def expect_recorder(self, expected: str, after: str, wait: float = SETTLE) -> list[Node]:
+        """Waits wait seconds, then reads the recorder buttons (maps.recorder_state); returns the dump.
+
+        UiError when they do not read expected; after names what was done,
+        for the message.
+        """
+        time.sleep(wait)
+        nodes = self.ctx.device.dump()
+        state = maps.recorder_state(nodes) or "?"
+        if state != expected:
+            raise UiError(
+                tr(
+                    f"après {after} : enregistreur « {state} », attendu « {expected} »",
+                    f"after {after}: recorder « {state} », expected « {expected} »",
+                )
+            )
+        return nodes
+
+    def check_lock(self) -> None:
+        """The lock layer over the paused Maps screen: a tap on Reprendre and back change nothing; a slide lifts it.
+
+        The tap goes straight to Reprendre's centre, under the layer, with
+        no scrolling: the layer takes swipes too.
+        """
+        ctx, d = self.ctx, self.ctx.device
+        nodes = maps.lock_screen(d)
+        resume = next((n for n in find_all(nodes, regex=maps.RESUME, class_name="Button") if n.visible), None)
+        if resume is None:
+            raise UiError(tr("« Reprendre » absent sous le verrou", "« Reprendre » missing under the lock"))
+        d.tap(resume)
+        nodes = self.expect_recorder(
+            "paused", tr("un toucher sur « Reprendre » sous le verrou", "a tap on « Reprendre » under the lock")
+        )
+        if maps.unlock_handle(nodes) is None:
+            raise UiError(tr("verrou levé par un toucher", "lock lifted by a tap"))
+        d.back()
+        time.sleep(SETTLE)
+        nodes = d.dump()
+        if maps.unlock_handle(nodes) is None or not find_all(nodes, text=maps.SOURCES, class_name="Button"):
+            raise UiError(
+                tr("le Retour d'Android a quitté l'écran Cartes verrouillé", "Android back left the locked Maps screen")
+            )
+        maps.slide_unlock(d)
+        ctx.log(
+            tr(
+                "verrou : toucher et Retour sans effet, levé par glissement",
+                "lock: tap and back without effect, lifted by a slide",
+            )
+        )
+
     def stop_from_maps(self) -> None:
-        """Stops a recording left running: « Arrêter » of the Maps screen; a MANUAL line when it cannot be."""
+        """Stops a recording left running: the lock lifted, « Arrêter » of the Maps screen held; MANUAL when it fails.
+
+        The lock is lifted first (maps.slide_unlock) where it still covers
+        the screen: under it, the way home is closed to touches and back.
+        """
         ctx, d = self.ctx, self.ctx.device
         try:
+            if maps.unlock_handle(d.dump()) is not None:
+                maps.slide_unlock(d)
             nodes = maps.open_maps(d)
             if find_all(nodes, regex=maps.STOP, class_name="Button"):
-                maps.tap_button(d, maps.STOP, nodes)
+                maps.hold_button(d, maps.STOP, nodes)
                 maps.wait_recorder(d, maps.RECORD)
                 ctx.log(tr("enregistrement arrêté", "recording stopped"))
         except Exception as exc:  # noqa: BLE001 — reported as MANUAL, the check's own failure stays the one shown
             ctx.log(tr(f"enregistrement non arrêté : {exc}", f"recording not stopped: {exc}"))
-            ctx.manual(tr("arrêter l'enregistrement : Cartes › Arrêter", "stop the recording: Cartes › Arrêter"))
+            ctx.manual(
+                tr(
+                    "arrêter l'enregistrement : lever le verrou (glisser la poignée), "
+                    "puis Cartes › Arrêter, maintenu 1 s",
+                    "stop the recording: lift the lock (slide the handle), then Cartes › Arrêter, held 1 s",
+                )
+            )
 
     def new_tracks(self, before: list[str]) -> list[str]:
         """The track rows of the Maps screen absent from before, newest first; [] when it cannot be read."""
@@ -376,7 +461,7 @@ class MapsRun:
         self.unnamed_note = ""
 
     def track_in_note(self) -> None:
-        """A note gets a track entry: Pause and Arrêter, then stopped with its stats; the preview opens the map.
+        """A note gets a track entry: Pause and Arrêter, then stopped by a hold with its stats; the preview opens the map.
 
         A recording this check started is stopped again whatever fails
         (stop_from_maps).
@@ -400,7 +485,7 @@ class MapsRun:
             self.note_with_track = True
             maps.wait_recorder(d, maps.PAUSE)
             time.sleep(NOTE_RECORD_SPAN)
-            maps.tap_button(d, maps.STOP)
+            maps.hold_button(d, maps.STOP)
             d.wait_gone(timeout=15, regex=maps.STOP, class_name="Button")
             stopped = True
         finally:

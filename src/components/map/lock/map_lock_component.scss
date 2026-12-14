@@ -1,0 +1,56 @@
+// Screen lock of the Maps screen: a transparent layer over the whole
+// viewport, heading and navigation bar included, that takes every press;
+// the map under it keeps drawing. The slide track sits at the bottom.
+
+.map-lock {
+	position: fixed;
+	inset: 0;
+	z-index: 1000;
+	display: flex;
+	flex-direction: column;
+	justify-content: flex-end;
+	padding: 0 16px calc(24px + env(safe-area-inset-bottom));
+	background: transparent;
+	// No pan, zoom, selection or callout reaches the screen under the layer.
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+
+	&__track {
+		position: relative;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 60px;
+		border-radius: 30px;
+		background: rgba(17, 24, 39, 0.8);
+		color: #ffffff;
+		box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+	}
+
+	&__label {
+		padding: 0 72px;
+		font-size: 0.9rem;
+		text-align: center;
+		pointer-events: none;
+	}
+
+	&__handle {
+		position: absolute;
+		top: 0;
+		left: 0;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 60px;
+		height: 60px;
+		border-radius: 50%;
+		background: #ffffff;
+		color: #1f2937;
+		font-size: 1.5rem;
+		box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+		touch-action: none;
+		cursor: grab;
+	}
+}

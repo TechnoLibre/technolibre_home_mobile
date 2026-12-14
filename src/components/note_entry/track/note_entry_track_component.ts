@@ -9,6 +9,7 @@ import { TrackPointEvent, TrackRecorder, TrackRecorderStateEvent } from "../../.
 import type { MapSource } from "../../../services/map/mapSources";
 import { isTrackOwned, reconcileTracks } from "../../../services/map/trackReconcile";
 import { formatDuration, formatKm } from "../../../services/map/trackFormat";
+import { HoldButtonComponent } from "../../hold_button/hold_button_component";
 import { activeMap, SUMMARY_EVERY, trackFeature } from "../../map/map_component";
 import { MapViewComponent, MapViewLine } from "../../map/map_view/map_view_component";
 
@@ -54,7 +55,7 @@ export function trackStatsLine(p: NoteEntryTrackParams): string {
  * SET_TRACK_PARAMS, which refreshes the stats and the preview.
  */
 export class NoteEntryTrackComponent extends EnhancedComponent {
-    static components = { MapViewComponent };
+    static components = { HoldButtonComponent, MapViewComponent };
 
     static template = xml`
         <div class="note-entry-track">
@@ -86,11 +87,10 @@ export class NoteEntryTrackComponent extends EnhancedComponent {
                     <span aria-hidden="true">▶</span>
                     <span t-esc="t('map.resume')"/>
                 </button>
-                <button type="button" class="note-entry-track__btn note-entry-track__btn--stop"
-                        t-att-disabled="state.busy" t-on-click.stop.prevent="onStop">
-                    <span aria-hidden="true">⏹</span>
-                    <span t-esc="t('map.stop')"/>
-                </button>
+                <HoldButtonComponent label="t('map.stop')" icon="'⏹'" hint="t('map.stop_hold')"
+                                     disabled="state.busy"
+                                     btnClass="'note-entry-track__btn note-entry-track__btn--stop'"
+                                     onConfirm.bind="onStop"/>
             </div>
             <p t-if="state.message" class="note-entry-track__message" role="alert" t-esc="state.message"/>
         </div>
