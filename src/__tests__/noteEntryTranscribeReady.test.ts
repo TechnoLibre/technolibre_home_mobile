@@ -92,14 +92,16 @@ describe("options: Whisper download failure", () => {
     }
 
     it("says the error and that internet is needed once", async () => {
-        await options(new Error("timeout")).startDownload("tiny");
+        const msg = "Échec du téléchargement : timeout";
+        await options(new Error(msg)).startDownload("tiny");
         expect(Dialog.alert).toHaveBeenCalledWith({
-            message: t("error.model_download_failed", { error: "timeout" }),
+            message: t("error.model_download_failed", { error: msg }),
         });
     });
 
     it("says nothing when the user cancelled the download", async () => {
-        await options(new Error("Download cancelled")).startDownload("tiny");
+        // The exact message WhisperPlugin.java rejects with on every cancel path.
+        await options(new Error("Téléchargement annulé")).startDownload("tiny");
         expect(Dialog.alert).not.toHaveBeenCalled();
     });
 });

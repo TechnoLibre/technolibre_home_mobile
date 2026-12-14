@@ -579,7 +579,11 @@ export class OptionsTranscriptionComponent extends EnhancedComponent {
             await this.transcriptionService.downloadModel(model, this.state.downloadMode);
         } catch (e: unknown) {
             const msg = e instanceof Error ? e.message : String(e);
-            if (!msg.toLowerCase().includes("cancelled")) {
+            // A cancel, from the Annuler button here or in the notification,
+            // rejects with the native « Téléchargement annulé » and needs no
+            // dialog; every download failure starts with « Échec du
+            // téléchargement » instead.
+            if (!/annul|cancel/i.test(msg)) {
                 console.warn("[Transcription] Download error:", msg);
                 await Dialog.alert({ message: this.t("error.model_download_failed", { error: msg }) });
             }
