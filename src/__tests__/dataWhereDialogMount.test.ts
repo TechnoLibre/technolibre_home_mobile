@@ -1,0 +1,130 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The suite's Owl stub renders nothing: this file mounts the dialog on the real Owl
+vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+// The rules stay real: only the read of the local tables is stubbed.
+vi.mock("../services/dataMap", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("../services/dataMap")>()),
+    loadDataMapInput: vi.fn(),
+}));
+
+import { mount } from "@odoo/owl";
+import { t } from "../i18n";
+import { NoteLink } from "../services/databaseService";
+import { Note, NoteEntry, NoteEntryTrackParams } from "../models/note";
+import { trackSignature } from "../services/map/trackOdoo";
+import type { RemoteDeletion } from "../services/noteRemoteDelete";
+import { DataMapInput, loadDataMapInput } from "../services/dataMap";
+import { DataWhereDialogComponent } from "../components/options/sync_data/data_where_dialog_component";
+
+const A = "https://odoo.example.com|admin|mydb";
+const NOW = Date.parse("2026-01-02T12:00:00.000Z");
+const T = "2026-01-02T09:00:00.000Z";
+
+function stubStorage(lang = "fr") {
+    const store: Record<string, string> = { app_lang: lang };
+    vi.stubGlobal("localStorage", {
+        getItem: (k: string) => store[k] ?? null,
+        setItem: (k: string, v: string) => { store[k] = v; },
+        removeItem: (k: string) => { delete store[k]; },
+    });
+}
+
+const PARAMS: NoteEntryTrackParams = {
+    name: "Tournée du matin", state: "done", startedAt: NOW - 3_600_000, endedAt: NOW,
+    distanceM: 1234, elapsedS: 3600, movingS: 3000, pointCount: 5, bbox: null,
+};
+
+function note(entries: NoteEntry[] = []): Note {
+    return { id: "n1", title: "Visite", done: false, archived: false, pinned: false, tags: [], entries };
+}
+
+const LINK: NoteLink = {
+    id: "link-1", noteId: "n1", configId: A, model: "project.task", resId: 41, kind: "create",
+    remoteState: "ok", createdAt: "2026-01-01T00:00:00.000Z", lastSyncedAt: T, params: {},
+};
+
+/** n1 synced on A with its task there, and the entries given. */
+function synced(entries: NoteEntry[] = [], over: Partial<DataMapInput> = {}): DataMapInput {
+    return {
+        notes: [note(entries)], syncRows: [{ id: "n1", perServer: { [A]: "synced" } }], links: [LINK], ops: [],
+        uploads: [], liveConfigIds: [A], geoTrackMissing: [], trackUploadEnabled: true, now: NOW,
+        ...over,
+    };
+}
+
+const ODOO: RemoteDeletion[] = [{
+    configId: A, server: "odoo.example.com", records: [{ model: "project.task", resId: 41 }], tracks: 0,
+}];
+
+/** Owl renders on the next animation frame: waits until the DOM shows the change. */
+const until = (fn: () => void) => vi.waitFor(fn, { timeout: 5_000 });
+
+describe("DataWhereDialogComponent mounted", () => {
+    let apps: Array<{ destroy(): void }>;
+    let preview: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+        stubStorage();
+        apps = [];
+        preview = vi.fn(async () => ODOO);
+        vi.mocked(loadDataMapInput).mockReset();
+    });
+
+    afterEach(() => {
+        for (const app of apps) app.destroy();
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+        document.body.innerHTML = "";
+    });
+
+    async function mountDialog(data: DataMapInput) {
+        vi.mocked(loadDataMapInput).mockResolvedValue(data);
+        const host = document.createElement("div");
+        document.body.appendChild(host);
+        const onClose = vi.fn();
+        const dialog: any = await mount(DataWhereDialogComponent as any, host, {
+            props: { target: { kind: "note", noteId: "n1" }, onClose },
+            env: { databaseService: {}, syncService: { remoteDelete: { preview } } },
+        } as any);
+        apps.push({ destroy: () => dialog.__owl__.app.destroy() });
+        return { host, onClose };
+    }
+
+    const text = (host: HTMLElement) => host.querySelector(".data-where-dialog")!.textContent!;
+
+    it("shows where a synced note lives and closes on Fermer", async () => {
+        const { host, onClose } = await mountDialog(synced());
+        await until(() => expect(text(host)).toContain("la tâche #41"));
+        const body = text(host);
+        expect(body).toContain("Où est cette note ?");
+        expect(body).toContain("Sur ce téléphone");
+        expect(body).toContain("odoo.example.com");
+        const box = host.querySelector("[role=dialog]")!;
+        expect(box.getAttribute("aria-modal")).toBe("true");
+        const title = host.querySelector(`#${box.getAttribute("aria-labelledby")}`)!;
+        expect(title.textContent).toBe("Où est cette note ?");
+        const close = host.querySelector<HTMLButtonElement>(".data-where-dialog__close")!;
+        expect(close.textContent!.trim()).toBe("Fermer");
+        close.click();
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("lists the note's tracks with their server and state", async () => {
+        const data = synced([{ id: "e1", type: "track", params: { ...PARAMS } }], {
+            uploads: [{
+                entryId: "e1", configId: A, remoteId: 7, sig: trackSignature(PARAMS), refusedSig: null,
+                error: null, updatedAt: T,
+            }],
+        });
+        const { host } = await mountDialog(data);
+        await until(() => expect(text(host)).toContain("Traces de cette note"));
+        const tracks = host.querySelector<HTMLElement>(".data-where-dialog__tracks")!;
+        const body = tracks.textContent!;
+        expect(body).toContain("Tournée du matin");
+        const after = body.slice(body.indexOf("Tournée du matin"));
+        expect(after).toContain("odoo.example.com");
+        expect(after).toContain(t("data_map.where.state.synced"));
+    });
+});

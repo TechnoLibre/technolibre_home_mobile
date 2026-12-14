@@ -1,0 +1,85 @@
+// The inspector lays its text in the global .error-dialog box
+// (note_component.scss): a title, then a scrolling body of sections, one
+// for this phone, one per server, the note's tracks and the deletions,
+// each a heading followed by its lines; « Fermer » stays below the body.
+
+.data-where-dialog__title {
+	font-size: 1.1rem;
+	font-weight: 600;
+	margin: 0;
+}
+
+.data-where-dialog__body {
+	display: flex;
+	flex-direction: column;
+	font-size: 0.9rem;
+	gap: 0.75rem;
+	line-height: 1.4;
+	min-height: 0;
+	overflow-wrap: anywhere;
+	overflow-y: auto;
+
+	p {
+		margin: 0;
+	}
+}
+
+.data-where-dialog__section {
+	border-top: 1px solid var(--section-border-color);
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	padding-top: 0.5rem;
+}
+
+.data-where-dialog__server {
+	font-size: 0.95rem;
+	font-weight: 600;
+	margin: 0;
+}
+
+.data-where-dialog__state {
+	font-weight: 600;
+
+	&--synced { color: var(--btn-green-color, inherit); }
+	&--error { color: var(--btn-red-color, inherit); }
+}
+
+.data-where-dialog__line--error,
+.data-where-dialog__op-error {
+	color: var(--btn-red-color, inherit);
+}
+
+.data-where-dialog__reason,
+.data-where-dialog__removed,
+.data-where-dialog__op-retry,
+.data-where-dialog__stale {
+	color: var(--text-greyed-out);
+}
+
+.data-where-dialog__records,
+.data-where-dialog__ops {
+	margin: 0;
+	padding-left: 1.25rem;
+}
+
+.data-where-dialog__op {
+	display: flex;
+	flex-direction: column;
+}
+
+.data-where-dialog__track {
+	display: flex;
+	flex-direction: column;
+	gap: 0.125rem;
+}
+
+.data-where-dialog__track-name {
+	font-weight: 600;
+}
+
+// The control of the note screen shows « ℹ » where the others show an icon.
+#note-component .note__control__where-icon {
+	font-size: 1.1rem;
+	line-height: 1;
+}

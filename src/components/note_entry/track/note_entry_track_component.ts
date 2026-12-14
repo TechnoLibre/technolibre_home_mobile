@@ -51,7 +51,9 @@ export function trackStatsLine(p: NoteEntryTrackParams): string {
  * reconciles the entry, which stores its journal and closes it.
  *
  * A `done` entry offers « Export as GPX », which shares its points as a
- * .gpx file through Android's share sheet (shareTrackGpx).
+ * .gpx file through Android's share sheet (shareTrackGpx). Every entry
+ * offers « Où est cette trace ? », which asks its note screen for the
+ * inspector of where the track lives (Events.OPEN_DATA_WHERE).
  *
  * While the entry is not `done`, the view follows the recorder's events: it
  * reconciles the entry on its first point, then every SUMMARY_EVERY points,
@@ -83,6 +85,12 @@ export class NoteEntryTrackComponent extends EnhancedComponent {
             <button t-if="props.params.state === 'done'" type="button" class="note-entry-track__btn note-entry-track__gpx"
                     t-att-disabled="state.busy" t-on-click.stop.prevent="onExportGpx"
                     t-esc="t('track.export_gpx')"/>
+            <button type="button" class="note-entry-track__btn note-entry-track__where"
+                    t-att-aria-label="t('data_map.where.open_track')"
+                    t-on-click.stop.prevent="openWhere">
+                <span aria-hidden="true">ℹ</span>
+                <span t-esc="t('data_map.where.open_track')"/>
+            </button>
             <div t-if="props.params.state !== 'done'" class="note-entry-track__controls">
                 <button t-if="props.params.state === 'recording'" type="button" class="note-entry-track__btn"
                         t-att-disabled="state.busy" t-on-click.stop.prevent="onPause">
@@ -244,6 +252,11 @@ export class NoteEntryTrackComponent extends EnhancedComponent {
 
     openMap(): void {
         this.eventBus.trigger(Events.ROUTER_NAVIGATION, { url: `/map/track/${encodeURIComponent(this.props.id)}` });
+    }
+
+    /** Asks the note screen holding this entry to open the inspector on this track. */
+    openWhere(): void {
+        this.eventBus.trigger(Events.OPEN_DATA_WHERE, { kind: "track", entryId: this.props.id });
     }
 
     onPreviewKey(ev: KeyboardEvent): void {

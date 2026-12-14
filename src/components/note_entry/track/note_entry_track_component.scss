@@ -63,7 +63,8 @@
 	}
 }
 
-// « Export as GPX » keeps its own width in the column.
-.note-entry-track__gpx {
+// « Export as GPX » and « Where is this track? » keep their own width in the column.
+.note-entry-track__gpx,
+.note-entry-track__where {
 	align-self: flex-start;
 }

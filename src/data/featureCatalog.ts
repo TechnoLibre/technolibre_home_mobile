@@ -2480,6 +2480,30 @@ export const FEATURE_TREE: FeatureNode[] = [
                 dependsOn: ["sync.outbox", "sync.note-delete"],
             },
             {
+                id: "sync.data-where",
+                label: { en: "Where is this note?", fr: "Où est cette note ?" },
+                description: {
+                    en: "A read-only inspector of where one note or one GPS track lives: on this phone only or on which server, in which state, with its outbox rows and what each deletion would do",
+                    fr: "Un inspecteur en lecture seule de l'endroit où vit une note ou une trace GPS : seulement sur ce téléphone ou sur quel serveur, dans quel état, avec ses lignes de la file et l'effet de chaque suppression",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "The « Where is its data? » control of the note's options, and « Where is this track? » on a track entry (Events.OPEN_DATA_WHERE, taken by the note screen holding the entry), open a dialog. It reads the local snapshot once (loadDataMapInput, no network call) and shows noteWhere or trackWhere: « On this phone », why the data is there only, then per live server its state, linked records, last sync, stale track copy and outbox rows with status, error and next try; servers removed from the app are named. A stored note also reads syncService.remoteDelete.preview to say what « Delete », « Delete everywhere » and « Forget on this phone » would do; a note not saved yet asks no preview.",
+                    fr: "Le contrôle « Où sont ses données ? » des options de la note, et « Où est cette trace ? » sur une entrée de trace (Events.OPEN_DATA_WHERE, pris par l'écran de la note qui la contient), ouvrent une boîte de dialogue. Elle lit une fois l'instantané local (loadDataMapInput, aucun appel réseau) et montre noteWhere ou trackWhere : « Sur ce téléphone », pourquoi les données n'y sont que là, puis par serveur actif son état, les enregistrements liés, la dernière synchro, la copie de trace périmée et les lignes de la file avec statut, erreur et prochain essai ; les serveurs retirés de l'application sont nommés. Une note enregistrée lit aussi syncService.remoteDelete.preview pour dire l'effet de « Supprimer », « Supprimer partout » et « Oublier sur ce téléphone » ; une note pas encore enregistrée ne demande pas d'aperçu.",
+                },
+                demo: { kind: "route", url: "/notes" },
+                files: [
+                    "src/components/options/sync_data/data_where_dialog_component.ts",
+                    "src/components/note/top_controls/note_top_controls_component.ts",
+                    "src/components/note_entry/track/note_entry_track_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/dataWhereDialog.test.ts",
+                    "src/__tests__/dataWhereDialogMount.test.ts",
+                ],
+                dependsOn: ["sync.data-map"],
+            },
+            {
                 id: "sync.network",
                 label: { en: "Network detection", fr: "Détection du réseau" },
                 description: {

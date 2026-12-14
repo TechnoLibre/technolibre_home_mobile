@@ -125,6 +125,18 @@ export class NoteTopControlsComponent extends EnhancedComponent {
 			<p t-esc="t('button.share')"/>
 		</a>
 		<a
+			id="note__control__where"
+			class="note__control"
+			href="#"
+			role="button"
+			t-att-aria-label="t('data_map.where.open')"
+			t-on-click.stop.prevent="props.onWhereClick"
+			t-if="props.optionMode"
+		>
+			<span class="note__control__where-icon" aria-hidden="true">ℹ</span>
+			<p t-esc="t('data_map.where.open')"/>
+		</a>
+		<a
 			id="note__control__archive"
 			class="note__control"
 			t-att-class="{
