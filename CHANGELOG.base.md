@@ -1157,6 +1157,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   received-card screen and the QR screen take the theme's greyed-out and
   error colours; the write wizard and the white cards keep their light
   palette
+- **« Prevent sleep » keeps its state** — the box, the stored choice and
+  the screen flag no longer disagree after the Options page is opened
+  again, and the choice applies at app start
 - **Native calls no longer wait behind a request to an unreachable
   server** — every request to Odoo held the one thread Capacitor shares
   between native plugins for up to its 30 s connect and 30 s read
@@ -2971,6 +2974,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   l'écran de carte reçue et de l'écran QR prennent le gris atténué et la
   couleur d'erreur du thème ; l'assistant d'écriture et les cartes
   blanches gardent leur palette claire
+- **« Empêcher la mise en veille » garde son état** — la case, le choix
+  enregistré et le drapeau d'écran ne divergent plus quand la page
+  Options est rouverte, et le choix s'applique au démarrage de l'app
 - **Les appels natifs n'attendent plus derrière une requête à un serveur
   injoignable** — chaque requête à Odoo occupait le seul fil que
   Capacitor partage entre les plugins natifs jusqu'à ses délais de 30 s

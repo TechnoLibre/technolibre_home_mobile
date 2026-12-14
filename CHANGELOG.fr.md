@@ -1312,6 +1312,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   l'écran de carte reçue et de l'écran QR prennent le gris atténué et la
   couleur d'erreur du thème ; l'assistant d'écriture et les cartes
   blanches gardent leur palette claire
+- **« Empêcher la mise en veille » garde son état** — la case, le choix
+  enregistré et le drapeau d'écran ne divergent plus quand la page
+  Options est rouverte, et le choix s'applique au démarrage de l'app
 - **Les appels natifs n'attendent plus derrière une requête à un serveur
   injoignable** — chaque requête à Odoo occupait le seul fil que
   Capacitor partage entre les plugins natifs jusqu'à ses délais de 30 s
