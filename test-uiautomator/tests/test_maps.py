@@ -1082,6 +1082,25 @@ class ScenarioTest(unittest.TestCase):
         self.assertEqual(tuple(c.args[0] for c in ctx.check.call_args_list), maps_scenario.CHECKS)
         self.assertEqual(ctx.manual.call_count, len(maps_scenario.MANUAL))
 
+    def test_map_gestures_are_one_manual_line(self):
+        # `input` injects a single pointer: the 2- and 3-finger gestures are left to a person.
+        lines = [item for item in maps_scenario.MANUAL if "3 doigts" in item[0]]
+        self.assertEqual(len(lines), 1, maps_scenario.MANUAL)
+        french, english = lines[0]
+        for word in (
+            "incline",
+            "profil suivant",
+            "précédent",
+            "toucher à 2 doigts",
+            "dézoom",
+            "toucher à 3 doigts",
+            "recentre",
+        ):
+            self.assertIn(word, french)
+        for word in ("tilt", "next", "previous", "2-finger tap", "zoom", "3-finger tap", "recenters"):
+            self.assertIn(word, english)
+        self.assertNotIn("inclinaison_3_doigts", maps_scenario.CHECKS)
+
     def test_recording_checks_skip_when_a_recording_ran_before(self):
         run = maps_scenario.MapsRun.__new__(maps_scenario.MapsRun)
         run.recording_before = True

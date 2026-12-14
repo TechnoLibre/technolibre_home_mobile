@@ -48,6 +48,15 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   chaque profil en ne gardant que les champs changés (« Rétablir » les
   efface), et choisit si les degrés se rapportent au nord vrai, par
   défaut, ou au nord magnétique
+- **Gestes sur la carte** — sur l'écran Cartes, 3 doigts glissés vers le
+  haut ou le bas inclinent la carte (0° à 60°) et enregistrent
+  l'inclinaison dans le profil actif quand ils se lèvent ; glissés vers la
+  gauche ou la droite, ils passent au profil suivant ou précédent, Marche,
+  Vélo, Auto en boucle. Un toucher à 2 doigts bascule le profil entre nord
+  en haut et direction en haut, et ne dézoome plus ; un toucher à 3 doigts
+  recentre et suit la position. Une bulle nomme chaque résultat environ
+  une seconde. Les gestes à 1 et 2 doigts de MapLibre (déplacement,
+  pincement, double toucher qui zoome) restent inchangés
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :

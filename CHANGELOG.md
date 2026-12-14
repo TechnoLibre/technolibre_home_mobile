@@ -43,6 +43,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   « Map settings » edits each profile, storing only the changed fields
   (« Reset » clears them), and chooses whether degrees refer to true north,
   the default, or magnetic north
+- **Map gestures** — on the Maps screen, 3 fingers dragged up or down tilt
+  the map (0° to 60°) and store the tilt in the active profile when they
+  lift; swiped left or right, they step to the next or previous profile,
+  Walk, Bike, Car in a loop. A 2-finger tap flips the profile between north
+  up and heading up, and no longer zooms out; a 3-finger tap recenters and
+  follows the position. A toast names each result for about a second.
+  MapLibre's 1- and 2-finger gestures (pan, pinch, the double-tap zoom-in)
+  are unchanged
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,
