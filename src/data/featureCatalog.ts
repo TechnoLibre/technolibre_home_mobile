@@ -5888,7 +5888,22 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "authors' notice when not blank, the base license text when any (the GPL-3.0 "
                         + "under the LGPL-3.0). The open tab's text is reflowed by paragraphsOf, once "
                         + "per text, in monospace; « Copy the text » copies it raw (copyText), « Larger "
-                        + "text » enlarges it. The shipped files, bundled as text assets, stay unchanged.",
+                        + "text » enlarges it. The shipped files, bundled as text assets, stay unchanged. Below them, the Android native "
+                        + "libraries (nativeLicences.ts) come from native-android.json, which "
+                        + "scripts/native-licences.mjs writes from the Licensee report of the release "
+                        + "build, the Capacitor plugin projects and the C++ code kept in the .so files, "
+                        + "a Maven artifact under MIT or BSD terms with its own LICENSE from "
+                        + "src/assets/licenses/maven/ so its copyright notice is shown: one "
+                        + "› row per license group (NATIVE_GROUPS) with its number of libraries, Google's "
+                        + "terms and undeclared licenses last. A row opens "
+                        + "/options/licenses/native/<slug> (nativeGroupBySlug; an unknown slug says so "
+                        + "with a button back): a card, then tabs, the libraries (name, version, source "
+                        + "link, and a button to the library's page when it ships its own LICENSE) and "
+                        + "the license text (a .txt per SPDX identifier) when any. A library's page, "
+                        + "/options/licenses/native/<slug>/<name>, shows its own LICENSE and the license "
+                        + "text as tabs. Text tabs reflow, copy and enlarge as on the web libraries' page. "
+                        + "A drift test fails when a Gradle dependency, a plugin or a native "
+                        + "tag changes without the list.",
                     fr: "Une entrée dépliable des Options liste THIRD_PARTY_NOTICES en une ligne › par "
                         + "bibliothèque : l'encodeur MP3 @breezystack/lamejs (LGPL-3.0), les données "
                         + "d'émojis du clavardage (licence Unicode de CLDR, converties depuis le module web "
@@ -5904,7 +5919,24 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "LGPL-3.0). Le texte de l'onglet ouvert est remis en paragraphes par "
                         + "paragraphsOf, une fois par texte, en chasse fixe ; « Copier le texte » le copie "
                         + "brut (copyText), « Agrandir le texte » le grossit. Les fichiers livrés, "
-                        + "embarqués comme ressources texte, restent inchangés.",
+                        + "embarqués comme ressources texte, restent inchangés. Suivent les bibliothèques natives Android "
+                        + "(nativeLicences.ts), tirées de native-android.json, qu'écrit "
+                        + "scripts/native-licences.mjs à partir du rapport Licensee de la construction de "
+                        + "release, des greffons Capacitor et du code C++ gardé dans les .so, un artefact "
+                        + "Maven sous MIT ou BSD avec sa propre LICENSE tirée de src/assets/licenses/maven/ "
+                        + "pour que sa mention de copyright s'affiche : une ligne › "
+                        + "par groupe de licence (NATIVE_GROUPS) avec son nombre de bibliothèques, "
+                        + "conditions de Google et licences non déclarées en dernier. Une ligne ouvre "
+                        + "/options/licenses/native/<slug> (nativeGroupBySlug ; un slug inconnu le dit "
+                        + "avec un bouton de retour) : une carte, puis des onglets, les bibliothèques "
+                        + "(nom, version, lien vers le code source, et un bouton vers la page de la "
+                        + "bibliothèque quand elle livre sa propre LICENSE) et le texte de la licence (un "
+                        + ".txt par identifiant SPDX) s'il y en a un. La page d'une bibliothèque, "
+                        + "/options/licenses/native/<slug>/<nom>, montre sa LICENSE et le texte de la "
+                        + "licence en onglets. Les onglets de texte se remettent en paragraphes, se "
+                        + "copient et s'agrandissent comme sur la page des bibliothèques web. Un test de "
+                        + "dérive échoue quand une dépendance Gradle, un greffon ou une étiquette native "
+                        + "change sans la liste.",
                 },
                 demo: { kind: "options", sectionId: "licenses" },
                 files: [
@@ -5912,6 +5944,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/options/licenses/options_licenses_component.scss",
                     "src/components/options/licenses/options_license_reader_component.ts",
                     "src/components/options/licenses/options_license_reader_component.scss",
+                    "src/components/options/licenses/options_native_license_reader_component.ts",
+                    "src/components/options/licenses/options_native_license_reader_component.scss",
                     "src/components/options/reader/readerText.ts",
                     "src/assets/licenses/breezystack-lamejs.LICENSE.txt",
                     "src/assets/licenses/LGPL-3.0.txt",
@@ -5919,6 +5953,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/assets/licenses/unicode-cldr.LICENSE.txt",
                     "src/assets/licenses/qrcode.LICENSE.txt",
                     "src/assets/licenses/dijkstrajs.LICENSE.txt",
+                    "src/services/licences/nativeLicences.ts",
                     "scripts/native-licences.mjs",
                     "scripts/native-licences.d.mts",
                     "src/assets/licenses/native-android.json",
@@ -5934,6 +5969,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/optionsLicensesComponent.test.ts",
                     "src/__tests__/optionsLicenseReader.test.ts",
                     "src/__tests__/nativeLicencesScript.test.ts",
+                    "src/__tests__/nativeLicences.test.ts",
+                    "src/__tests__/optionsNativeLicenseReader.test.ts",
                 ],
             },
             {

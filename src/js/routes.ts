@@ -33,6 +33,7 @@ import { OptionsSyncDataComponent } from "../components/options/sync_data/option
 import { OptionsDeveloperComponent } from "../components/options/developer/options_developer_component";
 import { gateDeveloperRoutes } from "../components/options/developer/developer_gate_component";
 import { OptionsLicenseReaderComponent } from "../components/options/licenses/options_license_reader_component";
+import { OptionsNativeLicenseReaderComponent } from "../components/options/licenses/options_native_license_reader_component";
 import { OptionsStreamDeckLogComponent } from "../components/options/streamdeck/options_streamdeck_log_component";
 import { OptionsTorchComponent } from "../components/options/torch/options_torch_component";
 import { OptionsRepairGuideComponent } from "../components/options/resources/guides/options_repair_guide_component";
@@ -116,6 +117,8 @@ export const routes: Route[] = gateDeveloperRoutes([
 	{ pathname: "/options/features", component: OptionsFeaturesComponent },
 	{ pathname: "/options/sync_data", component: OptionsSyncDataComponent },
 	{ pathname: "/options/developer", component: OptionsDeveloperComponent },
+	{ pathname: "/options/licenses/native/:slug/:lib", component: OptionsNativeLicenseReaderComponent },
+	{ pathname: "/options/licenses/native/:slug", component: OptionsNativeLicenseReaderComponent },
 	{ pathname: "/options/licenses/:id", component: OptionsLicenseReaderComponent },
 	{ pathname: "/options/streamdeck/log", component: OptionsStreamDeckLogComponent },
 	{ pathname: "/options/torch", component: OptionsTorchComponent },

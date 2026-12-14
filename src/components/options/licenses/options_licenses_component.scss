@@ -90,3 +90,19 @@
 	display: flex;
 	flex: none;
 }
+
+// The Android native libraries, under the web rows: a heading, a muted
+// intro, then one row per licence group in the same list style, its count
+// on the purpose line.
+#options-component .options-licenses__section {
+	font-size: 1rem;
+	font-weight: 600;
+	margin: 0.5rem 0 0;
+}
+
+#options-component .options-licenses__intro {
+	color: var(--options-muted);
+	font-size: 0.875rem;
+	line-height: 1.45;
+	margin: 0;
+}
