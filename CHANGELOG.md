@@ -589,15 +589,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   follows. An error shows a short message and nothing is tried again
 
 ### Changed
-- **Host protoc in a shared cache** — `android/tools/build-host-protoc.sh`
-  builds the host `protoc` into
-  `${XDG_CACHE_HOME:-~/.cache}/erplibre/protoc-<version>/bin/protoc`,
+- **Native sources at published tags, host protoc and flatc in a shared
+  cache** — `install-android.sh` clones SentencePiece `v0.2.3` and
+  whisper.cpp `v1.9.6` instead of their moving `master`, each tag in one
+  variable at the top. SentencePiece `v0.2.3` also needs a host `flatc`:
+  `android/tools/build-host-tools.sh`, which replaces
+  `build-host-protoc.sh`, builds `protoc` and `flatc` into
+  `${XDG_CACHE_HOME:-~/.cache}/erplibre/<tool>-<version>/bin/<tool>`,
   reused by every checkout and worktree, instead of `android/tools/protoc/`
-  in each one. `--print-path` gives that path, and nothing when no `protoc`
-  is needed; Gradle reads it there. A SentencePiece that embeds
-  protobuf-lite needs none, where the script used to stop on an unreadable
-  version; a per-checkout `protoc` of the right version is copied into the
-  cache, and a built binary of another version is refused
+  in each one. `--print-path protoc|flatc` gives each path, and nothing
+  when that tool is not needed; Gradle reads them there and passes
+  `SPM_PROTOC_EXECUTABLE` and `SPM_FLATC_EXECUTABLE`. A SentencePiece that
+  embeds protobuf-lite, such as `v0.2.1`, needs neither, where the script
+  used to stop on an unreadable version; a per-checkout `protoc` of the
+  right version is copied into the cache, and a built binary of another
+  version is refused. `install-android.sh` installs `cmake` and `g++` and
+  builds both after the clones. `marian_jni` links the abseil targets the
+  `v0.2.3` public header includes from, which it does not export
 - **NFC history and templates shared with QR codes** — the history holds
   NFC cards and QR codes, read or made, filtered by All / NFC / QR, each
   row badged « NFC », « QR read » or « QR made »; a QR row shows its QR

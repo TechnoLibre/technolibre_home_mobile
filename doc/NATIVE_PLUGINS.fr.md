@@ -387,11 +387,11 @@ const { text } = await MarianPlugin.translate({
 
 ### Note de compilation : la dépendance NDK SentencePiece
 
-L'arborescence source de SentencePiece doit être clonée manuellement avant de compiler
-l'application :
+L'arborescence source de SentencePiece doit être présente avant de compiler l'application ;
+`install-android.sh` la clone au tag qu'il fige :
 
 ```bash
-git clone --depth=1 https://github.com/google/sentencepiece \
+git clone --depth=1 --branch v0.2.3 https://github.com/google/sentencepiece \
     android/app/src/main/cpp/sentencepiece
 ```
 
@@ -400,9 +400,10 @@ absent, `libmarian_jni.so` n'est pas compilée, `MarianLib.isAvailable()` renvoi
 l'exécution, et tous les appels à `translate` sont rejetés proprement. Le téléchargement et
 la gestion des modèles fonctionnent malgré tout sans la bibliothèque native.
 
-Un SentencePiece qui récupère protobuf (l'amont récent) exige aussi un `protoc` construit
-pour l'hôte, dans la version exacte de protobuf qu'il récupère : voir « protoc hôte » dans
-[BUILD.fr.md](BUILD.fr.md). Celui qui embarque protobuf-lite n'en exige aucun.
+SentencePiece `v0.2.3` récupère protobuf et flatbuffers, et exige un `protoc` et un `flatc`
+construits pour l'hôte, dans les versions exactes qu'il récupère : voir « protoc et flatc
+hôtes » dans [BUILD.fr.md](BUILD.fr.md). Celui qui embarque protobuf-lite, comme `v0.2.1`,
+n'en exige aucun.
 
 ### Limites connues
 

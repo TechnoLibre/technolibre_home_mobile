@@ -595,15 +595,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   follows. An error shows a short message and nothing is tried again
 
 ### Changed
-- **Host protoc in a shared cache** — `android/tools/build-host-protoc.sh`
-  builds the host `protoc` into
-  `${XDG_CACHE_HOME:-~/.cache}/erplibre/protoc-<version>/bin/protoc`,
+- **Native sources at published tags, host protoc and flatc in a shared
+  cache** — `install-android.sh` clones SentencePiece `v0.2.3` and
+  whisper.cpp `v1.9.6` instead of their moving `master`, each tag in one
+  variable at the top. SentencePiece `v0.2.3` also needs a host `flatc`:
+  `android/tools/build-host-tools.sh`, which replaces
+  `build-host-protoc.sh`, builds `protoc` and `flatc` into
+  `${XDG_CACHE_HOME:-~/.cache}/erplibre/<tool>-<version>/bin/<tool>`,
   reused by every checkout and worktree, instead of `android/tools/protoc/`
-  in each one. `--print-path` gives that path, and nothing when no `protoc`
-  is needed; Gradle reads it there. A SentencePiece that embeds
-  protobuf-lite needs none, where the script used to stop on an unreadable
-  version; a per-checkout `protoc` of the right version is copied into the
-  cache, and a built binary of another version is refused
+  in each one. `--print-path protoc|flatc` gives each path, and nothing
+  when that tool is not needed; Gradle reads them there and passes
+  `SPM_PROTOC_EXECUTABLE` and `SPM_FLATC_EXECUTABLE`. A SentencePiece that
+  embeds protobuf-lite, such as `v0.2.1`, needs neither, where the script
+  used to stop on an unreadable version; a per-checkout `protoc` of the
+  right version is copied into the cache, and a built binary of another
+  version is refused. `install-android.sh` installs `cmake` and `g++` and
+  builds both after the clones. `marian_jni` links the abseil targets the
+  `v0.2.3` public header includes from, which it does not export
 - **NFC history and templates shared with QR codes** — the history holds
   NFC cards and QR codes, read or made, filtered by All / NFC / QR, each
   row badged « NFC », « QR read » or « QR made »; a QR row shows its QR
@@ -1780,16 +1788,24 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   court message et rien n'est retenté
 
 ### Modifié
-- **protoc hôte dans un cache partagé** — `android/tools/build-host-protoc.sh`
-  construit le `protoc` hôte dans
-  `${XDG_CACHE_HOME:-~/.cache}/erplibre/protoc-<version>/bin/protoc`,
-  réutilisé par chaque checkout et chaque worktree, au lieu
-  d'`android/tools/protoc/` dans chacun. `--print-path` donne ce chemin, et
-  rien quand aucun `protoc` n'est requis ; Gradle l'y lit. Un SentencePiece
-  qui embarque protobuf-lite n'en exige aucun, là où le script s'arrêtait
-  sur une version illisible ; un `protoc` par checkout de la bonne version
-  est copié dans le cache, et un binaire construit d'une autre version est
-  refusé
+- **Sources natives à des tags publiés, protoc et flatc hôtes dans un
+  cache partagé** — `install-android.sh` clone SentencePiece `v0.2.3` et
+  whisper.cpp `v1.9.6` au lieu de leur `master` mouvant, chaque tag dans
+  une variable en tête. SentencePiece `v0.2.3` exige aussi un `flatc`
+  hôte : `android/tools/build-host-tools.sh`, qui remplace
+  `build-host-protoc.sh`, construit `protoc` et `flatc` dans
+  `${XDG_CACHE_HOME:-~/.cache}/erplibre/<outil>-<version>/bin/<outil>`,
+  réutilisés par chaque checkout et chaque worktree, au lieu
+  d'`android/tools/protoc/` dans chacun. `--print-path protoc|flatc` donne
+  chaque chemin, et rien quand cet outil n'est pas requis ; Gradle les y
+  lit et passe `SPM_PROTOC_EXECUTABLE` et `SPM_FLATC_EXECUTABLE`. Un
+  SentencePiece qui embarque protobuf-lite, comme `v0.2.1`, n'en exige
+  aucun, là où le script s'arrêtait sur une version illisible ; un
+  `protoc` par checkout de la bonne version est copié dans le cache, et un
+  binaire construit d'une autre version est refusé. `install-android.sh`
+  installe `cmake` et `g++` et construit les deux après les clones.
+  `marian_jni` lie les cibles abseil dont l'en-tête public de `v0.2.3`
+  inclut des fichiers, qu'il n'exporte pas
 - **Historique et modèles NFC partagés avec les QR codes** — l'historique
   tient les cartes NFC et les QR codes, lus ou générés, filtrés par Tout /
   NFC / QR, chaque ligne marquée « NFC », « QR lu » ou « QR généré » ; une

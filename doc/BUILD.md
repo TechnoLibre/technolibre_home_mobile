@@ -20,26 +20,33 @@
   follows Vite's target and that no inline script of the page holds
   ES2015+ syntax
 
-### Host protoc
+### Host protoc and flatc
 
-A SentencePiece (`android/app/src/main/cpp/sentencepiece/`, cloned by hand)
-that fetches protobuf builds `protoc` for the phone, then runs it on the
-build machine: the native build stops on « Exec format error ». Gradle
-passes it a `protoc` built for the host instead (`SPM_PROTOC_EXECUTABLE`),
-in the exact protobuf version SentencePiece's `CMakeLists.txt` names.
+`install-android.sh` clones the native sources at published tags:
+SentencePiece `v0.2.3` (`android/app/src/main/cpp/sentencepiece/`) and
+whisper.cpp `v1.9.6` (`android/app/src/main/cpp/whisper/`); ERPLibre's
+mobile manifest pins the same tags. SentencePiece `v0.2.3` fetches protobuf
+and flatbuffers, whose CMake builds `protoc` and `flatc` for the phone, then
+runs them on the build machine: the native build stops on « Exec format
+error ». Gradle passes it tools built for the host instead
+(`SPM_PROTOC_EXECUTABLE`, `SPM_FLATC_EXECUTABLE`), in the exact versions
+SentencePiece's `CMakeLists.txt` names.
 
-`android/tools/build-host-protoc.sh` builds it once per version and per
+`android/tools/build-host-tools.sh` builds them once per version and per
 machine, in a cache shared by every checkout and worktree:
-`${XDG_CACHE_HOME:-~/.cache}/erplibre/protoc-<version>/bin/protoc`. It
-reuses the protobuf sources Gradle already fetched, otherwise clones them,
-and refuses a binary whose version differs. `--print-path` writes the
-expected path without building anything, and nothing when no `protoc` is
-needed (no SentencePiece, or one that embeds protobuf-lite); Gradle reads
-the path from it. Debian's `protobuf-compiler` is another version and does
-not fit.
+`${XDG_CACHE_HOME:-~/.cache}/erplibre/protoc-<version>/bin/protoc` and
+`…/flatc-<version>/bin/flatc`. It reuses the sources Gradle already
+fetched, otherwise clones them, and refuses a binary whose version differs;
+`build-host-tools.sh protoc` or `flatc` builds only that one.
+`--print-path protoc|flatc` writes the expected path without building
+anything, and nothing when that tool is not needed (no SentencePiece, or
+one that embeds protobuf-lite, such as `v0.2.1`); Gradle reads the paths
+from it. Debian's `protobuf-compiler` and `flatbuffers-compiler` are other
+versions and do not fit.
 
-ERPLibre's mobile setup (`./mobile/install_mobile_dev.sh`) builds it, and
-`./mobile/compile_and_run.sh` offers to build it when it is missing.
+`install-android.sh` and ERPLibre's mobile setup
+(`./mobile/install_mobile_dev.sh`) build them, and
+`./mobile/compile_and_run.sh` offers to build whatever is missing.
 `BUNDLE_SKIP_WHISPER=1` skips the native build, and with it the need.
 
 ## npm commands
