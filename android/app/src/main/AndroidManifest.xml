@@ -345,6 +345,7 @@
     <!-- API 34+: foreground service of type location (track recorder). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.sensor.compass" android:required="false" />
     <!-- Stream Deck USB Host -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <!-- NFC card tool: reader mode; phones without NFC can still install -->

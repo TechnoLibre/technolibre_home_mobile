@@ -8351,6 +8351,30 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/mapPositionIcons.test.ts",
                 ],
             },
+            {
+                id: "map.compass",
+                label: { en: "Compass", fr: "Boussole" },
+                description: {
+                    en: "Native compass: the magnetic heading the user faces, its calibration, and the magnetic declination at a position.",
+                    fr: "Boussole native : le cap magnétique vers lequel l'utilisateur regarde, son étalonnage et la déclinaison magnétique à une position.",
+                },
+                howItWorks: {
+                    en: "The Compass plugin listens to the rotation-vector sensor and turns its rotation matrix into a heading: a device held flat faces the top of the screen as displayed (the display rotation is read at each reading), a device held upright faces its back camera. heading events go out at most every 100 ms and are never retained; accuracy is the magnetometer's last calibration status, accuracyRad the sensor's own estimate when it gives one. The sensors stop while the app is paused. declination comes from Android's GeomagneticField (World Magnetic Model).",
+                    fr: "Le plugin Compass écoute le capteur de vecteur de rotation et tire un cap de sa matrice de rotation : un appareil tenu à plat regarde vers le haut de l'écran tel qu'affiché (la rotation de l'affichage est lue à chaque lecture), un appareil tenu debout regarde dans l'axe de sa caméra arrière. Les événements heading partent au plus toutes les 100 ms et ne sont jamais retenus ; accuracy est le dernier état d'étalonnage du magnétomètre, accuracyRad l'estimation du capteur quand il en donne une. Les capteurs s'arrêtent quand l'application est en pause. declination vient de GeomagneticField d'Android (modèle magnétique mondial).",
+                },
+                status: "experimental",
+                demo: NONE_BG,
+                files: [
+                    "src/plugins/compassPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/map/CompassPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/map/CompassMath.java",
+                ],
+                tests: [
+                    "src/__tests__/compassPlugin.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/map/CompassMathTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/map/CompassPluginSourceTest.java",
+                ],
+            },
         ],
     },
 ];
