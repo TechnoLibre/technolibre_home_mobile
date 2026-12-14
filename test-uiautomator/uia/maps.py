@@ -12,7 +12,7 @@ person sees it: ``adb exec-out screencap`` without ``-p`` gives a short
 header (width, height, pixel format, and since Android 9 a colour space)
 then the raw RGBA rows, which parse_screencap reads without decoding a
 PNG. frame_stats samples a grid of the frame's inner part, away from the
-follow button at its top and the attribution at its bottom, and
+round buttons down its right edge and the attribution at its bottom, and
 drawn() tells a drawn map from an empty frame: a frame mostly dark (the
 canvas black, or the page's dark background behind a canvas that draws
 nothing) or of one flat colour (a style's background before its tiles,
@@ -38,9 +38,16 @@ follow each other (zones). A zoom picker is a <select>: touched, it opens
 a native list of CheckedTextView rows (SELECT_ROW_ID), the zooms below
 the minimum disabled.
 
+The Maps screen's camera is read on its map view's root, which carries
+the rounded pitch and bearing as ``data-pitch`` and ``data-bearing``
+(CAMERA_EXPRESSION, camera_angles), through DevTools on a debug APK only.
+The settings page names the active profile by the « Actif » badge after
+its name (active_profile).
+
 The pure functions (parse_screencap, frame_stats, drawn, map_frame,
-frame_error, geometry_text, preview_state, source_items, track_items,
-note_title_for, track_share_row, zone_form, zones, part_outcome) take
+frame_error, geometry_text, preview_state, camera_angles, active_profile,
+settings_missing, source_items, track_items, note_title_for,
+track_share_row, zone_form, zones, part_outcome) take
 data and return data; the others drive the phone. Nothing here deletes a
 note: the scenario deletes the notes it made with nfc.delete_own_note. A
 zone is deleted only by delete_zone, under the name the scenario gave it,
@@ -87,6 +94,7 @@ LOCK_ENABLED = "Verrou d'écran pendant l'enregistrement"  # map.lock_enabled, t
 LIVE_STATS = re.compile(r"^\d+\.\d\d km · \d+:\d\d:\d\d$")  # map.live_stats
 ZONES = "Zones hors ligne"  # map.zones
 SOURCES = "Sources de carte"  # map.sources
+SETTINGS = "Réglages de la carte"  # map.settings, the third link and the heading of /map/settings
 TRACKS = "Traces"  # map.tracks
 TRACK_LIVE = " · en cours"  # " · " + map.track_live, at the end of a track row still recording
 PERMISSION_DENIED = "L'enregistrement d'une trace exige la localisation précise et les notifications."
@@ -128,6 +136,21 @@ PART_CANCEL = "Annuler"  # map.zone.cancel, shown while the part downloads
 #: The rows of the native list a <select> opens.
 SELECT_ROW_ID = "android:id/text1"
 
+# The round buttons down the map's right edge; a WebView may append the title to the aria-label.
+PROFILE_BUTTON = re.compile(r"^Choisir un profil")  # map.profile.choose, opens the profile list
+FOLLOW = re.compile(r"^Suivre la position")  # map.follow, turns follow on or off
+RECENTER = re.compile(r"^Recentrer sur la position")  # map.recenter, shown with follow off and a position
+PROFILE_WALK, PROFILE_BIKE, PROFILE_CAR = "Marche", "Vélo", "Auto"  # map.profile.name_*
+PROFILES = (PROFILE_WALK, PROFILE_BIKE, PROFILE_CAR)
+PROFILE_ACTIVE = "Actif"  # map.profile.active, the badge after the active profile's name on /map/settings
+#: The built-in car profile's pitch (BUILTIN_PROFILES in src/services/map/mapProfiles.ts).
+CAR_PITCH = 60
+SETTINGS_NORTH = "Nord"  # map.settings.north, the heading of the north choice
+NORTH_TRUE = "Nord géographique (vrai)"  # map.settings.north_true
+NORTH_MAGNETIC = "Nord magnétique"  # map.settings.north_magnetic
+#: What the settings page shows, in its order.
+SETTINGS_LABELS = (SETTINGS_NORTH, NORTH_TRUE, NORTH_MAGNETIC, *PROFILES)
+
 TRACK_ADD_ID = "note__control__track"  # NoteBottomControlsComponent, aria-label track.add
 NOTE_MORE_ID = "note__control__more"  # the toggle « Plus » that shows the track control among others
 TRACK_ADD_DESC = "Enregistrer une trace GPS"  # track.add
@@ -149,8 +172,10 @@ RGBA_FORMATS = (1, 2)  # PIXEL_FORMAT_RGBA_8888, PIXEL_FORMAT_RGBX_8888
 HEADER_SIZES = (12, 16)
 #: Samples per side of the grid frame_stats reads.
 GRID = 40
-#: Fractions of the frame left out on each side: (left, top, right, bottom).
-INSET = (0.05, 0.15, 0.05, 0.15)
+#: Fractions of the frame left out on each side: (left, top, right, bottom). The right one keeps out
+#: the round buttons stacked down the Maps screen's right edge, 44 CSS px wide and 8 px in: 52 px,
+#: under 20 % of any frame 260 CSS px wide or more. The bottom one keeps out the attribution.
+INSET = (0.05, 0.15, 0.2, 0.15)
 #: A sample whose brightest channel is below this counts as dark.
 DARK_LEVEL = 40
 #: Above this share of dark samples, the frame is empty.
@@ -414,6 +439,62 @@ def preview_state(value: object) -> str | None:
     return text if isinstance(text, str) else None
 
 
+# The Maps screen's map view root's data-pitch and data-bearing, strings or
+# null each: {pitch, bearing}, both null without a map view. Only reads the
+# DOM.
+CAMERA_EXPRESSION = (
+    "(() => {"
+    " const v = document.querySelector('.map-component .map-view-component');"
+    " const d = v ? v.dataset : {};"
+    " return { pitch: d.pitch ?? null, bearing: d.bearing ?? null };"
+    " })()"
+)
+_ANGLE = re.compile(r"^-?\d+$")
+
+
+def camera_angles(value: object) -> tuple[int, int] | None:
+    """(pitch, bearing) of a CAMERA_EXPRESSION result; None unless both are strings of whole degrees.
+
+    The bearing is signed, -180 to 180, as MapLibre's getBearing gives it.
+    """
+    if not isinstance(value, dict):
+        return None
+    pitch, bearing = value.get("pitch"), value.get("bearing")
+    if not all(isinstance(v, str) and _ANGLE.match(v) for v in (pitch, bearing)):
+        return None
+    return int(pitch), int(bearing)
+
+
+def _profile_rows(nodes: list[Node]) -> list[tuple[str, bool]]:
+    """The profile names the settings page lists, in order, each with whether « Actif » follows it.
+
+    The badge is the next node holding a text, or the end of the name's
+    own node when a DOM read joined them.
+    """
+    rows = []
+    for n in nodes:
+        text = n.text.strip()
+        for name in PROFILES:
+            if text == name:
+                after = next((m.text.strip() for m in nodes[n.index + 1 :] if m.text.strip()), "")
+                rows.append((name, after == PROFILE_ACTIVE))
+            elif re.fullmatch(re.escape(name) + r"\s*" + re.escape(PROFILE_ACTIVE), text):
+                rows.append((name, True))
+    return rows
+
+
+def active_profile(nodes: list[Node]) -> str | None:
+    """The profile the settings page reads « Actif »; None when not exactly one does."""
+    active = [name for name, on in _profile_rows(nodes) if on]
+    return active[0] if len(active) == 1 else None
+
+
+def settings_missing(nodes: list[Node]) -> list[str]:
+    """The SETTINGS_LABELS the settings page does not show, in their order."""
+    shown = {n.text.strip() for n in nodes} | {name for name, _ in _profile_rows(nodes)}
+    return [label for label in SETTINGS_LABELS if label not in shown]
+
+
 # The geometry of the page's first map view, in CSS pixels: the view
 # (.map-view-component), the container MapLibre draws in (.map-view__map)
 # with its CSS position, and MapLibre's canvas; null without a map view.
@@ -652,6 +733,41 @@ def _not_found(d: Device, timeout: float, criteria: dict) -> UiTimeout:
     return UiTimeout(
         d.redact(tr(f"introuvable après {timeout:.0f}s : {wanted}", f"not found after {timeout:.0f}s: {wanted}"))
     )
+
+
+def open_map_settings(d: Device) -> list[Node]:
+    """The map settings page, from the Maps screen; returns its dump once a profile reads « Actif »."""
+    app.tap_in_view(d, text=SETTINGS, class_name="Button")
+    return wait_screen(d, regex="^(" + "|".join(PROFILES) + r")?\s*" + PROFILE_ACTIVE + "$")
+
+
+def choose_profile(d: Device, name: str) -> None:
+    """On the Maps screen: the round button « Choisir un profil », then name in its list; returns once it closed.
+
+    The list's rows read the profile's name, after an icon without text.
+    """
+    app.tap_in_view(d, nodes=d.wait_dump(timeout=10, regex=PROFILE_BUTTON), regex=PROFILE_BUTTON)
+    row = re.compile(r"(^|\s)" + re.escape(name) + "$")
+    d.tap(d.wait_for(timeout=10, regex=row))
+    d.wait_gone(timeout=10, regex=row)
+
+
+def follow_has_position(d: Device) -> bool:
+    """Whether the Maps screen holds a position, read by turning follow off; follow is on again after.
+
+    The screen must be following. « Suivre la position » turns follow
+    off; « Recentrer sur la position » then shows only with a position,
+    and its tap turns follow back on. Without a position, a second tap on
+    « Suivre la position » turns it back on.
+    """
+    app.tap_in_view(d, regex=FOLLOW)
+    time.sleep(DRAW_POLL)
+    recenter = next((n for n in find_all(d.dump(), regex=RECENTER) if n.visible), None)
+    if recenter is None:
+        app.tap_in_view(d, regex=FOLLOW)
+        return False
+    d.tap(recenter)
+    return True
 
 
 def open_sources(d: Device) -> list[Node]:

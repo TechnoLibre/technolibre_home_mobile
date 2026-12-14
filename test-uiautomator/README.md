@@ -372,15 +372,16 @@ serait écrite.
 un modèle qu'elle n'a pas pu supprimer laisse une ligne `À LA MAIN :` qui le
 nomme. Rien vers un serveur.
 
-### `maps` — les écrans Cartes, leurs sources, zones et traces
+### `maps` — les écrans Cartes, leurs sources, zones, traces et profils
 
 Vérifie ce que Vitest et un navigateur sans écran ne voient pas : que la
 WebView du téléphone **dessine** chaque carte, lu sur les pixels de
 l'écran comme une personne la voit. Le cadre d'une carte est le canevas
 de MapLibre, que les deux lectures nomment « Map » ; `screencap` brut
 (sans `-p`) donne les pixels, dont une grille de 40 × 40 points est lue
-à l'intérieur du cadre, loin du bouton ◎ en haut et de l'attribution en
-bas. Un cadre absent ou de hauteur nulle, un cadre à plus de 90 % sombre
+à l'intérieur du cadre, loin des boutons ronds empilés le long de son bord
+droit (profil, nord, suivi : 20 % de la largeur laissés de côté) et de
+l'attribution en bas. Un cadre absent ou de hauteur nulle, un cadre à plus de 90 % sombre
 (canevas noir, ou fond sombre de la page derrière un canevas qui ne dessine
 rien) ou d'une seule couleur à plus de 97 % (fond du style avant ses
 tuiles, fond clair de la page) n'est pas une carte ; la carte a 45 s
@@ -401,6 +402,8 @@ L'aperçu d'une trace, cadré sur une ligne courte, tolère 99 %. Chaque vérifi
 | `enregistrer_depuis_cartes` | « Enregistrer » : « Pause », « Arrêter » et la distance et la durée en direct ; un simple toucher sur « Arrêter » n'arrête rien ; « Pause » montre « Reprendre » ; « Verrouiller l'écran » pose le verrou, sous lequel un toucher sur « Reprendre » et le Retour d'Android ne changent rien ; la poignée glissée jusqu'au bout de sa piste le lève ; « Arrêter » maintenu 1,6 s ramène « Enregistrer », encore là 2 s après le relâchement, et liste la nouvelle trace, plus « en cours » |
 | `trace_dans_une_note` | une note `UIA trace AAAAMMJJ-HHMMSS` reçoit une trace par son bouton « Trace » (sous « Plus ») : « Pause » et « Arrêter » ; arrêtée après 12 s par « Arrêter » maintenu, elle garde sa ligne de statistiques ; son aperçu dessine la trace si le GPS a donné des points, sinon lit « Aucun point enregistré. » (lu dans le DOM, APK de débogage) ; l'aperçu ouvre l'écran Cartes, carte dessinée |
 | `partage_trace` | la feuille de partage de cette note liste la trace « 🗺️ nom — 0.00 km — 0:00:00 » ; « Fermer » la ferme, rien n'est partagé |
+| `profil_auto` | le profil actif est lu dans « Réglages de la carte », puis « Auto » est choisi par le bouton rond « Choisir un profil » ; en suivant la position, la carte s'incline à 60° en 20 s au plus (`data-pitch` de la vue, lu dans le DOM, APK de débogage ; sur un APK de publication : « non vérifié ») ; sans position reçue, la vérification est ignorée. Le profil lu au départ est remis quoi qu'il arrive (sinon `À LA MAIN :`) |
+| `reglages_carte` | « Réglages de la carte » liste Marche, Vélo et Auto, un seul « Actif », et le choix du nord (« Nord géographique (vrai) », « Nord magnétique ») ; le Retour d'Android ramène à Cartes |
 | `notes_supprimees` | les deux notes des enregistrements sont supprimées par le mode édition de la liste, ce qui retire aussi leurs points |
 
 Un cadre absent, écrasé ou vide cite aussi les tailles lues dans le DOM
@@ -418,12 +421,19 @@ répondue : la vérification qui la rencontre est ignorée, à relancer une
 fois la demande répondue à la main. Pour un aperçu avec sa trace, lancer
 le scénario dehors, GPS actif.
 
+Imprimé en `À LA MAIN : …` à chaque lancement, car seule une personne qui
+bouge le téléphone le voit : en marchant, l'icône de position tourne avec
+la direction de la marche ; à l'arrêt, elle suit la boussole quand on
+tourne le téléphone ; profil Auto, téléphone debout sur un support de
+voiture, la direction reste juste en roulant ; écran mis en veille sur
+Cartes, la boussole s'arrête (batterie) et reprend au réveil.
+
 Écrit : deux notes portant une trace, supprimées par la dernière
 vérification (une note non supprimée laisse une ligne `À LA MAIN :` qui la
 nomme) ; une zone, ses tuiles et ses fichiers de style, téléchargés
 d'OpenFreeMap dans ses limites puis supprimés avec elle (les tuiles
-qu'une autre zone couvre restent) ; la source active, remise comme elle a
-été lue (sinon `À LA MAIN :`). Télécharge des tuiles du réseau, comme
+qu'une autre zone couvre restent) ; la source active et le profil actif,
+remis comme ils ont été lus (sinon `À LA MAIN :`). Télécharge des tuiles du réseau, comme
 l'écran. Aucune source enregistrée ; rien vers un serveur.
 
 ### `nfc_card` — carte NFC, semi-automatique
@@ -832,8 +842,15 @@ Python standard library only, nothing installed on the phone.
   a track entry in a
   `UIA trace …` note, its preview drawn or « Aucun point enregistré. »
   (read in the DOM, debug APK), opening the map; that note's share sheet
-  lists « 🗺️ name — km — time ». Both notes are deleted, the active
-  source put back. A recording running at the start is never touched;
+  lists « 🗺️ name — km — time »; « Auto » chosen by the round profile
+  button tilts the followed map to 60° (`data-pitch`, read in the DOM,
+  debug APK; skipped without a position), then the profile read first is
+  put back; « Réglages de la carte » lists Marche, Vélo, Auto, one
+  « Actif », and the true or magnetic north choice. The 20 % of the
+  frame's width along its right edge, where the round buttons stack, is
+  never sampled. Both notes are deleted, the active source put back. What
+  the heading does in the hand, at a standstill, in a car mount and when
+  the screen sleeps prints as MANUAL lines. A recording running at the start is never touched;
   the position request of the Maps screen is dismissed by back (not a
   refusal from Android 11), the one a recording needs is never answered
   (the check skips).

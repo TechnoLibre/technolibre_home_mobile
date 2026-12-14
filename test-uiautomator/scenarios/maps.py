@@ -1,4 +1,4 @@
-"""The Maps screens on the phone: each built-in source drawn, offline zones, sources, tracks, a track shared.
+"""The Maps screens on the phone: each built-in source drawn, offline zones, sources, tracks, profiles, settings.
 
 Checks what Vitest and a headless browser cannot: that the phone's
 WebView draws each map, read on the screen's pixels (maps.wait_drawn),
@@ -43,6 +43,14 @@ fail alone:
   point enregistré. », and opens the Maps screen, which draws its map;
 - ``partage_trace``: that note's share sheet lists the track as
   « 🗺️ name — 0.00 km — 0:00:00 »; « Fermer » closes it, nothing is shared;
+- ``profil_auto``: the active profile read on « Réglages de la carte »,
+  « Auto » is chosen through the round button « Choisir un profil »; on a
+  debug APK the map view's ``data-pitch`` reads CAR_PITCH within TILT_WAIT
+  seconds of following (a release APK leaves it « non vérifié », a screen
+  without a position skips); the profile read first is chosen again;
+- ``reglages_carte``: « Réglages de la carte » lists Marche, Vélo and
+  Auto, one of them « Actif », and the north choice (« Nord géographique
+  (vrai) », « Nord magnétique »); Android back returns to Cartes;
 - ``notes_supprimees``: the notes the two recordings made are deleted
   through the note list's edit mode (nfc.delete_own_note), which also
   discards their points.
@@ -54,14 +62,18 @@ by back, which refuses nothing, and the map shows without a position;
 the one a recording needs (location, notifications) is never answered:
 that check is skipped, to run again once a person has answered it.
 
+Left to a person, printed as ``MANUAL: …`` on every run (MANUAL): what
+the heading does in a person's hand, at standstill, in a car mount and
+when the screen sleeps.
+
 Writes: two notes with one track each, deleted by the last check (a note
 it could not delete leaves a ``MANUAL:`` line naming it); one zone, its
 tiles and its style files, downloaded from OpenFreeMap within its limits
 and deleted by its own check (a zone it could not delete leaves a
 ``MANUAL:`` line naming it; tiles another zone covers stay); the active
-source, put back as it was read (else a ``MANUAL:`` line). Downloads map
-tiles over the network, as the screen does. No source is saved; nothing
-goes to a server.
+source and the active profile, each put back as it was read (else a
+``MANUAL:`` line). Downloads map tiles over the network, as the screen
+does. No source is saved; nothing goes to a server.
 """
 
 from __future__ import annotations
@@ -74,7 +86,7 @@ from uia.lang import tr
 from uia.nodes import Node, find_all
 
 NAME = "maps"
-TITLE = ("Cartes, sources, zones et traces", "Maps, sources, zones and tracks")
+TITLE = ("Cartes, sources, zones, traces et profils", "Maps, sources, zones, tracks and profiles")
 CHECKS = (
     "ecran_cartes",
     "carte_openstreetmap",
@@ -86,7 +98,28 @@ CHECKS = (
     "enregistrer_depuis_cartes",
     "trace_dans_une_note",
     "partage_trace",
+    "profil_auto",
+    "reglages_carte",
     "notes_supprimees",
+)
+# Each item is a (French, English) pair.
+MANUAL = (
+    (
+        "en marchant, téléphone en main, l'icône de position tourne avec la direction de la marche",
+        "walking with the phone in hand, the position icon turns with the walking direction",
+    ),
+    (
+        "à l'arrêt, l'icône suit la boussole quand on tourne le téléphone sur lui-même",
+        "at a standstill, the icon follows the compass when the phone is turned around",
+    ),
+    (
+        "profil Auto, téléphone debout sur un support de voiture : la direction reste juste en roulant",
+        "Auto profile, the phone upright in a car mount: the heading stays right while driving",
+    ),
+    (
+        "écran mis en veille sur Cartes : la boussole s'arrête (batterie), reprend au réveil",
+        "screen put to sleep on Cartes: the compass stops (battery), resumes on wake",
+    ),
 )
 #: Seconds a stopped track entry's preview is given to load, then to draw.
 PREVIEW_WAIT = 20.0
@@ -100,6 +133,8 @@ ZONE_MAX_PARTS = 4
 SETTLE = 1.5
 #: Seconds after the hold that stopped a recording during which « Enregistrer » must stay: its release starts nothing.
 AFTER_HOLD = 2.0
+#: Seconds the map is given to tilt to the car profile's pitch once following.
+TILT_WAIT = 20.0
 
 
 class MapsRun:
@@ -113,6 +148,8 @@ class MapsRun:
         #: Set once « Créer la zone » is about to be tapped: from then on the zone may exist.
         self.zone_tapped = False
         self.initial_source: str | None = None
+        #: The profile read « Actif » by profil_auto before it chose « Auto »; chosen again after.
+        self.initial_profile: str | None = None
         self.recording_before = False
         #: Titles of the notes this run made, in order; deleted by notes_supprimees.
         self.notes: list[str] = []
@@ -547,6 +584,129 @@ class MapsRun:
             raise UiError(tr("aucune ligne « 🗺️ … » dans la feuille", "no « 🗺️ … » row in the sheet"))
         ctx.log(tr(f"ligne de la trace : « {row} »", f"track row: « {row} »"))
 
+    # ── Profiles and map settings ────────────────────────────────────────
+
+    def car_profile(self) -> None:
+        """« Auto » chosen by the profile button tilts the followed map to CAR_PITCH; the first profile is put back.
+
+        The active profile is read first on the settings page; it is chosen
+        again whatever fails (restore_profile).
+        """
+        ctx, d = self.ctx, self.ctx.device
+        maps.open_maps(d)
+        self.initial_profile = maps.active_profile(maps.open_map_settings(d))
+        if self.initial_profile is None:
+            raise UiError(
+                tr(
+                    f"aucun profil lu « {maps.PROFILE_ACTIVE} » sur « {maps.SETTINGS} »",
+                    f"no profile reads « {maps.PROFILE_ACTIVE} » on « {maps.SETTINGS} »",
+                )
+            )
+        ctx.log(tr(f"profil actif : {self.initial_profile}", f"active profile: {self.initial_profile}"))
+        try:
+            maps.open_maps(d)
+            maps.choose_profile(d, maps.PROFILE_CAR)
+            self.check_tilt()
+        finally:
+            self.restore_profile()
+
+    def check_tilt(self) -> None:
+        """The followed map's data-pitch reaches CAR_PITCH within TILT_WAIT seconds; read in the DOM (debug APK).
+
+        A release APK, which serves no DevTools, leaves it unchecked. The
+        camera tilts only while following a position: « Recentrer sur la
+        position », shown when follow is off, is tapped first; a map still
+        flat after TILT_WAIT is skipped when the screen holds no position
+        (maps.follow_has_position), else fails.
+        """
+        ctx, d = self.ctx, self.ctx.device
+        recenter = next((n for n in find_all(d.dump(), regex=maps.RECENTER) if n.visible), None)
+        if recenter is not None:
+            d.tap(recenter)
+        deadline = time.monotonic() + TILT_WAIT
+        while True:
+            value = maps.page_value(d, maps.CAMERA_EXPRESSION)
+            if not isinstance(value, dict):
+                ctx.log(
+                    tr(
+                        "inclinaison illisible sans APK de débogage : non vérifié",
+                        "tilt unreadable without a debug APK: not checked",
+                    )
+                )
+                return
+            angles = maps.camera_angles(value)
+            if angles is not None and angles[0] == maps.CAR_PITCH:
+                ctx.log(
+                    tr(
+                        f"« {maps.PROFILE_CAR} » : inclinaison {angles[0]}°, cap {angles[1]}°",
+                        f"« {maps.PROFILE_CAR} »: tilt {angles[0]}°, bearing {angles[1]}°",
+                    )
+                )
+                return
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(0.5)
+        read = f"{angles[0]}°" if angles else "?"
+        if not maps.follow_has_position(d):
+            raise ScenarioSkipped(
+                tr(
+                    f"aucune position reçue : la carte ne s'incline qu'en suivant une position (lu {read})",
+                    f"no position received: the map tilts only while following one (read {read})",
+                )
+            )
+        raise UiError(
+            tr(
+                f"inclinaison {read} après {TILT_WAIT:.0f} s de suivi, attendue {maps.CAR_PITCH}°",
+                f"tilt {read} after {TILT_WAIT:.0f} s following, expected {maps.CAR_PITCH}°",
+            )
+        )
+
+    def restore_profile(self) -> None:
+        """Chooses the profile read by car_profile again; a MANUAL line when it cannot be."""
+        ctx, d = self.ctx, self.ctx.device
+        if self.initial_profile in (None, maps.PROFILE_CAR):
+            return
+        try:
+            maps.open_maps(d)
+            maps.choose_profile(d, self.initial_profile)
+            ctx.log(tr(f"profil « {self.initial_profile} » remis", f"profile « {self.initial_profile} » put back"))
+        except Exception as exc:  # noqa: BLE001 — reported as MANUAL, the check's own outcome stays the one shown
+            ctx.log(tr(f"profil non remis : {exc}", f"profile not put back: {exc}"))
+            ctx.manual(
+                tr(
+                    f"remettre le profil « {self.initial_profile} » : Cartes › Choisir un profil",
+                    f"put the profile « {self.initial_profile} » back: Cartes › Choisir un profil",
+                )
+            )
+
+    def map_settings(self) -> None:
+        """« Réglages de la carte » lists the three profiles, one active, and the north choice; back returns."""
+        ctx, d = self.ctx, self.ctx.device
+        maps.open_maps(d)
+        nodes = maps.open_map_settings(d)
+        missing = maps.settings_missing(nodes)
+        if missing:
+            raise UiError(
+                tr(f"absents de « {maps.SETTINGS} » : {missing}", f"missing from « {maps.SETTINGS} »: {missing}")
+            )
+        active = maps.active_profile(nodes)
+        if active is None:
+            raise UiError(
+                tr(
+                    f"pas un seul profil « {maps.PROFILE_ACTIVE} »",
+                    f"not exactly one profile « {maps.PROFILE_ACTIVE} »",
+                )
+            )
+        profiles, north = ", ".join(maps.PROFILES), f"{maps.NORTH_TRUE}, {maps.NORTH_MAGNETIC}"
+        ctx.log(
+            tr(
+                f"profils {profiles}, actif : {active} ; nord : {north}",
+                f"profiles {profiles}, active: {active}; north: {north}",
+            )
+        )
+        d.back()
+        maps.wait_screen(d, text=maps.SOURCES, class_name="Button")
+
     def delete_notes(self) -> None:
         """Deletes the notes this run made; each one it cannot delete leaves a MANUAL line."""
         ctx = self.ctx
@@ -579,10 +739,14 @@ def run(ctx) -> None:
         state.record_from_maps,
         state.track_in_note,
         state.share_track,
+        state.car_profile,
+        state.map_settings,
         state.delete_notes,
     )
     try:
         for name, step in zip(CHECKS, steps, strict=True):
             ctx.check(name, step)
+        for item in MANUAL:
+            ctx.manual(tr(*item))
     finally:
         state.restore_source()
