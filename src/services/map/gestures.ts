@@ -1,0 +1,154 @@
+// Multi-finger gesture recognizer for the map view. Pure: it consumes
+// normalized touch events and returns at most one gesture per event, so
+// the view decides what to do with it and whether MapLibre sees the touches.
+//
+// A session runs from the first finger down to the last finger up.
+//  - 3 fingers dragging: the axis is decided once the touch centroid has
+//    moved AXIS_PX. Vertical turns into tilt moves (up raises the tilt),
+//    ending with a single "end" when a finger lifts; horizontal turns into
+//    exactly one profile step (left = +1, right = -1) per session.
+//  - 2 or 3 fingers touching briefly without moving: a tap, reported when
+//    the last finger lifts (2 = toggleAlign, 3 = recenter). A session that
+//    ever had a third finger is never a 2-finger tap, so lifting fingers
+//    one by one after a 3-finger gesture emits nothing more.
+
+export const TAP_MAX_MS = 250;
+export const TAP_MAX_PX = 10;
+export const AXIS_PX = 24;
+export const TILT_DEG_PER_PX = 0.5;
+
+export type GestureEvent = {
+    type: "start" | "move" | "end" | "cancel";
+    touches: { id: number; x: number; y: number }[];
+    tMs: number;
+};
+
+export type Gesture =
+    | { kind: "tilt"; deltaDeg: number; phase: "move" | "end" }
+    | { kind: "profile"; step: 1 | -1 }
+    | { kind: "toggleAlign" }
+    | { kind: "recenter" }
+    | null;
+
+type Pt = { x: number; y: number };
+type Axis = "none" | "tilt" | "profile";
+
+export class GestureRecognizer {
+    private active = false;
+    private startMs = 0;
+    private maxCount = 0;
+    private tapValid = true;
+    private origins = new Map<number, Pt>();
+    private axis: Axis = "none";
+    private originCentroid: Pt | null = null;
+    private lastY = 0;
+    private tiltOpen = false;
+
+    claims(): boolean {
+        if (!this.active) return false;
+        if (this.maxCount >= 3) return true;
+        return this.maxCount === 2 && this.tapValid;
+    }
+
+    push(e: GestureEvent): Gesture {
+        if (e.type === "cancel") return this.finish(true);
+        const n = e.touches.length;
+        if (e.type === "end" && n === 0) {
+            if (e.tMs - this.startMs >= TAP_MAX_MS) this.tapValid = false;
+            return this.finish(false);
+        }
+
+        if (!this.active) {
+            if (n === 0) return null;
+            this.active = true;
+            this.startMs = e.tMs;
+        }
+
+        // Remember where every finger first landed to measure tap drift.
+        for (const t of e.touches) {
+            if (!this.origins.has(t.id)) {
+                this.origins.set(t.id, { x: t.x, y: t.y });
+            }
+        }
+        for (const t of e.touches) {
+            const o = this.origins.get(t.id)!;
+            if (Math.hypot(t.x - o.x, t.y - o.y) >= TAP_MAX_PX) {
+                this.tapValid = false;
+            }
+        }
+        if (e.tMs - this.startMs >= TAP_MAX_MS) this.tapValid = false;
+
+        if (n > this.maxCount) this.maxCount = n;
+
+        if (e.type === "end") {
+            // Some fingers lifted while others stay down.
+            if (n < 3 && this.tiltOpen) {
+                this.tiltOpen = false;
+                return { kind: "tilt", deltaDeg: 0, phase: "end" };
+            }
+            return null;
+        }
+
+        if (n < 3) return null;
+
+        const c = centroid(e.touches);
+        if (!this.originCentroid) {
+            // The third finger (re)anchors the drag at its landing point.
+            this.originCentroid = c;
+            this.lastY = c.y;
+            return null;
+        }
+
+        if (this.axis === "none") {
+            const dx = c.x - this.originCentroid.x;
+            const dy = c.y - this.originCentroid.y;
+            if (Math.hypot(dx, dy) < AXIS_PX) return null;
+            if (Math.abs(dy) >= Math.abs(dx)) {
+                this.axis = "tilt";
+                this.tiltOpen = true;
+                const delta = -dy * TILT_DEG_PER_PX;
+                this.lastY = c.y;
+                return { kind: "tilt", deltaDeg: delta, phase: "move" };
+            }
+            this.axis = "profile";
+            return { kind: "profile", step: dx < 0 ? 1 : -1 };
+        }
+
+        if (this.axis === "tilt" && this.tiltOpen) {
+            const delta = -(c.y - this.lastY) * TILT_DEG_PER_PX;
+            this.lastY = c.y;
+            if (delta === 0) return null;
+            return { kind: "tilt", deltaDeg: delta, phase: "move" };
+        }
+        return null;
+    }
+
+    // Closes the session; a tap is reported only on a normal last-finger-up.
+    private finish(cancelled: boolean): Gesture {
+        let out: Gesture = null;
+        if (this.tiltOpen) {
+            out = { kind: "tilt", deltaDeg: 0, phase: "end" };
+        } else if (!cancelled && this.tapValid && this.axis === "none") {
+            if (this.maxCount === 3) out = { kind: "recenter" };
+            else if (this.maxCount === 2) out = { kind: "toggleAlign" };
+        }
+        this.active = false;
+        this.maxCount = 0;
+        this.tapValid = true;
+        this.origins.clear();
+        this.axis = "none";
+        this.originCentroid = null;
+        this.tiltOpen = false;
+        return out;
+    }
+}
+
+function centroid(ts: { x: number; y: number }[]): Pt {
+    let x = 0;
+    let y = 0;
+    for (const t of ts) {
+        x += t.x;
+        y += t.y;
+    }
+    return { x: x / ts.length, y: y / ts.length };
+}
