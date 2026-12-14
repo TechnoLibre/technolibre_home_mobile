@@ -507,3 +507,25 @@ describe("Options › Ressources page", () => {
         expect(appListeners.size).toBe(0);
     });
 });
+
+describe("Options › Ressources grant button style", () => {
+    // Styles are not rendered in this suite: the rule is read from source.
+    // The card background is fixed whatever the theme, so the theme's blue
+    // as text on it falls under 4.5:1; the button is filled instead, with
+    // the text colour vars.scss defines for saturated brand fills.
+    it("fills the button with the theme blue and writes on it in the on-colour text", async () => {
+        const { readFileSync } = await import("node:fs");
+        const { resolve, dirname } = await import("node:path");
+        const { fileURLToPath } = await import("node:url");
+        const scss = readFileSync(
+            resolve(dirname(fileURLToPath(import.meta.url)), "../components/options/resources/options_resources_component.scss"),
+            "utf-8",
+        );
+        const at = scss.indexOf(".devres__grant {");
+        expect(at).toBeGreaterThanOrEqual(0);
+        const decl = scss.slice(at, scss.indexOf("}", at));
+        expect(decl).toMatch(/background: var\(--btn-blue-color\);/);
+        expect(decl).toMatch(/color: var\(--btn-on-color-text\);/);
+        expect(decl).toMatch(/border: 1px solid var\(--btn-blue-color\);/);
+    });
+});
