@@ -1322,6 +1322,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **« Empêcher la mise en veille » garde son état** — la case, le choix
   enregistré et le drapeau d'écran ne divergent plus quand la page
   Options est rouverte, et le choix s'applique au démarrage de l'app
+- **Fichiers liés des notes** — une vidéo partagée vers l'app est traitée
+  comme choisie ; une vidéo reliée montre sa nouvelle affiche ; un fichier
+  lié supprimé se lit « introuvable » sur la ligne de synchro ; une
+  transcription terminée ne remet plus une copie plus ancienne d'une note
+  ouverte ; les permissions de lien qu'aucune note n'utilise sont
+  relâchées au démarrage de l'app
 - **Les appels natifs n'attendent plus derrière une requête à un serveur
   injoignable** — chaque requête à Odoo occupait le seul fil que
   Capacitor partage entre les plugins natifs jusqu'à ses délais de 30 s

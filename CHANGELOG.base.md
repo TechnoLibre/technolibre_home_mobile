@@ -1166,6 +1166,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **« Prevent sleep » keeps its state** — the box, the stored choice and
   the screen flag no longer disagree after the Options page is opened
   again, and the choice applies at app start
+- **Linked note files** — a video shared to the app is treated as picked;
+  a relinked video shows its new poster; a deleted linked file reads « not
+  found » in the sync line; a finished transcription no longer puts an
+  older copy of an open note back; link permissions no note uses are
+  released at app start
 - **Native calls no longer wait behind a request to an unreachable
   server** — every request to Odoo held the one thread Capacitor shares
   between native plugins for up to its 30 s connect and 30 s read
@@ -2990,6 +2995,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **« Empêcher la mise en veille » garde son état** — la case, le choix
   enregistré et le drapeau d'écran ne divergent plus quand la page
   Options est rouverte, et le choix s'applique au démarrage de l'app
+- **Fichiers liés des notes** — une vidéo partagée vers l'app est traitée
+  comme choisie ; une vidéo reliée montre sa nouvelle affiche ; un fichier
+  lié supprimé se lit « introuvable » sur la ligne de synchro ; une
+  transcription terminée ne remet plus une copie plus ancienne d'une note
+  ouverte ; les permissions de lien qu'aucune note n'utilise sont
+  relâchées au démarrage de l'app
 - **Les appels natifs n'attendent plus derrière une requête à un serveur
   injoignable** — chaque requête à Odoo occupait le seul fil que
   Capacitor partage entre les plugins natifs jusqu'à ses délais de 30 s
