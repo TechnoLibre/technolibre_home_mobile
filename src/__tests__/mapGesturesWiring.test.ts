@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // @capacitor/geolocation and @capacitor/app have no vitest alias; map_component imports them.
@@ -15,6 +18,8 @@ vi.mock("@capacitor/app", () => ({
 import { MapComponent } from "../components/map/map_component";
 import { MapViewComponent } from "../components/map/map_view/map_view_component";
 import { t } from "../i18n";
+import { translations as en } from "../i18n/en";
+import { translations as fr } from "../i18n/fr";
 import { BUILTIN_PROFILES } from "../services/map/mapProfiles";
 
 // ── Map view: interception ──────────────────────────────────────────────
@@ -414,5 +419,33 @@ describe("Map view north lock", () => {
         c.props = { ...c.props, camera: { ...CAR, align: "north" } };
         c.syncNorth(map);
         expect(c.northLocked).toBe(false);
+    });
+});
+
+describe("Maps screen follow button", () => {
+    const source = readFileSync(
+        resolve(dirname(fileURLToPath(import.meta.url)), "..", "components", "map", "map_component.ts"),
+        "utf8",
+    );
+    const float = source.slice(source.indexOf('<div class="map-component__float">'), source.indexOf('<p t-if="state.message"'));
+
+    it("has no recenter button: ◎ alone stands for follow in the float column", () => {
+        expect(float).toContain('t-on-click="onFollowToggle">◎</button>');
+        expect(float).not.toContain("⌖");
+        expect(source).not.toContain("'map.recenter'");
+        expect((MapComponent.prototype as any).onRecenter).toBeUndefined();
+    });
+
+    it("turns follow back on from ◎ when it is off", () => {
+        const { c } = makeScreen(false);
+        c.onFollowToggle();
+        expect(c.state.follow).toBe(true);
+    });
+
+    it("drops the recenter button's label in both languages, keeps the 3-finger tap's", () => {
+        expect(fr["map.recenter"]).toBeUndefined();
+        expect(en["map.recenter"]).toBeUndefined();
+        expect(fr["map.gesture.recenter"]).toBe("Recentrée");
+        expect(en["map.gestures.recenter.title"]).toBe("Recenter");
     });
 });

@@ -55,11 +55,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Walk, Bike, Car in a loop. A 2-finger tap flips the profile between north
   up and heading up, and no longer zooms out; a 3-finger tap recenters and
   follows the position. A toast names each result for about a second.
-  MapLibre's 1- and 2-finger gestures (pan, pinch, the double-tap zoom-in)
-  are unchanged. A « ? » button on the map opens a guide of nine cards, one
-  per gesture, each with an animated hand and whether it keeps or leaves
-  follow; the guide also opens by itself the first time the Maps screen
-  opens
+  The ⌖ recenter button is gone: the follow button ◎ brings the map back
+  to the position, as the 3-finger tap does. MapLibre's 1- and 2-finger
+  gestures (pan, pinch, the double-tap zoom-in) are unchanged. A « ? »
+  button on the map opens a guide of nine cards, one per gesture, each
+  with an animated hand and whether it keeps or leaves follow; the guide
+  also opens by itself the first time the Maps screen opens
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,
@@ -1202,11 +1203,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Vélo, Auto en boucle. Un toucher à 2 doigts bascule le profil entre nord
   en haut et direction en haut, et ne dézoome plus ; un toucher à 3 doigts
   recentre et suit la position. Une bulle nomme chaque résultat environ
-  une seconde. Les gestes à 1 et 2 doigts de MapLibre (déplacement,
-  pincement, double toucher qui zoome) restent inchangés. Un bouton « ? »
-  sur la carte ouvre un guide de neuf fiches, une par geste, chacune avec
-  une main animée et ce que le geste fait du suivi ; le guide s'ouvre aussi
-  de lui-même la première fois que l'écran Cartes s'ouvre
+  une seconde. Le bouton de recentrage ⌖ disparaît : le bouton de suivi ◎
+  ramène la carte sur la position, comme le toucher à 3 doigts. Les gestes
+  à 1 et 2 doigts de MapLibre (déplacement, pincement, double toucher qui
+  zoome) restent inchangés. Un bouton « ? » sur la carte ouvre un guide de
+  neuf fiches, une par geste, chacune avec une main animée et ce que le
+  geste fait du suivi ; le guide s'ouvre aussi de lui-même la première
+  fois que l'écran Cartes s'ouvre
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :

@@ -39,8 +39,11 @@ a native list of CheckedTextView rows (SELECT_ROW_ID), the zooms below
 the minimum disabled.
 
 The Maps screen's camera is read on its map view's root, which carries
-the rounded pitch and bearing as ``data-pitch`` and ``data-bearing``
-(CAMERA_EXPRESSION, camera_angles), through DevTools on a debug APK only.
+the rounded pitch and bearing as ``data-pitch`` and ``data-bearing``, and
+``data-position`` while it draws a position; the same read takes follow
+from « Suivre la position »'s aria-pressed (CAMERA_EXPRESSION,
+camera_angles, camera_has_position, camera_following), through DevTools
+on a debug APK only.
 The settings page names the active profile by the « Actif » badge after
 its name (active_profile).
 
@@ -50,7 +53,8 @@ closed, or left open by leaving the screen, once: open_maps closes it
 is a button whose label reads the same (guide_card).
 
 The pure functions (parse_screencap, frame_stats, drawn, map_frame,
-frame_error, geometry_text, preview_state, camera_angles, active_profile,
+frame_error, geometry_text, preview_state, camera_angles,
+camera_has_position, camera_following, active_profile,
 settings_missing, guide_shown, guide_card, source_items, track_items, note_title_for,
 track_share_row, zone_form, zones, part_outcome) take
 data and return data; the others drive the phone. Nothing here deletes a
@@ -143,8 +147,7 @@ SELECT_ROW_ID = "android:id/text1"
 
 # The round buttons down the map's right edge; a WebView may append the title to the aria-label.
 PROFILE_BUTTON = re.compile(r"^Choisir un profil")  # map.profile.choose, opens the profile list
-FOLLOW = re.compile(r"^Suivre la position")  # map.follow, turns follow on or off
-RECENTER = re.compile(r"^Recentrer sur la position")  # map.recenter, shown with follow off and a position
+FOLLOW = re.compile(r"^Suivre la position")  # map.follow, a toggle: the screen opens following, a tap turns follow off or on
 PROFILE_WALK, PROFILE_BIKE, PROFILE_CAR = "Marche", "Vélo", "Auto"  # map.profile.name_*
 PROFILES = (PROFILE_WALK, PROFILE_BIKE, PROFILE_CAR)
 PROFILE_ACTIVE = "Actif"  # map.profile.active, the badge after the active profile's name on /map/settings
@@ -455,14 +458,17 @@ def preview_state(value: object) -> str | None:
     return text if isinstance(text, str) else None
 
 
-# The Maps screen's map view root's data-pitch and data-bearing, strings or
-# null each: {pitch, bearing}, both null without a map view. Only reads the
-# DOM.
+# The Maps screen's map view root's data-pitch, data-bearing and
+# data-position, and « Suivre la position »'s aria-pressed, strings or null
+# each: {pitch, bearing, position, follow}, all null without a map view.
+# Only reads the DOM.
 CAMERA_EXPRESSION = (
     "(() => {"
     " const v = document.querySelector('.map-component .map-view-component');"
     " const d = v ? v.dataset : {};"
-    " return { pitch: d.pitch ?? null, bearing: d.bearing ?? null };"
+    " const f = document.querySelector('.map-component__float .map-component__round[aria-pressed]');"
+    " return { pitch: d.pitch ?? null, bearing: d.bearing ?? null, position: d.position ?? null,"
+    " follow: f ? f.getAttribute('aria-pressed') : null };"
     " })()"
 )
 _ANGLE = re.compile(r"^-?\d+$")
@@ -479,6 +485,31 @@ def camera_angles(value: object) -> tuple[int, int] | None:
     if not all(isinstance(v, str) and _ANGLE.match(v) for v in (pitch, bearing)):
         return None
     return int(pitch), int(bearing)
+
+
+def camera_has_position(value: object) -> bool:
+    """Whether a CAMERA_EXPRESSION result says the map view draws a position (``data-position`` "1")."""
+    return isinstance(value, dict) and value.get("position") == "1"
+
+
+def camera_following(value: object) -> bool | None:
+    """Follow as « Suivre la position »'s aria-pressed reads in a CAMERA_EXPRESSION result; None when unread."""
+    if not isinstance(value, dict):
+        return None
+    follow = value.get("follow")
+    return True if follow == "true" else False if follow == "false" else None
+
+
+def ensure_follow(d: Device, value: object) -> bool:
+    """Taps « Suivre la position » when value reads follow off; returns whether it tapped.
+
+    The button is a toggle: a follow read on, or not read, is never
+    tapped, since the tap would turn follow off.
+    """
+    if camera_following(value) is not False:
+        return False
+    app.tap_in_view(d, regex=FOLLOW)
+    return True
 
 
 def _profile_rows(nodes: list[Node]) -> list[tuple[str, bool]]:
@@ -813,24 +844,6 @@ def choose_profile(d: Device, name: str) -> None:
     row = re.compile(r"(^|\s)" + re.escape(name) + "$")
     d.tap(d.wait_for(timeout=10, regex=row))
     d.wait_gone(timeout=10, regex=row)
-
-
-def follow_has_position(d: Device) -> bool:
-    """Whether the Maps screen holds a position, read by turning follow off; follow is on again after.
-
-    The screen must be following. « Suivre la position » turns follow
-    off; « Recentrer sur la position » then shows only with a position,
-    and its tap turns follow back on. Without a position, a second tap on
-    « Suivre la position » turns it back on.
-    """
-    app.tap_in_view(d, regex=FOLLOW)
-    time.sleep(DRAW_POLL)
-    recenter = next((n for n in find_all(d.dump(), regex=RECENTER) if n.visible), None)
-    if recenter is None:
-        app.tap_in_view(d, regex=FOLLOW)
-        return False
-    d.tap(recenter)
-    return True
 
 
 def open_sources(d: Device) -> list[Node]:

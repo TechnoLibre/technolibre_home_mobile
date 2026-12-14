@@ -46,8 +46,8 @@ fail alone:
 - ``profil_auto``: the active profile read on « Réglages de la carte »,
   « Auto » is chosen through the round button « Choisir un profil »; on a
   debug APK the map view's ``data-pitch`` reads CAR_PITCH within TILT_WAIT
-  seconds of following (a release APK leaves it « non vérifié », a screen
-  without a position skips); the profile read first is chosen again;
+  seconds of following (a release APK leaves it « non vérifié », a view
+  drawing no position skips); the profile read first is chosen again;
 - ``reglages_carte``: « Réglages de la carte » lists Marche, Vélo and
   Auto, one of them « Actif », and the north choice (« Nord géographique
   (vrai) », « Nord magnétique »); Android back returns to Cartes;
@@ -630,15 +630,14 @@ class MapsRun:
         """The followed map's data-pitch reaches CAR_PITCH within TILT_WAIT seconds; read in the DOM (debug APK).
 
         A release APK, which serves no DevTools, leaves it unchecked. The
-        camera tilts only while following a position: « Recentrer sur la
-        position », shown when follow is off, is tapped first; a map still
-        flat after TILT_WAIT is skipped when the screen holds no position
-        (maps.follow_has_position), else fails.
+        camera tilts only while following a position: when the first read
+        finds follow off, « Suivre la position » turns it on
+        (maps.ensure_follow); a map still flat after TILT_WAIT is skipped
+        when the view draws no position (maps.camera_has_position), else
+        fails.
         """
         ctx, d = self.ctx, self.ctx.device
-        recenter = next((n for n in find_all(d.dump(), regex=maps.RECENTER) if n.visible), None)
-        if recenter is not None:
-            d.tap(recenter)
+        followed = False
         deadline = time.monotonic() + TILT_WAIT
         while True:
             value = maps.page_value(d, maps.CAMERA_EXPRESSION)
@@ -650,6 +649,9 @@ class MapsRun:
                     )
                 )
                 return
+            if not followed:
+                maps.ensure_follow(d, value)
+                followed = True
             angles = maps.camera_angles(value)
             if angles is not None and angles[0] == maps.CAR_PITCH:
                 ctx.log(
@@ -663,7 +665,7 @@ class MapsRun:
                 break
             time.sleep(0.5)
         read = f"{angles[0]}°" if angles else "?"
-        if not maps.follow_has_position(d):
+        if not maps.camera_has_position(value):
             raise ScenarioSkipped(
                 tr(
                     f"aucune position reçue : la carte ne s'incline qu'en suivant une position (lu {read})",

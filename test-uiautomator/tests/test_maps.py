@@ -870,7 +870,7 @@ def settings_screen(active: str | None = "Vélo", merged: bool = False, magnetic
 
 
 # The round buttons down the map's right edge, the profile list opening to their left.
-PROFILE_B, FOLLOW_B, RECENTER_B = "[908,341][1026,459]", "[908,621][1026,739]", "[908,761][1026,879]"
+PROFILE_B, FOLLOW_B = "[908,341][1026,459]", "[908,621][1026,739]"
 ITEM_B = {"Marche": "[560,341][900,459]", "Vélo": "[560,465][900,583]", "Auto": "[560,589][900,707]"}
 
 
@@ -879,25 +879,26 @@ class ProfilePhone(RecordingDevice):
 
     A tap on the profile button opens or closes the list, one on a name in
     it makes that profile active and closes it. « Suivre la position »
-    turns follow on or off; « Recentrer sur la position » shows only with
-    follow off and a position, and turns follow on. The map tilts to 60°
-    once following « Auto » with a position; camera() is what the DOM read
-    gives, None when readable=False (a release APK).
+    turns follow on or off; the screen opens following unless
+    follow_on_open is False. The map tilts to 60° once following « Auto »
+    with a position; camera() is what the DOM read gives (pitch, bearing,
+    position, follow), None when readable=False (a release APK).
     """
 
     on = RecorderPhone.on
 
-    def __init__(self, profile="Vélo", position=True, readable=True, tilts=True):
+    def __init__(self, profile="Vélo", position=True, readable=True, tilts=True, follow_on_open=True):
         super().__init__()
         self.active, self.position, self.readable, self.tilts = profile, position, readable, tilts
-        self.open, self.follow = False, True
+        self.follow_on_open = follow_on_open
+        self.open, self.follow = False, follow_on_open
 
     def screen_size(self):
         return 1080, 2400
 
     def reopen(self) -> list:
-        """The Maps screen mounted again, as open_maps leaves it: following, the list closed."""
-        self.open, self.follow = False, True
+        """The Maps screen mounted again, as open_maps leaves it: follow as on open, the list closed."""
+        self.open, self.follow = False, self.follow_on_open
         return self.dump()
 
     def dump(self, retries=3):
@@ -906,8 +907,6 @@ class ProfilePhone(RecordingDevice):
             node(desc="Nord en haut", cls=BUTTON, bounds="[908,481][1026,599]"),
             node(text="◎", desc="Suivre la position", cls="android.widget.ToggleButton", bounds=FOLLOW_B),
         ]
-        if not self.follow and self.position:
-            floats.append(node(text="⌖", desc="Recentrer sur la position", cls=BUTTON, bounds=RECENTER_B))
         if self.open:
             floats += [node(text=name, cls="android.widget.ToggleButton", bounds=b) for name, b in ITEM_B.items()]
         return parse_dump(
@@ -930,15 +929,17 @@ class ProfilePhone(RecordingDevice):
                 self.open = False
             elif self.on(FOLLOW_B, x, y):
                 self.follow = not self.follow
-            elif self.on(RECENTER_B, x, y) and not self.follow and self.position:
-                self.follow = True
         return super().adb(*args, timeout=timeout, check=check)
 
     def camera(self):
         if not self.readable:
             return None
         tilted = self.tilts and self.active == "Auto" and self.follow and self.position
-        return {"pitch": "60", "bearing": "-87"} if tilted else {"pitch": "0", "bearing": "0"}
+        angles = {"pitch": "60", "bearing": "-87"} if tilted else {"pitch": "0", "bearing": "0"}
+        return {**angles, "position": "1" if self.position else None, "follow": "true" if self.follow else "false"}
+
+    def follow_taps(self) -> int:
+        return sum(1 for c in self.calls if c[1:3] == ("input", "tap") and self.on(FOLLOW_B, int(c[3]), int(c[4])))
 
 
 class ProfileHelpersTest(unittest.TestCase):
@@ -976,14 +977,29 @@ class ProfileHelpersTest(unittest.TestCase):
             maps.choose_profile(phone, "Auto")
         self.assertEqual((phone.active, phone.open), ("Auto", False))
 
-    def test_follow_has_position_turns_follow_back_on(self):
-        phone = ProfilePhone()
+    def test_camera_expression_reads_position_and_follow(self):
+        self.assertIn("d.position", maps.CAMERA_EXPRESSION)
+        self.assertIn(".map-component__float .map-component__round[aria-pressed]", maps.CAMERA_EXPRESSION)
+
+    def test_camera_reads_position_and_follow(self):
+        self.assertTrue(maps.camera_has_position({"pitch": "0", "bearing": "0", "position": "1"}))
+        self.assertFalse(maps.camera_has_position({"position": None}))
+        self.assertFalse(maps.camera_has_position({}))
+        self.assertFalse(maps.camera_has_position(None))
+        self.assertIs(maps.camera_following({"follow": "true"}), True)
+        self.assertIs(maps.camera_following({"follow": "false"}), False)
+        self.assertIsNone(maps.camera_following({"follow": None}))
+        self.assertIsNone(maps.camera_following(None))
+
+    def test_ensure_follow_taps_only_a_follow_read_off(self):
+        phone = ProfilePhone(follow_on_open=False)
         with Clock().patch():
-            self.assertTrue(maps.follow_has_position(phone))
+            self.assertTrue(maps.ensure_follow(phone, {"follow": "false"}))
+            self.assertTrue(phone.follow)
+            for read in ({"follow": "true"}, {"follow": None}, {}, None):
+                self.assertFalse(maps.ensure_follow(phone, read))
         self.assertTrue(phone.follow)
-        lost = ProfilePhone(position=False)
-        with Clock().patch():
-            self.assertFalse(maps.follow_has_position(lost))
+        self.assertEqual(phone.follow_taps(), 1)
 
 
 class CarProfileCheckTest(unittest.TestCase):
@@ -1036,6 +1052,7 @@ class CarProfileCheckTest(unittest.TestCase):
         self.assertEqual(result.status, PASS, result.detail)
         self.assertTrue(any("non vérifié" in line for line in logged), logged)
         self.assertEqual(phone.active, "Vélo")
+        self.assertEqual(phone.follow_taps(), 0)
 
     def test_no_position_skips(self):
         phone = ProfilePhone(position=False)
@@ -1049,8 +1066,21 @@ class CarProfileCheckTest(unittest.TestCase):
         result, _, _ = self.run_check(phone)
         self.assertEqual(result.status, FAIL)
         self.assertIn("60", result.detail)
-        self.assertTrue(phone.follow)  # « Recentrer » put follow back on
+        self.assertTrue(phone.follow)  # never toggled off
         self.assertEqual(phone.active, "Vélo")
+
+    def test_a_followed_map_is_never_toggled(self):
+        phone = ProfilePhone("Vélo")
+        result, _, _ = self.run_check(phone)
+        self.assertEqual(result.status, PASS, result.detail)
+        self.assertEqual(phone.follow_taps(), 0)
+        self.assertTrue(phone.follow)
+
+    def test_follow_off_is_turned_on_once_by_the_follow_toggle(self):
+        phone = ProfilePhone("Vélo", follow_on_open=False)
+        result, _, _ = self.run_check(phone)
+        self.assertEqual(result.status, PASS, result.detail)
+        self.assertEqual(phone.follow_taps(), 1)
 
     def test_a_profile_not_put_back_is_a_manual_line(self):
         phone = ProfilePhone("Marche")

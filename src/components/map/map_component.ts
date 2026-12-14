@@ -406,9 +406,6 @@ export class MapComponent extends EnhancedComponent {
                     t-att-aria-pressed="state.follow ? 'true' : 'false'"
                     t-att-aria-label="t('map.follow')" t-att-title="t('map.follow')"
                     t-on-click="onFollowToggle">◎</button>
-            <button t-if="!state.follow and state.position" type="button" class="map-component__round"
-                    t-att-aria-label="t('map.recenter')" t-att-title="t('map.recenter')"
-                    t-on-click="onRecenter">⌖</button>
             <button type="button" class="map-component__round map-component__round--help" t-ref="gesturesHelp"
                     t-att-aria-label="t('map.gestures.help')" t-att-title="t('map.gestures.help')"
                     t-on-click="onGuideOpen">?</button>
@@ -1357,10 +1354,6 @@ export class MapComponent extends EnhancedComponent {
 
     onFollowToggle(): void {
         this.state.follow = !this.state.follow;
-    }
-
-    onRecenter(): void {
-        this.state.follow = true;
     }
 
     /** Every track entry of every note, newest first. */

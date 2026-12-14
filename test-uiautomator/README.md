@@ -402,7 +402,7 @@ L'aperçu d'une trace, cadré sur une ligne courte, tolère 99 %. Chaque vérifi
 | `enregistrer_depuis_cartes` | « Enregistrer » : « Pause », « Arrêter » et la distance et la durée en direct ; un simple toucher sur « Arrêter » n'arrête rien ; « Pause » montre « Reprendre » ; « Verrouiller l'écran » pose le verrou, sous lequel un toucher sur « Reprendre » et le Retour d'Android ne changent rien ; la poignée glissée jusqu'au bout de sa piste le lève ; « Arrêter » maintenu 1,6 s ramène « Enregistrer », encore là 2 s après le relâchement, et liste la nouvelle trace, plus « en cours » |
 | `trace_dans_une_note` | une note `UIA trace AAAAMMJJ-HHMMSS` reçoit une trace par son bouton « Trace » (sous « Plus ») : « Pause » et « Arrêter » ; arrêtée après 12 s par « Arrêter » maintenu, elle garde sa ligne de statistiques ; son aperçu dessine la trace si le GPS a donné des points, sinon lit « Aucun point enregistré. » (lu dans le DOM, APK de débogage) ; l'aperçu ouvre l'écran Cartes, carte dessinée |
 | `partage_trace` | la feuille de partage de cette note liste la trace « 🗺️ nom — 0.00 km — 0:00:00 » ; « Fermer » la ferme, rien n'est partagé |
-| `profil_auto` | le profil actif est lu dans « Réglages de la carte », puis « Auto » est choisi par le bouton rond « Choisir un profil » ; en suivant la position, la carte s'incline à 60° en 20 s au plus (`data-pitch` de la vue, lu dans le DOM, APK de débogage ; sur un APK de publication : « non vérifié ») ; sans position reçue, la vérification est ignorée. Le profil lu au départ est remis quoi qu'il arrive (sinon `À LA MAIN :`) |
+| `profil_auto` | le profil actif est lu dans « Réglages de la carte », puis « Auto » est choisi par le bouton rond « Choisir un profil » ; en suivant la position (« Suivre la position » touché seulement si le DOM lit le suivi coupé), la carte s'incline à 60° en 20 s au plus (`data-pitch` de la vue, lu dans le DOM, APK de débogage ; sur un APK de publication : « non vérifié ») ; sans position dessinée (`data-position` de la vue), la vérification est ignorée. Le profil lu au départ est remis quoi qu'il arrive (sinon `À LA MAIN :`) |
 | `reglages_carte` | « Réglages de la carte » liste Marche, Vélo et Auto, un seul « Actif », et le choix du nord (« Nord géographique (vrai) », « Nord magnétique ») ; le Retour d'Android ramène à Cartes |
 | `guide_gestes` | le bouton rond « Aide sur les gestes » ouvre le guide « Gestes sur la carte » sur « Fiche 1 sur 9 » ; « Suivant » montre « Fiche 2 sur 9 », « Changer de profil » ; « Fermer » le ferme et l'écran Cartes revient |
 | `notes_supprimees` | les deux notes des enregistrements sont supprimées par le mode édition de la liste, ce qui retire aussi leurs points |
@@ -885,9 +885,11 @@ Python standard library only, nothing installed on the phone.
   (read in the DOM, debug APK), opening the map; that note's share sheet
   lists « 🗺️ name — km — time »; « Auto » chosen by the round profile
   button tilts the followed map to 60° (`data-pitch`, read in the DOM,
-  debug APK; skipped without a position), then the profile read first is
-  put back; « Réglages de la carte » lists Marche, Vélo, Auto, one
-  « Actif », and the true or magnetic north choice; « Aide sur les
+  debug APK; « Suivre la position » tapped only when the DOM reads follow
+  off; skipped while the view draws no position, `data-position`), then
+  the profile read first is put back; « Réglages de la carte » lists
+  Marche, Vélo, Auto, one « Actif », and the true or magnetic north
+  choice; « Aide sur les
   gestes » opens the guide « Gestes sur la carte » on card 1 of 9,
   « Suivant » shows card 2 « Changer de profil », « Fermer » closes it
   (the guide that opens by itself on a first visit is closed by every

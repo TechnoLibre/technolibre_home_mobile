@@ -678,6 +678,11 @@ export class MapViewComponent extends EnhancedComponent {
         }
     }
 
+    /**
+     * Draws `p` with the profile's icon when it or the icon changed, and
+     * marks the root `data-position="1"` while a position is drawn (absent
+     * otherwise), which the device tests read with `data-pitch`.
+     */
     private syncPosition(map: MapLibreMap, p: MapViewPosition | null): void {
         const prev = this.shownPosition;
         const icon: IconId = this.props.camera?.icon ?? DEFAULT_ICON;
@@ -690,6 +695,11 @@ export class MapViewComponent extends EnhancedComponent {
         (map.getSource(POSITION_SOURCE) as GeoJSONSource).setData(positionData(p, icon));
         this.shownPosition = p;
         this.shownIcon = icon;
+        const root = this.rootRef.el as HTMLElement | null;
+        if (root) {
+            if (p) root.dataset.position = "1";
+            else delete root.dataset.position;
+        }
     }
 
     /**

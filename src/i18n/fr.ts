@@ -2298,7 +2298,6 @@ export const translations: Record<string, string> = {
   "map.loading": "Chargement de la carte…",
   "map.style_error": "Le style de la carte ne se charge ni du réseau ni du téléphone.",
   "map.follow": "Suivre la position",
-  "map.recenter": "Recentrer sur la position",
   "map.record": "Enregistrer",
   "map.pause": "Pause",
   "map.resume": "Reprendre",

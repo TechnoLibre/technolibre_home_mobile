@@ -49,11 +49,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Walk, Bike, Car in a loop. A 2-finger tap flips the profile between north
   up and heading up, and no longer zooms out; a 3-finger tap recenters and
   follows the position. A toast names each result for about a second.
-  MapLibre's 1- and 2-finger gestures (pan, pinch, the double-tap zoom-in)
-  are unchanged. A « ? » button on the map opens a guide of nine cards, one
-  per gesture, each with an animated hand and whether it keeps or leaves
-  follow; the guide also opens by itself the first time the Maps screen
-  opens
+  The ⌖ recenter button is gone: the follow button ◎ brings the map back
+  to the position, as the 3-finger tap does. MapLibre's 1- and 2-finger
+  gestures (pan, pinch, the double-tap zoom-in) are unchanged. A « ? »
+  button on the map opens a guide of nine cards, one per gesture, each
+  with an animated hand and whether it keeps or leaves follow; the guide
+  also opens by itself the first time the Maps screen opens
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,
