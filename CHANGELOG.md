@@ -76,9 +76,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Deleting a note asks what Odoo keeps** — the confirmation offers
   « Delete everywhere », which also deletes the note's task, opportunity
   and GPS tracks on each server it is linked to, as named in the dialog
-  (offline, these deletions wait for the network; one Odoo refuses stays
-  blocked), « Forget on this phone », which leaves Odoo untouched, and
-  « Cancel ». A note with nothing in Odoo shows « Delete » and « Cancel ».
+  (offline, these deletions wait for the network; a deletion an Odoo
+  refuses stays blocked), « Forget on this phone », which leaves Odoo
+  untouched, and « Cancel ». A note with nothing in Odoo shows « Delete »
+  and « Cancel ».
 - **GPX export** — « Export as GPX » on a finished track, in its note and
   in the Maps list, opens Android's share sheet with a GPX 1.1 file (one
   segment per piece, time and altitude per point); « Export all tracks »
