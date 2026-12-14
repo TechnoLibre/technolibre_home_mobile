@@ -8191,12 +8191,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "map.screen",
                 label: { en: "Maps screen", fr: "Écran Cartes" },
                 description: {
-                    en: "Map of the active source, current position, live track recording and the list of recorded tracks.",
-                    fr: "Carte de la source active, position courante, enregistrement de trace en direct et liste des traces enregistrées.",
+                    en: "Map of the active source, current position and heading, a profile button (walk, bike, car), a north button, live track recording and the list of recorded tracks.",
+                    fr: "Carte de la source active, position et cap courants, bouton de profil (marche, vélo, auto), bouton nord, enregistrement de trace en direct et liste des traces enregistrées.",
                 },
                 howItWorks: {
-                    en: "Record asks for location and notification permissions, creates a note holding one track entry and starts the native recorder on it. Each point event drains the encrypted journal into a session that remembers every seq, so a point received live and again from the journal is drawn and stored once; the journal is acknowledged only after the points are stored. The entry summary is rewritten every 10 new points, at each pause or resume and on stop. The position is watched only while the screen is visible.",
-                    fr: "Enregistrer demande les permissions de localisation et de notifications, crée une note portant une entrée trace et démarre l'enregistreur natif sur elle. Chaque événement de point vide le journal chiffré dans une session qui retient chaque seq : un point reçu en direct puis du journal est dessiné et stocké une fois ; le journal n'est acquitté qu'une fois les points stockés. Le résumé de l'entrée est réécrit tous les 10 nouveaux points, à chaque pause ou reprise et à l'arrêt. La position n'est suivie que lorsque l'écran est visible.",
+                    en: "Record asks for location and notification permissions, creates a note holding one track entry and starts the native recorder on it. Each point event drains the encrypted journal into a session that remembers every seq, so a point received live and again from the journal is drawn and stored once; the journal is acknowledged only after the points are stored. The entry summary is rewritten every 10 new points, at each pause or resume and on stop. The position is watched only while the screen is visible, one fix per second. The heading is the GPS course above 1.4 m/s, else the compass turned to true north by the declination (asked at the first fix and after each 10 km), smoothed and written into the position at most every 100 ms when it moved 1 degree or more; the compass runs only while the screen is visible, and without one the heading comes from the GPS alone. The profile button lists the profiles and stores the chosen one, which gives the map its icon, tilt, alignment and follow zoom; the north button turns the map north, its needle turned by the map's bearing.",
+                    fr: "Enregistrer demande les permissions de localisation et de notifications, crée une note portant une entrée trace et démarre l'enregistreur natif sur elle. Chaque événement de point vide le journal chiffré dans une session qui retient chaque seq : un point reçu en direct puis du journal est dessiné et stocké une fois ; le journal n'est acquitté qu'une fois les points stockés. Le résumé de l'entrée est réécrit tous les 10 nouveaux points, à chaque pause ou reprise et à l'arrêt. La position n'est suivie que lorsque l'écran est visible, un point par seconde. Le cap est la route GPS au-delà de 1,4 m/s, sinon la boussole ramenée au nord vrai par la déclinaison (demandée au premier point puis après chaque 10 km), lissé et écrit dans la position au plus toutes les 100 ms quand il a bougé d'au moins 1 degré ; la boussole ne tourne que lorsque l'écran est visible, et sans elle le cap vient du GPS seul. Le bouton de profil liste les profils et retient celui choisi, qui donne à la carte son icône, son inclinaison, son alignement et son zoom de suivi ; le bouton nord tourne la carte vers le nord, son aiguille tournée selon l'orientation de la carte.",
                 },
                 permissions: ["location", "notifications"],
                 status: "experimental",
@@ -8205,11 +8205,14 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/map/map_component.ts",
                     "src/components/map/map_component.scss",
                     "src/services/map/trackSession.ts",
+                    "src/services/map/heading.ts",
+                    "src/plugins/compassPlugin.ts",
                     "src/components/home/home_component.ts",
                 ],
                 tests: [
                     "src/__tests__/mapTrackSession.test.ts",
                     "src/__tests__/mapPositionWatch.test.ts",
+                    "src/__tests__/mapHeadingWiring.test.ts",
                 ],
             },
             {

@@ -1,0 +1,382 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// @capacitor/geolocation has no vitest alias; map_component imports it.
+vi.mock("@capacitor/geolocation", () => ({
+    Geolocation: {
+        requestPermissions: vi.fn(),
+        watchPosition: vi.fn(),
+        clearWatch: vi.fn(async () => undefined),
+    },
+}));
+
+import { Geolocation } from "@capacitor/geolocation";
+import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import { fixOf, MapComponent } from "../components/map/map_component";
+import { BUILTIN_PROFILES } from "../services/map/mapProfiles";
+
+/** The page as the screen reads it: `hidden` is flipped by the tests. */
+let doc: { hidden: boolean; addEventListener: any; removeEventListener: any };
+/** The watch callback the screen registered last. */
+let watchCb: ((pos: unknown) => void) | null;
+/** The compass `heading` listener the screen registered last. */
+let compassCb: ((e: unknown) => void) | null;
+let compass: Record<string, any>;
+let handle: { remove: any };
+
+/** A Position as the plugin sends it; `coords` fields override the defaults. */
+function position(coords: Record<string, unknown> = {}) {
+    return {
+        timestamp: Date.now(),
+        coords: {
+            latitude: 46.8,
+            longitude: -71.2,
+            accuracy: 5,
+            altitude: 100,
+            altitudeAccuracy: 3,
+            speed: null,
+            heading: null,
+            course: null,
+            ...coords,
+        },
+    };
+}
+
+/** A compass event pointing `deg` from magnetic north. */
+function heading(deg: number) {
+    return { magneticDeg: deg, accuracy: "high", accuracyRad: 0.1 };
+}
+
+/** Resolves once every pending promise callback has run. */
+const flush = async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+};
+
+function make() {
+    const c = new (MapComponent as any)();
+    c.env = {
+        mapStore: {
+            listProfiles: vi.fn(async () => BUILTIN_PROFILES.map((p) => ({ ...p }))),
+            getActiveProfileId: vi.fn(async () => "walk"),
+            setActiveProfileId: vi.fn(async () => undefined),
+        },
+    };
+    c.state = {
+        viewVersion: 0,
+        styleError: false,
+        position: null,
+        follow: true,
+        recorder: "idle",
+        liveStats: "",
+        tracks: [],
+        selectedId: null,
+        busy: false,
+        message: "",
+        locked: false,
+        lockSettings: { enabled: true, releaseOnSleep: true },
+        profiles: [],
+        profileId: "walk",
+        profilesOpen: false,
+        northRequest: 0,
+        bearing: 0,
+    };
+    return c;
+}
+
+/** Counts every assignment of `state.position`. */
+function countPositionWrites(c: any): { count: number } {
+    const counter = { count: 0 };
+    let value = c.state.position;
+    Object.defineProperty(c.state, "position", {
+        get: () => value,
+        set: (v) => {
+            counter.count++;
+            value = v;
+        },
+    });
+    return counter;
+}
+
+beforeEach(() => {
+    doc = { hidden: false, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    vi.stubGlobal("document", doc);
+    watchCb = null;
+    compassCb = null;
+    vi.mocked(Geolocation.watchPosition).mockReset();
+    vi.mocked(Geolocation.watchPosition).mockImplementation(async (_opts: any, cb: any) => {
+        watchCb = cb;
+        return "watch-1";
+    });
+    handle = { remove: vi.fn(async () => undefined) };
+    compass = {
+        isAvailable: vi.fn(async () => ({ available: true })),
+        start: vi.fn(async () => undefined),
+        stop: vi.fn(async () => undefined),
+        declination: vi.fn(async () => ({ declinationDeg: 0 })),
+        addListener: vi.fn(async (_name: string, cb: (e: unknown) => void) => {
+            compassCb = cb;
+            return handle;
+        }),
+    };
+    __setPluginMock("Compass", compass);
+});
+
+afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    __clearPluginMocks();
+});
+
+describe("fixOf", () => {
+    it("fixOf keeps speed, course and altitude", () => {
+        const fix = fixOf(position({ speed: 3, course: 90, altitude: 120 }) as any);
+        expect(fix).toEqual({ lat: 46.8, lon: -71.2, acc: 5, speedMps: 3, courseDeg: 90, altitudeM: 120 });
+    });
+
+    it("fixOf treats Android's unknown speed and altitude as null", () => {
+        const fix = fixOf(position({ speed: 0, course: null, altitudeAccuracy: null }) as any);
+        expect(fix.speedMps).toBeNull();
+        expect(fix.altitudeM).toBeNull();
+    });
+
+    it("fixOf keeps a zero speed that comes with a course", () => {
+        expect(fixOf(position({ speed: 0, course: 45 }) as any).speedMps).toBe(0);
+    });
+
+    it("fixOf treats non-finite speed, course and altitude as null", () => {
+        const fix = fixOf(position({ speed: NaN, course: Infinity, altitude: NaN }) as any);
+        expect(fix.speedMps).toBeNull();
+        expect(fix.courseDeg).toBeNull();
+        expect(fix.altitudeM).toBeNull();
+    });
+});
+
+describe("Maps screen heading", () => {
+    it("asks fixes every second", async () => {
+        const c = make();
+        await c.startWatch();
+        expect(Geolocation.watchPosition).toHaveBeenCalledWith(
+            { enableHighAccuracy: true, interval: 1000, minimumUpdateInterval: 1000 },
+            expect.any(Function),
+        );
+    });
+
+    it("writes the heading at most every 100 ms", async () => {
+        vi.useFakeTimers();
+        const c = make();
+        await c.startWatch();
+        await c.startCompass();
+        watchCb!(position());
+        await flush();
+        const writes = countPositionWrites(c);
+        for (let i = 0; i < 50; i++) {
+            if (i > 0) vi.advanceTimersByTime(20);
+            compassCb!(heading(i));
+        }
+        expect(writes.count).toBeGreaterThan(0);
+        expect(writes.count).toBeLessThanOrEqual(10);
+        // The change held back at the end of the interval is written then.
+        vi.advanceTimersByTime(100);
+        expect(c.state.position.heading).toBeCloseTo(c.heading, 6);
+    });
+
+    it("does not rewrite the position for a heading that moved less than 1 degree", async () => {
+        vi.useFakeTimers();
+        const c = make();
+        await c.startWatch();
+        await c.startCompass();
+        compassCb!(heading(10));
+        watchCb!(position());
+        await flush();
+        const writes = countPositionWrites(c);
+        for (let i = 0; i < 10; i++) {
+            vi.advanceTimersByTime(200);
+            compassCb!(heading(10.3));
+        }
+        expect(writes.count).toBe(0);
+    });
+
+    it("stops the compass when the page is hidden and restarts it when visible", async () => {
+        const c = make();
+        await c.startCompass();
+        expect(compass.start).toHaveBeenCalledTimes(1);
+
+        doc.hidden = true;
+        c.visibilityChanged();
+        expect(compass.stop).toHaveBeenCalledTimes(1);
+        expect(handle.remove).toHaveBeenCalledTimes(1);
+
+        doc.hidden = false;
+        c.visibilityChanged();
+        await flush();
+        expect(compass.start).toHaveBeenCalledTimes(2);
+        expect(compass.addListener).toHaveBeenCalledTimes(2);
+    });
+
+    it("never starts the compass when the page is hidden during isAvailable", async () => {
+        let answer!: (v: { available: boolean }) => void;
+        compass.isAvailable = vi.fn(() => new Promise((r) => (answer = r)));
+        const c = make();
+        const starting = c.startCompass();
+        doc.hidden = true;
+        answer({ available: true });
+        await starting;
+        expect(compass.start).not.toHaveBeenCalled();
+        expect(compass.addListener).not.toHaveBeenCalled();
+
+        doc.hidden = false;
+        c.visibilityChanged();
+        await flush();
+        expect(compass.start).toHaveBeenCalledTimes(1);
+    });
+
+    it("stops the compass and removes its listener at teardown", async () => {
+        const c = make();
+        await c.startCompass();
+        c.teardown();
+        expect(compass.stop).toHaveBeenCalledTimes(1);
+        expect(handle.remove).toHaveBeenCalledTimes(1);
+    });
+
+    it("uses the GPS course over the compass when moving", async () => {
+        vi.useFakeTimers();
+        const c = make();
+        await c.startWatch();
+        await c.startCompass();
+        compassCb!(heading(10));
+        watchCb!(position({ speed: 3, course: 90 }));
+        await flush();
+        for (let i = 0; i < 50; i++) {
+            vi.advanceTimersByTime(100);
+            compassCb!(heading(10));
+        }
+        vi.advanceTimersByTime(100);
+        // Within the 1-degree step under which the shown heading is kept.
+        expect(Math.abs(c.state.position.heading - 90)).toBeLessThan(1);
+    });
+
+    it("turns the compass to true north with the declination", async () => {
+        vi.useFakeTimers();
+        compass.declination = vi.fn(async () => ({ declinationDeg: -14 }));
+        const c = make();
+        await c.startWatch();
+        await c.startCompass();
+        watchCb!(position());
+        await flush();
+        compassCb!(heading(10));
+        vi.advanceTimersByTime(200);
+        expect(c.state.position.heading).toBeCloseTo(356, 6);
+    });
+
+    it("never lets a non-finite course, compass or declination reach the heading", async () => {
+        vi.useFakeTimers();
+        compass.declination = vi.fn(async () => ({ declinationDeg: NaN }));
+        const c = make();
+        await c.startWatch();
+        await c.startCompass();
+        watchCb!(position({ speed: 3, course: NaN }));
+        await flush();
+        compassCb!(heading(NaN));
+        compassCb!(heading(Infinity));
+        expect(c.state.position.heading ?? null).toBeNull();
+
+        compassCb!(heading(20));
+        vi.advanceTimersByTime(200);
+        expect(c.state.position.heading).toBeCloseTo(20, 6);
+    });
+
+    it("asks the declination on the first fix, then only after a move over 10 km", async () => {
+        const c = make();
+        await c.startWatch();
+        await c.startCompass();
+        watchCb!(position({ latitude: 46.8 }));
+        watchCb!(position({ latitude: 46.85 })); // about 5.6 km north
+        await flush();
+        expect(compass.declination).toHaveBeenCalledTimes(1);
+        expect(compass.declination).toHaveBeenCalledWith(
+            expect.objectContaining({ lat: 46.8, lon: -71.2, alt: 100 }),
+        );
+        watchCb!(position({ latitude: 46.9 })); // about 11 km north of the first
+        await flush();
+        expect(compass.declination).toHaveBeenCalledTimes(2);
+    });
+
+    it("works from the GPS alone and warns once without a compass", async () => {
+        compass.isAvailable = vi.fn(async () => ({ available: false }));
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        const c = make();
+        await c.startWatch();
+        await c.startCompass();
+        await c.startCompass();
+        expect(compass.start).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(String(warn.mock.calls[0][0])).toMatch(/^\[map\]/);
+
+        watchCb!(position({ speed: 3, course: 45 }));
+        await flush();
+        expect(c.state.position.heading).toBeCloseTo(45, 6);
+        expect(compass.declination).not.toHaveBeenCalled();
+    });
+
+    it("works from the GPS alone when the compass refuses to start", async () => {
+        compass.start = vi.fn(async () => {
+            throw new Error("no_sensor");
+        });
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        const c = make();
+        await c.startCompass();
+        expect(handle.remove).toHaveBeenCalledTimes(1);
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(String(warn.mock.calls[0][0])).toMatch(/^\[map\]/);
+    });
+});
+
+describe("Maps screen profiles and north", () => {
+    it("loads the profiles and passes the active one's camera to the map", async () => {
+        const c = make();
+        c.env.mapStore.getActiveProfileId = vi.fn(async () => "car");
+        await c.loadProfiles();
+        expect(c.state.profiles.map((p: any) => p.id)).toEqual(["walk", "bike", "car"]);
+        expect(c.state.profileId).toBe("car");
+        expect(c.camera()).toEqual({ icon: "car", pitch: 60, align: "heading", followZoom: 17 });
+    });
+
+    it("choosing a profile stores it and closes the list", async () => {
+        const c = make();
+        await c.loadProfiles();
+        c.state.follow = false;
+        c.onProfilesToggle();
+        expect(c.state.profilesOpen).toBe(true);
+        await c.onProfileChoose("bike");
+        expect(c.env.mapStore.setActiveProfileId).toHaveBeenCalledWith("bike");
+        expect(c.state.profileId).toBe("bike");
+        expect(c.state.profilesOpen).toBe(false);
+        expect(c.state.follow).toBe(false);
+    });
+
+    it("asks the map to turn north", () => {
+        const c = make();
+        c.onNorth();
+        c.onNorth();
+        expect(c.state.northRequest).toBe(2);
+    });
+
+    it("turns the north glyph by the map's bearing, written only when it changes", () => {
+        const c = make();
+        const frame = { bbox: [0, 0, 1, 1], zoom: 15, bearing: 30.2, pitch: 0 };
+        c.onMove(frame);
+        expect(c.state.bearing).toBe(30);
+        expect(c.northStyle()).toBe("transform: rotate(-30deg)");
+        let writes = 0;
+        let bearing = c.state.bearing;
+        Object.defineProperty(c.state, "bearing", {
+            get: () => bearing,
+            set: (v) => {
+                writes++;
+                bearing = v;
+            },
+        });
+        c.onMove({ ...frame, bearing: 29.8 });
+        expect(writes).toBe(0);
+    });
+});

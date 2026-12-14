@@ -2324,4 +2324,9 @@ export const translations: Record<string, string> = {
   "map.source.error_url_template": "Un gabarit matriciel doit contenir {z}, {x} et {y}.",
   "map.source.error_max_zoom": "Le zoom maximal doit être un entier de 0 à 22.",
   "map.source.error_limits": "Les limites de téléchargement doivent être des entiers positifs.",
+  "map.profile.choose": "Choisir un profil",
+  "map.profile.name_walk": "Marche",
+  "map.profile.name_bike": "Vélo",
+  "map.profile.name_car": "Auto",
+  "map.north": "Nord en haut",
 };

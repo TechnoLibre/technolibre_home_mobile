@@ -2324,4 +2324,9 @@ export const translations: Record<string, string> = {
   "map.source.error_url_template": "A raster template must contain {z}, {x} and {y}.",
   "map.source.error_max_zoom": "The maximum zoom must be a whole number from 0 to 22.",
   "map.source.error_limits": "Download limits must be positive whole numbers.",
+  "map.profile.choose": "Choose a profile",
+  "map.profile.name_walk": "Walk",
+  "map.profile.name_bike": "Bike",
+  "map.profile.name_car": "Car",
+  "map.north": "North up",
 };
