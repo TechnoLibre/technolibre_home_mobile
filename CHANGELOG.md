@@ -637,6 +637,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   shows "Existing contact" with "Open in Odoo" and "Create anyway",
   otherwise the contact is created as a `res.partner` and "Open in Odoo"
   follows. An error shows a short message and nothing is tried again
+- **Where is my data?** — Options › Sync & Odoo: a guide with a diagram
+  (phone → outbox → Odoo servers) and what each action does; the live
+  state per server (notes, tasks and GPS tracks synced, pending — an
+  unreachable server included —, in error or blocked; deletions waiting;
+  phone-only), each count listing its items; an ℹ inspector on each note
+  (note options, note list in edit mode), track entry and Maps track row:
+  servers, Odoo record and name, last sync, queued operations and their
+  state, and what each delete button would do. Read-only, works offline
+  and with no server
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

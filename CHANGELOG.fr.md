@@ -715,6 +715,17 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   avec « Ouvrir dans Odoo » et « Créer quand même », sinon le contact est
   créé en `res.partner` et « Ouvrir dans Odoo » suit. Une erreur affiche un
   court message et rien n'est retenté
+- **Où sont mes données ?** — Options › Synchronisation & Odoo : un guide
+  avec un schéma (téléphone → file d'envoi → serveurs Odoo) et ce que fait
+  chaque action ; l'état réel par serveur (notes, tâches et traces GPS
+  synchronisées, en attente — un serveur injoignable compris —, en erreur
+  ou bloquées ; suppressions en attente ; seulement sur le téléphone),
+  chaque compteur listant ses éléments ; un inspecteur ℹ sur chaque note
+  (options de la note, liste des notes en mode édition), entrée de trace
+  et ligne de trace de Cartes : serveurs, enregistrement Odoo et son nom,
+  dernière synchro, opérations en file et leur état, et ce que ferait
+  chaque bouton de suppression. En lecture seule, fonctionne hors ligne et
+  sans serveur
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un
