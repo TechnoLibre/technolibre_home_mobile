@@ -26,7 +26,7 @@ from scenarios import maps as maps_scenario  # noqa: E402
 from uia import android, maps  # noqa: E402
 from uia.errors import ScenarioSkipped, UiError  # noqa: E402
 from uia.nodes import find_all, parse_dump  # noqa: E402
-from uia.runner import FAIL, PASS, Context  # noqa: E402
+from uia.runner import FAIL, PASS, SKIP, Context  # noqa: E402
 
 BUTTON = "android.widget.Button"
 BACK = ("shell", "input", "keyevent", "4")
@@ -121,8 +121,8 @@ class DrawnTest(unittest.TestCase):
 
     def test_preview_bound_accepts_a_mostly_flat_map(self):
         def line_on_background(x, y):
-            # A short stretch of track, 9 pixels square, on the style's background
-            return (37, 99, 235) if abs(x - 30) < 5 and abs(y - 40) < 5 else (242, 239, 233)
+            # A short stretch of track, 7 pixels square, on the style's background
+            return (37, 99, 235) if abs(x - 30) < 4 and abs(y - 40) < 4 else (242, 239, 233)
 
         stats = self.stats(line_on_background)
         self.assertGreater(stats.dominant, maps.MAX_DOMINANT)
@@ -140,6 +140,16 @@ class DrawnTest(unittest.TestCase):
 
     def test_describe_names_the_shares(self):
         self.assertIn("100% sombres", self.stats(flat((0, 0, 0))).describe())
+
+    def test_round_buttons_down_the_right_edge_are_left_out(self):
+        # The style's background before its tiles, white round buttons stacked down the frame's right
+        # edge from its top to half its height: 1 px in, 8 px wide, 15 % of the width as on a phone
+        def background_with_buttons(x, y):
+            return (255, 255, 255) if WIDTH - 9 <= x < WIDTH - 1 and y < HEIGHT // 2 else (242, 239, 233)
+
+        stats = self.stats(background_with_buttons)
+        self.assertEqual(stats.dominant, 1.0)
+        self.assertFalse(maps.drawn(stats))
 
 
 MAPS_SCREEN = dump(
@@ -840,6 +850,223 @@ class StopFromMapsTest(unittest.TestCase):
         self.assertEqual(phone.swipes()[-1], ("shell", "input", "swipe", "660", "1705", "660", "1705", "1600"))
 
 
+def settings_screen(active: str | None = "Vélo", merged: bool = False, magnetic: bool = True) -> str:
+    """The map settings page: its north choice, then the three profiles, active read « Actif » after its name.
+
+    merged=True joins the active name and its badge into one node, as a
+    DOM read of the page may.
+    """
+    rows = []
+    for name in maps.PROFILES:
+        if name == active:
+            rows += [node(text=name + maps.PROFILE_ACTIVE)] if merged else [node(text=name), node(text="Actif")]
+        else:
+            rows += [node(text=name), node(text="Utiliser", cls=BUTTON)]
+        rows.append(node(text="Modifier", cls=BUTTON))
+    north = [node(cls="android.widget.RadioButton"), node(text="Nord géographique (vrai)")]
+    if magnetic:
+        north += [node(cls="android.widget.RadioButton"), node(text="Nord magnétique")]
+    return dump(node(text="Réglages de la carte"), node(text="Nord"), *north, *rows)
+
+
+# The round buttons down the map's right edge, the profile list opening to their left.
+PROFILE_B, FOLLOW_B, RECENTER_B = "[908,341][1026,459]", "[908,621][1026,739]", "[908,761][1026,879]"
+ITEM_B = {"Marche": "[560,341][900,459]", "Vélo": "[560,465][900,583]", "Auto": "[560,589][900,707]"}
+
+
+class ProfilePhone(RecordingDevice):
+    """The Maps screen of an app whose profile button, profile list and follow buttons answer as the app's do.
+
+    A tap on the profile button opens or closes the list, one on a name in
+    it makes that profile active and closes it. « Suivre la position »
+    turns follow on or off; « Recentrer sur la position » shows only with
+    follow off and a position, and turns follow on. The map tilts to 60°
+    once following « Auto » with a position; camera() is what the DOM read
+    gives, None when readable=False (a release APK).
+    """
+
+    on = RecorderPhone.on
+
+    def __init__(self, profile="Vélo", position=True, readable=True, tilts=True):
+        super().__init__()
+        self.active, self.position, self.readable, self.tilts = profile, position, readable, tilts
+        self.open, self.follow = False, True
+
+    def screen_size(self):
+        return 1080, 2400
+
+    def reopen(self) -> list:
+        """The Maps screen mounted again, as open_maps leaves it: following, the list closed."""
+        self.open, self.follow = False, True
+        return self.dump()
+
+    def dump(self, retries=3):
+        floats = [
+            node(desc="Choisir un profil", cls=BUTTON, bounds=PROFILE_B),
+            node(desc="Nord en haut", cls=BUTTON, bounds="[908,481][1026,599]"),
+            node(text="◎", desc="Suivre la position", cls="android.widget.ToggleButton", bounds=FOLLOW_B),
+        ]
+        if not self.follow and self.position:
+            floats.append(node(text="⌖", desc="Recentrer sur la position", cls=BUTTON, bounds=RECENTER_B))
+        if self.open:
+            floats += [node(text=name, cls="android.widget.ToggleButton", bounds=b) for name, b in ITEM_B.items()]
+        return parse_dump(
+            dump(
+                node(text="Cartes", bounds="[28,128][924,299]"),
+                node(text="Map", bounds="[31,320][1047,1569]"),
+                *floats,
+                node(text="Sources de carte", cls=BUTTON, bounds="[548,1780][1050,1880]"),
+                node(text="Navigation principale", rid="nav", bounds="[0,2094][1080,2337]"),
+            )
+        )
+
+    def adb(self, *args, timeout=30, check=True):
+        if args[1:3] == ("input", "tap"):
+            x, y = int(args[3]), int(args[4])
+            if self.on(PROFILE_B, x, y):
+                self.open = not self.open
+            elif self.open and any(self.on(b, x, y) for b in ITEM_B.values()):
+                self.active = next(name for name, b in ITEM_B.items() if self.on(b, x, y))
+                self.open = False
+            elif self.on(FOLLOW_B, x, y):
+                self.follow = not self.follow
+            elif self.on(RECENTER_B, x, y) and not self.follow and self.position:
+                self.follow = True
+        return super().adb(*args, timeout=timeout, check=check)
+
+    def camera(self):
+        if not self.readable:
+            return None
+        tilted = self.tilts and self.active == "Auto" and self.follow and self.position
+        return {"pitch": "60", "bearing": "-87"} if tilted else {"pitch": "0", "bearing": "0"}
+
+
+class ProfileHelpersTest(unittest.TestCase):
+    def test_camera_angles_read_the_map_root(self):
+        self.assertEqual(maps.camera_angles({"pitch": "60", "bearing": "87"}), (60, 87))
+        self.assertEqual(maps.camera_angles({"pitch": "0", "bearing": "-180"}), (0, -180))  # getBearing is signed
+        self.assertIsNone(maps.camera_angles({"pitch": None, "bearing": None}))  # attributes not written yet
+        self.assertIsNone(maps.camera_angles({}))
+        self.assertIsNone(maps.camera_angles({"pitch": "60"}))
+        self.assertIsNone(maps.camera_angles({"pitch": "59.5", "bearing": "1"}))
+        self.assertIsNone(maps.camera_angles({"pitch": 60, "bearing": 87}))  # dataset values are strings
+        self.assertIsNone(maps.camera_angles(None))
+
+    def test_camera_expression_reads_only_the_maps_screen_view(self):
+        self.assertIn(".map-component .map-view-component", maps.CAMERA_EXPRESSION)
+        self.assertIn("dataset", maps.CAMERA_EXPRESSION)
+
+    def test_active_profile_is_the_name_before_its_badge(self):
+        self.assertEqual(maps.active_profile(parse_dump(settings_screen())), "Vélo")
+        self.assertEqual(maps.active_profile(parse_dump(settings_screen("Auto", merged=True))), "Auto")
+        self.assertIsNone(maps.active_profile(parse_dump(settings_screen(None))))
+        both = settings_screen("Marche").replace(node(text="Vélo"), node(text="Vélo") + node(text="Actif"), 1)
+        self.assertIsNone(maps.active_profile(parse_dump(both)))
+
+    def test_settings_missing_names_what_the_page_lacks(self):
+        self.assertEqual(maps.settings_missing(parse_dump(settings_screen())), [])
+        self.assertEqual(maps.settings_missing(parse_dump(settings_screen(merged=True))), [])
+        self.assertEqual(maps.settings_missing(parse_dump(settings_screen(magnetic=False))), ["Nord magnétique"])
+        no_bike = settings_screen("Auto").replace(node(text="Vélo"), "")
+        self.assertEqual(maps.settings_missing(parse_dump(no_bike)), ["Vélo"])
+
+    def test_choose_profile_through_the_list(self):
+        phone = ProfilePhone()
+        with Clock().patch():
+            maps.choose_profile(phone, "Auto")
+        self.assertEqual((phone.active, phone.open), ("Auto", False))
+
+    def test_follow_has_position_turns_follow_back_on(self):
+        phone = ProfilePhone()
+        with Clock().patch():
+            self.assertTrue(maps.follow_has_position(phone))
+        self.assertTrue(phone.follow)
+        lost = ProfilePhone(position=False)
+        with Clock().patch():
+            self.assertFalse(maps.follow_has_position(lost))
+
+
+class CarProfileCheckTest(unittest.TestCase):
+    """profil_auto and reglages_carte against ProfilePhone: the tilt read, the profile put back."""
+
+    def run_check(self, phone, name="profil_auto", restore_fails=False):
+        ctx = Context("maps", phone, {})
+        state = maps_scenario.MapsRun(ctx)
+        logged = []
+        choose = maps.choose_profile
+
+        def choose_or_fail(d, profile):
+            if restore_fails and profile != maps.PROFILE_CAR:
+                raise UiError("liste fermée")
+            choose(d, profile)
+
+        steps = {
+            "open_maps": lambda d: d.reopen(),
+            "open_map_settings": lambda d: parse_dump(settings_screen(d.active)),
+            "page_value": lambda d, expression: d.camera(),
+            "choose_profile": choose_or_fail,
+        }
+        with (
+            Clock().patch(),
+            mock.patch.multiple(maps, **steps),
+            mock.patch.object(ctx, "log", side_effect=logged.append),
+            mock.patch("builtins.print"),
+        ):
+            step = state.car_profile if name == "profil_auto" else state.map_settings
+            result = ctx.check(name, step)
+        return result, ctx, logged
+
+    def test_auto_tilts_then_the_profile_is_put_back(self):
+        phone = ProfilePhone("Vélo")
+        result, ctx, logged = self.run_check(phone)
+        self.assertEqual(result.status, PASS, result.detail)
+        self.assertEqual(phone.active, "Vélo")
+        self.assertTrue(any("60°" in line and "-87°" in line for line in logged), logged)
+        self.assertEqual(ctx.manual_items, [])
+
+    def test_auto_already_active_stays(self):
+        phone = ProfilePhone("Auto")
+        result, _, _ = self.run_check(phone)
+        self.assertEqual(result.status, PASS, result.detail)
+        self.assertEqual(phone.active, "Auto")
+
+    def test_release_apk_leaves_the_tilt_unchecked(self):
+        phone = ProfilePhone(readable=False)
+        result, _, logged = self.run_check(phone)
+        self.assertEqual(result.status, PASS, result.detail)
+        self.assertTrue(any("non vérifié" in line for line in logged), logged)
+        self.assertEqual(phone.active, "Vélo")
+
+    def test_no_position_skips(self):
+        phone = ProfilePhone(position=False)
+        result, _, _ = self.run_check(phone)
+        self.assertEqual(result.status, SKIP)
+        self.assertIn("position", result.detail)
+        self.assertEqual(phone.active, "Vélo")
+
+    def test_a_map_that_does_not_tilt_fails(self):
+        phone = ProfilePhone(tilts=False)
+        result, _, _ = self.run_check(phone)
+        self.assertEqual(result.status, FAIL)
+        self.assertIn("60", result.detail)
+        self.assertTrue(phone.follow)  # « Recentrer » put follow back on
+        self.assertEqual(phone.active, "Vélo")
+
+    def test_a_profile_not_put_back_is_a_manual_line(self):
+        phone = ProfilePhone("Marche")
+        result, ctx, _ = self.run_check(phone, restore_fails=True)
+        self.assertEqual(result.status, PASS, result.detail)
+        self.assertEqual(len(ctx.manual_items), 1)
+        self.assertIn("Marche", ctx.manual_items[0])
+
+    def test_settings_page_lists_profiles_and_north(self):
+        phone = ProfilePhone("Vélo")
+        result, _, logged = self.run_check(phone, "reglages_carte")
+        self.assertEqual(result.status, PASS, result.detail)
+        self.assertTrue(any("Vélo" in line for line in logged), logged)
+        self.assertEqual(phone.calls[-1], BACK)
+
+
 class ScenarioTest(unittest.TestCase):
     def test_registered_and_run_by_default(self):
         self.assertIs(SCENARIOS["maps"], maps_scenario)
@@ -848,6 +1075,12 @@ class ScenarioTest(unittest.TestCase):
     def test_checks_match_steps(self):
         self.assertEqual(len(maps_scenario.CHECKS), len(set(maps_scenario.CHECKS)))
         self.assertEqual(maps_scenario.CHECKS[-1], "notes_supprimees")
+        self.assertEqual(maps_scenario.CHECKS[-3:-1], ("profil_auto", "reglages_carte"))
+        ctx = mock.Mock()
+        with mock.patch.object(maps_scenario.MapsRun, "restore_source"):
+            maps_scenario.run(ctx)  # zip(strict=True) raises when CHECKS and the steps differ in length
+        self.assertEqual(tuple(c.args[0] for c in ctx.check.call_args_list), maps_scenario.CHECKS)
+        self.assertEqual(ctx.manual.call_count, len(maps_scenario.MANUAL))
 
     def test_recording_checks_skip_when_a_recording_ran_before(self):
         run = maps_scenario.MapsRun.__new__(maps_scenario.MapsRun)

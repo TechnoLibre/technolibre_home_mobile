@@ -32,6 +32,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the Maps screen is left, and when the phone's screen goes to sleep. Two
   settings of the Maps screen, both on by default, offer the lock and
   release it on sleep; with the second off, the lock outlasts sleep
+- **Map profiles and heading** — on the Maps screen the position shows as
+  an icon turned to the heading: the GPS course above 1.4 m/s, else, at a
+  standstill, the phone's compass turned to true north by the magnetic
+  declination. The native compass reports its calibration and its error
+  estimate, and runs only while the Maps screen is visible. Three built-in
+  profiles, Walk, Bike and Car, chosen by a round button on the map, set
+  the icon, the tilt (0°, 30°, 60°), whether north or the heading points
+  up, and the follow zoom; a « North up » button turns the map north.
+  « Map settings » edits each profile, storing only the changed fields
+  (« Reset » clears them), and chooses whether degrees refer to true north,
+  the default, or magnetic north
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,

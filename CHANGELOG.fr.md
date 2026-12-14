@@ -36,6 +36,18 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   l'écran du téléphone. Deux réglages de l'écran Cartes, activés par
   défaut, proposent le verrou et le lèvent à la mise en veille ; le second
   coupé, le verrou survit à la mise en veille
+- **Profils de carte et cap** — sur l'écran Cartes, la position s'affiche
+  par une icône tournée vers le cap : la route GPS au-delà de 1,4 m/s,
+  sinon, à l'arrêt, la boussole du téléphone ramenée au nord vrai par la
+  déclinaison magnétique. La boussole native rapporte son étalonnage et
+  son estimation d'erreur, et ne tourne que si l'écran Cartes est visible.
+  Trois profils intégrés, Marche, Vélo et Auto, choisis par un bouton rond
+  sur la carte, règlent l'icône, l'inclinaison (0°, 30°, 60°), ce qui
+  pointe vers le haut, nord ou cap, et le zoom de suivi ; un bouton « Nord
+  en haut » tourne la carte vers le nord. « Réglages de la carte » modifie
+  chaque profil en ne gardant que les champs changés (« Rétablir » les
+  efface), et choisit si les degrés se rapportent au nord vrai, par
+  défaut, ou au nord magnétique
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :

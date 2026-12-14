@@ -1,8 +1,9 @@
-import { onMounted, onWillUnmount, useState, xml } from "@odoo/owl";
+import { onMounted, onWillUnmount, useRef, useState, xml } from "@odoo/owl";
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
 import type { PluginListenerHandle } from "@capacitor/core";
 import { Geolocation } from "@capacitor/geolocation";
+import type { Position } from "@capacitor/geolocation";
 import { LocalNotifications } from "@capacitor/local-notifications";
 
 import { blockBack } from "../../js/backGuard";
@@ -12,7 +13,15 @@ import { getCurrentLocale, t } from "../../i18n";
 import { HeadingComponent } from "../heading/heading_component";
 import { HoldButtonComponent } from "../hold_button/hold_button_component";
 import { MapLockComponent } from "./lock/map_lock_component";
-import { MapViewComponent, MapViewLine, MapViewPosition } from "./map_view/map_view_component";
+import {
+    MapViewCamera,
+    MapViewComponent,
+    MapViewFrame,
+    MapViewLine,
+    MapViewPosition,
+} from "./map_view/map_view_component";
+import { ICON_SVG } from "./map_view/positionIcons";
+import { Compass, CompassHeadingEvent } from "../../plugins/compassPlugin";
 import { MapTiles } from "../../plugins/mapTilesPlugin";
 import {
     TrackPointEvent,
@@ -29,7 +38,15 @@ import { STYLE_ASSET_PATH } from "../../services/map/zoneFiles";
 import { ownTrack } from "../../services/map/trackReconcile";
 import { drainJournal, TrackSession } from "../../services/map/trackSession";
 import { formatDuration, formatKm } from "../../services/map/trackFormat";
-import { toMultiLineString, TrackPoint } from "../../services/map/trackStats";
+import { haversineM, toMultiLineString, TrackPoint } from "../../services/map/trackStats";
+import {
+    COMPASS_TAU_MS,
+    GPS_TAU_MS,
+    HeadingSmoother,
+    HeadingSource,
+    selectHeading,
+} from "../../services/map/heading";
+import type { IconId, MapProfile } from "../../services/map/mapProfiles";
 import { summarize } from "../../services/map/trackStore";
 import type { MapStore } from "../../services/map/mapStore";
 
@@ -175,6 +192,62 @@ export async function activeMap(
     return { source, style: await sourceStyle(source) };
 }
 
+/** The position watch asks a fix this often, in milliseconds. */
+export const FIX_INTERVAL_MS = 1000;
+/** A fix older than this, in milliseconds, gives no speed or course to the heading. */
+export const FIX_STALE_MS = 3 * FIX_INTERVAL_MS;
+/** `state.position` takes a new heading at most this often, in milliseconds. */
+export const HEADING_WRITE_MS = 100;
+/** A heading closer than this to the shown one, in degrees, is not written. */
+export const HEADING_MIN_STEP_DEG = 1;
+/** The declination is asked again once the position is this far, in metres, from the last request. */
+export const DECLINATION_REFRESH_M = 10_000;
+
+/** One GPS fix, every unknown or non-finite value as null. */
+export interface GpsFix {
+    lat: number;
+    lon: number;
+    /** Accuracy radius in metres. */
+    acc: number;
+    speedMps: number | null;
+    /** Course over ground, degrees clockwise from true north. */
+    courseDeg: number | null;
+    altitudeM: number | null;
+}
+
+const finite = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+/**
+ * The fix of a plugin position. `coords.heading` is never read: it may be
+ * the compass rather than the course. Android sends a speed of 0 with no
+ * course when the speed is unknown, so that pair gives a null speed; an
+ * altitude without `altitudeAccuracy` is an unknown one; a negative speed or
+ * course is iOS's invalid value.
+ */
+export function fixOf(pos: Position): GpsFix {
+    const c = pos.coords;
+    const course = finite(c.course);
+    const courseDeg = course !== null && course >= 0 ? course : null;
+    let speedMps = finite(c.speed);
+    if (speedMps !== null && (speedMps < 0 || (speedMps === 0 && courseDeg === null))) speedMps = null;
+    const altitudeM = c.altitudeAccuracy == null ? null : finite(c.altitude);
+    return { lat: c.latitude, lon: c.longitude, acc: c.accuracy, speedMps, courseDeg, altitudeM };
+}
+
+/** Data URL of each profile icon, built once. */
+const ICON_SRC = new Map<IconId, string>();
+
+/** Signed difference `to - from` brought into [-180, 180), in degrees. */
+function turnDeg(from: number, to: number): number {
+    return ((((to - from) % 360) + 540) % 360) - 180;
+}
+
+/** Smallest angle between two headings, in degrees from 0 to 180. */
+function angleBetween(a: number, b: number): number {
+    const d = Math.abs(a - b) % 360;
+    return d > 180 ? 360 - d : d;
+}
+
 /** A Feature holding one line per segment of the points. */
 export function trackFeature(points: TrackPoint[]): object {
     return { type: "Feature", properties: {}, geometry: toMultiLineString(points) };
@@ -205,6 +278,13 @@ interface MapState {
     locked: boolean;
     /** The two switches of the lock, read from localStorage at setup. */
     lockSettings: MapLockSettings;
+    /** Every profile, empty until loaded. */
+    profiles: MapProfile[];
+    profileId: string;
+    /** The list of profiles is open under the profile button. */
+    profilesOpen: boolean;
+    /** Incremented to have the map turn north; see `MapViewComponent`. */
+    northRequest: number;
 }
 
 /**
@@ -229,6 +309,17 @@ interface MapState {
  * when the screen goes to sleep (`visibilitychange` to hidden, or the App
  * `pause` event) unless `map.lock.releaseOnSleep` is off. With
  * `map.lock.enabled` off there is no lock button.
+ *
+ * The position's heading is the GPS course while moving, else the compass
+ * turned to true north by the declination (see `selectHeading`), smoothed,
+ * then written into `state.position` at most every `HEADING_WRITE_MS` and
+ * only when it moved `HEADING_MIN_STEP_DEG` or more: each new position
+ * re-renders the whole screen. A fix older than `FIX_STALE_MS` gives no
+ * course. The watch and the compass run only while the page is visible and
+ * the App is not paused; without a compass, the heading comes from the GPS
+ * alone. The active profile gives the map its camera; the north button
+ * turns the map north, and its glyph follows the map's bearing outside
+ * the reactive state, since the bearing changes at every frame.
  */
 export class MapComponent extends EnhancedComponent {
     static components = { HeadingComponent, HoldButtonComponent, MapLockComponent, MapViewComponent };
@@ -244,10 +335,39 @@ export class MapComponent extends EnhancedComponent {
                             lines="viewLines()"
                             position="state.position"
                             follow="state.follow"
+                            camera="camera()"
+                            northRequest="state.northRequest"
+                            onMove.bind="onMove"
                             onUserPan.bind="onUserPan"/>
           <p t-elif="state.styleError" class="map-component__notice" t-esc="t('map.style_error')"/>
           <p t-else="" class="map-component__notice" t-esc="t('map.loading')"/>
           <div class="map-component__float">
+            <div t-if="activeProfile()" class="map-component__profile">
+              <button type="button" class="map-component__round"
+                      t-att-aria-expanded="state.profilesOpen ? 'true' : 'false'"
+                      t-att-aria-label="t('map.profile.choose')" t-att-title="t('map.profile.choose')"
+                      t-on-click="onProfilesToggle">
+                <img class="map-component__icon" t-att-src="iconSrc(activeProfile().icon)" alt=""/>
+              </button>
+              <ul t-if="state.profilesOpen" class="map-component__profiles">
+                <li t-foreach="state.profiles" t-as="profile" t-key="profile.id">
+                  <button type="button" class="map-component__profile-item"
+                          t-att-class="{'map-component__profile-item--on': profile.id === state.profileId}"
+                          t-att-aria-pressed="profile.id === state.profileId ? 'true' : 'false'"
+                          t-on-click="() => this.onProfileChoose(profile.id)">
+                    <img class="map-component__icon" t-att-src="iconSrc(profile.icon)" alt=""/>
+                    <span t-esc="t(profile.nameKey)"/>
+                  </button>
+                </li>
+              </ul>
+            </div>
+            <button type="button" class="map-component__round"
+                    t-att-aria-label="t('map.north')" t-att-title="t('map.north')"
+                    t-on-click="onNorth">
+              <span class="map-component__needle" aria-hidden="true" t-ref="needle">
+                <span class="map-component__needle-tip">▲</span>N
+              </span>
+            </button>
             <button type="button" class="map-component__round"
                     t-att-class="{'map-component__round--on': state.follow}"
                     t-att-aria-pressed="state.follow ? 'true' : 'false'"
@@ -297,6 +417,7 @@ export class MapComponent extends EnhancedComponent {
         <div class="map-component__links">
           <button type="button" class="map-component__link" t-on-click="onZonesClick" t-esc="t('map.zones')"/>
           <button type="button" class="map-component__link" t-on-click="onSourcesClick" t-esc="t('map.sources')"/>
+          <button type="button" class="map-component__link" t-on-click="onSettingsClick" t-esc="t('map.settings')"/>
         </div>
 
         <div class="map-component__settings">
@@ -353,7 +474,41 @@ export class MapComponent extends EnhancedComponent {
     private listeners: PluginListenerHandle[] = [];
     private watchId: string | null = null;
     private watchStarting = false;
+    /** Last GPS fix; outside the state, as are the raw heading inputs below. */
+    private fix: GpsFix | null = null;
+    /** `Date.now()` when `fix` arrived. */
+    private fixAtMs = 0;
+    /** Last compass reading, magnetic; null while the compass is stopped. */
+    private compassDeg: number | null = null;
+    private declinationDeg: number | null = null;
+    /** Where the declination was last asked; null before the first fix. */
+    private declinationFrom: { lat: number; lon: number } | null = null;
+    /** Smoothed true-north heading; null until a source gives one. */
+    private heading: number | null = null;
+    private smoother: { source: HeadingSource; smoother: HeadingSmoother } | null = null;
+    /** Time of the last push into `smoother`. */
+    private smoothedAt = 0;
+    /** Time `state.position` last took the heading. */
+    private headingWrittenAt = 0;
+    private headingTimer: ReturnType<typeof setTimeout> | null = null;
+    /** Listener of the running compass; null while it is stopped. */
+    private compassHandle: PluginListenerHandle | null = null;
+    private compassStarting = false;
+    /** The sensor answered available; asked once per screen. */
+    private compassAvailable = false;
+    /** No compass on this screen: the heading comes from the GPS alone. */
+    private compassMissing = false;
+    private compassWarned = false;
     private destroyed = false;
+    /** Between the App `pause` and `resume` events: nothing starts the watch or the compass. */
+    private appPaused = false;
+    /** The north glyph, turned by `onMove`. */
+    private needleRef: { el: HTMLElement | null } | null = null;
+    /**
+     * Rotation of the north glyph, in degrees, unwrapped: it moves by the
+     * shortest turn, so its CSS transition never spins the long way.
+     */
+    private needleDeg = 0;
     /** Unblocks Android back; set while the lock is on. */
     private releaseBack: (() => void) | null = null;
     private readonly onVisibility = () => this.visibilityChanged();
@@ -373,7 +528,12 @@ export class MapComponent extends EnhancedComponent {
             message: "",
             locked: false,
             lockSettings: getMapLockSettings(),
+            profiles: [],
+            profileId: "",
+            profilesOpen: false,
+            northRequest: 0,
         });
+        this.needleRef = useRef("needle");
         onMounted(() => void this.init(entryId));
         onWillUnmount(() => this.teardown());
     }
@@ -407,7 +567,9 @@ export class MapComponent extends EnhancedComponent {
     private async init(entryId: string | null): Promise<void> {
         document.addEventListener("visibilitychange", this.onVisibility);
         void this.startWatch();
+        void this.startCompass();
         void this.loadSource();
+        void this.loadProfiles();
         void this.listenAppPause();
         try {
             this.listeners.push(
@@ -429,6 +591,9 @@ export class MapComponent extends EnhancedComponent {
         this.releaseSession();
         document.removeEventListener("visibilitychange", this.onVisibility);
         this.stopWatch();
+        this.stopCompass();
+        if (this.headingTimer !== null) clearTimeout(this.headingTimer);
+        this.headingTimer = null;
         this.removeListeners();
     }
 
@@ -456,19 +621,24 @@ export class MapComponent extends EnhancedComponent {
 
     // ── Position ────────────────────────────────────────────────────────
 
+    /** The page is hidden or the App paused: the watch and the compass stay stopped. */
+    private asleep(): boolean {
+        return document.hidden || this.appPaused;
+    }
+
     private async startWatch(): Promise<void> {
-        if (this.watchId !== null || this.watchStarting || this.destroyed) return;
+        if (this.watchId !== null || this.watchStarting || this.destroyed || this.appPaused) return;
         this.watchStarting = true;
         try {
-            const id = await Geolocation.watchPosition({ enableHighAccuracy: true }, (pos) => {
-                if (!pos) return;
-                this.state.position = {
-                    lat: pos.coords.latitude,
-                    lon: pos.coords.longitude,
-                    acc: pos.coords.accuracy,
-                };
+            const options = {
+                enableHighAccuracy: true,
+                interval: FIX_INTERVAL_MS,
+                minimumUpdateInterval: FIX_INTERVAL_MS,
+            };
+            const id = await Geolocation.watchPosition(options, (pos) => {
+                if (pos) this.onFix(fixOf(pos));
             });
-            if (this.destroyed || document.hidden) void clearPositionWatch(id);
+            if (this.destroyed || this.asleep()) void clearPositionWatch(id);
             else this.watchId = id;
         } catch (e) {
             console.warn("[map] position unavailable:", e);
@@ -477,24 +647,185 @@ export class MapComponent extends EnhancedComponent {
         }
     }
 
+    /** Clears the watch and forgets the last fix, whose course would go stale. */
     private stopWatch(): void {
+        this.fix = null;
         if (this.watchId === null) return;
         void clearPositionWatch(this.watchId);
         this.watchId = null;
     }
 
+    /** Takes a fix as the position, with the heading as it stands after it. */
+    private onFix(fix: GpsFix): void {
+        this.fix = fix;
+        this.fixAtMs = Date.now();
+        this.askDeclination(fix);
+        this.updateHeading();
+        this.state.position = { lat: fix.lat, lon: fix.lon, acc: fix.acc, heading: this.heading };
+        this.headingWrittenAt = Date.now();
+    }
+
     /**
-     * Hidden: the watch stops and the screen sleeps. Visible again: the
-     * watch restarts, the journal is drained and the recorder's status is
-     * read again, since a stateChanged sent while hidden can be missed.
+     * Starts the compass and listens to it, unless it is running, starting,
+     * missing, or the page is hidden, paused or gone; the page is checked
+     * again after each await, so a page hidden meanwhile never starts it. A
+     * sensor that is absent or refuses to start marks the compass missing.
+     */
+    private async startCompass(): Promise<void> {
+        if (this.compassHandle || this.compassStarting || this.compassMissing || this.destroyed) return;
+        if (this.asleep()) return;
+        this.compassStarting = true;
+        let handle: PluginListenerHandle | null = null;
+        try {
+            if (!this.compassAvailable) {
+                const { available } = await Compass.isAvailable();
+                if (!available) {
+                    this.noCompass("no rotation-vector sensor");
+                    return;
+                }
+                this.compassAvailable = true;
+                if (this.destroyed || this.asleep()) return;
+            }
+            handle = await Compass.addListener("heading", (e) => this.onCompass(e));
+            if (this.destroyed || this.asleep()) {
+                void handle.remove();
+                return;
+            }
+            await Compass.start();
+            if (this.destroyed || this.asleep()) {
+                void handle.remove();
+                void Compass.stop().catch(() => undefined);
+                return;
+            }
+            this.compassHandle = handle;
+        } catch (e) {
+            if (handle) void handle.remove();
+            this.noCompass(e);
+        } finally {
+            this.compassStarting = false;
+        }
+    }
+
+    /** Removes the compass listener and stops the sensor; nothing when it is not running. */
+    private stopCompass(): void {
+        this.compassDeg = null;
+        if (!this.compassHandle) return;
+        void this.compassHandle.remove();
+        this.compassHandle = null;
+        void Compass.stop().catch(() => undefined);
+    }
+
+    private noCompass(reason: unknown): void {
+        this.compassMissing = true;
+        this.warnCompass("compass unavailable, heading from the GPS only:", reason);
+    }
+
+    /** A compass failure is logged once per screen. */
+    private warnCompass(message: string, reason: unknown): void {
+        if (this.compassWarned) return;
+        this.compassWarned = true;
+        console.warn(`[map] ${message}`, reason);
+    }
+
+    private onCompass(e: CompassHeadingEvent): void {
+        this.compassDeg = finite(e.magneticDeg);
+        if (this.updateHeading()) this.writeHeadingSoon();
+    }
+
+    /**
+     * Asks the declination at the first fix, then again once the fix is more
+     * than `DECLINATION_REFRESH_M` from where it was last asked; a
+     * non-finite or failed answer leaves it unknown.
+     */
+    private askDeclination(fix: GpsFix): void {
+        if (this.compassMissing) return;
+        if (this.declinationFrom && haversineM(this.declinationFrom, fix) <= DECLINATION_REFRESH_M) return;
+        this.declinationFrom = { lat: fix.lat, lon: fix.lon };
+        Compass.declination({ lat: fix.lat, lon: fix.lon, alt: fix.altitudeM ?? 0, timeMs: Date.now() })
+            .then(({ declinationDeg }) => {
+                if (!this.destroyed) this.declinationDeg = finite(declinationDeg);
+            })
+            .catch((e) => this.warnCompass("declination unavailable:", e));
+    }
+
+    /**
+     * Selects the heading from the last fix and compass reading, and pushes
+     * it into the smoother of its source; true when `heading` changed. A fix
+     * older than `FIX_STALE_MS` counts as no speed and no course. A
+     * change of source starts a smoother seeded with the current heading,
+     * so the heading glides to the new source instead of jumping.
+     */
+    private updateHeading(): boolean {
+        const fix = this.fix && Date.now() - this.fixAtMs <= FIX_STALE_MS ? this.fix : null;
+        const { trueDeg, source } = selectHeading(
+            {
+                speedMps: fix?.speedMps ?? null,
+                courseDeg: fix?.courseDeg ?? null,
+                compassMagneticDeg: this.compassDeg,
+                declinationDeg: this.declinationDeg,
+            },
+            this.heading,
+        );
+        if (trueDeg === null || (source !== "gps" && source !== "compass")) return false;
+        const now = Date.now();
+        if (this.smoother?.source !== source) {
+            const smoother = new HeadingSmoother(source === "gps" ? GPS_TAU_MS : COMPASS_TAU_MS);
+            if (this.heading !== null) smoother.push(this.heading, this.smoothedAt);
+            this.smoother = { source, smoother };
+        }
+        this.smoothedAt = now;
+        const next = this.smoother.smoother.push(trueDeg, now);
+        const changed = next !== this.heading;
+        this.heading = next;
+        return changed;
+    }
+
+    /**
+     * Writes the heading into `state.position` now, or at the end of the
+     * current `HEADING_WRITE_MS` interval; a write already pending takes
+     * the heading as it stands then.
+     */
+    private writeHeadingSoon(): void {
+        if (this.headingTimer !== null || !this.headingMoved()) return;
+        const wait = this.headingWrittenAt + HEADING_WRITE_MS - Date.now();
+        if (wait <= 0) {
+            this.writeHeading();
+            return;
+        }
+        this.headingTimer = setTimeout(() => {
+            this.headingTimer = null;
+            this.writeHeading();
+        }, wait);
+    }
+
+    /** True when the heading is `HEADING_MIN_STEP_DEG` or more from the one shown. */
+    private headingMoved(): boolean {
+        const p = this.state.position;
+        if (!p || this.heading === null) return false;
+        return typeof p.heading !== "number" || angleBetween(p.heading, this.heading) >= HEADING_MIN_STEP_DEG;
+    }
+
+    private writeHeading(): void {
+        if (this.destroyed || !this.headingMoved()) return;
+        this.state.position = { ...this.state.position!, heading: this.heading };
+        this.headingWrittenAt = Date.now();
+    }
+
+    /**
+     * Hidden: the watch and the compass stop and the screen sleeps. Visible
+     * again: the watch and the compass restart, the journal is drained and
+     * the recorder's status is read again, since a stateChanged sent while
+     * hidden can be missed.
      */
     private visibilityChanged(): void {
         if (document.hidden) {
             this.stopWatch();
+            this.stopCompass();
             this.sleeping();
             return;
         }
         void this.startWatch();
+        void this.startCompass();
         if (this.session) this.enqueue(() => this.drain([]));
         void this.refreshRecorder();
     }
@@ -713,22 +1044,114 @@ export class MapComponent extends EnhancedComponent {
     }
 
     /**
-     * The App `pause` event also marks the screen going to sleep; a
-     * platform without the App plugin keeps `visibilitychange` alone.
+     * The App `pause` event also marks the screen going to sleep, since
+     * `visibilitychange` may not fire when the screen turns off: the watch
+     * and the compass stop and stay stopped until the App `resume`, which
+     * restarts them when the page is visible. A platform without the App
+     * plugin keeps `visibilitychange` alone.
      */
     private async listenAppPause(): Promise<void> {
-        try {
-            const handle = await App.addListener("pause", () => this.sleeping());
+        const keep = (handle: PluginListenerHandle): void => {
             if (this.destroyed) void handle.remove();
             else this.listeners.push(handle);
+        };
+        try {
+            keep(await App.addListener("pause", () => this.appPause()));
+            keep(await App.addListener("resume", () => this.appResume()));
         } catch (e) {
             console.warn("[map] app pause unavailable:", e);
         }
     }
 
+    /** Stops the watch and the compass until `appResume`; the lock drops as on sleep. */
+    private appPause(): void {
+        this.appPaused = true;
+        this.stopWatch();
+        this.stopCompass();
+        this.sleeping();
+    }
+
+    /** Restarts the watch and the compass, unless the page is hidden or gone. */
+    private appResume(): void {
+        this.appPaused = false;
+        if (this.destroyed || document.hidden) return;
+        void this.startWatch();
+        void this.startCompass();
+    }
+
     onLockSettingChange(key: keyof MapLockSettings, on: boolean): void {
         setMapLockSetting(key, on);
         this.state.lockSettings = { ...this.state.lockSettings, [key]: on };
+    }
+
+    // ── Profiles and north ──────────────────────────────────────────────
+
+    private async loadProfiles(): Promise<void> {
+        try {
+            const [profiles, id] = await Promise.all([
+                this.mapStore.listProfiles(),
+                this.mapStore.getActiveProfileId(),
+            ]);
+            if (this.destroyed) return;
+            this.state.profiles = profiles;
+            this.state.profileId = id;
+        } catch (e) {
+            console.warn("[map] profiles unavailable:", e);
+        }
+    }
+
+    /** The active profile; null until the profiles are loaded. */
+    activeProfile(): MapProfile | null {
+        return this.state.profiles.find((p) => p.id === this.state.profileId) ?? null;
+    }
+
+    /** Camera of the active profile; undefined, the view's default, before it is known. */
+    camera(): MapViewCamera | undefined {
+        const p = this.activeProfile();
+        return p ? { icon: p.icon, pitch: p.pitch, align: p.align, followZoom: p.followZoom } : undefined;
+    }
+
+    iconSrc(icon: IconId): string {
+        let src = ICON_SRC.get(icon);
+        if (src === undefined) {
+            src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(ICON_SVG[icon]);
+            ICON_SRC.set(icon, src);
+        }
+        return src;
+    }
+
+    onProfilesToggle(): void {
+        this.state.profilesOpen = !this.state.profilesOpen;
+    }
+
+    /** Makes `id` the active profile and closes the list; follow stays as it is. */
+    async onProfileChoose(id: string): Promise<void> {
+        this.state.profileId = id;
+        this.state.profilesOpen = false;
+        try {
+            await this.mapStore.setActiveProfileId(id);
+        } catch (e) {
+            console.warn("[map] active profile not saved:", e);
+        }
+    }
+
+    onNorth(): void {
+        this.state.northRequest++;
+    }
+
+    /**
+     * Turns the north glyph by minus the map's bearing, rounded to the
+     * degree, so it points to north on screen. It sets the element's
+     * transform directly: written into the state, the bearing would render
+     * the whole screen at every frame of a heading-up follow.
+     */
+    onMove(frame: MapViewFrame): void {
+        const el = this.needleRef?.el;
+        if (!el) return;
+        const turn = turnDeg(this.needleDeg, -Math.round(frame.bearing));
+        if (turn === 0) return;
+        this.needleDeg += turn;
+        el.style.transform = `rotate(${this.needleDeg}deg)`;
     }
 
     // ── Camera and tracks ───────────────────────────────────────────────
@@ -798,5 +1221,9 @@ export class MapComponent extends EnhancedComponent {
 
     onSourcesClick(): void {
         this.eventBus.trigger(Events.ROUTER_NAVIGATION, { url: "/map/sources" });
+    }
+
+    onSettingsClick(): void {
+        this.eventBus.trigger(Events.ROUTER_NAVIGATION, { url: "/map/settings" });
     }
 }

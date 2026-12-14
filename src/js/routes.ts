@@ -38,6 +38,7 @@ import { TagNotesComponent } from "../components/tags/tag_notes_component";
 import { PhoneDialerComponent } from "../components/phone/phone_dialer_component";
 import { MapComponent } from "../components/map/map_component";
 import { MapZonesComponent } from "../components/map/zones/map_zones_component";
+import { MapSettingsComponent } from "../components/map/settings/map_settings_component";
 import { MapSourcesComponent } from "../components/map/sources/map_sources_component";
 
 export interface Route {
@@ -80,6 +81,7 @@ export const routes: Route[] = [
 	{ pathname: "/phone", component: PhoneDialerComponent },
 	{ pathname: "/map/zones", component: MapZonesComponent },
 	{ pathname: "/map/sources", component: MapSourcesComponent },
+	{ pathname: "/map/settings", component: MapSettingsComponent },
 	{ pathname: "/map/track/:entryId", component: MapComponent },
 	{ pathname: "/map", component: MapComponent },
 	{ pathname: "/options/database", component: OptionsDatabaseComponent },

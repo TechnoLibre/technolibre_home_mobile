@@ -1,0 +1,136 @@
+.map-settings-component {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 0 12px 24px;
+
+	&__message {
+		margin: 0;
+		color: #d9534f;
+		font-size: 0.9rem;
+	}
+
+	&__list {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	&__item {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		padding: 10px 12px;
+		border: 1px solid rgba(128, 128, 128, 0.35);
+		border-radius: 10px;
+
+		&--active {
+			border-color: #2563eb;
+		}
+	}
+
+	&__head {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+
+	&__badge {
+		padding: 1px 8px;
+		border-radius: 999px;
+		border: 1px solid rgba(128, 128, 128, 0.5);
+		font-size: 0.8rem;
+
+		&--active {
+			background: #2563eb;
+			border-color: #2563eb;
+			color: #ffffff;
+		}
+	}
+
+	&__meta,
+	&__url {
+		margin: 0;
+		font-size: 0.9rem;
+		opacity: 0.75;
+	}
+
+	&__url {
+		overflow-wrap: anywhere;
+	}
+
+	&__actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+		margin-top: 4px;
+	}
+
+	&__btn {
+		min-height: 40px;
+		padding: 0 14px;
+		border: 1px solid rgba(128, 128, 128, 0.35);
+		border-radius: 10px;
+		background: transparent;
+		color: inherit;
+		cursor: pointer;
+
+		&--primary {
+			background: #2563eb;
+			border-color: #2563eb;
+			color: #ffffff;
+		}
+
+		&--danger {
+			border-color: #dc2626;
+			color: #dc2626;
+		}
+	}
+
+	&__form {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		padding: 10px 12px;
+		border: 1px solid rgba(128, 128, 128, 0.35);
+		border-radius: 10px;
+	}
+
+	&__title {
+		margin: 0;
+		font-size: 1.1rem;
+	}
+
+	&__field {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+
+		select,
+		input {
+			min-height: 40px;
+			padding: 0 8px;
+			border: 1px solid rgba(128, 128, 128, 0.5);
+			border-radius: 8px;
+			background: transparent;
+			color: inherit;
+		}
+	}
+
+	&__check {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 40px;
+	}
+
+	&__section {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+}

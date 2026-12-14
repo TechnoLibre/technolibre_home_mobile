@@ -4,11 +4,13 @@ import type { GeoJSONSource, Map as MapLibreMap, StyleSpecification } from "mapl
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { MapTiles } from "../../../plugins/mapTilesPlugin";
+import { ICON_IDS, type IconId } from "../../../services/map/mapProfiles";
 import type { MapSource } from "../../../services/map/mapSources";
 import { OFFLINE_SCHEME, offlineStyle } from "../../../services/map/mapStyle";
 import { createOfflineHandler } from "../../../services/map/offlineProtocol";
 import type { Bbox } from "../../../services/map/trackStats";
 import { viewBbox } from "../../../services/map/zoneFiles";
+import { iconImageId, loadIcon } from "./positionIcons";
 
 type MapLibre = typeof import("maplibre-gl");
 
@@ -23,6 +25,10 @@ export interface MapViewLine {
 export interface MapViewFrame {
     bbox: Bbox;
     zoom: number;
+    /** Compass direction at the top of the screen, in degrees from true north. */
+    bearing: number;
+    /** Degrees of tilt, 0 looking straight down. */
+    pitch: number;
 }
 
 export interface MapViewPosition {
@@ -30,6 +36,26 @@ export interface MapViewPosition {
     lon: number;
     /** Accuracy radius in metres. */
     acc: number;
+    /** Degrees clockwise from true north; absent or null when unknown. */
+    heading?: number | null;
+}
+
+/**
+ * How the camera follows the position and which icon marks it. Without
+ * one, the view keeps no tilt and north up, and following zooms in to
+ * `FOLLOW_ZOOM` when the map is wider, never out.
+ */
+export interface MapViewCamera {
+    icon: IconId;
+    /** Tilt while following, 0 to `MAX_PITCH`. */
+    pitch: number;
+    /** `heading` turns the map so the heading points up while following. */
+    align: "north" | "heading";
+    /**
+     * Zoom set while following, exactly, in or out; null keeps the current
+     * zoom. A zoom by the user ends following, so it is never undone.
+     */
+    followZoom: number | null;
 }
 
 const LINE_COLOR = "#2563eb";
@@ -40,8 +66,13 @@ const OVERLAY_PREFIX = "erplibre-";
 const POSITION_SOURCE = "erplibre-position";
 const ACCURACY_LAYER = "erplibre-position-accuracy";
 const DOT_LAYER = "erplibre-position-dot";
+export const ICON_LAYER = "erplibre-position-icon";
 /** Zoom the camera reaches when it first centres on the position. */
 const FOLLOW_ZOOM = 16;
+/** Steepest tilt the map accepts, from the user or a camera profile. */
+const MAX_PITCH = 60;
+/** Icon of a position with a heading when no camera prop names one. */
+const DEFAULT_ICON: IconId = "arrow";
 /** Metres per degree of latitude, close enough for an accuracy circle. */
 const METRES_PER_DEGREE = 111_320;
 
@@ -57,6 +88,9 @@ const TEMPLATES: Record<string, string> = {};
  * without a position starts there instead of on the whole world.
  */
 let lastCamera: { center: [number, number]; zoom: number } | null = null;
+
+/** Icons decoded so far, shared by every map view of the app. */
+const DECODED_ICONS = new Map<IconId, HTMLImageElement>();
 
 /** Resolves true once `erplibre-tiles://` is registered, false without a tile root. */
 let protocolReady: Promise<boolean> | null = null;
@@ -149,8 +183,14 @@ function accuracyRing(p: MapViewPosition, steps = 48): number[][] {
     return ring;
 }
 
-function positionData(p: MapViewPosition | null): GeoJSON.FeatureCollection {
+/**
+ * GeoJSON of a position: the accuracy polygon and a Point. The Point carries
+ * `icon` (an image id) and `heading` only when the heading is a number; the
+ * dot layer draws a Point without `heading`, the icon layer one with it.
+ */
+export function positionData(p: MapViewPosition | null, icon: IconId): GeoJSON.FeatureCollection {
     if (!p) return { type: "FeatureCollection", features: [] };
+    const props = typeof p.heading === "number" ? { icon: iconImageId(icon), heading: p.heading } : {};
     return {
         type: "FeatureCollection",
         features: [
@@ -159,7 +199,7 @@ function positionData(p: MapViewPosition | null): GeoJSON.FeatureCollection {
                 properties: {},
                 geometry: { type: "Polygon", coordinates: [accuracyRing(p)] },
             },
-            { type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [p.lon, p.lat] } },
+            { type: "Feature", properties: props, geometry: { type: "Point", coordinates: [p.lon, p.lat] } },
         ],
     };
 }
@@ -192,8 +232,11 @@ function linesBounds(lines: MapViewLine[]): [[number, number], [number, number]]
  * MapLibre is imported on first mount. A source that allows downloads has
  * its style rewritten to `erplibre-tiles://`, so stored tiles are read
  * before the network. Lines and the position are GeoJSON sources re-added
- * after each style load. With `follow`, the camera tracks the position; a
- * drag by the user calls `onUserPan`. Without `follow`, the camera fits the
+ * after each style load; a position with a heading shows as the `camera`
+ * icon turned to it, else as a dot. With `follow`, the camera tracks the
+ * position with the `camera` tilt and bearing; a drag, or a rotate, tilt or
+ * zoom started by the user, calls `onUserPan`. Each increment of
+ * `northRequest` turns the map north. Without `follow`, the camera fits the
  * lines whenever the set of line ids changes. An interactive map reports
  * its frame to `onMove` once loaded and after each move. A failure that
  * leaves the map unable to draw (see `isFatalMapError`), or a failure to
@@ -201,7 +244,7 @@ function linesBounds(lines: MapViewLine[]): [[number, number], [number, number]]
  */
 export class MapViewComponent extends EnhancedComponent {
     static template = xml`
-        <div class="map-view-component">
+        <div class="map-view-component" t-ref="root">
             <p t-if="state.noWebgl" class="map-view__no-webgl" t-esc="t('map.no_webgl')"/>
             <t t-else="">
                 <div class="map-view__map" t-ref="map"/>
@@ -213,6 +256,7 @@ export class MapViewComponent extends EnhancedComponent {
         </div>
     `;
 
+    rootRef = useRef("root");
     mapRef = useRef("map");
     private map: MapLibreMap | null = null;
     private destroyed = false;
@@ -222,12 +266,21 @@ export class MapViewComponent extends EnhancedComponent {
     private overlaysReady = false;
     private shownLines = new Map<string, { geojson: object; live: boolean }>();
     private shownPosition: MapViewPosition | null | undefined = undefined;
+    private shownIcon: IconId | null = null;
     private followedAt = "";
+    /** Last `northRequest` seen; undefined until the first sync. */
+    private seenNorthRequest: number | undefined = undefined;
+    /** True while a north request overrides a heading-aligned follow. */
+    private northLocked = false;
+    private seenAlign: MapViewCamera["align"] | undefined = undefined;
     private fittedIds = "";
 
     setup() {
         // `error`: null while the map draws, else the failure's text.
         this.state = useState({ noWebgl: !hasWebgl(), error: null as string | null });
+        for (const id of ICON_IDS) {
+            loadIcon(id).then((img) => DECODED_ICONS.set(id, img), () => {});
+        }
         onMounted(() => {
             if (!this.state.noWebgl) void this.start();
         });
@@ -258,6 +311,7 @@ export class MapViewComponent extends EnhancedComponent {
     private onStyleLoad(map: MapLibreMap): void {
         if (this.state.error !== null) this.state.error = null;
         this.addPositionLayers(map);
+        this.addIcons(map);
         this.overlaysReady = true;
         this.sync();
     }
@@ -281,24 +335,58 @@ export class MapViewComponent extends EnhancedComponent {
             center: start.center,
             zoom: start.zoom,
             interactive: this.props.interactive !== false,
+            maxPitch: MAX_PITCH,
             attributionControl: { compact: true },
         });
         this.shownStyle = this.props.style;
-        map.on("error", (e) => this.onMapError(e as MapErrorEvent));
-        map.on("style.load", () => this.onStyleLoad(map));
-        map.on("dragstart", () => this.props.onUserPan?.());
-        map.on("load", () => this.reportFrame(map));
-        map.on("moveend", () => this.reportFrame(map));
+        this.listen(map);
         this.map = map;
     }
 
+    /**
+     * Registers the map's events. `rotatestart`, `pitchstart` and `zoomstart`
+     * also fire for `easeTo`, `fitBounds` and `resetNorth`; only an event
+     * carrying `originalEvent` comes from the user and ends follow mode.
+     */
+    private listen(map: MapLibreMap): void {
+        const byUser = (e: { originalEvent?: unknown }): void => {
+            if (e.originalEvent) this.props.onUserPan?.();
+        };
+        map.on("error", (e) => this.onMapError(e as MapErrorEvent));
+        map.on("style.load", () => this.onStyleLoad(map));
+        map.on("dragstart", () => this.props.onUserPan?.());
+        map.on("rotatestart", byUser);
+        map.on("pitchstart", byUser);
+        map.on("zoomstart", byUser);
+        map.on("load", () => this.reportFrame(map));
+        map.on("moveend", () => this.reportFrame(map));
+    }
+
+    /**
+     * Writes the rounded pitch and bearing on the root element as
+     * `data-pitch` and `data-bearing`; an interactive map also records
+     * `lastCamera` and sends its frame to `onMove`.
+     */
     private reportFrame(map: MapLibreMap): void {
-        if (this.destroyed || this.props.interactive === false) return;
+        if (this.destroyed) return;
+        const bearing = map.getBearing();
+        const pitch = map.getPitch();
+        const root = this.rootRef.el as HTMLElement | null;
+        if (root) {
+            root.dataset.pitch = String(Math.round(pitch));
+            root.dataset.bearing = String(Math.round(bearing));
+        }
+        if (this.props.interactive === false) return;
         const c = map.getCenter();
         const zoom = map.getZoom();
         lastCamera = { center: [c.lng, c.lat], zoom };
         const b = map.getBounds();
-        this.props.onMove?.({ bbox: viewBbox(b.getWest(), b.getSouth(), b.getEast(), b.getNorth()), zoom });
+        this.props.onMove?.({
+            bbox: viewBbox(b.getWest(), b.getSouth(), b.getEast(), b.getNorth()),
+            zoom,
+            bearing,
+            pitch,
+        });
     }
 
     private styleFor(style: object, source: MapSource): StyleSpecification {
@@ -316,7 +404,7 @@ export class MapViewComponent extends EnhancedComponent {
     private addPositionLayers(map: MapLibreMap): void {
         this.shownLines.clear();
         this.shownPosition = undefined;
-        map.addSource(POSITION_SOURCE, { type: "geojson", data: positionData(null) });
+        map.addSource(POSITION_SOURCE, { type: "geojson", data: positionData(null, DEFAULT_ICON) });
         map.addLayer({
             id: ACCURACY_LAYER,
             type: "fill",
@@ -328,7 +416,7 @@ export class MapViewComponent extends EnhancedComponent {
             id: DOT_LAYER,
             type: "circle",
             source: POSITION_SOURCE,
-            filter: ["==", ["geometry-type"], "Point"],
+            filter: ["all", ["==", ["geometry-type"], "Point"], ["!", ["has", "heading"]]],
             paint: {
                 "circle-radius": 7,
                 "circle-color": POSITION_COLOR,
@@ -336,6 +424,48 @@ export class MapViewComponent extends EnhancedComponent {
                 "circle-stroke-color": "#ffffff",
             },
         });
+        map.addLayer({
+            id: ICON_LAYER,
+            type: "symbol",
+            source: POSITION_SOURCE,
+            filter: ["all", ["==", ["geometry-type"], "Point"], ["has", "heading"]],
+            layout: {
+                "icon-image": ["get", "icon"],
+                "icon-rotate": ["get", "heading"],
+                "icon-rotation-alignment": "map",
+                "icon-pitch-alignment": "map",
+                "icon-allow-overlap": true,
+                "icon-ignore-placement": true,
+                "icon-size": 1,
+            },
+        });
+    }
+
+    /**
+     * Adds every position icon to a freshly loaded style: a decoded one at
+     * once, the others when their decode resolves, provided `map` is still
+     * this view's map with its overlays in place (a later `style.load` adds
+     * them otherwise). `hasImage` keeps an image from being added twice.
+     */
+    private addIcons(map: MapLibreMap): void {
+        const add = (id: IconId, img: HTMLImageElement): void => {
+            const name = iconImageId(id);
+            if (!map.hasImage(name)) map.addImage(name, img, { pixelRatio: 2 });
+        };
+        for (const id of ICON_IDS) {
+            const img = DECODED_ICONS.get(id);
+            if (img) {
+                add(id, img);
+                continue;
+            }
+            loadIcon(id).then(
+                (decoded) => {
+                    DECODED_ICONS.set(id, decoded);
+                    if (this.map === map && this.overlaysReady) add(id, decoded);
+                },
+                (err) => console.warn("map icon:", errorText(err)),
+            );
+        }
     }
 
     /** Brings the map in line with the current props. */
@@ -392,34 +522,74 @@ export class MapViewComponent extends EnhancedComponent {
 
     private syncPosition(map: MapLibreMap, p: MapViewPosition | null): void {
         const prev = this.shownPosition;
-        const same = prev === p || (!!prev && !!p && prev.lat === p.lat && prev.lon === p.lon && prev.acc === p.acc);
+        const icon: IconId = this.props.camera?.icon ?? DEFAULT_ICON;
+        const same =
+            icon === this.shownIcon &&
+            (prev === p ||
+                (!!prev && !!p && prev.lat === p.lat && prev.lon === p.lon && prev.acc === p.acc &&
+                    (prev.heading ?? null) === (p.heading ?? null)));
         if (same) return;
-        (map.getSource(POSITION_SOURCE) as GeoJSONSource).setData(positionData(p));
+        (map.getSource(POSITION_SOURCE) as GeoJSONSource).setData(positionData(p, icon));
         this.shownPosition = p;
+        this.shownIcon = icon;
     }
 
     /**
-     * With `follow` and a position, eases to each new position and counts
-     * the current lines as fitted, so leaving follow mode (a user drag)
-     * keeps the camera where it is. Otherwise fits the lines when their set
-     * of ids differs from the last one fitted or followed.
+     * Calls `resetNorth` once per increment of `northRequest` (the first
+     * value seen only sets the baseline). While following, the request also
+     * holds the camera north until `camera.align` changes or follow ends.
+     */
+    private syncNorth(map: MapLibreMap): void {
+        const align = this.props.camera?.align;
+        if (align !== this.seenAlign) {
+            this.seenAlign = align;
+            this.northLocked = false;
+        }
+        if (!this.props.follow) this.northLocked = false;
+        const request: number = this.props.northRequest ?? 0;
+        if (this.seenNorthRequest === undefined) {
+            this.seenNorthRequest = request;
+            return;
+        }
+        if (request <= this.seenNorthRequest) return;
+        this.seenNorthRequest = request;
+        map.resetNorth();
+        if (this.props.follow) this.northLocked = true;
+    }
+
+    /**
+     * With `follow` and a position, eases to each new position, bearing or
+     * pitch and counts the current lines as fitted, so leaving follow mode
+     * (a user gesture) keeps the camera where it is. The bearing is the
+     * heading for a heading-aligned camera that knows it and is not held
+     * north, else 0. Otherwise fits the lines when their set of ids differs
+     * from the last one fitted or followed; bearing and pitch stay as they are.
      */
     private syncCamera(map: MapLibreMap): void {
+        this.syncNorth(map);
         const p: MapViewPosition | null = this.props.position;
         const lines: MapViewLine[] = this.props.lines;
         const ids = lines.map((l) => l.id).join("\n");
         if (this.props.follow && p) {
             this.fittedIds = ids;
-            const at = `${p.lat},${p.lon}`;
+            const camera: MapViewCamera | undefined = this.props.camera;
+            const turn = camera?.align === "heading" && !this.northLocked && typeof p.heading === "number";
+            const bearing = turn ? (p.heading as number) : 0;
+            const pitch = camera?.pitch ?? 0;
+            const at = `${p.lat},${p.lon},${Math.round(bearing)},${pitch}`;
             if (at === this.followedAt) return;
             this.followedAt = at;
-            map.easeTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), FOLLOW_ZOOM) });
+            const zoom = camera
+                ? camera.followZoom ?? map.getZoom()
+                : Math.max(map.getZoom(), FOLLOW_ZOOM);
+            map.easeTo({ center: [p.lon, p.lat], zoom, pitch, bearing });
             return;
         }
         this.followedAt = "";
         if (ids === this.fittedIds) return;
         this.fittedIds = ids;
         const bounds = linesBounds(lines);
-        if (bounds) map.fitBounds(bounds, { padding: 32, maxZoom: 17, duration: 0 });
+        // fitBounds turns the map north unless given a bearing; pitch it keeps.
+        if (bounds) map.fitBounds(bounds, { padding: 32, maxZoom: 17, duration: 0, bearing: map.getBearing() });
     }
 }

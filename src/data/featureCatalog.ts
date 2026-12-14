@@ -8175,6 +8175,8 @@ export const FEATURE_TREE: FeatureNode[] = [
             "src/services/map/mapStyle.ts",
             "src/services/map/trackStore.ts",
             "src/services/map/mapStore.ts",
+            "src/services/map/heading.ts",
+            "src/services/map/mapProfiles.ts",
             "src/services/migrations/addMapTables.ts",
         ],
         tests: [
@@ -8189,12 +8191,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "map.screen",
                 label: { en: "Maps screen", fr: "Écran Cartes" },
                 description: {
-                    en: "Map of the active source, current position, live track recording and the list of recorded tracks.",
-                    fr: "Carte de la source active, position courante, enregistrement de trace en direct et liste des traces enregistrées.",
+                    en: "Map of the active source, current position and heading, a profile button (walk, bike, car), a north button, live track recording and the list of recorded tracks.",
+                    fr: "Carte de la source active, position et cap courants, bouton de profil (marche, vélo, auto), bouton nord, enregistrement de trace en direct et liste des traces enregistrées.",
                 },
                 howItWorks: {
-                    en: "Record asks for location and notification permissions, creates a note holding one track entry and starts the native recorder on it. Each point event drains the encrypted journal into a session that remembers every seq, so a point received live and again from the journal is drawn and stored once; the journal is acknowledged only after the points are stored. The entry summary is rewritten every 10 new points, at each pause or resume and on stop. The position is watched only while the screen is visible.",
-                    fr: "Enregistrer demande les permissions de localisation et de notifications, crée une note portant une entrée trace et démarre l'enregistreur natif sur elle. Chaque événement de point vide le journal chiffré dans une session qui retient chaque seq : un point reçu en direct puis du journal est dessiné et stocké une fois ; le journal n'est acquitté qu'une fois les points stockés. Le résumé de l'entrée est réécrit tous les 10 nouveaux points, à chaque pause ou reprise et à l'arrêt. La position n'est suivie que lorsque l'écran est visible.",
+                    en: "Record asks for location and notification permissions, creates a note holding one track entry and starts the native recorder on it. Each point event drains the encrypted journal into a session that remembers every seq, so a point received live and again from the journal is drawn and stored once; the journal is acknowledged only after the points are stored. The entry summary is rewritten every 10 new points, at each pause or resume and on stop. The position is watched only while the screen is visible, one fix per second. The heading is the GPS course above 1.4 m/s, else the compass turned to true north by the declination (asked at the first fix and after each 10 km), smoothed and written into the position at most every 100 ms when it moved 1 degree or more; the compass runs only while the screen is visible, and without one the heading comes from the GPS alone. The profile button lists the profiles and stores the chosen one, which gives the map its icon, tilt, alignment and follow zoom; the north button turns the map north, its needle turned by the map's bearing.",
+                    fr: "Enregistrer demande les permissions de localisation et de notifications, crée une note portant une entrée trace et démarre l'enregistreur natif sur elle. Chaque événement de point vide le journal chiffré dans une session qui retient chaque seq : un point reçu en direct puis du journal est dessiné et stocké une fois ; le journal n'est acquitté qu'une fois les points stockés. Le résumé de l'entrée est réécrit tous les 10 nouveaux points, à chaque pause ou reprise et à l'arrêt. La position n'est suivie que lorsque l'écran est visible, un point par seconde. Le cap est la route GPS au-delà de 1,4 m/s, sinon la boussole ramenée au nord vrai par la déclinaison (demandée au premier point puis après chaque 10 km), lissé et écrit dans la position au plus toutes les 100 ms quand il a bougé d'au moins 1 degré ; la boussole ne tourne que lorsque l'écran est visible, et sans elle le cap vient du GPS seul. Le bouton de profil liste les profils et retient celui choisi, qui donne à la carte son icône, son inclinaison, son alignement et son zoom de suivi ; le bouton nord tourne la carte vers le nord, son aiguille tournée selon l'orientation de la carte.",
                 },
                 permissions: ["location", "notifications"],
                 status: "experimental",
@@ -8203,11 +8205,14 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/map/map_component.ts",
                     "src/components/map/map_component.scss",
                     "src/services/map/trackSession.ts",
+                    "src/services/map/heading.ts",
+                    "src/plugins/compassPlugin.ts",
                     "src/components/home/home_component.ts",
                 ],
                 tests: [
                     "src/__tests__/mapTrackSession.test.ts",
                     "src/__tests__/mapPositionWatch.test.ts",
+                    "src/__tests__/mapHeadingWiring.test.ts",
                 ],
             },
             {
@@ -8324,6 +8329,27 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "map.settings",
+                label: { en: "Map settings", fr: "Réglages de la carte" },
+                description: {
+                    en: "Chooses true or magnetic north and edits the icon, tilt, alignment and follow zoom of the walk, bike and car profiles.",
+                    fr: "Choisit le nord vrai ou magnétique et modifie l'icône, l'inclinaison, l'alignement et le zoom de suivi des profils marche, vélo et auto.",
+                },
+                howItWorks: {
+                    en: "Built-in profiles are code; saving stores only the fields that differ from the profile shown, after a range check (tilt 0 to 60, follow zoom empty or a whole number from 2 to 20). Reset clears the override and appears only when one exists. The north choice is saved on change.",
+                    fr: "Les profils prédéfinis sont du code ; l'enregistrement ne stocke que les champs qui diffèrent du profil affiché, après contrôle des bornes (inclinaison de 0 à 60, zoom de suivi vide ou entier de 2 à 20). Rétablir efface la modification et n'apparaît que s'il y en a une. Le choix du nord est enregistré dès qu'il change.",
+                },
+                status: "experimental",
+                demo: { kind: "route", url: "/map/settings" },
+                files: [
+                    "src/components/map/settings/map_settings_component.ts",
+                    "src/components/map/settings/map_settings_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/mapSettings.test.ts",
+                ],
+            },
+            {
                 id: "map.view",
                 label: { en: "Map view", fr: "Vue carte" },
                 description: {
@@ -8331,19 +8357,46 @@ export const FEATURE_TREE: FeatureNode[] = [
                     fr: "Carte MapLibre qui montre les traces et la position courante, tuiles stockées d'abord.",
                 },
                 howItWorks: {
-                    en: "MapLibre GL JS is imported on first display, in its own chunk. A source that allows downloads has its style rewritten to erplibre-tiles://, a protocol that reads files/map_tiles through convertFileSrc and fetches the original URL when the file is missing; an empty file is a tile the server does not have. Lines and the position dot with its accuracy circle are GeoJSON layers; the camera follows the position until the user drags the map.",
-                    fr: "MapLibre GL JS est importé au premier affichage, dans son propre fragment. Une source qui permet les téléchargements voit son style réécrit vers erplibre-tiles://, un protocole qui lit files/map_tiles par convertFileSrc et récupère l'URL d'origine quand le fichier manque ; un fichier vide est une tuile que le serveur n'a pas. Les traces et le point de position avec son cercle de précision sont des couches GeoJSON ; la caméra suit la position jusqu'à ce que l'utilisateur déplace la carte.",
+                    en: "MapLibre GL JS is imported on first display, in its own chunk. A source that allows downloads has its style rewritten to erplibre-tiles://, a protocol that reads files/map_tiles through convertFileSrc and fetches the original URL when the file is missing; an empty file is a tile the server does not have. Lines and the position with its accuracy circle are GeoJSON layers; the position shows as the profile's icon turned to the heading, or as the blue dot when no heading is known. While following, the camera takes the profile's tilt, zoom and bearing (the heading, or north), and follows until the user drags, rotates, tilts or pinches the map.",
+                    fr: "MapLibre GL JS est importé au premier affichage, dans son propre fragment. Une source qui permet les téléchargements voit son style réécrit vers erplibre-tiles://, un protocole qui lit files/map_tiles par convertFileSrc et récupère l'URL d'origine quand le fichier manque ; un fichier vide est une tuile que le serveur n'a pas. Les traces et la position avec son cercle de précision sont des couches GeoJSON ; la position s'affiche comme l'icône du profil tournée vers le cap, ou comme le point bleu quand aucun cap n'est connu. En suivi, la caméra prend l'inclinaison, le zoom et l'orientation du profil (le cap, ou le nord), et suit jusqu'à ce que l'utilisateur déplace, tourne, incline ou pince la carte.",
                 },
                 permissions: ["internet"],
                 status: "experimental",
                 files: [
                     "src/components/map/map_view/map_view_component.ts",
                     "src/components/map/map_view/map_view_component.scss",
+                    "src/components/map/map_view/positionIcons.ts",
                     "src/services/map/offlineProtocol.ts",
                 ],
                 tests: [
                     "src/__tests__/mapOfflineProtocol.test.ts",
                     "src/__tests__/mapViewCamera.test.ts",
+                    "src/__tests__/mapViewIcon.test.ts",
+                    "src/__tests__/mapPositionIcons.test.ts",
+                ],
+            },
+            {
+                id: "map.compass",
+                label: { en: "Compass", fr: "Boussole" },
+                description: {
+                    en: "Native compass: the magnetic heading the user faces, its calibration, and the magnetic declination at a position.",
+                    fr: "Boussole native : le cap magnétique vers lequel l'utilisateur regarde, son étalonnage et la déclinaison magnétique à une position.",
+                },
+                howItWorks: {
+                    en: "The Compass plugin listens to the rotation-vector sensor and turns its rotation matrix into a heading: a device held flat faces the top of the screen as displayed (the display rotation is read at each reading), a device held upright faces its back camera. heading events go out at most every 100 ms and are never retained; accuracy is the magnetometer's last calibration status, accuracyRad the sensor's own estimate when it gives one. The sensors stop while the app is paused. declination comes from Android's GeomagneticField (World Magnetic Model).",
+                    fr: "Le plugin Compass écoute le capteur de vecteur de rotation et tire un cap de sa matrice de rotation : un appareil tenu à plat regarde vers le haut de l'écran tel qu'affiché (la rotation de l'affichage est lue à chaque lecture), un appareil tenu debout regarde dans l'axe de sa caméra arrière. Les événements heading partent au plus toutes les 100 ms et ne sont jamais retenus ; accuracy est le dernier état d'étalonnage du magnétomètre, accuracyRad l'estimation du capteur quand il en donne une. Les capteurs s'arrêtent quand l'application est en pause. declination vient de GeomagneticField d'Android (modèle magnétique mondial).",
+                },
+                status: "experimental",
+                demo: NONE_BG,
+                files: [
+                    "src/plugins/compassPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/map/CompassPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/map/CompassMath.java",
+                ],
+                tests: [
+                    "src/__tests__/compassPlugin.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/map/CompassMathTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/map/CompassPluginSourceTest.java",
                 ],
             },
         ],

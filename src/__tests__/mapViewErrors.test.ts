@@ -69,7 +69,7 @@ describe("MapViewComponent errors", () => {
     it("clears the error when a style loads", () => {
         const c = make();
         c.state.error = "Forbidden (403)";
-        const map = { addSource: vi.fn(), addLayer: vi.fn() };
+        const map = { addSource: vi.fn(), addLayer: vi.fn(), addImage: vi.fn(), hasImage: () => false };
         c.onStyleLoad(map);
         expect(c.state.error).toBeNull();
         expect(c.overlaysReady).toBe(true);
