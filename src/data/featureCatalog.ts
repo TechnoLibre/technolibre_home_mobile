@@ -4178,7 +4178,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "ui.theme",
                 label: { en: "Theme & graphic prefs", fr: "Thème & préférences graphiques" },
                 status: "stable",
-                tests: ["src/__tests__/graphicPrefs.test.ts"],
+                tests: ["src/__tests__/graphicPrefs.test.ts", "src/__tests__/themeControls.test.ts"],
                 description: {
                     en: "Colours, fonts, motion preferences stored in DB.",
                     fr: "Couleurs, polices, motion stockées en DB.",
@@ -4187,11 +4187,20 @@ export const FEATURE_TREE: FeatureNode[] = [
                     en: "GraphicPrefs reads a small set of localStorage keys (color theme, "
                         + "font scale, density) and applies them as CSS custom properties on "
                         + "documentElement at boot. Writers update both localStorage and the "
-                        + "live var() so the change is instant — no reload required.",
+                        + "live var() so the change is instant — no reload required."
+                        + " Every button, input and select takes the page's text colour and font"
+                        + " (a zero-specificity rule of style.scss), and each theme declares its"
+                        + " color-scheme, so a control the app leaves unstyled is drawn by the"
+                        + " WebView in the theme's light or dark scheme.",
                     fr: "GraphicPrefs lit un petit set de clés localStorage (color theme, font "
                         + "scale, density) et les applique comme propriétés CSS sur "
                         + "documentElement au boot. Les writers updatent à la fois localStorage "
-                        + "et la var() live — le changement est instant, pas de reload.",
+                        + "et la var() live — le changement est instant, pas de reload."
+                        + " Chaque bouton, champ et liste déroulante prend la couleur du texte et"
+                        + " la police de la page (une règle de spécificité nulle de style.scss), et"
+                        + " chaque thème déclare son color-scheme : un contrôle que l'app laisse"
+                        + " sans style est dessiné par la WebView dans le jeu clair ou sombre du"
+                        + " thème.",
                 },
                 demo: { kind: "options", sectionId: "graphic" },
                 files: [
