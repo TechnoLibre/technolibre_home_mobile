@@ -2781,7 +2781,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "or a linked content:// file goes like any media, named and typed by "
                         + "its params, and its line reads 📎 Fichier. A link whose provider gives "
                         + "no size, and the light probe none either, is never read: its bytes "
-                        + "would cross the bridge blind.",
+                        + "would cross the bridge blind. Such a link reads « not found » when the "
+                        + "probe finds it gone (AttachmentIO.linkGone, exists: false), « size "
+                        + "unknown » otherwise.",
                     fr: "Après chaque création ou écriture de la tâche, de l'opportunité ou de la "
                         + "facture d'une note, et de chaque message qu'elle a posté, ses fichiers "
                         + "pas encore envoyés à ce record en deviennent des ir.attachment (un "
@@ -2800,7 +2802,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "part comme un média, nommé et typé par ses params, et sa ligne "
                         + "se lit 📎 Fichier. Un lien dont le fournisseur ne donne pas la taille, "
                         + "ni la sonde légère, n'est jamais lu : ses octets traverseraient le "
-                        + "pont à l'aveugle.",
+                        + "pont à l'aveugle. Un tel lien se lit « introuvable » quand la sonde le "
+                        + "trouve supprimé (AttachmentIO.linkGone, exists: false), « taille "
+                        + "inconnue » sinon.",
                 },
                 dependsOn: ["sync.task-project", "sync.message"],
                 demo: { kind: "options", sectionId: "sync" },
