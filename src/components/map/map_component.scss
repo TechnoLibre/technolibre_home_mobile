@@ -107,6 +107,29 @@
 		font-size: 0.9rem;
 	}
 
+	// Gesture toast over the map's centre. It never takes a touch, so the
+	// gestures it names pass under it; empty, it has no size and shows
+	// nothing while staying in place as a live region.
+	&__toast {
+		position: absolute;
+		top: 50%;
+		left: 50%;
+		transform: translate(-50%, -50%);
+		margin: 0;
+		padding: 8px 16px;
+		border-radius: 999px;
+		background: rgba(17, 24, 39, 0.8);
+		color: #ffffff;
+		font-size: 1rem;
+		font-weight: 600;
+		white-space: nowrap;
+		pointer-events: none;
+
+		&:empty {
+			padding: 0;
+		}
+	}
+
 	&__message {
 		margin: 0;
 		color: #d9534f;

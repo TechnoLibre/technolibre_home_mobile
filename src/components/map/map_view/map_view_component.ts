@@ -4,6 +4,7 @@ import type { GeoJSONSource, Map as MapLibreMap, StyleSpecification } from "mapl
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { MapTiles } from "../../../plugins/mapTilesPlugin";
+import { type Gesture, type GestureEvent, GestureRecognizer } from "../../../services/map/gestures";
 import { ICON_IDS, type IconId } from "../../../services/map/mapProfiles";
 import type { MapSource } from "../../../services/map/mapSources";
 import { OFFLINE_SCHEME, offlineStyle } from "../../../services/map/mapStyle";
@@ -57,6 +58,24 @@ export interface MapViewCamera {
      */
     followZoom: number | null;
 }
+
+/**
+ * A multi-finger gesture of the view, sent to `onGesture`. A tilt carries
+ * the map's pitch once the move is applied; its `end` closes the drag.
+ */
+export type MapViewGesture =
+    | { kind: "tilt"; phase: "move" | "end"; pitch: number }
+    | { kind: "profile"; step: 1 | -1 }
+    | { kind: "toggleAlign" }
+    | { kind: "recenter" };
+
+/** Touch event types the view reads, with the recognizer's name for each. */
+const TOUCH_PHASES: Record<string, GestureEvent["type"]> = {
+    touchstart: "start",
+    touchmove: "move",
+    touchend: "end",
+    touchcancel: "cancel",
+};
 
 const LINE_COLOR = "#2563eb";
 const LIVE_COLOR = "#dc2626";
@@ -241,6 +260,8 @@ function linesBounds(lines: MapViewLine[]): [[number, number], [number, number]]
  * its frame to `onMove` once loaded and after each move. A failure that
  * leaves the map unable to draw (see `isFatalMapError`), or a failure to
  * create it, is shown over the frame; the next `style.load` clears it.
+ * With `onGesture`, the view reads multi-finger gestures before MapLibre
+ * does (see `onTouch`) and tilts the map itself during a 3-finger drag.
  */
 export class MapViewComponent extends EnhancedComponent {
     static template = xml`
@@ -274,6 +295,16 @@ export class MapViewComponent extends EnhancedComponent {
     private northLocked = false;
     private seenAlign: MapViewCamera["align"] | undefined = undefined;
     private fittedIds = "";
+    private recognizer = new GestureRecognizer();
+    /** Most fingers down at once in the current touch session. */
+    private touchFingers = 0;
+    /** MapLibre was cancelled and gets no touch of this session any more. */
+    private touchHeld = false;
+    /** True while the view's own touchcancel is being dispatched. */
+    private cancelling = false;
+    /** Element the touch listeners sit on; null when none are. */
+    private gestureEl: HTMLElement | null = null;
+    readonly onTouch = (e: TouchEvent): void => this.touch(e);
 
     setup() {
         // `error`: null while the map draws, else the failure's text.
@@ -287,6 +318,7 @@ export class MapViewComponent extends EnhancedComponent {
         onPatched(() => this.sync());
         onWillUnmount(() => {
             this.destroyed = true;
+            this.detachGestures();
             this.map?.remove();
             this.map = null;
         });
@@ -341,6 +373,122 @@ export class MapViewComponent extends EnhancedComponent {
         this.shownStyle = this.props.style;
         this.listen(map);
         this.map = map;
+        if (this.props.onGesture) this.attachGestures(this.mapRef.el as HTMLElement);
+    }
+
+    /**
+     * Listens to the touches on `el`, the map's container, in the capture
+     * phase: MapLibre listens on its canvas container, inside `el`, so the
+     * view reads each touch first and can keep it from MapLibre. Not
+     * passive, since a withheld touch is also default-prevented.
+     */
+    private attachGestures(el: HTMLElement): void {
+        this.gestureEl = el;
+        for (const type of Object.keys(TOUCH_PHASES)) {
+            el.addEventListener(type, this.onTouch, { capture: true, passive: false });
+        }
+    }
+
+    private detachGestures(): void {
+        const el = this.gestureEl;
+        this.gestureEl = null;
+        if (!el) return;
+        for (const type of Object.keys(TOUCH_PHASES)) {
+            el.removeEventListener(type, this.onTouch, { capture: true });
+        }
+    }
+
+    /**
+     * Feeds a touch to the recognizer, decides whether MapLibre gets it, and
+     * applies the gesture it completes. A withheld touch is stopped and
+     * default-prevented.
+     *
+     * - One finger: every touch goes through; pan and the double tap that
+     *   zooms in stay MapLibre's.
+     * - Two fingers: the touchstarts go through, so MapLibre's pinch, rotate
+     *   and tilt know both fingers. While the recognizer still claims a tap
+     *   (`claims()`: short, under 10 px), the moves and the first finger up
+     *   are withheld: a tap's wiggle would otherwise pan the map and end
+     *   follow. Past that, MapLibre gets the moves and catches up on the
+     *   distance it missed. The last finger up never reaches MapLibre: its
+     *   TapZoomHandler zooms out on the touchend that lifts the last of two
+     *   fingers that landed together, within 500 ms and 30 px
+     *   (`TapRecognizer({ numTouches: 2, numTaps: 1 })`), which the view
+     *   prevents by cancelling MapLibre's touches first (`cancelMapTouches`)
+     *   and withholding that touchend. The one-finger double tap is another
+     *   recognizer, fed by one-finger sessions only, so it still zooms in.
+     * - Three fingers or more: from the touch that brings the third finger
+     *   on, MapLibre is cancelled once, so a pan or pinch begun by the first
+     *   two stops where it is, and every touch up to the last finger up is
+     *   withheld.
+     */
+    private touch(e: TouchEvent): void {
+        const map = this.map;
+        const type = TOUCH_PHASES[e.type];
+        if (!map || !type || this.cancelling) return;
+        const touches = Array.from(e.touches, (t) => ({ id: t.identifier, x: t.clientX, y: t.clientY }));
+        if (touches.length > this.touchFingers) this.touchFingers = touches.length;
+        const gesture = this.recognizer.push({ type, touches, tMs: e.timeStamp });
+        const last = type === "cancel" || (type === "end" && touches.length === 0);
+
+        let withhold: boolean;
+        if (this.touchFingers >= 3) {
+            if (!this.touchHeld) {
+                this.touchHeld = true;
+                this.cancelMapTouches(map);
+            }
+            withhold = true;
+        } else if (this.touchFingers === 2 && last) {
+            this.cancelMapTouches(map);
+            withhold = true;
+        } else {
+            withhold = type !== "start" && this.recognizer.claims();
+        }
+        if (withhold) {
+            e.stopPropagation();
+            if (e.cancelable) e.preventDefault();
+        }
+        if (last) {
+            this.touchFingers = 0;
+            this.touchHeld = false;
+        }
+        if (gesture) this.applyGesture(map, gesture);
+    }
+
+    /**
+     * Dispatches a touchcancel without touches on the canvas container,
+     * where MapLibre's HandlerManager listens: every touch handler resets
+     * (pan, pinch, rotate, tilt, the tap and double-tap recognizers), so
+     * nothing it began goes on and no pending tap fires. `touches` is set
+     * by hand since MapLibre hands an event to its touch handlers only
+     * when it has one. The event passes through this view's capture
+     * listener on its way, which `cancelling` makes it skip.
+     */
+    private cancelMapTouches(map: MapLibreMap): void {
+        const cancel = new Event("touchcancel");
+        Object.defineProperty(cancel, "touches", { value: [] });
+        this.cancelling = true;
+        try {
+            map.getCanvasContainer().dispatchEvent(cancel);
+        } finally {
+            this.cancelling = false;
+        }
+    }
+
+    /**
+     * A tilt turns the map's pitch by its delta, within 0 to `MAX_PITCH`,
+     * and reports the resulting pitch; `setPitch` sends no `originalEvent`,
+     * so follow stays on. Every other gesture goes to `onGesture` as is.
+     */
+    private applyGesture(map: MapLibreMap, g: NonNullable<Gesture>): void {
+        if (g.kind !== "tilt") {
+            this.props.onGesture?.(g);
+            return;
+        }
+        const now = map.getPitch();
+        const pitch = Math.min(MAX_PITCH, Math.max(0, now + g.deltaDeg));
+        if (pitch !== now) map.setPitch(pitch);
+        this.props.onGesture?.({ kind: "tilt", phase: g.phase, pitch });
     }
 
     /**

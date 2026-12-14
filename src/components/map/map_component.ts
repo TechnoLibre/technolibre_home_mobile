@@ -17,6 +17,7 @@ import {
     MapViewCamera,
     MapViewComponent,
     MapViewFrame,
+    MapViewGesture,
     MapViewLine,
     MapViewPosition,
 } from "./map_view/map_view_component";
@@ -46,7 +47,7 @@ import {
     HeadingSource,
     selectHeading,
 } from "../../services/map/heading";
-import type { IconId, MapProfile } from "../../services/map/mapProfiles";
+import type { BuiltinProfileId, IconId, MapProfile } from "../../services/map/mapProfiles";
 import { summarize } from "../../services/map/trackStore";
 import type { MapStore } from "../../services/map/mapStore";
 
@@ -200,6 +201,8 @@ export const FIX_STALE_MS = 3 * FIX_INTERVAL_MS;
 export const HEADING_WRITE_MS = 100;
 /** A heading closer than this to the shown one, in degrees, is not written. */
 export const HEADING_MIN_STEP_DEG = 1;
+/** How long a gesture's toast stays over the map, in milliseconds. */
+export const TOAST_MS = 1000;
 /** The declination is asked again once the position is this far, in metres, from the last request. */
 export const DECLINATION_REFRESH_M = 10_000;
 
@@ -285,6 +288,10 @@ interface MapState {
     profilesOpen: boolean;
     /** Incremented to have the map turn north; see `MapViewComponent`. */
     northRequest: number;
+    /** Tilt of the active profile during a 3-finger drag, rounded; null otherwise. */
+    tilt: number | null;
+    /** Text of the gesture toast; empty when none shows. */
+    toast: string;
 }
 
 /**
@@ -320,6 +327,10 @@ interface MapState {
  * alone. The active profile gives the map its camera; the north button
  * turns the map north, and its glyph follows the map's bearing outside
  * the reactive state, since the bearing changes at every frame.
+ *
+ * Multi-finger gestures on the map (see `onGesture`) tilt the active
+ * profile, step to the next or previous profile, flip its alignment or
+ * recenter, each named for `TOAST_MS` by a toast over the map.
  */
 export class MapComponent extends EnhancedComponent {
     static components = { HeadingComponent, HoldButtonComponent, MapLockComponent, MapViewComponent };
@@ -338,9 +349,11 @@ export class MapComponent extends EnhancedComponent {
                             camera="camera()"
                             northRequest="state.northRequest"
                             onMove.bind="onMove"
-                            onUserPan.bind="onUserPan"/>
+                            onUserPan.bind="onUserPan"
+                            onGesture.bind="onGesture"/>
           <p t-elif="state.styleError" class="map-component__notice" t-esc="t('map.style_error')"/>
           <p t-else="" class="map-component__notice" t-esc="t('map.loading')"/>
+          <p class="map-component__toast" role="status" t-esc="state.toast"/>
           <div class="map-component__float">
             <div t-if="activeProfile()" class="map-component__profile">
               <button type="button" class="map-component__round"
@@ -509,6 +522,7 @@ export class MapComponent extends EnhancedComponent {
      * shortest turn, so its CSS transition never spins the long way.
      */
     private needleDeg = 0;
+    private toastTimer: ReturnType<typeof setTimeout> | null = null;
     /** Unblocks Android back; set while the lock is on. */
     private releaseBack: (() => void) | null = null;
     private readonly onVisibility = () => this.visibilityChanged();
@@ -532,6 +546,8 @@ export class MapComponent extends EnhancedComponent {
             profileId: "",
             profilesOpen: false,
             northRequest: 0,
+            tilt: null,
+            toast: "",
         });
         this.needleRef = useRef("needle");
         onMounted(() => void this.init(entryId));
@@ -594,6 +610,8 @@ export class MapComponent extends EnhancedComponent {
         this.stopCompass();
         if (this.headingTimer !== null) clearTimeout(this.headingTimer);
         this.headingTimer = null;
+        if (this.toastTimer !== null) clearTimeout(this.toastTimer);
+        this.toastTimer = null;
         this.removeListeners();
     }
 
@@ -1105,10 +1123,14 @@ export class MapComponent extends EnhancedComponent {
         return this.state.profiles.find((p) => p.id === this.state.profileId) ?? null;
     }
 
-    /** Camera of the active profile; undefined, the view's default, before it is known. */
+    /**
+     * Camera of the active profile, with the live tilt of a 3-finger drag
+     * when one runs; undefined, the view's default, before it is known.
+     */
     camera(): MapViewCamera | undefined {
         const p = this.activeProfile();
-        return p ? { icon: p.icon, pitch: p.pitch, align: p.align, followZoom: p.followZoom } : undefined;
+        if (!p) return undefined;
+        return { icon: p.icon, pitch: this.state.tilt ?? p.pitch, align: p.align, followZoom: p.followZoom };
     }
 
     iconSrc(icon: IconId): string {
@@ -1126,6 +1148,7 @@ export class MapComponent extends EnhancedComponent {
 
     /** Makes `id` the active profile and closes the list; follow stays as it is. */
     async onProfileChoose(id: string): Promise<void> {
+        this.state.tilt = null;
         this.state.profileId = id;
         this.state.profilesOpen = false;
         try {
@@ -1137,6 +1160,94 @@ export class MapComponent extends EnhancedComponent {
 
     onNorth(): void {
         this.state.northRequest++;
+    }
+
+    // ── Gestures ────────────────────────────────────────────────────────
+
+    /**
+     * Applies a multi-finger gesture of the map view. None of them changes
+     * follow, except recenter, which turns it on.
+     */
+    async onGesture(g: MapViewGesture): Promise<void> {
+        switch (g.kind) {
+            case "tilt":
+                return this.tiltGesture(g.pitch, g.phase);
+            case "profile":
+                return this.stepProfile(g.step);
+            case "toggleAlign":
+                return this.toggleAlign();
+            case "recenter":
+                this.state.follow = true;
+                this.showToast(t("map.gesture.recenter"));
+        }
+    }
+
+    /**
+     * During the drag, the rounded pitch becomes the camera's tilt (`tilt`),
+     * written only when it changes since each write renders the screen. At
+     * the end it becomes the active profile's pitch, stored in its override
+     * for a built-in profile, and `tilt` is cleared.
+     */
+    private async tiltGesture(pitch: number, phase: "move" | "end"): Promise<void> {
+        const deg = Math.round(pitch);
+        if (phase === "move") {
+            if (this.state.tilt === deg) return;
+            this.state.tilt = deg;
+            this.showToast(t("map.gesture.tilt", { deg }));
+            return;
+        }
+        this.state.tilt = null;
+        this.showToast(t("map.gesture.tilt", { deg }));
+        const p = this.activeProfile();
+        if (!p) return;
+        this.replaceProfile({ ...p, pitch: deg });
+        if (p.builtin) await this.saveOverride(p.id, { pitch: deg });
+    }
+
+    /** Makes the next (1) or previous (-1) profile of the list active, in a loop. */
+    private async stepProfile(step: 1 | -1): Promise<void> {
+        const list = this.state.profiles;
+        if (!list.length) return;
+        const at = list.findIndex((p) => p.id === this.state.profileId);
+        const next = list[(at + step + list.length) % list.length];
+        this.showToast(t(next.nameKey));
+        await this.onProfileChoose(next.id);
+    }
+
+    /**
+     * Flips the active profile between north up and heading up, and stores
+     * it. The new `camera.align` also ends a north hold of the map view.
+     */
+    private async toggleAlign(): Promise<void> {
+        const p = this.activeProfile();
+        if (!p) return;
+        const align = p.align === "north" ? "heading" : "north";
+        this.replaceProfile({ ...p, align });
+        this.showToast(t(align === "north" ? "map.gesture.align_north" : "map.gesture.align_heading"));
+        if (p.builtin) await this.saveOverride(p.id, { align });
+    }
+
+    /** Puts `profile` in place of the profile with its id. */
+    private replaceProfile(profile: MapProfile): void {
+        this.state.profiles = this.state.profiles.map((p) => (p.id === profile.id ? profile : p));
+    }
+
+    private async saveOverride(id: string, patch: { pitch?: number; align?: MapProfile["align"] }): Promise<void> {
+        try {
+            await this.mapStore.saveProfileOverride(id as BuiltinProfileId, patch);
+        } catch (e) {
+            console.warn("[map] profile not saved:", e);
+        }
+    }
+
+    /** Shows `text` in the toast for `TOAST_MS`; a newer text restarts the delay. */
+    private showToast(text: string): void {
+        this.state.toast = text;
+        if (this.toastTimer !== null) clearTimeout(this.toastTimer);
+        this.toastTimer = setTimeout(() => {
+            this.toastTimer = null;
+            if (!this.destroyed) this.state.toast = "";
+        }, TOAST_MS);
     }
 
     /**
