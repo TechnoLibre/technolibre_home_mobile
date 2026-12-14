@@ -1,5 +1,5 @@
 import { registerPlugin } from "@capacitor/core";
-import type { PluginListenerHandle } from "@capacitor/core";
+import type { PermissionState, PluginListenerHandle } from "@capacitor/core";
 
 export interface DeviceStats {
     /** Total physical RAM in bytes. */
@@ -169,6 +169,10 @@ export interface DeviceStatsPluginInterface {
     /** Rejects `no_location_permission`, `no_gnss` or `location_disabled`. */
     startGnss(): Promise<void>;
     stopGnss(): Promise<void>;
+    /** BLUETOOTH_CONNECT state under the `bluetooth` alias; meaningful from Android 12, where it exists. */
+    checkPermissions(): Promise<{ bluetooth: PermissionState }>;
+    /** Asks for BLUETOOTH_CONNECT when the system still may, then resolves its state. */
+    requestPermissions(options: { permissions: "bluetooth"[] }): Promise<{ bluetooth: PermissionState }>;
     addListener(
         eventName: "sensor",
         listener: (event: SensorReading) => void,

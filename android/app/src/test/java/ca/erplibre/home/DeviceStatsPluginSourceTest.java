@@ -118,6 +118,18 @@ public class DeviceStatsPluginSourceTest {
     }
 
     @Test
+    public void bluetooth_connect_is_asked_only_through_its_alias() throws IOException {
+        String src = source();
+        assertTrue("alias constant", src.contains("static final String BLUETOOTH = \"bluetooth\""));
+        assertTrue("alias declared on the plugin", src.matches(
+            "(?s).*@Permission\\(\\s*alias\\s*=\\s*DeviceStatsPlugin\\.BLUETOOTH\\s*,"
+                + "\\s*strings\\s*=\\s*\\{\\s*Manifest\\.permission\\.BLUETOOTH_CONNECT\\s*\\}.*"));
+        // The page asks through Capacitor's requestPermissions; the plugin never does.
+        assertFalse(src.contains("requestPermissionForAlias"));
+        assertFalse(src.contains("requestAllPermissions"));
+    }
+
+    @Test
     public void an_unreadable_gpu_file_is_not_read_again() throws IOException {
         String gpu = body("private Double readGpuBusy()");
         assertTrue(gpu.contains("gpuUnreadable"));

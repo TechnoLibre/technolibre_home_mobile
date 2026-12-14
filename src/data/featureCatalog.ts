@@ -3406,6 +3406,61 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "system.device-resources",
+                label: { en: "Device resources page", fr: "Page Ressources de l'appareil" },
+                description: {
+                    en: "Options › Resources: system, battery, networks, storage, live sensors and GPS satellites, in collapsible sections.",
+                    fr: "Options › Ressources : système, batterie, réseaux, stockage, capteurs en direct et satellites GPS, en sections repliables.",
+                },
+                permissions: ["location", "bluetooth"],
+                dependsOn: ["system.device-measures"],
+                status: "experimental",
+                howItWorks: {
+                    en: "Each open section is read at the 1/5/30 s refresh rate; the open state of "
+                        + "each section is kept in localStorage. Sensors and GNSS run through a "
+                        + "LiveFeed only while their section is open: start and stop are queued "
+                        + "one at a time against the latest wanted state, so a burst of taps "
+                        + "leaves one listener at most. Sensor readings are shown at most "
+                        + "MAX_SENSOR_HZ times a second. A hidden page, the app's pause or "
+                        + "leaving the page stops polling, sensors and GNSS. A measure needing "
+                        + "location or BLUETOOTH_CONNECT offers a button that asks through the "
+                        + "Geolocation plugin or the DeviceStatsPlugin bluetooth alias; a refusal, "
+                        + "or location turned off on the device, leaves a note saying where to act "
+                        + "while the row still asks. Missing "
+                        + "hardware or a failed read shows « Non disponible ». The GPU name "
+                        + "comes from WebGL (WEBGL_debug_renderer_info), read once.",
+                    fr: "Chaque section ouverte est lue au rythme de 1/5/30 s choisi ; l'état "
+                        + "ouvert de chaque section est gardé dans localStorage. Capteurs et GNSS "
+                        + "passent par un LiveFeed, seulement tant que leur section est ouverte : "
+                        + "démarrage et arrêt sont mis en file un à la fois contre le dernier "
+                        + "état voulu, si bien qu'une rafale de touchers laisse au plus un "
+                        + "écouteur. Les valeurs des capteurs s'affichent au plus MAX_SENSOR_HZ "
+                        + "fois par seconde. Page cachée, pause de l'application ou sortie de la "
+                        + "page arrêtent le rafraîchissement, les capteurs et le GNSS. Une mesure "
+                        + "qui exige la localisation ou BLUETOOTH_CONNECT offre un bouton qui la "
+                        + "demande par le plugin Geolocation ou l'alias bluetooth de "
+                        + "DeviceStatsPlugin ; un refus, ou la localisation désactivée sur "
+                        + "l'appareil, laisse une note qui dit où agir tant que la ligne la "
+                        + "demande. Un matériel absent ou une lecture ratée affiche "
+                        + "« Non disponible ». Le nom du GPU vient de WebGL "
+                        + "(WEBGL_debug_renderer_info), lu une fois.",
+                },
+                demo: { kind: "route", url: "/options/resources" },
+                files: [
+                    "src/components/options/resources/options_resources_component.ts",
+                    "src/components/options/resources/options_resources_component.scss",
+                    "src/components/options/resources/resource_row_component.ts",
+                    "src/components/options/resources/resources_view.ts",
+                    "src/components/options/resources/live_feed.ts",
+                    "src/components/options/resources/gpu_renderer.ts",
+                ],
+                tests: [
+                    "src/__tests__/optionsResourcesComponent.test.ts",
+                    "src/__tests__/resourcesView.test.ts",
+                    "src/__tests__/resourcesLiveFeed.test.ts",
+                ],
+            },
+            {
                 id: "system.webview-check",
                 label: { en: "WebView too old at boot", fr: "WebView trop ancienne au démarrage" },
                 description: {
@@ -3512,8 +3567,6 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 demo: { kind: "route", url: "/options/resources" },
                 files: [
-                    "src/components/options/resources/options_resources_component.ts",
-                    "src/components/options/resources/options_resources_component.scss",
                     "src/components/servers/resources/servers_resources_component.ts",
                     "src/utils/serverResourceParsers.ts",
                 ],

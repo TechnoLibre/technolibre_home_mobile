@@ -44,6 +44,7 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -70,7 +71,9 @@ import java.util.Set;
  * getNetworks (Wi-Fi, cellular, Bluetooth, NFC), getStorage, getGpu and
  * listSensors. Hardware the device lacks reads as absent or null, a
  * measure behind a permission not granted as null with a
- * {@code ...NeedsPermission} flag; no method requests a permission.
+ * {@code ...NeedsPermission} flag; no method requests a permission. The
+ * page asks for BLUETOOTH_CONNECT through Capacitor's requestPermissions
+ * with the {@link #BLUETOOTH} alias.
  *
  * Live readings: startSensors emits {@code sensor} events, at most
  * {@link DeviceSensorsMath#MAX_SENSOR_HZ} per sensor, and startGnss emits
@@ -80,8 +83,16 @@ import java.util.Set;
  * registers only at the resume. Their stop and the plugin's destruction
  * stop them for good.
  */
-@CapacitorPlugin(name = "DeviceStatsPlugin")
+@CapacitorPlugin(
+    name = "DeviceStatsPlugin",
+    permissions = {
+        @Permission(alias = DeviceStatsPlugin.BLUETOOTH, strings = { Manifest.permission.BLUETOOTH_CONNECT }),
+    }
+)
 public class DeviceStatsPlugin extends Plugin {
+
+    /** Permission alias of BLUETOOTH_CONNECT (Android 12+), for checkPermissions and requestPermissions. */
+    static final String BLUETOOTH = "bluetooth";
 
     // ── CPU delta state ───────────────────────────────────────────────────────
     // static: survives plugin re-instantiation across component lifecycle
