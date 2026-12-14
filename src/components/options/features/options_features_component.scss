@@ -1,4 +1,16 @@
 #options-features {
+    // The names below are read by this sheet but defined by no theme of
+    // src/css/vars.scss: each one maps onto the theme variable it means,
+    // so no fallback literal (a light-theme colour) is ever used.
+    --border-color: var(--input-border);
+    --accent: var(--accent-color);
+    --accent-bg: var(--surface-btn);
+    --row-selected-bg: var(--surface-btn);
+    --text-secondary: var(--text-greyed-out);
+    --link: var(--btn-blue-color);
+    --mono-font: monospace;
+    --bg: var(--background);
+    color: var(--text);
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -37,6 +49,7 @@
     }
 
     .features__search {
+        background: var(--input-bg);
         flex: 1 1 12rem;
         padding: 0.4rem 0.6rem;
         border: 1px solid var(--border-color, #ddd);
@@ -49,14 +62,14 @@
         border: 1px solid var(--border-color, #ddd);
         border-radius: 6px;
         font: inherit;
-        background: var(--card-bg, #fff);
+        background: var(--input-bg);
     }
 
     .features__view-picker {
         position: relative;
     }
     .features__view-picker-btn {
-        background: var(--card-bg, #fff);
+        background: var(--surface-btn);
         border: 1px solid var(--border-color, #ddd);
         border-radius: 6px;
         cursor: pointer;
@@ -88,10 +101,11 @@
 
             &:hover { background: var(--surface-btn, rgba(0,0,0,0.04)); }
         }
-        &-item--active button {
-            background: var(--accent-bg, #f3f7ff);
-            color: var(--accent, #3884ff);
-            font-weight: 600;
+        // li.… outranks `li button` above, whose transparent background
+        // otherwise hides the active row.
+        li.features__view-menu-item--active button {
+            background: var(--surface-btn-active);
+            font-weight: 700;
         }
     }
 
@@ -307,6 +321,7 @@
         color: var(--text-greyed-out, #888);
         font-size: 0.8rem;
     }
+    .features__graph-node > .features__label { flex: 0 1 auto; }
     .features__graph-deps {
         font-size: 0.8rem;
     }
@@ -580,4 +595,11 @@
         white-space: pre-wrap;
         color: var(--text-secondary, #666);
     }
+}
+
+// --btn-blue-color of the default dark theme reads at 3.2:1 on its black
+// background: links there take a lighter blue.
+:root:not([data-theme]) #options-features,
+:root[data-theme="dark"] #options-features {
+    --link: #6ea8ff;
 }

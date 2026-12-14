@@ -4495,6 +4495,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/featureViewUtils.test.ts",
                     "src/__tests__/permissionsAudit.test.ts",
                     "src/__tests__/featureSection.test.ts",
+                    "src/__tests__/featuresViewTheme.test.ts",
                 ],
             },
             {
