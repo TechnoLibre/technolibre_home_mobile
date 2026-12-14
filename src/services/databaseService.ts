@@ -14,6 +14,7 @@ import { StorageConstants } from "../constants/storage";
 import { encryptCredential, decryptCredential } from "../utils/cryptoUtils";
 import { sameServerUrl, syncConfigIdFor } from "../models/syncConfig";
 import { searchTextOf } from "./chat/chatBody";
+import type { NoteSyncRow } from "./dataMap";
 
 export type SyncStatus = "local" | "pending" | "synced" | "conflict" | "error";
 
@@ -1074,6 +1075,15 @@ export class DatabaseService {
       [noteId]
     );
     return this.parsePerServerStatus(result.values?.[0]?.sync_per_server_status);
+  }
+
+  /** The per-server statuses of every note, archived ones included, in one query. */
+  async getAllNotePerServerStatuses(): Promise<NoteSyncRow[]> {
+    const result = await this.db.query("SELECT id, sync_per_server_status FROM notes");
+    return (result.values ?? []).map((row: any) => ({
+      id: row.id,
+      perServer: this.parsePerServerStatus(row.sync_per_server_status),
+    }));
   }
 
   private parsePerServerStatus(raw: string | null | undefined): Record<string, PerServerSyncStatus> {
@@ -2178,6 +2188,12 @@ export class DatabaseService {
     return (result.values ?? []).map((row: any) => this.rowToNoteLink(row));
   }
 
+  /** Every link of every note, any remoteState, in one query. */
+  async getAllNoteLinks(): Promise<NoteLink[]> {
+    const result = await this.db.query("SELECT * FROM note_links");
+    return (result.values ?? []).map((row: any) => this.rowToNoteLink(row));
+  }
+
   async getNoteLinksForConfig(configId: string): Promise<NoteLink[]> {
     const result = await this.db.query("SELECT * FROM note_links WHERE config_id = ?", [configId]);
     return (result.values ?? []).map((row: any) => this.rowToNoteLink(row));
@@ -2365,6 +2381,12 @@ export class DatabaseService {
   /** Operations of one note, oldest first. */
   async getOutboxOpsForNote(noteId: string): Promise<OutboxOp[]> {
     const result = await this.db.query("SELECT * FROM sync_outbox WHERE note_id = ?", [noteId]);
+    return this.sortOutboxOps(result.values ?? []);
+  }
+
+  /** Every operation of the outbox, oldest first. */
+  async getAllOutboxOps(): Promise<OutboxOp[]> {
+    const result = await this.db.query("SELECT * FROM sync_outbox");
     return this.sortOutboxOps(result.values ?? []);
   }
 

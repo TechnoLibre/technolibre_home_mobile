@@ -2455,6 +2455,21 @@ export const FEATURE_TREE: FeatureNode[] = [
                 files: ["src/services/noteRemoteDelete.ts"],
             },
             {
+                id: "sync.data-map",
+                label: { en: "Where is my data?", fr: "Où sont mes données ?" },
+                status: "experimental",
+                demo: {
+                    kind: "none",
+                    reason: {
+                        en: "Service only for now: the guide page shows it.",
+                        fr: "Service seulement pour l'instant : la page guide le montre.",
+                    },
+                },
+                files: ["src/services/dataMap.ts"],
+                tests: ["src/__tests__/dataMap.test.ts", "src/__tests__/dataMapLoad.test.ts"],
+                dependsOn: ["sync.outbox", "sync.note-delete"],
+            },
+            {
                 id: "sync.network",
                 label: { en: "Network detection", fr: "Détection du réseau" },
                 description: {
