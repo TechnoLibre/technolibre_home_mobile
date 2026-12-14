@@ -5,6 +5,7 @@ import { DataMap, DeletionView, PlaceState, buildDataMap, loadDataMapInput } fro
 import { GEO_TRACK_MODEL } from "../../../services/map/trackOdoo";
 import { NoteEntryTrackParams } from "../../../models/note";
 import { recordName } from "../../../utils/syncLabels";
+import { DataWhereDialogComponent, DataWhereTarget } from "./data_where_dialog_component";
 
 const BREADCRUMBS = [{ label: "Options", url: "/options" }];
 
@@ -42,6 +43,8 @@ export interface SyncDataState {
 	open: string | null;
 	/** Note id → its title (« Sans titre » when empty); track entry id → its name, else its note's. */
 	labels: Record<string, string>;
+	/** What the inspector of where the data lives is open on; null while it is closed. */
+	whereTarget: DataWhereTarget | null;
 }
 
 export interface ListItem {
@@ -65,7 +68,9 @@ export interface ListItem {
  * synced, pending or in error, and the deletions it still has to run; then
  * what lives on this phone only. Each count above 0 is a button that opens
  * the list of what it counts, one list at a time; a count of 0 is plain
- * text.
+ * text. Each note or track of an open list is a button that opens the
+ * inspector of where it lives (DataWhereDialogComponent); a pending
+ * deletion is plain text: what it deletes is already gone from this phone.
  */
 export class OptionsSyncDataComponent extends EnhancedComponent {
 	static template = xml`
@@ -120,7 +125,10 @@ export class OptionsSyncDataComponent extends EnhancedComponent {
                 </div>
                 <t t-foreach="buckets" t-as="bucket" t-key="bucket">
                   <ul t-if="state.open === listKey(srv.configId, row, bucket)" class="sync-data__list">
-                    <li t-foreach="items(state.open)" t-as="item" t-key="item.id" t-esc="item.label" />
+                    <li t-foreach="items(state.open)" t-as="item" t-key="item.id">
+                      <button type="button" class="sync-data__item" t-on-click="() => this.openItem(row, item.id)"
+                        t-esc="item.label" />
+                    </li>
                   </ul>
                 </t>
               </t>
@@ -147,20 +155,24 @@ export class OptionsSyncDataComponent extends EnhancedComponent {
                     t-esc="t(local.labelKey, { count: 0 })" />
                 </div>
                 <ul t-if="state.open === listKey('local', local.group, 'all')" class="sync-data__list">
-                  <li t-foreach="items(state.open)" t-as="item" t-key="item.id" t-esc="item.label" />
+                  <li t-foreach="items(state.open)" t-as="item" t-key="item.id">
+                    <button type="button" class="sync-data__item" t-on-click="() => this.openItem(local.group, item.id)"
+                      t-esc="item.label" />
+                  </li>
                 </ul>
               </t>
             </div>
           </t>
         </section>
       </div>
+      <DataWhereDialogComponent t-if="state.whereTarget" target="state.whereTarget" onClose.bind="closeWhere" />
     </div>
   `;
 
-	static components = { HeadingComponent };
+	static components = { DataWhereDialogComponent, HeadingComponent };
 
 	setup() {
-		this.state = useState<SyncDataState>({ map: null, failed: false, open: null, labels: {} });
+		this.state = useState<SyncDataState>({ map: null, failed: false, open: null, labels: {}, whereTarget: null });
 		onMounted(() => this.load());
 	}
 
@@ -198,6 +210,19 @@ export class OptionsSyncDataComponent extends EnhancedComponent {
 	/** Opens the list of key, closing any other; the open one closes. */
 	toggle(key: string): void {
 		this.state.open = this.state.open === key ? null : key;
+	}
+
+	/**
+	 * Opens the inspector on one entry of an open list. group is the one in
+	 * the list's key: notes and tasks hold note ids, tracks hold track entry
+	 * ids.
+	 */
+	openItem(group: "notes" | "tasks" | "tracks", id: string): void {
+		this.state.whereTarget = group === "tracks" ? { kind: "track", entryId: id } : { kind: "note", noteId: id };
+	}
+
+	closeWhere(): void {
+		this.state.whereTarget = null;
 	}
 
 	/**

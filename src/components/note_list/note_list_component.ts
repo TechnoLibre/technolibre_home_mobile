@@ -16,6 +16,7 @@ import { NotesItemComponent } from "./item/note_list_item_component";
 import { NoteListControlsComponent } from "./controls/note_list_controls_component";
 import { NoteShareSheetComponent } from "../note/share_sheet/note_share_sheet_component";
 import { NoteDeleteDialogComponent } from "./delete_dialog/note_delete_dialog_component";
+import { DataWhereDialogComponent, DataWhereTarget } from "../options/sync_data/data_where_dialog_component";
 
 // @ts-ignore
 import NoteAddIcon from "../../assets/icon/note_add.svg";
@@ -120,6 +121,7 @@ export class NoteListComponent extends EnhancedComponent {
 							openNote.bind="openNote"
 							editNote.bind="editNote"
 							deleteNote.bind="deleteNote"
+							openWhere.bind="openWhere"
 							onSort.bind="onSort"
 						/>
 					</ul>
@@ -145,6 +147,7 @@ export class NoteListComponent extends EnhancedComponent {
 							openNote.bind="openNote"
 							editNote.bind="editNote"
 							deleteNote.bind="deleteNote"
+							openWhere.bind="openWhere"
 							onSort.bind="onSort"
 						/>
 					</ul>
@@ -172,11 +175,13 @@ export class NoteListComponent extends EnhancedComponent {
 			</div>
 			<NoteShareSheetComponent t-if="state.shareNotes" notes="state.shareNotes" onClose.bind="closeShareSheet"/>
 			<NoteDeleteDialogComponent t-if="state.deleting" note="state.deleting" onDone.bind="onDeleteDone"/>
+			<DataWhereDialogComponent t-if="state.where" target="state.where" onClose.bind="closeWhere"/>
 		</div>
 	`;
 
 	static components = {
 		HeadingComponent, NotesItemComponent, NoteListControlsComponent, NoteShareSheetComponent, NoteDeleteDialogComponent,
+		DataWhereDialogComponent,
 	};
 
 	pinnedSortable: any = undefined;
@@ -201,6 +206,8 @@ export class NoteListComponent extends EnhancedComponent {
 			shareNotes: null as ShareNote[] | null,
 			/** The note the delete dialog is open on; null while it is closed. */
 			deleting: null as Note | null,
+			/** What the inspector of where the data lives is open on; null while it is closed. */
+			where: null as DataWhereTarget | null,
 		});
 		onMounted(this.onMounted.bind(this));
 		// Load tags first so tagMap is populated before notes render
@@ -450,6 +457,15 @@ export class NoteListComponent extends EnhancedComponent {
 	onDeleteDone(deleted: boolean) {
 		this.state.deleting = null;
 		if (deleted) this.getNotes();
+	}
+
+	/** Opens the inspector of where the note lives, on this phone and on each server. */
+	openWhere(noteId: string): void {
+		this.state.where = { kind: "note", noteId };
+	}
+
+	closeWhere(): void {
+		this.state.where = null;
 	}
 
 	private get notes(): Array<Note> {

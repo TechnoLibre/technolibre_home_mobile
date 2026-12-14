@@ -116,6 +116,10 @@
 		&.active {
 			width: calc(3rem + $spacing);
 		}
+		// « ℹ » sits before the delete button: room for two buttons and their gap
+		&--where.active {
+			width: calc(6.5rem + $spacing);
+		}
 	}
 	&__action {
 		border: none;
@@ -142,6 +146,19 @@
 		&:hover {
 			background-color: var(--btn-red-hover-color);
 		}
+	}
+	&__where {
+		background-color: var(--btn-blue-color);
+		min-width: 3rem;
+		&:hover {
+			background-color: var(--btn-blue-hover-color);
+		}
+	}
+	&__where-icon {
+		display: block;
+		font-size: 1.5rem;
+		font-weight: 700;
+		line-height: 1;
 	}
 	&__edit {
 		background-color: var(--btn-blue-color);

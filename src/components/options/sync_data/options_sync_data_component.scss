@@ -162,3 +162,15 @@
 	overflow-wrap: anywhere;
 	padding-left: 1.25rem;
 }
+
+// A note or a track of an open list: a link-like button that opens the inspector
+.sync-data__item {
+	background: none;
+	border: none;
+	color: var(--accent-color);
+	cursor: pointer;
+	font: inherit;
+	padding: 0.2rem 0;
+	text-align: left;
+	text-decoration: underline;
+}

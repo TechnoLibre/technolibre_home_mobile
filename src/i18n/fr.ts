@@ -2609,6 +2609,7 @@ export const translations: Record<string, string> = {
   "data_map.count.error": "En erreur ou bloquées : {count}",
   "data_map.where.open": "Où sont ses données ?",
   "data_map.where.open_track": "Où est cette trace ?",
+  "data_map.where.open_named": "Où est « {title} » ?",
   "data_map.where.title_note": "Où est cette note ?",
   "data_map.where.title_track": "Où est cette trace ?",
   "data_map.where.loading": "Lecture…",

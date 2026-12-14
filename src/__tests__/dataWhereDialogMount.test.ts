@@ -14,9 +14,10 @@ import { t } from "../i18n";
 import { NoteLink } from "../services/databaseService";
 import { Note, NoteEntry, NoteEntryTrackParams } from "../models/note";
 import { trackSignature } from "../services/map/trackOdoo";
-import type { RemoteDeletion } from "../services/noteRemoteDelete";
+import { RECORD_UNLINK, type RemoteDeletion } from "../services/noteRemoteDelete";
 import { DataMapInput, loadDataMapInput } from "../services/dataMap";
 import { DataWhereDialogComponent } from "../components/options/sync_data/data_where_dialog_component";
+import { OptionsSyncDataComponent } from "../components/options/sync_data/options_sync_data_component";
 
 const A = "https://odoo.example.com|admin|mydb";
 const NOW = Date.parse("2026-01-02T12:00:00.000Z");
@@ -126,5 +127,55 @@ describe("DataWhereDialogComponent mounted", () => {
         const after = body.slice(body.indexOf("Tournée du matin"));
         expect(after).toContain("odoo.example.com");
         expect(after).toContain(t("data_map.where.state.synced"));
+    });
+});
+
+describe("OptionsSyncDataComponent mounted", () => {
+    let apps: Array<{ destroy(): void }>;
+
+    beforeEach(() => {
+        stubStorage();
+        apps = [];
+        vi.mocked(loadDataMapInput).mockReset();
+    });
+
+    afterEach(() => {
+        for (const app of apps) app.destroy();
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+        document.body.innerHTML = "";
+    });
+
+    it("a listed note opens the inspector; a pending deletion stays plain text", async () => {
+        vi.mocked(loadDataMapInput).mockResolvedValue(synced([], {
+            ops: [{
+                id: "op-1", clientUuid: "uuid-op-1", noteId: "unlink:n9", configId: A, kind: RECORD_UNLINK,
+                params: { model: "project.task", resId: 42 }, status: "queued", attempts: 0, nextAttemptAt: null,
+                lastError: null, dependsOn: null, createdAt: T, updatedAt: T,
+            }],
+        }));
+        const host = document.createElement("div");
+        document.body.appendChild(host);
+        const page: any = await mount(OptionsSyncDataComponent as any, host, {
+            props: {},
+            env: { databaseService: {}, syncService: { remoteDelete: { preview: vi.fn(async () => ODOO) } } },
+        } as any);
+        apps.push({ destroy: () => page.__owl__.app.destroy() });
+        await until(() => expect(host.querySelector(".sync-data__count--deletions")).not.toBeNull());
+
+        host.querySelector<HTMLButtonElement>(".sync-data__count--deletions")!.click();
+        await until(() => expect(host.querySelector(".sync-data__list li")).not.toBeNull());
+        expect(host.querySelector(".sync-data__list .sync-data__item")).toBeNull();
+
+        const tasks = [...host.querySelectorAll<HTMLButtonElement>(".sync-data__count--synced")];
+        tasks[1].click();
+        await until(() => expect(host.querySelector(".sync-data__item")).not.toBeNull());
+        const item = host.querySelector<HTMLButtonElement>(".sync-data__item")!;
+        expect(item.textContent!.trim()).toBe("Visite");
+        item.click();
+        await until(() => expect(host.querySelector(".data-where-dialog")).not.toBeNull());
+        expect(host.querySelector("#data-where-dialog-title")!.textContent).toBe("Où est cette note ?");
+        host.querySelector<HTMLButtonElement>(".data-where-dialog__close")!.click();
+        await until(() => expect(host.querySelector(".data-where-dialog")).toBeNull());
     });
 });

@@ -13,6 +13,7 @@ import { getCurrentLocale, t } from "../../i18n";
 import { HeadingComponent } from "../heading/heading_component";
 import { HoldButtonComponent } from "../hold_button/hold_button_component";
 import { GesturesGuideComponent } from "./gestures_guide/gestures_guide_component";
+import { DataWhereDialogComponent, DataWhereTarget } from "../options/sync_data/data_where_dialog_component";
 import { MapLockComponent } from "./lock/map_lock_component";
 import {
     MapViewCamera,
@@ -329,6 +330,8 @@ interface MapState {
     toast: string;
     /** The gestures guide is open over the screen. */
     guideOpen: boolean;
+    /** The track the inspector of where the data lives is open on; null while it is closed. */
+    whereTarget: DataWhereTarget | null;
 }
 
 /**
@@ -368,6 +371,9 @@ interface MapState {
  * Multi-finger gestures on the map (see `onGesture`) tilt the active
  * profile or recenter, each named for `TOAST_MS` by a toast over the map.
  *
+ * Each track of the list has « GPX » once finished, and « ℹ », which opens
+ * the inspector of where it lives (DataWhereDialogComponent).
+ *
  * The « ? » button opens the gestures guide (GesturesGuideComponent). The
  * guide also opens by itself in the screen's first render until it has
  * been closed, or left open by leaving the screen, once;
@@ -376,6 +382,7 @@ interface MapState {
  */
 export class MapComponent extends EnhancedComponent {
     static components = {
+        DataWhereDialogComponent,
         GesturesGuideComponent,
         HeadingComponent,
         HoldButtonComponent,
@@ -515,11 +522,17 @@ export class MapComponent extends EnhancedComponent {
                       t-att-aria-label="t('track.export_gpx_named', { name: track.name })"
                       t-att-disabled="state.gpxBusy"
                       t-on-click="() => this.onTrackGpx(track)">GPX</button>
+              <button type="button" class="map-component__track-where"
+                      t-att-aria-label="t('data_map.where.open_named', { title: track.name })"
+                      t-on-click="() => this.onTrackWhere(track.entryId)">
+                <span aria-hidden="true">ℹ</span>
+              </button>
             </li>
           </ul>
         </section>
 
         <GesturesGuideComponent t-if="state.guideOpen" onClose.bind="onGuideClose"/>
+        <DataWhereDialogComponent t-if="state.whereTarget" target="state.whereTarget" onClose.bind="closeWhere"/>
         <MapLockComponent t-if="state.locked" onUnlock.bind="onUnlock"/>
       </div>
     `;
@@ -609,6 +622,7 @@ export class MapComponent extends EnhancedComponent {
             tilt: null,
             toast: "",
             guideOpen: false,
+            whereTarget: null,
         });
         this.needleRef = useRef("needle");
         this.helpRef = useRef("gesturesHelp");
@@ -1422,6 +1436,15 @@ export class MapComponent extends EnhancedComponent {
         } finally {
             if (!this.destroyed) this.state.gpxBusy = false;
         }
+    }
+
+    /** Opens the inspector of where a track of the list lives, on this phone and on each server. */
+    onTrackWhere(entryId: string): void {
+        this.state.whereTarget = { kind: "track", entryId };
+    }
+
+    closeWhere(): void {
+        this.state.whereTarget = null;
     }
 
     /** Draws a stored track and lets the camera fit it; the live track is already drawn. */
