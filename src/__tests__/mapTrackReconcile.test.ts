@@ -1,4 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // @capacitor/geolocation has no vitest alias; the entry view imports map_component, which uses it.
 vi.mock("@capacitor/geolocation", () => ({
@@ -6,7 +9,9 @@ vi.mock("@capacitor/geolocation", () => ({
 }));
 
 import { formatPace, previewLineId, trackStatsLine } from "../components/note_entry/track/note_entry_track_component";
+import { Events } from "../constants/events";
 import {
+    announceFinished,
     discardNoteTracks,
     discardTrack,
     ownTrack,
@@ -438,6 +443,30 @@ describe("reconcileAtBoot", () => {
         expect(f.recorder.stop).not.toHaveBeenCalled();
         expect(changes[0].params.state).toBe("recording");
         expect(changes[0].params.pointCount).toBe(2);
+    });
+});
+
+describe("announceFinished", () => {
+    it("announces each entry closed as done, and no other", () => {
+        const bus = { trigger: vi.fn() };
+
+        announceFinished([
+            { noteId: "note-1", entryId: ENTRY_A, params: params({ state: "done" }) },
+            { noteId: "note-1", entryId: ENTRY_B, params: params({ state: "recording" }) },
+            { noteId: "note-2", entryId: ENTRY_C, params: params({ state: "done" }) },
+        ], bus);
+
+        expect(bus.trigger.mock.calls).toEqual([
+            [Events.TRACK_FINISHED, { entryId: ENTRY_A }],
+            [Events.TRACK_FINISHED, { entryId: ENTRY_C }],
+        ]);
+    });
+
+    it("the app announces the entries its startup pass closes, as on each resume", () => {
+        const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+        const app = readFileSync(resolve(root, "src", "js", "app.ts"), "utf8");
+        expect(app).toMatch(/announceFinished\(await reconcileAtBoot\(trackDeps\), eventBus\)/);
+        expect(app).toMatch(/announceFinished\(changes, eventBus\)/);
     });
 });
 
