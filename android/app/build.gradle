@@ -238,6 +238,24 @@ android {
     }
 }
 
+// Licence report of the Maven dependencies: `licenseeAndroidRelease` writes
+// build/reports/licensee/androidRelease/artifacts.json, which
+// scripts/native-licences.mjs turns into the Options › Licences list. A
+// licence outside the allowed ones is logged, never fatal: the script lists
+// it as undeclared.
+apply plugin: 'app.cash.licensee'
+
+licensee {
+    allow('Apache-2.0')
+    allow('MIT')
+    allow('BSD-2-Clause')
+    allow('EPL-1.0')
+    // Play services and ML Kit: listed under Google's terms.
+    allowUrl('https://developer.android.com/studio/terms.html')
+    allowUrl('https://developers.google.com/ml-kit/terms')
+    violationAction(app.cash.licensee.ViolationAction.LOG)
+}
+
 // Le manifeste d'un jeu de sources est unique (debug et release portent déjà
 // celui de src/realtime/) : la porte de test s'ajoute à chaque variante par
 // l'API des variantes, qui empile un manifeste de plus.
