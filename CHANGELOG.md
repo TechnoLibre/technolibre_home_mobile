@@ -54,6 +54,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   cards, one per gesture, each with an animated hand and whether it keeps
   or leaves follow; the guide also opens by itself the first time the Maps
   screen opens
+- **Resources: battery, networks, storage, sensors, GPS** — Options ›
+  System resources gains five collapsible sections whose open state is
+  remembered: Battery (level, power source, temperature, voltage, health),
+  Networks (Wi-Fi, cellular, Bluetooth, NFC), Storage, the GPU and Sensors
+  with live values, and GPS with the satellites in view. A measure that
+  needs a permission shows « Permission required » with a button, nothing is
+  asked at startup, and missing hardware reads « Not available ». Sensors
+  and satellites run only while their section is open and the page is
+  shown, and stop when the page hides or the app pauses
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,

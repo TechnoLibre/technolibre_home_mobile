@@ -17,6 +17,7 @@ from . import (
     note_share,
     options,
     qr_generate,
+    resources,
     sync_stars,
 )
 
@@ -35,6 +36,7 @@ SCENARIOS = {
         qr_generate,
         note_share,
         options,
+        resources,
     )
 }
 

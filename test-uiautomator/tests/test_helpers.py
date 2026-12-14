@@ -350,6 +350,7 @@ class ScenarioRegistryTest(unittest.TestCase):
                 "qr_generate",
                 "note_share",
                 "options",
+                "resources",
             ],
         )
         for name, module in SCENARIOS.items():

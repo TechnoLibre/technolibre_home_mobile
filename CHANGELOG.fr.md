@@ -60,6 +60,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sur la carte ouvre un guide de sept fiches, une par geste, chacune avec
   une main animée et ce que le geste fait du suivi ; le guide s'ouvre aussi
   de lui-même la première fois que l'écran Cartes s'ouvre
+- **Ressources : batterie, réseaux, stockage, capteurs, GPS** — Options ›
+  Ressources système gagne cinq sections repliables dont l'état ouvert est
+  retenu : Batterie (niveau, alimentation, température, tension, état),
+  Réseaux (Wi-Fi, cellulaire, Bluetooth, NFC), Stockage, le GPU et Capteurs
+  avec valeurs en direct, et GPS avec les satellites en vue. Une mesure qui
+  exige une permission affiche « Permission requise » avec un bouton, rien
+  n'est demandé au démarrage, et un matériel absent se lit « Non
+  disponible ». Capteurs et satellites ne tournent que section ouverte et
+  page affichée, et s'arrêtent quand la page se cache ou que l'app passe en
+  pause
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :

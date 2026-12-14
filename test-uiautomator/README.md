@@ -605,6 +605,17 @@ favoris et leur mode de tri restent tels que trouvés. Aucun réglage d'une
 ligne n'est touché : seulement les étoiles, les boutons de tri et « Ranger »
 et le champ de recherche.
 
+### `resources` — la page Ressources système, lecture seule
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `sections_ressources` | Options › 📊 Ressources système liste ses six sections : Système, Batterie, Réseaux, Stockage, Capteurs, GPS |
+| `niveau_batterie` | la section Batterie, ouverte si elle est repliée, montre une ligne « Niveau » dont la valeur se lit « N % » (0 à 100) ; « Non disponible » est consigné et passe |
+
+Les valeurs des capteurs en direct et la liste des satellites demandent une
+main qui bouge le téléphone et un ciel dégagé : deux lignes `À LA MAIN :`.
+Rien n'est modifié ni accordé.
+
 ### Ce que les tests ne touchent jamais
 
 Supprimer, archiver, désinstaller, `pm clear`, « Réinitialiser
@@ -959,6 +970,11 @@ Python standard library only, nothing installed on the phone.
   drag is not checked); two route rows
   opened in turn show in Récents, the last first. Pins and mode are put
   back; two uses stay in the Options recents.
+- `resources`: Options › System resources, read-only: the six sections
+  (System, Battery, Networks, Storage, Sensors, GPS) listed; the Battery
+  section, opened when folded, shows a « Niveau » row reading « N % »
+  (0-100), or « Non disponible » (logged, passes). Live sensor values and
+  GNSS satellites are MANUAL lines.
 - `nfc_read_actions` (semi-automatic, `UIA_NFC_CARD`, nfc_card's prompts
   and waits): writes a Wi-Fi network `UIA-NFC-<stamp>` with an invented
   password on a test card (the secret warning accepted only when it names
