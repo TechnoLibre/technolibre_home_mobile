@@ -411,8 +411,10 @@ export class MapViewComponent extends EnhancedComponent {
      *   and end follow. Past that, MapLibre gets the moves and catches up
      *   on the distance it missed. The last finger up always reaches
      *   MapLibre, whose TapZoomHandler zooms out on a 2-finger tap
-     *   (`TapRecognizer({ numTouches: 2, numTaps: 1 })`, 500 ms, 30 px), a
-     *   recognizer that reads neither the moves nor the first finger up.
+     *   (`TapRecognizer({ numTouches: 2, numTaps: 1 })`, 500 ms, 30 px),
+     *   which fires only on the last finger up and aborts past 30 px, so
+     *   the withheld sub-10 px moves and first finger up cannot change its
+     *   outcome.
      * - Three fingers or more: from the touch that brings the third finger
      *   on, MapLibre is cancelled once, so a pan or pinch begun by the first
      *   two stops where it is, and every touch up to the last finger up is
