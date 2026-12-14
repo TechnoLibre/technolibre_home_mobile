@@ -893,6 +893,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   not a web address says it cannot open, and a phone with no browser says
   so. The address is a button of at least 44 px, and the open button
   still opens the application
+- **Native licences** — Options › Third-party licences lists the Android
+  native libraries (Maven, Capacitor plugins, whisper.cpp, sentencepiece
+  and the C++ libraries linked with it, the NDK runtime) by licence, one
+  row per licence that opens its libraries, their source links and
+  licence texts; the list is generated from the build, and a test fails
+  when the build changes without it
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -2672,6 +2678,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   web dit qu'elle ne s'ouvre pas, et un téléphone sans navigateur le dit.
   L'adresse est un bouton d'au moins 44 px, et le bouton d'ouverture
   ouvre toujours l'application
+- **Licences natives** — Options › Licences tierces liste les
+  bibliothèques natives Android (Maven, greffons Capacitor, whisper.cpp,
+  sentencepiece et les bibliothèques C++ liées avec lui, les bibliothèques
+  d'exécution de la NDK) par licence, une ligne par licence qui ouvre ses
+  bibliothèques, leurs liens vers le code source et les textes de
+  licence ; la liste est générée à partir de la construction, et un test
+  échoue quand la construction change sans elle
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

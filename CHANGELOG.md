@@ -887,6 +887,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   not a web address says it cannot open, and a phone with no browser says
   so. The address is a button of at least 44 px, and the open button
   still opens the application
+- **Native licences** — Options › Third-party licences lists the Android
+  native libraries (Maven, Capacitor plugins, whisper.cpp, sentencepiece
+  and the C++ libraries linked with it, the NDK runtime) by licence, one
+  row per licence that opens its libraries, their source links and
+  licence texts; the list is generated from the build, and a test fails
+  when the build changes without it
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

@@ -16,7 +16,8 @@
     "preview": "vite preview",
     "bsr": "node ./scripts/bsr.js",
     "gencomp": "node ./scripts/generateComponent.js",
-    "test": "vitest run"
+    "test": "vitest run",
+    "licences:native": "cd android && ./gradlew --max-workers=2 :app:licenseeAndroidRelease && cd .. && node scripts/native-licences.mjs android/app/build/reports/licensee/androidRelease/artifacts.json"
   },
   "dependencies": {
     "@aparajita/capacitor-biometric-auth": "^10.0.0",
