@@ -51,15 +51,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the default, or magnetic north
 - **Map gestures** — on the Maps screen, 3 fingers dragged up or down tilt
   the map (0° to 60°) and store the tilt in the active profile when they
-  lift; dragged sideways, they do nothing and never pan the map. A
-  3-finger tap recenters and follows the position. A toast names each
-  result for about a second. The ⌖ recenter button is gone: the follow
-  button ◎ brings the map back to the position, as the 3-finger tap does.
-  MapLibre's 1- and 2-finger gestures (pan, pinch, the double-tap zoom-in,
-  the 2-finger tap zoom-out) are unchanged. A « ? »
-  button on the map opens a guide of seven cards, one per gesture, each
-  with an animated hand and whether it keeps or leaves follow; the guide
-  also opens by itself the first time the Maps screen opens
+  lift; dragged sideways, they do nothing and never pan the map. A 3-finger
+  tap recenters and follows the position. A toast names each result for
+  about a second. The ⌖ recenter button is gone: the follow button ◎ brings
+  the map back to the position, as the 3-finger tap does. MapLibre's 1- and
+  2-finger gestures (pan, pinch, the double-tap zoom-in, the 2-finger tap
+  zoom-out) are unchanged. A « ? » button on the map opens a guide of seven
+  cards, one per gesture, each with an animated hand and whether it keeps
+  or leaves follow; the guide also opens by itself the first time the Maps
+  screen opens
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,
@@ -1197,17 +1197,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   défaut, ou au nord magnétique
 - **Gestes sur la carte** — sur l'écran Cartes, 3 doigts glissés vers le
   haut ou le bas inclinent la carte (0° à 60°) et enregistrent
-  l'inclinaison dans le profil actif quand ils se lèvent ; glissés de
-  côté, ils ne font rien et ne déplacent jamais la carte. Un toucher à
-  3 doigts recentre et suit la position. Une bulle nomme chaque résultat
-  environ une seconde. Le bouton de recentrage ⌖ disparaît : le bouton de
-  suivi ◎ ramène la carte sur la position, comme le toucher à 3 doigts.
-  Les gestes à 1 et 2 doigts de MapLibre (déplacement, pincement, double
-  toucher qui zoome, toucher à 2 doigts qui dézoome) restent inchangés. Un
-  bouton « ? » sur la carte ouvre un guide de
-  sept fiches, une par geste, chacune avec une main animée et ce que le
-  geste fait du suivi ; le guide s'ouvre aussi de lui-même la première
-  fois que l'écran Cartes s'ouvre
+  l'inclinaison dans le profil actif quand ils se lèvent ; glissés de côté,
+  ils ne font rien et ne déplacent jamais la carte. Un toucher à 3 doigts
+  recentre et suit la position. Une bulle nomme chaque résultat environ une
+  seconde. Le bouton de recentrage ⌖ disparaît : le bouton de suivi ◎
+  ramène la carte sur la position, comme le toucher à 3 doigts. Les gestes
+  à 1 et 2 doigts de MapLibre (déplacement, pincement, double toucher qui
+  zoome, toucher à 2 doigts qui dézoome) restent inchangés. Un bouton « ? »
+  sur la carte ouvre un guide de sept fiches, une par geste, chacune avec
+  une main animée et ce que le geste fait du suivi ; le guide s'ouvre aussi
+  de lui-même la première fois que l'écran Cartes s'ouvre
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :
