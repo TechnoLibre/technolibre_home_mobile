@@ -33,7 +33,7 @@ export interface MapProfile {
     pitch: number;
     /** What points up on screen. */
     align: "north" | "heading";
-    /** Zoom the camera follows at; null keeps the current zoom. */
+    /** Zoom the camera follows at, exactly; null keeps the current zoom. */
     followZoom: number | null;
     measures: MeasureId[];
     /** Speed (km/h) above which the profile suits the motion; null for none. */

@@ -13,12 +13,12 @@ const WALK = { icon: "arrow", pitch: 0, align: "north", followZoom: null };
 const DONE = line("t1", [[-71.3, 46.4], [-71.2, 46.6]]);
 const LIVE = line("live", [[-71.26, 46.49], [-71.25, 46.5]], true);
 
-function fakeMap() {
+function fakeMap(zoom = 12) {
     return {
         easeTo: vi.fn(),
         fitBounds: vi.fn(),
         resetNorth: vi.fn(),
-        getZoom: () => 12,
+        getZoom: () => zoom,
         getBearing: () => 0,
         getPitch: () => 0,
     };
@@ -81,10 +81,11 @@ describe("MapViewComponent camera", () => {
 
     it("tilts and turns to the heading when following", () => {
         const map = fakeMap();
-        const c = make({ follow: true, position: { ...POS, heading: 90 }, lines: [], camera: CAR });
+        const camera = { ...CAR, followZoom: 17 };
+        const c = make({ follow: true, position: { ...POS, heading: 90 }, lines: [], camera });
         c.syncCamera(map);
         expect(map.easeTo).toHaveBeenCalledWith(expect.objectContaining({
-            center: [POS.lon, POS.lat], zoom: 16, pitch: 60, bearing: 90,
+            center: [POS.lon, POS.lat], zoom: 17, pitch: 60, bearing: 90,
         }));
     });
 
@@ -107,6 +108,29 @@ describe("MapViewComponent camera", () => {
         const c = make({ follow: true, position: POS, lines: [], camera: { ...WALK, followZoom: 18 } });
         c.syncCamera(map);
         expect(map.easeTo).toHaveBeenCalledWith(expect.objectContaining({ zoom: 18 }));
+    });
+
+    it("sets the profile's follow zoom exactly, below the current zoom too", () => {
+        const map = fakeMap(16);
+        const c = make({ follow: true, position: POS, lines: [], camera: { ...CAR, followZoom: 14 } });
+        c.syncCamera(map);
+        expect(map.easeTo).toHaveBeenCalledWith(expect.objectContaining({ zoom: 14 }));
+    });
+
+    it("keeps the current zoom for a profile without a follow zoom", () => {
+        const map = fakeMap(12);
+        const c = make({ follow: true, position: POS, lines: [], camera: WALK });
+        c.syncCamera(map);
+        expect(map.easeTo).toHaveBeenCalledWith(expect.objectContaining({ zoom: 12 }));
+    });
+
+    it("zooms in to at least 16 without a camera prop, never out", () => {
+        const low = fakeMap(12);
+        make({ follow: true, position: POS, lines: [] }).syncCamera(low);
+        expect(low.easeTo).toHaveBeenCalledWith(expect.objectContaining({ zoom: 16 }));
+        const high = fakeMap(18);
+        make({ follow: true, position: POS, lines: [] }).syncCamera(high);
+        expect(high.easeTo).toHaveBeenCalledWith(expect.objectContaining({ zoom: 18 }));
     });
 
     it("eases again when only the heading changes", () => {

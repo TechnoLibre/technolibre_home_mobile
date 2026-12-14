@@ -42,7 +42,8 @@ export interface MapViewPosition {
 
 /**
  * How the camera follows the position and which icon marks it. Without
- * one, the view keeps no tilt, north up and `FOLLOW_ZOOM`.
+ * one, the view keeps no tilt and north up, and following zooms in to
+ * `FOLLOW_ZOOM` when the map is wider, never out.
  */
 export interface MapViewCamera {
     icon: IconId;
@@ -50,7 +51,10 @@ export interface MapViewCamera {
     pitch: number;
     /** `heading` turns the map so the heading points up while following. */
     align: "north" | "heading";
-    /** Zoom reached while following; null for `FOLLOW_ZOOM`. */
+    /**
+     * Zoom set while following, exactly, in or out; null keeps the current
+     * zoom. A zoom by the user ends following, so it is never undone.
+     */
     followZoom: number | null;
 }
 
@@ -575,7 +579,9 @@ export class MapViewComponent extends EnhancedComponent {
             const at = `${p.lat},${p.lon},${Math.round(bearing)},${pitch}`;
             if (at === this.followedAt) return;
             this.followedAt = at;
-            const zoom = Math.max(map.getZoom(), camera?.followZoom ?? FOLLOW_ZOOM);
+            const zoom = camera
+                ? camera.followZoom ?? map.getZoom()
+                : Math.max(map.getZoom(), FOLLOW_ZOOM);
             map.easeTo({ center: [p.lon, p.lat], zoom, pitch, bearing });
             return;
         }
