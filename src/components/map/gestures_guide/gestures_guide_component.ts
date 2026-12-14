@@ -34,7 +34,14 @@ interface GuideState {
  * lines and a badge saying whether follow is kept, left or turned on.
  * Précédent and Suivant step through the cards without wrapping; the last
  * card's Suivant becomes Terminer, which closes, as do Fermer and Escape.
- * Each dot jumps to its card. Closing only calls `props.onClose`: the
+ * Each dot jumps to its card.
+ *
+ * No button leaves the DOM nor turns `disabled` while the guide is open:
+ * Suivant and Terminer are one element whose label and action follow the
+ * card, and Précédent on the first card is only `aria-disabled`. A
+ * focused button that vanished or became disabled would drop the focus to
+ * the body, outside the dialog's keydown listener, and Escape and the Tab
+ * trap would stop working. Closing only calls `props.onClose`: the
  * Maps screen unmounts the guide, stores that it was seen and puts the
  * focus back on its « ? » button.
  *
@@ -70,12 +77,11 @@ export class GesturesGuideComponent extends EnhancedComponent {
             </t>
           </div>
           <div class="gestures-guide__nav">
-            <button type="button" class="gestures-guide__btn" t-att-disabled="isFirst()"
+            <button type="button" class="gestures-guide__btn"
+                    t-att-aria-disabled="isFirst() ? 'true' : 'false'"
                     t-on-click="previous" t-esc="t('map.gestures.previous')"/>
-            <button t-if="!isLast()" type="button" class="gestures-guide__btn gestures-guide__btn--main"
-                    t-on-click="next" t-esc="t('map.gestures.next')"/>
-            <button t-else="" type="button" class="gestures-guide__btn gestures-guide__btn--main"
-                    t-on-click="close" t-esc="t('map.gestures.done')"/>
+            <button type="button" class="gestures-guide__btn gestures-guide__btn--main"
+                    t-on-click="onMain" t-esc="t(isLast() ? 'map.gestures.done' : 'map.gestures.next')"/>
           </div>
           <button type="button" class="gestures-guide__close" t-on-click="close"
                   t-esc="t('map.gestures.close')"/>
@@ -120,8 +126,19 @@ export class GesturesGuideComponent extends EnhancedComponent {
         this.go(this.state.index + 1);
     }
 
+    /** Does nothing on the first card, where Précédent stays focusable but `aria-disabled`. */
     previous(): void {
+        if (this.isFirst()) return;
         this.go(this.state.index - 1);
+    }
+
+    /** The main button: Suivant, or Terminer on the last card. */
+    onMain(): void {
+        if (this.isLast()) {
+            this.close();
+        } else {
+            this.next();
+        }
     }
 
     /** Shows the card at `index`, held within the first and the last. */
