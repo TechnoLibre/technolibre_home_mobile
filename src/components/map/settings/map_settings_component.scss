@@ -134,8 +134,10 @@
 		gap: 4px;
 	}
 
-	// The Odoo section, set apart from the north choice above it
-	&__odoo {
+	// The Odoo section, set apart from the north choice above it, and the
+	// export section, set apart from the profiles above it
+	&__odoo,
+	&__export {
 		padding-top: 8px;
 		border-top: 1px solid rgba(128, 128, 128, 0.35);
 	}

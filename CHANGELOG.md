@@ -79,6 +79,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (offline, these deletions wait for the network; one Odoo refuses stays
   blocked), « Forget on this phone », which leaves Odoo untouched, and
   « Cancel ». A note with nothing in Odoo shows « Delete » and « Cancel ».
+- **GPX export** — « Export as GPX » on a finished track, in its note and
+  in the Maps list, opens Android's share sheet with a GPX 1.1 file (one
+  segment per piece, time and altitude per point); « Export all tracks »
+  in « Map settings » shares a .zip of them. Works offline, with no
+  server.
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,

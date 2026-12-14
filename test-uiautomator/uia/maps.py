@@ -156,8 +156,9 @@ CAR_PITCH = 60
 SETTINGS_NORTH = "Nord"  # map.settings.north, the heading of the north choice
 NORTH_TRUE = "Nord géographique (vrai)"  # map.settings.north_true
 NORTH_MAGNETIC = "Nord magnétique"  # map.settings.north_magnetic
+EXPORT_ALL = "Exporter toutes les traces"  # map.export_all, the button of the settings page's last section
 #: What the settings page shows, in its order.
-SETTINGS_LABELS = (SETTINGS_NORTH, NORTH_TRUE, NORTH_MAGNETIC, *PROFILES)
+SETTINGS_LABELS = (SETTINGS_NORTH, NORTH_TRUE, NORTH_MAGNETIC, *PROFILES, EXPORT_ALL)
 #: The Odoo section of the settings page, shown only with a server configured:
 #: map.settings.odoo, map.track_upload, map.simplify_label.
 ODOO_LABELS = ("Odoo", "Envoyer mes traces à Odoo", "Simplification des traces envoyées à Odoo")

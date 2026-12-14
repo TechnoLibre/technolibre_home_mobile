@@ -13,6 +13,7 @@ import {
     ProfilePatch,
 } from "../../../services/map/mapProfiles";
 import { DEFAULT_SIMPLIFY_M, SIMPLIFY_CHOICES_M } from "../../../services/map/trackSimplify";
+import { shareAllTracksZip } from "../../../services/map/trackExport";
 
 /** The profile form; numbers stay text until saved. */
 interface ProfileForm {
@@ -36,6 +37,10 @@ interface SettingsState {
     trackUpload: boolean;
     /** MapStore.getTrackSimplifyM, one of SIMPLIFY_CHOICES_M. */
     simplifyM: number;
+    /** An export of every track is running: its button is disabled. */
+    exporting: boolean;
+    /** What the last export of every track came to; empty after a share. */
+    exportMessage: string;
 }
 
 function formOf(p: MapProfile): ProfileForm {
@@ -83,6 +88,8 @@ export function patchOf(
  * that sends finished tracks to Odoo on their own and the tolerance they
  * are simplified with, both saved on change. The tolerance stays editable
  * with the switch off: it also applies to the tracks of linked notes.
+ * The « Export » section, shown with or without a server, shares every
+ * finished track as a .zip of GPX files (shareAllTracksZip).
  */
 export class MapSettingsComponent extends EnhancedComponent {
     static components = { HeadingComponent };
@@ -177,6 +184,17 @@ export class MapSettingsComponent extends EnhancedComponent {
                     t-esc="t('map.source.cancel')"/>
           </div>
         </form>
+
+        <section class="map-settings-component__section map-settings-component__export">
+          <h2 class="map-settings-component__title" t-esc="t('map.settings.export')"/>
+          <div class="map-settings-component__actions">
+            <button type="button" class="map-settings-component__btn map-settings-component__export-all"
+                    t-att-disabled="state.exporting" t-on-click="onExportAll" t-esc="t('map.export_all')"/>
+          </div>
+          <p class="map-settings-component__meta" t-esc="t('map.export_all_help')"/>
+          <p t-if="state.exportMessage" class="map-settings-component__message" role="alert"
+             t-esc="state.exportMessage"/>
+        </section>
       </div>
     `;
 
@@ -198,6 +216,8 @@ export class MapSettingsComponent extends EnhancedComponent {
             hasServer: false,
             trackUpload: true,
             simplifyM: DEFAULT_SIMPLIFY_M,
+            exporting: false,
+            exportMessage: "",
         });
         onMounted(() => void this.load());
     }
@@ -247,6 +267,25 @@ export class MapSettingsComponent extends EnhancedComponent {
     async onSimplify(m: number): Promise<void> {
         await this.mapStore.setTrackSimplifyM(m);
         this.state.simplifyM = m;
+    }
+
+    /**
+     * Shares every finished track of every note as one .zip; none to
+     * share, or a failure, is said under the button. A second tap while
+     * one runs does nothing.
+     */
+    async onExportAll(): Promise<void> {
+        if (this.state.exporting) return;
+        this.state.exporting = true;
+        this.state.exportMessage = "";
+        try {
+            const count = await shareAllTracksZip(await this.noteService.getNotes(), this.trackStore);
+            if (count === 0) this.state.exportMessage = t("map.export_none");
+        } catch (e) {
+            this.state.exportMessage = t("track.export_error", { error: e instanceof Error ? e.message : String(e) });
+        } finally {
+            this.state.exporting = false;
+        }
     }
 
     async onActivate(id: string): Promise<void> {

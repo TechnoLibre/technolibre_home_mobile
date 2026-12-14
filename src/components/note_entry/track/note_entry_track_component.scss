@@ -62,3 +62,8 @@
 		color: #dc2626;
 	}
 }
+
+// « Export as GPX » keeps its own width in the column.
+.note-entry-track__gpx {
+	align-self: flex-start;
+}

@@ -18,6 +18,7 @@ vi.mock("../plugins/trackRecorderPlugin", () => ({
         ackJournal: vi.fn(),
     },
 }));
+vi.mock("../services/map/trackExport", () => ({ shareTrackGpx: vi.fn() }));
 vi.mock("../components/map/map_view/map_view_component", async () => {
     const { Component, xml } = await import("@odoo/owl");
     class MapViewComponent extends Component {
@@ -33,6 +34,7 @@ import type { NoteEntryTrackParams } from "../models/note";
 import { HOLD_TO_CONFIRM_MS } from "../utils/holdGesture";
 import { t } from "../i18n";
 import { Events } from "../constants/events";
+import { shareTrackGpx } from "../services/map/trackExport";
 
 const recorder = vi.mocked(TrackRecorder) as any;
 
@@ -61,7 +63,7 @@ const PARAMS: NoteEntryTrackParams = {
     bbox: null,
 };
 
-async function mountEntry(): Promise<{ outer: ReturnType<typeof vi.fn>; env: { eventBus: { trigger: ReturnType<typeof vi.fn> } } }> {
+async function mountEntry(params: NoteEntryTrackParams = PARAMS): Promise<{ outer: ReturnType<typeof vi.fn>; env: { eventBus: { trigger: ReturnType<typeof vi.fn> } } }> {
     const env = {
         mapStore: {
             getActiveSourceId: vi.fn(async () => "osm"),
@@ -75,7 +77,7 @@ async function mountEntry(): Promise<{ outer: ReturnType<typeof vi.fn>; env: { e
     };
     const outer = vi.fn();
     host.addEventListener("click", outer);
-    const c: any = await mount(NoteEntryTrackComponent as any, host, { props: { id: "e1", params: PARAMS }, env } as any);
+    const c: any = await mount(NoteEntryTrackComponent as any, host, { props: { id: "e1", params }, env } as any);
     app = { destroy: () => c.__owl__.app.destroy() };
     for (let i = 0; i < 3; i++) await flush();
     return { outer, env };
@@ -100,6 +102,7 @@ beforeEach(() => {
     recorder.resume.mockReset().mockResolvedValue(undefined);
     recorder.readJournal.mockReset().mockResolvedValue({ points: [] });
     recorder.ackJournal.mockReset().mockResolvedValue(undefined);
+    vi.mocked(shareTrackGpx).mockReset().mockResolvedValue("shared");
     host = document.createElement("div");
     document.body.appendChild(host);
     app = null;
@@ -151,5 +154,33 @@ describe("Track entry, Stop guard", () => {
         button(t("map.pause"))!.click();
         await flush();
         expect(recorder.pause).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("Track entry, GPX export", () => {
+    const gpx = () => host.querySelector<HTMLButtonElement>(".note-entry-track__gpx");
+
+    it("a finished track offers Exporter en GPX", async () => {
+        const { env } = await mountEntry({ ...PARAMS, state: "done", endedAt: 1 });
+        expect(gpx()).not.toBeNull();
+        expect(gpx()!.textContent!.trim()).toBe("Exporter en GPX");
+        gpx()!.click();
+        await flush();
+        expect(shareTrackGpx).toHaveBeenCalledWith("e1", "Trace", (env as any).trackStore);
+        expect(host.querySelector(".note-entry-track__message")).toBeNull();
+    });
+
+    it("a track still recording offers no export", async () => {
+        await mountEntry();
+        expect(gpx()).toBeNull();
+    });
+
+    it("a track with no point says so", async () => {
+        vi.mocked(shareTrackGpx).mockResolvedValue("empty");
+        await mountEntry({ ...PARAMS, state: "done", endedAt: 1 });
+        gpx()!.click();
+        await flush();
+        await flush();
+        expect(host.querySelector(".note-entry-track__message")!.textContent).toBe("Aucun point enregistré.");
     });
 });

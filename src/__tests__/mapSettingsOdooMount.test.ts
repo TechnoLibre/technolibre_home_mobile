@@ -11,9 +11,12 @@ vi.mock("../components/heading/heading_component", async () => {
     return { HeadingComponent };
 });
 
+vi.mock("../services/map/trackExport", () => ({ shareAllTracksZip: vi.fn() }));
+
 import { mount } from "@odoo/owl";
 import { MapSettingsComponent } from "../components/map/settings/map_settings_component";
 import { BUILTIN_PROFILES } from "../services/map/mapProfiles";
+import { shareAllTracksZip } from "../services/map/trackExport";
 
 let host: HTMLElement;
 let app: { destroy(): void } | null;
@@ -39,7 +42,12 @@ function fakeStore() {
 /** Mounts the settings page with `servers` live sync configs; resolves to its store. */
 async function mountSettings(servers: string[]): Promise<ReturnType<typeof fakeStore>> {
     const mapStore = fakeStore();
-    const env = { mapStore, databaseService: { getLiveSyncConfigIds: vi.fn(async () => new Set(servers)) } };
+    const env = {
+        mapStore,
+        databaseService: { getLiveSyncConfigIds: vi.fn(async () => new Set(servers)) },
+        noteService: { getNotes: async () => [] },
+        trackStore: {},
+    };
     const c: any = await mount(MapSettingsComponent as any, host, { props: {}, env } as any);
     app = { destroy: () => c.__owl__.app.destroy() };
     for (let i = 0; i < 3; i++) await flush();
@@ -56,6 +64,7 @@ beforeEach(() => {
         setItem: () => {},
         removeItem: () => {},
     });
+    vi.mocked(shareAllTracksZip).mockReset().mockResolvedValue(1);
     host = document.createElement("div");
     document.body.appendChild(host);
     app = null;
@@ -97,5 +106,21 @@ describe("Map settings, Odoo section", () => {
         select.dispatchEvent(new Event("change", { bubbles: true }));
         await flush();
         expect(store.setTrackSimplifyM).toHaveBeenCalledWith(30);
+    });
+});
+
+describe("Map settings, export", () => {
+    it("offers Exporter toutes les traces without a server", async () => {
+        vi.mocked(shareAllTracksZip).mockResolvedValue(0);
+        await mountSettings([]);
+        const button = host.querySelector<HTMLButtonElement>(".map-settings-component__export-all");
+        expect(button).not.toBeNull();
+        expect(button!.textContent!.trim()).toBe("Exporter toutes les traces");
+        button!.click();
+        await flush();
+        await flush();
+        expect(shareAllTracksZip).toHaveBeenCalledTimes(1);
+        expect(host.textContent).toContain("Aucune trace terminée à exporter.");
+        expect(button!.disabled).toBe(false);
     });
 });

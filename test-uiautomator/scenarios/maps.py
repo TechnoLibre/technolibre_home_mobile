@@ -49,8 +49,9 @@ fail alone:
   seconds of following (a release APK leaves it « non vérifié », a view
   drawing no position skips); the profile read first is chosen again;
 - ``reglages_carte``: « Réglages de la carte » lists Marche, Vélo and
-  Auto, one of them « Actif », and the north choice (« Nord géographique
-  (vrai) », « Nord magnétique »); whether its « Odoo » section shows is
+  Auto, one of them « Actif », the north choice (« Nord géographique
+  (vrai) », « Nord magnétique ») and « Exporter toutes les traces »,
+  shown with or without a server; whether its « Odoo » section shows is
   logged, never a failure, since it follows the servers the phone holds;
   Android back returns to Cartes;
 - ``guide_gestes``: the round button « Aide sur les gestes » opens the
@@ -74,7 +75,8 @@ Left to a person, printed as ``MANUAL: …`` on every run (MANUAL): what
 the heading does in a person's hand, at standstill, in a car mount and
 when the screen sleeps; the map's 2- and 3-finger gestures (tilt,
 sideways drag, 2-finger zoom out, recenter), since ``adb shell input``
-injects a single pointer; a stopped track reaching Odoo's GPS tracks.
+injects a single pointer; a stopped track reaching Odoo's GPS tracks; the
+GPX export of a track and the .zip of all tracks opening in another app.
 
 Writes: two notes with one track each, deleted by the last check (a note
 it could not delete leaves a ``MANUAL:`` line naming it); one zone, its
@@ -146,6 +148,16 @@ MANUAL = (
         (
             "with an Odoo server that has geo_track: a stopped track shows in Odoo › GPS Tracks"
             " after returning to the foreground"
+        ),
+    ),
+    (
+        (
+            "Exporter en GPX sur une trace ouvre le partage Android avec un fichier .gpx qu'une autre app"
+            " (OsmAnd) ouvre ; Exporter toutes les traces partage un .zip"
+        ),
+        (
+            "Export as GPX on a track opens Android's share sheet with a .gpx another app (OsmAnd) opens;"
+            " Export all tracks shares a .zip"
         ),
     ),
 )
@@ -710,7 +722,7 @@ class MapsRun:
             )
 
     def map_settings(self) -> None:
-        """« Réglages de la carte » lists the three profiles, one active, and the north choice; back returns.
+        """« Réglages de la carte » lists the three profiles, one active, the north choice and the export; back returns.
 
         Its « Odoo » section is logged as shown or absent, never failed: it
         shows only when the phone holds a server.

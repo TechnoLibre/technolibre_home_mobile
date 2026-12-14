@@ -1,4 +1,4 @@
-import { Directory, Filesystem } from "@capacitor/filesystem";
+import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 
 import { resolveMediaPath } from "../attachmentService";
 import type { ShareMedia } from "./noteShareTypes";
@@ -123,6 +123,31 @@ export async function stageShareData(name: string, base64: string): Promise<stri
   const path = `${SHARE_CACHE_DIR}/${segment(name)}`;
   await Filesystem.writeFile({ path, data: base64, directory: Directory.Cache });
   return (await Filesystem.getUri({ path, directory: Directory.Cache })).uri;
+}
+
+/**
+ * Writes text as UTF-8 to cache/share/<name>, the name cleaned as one path
+ * segment. Nothing is cleared or created: the caller has prepared the
+ * folder (stageShareText, zipPaths), so several files can sit side by side.
+ */
+export async function writeShareText(name: string, text: string): Promise<void> {
+  await Filesystem.writeFile({
+    path: `${SHARE_CACHE_DIR}/${segment(name)}`,
+    data: text,
+    directory: Directory.Cache,
+    encoding: Encoding.UTF8,
+  });
+}
+
+/**
+ * Writes text as UTF-8 to cache/share/<name> after clearing what an earlier
+ * share left there, and returns its file:// URI.
+ */
+export async function stageShareText(name: string, text: string): Promise<string> {
+  await clearShareCache();
+  await Filesystem.mkdir({ path: SHARE_CACHE_DIR, directory: Directory.Cache, recursive: true });
+  await writeShareText(name, text);
+  return (await Filesystem.getUri({ path: `${SHARE_CACHE_DIR}/${segment(name)}`, directory: Directory.Cache })).uri;
 }
 
 /** The absolute path of a file:// URI, percent-escapes decoded; any other text as is. */

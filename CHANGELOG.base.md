@@ -85,6 +85,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (offline, these deletions wait for the network; one Odoo refuses stays
   blocked), « Forget on this phone », which leaves Odoo untouched, and
   « Cancel ». A note with nothing in Odoo shows « Delete » and « Cancel ».
+- **GPX export** — « Export as GPX » on a finished track, in its note and
+  in the Maps list, opens Android's share sheet with a GPX 1.1 file (one
+  segment per piece, time and altitude per point); « Export all tracks »
+  in « Map settings » shares a .zip of them. Works offline, with no
+  server.
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,
@@ -1277,6 +1282,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   celle qu'un Odoo refuse reste bloquée), « Oublier sur ce téléphone », qui
   laisse Odoo intact, et « Annuler ». Une note sans rien dans Odoo affiche
   « Supprimer » et « Annuler ».
+- **Export GPX** — « Exporter en GPX » sur une trace terminée, dans sa
+  note et dans la liste de Cartes, ouvre le partage Android avec un fichier
+  GPX 1.1 (un segment par morceau, heure et altitude par point) ;
+  « Exporter toutes les traces » dans « Réglages de la carte » en partage
+  un .zip. Fonctionne hors ligne, sans serveur.
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :

@@ -852,7 +852,7 @@ class StopFromMapsTest(unittest.TestCase):
 
 
 def settings_screen(active: str | None = "Vélo", merged: bool = False, magnetic: bool = True, odoo: bool = False) -> str:
-    """The map settings page: its north choice, then the three profiles, active read « Actif » after its name.
+    """The map settings page: north choice, the three profiles, active read « Actif » after its name, then the export.
 
     merged=True joins the active name and its badge into one node, as a
     DOM read of the page may. odoo=True adds the Odoo section after the
@@ -876,7 +876,8 @@ def settings_screen(active: str | None = "Vélo", merged: bool = False, magnetic
             node(text="Simplification des traces envoyées à Odoo"),
             node(text="5 m", cls="android.widget.Spinner"),
         ]
-    return dump(node(text="Réglages de la carte"), node(text="Nord"), *north, *rows)
+    export = [node(text="Exportation"), node(text="Exporter toutes les traces", cls=BUTTON)]
+    return dump(node(text="Réglages de la carte"), node(text="Nord"), *north, *rows, *export)
 
 
 # The round buttons down the map's right edge, the profile list opening to their left.
@@ -981,6 +982,10 @@ class ProfileHelpersTest(unittest.TestCase):
         self.assertEqual(maps.settings_missing(parse_dump(settings_screen(magnetic=False))), ["Nord magnétique"])
         no_bike = settings_screen("Auto").replace(node(text="Vélo"), "")
         self.assertEqual(maps.settings_missing(parse_dump(no_bike)), ["Vélo"])
+
+    def test_settings_missing_names_the_export_button(self):
+        no_export = settings_screen().replace(node(text="Exporter toutes les traces", cls=BUTTON), "")
+        self.assertEqual(maps.settings_missing(parse_dump(no_export)), ["Exporter toutes les traces"])
 
     def test_odoo_section_shown_reads_the_three_labels(self):
         self.assertTrue(maps.odoo_section_shown(parse_dump(settings_screen(odoo=True))))
@@ -1295,6 +1300,7 @@ class ScenarioTest(unittest.TestCase):
         self.assertEqual(tuple(c.args[0] for c in ctx.check.call_args_list), maps_scenario.CHECKS)
         self.assertEqual(ctx.manual.call_count, len(maps_scenario.MANUAL))
         self.assertTrue(any("geo_track" in fr and "geo_track" in en for fr, en in maps_scenario.MANUAL))
+        self.assertTrue(any("GPX" in fr and "GPX" in en for fr, en in maps_scenario.MANUAL))
 
     def test_map_gestures_are_one_manual_line(self):
         # `input` injects a single pointer: the 2- and 3-finger gestures are left to a person.

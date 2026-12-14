@@ -87,6 +87,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   celle qu'un Odoo refuse reste bloquée), « Oublier sur ce téléphone », qui
   laisse Odoo intact, et « Annuler ». Une note sans rien dans Odoo affiche
   « Supprimer » et « Annuler ».
+- **Export GPX** — « Exporter en GPX » sur une trace terminée, dans sa
+  note et dans la liste de Cartes, ouvre le partage Android avec un fichier
+  GPX 1.1 (un segment par morceau, heure et altitude par point) ;
+  « Exporter toutes les traces » dans « Réglages de la carte » en partage
+  un .zip. Fonctionne hors ligne, sans serveur.
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :
