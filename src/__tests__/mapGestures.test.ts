@@ -232,4 +232,51 @@ describe("GestureRecognizer", () => {
         });
         expect(r.claims()).toBe(false);
     });
+
+    describe("finger set changes re-anchor without emitting", () => {
+        const fourth = (dx: number, dy: number): T[] => [
+            ...three(dx, dy),
+            { id: 4, x: 150 + dx, y: 370 + dy },
+        ];
+        const tiltDeltas = (out: Gesture[]) =>
+            out.filter((g) => g && g.kind === "tilt" && g.phase === "move");
+
+        it("a 4th finger landing during a tilt emits no jump", () => {
+            const r = new GestureRecognizer();
+            run(r, [ev("start", three(0, 0), 0), ev("move", three(0, -30), 20)]);
+            const out = run(r, [
+                ev("start", fourth(0, -30), 40),
+                ev("move", fourth(0, -40), 60),
+            ]);
+            const d = tiltDeltas(out) as { deltaDeg: number }[];
+            expect(d).toHaveLength(1);
+            expect(d[0].deltaDeg).toBeCloseTo(5, 5);
+        });
+
+        it("a 4th finger lifting during a tilt emits no jump", () => {
+            const r = new GestureRecognizer();
+            run(r, [
+                ev("start", three(0, 0), 0),
+                ev("start", fourth(0, 0), 5),
+                ev("move", fourth(0, -30), 20),
+            ]);
+            const out = run(r, [ev("end", three(0, -30), 40)]);
+            expect(tiltDeltas(out)).toHaveLength(0);
+            const more = run(r, [ev("move", three(0, -40), 60)]);
+            const d = tiltDeltas(more) as { deltaDeg: number }[];
+            expect(d).toHaveLength(1);
+            expect(d[0].deltaDeg).toBeCloseTo(5, 5);
+        });
+
+        it("a finger bouncing before the axis is decided steps no profile", () => {
+            const r = new GestureRecognizer();
+            const out = run(r, [
+                ev("start", three(0, 0), 0),
+                ev("end", three(0, 0).slice(0, 2), 20),
+                ev("start", [...three(0, 0).slice(0, 2), { id: 3, x: 280, y: 200 }], 40),
+                ev("move", [...three(0, 0).slice(0, 2), { id: 3, x: 282, y: 200 }], 60),
+            ]);
+            expect(out.filter((g) => g.kind === "profile")).toHaveLength(0);
+        });
+    });
 });

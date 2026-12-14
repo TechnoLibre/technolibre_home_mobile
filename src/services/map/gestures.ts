@@ -43,6 +43,9 @@ export class GestureRecognizer {
     private originCentroid: Pt | null = null;
     private lastY = 0;
     private tiltOpen = false;
+    // Ids of the fingers the anchor was taken from; a different set means
+    // the centroid jumps without any finger moving, so the anchor follows.
+    private anchorIds = "";
 
     claims(): boolean {
         if (!this.active) return false;
@@ -80,6 +83,23 @@ export class GestureRecognizer {
 
         if (n > this.maxCount) this.maxCount = n;
 
+        // Fewer than 3 fingers is no 3-finger drag: drop the anchor so the
+        // next third finger starts afresh. Whenever the set of fingers
+        // changes (3rd lands, a 4th lands or lifts, a finger bounces) the
+        // anchor is retaken without emitting, so no jump reads as movement.
+        const ids = e.touches.map((t) => t.id).sort((a, b) => a - b).join(",");
+        let reanchored = false;
+        if (n < 3) {
+            this.originCentroid = null;
+            this.anchorIds = "";
+        } else if (!this.originCentroid || ids !== this.anchorIds) {
+            const c0 = centroid(e.touches);
+            this.originCentroid = c0;
+            this.lastY = c0.y;
+            this.anchorIds = ids;
+            reanchored = true;
+        }
+
         if (e.type === "end") {
             // Some fingers lifted while others stay down.
             if (n < 3 && this.tiltOpen) {
@@ -89,15 +109,9 @@ export class GestureRecognizer {
             return null;
         }
 
-        if (n < 3) return null;
+        if (n < 3 || reanchored) return null;
 
         const c = centroid(e.touches);
-        if (!this.originCentroid) {
-            // The third finger (re)anchors the drag at its landing point.
-            this.originCentroid = c;
-            this.lastY = c.y;
-            return null;
-        }
 
         if (this.axis === "none") {
             const dx = c.x - this.originCentroid.x;
@@ -138,6 +152,7 @@ export class GestureRecognizer {
         this.origins.clear();
         this.axis = "none";
         this.originCentroid = null;
+        this.anchorIds = "";
         this.tiltOpen = false;
         return out;
     }
