@@ -116,7 +116,11 @@ export function cleanPatch(raw: unknown): ProfilePatch {
     return out;
 }
 
-/** The profile with the patch's fields replacing the base's. */
+/**
+ * The profile with the patch's fields replacing the base's. The measures
+ * array is copied so that a caller mutating the result never reaches the
+ * built-in or the patch.
+ */
 export function applyPatch(base: MapProfile, patch: ProfilePatch): MapProfile {
-    return { ...base, ...patch };
+    return { ...base, ...patch, measures: [...(patch.measures ?? base.measures)] };
 }

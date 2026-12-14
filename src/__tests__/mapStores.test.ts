@@ -8,6 +8,7 @@ import { addMapTables } from "../services/migrations/addMapTables";
 import { TrackStore, summarize } from "../services/map/trackStore";
 import { MapStore, MapZone } from "../services/map/mapStore";
 import { TrackPoint, TrackStats } from "../services/map/trackStats";
+import { BUILTIN_PROFILES } from "../services/map/mapProfiles";
 import { DEFAULT_SOURCE_ID, MapSource, PRESET_SOURCES } from "../services/map/mapSources";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -244,6 +245,16 @@ describe("MapStore", () => {
         await store.resetProfile("bike");
         const bike = (await store.listProfiles()).find((p) => p.id === "bike")!;
         expect(bike.pitch).toBe(30);
+    });
+
+    it("does not share the built-in measures with a listed profile", async () => {
+        const before = [...BUILTIN_PROFILES[2].measures];
+        const car = (await store.listProfiles()).find((p) => p.id === "car")!;
+        car.measures.push("moving");
+        car.measures.sort();
+        expect(BUILTIN_PROFILES[2].measures).toEqual(before);
+        const again = (await store.listProfiles()).find((p) => p.id === "car")!;
+        expect(again.measures).toEqual(before);
     });
 
     it("refuses an unknown profile id", async () => {
