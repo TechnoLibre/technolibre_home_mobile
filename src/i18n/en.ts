@@ -2528,6 +2528,10 @@ export const translations: Record<string, string> = {
   "note_file.delete_copy_confirm": "Its copy in the app ({size}) is deleted too; the original stays.",
   "note_file.delete_note_copies": "Its {count} copies in the app ({size}) are deleted too; the originals stay.",
   "note_file.relink_drop_copy": "The entry now uses the new file. Delete its former copy in the app ({size})?",
+  "note_file.video_title": "Add a video",
+  "note_file.pick_device": "Choose on the device…",
+  "note_file.orphans_heading": "App videos not attached ({count})",
+  "note_file.orphan_unreadable": "unreadable",
   // Note « i » panel
   "aria.note_info": "Note information",
   "note_info.created": "Created",

@@ -8,6 +8,17 @@ vi.mock("@capacitor/camera", () => ({
     CameraResultType: { Uri: "uri" },
     CameraSource: { Camera: "CAMERA", Photos: "PHOTOS" },
 }));
+// Filesystem.readdir is a stub the orphan cases set; every other method is the real one
+const readdir = vi.hoisted(() => ({ fn: null as null | ((opts: any) => Promise<any>) }));
+vi.mock("@capacitor/filesystem", async (importOriginal) => {
+    const real: any = await importOriginal();
+    return {
+        ...real,
+        Filesystem: new Proxy(real.Filesystem, {
+            get: (target, key) => (key === "readdir" && readdir.fn ? readdir.fn : target[key]),
+        }),
+    };
+});
 vi.mock("../plugins/noteFilePlugin", () => ({
     NoteFile: {
         pick: vi.fn(),
@@ -434,6 +445,7 @@ describe("note screen wiring", () => {
     });
 
     afterEach(() => {
+        readdir.fn = null;
         screen?.__owl__.app.destroy();
         host.remove();
         vi.restoreAllMocks();
@@ -722,5 +734,67 @@ describe("note screen wiring", () => {
             type: "photo",
             params: { path: "file:///storage/x/cache/IMG_2.jpg", source: "gallery" },
         });
+    });
+
+    it("lists the root's recordings no note holds, the open note's entries included", async () => {
+        await mountScreen([{ id: "e1", type: "video", params: { path: "file:///storage/x/files/VID_20260101120000.mp4", source: "camera" } }]);
+        // An entry added on the screen and not saved yet holds its file too: the stored note does not have it
+        stored = JSON.parse(JSON.stringify(stored));
+        screen.state.note.entries.push({ id: "e2", type: "video", params: { path: "file:///storage/x/files/VID_20260103120000.mp4", source: "camera" } });
+        const list = vi.fn(async () => ({
+            files: ["VID_20260101120000.mp4", "VID_20260102120000.mp4", "VID_20260103120000.mp4", "thumb_e1.jpg"]
+                .map((name) => ({ name, uri: "file:///storage/x/files/" + name, type: "file" }))
+                .concat([{ name: "notes", uri: "file:///storage/x/files/notes", type: "directory" }]),
+        }));
+        readdir.fn = list;
+        vi.mocked(NoteFile.probe).mockResolvedValue({ exists: true, readable: true, durationMs: 1_000, size: 10 });
+
+        const orphans = await screen.loadOrphans();
+
+        expect(list).toHaveBeenCalledWith({ path: "", directory: "EXTERNAL" });
+        expect(orphans.map((o: any) => o.name)).toEqual(["VID_20260102120000.mp4"]);
+        expect(NoteFile.probe).toHaveBeenCalledWith({ path: "file:///storage/x/files/VID_20260102120000.mp4" });
+    });
+
+    it("lists no orphan off Android", async () => {
+        await mountScreen([]);
+        vi.mocked(noteFileAvailable).mockReturnValue(false);
+        const list = vi.fn();
+        readdir.fn = list;
+        expect(await screen.loadOrphans()).toEqual([]);
+        expect(list).not.toHaveBeenCalled();
+    });
+
+    it("attachOrphan adds a camera video at the recording, saved, then its thumbnail", async () => {
+        await mountScreen([]);
+        const saved: Note[] = [];
+        screen.env.noteService.crud.editSince.mockImplementation(async (_id: string, current: Note) => {
+            const copy = JSON.parse(JSON.stringify(current));
+            saved.push(copy);
+            return { mine: copy, saved: copy };
+        });
+        const orphan = {
+            name: "VID_20260102120000.mp4",
+            uri: "file:///storage/x/files/VID_20260102120000.mp4",
+            path: "http://localhost/_capacitor_file_/storage/x/files/VID_20260102120000.mp4",
+            date: new Date(2026, 0, 2, 12, 0, 0),
+            durationMs: 1_000,
+            size: 10,
+            readable: true,
+        };
+
+        await screen.attachOrphan(orphan);
+
+        const [entry] = screen.state.note.entries;
+        expect(entry.type).toBe("video");
+        expect(entry.params).toMatchObject({ path: orphan.path, source: "camera", linked: false, name: orphan.name, size: 10 });
+        expect(NoteFile.thumbnail).toHaveBeenCalledWith({ path: orphan.path, out: `thumb_${entry.id}.jpg`, maxEdge: 640 });
+        expect(entry.params.thumbnailPath).toBe(`file:///storage/x/files/thumb_${entry.id}.jpg`);
+        expect(typeof entry.params.thumbnailVersion).toBe("number");
+        // Saved once with the entry, once more with its thumbnail
+        expect(saved).toHaveLength(2);
+        expect(saved[0].entries[0].params).not.toHaveProperty("thumbnailPath");
+        expect((saved[1].entries[0].params as any).thumbnailPath).toBe(`file:///storage/x/files/thumb_${entry.id}.jpg`);
+        expect(cleanupCalls).toEqual([]);
     });
 });

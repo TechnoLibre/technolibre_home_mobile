@@ -413,7 +413,16 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "remembers for the entry keeps the old path, so the next sync "
                                 + "sends the new file. A video shared to the app (newNoteWithVideo, "
                                 + "addVideoToNote) gets source \"gallery\", like a picked one: the "
-                                + "entry does not offer to record it again.",
+                                + "entry does not offer to record it again. The File sheet's Video "
+                                + "first lists the app's recordings no note points to "
+                                + "(orphanVideos.listOrphanVideos: VID_yyyyMMddHHmmss.mp4 in the "
+                                + "external files folder's root, archived notes and the open note "
+                                + "included, each fully probed, newest first, one without a "
+                                + "duration marked unreadable). With none it opens the picker; "
+                                + "otherwise one row per recording (date, duration, size) and "
+                                + "« Choose on the device… ». A tapped row becomes a camera video "
+                                + "entry at the recording's path, with its own thumbnail; nothing "
+                                + "is attached without a tap, and nothing is deleted.",
                             fr: "VideoCameraComponent enregistre par @capacitor-community/video-recorder, "
                                 + "piloté par VideoRecordSession : l'écran reste allumé pendant "
                                 + "l'enregistrement (KeepAwakePlugin, son état d'avant restauré) et "
@@ -436,7 +445,17 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "prochaine sync envoie le nouveau fichier. Une vidéo partagée vers "
                                 + "l'app (newNoteWithVideo, addVideoToNote) reçoit la source "
                                 + "\"gallery\", comme une vidéo choisie : l'entrée ne propose pas "
-                                + "de l'enregistrer de nouveau.",
+                                + "de l'enregistrer de nouveau. La Vidéo de la feuille Fichier liste "
+                                + "d'abord les enregistrements de l'app qu'aucune note ne pointe "
+                                + "(orphanVideos.listOrphanVideos : VID_yyyyMMddHHmmss.mp4 à la "
+                                + "racine du dossier de fichiers externe, notes archivées et note "
+                                + "ouverte comprises, chacun sondé entièrement, du plus récent au "
+                                + "plus ancien, celui sans durée marqué illisible). S'il n'y en a "
+                                + "aucun, elle ouvre le sélecteur ; sinon une ligne par "
+                                + "enregistrement (date, durée, taille) et « Choisir dans "
+                                + "l'appareil… ». Une ligne touchée devient une entrée vidéo caméra "
+                                + "au chemin de l'enregistrement, avec sa propre miniature ; rien "
+                                + "n'est rattaché sans un toucher, et rien n'est supprimé.",
                         },
                         dependsOn: ["notes.entries.framework"],
                         demo: { kind: "route", url: "/note/demo" },
@@ -447,6 +466,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/services/note/noteFileEntry.ts",
                             "src/utils/videoThumbnailUtils.ts",
                             "src/services/migrations/migrateVideoThumbnails.ts",
+                            "src/services/note/orphanVideos.ts",
                             "src/plugins/noteFilePlugin.ts",
                             "android/app/src/main/java/ca/erplibre/home/notefile/NoteFilePlugin.java",
                             "android/app/src/main/java/ca/erplibre/home/notefile/NoteFilePaths.java",
@@ -458,6 +478,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/__tests__/videoRecordSession.test.ts",
                             "src/__tests__/videoCameraRotation.test.ts",
                             "src/__tests__/noteFilePlugin.test.ts",
+                            "src/__tests__/orphanVideos.test.ts",
+                            "src/__tests__/noteFileSheetMount.test.ts",
                             "android/app/src/test/java/ca/erplibre/home/notefile/NoteFilePathsTest.java",
                             "android/app/src/test/java/ca/erplibre/home/notefile/NoteFileCopyTest.java",
                         ],

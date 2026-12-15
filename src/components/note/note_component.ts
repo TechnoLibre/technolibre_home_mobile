@@ -117,6 +117,7 @@ import { DataWhereDialogComponent, DataWhereTarget } from "../options/sync_data/
 import { NoteEntryInfoComponent } from "./entry_info/note_entry_info_component";
 import { NoteFileCopyComponent } from "./file_copy/note_file_copy_component";
 import { NoteInfoComponent } from "./note_info/note_info_component";
+import { listOrphanVideos, orphanEntry, type OrphanIO, type OrphanVideo } from "../../services/note/orphanVideos";
 import { copyEntryIntoApp, copyPickedIntoApp, withNote } from "../../services/note/noteFileCopy";
 import { cleanupRemovedEntries, copiesFreed } from "../../services/note/noteFileCleanup";
 import { formatBytes } from "../../utils/formatBytes";
@@ -805,7 +806,7 @@ export class NoteComponent extends EnhancedComponent {
 			</div>
 		</div>
 		<NoteShareSheetComponent t-if="state.shareNotes" notes="state.shareNotes" onClose.bind="closeShareSheet"/>
-		<NoteFileSheetComponent t-if="state.fileSheet" kinds="fileSheetKinds" onChoose.bind="onFileKind" onClose.bind="closeFileSheet"/>
+		<NoteFileSheetComponent t-if="state.fileSheet" kinds="fileSheetKinds" onChoose.bind="onFileKind" onClose.bind="closeFileSheet" loadOrphans.bind="loadOrphans" onAttachOrphan.bind="attachOrphan"/>
 		<DataWhereDialogComponent t-if="state.whereTarget" target="state.whereTarget" onClose.bind="closeWhere"/>
 		<NoteSyncSheetComponent t-if="state.noteSyncSheet" noteId="state.noteId" onClose.bind="closeNoteSyncSheet" onChanged.bind="refreshSyncStatusFromDb" onResolve.bind="resolveAfterSyncSheet"/>
 		<NoteConflictSheetComponent t-if="state.conflictSheet" noteId="state.noteId" onClose.bind="closeConflictSheet" onResolved.bind="onConflictResolved"/>
@@ -2380,6 +2381,54 @@ export class NoteComponent extends EnhancedComponent {
 	async onFileKind(kind: PickKind): Promise<void> {
 		if (noteFileAvailable()) await this.attachPicked(kind);
 		else if (kind === "image") await this.pickImage();
+	}
+
+	/**
+	 * The app's recordings no note holds, for the « File » sheet's Video
+	 * (listOrphanVideos): the root of the external files folder, the
+	 * stored notes plus this one as the screen holds it, and the full
+	 * probe. None off Android.
+	 */
+	async loadOrphans(): Promise<OrphanVideo[]> {
+		if (!noteFileAvailable()) return [];
+		const io: OrphanIO = {
+			list: async () => (await Filesystem.readdir({ path: "", directory: Directory.External })).files
+				.filter((f) => f.type === "file")
+				.map((f) => ({ name: f.name, uri: f.uri })),
+			notes: () => this.notesInUse(),
+			probe: (path) => NoteFile.probe({ path }),
+		};
+		return listOrphanVideos(io);
+	}
+
+	/**
+	 * Attaches the orphan the user tapped in the « File » sheet: a new
+	 * camera video entry at the recording's path (orphanEntry), saved; then
+	 * a native thumbnail of it (linkedThumbnail) is set on the entry the
+	 * note still holds under that id, with thumbnailVersion now, and saved
+	 * again. A video without a thumbnail stays as it is. Nothing is
+	 * deleted.
+	 */
+	async attachOrphan(orphan: OrphanVideo): Promise<void> {
+		const now = new Date();
+		const entry = orphanEntry(this.noteService.entry.getNewVideoEntry("camera"), orphan, now);
+		this.state.note.entries.push(entry);
+		await this.saveNoteData();
+		this.scrollToLastEntry();
+		let thumb: string | undefined;
+		try {
+			thumb = await this.linkedThumbnail(entry.id, orphan.path);
+		} catch {
+			thumb = undefined;
+		}
+		const held = (this.state.note as Note).entries.find((e) => e.id === entry.id);
+		if (thumb && held) {
+			const params = held.params as NoteEntryVideoParams;
+			params.thumbnailPath = thumb;
+			params.thumbnailVersion = now.getTime();
+			await this.saveNoteData();
+		}
+		await this.refreshFileInfo();
 	}
 
 	/** What attachFromPicker and relinkFromPicker use here: the native picker, this note's save. */

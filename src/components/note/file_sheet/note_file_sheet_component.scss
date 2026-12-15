@@ -36,3 +36,15 @@
 	font: inherit;
 	opacity: 0.75;
 }
+
+// The video step: the app's recordings no note holds, listed under a heading.
+.note-file-sheet__heading {
+	margin: 0 0 0.2rem;
+	font-size: 0.9rem;
+	font-weight: 600;
+}
+
+.note-file-sheet__orphan,
+.note-file-sheet__device {
+	overflow-wrap: anywhere;
+}
