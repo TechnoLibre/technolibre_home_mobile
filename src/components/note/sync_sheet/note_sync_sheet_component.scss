@@ -1,0 +1,80 @@
+// The « Synchro de cette note » sheet, drawn with the .action-sheet__*
+// classes: per server its host and state, then one 48 px row per record
+// and its 44 px « Odoo ↗ » button. Colours come from the theme variables only.
+.note-sync-sheet__panel {
+	max-height: 85vh;
+	overflow-y: auto;
+}
+
+.note-sync-sheet__host {
+	font-weight: 600;
+}
+
+.note-sync-sheet__records {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.note-sync-sheet__record {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+	min-height: 3rem;
+	padding: 0.25rem 0.5rem 0.25rem 1.2rem;
+	color: var(--text);
+}
+
+.note-sync-sheet__body {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.note-sync-sheet__state {
+	font-size: 0.8rem;
+	font-weight: 600;
+}
+
+.note-sync-sheet__name {
+	overflow-wrap: anywhere;
+}
+
+.note-sync-sheet__open {
+	flex: none;
+	min-width: 2.75rem;
+	min-height: 2.75rem;
+	padding: 0 0.6rem;
+	border: 1px solid var(--section-border-color);
+	border-radius: 0.5rem;
+	background: transparent;
+	color: var(--text);
+	font: inherit;
+	font-size: 0.85rem;
+	cursor: pointer;
+}
+
+.note-sync-sheet__open:focus-visible {
+	outline: 2px solid var(--accent-color);
+	outline-offset: -2px;
+}
+
+.note-sync-sheet__note {
+	margin: 0.25rem 0.5rem;
+}
+
+.note-sync-sheet__action:disabled {
+	color: var(--text-greyed-out);
+}
+
+// Empty until an action says what came of it.
+.note-sync-sheet__result {
+	margin: 0.25rem 0.5rem;
+	font-size: 0.85rem;
+	color: var(--text);
+}
+
+.note-sync-sheet__result:empty {
+	display: none;
+}

@@ -2520,6 +2520,39 @@ export const FEATURE_TREE: FeatureNode[] = [
                 dependsOn: ["sync.data-map"],
             },
             {
+                id: "sync.note-menu",
+                label: { en: "Sync of one note (⋯)", fr: "Synchro d'une note (⋯)" },
+                description: {
+                    en: "The ⋯ beside a note's ⟳ opens « Sync of this note »: the state of each linked record per server, « Odoo ↗ » to open it in the phone's browser, « Bring back from Odoo », and « Stop syncing » (keep or remove in Odoo, reversible)",
+                    fr: "Le ⋯ à côté du ⟳ d'une note ouvre « Synchro de cette note » : l'état de chaque enregistrement lié par serveur, « Odoo ↗ » pour l'ouvrir dans le navigateur du téléphone, « Ramener depuis Odoo », et « Ne plus synchroniser » (garder ou retirer dans Odoo, réversible)",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "The sheet reads the local tables only (loadDataMapInput, getNoteSyncStop, the applications) and noteSyncServers sorts them per live server where the note has a place: the server reads « In conflict » when the note's per-server status there is conflict, else its place state. Each task, opportunity, draft invoice or activity link is a row with a state of its own: in conflict when its link holds one, in error when it is deleted in Odoo or an outbox row naming it is blocked, incomplete or failed, else what the server's status and the rows of no other record say. « Odoo ↗ » shows while the link is ok and opens /odoo/<model>/<id> from Odoo 18 on, the /web# form before, through CardActions.openUrl on Android. « Bring back from Odoo » runs syncService.pullNote on each server holding an ok link: it reads the records by id and merges them, sending nothing. « Stop syncing » asks keep or remove and runs syncService.stopNoteSync: notes.sync_stopped (migration 2026121501) holds the stop, no push, pull or poll touches the note, an edit no longer marks it pending, and remove queues record.unlink for its task and opportunity and deletes its track copies. A stopped note shows the date of its stop and « Sync again » (resumeNoteSync, then Events.OUTBOX_QUEUED): a removal not yet run is cancelled, else the creations are queued again. A tap on ⟳ of a stopped note opens the sheet instead of pushing.",
+                    fr: "La feuille lit seulement les tables locales (loadDataMapInput, getNoteSyncStop, les applications) et noteSyncServers les répartit par serveur actif où la note a une place : le serveur se lit « En conflit » quand le statut de la note par serveur y est conflict, sinon selon l'état de sa place. Chaque lien de tâche, d'opportunité, de brouillon de facture ou d'activité est une ligne qui a son propre état : en conflit quand son lien en porte un, en erreur quand il est supprimé dans Odoo ou qu'une ligne de la file qui le nomme est blocked, incomplete ou failed, sinon ce que disent le statut du serveur et les lignes d'aucun autre enregistrement. « Odoo ↗ » paraît tant que le lien est ok et ouvre /odoo/<modèle>/<id> à partir d'Odoo 18, le formulaire /web# avant, par CardActions.openUrl sur Android. « Ramener depuis Odoo » lance syncService.pullNote sur chaque serveur qui porte un lien ok : il relit les enregistrements par id et les fusionne, sans rien envoyer. « Ne plus synchroniser » demande garder ou retirer et lance syncService.stopNoteSync : notes.sync_stopped (migration 2026121501) garde l'arrêt, aucune poussée, aucun tirage ni sondage ne touche la note, une modification ne la marque plus en attente, et retirer met en file record.unlink pour sa tâche et son opportunité et supprime ses copies de traces. Une note arrêtée montre la date de son arrêt et « Synchroniser à nouveau » (resumeNoteSync, puis Events.OUTBOX_QUEUED) : une suppression pas encore faite est annulée, sinon les créations sont remises en file. Un appui sur le ⟳ d'une note arrêtée ouvre la feuille au lieu d'envoyer.",
+                },
+                demo: { kind: "route", url: "/notes" },
+                files: [
+                    "src/services/noteSyncSheet.ts",
+                    "src/components/note/sync_sheet/note_sync_sheet_component.ts",
+                    "src/components/note/note_component.ts",
+                    "src/services/syncService.ts",
+                    "src/services/databaseService.ts",
+                    "src/services/migrations/addNoteSyncStopped.ts",
+                    "src/services/noteRemoteDelete.ts",
+                    "src/services/map/trackSync.ts",
+                    "src/services/note/noteCrudSubservice.ts",
+                ],
+                tests: [
+                    "src/__tests__/noteSyncSheet.test.ts",
+                    "src/__tests__/noteSyncSheetMount.test.ts",
+                    "src/__tests__/noteSyncSheetTheme.test.ts",
+                    "src/__tests__/noteSyncMoreButton.test.ts",
+                    "src/__tests__/noteSyncStop.test.ts",
+                ],
+                dependsOn: ["sync.data-map", "sync.note-delete", "sync.outbox"],
+            },
+            {
                 id: "sync.network",
                 label: { en: "Network detection", fr: "Détection du réseau" },
                 description: {
