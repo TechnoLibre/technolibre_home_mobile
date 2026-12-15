@@ -142,6 +142,40 @@ public class NoteZipTest {
     }
 
     @Test
+    public void inShareDirAcceptsAFileOfTheFolder() {
+        File share = new File(tmp.getRoot(), "share");
+        String root = share.getAbsolutePath();
+        assertEquals(new File(share, "Tour.gpx"), NoteZip.inShareDir(share, root + "/Tour.gpx"));
+        assertEquals(new File(share, "a b (2).kml"), NoteZip.inShareDir(share, root + "/a b (2).kml"));
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void inShareDirRefusesAPathOutside() {
+        File share = new File(tmp.getRoot(), "share");
+        NoteZip.inShareDir(share, share.getAbsolutePath() + "/../x.gpx");
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void inShareDirRefusesASubfolder() {
+        File share = new File(tmp.getRoot(), "share");
+        NoteZip.inShareDir(share, share.getAbsolutePath() + "/a/b.gpx");
+    }
+
+    @Test
+    public void inShareDirRefusesTheFolderItselfAndOtherPlaces() {
+        File share = new File(tmp.getRoot(), "share");
+        String root = share.getAbsolutePath();
+        for (String bad : new String[] {null, root, root + "/", root + "/..", root + "/.", root + "x/a.gpx", "/elsewhere/a.gpx"}) {
+            try {
+                NoteZip.inShareDir(share, bad);
+                fail("refused: " + bad);
+            } catch (IllegalArgumentException expected) {
+                // expected
+            }
+        }
+    }
+
+    @Test
     public void safeFileNameReplacesForbiddenCharacters() {
         assertEquals("a_b_c_", NoteZip.safeFileName("a/b:c?"));
         assertEquals("_ _ _ _ _ _", NoteZip.safeFileName("\\ * \" < > |"));

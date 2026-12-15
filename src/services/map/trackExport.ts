@@ -1,42 +1,112 @@
 /**
- * Sharing recorded GPS tracks as GPX files through Android's share sheet:
- * one track as a .gpx, or every finished track as a .zip of .gpx files.
- * Works without a server: everything is read from the phone.
+ * Sharing recorded GPS tracks through Android: one track as a .gpx, .kml
+ * or .geojson file or as a text summary through the share sheet, one track
+ * opened as a GPX in a map app, or every finished track as a .zip of .gpx
+ * files. Works without a server: everything is read from the phone.
  */
 
 import { Share } from "@capacitor/share";
 
 import { t } from "../../i18n";
 import type { Note, NoteEntryTrackParams } from "../../models/note";
-import { NoteShare } from "../../plugins/noteSharePlugin";
-import { fileUri, stageShareText, writeShareText, zipPaths } from "../share/noteShareFiles";
+import { NOTE_SHARE_NO_APP, NoteShare } from "../../plugins/noteSharePlugin";
+import { fileUri, stageShareText, uriPath, writeShareText, zipPaths } from "../share/noteShareFiles";
 import { isShareCancelled } from "../share/shareCancel";
-import { gpxFileNames, trackGpx } from "./trackGpx";
+import { trackGeoJsonFile, trackKml } from "./trackFormats";
+import { gpxFileNames, trackFileName, trackGpx } from "./trackGpx";
+import type { TrackPoint } from "./trackStats";
 import type { TrackStore } from "./trackStore";
 
 /** What a one-track export came to: shared, nothing to share, or the chooser closed. */
 export type ExportOutcome = "shared" | "empty" | "cancelled";
 
+/** A file format one track is exported as. */
+export type TrackFileFormat = "gpx" | "kml" | "geojson";
+
+/** The extension of each format's file name. */
+export const TRACK_FILE_EXT: Record<TrackFileFormat, string> = { gpx: ".gpx", kml: ".kml", geojson: ".geojson" };
+
+/** The MIME type a GPX file is opened with in a map app. */
+export const GPX_MIME = "application/gpx+xml";
+
+/** The writer of each format: the whole file text of a named track. */
+const TRACK_WRITERS: Record<TrackFileFormat, (name: string, points: TrackPoint[]) => string> = {
+    gpx: trackGpx,
+    kml: trackKml,
+    geojson: trackGeoJsonFile,
+};
+
 /**
- * Shares the track `entryId` as `<name>.gpx`. A track without a point
- * stages nothing and resolves to "empty"; a chooser the user closes
- * resolves to "cancelled"; any other failure is thrown.
+ * Shares the track `entryId` as `<name>` plus the format's extension
+ * (trackFileName), written as UTF-8 to cache/share, cleared first. A
+ * track without a point stages nothing and resolves to "empty"; a chooser
+ * the user closes resolves to "cancelled"; any other failure is thrown.
  */
-export async function shareTrackGpx(
+export async function shareTrackFile(
     entryId: string,
     name: string,
+    format: TrackFileFormat,
     store: Pick<TrackStore, "listPoints">,
 ): Promise<ExportOutcome> {
     const points = await store.listPoints(entryId);
     if (points.length === 0) return "empty";
-    const uri = await stageShareText(gpxFileNames([name])[0], trackGpx(name, points));
+    const text = TRACK_WRITERS[format](name, points);
+    const uri = await stageShareText(trackFileName(name, TRACK_FILE_EXT[format]), text);
     try {
-        await Share.share({ title: name, files: [uri], dialogTitle: t("track.export_gpx") });
+        await Share.share({ title: name, files: [uri], dialogTitle: t("track.menu.export") });
     } catch (e) {
         if (isShareCancelled(e)) return "cancelled";
         throw e;
     }
     return "shared";
+}
+
+/** Shares the track `entryId` as `<name>.gpx` (shareTrackFile in GPX). */
+export async function shareTrackGpx(
+    entryId: string,
+    name: string,
+    store: Pick<TrackStore, "listPoints">,
+): Promise<ExportOutcome> {
+    return shareTrackFile(entryId, name, "gpx", store);
+}
+
+/**
+ * Shares `text` (a track summary, its coordinates) through the share
+ * sheet under `title`. A chooser the user closes resolves to "cancelled";
+ * any other failure is thrown.
+ */
+export async function shareTrackText(title: string, text: string): Promise<"shared" | "cancelled"> {
+    try {
+        await Share.share({ title, text, dialogTitle: t("track.menu.summary") });
+    } catch (e) {
+        if (isShareCancelled(e)) return "cancelled";
+        throw e;
+    }
+    return "shared";
+}
+
+/**
+ * Opens the track `entryId` in a map app: its GPX is staged in cache/share
+ * as `<name>.gpx`, cleared first, then handed to Android's ACTION_VIEW as
+ * application/gpx+xml (NoteShare.viewFile), which lets the user pick the
+ * app. A track without a point opens nothing and resolves to "empty"; no
+ * app taking the file resolves to "no_app"; any other failure is thrown.
+ */
+export async function openTrackInMapApp(
+    entryId: string,
+    name: string,
+    store: Pick<TrackStore, "listPoints">,
+): Promise<"opened" | "empty" | "no_app"> {
+    const points = await store.listPoints(entryId);
+    if (points.length === 0) return "empty";
+    const uri = await stageShareText(trackFileName(name, TRACK_FILE_EXT.gpx), trackGpx(name, points));
+    try {
+        await NoteShare.viewFile({ path: uriPath(uri), mimeType: GPX_MIME });
+    } catch (e) {
+        if ((e as { code?: unknown } | null)?.code === NOTE_SHARE_NO_APP) return "no_app";
+        throw e;
+    }
+    return "opened";
 }
 
 /** A finished track to export: its entry id and the name its file takes. */

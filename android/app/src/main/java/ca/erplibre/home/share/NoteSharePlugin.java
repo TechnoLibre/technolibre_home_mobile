@@ -8,8 +8,10 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.ContentResolver;
 import android.content.Context;
+import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.provider.OpenableColumns;
@@ -22,6 +24,8 @@ import android.print.PrintDocumentAdapter;
 import android.print.PrintManager;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+
+import androidx.core.content.FileProvider;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -62,11 +66,21 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * NoteZip.safeFileName(title). The call resolves when the dialog is
  * launched; the WebView is held until the adapter's onFinish, then
  * destroyed.
+ *
+ * viewFile({path, mimeType}) opens a file of cache/share in the app the
+ * user picks: path must name a file directly inside cache/share
+ * (NoteZip.inShareDir), otherwise the call is rejected. Its content URI
+ * comes from the app's FileProvider (<package>.fileprovider, whose
+ * cache-path covers cache/share), and Intent.ACTION_VIEW carries it with
+ * mimeType and a read grant. No app taking that type rejects with code
+ * no_app; ACTION_VIEW on a content URI needs no <queries> entry, since
+ * startActivity resolves it whatever the package visibility.
  */
 @CapacitorPlugin(name = "NoteShare")
 public class NoteSharePlugin extends Plugin {
 
     static final String CANCELLED = "CANCELLED";
+    static final String NO_APP = "no_app";
 
     private static final long PROGRESS_EVERY_MS = 250;
 
@@ -242,6 +256,38 @@ public class NoteSharePlugin extends Plugin {
         public void onFinish() {
             inner.onFinish();
             release(web);
+        }
+    }
+
+    @PluginMethod
+    public void viewFile(PluginCall call) {
+        String path = call.getString("path");
+        String mimeType = call.getString("mimeType");
+        if (mimeType == null) {
+            call.reject("mimeType is required");
+            return;
+        }
+        File file;
+        Uri uri;
+        try {
+            file = NoteZip.inShareDir(shareDir(), path);
+            if (!file.isFile()) {
+                call.reject("NoteShare viewFile: no such file");
+                return;
+            }
+            uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", file);
+        } catch (IllegalArgumentException e) {
+            call.reject("NoteShare viewFile: " + e.getMessage());
+            return;
+        }
+        Intent view = new Intent(Intent.ACTION_VIEW);
+        view.setDataAndType(uri, mimeType);
+        view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            getContext().startActivity(view);
+            call.resolve();
+        } catch (ActivityNotFoundException e) {
+            call.reject(NO_APP, NO_APP);
         }
     }
 
