@@ -812,6 +812,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   90 days; the rows of a deleted note stay, marked « note deleted »,
   emptied of its content. It shows offline and with no server.
   Migration 2026121701 creates its table
+- **An application's address opens in the browser** — touching an
+  application's address offers to open it in the browser or copy it:
+  « Open in browser » hands it to the system browser, never to the app's
+  WebView, « Copy address » copies it, « Cancel » closes. An address
+  without a scheme opens as `https://`, an `http://` one as is; one that is
+  not a web address says it cannot open, and a phone with no browser says
+  so. The address is a button of at least 44 px, and the open button
+  still opens the application
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -919,6 +927,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   always opening in French; an app language other than French or English
   gives French. The language chosen with the control is still kept and
   wins over the app language
+- **Options** — every expandable row follows one rule: closed, a 56 px row
+  with its icon, its title, a one-word grey state when useful and a
+  chevron; open, an accent-tinted header, a bold title and the content
+  inside the same card. One section is open at a time: opening one closes
+  the other and scrolls its header to the top, and `/options#<id>` still
+  opens its row. A row that leads to its own page ends with ›. Setting rows
+  are 56 px with the switch or a 48 px field on the right, exclusive
+  choices are segmented buttons, and long help sits behind ⓘ. Odoo Sync,
+  Chat and Chat notifications are regrouped by topic under small grey
+  titles, and « Days before the deadline » of the calendar reminders keeps
+  a whole number from 0 to 30; Third-party licenses and the Stream Deck
+  event log open on a reading page, which Android back leaves for Options
+  with that row open. The developer page takes the reading pages' cards
+  and 48 px buttons, and its « Options » crumb leads back to its row
+- **Applications › Add** — scan and log in side by side, labels above
+  48 px fields, Odoo sync and NTFY as two rows of one card, Cancel / Add
+  bar above the keyboard. The manual form stays folded until it is opened,
+  the password has a show button, and a short line says it is kept
+  encrypted on this phone
 
 ### Fixed
 - **Search in Options › Features** — the search now filters: a word must
@@ -1198,6 +1225,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   developer mode is turned off: the header vanished, the page went black
   and only a restart brought it back. `html` and `body` clip their
   overflow (`overflow: clip`) and never scroll; the content alone does
+- **Soft keyboard** — on every page the screen now shrinks above the
+  keyboard and the focused field scrolls into view; the chat keeps its own
+  handling. A page's last field gets the room to rise above the keyboard
+- **Alerts of Options › Chat notifications** — the refused permission and
+  the registration error were drawn in a fixed red, under 3:1 on the dark
+  card. They take the theme's warning colour, at least 4.5:1 on the card
+  in the four themes, and the refused permission shows as a banner, like
+  the refused exemption
 
 ### Security
 - **Secrets masked in the history** — before a read or a QR code made
@@ -2412,6 +2447,15 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   aucune de plus de 90 jours ; les lignes d'une note supprimée restent,
   marquées « note supprimée », vidées de son contenu. Il s'affiche hors
   ligne et sans serveur. La migration 2026121701 crée sa table
+- **L'adresse d'une application s'ouvre dans le navigateur** — toucher
+  l'adresse d'une application propose de l'ouvrir dans le navigateur ou de
+  la copier : « Ouvrir dans le navigateur » la confie au navigateur du
+  système, jamais à la WebView de l'application, « Copier l'adresse » la
+  copie, « Annuler » ferme. Une adresse sans schéma s'ouvre en `https://`,
+  une adresse `http://` telle quelle ; une adresse qui n'est pas une adresse
+  web dit qu'elle ne s'ouvre pas, et un téléphone sans navigateur le dit.
+  L'adresse est un bouton d'au moins 44 px, et le bouton d'ouverture
+  ouvre toujours l'application
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un
@@ -2533,6 +2577,28 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   l'appli autre que le français ou l'anglais donne le français. La langue
   choisie avec le contrôle est toujours gardée et l'emporte sur celle de
   l'appli
+- **Options** — chaque rangée dépliable suit une seule règle : fermée, une
+  rangée de 56 px avec son icône, son titre, un état gris d'un mot quand il
+  sert et un chevron ; ouverte, un en-tête teinté de la couleur d'accent,
+  un titre en gras et le contenu dans la même carte. Une seule section est
+  ouverte à la fois : en ouvrir une ferme l'autre et fait défiler son
+  en-tête en haut, et `/options#<id>` ouvre toujours sa rangée. Une rangée
+  qui mène à sa propre page finit par ›. Les réglages sont des rangées de
+  56 px, l'interrupteur ou un champ de 48 px à droite, les choix exclusifs
+  des boutons segmentés, et l'aide longue est derrière ⓘ. Synchronisation
+  Odoo, Clavardage et Notifications du clavardage sont regroupés par sujet
+  sous de petits titres gris, et « Jours avant l'échéance » des rappels
+  d'agenda garde un nombre entier de 0 à 30 ; Licences tierces et le
+  journal d'événements du Stream Deck s'ouvrent sur une page de lecture,
+  que le retour Android quitte pour Options, cette rangée ouverte. La page
+  développeur prend les cartes et les boutons de 48 px des pages de
+  lecture, et son fil « Options » ramène à sa rangée
+- **Applications › Ajouter** — scanner un code QR et se connecter côte à
+  côte, étiquettes au-dessus de champs de 48 px, synchronisation Odoo et
+  NTFY en deux rangées d'une même carte, barre Annuler / Ajouter au-dessus
+  du clavier. La saisie manuelle reste repliée jusqu'à ce qu'on l'ouvre, le
+  mot de passe a un bouton pour l'afficher, et une ligne courte dit qu'il
+  est gardé chiffré sur ce téléphone
 
 ### Corrigé
 - **Recherche dans Options › Fonctionnalités** — la recherche filtre
@@ -2849,6 +2915,15 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   devenait noire et seul un redémarrage la rendait. `html` et `body`
   coupent leur débord (`overflow: clip`) et ne défilent plus ; seul le
   contenu défile
+- **Clavier virtuel** — sur chaque page, l'écran se réduit désormais
+  au-dessus du clavier et le champ actif défile pour rester visible ; le
+  clavardage garde sa propre gestion. Le dernier champ d'une page a la
+  place de remonter au-dessus du clavier
+- **Alertes d'Options › Notifications du clavardage** — la permission
+  refusée et l'erreur d'inscription étaient dessinées dans un rouge fixe,
+  sous 3:1 sur la carte sombre. Elles prennent la couleur d'alerte du
+  thème, au moins 4,5:1 sur la carte dans les quatre thèmes, et la
+  permission refusée s'affiche en bandeau, comme l'exemption refusée
 
 ### Sécurité
 - **Secrets masqués dans l'historique** — avant qu'une lecture ou un QR
