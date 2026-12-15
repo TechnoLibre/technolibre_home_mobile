@@ -788,6 +788,14 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   à jour » jusqu'à son ouverture, et une synchro complète dit « N notes
   mises à jour depuis Odoo », dont « Voir » ne liste qu'elles. La
   migration 2026121502 garde ces changements
+- **Traçabilité de la synchro dans Odoo** — avec le module
+  `erplibre_mobile_sync` 18.0.1.1.0 sur le serveur, une synchro inscrit
+  dans Odoo qui synchronise chaque tâche et opportunité depuis l'appli :
+  l'utilisateur, le téléphone appairé, la version de l'appli, les dates de
+  première et de dernière synchro et les 20 derniers échanges (envoi,
+  réception, suppression), affichés en lecture seule dans un onglet
+  « Synchro mobile » de la tâche et de l'opportunité. Sans le module, rien
+  n'est tracé et la synchro marche comme avant
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un
@@ -881,6 +889,17 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   compilation nomme la version du paquet
 - **L'outil Code rouvre dans le dernier mode choisi** — Bundle, SSH Chemin
   ou Git URL est mémorisé d'une ouverture à l'autre
+- **Signature de l'appli cachée dans Odoo** — la ligne
+  `erplibre-mobile:<id>` que l'appli écrit à la fin d'une tâche, d'une
+  opportunité, d'une facture ou d'une activité est désormais dans un
+  paragraphe caché : invisible dans la vue web d'Odoo, toujours stockée,
+  et gardée quand la description est modifiée puis enregistrée dans Odoo.
+  Une ancienne signature visible est cachée au prochain envoi de son
+  enregistrement, seul son paragraphe remplacé, si bien que la mise en
+  forme ajoutée dans Odoo est gardée. Un message du chatter la garde
+  jusqu'à sa prochaine modification de texte et n'est jamais marqué
+  « (modifié) » pour elle. La récupération d'une création perdue et
+  « Supprimer partout » marchent comme avant
 
 ### Corrigé
 - **Les boutons, champs et listes suivent le thème** — un bouton, un champ

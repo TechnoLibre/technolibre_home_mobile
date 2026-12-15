@@ -700,6 +700,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   at the next sync. The note list badges such a note « Updated » until it
   is opened, and a full sync says « N notes updated from Odoo », whose
   « Show » lists only them. Migration 2026121502 keeps these changes
+- **Sync traceability in Odoo** — with the `erplibre_mobile_sync` module
+  18.0.1.1.0 on the server, a sync records in Odoo who syncs each task
+  and opportunity from the app: the user, the paired phone, the app
+  version, the first and last sync dates and the 20 last exchanges (sent,
+  received, deleted), shown read-only in a « Mobile sync » tab of the task
+  and the opportunity. Without the module nothing is traced and the sync
+  works as before
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -783,6 +790,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   names the package version
 - **The Code tool reopens in the last mode chosen** — Bundle, SSH path or
   Git URL is remembered from one opening to the next
+- **The app's signature is hidden in Odoo** — the
+  `erplibre-mobile:<id>` line the app writes at the end of a task,
+  opportunity, invoice or activity now sits in a hidden paragraph:
+  invisible in Odoo's web view, still stored, and kept when the
+  description is edited and saved in Odoo. An old visible signature is
+  hidden at the next push of its record, only its paragraph swapped, so
+  formatting added in Odoo is kept. A chatter message keeps it until its
+  next text edit and is never marked « (edited) » for it. Recovery of a
+  lost creation and « Delete everywhere » work as before
 
 ### Fixed
 - **Buttons, fields and lists follow the theme** — a button, field or list
