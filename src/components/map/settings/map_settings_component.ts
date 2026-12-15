@@ -1,6 +1,7 @@
 import { onMounted, useState, xml } from "@odoo/owl";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
+import { Events } from "../../../constants/events";
 import { t } from "../../../i18n";
 import { HeadingComponent } from "../../heading/heading_component";
 import {
@@ -81,9 +82,11 @@ export function patchOf(
 
 /**
  * Map settings screen (`/map/settings`): which north the displayed degrees
- * refer to (saved on change), and the built-in profiles, each with its
- * override edited through `patchOf`. Only the changed fields are stored;
- * Reset clears the override and shows only for a profile that has one.
+ * refer to (saved on change) with, beside it, the way to the compass
+ * calibration screen (`/map/compass`), and the built-in profiles, each
+ * with its override edited through `patchOf`. Only the changed fields are
+ * stored; Reset clears the override and shows only for a profile that has
+ * one.
  * With at least one live sync config, an « Odoo » section holds the switch
  * that sends finished tracks to Odoo on their own and the tolerance they
  * are simplified with, both saved on change. The tolerance stays editable
@@ -110,6 +113,10 @@ export class MapSettingsComponent extends EnhancedComponent {
                    t-on-change="() => this.onNorth('magnetic')"/>
             <span t-esc="t('map.settings.north_magnetic')"/>
           </label>
+          <div class="map-settings-component__actions">
+            <button type="button" class="map-settings-component__btn map-settings-component__calibrate"
+                    t-on-click="onCalibrate" t-esc="t('map.settings.calibrate')"/>
+          </div>
         </section>
 
         <section t-if="state.hasServer" class="map-settings-component__section map-settings-component__odoo">
@@ -251,6 +258,11 @@ export class MapSettingsComponent extends EnhancedComponent {
         return p.icon !== base.icon || p.pitch !== base.pitch || p.align !== base.align
             || p.followZoom !== base.followZoom || p.switchSpeedKmh !== base.switchSpeedKmh
             || p.measures.join() !== base.measures.join();
+    }
+
+    /** Opens the compass calibration screen; this screen holds no layer with its own history entry. */
+    onCalibrate(): void {
+        this.eventBus.trigger(Events.ROUTER_NAVIGATION, { url: "/map/compass" });
     }
 
     async onNorth(n: North): Promise<void> {

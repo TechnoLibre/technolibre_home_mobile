@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { Events } from "../constants/events";
 import { MapSettingsComponent } from "../components/map/settings/map_settings_component";
 import { applyPatch, BUILTIN_PROFILES, cleanPatch } from "../services/map/mapProfiles";
 
@@ -34,7 +35,11 @@ async function make(
 ) {
     const store = fakeStore(prefs);
     const c = new (MapSettingsComponent as any)();
-    c.env = { mapStore: store, databaseService: { getLiveSyncConfigIds: servers } };
+    c.env = {
+        mapStore: store,
+        databaseService: { getLiveSyncConfigIds: servers },
+        eventBus: { trigger: vi.fn() },
+    };
     c.state = {
         profiles: [], activeId: "walk", north: "true", form: null, error: "",
         hasServer: false, trackUpload: true, simplifyM: 5,
@@ -77,6 +82,12 @@ describe("MapSettingsComponent", () => {
         c.onField("followZoom", input(""));
         await c.onSave();
         expect(store.saveProfileOverride).toHaveBeenCalledWith("walk", { followZoom: null });
+    });
+
+    it("opens the compass calibration", async () => {
+        const { c } = await make();
+        c.onCalibrate();
+        expect(c.env.eventBus.trigger).toHaveBeenCalledWith(Events.ROUTER_NAVIGATION, { url: "/map/compass" });
     });
 
     it("resets a profile", async () => {

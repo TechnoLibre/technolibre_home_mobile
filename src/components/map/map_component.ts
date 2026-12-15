@@ -7,6 +7,7 @@ import type { Position } from "@capacitor/geolocation";
 import { LocalNotifications } from "@capacitor/local-notifications";
 
 import { blockBack } from "../../js/backGuard";
+import { BackEntry } from "../chat/chatBackEntry";
 import { EnhancedComponent } from "../../js/enhancedComponent";
 import { Events } from "../../constants/events";
 import { getCurrentLocale, t } from "../../i18n";
@@ -407,6 +408,9 @@ interface MapState {
  * (`dashboardHeading`, present whatever the profile lists) and the fixed
  * set of `dashboardCells` (altitude and every trip figure, the profile's
  * measures first), which the profile's banner list does not limit.
+ * The dashboard's « Calibrer la boussole » button, and the banner's « ⚠ »
+ * shown while the compass is weak, open the calibration screen
+ * (`onCalibrate`).
  *
  * Each track of the list has « GPX » once finished, and « ℹ », which opens
  * the inspector of where it lives (DataWhereDialogComponent).
@@ -455,7 +459,8 @@ export class MapComponent extends EnhancedComponent {
                                    collapsed="state.measuresCollapsed"
                                    compassWeak="compassWeak()"
                                    onToggle.bind="onMeasuresToggle"
-                                   onOpen.bind="onDashboardOpen"/>
+                                   onOpen.bind="onDashboardOpen"
+                                   onCalibrate.bind="onCalibrate"/>
           <div class="map-component__float">
             <div t-if="activeProfile()" class="map-component__profile">
               <button type="button" class="map-component__round"
@@ -584,7 +589,8 @@ export class MapComponent extends EnhancedComponent {
                                heading="dashboardHeading()"
                                cells="dashboardCells()"
                                compassWeak="compassWeak()"
-                               onClose.bind="onDashboardClose"/>
+                               onClose.bind="onDashboardClose"
+                               onCalibrate.bind="onCalibrate"/>
         <MapLockComponent t-if="state.locked" onUnlock.bind="onUnlock"/>
       </div>
     `;
@@ -1408,6 +1414,16 @@ export class MapComponent extends EnhancedComponent {
     /** The dashboard went (✕, Escape or Android's back). */
     onDashboardClose(): void {
         this.state.dashboardOpen = false;
+    }
+
+    /**
+     * Opens the compass calibration screen, from the banner or the
+     * dashboard. The dashboard's history entry is gone back over first
+     * (BackEntry.leaveAll), so one Android back from the calibration
+     * screen lands on the map.
+     */
+    onCalibrate(): void {
+        BackEntry.leaveAll(() => this.eventBus.trigger(Events.ROUTER_NAVIGATION, { url: "/map/compass" }));
     }
 
     // ── Gestures ────────────────────────────────────────────────────────

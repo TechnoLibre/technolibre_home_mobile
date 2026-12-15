@@ -1,0 +1,88 @@
+// Compass calibration screen: the accuracy in words over a 4-segment
+// meter, the figure 8 of the gesture, then the instructions. The meter's
+// lit segments take the colour of the level reached, red to green.
+.map-compass-component {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 0 12px 24px;
+
+	&__accuracy {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	&__level {
+		margin: 0;
+		font-size: 1.1rem;
+		font-weight: 600;
+	}
+
+	&__meter {
+		display: flex;
+		gap: 6px;
+		max-width: 320px;
+		--map-compass-on: #9ca3af;
+
+		&--1 {
+			--map-compass-on: #dc2626;
+		}
+
+		&--2 {
+			--map-compass-on: #f59e0b;
+		}
+
+		&--3 {
+			--map-compass-on: #84cc16;
+		}
+
+		&--4 {
+			--map-compass-on: #16a34a;
+		}
+	}
+
+	&__segment {
+		flex: 1 1 0;
+		height: 12px;
+		border-radius: 6px;
+		background: rgba(128, 128, 128, 0.3);
+
+		&--on {
+			background: var(--map-compass-on);
+		}
+	}
+
+	&__figure {
+		width: 100%;
+		max-width: 320px;
+		align-self: center;
+	}
+
+	&__path {
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 4;
+		stroke-linecap: round;
+		opacity: 0.45;
+	}
+
+	&__dot {
+		fill: #2563eb;
+	}
+
+	&__text,
+	&__missing {
+		margin: 0;
+		line-height: 1.45;
+	}
+
+	&__done {
+		margin: 0;
+		padding: 10px 12px;
+		border-radius: 10px;
+		background: #16a34a;
+		color: #ffffff;
+		font-weight: 600;
+	}
+}

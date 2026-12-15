@@ -1,8 +1,8 @@
 // Measures banner over the bottom of the map. It stops 44px from the right
 // edge so MapLibre's compact attribution stays reachable, and sits outside
 // the map view, so its touches never reach the gesture recognizer. One
-// row that never wraps: only the cells scroll sideways, so « ▼ » stays
-// pinned at the right end however wide the cells grow.
+// row that never wraps: only the cells scroll sideways, so « ⚠ » and « ▼ »
+// stay pinned at the right end however wide the cells grow.
 .measures-banner {
 	position: absolute;
 	left: 8px;
@@ -23,6 +23,7 @@
 	}
 
 	&__cells,
+	&__calibrate,
 	&__hide,
 	&__show {
 		min-height: 44px;
@@ -85,6 +86,14 @@
 		flex: 0 0 auto;
 		width: 44px;
 		font-size: 1rem;
+	}
+
+	// Shown only while the compass is weak, pinned beside « ▼ ».
+	&__calibrate {
+		flex: 0 0 auto;
+		width: 44px;
+		font-size: 1.1rem;
+		color: #fbbf24;
 	}
 
 	&__show {

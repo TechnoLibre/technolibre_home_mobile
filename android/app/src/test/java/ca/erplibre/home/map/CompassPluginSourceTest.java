@@ -71,6 +71,19 @@ public class CompassPluginSourceTest {
         assertTrue(resume.contains("synchronized"));
     }
 
+    /**
+     * A magnetometer already calibrated may never call onAccuracyChanged
+     * after its registration: each of its readings carries the status too.
+     * The listener is an anonymous class, so its method ends at the first
+     * brace indented by eight spaces.
+     */
+    @Test
+    public void magnetic_reading_updates_the_accuracy() throws IOException {
+        String listener = body("public void onSensorChanged(SensorEvent event)");
+        String changed = listener.substring(0, listener.indexOf("\n        }"));
+        assertTrue(changed.matches("(?s).*TYPE_MAGNETIC_FIELD.*magneticStatus\\s*=\\s*event\\.accuracy.*"));
+    }
+
     @Test
     public void stop_and_destroy_clear_started_under_the_lock() throws IOException {
         assertTrue(body("public void stop(PluginCall call)").contains("synchronized"));

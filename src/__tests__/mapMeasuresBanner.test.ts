@@ -22,7 +22,9 @@ vi.mock("@capacitor/app", () => ({
 
 import { Geolocation } from "@capacitor/geolocation";
 import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import { BackEntry } from "../components/chat/chatBackEntry";
 import { FIX_STALE_MS, fixOf, MapComponent } from "../components/map/map_component";
+import { Events } from "../constants/events";
 import { CompassRoseComponent } from "../components/map/measures/compass_rose_component";
 import { BUILTIN_PROFILES } from "../services/map/mapProfiles";
 
@@ -361,6 +363,17 @@ describe("Maps screen measures banner", () => {
         expect(ids).toContain("maxSpeed");
         expect(ids).not.toContain("heading");
         expect(c.measures().map((m: any) => m.id)).toEqual(["speed", "heading", "distance", "elapsed", "avgSpeed"]);
+    });
+
+    it("calibrate leaves the dashboard entry before navigating", () => {
+        const c = make();
+        const leaveAll = vi.spyOn(BackEntry, "leaveAll").mockImplementation((then) => then());
+        c.env.eventBus = { trigger: vi.fn() };
+        c.onCalibrate();
+        expect(leaveAll).toHaveBeenCalledTimes(1);
+        expect(c.env.eventBus.trigger).toHaveBeenCalledWith(Events.ROUTER_NAVIGATION, { url: "/map/compass" });
+        expect(leaveAll.mock.invocationCallOrder[0])
+            .toBeLessThan(c.env.eventBus.trigger.mock.invocationCallOrder[0]);
     });
 
     it("turns the rose needle", () => {

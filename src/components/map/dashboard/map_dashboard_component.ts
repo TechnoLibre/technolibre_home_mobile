@@ -19,7 +19,8 @@ let titleSeq = 0;
  * under it, then a grid of `cells` (label, value, unit) in big tabular
  * figures. The cells come formatted by the Maps screen; the heading is
  * never among them, since the rose shows it. Portrait puts the rose above
- * the grid, landscape beside it.
+ * the grid, landscape beside it. A button at the bottom, always shown,
+ * calls `onCalibrate`.
  *
  * While it shows, a ScreenHold built with `bright: false` keeps the
  * screen on without touching its brightness (night driving): held on
@@ -70,6 +71,8 @@ export class MapDashboardComponent extends EnhancedComponent {
             </li>
           </ul>
         </div>
+        <button type="button" class="map-dashboard__calibrate"
+                t-on-click="() => props.onCalibrate()" t-esc="t('map.dashboard.calibrate')"/>
       </div>
     `;
 
@@ -82,6 +85,8 @@ export class MapDashboardComponent extends EnhancedComponent {
         cells: Array,
         compassWeak: Boolean,
         onClose: Function,
+        /** Opens the compass calibration screen; the Maps screen leaves this layer's entry first. */
+        onCalibrate: Function,
     };
 
     readonly titleId = `map-dashboard-title-${++titleSeq}`;

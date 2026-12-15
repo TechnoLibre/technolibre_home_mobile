@@ -25,9 +25,12 @@ import org.json.JSONObject;
  * {@code start} listens to the rotation-vector sensor, whose readings
  * become {@code heading} events: {@code magneticDeg} from
  * {@link CompassMath#headingDeg} with the display rotation read at each
- * reading, {@code accuracy} from the last {@code onAccuracyChanged} of the
- * magnetometer (registered for that alone), and {@code accuracyRad}, the
- * sensor's own estimate when it gives one. Events are at most
+ * reading, {@code accuracy} from the magnetometer's last status, and
+ * {@code accuracyRad}, the sensor's own estimate when it gives one. The
+ * magnetometer is registered for its status alone, read from
+ * {@code onAccuracyChanged} and from the {@code accuracy} of each of its
+ * readings: a sensor already calibrated when registered may never call
+ * {@code onAccuracyChanged}. Events are at most
  * {@link #EMIT_INTERVAL_MS} apart, readings in between are dropped, and
  * none is retained: a listener added later waits for the next reading.
  *
@@ -61,7 +64,12 @@ public class CompassPlugin extends Plugin {
     private final SensorEventListener listener = new SensorEventListener() {
         @Override
         public void onSensorChanged(SensorEvent event) {
-            if (event.sensor.getType() == Sensor.TYPE_ROTATION_VECTOR) onRotation(event);
+            int type = event.sensor.getType();
+            if (type == Sensor.TYPE_ROTATION_VECTOR) {
+                onRotation(event);
+            } else if (type == Sensor.TYPE_MAGNETIC_FIELD) {
+                magneticStatus = event.accuracy;
+            }
         }
 
         @Override
