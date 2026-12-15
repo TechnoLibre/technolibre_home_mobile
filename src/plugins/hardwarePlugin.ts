@@ -16,6 +16,10 @@ import type { PluginListenerHandle } from "@capacitor/core";
  * or vibrates from startVibration until stopVibration. Native code ends
  * that hold by itself after 30 s and at the app's pause, so a missed stop
  * never leaves the motor running; a stop while no hold runs does nothing.
+ *
+ * openCameraPreview shows the live preview of one camera in a native
+ * screen; CAMERA is asked by that call only, when not granted, and the
+ * promise settles when the screen is left.
  */
 
 export type TorchState = "on" | "off" | "unavailable";
@@ -136,6 +140,21 @@ export const VIBRATE_TEST_MS = 300;
 /** Highest vibration amplitude. */
 export const AMPLITUDE_MAX = 255;
 
+/** Why a camera preview did not open. */
+export type PreviewFailure = "denied" | "blocked" | "unavailable";
+
+/**
+ * Reads an openCameraPreview rejection: `CAMERA_BLOCKED` (Android no
+ * longer asks, only the system settings grant it) → blocked,
+ * `CAMERA_DENIED` → denied, anything else → unavailable.
+ */
+export function previewFailure(e: unknown): PreviewFailure {
+    const code = (e as { code?: unknown } | null)?.code;
+    if (code === "CAMERA_BLOCKED") return "blocked";
+    if (code === "CAMERA_DENIED") return "denied";
+    return "unavailable";
+}
+
 export interface HardwarePluginInterface {
     getTorch(): Promise<TorchInfo>;
     /** Rejects `no_flash`, or `torch_unavailable` while a camera holds the flash. */
@@ -156,6 +175,14 @@ export interface HardwarePluginInterface {
     startAudioWatch(o: { owner: string }): Promise<void>;
     stopAudioWatch(o: { owner: string }): Promise<void>;
     getPresences(): Promise<PresencesResult>;
+    /**
+     * Resolves when the preview screen is left; rejects `CAMERA_DENIED`,
+     * `CAMERA_BLOCKED` or `UNAVAILABLE` (no id, or a camera CameraX cannot open).
+     */
+    openCameraPreview(o: {
+        cameraId: string;
+        labels?: { title: string; back: string };
+    }): Promise<void>;
     addListener(e: "torch", l: (ev: TorchEvent) => void): Promise<PluginListenerHandle>;
     addListener(
         e: "audioDevices",

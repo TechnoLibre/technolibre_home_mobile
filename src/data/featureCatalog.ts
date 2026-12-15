@@ -4248,7 +4248,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     en: "Torch, cameras, vibrator, audio devices and the hardware present, read by the native HardwarePlugin.",
                     fr: "Lampe, caméras, vibreur, périphériques audio et matériel présent, lus par le plugin natif HardwarePlugin.",
                 },
-                permissions: ["vibrate"],
+                permissions: ["vibrate", "camera"],
                 status: "experimental",
                 howItWorks: {
                     en: "HardwarePlugin drives the flash of the first camera that has one through "
@@ -4265,7 +4265,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "resume registers them again, which re-sends the current state. Neither "
                         + "the lifecycle nor a stopped watch ever switches the torch. listCameras, "
                         + "getVibrator, listAudioDevices and getPresences read each call; every "
-                        + "API newer than Android 7 stays in HardwareReader.",
+                        + "API newer than Android 7 stays in HardwareReader. openCameraPreview "
+                        + "asks CAMERA on its call only, once and only when not granted, then shows "
+                        + "one camera by id in CameraPreviewActivity, a CameraX Preview bound to "
+                        + "that screen's lifecycle, which releases the camera in background and "
+                        + "on exit; an id CameraX cannot open rejects UNAVAILABLE.",
                     fr: "HardwarePlugin pilote le flash de la première caméra qui en a un par "
                         + "CameraManager, sans la permission CAMERA, à une intensité sur Android 13+ "
                         + "quand le flash a plus d'un niveau, et rejette torch_unavailable tant "
@@ -4282,13 +4286,20 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "réinscrit, ce qui renvoie l'état courant. Ni le cycle de vie ni un "
                         + "suivi arrêté n'allume ou n'éteint jamais la lampe. listCameras, "
                         + "getVibrator, listAudioDevices et getPresences lisent à chaque appel ; "
-                        + "toute API plus récente qu'Android 7 reste dans HardwareReader.",
+                        + "toute API plus récente qu'Android 7 reste dans HardwareReader. "
+                        + "openCameraPreview demande CAMERA à son appel seulement, une fois et "
+                        + "seulement si elle n'est pas accordée, puis montre une caméra par son id "
+                        + "dans CameraPreviewActivity, un Preview CameraX lié au cycle de vie de "
+                        + "cet écran, qui libère la caméra en arrière-plan et à la sortie ; un id "
+                        + "que CameraX ne peut ouvrir rejette UNAVAILABLE.",
                 },
                 demo: { kind: "route", url: "/options/resources" },
                 files: [
                     "android/app/src/main/java/ca/erplibre/home/HardwarePlugin.java",
                     "android/app/src/main/java/ca/erplibre/home/HardwareReader.java",
                     "android/app/src/main/java/ca/erplibre/home/HardwareMath.java",
+                    "android/app/src/main/java/ca/erplibre/home/CameraPreviewActivity.java",
+                    "android/app/src/main/res/layout/activity_camera_preview.xml",
                     "src/plugins/hardwarePlugin.ts",
                     "android/app/src/main/AndroidManifest.xml",
                 ],
@@ -4296,6 +4307,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/hardwarePlugin.test.ts",
                     "android/app/src/test/java/ca/erplibre/home/HardwareMathTest.java",
                     "android/app/src/test/java/ca/erplibre/home/HardwarePluginSourceTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/CameraPreviewSourceTest.java",
                 ],
             },
             {

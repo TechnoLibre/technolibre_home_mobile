@@ -1,6 +1,10 @@
 package ca.erplibre.home;
 
+import android.Manifest;
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
+import android.content.Intent;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraManager;
 import android.media.AudioDeviceCallback;
@@ -8,11 +12,17 @@ import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
 
+import androidx.activity.result.ActivityResult;
+
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
 /**
  * The phone's hardware beyond DeviceStatsPlugin: the torch, the cameras,
@@ -36,6 +46,14 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  * it when a page is left. Callbacks run on the main looper. Events are not
  * retained.
  *
+ * openCameraPreview({cameraId, labels?: {title, back}}) shows the live
+ * preview of one camera in CameraPreviewActivity. The CAMERA permission
+ * (alias "camera") is asked by this method only, once per call and only
+ * when not granted; a refusal rejects {@code CAMERA_DENIED} or
+ * {@code CAMERA_BLOCKED} as QrScanPlugin.refusalCode decides, and is never
+ * asked again by itself. It resolves when the screen is left, and rejects
+ * {@code UNAVAILABLE} without an id or when CameraX cannot open the camera.
+ *
  * Vibrator: vibrate plays one pulse, vibratePattern the three pulses of
  * {@link HardwareMath#PATTERN_TIMINGS}, startVibration a waveform looped
  * until stopVibration; each start rejects {@code no_vibrator} without a
@@ -49,8 +67,18 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  * with the full list at each change while watched) and getPresences read
  * through {@link HardwareReader}, which holds every API newer than minSdk.
  */
-@CapacitorPlugin(name = "HardwarePlugin")
+@CapacitorPlugin(
+        name = "HardwarePlugin",
+        permissions = {
+                @Permission(alias = HardwarePlugin.CAMERA, strings = { Manifest.permission.CAMERA }),
+        })
 public class HardwarePlugin extends Plugin {
+
+    /** Permission alias of CAMERA, needed by the preview only. */
+    static final String CAMERA = "camera";
+
+    /** Key of the call data holding the camera permission state before the request. */
+    private static final String STATE_BEFORE = "_cameraStateBefore";
 
     private final HardwareMath.WatchSet torchOwners = new HardwareMath.WatchSet();
     private final HardwareMath.WatchSet audioOwners = new HardwareMath.WatchSet();
@@ -128,6 +156,75 @@ public class HardwarePlugin extends Plugin {
             call.resolve(ret);
         } catch (CameraAccessException e) {
             call.reject("Cameras unreadable: " + e.getMessage(), "read_failed");
+        }
+    }
+
+    /**
+     * Opens the preview of {@code cameraId}, asking CAMERA first when it is
+     * not granted; the state before the request is kept in the call data
+     * for the refusal code.
+     */
+    @PluginMethod
+    public void openCameraPreview(PluginCall call) {
+        String id = call.getString("cameraId");
+        if (id == null || id.isEmpty()) {
+            call.reject("cameraId is required", "UNAVAILABLE");
+            return;
+        }
+        PermissionState before = getPermissionState(CAMERA);
+        if (before == PermissionState.GRANTED) {
+            launchPreview(call, id);
+            return;
+        }
+        call.getData().put(STATE_BEFORE, before.toString());
+        requestPermissionForAlias(CAMERA, call, "previewPermission");
+    }
+
+    /** Follows the permission request: granted opens the preview, refused rejects once. */
+    @PermissionCallback
+    private void previewPermission(PluginCall call) {
+        PermissionState state = getPermissionState(CAMERA);
+        if (state == PermissionState.GRANTED) {
+            launchPreview(call, call.getString("cameraId"));
+            return;
+        }
+        PermissionState before = PermissionState.byState(call.getString(STATE_BEFORE, "prompt"));
+        call.reject("camera permission refused", QrScanPlugin.refusalCode(before, state));
+    }
+
+    /** Starts the preview screen with the caller's labels. */
+    private void launchPreview(PluginCall call, String id) {
+        Intent intent = new Intent(getContext(), CameraPreviewActivity.class);
+        JSObject labels = call.getObject("labels", new JSObject());
+        intent.putExtra(CameraPreviewActivity.EXTRA_CAMERA_ID, id);
+        intent.putExtra(CameraPreviewActivity.EXTRA_LABEL_TITLE, labels.optString("title", ""));
+        intent.putExtra(CameraPreviewActivity.EXTRA_LABEL_BACK, labels.optString("back", ""));
+        try {
+            startActivityForResult(call, intent, "previewClosed");
+        } catch (ActivityNotFoundException e) {
+            getBridge().releaseCall(call);
+            call.reject("preview screen missing", "UNAVAILABLE");
+        }
+    }
+
+    /** Turns the preview screen's result into the resolution or rejection of openCameraPreview. */
+    @ActivityCallback
+    private void previewClosed(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        switch (result.getResultCode()) {
+            case CameraPreviewActivity.RESULT_UNAVAILABLE: {
+                Intent data = result.getData();
+                String reason = data == null ? null : data.getStringExtra(CameraPreviewActivity.EXTRA_ERROR);
+                call.reject(reason != null ? reason : "camera unavailable", "UNAVAILABLE");
+                return;
+            }
+            case CameraPreviewActivity.RESULT_NO_PERMISSION:
+                call.reject("camera permission refused", "CAMERA_DENIED");
+                return;
+            case Activity.RESULT_OK:
+            case Activity.RESULT_CANCELED:
+            default:
+                call.resolve();
         }
     }
 

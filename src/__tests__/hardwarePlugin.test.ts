@@ -15,6 +15,7 @@ const native = vi.hoisted(() => ({
     startAudioWatch: vi.fn(),
     stopAudioWatch: vi.fn(),
     getPresences: vi.fn(),
+    openCameraPreview: vi.fn(),
     addListener: vi.fn(),
 }));
 
@@ -29,6 +30,7 @@ import {
     AMPLITUDE_MAX,
     TORCH_PAGE_OWNER,
     HARDWARE_SECTION_OWNER,
+    previewFailure,
 } from "../plugins/hardwarePlugin";
 
 describe("HardwarePlugin TS bridge", () => {
@@ -85,5 +87,21 @@ describe("HardwarePlugin TS bridge", () => {
         native.setTorch.mockResolvedValue(undefined);
         await HardwarePlugin.setTorch({ on: true, level: 2 });
         expect(native.setTorch).toHaveBeenCalledWith({ on: true, level: 2 });
+    });
+
+    it("passes openCameraPreview's id and labels to native", async () => {
+        native.openCameraPreview.mockResolvedValue(undefined);
+        await HardwarePlugin.openCameraPreview({ cameraId: "2", labels: { title: "T", back: "B" } });
+        expect(native.openCameraPreview).toHaveBeenCalledWith({
+            cameraId: "2",
+            labels: { title: "T", back: "B" },
+        });
+    });
+
+    it("reads a preview rejection as blocked, denied or unavailable", () => {
+        expect(previewFailure({ code: "CAMERA_BLOCKED" })).toBe("blocked");
+        expect(previewFailure({ code: "CAMERA_DENIED" })).toBe("denied");
+        expect(previewFailure({ code: "UNAVAILABLE" })).toBe("unavailable");
+        expect(previewFailure(new Error("x"))).toBe("unavailable");
     });
 });
