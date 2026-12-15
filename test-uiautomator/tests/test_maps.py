@@ -1307,16 +1307,19 @@ class DashboardPhone(RecordingDevice):
     mesures » and « Masquer les mesures » unfold and fold the banner;
     Android back closes the dashboard, then leaves the calibration screen,
     then the settings page. folded=True starts with the banner folded;
-    stuck_back plays a back that leaves the dashboard open. level is the
-    word of the calibration screen's accuracy line, None for a phone
-    without a compass; « C'est bon » shows at « bonne ».
+    stuck_back plays a back that leaves the dashboard open. cells is
+    « open » for cells that open the dashboard, « dead » for cells whose
+    tap opens nothing, « missing » for an unfolded banner without them,
+    and « stuck » for an « Afficher les mesures » tap that unfolds nothing.
+    level is the word of the calibration screen's accuracy line, None for
+    a phone without a compass; « C'est bon » shows at « bonne ».
     """
 
     on = RecorderPhone.on
 
-    def __init__(self, folded=False, stuck_back=False, level="moyenne"):
+    def __init__(self, folded=False, stuck_back=False, level="moyenne", cells="open"):
         super().__init__()
-        self.folded, self.stuck_back, self.level = folded, stuck_back, level
+        self.folded, self.stuck_back, self.level, self.cells = folded, stuck_back, level, cells
         self.page, self.dashboard = "maps", False
         #: « show » and « hide », one per tap that unfolded or folded the banner, in order.
         self.toggles: list[str] = []
@@ -1359,6 +1362,8 @@ class DashboardPhone(RecordingDevice):
                 node(text="Vitesse", bounds="[60,1500][200,1540]"),
                 node(desc="Masquer les mesures Masquer les mesures", cls=BUTTON, bounds=HIDE_B),
             ]
+            if self.cells == "missing":
+                banner = banner[3:]
         layer = []
         if self.dashboard:
             layer = [
@@ -1401,13 +1406,14 @@ class DashboardPhone(RecordingDevice):
                     self.page = "compass"
             elif self.page == "maps":
                 if self.folded and self.on(SHOW_B, x, y):
-                    self.folded = False
-                    self.toggles.append("show")
+                    if self.cells != "stuck":
+                        self.folded = False
+                        self.toggles.append("show")
                 elif not self.folded and self.on(HIDE_B, x, y):
                     self.folded = True
                     self.toggles.append("hide")
                 elif not self.folded and self.on(CELLS_B, x, y):
-                    self.dashboard = True
+                    self.dashboard = self.cells == "open"
                 elif self.on(SETTINGS_B, x, y):
                     self.page = "settings"
         return super().adb(*args, timeout=timeout, check=check)
@@ -1457,12 +1463,13 @@ class DashboardTest(unittest.TestCase):
         phone.dashboard = True
         self.assertTrue(maps.dashboard_shown(phone.dump()))
 
-    def test_open_dashboard_says_whether_it_unfolded_the_banner(self):
+    def test_unfold_banner_says_whether_it_tapped_then_the_cells_open_the_dashboard(self):
         for folded in (False, True):
             with self.subTest(folded=folded):
                 phone = DashboardPhone(folded=folded)
                 with Clock().patch():
-                    nodes, unfolded = maps.open_dashboard(phone)
+                    unfolded = maps.unfold_banner(phone)
+                    nodes = maps.open_dashboard(phone)
                 self.assertEqual(unfolded, folded)
                 self.assertTrue(maps.dashboard_shown(nodes))
                 self.assertEqual(phone.toggles, ["show"] if folded else [])
@@ -1519,6 +1526,25 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(result.status, FAIL)
         self.assertIn("Tableau de bord", result.detail)
         self.assertTrue(any("« Masquer les mesures »" in item for item in ctx.manual_items), ctx.manual_items)
+
+    def test_a_dashboard_that_never_opens_after_the_unfold_folds_the_banner_again(self):
+        for cells in ("dead", "missing"):
+            with self.subTest(cells=cells):
+                phone = DashboardPhone(folded=True, cells=cells)
+                result, ctx, _ = self.run_check(phone)
+                self.assertEqual(result.status, FAIL)
+                self.assertEqual(phone.toggles, ["show", "hide"])
+                self.assertTrue(phone.folded)
+                self.assertEqual(ctx.manual_items, [])
+
+    def test_an_unfold_the_app_ignores_is_not_folded_again(self):
+        phone = DashboardPhone(folded=True, cells="stuck")
+        result, ctx, logged = self.run_check(phone)
+        self.assertEqual(result.status, FAIL)
+        self.assertEqual(phone.toggles, [])
+        self.assertTrue(phone.folded)
+        self.assertEqual(ctx.manual_items, [])
+        self.assertTrue(any("déjà replié" in line or "already folded" in line for line in logged), logged)
 
     def test_calibration_logs_the_level_and_back_returns(self):
         for level, word in (("moyenne", "moyenne"), ("bonne", "bonne"), (None, "absente")):

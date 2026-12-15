@@ -834,12 +834,14 @@ class MapsRun:
         """The banner's cells open the dashboard with its title and the speed; Android back closes it.
 
         A banner the check unfolded to reach its cells is folded again
-        (fold_banner), whatever the check's outcome.
+        (fold_banner), whatever the check's outcome: the unfold is recorded
+        before the waits for the cells and the dashboard, which can fail.
         """
         ctx, d = self.ctx, self.ctx.device
         maps.open_maps(d)
-        nodes, unfolded = maps.open_dashboard(d)
+        unfolded = maps.unfold_banner(d)
         try:
+            nodes = maps.open_dashboard(d)
             missing = [label for label in (maps.DASHBOARD_TITLE, maps.MEASURE_SPEED) if not find_all(nodes, text=label)]
             if missing:
                 raise UiError(
@@ -872,9 +874,16 @@ class MapsRun:
         )
 
     def fold_banner(self) -> None:
-        """Folds the measures banner again by « Masquer les mesures »; a MANUAL line when it cannot be."""
+        """Folds the measures banner again by « Masquer les mesures »; a MANUAL line when it cannot be.
+
+        A banner that already reads « Afficher les mesures » (an unfold tap
+        the app did not act on) is left as it is.
+        """
         ctx, d = self.ctx, self.ctx.device
         try:
+            if find_all(d.dump(), regex=maps.MEASURES_SHOW, class_name="Button"):
+                ctx.log(tr("bandeau des mesures déjà replié", "measures banner already folded"))
+                return
             maps.tap_button(d, maps.MEASURES_HIDE)
             d.wait_for(timeout=10, regex=maps.MEASURES_SHOW, class_name="Button")
             ctx.log(tr("bandeau des mesures replié de nouveau", "measures banner folded again"))

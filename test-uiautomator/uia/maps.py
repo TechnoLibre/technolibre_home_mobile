@@ -55,10 +55,10 @@ is a button whose label reads the same (guide_card).
 The measures banner at the bottom of the map is one button holding its
 cells, « Ouvrir le tableau de bord », beside « Masquer les mesures »;
 folded, it shows « Afficher les mesures » alone, a state the app keeps.
-The cells open the full-screen dashboard (dashboard_shown, open_dashboard),
-which Android back closes. The calibration screen opens from the settings
-page's « Calibrer la boussole » and reads the sensor's accuracy live
-(compass_accuracy, open_compass).
+The cells open the full-screen dashboard (unfold_banner, open_dashboard,
+dashboard_shown), which Android back closes. The calibration screen opens
+from the settings page's « Calibrer la boussole » and reads the sensor's
+accuracy live (compass_accuracy, open_compass).
 
 The pure functions (parse_screencap, frame_stats, drawn, map_frame,
 frame_error, geometry_text, preview_state, camera_angles,
@@ -903,20 +903,25 @@ def wait_map_settings(d: Device) -> list[Node]:
     return wait_screen(d, regex="^(" + "|".join(PROFILES) + r")?\s*" + PROFILE_ACTIVE + "$")
 
 
-def open_dashboard(d: Device) -> tuple[list[Node], bool]:
-    """On the Maps screen: taps the banner's cells; returns the dashboard's dump and whether it unfolded the banner.
+def unfold_banner(d: Device) -> bool:
+    """On the Maps screen: taps « Afficher les mesures » when the banner is folded; returns whether it tapped.
 
-    A folded banner shows « Afficher les mesures » alone: it is unfolded
-    first, which the app stores, so the caller folds it again when the
-    returned bool says so.
+    The app stores the fold state, so a caller that got True folds the
+    banner again (« Masquer les mesures »). Nothing here waits for the
+    cells: a caller records the bool before any wait that can fail.
     """
     nodes = d.dump()
-    unfolded = bool(find_all(nodes, regex=MEASURES_SHOW, class_name="Button"))
-    if unfolded:
-        tap_button(d, MEASURES_SHOW, nodes)
-        nodes = d.wait_dump(timeout=10, regex=MEASURES_OPEN, class_name="Button")
+    if not find_all(nodes, regex=MEASURES_SHOW, class_name="Button"):
+        return False
+    tap_button(d, MEASURES_SHOW, nodes)
+    return True
+
+
+def open_dashboard(d: Device) -> list[Node]:
+    """On the Maps screen with the banner unfolded (unfold_banner): taps its cells; returns the dashboard's dump."""
+    nodes = d.wait_dump(timeout=10, regex=MEASURES_OPEN, class_name="Button")
     tap_button(d, MEASURES_OPEN, nodes)
-    return d.wait_dump(timeout=10, text=DASHBOARD_TITLE), unfolded
+    return d.wait_dump(timeout=10, text=DASHBOARD_TITLE)
 
 
 def open_compass(d: Device) -> list[Node]:
