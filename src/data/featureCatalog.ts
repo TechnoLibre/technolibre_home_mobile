@@ -4367,6 +4367,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 tests: [
                     "src/__tests__/hardwareView.test.ts",
                     "src/__tests__/hardwareSection.test.ts",
+                    "test-uiautomator/scenarios/hardware.py",
                 ],
             },
             {
@@ -4376,7 +4377,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     en: "Options › Tools › Flashlight turns the phone's flash on and off and, where the phone allows it, sets its strength.",
                     fr: "Options › Outils › Lampe allume et éteint le flash du téléphone et, quand le téléphone le permet, règle son intensité.",
                 },
-                dependsOn: ["system.hardware-measures"],
+                dependsOn: ["system.hardware-measures", "system.device-resources"],
                 status: "experimental",
                 howItWorks: {
                     en: "OptionsTorchComponent reads getTorch once. The shown state and level come only "
@@ -4409,6 +4410,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 tests: [
                     "src/__tests__/optionsTorchComponent.test.ts",
+                    "test-uiautomator/scenarios/hardware.py",
                 ],
             },
             {

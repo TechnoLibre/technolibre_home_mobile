@@ -110,7 +110,11 @@ class NoPairLeftTest(unittest.TestCase):
     """
 
     #: (file, literal) that hold « / » without being a pair.
-    ALLOWED = {("uia/nfc.py", r"\d+( / \d+)? octets"), ("uia/note_share.py", "Imprimer / PDF")}
+    ALLOWED = {
+        ("uia/nfc.py", r"\d+( / \d+)? octets"),
+        ("uia/note_share.py", "Imprimer / PDF"),
+        ("scenarios/hardware.py", "Capteur de profondeur (ToF / lidar)"),
+    }
 
     def literals(self, path: Path):
         tree = ast.parse(path.read_text(encoding="utf-8"))

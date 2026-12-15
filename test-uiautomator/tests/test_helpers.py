@@ -353,6 +353,7 @@ class ScenarioRegistryTest(unittest.TestCase):
                 "options",
                 "data_map",
                 "resources",
+                "hardware",
             ],
         )
         for name, module in SCENARIOS.items():

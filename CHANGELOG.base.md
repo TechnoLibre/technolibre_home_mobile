@@ -173,6 +173,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   processes, which the screen states instead of showing per-app memory,
   CPU or GPU. Reads happen on opening and on « Refresh », nothing runs in
   between
+- **Flashlight and phone hardware** — Options › Tools › Flashlight turns
+  the torch on and off, with a strength slider on Android 13+ when the
+  phone offers levels; it stays on when the page is left and the page
+  always shows the real state. Options › System resources gains a
+  Hardware section: torch state, one card per camera with a live preview
+  (camera asked on tap, released when left or in background) and the
+  depth sensor (ToF / lidar) or a line saying none is open to apps, the
+  vibrator with a test in three modes (Hold vibrates as long as the finger
+  stays on the button, Pulse gives one vibration, Pattern three), audio
+  devices updated live, hardware presences and the maker's own sensors.
+  Nothing polls, callbacks run only while shown
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,
@@ -1731,6 +1742,19 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Android 7+ cache les processus des autres applis, ce que l'écran dit au
   lieu d'afficher leur mémoire, leur CPU ou leur GPU. Les lectures se font
   à l'ouverture et sur « Actualiser », rien ne tourne entre les deux
+- **Lampe et matériel du téléphone** — Options › Outils › Lampe allume et
+  éteint le flash, avec un curseur d'intensité sur Android 13+ quand le
+  téléphone offre des niveaux ; elle reste allumée quand on quitte la page
+  et la page montre toujours l'état réel. Options › Ressources système
+  gagne une section Matériel : état de la lampe, une carte par caméra avec
+  un aperçu en direct (caméra demandée au toucher, libérée à la sortie ou
+  en arrière-plan) et le capteur de profondeur (ToF / lidar) ou une ligne
+  qui dit qu'aucun n'est ouvert aux applis, le vibreur avec un test en
+  trois modes (Maintenir vibre tant que le doigt reste sur le bouton,
+  Impulsion donne une vibration, Motif trois), les périphériques audio mis
+  à jour en direct, le matériel présent et les capteurs propres au
+  fabricant. Rien n'interroge à intervalle, les rappels ne tournent que
+  tant que la section est affichée
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :

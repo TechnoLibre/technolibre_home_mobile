@@ -167,6 +167,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   processes, which the screen states instead of showing per-app memory,
   CPU or GPU. Reads happen on opening and on « Refresh », nothing runs in
   between
+- **Flashlight and phone hardware** — Options › Tools › Flashlight turns
+  the torch on and off, with a strength slider on Android 13+ when the
+  phone offers levels; it stays on when the page is left and the page
+  always shows the real state. Options › System resources gains a
+  Hardware section: torch state, one card per camera with a live preview
+  (camera asked on tap, released when left or in background) and the
+  depth sensor (ToF / lidar) or a line saying none is open to apps, the
+  vibrator with a test in three modes (Hold vibrates as long as the finger
+  stays on the button, Pulse gives one vibration, Pattern three), audio
+  devices updated live, hardware presences and the maker's own sensors.
+  Nothing polls, callbacks run only while shown
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,
