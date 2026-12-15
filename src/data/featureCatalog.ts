@@ -4480,6 +4480,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/migrations.test.ts",
                     "src/__tests__/databaseService.test.ts",
                     "src/__tests__/applicationsAddLayout.test.ts",
+                    "src/__tests__/browserUrl.test.ts",
+                    "src/__tests__/applicationsItemAddress.test.ts",
                 ],
                 description: {
                     en: "Manage Odoo instances (URL, version, sync flags).",
@@ -4495,7 +4497,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "(addApplicationPairingColumns adds the pairing columns). The add "
                         + "page offers pairing first (scan a QR, log in), then the manual form "
                         + "folded under « or enter manually », whose Cancel / Add bar stays "
-                        + "above the keyboard.",
+                        + "above the keyboard. Touching an application's address opens a "
+                        + "choice: open it in the system browser (never the app's WebView; a "
+                        + "bare host gets https://, an http:// address opens as is, any other "
+                        + "scheme is refused with a message), copy it, or cancel.",
                     fr: "Une Application lie un Server à une URL Odoo + database + version "
                         + "précise. Les flags sync (autoSync, pollIntervalMinutes, ntfyTopic, "
                         + "selectedSyncConfigIds) vivent ici pour que plusieurs instances sur le "
@@ -4507,7 +4512,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "page d'ajout propose d'abord l'appariement (scanner un QR, se "
                         + "connecter), puis le formulaire manuel replié sous « ou saisir "
                         + "manuellement », dont la barre Annuler / Ajouter reste au-dessus du "
-                        + "clavier.",
+                        + "clavier. Toucher l'adresse d'une application ouvre un choix : "
+                        + "l'ouvrir dans le navigateur du système (jamais la WebView de l'app ; "
+                        + "un hôte nu reçoit https://, une adresse http:// s'ouvre telle quelle, "
+                        + "tout autre schéma est refusé avec un message), la copier, ou annuler.",
                 },
                 dependsOn: ["deployment.servers"],
                 demo: { kind: "route", url: "/applications" },
@@ -4522,6 +4530,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/migrations/addOdooVersionToApplications.ts",
                     "src/services/migrations/addApplicationPairingColumns.ts",
                     "src/utils/odooUrl.ts",
+                    "src/utils/browserUrl.ts",
+                    "src/services/openInBrowser.ts",
                 ],
             },
             {

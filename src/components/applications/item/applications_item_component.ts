@@ -2,6 +2,9 @@ import { useState, xml } from "@odoo/owl";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { SyncService, type SyncCredentials } from "../../../services/syncService";
+import { openInBrowser } from "../../../services/openInBrowser";
+import { browserUrl } from "../../../utils/browserUrl";
+import { t } from "../../../i18n";
 
 import DeleteIcon from "../../../assets/icon/delete.svg";
 import EditIcon from "../../../assets/icon/edit.svg";
@@ -26,6 +29,13 @@ export class ApplicationsItemComponent extends EnhancedComponent {
     <li class="app-list__item">
       <div class="app-list__item__data">
         <p class="app-list__item__url"><t t-esc="props.app.url"></t></p>
+        <button
+          type="button"
+          class="app-list__item__url-hit"
+          aria-haspopup="dialog"
+          t-att-aria-label="t('applications.address.menu', { url: props.app.url })"
+          t-on-click.stop="onAddressClick"
+        />
       </div>
       <div class="app-list__item__user">
         <img t-att-src="userIcon" />
@@ -61,6 +71,22 @@ export class ApplicationsItemComponent extends EnhancedComponent {
         </button>
       </div>
     </li>
+
+    <!-- Address dialog: open in the system browser, copy, or cancel -->
+    <div t-if="state.addressMenu" class="app-address-overlay" t-on-click.stop.prevent="closeAddressMenu">
+      <div class="app-address-dialog" role="dialog" aria-modal="true"
+           t-att-aria-label="t('applications.address.menu', { url: props.app.url })"
+           t-on-click.stop="">
+        <p class="app-address-dialog__url" t-esc="props.app.url"/>
+        <button type="button" class="app-address-dialog__button app-address-dialog__open"
+                t-on-click.stop="onOpenInBrowser" t-esc="t('applications.address.open')"/>
+        <button type="button" class="app-address-dialog__button"
+                t-on-click.stop="onCopyAddress" t-esc="t('applications.address.copy')"/>
+        <button type="button" class="app-address-dialog__button"
+                t-on-click.stop="closeAddressMenu" t-esc="t('button.cancel')"/>
+        <p class="app-address-dialog__status" role="status" t-esc="state.addressStatus"/>
+      </div>
+    </div>
 
     <!-- Odoo info dialog (fixed overlay rendered outside the list item flow) -->
     <div t-if="state.dialog.visible" class="app-info-overlay" t-on-click.stop.prevent="closeDialog">
@@ -140,6 +166,8 @@ export class ApplicationsItemComponent extends EnhancedComponent {
 	setup() {
 		this.state = useState({
 			appID: { url: this.props.app.url, username: this.props.app.username },
+			addressMenu: false,
+			addressStatus: "",
 			dialog: {
 				visible: false,
 				loading: false,
@@ -152,6 +180,48 @@ export class ApplicationsItemComponent extends EnhancedComponent {
 				modelData: {} as Record<string, ModelData>,
 			},
 		});
+	}
+
+	/** Opens the address dialog, without the message of a previous choice. */
+	onAddressClick(): void {
+		this.state.addressStatus = "";
+		this.state.addressMenu = true;
+	}
+
+	closeAddressMenu(): void {
+		this.state.addressMenu = false;
+		this.state.addressStatus = "";
+	}
+
+	/**
+	 * Opens the address in the system browser (browserUrl: `https://` in
+	 * front of a bare host, an http(s) URL as is) and closes the dialog. An
+	 * address no browser can take, or a browser that fails, leaves the
+	 * dialog open with the reason in its status line. openApp is not used:
+	 * it opens the application in the app's own WebView.
+	 */
+	async onOpenInBrowser(): Promise<void> {
+		const url = browserUrl(this.props.app.url);
+		if (url === null) {
+			this.state.addressStatus = t("applications.address.invalid");
+			return;
+		}
+		try {
+			await openInBrowser(url);
+			this.closeAddressMenu();
+		} catch {
+			this.state.addressStatus = t("applications.address.open_failed");
+		}
+	}
+
+	/** Copies the address as stored and shown, and says whether the clipboard took it. */
+	async onCopyAddress(): Promise<void> {
+		try {
+			await navigator.clipboard.writeText(this.props.app.url);
+			this.state.addressStatus = t("applications.address.copied");
+		} catch {
+			this.state.addressStatus = t("applications.address.copy_failed");
+		}
 	}
 
 	private get creds(): SyncCredentials {
