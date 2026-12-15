@@ -14,6 +14,11 @@ const ENV = {
 	WEBSITE_URL: import.meta.env.VITE_WEBSITE_URL ?? "https://erplibre.ca",
 };
 
+/**
+ * Notes made or grown from what another app shares. A new note is stamped
+ * with its creation date by addNote; an entry added to a stored note
+ * moves its modification date (NoteService.touchIfChanged).
+ */
 export class NoteIntentSubservice {
 	private _noteService: NoteService;
 
@@ -51,6 +56,7 @@ export class NoteIntentSubservice {
 	 */
 	public async addTextToNote(id: string, intent: TextIntent): Promise<string> {
 		let matchingNote = await this._noteService.getMatch(id);
+		const before = JSON.parse(JSON.stringify(matchingNote));
 
 		const entry = this._noteService.entry.getNewTextEntry();
 
@@ -59,6 +65,7 @@ export class NoteIntentSubservice {
 		matchingNote.entries.push(entry);
 
 		await this._noteService.db.updateNote(id, matchingNote);
+		await this._noteService.touchIfChanged(id, before, matchingNote);
 		this._noteService.eventBus.trigger(Events.RELOAD_NOTES);
 		return id;
 	}
@@ -93,6 +100,7 @@ export class NoteIntentSubservice {
 	 */
 	public async addImageToNote(id: string, intent: ImageIntent): Promise<string> {
 		let matchingNote = await this._noteService.getMatch(id);
+		const before = JSON.parse(JSON.stringify(matchingNote));
 
 		const entry = this._noteService.entry.getNewPhotoEntry();
 
@@ -101,6 +109,7 @@ export class NoteIntentSubservice {
 		matchingNote.entries.push(entry);
 
 		await this._noteService.db.updateNote(id, matchingNote);
+		await this._noteService.touchIfChanged(id, before, matchingNote);
 		this._noteService.eventBus.trigger(Events.RELOAD_NOTES);
 		return id;
 	}
@@ -136,6 +145,7 @@ export class NoteIntentSubservice {
 	 */
 	public async addVideoToNote(id: string, intent: VideoIntent): Promise<string> {
 		let matchingNote = await this._noteService.getMatch(id);
+		const before = JSON.parse(JSON.stringify(matchingNote));
 
 		const entry = this._noteService.entry.getNewVideoEntry("gallery");
 
@@ -144,6 +154,7 @@ export class NoteIntentSubservice {
 		matchingNote.entries.push(entry);
 
 		await this._noteService.db.updateNote(id, matchingNote);
+		await this._noteService.touchIfChanged(id, before, matchingNote);
 		this._noteService.eventBus.trigger(Events.RELOAD_NOTES);
 		return id;
 	}

@@ -123,7 +123,8 @@ export class NoteCrudSubservice {
 	}
 
 	/**
-	 * Edits a note.
+	 * Edits a note. Its modification date moves to now when the note
+	 * written differs from the one stored (NoteService.touchIfChanged).
 	 *
 	 * @param noteId - The id of the target note
 	 *
@@ -161,6 +162,7 @@ export class NoteCrudSubservice {
 			// Sync tables not yet migrated: save the note alone
 			await db.updateNote(noteId, Object.assign({}, newNote));
 		}
+		await this._noteService.touchIfChanged(noteId, noteToEdit, newNote);
 
 		return true;
 	}
@@ -182,7 +184,8 @@ export class NoteCrudSubservice {
 	 * wherever the editor changed nothing. Marks the note pending on its
 	 * servers as edit does. Returns copies taken as it wrote: the editor's
 	 * note then (mine) and the note written (saved), which the editor may
-	 * have gone on changing since.
+	 * have gone on changing since. The modification date moves to now when
+	 * saved differs from the note stored until then.
 	 *
 	 * @throws NoNoteMatchError
 	 * Thrown if the note is not stored.
@@ -190,9 +193,11 @@ export class NoteCrudSubservice {
 	public async editSince(noteId: string, mine: Note, since: Note): Promise<{ mine: Note; saved: Note }> {
 		const db = this._noteService.db;
 		let result: { mine: Note; saved: Note } | null = null;
+		let before: Note | null = null;
 		const write = async () => {
 			const stored = await db.getNoteById(noteId);
 			if (!stored) throw new NoNoteMatchError();
+			before = stored;
 			const saved = mergeLocalEdit(since, mine, stored);
 			result = { mine: JSON.parse(JSON.stringify(mine)), saved: JSON.parse(JSON.stringify(saved)) };
 			await db.updateNote(noteId, Object.assign({}, saved));
@@ -209,6 +214,7 @@ export class NoteCrudSubservice {
 			// Sync tables not yet migrated: save the note alone
 			await write();
 		}
+		await this._noteService.touchIfChanged(noteId, before!, result!.saved);
 		return result!;
 	}
 }

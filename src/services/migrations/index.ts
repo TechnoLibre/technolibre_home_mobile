@@ -51,6 +51,7 @@ import { addNotePulledChanges } from "./addNotePulledChanges";
 import { addSyncHistoryTable } from "./addSyncHistoryTable";
 import { enableApplicationAutoSync } from "./enableApplicationAutoSync";
 import { addApplicationServerSync } from "./addApplicationServerSync";
+import { addNoteDates } from "./addNoteDates";
 
 /**
  * The app's database migrations, in version order: runMigrations runs at
@@ -321,5 +322,10 @@ export const APP_MIGRATIONS: Migration[] = [
 		version: 2026122002,
 		description: "Colonnes server_auto_sync et server_poll_interval_minutes : les réglages de synchro reçus d'Odoo",
 		run: addApplicationServerSync,
+	},
+	{
+		version: 2026122101,
+		description: "Notes : dates de création et de modification",
+		run: addNoteDates,
 	},
 ];

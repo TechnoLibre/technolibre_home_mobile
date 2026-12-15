@@ -737,6 +737,62 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "notes.note-info",
+                label: { en: "Note information", fr: "Informations de la note" },
+                description: {
+                    en: "The i button of the top bar in edit mode: dates, entries, files, Odoo state",
+                    fr: "Le bouton i de la barre du haut en mode édition : dates, entrées, fichiers, état Odoo",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "The notes table holds created_at and modified_at (migration addNoteDates, "
+                        + "ISO 8601 text); notes stored before it read both as unknown. addNote stamps "
+                        + "a new note with now, or writes the dates it is given; NoteService.setNotes "
+                        + "reorders rows with every column, so each note keeps its dates. "
+                        + "crud.edit, crud.editSince and the share intents that add an entry move "
+                        + "modified_at only when the note written differs from the one stored "
+                        + "(sameStoredNote); a pull and a migration never do. The dates stay out of "
+                        + "the Note model, so merges and shares never carry them. In edit mode the "
+                        + "top bar shows an « i » that opens NoteInfoComponent: it reads the dates, "
+                        + "the links and the sync info, and a light NoteFile.probe of each file "
+                        + "entry on Android, then noteInfoSummary gives the rows: created and "
+                        + "modified, entries by type, files with their sizes linked and in the app "
+                        + "(probed size, else the size remembered at pick time), those not found "
+                        + "and the links without a lasting permission, the last sync with its "
+                        + "number of servers and the files left out as too large, tags, priority "
+                        + "and pin.",
+                    fr: "La table notes porte created_at et modified_at (migration addNoteDates, "
+                        + "texte ISO 8601) ; les notes stockées avant elle lisent les deux comme "
+                        + "inconnues. addNote date une nouvelle note de maintenant, ou écrit les "
+                        + "dates qu'on lui donne ; NoteService.setNotes déplace les lignes avec toutes "
+                        + "leurs colonnes, si bien que chaque note garde ses dates. crud.edit, crud.editSince et les "
+                        + "partages qui ajoutent une entrée ne bougent modified_at que si la note "
+                        + "écrite diffère de celle stockée (sameStoredNote) ; une synchronisation "
+                        + "entrante et une migration ne le font jamais. Les dates restent hors du "
+                        + "modèle Note : fusions et partages ne les portent pas. En mode édition, la "
+                        + "barre du haut montre un « i » qui ouvre NoteInfoComponent : il lit les "
+                        + "dates, les liens et l'état de synchronisation, et sonde légèrement chaque "
+                        + "entrée fichier (NoteFile.probe) sur Android, puis noteInfoSummary donne "
+                        + "les lignes : création et modification, entrées par type, fichiers avec "
+                        + "leurs tailles liées et dans l'app (taille sondée, sinon celle retenue au "
+                        + "choix), ceux introuvables et les liens sans permission durable, la "
+                        + "dernière synchronisation avec son nombre de serveurs et les fichiers "
+                        + "laissés de côté car trop volumineux, étiquettes, priorité et épingle.",
+                },
+                dependsOn: ["notes.editor", "notes.entries.file"],
+                demo: { kind: "route", url: "/note/demo" },
+                files: [
+                    "src/components/note/note_info/note_info_component.ts",
+                    "src/components/note/note_info/note_info_component.scss",
+                    "src/services/note/noteInfo.ts",
+                    "src/services/migrations/addNoteDates.ts",
+                ],
+                tests: [
+                    "src/__tests__/noteInfo.test.ts",
+                    "src/__tests__/noteInfoMount.test.ts",
+                ],
+            },
+            {
                 id: "notes.tags",
                 label: { en: "Tags", fr: "Tags" },
                 description: {

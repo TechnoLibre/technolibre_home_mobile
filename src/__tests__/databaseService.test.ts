@@ -265,6 +265,55 @@ describe("DatabaseService", () => {
     });
   });
 
+  // ── Note creation and modification dates ──
+
+  describe("note dates", () => {
+    const n: Note = { id: "nd-1", title: "Dated", done: false, archived: false, pinned: false, tags: [], entries: [] };
+    const colsOfNotes = async () => (await db.rawQuery("PRAGMA table_info(notes)")).map((c: any) => c.name as string);
+
+    it("adds note dates once and stamps a new note", async () => {
+      await db.addDatesToNotes();
+      await db.addDatesToNotes();
+      const cols = await colsOfNotes();
+      expect(cols.filter((c) => c === "created_at")).toHaveLength(1);
+      expect(cols.filter((c) => c === "modified_at")).toHaveLength(1);
+      await db.addNote(n);
+      const d = await db.getNoteDates(n.id);
+      expect(d.createdAt).toBe(d.modifiedAt);
+      expect(d.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    });
+
+    it("an existing note reads unknown dates", async () => {
+      await db.rawRun(
+        "INSERT INTO notes (id, title, date, done, archived, pinned, tags, entries) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        [n.id, n.title, null, 0, 0, 0, "[]", "[]"],
+      );
+      await db.addDatesToNotes();
+      expect(await db.getNoteDates(n.id)).toEqual({ createdAt: null, modifiedAt: null });
+    });
+
+    it("addNote writes given dates as is", async () => {
+      await db.addDatesToNotes();
+      await db.addNote(n, { createdAt: "2026-01-01T00:00:00.000Z", modifiedAt: null });
+      expect(await db.getNoteDates(n.id)).toEqual({ createdAt: "2026-01-01T00:00:00.000Z", modifiedAt: null });
+    });
+
+    it("touchNoteModified moves modified_at only", async () => {
+      await db.addDatesToNotes();
+      await db.addNote(n, { createdAt: "2026-01-01T00:00:00.000Z", modifiedAt: "2026-01-01T00:00:00.000Z" });
+      await db.touchNoteModified(n.id, "2026-02-01T10:00:00.000Z");
+      expect(await db.getNoteDates(n.id)).toEqual({
+        createdAt: "2026-01-01T00:00:00.000Z",
+        modifiedAt: "2026-02-01T10:00:00.000Z",
+      });
+    });
+
+    it("an unknown note reads unknown dates", async () => {
+      await db.addDatesToNotes();
+      expect(await db.getNoteDates("ghost")).toEqual({ createdAt: null, modifiedAt: null });
+    });
+  });
+
   // ── Sync columns ──
 
   describe("sync columns", () => {

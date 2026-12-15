@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { EventBus } from "@odoo/owl";
 import { NoteService } from "../services/note/noteService";
 import { DatabaseService } from "../services/databaseService";
@@ -487,6 +487,88 @@ describe("NoteService with SQLite", () => {
       const [note] = await noteService.getNotes();
       expect(note.entries).toHaveLength(2);
       expect(note.entries.map((e) => (e.params as NoteEntryVideoParams).source)).toEqual(["gallery", "gallery"]);
+    });
+  });
+
+  // ── Creation and modification dates ───────────────────────────────────────
+
+  describe("note dates", () => {
+    const T0 = "2026-01-01T10:00:00.000Z";
+    const T1 = "2026-01-02T11:30:00.000Z";
+    const text = (value: string) => ({ id: "e", type: "text", params: { text: value, readonly: false } } as any);
+
+    beforeEach(async () => {
+      await db.addDatesToNotes();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(T0));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("setNotes keeps every note's dates", async () => {
+      await noteService.crud.add(makeNote({ id: "a" }));
+      await noteService.crud.add(makeNote({ id: "b" }));
+      vi.setSystemTime(new Date(T1));
+      const reordered = [...(await noteService.getNotes())].reverse();
+      await noteService.setNotes(reordered);
+      expect(await db.getNoteDates("a")).toEqual({ createdAt: T0, modifiedAt: T0 });
+      expect(await db.getNoteDates("b")).toEqual({ createdAt: T0, modifiedAt: T0 });
+    });
+
+    it("setNotes keeps a note's unknown dates unknown", async () => {
+      await db.addNote(makeNote({ id: "old" }), { createdAt: null, modifiedAt: null });
+      vi.setSystemTime(new Date(T1));
+      await noteService.setNotes(await noteService.getNotes());
+      expect(await db.getNoteDates("old")).toEqual({ createdAt: null, modifiedAt: null });
+    });
+
+    it("a local edit moves modified_at", async () => {
+      const since = makeNote({ entries: [text("Typed")] });
+      await noteService.crud.add(since);
+      vi.setSystemTime(new Date(T1));
+      await noteService.crud.editSince("note-1", makeNote({ entries: [text("Typed more")] }), since);
+      expect(await db.getNoteDates("note-1")).toEqual({ createdAt: T0, modifiedAt: T1 });
+    });
+
+    it("a tag change moves modified_at", async () => {
+      await noteService.crud.add(makeNote());
+      vi.setSystemTime(new Date(T1));
+      await noteService.crud.edit("note-1", makeNote({ tags: ["t1"] }));
+      expect(await db.getNoteDates("note-1")).toEqual({ createdAt: T0, modifiedAt: T1 });
+    });
+
+    it("a save that changes nothing keeps modified_at", async () => {
+      const stored = makeNote({ entries: [text("Same")] });
+      await noteService.crud.add(stored);
+      vi.setSystemTime(new Date(T1));
+      await noteService.crud.editSince("note-1", makeNote({ entries: [text("Same")] }), stored);
+      await noteService.crud.edit("note-1", makeNote({ entries: [text("Same")] }));
+      expect(await db.getNoteDates("note-1")).toEqual({ createdAt: T0, modifiedAt: T0 });
+    });
+
+    it("a pull's updateNote keeps modified_at", async () => {
+      await noteService.crud.add(makeNote());
+      vi.setSystemTime(new Date(T1));
+      await db.updateNote("note-1", makeNote({ title: "Pulled" }));
+      expect(await db.getNoteDates("note-1")).toEqual({ createdAt: T0, modifiedAt: T0 });
+    });
+
+    it("a shared text, image or video added to a note moves modified_at", async () => {
+      const id = await noteService.intent.newNoteWithText({ text: "Hello" });
+      expect(await db.getNoteDates(id)).toEqual({ createdAt: T0, modifiedAt: T0 });
+      vi.setSystemTime(new Date(T1));
+      await noteService.intent.addTextToNote(id, { text: "More" });
+      expect(await db.getNoteDates(id)).toEqual({ createdAt: T0, modifiedAt: T1 });
+      const later = "2026-01-03T08:00:00.000Z";
+      vi.setSystemTime(new Date(later));
+      await noteService.intent.addImageToNote(id, { url: "/path/to/img.jpg" });
+      expect((await db.getNoteDates(id)).modifiedAt).toBe(later);
+      const last = "2026-01-04T08:00:00.000Z";
+      vi.setSystemTime(new Date(last));
+      await noteService.intent.addVideoToNote(id, { url: "content://com.example.docs/document/42" });
+      expect((await db.getNoteDates(id)).modifiedAt).toBe(last);
     });
   });
 

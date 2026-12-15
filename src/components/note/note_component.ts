@@ -116,6 +116,7 @@ import { NoteConflictSheetComponent } from "./conflict_sheet/note_conflict_sheet
 import { DataWhereDialogComponent, DataWhereTarget } from "../options/sync_data/data_where_dialog_component";
 import { NoteEntryInfoComponent } from "./entry_info/note_entry_info_component";
 import { NoteFileCopyComponent } from "./file_copy/note_file_copy_component";
+import { NoteInfoComponent } from "./note_info/note_info_component";
 import { copyEntryIntoApp, copyPickedIntoApp, withNote } from "../../services/note/noteFileCopy";
 import { cleanupRemovedEntries, copiesFreed } from "../../services/note/noteFileCleanup";
 import { formatBytes } from "../../utils/formatBytes";
@@ -648,6 +649,8 @@ export class NoteComponent extends EnhancedComponent {
 			onOpenInAppClick.bind="onOpenInAppClick"
 			openRecordLabel="state.openRecordLabel"
 			onPriorityClick.bind="onPriorityClick"
+			editMode="state.editMode"
+			onInfoClick.bind="openNoteInfo"
 			/>
 			<p t-if="state.skippedFiles.length" class="note__sync-warning" role="status" t-esc="skippedFilesText"/>
 			<p t-if="state.waitingFiles.length" class="note__sync-warning" role="status" t-esc="waitingFilesText"/>
@@ -806,6 +809,7 @@ export class NoteComponent extends EnhancedComponent {
 		<DataWhereDialogComponent t-if="state.whereTarget" target="state.whereTarget" onClose.bind="closeWhere"/>
 		<NoteSyncSheetComponent t-if="state.noteSyncSheet" noteId="state.noteId" onClose.bind="closeNoteSyncSheet" onChanged.bind="refreshSyncStatusFromDb" onResolve.bind="resolveAfterSyncSheet"/>
 		<NoteConflictSheetComponent t-if="state.conflictSheet" noteId="state.noteId" onClose.bind="closeConflictSheet" onResolved.bind="onConflictResolved"/>
+		<NoteInfoComponent t-if="state.noteInfo" note="state.note" onClose.bind="closeNoteInfo"/>
 		<NoteEntryInfoComponent t-if="entryInfoEntry" t-key="entryInfoEntry.id" note="state.note" entry="entryInfoEntry" links="state.entryInfoLinks" onClose.bind="closeEntryInfo" onCopy.bind="copyEntryInfo"/>
 		<NoteFileCopyComponent t-if="state.fileCopy" name="state.fileCopy.name" size="state.fileCopy.size" run.bind="runCopy" onDone.bind="copyDone" onClose.bind="copyClosed"/>
 	`;
@@ -821,6 +825,7 @@ export class NoteComponent extends EnhancedComponent {
 		NoteSyncSheetComponent,
 		NoteEntryInfoComponent,
 		NoteFileCopyComponent,
+		NoteInfoComponent,
 		NoteTopControlsComponent,
 		TagManagerComponent
 	};
@@ -898,6 +903,8 @@ export class NoteComponent extends EnhancedComponent {
 			entryInfoLinks: [] as NoteLink[],
 			/** The file the copy dialog is open on; null while it is closed. */
 			fileCopy: null as { name: string; size: number | null } | null,
+			/** The note's « i » panel is open. */
+			noteInfo: false,
 		});
 		this.setParams();
 		const resolveAsked = this.takeResolveParam();
@@ -2466,6 +2473,15 @@ export class NoteComponent extends EnhancedComponent {
 
 	closeEntryInfo(): void {
 		this.state.entryInfo = null;
+	}
+
+	/** Opens the note's « i » panel (the top bar's « i », in edit mode). */
+	openNoteInfo(): void {
+		this.state.noteInfo = true;
+	}
+
+	closeNoteInfo(): void {
+		this.state.noteInfo = false;
 	}
 
 	/** What the copy dialog runs and whom it answers; null while it is closed. */

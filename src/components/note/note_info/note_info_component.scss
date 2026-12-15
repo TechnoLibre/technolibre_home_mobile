@@ -1,0 +1,86 @@
+@use "../../../css/mixins.scss";
+
+// The « i » panel of a note: a fixed shade over the whole window, a card
+// of label/value rows, Close under them.
+.note-info {
+	align-items: center;
+	background: rgba(0, 0, 0, 0.7);
+	bottom: 0;
+	display: flex;
+	justify-content: center;
+	left: 0;
+	padding: 1rem;
+	position: fixed;
+	right: 0;
+	top: 0;
+	z-index: 500;
+}
+
+.note-info__panel {
+	background: var(--card-hover-bg);
+	border: 1px solid var(--surface-subtle);
+	border-radius: 0.5rem;
+	box-sizing: border-box;
+	color: var(--text);
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	max-height: 85vh;
+	max-width: 36rem;
+	overflow-y: auto;
+	padding: 1.25rem;
+	width: 100%;
+}
+
+.note-info__title {
+	align-items: center;
+	display: flex;
+	font-size: 1.05rem;
+	font-weight: 600;
+	gap: 0.5rem;
+	margin: 0;
+}
+
+.note-info__rows {
+	display: flex;
+	flex-direction: column;
+	gap: 0.35rem;
+	margin: 0;
+}
+
+.note-info__row {
+	display: grid;
+	gap: 0.75rem;
+	grid-template-columns: 7rem 1fr;
+}
+
+.note-info__label {
+	font-weight: 500;
+}
+
+.note-info__value {
+	display: flex;
+	flex-direction: column;
+	gap: 0.2rem;
+	margin: 0;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.note-info__actions {
+	display: flex;
+	justify-content: flex-end;
+}
+
+// Theme surface and text, as the entry panel's Close: readable on every theme.
+.note-info__close {
+	@include mixins.button-clear;
+	background-color: var(--surface-btn);
+	border: 1px solid var(--surface-subtle);
+	border-radius: 0.5rem;
+	color: var(--text);
+	cursor: pointer;
+	font: inherit;
+	font-size: 0.9rem;
+	padding: 0.75rem 1rem;
+}
