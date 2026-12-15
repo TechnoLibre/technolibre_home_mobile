@@ -35,6 +35,10 @@ export interface KeyboardInsetHost {
     atBottom(): boolean;
     /** Scrolls the message list to its last message once the layout followed. */
     toBottom(): void;
+    /** The CSS variable set on the root; KEYBOARD_INSET_VAR when absent. */
+    insetVar?: string;
+    /** Called after each padding of the root, once toBottom ran. */
+    afterApply?(): void;
 }
 
 export interface KeyboardInsetDeps {
@@ -63,9 +67,10 @@ const deviceDeps: KeyboardInsetDeps = {
  * adjustNothing and the WebView is neither moved nor shrunk for it. The
  * viewport keeps its height and the keyboard covers its bottom, so
  * nothing in the page moves by itself. This class follows the keyboard
- * plugin's events instead: at each show it sets KEYBOARD_INSET_VAR on the
- * host's root to the height the keyboard covers of it (coveredInset,
- * measured at that event), and removes it at each hide. A root padded by
+ * plugin's events instead: at each show it sets the host's insetVar
+ * (KEYBOARD_INSET_VAR by default) on the host's root to the height the
+ * keyboard covers of it (coveredInset, measured at that event), and
+ * removes it at each hide. A root padded by
  * the variable keeps its own bottom content above the keyboard and leaves
  * the rest of the app as it is.
  *
@@ -116,8 +121,13 @@ export class KeyboardInset {
         this.handles = [];
         this.stopOverlap?.();
         this.stopOverlap = null;
-        this.host.root()?.style.removeProperty(KEYBOARD_INSET_VAR);
+        this.host.root()?.style.removeProperty(this.insetVar());
         this.stick = null;
+    }
+
+    /** The variable this host's root is padded by. */
+    private insetVar(): string {
+        return this.host.insetVar ?? KEYBOARD_INSET_VAR;
     }
 
     private show(keyboardHeight: number): void {
@@ -137,7 +147,8 @@ export class KeyboardInset {
 
     /**
      * Sets the variable from the overlap, else the plugin's height, and
-     * keeps the last message in view when it was. An overlap of 0 while
+     * keeps the last message in view when it was, then calls the host's
+     * afterApply. An overlap of 0 while
      * the plugin reports a keyboard is the one sent at the last hide, the
      * new one still to come: the plugin's height serves until it does.
      */
@@ -145,13 +156,14 @@ export class KeyboardInset {
         const overlap = this.deps.overlap();
         const rise = overlap !== null && (overlap > 0 || this.keyboardHeight <= 0) ? overlap : this.keyboardHeight;
         const inset = coveredInset(rise, this.deps.viewportHeight(), root.getBoundingClientRect().bottom);
-        root.style.setProperty(KEYBOARD_INSET_VAR, inset + "px");
+        root.style.setProperty(this.insetVar(), inset + "px");
         if (this.stick) this.host.toBottom();
+        this.host.afterApply?.();
     }
 
     private hide(): void {
         if (this.disposed) return;
-        this.host.root()?.style.removeProperty(KEYBOARD_INSET_VAR);
+        this.host.root()?.style.removeProperty(this.insetVar());
         this.stick = null;
     }
 }

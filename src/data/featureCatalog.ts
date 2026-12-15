@@ -4964,6 +4964,49 @@ export const FEATURE_TREE: FeatureNode[] = [
                 tests: ["src/__tests__/webViewUtils.test.ts"],
             },
             {
+                id: "ui.keyboard-inset",
+                label: { en: "Pages above the keyboard", fr: "Pages au-dessus du clavier" },
+                description: {
+                    en: "On every page, the content shrinks above the soft keyboard and the field being typed in stays in view.",
+                    fr: "Sur chaque page, le contenu rétrécit au-dessus du clavier et le champ en cours de saisie reste visible.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "MainActivity uses adjustNothing: Android neither moves nor shrinks the WebView, and the "
+                        + "keyboard draws over the page's bottom. ContentComponent runs a KeyboardInset on the page "
+                        + "shell: at each show it sets --keyboard-inset on #content-component to the height the "
+                        + "keyboard covers of it (MainActivity's overlap event, else the plugin's height, less the "
+                        + "navbar below), and removes it at each hide and route change. The shell takes that variable "
+                        + "as its padding-bottom and its scroll-padding-bottom, and a box of the same height ends "
+                        + "#content, so a long page gains the scroll room to bring its last field above the keyboard; "
+                        + "the focused text field is then scrolled to the middle of the part left visible, and so is "
+                        + "one focused while the keyboard shows. A screen "
+                        + "that keeps its own inset marks itself data-keyboard-inset=\"own\" (the chat thread, padded "
+                        + "by --chat-keyboard-inset): the shell is then never padded, so the keyboard's height is "
+                        + "never counted twice.",
+                    fr: "MainActivity utilise adjustNothing : Android ne déplace ni ne rétrécit la WebView, et le "
+                        + "clavier se dessine par-dessus le bas de la page. ContentComponent fait tourner un "
+                        + "KeyboardInset sur la coquille des pages : à chaque ouverture il règle --keyboard-inset sur "
+                        + "#content-component à la hauteur que le clavier en couvre (l'événement de chevauchement de "
+                        + "MainActivity, sinon la hauteur du greffon, moins la barre de navigation dessous), et le "
+                        + "retire à chaque fermeture et changement de route. La coquille prend cette variable pour "
+                        + "padding-bottom et pour scroll-padding-bottom, et une boîte de même hauteur termine "
+                        + "#content : une longue page gagne la marge de défilement pour amener son dernier champ "
+                        + "au-dessus du clavier ; le champ de texte qui a le focus défile alors au milieu de la partie "
+                        + "restée visible, comme celui qui le prend clavier ouvert. Un écran "
+                        + "qui gère son propre encart se marque data-keyboard-inset=\"own\" (la conversation, "
+                        + "rembourrée par --chat-keyboard-inset) : la coquille n'est alors jamais rembourrée, et la "
+                        + "hauteur du clavier n'est jamais comptée deux fois.",
+                },
+                demo: { kind: "route", url: "/applications/add" },
+                files: [
+                    "src/components/content/contentKeyboardInset.ts",
+                    "src/components/content/content_component.ts",
+                    "src/components/chat/chatKeyboardInset.ts",
+                ],
+                tests: ["src/__tests__/contentKeyboardInset.test.ts"],
+            },
+            {
                 id: "ui.owl-aot",
                 label: { en: "Owl AOT bridge", fr: "Bridge Owl AOT" },
                 description: {
@@ -7316,8 +7359,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                 status: "experimental",
                 howItWorks: {
                     en: "The app shows the keyboard as an overlay that never moves the layout (adjustNothing and "
-                        + "MainActivity's insets listener), so the other screens stay still. The conversation screen "
-                        + "alone follows the keyboard plugin's show and hide events: it sets --chat-keyboard-inset "
+                        + "MainActivity's insets listener). The conversation screen keeps its own inset "
+                        + "(the other pages are padded by ui.keyboard-inset) and follows the keyboard plugin's "
+                        + "show and hide events: it sets --chat-keyboard-inset "
                         + "to the height the keyboard covers of it (how far the keyboard rises over the WebView, "
                         + "less the band below the screen) and pads its bottom by it; the list of messages shrinks, "
                         + "and scrolls back to the last message when it showed it as the keyboard opened. How far the "
@@ -7328,8 +7372,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "line shown below it and the messages received, keyboard open or not. The listeners live "
                         + "from mount to unmount; off a native platform nothing is added.",
                     fr: "L'application montre le clavier par-dessus, sans jamais déplacer la mise en page "
-                        + "(adjustNothing et l'écouteur d'encarts de MainActivity) : les autres écrans ne bougent "
-                        + "pas. Seul l'écran de conversation suit les événements d'ouverture et de fermeture du "
+                        + "(adjustNothing et l'écouteur d'encarts de MainActivity). L'écran de conversation gère son "
+                        + "propre encart (les autres pages sont rembourrées par ui.keyboard-inset) et suit les "
+                        + "événements d'ouverture et de fermeture du "
                         + "greffon du clavier : il règle --chat-keyboard-inset à la hauteur que le clavier couvre de "
                         + "lui (de combien le clavier monte sur la WebView, moins la bande sous l'écran) et rembourre "
                         + "son bas d'autant ; la liste des messages rétrécit et revient au dernier message quand elle "

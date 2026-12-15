@@ -1,10 +1,38 @@
+// The soft keyboard draws over the WebView without shrinking it
+// (adjustNothing). While it shows, contentKeyboardInset sets
+// --keyboard-inset on #content-component to the height it covers, and three
+// rules make room above it:
+// - padding-bottom shrinks the box a full-height page (#content at 100 %)
+//   lays out in, so its bottom ends at the keyboard's top;
+// - scroll-padding-bottom shrinks the scrollport, the area scrollIntoView
+//   aligns to: padding does not reduce it, so without it a field centred
+//   by contentKeyboardInset lands at half the shell's full height, under
+//   the keyboard whenever the keyboard covers more than half the shell
+//   (landscape, a short screen at a large font scale). With it, the field
+//   is centred in the part the keyboard leaves visible;
+// - a page taller than #content overflows it, and a scroll container adds
+//   its padding-bottom after its in-flow children's boxes only, not after
+//   their descendants' overflow: the padding alone gives that page no
+//   extra scroll room. #content::after, a box of the keyboard's height at
+//   the end of the page, gives it that room, so its last field can scroll
+//   above the keyboard. On a full-height page the ::after ends at the
+//   padding edge and adds no scroll.
+// The variable is inherited from #content-component; unset, all three are 0.
 #content-component {
 	overflow-y: auto;
+	padding-bottom: var(--keyboard-inset, 0px);
+	scroll-padding-bottom: var(--keyboard-inset, 0px);
 }
 
 #content-component #content {
 	grid-area: router;
 	height: 100%;
+}
+
+#content-component #content::after {
+	content: "";
+	display: block;
+	height: var(--keyboard-inset, 0px);
 }
 
 .content-error {

@@ -391,7 +391,7 @@ export class ChatThreadComponent extends EnhancedComponent {
     };
 
     static template = xml`
-    <div id="chat-thread" t-ref="root" t-on-pointerdown.capture="onThreadPointer" t-on-click.capture="onThreadClick">
+    <div id="chat-thread" data-keyboard-inset="own" t-ref="root" t-on-pointerdown.capture="onThreadPointer" t-on-click.capture="onThreadClick">
       <HeadingComponent title="state.title"/>
       <div class="chat-thread__header">
         <button class="chat-thread__info" t-att-aria-label="t('chat.info')" t-on-click="onInfo">
