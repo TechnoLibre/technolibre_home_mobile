@@ -53,7 +53,7 @@ function link(model: string, resId: number, over: Partial<NoteLink> = {}): NoteL
 function input(status: PerServerSyncStatus | null = "synced", links: NoteLink[] = [link("project.task", 5), link("crm.lead", 9)]): DataMapInput {
     return {
         notes: [note()], syncRows: [{ id: "n1", perServer: status ? { [C1]: status } : {} }],
-        links, ops: [], uploads: [], liveConfigIds: [C1], geoTrackMissing: [], trackUploadEnabled: true, now: NOW,
+        links, ops: [], uploads: [], liveConfigIds: [C1], geoTrackMissing: [], trackUploadEnabled: true, syncStopped: new Map(), now: NOW,
     };
 }
 

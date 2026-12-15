@@ -39,7 +39,7 @@ function input(links: NoteLink[], status: PerServerSyncStatus | null, ops: Outbo
     return {
         notes: [note()],
         syncRows: [{ id: "n1", perServer: status ? { [C1]: status } : {} }],
-        links, ops, uploads: [], liveConfigIds: [C1], geoTrackMissing: [], trackUploadEnabled: true, now: NOW,
+        links, ops, uploads: [], liveConfigIds: [C1], geoTrackMissing: [], trackUploadEnabled: true, syncStopped: new Map(), now: NOW,
     };
 }
 

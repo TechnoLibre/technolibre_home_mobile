@@ -75,7 +75,7 @@ function popSheet() {
 function input(over: Partial<DataMapInput> = {}): DataMapInput {
     return {
         notes, syncRows: [], links: [], ops: [], uploads: [], liveConfigIds: ["c1"],
-        geoTrackMissing: [], trackUploadEnabled: true, now: T, ...over,
+        geoTrackMissing: [], trackUploadEnabled: true, syncStopped: new Map(), now: T, ...over,
     };
 }
 
@@ -248,6 +248,30 @@ describe("Track ⋯ menu", () => {
         expect(env.syncService.tracks.sendNow).toHaveBeenCalledWith("e1");
         expect(bus.trigger).toHaveBeenCalledWith(Events.OUTBOX_QUEUED, expect.anything());
         expect(host.querySelector(".track-menu__flash")!.textContent).toBe(t("track.menu.odoo_queued"));
+    });
+
+    it("Envoyer maintenant that queues nothing does not say it queued", async () => {
+        env.syncService.tracks.sendNow.mockResolvedValue(0);
+        await mountMenu();
+        btn().click(); await settle(); item("send_now").click(); popSheet(); await settle();
+        expect(env.syncService.tracks.sendNow).toHaveBeenCalledWith("e1");
+        expect(host.querySelector(".track-menu__flash")!.textContent).toBe(t("track.menu.odoo_nothing"));
+    });
+
+    it("a track of a note whose sync is stopped: the Odoo line says so, no Odoo action", async () => {
+        vi.mocked(loadDataMapInput).mockImplementation(async () => input({
+            uploads: [{
+                entryId: "e1", configId: "c1", remoteId: 7, sig: "older",
+                refusedSig: null, error: null, updatedAt: new Date(T).toISOString(),
+            }],
+            syncStopped: new Map([["n1", "keep"]]),
+        }));
+        await mountMenu();
+        btn().click(); await settle();
+        expect(sheet().textContent).toContain(t("track.menu.odoo.note_stopped_keep"));
+        expect(sheet().textContent).not.toContain(t("track.menu.odoo.pending"));
+        for (const id of ["send_now", "hold", "send_again"]) expect(host.querySelector(`[data-id="${id}"]`)).toBeNull();
+        expect(ids()).toEqual(["export", "summary", "open_app", "copy", "stats", "rename", "delete"]);
     });
 
     it("hold on a sent track asks Retirer / Garder; Garder writes odooHold keep and flushes", async () => {

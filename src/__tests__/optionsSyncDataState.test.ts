@@ -24,7 +24,7 @@ const DICTS: Array<[string, Record<string, string>]> = [["fr", fr], ["en", en]];
 function input(over: Partial<DataMapInput> = {}): DataMapInput {
   return {
     notes: [], syncRows: [], links: [], ops: [], uploads: [],
-    liveConfigIds: [A, B], geoTrackMissing: [], trackUploadEnabled: true, now: NOW,
+    liveConfigIds: [A, B], geoTrackMissing: [], trackUploadEnabled: true, syncStopped: new Map(), now: NOW,
     ...over,
   };
 }

@@ -18,6 +18,7 @@ import { TASK_CREATE } from "./syncService";
 import { RECORD_UNLINK, serverLabel } from "./noteRemoteDelete";
 import { retryAtOf } from "./outboxService";
 import { GEO_TRACK_MODEL, trackHold, trackSignature, trackTargets } from "./map/trackOdoo";
+import type { TrackHold } from "./map/trackOdoo";
 import { TRACK_DELETE, TRACK_UPLOAD } from "./map/trackSync";
 import { TrackUpload, TrackUploadStore } from "./map/trackUploadStore";
 import { MapStore } from "./map/mapStore";
@@ -44,6 +45,8 @@ export interface DataMapInput {
   /** Live servers known for less than CAPABILITY_MAX_AGE_MS to lack geo.track. */
   geoTrackMissing: string[];
   trackUploadEnabled: boolean;
+  /** The stop of each note whose sync is stopped, by note id (getSyncStoppedNotes). */
+  syncStopped: Map<string, TrackHold>;
   now: number;
 }
 
@@ -292,17 +295,18 @@ function trackCandidates(ix: Index, n: Note): string[] {
  * Pending: a counted row the outbox runs, or a sendable track bound for
  * the server whose copy is missing or older; a refused signature, "no
  * line" included, is never pending, since plan() does not queue it again
- * unchanged. A track held back from Odoo (trackHold) is not sendable,
- * as plan() never queues its upload. Synced: a copy is there, maybe of
- * an earlier signature.
+ * unchanged. A track held back from Odoo (trackHold of its own hold and
+ * of its note's stop `noteStop`) is not sendable, as plan() never queues
+ * its upload. Synced: a copy is there, maybe of an earlier signature.
  */
 function trackPlace(
   ix: Index, entryId: string, p: NoteEntryTrackParams, sig: string, targets: Set<string>, configId: string,
+  noteStop: TrackHold | null,
 ): TrackPlace | null {
   const row = (ix.uploads.get(entryId) ?? []).find((u) => u.configId === configId) ?? null;
   const ops = (ix.ops.get(entryId) ?? []).filter((o) => o.configId === configId
     && (o.kind === TRACK_DELETE || (o.kind === TRACK_UPLOAD && ix.input.trackUploadEnabled)));
-  const sendable = p.state === "done" && p.pointCount >= 2 && trackHold(p) === null;
+  const sendable = p.state === "done" && p.pointCount >= 2 && trackHold(p, noteStop) === null;
   const hasCopy = row !== null && row.remoteId !== null;
   const stuck = ops.find((o) => isStuck(o.status));
   let state: PlaceState;
@@ -347,8 +351,9 @@ function trackWhereIn(ix: Index, n: Note, e: NoteEntry): TrackWhere {
   const sig = trackSignature(p);
   const candidates = trackCandidates(ix, n);
   const targets = new Set(candidates.filter((c) => !ix.missing.has(c)));
+  const noteStop = ix.input.syncStopped.get(n.id) ?? null;
   const places = ix.input.liveConfigIds
-    .map((configId) => trackPlace(ix, e.id, p, sig, targets, configId))
+    .map((configId) => trackPlace(ix, e.id, p, sig, targets, configId, noteStop))
     .filter((x): x is TrackPlace => x !== null);
   return {
     entryId: e.id,
@@ -425,8 +430,8 @@ export function buildDataMap(input: DataMapInput): DataMap {
  * Reads the snapshot the rules work on, one query per table: every note
  * (archived ones included), their per-server statuses, every link, every
  * outbox row (oldest first), every track_uploads row, the live servers,
- * those known for less than CAPABILITY_MAX_AGE_MS to lack geo.track, and
- * the upload switch. Writes nothing.
+ * those known for less than CAPABILITY_MAX_AGE_MS to lack geo.track, the
+ * upload switch and the stop of each stopped note. Writes nothing.
  */
 export async function loadDataMapInput(db: DatabaseService, now: Date = new Date()): Promise<DataMapInput> {
   const at = now.getTime();
@@ -447,6 +452,7 @@ export async function loadDataMapInput(db: DatabaseService, now: Date = new Date
     liveConfigIds,
     geoTrackMissing,
     trackUploadEnabled: await new MapStore(db).getTrackUploadEnabled(),
+    syncStopped: await db.getSyncStoppedNotes(),
     now: at,
   };
 }

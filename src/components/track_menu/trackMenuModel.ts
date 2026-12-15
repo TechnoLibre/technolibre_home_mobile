@@ -3,6 +3,9 @@
  * the line that says where it stands with Odoo.
  *
  * The Odoo line has one tone, the first that applies:
+ * - "note_stopped": the sync of the track's note is stopped, its text
+ *   says whether the copy stays in Odoo or is removed, its detail that
+ *   the note's sync menu resumes it;
  * - "held": the track is held back (trackHold), its text says whether
  *   the copy stays in Odoo or is removed;
  * - a LocalReason ("no_server", "recording", "no_line", "upload_off",
@@ -19,7 +22,10 @@
  * changes none of them: the planner skips a server without geo.track,
  * never sends a track under two points, and queues nothing with the
  * upload switch off, while recording or without a server. A held track
- * offers « Envoyer à nouveau », which clears the hold, in its place.
+ * offers « Envoyer à nouveau », which clears the hold, in its place. A
+ * track of a stopped note offers no Odoo action: plan() sends nothing of
+ * a stopped note whatever the track's own hold, so only the note's
+ * « Synchroniser à nouveau » sends it again.
  */
 
 import { t } from "../../i18n";
@@ -29,7 +35,7 @@ import type { SheetAction, SheetGroup } from "../action_sheet/action_sheet_compo
 
 export type TrackActionId = "export" | "summary" | "open_app" | "copy" | "stats" | "rename" | "send_now" | "hold" | "send_again" | "delete";
 
-export type TrackOdooTone = "sent" | "pending" | "blocked" | "not_sent" | "held" | LocalReason;
+export type TrackOdooTone = "sent" | "pending" | "blocked" | "not_sent" | "held" | "note_stopped" | LocalReason;
 
 export interface TrackOdooLine {
     tone: TrackOdooTone;
@@ -41,8 +47,8 @@ export interface TrackOdooLine {
     sent: boolean;
 }
 
-/** The text of each tone but "held", whose text depends on the hold. */
-const TONE_TEXT: Record<Exclude<TrackOdooTone, "held">, () => string> = {
+/** The text of each tone but "held" and "note_stopped", whose text depends on the hold. */
+const TONE_TEXT: Record<Exclude<TrackOdooTone, "held" | "note_stopped">, () => string> = {
     sent: () => t("track.menu.odoo.sent"),
     pending: () => t("track.menu.odoo.pending"),
     blocked: () => t("track.menu.odoo.blocked"),
@@ -62,12 +68,20 @@ const DOT_TONE: Partial<Record<TrackOdooTone, string>> = { sent: "ok", pending: 
 
 /**
  * Where the track stands with Odoo, from its place on the live servers
- * (`where`, null when no note holds it) and its hold. See the module
- * comment for the order of the tones.
+ * (`where`, null when no note holds it), its own hold and the stop of its
+ * note's sync (`noteStop`). See the module comment for the order of the
+ * tones.
  */
-export function trackOdooLine(where: TrackWhere | null, hold: TrackHold | null): TrackOdooLine {
+export function trackOdooLine(
+    where: TrackWhere | null, hold: TrackHold | null, noteStop: TrackHold | null = null,
+): TrackOdooLine {
     const places = where?.places ?? [];
     const sent = places.some((p) => p.remoteId !== null);
+    if (noteStop) {
+        const text = noteStop === "keep"
+            ? t("track.menu.odoo.note_stopped_keep") : t("track.menu.odoo.note_stopped_remove");
+        return { tone: "note_stopped", text, detail: t("track.menu.odoo.note_stopped_hint"), canSendNow: false, sent };
+    }
     if (hold) {
         const text = hold === "keep" ? t("track.menu.odoo.held_keep") : t("track.menu.odoo.held_remove");
         return { tone: "held", text, detail: null, canSendNow: false, sent };
@@ -104,7 +118,8 @@ function action(id: TrackActionId): SheetAction {
  * The groups of the ⋯ sheet, in this order: « Partager » (export,
  * summary, open in an app, copy), « Trace » (stats, rename), « Odoo »
  * when `odoo` is given (a server exists), then the delete row under a
- * separator. While the track records, only copy, stats and rename.
+ * separator. While the track records, only copy, stats and rename. The
+ * Odoo group of a track of a stopped note holds its line and no action.
  */
 export function trackActionGroups(o: { recording: boolean; odoo: TrackOdooLine | null; hold: TrackHold | null }): SheetGroup[] {
     const share = t("track.menu.group_share");
@@ -120,7 +135,9 @@ export function trackActionGroups(o: { recording: boolean; odoo: TrackOdooLine |
         { title: track, actions: [action("stats"), action("rename")] },
     ];
     if (o.odoo) {
-        const odooActions: SheetAction[] = o.hold
+        const odooActions: SheetAction[] = o.odoo.tone === "note_stopped"
+            ? []
+            : o.hold
             ? [action("send_again")]
             : [...(o.odoo.canSendNow ? [action("send_now")] : []), action("hold")];
         groups.push({

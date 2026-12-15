@@ -69,7 +69,7 @@ describe("inspector entry points", () => {
     it("the data page opens it from a listed note or track", async () => {
         const data: DataMapInput = {
             notes: [], syncRows: [], links: [], ops: [], uploads: [],
-            liveConfigIds: [], geoTrackMissing: [], trackUploadEnabled: true, now: NOW,
+            liveConfigIds: [], geoTrackMissing: [], trackUploadEnabled: true, syncStopped: new Map(), now: NOW,
         };
         vi.mocked(loadDataMapInput).mockResolvedValue(data);
         const c = new (OptionsSyncDataComponent as any)();

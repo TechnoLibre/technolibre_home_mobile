@@ -47,7 +47,7 @@ function stubStorage(lang = "fr") {
 function input(over: Partial<DataMapInput> = {}): DataMapInput {
   return {
     notes: [], syncRows: [], links: [], ops: [], uploads: [],
-    liveConfigIds: [A, B], geoTrackMissing: [], trackUploadEnabled: true, now: NOW,
+    liveConfigIds: [A, B], geoTrackMissing: [], trackUploadEnabled: true, syncStopped: new Map(), now: NOW,
     ...over,
   };
 }

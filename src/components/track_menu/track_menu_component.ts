@@ -54,9 +54,10 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
  * A tap on ⋯ first reads what the sheet needs: the track's points (the
  * coordinates text is ready before the sheet shows), the live servers
  * and, for a finished track with a server, where it lives (trackWhere
- * over loadDataMapInput, local tables only) for the Odoo line. Without a
- * server there is no Odoo group; while the track records, only copy,
- * stats and rename.
+ * over loadDataMapInput, local tables only) and the stop of its note's
+ * sync, read from the same snapshot, for the Odoo line. Without a server
+ * there is no Odoo group; while the track records, only copy, stats and
+ * rename.
  *
  * « Copier les coordonnées » writes the clipboard inside the tap
  * (onChoose runs in it): a write after an await loses the tap's user
@@ -69,7 +70,8 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
  * share would clear cache/share while an open chooser reads it. A short
  * flash (role="status") under ⋯ says what came of an action, a failure
  * with its message. Odoo actions only write the note and queue: each
- * ends with Events.OUTBOX_QUEUED, which flushes the outbox.
+ * ends with Events.OUTBOX_QUEUED, which flushes the outbox. « Envoyer
+ * maintenant » says it queued only when sendNow reports a row ready.
  *
  * Writes go through writeTrackParams, which tells an open note screen
  * (SET_TRACK_PARAMS). Deleting asks first, then uses the host's
@@ -111,6 +113,8 @@ export class TrackMenuComponent extends EnhancedComponent {
     private chosen: { kind: SheetKind; id: string } | null = null;
     private points: TrackPoint[] = [];
     private odoo: TrackOdooLine | null = null;
+    /** The stop of the note's sync, read with the Odoo line; null while it syncs or unknown. */
+    private noteStop: TrackHold | null = null;
     private flashTimer: ReturnType<typeof setTimeout> | null = null;
     private destroyed = false;
 
@@ -161,8 +165,12 @@ export class TrackMenuComponent extends EnhancedComponent {
         });
     }
 
-    /** The Odoo line, or null without a live server or while recording. */
+    /**
+     * The Odoo line, or null without a live server or while recording.
+     * Sets noteStop from the snapshot, by the note that holds the entry.
+     */
     private async odooLine(): Promise<TrackOdooLine | null> {
+        this.noteStop = null;
         let live: Set<string>;
         try {
             live = await this.databaseService.getLiveSyncConfigIds();
@@ -172,11 +180,13 @@ export class TrackMenuComponent extends EnhancedComponent {
         if (live.size === 0 || this.recording) return null;
         let where: TrackWhere | null = null;
         try {
-            where = trackWhere(await loadDataMapInput(this.databaseService), this.props.entryId);
+            const input = await loadDataMapInput(this.databaseService);
+            where = trackWhere(input, this.props.entryId);
+            if (where) this.noteStop = input.syncStopped.get(where.noteId) ?? null;
         } catch (e) {
             console.warn("[track] where the track lives is unknown:", e);
         }
-        return trackOdooLine(where, this.hold);
+        return trackOdooLine(where, this.hold, this.noteStop);
     }
 
     private showSheet(kind: SheetKind, sheet: Omit<OpenSheet, "key" | "kind">): void {
@@ -277,10 +287,12 @@ export class TrackMenuComponent extends EnhancedComponent {
             }
             case "rename":
                 return this.rename();
-            case "send_now":
-                await this.syncService.tracks.sendNow(entryId);
+            case "send_now": {
+                const ready = await this.syncService.tracks.sendNow(entryId);
+                if (ready === 0) return t("track.menu.odoo_nothing");
                 this.queued();
                 return t("track.menu.odoo_queued");
+            }
             case "hold":
                 if (this.odoo?.sent) {
                     this.showSheet("hold", {

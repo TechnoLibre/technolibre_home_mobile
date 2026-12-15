@@ -82,6 +82,14 @@ describe("trackActionGroups", () => {
         expect(odoo.actions[0].icon).toBe("⟳");
     });
 
+    it("a track of a stopped note: no Odoo action, not even Envoyer à nouveau", () => {
+        const l = trackOdooLine(where([place("synced")]), "keep", "keep");
+        const odoo = trackActionGroups({ recording: false, odoo: l, hold: "keep" })[2];
+        expect(odoo.title).toBe("Odoo");
+        expect(odoo.status).toMatchObject({ tone: "note_stopped", text: t("track.menu.odoo.note_stopped_keep") });
+        expect(odoo.actions).toEqual([]);
+    });
+
     it("upload off: the line says so and send_now is not offered", () => {
         const l = trackOdooLine(local("upload_off"), null);
         expect([l.tone, l.text, l.canSendNow]).toEqual(["upload_off", t("track.menu.odoo.upload_off"), false]);
@@ -125,6 +133,18 @@ describe("trackOdooLine", () => {
             .toMatchObject({ tone: "held", text: t("track.menu.odoo.held_keep"), canSendNow: false, sent: true });
         expect(trackOdooLine(where([]), "remove"))
             .toMatchObject({ tone: "held", text: t("track.menu.odoo.held_remove"), sent: false });
+    });
+
+    it("a stopped note wins over the places and the track's own hold, without send_now", () => {
+        // A stop « remove » after its deletion ran: no row left, the track reads as never sent.
+        const removed = trackOdooLine(where([]), null, "remove");
+        expect(removed).toMatchObject({
+            tone: "note_stopped", text: t("track.menu.odoo.note_stopped_remove"),
+            detail: t("track.menu.odoo.note_stopped_hint"), canSendNow: false, sent: false,
+        });
+        expect(trackOdooLine(where([place("synced")]), "keep", "keep"))
+            .toMatchObject({ tone: "note_stopped", text: t("track.menu.odoo.note_stopped_keep"), sent: true });
+        expect(trackOdooLine(where([place("pending")]), null, "keep").canSendNow).toBe(false);
     });
 
     it("a track no note holds reads not sent", () => {
