@@ -4178,7 +4178,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "ui.theme",
                 label: { en: "Theme & graphic prefs", fr: "Thème & préférences graphiques" },
                 status: "stable",
-                tests: ["src/__tests__/graphicPrefs.test.ts"],
+                tests: ["src/__tests__/graphicPrefs.test.ts", "src/__tests__/themeControls.test.ts"],
                 description: {
                     en: "Colours, fonts, motion preferences stored in DB.",
                     fr: "Couleurs, polices, motion stockées en DB.",
@@ -4187,11 +4187,20 @@ export const FEATURE_TREE: FeatureNode[] = [
                     en: "GraphicPrefs reads a small set of localStorage keys (color theme, "
                         + "font scale, density) and applies them as CSS custom properties on "
                         + "documentElement at boot. Writers update both localStorage and the "
-                        + "live var() so the change is instant — no reload required.",
+                        + "live var() so the change is instant — no reload required."
+                        + " Every button, input and select takes the page's text colour and font"
+                        + " (a zero-specificity rule of style.scss), and each theme declares its"
+                        + " color-scheme, so a control the app leaves unstyled is drawn by the"
+                        + " WebView in the theme's light or dark scheme.",
                     fr: "GraphicPrefs lit un petit set de clés localStorage (color theme, font "
                         + "scale, density) et les applique comme propriétés CSS sur "
                         + "documentElement au boot. Les writers updatent à la fois localStorage "
-                        + "et la var() live — le changement est instant, pas de reload.",
+                        + "et la var() live — le changement est instant, pas de reload."
+                        + " Chaque bouton, champ et liste déroulante prend la couleur du texte et"
+                        + " la police de la page (une règle de spécificité nulle de style.scss), et"
+                        + " chaque thème déclare son color-scheme : un contrôle que l'app laisse"
+                        + " sans style est dessiné par la WebView dans le jeu clair ou sombre du"
+                        + " thème.",
                 },
                 demo: { kind: "options", sectionId: "graphic" },
                 files: [
@@ -4486,6 +4495,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/featureViewUtils.test.ts",
                     "src/__tests__/permissionsAudit.test.ts",
                     "src/__tests__/featureSection.test.ts",
+                    "src/__tests__/featuresViewTheme.test.ts",
+                    "src/__tests__/featuresDemoReason.test.ts",
                 ],
             },
             {
@@ -7345,7 +7356,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "app after the first record by contentReaches, so every content when the marker comes "
                         + "first); with the marker on, a line says a phone without ERPLibre opens no app. A card read that is too small blocks the write; "
                         + "secret-looking words or keys ask for a confirmation before the plugin is armed. With the "
-                        + "multi-content setting, \"Add content\" picks one more through the same tiles.",
+                        + "multi-content setting, \"Add content\" picks one more through the same tiles. The "
+                        + "wizard declares a light color-scheme and the approach screen a dark one, so the WebView "
+                        + "draws the fields and checkboxes they leave unstyled on their own surface in any theme.",
                     fr: "L'assistant ne nomme aucun type de contenu : l'étape 1 montre une tuile par rédacteur "
                         + "du registre (registerBuiltinWriters() joint la logique de chacun à son éditeur), les "
                         + "trois derniers modèles et la dernière carte lue. L'étape 2 montre, par contenu, l'éditeur "
@@ -7359,7 +7372,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "vient en premier) ; avec le marqueur, une ligne dit qu'un téléphone sans ERPLibre "
                         + "n'ouvre aucune app. Une carte lue trop petite bloque l'écriture ; des mots ou des clés qui ressemblent "
                         + "à des secrets demandent une confirmation avant d'armer le plugin. Avec le réglage "
-                        + "multi-contenu, « Ajouter un contenu » en choisit un de plus par les mêmes tuiles.",
+                        + "multi-contenu, « Ajouter un contenu » en choisit un de plus par les mêmes tuiles. "
+                        + "L'assistant déclare un color-scheme clair et l'écran d'approche un sombre : la WebView "
+                        + "dessine les champs et les cases qu'ils laissent sans style sur leur propre surface, quel "
+                        + "que soit le thème.",
                 },
                 demo: { kind: "route", url: "/options/nfc" },
                 files: [
@@ -7381,6 +7397,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/nfcWriterRegistry.test.ts",
                     "src/__tests__/nfcGauge.test.ts",
                     "src/__tests__/cardGolden.test.ts",
+                    "src/__tests__/themeControls.test.ts",
                 ],
                 children: [
                     {

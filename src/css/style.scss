@@ -42,6 +42,19 @@ body {
 	}
 }
 
+// ── Form controls ─────────────────────────────────────────────────────────────
+// The WebView paints a button, input or select in its own system font at
+// 13.33 px with black text, whatever the page around it. This rule hands
+// every control the page's text colour, font family, weight, line-height
+// and size — the size carries --app-font-scale, so large text reaches the
+// controls. `:where()` keeps the rule at zero specificity: any rule of a
+// component sheet that sets a control's colour or font still wins, whatever
+// order the sheets load in.
+:where(button, input, select) {
+	color: inherit;
+	font: inherit;
+}
+
 // ── Screen-reader-only utility ────────────────────────────────────────────────
 // Visually hidden but still reachable by screen readers and focus.
 .sr-only {

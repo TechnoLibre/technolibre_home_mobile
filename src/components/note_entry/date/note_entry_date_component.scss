@@ -1,5 +1,11 @@
 @use "../../../css/mixins.scss";
 
+// The date reads at 0.85rem (× --app-font-scale, through rem) and wraps
+// instead of the mixin's ellipsis: at the large text sizes a full date does
+// not fit one line beside the edit-mode controls, and a cut date loses its
+// time.
 .note-entry-date-component .note-entry__date__button {
-	@include mixins.button()
+	@include mixins.button();
+	font-size: 0.85rem;
+	white-space: normal;
 }

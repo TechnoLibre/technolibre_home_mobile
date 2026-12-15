@@ -1,4 +1,16 @@
 #options-features {
+    // The names below are read by this sheet but defined by no theme of
+    // src/css/vars.scss: each one maps onto the theme variable it means,
+    // so no fallback literal (a light-theme colour) is ever used.
+    --border-color: var(--input-border);
+    --accent: var(--accent-color);
+    --accent-bg: var(--surface-btn);
+    --row-selected-bg: var(--surface-btn);
+    --text-secondary: var(--text-greyed-out);
+    --link: var(--btn-blue-color);
+    --mono-font: monospace;
+    --bg: var(--background);
+    color: var(--text);
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -18,6 +30,8 @@
             padding: 0.25rem 0.5rem;
             font-size: 0.85rem;
             cursor: pointer;
+            min-height: 2.5rem;
+            min-width: 2.5rem;
         }
     }
 
@@ -37,6 +51,7 @@
     }
 
     .features__search {
+        background: var(--input-bg);
         flex: 1 1 12rem;
         padding: 0.4rem 0.6rem;
         border: 1px solid var(--border-color, #ddd);
@@ -49,14 +64,14 @@
         border: 1px solid var(--border-color, #ddd);
         border-radius: 6px;
         font: inherit;
-        background: var(--card-bg, #fff);
+        background: var(--input-bg);
     }
 
     .features__view-picker {
         position: relative;
     }
     .features__view-picker-btn {
-        background: var(--card-bg, #fff);
+        background: var(--surface-btn);
         border: 1px solid var(--border-color, #ddd);
         border-radius: 6px;
         cursor: pointer;
@@ -88,10 +103,11 @@
 
             &:hover { background: var(--surface-btn, rgba(0,0,0,0.04)); }
         }
-        &-item--active button {
-            background: var(--accent-bg, #f3f7ff);
-            color: var(--accent, #3884ff);
-            font-weight: 600;
+        // li.… outranks `li button` above, whose transparent background
+        // otherwise hides the active row.
+        li.features__view-menu-item--active button {
+            background: var(--surface-btn-active);
+            font-weight: 700;
         }
     }
 
@@ -307,6 +323,7 @@
         color: var(--text-greyed-out, #888);
         font-size: 0.8rem;
     }
+    .features__graph-node > .features__label { flex: 0 1 auto; }
     .features__graph-deps {
         font-size: 0.8rem;
     }
@@ -355,7 +372,7 @@
     .features__toggle, .features__toggle-spacer {
         background: transparent;
         border: 0;
-        width: 1.4rem;
+        width: 2.25rem;
         text-align: center;
         cursor: pointer;
         padding: 0;
@@ -363,6 +380,10 @@
         color: var(--text-greyed-out, #888);
     }
     .features__toggle-spacer { cursor: default; }
+    // Only the ▸/▾ button gets the tap height: the « · » spacer is a span
+    // aligned on the row's text, and a min-height would lift its glyph to
+    // the top of a taller box.
+    .features__toggle { min-height: 2.25rem; }
 
     .features__label {
         background: transparent;
@@ -380,10 +401,12 @@
         color: var(--accent, #3884ff);
     }
 
+    // The chip draws its own surface: its digits take the full text colour,
+    // the greyed one reading under 4.5:1 on the button surface of Nuit.
     .features__count {
         background: var(--row-selected-bg, rgba(0, 0, 0, 0.08));
         border-radius: 0.7rem;
-        color: var(--text-greyed-out, #888);
+        color: var(--text);
         font-size: 0.65rem;
         font-variant-numeric: tabular-nums;
         padding: 0.05rem 0.4rem;
@@ -420,6 +443,8 @@
         background: transparent;
         border: 1px solid var(--border-color, #ddd);
         border-radius: 4px;
+        min-height: 2.25rem;
+        min-width: 2.25rem;
         cursor: pointer;
         font-size: 0.9rem;
         line-height: 1;
@@ -499,14 +524,18 @@
     .features__description { color: var(--text-secondary, #555); }
 
     .features__demo-btn {
-        padding: 0.4rem 0.8rem;
+        padding: 0.6rem 1rem;
+        min-height: 2.75rem;
         border: 1px solid var(--border-color, #ddd);
-        border-radius: 6px;
-        background: var(--accent-bg, #f3f7ff);
+        border-radius: 0.5rem;
+        background: var(--surface-btn);
         cursor: pointer;
         font: inherit;
-        &[disabled] { cursor: not-allowed; opacity: 0.6; }
+        font-weight: 600;
+        &:active { background: var(--surface-btn-active); }
     }
+
+    .features__demo-reason { color: var(--text-secondary); }
 
     .features__files {
         list-style: none;
@@ -580,4 +609,11 @@
         white-space: pre-wrap;
         color: var(--text-secondary, #666);
     }
+}
+
+// --btn-blue-color of the default dark theme reads at 3.2:1 on its black
+// background: links there take a lighter blue.
+:root:not([data-theme]) #options-features,
+:root[data-theme="dark"] #options-features {
+    --link: #6ea8ff;
 }

@@ -1,7 +1,10 @@
 @use "../../../css/mixins.scss";
 
+// The same text size as the date entry's button, the two chips sitting in
+// the same column of a note.
 .note-entry-geolocation-component .geolocation__open-popover {
 	@include mixins.button();
+	font-size: 0.85rem;
 }
 
 .geolocation-popover {

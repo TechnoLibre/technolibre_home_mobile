@@ -12,8 +12,13 @@
 }
 
 // ─── Nuit (dark night) — AMOLED deep black, original look ────────────────────
+// color-scheme: the WebView draws a control the app leaves unstyled — a
+// field, a button face, a checkbox — in this scheme, so its surface is dark
+// or light to match the theme, and the text colour controls inherit from
+// the page reads on it. Each theme block declares its own.
 :root,
 :root[data-theme="dark"] {
+	color-scheme: dark;
 	--text: #f3f3f3;
 	--text-greyed-out: #808080;
 	--fill: #f3f3f3;
@@ -72,6 +77,7 @@
 
 // ─── Contraste (dark grey) — charcoal, vivid accents ─────────────────────────
 :root[data-theme="dark-grey"] {
+	color-scheme: dark;
 	--text: #f2f2f2;
 	--text-greyed-out: #a8a8a8;
 	--fill: #f2f2f2;
@@ -130,6 +136,7 @@
 
 // ─── Coloré (light warm) — parchment, fin d'après-midi ───────────────────────
 :root[data-theme="light-warm"] {
+	color-scheme: light;
 	--text: #1c1207;
 	--text-greyed-out: #6b4c28;
 	--fill: #1c1207;
@@ -188,6 +195,7 @@
 
 // ─── Clair (light clean) — white, high contrast ───────────────────────────────
 :root[data-theme="light"] {
+	color-scheme: light;
 	--text: #111111;
 	--text-greyed-out: #555555;
 	--fill: #111111;

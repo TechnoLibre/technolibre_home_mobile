@@ -36,6 +36,10 @@
 		background: #ffffff;
 		color: #1f2937;
 		font-size: 1.3rem;
+		// A line box of the glyph's own height: with the page font's taller
+		// "normal" line-height, the compass's two-line needle (▲ over N) sinks
+		// below the bottom of the 44 px circle at the large text sizes.
+		line-height: 1;
 		cursor: pointer;
 
 		&--on {
