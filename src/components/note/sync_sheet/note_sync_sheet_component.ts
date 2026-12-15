@@ -53,7 +53,8 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
  * records, nothing new, or out of reach when a server could not be
  * reached and nothing changed. « Ne plus synchroniser » opens a keep /
  * remove choice (ActionSheetComponent); the choice runs stopNoteSync once
- * that sheet has closed. A stopped note shows the date of its stop and
+ * that sheet has closed, then Events.OUTBOX_QUEUED to flush what stop
+ * queued. A stopped note shows the date of its stop and
  * « Synchroniser à nouveau » (resumeNoteSync, then Events.OUTBOX_QUEUED
  * to flush what resume queued) in place of both. Each write calls
  * onChanged and reads the sheet again. One action at a time.
@@ -271,12 +272,21 @@ export class NoteSyncSheetComponent extends EnhancedComponent {
         this.stopMode = id === "remove" ? "remove" : "keep";
     }
 
-    /** The choice sheet has closed: removes it, then stops with the choice made, if any. */
+    /**
+     * The choice sheet has closed: removes it, then stops with the choice
+     * made, if any, and fires Events.OUTBOX_QUEUED so the record.unlink rows
+     * and track copy deletions that stop queued run now, not at the next
+     * resume or reconnect.
+     */
     onStopClose(): void {
         this.state.stopChoice = false;
         const mode = this.stopMode;
         this.stopMode = null;
-        if (mode) void this.run(() => this.syncService.stopNoteSync(this.props.noteId, mode), true);
+        if (!mode) return;
+        void this.run(async () => {
+            await this.syncService.stopNoteSync(this.props.noteId, mode);
+            this.eventBus.trigger(Events.OUTBOX_QUEUED, {});
+        }, true);
     }
 
     resume(): Promise<void> {

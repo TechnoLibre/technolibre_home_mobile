@@ -176,11 +176,24 @@ describe("Note sync ⋯ sheet", () => {
         expect(action("resume")).not.toBeNull();
     });
 
+    it("Retirer d'Odoo stops with remove and flushes the outbox", async () => {
+        await mountSheet();
+        action("stop")!.click(); await settle();
+        stop = { at: "2026-01-02T12:00:00.000Z", mode: "remove", removed: [] };
+        item("remove").click(); popSheet(); await settle();
+        expect(env.syncService.stopNoteSync).toHaveBeenCalledWith("n1", "remove");
+        expect(env.eventBus.trigger).toHaveBeenCalledWith(Events.OUTBOX_QUEUED, {});
+        const order = (env.syncService.stopNoteSync as any).mock.invocationCallOrder[0];
+        expect((env.eventBus.trigger as any).mock.invocationCallOrder.some((n: number) => n > order)).toBe(true);
+        expect(action("resume")).not.toBeNull();
+    });
+
     it("the stop choice closed without a choice stops nothing", async () => {
         await mountSheet();
         action("stop")!.click(); await settle();
         popSheet(); await settle();
         expect(env.syncService.stopNoteSync).not.toHaveBeenCalled();
+        expect(env.eventBus.trigger).not.toHaveBeenCalledWith(Events.OUTBOX_QUEUED, {});
         expect(onClose).not.toHaveBeenCalled();
         expect(action("stop")).not.toBeNull();
     });
