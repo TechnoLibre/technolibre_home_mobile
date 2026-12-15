@@ -1,0 +1,141 @@
+// Full-screen dashboard of the map's measures, readable on a car mount:
+// dark background, white tabular figures sized on the screen's smaller
+// side. Portrait stacks the rose above the grid; landscape puts the rose
+// on the left and the grid on the right. The padding keeps clear of the
+// notch and the system bars (safe-area insets).
+.map-dashboard {
+	position: fixed;
+	inset: 0;
+	z-index: 1000;
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	padding:
+		calc(0.5rem + env(safe-area-inset-top, 0px))
+		calc(0.75rem + env(safe-area-inset-right, 0px))
+		calc(0.75rem + env(safe-area-inset-bottom, 0px))
+		calc(0.75rem + env(safe-area-inset-left, 0px));
+	background: #0b0f17;
+	color: #ffffff;
+	outline: none;
+
+	&__head {
+		display: flex;
+		flex: 0 0 auto;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 0.75rem;
+	}
+
+	&__title {
+		margin: 0;
+		font-size: 1.25rem;
+		font-weight: 700;
+	}
+
+	&__profile {
+		margin: 0.15rem 0 0;
+		font-size: 0.95rem;
+		opacity: 0.8;
+	}
+
+	&__close {
+		flex: 0 0 auto;
+		width: 3rem;
+		height: 3rem;
+		border: none;
+		border-radius: 50%;
+		background: rgba(255, 255, 255, 0.15);
+		color: inherit;
+		font-size: 1.4rem;
+		cursor: pointer;
+	}
+
+	&__body {
+		display: flex;
+		flex: 1 1 auto;
+		min-height: 0;
+		flex-direction: column;
+		align-items: center;
+		gap: 1rem;
+		overflow-y: auto;
+	}
+
+	&__compass {
+		display: flex;
+		flex: 0 0 auto;
+		flex-direction: column;
+		align-items: center;
+	}
+
+	// Overrides the banner stylesheet's size of the large rose.
+	& .compass-rose--large {
+		width: min(70vw, 45vh);
+		height: min(70vw, 45vh);
+	}
+
+	&__heading {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		justify-content: center;
+		gap: 0.4rem;
+		margin: 0.25rem 0 0;
+	}
+
+	&__grid {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 0.75rem 1.5rem;
+		width: 100%;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	&__cell {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+
+	&__line {
+		display: flex;
+		align-items: baseline;
+		gap: 0.35rem;
+		white-space: nowrap;
+	}
+
+	&__value {
+		font-size: clamp(2rem, 10vmin, 5rem);
+		font-weight: 700;
+		line-height: 1.05;
+		font-variant-numeric: tabular-nums;
+	}
+
+	&__unit {
+		font-size: 1.1rem;
+		opacity: 0.85;
+	}
+
+	&__label {
+		font-size: 0.95rem;
+		opacity: 0.75;
+	}
+
+	@media (orientation: landscape) {
+		&__body {
+			flex-direction: row;
+			align-items: center;
+		}
+
+		& .compass-rose--large {
+			width: min(70vh, 45vw);
+			height: min(70vh, 45vw);
+		}
+
+		&__grid {
+			flex: 1 1 auto;
+		}
+	}
+}

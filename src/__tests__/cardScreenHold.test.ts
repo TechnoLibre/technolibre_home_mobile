@@ -99,4 +99,14 @@ describe("ScreenHold", () => {
     // An unknown earlier state leaves keep-awake alone: only brightness is tried.
     expect(fail).toHaveBeenCalledTimes(3);
   });
+
+  it("keeps the brightness alone when not bright", async () => {
+    const p = port(false);
+    const hold = new ScreenHold(p, { bright: false });
+    await hold.hold();
+    expect(p.calls).toEqual(["isEnabled", "setEnabled(true)"]);
+    await hold.release();
+    expect(p.calls.slice(2)).toEqual(["setEnabled(false)"]);
+    expect(p.setBrightness).not.toHaveBeenCalled();
+  });
 });

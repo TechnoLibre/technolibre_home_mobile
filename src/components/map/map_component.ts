@@ -14,6 +14,7 @@ import { HeadingComponent } from "../heading/heading_component";
 import { HoldButtonComponent } from "../hold_button/hold_button_component";
 import { GesturesGuideComponent } from "./gestures_guide/gestures_guide_component";
 import { DataWhereDialogComponent, DataWhereTarget } from "../options/sync_data/data_where_dialog_component";
+import { MapDashboardComponent } from "./dashboard/map_dashboard_component";
 import { MapLockComponent } from "./lock/map_lock_component";
 import { MeasuresBannerComponent } from "./measures/measures_banner_component";
 import {
@@ -55,6 +56,7 @@ import {
 } from "../../services/map/heading";
 import {
     compassWarning,
+    dashboardMeasureIds,
     MeasureCell,
     measureCells,
     MeasureInput,
@@ -351,6 +353,8 @@ interface MapState {
     fixStale: boolean;
     /** The measures banner is folded to its « ▲ » button. */
     measuresCollapsed: boolean;
+    /** The full-screen dashboard covers the screen. */
+    dashboardOpen: boolean;
 }
 
 /**
@@ -398,6 +402,12 @@ interface MapState {
  * the trip measures show only while a track records. Folding it is
  * stored in `map.measures_collapsed`.
  *
+ * A touch on the banner opens MapDashboardComponent over the whole
+ * screen, under the lock layer: the heading on its large rose
+ * (`dashboardHeading`, present whatever the profile lists) and the fixed
+ * set of `dashboardCells` (altitude and every trip figure, the profile's
+ * measures first), which the profile's banner list does not limit.
+ *
  * Each track of the list has « GPX » once finished, and « ℹ », which opens
  * the inspector of where it lives (DataWhereDialogComponent).
  *
@@ -413,6 +423,7 @@ export class MapComponent extends EnhancedComponent {
         GesturesGuideComponent,
         HeadingComponent,
         HoldButtonComponent,
+        MapDashboardComponent,
         MapLockComponent,
         MapViewComponent,
         MeasuresBannerComponent,
@@ -568,6 +579,12 @@ export class MapComponent extends EnhancedComponent {
 
         <GesturesGuideComponent t-if="state.guideOpen" onClose.bind="onGuideClose"/>
         <DataWhereDialogComponent t-if="state.whereTarget" target="state.whereTarget" onClose.bind="closeWhere"/>
+        <MapDashboardComponent t-if="state.dashboardOpen and activeProfile()"
+                               title="t(activeProfile().nameKey)"
+                               heading="dashboardHeading()"
+                               cells="dashboardCells()"
+                               compassWeak="compassWeak()"
+                               onClose.bind="onDashboardClose"/>
         <MapLockComponent t-if="state.locked" onUnlock.bind="onUnlock"/>
       </div>
     `;
@@ -668,6 +685,7 @@ export class MapComponent extends EnhancedComponent {
             compassAccuracy: null,
             fixStale: false,
             measuresCollapsed: false,
+            dashboardOpen: false,
         });
         this.needleRef = useRef("needle");
         this.helpRef = useRef("gesturesHelp");
@@ -1366,8 +1384,31 @@ export class MapComponent extends EnhancedComponent {
             .catch((e) => console.warn("[map] measures banner state not saved:", e));
     }
 
-    /** A touch on the banner's cells (`onOpen`); does nothing on this screen. */
-    onDashboardOpen(): void {}
+    /** The heading drawn on the dashboard's rose, whatever the profile lists. */
+    dashboardHeading(): MeasureCell {
+        return measureCells(["heading"], this.measureInput())[0];
+    }
+
+    /**
+     * The dashboard's figures: `DASHBOARD_MEASURES` with the active
+     * profile's first, never the heading, the trip ones only while a
+     * track records; none before the profiles load.
+     */
+    dashboardCells(): MeasureCell[] {
+        const p = this.activeProfile();
+        return p ? measureCells(dashboardMeasureIds(p.measures), this.measureInput()) : [];
+    }
+
+    /** A touch on the banner's cells (`onOpen`): the dashboard covers the screen, the profile list closes. */
+    onDashboardOpen(): void {
+        this.state.profilesOpen = false;
+        this.state.dashboardOpen = true;
+    }
+
+    /** The dashboard went (✕, Escape or Android's back). */
+    onDashboardClose(): void {
+        this.state.dashboardOpen = false;
+    }
 
     // ── Gestures ────────────────────────────────────────────────────────
 

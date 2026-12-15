@@ -313,6 +313,56 @@ describe("Maps screen measures banner", () => {
         expect(c.state.measuresCollapsed).toBe(false);
     });
 
+    it("opens and closes the dashboard", () => {
+        const c = make();
+        c.state.dashboardOpen = false;
+        c.state.profilesOpen = true;
+        c.onDashboardOpen();
+        expect(c.state.dashboardOpen).toBe(true);
+        expect(c.state.profilesOpen).toBe(false);
+        c.onDashboardClose();
+        expect(c.state.dashboardOpen).toBe(false);
+    });
+
+    it("gives the dashboard a heading even when the profile lists none", () => {
+        const c = make();
+        expect(c.dashboardCells()).toEqual([]);
+        c.state.profiles = [{ ...BUILTIN_PROFILES[0], measures: ["speed"] }];
+        c.state.profileId = BUILTIN_PROFILES[0].id;
+        c.state.position = { lat: 0, lon: 0, acc: 5, heading: 45 };
+        expect(c.measures().map((m: any) => m.id)).toEqual(["speed"]);
+        const heading = c.dashboardHeading();
+        expect(heading.id).toBe("heading");
+        expect(heading.value).toBe("45°");
+        expect(heading.cardinal).toBe("NE");
+        expect(c.dashboardCells().map((m: any) => m.id)).toEqual(["speed", "altitude"]);
+    });
+
+    it("shows altitude and every trip stat on the dashboard whatever the profile", () => {
+        const c = make();
+        useProfile(c, "bike");
+        c.session = {
+            stats: {
+                distanceM: 1234,
+                elapsedS: 65,
+                movingS: 60,
+                avgSpeedMps: 1.2,
+                paceSPerKm: null,
+                bbox: null,
+                startedAt: null,
+                endedAt: null,
+            },
+            points: [],
+        };
+        const ids = c.dashboardCells().map((m: any) => m.id);
+        expect(ids).toEqual(["speed", "distance", "elapsed", "avgSpeed", "altitude", "moving", "maxSpeed"]);
+        expect(ids).toContain("altitude");
+        expect(ids).toContain("moving");
+        expect(ids).toContain("maxSpeed");
+        expect(ids).not.toContain("heading");
+        expect(c.measures().map((m: any) => m.id)).toEqual(["speed", "heading", "distance", "elapsed", "avgSpeed"]);
+    });
+
     it("turns the rose needle", () => {
         const rose = new (CompassRoseComponent as any)();
         rose.props = { deg: 90 };

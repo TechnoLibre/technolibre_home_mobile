@@ -2443,6 +2443,8 @@ export const translations: Record<string, string> = {
   "map.measures.show": "Show the measures",
   "map.measures.hide": "Hide the measures",
   "map.measures.weak": "Compass inaccurate",
+  "map.dashboard.title": "Dashboard",
+  "map.dashboard.close": "Back to the map",
   "map.measure.speed": "Speed",
   "map.measure.heading": "Heading",
   "map.measure.altitude": "Altitude",
