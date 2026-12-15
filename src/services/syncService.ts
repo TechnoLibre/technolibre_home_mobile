@@ -33,6 +33,7 @@ import {
 import { trackSummary } from "./map/trackFormat";
 import { TrackSyncService } from "./map/trackSync";
 import { NoteRemoteDeleteService, RECORD_UNLINK } from "./noteRemoteDelete";
+import { SyncTraceService } from "./syncTrace";
 import type { TrackHold } from "./map/trackOdoo";
 import { syncConfigIdFor } from "../models/syncConfig";
 import { fitPartnerValues, PHONE_MIN_DIGITS, phoneDigits, samePhone, type PartnerValues } from "./nfc/contactToPartner";
@@ -892,6 +893,8 @@ export class SyncService {
   readonly capabilities: CapabilityService;
   /** The geo.track copies of finished tracks: their outbox kinds and upload records. */
   readonly tracks: TrackSyncService;
+  /** The exchanges of tasks and opportunities traced in Odoo, on a server with erplibre_mobile_sync. */
+  readonly trace: SyncTraceService;
   /** The deletion in Odoo of a note's task, opportunity and track copies (« Delete everywhere »). */
   readonly remoteDelete: NoteRemoteDeleteService;
   /** Projects a new task can go to, per server, cached for offline. */
@@ -955,12 +958,15 @@ export class SyncService {
     this.outbox = outbox;
     this.capabilities = new CapabilityService(db, rpc);
     this.tracks = new TrackSyncService(db, rpc, outbox, this.capabilities);
+    this.trace = new SyncTraceService(this.capabilities, () => this.appVersion);
     this.remoteDelete = new NoteRemoteDeleteService(
       db, outbox, this.tracks, this.capabilities,
       (creds, fn) => this.callWithAuth(creds, (sessionId) =>
         fn((model, method, args, kwargs) => this.jsonRpc(creds.odooUrl, sessionId, model, method, args, kwargs))),
       { [TASK_CREATE]: "project.task", [LEAD_CREATE]: "crm.lead" },
       (creds) => this.rpc.currentUid(creds),
+      undefined,
+      (configId, r) => this.trace.note(configId, r, "delete"),
     );
     this.projects = new ProjectService(db, rpc);
     this.invoiceForms = new InvoiceFormService(db, rpc);
@@ -1516,6 +1522,7 @@ export class SyncService {
           if (!(e instanceof OdooRpcError) || e.odooName !== "odoo.exceptions.MissingError") throw e;
           throw await gone();
         }
+        this.trace.note(configId, { model: def.model, resId: link.resId, clientUuid: link.clientUuid }, "send");
       }
       await this.db.setNoteLinkParams(fresh.id, {
         ...(fresh.params ?? {}), base: advanceBase(base, local, sent, fields),
@@ -1926,6 +1933,7 @@ export class SyncService {
           ...(adopted && unchanged ? {} : { markerHidden: true }),
         },
       });
+      this.trace.note(op.configId, { model: spec.model, resId: resId!, clientUuid: op.clientUuid }, "send");
     });
   }
 
@@ -3330,6 +3338,7 @@ export class SyncService {
     const now = new Date().toISOString();
     await this.db.setNoteLinkSyncedAt(link.id, now);
     if (changed) {
+      this.trace.note(link.configId, link, "receive");
       for (const collector of this.pullCollectors) if (collector.configId === link.configId) collector.ids.add(link.noteId);
       await this.db.setNoteSyncInfo(link.noteId, { lastSyncedAt: now });
       // The note's other servers still hold the previous values
@@ -3667,9 +3676,28 @@ export class SyncService {
       }
     }
 
+    // The trace goes before the ping, which stays the run's last call
+    await this.flushTrace(creds, configId);
     if (isKeyMode(creds)) await this.ping(creds);
     if (result.errors.length === 0) recordSyncRun(new Date().toISOString());
     return result;
+  }
+
+  /**
+   * Sends the trace entries buffered for configId (SyncTraceService.flush)
+   * through an authenticated session; no call when none waits. A failure
+   * is only a console warning naming the error class, never a sync error.
+   * A run ended early (server unreachable) does not get here: its entries
+   * wait for the next run.
+   */
+  private async flushTrace(creds: SyncCredentials, configId: string): Promise<void> {
+    if (!this.trace.hasPending(configId)) return;
+    try {
+      await this.callWithAuth(creds, (sessionId) => this.trace.flush(creds, configId, (model, method, args, kwargs) =>
+        this.jsonRpc(creds.odooUrl, sessionId, model, method, args, kwargs)));
+    } catch (e: unknown) {
+      console.warn("[sync] trace failed:", e instanceof Error ? e.name : typeof e);
+    }
   }
 
   /**

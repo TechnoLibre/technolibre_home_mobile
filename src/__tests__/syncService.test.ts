@@ -5402,6 +5402,189 @@ describe("SyncService — files shown in the record's body", () => {
   });
 });
 
+// ─── SyncService — trace in Odoo ─────────────────────────────────────────────
+
+describe("SyncService — trace in Odoo", () => {
+  let svc: SyncService;
+  let db: DatabaseService;
+  let storage: Map<string, string>;
+
+  beforeEach(async () => {
+    SecureStoragePlugin._store.clear();
+    storage = new Map();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => { storage.set(k, String(v)); },
+      removeItem: (k: string) => { storage.delete(k); },
+    });
+    db = new DatabaseService();
+    await db.initialize();
+    await prepareSyncDb(db);
+    await db.addParamsToNoteLinks();
+    svc = new SyncService(db);
+    await SecureStoragePlugin.set({
+      key: syncSessionKey(CREDS),
+      value: JSON.stringify({ sessionId: "fake-session", odooMajorVersion: 17 }),
+    });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  /**
+   * The store of « files shown in the record's body », with the sync link
+   * model of erplibre_mobile_sync when traced: its fields_get answers
+   * client_uuid, else KeyError as for a model the server does not have.
+   */
+  function odoo(traced: boolean) {
+    const records: Record<string, Map<number, any>> = { "project.task": new Map(), "crm.lead": new Map() };
+    let nextId = 900;
+    let clock = 0;
+    const stamp = () => `2099-01-01 00:00:${String(++clock).padStart(2, "0")}`;
+    const fetchMock = routeFetch((_url, body) => {
+      const { model, method, args } = body.params as any;
+      const kwargs = (body.params as any).kwargs ?? {};
+      const domain: any[] = kwargs.domain ?? [];
+      if (model === "erplibre.mobile.sync.link") {
+        if (method === "fields_get") {
+          return traced
+            ? { result: { client_uuid: {}, res_model: {} } }
+            : { error: { code: 200, message: "Odoo Server Error", data: { name: "builtins.KeyError", message: model } } };
+        }
+        if (method === "mobile_trace") return { result: args[0].length };
+      }
+      if (method === "fields_get") return { result: { name: {}, message_ids: {}, activity_ids: {} } };
+      if (model in records) {
+        const table = records[model];
+        if (method === "create") {
+          const id = nextId++;
+          table.set(id, { id, state: "01_in_progress", active: true, ...args[0], tag_ids: [], write_date: stamp() });
+          return { result: id };
+        }
+        if (method === "write") {
+          for (const id of args[0]) {
+            const { tag_ids: _tags, ...rest } = args[1];
+            if (table.has(id)) Object.assign(table.get(id), rest, { write_date: stamp() });
+          }
+          return { result: true };
+        }
+        if (method === "search_read") {
+          let rows = [...table.values()];
+          for (const [field, op, value] of domain) {
+            if (field === "id" && op === "=") rows = rows.filter((r) => r.id === value);
+            if (field === "id" && op === "in") rows = rows.filter((r) => value.includes(r.id));
+            if (field === "id" && op === "not in") rows = rows.filter((r) => !value.includes(r.id));
+            if (field === "write_date") rows = rows.filter((r) => r.write_date >= value);
+            if (op === "ilike") rows = [];
+          }
+          return { result: rows.map((r) => ({ ...r })) };
+        }
+      }
+      return { result: method === "search_read" ? [] : true };
+    });
+    const edit = (model: string, id: number, values: any) =>
+      Object.assign(records[model].get(id), values, { write_date: stamp() });
+    return { fetchMock, records, edit };
+  }
+
+  const traces = (fetchMock: ReturnType<typeof routeFetch>) =>
+    rpcCalls(fetchMock).filter((c) => c.body.params.method === "mobile_trace");
+  const text = (t: string) => ({ id: `t-${t}`, type: "text", params: { text: t, readonly: false } } as any);
+
+  /** A note with a task target on CONFIG_ID, created by one syncAll; its link. */
+  async function createdBySync(server: ReturnType<typeof odoo>, id: string) {
+    await db.addNote(makeNote({ id, entries: [text("Hello")] }));
+    vi.stubGlobal("fetch", server.fetchMock);
+    await svc.setTarget(id, CONFIG_ID, "task", { projectId: null });
+    await db.markNotePendingForConfigs(id, [CONFIG_ID]);
+    const result = await svc.syncAll(CREDS);
+    return { result, link: (await db.findNoteLink(id, CONFIG_ID, "project.task", "create"))! };
+  }
+
+  it("records a send for a created task and flushes it once at the end of the run", async () => {
+    const server = odoo(true);
+    const { result, link } = await createdBySync(server, "tr-1");
+
+    expect(result.errors).toEqual([]);
+    expect(link.clientUuid).toBeTruthy();
+    const sent = traces(server.fetchMock);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body.params.args![0]).toEqual([{
+      model: "project.task", res_id: link.resId, client_uuid: link.clientUuid, event: "send", at: expect.any(String),
+    }]);
+    // Password mode: no ping after it
+    expect(rpcCalls(server.fetchMock).at(-1)!.body.params.method).toBe("mobile_trace");
+    expect(svc.trace.hasPending(CONFIG_ID)).toBe(false);
+  });
+
+  it("a write of a linked task records a send", async () => {
+    const server = odoo(true);
+    await createdBySync(server, "tr-w");
+    await db.updateNote("tr-w", { ...(await db.getNoteById("tr-w"))!, title: "Renamed" });
+    await db.setNotePerServerStatus("tr-w", CONFIG_ID, "pending");
+    server.fetchMock.mockClear();
+
+    await svc.syncAll(CREDS);
+
+    const sent = traces(server.fetchMock);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body.params.args![0].map((e: any) => e.event)).toEqual(["send"]);
+  });
+
+  it("a pull that changes the note records a receive, one that changes nothing none", async () => {
+    const server = odoo(true);
+    const { link } = await createdBySync(server, "tr-2");
+    server.edit("project.task", link.resId, { name: "Renamed in Odoo" });
+    server.fetchMock.mockClear();
+
+    await svc.syncAll(CREDS);
+
+    expect((await db.getNoteById("tr-2"))!.title).toBe("Renamed in Odoo");
+    const sent = traces(server.fetchMock);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body.params.args![0]).toEqual([{
+      model: "project.task", res_id: link.resId, client_uuid: link.clientUuid, event: "receive", at: expect.any(String),
+    }]);
+
+    server.fetchMock.mockClear();
+    await svc.syncAll(CREDS);
+    expect(traces(server.fetchMock)).toEqual([]);
+  });
+
+  it("a server without the module syncs as before: no mobile_trace, no error", async () => {
+    const server = odoo(false);
+    const { result } = await createdBySync(server, "tr-3");
+
+    expect(result.errors).toEqual([]);
+    expect(rpcCalls(server.fetchMock).some((c) => c.body.params.method === "mobile_trace")).toBe(false);
+    expect(svc.trace.hasPending(CONFIG_ID)).toBe(false);
+
+    await db.updateNote("tr-3", { ...(await db.getNoteById("tr-3"))!, title: "Renamed" });
+    await db.setNotePerServerStatus("tr-3", CONFIG_ID, "pending");
+    const again = await svc.syncAll(CREDS);
+
+    expect(again.errors).toEqual([]);
+    expect(rpcCalls(server.fetchMock).some((c) => c.body.params.method === "mobile_trace")).toBe(false);
+    const probes = rpcCalls(server.fetchMock).filter((c) =>
+      c.body.params.model === "erplibre.mobile.sync.link" && c.body.params.method === "fields_get");
+    expect(probes).toHaveLength(1);
+  });
+
+  it("an unreachable server flushes nothing: the entries wait", async () => {
+    const server = odoo(true);
+    await createdBySync(server, "tr-4");
+    svc.trace.note(CONFIG_ID, { model: "project.task", resId: 5, clientUuid: "c-5" }, "send");
+    const offline = vi.fn(async () => { throw new TypeError("Failed to fetch"); });
+    vi.stubGlobal("fetch", offline);
+    await db.updateNote("tr-4", { ...(await db.getNoteById("tr-4"))!, title: "Renamed" });
+    await db.setNotePerServerStatus("tr-4", CONFIG_ID, "pending");
+
+    const result = await svc.syncAll(CREDS);
+
+    expect(result.unreachable).toBe(true);
+    expect(svc.trace.pending(CONFIG_ID)).toHaveLength(1);
+  });
+});
+
 // ─── SyncService — key transport ─────────────────────────────────────────────
 
 describe("SyncService — key transport", () => {
@@ -5558,6 +5741,31 @@ describe("SyncService — key transport", () => {
       keyExpiry: "2027-01-03T12:00:00Z",
       reconfirmDeadline: "2027-03-01T12:00:00Z",
     });
+  });
+
+  it("the trace goes before the ping", async () => {
+    svc.setKeyGuard(fakeGuard(() => KEY_CREDS));
+    svc.appVersion = "1.2.3";
+    svc.trace.note(syncConfigIdOf(KEY_CREDS), { model: "project.task", resId: 3, clientUuid: "c-3" }, "send");
+    const fetchMock = routedFetch((body) => {
+      const method = body.params.args?.[4];
+      if (method === "mobile_ping") return { result: { state: "active" } };
+      if (method === "fields_get") return { result: { client_uuid: {} } };
+      if (method === "mobile_trace") return { result: 1 };
+      return { result: [] };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await svc.syncAll(KEY_CREDS);
+
+    expect(result.errors).toEqual([]);
+    const bodies = fetchMock.mock.calls.map((_c, i) => bodyOf(fetchMock, i));
+    expect(bodies.slice(-2).map((b) => b.params.args.slice(3, 5))).toEqual([
+      ["erplibre.mobile.sync.link", "mobile_trace"],
+      ["erplibre.mobile.device", "mobile_ping"],
+    ]);
+    expect(bodies.at(-2).params.args[6]).toEqual({ device_uuid: UUID, app_version: "1.2.3" });
+    expect(svc.trace.hasPending(syncConfigIdOf(KEY_CREDS))).toBe(false);
   });
 
   it("a failed ping is a warning, not a sync error", async () => {

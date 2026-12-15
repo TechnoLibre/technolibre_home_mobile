@@ -1881,6 +1881,23 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "sync.trace",
+                label: { en: "Traceability in Odoo", fr: "Traçabilité dans Odoo" },
+                description: {
+                    en: "On a server with the erplibre_mobile_sync module, each task and opportunity sent, received or deleted by the app is traced in Odoo with the phone and the app version.",
+                    fr: "Sur un serveur doté du module erplibre_mobile_sync, chaque tâche et opportunité envoyée, reçue ou supprimée par l'application est tracée dans Odoo avec le téléphone et la version de l'application.",
+                },
+                status: "experimental",
+                tests: ["src/__tests__/syncTrace.test.ts", "src/__tests__/syncService.test.ts"],
+                howItWorks: {
+                    en: "SyncTraceService buffers in memory, per server, one entry per exchange of a project.task or crm.lead record whose link has a client uuid: send after a create or a non-empty write, receive after a pull that changed the note, delete after « Delete everywhere » unlinked the record (the row's client uuid, or the one its marker carries). The newest 500 entries per server are kept. At the end of syncAll, just before the key-mode ping, which stays the run's last call, the buffer goes in one erplibre.mobile.sync.link.mobile_trace call with the device uuid (key mode) and the app version. The module is detected by the cached probe of that model (24 h): a server without it, or whose model lacks client_uuid, has its buffer dropped with no call; one never probed keeps it. A refusal Odoo names drops the entries, a KeyError or AttributeError also probes again; a transport failure puts them back for the next run; a run that ended on an unreachable server sends nothing. The trace never adds a sync error: a failure is a console warning, and without the module the sync works the same.",
+                    fr: "SyncTraceService garde en mémoire, par serveur, une entrée par échange d'un enregistrement project.task ou crm.lead dont le lien a un identifiant client : send après une création ou une écriture non vide, receive après un pull qui a changé la note, delete après que « Supprimer partout » a supprimé l'enregistrement (l'identifiant client de la ligne, ou celui que porte son marqueur). Les 500 entrées les plus récentes par serveur sont gardées. À la fin de syncAll, juste avant le ping du mode clé, qui reste le dernier appel du passage, le tampon part en un seul appel erplibre.mobile.sync.link.mobile_trace avec l'identifiant de l'appareil (mode clé) et la version de l'application. Le module est détecté par la sonde en cache de ce modèle (24 h) : un serveur qui ne l'a pas, ou dont le modèle n'a pas client_uuid, voit son tampon vidé sans appel ; un serveur jamais sondé le garde. Un refus nommé par Odoo abandonne les entrées, un KeyError ou un AttributeError sonde aussi de nouveau ; un échec de transport les remet pour le passage suivant ; un passage arrêté sur un serveur injoignable n'envoie rien. La traçabilité n'ajoute jamais d'erreur de synchro : un échec est un avertissement en console, et sans le module la synchro fonctionne de même.",
+                },
+                dependsOn: ["sync.service", "sync.note-delete"],
+                demo: NONE_BG,
+                files: ["src/services/syncTrace.ts"],
+            },
+            {
                 id: "sync.odoo-rpc",
                 label: { en: "Odoo RPC client and probes", fr: "Client RPC Odoo et sondes" },
                 description: {

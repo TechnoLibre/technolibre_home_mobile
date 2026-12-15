@@ -393,8 +393,8 @@ describe("NoteRemoteDeleteService — delete everywhere", () => {
     }));
     expect(rows).toHaveLength(3);
     expect(rows).toEqual(expect.arrayContaining([
-      { kind: RECORD_UNLINK, noteId: "unlink:n1", configId: CONFIG_ID, params: { model: "project.task", resId: 41 } },
-      { kind: RECORD_UNLINK, noteId: "unlink:n1", configId: CONFIG_ID, params: { model: "crm.lead", resId: 51 } },
+      { kind: RECORD_UNLINK, noteId: "unlink:n1", configId: CONFIG_ID, params: { model: "project.task", resId: 41, clientUuid: null } },
+      { kind: RECORD_UNLINK, noteId: "unlink:n1", configId: CONFIG_ID, params: { model: "crm.lead", resId: 51, clientUuid: null } },
       { kind: TRACK_DELETE, noteId: "trk-1", configId: CONFIG_ID },
     ]));
     expect(await db.getNoteLinks("n1")).toEqual([]);
@@ -679,6 +679,70 @@ describe("NoteRemoteDeleteService — delete everywhere", () => {
     expect(sent(fetchMock, "project.task", "search_read")).toHaveLength(1);
     expect(sent(fetchMock, "project.task", "unlink")).toHaveLength(0);
     expect(await unlinkRow("project.task")).toBeUndefined();
+  });
+
+  it("reports the record it unlinked with its client uuid, for the trace", async () => {
+    await sentCreationDeleted();
+
+    await drainMarker([record(77)]);
+
+    expect(svc.trace.pending(CONFIG_ID)).toEqual([
+      { model: "project.task", resId: 77, clientUuid: "c-1", event: "delete", at: expect.any(String) },
+    ]);
+  });
+
+  it("reports a linked record by the link's client uuid, none for a link without one", async () => {
+    await start();
+    await db.addNote(plainNote("n1"));
+    await db.addNoteLink({
+      id: "link-n1-task", noteId: "n1", configId: CONFIG_ID, model: "project.task", resId: 41,
+      kind: "create", remoteState: "ok", clientUuid: "c-41",
+      createdAt: "2026-01-01T00:00:00.000Z", lastSyncedAt: "2026-01-01T00:00:00.000Z",
+    });
+    await linkLead(db, "n1", 51);
+    await notes().crud.delete("n1", "everywhere");
+    const fetchMock = deleteServer();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+
+    expect(unlinks(fetchMock).sort()).toEqual(["crm.lead [[51]]", "project.task [[41]]"]);
+    expect(svc.trace.pending(CONFIG_ID)).toEqual([
+      { model: "project.task", resId: 41, clientUuid: "c-41", event: "delete", at: expect.any(String) },
+    ]);
+  });
+
+  it("a row queued before the client uuid was kept reports the marker's", async () => {
+    await sentCreationDeleted();
+    const row = (await unlinkRow("project.task"))!;
+    const { clientUuid: _dropped, ...older } = row.params;
+    await db.updateOutboxOp(row.id, { params: older, updatedAt: new Date().toISOString() });
+
+    await drainMarker([record(77)]);
+
+    expect(svc.trace.pending(CONFIG_ID).map((e) => e.clientUuid)).toEqual(["c-1"]);
+  });
+
+  it("reports nothing when the deletion finds nothing", async () => {
+    await sentCreationDeleted();
+
+    await drainMarker([]);
+
+    expect(svc.trace.pending(CONFIG_ID)).toEqual([]);
+  });
+
+  it("reports nothing when the deletion is refused", async () => {
+    await sentCreationDeleted();
+    vi.stubGlobal("fetch", deleteServer({
+      marker: [record(77)],
+      refuse: { model: "project.task", method: "unlink", name: "odoo.exceptions.AccessError" },
+    }));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    await svc.outbox.drain(CREDS, CONFIG_ID, { force: true });
+
+    expect(await unlinkRow("project.task")).toMatchObject({ status: "blocked" });
+    expect(svc.trace.pending(CONFIG_ID)).toEqual([]);
   });
 
   it("forgetting on this phone leaves Odoo untouched", async () => {
