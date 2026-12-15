@@ -649,6 +649,16 @@ describe("NoteRemoteDeleteService — delete everywhere", () => {
     expect(refusedLogged(warn)).toBe(true);
   });
 
+  it("unlinks the record whose hidden paragraph holds the exact block", async () => {
+    await sentCreationDeleted();
+
+    const { fetchMock } = await drainMarker([
+      record(77, { description: '<p>Walk</p>\n<p class="d-none"><small>erplibre-mobile:c-1</small></p>' }),
+    ]);
+
+    expect(unlinks(fetchMock)).toEqual(["project.task [[77]]"]);
+  });
+
   it("several exact matches block the row, nothing unlinked", async () => {
     await sentCreationDeleted();
 

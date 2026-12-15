@@ -70,6 +70,11 @@ export interface NoteLink {
    * activity, the record it is scheduled on and its type, deadline and
    * user (see ActivityTarget); for a message, its record and the hash of
    * the body last sent (bodyHash). Empty for a "create" link.
+   * markerHidden: true once the record's body holds the marker in the
+   * paragraph Odoo hides (see hiddenMarkerParagraph), written so or
+   * checked for the visible form an older app wrote; until then the next
+   * push of the link swaps that form (a message excepted: see
+   * SyncService.writeMessage).
    */
   params?: Record<string, any>;
 }

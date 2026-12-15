@@ -269,7 +269,9 @@ export class NoteRemoteDeleteService {
    * (« Duplicate », a copy by hand), so the marker alone does not name the
    * record the app created: the search keeps the records uid created, and
    * a candidate must hold the exact block withMarker writes
-   * (clientMarkerBlock) and be created between the sending of the creation
+   * (clientMarkerBlock, inside the paragraph Odoo hides, see
+   * hiddenMarkerParagraph, or the visible one an older app wrote) and be
+   * created between the sending of the creation
    * (quietUntil less the quiet window) and quietUntil, each widened by
    * CLOCK_MARGIN_MS; a later copy by the same user fails that test. None
    * found: the creation never committed, null. Exactly one candidate

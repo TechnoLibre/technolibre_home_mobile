@@ -4,8 +4,9 @@ import { DatabaseService } from "../services/databaseService";
 import {
   SyncService, SyncCredentials, syncSessionKey, syncConfigIdOf, RemoteRecordDeletedError,
   TASK_CREATE, LEAD_CREATE, ACTIVITY_CREATE, MESSAGE_POST, INVOICE_CREATE, clientMarker, SyncConflictError,
-  KeyUnavailableError, PingResult, SessionRequiredError,
+  KeyUnavailableError, PingResult, SessionRequiredError, textHash,
 } from "../services/syncService";
+import { hiddenMarkerParagraph, visibleMarkerParagraph } from "../services/outboxMarker";
 import { Application, PASSWORD_MODE } from "../models/application";
 import { OutboxBlockedError } from "../services/outboxService";
 import { Note, NoteEntry } from "../models/note";
@@ -2681,6 +2682,34 @@ describe("SyncService — opportunity", () => {
     expect((await db.findNoteLink("ld-5", CONFIG_ID, "crm.lead", "create"))!.resId).toBe(701);
   });
 
+  it("adopts the record whose hidden paragraph holds the marker", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await db.addNote(makeNote({ id: "ld-5h" }));
+    // The create is sent, its answer lost
+    vi.stubGlobal("fetch", routeFetch((_url, body) => {
+      if ((body.params as any).method === "create") throw new TypeError("Failed to fetch");
+      return { result: [] };
+    }));
+    await svc.setTarget("ld-5h", CONFIG_ID, "lead", { partnerId: null });
+    await svc.pushNote(CREDS, "ld-5h", { userInitiated: true }).catch(() => {});
+
+    afterQuietWindow();
+    const fetchMock = server({ markerHits: [701] });
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.pushNote(CREDS, "ld-5h", { userInitiated: true });
+    vi.useRealTimers();
+
+    const link = (await db.findNoteLink("ld-5h", CONFIG_ID, "crm.lead", "create"))!;
+    const [search] = sent(fetchMock, "crm.lead", "search_read")
+      .filter((c) => (c.body.params as any).kwargs.domain?.[0]?.[0] === "description");
+    expect((search.body.params as any).kwargs.domain).toEqual([["description", "ilike", `erplibre-mobile:${link.clientUuid}`]]);
+    expect(sent(fetchMock, "crm.lead", "create")).toHaveLength(0);
+    const [write] = sent(fetchMock, "crm.lead", "write");
+    expect(write.body.params.args![0]).toEqual([701]);
+    expect(write.body.params.args![1].description).toMatch(new RegExp(`${hiddenMarkerParagraph(link.clientUuid!)}$`));
+    expect(link.resId).toBe(701);
+  });
+
   it("does not remember a client as the server's next choice", async () => {
     await db.addNote(makeNote({ id: "ld-6" }));
     await svc.setTarget("ld-6", CONFIG_ID, "lead", { partnerId: 5, partnerName: "Acme" });
@@ -3518,6 +3547,48 @@ describe("SyncService — messages in a record's chatter", () => {
     vi.stubGlobal("fetch", again);
     await svc.pushNote(CREDS, "ms-3");
     expect(edits(again)).toHaveLength(0);
+  });
+
+  /** Posts the note's message, then stores the hash of its body in the visible form: a message posted before this version. */
+  async function olderMessage(noteId: string) {
+    await db.addNote(makeNote({ id: noteId }));
+    const first = server();
+    vi.stubGlobal("fetch", first);
+    await svc.setMessage(noteId, CONFIG_ID, ON_LEAD);
+    await svc.pushNote(CREDS, noteId, { userInitiated: true });
+    const posted: string = (sent(first, "crm.lead", "message_post")[0].body.params as any).kwargs.body;
+    const [link] = await messageLinks(noteId);
+    const uuid = link.clientUuid!;
+    expect(posted).toContain(hiddenMarkerParagraph(uuid));
+    const legacy = textHash(posted.replace(hiddenMarkerParagraph(uuid), visibleMarkerParagraph(uuid)));
+    await db.setNoteLinkParams(link.id, { ...(link.params ?? {}), bodyHash: legacy });
+    return { uuid, legacy };
+  }
+
+  it("a message differing only by the marker form is not edited", async () => {
+    const { legacy } = await olderMessage("ms-h1");
+    await db.setNotePerServerStatus("ms-h1", CONFIG_ID, "pending");
+    const again = server();
+    vi.stubGlobal("fetch", again);
+    await svc.pushNote(CREDS, "ms-h1", { userInitiated: true });
+    expect(edits(again)).toHaveLength(0);
+    const [link] = await messageLinks("ms-h1");
+    expect(link.remoteState).toBe("ok");
+    expect(link.params!.bodyHash).toBe(legacy);
+  });
+
+  it("a message edited for its text is sent with the hidden form", async () => {
+    const { uuid } = await olderMessage("ms-h2");
+    await db.updateNote("ms-h2", makeNote({ id: "ms-h2", title: "Renamed" }));
+    const changed = server();
+    vi.stubGlobal("fetch", changed);
+    await svc.pushNote(CREDS, "ms-h2");
+    const [edit] = edits(changed);
+    const body: string = (edit.body.params as any).body;
+    expect(body).toContain("Renamed");
+    expect(body).toContain(hiddenMarkerParagraph(uuid));
+    expect(body).not.toContain(visibleMarkerParagraph(uuid));
+    expect((await messageLinks("ms-h2"))[0].params!.bodyHash).toBe(textHash(body));
   });
 
   it("keeps as history a message deleted on the server, without raising", async () => {
@@ -5257,6 +5328,77 @@ describe("SyncService — files shown in the record's body", () => {
     const sent = writes(server.fetchMock, "crm.lead");
     expect(sent).toHaveLength(1);
     expect(sent[0].description).toContain('<img src="/web/image/300" alt="p1.jpg"');
+  });
+
+  it("creates a task whose description ends with the hidden marker, link marked", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "hm-1", [text("Hello")]);
+    const desc = server.records["project.task"].get(link.resId).description;
+    expect(desc).toMatch(/<p class="d-none"><small>erplibre-mobile:[0-9a-f-]+<\/small><\/p>$/);
+    expect(desc).not.toContain("<p><small>erplibre-mobile:");
+    expect(link.params!.markerHidden).toBe(true);
+  });
+
+  /** A link written before this version: its server body ends with the visible marker, its params have no markerHidden. */
+  async function olderLink(server: ReturnType<typeof odoo>, noteId: string, body: (uuid: string) => string) {
+    const link = await sentTask(server, noteId, [text("Hello")]);
+    server.edit("project.task", link.resId, { description: body(link.clientUuid!) });
+    const { markerHidden: _gone, ...older } = link.params!;
+    await db.setNoteLinkParams(link.id, older);
+    return link;
+  }
+  async function pushChanged(noteId: string, change: Partial<Note>) {
+    await db.updateNote(noteId, { ...(await db.getNoteById(noteId))!, ...change });
+    await db.setNotePerServerStatus(noteId, CONFIG_ID, "pending");
+    await svc.pushNote(CREDS, noteId, { userInitiated: true });
+  }
+
+  it("hides an old visible signature at the next push, even a title-only one", async () => {
+    const server = odoo();
+    const formatted = "<p><b>Bold</b></p><ul><li>x</li></ul>";
+    const link = await olderLink(server, "hm-2", (uuid) => `${formatted}\n<p><small>erplibre-mobile:${uuid}</small></p>`);
+    const uuid = link.clientUuid!;
+    server.fetchMock.mockClear();
+    await pushChanged("hm-2", { title: "Renamed" });
+    const [write] = writes(server.fetchMock, "project.task");
+    expect(Object.keys(write).sort()).toEqual(["description", "name"]);
+    // Odoo's formatting kept: only the marker paragraph swapped
+    expect(write.description).toBe(`${formatted}\n<p class="d-none"><small>erplibre-mobile:${uuid}</small></p>`);
+    expect((await db.findNoteLink("hm-2", CONFIG_ID, "project.task", "create"))!.params!.markerHidden).toBe(true);
+    server.fetchMock.mockClear();
+    await pushChanged("hm-2", { title: "Renamed again" });
+    expect(writes(server.fetchMock, "project.task").map((w) => Object.keys(w))).toEqual([["name"]]);
+  });
+
+  it("an old link whose server body has no visible marker is not rewritten", async () => {
+    const server = odoo();
+    await olderLink(server, "hm-4", () => "<p><b>Hello</b></p>");    // marker removed in Odoo
+    server.fetchMock.mockClear();
+    await pushChanged("hm-4", { title: "Renamed" });
+    expect(writes(server.fetchMock, "project.task").map((w) => Object.keys(w))).toEqual([["name"]]);
+    expect((await db.findNoteLink("hm-4", CONFIG_ID, "project.task", "create"))!.params!.markerHidden).toBe(true);
+  });
+
+  it("a text change on an old link rebuilds the body with the hidden form", async () => {
+    const server = odoo();
+    const link = await olderLink(server, "hm-5", (uuid) => `<p>Hello</p>\n<p><small>erplibre-mobile:${uuid}</small></p>`);
+    server.fetchMock.mockClear();
+    await pushChanged("hm-5", { entries: [text("Changed")] });
+    const [write] = writes(server.fetchMock, "project.task");
+    expect(write.description).toContain("Changed");
+    expect(write.description).toMatch(new RegExp(`<p class="d-none"><small>erplibre-mobile:${link.clientUuid}</small></p>$`));
+    expect(write.description).not.toContain("<p><small>erplibre-mobile:");
+    expect((await db.findNoteLink("hm-5", CONFIG_ID, "project.task", "create"))!.params!.markerHidden).toBe(true);
+  });
+
+  it("a link created by this version never rewrites its body for the marker", async () => {
+    const server = odoo();
+    await sentTask(server, "hm-3", [text("Hello")]);
+    await db.updateNote("hm-3", { ...(await db.getNoteById("hm-3"))!, title: "Renamed" });
+    await db.setNotePerServerStatus("hm-3", CONFIG_ID, "pending");
+    server.fetchMock.mockClear();
+    await svc.pushNote(CREDS, "hm-3", { userInitiated: true });
+    expect(writes(server.fetchMock, "project.task").map((w) => Object.keys(w))).toEqual([["name"]]);
   });
 });
 

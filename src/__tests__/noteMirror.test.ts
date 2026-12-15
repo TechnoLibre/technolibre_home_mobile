@@ -50,6 +50,14 @@ describe("mirrored values", () => {
     expect(v.date).toMatch(/^2026-11-0[12]$/);
   });
 
+  it("reads the hidden marker paragraph as nothing", () => {
+    const n = note({ title: " T  x ", tags: ["b", "a"], entries: [{ id: "d", type: "date", params: { date: "2026-11-01T14:00:00.000Z" } } as any] });
+    const v = localValues(n, '<p>Hello</p>\n<p class="d-none"><small>erplibre-mobile:x</small></p>');
+    expect(v.text).toBe("Hello");
+    expect(v.order).toBe("T");
+    expect(v.media).toBe("");
+  });
+
   it("takes the title of a body whose first paragraph is bold, absent otherwise", () => {
     expect(titledValues("<p>Done</p>")).toEqual({ title: null, text: "Done", media: "", order: "T" });
   });

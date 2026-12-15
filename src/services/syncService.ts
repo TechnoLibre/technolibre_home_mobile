@@ -1,7 +1,9 @@
 import { DatabaseService, NoteLink, NoteLinkKind, OutboxOp, RemovedRecord } from "./databaseService";
 import { CHAT_NOTE } from "./chat/chatOutbox";
 import { ChatService } from "./chat/chatService";
-import { CREATE_QUIET_WINDOW_MS, clientMarker, clientMarkerBlock } from "./outboxMarker";
+import {
+  CREATE_QUIET_WINDOW_MS, clientMarker, hiddenMarkerParagraph, hideVisibleMarker, visibleMarkerParagraph,
+} from "./outboxMarker";
 
 export { CREATE_QUIET_WINDOW_MS, clientMarker };
 import { OutboxBlockedError, OutboxRetryLaterError, OutboxService } from "./outboxService";
@@ -849,7 +851,7 @@ function messagePostKwargs(body: string, odooVersion: number): Record<string, an
 }
 
 /** A short hash of a text (FNV-1a, 32 bits), to tell whether it changed. */
-function textHash(text: string): string {
+export function textHash(text: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);
@@ -1501,6 +1503,12 @@ export class SyncService {
         ? await this.changedPayload(kind, creds, sessionId, full, changed, base, local)
         : full;
       const sent = base ? sentFields(kind, changed, payload) : changed;
+      // A body written by an older app shows its marker: swapped for the
+      // hidden one once, after sent, so the base counts no body field sent
+      const bodyKey = (PAYLOAD_KEYS[kind].text ?? [])[0];
+      if (link.clientUuid && fresh.params?.markerHidden !== true && !(bodyKey in payload)) {
+        Object.assign(payload, await this.hideOldMarker(creds, sessionId, def.model, link.resId, bodyKey, link.clientUuid));
+      }
       if (Object.keys(payload).length > 0) {
         try {
           await this.jsonRpc(creds.odooUrl, sessionId, def.model, "write", [[link.resId], payload]);
@@ -1509,7 +1517,10 @@ export class SyncService {
           throw await gone();
         }
       }
-      await this.db.setNoteLinkParams(fresh.id, { ...(fresh.params ?? {}), base: advanceBase(base, local, sent, fields) });
+      await this.db.setNoteLinkParams(fresh.id, {
+        ...(fresh.params ?? {}), base: advanceBase(base, local, sent, fields),
+        ...(link.clientUuid ? { markerHidden: true } : {}),
+      });
       const files = await this.sendAttachments(creds, sessionId, link.id, def.model, link.resId, current);
       try {
         await this.writeFileRefs(creds, sessionId, link.id, kind, current);
@@ -1576,7 +1587,10 @@ export class SyncService {
       [link.resId], { description: this.withMarker(html, link.clientUuid ?? null) },
     ]);
     const written = changedFields(["text", "media", "order"], base, local);
-    await this.db.setNoteLinkParams(link.id, { ...(link.params ?? {}), base: advanceBase(base, local, written, written) });
+    await this.db.setNoteLinkParams(link.id, {
+      ...(link.params ?? {}), base: advanceBase(base, local, written, written),
+      ...(link.clientUuid ? { markerHidden: true } : {}),
+    });
   }
 
   /**
@@ -1907,6 +1921,9 @@ export class SyncService {
         params: {
           ...(spec.link.params ?? {}), ...sent, ...after,
           ...(spec.mirror ? { base: this.createdBase(note, spec.mirror, odooVersion, spec.baseRemote) } : {}),
+          // A record adopted unchanged was not written: its body may still
+          // hold the visible marker, swapped by the next push
+          ...(adopted && unchanged ? {} : { markerHidden: true }),
         },
       });
     });
@@ -2659,12 +2676,19 @@ export class SyncService {
           const base = baseOf(fresh);
           const changed = base && state === "ok" ? changedFields(fields, base, local) : fields;
           const full = this.buildActivityPayload(note, link.clientUuid ?? null);
-          const payload = Object.fromEntries(Object.entries(full)
+          const payload: Record<string, any> = Object.fromEntries(Object.entries(full)
             .filter(([key]) => changed.some((f) => (PAYLOAD_KEYS.activity[f] ?? []).includes(key))));
+          // Its body written by an older app: the marker swapped once, see pushKind
+          if (link.clientUuid && fresh.params?.markerHidden !== true && !("note" in payload)) {
+            Object.assign(payload, await this.hideOldMarker(creds, sessionId, ACTIVITY_MODEL, link.resId, "note", link.clientUuid));
+          }
           if (Object.keys(payload).length > 0) {
             await this.jsonRpc(creds.odooUrl, sessionId, ACTIVITY_MODEL, "write", [[link.resId], payload]);
           }
-          await this.db.setNoteLinkParams(fresh.id, { ...(fresh.params ?? {}), base: advanceBase(base, local, changed, fields) });
+          await this.db.setNoteLinkParams(fresh.id, {
+            ...(fresh.params ?? {}), base: advanceBase(base, local, changed, fields),
+            ...(link.clientUuid ? { markerHidden: true } : {}),
+          });
         }
       } catch (e: unknown) {
         if (!(e instanceof OdooRpcError) || e.odooName !== "odoo.exceptions.MissingError") throw e;
@@ -2685,7 +2709,11 @@ export class SyncService {
    * Writes one live message: its body is replaced with the note's (see
    * updateMessage), unless it is the body last sent (link params
    * bodyHash): an edit shows as such in the chatter, and a push that
-   * changes nothing of the text must not add one. The message is read
+   * changes nothing of the text must not add one. A body differing from
+   * the one last sent only by the marker's form (visible, as an older app
+   * posted it) is current too: the message keeps that form until its next
+   * text edit, which sends the hidden one, rather than every message being
+   * marked edited for the marker alone. The message is read
    * first through call_kw (see readMessage): the edit route accepts
    * anonymous requests, so a session no longer valid would reach it as the
    * public user and get NotFound, where call_kw answers "session expired"
@@ -2703,8 +2731,12 @@ export class SyncService {
     if (!note) return;
     const body = this.messageBody(note, link.clientUuid ?? null);
     const hash = textHash(body);
+    // The same body with the marker as an older app posted it, shown
+    const legacyHash = link.clientUuid
+      ? textHash(this.messageBody(note, link.clientUuid, visibleMarkerParagraph)) : null;
+    const stored = link.params?.bodyHash;
     await this.callWithAuth(creds, async (sessionId) => {
-      if (link.params?.bodyHash !== hash) {
+      if (stored !== hash && (legacyHash === null || stored !== legacyHash)) {
         const current = await this.readMessage(creds, sessionId, link.resId);
         let gone = !current;
         try {
@@ -2920,17 +2952,57 @@ export class SyncService {
     return { summary: note.title, note: this.withMarker(this.buildHtml(note.entries), clientUuid) };
   }
 
-  /** The body of a note's message: its title in bold, then its HTML, then the marker. */
-  private messageBody(note: Note, clientUuid: string | null): string {
+  /**
+   * The body of a note's message: its title in bold, then its HTML, then
+   * the marker in paragraph (see withMarker).
+   */
+  private messageBody(
+    note: Note,
+    clientUuid: string | null,
+    paragraph: (clientUuid: string) => string = hiddenMarkerParagraph
+  ): string {
     const title = note.title.trim() ? `<p><b>${this.escapeHtml(note.title)}</b></p>` : "";
-    return this.withMarker([title, this.buildHtml(note.entries)].filter(Boolean).join("\n"), clientUuid);
+    return this.withMarker([title, this.buildHtml(note.entries)].filter(Boolean).join("\n"), clientUuid, paragraph);
   }
 
-  /** html followed by the marker of clientUuid (see clientMarker), when given. */
-  private withMarker(html: string, clientUuid: string | null): string {
-    return clientUuid
-      ? [html, `<p>${clientMarkerBlock(clientMarker(clientUuid))}</p>`].filter(Boolean).join("\n")
-      : html;
+  /**
+   * html followed by the marker of clientUuid (see clientMarker), when
+   * given, in paragraph: the one Odoo hides (hiddenMarkerParagraph), or
+   * the visible form an older app wrote, to recognise its body.
+   */
+  private withMarker(
+    html: string,
+    clientUuid: string | null,
+    paragraph: (clientUuid: string) => string = hiddenMarkerParagraph
+  ): string {
+    return clientUuid ? [html, paragraph(clientUuid)].filter(Boolean).join("\n") : html;
+  }
+
+  /**
+   * The body write that hides the visible marker of a record written by an
+   * older app: reads the record's bodyKey and returns it with only the
+   * visible marker paragraph swapped for the hidden one (see
+   * hideVisibleMarker), or {} when the record is not read, its body is
+   * empty or holds no visible marker. The body is never rebuilt from the
+   * note: the note holds the server's text only as plain paragraphs (see
+   * htmlToParagraphs), so a rebuild would flatten the bold, lists, tables
+   * and links added in Odoo.
+   */
+  private async hideOldMarker(
+    creds: SyncCredentials,
+    sessionId: string,
+    model: string,
+    resId: number,
+    bodyKey: string,
+    clientUuid: string
+  ): Promise<Record<string, string>> {
+    const rows: Array<Record<string, any>> = await this.jsonRpc(creds.odooUrl, sessionId, model, "search_read", [], {
+      domain: [["id", "=", resId]], fields: [bodyKey], limit: 1, context: WITH_ARCHIVED,
+    });
+    const html = rows?.[0]?.[bodyKey];
+    if (typeof html !== "string" || !html) return {};
+    const hidden = hideVisibleMarker(html, clientUuid);
+    return hidden === html ? {} : { [bodyKey]: hidden };
   }
 
   // ─── Poll ────────────────────────────────────────────────────────────────
@@ -3764,8 +3836,9 @@ export class SyncService {
    * Excludes fields not available in older Odoo versions, and project_id,
    * which only a create sets (see createTask): a task moved to another
    * project on the server stays there. With clientUuid,
-   * the description ends with its marker (see clientMarker), kept on every
-   * write so the task stays findable. files: the task's files its
+   * the description ends with its marker (see clientMarker) in a paragraph
+   * Odoo hides (hiddenMarkerParagraph), kept on every write so the task
+   * stays findable. files: the task's files its
    * description shows (see buildHtml).
    */
   private buildTaskPayload(
