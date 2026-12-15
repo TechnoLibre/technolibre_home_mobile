@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import {
-    geoTrackValues, odooDatetime, sendableTracks, trackSignature, trackTargets,
+    geoTrackValues, odooDatetime, sendableTracks, trackHold, trackHolds, trackSignature, trackTargets,
 } from "../services/map/trackOdoo";
 import { trackGeoJson } from "../services/map/trackSimplify";
 import { Note, NoteEntry, NoteEntryTrackParams } from "../models/note";
@@ -33,6 +33,9 @@ const note = (entries: NoteEntry[]): Note => ({
     tags: [],
     entries,
 });
+
+const p = (overrides: Partial<NoteEntryTrackParams> = {}) => params(overrides);
+const done = (id: string, overrides: Partial<NoteEntryTrackParams> = {}) => track(id, overrides);
 
 const geometry = trackGeoJson([
     { seq: 1, t: 1, lat: 45, lon: 0, alt: null, acc: 5, speed: null, segment: 0 },
@@ -94,5 +97,25 @@ describe("trackOdoo", () => {
         expect(trackTargets(["b", "x"], ["a", "b"])).toEqual(["b"]);
         expect(trackTargets([], ["a", "b"])).toEqual(["a"]);
         expect(trackTargets(["x"], [])).toEqual([]);
+    });
+
+    it("trackHold: remove wins, then keep, else null", () => {
+        expect(trackHold(p({}))).toBeNull();
+        expect(trackHold(p({ odooHold: "keep" }))).toBe("keep");
+        expect(trackHold(p({ odooHold: "keep" }), "remove")).toBe("remove");
+        expect(trackHold(p({}), "keep")).toBe("keep");
+    });
+
+    it("sendableTracks leaves a held track out", () => {
+        expect(sendableTracks(note([done("a"), done("b", { odooHold: "keep" })])).map((e) => e.id)).toEqual(["a"]);
+        expect(sendableTracks(note([done("a")]), "remove")).toEqual([]);
+    });
+
+    it("trackHolds maps each held track entry to its hold, the note's stop included", () => {
+        const n1 = note([done("a"), done("b", { odooHold: "remove" })]);
+        const n2 = { ...note([done("c"), done("d", { odooHold: "remove" })]), id: "n2" };
+        const n3 = { ...note([done("e")]), id: "n3" };
+        const holds = trackHolds([n1, n2, n3], new Map([["n2", "keep" as const]]));
+        expect([...holds.entries()].sort()).toEqual([["b", "remove"], ["c", "keep"], ["d", "remove"]]);
     });
 });

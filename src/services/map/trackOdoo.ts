@@ -11,12 +11,49 @@ export const GEO_TRACK_MODEL = "geo.track";
 /** Many2many of project.task and crm.lead towards geo.track. */
 export const TRACK_LINK_FIELD = "geo_track_ids";
 
-/** Track entries of `note` that are done and hold at least two points, in note order. */
-export function sendableTracks(note: Note): NoteEntry[] {
+/**
+ * Why a track is held back from Odoo: "keep" leaves the copy Odoo holds as
+ * it is, tied and never updated; "remove" deletes that copy.
+ */
+export type TrackHold = "keep" | "remove";
+
+/**
+ * The hold of a track entry, its own `odooHold` and its note's stop
+ * (`noteStop`) taken together: "remove" when either is "remove", else
+ * "keep" when either is set, else null (the track is sent as usual).
+ */
+export function trackHold(p: NoteEntryTrackParams, noteStop: TrackHold | null = null): TrackHold | null {
+    const own = p.odooHold ?? null;
+    if (own === "remove" || noteStop === "remove") return "remove";
+    return own ?? noteStop;
+}
+
+/**
+ * Entry id to hold, for the held track entries of `notes` only; `stops`
+ * gives the stop of a note by its id.
+ */
+export function trackHolds(notes: Note[], stops: Map<string, TrackHold>): Map<string, TrackHold> {
+    const holds = new Map<string, TrackHold>();
+    for (const note of notes) {
+        const noteStop = stops.get(note.id) ?? null;
+        for (const e of note.entries) {
+            if (e.type !== "track") continue;
+            const hold = trackHold(e.params as NoteEntryTrackParams, noteStop);
+            if (hold) holds.set(e.id, hold);
+        }
+    }
+    return holds;
+}
+
+/**
+ * Track entries of `note` that are done, hold at least two points and are
+ * not held back (trackHold with the note's stop `noteStop`), in note order.
+ */
+export function sendableTracks(note: Note, noteStop: TrackHold | null = null): NoteEntry[] {
     return note.entries.filter((e) => {
         if (e.type !== "track") return false;
         const p = e.params as NoteEntryTrackParams;
-        return p.state === "done" && p.pointCount >= 2;
+        return p.state === "done" && p.pointCount >= 2 && trackHold(p, noteStop) === null;
     });
 }
 
