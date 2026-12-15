@@ -35,6 +35,8 @@ import {
 import { credentialsOf, isServerUnreachable } from "../../services/odoo/odooRpcClient";
 import { getCurrentLocale, t } from "../../i18n";
 import { mergeLocalEdit } from "../../services/note/noteEditMerge";
+import { isEmptyPulled, pulledSummary, PULLED_BANNER_MS, PULLED_GLOW_MS } from "../../services/note/pullChanges";
+import type { PulledChanges } from "../../services/note/pullChanges";
 import { attachFromPicker, probeFileEntries, relinkFromPicker, setAppFilePath, sheetKinds } from "../../services/note/noteFileEntry";
 import type { AttachDeps } from "../../services/note/noteFileEntry";
 import { NoteFile, noteFileAvailable } from "../../plugins/noteFilePlugin";
@@ -43,6 +45,15 @@ import type { FileInfo, PickKind } from "../../plugins/noteFilePlugin";
 /** A deep copy of a note, apart from the reactive state it may come from. */
 function snapshot(note: Note): Note {
 	return JSON.parse(JSON.stringify(note));
+}
+
+/** The banner the open note shows after a pull (see NoteComponent.showPulled). */
+interface PulledBanner {
+	summary: string;
+	ids: string[];
+	title: boolean;
+	/** The note before the pull, for « Annuler »; null once saved since, or for a note opened. */
+	undo: Note | null;
 }
 import {
 	ActivityRow,
@@ -666,10 +677,22 @@ export class NoteComponent extends EnhancedComponent {
 					<button type="button" class="note__date-proposal-btn" t-on-click="() => this.answerDateProposal(proposal, false)" t-esc="t('label.sync_date_keep')"/>
 				</div>
 			</div>
+			<div class="note-pulled-region" role="status" aria-live="polite">
+				<div t-if="state.pulled" class="note-pulled-banner">
+					<p class="note-pulled-banner__text" t-esc="state.pulled.summary"/>
+					<div class="note-pulled-banner__actions">
+						<button type="button" class="note-pulled-banner__btn" t-on-click="seePulled" t-esc="t('note_pulled.see')"/>
+						<button t-if="state.pulled.undo" type="button" class="note-pulled-banner__btn" t-on-click="undoPull" t-esc="t('note_pulled.undo')"/>
+					</div>
+				</div>
+				<p t-if="state.pulledNotice" class="note-pulled-banner note-pulled-banner__text" t-esc="state.pulledNotice"/>
+			</div>
 			<NoteContentComponent
 				note="state.note"
 				files="state.files"
 				editMode="state.editMode"
+				pulledIds="state.pulledGlow"
+				pulledTitle="state.pulledGlowTitle"
 				saveNoteData.bind="saveNoteData"
 				addText.bind="addText"
 				deleteEntry.bind="deleteEntry"
@@ -891,6 +914,18 @@ export class NoteComponent extends EnhancedComponent {
 			whereTarget: null as DataWhereTarget | null,
 			/** The « Synchro de cette note » sheet is open. */
 			noteSyncSheet: false,
+			/**
+			 * What the last pull changed in the note, while its banner shows:
+			 * the summary, the entries and title changed, and the note as it
+			 * was before the pull, kept for « Annuler » until the next save.
+			 */
+			pulled: null as PulledBanner | null,
+			/** The entry ids lit up, for PULLED_GLOW_MS after a pull or « Voir ». */
+			pulledGlow: [] as string[],
+			/** The title is lit up with them. */
+			pulledGlowTitle: false,
+			/** Said once « Annuler » restored the note, for PULLED_BANNER_MS. */
+			pulledNotice: "",
 		});
 		this.setParams();
 		this.getNote();
@@ -906,6 +941,7 @@ export class NoteComponent extends EnhancedComponent {
 			if (this._boundEscapeHandler) {
 				document.removeEventListener("keydown", this._boundEscapeHandler);
 			}
+			this.stopPulledTimers();
 		});
 		onPatched(() => this._manageFocusAfterPatch());
 	}
@@ -2529,6 +2565,8 @@ export class NoteComponent extends EnhancedComponent {
 	}
 
 	private async saveNow() {
+		// The note is no longer the one the pull wrote: « Annuler » would lose this edit
+		if (this.state.pulled) this.state.pulled.undo = null;
 		try {
 			if (this.state.newNote) {
 				await this.noteService.crud.add(this.state.note);
@@ -2602,6 +2640,8 @@ export class NoteComponent extends EnhancedComponent {
 			this.state.note = await this.noteService.getMatch(this.state.noteId);
 			this._since = snapshot(this.state.note);
 			void this.refreshFileInfo();
+			// What pulls changed while the note was closed: shown, with nothing to undo
+			await this.loadPulledChanges(null);
 		} catch (error: unknown) {
 			if (error instanceof NoteKeyNotFoundError || error instanceof UndefinedNoteListError) {
 				Dialog.alert({ message: error.message });
@@ -2642,9 +2682,113 @@ export class NoteComponent extends EnhancedComponent {
 	private async reloadPulledFields() {
 		const stored = await this.databaseService.getNoteById(this.state.noteId);
 		if (!stored) return;
+		const before = snapshot(this.state.note);
 		this.takeMerged(mergeLocalEdit(this._since ?? stored, this.state.note, stored));
 		this._since = snapshot(stored);
+		await this.loadPulledChanges(before);
 		await this.loadSyncStatus();
+	}
+
+	private _pulledGlowTimer: ReturnType<typeof setTimeout> | null = null;
+	private _pulledBannerTimer: ReturnType<typeof setTimeout> | null = null;
+
+	/**
+	 * Shows what pulls stored for the note (DatabaseService.getNotePulledChanges)
+	 * and clears it, so the list's « Mis à jour » mark goes. undo is the note
+	 * before the pull just taken, null for a note opened. A failure to read
+	 * or clear is ignored: the note itself is already up to date.
+	 */
+	private async loadPulledChanges(undo: Note | null): Promise<void> {
+		try {
+			const noteId = this.state.noteId;
+			const changes = await this.databaseService.getNotePulledChanges(noteId);
+			if (!changes) return;
+			await this.databaseService.setNotePulledChanges(noteId, null);
+			if (!isEmptyPulled(changes)) this.showPulled(changes, undo);
+		} catch { /* non-critical, like the sync notices */ }
+	}
+
+	/**
+	 * Shows the banner for PULLED_BANNER_MS and lights up the changed
+	 * entries still in the note, and the title when it changed, for
+	 * PULLED_GLOW_MS. A new call restarts both.
+	 */
+	showPulled(changes: PulledChanges, undo: Note | null): void {
+		const wanted = new Set(changes.entryIds);
+		const ids = (this.state.note as Note).entries.filter((e) => wanted.has(e.id)).map((e) => e.id);
+		const title = changes.fields.includes("title");
+		this.state.pulled = { summary: t("note_pulled.banner", { summary: pulledSummary(changes) }), ids, title, undo };
+		this.state.pulledNotice = "";
+		this.lightPulled(ids, title);
+		this.closePulledLater();
+	}
+
+	/**
+	 * « Voir »: scrolls to the first changed entry in the note's order (the
+	 * title when no entry is left), without smooth scrolling when the system
+	 * asks for reduced motion, and lights the changes up again.
+	 */
+	seePulled(): void {
+		const pulled = this.state.pulled as PulledBanner | null;
+		if (!pulled) return;
+		const wanted = new Set(pulled.ids);
+		const ids = (this.state.note as Note).entries.filter((e) => wanted.has(e.id)).map((e) => e.id);
+		const target = ids.length
+			? [...document.querySelectorAll<HTMLElement>(".note-entry-component[data-id]")].find((el) => el.dataset.id === ids[0])
+			: document.getElementById("note__title");
+		const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+		target?.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+		// Still lit: the class stays, so its fade is replayed from the start
+		for (const el of document.querySelectorAll(".note-entry-component--pulled, .note__title--pulled")) {
+			for (const animation of el.getAnimations?.() ?? []) { animation.cancel(); animation.play(); }
+		}
+		this.lightPulled(ids, pulled.title);
+	}
+
+	/**
+	 * « Annuler »: puts the note back as it was before the pull and saves
+	 * it as an edit, so the next sync sends that version back (the link's
+	 * base stays the pulled one, the local values are restored).
+	 */
+	async undoPull(): Promise<void> {
+		const undo = this.state.pulled?.undo as Note | null | undefined;
+		if (!undo) return;
+		this.takeMerged(snapshot(undo));
+		this.state.pulled = null;
+		this.lightPulled([], false);
+		this.state.pulledNotice = t("note_pulled.undone");
+		this.closePulledLater();
+		await this.saveNoteData();
+	}
+
+	/** Hides the banner and the notice after « Annuler ». */
+	closePulled(): void {
+		if (this._pulledBannerTimer) { clearTimeout(this._pulledBannerTimer); this._pulledBannerTimer = null; }
+		this.state.pulled = null;
+		this.state.pulledNotice = "";
+	}
+
+	private closePulledLater(): void {
+		if (this._pulledBannerTimer) clearTimeout(this._pulledBannerTimer);
+		this._pulledBannerTimer = setTimeout(() => this.closePulled(), PULLED_BANNER_MS);
+	}
+
+	/** Lights ids and the title for PULLED_GLOW_MS; nothing to light ends the glow now. */
+	private lightPulled(ids: string[], title: boolean): void {
+		if (this._pulledGlowTimer) { clearTimeout(this._pulledGlowTimer); this._pulledGlowTimer = null; }
+		this.state.pulledGlow = ids;
+		this.state.pulledGlowTitle = title;
+		if (!ids.length && !title) return;
+		this._pulledGlowTimer = setTimeout(() => {
+			this._pulledGlowTimer = null;
+			this.state.pulledGlow = [];
+			this.state.pulledGlowTitle = false;
+		}, PULLED_GLOW_MS);
+	}
+
+	private stopPulledTimers(): void {
+		if (this._pulledGlowTimer) { clearTimeout(this._pulledGlowTimer); this._pulledGlowTimer = null; }
+		if (this._pulledBannerTimer) { clearTimeout(this._pulledBannerTimer); this._pulledBannerTimer = null; }
 	}
 
 	private listenForEvents() {

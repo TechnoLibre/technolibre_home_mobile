@@ -2271,8 +2271,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "sync.pull-visible",
                 label: { en: "Changes brought back from Odoo, shown", fr: "Changements ramenés d'Odoo, visibles" },
                 description: {
-                    en: "A note a sync changed with Odoo's values keeps what changed until it is opened.",
-                    fr: "Une note changée par une synchro avec les valeurs d'Odoo garde ce qui a changé jusqu'à son ouverture.",
+                    en: "A note a sync changed with Odoo's values keeps what changed until it is opened, then lights it up, with Show and Undo.",
+                    fr: "Une note changée par une synchro avec les valeurs d'Odoo garde ce qui a changé jusqu'à son ouverture, puis l'illumine, avec Voir et Annuler.",
                 },
                 status: "experimental",
                 demo: { kind: "route", url: "/notes" },
@@ -2281,6 +2281,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/pullChanges.test.ts",
                     "src/__tests__/notePulledChangesDb.test.ts",
                     "src/__tests__/syncService.test.ts",
+                    "src/__tests__/notePulledBanner.test.ts",
+                    "src/__tests__/notePulledGlowMount.test.ts",
+                    "src/__tests__/pulledTheme.test.ts",
                 ],
                 howItWorks: {
                     en: "Each merge of a record into its note (applyPulled) compares the note "
@@ -2294,7 +2297,16 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "notes.pulled_changes (migration 2026121502), kept until the note is "
                         + "opened. Every merge is counted for the run that made it, the read "
                         + "before a push included: syncAll and pullNotesReport collect the "
-                        + "notes changed per server and return them.",
+                        + "notes changed per server and return them. The open note reads them "
+                        + "(at opening, or on NOTE_PULLED while open) and clears them: the "
+                        + "entries and title changed glow in --pulled-bg with an accent ring "
+                        + "fading over 3 s (PULLED_GLOW_MS; under reduced motion a fixed "
+                        + "highlight removed without transition), and a role=\"status\" banner "
+                        + "sums them up for 10 s (PULLED_BANNER_MS). « Show » scrolls to the "
+                        + "first change and lights it again. « Undo », offered only for a pull "
+                        + "taken while the note is open and withdrawn by the next save, puts "
+                        + "the note back as it was and saves it as an edit, so the next sync "
+                        + "sends that version back to Odoo.",
                     fr: "Chaque fusion d'un record dans sa note (applyPulled) compare la note "
                         + "avant et après (diffPulled) : les champs titre, étiquettes, fait, "
                         + "archivée et épinglée changés, les entrées texte ajoutées, retirées "
@@ -2307,13 +2319,30 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "de la note (migration 2026121502), gardé jusqu'à son ouverture. "
                         + "Chaque fusion compte pour la synchro qui l'a faite, la lecture avant "
                         + "un envoi comprise : syncAll et pullNotesReport recueillent les notes "
-                        + "changées par serveur et les rendent.",
+                        + "changées par serveur et les rendent. La note ouverte les lit (à "
+                        + "l'ouverture, ou sur NOTE_PULLED pendant qu'elle est ouverte) et les "
+                        + "efface : les entrées et le titre changés s'illuminent en --pulled-bg "
+                        + "avec un anneau d'accent qui s'estompe en 3 s (PULLED_GLOW_MS ; avec "
+                        + "« réduire les animations », surlignage fixe retiré sans transition), "
+                        + "et une bannière role=\"status\" les résume 10 s (PULLED_BANNER_MS). "
+                        + "« Voir » défile jusqu'au premier changement et l'illumine de nouveau. "
+                        + "« Annuler », offert seulement pour un pull reçu note ouverte et retiré "
+                        + "par l'enregistrement suivant, remet la note comme avant et l'enregistre "
+                        + "comme une modification : la prochaine synchro renvoie cette version à "
+                        + "Odoo.",
                 },
                 files: [
                     "src/services/note/pullChanges.ts",
                     "src/services/migrations/addNotePulledChanges.ts",
                     "src/services/databaseService.ts",
                     "src/services/syncService.ts",
+                    "src/components/note/note_component.ts",
+                    "src/components/note/note_component.scss",
+                    "src/components/note/content/note_content_component.ts",
+                    "src/components/note/content/note_content_component.scss",
+                    "src/components/note_entry/note_entry_component.ts",
+                    "src/components/note_entry/note_entry_component.scss",
+                    "src/css/vars.scss",
                 ],
             },
             {

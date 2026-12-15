@@ -35,7 +35,7 @@ export class NoteContentComponent extends EnhancedComponent {
 					type="text"
 					t-ref="note-title"
 					id="note__title"
-					t-att-class="{ 'note__title--awaiting-input': !(props.note.title and props.note.title.trim()) }"
+					t-att-class="{ 'note__title--awaiting-input': !(props.note.title and props.note.title.trim()), 'note__title--pulled': props.pulledTitle }"
 					t-att-placeholder="t('placeholder.title')"
 					t-att-aria-label="t('aria.note_title')"
 					t-on-input="onTitleInput"
@@ -54,6 +54,7 @@ export class NoteContentComponent extends EnhancedComponent {
 						deleteEntry.bind="props.deleteEntry"
 						noteId="props.note.id"
 						noteTitle="props.note.title"
+						pulled="!!(props.pulledIds and props.pulledIds.includes(entry.id))"
 					/>
 				</div>
 			</section>

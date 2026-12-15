@@ -4568,6 +4568,27 @@ describe("SyncService — two-way sync and conflicts", () => {
     expect((await db.getNotePerServerStatus("ord-1"))[CONFIG_ID]).toBe("synced");
   });
 
+  it("an undone pull goes back to Odoo at the next sync", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "ord-1u", { entries: [trackEntry("k"), mamanEntry] });
+    const before = (await db.getNoteById("ord-1u"))!;
+    const [trace, maman, marker] = bodyLines(server, link.resId);
+    server.edit("project.task", link.resId, { description: [maman, trace, marker].join("\n") });
+    await svc.syncAll(CREDS);
+    expect(await entryIds("ord-1u")).toEqual(["m", "k"]);
+    // What « Annuler » saves: the note before the pull, marked pending as any edit
+    await db.updateNote("ord-1u", before);
+    await db.setNotePerServerStatus("ord-1u", CONFIG_ID, "pending");
+    server.fetchMock.mockClear();
+    await svc.syncAll(CREDS);
+    const description: string = writes(server.fetchMock, "project.task").filter((v) => "description" in v).at(-1)!.description;
+    expect(description.indexOf("🗺️ Trace")).toBeGreaterThanOrEqual(0);
+    expect(description.indexOf("🗺️ Trace")).toBeLessThan(description.indexOf("Maman"));
+    expect(await entryIds("ord-1u")).toEqual(["k", "m"]);
+    expect(await svc.conflictsOf("ord-1u")).toEqual([]);
+    expect((await linkOf("ord-1u")).params!.base.local.order).toBe("AT");
+  });
+
   it("sends a paragraph moved above the track on the phone", async () => {
     const server = odoo();
     await sentTask(server, "ord-2", { entries: [trackEntry("k"), mamanEntry] });
