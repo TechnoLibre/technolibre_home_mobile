@@ -13,8 +13,9 @@ import { CompassRoseComponent } from "./compass_rose_component";
  * to fold it. Speed and heading cells are drawn bigger, and the heading
  * cell adds its cardinal point and a small `CompassRoseComponent`, marked
  * when `compassWeak`. Folded, only « ▲ » remains, which calls `onToggle`.
- * The row never wraps: it scrolls sideways when the cells are wider than
- * the map. The banner stores nothing: the screen owns `collapsed`.
+ * The row never wraps: the cells button scrolls sideways when the cells
+ * are wider than the map, while « ▼ » stays pinned at the right end. The
+ * banner stores nothing: the screen owns `collapsed`.
  */
 export class MeasuresBannerComponent extends EnhancedComponent {
     static components = { CompassRoseComponent };

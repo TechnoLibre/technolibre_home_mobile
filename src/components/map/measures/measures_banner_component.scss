@@ -1,7 +1,8 @@
 // Measures banner over the bottom of the map. It stops 44px from the right
 // edge so MapLibre's compact attribution stays reachable, and sits outside
 // the map view, so its touches never reach the gesture recognizer. One
-// row that never wraps: wider cells scroll sideways.
+// row that never wraps: only the cells scroll sideways, so « ▼ » stays
+// pinned at the right end however wide the cells grow.
 .measures-banner {
 	position: absolute;
 	left: 8px;
@@ -11,7 +12,7 @@
 	display: flex;
 	flex-wrap: nowrap;
 	align-items: stretch;
-	overflow-x: auto;
+	overflow: hidden;
 	border-radius: 10px;
 	background: rgba(17, 24, 39, 0.8);
 	color: #ffffff;
@@ -32,9 +33,13 @@
 		cursor: pointer;
 	}
 
+	// Shrinks below its content (min-width: 0) and scrolls it, leaving the
+	// room « ▼ » needs.
 	&__cells {
 		display: flex;
-		flex: 1 0 auto;
+		flex: 1 1 auto;
+		min-width: 0;
+		overflow-x: auto;
 		flex-wrap: nowrap;
 		align-items: center;
 		gap: 14px;
@@ -44,6 +49,7 @@
 
 	&__cell {
 		display: flex;
+		flex: 0 0 auto;
 		flex-direction: column;
 		white-space: nowrap;
 	}
