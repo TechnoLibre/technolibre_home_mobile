@@ -8931,6 +8931,37 @@ export const FEATURE_TREE: FeatureNode[] = [
                 dependsOn: ["map.recorder", "notes.share-out"],
             },
             {
+                id: "map.track-stats",
+                label: { en: "Detailed track statistics", fr: "Statistiques détaillées d'une trace" },
+                description: {
+                    en: "A page per track with its distance, total and moving time, average and max speed, elevation gain and loss, altitude range and point count, then its altitude profile.",
+                    fr: "Une page par trace avec sa distance, sa durée totale et en mouvement, ses vitesses moyenne et maximale, son dénivelé positif et négatif, ses altitudes extrêmes et son nombre de points, puis son profil d'altitude.",
+                },
+                howItWorks: {
+                    en: "The page (/map/track/<entry>/stats, or /note/<note>/track/<entry>/stats which crumbs back to the note) finds the entry among the notes and reads its points once. Distance, times and average speed come from computeStats, so they match the note's stats line; max speed is the highest speed a fix reported. Elevation is smoothed by a 3 m hysteresis (ELEVATION_NOISE_M): inside a segment, a point counts only once it is 3 m above or below the last counted altitude, and a new segment restarts the reference so the jump across a pause is not climbed. Without at least two altitudes the elevation and altitude cells are left out, never shown as 0, and the profile gives way to a sentence. The profile plots altitude against distance inside segments, down-sampled to at most 200 points (first and last kept), as an inline SVG whose label reads its range. Nothing goes over the network.",
+                    fr: "La page (/map/track/<entrée>/stats, ou /note/<note>/track/<entrée>/stats dont le fil d'Ariane ramène à la note) trouve l'entrée parmi les notes et lit ses points une fois. Distance, durées et vitesse moyenne viennent de computeStats, si bien qu'elles concordent avec la ligne de statistiques de la note ; la vitesse max est la plus haute vitesse donnée par un point. Le dénivelé est lissé par une hystérésis de 3 m (ELEVATION_NOISE_M) : dans un segment, un point ne compte qu'à 3 m au-dessus ou au-dessous de la dernière altitude comptée, et un nouveau segment repart de sa première altitude, si bien que le saut d'une pause n'est pas compté. Sans au moins deux altitudes, les cases de dénivelé et d'altitude sont omises, jamais affichées à 0, et le profil laisse place à une phrase. Le profil trace l'altitude selon la distance parcourue dans les segments, réduit à 200 points au plus (premier et dernier gardés), en SVG intégré dont le libellé lit l'étendue. Rien ne passe par le réseau.",
+                },
+                status: "experimental",
+                demo: {
+                    kind: "none",
+                    reason: {
+                        en: "The page shows one recorded track, so its address needs a track's id.",
+                        fr: "La page montre une trace enregistrée : son adresse exige l'identifiant d'une trace.",
+                    },
+                },
+                files: [
+                    "src/services/map/trackDetail.ts",
+                    "src/components/map/track_stats/track_stats_component.ts",
+                    "src/components/map/track_stats/track_stats_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/mapTrackDetail.test.ts",
+                    "src/__tests__/trackStatsPage.test.ts",
+                    "src/__tests__/trackStatsMount.test.ts",
+                ],
+                dependsOn: ["map.recorder"],
+            },
+            {
                 id: "map.view",
                 label: { en: "Map view", fr: "Vue carte" },
                 description: {
