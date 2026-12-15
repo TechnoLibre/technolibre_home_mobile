@@ -285,6 +285,21 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   La transcription Groq refuse un fichier de plus de 25 Mo, ou de taille
   inconnue, avant tout envoi et renvoie à Whisper local, qui lit un
   fichier lié directement
+- **Fichiers d'une note : copies, informations, enregistrements** — un
+  fichier lié peut être copié dans l'app sur demande : la confirmation
+  nomme sa taille et l'espace libre avant et après, refuse une copie qui
+  laisserait moins de 200 Mo, et la copie montre sa progression et
+  s'annule ; un fournisseur qui ne donne pas de permission durable se voit
+  offrir la même copie. Le « i » d'une entrée fichier, en mode édition,
+  donne son type, sa taille, sa durée, sa résolution, ses dates, son
+  stockage et son état Odoo, et propose la copie ; le « i » de la barre du
+  haut donne les dates de création et de modification de la note
+  (« inconnue » pour les notes plus anciennes), ses entrées, ses fichiers
+  et son état Odoo. Migration 2026122101. Les vidéos enregistrées par l'app
+  qu'aucune note ne tient sont listées sous Fichier › Vidéo et rattachées
+  d'un toucher, jamais d'elles-mêmes. Supprimer une entrée ou une note
+  retire ses copies dans l'app, jamais un original, et rend les
+  permissions qu'aucune note n'utilise plus
 - **Appariement par clé API** — un code QR affiché par le serveur, ou une
   connexion par mot de passe et code TOTP facultatif, donne au téléphone
   sa propre clé API Odoo, stockée chiffrée et envoyée comme identifiant de

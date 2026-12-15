@@ -255,6 +255,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   is unknown, and names it on the note. Groq transcription refuses a file
   over 25 MB, or of unknown size, before sending anything and points to
   local Whisper, which reads a linked file directly
+- **Files in a note: copies, information, recordings** — a linked file
+  can be copied into the app on request: the confirmation names its size
+  and the free space before and after, refuses a copy that would leave
+  less than 200 MB, and the copy shows its progress and can be cancelled;
+  a provider that gives no lasting permission is offered the same copy.
+  The « i » of a file entry, in edit mode, gives its type, size, duration,
+  resolution, dates, storage and Odoo state, and offers the copy; the
+  « i » of the top bar gives the note's creation and edit dates
+  (« unknown » for older notes), its entries, files and Odoo state.
+  Migration 2026122101. Videos the app recorded that no note holds are
+  listed under File › Video and attached by a tap, never by themselves.
+  Deleting an entry or a note removes its copies in the app, never an
+  original, and gives back the permissions no note uses any more
 - **Pairing by API key** — a QR code shown by the server, or a login with
   a password and optional TOTP code, gives the phone its own Odoo API key,
   stored encrypted and sent as the credential of every JSON-RPC call of a
@@ -1958,6 +1971,21 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   La transcription Groq refuse un fichier de plus de 25 Mo, ou de taille
   inconnue, avant tout envoi et renvoie à Whisper local, qui lit un
   fichier lié directement
+- **Fichiers d'une note : copies, informations, enregistrements** — un
+  fichier lié peut être copié dans l'app sur demande : la confirmation
+  nomme sa taille et l'espace libre avant et après, refuse une copie qui
+  laisserait moins de 200 Mo, et la copie montre sa progression et
+  s'annule ; un fournisseur qui ne donne pas de permission durable se voit
+  offrir la même copie. Le « i » d'une entrée fichier, en mode édition,
+  donne son type, sa taille, sa durée, sa résolution, ses dates, son
+  stockage et son état Odoo, et propose la copie ; le « i » de la barre du
+  haut donne les dates de création et de modification de la note
+  (« inconnue » pour les notes plus anciennes), ses entrées, ses fichiers
+  et son état Odoo. Migration 2026122101. Les vidéos enregistrées par l'app
+  qu'aucune note ne tient sont listées sous Fichier › Vidéo et rattachées
+  d'un toucher, jamais d'elles-mêmes. Supprimer une entrée ou une note
+  retire ses copies dans l'app, jamais un original, et rend les
+  permissions qu'aucune note n'utilise plus
 - **Appariement par clé API** — un code QR affiché par le serveur, ou une
   connexion par mot de passe et code TOTP facultatif, donne au téléphone
   sa propre clé API Odoo, stockée chiffrée et envoyée comme identifiant de

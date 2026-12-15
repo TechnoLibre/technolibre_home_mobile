@@ -249,6 +249,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   is unknown, and names it on the note. Groq transcription refuses a file
   over 25 MB, or of unknown size, before sending anything and points to
   local Whisper, which reads a linked file directly
+- **Files in a note: copies, information, recordings** — a linked file
+  can be copied into the app on request: the confirmation names its size
+  and the free space before and after, refuses a copy that would leave
+  less than 200 MB, and the copy shows its progress and can be cancelled;
+  a provider that gives no lasting permission is offered the same copy.
+  The « i » of a file entry, in edit mode, gives its type, size, duration,
+  resolution, dates, storage and Odoo state, and offers the copy; the
+  « i » of the top bar gives the note's creation and edit dates
+  (« unknown » for older notes), its entries, files and Odoo state.
+  Migration 2026122101. Videos the app recorded that no note holds are
+  listed under File › Video and attached by a tap, never by themselves.
+  Deleting an entry or a note removes its copies in the app, never an
+  original, and gives back the permissions no note uses any more
 - **Pairing by API key** — a QR code shown by the server, or a login with
   a password and optional TOTP code, gives the phone its own Odoo API key,
   stored encrypted and sent as the credential of every JSON-RPC call of a
