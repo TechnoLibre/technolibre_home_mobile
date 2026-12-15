@@ -152,13 +152,25 @@ export class NoteRemoteDeleteService {
   /**
    * The before-delete work of a deletion everywhere, run while the note
    * and its links are still stored: the deletion of its track copies
-   * (TrackSyncService.deleteNoteTracks) first, then one record.unlink row
-   * per record preview lists, on its server. Resolves to the rows queued.
-   * Never throws: an error is a warning and resolves to the rows queued
-   * before it.
+   * (TrackSyncService.deleteNoteTracks) first, then its records
+   * (queueRecords). Resolves to the rows queued. Never throws: an error
+   * is a warning and resolves to the rows queued before it.
    */
   async queue(note: Note): Promise<number> {
-    let queued = await this.tracks.deleteNoteTracks(note);
+    return (await this.tracks.deleteNoteTracks(note)) + (await this.queueRecords(note));
+  }
+
+  /**
+   * One record.unlink row per record preview lists, on its server, keyed
+   * `unlink:<note id>`; the track copies are left alone. Run while the
+   * note's links and creations are still stored: they say what to delete.
+   * Used by queue, and by a stop of the note's sync in mode "remove",
+   * which keeps the note and lets TrackSyncService.plan delete its track
+   * copies. Resolves to the rows queued. Never throws: an error is a
+   * warning and resolves to the rows queued before it.
+   */
+  async queueRecords(note: Note): Promise<number> {
+    let queued = 0;
     try {
       for (const [configId, records] of await this.records(note)) {
         for (const params of records) {

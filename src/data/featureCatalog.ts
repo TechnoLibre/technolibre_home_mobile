@@ -2628,7 +2628,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "(sync_outbox, server_capabilities, note_links.client_uuid), "
                         + "addSyncTargetTables (remote_records_cache, sync_target_prefs), "
                         + "addNoteLinkParams (note_links.params_json), addActivitiesCacheTable "
-                        + "(activities_cache). Each migration is "
+                        + "(activities_cache), addNoteSyncStopped (notes.sync_stopped, the "
+                        + "stop of one note's sync). Each migration is "
                         + "idempotent and re-runs safely on app start.",
                     fr: "Étapes de schéma versionnées qui ont fait grandir la sync : "
                         + "addSyncColumns (odoo_id + sync_status initiaux), addSyncConfigId "
@@ -2640,7 +2641,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "(sync_outbox, server_capabilities, note_links.client_uuid), "
                         + "addSyncTargetTables (remote_records_cache, sync_target_prefs), "
                         + "addNoteLinkParams (note_links.params_json), addActivitiesCacheTable "
-                        + "(activities_cache). Chaque migration est "
+                        + "(activities_cache), addNoteSyncStopped (notes.sync_stopped, l'arrêt "
+                        + "de la synchro d'une note). Chaque migration est "
                         + "idempotente et se ré-exécute sans risque au boot.",
                 },
                 dependsOn: ["data.migrations"],
@@ -2655,6 +2657,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/migrations/addSyncTargetTables.ts",
                     "src/services/migrations/addNoteLinkParams.ts",
                     "src/services/migrations/addActivitiesCacheTable.ts",
+                    "src/services/migrations/addNoteSyncStopped.ts",
                 ],
                 tests: [
                     "src/__tests__/migrations.test.ts",

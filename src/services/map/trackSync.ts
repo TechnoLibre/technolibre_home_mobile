@@ -469,12 +469,13 @@ export class TrackSyncService {
     }
 
     /**
-     * The stop of each note whose sync is stopped, by note id, read with
-     * trackHold as the hold of all its tracks. Resolves to an empty map:
-     * no note stop is stored, so only an entry's own odooHold holds it.
+     * The stop of each note whose sync is stopped, by note id
+     * (DatabaseService.getSyncStoppedNotes), read with trackHold as the
+     * hold of all its tracks: "keep" leaves their copies as Odoo holds
+     * them, "remove" deletes them. Empty before sync_stopped exists.
      */
     private async noteStops(): Promise<Map<string, TrackHold>> {
-        return new Map();
+        return this.db.getSyncStoppedNotes();
     }
 
     /**

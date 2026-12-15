@@ -47,6 +47,7 @@ import { addApplicationPairingColumns }
 import { addCardMedium } from "../services/migrations/addCardMedium";
 import { addMapTables } from "../services/migrations/addMapTables";
 import { addTrackUploadsTable } from "../services/migrations/addTrackUploadsTable";
+import { addNoteSyncStopped } from "../services/migrations/addNoteSyncStopped";
 
 // Each migration is a thin wrapper that delegates to one DatabaseService
 // method and returns { counts: {} }. The contract under test is that
@@ -290,14 +291,26 @@ describe("addMapTables in the app's migrations", () => {
 });
 
 describe("addTrackUploadsTable in the app's migrations", () => {
-    it("2026121401 is the last migration, after 2026121201", () => {
+    it("2026121401 is followed by 2026121501, after 2026121201", () => {
         const versions = APP_MIGRATIONS.map((m) => m.version);
-        expect(versions[versions.length - 1]).toBe(2026121401);
+        expect(versions[versions.indexOf(2026121401) + 1]).toBe(2026121501);
         expect(versions[versions.indexOf(2026121401) - 1]).toBe(2026121201);
         expect(new Set(versions).size).toBe(versions.length);
         expect([...versions].sort((a, b) => a - b)).toEqual(versions);
         const migration = APP_MIGRATIONS.find((m) => m.version === 2026121401)!;
         expect(migration.run).toBe(addTrackUploadsTable);
         expect(migration.description).toBe("Table track_uploads des traces envoyées à Odoo");
+    });
+});
+
+describe("addNoteSyncStopped in the app's migrations", () => {
+    it("2026121501 is the last migration, after 2026121401", () => {
+        const versions = APP_MIGRATIONS.map((m) => m.version);
+        expect(versions[versions.length - 1]).toBe(2026121501);
+        expect(versions[versions.indexOf(2026121501) - 1]).toBe(2026121401);
+        expect(new Set(versions).size).toBe(versions.length);
+        const migration = APP_MIGRATIONS.find((m) => m.version === 2026121501)!;
+        expect(migration.run).toBe(addNoteSyncStopped);
+        expect(migration.description).toBe("Colonne sync_stopped des notes (synchro arrêtée)");
     });
 });

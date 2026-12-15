@@ -1,4 +1,4 @@
-import { DatabaseService, NoteLink, NoteLinkKind, OutboxOp } from "./databaseService";
+import { DatabaseService, NoteLink, NoteLinkKind, OutboxOp, RemovedRecord } from "./databaseService";
 import { CHAT_NOTE } from "./chat/chatOutbox";
 import { ChatService } from "./chat/chatService";
 import { CREATE_QUIET_WINDOW_MS, clientMarker, clientMarkerBlock } from "./outboxMarker";
@@ -30,7 +30,8 @@ import {
 } from "../models/note";
 import { trackSummary } from "./map/trackFormat";
 import { TrackSyncService } from "./map/trackSync";
-import { NoteRemoteDeleteService } from "./noteRemoteDelete";
+import { NoteRemoteDeleteService, RECORD_UNLINK } from "./noteRemoteDelete";
+import type { TrackHold } from "./map/trackOdoo";
 import { syncConfigIdFor } from "../models/syncConfig";
 import { fitPartnerValues, PHONE_MIN_DIGITS, phoneDigits, samePhone, type PartnerValues } from "./nfc/contactToPartner";
 import {
@@ -216,6 +217,12 @@ export const KINDS: Record<TargetKind, TargetKindDef> = {
     waitingChoice: "La facture attend ses champs",
   },
 };
+
+/**
+ * The kinds of target a stop of a note's sync in mode "remove" deletes in
+ * Odoo, as NoteRemoteDeleteService does: an invoice stays.
+ */
+const REMOVABLE_KINDS: TargetKind[] = ["task", "lead"];
 
 /**
  * Where a note's task is created on one server: in projectId, or, when
@@ -1246,6 +1253,10 @@ export class SyncService {
    * never runs, tap or not: its choice is made first (setTarget). A task
    * creation queued here, with no choice made, goes to the server's last
    * chosen project (see setTarget), else is a personal task.
+   *
+   * A note whose sync is stopped (stopNoteSync) is not pushed: the push
+   * returns at once, without a call, its turn in the queue of pushes
+   * included, so one queued before the stop sends nothing either.
    */
   async pushNote(creds: SyncCredentials, noteId: string, options: PushOptions = {}): Promise<void> {
     const key = `${noteId}|${syncConfigIdOf(creds)}`;
@@ -1289,6 +1300,7 @@ export class SyncService {
   private async pushNoteNow(creds: SyncCredentials, noteId: string, options: PushOptions): Promise<void> {
     const note = await this.db.getNoteById(noteId);
     if (!note) throw new Error(`Note ${noteId} not found`);
+    if (await this.db.getNoteSyncStop(noteId)) return;
     const fingerprint = pushedFingerprint(note);
     const configId = syncConfigIdOf(creds);
     const kinds = options.onlyKind ? [options.onlyKind]
@@ -2116,6 +2128,102 @@ export class SyncService {
     return this.setTarget(noteId, configId, "task", target);
   }
 
+  // ─── Stopped sync ─────────────────────────────────────────────────────────
+
+  /**
+   * Stops the sync of one note: from now on no push, pull or poll touches
+   * it and its status reads « local » (see DatabaseService.getNoteSyncStop),
+   * until resumeNoteSync. Its tracks are held with the same mode
+   * (TrackSyncService.noteStops).
+   *
+   * - "keep": what Odoo holds stays as it is. Its task, opportunity and
+   *   track copies keep their links and ties; nothing is sent.
+   * - "remove": what Odoo holds is deleted there. One record.unlink row is
+   *   queued per record (NoteRemoteDeleteService.queueRecords, read while
+   *   the links and creations are still stored), then each ok task or
+   *   opportunity link on a live server is marked deleted and kept in the
+   *   stop as a RemovedRecord, for resume. plan() deletes the track copies.
+   *
+   * In both modes, every outbox row of the note not running is cancelled
+   * (the record.unlink rows are keyed `unlink:<note id>` and stay), the
+   * stop is stored, the note's per-server statuses are cleared and its
+   * status re-derived, then plan() runs so the track holds apply at once.
+   */
+  async stopNoteSync(noteId: string, mode: TrackHold): Promise<void> {
+    const note = await this.db.getNoteById(noteId);
+    if (!note) return;
+    const removed: RemovedRecord[] = [];
+    if (mode === "remove") {
+      await this.remoteDelete.queueRecords(note);
+      const live = await this.db.getLiveSyncConfigIds();
+      for (const link of await this.db.getNoteLinks(noteId)) {
+        const kind = REMOVABLE_KINDS.find((k) => KINDS[k].model === link.model);
+        if (!kind || link.kind !== "create" || link.remoteState !== "ok" || !live.has(link.configId)) continue;
+        await this.db.setNoteLinkRemoteDeleted(link.id);
+        removed.push({ linkId: link.id, configId: link.configId, kind, resId: link.resId });
+      }
+    }
+    for (const op of await this.db.getOutboxOpsForNote(noteId)) {
+      if (op.status !== "running") await this.outbox.cancel(op.id);
+    }
+    await this.db.setNoteSyncStop(noteId, { at: new Date().toISOString(), mode, removed });
+    await this.db.updateNotePerServerStatus(noteId, (perServer) => {
+      for (const configId of Object.keys(perServer)) delete perServer[configId];
+    });
+    await this.db.refreshNoteSyncStatus(noteId);
+    await this.tracks.plan();
+  }
+
+  /**
+   * Resumes the sync of a note stopped by stopNoteSync; a note that is not
+   * stopped is left alone. The stop is cleared first, then:
+   *
+   * - each removed record whose record.unlink row (key `unlink:<note id>`,
+   *   same server, model and id) is still in the outbox and not running
+   *   has that row cancelled and its link marked ok again: nothing was
+   *   deleted, the record stays linked;
+   * - each other one (its deletion ran, or is running) gets its creation
+   *   queued with setTarget: the target its link's params hold, else the
+   *   server's last choice, else none (a task without project, an
+   *   opportunity without customer). A queued creation is the
+   *   confirmation pushKind reads beside its deleted link, so the next
+   *   push creates a fresh record instead of raising
+   *   RemoteRecordDeletedError.
+   *
+   * The note is then marked pending on the live servers of its ok and
+   * deleted links, and plan() runs: its tracks are sendable again, and the
+   * push ties them to the records (TrackSyncService.linkTracks).
+   */
+  async resumeNoteSync(noteId: string): Promise<void> {
+    const stop = await this.db.getNoteSyncStop(noteId);
+    if (!stop) return;
+    await this.db.setNoteSyncStop(noteId, null);
+    const unlinks = await this.db.getOutboxOpsForNote(`unlink:${noteId}`);
+    const links = await this.db.getNoteLinks(noteId);
+    for (const record of stop.removed) {
+      const def = KINDS[record.kind];
+      const row = unlinks.find((op) => op.kind === RECORD_UNLINK && op.configId === record.configId
+        && op.params?.model === def.model && op.params?.resId === record.resId);
+      if (row && row.status !== "running") {
+        await this.outbox.cancel(row.id);
+        await this.db.setNoteLinkRemoteOk(record.linkId);
+        continue;
+      }
+      const params = links.find((l) => l.id === record.linkId)?.params ?? {};
+      const target = def.choiceKeys.some((k) => k in params)
+        ? targetOfParams(record.kind, params)
+        : (await this.lastTarget(record.configId, record.kind)) ?? targetOfParams(record.kind, {});
+      await this.setTarget(noteId, record.configId, record.kind, target);
+    }
+    const live = await this.db.getLiveSyncConfigIds();
+    const configIds = [...new Set((await this.db.getNoteLinks(noteId))
+      .filter((l) => (l.remoteState === "ok" || l.remoteState === "deleted") && live.has(l.configId))
+      .map((l) => l.configId))];
+    await this.db.markNotePendingForConfigs(noteId, configIds);
+    await this.db.refreshNoteSyncStatus(noteId);
+    await this.tracks.plan();
+  }
+
   /**
    * The values a note's record of a kind is written with; a create adds
    * createValues. files: those the record holds (see buildHtml).
@@ -2838,9 +2946,10 @@ export class SyncService {
    * Reads, page by page, the records of one kind linked on this target
    * (tasks whatever their project, archived ones included) with
    * write_date >= since, and merges each into its note (see
-   * applyPulled). Returns the notes changed and the highest write_date
-   * read (null when nothing came back, or nothing is linked: then nothing
-   * is requested).
+   * mergePulledRow). The links of a note whose sync is stopped are not
+   * read (see linkedIds). Returns the notes changed and the highest
+   * write_date read (null when nothing came back, or nothing is linked:
+   * then nothing is requested).
    */
   private async pullMirrored(
     creds: SyncCredentials,
@@ -2880,13 +2989,7 @@ export class SyncService {
           if (row.write_date && (!maxWriteDate || row.write_date > maxWriteDate)) maxWriteDate = row.write_date;
           const link = linkByResId.get(row.id);
           if (!link) continue;
-          if (kind === "activity" && odooVersion >= 17 && row.active === false) {
-            // Done on the server: the activity is archived, not to be written again
-            await this.db.setNoteLinkDone(link.id);
-            continue;
-          }
-          const remote = spec.values(row, tagNames, odooVersion, knownFileIds(link));
-          if (await this.applyPulled(link, kind, remote, odooVersion)) updated++;
+          if (await this.mergePulledRow(link, kind, row, tagNames, odooVersion)) updated++;
         }
         if (rows.length < PULL_PAGE_SIZE) break;
         const pageLast = rows[rows.length - 1].write_date;
@@ -2895,6 +2998,60 @@ export class SyncService {
         lastWriteDate = pageLast;
       }
       return { updated, maxWriteDate };
+    });
+  }
+
+  /**
+   * Merges one record read for link into its note: an activity done on
+   * the server (archived, Odoo 17+) marks the link done and is never
+   * written again; any other record goes through applyPulled. Returns
+   * whether the note changed.
+   */
+  private async mergePulledRow(
+    link: NoteLink, kind: MirrorKind, row: any, tagNames: Map<number, string>, odooVersion: number,
+  ): Promise<boolean> {
+    if (kind === "activity" && odooVersion >= 17 && row.active === false) {
+      await this.db.setNoteLinkDone(link.id);
+      return false;
+    }
+    const remote = MIRROR_SPECS[kind].values(row, tagNames, odooVersion, knownFileIds(link));
+    return this.applyPulled(link, kind, remote, odooVersion);
+  }
+
+  /**
+   * Pulls one note from one server now, whatever the pull cursor: each ok
+   * link of the note on that server to a record read back (a task, an
+   * opportunity, an invoice, an activity) has its record read by id,
+   * archived ones included, and merged as a sync's pull does
+   * (mergePulledRow). Sends nothing: no write, no create. read counts the
+   * records the server returned, a record deleted there reading as none.
+   * A note whose sync is stopped is refused without a call ({ changed:
+   * false, read: 0 }); a transport failure is thrown.
+   */
+  async pullNote(creds: SyncCredentials, noteId: string): Promise<{ changed: boolean; read: number }> {
+    if (await this.db.getNoteSyncStop(noteId)) return { changed: false, read: 0 };
+    const configId = syncConfigIdOf(creds);
+    const links = (await this.db.getNoteLinks(noteId))
+      .filter((l) => l.configId === configId && l.remoteState === "ok" && mirrorKindOf(l) !== null);
+    if (links.length === 0) return { changed: false, read: 0 };
+    return this.callWithAuth(creds, async (sessionId, odooVersion) => {
+      let changed = false;
+      let read = 0;
+      for (const link of links) {
+        const kind = mirrorKindOf(link)!;
+        const spec = MIRROR_SPECS[kind];
+        const rows: any[] = await this.jsonRpc(
+          creds.odooUrl, sessionId, spec.model, "search_read", [],
+          { domain: [["id", "=", link.resId]], fields: ["id", "write_date", ...spec.fields(odooVersion)], limit: 1, context: WITH_ARCHIVED }
+        );
+        if (!Array.isArray(rows) || rows.length === 0) continue;
+        read += rows.length;
+        const tagNames = spec.tagModel ? await this.tagNames(creds, sessionId, spec.tagModel, rows) : new Map<number, string>();
+        for (const row of rows) {
+          if (await this.mergePulledRow(link, kind, row, tagNames, odooVersion)) changed = true;
+        }
+      }
+      return { changed, read };
     });
   }
 
@@ -2913,12 +3070,18 @@ export class SyncService {
     return this.linkedIds(configId, "task");
   }
 
-  /** Live links of one kind on one config, by record id. */
+  /**
+   * Live links of one kind on one config, by record id, those of the notes
+   * whose sync is stopped left out: neither a pull nor a poll reads their
+   * records.
+   */
   private async linkedIds(configId: string, kind: MirrorKind): Promise<Map<number, NoteLink>> {
     const spec = MIRROR_SPECS[kind];
+    const stopped = await this.db.getSyncStoppedNotes();
     return new Map(
       (await this.db.getNoteLinksForConfig(configId))
-        .filter((l) => l.model === spec.model && l.kind === spec.linkKind && l.remoteState === "ok")
+        .filter((l) => l.model === spec.model && l.kind === spec.linkKind && l.remoteState === "ok"
+          && !stopped.has(l.noteId))
         .map((l) => [l.resId, l])
     );
   }

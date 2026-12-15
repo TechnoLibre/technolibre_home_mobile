@@ -46,6 +46,7 @@ import { addApplicationPairingColumns } from "./addApplicationPairingColumns";
 import { addCardMedium } from "./addCardMedium";
 import { addMapTables } from "./addMapTables";
 import { addTrackUploadsTable } from "./addTrackUploadsTable";
+import { addNoteSyncStopped } from "./addNoteSyncStopped";
 
 /**
  * The app's database migrations, in version order: runMigrations runs at
@@ -291,5 +292,10 @@ export const APP_MIGRATIONS: Migration[] = [
 		version: 2026121401,
 		description: "Table track_uploads des traces envoyées à Odoo",
 		run: addTrackUploadsTable,
+	},
+	{
+		version: 2026121501,
+		description: "Colonne sync_stopped des notes (synchro arrêtée)",
+		run: addNoteSyncStopped,
 	},
 ];

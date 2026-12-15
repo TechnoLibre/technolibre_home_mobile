@@ -113,10 +113,11 @@ export class NoteCrudSubservice {
 
 		// Saved under the note's sync lock, together with the pending mark for
 		// each server it is linked on: a push or pull settling at the same
-		// time either sees this edit or runs after it.
+		// time either sees this edit or runs after it. A note whose sync is
+		// stopped is saved without any mark: no push would clear it.
 		const db = this._noteService.db;
 		try {
-			const configIds = await db.getLiveLinkConfigIds(noteId);
+			const configIds = await this.pendingTargets(noteId);
 			await db.updateNotePerServerStatus(noteId, async (perServer) => {
 				await db.updateNote(noteId, Object.assign({}, newNote));
 				for (const id of configIds) perServer[id] = "pending";
@@ -128,6 +129,16 @@ export class NoteCrudSubservice {
 		}
 
 		return true;
+	}
+
+	/**
+	 * The servers an edit of the note marks pending: those of its live
+	 * links, none while its sync is stopped (getNoteSyncStop).
+	 */
+	private async pendingTargets(noteId: string): Promise<string[]> {
+		const db = this._noteService.db;
+		if (await db.getNoteSyncStop(noteId)) return [];
+		return db.getLiveLinkConfigIds(noteId);
 	}
 
 	/**
@@ -153,7 +164,7 @@ export class NoteCrudSubservice {
 			await db.updateNote(noteId, Object.assign({}, saved));
 		};
 		try {
-			const configIds = await db.getLiveLinkConfigIds(noteId);
+			const configIds = await this.pendingTargets(noteId);
 			await db.updateNotePerServerStatus(noteId, async (perServer) => {
 				await write();
 				for (const id of configIds) perServer[id] = "pending";
