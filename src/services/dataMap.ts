@@ -17,7 +17,7 @@ import { Note, NoteEntry, NoteEntryTrackParams } from "../models/note";
 import { TASK_CREATE } from "./syncService";
 import { RECORD_UNLINK, serverLabel } from "./noteRemoteDelete";
 import { retryAtOf } from "./outboxService";
-import { GEO_TRACK_MODEL, trackSignature, trackTargets } from "./map/trackOdoo";
+import { GEO_TRACK_MODEL, trackHold, trackSignature, trackTargets } from "./map/trackOdoo";
 import { TRACK_DELETE, TRACK_UPLOAD } from "./map/trackSync";
 import { TrackUpload, TrackUploadStore } from "./map/trackUploadStore";
 import { MapStore } from "./map/mapStore";
@@ -292,7 +292,9 @@ function trackCandidates(ix: Index, n: Note): string[] {
  * Pending: a counted row the outbox runs, or a sendable track bound for
  * the server whose copy is missing or older; a refused signature, "no
  * line" included, is never pending, since plan() does not queue it again
- * unchanged. Synced: a copy is there, maybe of an earlier signature.
+ * unchanged. A track held back from Odoo (trackHold) is not sendable,
+ * as plan() never queues its upload. Synced: a copy is there, maybe of
+ * an earlier signature.
  */
 function trackPlace(
   ix: Index, entryId: string, p: NoteEntryTrackParams, sig: string, targets: Set<string>, configId: string,
@@ -300,7 +302,7 @@ function trackPlace(
   const row = (ix.uploads.get(entryId) ?? []).find((u) => u.configId === configId) ?? null;
   const ops = (ix.ops.get(entryId) ?? []).filter((o) => o.configId === configId
     && (o.kind === TRACK_DELETE || (o.kind === TRACK_UPLOAD && ix.input.trackUploadEnabled)));
-  const sendable = p.state === "done" && p.pointCount >= 2;
+  const sendable = p.state === "done" && p.pointCount >= 2 && trackHold(p) === null;
   const hasCopy = row !== null && row.remoteId !== null;
   const stuck = ops.find((o) => isStuck(o.status));
   let state: PlaceState;

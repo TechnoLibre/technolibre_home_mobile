@@ -374,6 +374,24 @@ describe("dataMap — tracks", () => {
     expect(buildDataMap(held).servers[0].deletions).toEqual([]);
   });
 
+  it("a track held back from Odoo is never pending: no row, no place; an older copy stays synced", () => {
+    const data = input({
+      notes: [note("n1", "Walk", [
+        track("e1", { odooHold: "keep" }),
+        track("e2", { odooHold: "keep" }),
+        track("e3", { odooHold: "remove" }),
+      ])],
+      uploads: [upload("e2", A, { remoteId: 7, sig: "old" })],
+    });
+    expect(trackWhere(data, "e1")).toMatchObject({ localOnly: true, places: [] });
+    expect(trackWhere(data, "e2")!.places).toEqual([
+      expect.objectContaining({ configId: A, state: "synced", stale: true, remoteId: 7 }),
+    ]);
+    // e3: its track.delete has run, so neither the row nor an op is left.
+    expect(trackWhere(data, "e3")).toMatchObject({ localOnly: true, places: [] });
+    expect(buildDataMap(data).servers[0].tracks).toEqual({ synced: ["e2"], pending: [], error: [] });
+  });
+
   it("buildDataMap buckets tracks per server", () => {
     const data = input({
       notes: [note("n1", "Walk", [track("e1"), track("e2"), track("e3")])],
