@@ -4,6 +4,8 @@ import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { Events } from "../../../constants/events";
 import { KeepAwakePlugin } from "../../../plugins/keepAwakePlugin";
 import { useFeatureSection } from "../../../utils/featureSection";
+import { useOptionsFold, type OptionsFold } from "../fold/optionsFold";
+import { OptionsIconComponent } from "../optionsIcons";
 import {
     applyDeckSleepChange,
     deckSleepEffects,
@@ -26,20 +28,18 @@ export const KEEP_AWAKE_STORAGE_KEY = "options.keepAwake.enabled";
  */
 export class OptionsKeepAwakeComponent extends EnhancedComponent {
     static template = xml`
-        <li id="keep-awake" class="options-list__item" t-att-hidden="props.hidden">
-          <div
-              class="options-camera-stream__header"
-              role="button"
-              tabindex="0"
-              t-att-aria-expanded="state.expanded ? 'true' : 'false'"
-              t-on-click="toggle"
-              t-on-keydown="onHeaderKey">
+        <li id="keep-awake" class="options-list__item options-fold" t-att-class="{ 'options-fold--open': state.expanded }" t-att-hidden="props.hidden">
+          <div class="options-fold__header" role="button" tabindex="0"
+               t-att-aria-expanded="state.expanded ? 'true' : 'false'" aria-controls="options-keep-awake__body"
+               t-on-click="() => this.fold.toggle()" t-on-keydown="(ev) => this.fold.onKey(ev)">
             <t t-slot="icon"/>
-            <span t-esc="t('section.sleep')"/>
-            <span t-esc="state.expanded ? '▲' : '▼'"/>
+            <span class="options-fold__title" t-esc="t('section.sleep')"/>
+            <span t-if="props.status" class="options-fold__status" t-esc="props.status"/>
+            <span class="options-fold__chevron" aria-hidden="true"><OptionsIconComponent name="'chevron'"/></span>
           </div>
           <t t-slot="aside"/>
-          <div t-if="state.expanded" class="options-camera-stream__body">
+          <div t-if="state.expanded" id="options-keep-awake__body" class="options-fold__body options-camera-stream__body">
+            <p class="options-fold__intro" t-esc="t('options.intro.keep-awake')"/>
             <div class="options-camera-stream__setting">
               <label class="options-check">
                 <input type="checkbox"
@@ -70,6 +70,8 @@ export class OptionsKeepAwakeComponent extends EnhancedComponent {
         </li>
     `;
 
+    static components = { OptionsIconComponent };
+
     state = useState({
         expanded: false,
         enabled: false,
@@ -88,8 +90,14 @@ export class OptionsKeepAwakeComponent extends EnhancedComponent {
         return this.env?.eventBus;
     }
 
+    fold!: OptionsFold;
+
     setup(): void {
-        useFeatureSection("keep-awake", () => { this.state.expanded = true; });
+        this.fold = useOptionsFold("keep-awake", {
+            isOpen: () => this.state.expanded,
+            setOpen: (open) => { this.state.expanded = open; },
+        });
+        useFeatureSection("keep-awake", () => this.fold.open(false));
         // Mirrors wake-on-key-press however it changes, including the
         // Stream Deck section turning it off along with keepAwake.
         this._deckListener = (e: any) => {
@@ -122,14 +130,7 @@ export class OptionsKeepAwakeComponent extends EnhancedComponent {
     }
 
     toggle(): void {
-        this.state.expanded = !this.state.expanded;
-    }
-
-    onHeaderKey(ev: KeyboardEvent): void {
-        if (ev.key === "Enter" || ev.key === " ") {
-            ev.preventDefault();
-            this.toggle();
-        }
+        this.fold.toggle();
     }
 
     async onToggle(ev: Event): Promise<void> {

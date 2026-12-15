@@ -1,18 +1,9 @@
-.options-graphic__header {
-	align-items: center;
-	cursor: pointer;
-	display: flex;
-	gap: 0.5rem;
-	justify-content: space-between;
-	padding: 0.75rem 1rem;
-}
-
 .options-graphic__body {
-	border-top: 1px solid var(--section-border-color);
 	display: flex;
 	flex-direction: column;
-	gap: 1.25rem;
-	padding: 1rem;
+	font-weight: 400;
+	gap: 1rem;
+	padding: 0.25rem 1rem 1rem;
 }
 
 .options-graphic__section {
@@ -30,65 +21,15 @@
 
 // ─── Theme picker ─────────────────────────────────────────────────────────────
 
-.options-graphic__theme-grid {
+// Four themes on two columns of the segmented choice.
+#options-component .options-segmented.options-graphic__theme-grid {
 	display: grid;
-	gap: 0.5rem;
-	grid-template-columns: 1fr 1fr;
-}
-
-.options-graphic__theme-btn {
-	align-items: center;
-	background: var(--surface-btn);
-	border: 2px solid transparent;
-	border-radius: 0.5rem;
-	color: var(--text);
-	cursor: pointer;
-	display: flex;
-	font-size: 0.95rem;
-	gap: 0.4rem;
-	justify-content: center;
-	padding: 0.65rem 0.5rem;
-	text-align: center;
-	transition: border-color 150ms ease-in-out, background 150ms ease-in-out;
-	&:active {
-		background: var(--surface-btn-active);
-	}
-	&--active {
-		border-color: var(--accent-color);
-		background: color-mix(in srgb, var(--accent-color) 12%, transparent);
-	}
+	grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .options-graphic__theme-icon {
 	font-size: 1.1rem;
 	line-height: 1;
-}
-
-// ─── Font picker ─────────────────────────────────────────────────────────────
-
-.options-graphic__font-row {
-	display: flex;
-	gap: 0.5rem;
-}
-
-.options-graphic__font-btn {
-	background: var(--surface-btn);
-	border: 2px solid transparent;
-	border-radius: 0.5rem;
-	color: var(--text);
-	cursor: pointer;
-	flex: 1;
-	font-size: 1rem;
-	padding: 0.75rem 0.5rem;
-	text-align: center;
-	transition: border-color 150ms ease-in-out, background 150ms ease-in-out;
-	&:active {
-		background: var(--surface-btn-active);
-	}
-	&--active {
-		border-color: var(--accent-color);
-		background: color-mix(in srgb, var(--accent-color) 12%, transparent);
-	}
 }
 
 .options-graphic__preview {
@@ -114,7 +55,8 @@
 	cursor: pointer;
 	font-size: 0.9rem;
 	font-weight: 600;
-	min-width: 2.5rem;
+	min-height: 3rem;
+	min-width: 3rem;
 	padding: 0.5rem 0.625rem;
 	&:disabled {
 		color: var(--text-greyed-out);

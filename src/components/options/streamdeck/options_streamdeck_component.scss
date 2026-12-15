@@ -1,13 +1,4 @@
 .options-streamdeck {
-    &__header {
-        align-items: center;
-        cursor: pointer;
-        display: flex;
-        justify-content: space-between;
-        padding: 0.6rem 0.8rem;
-        user-select: none;
-    }
-
     &__body {
         padding: 0.4rem 0.8rem 0.8rem;
     }
@@ -92,10 +83,14 @@
         }
     }
 
+    // The chevron of a deck's parameters, turned up while they show.
     &__deck-caret {
         color: var(--text-greyed-out);
-        font-size: 0.75rem;
+        display: flex;
         margin-left: auto;
+    }
+    &__deck[aria-expanded="true"] &__deck-caret {
+        transform: rotate(180deg);
     }
 
     &__deck-params {

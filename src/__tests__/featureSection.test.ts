@@ -117,6 +117,24 @@ describe("useFeatureSection", () => {
         expect(focus).toHaveBeenCalledWith({ preventScroll: true });
     });
 
+    it("scrolls and focuses on the second frame, not the first", () => {
+        const { scrollIntoView, focus } = stubBrowser({ hash: "", sectionId: "sync", rafImmediate: false });
+        const frames: Array<() => void> = [];
+        vi.stubGlobal("requestAnimationFrame", (cb: () => void) => {
+            frames.push(cb);
+            return frames.length;
+        });
+        useFeatureSection("sync", vi.fn());
+        runMount();
+        reveal("sync");
+        frames.shift()!();
+        expect(scrollIntoView).not.toHaveBeenCalled();
+        expect(focus).not.toHaveBeenCalled();
+        frames.shift()!();
+        expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+        expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    });
+
     it("ignores OPTIONS_REVEAL for another row", () => {
         const expand = vi.fn();
         stubBrowser({ hash: "", sectionId: "sync" });

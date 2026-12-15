@@ -1,21 +1,23 @@
 .options-code-style {
-    &__header {
-        align-items: center;
-        cursor: pointer;
-        display: flex;
-        justify-content: space-between;
-        padding: 0.6rem 0.8rem;
-        user-select: none;
-    }
-
     &__body {
-        padding: 0.4rem 0.8rem 0.8rem;
+        font-weight: 400;
+        padding: 0.25rem 1rem 1rem;
     }
 
-    &__hint {
-        color: var(--text-greyed-out);
-        font-size: 0.8rem;
-        margin: 0 0 0.6rem 0;
+    // The intro line, its ⓘ at the right, and the help below both.
+    &__intro {
+        align-items: center;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+
+        > .options-fold__intro {
+            flex: 1 1 0;
+            min-width: 0;
+        }
+        > .options-help__text {
+            flex: 1 1 100%;
+        }
     }
 
     &__row {
@@ -35,9 +37,9 @@
         border: 1px solid var(--input-border);
         border-radius: 0.25rem;
         cursor: pointer;
-        height: 1.8rem;
+        height: 3rem;
         padding: 0;
-        width: 2.6rem;
+        width: 3rem;
     }
 
     &__hex {
@@ -54,8 +56,10 @@
         color: var(--text);
         cursor: pointer;
         font-size: 0.85rem;
+        height: 3rem;
         line-height: 1;
-        padding: 0.2rem 0.45rem;
+        padding: 0;
+        width: 3rem;
 
         &:disabled {
             cursor: not-allowed;
@@ -75,6 +79,7 @@
         cursor: pointer;
         font-size: 0.85rem;
         margin-top: 0.6rem;
+        min-height: 3rem;
         padding: 0.45rem 0.9rem;
 
         &:active {

@@ -49,7 +49,7 @@ async function mounted() {
     document.body.appendChild(host);
     const component: any = await mount(OptionsChatNotificationsComponent as any, host, { env: { syncService: { chat } } } as any);
     await component.load();
-    host.querySelector<HTMLElement>(".options-sync__header")!.click();
+    host.querySelector<HTMLElement>(".options-fold__header")!.click();
     // Owl renders on the next animation frame
     for (let i = 0; i < 50 && !host.querySelector(".chat-notifications__card"); i++) await new Promise((r) => setTimeout(r, 10));
     return { host, destroy: () => component.__owl__.app.destroy() };

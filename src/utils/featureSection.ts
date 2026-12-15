@@ -10,10 +10,13 @@ const ROW_HEADER = '[role="button"], a[href], button';
  * - Events.OPTIONS_REVEAL on the env's bus, whose detail `{ id }` names
  *   the row (a favourite or recent shortcut of the Options page).
  *
- * Either way `autoExpand()` runs (typically flipping the panel's expanded
- * flag to true, so a second call changes nothing), then, on the next frame,
- * the element `id="<sectionId>"` scrolls into view. A reveal by event also
- * moves the focus to the row's header, without scrolling again.
+ * Either way `autoExpand()` runs (typically opening the panel through its
+ * fold, so a second call changes nothing), then, on the second animation
+ * frame, the element `id="<sectionId>"` scrolls into view. The first frame
+ * lets Owl's scheduler flush the renders that call started, the section
+ * closed above among them; a scroll run before that flush lands where the
+ * row was before the page shrank. A reveal by event also moves the focus to
+ * the row's header, without scrolling again.
  *
  * Call from a component's setup(); without an env bus only the hash works.
  */
@@ -27,12 +30,11 @@ export function useFeatureSection(sectionId: string, autoExpand: () => void): vo
 
     const reveal = (focus: boolean): void => {
         try { autoExpand(); } catch { /* swallow — scroll still useful */ }
-        // Defer to next frame so expand has rendered before we scroll.
-        requestAnimationFrame(() => {
+        requestAnimationFrame(() => requestAnimationFrame(() => {
             const el = document.getElementById(sectionId);
             el?.scrollIntoView({ behavior: "smooth", block: "start" });
             if (focus) el?.querySelector<HTMLElement>(ROW_HEADER)?.focus({ preventScroll: true });
-        });
+        }));
     };
 
     const onReveal = (ev: Event): void => {

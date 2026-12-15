@@ -17,7 +17,8 @@ const B = "https://b.example.org|u|base_b";
 let host: HTMLElement;
 let app: { destroy(): void } | null;
 let prefs: Map<string, string>;
-let bus: { trigger: ReturnType<typeof vi.fn>; addEventListener: () => void; removeEventListener: () => void };
+/** The env bus: an EventTarget, which the fold announces its opening on, plus the spied trigger. */
+let bus: EventTarget & { trigger: ReturnType<typeof vi.fn> };
 
 /** Owl renders on the next animation frame. */
 const flush = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -41,7 +42,7 @@ async function mountPanel(apps: object[]): Promise<void> {
     const c: any = await mount(OptionsSyncComponent as any, host, { env, props: {} } as any);
     app = { destroy: () => c.__owl__.app.destroy() };
     await settle();
-    (host.querySelector<HTMLElement>(".options-sync__header"))!.click();
+    (host.querySelector<HTMLElement>(".options-sync > .options-fold__header"))!.click();
     await settle();
 }
 
@@ -56,8 +57,10 @@ beforeEach(() => {
         setItem: () => {},
         removeItem: () => {},
     });
+    // jsdom has no scrollIntoView; the fold scrolls its header into view on opening
+    Element.prototype.scrollIntoView = vi.fn();
     prefs = new Map();
-    bus = { trigger: vi.fn(), addEventListener: () => {}, removeEventListener: () => {} };
+    bus = Object.assign(new EventTarget(), { trigger: vi.fn() });
     host = document.createElement("div");
     document.body.appendChild(host);
     app = null;

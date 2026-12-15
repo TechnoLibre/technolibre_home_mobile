@@ -6,6 +6,8 @@ import { LocalNotifications } from "@capacitor/local-notifications";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { useFeatureSection } from "../../../utils/featureSection";
+import { useOptionsFold, type OptionsFold } from "../fold/optionsFold";
+import { OptionsIconComponent } from "../optionsIcons";
 import { t } from "../../../i18n";
 import type { PushHealth } from "../../../plugins/chatPushPlugin";
 import { decodeQrImage } from "../../../plugins/qrScanPlugin";
@@ -66,25 +68,22 @@ const word = (state: string): string => t(STATE_WORDS.has(state) ? "chat.push_st
  * is never kept or logged here.
  */
 export class OptionsChatNotificationsComponent extends EnhancedComponent {
-    static components = { OptionsChatPushAccountComponent };
+    static components = { OptionsChatPushAccountComponent, OptionsIconComponent };
+
+    fold!: OptionsFold;
 
     static template = xml`
-    <li id="chat-notifications" class="options-list__item options-sync" t-att-hidden="props.hidden">
-      <div
-        class="options-sync__header"
-        role="button"
-        tabindex="0"
-        t-att-aria-expanded="state.expanded ? 'true' : 'false'"
-        aria-controls="options-chat-notifications__body"
-        t-on-click="toggleExpanded"
-        t-on-keydown="(ev) => (ev.key === 'Enter' || ev.key === ' ') ? toggleExpanded() : null"
-      >
+    <li id="chat-notifications" class="options-list__item options-fold options-sync" t-att-class="{ 'options-fold--open': state.expanded }" t-att-hidden="props.hidden">
+      <div class="options-fold__header" role="button" tabindex="0"
+           t-att-aria-expanded="state.expanded ? 'true' : 'false'" aria-controls="options-chat-notifications__body"
+           t-on-click="() => this.fold.toggle()" t-on-keydown="(ev) => this.fold.onKey(ev)">
         <t t-slot="icon"/>
-        <span t-esc="t('chat.push_title')"/>
-        <span aria-hidden="true" t-esc="state.expanded ? '▲' : '▼'" />
+        <span class="options-fold__title" t-esc="t('chat.push_title')"/>
+        <span t-if="props.status" class="options-fold__status" t-esc="props.status"/>
+        <span class="options-fold__chevron" aria-hidden="true"><OptionsIconComponent name="'chevron'"/></span>
       </div>
       <t t-slot="aside"/>
-      <div t-if="state.expanded" id="options-chat-notifications__body" class="options-sync__body">
+      <div t-if="state.expanded" id="options-chat-notifications__body" class="options-fold__body options-sync__body">
         <p t-if="!state.available" class="options-sync__info" t-esc="t('chat.push_unavailable')"/>
         <t t-else="">
           <h4 t-esc="t('chat.push_level')"/>
@@ -209,10 +208,16 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
             exemptionPending: false,
             health: null as PushHealth | null,
         });
-        useFeatureSection("chat-notifications", () => {
-            this.state.expanded = true;
-            this.startPolling();
+        // The state is read every STATUS_POLL_MS while the section is open, never while closed.
+        this.fold = useOptionsFold("chat-notifications", {
+            isOpen: () => this.state.expanded,
+            setOpen: (open) => {
+                this.state.expanded = open;
+                if (open) this.startPolling();
+                else this.stopPolling();
+            },
         });
+        useFeatureSection("chat-notifications", () => this.fold.open(false));
         onMounted(() => void this.load());
         // The exemption dialog is the system's: its answer is read when the app comes back
         this.appState = App.addListener("appStateChange", ({ isActive }) => (isActive ? this.refreshExemption() : undefined));
@@ -228,9 +233,7 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
     }
 
     toggleExpanded(): void {
-        this.state.expanded = !this.state.expanded;
-        if (this.state.expanded) this.startPolling();
-        else this.stopPolling();
+        this.fold.toggle();
     }
 
     /** The levels offered: 1 and 2 only on a build with the permanent service. */

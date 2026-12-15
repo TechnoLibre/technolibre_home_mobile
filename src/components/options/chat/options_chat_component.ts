@@ -2,6 +2,8 @@ import { onMounted, onWillUnmount, useState, xml } from "@odoo/owl";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { useFeatureSection } from "../../../utils/featureSection";
+import { useOptionsFold, type OptionsFold } from "../fold/optionsFold";
+import { OptionsIconComponent } from "../optionsIcons";
 import { Events } from "../../../constants/events";
 import { getCurrentLocale, t } from "../../../i18n";
 import { formatBytes } from "../../../utils/formatBytes";
@@ -17,22 +19,17 @@ const MAX_LIMIT_MB = 1048576;
 
 export class OptionsChatComponent extends EnhancedComponent {
     static template = xml`
-    <li id="chat" class="options-list__item options-sync" t-att-hidden="props.hidden">
-      <div
-        class="options-sync__header"
-        role="button"
-        tabindex="0"
-        t-att-aria-expanded="state.expanded ? 'true' : 'false'"
-        aria-controls="options-chat__body"
-        t-on-click="toggleExpanded"
-        t-on-keydown="(ev) => (ev.key === 'Enter' || ev.key === ' ') ? toggleExpanded() : null"
-      >
+    <li id="chat" class="options-list__item options-fold options-sync" t-att-class="{ 'options-fold--open': state.expanded }" t-att-hidden="props.hidden">
+      <div class="options-fold__header" role="button" tabindex="0"
+           t-att-aria-expanded="state.expanded ? 'true' : 'false'" aria-controls="options-chat__body"
+           t-on-click="() => this.fold.toggle()" t-on-keydown="(ev) => this.fold.onKey(ev)">
         <t t-slot="icon"/>
-        <span t-esc="t('chat.options')"/>
-        <span aria-hidden="true" t-esc="state.expanded ? '▲' : '▼'" />
+        <span class="options-fold__title" t-esc="t('chat.options')"/>
+        <span t-if="props.status" class="options-fold__status" t-esc="props.status"/>
+        <span class="options-fold__chevron" aria-hidden="true"><OptionsIconComponent name="'chevron'"/></span>
       </div>
       <t t-slot="aside"/>
-      <div t-if="state.expanded" id="options-chat__body" class="options-sync__body">
+      <div t-if="state.expanded" id="options-chat__body" class="options-fold__body options-sync__body">
         <label class="options-check">
           <input type="checkbox" t-att-checked="state.settings.sendRead" t-on-change="(ev) => this.onToggle('sendRead', ev)" />
           <t t-esc="t('chat.send_read')"/>
@@ -137,7 +134,11 @@ export class OptionsChatComponent extends EnhancedComponent {
             spaceText: "…",
             cacheWarn: false,
         });
-        useFeatureSection("chat", () => { this.state.expanded = true; });
+        this.fold = useOptionsFold("chat", {
+            isOpen: () => this.state.expanded,
+            setOpen: (open) => { this.state.expanded = open; },
+        });
+        useFeatureSection("chat", () => this.fold.open(false));
         onMounted(async () => {
             this.eventBus.addEventListener(Events.CHAT_CHANGED, this._onChanged);
             await Promise.all([this.loadSources(), this.loadCache()]);
@@ -310,6 +311,6 @@ export class OptionsChatComponent extends EnhancedComponent {
     }
 
     toggleExpanded() {
-        this.state.expanded = !this.state.expanded;
+        this.fold.toggle();
     }
 }

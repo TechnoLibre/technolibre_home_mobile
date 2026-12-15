@@ -1,6 +1,9 @@
 import { onMounted, useState, xml } from "@odoo/owl";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { useFeatureSection } from "../../../utils/featureSection";
+import { useOptionsFold, type OptionsFold } from "../fold/optionsFold";
+import { OptionsHelpComponent } from "../help/options_help_component";
+import { OptionsIconComponent } from "../optionsIcons";
 import { CODE_STYLE_ENTRIES } from "../../../services/codeStyleService";
 
 interface CodeStyleRow {
@@ -21,28 +24,26 @@ interface CodeStyleRow {
  * picker tied to a `user_graphic_prefs` row via CodeStyleService.
  *
  * Empty value means "use the SCSS fallback" — i.e. inherit the active theme.
+ * The body opens on one intro line; how ↶ resets a colour is behind its ⓘ.
  */
 export class OptionsCodeStyleComponent extends EnhancedComponent {
     static template = xml`
-        <li id="code-style" class="options-list__item options-code-style" t-att-hidden="props.hidden">
-          <div
-              class="options-code-style__header"
-              role="button"
-              tabindex="0"
-              t-att-aria-expanded="state.expanded ? 'true' : 'false'"
-              t-on-click="toggle"
-              t-on-keydown="onHeaderKey">
+        <li id="code-style" class="options-list__item options-fold options-code-style" t-att-class="{ 'options-fold--open': state.expanded }" t-att-hidden="props.hidden">
+          <div class="options-fold__header" role="button" tabindex="0"
+               t-att-aria-expanded="state.expanded ? 'true' : 'false'" aria-controls="options-code-style__body"
+               t-on-click="() => this.fold.toggle()" t-on-keydown="(ev) => this.fold.onKey(ev)">
             <t t-slot="icon"/>
-            <span t-esc="t('section.code_style')"/>
-            <span t-esc="state.expanded ? '▲' : '▼'"/>
+            <span class="options-fold__title" t-esc="t('section.code_style')"/>
+            <span t-if="props.status" class="options-fold__status" t-esc="props.status"/>
+            <span class="options-fold__chevron" aria-hidden="true"><OptionsIconComponent name="'chevron'"/></span>
           </div>
           <t t-slot="aside"/>
 
-          <div t-if="state.expanded" class="options-code-style__body">
-            <p class="options-code-style__hint">
-              Chaque couleur surchage le thème actif pour l'outil Code.
-              Cliquer ↶ revient au thème par défaut.
-            </p>
+          <div t-if="state.expanded" id="options-code-style__body" class="options-fold__body options-code-style__body">
+            <div class="options-code-style__intro">
+              <p class="options-fold__intro" t-esc="t('options.intro.code-style')"/>
+              <OptionsHelpComponent id="'options-code-style__help'" title="t('section.code_style')" text="t('code_style.reset_help')"/>
+            </div>
 
             <t t-foreach="state.rows" t-as="row" t-key="row.prefKey">
               <div class="options-code-style__row">
@@ -64,33 +65,33 @@ export class OptionsCodeStyleComponent extends EnhancedComponent {
             <button
                 type="button"
                 class="options-code-style__reset-all"
-                t-on-click="() => this.onResetAll()">
-              ⟲ Tout réinitialiser
-            </button>
+                t-on-click="() => this.onResetAll()"
+                t-esc="t('code_style.reset_all')"/>
           </div>
         </li>
     `;
+
+    static components = { OptionsHelpComponent, OptionsIconComponent };
 
     state = useState({
         expanded: false,
         rows: [] as CodeStyleRow[],
     });
 
+    fold!: OptionsFold;
+
     setup(): void {
-        useFeatureSection("code-style", () => { this.state.expanded = true; });
+        this.fold = useOptionsFold("code-style", {
+            isOpen: () => this.state.expanded,
+            setOpen: (open) => { this.state.expanded = open; },
+        });
+        useFeatureSection("code-style", () => this.fold.open(false));
         onMounted(async () => {
             await this._reload();
         });
     }
 
-    toggle(): void { this.state.expanded = !this.state.expanded; }
-
-    onHeaderKey(ev: KeyboardEvent): void {
-        if (ev.key === "Enter" || ev.key === " ") {
-            ev.preventDefault();
-            this.toggle();
-        }
-    }
+    toggle(): void { this.fold.toggle(); }
 
     private async _reload(): Promise<void> {
         const codeStyle = this.env.codeStyleService;

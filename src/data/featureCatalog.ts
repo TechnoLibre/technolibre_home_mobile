@@ -5294,7 +5294,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "are read again each minute, on the return to the foreground and after "
                         + "each sync (OPTIONS_STATUS_CHANGED). A shortcut never mounts a row twice: a "
                         + "route navigates, an action touches its data-options-primary control, a "
-                        + "panel unfolds on OPTIONS_REVEAL, which useFeatureSection also hears.",
+                        + "panel unfolds on OPTIONS_REVEAL, which useFeatureSection also hears. "
+                        + "Every panel opens on one header (optionsFold.ts): icon, title, its state "
+                        + "in grey, an SVG chevron; one section is open at a time: opening one "
+                        + "announces OPTIONS_FOLD_OPENED, the open one closes, and the header "
+                        + "scrolls to the top on the second animation frame, once both renders "
+                        + "are done. A route row ends on a ›. A body opens on one intro line; a "
+                        + "longer help sits behind an ⓘ button (OptionsHelpComponent).",
                     fr: "optionsRegistry.ts liste les sections et chaque ligne dans l'ordre "
                         + "d'affichage : son id (celui du <li> et du lien /options#id), son genre "
                         + "(route, action, panneau), titre, mots-clés, icône (une icône au trait "
@@ -5320,7 +5326,14 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "(OPTIONS_STATUS_CHANGED). Un raccourci ne "
                         + "monte jamais une ligne deux fois : une route navigue, une action touche "
                         + "son contrôle data-options-primary, un panneau se déplie sur "
-                        + "OPTIONS_REVEAL, qu'écoute aussi useFeatureSection.",
+                        + "OPTIONS_REVEAL, qu'écoute aussi useFeatureSection. Chaque panneau "
+                        + "s'ouvre sur le même en-tête (optionsFold.ts) : icône, titre, son état "
+                        + "en gris, un chevron SVG ; une seule section est ouverte à la fois : "
+                        + "en ouvrir une annonce OPTIONS_FOLD_OPENED, celle qui était ouverte se "
+                        + "ferme, et l'en-tête défile en haut à la deuxième image d'animation, une "
+                        + "fois les deux rendus faits. Une ligne de route finit sur un ›. Un corps "
+                        + "s'ouvre sur une ligne d'intro ; une aide plus longue attend derrière un "
+                        + "bouton ⓘ (OptionsHelpComponent).",
                 },
                 demo: { kind: "route", url: "/options" },
                 files: [
@@ -5329,6 +5342,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/options/optionsRegistry.ts",
                     "src/components/options/optionsIcons.ts",
                     "src/components/options/row_aside/options_row_aside_component.ts",
+                    "src/components/options/fold/optionsFold.ts",
+                    "src/components/options/help/options_help_component.ts",
                     "src/services/options/optionsSearch.ts",
                     "src/services/options/optionsStatus.ts",
                     "src/services/lastSyncRun.ts",
@@ -5341,6 +5356,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/optionsRegistry.test.ts",
                     "src/__tests__/optionsPageMount.test.ts",
                     "src/__tests__/optionsRowComponents.test.ts",
+                    "src/__tests__/optionsFold.test.ts",
+                    "src/__tests__/optionsFoldMount.test.ts",
+                    "src/__tests__/optionsFoldAnatomy.test.ts",
                     "src/__tests__/optionsSearch.test.ts",
                     "src/__tests__/optionsStatus.test.ts",
                     "src/__tests__/relativeTime.test.ts",

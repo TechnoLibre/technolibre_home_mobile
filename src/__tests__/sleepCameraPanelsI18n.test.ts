@@ -115,7 +115,7 @@ describe.each(PANELS)("Options › $name — every visible string goes through t
 
     it("puts its section emoji in the label only once", () => {
         // The emoji lives in the dictionary value, not before the t-esc.
-        expect(markup).toMatch(/<span t-esc="t\('section\.[a-z_]+'\)"\/>/);
+        expect(markup).toMatch(/<span class="options-fold__title" t-esc="t\('section\.[a-z_]+'\)"\/>/);
     });
 });
 

@@ -2,6 +2,8 @@ import { useState, xml } from "@odoo/owl";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { useFeatureSection } from "../../../utils/featureSection";
+import { useOptionsFold, type OptionsFold } from "../fold/optionsFold";
+import { OptionsIconComponent } from "../optionsIcons";
 import lamejsLicense from "../../../assets/licenses/breezystack-lamejs.LICENSE.txt?raw";
 import lgplText from "../../../assets/licenses/LGPL-3.0.txt?raw";
 import gplText from "../../../assets/licenses/GPL-3.0.txt?raw";
@@ -157,22 +159,17 @@ const PARAGRAPHS = new Map<string, string[]>();
  */
 export class OptionsLicensesComponent extends EnhancedComponent {
     static template = xml`
-    <li id="licenses" class="options-list__item options-sync" t-att-hidden="props.hidden">
-      <div
-        class="options-sync__header"
-        role="button"
-        tabindex="0"
-        t-att-aria-expanded="state.expanded ? 'true' : 'false'"
-        aria-controls="options-licenses__body"
-        t-on-click="toggleExpanded"
-        t-on-keydown="(ev) => (ev.key === 'Enter' || ev.key === ' ') ? toggleExpanded() : null"
-      >
+    <li id="licenses" class="options-list__item options-fold" t-att-class="{ 'options-fold--open': state.expanded }" t-att-hidden="props.hidden">
+      <div class="options-fold__header" role="button" tabindex="0"
+           t-att-aria-expanded="state.expanded ? 'true' : 'false'" aria-controls="options-licenses__body"
+           t-on-click="() => this.fold.toggle()" t-on-keydown="(ev) => this.fold.onKey(ev)">
         <t t-slot="icon"/>
-        <span t-esc="t('options.licenses')"/>
-        <span aria-hidden="true" t-esc="state.expanded ? '▲' : '▼'" />
+        <span class="options-fold__title" t-esc="t('options.licenses')"/>
+        <span class="options-fold__status" t-esc="notices.length"/>
+        <span class="options-fold__chevron" aria-hidden="true"><OptionsIconComponent name="'chevron'"/></span>
       </div>
       <t t-slot="aside"/>
-      <div t-if="state.expanded" id="options-licenses__body" class="options-licenses">
+      <div t-if="state.expanded" id="options-licenses__body" class="options-fold__body options-licenses">
         <p class="options-licenses__intro" t-esc="t('options.licenses_intro')"/>
         <ul class="options-licenses__list">
           <li t-foreach="notices" t-as="notice" t-key="notice.name">
@@ -220,9 +217,17 @@ export class OptionsLicensesComponent extends EnhancedComponent {
     </li>
   `;
 
+    static components = { OptionsIconComponent };
+
+    fold!: OptionsFold;
+
     setup() {
         this.state = useState({ expanded: false });
-        useFeatureSection("licenses", () => { this.state.expanded = true; });
+        this.fold = useOptionsFold("licenses", {
+            isOpen: () => this.state.expanded,
+            setOpen: (open) => { this.state.expanded = open; },
+        });
+        useFeatureSection("licenses", () => this.fold.open(false));
     }
 
     get notices(): ThirdPartyNotice[] {
@@ -250,6 +255,6 @@ export class OptionsLicensesComponent extends EnhancedComponent {
     }
 
     toggleExpanded(): void {
-        this.state.expanded = !this.state.expanded;
+        this.fold.toggle();
     }
 }

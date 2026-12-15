@@ -284,6 +284,33 @@ describe("call probe Options row", () => {
     expect(lines.map((p) => p!.textContent!.trim().length > 0)).toEqual([true, true]);
   });
 
+  it("folds on the common header and closes when another row opens", async () => {
+    history.replaceState({}, "", "/options");
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    const eventBus = new EventBus();
+    const comp: any = await mount(OptionsCallProbeComponent as any, host, { env: { eventBus }, props: {} } as any);
+    app = comp.__owl__.app;
+    const header = host.querySelector<HTMLElement>("#call-probe > .options-fold__header")!;
+    expect(header.getAttribute("aria-controls")).toBe("options-call-probe__body");
+    expect(header.querySelector(".options-fold__chevron svg")).not.toBeNull();
+    const row = host.querySelector<HTMLElement>("#call-probe")!;
+    const scroll = vi.fn();
+    (row as any).scrollIntoView = scroll;
+    header.click();
+    await rendered("#options-call-probe__body");
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ block: "start" }));
+    expect(header.getAttribute("aria-expanded")).toBe("true");
+    expect(row.classList.contains("options-fold--open")).toBe(true);
+    eventBus.dispatchEvent(new CustomEvent(Events.OPTIONS_FOLD_OPENED, { detail: { id: "sync" } }));
+    for (let i = 0; i < 100 && host.querySelector("#options-call-probe__body"); i++) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    expect(host.querySelector("#options-call-probe__body")).toBeNull();
+    expect(header.getAttribute("aria-expanded")).toBe("false");
+  });
+
   /** Mounts the row unfolded, its router bus recording each navigation. */
   async function mountRow(): Promise<{ urls: string[] }> {
     history.replaceState({}, "", "/options");

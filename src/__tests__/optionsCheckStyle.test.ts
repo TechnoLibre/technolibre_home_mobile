@@ -115,18 +115,28 @@ const TASK2 = [
 describe("options check style", () => {
     const scss = read("components/options/options_component.scss");
 
-    it("a check row is 44 px tall, its box 20 px in the theme accent, its label semi-bold", () => {
+    it("a check row is 56 px tall, its label on the left, a switch on the right, 12 px apart", () => {
         const check = own(block(scss, ".options-check {"));
         expect(check).toMatch(/display:\s*flex/);
         expect(check).toMatch(/align-items:\s*center/);
-        expect(check).toMatch(/min-height:\s*2\.75rem/);
+        expect(check).toMatch(/min-height:\s*3\.5rem/);
+        expect(check).toMatch(/flex-direction:\s*row-reverse/);
+        expect(check).toMatch(/justify-content:\s*space-between/);
         expect(check).toMatch(/font-weight:\s*600/);
         expect(check).toMatch(/gap:\s*0\.75rem/);
-        const box = block(scss, 'input[type="checkbox"]'); // first one is inside .options-check
-        expect(box).toMatch(/accent-color:\s*var\(--accent-color\)/);
-        expect(box).toMatch(/width:\s*1\.25rem/);
-        expect(box).toMatch(/height:\s*1\.25rem/);
-        expect(box).toMatch(/flex:\s*0 0 auto/);
+        // The rule both boxes share comes first: it keeps the radio in the theme accent.
+        const both = block(scss, 'input[type="radio"] {');
+        expect(both).toMatch(/accent-color:\s*var\(--accent-color\)/);
+        expect(both).toMatch(/flex:\s*0 0 auto/);
+        // Then the checkbox alone, drawn as a switch: a track and a knob that moves right when checked.
+        const box = block(scss, 'input[type="checkbox"] {');
+        expect(box).toMatch(/appearance:\s*none/);
+        expect(box).toMatch(/width:\s*3rem/);
+        expect(box).toMatch(/height:\s*1\.75rem/);
+        expect(own(box)).toMatch(/background-color:\s*var\(--surface-btn\)/);
+        expect(block(box, "&:checked {")).toMatch(/background-color:\s*var\(--accent-color\)/);
+        expect(block(box, "&::before {")).toMatch(/border-radius:\s*50%/);
+        expect(block(box, "&:checked::before {")).toMatch(/transform:\s*translateX/);
         expect(scss).not.toMatch(/options-check--(end|field)/);
     });
 
@@ -135,7 +145,7 @@ describe("options check style", () => {
         expect(hint).toMatch(/font-weight:\s*400/);
         expect(hint).toMatch(/font-size:\s*0\.8125rem/);
         expect(hint).toMatch(/color:\s*var\(--options-muted,\s*var\(--text-greyed-out\)\)/);
-        expect(hint).toMatch(/margin:\s*-0\.125rem 0 0\.75rem 2rem/);
+        expect(hint).toMatch(/margin:\s*-0\.25rem 0 0\.75rem 0;/);
         expect(scss).not.toMatch(/#options-component\s+\.options-check/); // unscoped: SMS and NFC use it
     });
 
@@ -145,8 +155,12 @@ describe("options check style", () => {
         expect(own(body)).toMatch(/padding:\s*0\.25rem 1rem 1rem/);
         expect(own(body)).toMatch(/font-weight:\s*400/);
         expect(block(body, "p.options-sync__info")).toMatch(/var\(--options-muted/);
-        expect(block(body, "label.options-sync__info")).toMatch(/min-height:\s*2\.75rem/);
+        expect(block(body, "label.options-sync__info")).toMatch(/min-height:\s*3\.5rem/);
         expect(block(body, "> h4")).toMatch(/text-transform:\s*uppercase/);
+    });
+
+    it("a field or list of an open panel is 48 px tall", () => {
+        expect(block(scss, ".options-fold__body input,\n.options-fold__body select {")).toMatch(/min-height:\s*3rem/);
     });
 
     it.each(TASK1)("every box of %s sits in an options-check label", (rel) => {
@@ -209,7 +223,7 @@ describe("options check style", () => {
         expect(boxLabels(read(TASK2[6])).length).toBe(2); // security radio label (in t-foreach) + hidden network
     });
 
-    it("Apparence puts its box on the left like everywhere", () => {
+    it("Apparence writes its box first in the label like everywhere, the row draws it on the right", () => {
         expect(read(TASK2[3])).toMatch(/<label class="options-check">\s*<input\s+type="checkbox"/);
     });
 
