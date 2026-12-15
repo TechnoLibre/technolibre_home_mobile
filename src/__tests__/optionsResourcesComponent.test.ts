@@ -111,8 +111,8 @@ function live(name: string): number {
 let host: HTMLElement;
 let app: { destroy(): void } | null = null;
 
-async function mountPage(): Promise<void> {
-    const c: any = await mount(OptionsResourcesComponent as any, host, { props: {}, env: {} } as any);
+async function mountPage(env: Record<string, unknown> = {}): Promise<void> {
+    const c: any = await mount(OptionsResourcesComponent as any, host, { props: {}, env } as any);
     app = { destroy: () => c.__owl__.app.destroy() };
     await settle();
 }
@@ -497,6 +497,18 @@ describe("Options › Ressources page", () => {
         await settle();
         expect(row("resources.section.networks", t("resources.cellular")).querySelector("button")).not.toBeNull();
         expect(section("resources.section.networks").textContent).toContain(t("resources.permission_refused"));
+    });
+
+    it("the Système section opens the app rankings", async () => {
+        const eventBus = new EventTarget();
+        const urls: string[] = [];
+        eventBus.addEventListener("routernav", (e) => urls.push((e as CustomEvent).detail.url));
+        await mountPage({ eventBus });
+        const button = [...section("resources.section.system").querySelectorAll<HTMLButtonElement>("button")]
+            .find((b) => b.textContent!.trim() === t("resources.top.open"));
+        expect(button).toBeTruthy();
+        button!.click();
+        expect(urls).toEqual(["/options/resources/top"]);
     });
 
     it("shows the web notice and calls nothing outside the app", async () => {

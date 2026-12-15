@@ -4159,7 +4159,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "or location turned off on the device, leaves a note saying where to act "
                         + "while the row still asks. Missing "
                         + "hardware or a failed read shows « Non disponible ». The GPU name "
-                        + "comes from WebGL (WEBGL_debug_renderer_info), read once.",
+                        + "comes from WebGL (WEBGL_debug_renderer_info), read once. A Système "
+                        + "button opens the rankings.",
                     fr: "Chaque section ouverte est lue au rythme de 1/5/30 s choisi ; l'état "
                         + "ouvert de chaque section est gardé dans localStorage. Capteurs et GNSS "
                         + "passent par un LiveFeed, seulement tant que leur section est ouverte : "
@@ -4175,7 +4176,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "l'appareil, laisse une note qui dit où agir tant que la ligne la "
                         + "demande. Un matériel absent ou une lecture ratée affiche "
                         + "« Non disponible ». Le nom du GPU vient de WebGL "
-                        + "(WEBGL_debug_renderer_info), lu une fois.",
+                        + "(WEBGL_debug_renderer_info), lu une fois. Un bouton de Système "
+                        + "ouvre les classements.",
                 },
                 demo: { kind: "route", url: "/options/resources" },
                 files: [
@@ -4190,6 +4192,53 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/optionsResourcesComponent.test.ts",
                     "src/__tests__/resourcesView.test.ts",
                     "src/__tests__/resourcesLiveFeed.test.ts",
+                ],
+            },
+            {
+                id: "system.device-resources-top",
+                label: { en: "App rankings", fr: "Classements des applis" },
+                description: {
+                    en: "Options › Resources › Rankings: the top apps by network data and by screen time over 1 h, 24 h or 7 d, and ERPLibre's own processes.",
+                    fr: "Options › Ressources › Classements : les applis en tête par données réseau et par temps d'écran sur 1 h, 24 h ou 7 j, et les processus d'ERPLibre.",
+                },
+                permissions: ["usage_stats", "phone_state"],
+                dependsOn: ["system.device-measures", "system.device-resources"],
+                status: "experimental",
+                howItWorks: {
+                    en: "The page reads on open, by the Refresh button, on a period change and on "
+                        + "the App resume while usage access is missing; no timer runs between "
+                        + "reads. ERPLibre's processes and the usage access are read together, then "
+                        + "both rankings when access is granted. Each read carries a sequence "
+                        + "number and an answer of an older read is dropped, so a late answer of "
+                        + "the previous period never replaces the new one. Without usage access "
+                        + "both rankings show why Android asks for it and a button to the system "
+                        + "setting, never a ranking. Below Android 10 the mobile bytes need "
+                        + "READ_PHONE_STATE, asked from a line of the network ranking; until then "
+                        + "they read « — », not 0. The page states that Android 7+ hides other "
+                        + "apps' processes, and how the WebView renderer is counted.",
+                    fr: "La page lit à l'ouverture, par le bouton Actualiser, au changement de "
+                        + "période et à la reprise de l'application tant que l'accès aux données "
+                        + "d'utilisation manque ; aucune minuterie ne tourne entre deux lectures. "
+                        + "Les processus d'ERPLibre et l'accès sont lus ensemble, puis les deux "
+                        + "classements quand l'accès est accordé. Chaque lecture porte un numéro "
+                        + "de séquence et la réponse d'une lecture plus ancienne est écartée : une "
+                        + "réponse tardive de la période précédente ne remplace jamais la "
+                        + "nouvelle. Sans l'accès, les deux classements disent pourquoi Android le "
+                        + "demande et offrent un bouton vers le réglage, jamais un classement. Sous "
+                        + "Android 10, les octets mobiles exigent READ_PHONE_STATE, demandée depuis "
+                        + "une ligne du classement réseau ; d'ici là ils se lisent « — », pas 0. "
+                        + "La page dit qu'Android 7+ cache les processus des autres applis, et "
+                        + "comment le moteur de rendu de la WebView est compté.",
+                },
+                demo: { kind: "route", url: "/options/resources/top" },
+                files: [
+                    "src/components/options/resources/options_resources_top_component.ts",
+                    "src/components/options/resources/options_resources_top_component.scss",
+                    "src/components/options/resources/resources_top_view.ts",
+                ],
+                tests: [
+                    "src/__tests__/optionsResourcesTopComponent.test.ts",
+                    "src/__tests__/resourcesTopView.test.ts",
                 ],
             },
             {

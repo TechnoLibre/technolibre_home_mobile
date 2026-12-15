@@ -31,6 +31,7 @@ import {
     signalBars,
 } from "./resources_view";
 import type { GnssFailure, OpenSections, SectionId } from "./resources_view";
+import { TOP_ROUTE } from "./resources_top_view";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -54,7 +55,8 @@ const POLLED_SECTIONS: SectionId[] = ["system", "battery", "networks", "storage"
 /**
  * Options › Ressources: RAM, CPU, network rates and GPU (Système), then
  * battery, radios, storage, live sensors and GPS satellites, each in a
- * collapsible section whose open state is remembered.
+ * collapsible section whose open state is remembered. A button at the end
+ * of Système opens the app rankings.
  *
  * The open polled sections are read at each refresh (1, 5 or 30 s).
  * Sensors and GNSS run only while their section is open. Polling, sensors
@@ -223,6 +225,8 @@ export class OptionsResourcesComponent extends EnhancedComponent {
                                               t-att-points="chartLine(state.netTxHistory, netPeak(state.netTxHistory))" />
                                 </svg>
                             </div>
+
+                            <button type="button" class="devres__top-link" t-on-click="openTop" t-esc="t('resources.top.open')"/>
                         </div>
                     </section>
 
@@ -406,6 +410,11 @@ export class OptionsResourcesComponent extends EnhancedComponent {
         if (id === "sensors") void this.sensorFeed.set(open && this.running);
         else if (id === "gps") void this.gnssFeed.set(open && this.running);
         else if (open && this.running) void this.readSection(id);
+    }
+
+    /** Opens Options › Ressources › Classements. */
+    openTop(): void {
+        this.navigate(TOP_ROUTE);
     }
 
     sectionTitle(id: SectionId): string {
