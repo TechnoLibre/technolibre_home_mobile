@@ -527,6 +527,58 @@
 	text-transform: uppercase;
 }
 
+// A group's title with its ⓘ at the right; the help the ⓘ shows takes the
+// whole width under both. The title is an <h4> of its own, so the help text
+// keeps the regular case and weight.
+#options-component .options-group__head {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+
+	> .options-group__title {
+		flex: 1 1 0;
+		min-width: 0;
+	}
+	> .options-help__text {
+		flex: 1 1 100%;
+	}
+}
+
+// A field with its label above it, one cell of an .options-pair.
+#options-component .options-field {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	min-width: 0;
+}
+
+#options-component .options-field__label {
+	color: var(--options-muted);
+	font-size: 0.8125rem;
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+// A plain button of a panel body: 48 px, the button surface, its label
+// wrapping rather than cut.
+#options-component .options-button {
+	background-color: var(--surface-btn);
+	border: 0;
+	border-radius: 0.5rem;
+	color: var(--text);
+	cursor: pointer;
+	min-height: 3rem;
+	overflow-wrap: anywhere;
+	padding: 0.375rem 0.75rem;
+	white-space: normal;
+
+	&:disabled {
+		cursor: default;
+		opacity: 0.5;
+	}
+}
+
 // A setting row: its text (and a grey hint under it) on the left, its
 // control on the right, 56 px tall, 12 px apart; it wraps on a narrow screen.
 #options-component .options-row {
@@ -598,6 +650,12 @@
 	white-space: normal;
 }
 
+// The largest-file field of Synchronisation Odoo: wide enough for its
+// « no limit » placeholder, which a number field otherwise cuts.
+#options-component .options-sync__max {
+	width: 7.5rem;
+}
+
 // Exclusive choices as segmented buttons: equal items on one row, or on a
 // grid of three columns. An item is a 48 px button whose label wraps rather
 // than being cut; the chosen one takes the page's green.
@@ -657,6 +715,20 @@
 	width: 100%;
 }
 
+// A link row alone in a card of its own, at the top of a panel body.
+#options-component .options-link-card {
+	border: 1px solid var(--options-separator);
+	border-radius: 0.75rem;
+	margin: 0 0 0.5rem;
+	padding: 0 0.75rem;
+}
+
+#options-component .options-link-row__icon {
+	color: var(--options-icon);
+	display: flex;
+	flex: none;
+}
+
 #options-component .options-link-row__text {
 	display: flex;
 	flex: 1 1 auto;
@@ -676,9 +748,11 @@
 }
 
 #options-component .options-link-row__go {
+	align-items: center;
 	color: var(--options-muted);
 	display: flex;
 	flex: none;
+	gap: 0.25rem;
 }
 
 // A button whose action destroys something: outlined and written in the

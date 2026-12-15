@@ -55,15 +55,29 @@ async function forgetPhoto(path: string): Promise<void> {
     }
 }
 
+/**
+ * The colour of the listening state's dot: "off" before the first read and
+ * at level 5 (mode off), "warn" while an ntfy is in error or an account
+ * fails (error, session expired, no session), "ok" otherwise.
+ */
+export function listeningTone(h: PushHealth | null): "ok" | "warn" | "off" {
+    if (!h || h.mode === "off") return "off";
+    const failing = (state: string): boolean => state === "error" || state === "session_expired" || state === "no_session";
+    if (h.ntfys.some((n) => n.state === "error") || h.accounts.some((a) => failing(a.state))) return "warn";
+    return "ok";
+}
+
 const word = (state: string): string => t(STATE_WORDS.has(state) ? "chat.push_state_" + state : "chat.push_state_unknown");
 
 /**
- * The closed-app notification settings of the chat: the level, with the
- * level native code applies when the battery made it climb; the climbing
- * switch and thresholds; the browser mode; the ntfy of each account
- * (scanned or pasted link, Odoo-side address) followed by its preferences
- * (OptionsChatPushAccountComponent); and a panel with the native state,
- * read every STATUS_POLL_MS while the section is open. Everything goes
+ * The closed-app notification settings of the chat, in screen order: the
+ * listening state (a dot coloured by listeningTone and the native state's
+ * lines, read every STATUS_POLL_MS while the section is open); the level,
+ * with the level native code applies when the battery made it climb; the
+ * climbing switch and its two thresholds; the browser mode; the ntfy of
+ * each account (scanned or pasted link, Odoo-side address) followed by its
+ * preferences (OptionsChatPushAccountComponent); then « also apply to the
+ * accounts without ntfy », which a pasted link reads. Everything goes
  * through ChatPush; the ntfy token passes from the link to native code and
  * is never kept or logged here.
  */
@@ -84,54 +98,72 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
       </div>
       <t t-slot="aside"/>
       <div t-if="state.expanded" id="options-chat-notifications__body" class="options-fold__body options-sync__body">
+        <p class="options-fold__intro" t-esc="t('options.intro.chat-notifications')"/>
         <p t-if="!state.available" class="options-sync__info" t-esc="t('chat.push_unavailable')"/>
         <t t-else="">
-          <h4 t-esc="t('chat.push_level')"/>
-          <div class="chat-notifications__levels" role="radiogroup" t-att-aria-label="t('chat.push_level')">
-            <button t-foreach="levels()" t-as="l" t-key="l.value" type="button" class="chat-notifications__level"
-                    role="radio" t-att-aria-checked="state.level === l.value ? 'true' : 'false'"
-                    t-att-class="{'chat-notifications__level--on': state.level === l.value}"
-                    t-att-disabled="state.busy" t-on-click="() => this.onLevel(l.value)">
-              <span class="chat-notifications__level-name" t-esc="t(l.label)"/>
-              <span class="chat-notifications__level-desc" t-esc="t(l.description)"/>
-            </button>
+          <div class="chat-notifications__listening">
+            <div class="chat-notifications__listening-head">
+              <span t-att-class="'chat-notifications__dot chat-notifications__dot--' + tone()" aria-hidden="true"/>
+              <h4 t-esc="t('chat.push_status')"/>
+            </div>
+            <ul class="chat-notifications__status" role="status">
+              <li t-foreach="statusLines()" t-as="line" t-key="line_index" t-esc="line"/>
+            </ul>
+            <button type="button" class="options-button" t-att-disabled="state.busy" t-on-click="onCheckNow" t-esc="t('chat.push_check_now')"/>
           </div>
-          <p t-if="effectiveLine()" class="options-sync__info" role="status" t-esc="effectiveLine()"/>
-          <p t-if="state.exemptionPending" class="options-sync__info" role="status" t-esc="t('chat.push_exemption_pending')"/>
-          <div t-if="state.exemptionRefused" class="chat-notifications__refused" role="alert">
-            <p class="options-sync__info" t-esc="t('chat.push_exemption_refused')"/>
-            <button type="button" class="chat-new__chip" t-on-click="onUseLevel3" t-esc="t('chat.push_use_level_3')"/>
+
+          <div class="options-group">
+            <h4 class="options-group__title" t-esc="t('chat.push_level')"/>
+            <div class="chat-notifications__levels" role="radiogroup" t-att-aria-label="t('chat.push_level')">
+              <button t-foreach="levels()" t-as="l" t-key="l.value" type="button" class="chat-notifications__level"
+                      role="radio" t-att-aria-checked="state.level === l.value ? 'true' : 'false'"
+                      t-att-class="{'chat-notifications__level--on': state.level === l.value}"
+                      t-att-disabled="state.busy" t-on-click="() => this.onLevel(l.value)">
+                <span class="chat-notifications__level-name" t-esc="t(l.label)"/>
+                <span class="chat-notifications__level-desc" t-esc="t(l.description)"/>
+              </button>
+            </div>
+            <p t-if="effectiveLine()" class="options-sync__info" role="status" t-esc="effectiveLine()"/>
+            <p t-if="state.exemptionPending" class="options-sync__info" role="status" t-esc="t('chat.push_exemption_pending')"/>
+            <div t-if="state.exemptionRefused" class="chat-notifications__refused options-banner" role="alert">
+              <p class="options-sync__info" t-esc="t('chat.push_exemption_refused')"/>
+              <button type="button" class="options-button" t-on-click="onUseLevel3" t-esc="t('chat.push_use_level_3')"/>
+            </div>
+            <p t-if="state.permDenied" class="options-sync__info chat-notifications__alarm" role="alert" t-esc="t('chat.push_perm_denied')"/>
           </div>
-          <p t-if="state.permDenied" class="options-sync__info chat-notifications__alarm" role="alert" t-esc="t('chat.push_perm_denied')"/>
-          <label class="options-check">
-            <input type="checkbox" t-att-checked="state.climb.auto" t-on-change="onClimbAuto" />
-            <t t-esc="t('chat.push_climb_auto')"/>
-          </label>
-          <label class="chat-notifications__label">
-            <t t-esc="t('chat.push_climb_one')"/>
-            <select class="chat-notifications__field" t-att-disabled="!state.climb.auto" t-on-change="onClimbOne">
-              <option t-foreach="thresholds()" t-as="th" t-key="th.value" t-att-value="th.value"
-                      t-att-selected="state.climb.oneBelow === th.value" t-esc="th.label"/>
-            </select>
-          </label>
-          <label class="chat-notifications__label">
-            <t t-esc="t('chat.push_climb_two')"/>
-            <select class="chat-notifications__field" t-att-disabled="!state.climb.auto" t-on-change="onClimbTwo">
-              <option t-foreach="thresholds()" t-as="th" t-key="th.value" t-att-value="th.value"
-                      t-att-selected="state.climb.twoBelow === th.value" t-esc="th.label"/>
-            </select>
-          </label>
-          <h4 t-esc="t('chat.push_browser')"/>
-          <div class="chat-notifications__choices" role="radiogroup" t-att-aria-label="t('chat.push_browser')">
-            <button t-foreach="browserChoices" t-as="b" t-key="b.value" type="button" class="chat-new__chip" role="radio"
-                    t-att-aria-checked="state.browserMode === b.value ? 'true' : 'false'"
-                    t-att-class="{'chat-new__chip--on': state.browserMode === b.value}"
-                    t-att-disabled="state.busy" t-on-click="() => this.onBrowserMode(b.value)" t-esc="t(b.label)"/>
+
+          <div class="options-group">
+            <label class="options-check">
+              <input type="checkbox" t-att-checked="state.climb.auto" t-on-change="onClimbAuto" />
+              <t t-esc="t('chat.push_climb_auto')"/>
+            </label>
+            <div class="options-pair">
+              <label class="options-field">
+                <span class="options-field__label" t-esc="t('chat.push_climb_one')"/>
+                <select class="chat-notifications__field" t-att-disabled="!state.climb.auto" t-on-change="onClimbOne">
+                  <option t-foreach="thresholds()" t-as="th" t-key="th.value" t-att-value="th.value"
+                          t-att-selected="state.climb.oneBelow === th.value" t-esc="th.label"/>
+                </select>
+              </label>
+              <label class="options-field">
+                <span class="options-field__label" t-esc="t('chat.push_climb_two')"/>
+                <select class="chat-notifications__field" t-att-disabled="!state.climb.auto" t-on-change="onClimbTwo">
+                  <option t-foreach="thresholds()" t-as="th" t-key="th.value" t-att-value="th.value"
+                          t-att-selected="state.climb.twoBelow === th.value" t-esc="th.label"/>
+                </select>
+              </label>
+            </div>
           </div>
-          <label class="options-check">
-            <input type="checkbox" t-att-checked="state.applyOthers" t-on-change="onApplyOthers" />
-            <t t-esc="t('chat.push_apply_others')"/>
-          </label>
+
+          <div class="options-group">
+            <h4 class="options-group__title" t-esc="t('chat.push_browser')"/>
+            <div class="options-segmented" role="radiogroup" t-att-aria-label="t('chat.push_browser')">
+              <button t-foreach="browserChoices" t-as="b" t-key="b.value" type="button" class="options-segmented__item" role="radio"
+                      t-att-aria-checked="state.browserMode === b.value ? 'true' : 'false'"
+                      t-att-disabled="state.busy" t-on-click="() => this.onBrowserMode(b.value)" t-esc="t(b.label)"/>
+            </div>
+          </div>
+
           <section t-foreach="state.accounts" t-as="a" t-key="a.configId" class="chat-notifications__card">
             <h4 t-esc="a.label"/>
             <p class="options-sync__info" t-esc="t('chat.push_account_ntfy', { url: a.ntfyUrl || t('chat.push_ntfy_none') })"/>
@@ -141,34 +173,33 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
                t-esc="t(a.registrationError)"/>
             <p t-if="a.ntfyUrl" class="options-sync__info"
                t-esc="t(a.appPush ? 'chat.push_actions_full' : 'chat.push_actions_no_react')"/>
-            <div class="chat-notifications__choices">
-              <button type="button" class="chat-new__chip" t-att-disabled="state.busy"
+            <div class="chat-notifications__actions">
+              <button type="button" class="options-button" t-att-disabled="state.busy"
                       t-on-click="() => this.onScan(a.configId)" t-esc="t('chat.push_scan')"/>
-              <button type="button" class="chat-new__chip" t-att-disabled="state.busy"
+              <button type="button" class="options-button" t-att-disabled="state.busy"
                       t-on-click="() => this.onTogglePaste(a.configId)" t-esc="t('chat.push_paste')"/>
-              <button t-if="a.ntfyUrl" type="button" class="chat-new__chip" t-att-disabled="state.busy"
-                      t-on-click="() => this.onRemove(a.configId)" t-esc="t('chat.push_remove')"/>
             </div>
             <div t-if="a.pasteOpen" class="chat-notifications__paste">
               <input type="url" class="chat-notifications__field" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
                      t-att-placeholder="t('chat.push_paste_placeholder')" t-att-value="a.paste"
                      t-on-input="(ev) => this.onPasteInput(a.configId, ev)"/>
-              <button type="button" class="chat-new__chip" t-att-disabled="state.busy or !a.paste"
+              <button type="button" class="options-button" t-att-disabled="state.busy or !a.paste"
                       t-on-click="() => this.onPasteApply(a.configId)" t-esc="t('chat.push_apply')"/>
             </div>
-            <label t-if="a.ntfyUrl" class="chat-notifications__label">
-              <t t-esc="t('chat.push_odoo_url')"/>
+            <label t-if="a.ntfyUrl" class="options-field chat-notifications__odoo-url">
+              <span class="options-field__label" t-esc="t('chat.push_odoo_url')"/>
               <input type="url" class="chat-notifications__field" autocomplete="off" autocapitalize="off" spellcheck="false"
                      t-att-value="a.odooUrl" t-on-change="(ev) => this.onOdooUrl(a.configId, ev)"/>
             </label>
             <OptionsChatPushAccountComponent card="a" push="chatService.push" native="native" pushFlags="a.pushFlags"/>
+            <button t-if="a.ntfyUrl" type="button" class="options-danger" t-att-disabled="state.busy"
+                    t-on-click="() => this.onRemove(a.configId)" t-esc="t('chat.push_remove')"/>
           </section>
-          <p t-if="state.message" class="options-sync__info" role="alert" t-esc="state.message"/>
-          <h4 t-esc="t('chat.push_status')"/>
-          <ul class="chat-notifications__status" role="status">
-            <li t-foreach="statusLines()" t-as="line" t-key="line_index" t-esc="line"/>
-          </ul>
-          <button type="button" class="chat-new__chip" t-att-disabled="state.busy" t-on-click="onCheckNow" t-esc="t('chat.push_check_now')"/>
+          <label class="options-check">
+            <input type="checkbox" id="chat-notifications__apply-others" t-att-checked="state.applyOthers" t-on-change="onApplyOthers" />
+            <t t-esc="t('chat.push_apply_others')"/>
+          </label>
+          <p t-if="state.message" class="options-sync__info options-banner" role="alert" t-esc="state.message"/>
         </t>
       </div>
     </li>
@@ -676,6 +707,11 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
         if (this.timer === null) return;
         clearInterval(this.timer);
         this.timer = null;
+    }
+
+    /** The tone of the listening state's dot, from the last state read. */
+    tone(): "ok" | "warn" | "off" {
+        return listeningTone(this.state.health);
     }
 
     /** The panel's lines: each ntfy and each account with its state and reason in words, then the counters of lost messages. */

@@ -38,7 +38,7 @@ const PROBE_PANELS: Array<[string, string]> = CALL_PROBE_OPTIONS_ROWS.filter((r)
 ]);
 
 /** The panels whose body already opens on its one-line intro. */
-const INTRO_DONE = ["reminders", "graphic", "code-style", "keep-awake"];
+const INTRO_DONE = ["sync", "chat", "chat-notifications", "reminders", "graphic", "code-style", "keep-awake"];
 
 const source = (id: string): string => PANELS.find(([p]) => p === id)![1];
 

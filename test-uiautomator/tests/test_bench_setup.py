@@ -191,31 +191,85 @@ class FindEntryTest(unittest.TestCase):
 
 
 class OptionsBoxesTest(unittest.TestCase):
-    def test_allow_http_box_is_the_box_before_its_hint(self):
-        nodes = parse_dump(
-            dump(
-                node(bench_setup.SYNC_INFO),
-                node(cls="android.widget.CheckBox", bounds="[40,300][90,350]"),
-                node(bench_setup.ALLOW_HTTP_HINT),
-                node(cls="android.widget.CheckBox", bounds="[40,500][90,550]"),
-            )
+    def test_reach_above_swipes_back_up_until_the_node_shows(self):
+        target = node("cible", cls="android.widget.Button", bounds="[40,600][400,700]")
+        device = Scrolling([dump(node("autre")), dump(node("autre")), dump(target)])
+        found = bench_setup.reach_above(
+            device, lambda nodes: next((n for n in nodes if n.text == "cible"), None), "cible"
         )
-        self.assertEqual(bench_setup.allow_http_box(nodes).bounds, (40, 300, 90, 350))
-        self.assertIsNone(bench_setup.allow_http_box(parse_dump(dump(node(bench_setup.SYNC_INFO)))))
+        self.assertEqual(found.bounds, (40, 600, 400, 700))
+        swipes = [c for c in device.calls if "swipe" in c]
+        self.assertEqual(swipes, [("shell", "input", "swipe", "540", "960", "540", "1440", "400")] * 2)
+        with self.assertRaisesRegex(UiError, "pas atteignable"):
+            bench_setup.reach_above(Scrolling([dump(node("autre"))] * 3), lambda nodes: None, "cible", max_swipes=2)
 
-    def test_apply_others_box_is_the_box_before_the_first_card(self):
+    def test_sync_header_matches_title_with_state(self):
+        for text in ("Synchronisation Odoo", "☁ Synchronisation Odoo▼", "Synchronisation Odoo il y a 5 min"):
+            self.assertRegex(text, bench_setup.SYNC_HEADER_RE)
+        self.assertNotRegex("Synchronisation Odoomatic", bench_setup.SYNC_HEADER_RE)
+
+    def test_security_title_matches_in_any_case(self):
+        for text in ("Sécurité", "SÉCURITÉ", " Sécurité "):
+            self.assertRegex(text, bench_setup.SECURITY_TITLE_RE)
+        # the ⓘ beside the title is named « Aide : Sécurité », which is not the title
+        self.assertNotRegex("Aide : Sécurité", bench_setup.SECURITY_TITLE_RE)
+
+    def test_allow_http_box_follows_the_security_title(self):
         nodes = parse_dump(
             dump(
                 node(cls="android.widget.CheckBox", bounds="[40,100][90,150]"),
-                node(bench_setup.BROWSER_QUIET, cls="android.widget.Button"),
+                node("SÉCURITÉ"),
+                node(cls="android.widget.Button", desc="Aide : Sécurité"),
                 node(cls="android.widget.CheckBox", bounds="[40,300][90,350]"),
-                node("bureau"),
-                node("ntfy : aucun"),
+                node("Serveur de test seulement"),
             )
         )
-        self.assertEqual(bench_setup.apply_others_box(nodes).bounds, (40, 300, 90, 350))
-        no_card = parse_dump(dump(node(cls="android.widget.CheckBox")))
+        self.assertEqual(bench_setup.allow_http_box(nodes).bounds, (40, 300, 90, 350))
+        without_title = parse_dump(
+            dump(
+                node(cls="android.widget.CheckBox", bounds="[40,100][90,150]"),
+                node(cls="android.widget.CheckBox", bounds="[40,300][90,350]"),
+                node("Serveur de test seulement"),
+            )
+        )
+        self.assertIsNone(bench_setup.allow_http_box(without_title))
+
+    def test_apply_others_box_follows_the_last_card(self):
+        apply = f'resource-id="{bench_setup.APPLY_OTHERS_ID}"'
+        nodes = parse_dump(
+            dump(
+                node("État de l'écoute"),
+                node(cls="android.widget.CheckBox", bounds="[40,100][90,150]"),
+                node("bureau"),
+                node("ntfy : aucun"),
+                node("maison"),
+                node("ntfy : aucun"),
+                # the card's own switches (inbox, quiet hours) come before the box and are not it
+                node(cls="android.widget.CheckBox", bounds="[40,400][90,450]"),
+                node(cls="android.widget.CheckBox", bounds="[40,500][90,550]").replace('resource-id=""', apply),
+            )
+        )
+        self.assertEqual(bench_setup.apply_others_box(nodes).bounds, (40, 500, 90, 550))
+        # the box in view without a card above it: the dump does not show where it is
+        no_card = parse_dump(dump(node(cls="android.widget.CheckBox").replace('resource-id=""', apply)))
         self.assertIsNone(bench_setup.apply_others_box(no_card))
+        # the last card in view, the box still below the screen
+        cut = parse_dump(dump(node("maison"), node("ntfy : aucun"), node(cls="android.widget.CheckBox")))
+        self.assertIsNone(bench_setup.apply_others_box(cut))
+
+    def test_section_cards_reads_down_to_the_box_after_the_cards(self):
+        # « État de l'écoute » heads the section: the read goes on to « Appliquer aussi… »
+        apply = node(rid=bench_setup.APPLY_OTHERS_ID, cls="android.widget.CheckBox", bounds="[40,900][90,950]")
+        device = Scrolling(
+            [
+                dump(node("État de l'écoute"), node("bureau"), node("ntfy : https://ntfy.example.com")),
+                dump(node("maison"), node("ntfy : aucun"), apply),
+            ]
+        )
+        with mock.patch.object(bench_setup.chat, "open_push_section", return_value=[]):
+            seen = bench_setup.section_cards(device)
+        self.assertEqual(seen, {"bureau": ["https://ntfy.example.com"], "maison": ["aucun"]})
+        self.assertEqual(len([c for c in device.calls if "swipe" in c]), 1)
 
     def test_card_controls_stay_in_their_card(self):
         nodes = parse_dump(
@@ -289,10 +343,14 @@ class CheckboxStateTest(unittest.TestCase):
     @staticmethod
     def section(box_attrs: str) -> str:
         return dump(
-            node(bench_setup.BROWSER_QUIET, cls="android.widget.Button"),
-            node(cls="android.widget.CheckBox", bounds="[40,300][90,350]", extra=box_attrs),
             node("192.0.2.10:18443"),
             node("ntfy : aucun"),
+            node(
+                rid=bench_setup.APPLY_OTHERS_ID,
+                cls="android.widget.CheckBox",
+                bounds="[40,300][90,350]",
+                extra=box_attrs,
+            ),
         )
 
     TICKED = 'checkable="true" checked="true"'
@@ -300,9 +358,9 @@ class CheckboxStateTest(unittest.TestCase):
     NO_STATE = 'checkable="false" checked="false"'
 
     def test_box_checked(self):
-        self.assertTrue(bench_setup.box_checked(parse_dump(self.section(self.TICKED))[1]))
-        self.assertIs(bench_setup.box_checked(parse_dump(self.section(self.CLEAR))[1]), False)
-        self.assertIsNone(bench_setup.box_checked(parse_dump(self.section(self.NO_STATE))[1]))
+        self.assertTrue(bench_setup.box_checked(parse_dump(self.section(self.TICKED))[2]))
+        self.assertIs(bench_setup.box_checked(parse_dump(self.section(self.CLEAR))[2]), False)
+        self.assertIsNone(bench_setup.box_checked(parse_dump(self.section(self.NO_STATE))[2]))
 
     def test_ticked_box_is_unticked_and_read_again(self):
         device = Scrolling([self.section(self.TICKED), self.section(self.CLEAR)])
@@ -349,6 +407,30 @@ class CheckboxStateTest(unittest.TestCase):
             bench_setup.BenchRun.find_label, bench_setup.chat.open_push_section = saved
         self.assertEqual(run.d.taps(), [])
         self.assertEqual([c for c in run.d.calls if "text" in c], [])
+
+    def test_paste_is_reached_back_up_once_the_box_below_the_cards_is_read(self):
+        # « Appliquer aussi… » follows the cards: once it is read, the card is above the screen
+        run = bench_setup.BenchRun.__new__(bench_setup.BenchRun)
+        run.ctx = Context("bench_setup", RecordingDevice(), {"_path": "", "UIA_NTFY_LINK": LINK})
+        paste = node(bench_setup.PUSH_PASTE, cls="android.widget.Button", bounds="[40,600][400,700]")
+        run.d = Scrolling(
+            [
+                self.section(self.CLEAR),
+                dump(node(rid=bench_setup.APPLY_OTHERS_ID, cls="android.widget.CheckBox", bounds="[40,300][90,350]")),
+                dump(node("192.0.2.10:18443"), node("ntfy : aucun"), paste),
+            ]
+        )
+        seen = {"192.0.2.10:18443": ["aucun"], "odoo": ["aucun"]}
+        with (
+            mock.patch.object(bench_setup.BenchRun, "find_label", lambda _self: ("192.0.2.10:18443", seen)),
+            mock.patch.object(bench_setup.chat, "open_push_section", lambda d: None),
+            mock.patch.object(bench_setup.time, "sleep"),
+            self.assertRaises(IndexError),  # no dump left after the paste: the field is not looked for here
+        ):
+            run.check_ntfy()
+        swipes = [c for c in run.d.calls if "swipe" in c]
+        self.assertEqual(swipes, [("shell", "input", "swipe", "540", "960", "540", "1440", "400")])
+        self.assertEqual(len(run.d.taps()), 1)  # the paste button, the box being clear already
 
 
 class ScenarioTest(unittest.TestCase):

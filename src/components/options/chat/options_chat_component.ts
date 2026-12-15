@@ -4,6 +4,7 @@ import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { useFeatureSection } from "../../../utils/featureSection";
 import { useOptionsFold, type OptionsFold } from "../fold/optionsFold";
 import { OptionsIconComponent } from "../optionsIcons";
+import { OptionsHelpComponent } from "../help/options_help_component";
 import { Events } from "../../../constants/events";
 import { getCurrentLocale, t } from "../../../i18n";
 import { formatBytes } from "../../../utils/formatBytes";
@@ -17,7 +18,27 @@ const CACHE_REFRESH_MS = 1000;
 /** Largest limit accepted, in MB (1 TB). */
 const MAX_LIMIT_MB = 1048576;
 
+/**
+ * The share of the chat files' limit their space fills, 0..1: `bytes`
+ * against `limitMb` megabytes. A limit that is not a positive number, or
+ * a space below zero, reads 0; a space over the limit reads 1.
+ */
+export function spaceRatio(bytes: number, limitMb: number): number {
+    if (!Number.isFinite(limitMb) || limitMb <= 0 || !Number.isFinite(bytes)) return 0;
+    return Math.min(1, Math.max(0, bytes / (limitMb * 1024 * 1024)));
+}
+
+/**
+ * Options › Clavardage: what others see (read, typing), the list order and
+ * photo compression, the files on the phone (space against the limit,
+ * purge, limit, remove all), do not disturb per server and Odoo's general
+ * channel setting.
+ */
 export class OptionsChatComponent extends EnhancedComponent {
+    static components = { OptionsHelpComponent, OptionsIconComponent };
+
+    fold!: OptionsFold;
+
     static template = xml`
     <li id="chat" class="options-list__item options-fold options-sync" t-att-class="{ 'options-fold--open': state.expanded }" t-att-hidden="props.hidden">
       <div class="options-fold__header" role="button" tabindex="0"
@@ -30,74 +51,103 @@ export class OptionsChatComponent extends EnhancedComponent {
       </div>
       <t t-slot="aside"/>
       <div t-if="state.expanded" id="options-chat__body" class="options-fold__body options-sync__body">
-        <label class="options-check">
-          <input type="checkbox" t-att-checked="state.settings.sendRead" t-on-change="(ev) => this.onToggle('sendRead', ev)" />
-          <t t-esc="t('chat.send_read')"/>
-        </label>
-        <p class="options-check__hint" t-esc="t('chat.send_read_hint')" />
-        <label class="options-check">
-          <input type="checkbox" t-att-checked="state.settings.sendTyping" t-on-change="(ev) => this.onToggle('sendTyping', ev)" />
-          <t t-esc="t('chat.send_typing')"/>
-        </label>
-        <p class="options-check__hint" t-esc="t('chat.send_typing_hint')" />
-        <label class="options-check">
-          <input type="checkbox" t-att-checked="state.settings.askCompress" t-on-change="(ev) => this.onToggle('askCompress', ev)" />
-          <t t-esc="t('chat.ask_compress')"/>
-        </label>
-        <p class="options-check__hint" t-esc="t('chat.ask_compress_hint')" />
-        <h4 t-esc="t('chat.list_order')"/>
-        <div class="chat-new__chips" role="radiogroup" t-att-aria-label="t('chat.list_order')">
-          <button t-foreach="listOrders" t-as="o" t-key="o.value" class="chat-new__chip" role="radio"
-                  t-att-aria-checked="state.settings.listOrder === o.value ? 'true' : 'false'"
-                  t-att-class="{'chat-new__chip--on': state.settings.listOrder === o.value}"
-                  t-on-click="() => this.onListOrder(o.value)" t-esc="t(o.label)"/>
+        <p class="options-fold__intro" t-esc="t('options.intro.chat')"/>
+
+        <div class="options-group">
+          <div class="options-group__head">
+            <h4 class="options-group__title" t-esc="t('chat.group_privacy')"/>
+            <OptionsHelpComponent id="'options-chat__read-help'" title="t('chat.send_read')" text="t('chat.send_read_hint')"/>
+          </div>
+          <label class="options-check">
+            <input type="checkbox" t-att-checked="state.settings.sendRead" t-on-change="(ev) => this.onToggle('sendRead', ev)" />
+            <t t-esc="t('chat.send_read')"/>
+          </label>
+          <label class="options-check">
+            <input type="checkbox" t-att-checked="state.settings.sendTyping" t-on-change="(ev) => this.onToggle('sendTyping', ev)" />
+            <t t-esc="t('chat.send_typing')"/>
+          </label>
+          <p class="options-check__hint" t-esc="t('chat.send_typing_hint')" />
         </div>
-        <h4 t-esc="t('chat.attachment_files')"/>
-        <p class="options-sync__info" t-esc="t('chat.cache_space', {size: state.spaceText})" />
-        <button class="chat-new__chip" t-att-disabled="state.busy" t-on-click="onClearAll" t-esc="t('chat.cache_clear_all')"/>
-        <label class="options-check">
-          <input type="checkbox" t-att-checked="state.settings.cachePurge" t-on-change="(ev) => this.onToggle('cachePurge', ev)" />
-          <t t-esc="t('chat.cache_purge')"/>
-        </label>
-        <p class="options-check__hint" t-esc="t('chat.cache_purge_hint')" />
-        <label class="options-sync__info">
-          <t t-esc="t('chat.cache_limit')"/>
-          <input type="number" min="1" step="1" inputmode="numeric" class="options-chat__limit"
-                 t-att-value="state.settings.cacheLimitMb" t-on-change="onLimitChange" />
-        </label>
-        <p t-if="state.cacheWarn" class="options-sync__info" role="alert"
-           t-esc="t('chat.cache_warning', {size: state.spaceText, limit: limitText()})" />
-        <h4 t-esc="t('chat.global_mute')"/>
-        <p t-if="state.mode === 'unavailable'" class="options-sync__info" t-esc="t('chat.unavailable')"/>
-        <t t-else="">
-          <div t-if="state.mode === 'chips'" class="chat-new__chips" role="tablist">
-            <button t-foreach="state.sources" t-as="s" t-key="s.configId" class="chat-new__chip" role="tab"
-                    t-att-aria-selected="state.serverId === s.configId ? 'true' : 'false'"
-                    t-att-class="{'chat-new__chip--on': state.serverId === s.configId}"
-                    t-on-click="() => this.onServer(s.configId)" t-esc="s.label"/>
+
+        <div class="options-group">
+          <div class="options-group__head">
+            <h4 class="options-group__title" t-esc="t('chat.group_list_photos')"/>
+            <OptionsHelpComponent id="'options-chat__compress-help'" title="t('chat.ask_compress')" text="t('chat.ask_compress_hint')"/>
           </div>
-          <select t-if="state.mode === 'dropdown'" class="chat-new__select"
-                  t-att-aria-label="t('chat.server_filter')" t-on-change="onServerChange">
-            <option t-foreach="state.sources" t-as="s" t-key="s.configId" t-att-value="s.configId"
-                    t-att-selected="state.serverId === s.configId" t-esc="s.label"/>
-          </select>
-          <p class="options-sync__info" t-esc="state.muteLabel"/>
-          <div class="chat-new__chips">
-            <button t-foreach="muteChoices" t-as="m" t-key="m.minutes" class="chat-new__chip"
-                    t-att-disabled="state.busy" t-on-click="() => this.onMute(m.minutes)" t-esc="t(m.label)"/>
-            <button t-if="state.muted" class="chat-new__chip" t-att-disabled="state.busy"
+          <p class="options-field__label" aria-hidden="true" t-esc="t('chat.list_order')"/>
+          <div class="options-segmented" role="radiogroup" t-att-aria-label="t('chat.list_order')">
+            <button t-foreach="listOrders" t-as="o" t-key="o.value" type="button" class="options-segmented__item" role="radio"
+                    t-att-aria-checked="state.settings.listOrder === o.value ? 'true' : 'false'"
+                    t-on-click="() => this.onListOrder(o.value)" t-esc="t(o.label)"/>
+          </div>
+          <label class="options-check">
+            <input type="checkbox" t-att-checked="state.settings.askCompress" t-on-change="(ev) => this.onToggle('askCompress', ev)" />
+            <t t-esc="t('chat.ask_compress')"/>
+          </label>
+        </div>
+
+        <div class="options-group">
+          <div class="options-group__head">
+            <h4 class="options-group__title" t-esc="t('chat.attachment_files')"/>
+          </div>
+          <p class="options-chat__space" t-esc="t('chat.cache_space', {size: state.spaceText})" />
+          <div class="options-chat__meter" role="meter" aria-valuemin="0" aria-valuemax="100"
+               t-att-aria-valuenow="spacePercent()" t-att-aria-label="t('chat.cache_space', {size: state.spaceText})">
+            <div class="options-chat__meter-fill" t-att-style="'width: ' + spacePercent() + '%'"/>
+          </div>
+          <p t-if="state.cacheWarn" class="options-sync__info options-banner" role="alert"
+             t-esc="t('chat.cache_warning', {size: state.spaceText, limit: limitText()})" />
+          <label class="options-check">
+            <input type="checkbox" t-att-checked="state.settings.cachePurge" t-on-change="(ev) => this.onToggle('cachePurge', ev)" />
+            <t t-esc="t('chat.cache_purge')"/>
+          </label>
+          <p class="options-check__hint" t-esc="t('chat.cache_purge_hint')" />
+          <label class="options-sync__info">
+            <t t-esc="t('chat.cache_limit')"/>
+            <input type="number" min="1" step="1" inputmode="numeric" class="options-chat__limit"
+                   t-att-value="state.settings.cacheLimitMb" t-on-change="onLimitChange" />
+          </label>
+          <button type="button" class="options-danger" t-att-disabled="state.busy" t-on-click="onClearAll" t-esc="t('chat.cache_clear_all')"/>
+        </div>
+
+        <div class="options-group">
+          <div class="options-group__head">
+            <h4 class="options-group__title" t-esc="t('chat.global_mute')"/>
+          </div>
+          <p t-if="state.mode === 'unavailable'" class="options-sync__info" t-esc="t('chat.unavailable')"/>
+          <t t-else="">
+            <div t-if="state.mode === 'chips'" class="options-segmented" role="radiogroup" t-att-aria-label="t('chat.server_filter')">
+              <button t-foreach="state.sources" t-as="s" t-key="s.configId" type="button" class="options-segmented__item" role="radio"
+                      t-att-aria-checked="state.serverId === s.configId ? 'true' : 'false'"
+                      t-on-click="() => this.onServer(s.configId)" t-esc="s.label"/>
+            </div>
+            <select t-if="state.mode === 'dropdown'" class="options-chat__server"
+                    t-att-aria-label="t('chat.server_filter')" t-on-change="onServerChange">
+              <option t-foreach="state.sources" t-as="s" t-key="s.configId" t-att-value="s.configId"
+                      t-att-selected="state.serverId === s.configId" t-esc="s.label"/>
+            </select>
+            <p class="options-chat__mute-state" t-esc="state.muteLabel"/>
+            <div class="options-segmented options-segmented--grid3">
+              <button t-foreach="muteChoices" t-as="m" t-key="m.minutes" type="button" class="options-segmented__item"
+                      t-att-disabled="state.busy" t-on-click="() => this.onMute(m.minutes)" t-esc="t(m.label)"/>
+            </div>
+            <button t-if="state.muted" type="button" class="options-button options-chat__unmute" t-att-disabled="state.busy"
                     t-on-click="onUnmute" t-esc="t('chat.global_unmute')"/>
+          </t>
+        </div>
+
+        <div t-if="state.mode !== 'unavailable'" class="options-group">
+          <div class="options-group__head">
+            <h4 class="options-group__title" t-esc="t('chat.notify_general')"/>
           </div>
-          <h4 t-esc="t('chat.notify_general')"/>
-          <p class="options-sync__info" t-esc="t('chat.notify_general_help')"/>
-          <div class="chat-new__chips" role="radiogroup" t-att-aria-label="t('chat.notify_general')">
-            <button t-foreach="notifyChoices" t-as="n" t-key="n.value" class="chat-new__chip" role="radio"
+          <div class="options-segmented" role="radiogroup" t-att-aria-label="t('chat.notify_general')">
+            <button t-foreach="notifyChoices" t-as="n" t-key="n.value" type="button" class="options-segmented__item" role="radio"
                     t-att-aria-checked="state.notify === n.value ? 'true' : 'false'"
-                    t-att-class="{'chat-new__chip--on': state.notify === n.value}"
                     t-att-disabled="state.busy" t-on-click="() => this.onNotify(n.value)" t-esc="t(n.label)"/>
           </div>
-          <p t-if="state.error" class="options-sync__info" role="alert" t-esc="state.error"/>
-        </t>
+          <p class="options-check__hint options-chat__ring-help" t-esc="t('chat.notify_general_help')"/>
+        </div>
+        <p t-if="state.error" class="options-sync__info options-banner" role="alert" t-esc="state.error"/>
       </div>
     </li>
   `;
@@ -132,6 +182,8 @@ export class OptionsChatComponent extends EnhancedComponent {
             error: "",
             // Unknown until the cache answers, and after a read that failed: never a false « 0 B »
             spaceText: "…",
+            // The bytes behind spaceText, 0 until the cache answers
+            spaceBytes: 0,
             cacheWarn: false,
         });
         this.fold = useOptionsFold("chat", {
@@ -243,6 +295,7 @@ export class OptionsChatComponent extends EnhancedComponent {
             const cache = this.chatService.attachments;
             const [bytes, warn] = await Promise.all([cache.space(), cache.warning()]);
             if (this.destroyed) return;
+            this.state.spaceBytes = bytes;
             this.state.spaceText = formatBytes(bytes, getCurrentLocale());
             this.state.cacheWarn = warn;
         } catch (e) {
@@ -257,6 +310,11 @@ export class OptionsChatComponent extends EnhancedComponent {
             this._cacheTimer = null;
             void this.loadCache();
         }, CACHE_REFRESH_MS);
+    }
+
+    /** The space as a whole percentage of the limit, for the files bar. */
+    spacePercent(): number {
+        return Math.round(spaceRatio(this.state.spaceBytes, this.state.settings.cacheLimitMb) * 100);
     }
 
     /** The limit as the user reads it, in the language's unit. */

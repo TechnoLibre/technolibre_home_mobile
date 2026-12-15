@@ -3037,25 +3037,35 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "sync.options",
                 label: { en: "Sync options panel", fr: "Panel sync (options)" },
                 description: {
-                    en: "Configure which server to sync each note with.",
-                    fr: "Configurer quel serveur synchronise chaque note.",
+                    en: "Options › Odoo sync: a link to Applications, where each database and its automatic sync are set; « Sync all notes », activity reminders, attachment rules and the http permission.",
+                    fr: "Options › Synchronisation Odoo : un lien vers Applications, où se règlent chaque base et sa synchro automatique ; « Synchroniser toutes les notes », rappels d'activités, règles des pièces jointes et permission http.",
                 },
                 status: "stable",
                 howItWorks: {
-                    en: "Lists every Application configured in the app, with toggles per note "
-                        + "for which servers it should sync to. The selection is stored in "
-                        + "note.selected_sync_config_ids (CSV of ids) so a single note can "
-                        + "target multiple Odoo instances. Saving here triggers "
-                        + "notificationService.reload().",
-                    fr: "Liste chaque Application configurée, avec des toggles par note pour "
-                        + "quels serveurs synchroniser. La sélection est stockée dans "
-                        + "note.selected_sync_config_ids (CSV d'ids) pour qu'une note puisse "
-                        + "cibler plusieurs instances Odoo. Sauvegarder ici déclenche "
-                        + "notificationService.reload().",
+                    en: "The open row starts with one intro line and a link row to /applications. "
+                        + "Four groups follow, each with its long help behind ⓘ: Notes (« Sync all "
+                        + "notes », the line saying what it does now, and the server list while one is "
+                        + "to choose; see sync.all-notes), Activity reminders "
+                        + "(switch, then the hour from a 0–23 list and the days before from a field "
+                        + "with − and +, clampDays holding it to a whole 0..30, a blank or a text that "
+                        + "is no number keeping the stored value), Attachments (Wi-Fi only, largest "
+                        + "file in MB, blank for no limit) and Security (allow http). Each change goes "
+                        + "straight to syncAllNotes, calendarReminders, attachmentService or httpPolicy.",
+                    fr: "La ligne ouverte commence par une ligne d'intro et une ligne-lien vers "
+                        + "/applications. Suivent quatre groupes, chacun avec son aide longue derrière ⓘ : "
+                        + "Notes (« Synchroniser toutes les notes », la ligne qui dit ce qu'il fait, et la "
+                        + "liste des serveurs tant qu'il y en a un à choisir ; voir sync.all-notes), "
+                        + "Rappels d'activités (interrupteur, puis l'heure dans une liste 0–23 et les "
+                        + "jours avant dans un champ avec − et +, clampDays le tenant à un entier de "
+                        + "0 à 30, un champ vide ou qui n'est pas un nombre gardant la valeur en place), "
+                        + "Pièces jointes (Wi-Fi seulement, plus gros fichier en Mo, vide pour sans "
+                        + "limite) et Sécurité (autoriser http). Chaque changement va directement à "
+                        + "syncAllNotes, calendarReminders, attachmentService ou httpPolicy.",
                 },
                 dependsOn: ["sync.service"],
                 demo: { kind: "options", sectionId: "sync" },
                 files: ["src/components/options/sync/options_sync_component.ts"],
+                tests: ["src/__tests__/optionsSyncComponent.test.ts"],
             },
             {
                 id: "sync.migrations",
@@ -6096,6 +6106,23 @@ export const FEATURE_TREE: FeatureNode[] = [
                     fr: "Section des options avec les interrupteurs d'envoi de « lu » et de « écrit… », la sourdine globale et le réglage général des canaux d'Odoo par serveur.",
                 },
                 status: "experimental",
+                howItWorks: {
+                    en: "The open row starts with one intro line, then five groups: Privacy (read "
+                        + "receipts, its help behind ⓘ, and typing), List and photos (the list order "
+                        + "as a segmented radio, the compression question), Files (the space used "
+                        + "against the limit as a bar, spaceRatio giving its share, the purge switch, "
+                        + "the limit and Remove all as a danger button), Do not disturb (the server as "
+                        + "a radio or a list, six durations on a grid of three columns) and Odoo's "
+                        + "channel setting (a segmented radio). Warnings show as banners.",
+                    fr: "La ligne ouverte commence par une ligne d'intro, puis cinq groupes : "
+                        + "Confidentialité (accusés de lecture, leur aide derrière ⓘ, et « écrit… »), "
+                        + "Liste et photos (l'ordre de la liste en radio segmentée, la question de "
+                        + "compression), Fichiers (l'espace utilisé face à la limite en barre, dont "
+                        + "spaceRatio donne la part, la purge, la limite et Retirer tout en bouton "
+                        + "danger), Ne pas déranger (le serveur en radio ou en liste, six durées sur "
+                        + "une grille de trois colonnes) et le réglage des canaux d'Odoo (radio "
+                        + "segmentée). Les avertissements s'affichent en bandeau.",
+                },
                 dependsOn: ["chat.settings"],
                 demo: { kind: "options", sectionId: "chat" },
                 files: [
@@ -7766,7 +7793,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                             + "has its chat_push row: the link stores the token natively, the "
                             + "subscription gives the endpoint mail.push.device registers once per "
                             + "foreground session, and a removal unregisters it online or leaves it "
-                            + "to native code offline.",
+                            + "to native code offline. The settings screen opens on the listening "
+                            + "state, its dot coloured by listeningTone (off, warn, ok), then the "
+                            + "levels as a radio list, the battery switch with its two thresholds side "
+                            + "by side, the browser mode as a segmented radio, one card per account "
+                            + "(scan and paste side by side, remove as a danger button) and the box "
+                            + "that applies a pasted link to the accounts without ntfy.",
                             fr: "Chaque appel passe au ChatPushPlugin natif ; les changements d'état "
                                 + "y passent un à la fois dans l'ordre des appels, et un refus revient "
                                 + "en Error qui nomme la méthode. Le toucher d'une notification porte "
@@ -7775,7 +7807,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                             + "le lien applique le jeton côté natif, l'abonnement donne le point de "
                             + "terminaison que mail.push.device enregistre une fois par session au "
                             + "premier plan, et un retrait le désinscrit en ligne ou le laisse au "
-                            + "natif hors ligne.",
+                            + "natif hors ligne. L'écran de réglages s'ouvre sur l'état de l'écoute, "
+                            + "son point coloré par listeningTone (éteint, alerte, bon), puis les "
+                            + "niveaux en liste radio, l'interrupteur de batterie avec ses deux seuils "
+                            + "côte à côte, le mode navigateur en radio segmentée, une carte par compte "
+                            + "(scanner et coller côte à côte, retirer en bouton danger) et la case qui "
+                            + "applique un lien collé aux comptes sans ntfy.",
                         },
                         demo: { kind: "none", reason: { en: "Native only, used by the chat notification settings.", fr: "Natif seulement, utilisé par les réglages des notifications du clavardage." } },
                         files: [

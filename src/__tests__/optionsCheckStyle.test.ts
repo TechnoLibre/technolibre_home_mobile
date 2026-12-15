@@ -173,20 +173,25 @@ describe("options check style", () => {
         const sync = read(TASK1[0]),
             chat = read(TASK1[1]),
             push = read(TASK1[3]);
-        expect(hintClass(sync, "sync.allow_http_hint")).toBe("options-check__hint");
-        expect(hintClass(sync, "sync.calendar_reminders_hint")).toBe("options-sync__info");
-        for (const key of [
-            "chat.send_read_hint",
-            "chat.send_typing_hint",
-            "chat.ask_compress_hint",
-            "chat.cache_purge_hint",
-        ])
-            expect(hintClass(chat, key)).toBe("options-check__hint");
+        // A long help sits behind its ⓘ: the text of an OptionsHelpComponent, no paragraph of its own
+        const behindHelp = (source: string, key: string): boolean =>
+            new RegExp(`<OptionsHelpComponent\\b[^>]*text="t\\('${key.replace(/\./g, "\\.")}'\\)"`).test(source);
+        for (const key of ["sync.allow_http_hint", "sync.calendar_reminders_hint"]) {
+            expect(behindHelp(sync, key), key).toBe(true);
+            expect(hintClass(sync, key), key).toBeNull();
+        }
+        for (const key of ["chat.send_read_hint", "chat.ask_compress_hint"]) {
+            expect(behindHelp(chat, key), key).toBe(true);
+            expect(hintClass(chat, key), key).toBeNull();
+        }
+        for (const key of ["chat.send_typing_hint", "chat.cache_purge_hint"]) expect(hintClass(chat, key)).toBe("options-check__hint");
         expect(hintClass(push, "chat.push_inbox_mentions_help")).toBe("options-check__hint chat-push-account__sub");
         const pushScss = read("components/options/chat_notifications/options_chat_push_account_component.scss");
         expect(block(pushScss, ".options-check__hint.chat-push-account__sub")).toMatch(/margin-left:\s*3\.5rem/);
         expect(hintClass(push, "quietSpan()")).toBe("options-check__hint"); // follows the quiet check, not a sub label
-        expect(push).not.toMatch(/class="options-sync__info [^"]+"|class="[^"]+ options-sync__info"/);
+        // Only an alert pairs the info class, with the banner it shows as
+        expect(push).not.toMatch(/class="options-sync__info (?!options-banner")[^"]+"|class="[^"]+ options-sync__info"/);
+        expect(push).toContain('<p t-if="state.message" class="options-sync__info options-banner" role="alert"');
     });
 
     it("an alarm stays red over the muted info rule", () => {

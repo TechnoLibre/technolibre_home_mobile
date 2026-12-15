@@ -79,23 +79,17 @@ ONLY_BENCH = (
 )
 
 # Options › Synchronisation Odoo (OptionsSyncComponent), src/i18n/fr.ts
-SYNC_HEADER_RE = re.compile(r"^\W*Synchronisation Odoo$")  # button.odoo_sync
-SYNC_INFO = (  # message.sync_config_info
-    "La configuration de synchronisation se fait directement dans la liste des Applications. "
-    "Appuyez sur le crayon d'une application pour configurer la base de données et les options "
-    "de synchronisation automatique."
-)
-ALLOW_HTTP_HINT = (  # sync.allow_http_hint
-    "Désactivé par défaut : un serveur http:// reçoit votre mot de passe et votre session en clair, "
-    "lisibles par quiconque sur le réseau. À activer seulement pour un serveur de test sur un réseau "
-    "de confiance."
-)
-
+# button.odoo_sync: the header reads as one node, its title followed by the
+# row's state and the chevron, an icon possibly before it.
+SYNC_HEADER_RE = re.compile(r"^\W*Synchronisation Odoo\b")
+# sync.security_title, the group holding « Autoriser http »; its small
+# capitals may reach the dump upper-cased.
+SECURITY_TITLE_RE = re.compile(r"(?i)^\W*sécurité\W*$")
 ALLOW_HTTP_LABEL = "Autoriser http (non chiffré)"  # sync.allow_http, the <label> wrapping the box
 
 # Options › Notifications du clavardage (OptionsChatNotificationsComponent)
 APPLY_OTHERS_LABEL = "Appliquer aussi aux comptes sans ntfy"  # chat.push_apply_others, its <label>
-BROWSER_QUIET = "Ne pas envoyer au téléphone"  # chat.push_browser_quiet, the last browser choice
+APPLY_OTHERS_ID = "chat-notifications__apply-others"  # the id of that <label>'s checkbox
 PUSH_PASTE = "Coller le lien"  # chat.push_paste
 PUSH_APPLY = "Appliquer"  # chat.push_apply
 PUSH_APPLIED = "ntfy configuré."  # chat.push_applied
@@ -141,34 +135,56 @@ def box_state(d, box: Node, label: str) -> tuple[bool | None, bool]:
 def allow_http_box(nodes: list[Node]) -> Node | None:
     """The « Autoriser http » checkbox of the open Synchronisation Odoo section, or None.
 
-    Its <label> wraps it, so it has no text: it is the last checkbox
-    before the option's hint, after the section's first paragraph.
+    Its <label> wraps it, so it has no text: it is the first checkbox after
+    the « Sécurité » group title (the last node matching SECURITY_TITLE_RE),
+    whose ⓘ button comes between them. None while that title is not in the
+    dump.
     """
-    hint = find_all(nodes, text=ALLOW_HTTP_HINT)
-    if not hint:
+    titles = find_all(nodes, regex=SECURITY_TITLE_RE)
+    if not titles:
         return None
-    boxes = [n for n in nodes if n.index < hint[0].index and _is_box(n)]
-    info = find_all(nodes, text=SYNC_INFO)
-    if info:
-        boxes = [b for b in boxes if b.index > info[0].index]
-    return boxes[-1] if boxes else None
+    boxes = [n for n in nodes if n.index > titles[-1].index and _is_box(n)]
+    return boxes[0] if boxes else None
 
 
 def apply_others_box(nodes: list[Node]) -> Node | None:
     """The « Appliquer aussi aux comptes sans ntfy » checkbox, or None.
 
-    It has no text either: it is the last checkbox before the first
-    account card's heading, and after the browser choices when they are
-    in the dump.
+    It has no text either: it follows the account cards, after the last
+    card's heading, and is told from the card's own switches (inbox,
+    quiet hours), which come before it, by its id APPLY_OTHERS_ID. None
+    while no card is in the dump, or while the box is still below it.
     """
     cards = chat.account_cards(nodes)
     if not cards:
         return None
-    boxes = [n for n in nodes if n.index < cards[0].label_node.index and _is_box(n)]
-    quiet = find_all(nodes, text=BROWSER_QUIET)
-    if quiet:
-        boxes = [b for b in boxes if b.index > quiet[-1].index]
-    return boxes[-1] if boxes else None
+    last = cards[-1].label_node.index
+    boxes = [n for n in nodes if n.index > last and _is_box(n) and n.resource_id == APPLY_OTHERS_ID]
+    return boxes[0] if boxes else None
+
+
+def reach_above(d, pick, what: str, max_swipes: int = 12) -> Node:
+    """Swipes back up the page until pick(dump) gives a node clear of its edges; returns it.
+
+    The reverse of applications.reach, for a node above the screen: a card
+    once « Appliquer aussi aux comptes sans ntfy », which follows every
+    card, was reached. The node's centre must sit below the page's top edge
+    (app.page_top) and above the navigation (app.safe_bottom). Raises
+    UiError naming what after max_swipes.
+    """
+    width, height = d.screen_size()
+    for _ in range(max_swipes + 1):
+        nodes = d.dump()
+        found = pick(nodes)
+        if (
+            found is not None
+            and found.visible
+            and app.page_top(nodes) + 10 < found.center[1] < app.safe_bottom(d, nodes) - 10
+        ):
+            return found
+        d.shell("input", "swipe", str(width // 2), str(height * 4 // 10), str(width // 2), str(height * 6 // 10), "400")
+        time.sleep(0.6)
+    raise UiError(tr(f"pas atteignable : {what}", f"not reachable: {what}"))
 
 
 def card_nodes(nodes: list[Node], label: str) -> list[Node]:
@@ -342,7 +358,11 @@ def wait_link_typed(d, label: str, link: str, timeout: float = 10) -> None:
 
 
 def section_cards(d, max_swipes: int = 12) -> dict[str, list[str]]:
-    """Opens Notifications du clavardage and reads every card down to « État de l'écoute ».
+    """Opens Notifications du clavardage and reads every card down to the box that follows them.
+
+    « État de l'écoute » heads the section, above the cards: the read goes
+    on until « Appliquer aussi aux comptes sans ntfy » (apply_others_box)
+    shows, which ends the list of cards.
 
     The section mounts anew (from the home screen), which ticks
     « Appliquer aussi aux comptes sans ntfy » again.
@@ -358,7 +378,7 @@ def section_cards(d, max_swipes: int = 12) -> dict[str, list[str]]:
         for name, ntfys in here.items():
             if len(ntfys) >= len(seen.get(name, [])):
                 seen[name] = ntfys
-        if find_all(nodes, text=chat.STATUS_HEADING):
+        if apply_others_box(nodes) is not None:
             break
         d.shell("input", "swipe", str(width // 2), str(height * 6 // 10), str(width // 2), str(height * 4 // 10), "400")
         time.sleep(0.6)
@@ -394,7 +414,7 @@ def turn_on_http(d) -> None:
     for _ in range(2):
         app.tap_in_view(d, regex=SYNC_HEADER_RE)
         time.sleep(1.0)
-        if d.find(text=ALLOW_HTTP_HINT) is not None:
+        if d.find(regex=SECURITY_TITLE_RE) is not None:
             break
     box = applications.reach(d, allow_http_box, "« Autoriser http »")
     state, from_dom = box_state(d, box, ALLOW_HTTP_LABEL)
@@ -567,6 +587,10 @@ class BenchRun:
             return
         without = [name for name, ntfys in seen.items() if name != label and chat.NTFY_NONE in ntfys]
         chat.open_push_section(d)
+
+        def find_paste(nodes: list[Node]) -> Node | None:
+            return card_control(nodes, label, "paste")
+
         if without:
             untick_apply_others(d, label, without)
             ctx.log(
@@ -575,7 +599,10 @@ class BenchRun:
                     f"link for « {label} » only (without ntfy: {without})",
                 )
             )
-        d.tap(applications.reach(d, lambda nodes: card_control(nodes, label, "paste"), f"{PUSH_PASTE} ({label})"))
+            # The box follows every card: the card is above the screen now
+            d.tap(reach_above(d, find_paste, f"{PUSH_PASTE} ({label})"))
+        else:
+            d.tap(applications.reach(d, find_paste, f"{PUSH_PASTE} ({label})"))
         time.sleep(0.8)
         d.tap(
             applications.reach(
