@@ -327,6 +327,13 @@
         <intent>
             <action android:name="android.settings.WIFI_ADD_NETWORKS" />
         </intent>
+        <!-- App rankings of the Resources page: from Android 11 the labels
+             and icons of other packages are hidden unless declared; launcher
+             apps are the ones a ranking names. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
 
     <!-- Permissions -->
@@ -354,6 +361,11 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- App rankings of the Resources page: usage access, granted by the
+         user in the system setting, never at runtime. Without it the
+         network and screen-time rankings are not read. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
     <!-- NFC card tool: reader mode; phones without NFC can still install -->
     <uses-permission android:name="android.permission.NFC" />
     <uses-feature android:name="android.hardware.nfc" android:required="false" />

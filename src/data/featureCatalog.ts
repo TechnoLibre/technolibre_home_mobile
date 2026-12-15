@@ -4081,7 +4081,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     en: "Battery, radios, storage, GPU load, sensors and satellites, read by the native plugin.",
                     fr: "Batterie, radios, stockage, charge GPU, capteurs et satellites, lus par le plugin natif.",
                 },
-                permissions: ["location", "bluetooth", "wifi_state", "phone_state"],
+                permissions: ["location", "bluetooth", "wifi_state", "phone_state", "usage_stats"],
                 status: "experimental",
                 howItWorks: {
                     en: "DeviceStatsPlugin reads snapshots at each call: getBattery from the sticky "
@@ -4094,7 +4094,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "through the bluetooth and phone aliases. startSensors "
                         + "emits sensor events at most 5 per second per sensor, startGnss gnss "
                         + "satellite counts; both stop with the app's pause and resume with it. "
-                        + "DeviceSensorsMath holds the pure conversions.",
+                        + "DeviceSensorsMath holds the pure conversions. "
+                        + "getTopNetwork and getTopScreenTime check usage access first and reject "
+                        + "no_usage_access; network bytes are summed per UID over NetworkStatsManager "
+                        + "buckets, screen time comes from usage events clipped to the period; "
+                        + "getOwnProcesses lists the app's own processes only, Android 7+ hiding the "
+                        + "others.",
                     fr: "DeviceStatsPlugin lit un instantané à chaque appel : getBattery depuis "
                         + "ACTION_BATTERY_CHANGED et l'état thermique (Android 10+), getNetworks "
                         + "depuis WifiManager, TelephonyManager, BluetoothManager et NfcAdapter, "
@@ -4106,13 +4111,20 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "startSensors émet des événements sensor, au plus 5 par "
                         + "seconde et par capteur, startGnss les satellites ; les deux s'arrêtent "
                         + "avec la pause de l'application et reprennent avec elle. "
-                        + "DeviceSensorsMath porte les conversions pures.",
+                        + "DeviceSensorsMath porte les conversions pures. "
+                        + "getTopNetwork et getTopScreenTime vérifient d'abord l'accès aux données "
+                        + "d'utilisation et rejettent no_usage_access ; les octets réseau sont "
+                        + "additionnés par UID sur les compartiments de NetworkStatsManager, le temps "
+                        + "d'écran vient des événements d'utilisation bornés à la période ; "
+                        + "getOwnProcesses ne liste que les processus de l'application, Android 7+ "
+                        + "masquant les autres.",
                 },
                 demo: { kind: "route", url: "/options/resources" },
                 files: [
                     "android/app/src/main/java/ca/erplibre/home/DeviceStatsPlugin.java",
                     "android/app/src/main/java/ca/erplibre/home/DeviceSensorsMath.java",
                     "android/app/src/main/java/ca/erplibre/home/UsageRankMath.java",
+                    "android/app/src/main/java/ca/erplibre/home/AppUsageReader.java",
                     "src/plugins/deviceStatsPlugin.ts",
                     "android/app/src/main/AndroidManifest.xml",
                 ],

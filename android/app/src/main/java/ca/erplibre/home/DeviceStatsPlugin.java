@@ -1,11 +1,13 @@
 package ca.erplibre.home;
 
 import android.Manifest;
+import android.app.Activity;
 import android.app.ActivityManager;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -22,6 +24,7 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.TrafficStats;
+import android.net.Uri;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.nfc.NfcAdapter;
@@ -34,6 +37,7 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.os.StatFs;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.telephony.CellSignalStrength;
 import android.telephony.SignalStrength;
 import android.telephony.TelephonyManager;
@@ -82,6 +86,19 @@ import java.util.Set;
  * and resume with it if still started; a start that lands while paused
  * registers only at the resume. Their stop and the plugin's destruction
  * stop them for good.
+ *
+ * App rankings, read through {@link AppUsageReader}: getTopNetwork (bytes
+ * per UID over Wi-Fi and mobile data) and getTopScreenTime (foreground time
+ * per package) over a period of {@code "1h"}, {@code "24h"} or {@code "7d"}.
+ * Both need usage access, which the user grants in the system setting that
+ * openUsageAccessSettings opens; getUsageAccess reports it. Access is
+ * checked before any query, since without it the system answers the app's
+ * own UID only and no usage event, which would read as a valid ranking.
+ * Rejection codes: {@code bad_period} for another period,
+ * {@code no_usage_access} without access, {@code read_failed} when the
+ * system service fails, {@code no_settings} when no settings screen opens.
+ * getOwnProcesses lists the app's own processes only: since Android 7 the
+ * memory and CPU of other apps' processes are not readable.
  */
 @CapacitorPlugin(
     name = "DeviceStatsPlugin",
@@ -708,6 +725,162 @@ public class DeviceStatsPlugin extends Plugin {
         call.resolve();
     }
 
+    // ── App rankings and own processes ───────────────────────────────────────
+
+    /** {@code granted}: whether usage access is granted to the app. */
+    @PluginMethod
+    public void getUsageAccess(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("granted", new AppUsageReader(getContext()).hasUsageAccess());
+        call.resolve(ret);
+    }
+
+    /**
+     * Opens the usage access setting, on the app's own page where the
+     * system has one ({@code package:} data), otherwise on the list of
+     * apps. Resolves once a screen opened; rejects {@code no_settings} when
+     * neither intent resolves.
+     */
+    @PluginMethod
+    public void openUsageAccessSettings(PluginCall call) {
+        Intent own = new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS,
+            Uri.parse("package:" + getContext().getPackageName()));
+        try {
+            startSettings(own);
+            call.resolve();
+            return;
+        } catch (ActivityNotFoundException e) {
+            // No page per app on this system: open the list instead.
+        }
+        try {
+            startSettings(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+            call.resolve();
+        } catch (ActivityNotFoundException e) {
+            call.reject("no_settings", "no_settings");
+        }
+    }
+
+    /** Starts a settings screen from the activity, or as a new task without one. */
+    private void startSettings(Intent intent) {
+        Activity activity = getActivity();
+        if (activity != null) {
+            activity.startActivity(intent);
+        } else {
+            getContext().startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        }
+    }
+
+    /**
+     * Apps ranked by network bytes over {@code period} ({@code "1h"},
+     * {@code "24h"} or {@code "7d"}), at most {@code limit} (default 20,
+     * clamped 1..50): {@code {period, sinceMs, untilMs, mobile, apps}}, as
+     * documented on {@link AppUsageReader#topNetwork}. Below Android 10 the
+     * mobile bytes need READ_PHONE_STATE; without it {@code mobile} is
+     * {@code "needs_permission"} and each {@code mobileBytes} null.
+     */
+    @PluginMethod
+    public void getTopNetwork(PluginCall call) {
+        String period = call.getString("period");
+        long periodMs = UsageRankMath.periodMs(period);
+        if (periodMs < 0) {
+            call.reject("bad_period", "bad_period");
+            return;
+        }
+        AppUsageReader usage = new AppUsageReader(getContext());
+        if (!usage.hasUsageAccess()) {
+            call.reject("no_usage_access", "no_usage_access");
+            return;
+        }
+        long until = System.currentTimeMillis();
+        long since = until - periodMs;
+        try {
+            JSObject ret = usage.topNetwork(since, until,
+                UsageRankMath.clampLimit(call.getData().opt("limit")),
+                UsageRankMath.mobileQuery(Build.VERSION.SDK_INT,
+                    granted(Manifest.permission.READ_PHONE_STATE)));
+            ret.put("period", period);
+            ret.put("sinceMs", since);
+            ret.put("untilMs", until);
+            call.resolve(ret);
+        } catch (SecurityException e) {
+            call.reject("no_usage_access", "no_usage_access");
+        } catch (Exception e) {
+            call.reject("read_failed", "read_failed");
+        }
+    }
+
+    /**
+     * Apps ranked by foreground time over {@code period}, with the guards,
+     * limit and rejection codes of getTopNetwork:
+     * {@code {period, sinceMs, untilMs, apps}}, as documented on
+     * {@link AppUsageReader#topScreenTime}.
+     */
+    @PluginMethod
+    public void getTopScreenTime(PluginCall call) {
+        String period = call.getString("period");
+        long periodMs = UsageRankMath.periodMs(period);
+        if (periodMs < 0) {
+            call.reject("bad_period", "bad_period");
+            return;
+        }
+        AppUsageReader usage = new AppUsageReader(getContext());
+        if (!usage.hasUsageAccess()) {
+            call.reject("no_usage_access", "no_usage_access");
+            return;
+        }
+        long until = System.currentTimeMillis();
+        long since = until - periodMs;
+        try {
+            JSArray apps = usage.topScreenTime(since, until,
+                UsageRankMath.clampLimit(call.getData().opt("limit")));
+            JSObject ret = new JSObject();
+            ret.put("period", period);
+            ret.put("sinceMs", since);
+            ret.put("untilMs", until);
+            ret.put("apps", apps);
+            call.resolve(ret);
+        } catch (SecurityException e) {
+            call.reject("no_usage_access", "no_usage_access");
+        } catch (Exception e) {
+            call.reject("read_failed", "read_failed");
+        }
+    }
+
+    /**
+     * The app's own processes: {@code {cores, renderer, processes}}, as
+     * documented on {@link AppUsageReader#ownProcesses} and
+     * {@link AppUsageReader#rendererOf}. From Android 10 the renderer is
+     * read on the main thread, where the WebView lives, and the call
+     * resolves from there; below it is {@code "unknown"} at once. Rejects
+     * {@code read_failed} when the processes cannot be listed.
+     */
+    @PluginMethod
+    public void getOwnProcesses(PluginCall call) {
+        JSObject ret = new JSObject();
+        try {
+            ret.put("cores", Runtime.getRuntime().availableProcessors());
+            ret.put("processes", new AppUsageReader(getContext()).ownProcesses());
+        } catch (Exception e) {
+            call.reject("read_failed", "read_failed");
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            getBridge().executeOnMainThread(() -> {
+                String renderer;
+                try {
+                    renderer = AppUsageReader.rendererOf(getBridge().getWebView());
+                } catch (RuntimeException e) {
+                    renderer = "unknown";
+                }
+                ret.put("renderer", renderer);
+                call.resolve(ret);
+            });
+        } else {
+            ret.put("renderer", "unknown");
+            call.resolve(ret);
+        }
+    }
+
     // ── Lifecycle ─────────────────────────────────────────────────────────────
 
     @Override
@@ -872,7 +1045,7 @@ public class DeviceStatsPlugin extends Plugin {
     }
 
     /** JSObject.put drops a key given null; JSONObject.NULL keeps it as JSON null. */
-    private static void putOrNull(JSObject o, String key, Object value) {
+    static void putOrNull(JSObject o, String key, Object value) {
         o.put(key, value == null ? JSONObject.NULL : value);
     }
 
