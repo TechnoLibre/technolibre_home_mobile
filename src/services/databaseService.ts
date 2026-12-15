@@ -17,6 +17,7 @@ import { searchTextOf } from "./chat/chatBody";
 import type { NoteSyncRow } from "./dataMap";
 import type { TargetKind } from "./syncService";
 import type { TrackHold } from "./map/trackOdoo";
+import type { PulledChanges } from "./note/pullChanges";
 
 export type SyncStatus = "local" | "pending" | "synced" | "conflict" | "error";
 
@@ -994,6 +995,67 @@ export class DatabaseService {
     } catch {
       return { at: "", mode: "keep", removed: [] };
     }
+  }
+
+  /** Adds notes.pulled_changes (see getNotePulledChanges) when missing. */
+  async addNotePulledChangesColumn(): Promise<void> {
+    if (!(await this.notesHavePulledChanges())) {
+      await this.db.execute(`ALTER TABLE notes ADD COLUMN pulled_changes TEXT`);
+    }
+  }
+
+  /** Whether notes.pulled_changes exists (the 2026121502 migration ran). */
+  private async notesHavePulledChanges(): Promise<boolean> {
+    const existing = await this.db.query("PRAGMA table_info(notes)");
+    return (existing.values ?? []).some((r: any) => r.name === "pulled_changes");
+  }
+
+  /**
+   * What syncs brought from Odoo into the note since it was last opened,
+   * or null when nothing did, the note is not stored, pulled_changes does
+   * not exist yet, or the stored value does not parse.
+   */
+  async getNotePulledChanges(noteId: string): Promise<PulledChanges | null> {
+    if (!(await this.notesHavePulledChanges())) return null;
+    const raw = (await this.db.query("SELECT pulled_changes FROM notes WHERE id = ?", [noteId])).values?.[0]?.pulled_changes;
+    return raw ? this.parsePulledChanges(raw) : null;
+  }
+
+  /** Stores what syncs changed in the note; null clears it. Nothing is written while pulled_changes does not exist. */
+  async setNotePulledChanges(noteId: string, changes: PulledChanges | null): Promise<void> {
+    if (!(await this.notesHavePulledChanges())) return;
+    await this.db.run("UPDATE notes SET pulled_changes = ? WHERE id = ?",
+      [changes ? JSON.stringify(changes) : null, noteId]);
+  }
+
+  /** The notes holding pulled changes; none while pulled_changes does not exist yet. */
+  async getPulledNoteIds(): Promise<Set<string>> {
+    if (!(await this.notesHavePulledChanges())) return new Set();
+    const rows: Array<{ id: string; pulled_changes: string | null }> =
+      (await this.db.query("SELECT id, pulled_changes FROM notes")).values ?? [];
+    return new Set(rows.filter((r) => r.pulled_changes && this.parsePulledChanges(r.pulled_changes)).map((r) => r.id));
+  }
+
+  /** A stored pulled_changes value, or null when it does not parse as one. */
+  private parsePulledChanges(raw: string): PulledChanges | null {
+    let parsed: any;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
+    return {
+      entryIds: Array.isArray(parsed.entryIds) ? parsed.entryIds.filter((id: unknown) => typeof id === "string") : [],
+      fields: Array.isArray(parsed.fields)
+        ? parsed.fields.filter((f: unknown) => ["title", "tags", "done", "archived", "pinned"].includes(f as string))
+        : [],
+      added: count(parsed.added),
+      changed: count(parsed.changed),
+      moved: count(parsed.moved),
+      removed: count(parsed.removed),
+    };
   }
 
   async addCreatedAtToReminders(): Promise<void> {

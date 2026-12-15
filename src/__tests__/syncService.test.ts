@@ -3934,6 +3934,7 @@ describe("SyncService — two-way sync and conflicts", () => {
     await db.initialize();
     await prepareSyncDb(db);
     await db.addParamsToNoteLinks();
+    await db.addNotePulledChangesColumn();
     svc = new SyncService(db);
     await SecureStoragePlugin.set({
       key: syncSessionKey(CREDS),
@@ -4669,6 +4670,82 @@ describe("SyncService — two-way sync and conflicts", () => {
     expect(description).toContain("📷 Photo");
     expect(description).toContain("Papa");
     expect(await entryIds("ord-6b")).toEqual(["p", "m", "k", "pp"]);
+  });
+
+  /** The record's body with paragraph inserted before the marker. */
+  const withParagraph = (server: ReturnType<typeof odoo>, resId: number, paragraph: string) => {
+    const lines = bodyLines(server, resId);
+    return [...lines.slice(0, -1), paragraph, lines[lines.length - 1]].join("\n");
+  };
+  const thirdId = async (id: string) =>
+    (await db.getNoteById(id))!.entries.find((e) => e.type === "text" && (e.params as any).text === "Third")!.id;
+
+  it("keeps what a pull changed with the note, and names the note in the run's result", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pv-1");
+    server.edit("project.task", link.resId, { description: withParagraph(server, link.resId, "<p>Third</p>") });
+    const result = await svc.syncAll(CREDS);
+    expect(result.pulledNoteIds).toEqual(["pv-1"]);
+    const pulled = (await db.getNotePulledChanges("pv-1"))!;
+    expect(pulled).toMatchObject({ added: 1 });
+    expect(pulled.entryIds).toContain(await thirdId("pv-1"));
+  });
+
+  it("a pull merged by the read before the push still names the note in the run's result", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pv-2");
+    await db.updateNote("pv-2", { ...(await db.getNoteById("pv-2"))!, title: "Plan phone" });
+    await db.setNotePerServerStatus("pv-2", CONFIG_ID, "pending");
+    server.edit("project.task", link.resId, { description: withParagraph(server, link.resId, "<p>Third</p>") });
+    const result = await svc.syncAll(CREDS);
+    // The read before the push merged it: the pull phase found nothing new
+    expect(result.pulled).toBe(0);
+    expect(result.pulledNoteIds).toEqual(["pv-2"]);
+    expect(await db.getNotePulledChanges("pv-2")).toMatchObject({ added: 1 });
+    expect(server.records["project.task"].get(link.resId).name).toBe("Plan phone");
+  });
+
+  it("pullNotesReport names the notes a pull changed", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pv-3");
+    server.edit("project.task", link.resId, { description: withParagraph(server, link.resId, "<p>Third</p>") });
+    expect(await svc.pullNotesReport(CREDS, new Date(0))).toEqual({ updated: 1, noteIds: ["pv-3"] });
+    expect(await svc.pullNotesReport(CREDS, new Date(0))).toEqual({ updated: 0, noteIds: [] });
+    expect(typeof await svc.pullNotes(CREDS, new Date(0))).toBe("number");
+  });
+
+  it("an app line deleted in Odoo leaves no pulled changes", async () => {
+    const server = odoo();
+    const photo = { id: "p", type: "photo", params: { path: "p.jpg" } } as any;
+    const link = await sentTask(server, "pv-4", { entries: [photo, mamanEntry, trackEntry("k")] });
+    server.edit("project.task", link.resId, {
+      description: bodyLines(server, link.resId).filter((l) => !l.includes("📷 Photo")).join("\n"),
+    });
+    const result = await svc.syncAll(CREDS);
+    expect(result.pulledNoteIds).toEqual([]);
+    expect(await db.getNotePulledChanges("pv-4")).toBeNull();
+  });
+
+  it("a date proposal alone leaves no pulled changes", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pv-5");
+    server.edit("project.task", link.resId, { date_deadline: "2026-11-05 12:00:00" });
+    const result = await svc.syncAll(CREDS);
+    expect(await svc.dateProposals("pv-5")).toHaveLength(1);
+    expect(result.pulledNoteIds).toEqual([]);
+    expect(await db.getNotePulledChanges("pv-5")).toBeNull();
+  });
+
+  it("a duplicated app line on the server is no change", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pv-6", { entries: [trackEntry("k"), mamanEntry] });
+    const before = (await db.getNoteById("pv-6"))!.entries;
+    const [trace, maman, marker] = bodyLines(server, link.resId);
+    server.edit("project.task", link.resId, { description: [trace, trace, maman, marker].join("\n") });
+    const result = await svc.syncAll(CREDS);
+    expect(result.pulledNoteIds).toEqual([]);
+    expect(await db.getNotePulledChanges("pv-6")).toBeNull();
+    expect((await db.getNoteById("pv-6"))!.entries).toEqual(before);
   });
 
   it("applies the server's values to a link sent before bases existed, then keeps a base", async () => {

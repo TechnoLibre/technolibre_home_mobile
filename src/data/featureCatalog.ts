@@ -2268,6 +2268,55 @@ export const FEATURE_TREE: FeatureNode[] = [
                 files: ["src/services/noteMirror.ts", "src/services/note/noteEditMerge.ts", "src/components/note/note_component.ts"],
             },
             {
+                id: "sync.pull-visible",
+                label: { en: "Changes brought back from Odoo, shown", fr: "Changements ramenés d'Odoo, visibles" },
+                description: {
+                    en: "A note a sync changed with Odoo's values keeps what changed until it is opened.",
+                    fr: "Une note changée par une synchro avec les valeurs d'Odoo garde ce qui a changé jusqu'à son ouverture.",
+                },
+                status: "experimental",
+                demo: { kind: "route", url: "/notes" },
+                dependsOn: ["sync.two-way"],
+                tests: [
+                    "src/__tests__/pullChanges.test.ts",
+                    "src/__tests__/notePulledChangesDb.test.ts",
+                    "src/__tests__/syncService.test.ts",
+                ],
+                howItWorks: {
+                    en: "Each merge of a record into its note (applyPulled) compares the note "
+                        + "before and after (diffPulled): the title, tags, done, archived and "
+                        + "pinned fields changed, the text entries added, removed or rewritten "
+                        + "(paired as changed), and the entries moved, those outside the "
+                        + "heaviest run kept in order, an app line weighing more than a "
+                        + "paragraph so the paragraph is the one moved. A date proposal, or an "
+                        + "app line deleted or duplicated in Odoo, changes nothing the user "
+                        + "sees and is no change. What changed is merged into the note's "
+                        + "notes.pulled_changes (migration 2026121502), kept until the note is "
+                        + "opened. Every merge is counted for the run that made it, the read "
+                        + "before a push included: syncAll and pullNotesReport collect the "
+                        + "notes changed per server and return them.",
+                    fr: "Chaque fusion d'un record dans sa note (applyPulled) compare la note "
+                        + "avant et après (diffPulled) : les champs titre, étiquettes, fait, "
+                        + "archivée et épinglée changés, les entrées texte ajoutées, retirées "
+                        + "ou réécrites (appariées en modifiées), et les entrées déplacées, "
+                        + "celles hors de la plus lourde suite gardée dans l'ordre, une ligne de "
+                        + "l'app pesant plus qu'un paragraphe pour que le paragraphe soit celui "
+                        + "déplacé. Une proposition de date, ou une ligne de l'app supprimée ou "
+                        + "dupliquée dans Odoo, ne change rien de visible et n'est pas un "
+                        + "changement. Ce qui a changé est fusionné dans notes.pulled_changes "
+                        + "de la note (migration 2026121502), gardé jusqu'à son ouverture. "
+                        + "Chaque fusion compte pour la synchro qui l'a faite, la lecture avant "
+                        + "un envoi comprise : syncAll et pullNotesReport recueillent les notes "
+                        + "changées par serveur et les rendent.",
+                },
+                files: [
+                    "src/services/note/pullChanges.ts",
+                    "src/services/migrations/addNotePulledChanges.ts",
+                    "src/services/databaseService.ts",
+                    "src/services/syncService.ts",
+                ],
+            },
+            {
                 id: "sync.background-notice",
                 label: { en: "Pending sync notice", fr: "Avis de synchronisation en attente" },
                 description: {

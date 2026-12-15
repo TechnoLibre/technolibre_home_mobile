@@ -47,6 +47,7 @@ import { addCardMedium } from "./addCardMedium";
 import { addMapTables } from "./addMapTables";
 import { addTrackUploadsTable } from "./addTrackUploadsTable";
 import { addNoteSyncStopped } from "./addNoteSyncStopped";
+import { addNotePulledChanges } from "./addNotePulledChanges";
 
 /**
  * The app's database migrations, in version order: runMigrations runs at
@@ -297,5 +298,10 @@ export const APP_MIGRATIONS: Migration[] = [
 		version: 2026121501,
 		description: "Colonne sync_stopped des notes (synchro arrêtée)",
 		run: addNoteSyncStopped,
+	},
+	{
+		version: 2026121502,
+		description: "Colonne pulled_changes des notes (changements ramenés d'Odoo)",
+		run: addNotePulledChanges,
 	},
 ];

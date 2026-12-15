@@ -47,6 +47,7 @@ import {
   SyncCredentials,
 } from "./odoo/odooRpcClient";
 import { v4 as uuidv4 } from "uuid";
+import { diffPulled, isEmptyPulled, mergePulled } from "./note/pullChanges";
 import { chatPushNative, type ChatPushNative } from "../plugins/chatPushPlugin";
 import { recordSyncRun } from "./lastSyncRun";
 
@@ -97,6 +98,12 @@ export interface SyncResult {
   errors: string[];
   /** The server did not answer (isServerUnreachable): the run stopped, its notes stay pending. */
   unreachable?: boolean;
+  /**
+   * The notes the run changed with values read from the server, each
+   * once, in the order first changed: by the read before a push as well
+   * as by the pull phase (see SyncService.collectPulls).
+   */
+  pulledNoteIds: string[];
 }
 
 /** Remote model a note is mirrored to by pushNote / pullNotes. */
@@ -919,6 +926,11 @@ export class SyncService {
    * the foreground firing together run one after the other.
    */
   private _syncAllChain = new Map<string, Promise<unknown>>();
+  /**
+   * One per running collectPulls: applyPulled adds to each one of the
+   * link's server the id of a note it changed.
+   */
+  private pullCollectors: { configId: string; ids: Set<string> }[] = [];
   /**
    * Called with the id of each note a pull changed, so a screen showing
    * that note reloads it instead of saving its older copy over it.
@@ -2956,9 +2968,38 @@ export class SyncService {
    * pullMirrored). Returns the count of updated notes.
    */
   async pullNotes(creds: SyncCredentials, lastSync: Date): Promise<number> {
-    let updated = 0;
-    for (const kind of MIRROR_KINDS) updated += (await this.pullMirrored(creds, kind, lastSync.toISOString())).updated;
-    return updated;
+    return (await this.pullNotesReport(creds, lastSync)).updated;
+  }
+
+  /**
+   * pullNotes, with the notes it changed (see collectPulls), each once in
+   * the order first changed.
+   */
+  async pullNotesReport(creds: SyncCredentials, lastSync: Date): Promise<{ updated: number; noteIds: string[] }> {
+    const { value, noteIds } = await this.collectPulls(syncConfigIdOf(creds), async () => {
+      let updated = 0;
+      for (const kind of MIRROR_KINDS) updated += (await this.pullMirrored(creds, kind, lastSync.toISOString())).updated;
+      return updated;
+    });
+    return { updated: value, noteIds };
+  }
+
+  /**
+   * Runs run while collecting the notes applyPulled changes from configId's
+   * records, whichever path calls it (the read before a push, a pull), and
+   * returns them with run's value, each once in the order first changed.
+   * Each caller has its own collector, removed when run ends or throws, so
+   * two runs on two servers never mix their notes.
+   */
+  private async collectPulls<T>(configId: string, run: () => Promise<T>): Promise<{ value: T; noteIds: string[] }> {
+    const collector = { configId, ids: new Set<string>() };
+    this.pullCollectors.push(collector);
+    try {
+      const value = await run();
+      return { value, noteIds: [...collector.ids] };
+    } finally {
+      this.pullCollectors = this.pullCollectors.filter((c) => c !== collector);
+    }
   }
 
   /**
@@ -3134,6 +3175,12 @@ export class SyncService {
    * A link with no base yet (linked before bases were kept) takes the
    * server's values as they are when the note has nothing waiting for
    * this server, and treats the note's as changes to send otherwise.
+   *
+   * The note changed when the pull changed something the user sees (see
+   * diffPulled): a date proposal, or an app line deleted or duplicated in
+   * the record, is no change. What it changed is merged, under the same
+   * lock, into the note's pulled changes kept until it is opened, and the
+   * note is named to every running collectPulls of the link's server.
    * Returns whether the note changed; a changed note becomes pending for
    * its other servers, and for this one when another of its records there
    * holds the older values.
@@ -3178,11 +3225,15 @@ export class SyncService {
       if (dateProposal) delete merge.apply.date;
       proposed = JSON.stringify(dateProposal) !== JSON.stringify(fresh.params?.dateProposal ?? null);
       const next = applyValues(named, merge.apply, uuidv4);
-      changed = Object.keys(merge.apply).length > 0;
+      const pulled = diffPulled(named, next);
+      changed = !isEmptyPulled(pulled);
       if (changed || repaired) {
         await this.db.updateNote(link.noteId, {
           ...next, tags: "tags" in merge.apply ? await this.tagIdsFor(next.tags) : note.tags,
         });
+      }
+      if (changed) {
+        await this.db.setNotePulledChanges(link.noteId, mergePulled(await this.db.getNotePulledChanges(link.noteId), pulled));
       }
       const nextLocal = localValues(next, this.buildHtml(next.entries, refs));
       const settled = [...Object.keys(merge.apply), ...merge.agreed] as MirrorField[];
@@ -3207,6 +3258,7 @@ export class SyncService {
     const now = new Date().toISOString();
     await this.db.setNoteLinkSyncedAt(link.id, now);
     if (changed) {
+      for (const collector of this.pullCollectors) if (collector.configId === link.configId) collector.ids.add(link.noteId);
       await this.db.setNoteSyncInfo(link.noteId, { lastSyncedAt: now });
       // The note's other servers still hold the previous values
       await this.db.markNotePendingForConfigs(link.noteId, await this.db.getLiveLinkConfigIds(link.noteId, link.configId));
@@ -3457,7 +3509,12 @@ export class SyncService {
   ): Promise<SyncResult> {
     const configId = syncConfigId ?? syncConfigIdOf(creds);
     const previous = this._syncAllChain.get(configId) ?? Promise.resolve();
-    const current = previous.catch(() => {}).then(() => this.syncAllNow(creds, configId, options));
+    const current = previous.catch(() => {}).then(async () => {
+      // Every return of syncAllNow, an early one included, names the notes its reads changed
+      const { value, noteIds } = await this.collectPulls(configId, () => this.syncAllNow(creds, configId, options));
+      value.pulledNoteIds = noteIds;
+      return value;
+    });
     this._syncAllChain.set(configId, current);
     try {
       return await current;
@@ -3473,7 +3530,7 @@ export class SyncService {
     options: { force?: boolean }
   ): Promise<SyncResult> {
     await this.tracks.plan();
-    const result: SyncResult = { pushed: 0, pulled: 0, errors: [] };
+    const result: SyncResult = { pushed: 0, pulled: 0, errors: [], pulledNoteIds: [] };
 
     const pushed = new Set<string>();
     let unansweredInARow = 0;
