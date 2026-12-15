@@ -58,6 +58,33 @@ class BatteryLevelTest(unittest.TestCase):
                 resources.battery_level(page("Niveau", value))
 
 
+class RankingsTest(unittest.TestCase):
+    def test_all_sections_present(self):
+        self.assertEqual(resources.missing_top_sections(page(*resources.TOP_SECTION_TITLES)), [])
+
+    def test_missing_sections_are_named(self):
+        self.assertEqual(
+            resources.missing_top_sections(page("Processus d'ERPLibre")),
+            ["Données réseau par appli", "Temps d'écran par appli"],
+        )
+
+    def test_usage_access_missing(self):
+        self.assertTrue(resources.usage_access_missing(page("Accès aux données d'utilisation")))
+        self.assertFalse(resources.usage_access_missing(page("Wi-Fi")))
+
+    def test_own_memory_values(self):
+        nodes = page("Mémoire (PSS)", "80.0 Mo", "Mémoire (PSS)", "Non disponible")
+        self.assertEqual(resources.own_memory_values(nodes), ["80.0 Mo", "Non disponible"])
+
+    def test_own_memory_without_label(self):
+        with self.assertRaises(UiError):
+            resources.own_memory_values(page("Processus d'ERPLibre"))
+
+    def test_own_memory_unreadable(self):
+        with self.assertRaises(UiError):
+            resources.own_memory_values(page("Mémoire (PSS)", "beaucoup"))
+
+
 class RegistryTest(unittest.TestCase):
     def test_registered_and_default(self):
         self.assertIs(SCENARIOS["resources"], resources)

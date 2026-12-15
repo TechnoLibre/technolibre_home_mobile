@@ -158,6 +158,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   syncing », which keeps or removes the Odoo copies; « Sync again »
   undoes it.
   Migration 2026121501
+- **Resources: app rankings** — the « App rankings » button of System
+  opens rankings of apps by network data (Wi-Fi and mobile apart) and by
+  screen time over 1 h / 24 h / 7 days, with name and icon, and the detail
+  of ERPLibre's own processes (PSS memory, CPU time and share since start,
+  threads). Usage access is granted once in the device setting the screen
+  opens; without it the rankings explain why. Android 7+ hides other apps'
+  processes, which the screen states instead of showing per-app memory,
+  CPU or GPU. Reads happen on opening and on « Refresh », nothing runs in
+  between
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,
