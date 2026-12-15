@@ -29,15 +29,18 @@
 	font-weight: 400;
 }
 
+// An alert line, in the theme's warning colour: --options-warn inside the
+// Options page, the theme's error text elsewhere.
 .chat-notifications__alarm {
-	color: #c0392b;
+	color: var(--options-warn, var(--status-error-text));
 }
 
 // An alert inside a panel body also carries options-sync__info, whose body
 // rule (0,2,1) makes it muted and small; this rule (0,3,1) outranks it
-// whatever the load order, so the alert stays red at the row's size.
+// whatever the load order, so the alert keeps the warning colour at the
+// row's size.
 .options-sync__body p.options-sync__info.chat-notifications__alarm {
-	color: #c0392b;
+	color: var(--options-warn, var(--status-error-text));
 	font-size: 0.9375rem;
 }
 

@@ -3,6 +3,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { contrast, declsOf, resolveVar, sheet, THEMES, themeVars } from "./themeSheets";
+
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** The text of a file given by its path under src/. */
@@ -34,6 +36,19 @@ function own(body: string): string {
         else if (depth === 0) out += ch;
     }
     return out;
+}
+
+/** An `rgba(r, g, b, a)` colour laid over an opaque `#rrggbb` one, as `#rrggbb`; any other colour is returned as is. */
+function over(color: string, below: string): string {
+    const m = color.match(/^rgba\(\s*(\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\s*\)$/);
+    if (!m) return color;
+    const a = Number(m[4]);
+    const hex = below.replace(/^#/, "");
+    const full = hex.length === 3 ? [...hex].map((c) => c + c).join("") : hex;
+    return "#" + [1, 2, 3].map((k, i) => {
+        const b = parseInt(full.slice(i * 2, i * 2 + 2), 16);
+        return Math.round(Number(m[k]) * a + b * (1 - a)).toString(16).padStart(2, "0");
+    }).join("");
 }
 
 /** The value of the `class` attribute in a tag's attribute text, "" when it has none. */
@@ -194,17 +209,35 @@ describe("options check style", () => {
         expect(push).toContain('<p t-if="state.message" class="options-sync__info options-banner" role="alert"');
     });
 
-    it("an alarm stays red over the muted info rule", () => {
+    it("an alarm keeps the theme's warning colour over the muted info rule", () => {
         const notif = read(TASK1[2]);
-        expect(notif.match(/class="options-sync__info chat-notifications__alarm"/g)).toHaveLength(2);
+        expect(notif.match(/class="options-sync__info (?:options-banner )?chat-notifications__alarm"/g)).toHaveLength(2);
+        // The refused permission is a banner in the card, like the refused exemption
+        expect(notif).toContain('<p t-if="state.permDenied" class="options-sync__info options-banner chat-notifications__alarm" role="alert"');
         const chatScss = read("components/options/chat_notifications/options_chat_notifications_component.scss");
+        expect(chatScss).not.toMatch(/#c0392b/i);
+        const WARN = /color:\s*var\(--options-warn, var\(--status-error-text\)\)/;
+        expect(own(block(chatScss, ".chat-notifications__alarm {"))).toMatch(WARN);
         const ALARM = ".options-sync__body p.options-sync__info.chat-notifications__alarm";
         const alarm = own(block(chatScss, ALARM + " {"));
-        expect(alarm).toMatch(/color:\s*#c0392b/);
+        expect(alarm).toMatch(WARN);
         expect(alarm).toMatch(/font-size:\s*0\.9375rem/);
         expect(block(scss, ".options-sync__body {")).toMatch(/(^|[\s;{}])p\.options-sync__info\s*\{/); // the rule it must beat
         expect(specificity(".options-sync__body p.options-sync__info")).toEqual([0, 2, 1]);
         expect(specificity(ALARM)).toEqual([0, 3, 1]);
+    });
+
+    it.each(THEMES)("%s: an alarm keeps 4.5:1 on the card and on the open tint", (theme) => {
+        const css = sheet("components/options/options_component.scss");
+        const vars = {
+            ...themeVars(theme),
+            ...declsOf(css, "#options-component"),
+            ...declsOf(css, `:root[data-theme=${theme}] #options-component`),
+        };
+        const v = (name: string) => resolveVar(`var(${name})`, vars);
+        const warn = v("--options-warn");
+        expect(contrast(warn, over(v("--options__item__background-color"), v("--background")))).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(warn, v("--options-open-bg"))).toBeGreaterThanOrEqual(4.5);
     });
 
     it("« Limite (Mo) » is a label and field row, not a check", () => {

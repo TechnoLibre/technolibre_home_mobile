@@ -129,7 +129,7 @@ export class OptionsChatNotificationsComponent extends EnhancedComponent {
               <p class="options-sync__info" t-esc="t('chat.push_exemption_refused')"/>
               <button type="button" class="options-button" t-on-click="onUseLevel3" t-esc="t('chat.push_use_level_3')"/>
             </div>
-            <p t-if="state.permDenied" class="options-sync__info chat-notifications__alarm" role="alert" t-esc="t('chat.push_perm_denied')"/>
+            <p t-if="state.permDenied" class="options-sync__info options-banner chat-notifications__alarm" role="alert" t-esc="t('chat.push_perm_denied')"/>
           </div>
 
           <div class="options-group">
