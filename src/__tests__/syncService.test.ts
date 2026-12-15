@@ -5224,6 +5224,10 @@ describe("SyncService — files shown in the record's body", () => {
   const writes = (fetchMock: ReturnType<typeof routeFetch>, model: string) =>
     rpcCalls(fetchMock).filter((c) => c.body.params.model === model && c.body.params.method === "write")
       .map((c) => c.body.params.args![1]);
+  /** The search_reads of a task's description alone: the one a push makes to find an old visible marker. */
+  const bodyReads = (fetchMock: ReturnType<typeof routeFetch>) =>
+    rpcCalls(fetchMock).filter((c) => c.body.params.model === "project.task" && c.body.params.method === "search_read"
+      && JSON.stringify((c.body.params as any).kwargs?.fields) === JSON.stringify(["description"]));
   const text = (t: string) => ({ id: `t-${t}`, type: "text", params: { text: t, readonly: false } } as any);
   const photo = (id = "p1") => ({ id, type: "photo", params: { path: `file:///data/${id}.jpg` } } as any);
   const audio = (id = "r1") => ({ id, type: "audio", params: { path: `file:///data/${id}.m4a` } } as any);
@@ -5365,9 +5369,12 @@ describe("SyncService — files shown in the record's body", () => {
     // Odoo's formatting kept: only the marker paragraph swapped
     expect(write.description).toBe(`${formatted}\n<p class="d-none"><small>erplibre-mobile:${uuid}</small></p>`);
     expect((await db.findNoteLink("hm-2", CONFIG_ID, "project.task", "create"))!.params!.markerHidden).toBe(true);
+    expect(bodyReads(server.fetchMock)).toHaveLength(1);
     server.fetchMock.mockClear();
     await pushChanged("hm-2", { title: "Renamed again" });
     expect(writes(server.fetchMock, "project.task").map((w) => Object.keys(w))).toEqual([["name"]]);
+    // One read per old link: the body, now hidden, is not read again
+    expect(bodyReads(server.fetchMock)).toHaveLength(0);
   });
 
   it("an old link whose server body has no visible marker is not rewritten", async () => {
@@ -5399,6 +5406,8 @@ describe("SyncService — files shown in the record's body", () => {
     server.fetchMock.mockClear();
     await svc.pushNote(CREDS, "hm-3", { userInitiated: true });
     expect(writes(server.fetchMock, "project.task").map((w) => Object.keys(w))).toEqual([["name"]]);
+    // Nor reads it: the link is marked hidden from its creation
+    expect(bodyReads(server.fetchMock)).toHaveLength(0);
   });
 });
 
