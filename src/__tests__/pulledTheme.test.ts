@@ -5,14 +5,22 @@ import { contrast, declsOf, outranks, resolveVar, sheet, specificity, THEMES, th
 const ENTRY = "components/note_entry/note_entry_component.scss";
 const NOTE = "components/note/note_component.scss";
 const CONTENT = "components/note/content/note_content_component.scss";
+const ITEM = "components/note_list/item/note_list_item_component.scss";
+const ROOT = "components/root/root_component.scss";
 
 const ENTRY_SEL = ".note-entry-component--pulled";
 const TITLE_SEL = "#note-component #note__title.note__title--pulled";
 const BANNER_SEL = ".note-pulled-banner";
 const BTN_SEL = ".note-pulled-banner__btn";
+const BADGE_SEL = ".notes-item__pulled-badge";
+const RUN_SEL = ".pulled-run";
+const RUN_BTN_SEL = ".pulled-run__btn";
 
 /** Each new selector with its sheet. */
-const PULLED: [string, string][] = [[ENTRY, ENTRY_SEL], [NOTE, BANNER_SEL], [NOTE, BTN_SEL], [CONTENT, TITLE_SEL]];
+const PULLED: [string, string][] = [
+    [ENTRY, ENTRY_SEL], [NOTE, BANNER_SEL], [NOTE, BTN_SEL], [CONTENT, TITLE_SEL],
+    [ITEM, BADGE_SEL], [ROOT, RUN_SEL], [ROOT, RUN_BTN_SEL],
+];
 
 describe("pulled changes theme", () => {
     it.each(THEMES)("theme %s: the highlight, the banner and its buttons reach 4.5:1", (theme) => {
@@ -26,6 +34,22 @@ describe("pulled changes theme", () => {
         }
         const btn = declsOf(sheet(NOTE), BTN_SEL);
         expect(contrast(resolveVar(btn.color, v), bannerBg), `${BTN_SEL} in ${theme}`).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it.each(THEMES)("theme %s: the list's badge and the run message reach 4.5:1", (theme) => {
+        const v = themeVars(theme);
+        for (const [file, sel] of [[ITEM, BADGE_SEL], [ROOT, RUN_SEL]]) {
+            const d = declsOf(sheet(file), sel);
+            const ratio = contrast(resolveVar(d.color, v), resolveVar(d["background-color"], v));
+            expect(ratio, `${sel} in ${theme}`).toBeGreaterThanOrEqual(4.5);
+        }
+        const runBg = resolveVar(declsOf(sheet(ROOT), RUN_SEL)["background-color"], v);
+        const btn = declsOf(sheet(ROOT), RUN_BTN_SEL);
+        expect(contrast(resolveVar(btn.color, v), runBg), `${RUN_BTN_SEL} in ${theme}`).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it("the run message's buttons are 44 px tall", () => {
+        expect(declsOf(sheet(ROOT), RUN_BTN_SEL)["min-height"]).toBe("2.75rem");
     });
 
     it("the title's highlight outranks the title's own colours", () => {

@@ -36,6 +36,50 @@
 	}
 }
 
+// The run message: how many notes a sync changed, with « Voir » and ✕. Its
+// region (.pulled-run-region) is always in the page, so a screen reader
+// announces the message as it appears in it.
+.pulled-run {
+	align-items: center;
+	background-color: var(--pulled-bg);
+	border-bottom: 4px solid var(--accent-color);
+	color: var(--text);
+	display: flex;
+	font-size: 0.9rem;
+	gap: 0.5rem;
+	left: 0;
+	padding: 0 0.5rem 0 1rem;
+	position: fixed;
+	right: 0;
+	top: 0;
+	z-index: 100;
+}
+
+.pulled-run__text {
+	flex: 1;
+}
+
+.pulled-run__btn {
+	background-color: transparent;
+	border: none;
+	color: var(--text);
+	cursor: pointer;
+	font-weight: 700;
+	min-height: 2.75rem;
+	padding: 0 0.75rem;
+	text-decoration: underline;
+}
+
+.pulled-run__close {
+	background-color: transparent;
+	border: none;
+	color: var(--text);
+	cursor: pointer;
+	font-size: 1rem;
+	min-height: 2.75rem;
+	min-width: 2.75rem;
+}
+
 main#main {
 	display: grid;
 	grid-template-areas: "router" "nav";

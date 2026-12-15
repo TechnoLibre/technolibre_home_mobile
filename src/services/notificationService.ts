@@ -35,6 +35,8 @@ const RETRY_TIMER_MIN_MS = 5000;
  *   time the app returns to the foreground (retry delays respected).
  * - Subscribes to a NTFY topic (SSE) for real-time push from Odoo
  *   (uses the first app with ntfyUrl/ntfyTopic configured).
+ * - Announces, after a flush or a reconnect sync, how many notes its
+ *   pulls changed (NOTES_PULLED_RUN), once per run.
  * - Publishes, going to the background, what still waits for the sync to
  *   the native NoteSyncJob, which notifies it while the app is closed
  *   (see pendingSyncNotice); coming back clears that notice.
@@ -166,6 +168,7 @@ export class NotificationService {
       await this.syncService.planTrackUploads();
       const apps = (await this.appService.getApps()).filter((a) => a.database);
       let synced = false;
+      const pulled = new Set<string>();
       const pendingAfter = new Map<string, Set<string>>();
       for (let pass = 0; pass <= apps.length; pass++) {
         let any = false;
@@ -179,13 +182,15 @@ export class NotificationService {
             if (pass === 0) pendingAfter.set(configId, new Set(await this.syncService.pendingNoteIds(configId)));
             continue;
           }
-          await this.syncService.syncAll(this.appToCreds(app), undefined, { force: false });
+          const result = await this.syncService.syncAll(this.appToCreds(app), undefined, { force: false });
+          for (const id of result?.pulledNoteIds ?? []) pulled.add(id);
           pendingAfter.set(configId, new Set(await this.syncService.pendingNoteIds(configId)));
           synced = any = true;
         }
         if (!any) break;
       }
       if (synced) this.eventBus.trigger(Events.RELOAD_NOTES);
+      this.announcePulled(pulled);
       // Chat rows have their own drain; SyncService.hasDueWork leaves them out
       await this.syncService.chat.flushAll({ force: chatForce })
         .catch((e) => console.warn("[NotificationService] chat flush failed:", e));
@@ -292,16 +297,19 @@ export class NotificationService {
    * The second pass respects the delays, so a creation that failed again
    * in the first pass is not retried at once. The chat goes first and
    * beside the notes: its buses reconnect at once and its outbox drains,
-   * retry delays ignored, while the notes sync.
+   * retry delays ignored, while the notes sync. The notes the pulls of
+   * both passes changed are announced once (announcePulled).
    */
   private async onNetworkRestore(): Promise<void> {
     this.syncService.chat.reconnectNow();
     const chatFlush = this.syncService.chat.flushAll({ force: true })
       .catch((e) => console.warn("[NotificationService] chat flush:", e));
     const apps = (await this.appService.getApps()).filter((a) => a.database);
+    const pulled = new Set<string>();
     const syncApp = async (app: Application, force = true) => {
       try {
-        await this.syncService.syncAll(this.appToCreds(app), undefined, { force });
+        const result = await this.syncService.syncAll(this.appToCreds(app), undefined, { force });
+        for (const id of result?.pulledNoteIds ?? []) pulled.add(id);
       } catch (e) {
         console.warn("[NotificationService] reconnect sync failed:", e);
       }
@@ -312,9 +320,19 @@ export class NotificationService {
       if ((await this.syncService.pendingNoteIds(configId)).length > 0) await syncApp(app, false);
     }
     this.eventBus.trigger(Events.RELOAD_NOTES);
+    this.announcePulled(pulled);
     await chatFlush;
     this.startNtfy();
     await this.scheduleRetry().catch((e) => console.warn("[NotificationService] retry timer:", e));
+  }
+
+  /**
+   * Fires NOTES_PULLED_RUN once for a run, with the number of notes its
+   * pulls changed on every server, each note counted once however many
+   * servers or passes changed it. A run that changed none says nothing.
+   */
+  private announcePulled(pulled: Set<string>): void {
+    if (pulled.size > 0) this.eventBus.trigger(Events.NOTES_PULLED_RUN, { count: pulled.size });
   }
 
   private async pollApp(app: Application): Promise<void> {

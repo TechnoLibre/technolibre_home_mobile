@@ -72,6 +72,7 @@ export const routes: Route[] = [
 	{ pathname: "/tags/:id", component: TagNotesComponent },
 	{ pathname: "/activities", component: ActivityCalendarComponent },
 	{ pathname: "/notes", component: NoteListComponent },
+	{ pathname: "/notes/updated", component: NoteListComponent },
 	{ pathname: "/notes/edit/:id", component: NoteListComponent },
 	{ pathname: "/note/:id/track/:entryId/stats", component: TrackStatsComponent },
 	{ pathname: "/note/:id", component: NoteComponent },

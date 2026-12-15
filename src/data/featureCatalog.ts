@@ -2271,8 +2271,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "sync.pull-visible",
                 label: { en: "Changes brought back from Odoo, shown", fr: "Changements ramenés d'Odoo, visibles" },
                 description: {
-                    en: "A note a sync changed with Odoo's values keeps what changed until it is opened, then lights it up, with Show and Undo.",
-                    fr: "Une note changée par une synchro avec les valeurs d'Odoo garde ce qui a changé jusqu'à son ouverture, puis l'illumine, avec Voir et Annuler.",
+                    en: "A note a sync changed with Odoo's values keeps what changed until it is opened, then lights it up, with Show and Undo; the list badges it, and a full sync says how many notes it changed.",
+                    fr: "Une note changée par une synchro avec les valeurs d'Odoo garde ce qui a changé jusqu'à son ouverture, puis l'illumine, avec Voir et Annuler ; la liste la marque, et une synchro complète dit combien de notes elle a changées.",
                 },
                 status: "experimental",
                 demo: { kind: "route", url: "/notes" },
@@ -2284,6 +2284,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/notePulledBanner.test.ts",
                     "src/__tests__/notePulledGlowMount.test.ts",
                     "src/__tests__/pulledTheme.test.ts",
+                    "src/__tests__/noteListPulled.test.ts",
+                    "src/__tests__/rootPulledRun.test.ts",
+                    "src/__tests__/notificationService.test.ts",
                 ],
                 howItWorks: {
                     en: "Each merge of a record into its note (applyPulled) compares the note "
@@ -2306,7 +2309,17 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "first change and lights it again. « Undo », offered only for a pull "
                         + "taken while the note is open and withdrawn by the next save, puts "
                         + "the note back as it was and saves it as an edit, so the next sync "
-                        + "sends that version back to Odoo.",
+                        + "sends that version back to Odoo. Until the note is opened, the "
+                        + "list shows a « Updated » badge on it (getPulledNoteIds, read again "
+                        + "on RELOAD_NOTES and NOTE_PULLED, its label saying it to a screen "
+                        + "reader), and /notes/updated lists only the badged notes, archived "
+                        + "or not, with « All notes » back to /notes. A full sync (the "
+                        + "background flush, the network restore, or the root sync banner's "
+                        + "pull through pullNotesReport) counts once the notes its pulls changed on "
+                        + "every server and fires NOTES_PULLED_RUN: the root shows « N notes "
+                        + "updated from Odoo » for 8 s (PULLED_RUN_MS) in a role=\"status\" "
+                        + "region, with « Show », which opens /notes/updated. A run that changed "
+                        + "nothing says nothing.",
                     fr: "Chaque fusion d'un record dans sa note (applyPulled) compare la note "
                         + "avant et après (diffPulled) : les champs titre, étiquettes, fait, "
                         + "archivée et épinglée changés, les entrées texte ajoutées, retirées "
@@ -2329,7 +2342,18 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "« Annuler », offert seulement pour un pull reçu note ouverte et retiré "
                         + "par l'enregistrement suivant, remet la note comme avant et l'enregistre "
                         + "comme une modification : la prochaine synchro renvoie cette version à "
-                        + "Odoo.",
+                        + "Odoo. Tant que la note n'est pas ouverte, la liste la marque d'une "
+                        + "pastille « Mis à jour » (getPulledNoteIds, relu sur RELOAD_NOTES et "
+                        + "NOTE_PULLED, son libellé le disant au lecteur d'écran), et "
+                        + "/notes/updated ne liste que les notes marquées, archivées ou non, avec "
+                        + "« Toutes les notes » pour revenir à /notes. Une synchro complète (le "
+                        + "vidage en arrière-plan, le retour du réseau, ou le pull de la bannière "
+                        + "de synchro de la racine par pullNotesReport) compte une fois les notes "
+                        + "que ses pulls ont changées sur tous les serveurs et émet "
+                        + "NOTES_PULLED_RUN : la racine affiche « N notes mises à jour depuis "
+                        + "Odoo » 8 s (PULLED_RUN_MS) dans une région role=\"status\", avec "
+                        + "« Voir », qui ouvre /notes/updated. Une synchro qui n'a rien changé "
+                        + "ne dit rien.",
                 },
                 files: [
                     "src/services/note/pullChanges.ts",
@@ -2343,6 +2367,15 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/note_entry/note_entry_component.ts",
                     "src/components/note_entry/note_entry_component.scss",
                     "src/css/vars.scss",
+                    "src/components/note_list/note_list_component.ts",
+                    "src/components/note_list/note_list_component.scss",
+                    "src/components/note_list/item/note_list_item_component.ts",
+                    "src/components/note_list/item/note_list_item_component.scss",
+                    "src/components/root/root_component.ts",
+                    "src/components/root/root_component.scss",
+                    "src/services/notificationService.ts",
+                    "src/constants/events.ts",
+                    "src/js/routes.ts",
                 ],
             },
             {

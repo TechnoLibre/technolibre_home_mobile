@@ -16,6 +16,10 @@ import CloudSyncIcon from "../../../assets/icon/cloud_sync.svg";
  * contextmenu is prevented, so a long press selects the note and never
  * opens the system menu.
  *
+ * pulled shows the « Mis à jour » badge in the date row, for a note a sync
+ * changed that was not opened since; the badge is aria-hidden, the li's
+ * label saying it instead.
+ *
  * In edit mode its actions slide in: « ℹ » calls openWhere with the note's
  * id when the list passes openWhere (no prop, no button), then the delete
  * button calls deleteNote.
@@ -42,7 +46,7 @@ export class NotesItemComponent extends EnhancedComponent {
 			}"
 			role="button"
 			tabindex="0"
-			t-att-aria-label="t('aria.open_note_named', { title: props.note.title || t('label.untitled') })"
+			t-att-aria-label="t('aria.open_note_named', { title: props.note.title || t('label.untitled') }) + (props.pulled ? ', ' + t('note_pulled.badge_aria') : '')"
 			t-att-aria-pressed="props.selected ? 'true' : false"
 			t-on-click="() => this.props.openNote(props.note.id)"
 			t-on-keydown="(ev) => (ev.key === 'Enter' || ev.key === ' ') ? this.props.openNote(props.note.id) : null"
@@ -81,6 +85,12 @@ export class NotesItemComponent extends EnhancedComponent {
 						<t t-if="props.note.date" t-esc="formatDate(props.note.date)"></t>
 						<t t-else="" t-esc="'Sans date'"></t>
 					</p>
+					<span
+						class="notes-item__pulled-badge"
+						t-if="props.pulled"
+						aria-hidden="true"
+						t-esc="t('note_pulled.badge')"
+					/>
 					<div
 						class="notes-item__sync-badge"
 						t-if="props.syncSynced > 0 || props.syncError > 0"

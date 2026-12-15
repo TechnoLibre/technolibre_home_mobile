@@ -1,4 +1,4 @@
-import { onMounted, onPatched, onWillUnmount, useRef, useState, xml } from "@odoo/owl";
+import { onMounted, onPatched, onWillDestroy, onWillUnmount, useRef, useState, xml } from "@odoo/owl";
 
 import { Sortable } from "sortablejs";
 
@@ -105,6 +105,15 @@ export class NoteListComponent extends EnhancedComponent {
 				onShareSelectedClick.bind="shareSelected"
 				onCancelSelectionClick.bind="clearSelection"
 			/>
+			<div t-if="state.pulledOnly" class="notes-pulled-filter">
+				<p class="notes-pulled-filter__label" t-esc="t('note_pulled.filter')"/>
+				<button
+					type="button"
+					class="notes-pulled-filter__all"
+					t-on-click.stop.prevent="showAllNotes"
+					t-esc="t('note_pulled.show_all')"
+				/>
+			</div>
 			<section
 				id="notes"
 				t-ref="notes"
@@ -136,6 +145,7 @@ export class NoteListComponent extends EnhancedComponent {
 							tagMap="state.tagMap"
 							syncSynced="state.syncCounts[noteItem.id] ? state.syncCounts[noteItem.id].synced : 0"
 							syncError="state.syncCounts[noteItem.id] ? state.syncCounts[noteItem.id].error : 0"
+							pulled="state.pulledIds.has(noteItem.id)"
 							openNote.bind="openNote"
 							editNote.bind="editNote"
 							deleteNote.bind="deleteNote"
@@ -163,6 +173,7 @@ export class NoteListComponent extends EnhancedComponent {
 							tagMap="state.tagMap"
 							syncSynced="state.syncCounts[noteItem.id] ? state.syncCounts[noteItem.id].synced : 0"
 							syncError="state.syncCounts[noteItem.id] ? state.syncCounts[noteItem.id].error : 0"
+							pulled="state.pulledIds.has(noteItem.id)"
 							openNote.bind="openNote"
 							editNote.bind="editNote"
 							deleteNote.bind="deleteNote"
@@ -171,7 +182,7 @@ export class NoteListComponent extends EnhancedComponent {
 						/>
 					</ul>
 				</div>
-				<div id="notes-empty" t-if="currentNoteList.length === 0">
+				<div id="notes-empty" t-if="currentNoteList.length === 0 and !state.pulledOnly">
 					<p t-if="state.showArchivedNotes" t-esc="t('message.no_archived_notes')"/>
 					<p t-else="">
 						<a class="notes-empty__add-link" role="button" href="#" t-on-click.stop.prevent="onNoteAddClick" t-esc="t('message.add_first_note')"/>
@@ -235,6 +246,10 @@ export class NoteListComponent extends EnhancedComponent {
 			where: null as DataWhereTarget | null,
 			/** The note carrying notes-item--highlight; null when none does. */
 			highlightId: null as string | null,
+			/** The ids of the notes a sync changed that were not opened since: they wear the « Mis à jour » badge. */
+			pulledIds: new Set<string>(),
+			/** On /notes/updated the list shows the badged notes only, archived or not (no location outside a page: the whole list). */
+			pulledOnly: globalThis.location?.pathname === "/notes/updated",
 		});
 		// The node test environment builds the list without a window: nothing to reveal there
 		const highlight = typeof window === "undefined" ? null : highlightParam(window.location.search);
@@ -243,13 +258,25 @@ export class NoteListComponent extends EnhancedComponent {
 		onPatched(() => this.flushReveal());
 		onWillUnmount(() => clearTimeout(this.highlightTimer));
 		// Load tags first so tagMap is populated before notes render
-		this.getTags().then(() => {
-			this.getNotes().then(() => {
-				if (highlight) this.reveal(highlight);
-			});
-			this.getNoteSyncCounts();
+		this.getTags().then(() => this.reload()).then(() => {
+			if (highlight) this.reveal(highlight);
 		});
-		this.eventBus.addEventListener(Events.TAGS_UPDATED, () => this.getTags());
+		const onTags = () => this.getTags();
+		const onReload = () => this.reload();
+		this.eventBus.addEventListener(Events.TAGS_UPDATED, onTags);
+		// A sync ended or a pull changed a note: the notes, their badges and their sync counts may have changed
+		this.eventBus.addEventListener(Events.RELOAD_NOTES, onReload);
+		this.eventBus.addEventListener(Events.NOTE_PULLED, onReload);
+		onWillDestroy(() => {
+			this.eventBus.removeEventListener(Events.TAGS_UPDATED, onTags);
+			this.eventBus.removeEventListener(Events.RELOAD_NOTES, onReload);
+			this.eventBus.removeEventListener(Events.NOTE_PULLED, onReload);
+		});
+	}
+
+	/** Reads the notes, the badges of the pulled ones and the sync counts again. */
+	reload(): Promise<unknown> {
+		return Promise.all([this.getNotes(), this.getPulledIds(), this.getNoteSyncCounts()]);
 	}
 
 	private onMounted() {
@@ -334,6 +361,17 @@ export class NoteListComponent extends EnhancedComponent {
 		} catch { /* sync counts are non-critical */ }
 	}
 
+	async getPulledIds() {
+		try {
+			this.state.pulledIds = await this.databaseService.getPulledNoteIds();
+		} catch { /* badges are non-critical: a database that cannot read them shows none */ }
+	}
+
+	/** « Toutes les notes » of the /notes/updated filter: back to the whole list. */
+	showAllNotes() {
+		this.navigate("/notes");
+	}
+
 	toggleOptionsMenu() {
 		this.state.showOptionsMenu = !this.state.showOptionsMenu;
 	}
@@ -384,6 +422,9 @@ export class NoteListComponent extends EnhancedComponent {
 	}
 
 	getCurrentNoteList(): Array<Note> {
+		if (this.state.pulledOnly) {
+			return this.state.notes.filter((note: Note) => this.state.pulledIds.has(note.id));
+		}
 		if (this.state.showArchivedNotes) {
 			return this.state.notes.filter((note: Note) => note.archived);
 		} else {
