@@ -57,6 +57,23 @@ describe("note screen: ⟳ | ⋯", () => {
         expect(c.env.appService.getApps).not.toHaveBeenCalled();
     });
 
+    it("a long-press on ⟳ of a stopped note opens the sheet, not the server picker", async () => {
+        for (const mode of ["keep", "remove"] as const) {
+            const c = screen({ at: "2026-01-02T12:00:00.000Z", mode, removed: [] });
+            const setTarget = vi.fn();
+            const enqueue = vi.fn();
+            c.env.syncService = { setTarget, outbox: { enqueue } };
+            c.showPicker = vi.fn(async () => undefined);
+            await c.openSyncPicker();
+            expect(c.state.noteSyncSheet).toBe(true);
+            expect(c.state.showConfigPicker).toBe(false);
+            expect(c.showPicker).not.toHaveBeenCalled();
+            expect(c.env.appService.getApps).not.toHaveBeenCalled();
+            expect(setTarget).not.toHaveBeenCalled();
+            expect(enqueue).not.toHaveBeenCalled();
+        }
+    });
+
     it("⟳ on a note still synced goes on as before", async () => {
         const c = screen(null);
         c.offerServer = vi.fn(async () => undefined);

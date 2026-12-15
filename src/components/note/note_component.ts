@@ -1011,6 +1011,12 @@ export class NoteComponent extends EnhancedComponent {
 
 	async openSyncPicker() {
 		if (this.state.showConfigPicker) return;
+		// A stopped note queues nothing: the picker's targets and activities
+		// would sit in the outbox, never sent, so the long-press opens its sync sheet
+		if (await this.databaseService.getNoteSyncStop(this.state.noteId)) {
+			this.state.noteSyncSheet = true;
+			return;
+		}
 		const configs = await loadSyncConfigs(this.appService);
 		this.state.syncConfigs = configs;
 		if (configs.length === 0) {
