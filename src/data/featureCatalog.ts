@@ -4370,6 +4370,48 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "system.torch",
+                label: { en: "Flashlight", fr: "Lampe" },
+                description: {
+                    en: "Options › Tools › Flashlight turns the phone's flash on and off and, where the phone allows it, sets its strength.",
+                    fr: "Options › Outils › Lampe allume et éteint le flash du téléphone et, quand le téléphone le permet, règle son intensité.",
+                },
+                dependsOn: ["system.hardware-measures"],
+                status: "experimental",
+                howItWorks: {
+                    en: "OptionsTorchComponent reads getTorch once. The shown state and level come only "
+                        + "from TorchCallback events, the level read by getTorchStrengthLevel while on: a "
+                        + "LiveFeed watches them with the torch-page owner only while the page is visible "
+                        + "and the app not paused, and each start re-sends the current state, so a page "
+                        + "reopened while the flash burns shows its real level. A click calls setTorch and "
+                        + "changes nothing on screen until the event. The strength slider (1 to the "
+                        + "maximum) shows only on Android 13+ with more than one level, otherwise one line "
+                        + "says on/off only. torch_unavailable (a camera holds the flash) disables the "
+                        + "button or leaves a message. Leaving the page stops the watch and never the "
+                        + "torch, which the page says, with Android turning it off on a force close.",
+                    fr: "OptionsTorchComponent lit getTorch une fois. L'état et le niveau affichés "
+                        + "viennent seulement des événements TorchCallback, le niveau lu par "
+                        + "getTorchStrengthLevel tant qu'elle est allumée : un LiveFeed les suit avec le "
+                        + "propriétaire torch-page seulement tant que la page est visible et l'application "
+                        + "hors pause, et chaque démarrage renvoie l'état courant, si bien qu'une page "
+                        + "rouverte pendant que le flash brûle montre son vrai niveau. Un toucher appelle "
+                        + "setTorch et ne change rien à l'écran avant l'événement. Le curseur d'intensité "
+                        + "(1 au maximum) n'apparaît que sur Android 13+ avec plus d'un niveau, sinon une "
+                        + "ligne dit marche/arrêt seulement. torch_unavailable (une caméra tient le flash) "
+                        + "désactive le bouton ou laisse un message. Quitter la page arrête le suivi, "
+                        + "jamais la lampe, ce que la page dit, avec l'arrêt par Android sur une "
+                        + "fermeture forcée.",
+                },
+                demo: { kind: "route", url: "/options/torch" },
+                files: [
+                    "src/components/options/torch/options_torch_component.ts",
+                    "src/components/options/torch/options_torch_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/optionsTorchComponent.test.ts",
+                ],
+            },
+            {
                 id: "system.webview-check",
                 label: { en: "WebView too old at boot", fr: "WebView trop ancienne au démarrage" },
                 description: {

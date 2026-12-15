@@ -34,6 +34,7 @@ import { OptionsDeveloperComponent } from "../components/options/developer/optio
 import { gateDeveloperRoutes } from "../components/options/developer/developer_gate_component";
 import { OptionsLicenseReaderComponent } from "../components/options/licenses/options_license_reader_component";
 import { OptionsStreamDeckLogComponent } from "../components/options/streamdeck/options_streamdeck_log_component";
+import { OptionsTorchComponent } from "../components/options/torch/options_torch_component";
 import { ApplicationsGalleryComponent } from "../components/applications/gallery/applications_gallery_component";
 import { OptionsSmsGatewayComponent } from "../components/options/sms_gateway/options_sms_gateway_component";
 import { OptionsNfcComponent } from "../components/options/nfc/options_nfc_component";
@@ -113,6 +114,7 @@ export const routes: Route[] = gateDeveloperRoutes([
 	{ pathname: "/options/developer", component: OptionsDeveloperComponent },
 	{ pathname: "/options/licenses/:id", component: OptionsLicenseReaderComponent },
 	{ pathname: "/options/streamdeck/log", component: OptionsStreamDeckLogComponent },
+	{ pathname: "/options/torch", component: OptionsTorchComponent },
 	{ pathname: "/options", component: OptionsComponent },
 	{ pathname: "*", component: HomeComponent }
 ]);
