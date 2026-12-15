@@ -306,3 +306,147 @@
         stroke-linecap: round;
     }
 }
+
+// ── Collapsible sections ──────────────────────────────────────────────────────
+
+.devres__section {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+// Whole-width header: a large touch target that folds the section
+.devres__section-head {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    min-height: 48px;
+    padding: 0 0.25rem;
+    background: none;
+    border: none;
+    border-bottom: 1px solid var(--section-border-color);
+    color: var(--text);
+    cursor: pointer;
+    text-align: left;
+
+    &[aria-expanded="true"] .devres__section-chevron {
+        transform: rotate(90deg);
+    }
+}
+
+.devres__section-title {
+    flex: 1;
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-greyed-out);
+}
+
+.devres__section-chevron {
+    font-size: 1.2rem;
+    color: var(--text-greyed-out);
+    transition: transform 0.15s;
+}
+
+.devres__section-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.devres__reading {
+    color: #888;
+    font-size: 0.85rem;
+}
+
+.devres__note {
+    margin: 0;
+    color: #ffb74d;
+    font-size: 0.78rem;
+}
+
+// ── Measure rows ──────────────────────────────────────────────────────────────
+
+.devres__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.25rem 0.75rem;
+    font-size: 0.85rem;
+
+    // First line of a radio group: set apart from the previous group
+    &--head {
+        padding-top: 0.5rem;
+        border-top: 1px solid #2a2a2a;
+        font-weight: 700;
+
+        &:first-child {
+            padding-top: 0;
+            border-top: none;
+        }
+    }
+}
+
+.devres__row-label {
+    display: flex;
+    flex-direction: column;
+    color: #aaa;
+}
+
+.devres__row-hint {
+    font-size: 0.7rem;
+    color: #666;
+}
+
+.devres__row-value {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: #ddd;
+    font-weight: 500;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.devres__row-gauge {
+    flex-basis: 100%;
+}
+
+.devres__bar-fill--gauge {
+    background: #26a69a;
+}
+
+// Four rising bars, lit up to the signal level
+.devres__signal {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 14px;
+}
+
+.devres__signal-bar {
+    width: 4px;
+    background: #333;
+    border-radius: 1px;
+
+    &:nth-child(1) { height: 25%; }
+    &:nth-child(2) { height: 50%; }
+    &:nth-child(3) { height: 75%; }
+    &:nth-child(4) { height: 100%; }
+
+    &--on { background: #66bb6a; }
+}
+
+.devres__grant {
+    min-height: 36px;
+    padding: 0 0.9rem;
+    border: 1px solid var(--btn-blue-color);
+    border-radius: 0.4rem;
+    background: var(--btn-blue-color);
+    color: var(--btn-on-color-text);
+    font-weight: 600;
+    cursor: pointer;
+}

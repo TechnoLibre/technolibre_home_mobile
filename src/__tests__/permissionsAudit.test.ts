@@ -50,6 +50,16 @@ const LOGICAL_TO_ANDROID: Record<string, string[]> = {
     // Tout le carnet de contacts de l'appareil : demandée seulement au
     // toucher du bouton du contact du téléphone, elle se réclame.
     contacts:      ["android.permission.READ_CONTACTS"],
+    // Nombre d'appareils Bluetooth connectés : il décrit l'entourage de
+    // l'appareil, il se réclame. BLUETOOTH jusqu'à Android 11,
+    // BLUETOOTH_CONNECT ensuite.
+    bluetooth:     [
+        "android.permission.BLUETOOTH",
+        "android.permission.BLUETOOTH_CONNECT",
+    ],
+    // État du Wi-Fi (force, vitesse, bande) : permission normale, mais elle
+    // décrit le réseau où se trouve l'appareil, elle se réclame.
+    wifi_state:    ["android.permission.ACCESS_WIFI_STATE"],
 };
 
 // Android perms not expected to map to any catalog logical name —

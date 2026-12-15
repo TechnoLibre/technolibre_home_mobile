@@ -3361,6 +3361,110 @@ export const FEATURE_TREE: FeatureNode[] = [
                 tests: ["src/__tests__/deviceStatsPlugin.test.ts"],
             },
             {
+                id: "system.device-measures",
+                label: { en: "Device measures (native)", fr: "Mesures de l'appareil (natif)" },
+                description: {
+                    en: "Battery, radios, storage, GPU load, sensors and satellites, read by the native plugin.",
+                    fr: "Batterie, radios, stockage, charge GPU, capteurs et satellites, lus par le plugin natif.",
+                },
+                permissions: ["location", "bluetooth", "wifi_state", "phone_state"],
+                status: "experimental",
+                howItWorks: {
+                    en: "DeviceStatsPlugin reads snapshots at each call: getBattery from the sticky "
+                        + "ACTION_BATTERY_CHANGED and the thermal status (Android 10+), getNetworks "
+                        + "from WifiManager, TelephonyManager, BluetoothManager and NfcAdapter, "
+                        + "getStorage from StatFs, getGpu from the first readable kgsl or "
+                        + "/sys/kernel/gpu load file, never retried once none is. A measure "
+                        + "behind a permission not granted is null with a NeedsPermission flag; "
+                        + "missing hardware reads as absent; nothing is requested, the page asks "
+                        + "through the bluetooth and phone aliases. startSensors "
+                        + "emits sensor events at most 5 per second per sensor, startGnss gnss "
+                        + "satellite counts; both stop with the app's pause and resume with it. "
+                        + "DeviceSensorsMath holds the pure conversions.",
+                    fr: "DeviceStatsPlugin lit un instantané à chaque appel : getBattery depuis "
+                        + "ACTION_BATTERY_CHANGED et l'état thermique (Android 10+), getNetworks "
+                        + "depuis WifiManager, TelephonyManager, BluetoothManager et NfcAdapter, "
+                        + "getStorage depuis StatFs, getGpu depuis le premier fichier de charge "
+                        + "kgsl ou /sys/kernel/gpu lisible, jamais relu quand aucun ne l'est. Une "
+                        + "mesure derrière une permission non accordée vaut null avec un drapeau "
+                        + "NeedsPermission ; un matériel absent se lit absent ; rien n'est "
+                        + "demandé, la page demande par les alias bluetooth et phone. "
+                        + "startSensors émet des événements sensor, au plus 5 par "
+                        + "seconde et par capteur, startGnss les satellites ; les deux s'arrêtent "
+                        + "avec la pause de l'application et reprennent avec elle. "
+                        + "DeviceSensorsMath porte les conversions pures.",
+                },
+                demo: { kind: "route", url: "/options/resources" },
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/DeviceStatsPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/DeviceSensorsMath.java",
+                    "src/plugins/deviceStatsPlugin.ts",
+                    "android/app/src/main/AndroidManifest.xml",
+                ],
+                tests: [
+                    "src/__tests__/deviceStatsPlugin.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/DeviceSensorsMathTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/DeviceStatsPluginSourceTest.java",
+                ],
+            },
+            {
+                id: "system.device-resources",
+                label: { en: "Device resources page", fr: "Page Ressources de l'appareil" },
+                description: {
+                    en: "Options › Resources: system, battery, networks, storage, live sensors and GPS satellites, in collapsible sections.",
+                    fr: "Options › Ressources : système, batterie, réseaux, stockage, capteurs en direct et satellites GPS, en sections repliables.",
+                },
+                permissions: ["location", "bluetooth", "phone_state"],
+                dependsOn: ["system.device-measures"],
+                status: "experimental",
+                howItWorks: {
+                    en: "Each open section is read at the 1/5/30 s refresh rate; the open state of "
+                        + "each section is kept in localStorage. Sensors and GNSS run through a "
+                        + "LiveFeed only while their section is open: start and stop are queued "
+                        + "one at a time against the latest wanted state, so a burst of taps "
+                        + "leaves one listener at most. Sensor readings are shown at most "
+                        + "MAX_SENSOR_HZ times a second. A hidden page, the app's pause or "
+                        + "leaving the page stops polling, sensors and GNSS. A measure needing "
+                        + "location, BLUETOOTH_CONNECT or READ_PHONE_STATE (cellular type) offers "
+                        + "a button that asks through the Geolocation plugin or the "
+                        + "DeviceStatsPlugin bluetooth or phone alias; a refusal, "
+                        + "or location turned off on the device, leaves a note saying where to act "
+                        + "while the row still asks. Missing "
+                        + "hardware or a failed read shows « Non disponible ». The GPU name "
+                        + "comes from WebGL (WEBGL_debug_renderer_info), read once.",
+                    fr: "Chaque section ouverte est lue au rythme de 1/5/30 s choisi ; l'état "
+                        + "ouvert de chaque section est gardé dans localStorage. Capteurs et GNSS "
+                        + "passent par un LiveFeed, seulement tant que leur section est ouverte : "
+                        + "démarrage et arrêt sont mis en file un à la fois contre le dernier "
+                        + "état voulu, si bien qu'une rafale de touchers laisse au plus un "
+                        + "écouteur. Les valeurs des capteurs s'affichent au plus MAX_SENSOR_HZ "
+                        + "fois par seconde. Page cachée, pause de l'application ou sortie de la "
+                        + "page arrêtent le rafraîchissement, les capteurs et le GNSS. Une mesure "
+                        + "qui exige la localisation, BLUETOOTH_CONNECT ou READ_PHONE_STATE (type "
+                        + "cellulaire) offre un bouton qui la demande par le plugin Geolocation "
+                        + "ou l'alias bluetooth ou phone de DeviceStatsPlugin ; un refus, ou la "
+                        + "localisation désactivée sur "
+                        + "l'appareil, laisse une note qui dit où agir tant que la ligne la "
+                        + "demande. Un matériel absent ou une lecture ratée affiche "
+                        + "« Non disponible ». Le nom du GPU vient de WebGL "
+                        + "(WEBGL_debug_renderer_info), lu une fois.",
+                },
+                demo: { kind: "route", url: "/options/resources" },
+                files: [
+                    "src/components/options/resources/options_resources_component.ts",
+                    "src/components/options/resources/options_resources_component.scss",
+                    "src/components/options/resources/resource_row_component.ts",
+                    "src/components/options/resources/resources_view.ts",
+                    "src/components/options/resources/live_feed.ts",
+                    "src/components/options/resources/gpu_renderer.ts",
+                ],
+                tests: [
+                    "src/__tests__/optionsResourcesComponent.test.ts",
+                    "src/__tests__/resourcesView.test.ts",
+                    "src/__tests__/resourcesLiveFeed.test.ts",
+                ],
+            },
+            {
                 id: "system.webview-check",
                 label: { en: "WebView too old at boot", fr: "WebView trop ancienne au démarrage" },
                 description: {
@@ -3467,8 +3571,6 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 demo: { kind: "route", url: "/options/resources" },
                 files: [
-                    "src/components/options/resources/options_resources_component.ts",
-                    "src/components/options/resources/options_resources_component.scss",
                     "src/components/servers/resources/servers_resources_component.ts",
                     "src/utils/serverResourceParsers.ts",
                 ],

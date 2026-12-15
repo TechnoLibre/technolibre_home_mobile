@@ -60,6 +60,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   cards, one per gesture, each with an animated hand and whether it keeps
   or leaves follow; the guide also opens by itself the first time the Maps
   screen opens
+- **Resources: battery, networks, storage, sensors, GPS** — Options ›
+  System resources gains five collapsible sections whose open state is
+  remembered: Battery (level, power source, temperature, voltage, health),
+  Networks (Wi-Fi, cellular, Bluetooth, NFC), Storage, the GPU and Sensors
+  with live values, and GPS with the satellites in view. A measure that
+  needs a permission shows « Permission required » with a button, nothing is
+  asked at startup, and missing hardware reads « Not available ». Sensors
+  and satellites run only while their section is open and the page is
+  shown, and stop when the page hides or the app pauses
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,
@@ -1207,6 +1216,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sur la carte ouvre un guide de sept fiches, une par geste, chacune avec
   une main animée et ce que le geste fait du suivi ; le guide s'ouvre aussi
   de lui-même la première fois que l'écran Cartes s'ouvre
+- **Ressources : batterie, réseaux, stockage, capteurs, GPS** — Options ›
+  Ressources système gagne cinq sections repliables dont l'état ouvert est
+  retenu : Batterie (niveau, alimentation, température, tension, état),
+  Réseaux (Wi-Fi, cellulaire, Bluetooth, NFC), Stockage, le GPU et Capteurs
+  avec valeurs en direct, et GPS avec les satellites en vue. Une mesure qui
+  exige une permission affiche « Permission requise » avec un bouton, rien
+  n'est demandé au démarrage, et un matériel absent se lit « Non
+  disponible ». Capteurs et satellites ne tournent que section ouverte et
+  page affichée, et s'arrêtent quand la page se cache ou que l'app passe en
+  pause
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :
