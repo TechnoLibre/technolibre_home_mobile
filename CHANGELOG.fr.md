@@ -126,6 +126,24 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   GPX 1.1 (un segment par morceau, heure et altitude par point) ;
   « Exporter toutes les traces » dans « Réglages de la carte » en partage
   un .zip. Fonctionne hors ligne, sans serveur.
+- **Actions d'une trace** — un ⋯ sur chaque trace, dans sa note et dans la
+  liste de Cartes, ouvre une seule feuille : « Exporter… » (GPX, KML ou
+  GeoJSON), « Partager un résumé », « Ouvrir dans une appli de carte »,
+  « Copier les coordonnées » (départ et arrivée avec un lien
+  OpenStreetMap), « Statistiques détaillées » (une page avec le profil
+  d'altitude, le dénivelé compté au-delà d'un seuil de bruit de 3 m),
+  « Renommer », l'état Odoo de la trace, « Envoyer maintenant », « Ne
+  pas envoyer cette trace » — garder ou retirer la copie d'Odoo,
+  réversible —, et « Supprimer la trace ». Pendant l'enregistrement, la
+  feuille n'offre que les statistiques, « Renommer » et « Copier les
+  coordonnées ». Fonctionne hors ligne ; le groupe Odoo n'apparaît
+  qu'avec un serveur
+- **Menu de synchro d'une note** — le ⟳ de la note gagne un ⋯ qui ouvre
+  « Synchro de cette note » : l'état par serveur, chaque enregistrement
+  lié avec « Odoo ↗ », « Ramener depuis Odoo », qui tire sans envoyer, et
+  « Ne plus synchroniser », qui garde ou retire les copies d'Odoo ;
+  « Synchroniser à nouveau » l'annule.
+  Migration 2026121501
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :
@@ -849,6 +867,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   compilation nomme la version du paquet
 - **L'outil Code rouvre dans le dernier mode choisi** — Bundle, SSH Chemin
   ou Git URL est mémorisé d'une ouverture à l'autre
+- **L'export GPX passe dans la feuille ⋯ de la trace** — « Exporter en
+  GPX » dans une note et « GPX » dans la liste de Cartes cèdent la place
+  au ⋯ de la trace, dont « Exporter… » offre GPX, KML et GeoJSON
 
 ### Corrigé
 - **Les boutons, champs et listes suivent le thème** — un bouton, un champ

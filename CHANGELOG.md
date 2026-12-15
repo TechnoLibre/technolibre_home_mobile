@@ -115,6 +115,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   segment per piece, time and altitude per point); « Export all tracks »
   in « Map settings » shares a .zip of them. Works offline, with no
   server.
+- **Track actions** — a ⋯ on every track, in its note and in the Maps
+  list, opens one sheet: « Export… » (GPX, KML or GeoJSON), « Share a
+  summary », « Open in a map app », « Copy the coordinates » (start and
+  end with an OpenStreetMap link), « Detailed statistics » (a page with
+  the altitude profile, elevation counted above a 3 m noise threshold),
+  « Rename », the track's Odoo state, « Send now », « Do not send this
+  track » — keep or remove the Odoo copy, reversible —, and « Delete the
+  track ». While a track records, the sheet offers only the statistics,
+  « Rename » and « Copy the coordinates ». Works offline; the Odoo group
+  shows only with a server
+- **Note sync menu** — the note's ⟳ gains a ⋯ that opens « Sync of this
+  note »: the state per server, each linked record with « Odoo ↗ »,
+  « Bring back from Odoo », which pulls without sending, and « Stop
+  syncing », which keeps or removes the Odoo copies; « Sync again »
+  undoes it.
+  Migration 2026121501
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,
@@ -756,6 +772,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   names the package version
 - **The Code tool reopens in the last mode chosen** — Bundle, SSH path or
   Git URL is remembered from one opening to the next
+- **GPX export moves into the track's ⋯ sheet** — « Export as GPX » in a
+  note and « GPX » in the Maps list give way to the ⋯ of the track, whose
+  « Export… » offers GPX, KML and GeoJSON
 
 ### Fixed
 - **Buttons, fields and lists follow the theme** — a button, field or list

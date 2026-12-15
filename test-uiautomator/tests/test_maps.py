@@ -1596,6 +1596,11 @@ class ScenarioTest(unittest.TestCase):
         self.assertTrue(any("bonne" in fr and "good" in en for fr, en in maps_scenario.MANUAL))
         self.assertTrue(any("0 km/h" in fr and "0 km/h" in en for fr, en in maps_scenario.MANUAL))
         self.assertTrue(any("calibration" in fr and "calibration" in en for fr, en in maps_scenario.MANUAL))
+        self.assertTrue(
+            any("⋯" in fr and "⋯" in en and "KML" in fr and "KML" in en for fr, en in maps_scenario.MANUAL)
+        )
+        self.assertTrue(any("appli de carte" in fr and "map app" in en for fr, en in maps_scenario.MANUAL))
+        self.assertFalse(any("Exporter en GPX" in fr or "Export as GPX" in en for fr, en in maps_scenario.MANUAL))
 
     def test_map_gestures_are_one_manual_line(self):
         # `input` injects a single pointer: the 2- and 3-finger gestures are left to a person.
