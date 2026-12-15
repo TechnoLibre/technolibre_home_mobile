@@ -77,6 +77,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(TrackRecorderPlugin.class);
         registerPlugin(MapTilesPlugin.class);
         registerPlugin(CompassPlugin.class);
+        registerPlugin(HardwarePlugin.class);
         // A shared vCard goes to the NFC plugin only; see claimSharedContact.
         NfcPlugin.claimSharedContact(getIntent());
         // An activity rebuilt from saved state gets its original intent

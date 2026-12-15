@@ -4242,6 +4242,63 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "system.hardware-measures",
+                label: { en: "Phone hardware measures", fr: "Mesures du matériel du téléphone" },
+                description: {
+                    en: "Torch, cameras, vibrator, audio devices and the hardware present, read by the native HardwarePlugin.",
+                    fr: "Lampe, caméras, vibreur, périphériques audio et matériel présent, lus par le plugin natif HardwarePlugin.",
+                },
+                permissions: ["vibrate"],
+                status: "experimental",
+                howItWorks: {
+                    en: "HardwarePlugin drives the flash of the first camera that has one through "
+                        + "CameraManager, without the CAMERA permission, at a strength on Android 13+ "
+                        + "when the flash has more than one level, and rejects torch_unavailable "
+                        + "while a camera holds it. The torch state comes only from torch events, "
+                        + "which carry the level Android reports. vibrate plays one pulse, "
+                        + "vibratePattern three; startVibration loops a waveform (a repeated legacy "
+                        + "pattern before Android 8) until stopVibration, the pause or a 30 s native "
+                        + "cap, and a stop with no hold running does nothing. startTorchWatch and "
+                        + "startAudioWatch take an owner per page: the callback stays registered "
+                        + "while one owner remains, so a page's late stop never ends the next "
+                        + "page's watch. Callbacks run only while watched and not paused; the "
+                        + "resume registers them again, which re-sends the current state. Neither "
+                        + "the lifecycle nor a stopped watch ever switches the torch. listCameras, "
+                        + "getVibrator, listAudioDevices and getPresences read each call; every "
+                        + "API newer than Android 7 stays in HardwareReader.",
+                    fr: "HardwarePlugin pilote le flash de la première caméra qui en a un par "
+                        + "CameraManager, sans la permission CAMERA, à une intensité sur Android 13+ "
+                        + "quand le flash a plus d'un niveau, et rejette torch_unavailable tant "
+                        + "qu'une caméra le tient. L'état de la lampe vient seulement des "
+                        + "événements torch, qui portent le niveau que rapporte Android. "
+                        + "vibrate joue une impulsion, vibratePattern trois ; startVibration boucle "
+                        + "une forme d'onde (un motif ancien répété avant Android 8) jusqu'à "
+                        + "stopVibration, la pause ou un plafond natif de 30 s, et un arrêt sans "
+                        + "maintien en cours ne fait rien. "
+                        + "startTorchWatch et startAudioWatch prennent un propriétaire par page : "
+                        + "le rappel reste inscrit tant qu'un propriétaire demeure, si bien que "
+                        + "l'arrêt tardif d'une page ne met jamais fin au suivi de la suivante. "
+                        + "Les rappels ne tournent que suivis et hors pause ; la reprise les "
+                        + "réinscrit, ce qui renvoie l'état courant. Ni le cycle de vie ni un "
+                        + "suivi arrêté n'allume ou n'éteint jamais la lampe. listCameras, "
+                        + "getVibrator, listAudioDevices et getPresences lisent à chaque appel ; "
+                        + "toute API plus récente qu'Android 7 reste dans HardwareReader.",
+                },
+                demo: { kind: "route", url: "/options/resources" },
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/HardwarePlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/HardwareReader.java",
+                    "android/app/src/main/java/ca/erplibre/home/HardwareMath.java",
+                    "src/plugins/hardwarePlugin.ts",
+                    "android/app/src/main/AndroidManifest.xml",
+                ],
+                tests: [
+                    "src/__tests__/hardwarePlugin.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/HardwareMathTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/HardwarePluginSourceTest.java",
+                ],
+            },
+            {
                 id: "system.webview-check",
                 label: { en: "WebView too old at boot", fr: "WebView trop ancienne au démarrage" },
                 description: {

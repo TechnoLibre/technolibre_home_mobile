@@ -74,6 +74,9 @@ const LOGICAL_TO_ANDROID: Record<string, string[]> = {
     // jamais à l'exécution ; il décrit l'usage de tout l'appareil, il se
     // réclame.
     usage_stats:   ["android.permission.PACKAGE_USAGE_STATS"],
+    // Faire vibrer le téléphone : permission normale, accordée à
+    // l'installation ; le test du vibreur la réclame.
+    vibrate:       ["android.permission.VIBRATE"],
 };
 
 // Android perms not expected to map to any catalog logical name —
