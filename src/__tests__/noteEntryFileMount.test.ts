@@ -24,6 +24,9 @@ vi.mock("../plugins/noteFilePlugin", () => ({
     NOTE_FILE_CANCELLED: "CANCELLED",
 }));
 
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Component, EventBus, mount, useState, xml } from "@odoo/owl";
 import { Dialog } from "@capacitor/dialog";
 import { NoteFile, noteFileAvailable } from "../plugins/noteFilePlugin";
@@ -216,6 +219,42 @@ describe("linked file entries", () => {
         host = newHost();
         await mountEntry(NoteEntryVideoComponent, { params: { path: "file:///storage/x/files/v.mp4" } });
         expect(host.querySelector(".note-entry__video__open-camera span")!.textContent).toBe("Video");
+    });
+
+    it("the video play label is translated", async () => {
+        const template = readFileSync(
+            resolve(dirname(fileURLToPath(import.meta.url)), "../components/note_entry/video/note_entry_video_component.ts"),
+            "utf8",
+        );
+        expect(template).toContain("t('button.play')");
+        expect(template).not.toContain(">Lire<");
+        vi.stubGlobal("localStorage", { getItem: (k: string) => (k === "app_lang" ? "en" : null), setItem: () => {}, removeItem: () => {} });
+        await mountEntry(NoteEntryVideoComponent, { params: { path: URI, linked: true, source: "gallery" } });
+        expect(host.querySelector(".note-entry__video__open-video span")!.textContent).toBe("Play");
+    });
+
+    it("a failed transcription is told in the app's language", async () => {
+        vi.stubGlobal("localStorage", { getItem: (k: string) => (k === "app_lang" ? "en" : null), setItem: () => {}, removeItem: () => {} });
+        const alert = vi.spyOn(Dialog, "alert").mockResolvedValue(undefined);
+        window.history.pushState({}, "", "/note/n1");
+        try {
+            const video: any = await mountOwned(NoteEntryVideoComponent, {
+                props: { id: "e1", editMode: false, params: { path: URI, linked: true, source: "gallery" } },
+                env: {
+                    eventBus,
+                    transcriptionService: {
+                        isEnabled: async () => false,
+                        isTranscribing: () => false,
+                        subscribeTranscriptionProgress: () => () => {},
+                        transcribe: vi.fn(async () => { throw new Error("model failed"); }),
+                    },
+                },
+            });
+            await video.transcribeVideo();
+        } finally {
+            window.history.pushState({}, "", "/");
+        }
+        expect(alert).toHaveBeenCalledWith({ message: "Transcription failed: model failed" });
     });
 
     it("the poster URL changes with the thumbnail version", async () => {

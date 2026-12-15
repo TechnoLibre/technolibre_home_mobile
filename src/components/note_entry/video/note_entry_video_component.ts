@@ -86,7 +86,7 @@ export class NoteEntryVideoComponent extends EnhancedComponent {
 						t-on-click.stop.prevent="onClickOpenVideo"
 					>
 						<img t-att-src="playIcon" />
-						<span>Lire</span>
+						<span t-esc="t('button.play')"/>
 					</button>
 					<button
 						type="button"
