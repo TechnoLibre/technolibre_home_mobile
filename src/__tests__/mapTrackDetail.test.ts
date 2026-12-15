@@ -83,6 +83,11 @@ describe("trackDetail", () => {
         expect(d.profile).toEqual([]);
     });
 
+    it("a single altitude gives no altitude range, as the page reads no altitude", () => {
+        const d = trackDetail(seg0([null, 100, null]));
+        expect([d.gainM, d.lossM, d.minAltM, d.maxAltM, d.altitudeCount]).toEqual([null, null, null, null, 1]);
+    });
+
     it("takes distance, times and average speed from computeStats", () => {
         const points = twoSegs([100, 104, 108], [108, 100]);
         const s = computeStats(points);

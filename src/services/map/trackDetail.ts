@@ -37,7 +37,10 @@ export interface TrackDetail {
     avgSpeedMps: number | null;
     /** Highest speed a fix reported; null when no fix carries one. */
     maxSpeedMps: number | null;
-    /** Null, never 0, when fewer than two points carry an altitude. */
+    /**
+     * Null, never 0, when fewer than two points carry an altitude, as the
+     * statistics page then says the track has no altitude.
+     */
     gainM: number | null;
     lossM: number | null;
     minAltM: number | null;
@@ -124,6 +127,10 @@ export function trackDetail(points: TrackPoint[]): TrackDetail {
         altitudeCount++;
         if (minAltM === null || p.alt < minAltM) minAltM = p.alt;
         if (maxAltM === null || p.alt > maxAltM) maxAltM = p.alt;
+    }
+    if (altitudeCount < 2) {
+        minAltM = null;
+        maxAltM = null;
     }
     const elevation = elevationChange(points);
     return {
