@@ -4112,6 +4112,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 files: [
                     "android/app/src/main/java/ca/erplibre/home/DeviceStatsPlugin.java",
                     "android/app/src/main/java/ca/erplibre/home/DeviceSensorsMath.java",
+                    "android/app/src/main/java/ca/erplibre/home/UsageRankMath.java",
                     "src/plugins/deviceStatsPlugin.ts",
                     "android/app/src/main/AndroidManifest.xml",
                 ],
@@ -4119,6 +4120,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/deviceStatsPlugin.test.ts",
                     "android/app/src/test/java/ca/erplibre/home/DeviceSensorsMathTest.java",
                     "android/app/src/test/java/ca/erplibre/home/DeviceStatsPluginSourceTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/UsageRankMathTest.java",
                 ],
             },
             {
