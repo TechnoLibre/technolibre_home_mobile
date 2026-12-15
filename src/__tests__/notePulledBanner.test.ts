@@ -151,6 +151,35 @@ describe("the open note after a pull", () => {
         expect(c.state.pulled.undo).toBeNull();
     });
 
+    it("a keystroke while a save is under way withdraws Annuler at once", async () => {
+        const { c, editSince } = screen(note(PULLED(), "Plan 2"), CHANGES);
+        await c.reloadPulledFields();
+        // A save started before the keystroke and not finished yet
+        let finish!: () => void;
+        c._saving = new Promise<void>((done) => { finish = done; });
+        c.state.note.entries[0].params.text = "Maman, typed";
+        const saved = c.saveNoteData();
+        expect(c.state.pulled.undo).toBeNull();
+        await c.undoPull();
+        expect(c.state.note.entries[0].params.text).toBe("Maman, typed");
+        finish();
+        await saved;
+        expect(editSince.mock.lastCall![1].entries[0].params.text).toBe("Maman, typed");
+    });
+
+    it("tags the tag manager saved withdraw Annuler, other notes' do not", async () => {
+        const { c } = screen(note(PULLED(), "Plan 2"), CHANGES);
+        await c.reloadPulledFields();
+        c.takeTagsSaved({ noteId: "n2", tagIds: ["t9"] });
+        expect(c.state.pulled.undo).not.toBeNull();
+        expect(c.state.note.tags).toEqual([]);
+        c.takeTagsSaved({ noteId: "n1", tagIds: ["t1"] });
+        expect(c.state.note.tags).toEqual(["t1"]);
+        expect(c.state.pulled.undo).toBeNull();
+        await c.undoPull();
+        expect(c.state.note.tags).toEqual(["t1"]);
+    });
+
     it("a note opened with pulled changes shows them without Annuler", async () => {
         const { c, setNotePulledChanges } = screen(note(PULLED(), "Plan 2"), CHANGES);
         await c.getNote();

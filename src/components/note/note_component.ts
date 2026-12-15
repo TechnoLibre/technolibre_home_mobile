@@ -2557,16 +2557,18 @@ export class NoteComponent extends EnhancedComponent {
 	 * Saves the note as it is when this save runs, after the previous one:
 	 * a keystroke arriving while a new note is still being added would
 	 * otherwise add it a second time, fail on its id, and its text would
-	 * stay unsaved until the next keystroke.
+	 * stay unsaved until the next keystroke. « Annuler » goes before the
+	 * save is queued: the note is no longer the one the pull wrote, and a
+	 * tap while an earlier save runs would put back the older copy over
+	 * this edit.
 	 */
 	saveNoteData(): Promise<void> {
+		if (this.state.pulled) this.state.pulled.undo = null;
 		this._saving = this._saving.then(() => this.saveNow());
 		return this._saving;
 	}
 
 	private async saveNow() {
-		// The note is no longer the one the pull wrote: « Annuler » would lose this edit
-		if (this.state.pulled) this.state.pulled.undo = null;
 		try {
 			if (this.state.newNote) {
 				await this.noteService.crud.add(this.state.note);
@@ -2791,6 +2793,20 @@ export class NoteComponent extends EnhancedComponent {
 		if (this._pulledBannerTimer) { clearTimeout(this._pulledBannerTimer); this._pulledBannerTimer = null; }
 	}
 
+	/**
+	 * Takes the tags the tag manager saved for this note (detail of
+	 * NOTE_TAGS_UPDATED); another note's are ignored. The manager writes
+	 * the note itself, without saveNoteData, so « Annuler » is withdrawn
+	 * here: it would put the older tags back and save them.
+	 */
+	takeTagsSaved(detail: { noteId?: string; tagIds?: string[] } | undefined): void {
+		if (detail?.noteId !== this.state.noteId) return;
+		this.state.note.tags = detail?.tagIds ?? [];
+		if (this.state.pulled) this.state.pulled.undo = null;
+		// The tag manager saved them, marking the note pending
+		void this.refreshSyncStatusFromDb();
+	}
+
 	private listenForEvents() {
 		const onAudio          = this.setAudioRecording.bind(this);
 		const onVideo          = this.setVideoRecording.bind(this);
@@ -2799,13 +2815,7 @@ export class NoteComponent extends EnhancedComponent {
 		const onSetTranscript  = this.setEntryTranscription.bind(this);
 		const onSetTranslation = this.setEntryTranslation.bind(this);
 		const onTrackParams    = this.setTrackParams.bind(this);
-		const onTagsUpdated    = (e: any) => {
-			if (e?.detail?.noteId === this.state.noteId) {
-				this.state.note.tags = e?.detail?.tagIds ?? [];
-				// The tag manager saved them, marking the note pending
-				void this.refreshSyncStatusFromDb();
-			}
-		};
+		const onTagsUpdated    = (e: any) => this.takeTagsSaved(e?.detail);
 		// Stream Deck remote-add: keys 1-3 fire while a note page is
 		// mounted. Reuse the same handlers the bottom-controls bar
 		// uses so the deck and the on-screen buttons stay equivalent.
