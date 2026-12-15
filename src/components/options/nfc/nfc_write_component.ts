@@ -339,12 +339,12 @@ export class NfcWriteComponent extends EnhancedComponent {
           <NfcGaugeComponent t-if="gauge" gauge="gauge" largest="largestPart" medium="medium" />
 
           <t t-if="openAppOffered">
-            <label class="nfc__check">
+            <label class="options-check">
               <input type="checkbox" t-att-checked="state.openApp"
                      t-on-change="(ev) => this.state.openApp = ev.target.checked" />
               <span t-esc="t('nfc.write.open_app')" />
             </label>
-            <p class="nfc__hint" t-if="opensApp" t-esc="t('nfc.write.open_app_hint')" />
+            <p class="options-check__hint" t-if="opensApp" t-esc="t('nfc.write.open_app_hint')" />
           </t>
           <p class="nfc-records__error" role="alert" t-if="composeError" t-esc="composeError" />
           <p class="nfc__message" t-if="state.message" t-esc="state.message" />

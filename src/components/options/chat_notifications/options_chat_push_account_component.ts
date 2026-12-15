@@ -94,23 +94,23 @@ export class OptionsChatPushAccountComponent extends EnhancedComponent {
         </div>
         <p t-if="!props.pushFlags" class="options-sync__info" t-esc="t('chat.push_filter_approx')"/>
       </div>
-      <label class="options-sync__checkbox-label">
+      <label class="options-check">
         <input type="checkbox" t-att-checked="props.card.inboxNotify" t-on-change="onInbox"/>
         <t t-esc="t('chat.push_inbox')"/>
       </label>
       <t t-if="!props.card.inboxNotify">
-        <label class="options-sync__checkbox-label chat-push-account__sub">
+        <label class="options-check chat-push-account__sub">
           <input type="checkbox" t-att-checked="props.card.inboxMentions" t-on-change="onInboxMentions"/>
           <t t-esc="t('chat.push_inbox_mentions')"/>
         </label>
-        <p t-if="!props.pushFlags" class="options-sync__info chat-push-account__sub" t-esc="t('chat.push_inbox_mentions_help')"/>
+        <p t-if="!props.pushFlags" class="options-check__hint chat-push-account__sub" t-esc="t('chat.push_inbox_mentions_help')"/>
       </t>
-      <label class="options-sync__checkbox-label">
+      <label class="options-check">
         <input type="checkbox" t-att-checked="props.card.quietOn" t-on-change="onQuietOn"/>
         <t t-esc="t('chat.push_quiet')"/>
       </label>
       <t t-if="props.card.quietOn">
-        <p class="options-sync__info chat-push-account__sub" t-esc="quietSpan()"/>
+        <p class="options-check__hint" t-esc="quietSpan()"/>
         <div class="chat-push-account__times chat-push-account__sub">
           <input type="time" class="chat-push-account__time" t-att-aria-label="t('chat.push_quiet_from')"
                  t-att-value="timeOf(props.card.quietFrom)" t-on-change="onQuietFrom"/>

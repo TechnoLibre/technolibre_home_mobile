@@ -2,15 +2,32 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 
 import {
+    authorsNoticeShown,
     copyrightOf,
     OptionsLicensesComponent,
+    paragraphsOf,
     THIRD_PARTY_NOTICES,
 } from "../components/options/licenses/options_licenses_component";
+import { FEATURE_TREE, type FeatureNode } from "../data/featureCatalog";
 
 function make() {
     const c = new (OptionsLicensesComponent as any)();
     c.setup();
     return c;
+}
+
+/** The body of the first block opened by `opener`, braces balanced; "" when absent. */
+function block(text: string, opener: string): string {
+    const start = text.indexOf(opener);
+    if (start < 0) return "";
+    const open = text.indexOf("{", start);
+    if (open < 0) return "";
+    let depth = 0;
+    for (let i = open; i < text.length; i++) {
+        if (text[i] === "{") depth++;
+        else if (text[i] === "}" && --depth === 0) return text.slice(open + 1, i);
+    }
+    return "";
 }
 
 afterEach(() => {
@@ -52,11 +69,10 @@ describe("OptionsLicensesComponent", () => {
         expect(lame.baseLicenseText).toContain("Version 3, 29 June 2007");
     });
 
-    it("shows the GPL text only on request", () => {
+    it("keeps no shared open state for the base licence", () => {
         const c = make();
-        expect(c.state.base).toBe(false);
-        c.toggleBase();
-        expect(c.state.base).toBe(true);
+        expect(c.state).toEqual({ expanded: false });
+        expect(c.toggleBase).toBeUndefined();
     });
 
     it("lists the version the app depends on", () => {
@@ -74,7 +90,7 @@ describe("OptionsLicensesComponent", () => {
         const en = (await import("../i18n/en")).translations;
         const fr = (await import("../i18n/fr")).translations;
         expect(emoji.authorsKey).toBe("options.licenses_authors_emoji");
-        expect(en["options.licenses_authors_emoji"]).toBe(emoji.authorsNotice);
+        expect(en["options.licenses_authors_emoji"]).toBe(emoji.authorsNotice.replace("licence", "license"));
         expect(fr["options.licenses_authors_emoji"]).not.toBe(emoji.authorsNotice);
         for (const text of [en["options.licenses_use_emoji"], fr["options.licenses_use_emoji"]]) {
             expect(text).toContain("{license}");
@@ -88,8 +104,14 @@ describe("OptionsLicensesComponent", () => {
         expect(emoji.baseLicenseName).toBeUndefined();
         expect(emoji.baseLicenseText).toBeUndefined();
         const template = readFileSync("src/components/options/licenses/options_licenses_component.ts", "utf8");
-        expect(template).toMatch(/<button t-if="notice\.baseLicenseName"/);
-        expect(template).toMatch(/<pre t-if="notice\.baseLicenseText and state\.base"/);
+        expect(template).toMatch(/<details t-if="notice\.baseLicenseText" class="options-licenses__text">/);
+        expect(template.match(/<details class="options-licenses__item"/g)).toHaveLength(1);
+        expect(template).toContain("paragraphs(notice.licenseText)");
+        expect(template).toContain("paragraphs(notice.baseLicenseText)");
+        expect(template).toContain('t-if="authorsShown(notice)"');
+        expect(template).toContain("t('options.licenses_source_link')");
+        expect(template).toContain("↗");
+        for (const gone of ["<pre", "chat-new__chip", "state.base", "toggleBase", "<button"]) expect(template).not.toContain(gone);
         expect(template).toContain("t(notice.useKey or 'options.licenses_use'");
         expect(THIRD_PARTY_NOTICES[0].useKey).toBeUndefined();
     });
@@ -130,6 +152,50 @@ describe("OptionsLicensesComponent", () => {
         expect(copyrightOf("no notice here")).toBe("");
     });
 
+    const words = (s: string) => s.split(/\s+/).filter(Boolean);
+
+    it("joins hard-wrapped lines and splits on blank lines and list items", () => {
+        expect(paragraphsOf("a\nb\n\nc")).toEqual(["a b", "c"]);
+        expect(paragraphsOf("a\r\nb\r\n\r\nc")).toEqual(["a b", "c"]);
+        expect(paragraphsOf("Intro:\na) one\nwrapped\n(b) two\n1. three\n- four"))
+            .toEqual(["Intro:", "a) one wrapped", "(b) two", "1. three", "- four"]);
+        expect(paragraphsOf("```\nText\n```\n")).toEqual(["Text"]);
+    });
+
+    it("does not cut a wrapped sentence that opens like a list item", () => {
+        expect(paragraphsOf("under section\n7.  This requirement")).toHaveLength(1);
+        expect(paragraphsOf("versions of\nit) with")).toHaveLength(1);
+        expect(paragraphsOf("part of\nit.  (Additional")).toHaveLength(1);
+        const gplText = readFileSync("src/assets/licenses/GPL-3.0.txt", "utf8");
+        for (const p of paragraphsOf(gplText)) {
+            expect(p).not.toMatch(/^7\.  This/);
+            expect(p).not.toMatch(/^it\b/);
+        }
+        expect(paragraphsOf(gplText).some((p) => p.startsWith("17. Interpretation of Sections 15 and 16."))).toBe(true);
+        expect(paragraphsOf(gplText).some((p) => p.startsWith("f) Requiring indemnification"))).toBe(true);
+    });
+
+    it("keeps every word of every shipped text", () => {
+        for (const n of THIRD_PARTY_NOTICES) {
+            for (const text of [n.licenseText, n.baseLicenseText, n.authorsNotice].filter((t): t is string => !!t)) {
+                const paras = paragraphsOf(text);
+                expect(words(paras.join(" "))).toEqual(words(text.replace(/^```\s*$/gm, "")));
+                for (const p of paras) { expect(p).not.toContain("\n"); expect(p).not.toContain("```"); }
+            }
+        }
+    });
+
+    it("shows the authors' notice unless the licence text already carries it", () => {
+        const by = (name: string) => THIRD_PARTY_NOTICES.find((n) => n.name === name)!;
+        expect(authorsNoticeShown(by("qrcode"))).toBe(false);
+        expect(authorsNoticeShown(by("dijkstrajs"))).toBe(false);
+        expect(authorsNoticeShown(by("@breezystack/lamejs"))).toBe(true);
+        expect(authorsNoticeShown(by("Unicode CLDR emoji data"))).toBe(true);
+        expect(authorsNoticeShown({ ...by("qrcode"), authorsNotice: "  " })).toBe(false);
+        for (const n of THIRD_PARTY_NOTICES)
+            expect(authorsNoticeShown(n) || n.licenseText.includes(n.authorsNotice), n.name).toBe(true);
+    });
+
     it("lists no qrcode dependency that stays out of the browser bundle", () => {
         const names = THIRD_PARTY_NOTICES.map((n) => n.name);
         expect(names).not.toContain("pngjs");
@@ -151,9 +217,63 @@ describe("OptionsLicensesComponent", () => {
     it("has its strings in both languages", async () => {
         const en = (await import("../i18n/en")).translations;
         const fr = (await import("../i18n/fr")).translations;
-        for (const key of ["options.licenses", "options.licenses_intro", "options.licenses_use", "options.licenses_source", "options.licenses_authors", "options.licenses_base"]) {
+        for (const key of ["options.licenses", "options.licenses_intro", "options.licenses_use", "options.licenses_source", "options.licenses_authors", "options.licenses_source_link", "options.licenses_text", "options.licenses_base_text"]) {
             expect(en[key]).toBeTruthy();
             expect(fr[key]).toBeTruthy();
         }
+    });
+
+    it("reflows a text once, whatever the number of renders", () => {
+        const c = make();
+        expect(c.paragraphs(THIRD_PARTY_NOTICES[0].baseLicenseText!)).toBe(c.paragraphs(THIRD_PARTY_NOTICES[0].baseLicenseText!));
+    });
+
+    it("gives every library a purpose line in both languages", async () => {
+        const en = (await import("../i18n/en")).translations;
+        const fr = (await import("../i18n/fr")).translations;
+        for (const n of THIRD_PARTY_NOTICES) {
+            expect(en[n.purposeKey], n.name).toBeTruthy();
+            expect(fr[n.purposeKey], n.name).toBeTruthy();
+        }
+    });
+
+    it("no longer points « above » and spells license in English", async () => {
+        const en = (await import("../i18n/en")).translations;
+        const fr = (await import("../i18n/fr")).translations;
+        expect(fr["options.licenses_use_emoji"]).not.toContain("plus haut");
+        expect(en["options.licenses_use_emoji"]).not.toContain("above");
+        for (const t of [en["options.licenses_use_emoji"], fr["options.licenses_use_emoji"]]) expect(t).toContain("@breezystack/lamejs");
+        for (const [k, v] of Object.entries(en))
+            if (k.startsWith("options.licenses")) expect(v, k).not.toMatch(/licence/i);
+    });
+
+    it("links read as links, not as rows", () => {
+        const scss = readFileSync("src/components/options/licenses/options_licenses_component.scss", "utf8");
+        const link = block(scss, "#options-component .options-licenses a {");
+        expect(link).toMatch(/display:\s*inline-flex/);
+        expect(link).toMatch(/padding:\s*0;/);
+        expect(link).toMatch(/text-decoration:\s*underline/);
+        expect(link).toMatch(/color:\s*var\(--options-icon\)/);
+        // An inline-flex box drops the space between « Code source » and « ↗ »: a gap stands in for it.
+        expect(link).toMatch(/gap:\s*0\.25em/);
+        expect(block(scss, ".options-licenses__badge {")).toMatch(/white-space:\s*nowrap/);
+        expect(block(scss, ".options-licenses__item {")).toMatch(/border:\s*1px solid var\(--options-field-border\)/);
+        // Cards: no bullet, spaced.
+        const list = block(scss, "#options-component .options-licenses__list {");
+        expect(list).toMatch(/list-style:\s*none/);
+        expect(list).toMatch(/display:\s*flex/);
+        expect(list).toMatch(/flex-direction:\s*column/);
+        expect(list).toMatch(/gap:\s*0\.5rem/);
+        expect(list).toMatch(/padding:\s*0;/);
+        expect(scss).not.toMatch(/pre-wrap|monospace/);
+    });
+
+    it("the feature catalog describes the cards", () => {
+        const walk = (ns: FeatureNode[]): FeatureNode | undefined =>
+            ns.map((n) => (n.id === "meta.licenses" ? n : walk(n.children ?? []))).find(Boolean);
+        const node = walk(FEATURE_TREE)!;
+        expect(node.howItWorks!.en).toContain("paragraphsOf");
+        expect(node.howItWorks!.fr).toContain("paragraphsOf");
+        expect(node.howItWorks!.en).not.toMatch(/licence/i);
     });
 });

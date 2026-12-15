@@ -118,18 +118,11 @@
   margin: 0.75rem 0;
 }
 
-.nfc__check {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.75rem;
-  font-size: 0.95rem;
-
-  input {
-    width: 1.35rem;
-    height: 1.35rem;
-    flex: 0 0 auto;
-  }
+// The write wizard keeps its light ground in every theme. The shared check
+// hint (.options-check__hint) reads --options-muted before the theme's grey,
+// so inside the wizard it takes the wizard's muted ink and stays readable.
+.nfc-wizard {
+  --options-muted: var(--nfc-muted);
 }
 
 .nfc-records {

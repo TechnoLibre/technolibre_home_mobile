@@ -98,14 +98,13 @@ export class OptionsGraphicComponent extends EnhancedComponent {
         </div>
 
         <div class="options-graphic__section">
-          <label class="options-graphic__toggle-row">
-            <span class="options-graphic__label options-graphic__label--inline" t-esc="t('label.reduce_motion')"/>
+          <label class="options-check">
             <input
               type="checkbox"
-              class="options-graphic__toggle"
               t-att-checked="state.reduceMotion"
               t-on-change="(ev) => this.setReduceMotion(ev.target.checked)"
             />
+            <span t-esc="t('label.reduce_motion')"/>
           </label>
         </div>
 

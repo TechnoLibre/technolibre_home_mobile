@@ -25,12 +25,12 @@ export class OptionsSyncComponent extends EnhancedComponent {
       <t t-slot="aside"/>
       <div t-if="state.expanded" id="options-sync__body" class="options-sync__body">
         <p class="options-sync__info" t-esc="t('message.sync_config_info')" />
-        <label class="options-sync__checkbox-label">
+        <label class="options-check">
           <input type="checkbox" t-att-checked="state.allowHttp" t-on-change="onToggleHttp" />
           <t t-esc="t('sync.allow_http')"/>
         </label>
-        <p class="options-sync__info" t-esc="t('sync.allow_http_hint')" />
-        <label class="options-sync__toggle">
+        <p class="options-check__hint" t-esc="t('sync.allow_http_hint')" />
+        <label class="options-check">
           <input type="checkbox" t-att-checked="state.reminders.enabled" t-on-change="(ev) => this.setReminder('enabled', ev.target.checked)" />
           <t t-esc="t('sync.calendar_reminders')"/>
         </label>
@@ -45,7 +45,7 @@ export class OptionsSyncComponent extends EnhancedComponent {
           </label>
         </t>
         <p class="options-sync__info" t-esc="t('sync.calendar_reminders_hint')" />
-        <label class="options-sync__toggle">
+        <label class="options-check">
           <input type="checkbox" t-att-checked="state.attachments.wifiOnly" t-on-change="(ev) => this.setAttachments('wifiOnly', ev.target.checked)" />
           <t t-esc="t('sync.attachments_wifi')"/>
         </label>

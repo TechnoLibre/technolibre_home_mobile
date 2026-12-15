@@ -645,6 +645,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sync show their state on their row. The biometry row is now titled
   « Biometry » and offers to turn it on or off; the developer mode unlock
   is its own row
+- **One checkbox style in Options, third-party licenses as cards** —
+  every checkbox and radio of the Options screens (sync, chat and its
+  notifications, sleep, camera stream, Stream Deck, Appearance, SMS, NFC)
+  is a 44 px row: a 20 px box on the left in the theme accent, the label,
+  a muted hint below; red alerts stay red. Third-party licenses shows one
+  folding card per library (name, version, license, purpose); each
+  license text is reflowed into paragraphs for a narrow screen without
+  changing a word, and the authors' notice appears once
 - **NFC history and templates shared with QR codes** — the history holds
   NFC cards and QR codes, read or made, filtered by All / NFC / QR, each
   row badged « NFC », « QR read » or « QR made »; a QR row shows its QR
@@ -1883,6 +1891,15 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   état sur leur ligne. La ligne de biométrie s'intitule « Biométrie » et
   propose de l'activer ou de la désactiver ; le déblocage du mode
   développeur est sa propre ligne
+- **Une seule case à cocher dans Options, licences tierces en cartes** —
+  chaque case et bouton radio des écrans Options (synchronisation,
+  clavardage et ses notifications, mise en veille, diffusion caméra,
+  Stream Deck, Apparence, SMS, NFC) est une rangée de 44 px : case de
+  20 px à gauche à la couleur d'accent du thème, libellé, indice en gris
+  dessous ; les alertes rouges le restent. Licences tierces montre une
+  carte repliable par bibliothèque (nom, version, licence, usage) ; le
+  texte de chaque licence est remis en paragraphes pour un écran étroit
+  sans changer un mot, et la mention des auteurs n'apparaît qu'une fois
 - **Historique et modèles NFC partagés avec les QR codes** — l'historique
   tient les cartes NFC et les QR codes, lus ou générés, filtrés par Tout /
   NFC / QR, chaque ligne marquée « NFC », « QR lu » ou « QR généré » ; une

@@ -1,6 +1,172 @@
-.options-licenses__text {
-	font-size: 0.8em;
+// The unfolded panel: regular weight, padded off the card edges, a gap
+// between blocks instead of the global margin reset gluing them together.
+#options-component .options-licenses {
+	border-top: 1px solid var(--options-separator);
+	display: flex;
+	flex-direction: column;
 	font-weight: 400;
+	gap: 0.625rem;
+	padding: 0.75rem 1rem 1rem;
+}
+
+#options-component .options-licenses__intro {
+	color: var(--options-muted);
+	font-size: 0.875rem;
+	line-height: 1.45;
+}
+
+// The cards: a plain column 0.5rem apart, flush with the intro. The panel's
+// gap reaches only its direct children (the intro and this list), and a
+// <ul> left as is would bullet each card in a 1rem gutter.
+#options-component .options-licenses__list {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+// One library: a card that folds, its name, version and licence badge
+// always visible, a short purpose line under them.
+#options-component .options-licenses__item {
+	background: var(--options-field-bg);
+	border: 1px solid var(--options-field-border);
+	border-radius: 0.75rem;
+	overflow: hidden;
+}
+
+#options-component .options-licenses__summary {
+	align-items: center;
+	cursor: pointer;
+	display: grid;
+	gap: 0.125rem 0.5rem;
+	grid-template-columns: minmax(0, 1fr) auto;
+	list-style: none;
+	min-height: 3.5rem;
+	padding: 0.625rem 0.75rem 0.625rem 0.875rem;
+
+	&::-webkit-details-marker { display: none; }
+
+	&::after {
+		color: var(--options-muted);
+		content: "▾";
+		grid-column: 2;
+		grid-row: 1 / span 2;
+		transition: transform 0.15s;
+	}
+}
+
+#options-component .options-licenses__item[open] > .options-licenses__summary {
+	border-bottom: 1px solid var(--options-separator);
+	&::after { transform: rotate(180deg); }
+}
+
+#options-component .options-licenses__name {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.25rem 0.5rem;
+	font-weight: 600;
 	overflow-wrap: anywhere;
-	white-space: pre-wrap;
+}
+
+#options-component .options-licenses__version {
+	color: var(--options-muted);
+	font-size: 0.8125rem;
+	font-weight: 400;
+}
+
+#options-component .options-licenses__badge {
+	border: 1px solid var(--options-icon);
+	border-radius: 999px;
+	color: var(--options-icon);
+	font-size: 0.75rem;
+	font-weight: 700;
+	padding: 0 0.5rem;
+	white-space: nowrap;
+}
+
+#options-component .options-licenses__purpose {
+	color: var(--options-muted);
+	font-size: 0.8125rem;
+	grid-column: 1;
+	line-height: 1.35;
+}
+
+#options-component .options-licenses__detail {
+	display: flex;
+	flex-direction: column;
+	font-size: 0.9375rem;
+	gap: 0.625rem;
+	line-height: 1.5;
+	padding: 0.75rem 0.875rem 0.875rem;
+}
+
+// Links read as links: the accent colour and an underline, inline, with a
+// 44 px tall hit area. Same specificity as the block-link rule of the Options
+// rows (#options-component .options-list__item a), which this file follows
+// in components.scss, so these values win. A flex box drops the space
+// between the link text and its « ↗ », so the gap stands in for it.
+#options-component .options-licenses a {
+	align-items: center;
+	color: var(--options-icon);
+	display: inline-flex;
+	font-weight: 600;
+	gap: 0.25em;
+	min-height: 2.75rem;
+	overflow-wrap: anywhere;
+	padding: 0;
+	text-decoration: underline;
+	text-underline-offset: 0.15em;
+}
+
+#options-component .options-licenses__label {
+	color: var(--options-muted);
+	font-size: 0.75rem;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+}
+
+// A licence text: folded by default, its paragraphs reflowed in the app font.
+#options-component .options-licenses__text {
+	border: 1px solid var(--options-separator);
+	border-radius: 0.5rem;
+
+	> summary {
+		align-items: center;
+		cursor: pointer;
+		display: flex;
+		font-weight: 600;
+		gap: 0.5rem;
+		list-style: none;
+		min-height: 2.75rem;
+		padding: 0 0.75rem;
+		&::-webkit-details-marker { display: none; }
+		&::before { content: "▸"; color: var(--options-muted); }
+	}
+	&[open] > summary::before { content: "▾"; }
+}
+
+#options-component .options-licenses__body {
+	display: flex;
+	flex-direction: column;
+	font-size: 0.8125rem;
+	gap: 0.5rem;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+	padding: 0 0.75rem 0.75rem;
+}
+
+#options-component .options-licenses__notice {
+	background: var(--options-arrange-bg);
+	border-left: 3px solid var(--options-icon);
+	border-radius: 0.25rem;
+	font-size: 0.8125rem;
+	line-height: 1.5;
+	display: flex;
+	flex-direction: column;
+	gap: 0.375rem;
+	padding: 0.5rem 0.75rem;
 }

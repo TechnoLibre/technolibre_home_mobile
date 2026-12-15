@@ -26,12 +26,12 @@ export class OptionsNfcSettingsComponent extends EnhancedComponent {
       <section class="nfc__section">
         <p class="nfc__hint" t-esc="t('nfc.settings_hint')" />
         <t t-foreach="keys" t-as="key" t-key="key">
-          <label class="nfc__check">
+          <label class="options-check">
             <input type="checkbox" t-att-checked="state.settings[key]"
                    t-on-change="(ev) => this.onToggle(key, ev)" />
             <span t-esc="t('nfc.setting.' + key)" />
           </label>
-          <p class="nfc__hint" t-if="key === 'tool'" t-esc="t('nfc.setting.tool_hint')" />
+          <p class="options-check__hint" t-if="key === 'tool'" t-esc="t('nfc.setting.tool_hint')" />
         </t>
       </section>
     </div>

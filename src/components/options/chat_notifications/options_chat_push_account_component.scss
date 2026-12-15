@@ -2,6 +2,13 @@
 	margin-left: 1.5rem;
 }
 
+// A hint under a sub check: the sub indent plus the hint's own 2rem, so its
+// text lines up under the sub label's text. Two classes, so the single-class
+// rule above, loaded after .options-check__hint, does not reset it.
+.options-check__hint.chat-push-account__sub {
+	margin-left: 3.5rem;
+}
+
 .chat-push-account__times {
 	display: flex;
 	gap: 0.6rem;

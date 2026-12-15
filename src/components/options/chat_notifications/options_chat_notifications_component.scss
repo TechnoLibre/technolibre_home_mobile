@@ -33,6 +33,14 @@
 	color: #c0392b;
 }
 
+// An alert inside a panel body also carries options-sync__info, whose body
+// rule (0,2,1) makes it muted and small; this rule (0,3,1) outranks it
+// whatever the load order, so the alert stays red at the row's size.
+.options-sync__body p.options-sync__info.chat-notifications__alarm {
+	color: #c0392b;
+	font-size: 0.9375rem;
+}
+
 .chat-notifications__card {
 	margin: 0.8rem 0;
 	padding-top: 0.4rem;

@@ -159,7 +159,7 @@ export class OptionsSmsGatewayComponent extends EnhancedComponent {
             </select>
           </label>
 
-          <label class="sms-gateway__check">
+          <label class="options-check">
             <input type="checkbox" t-att-checked="state.form.allowPlainLan"
                    t-on-change="onTogglePlainLan" />
             <span t-esc="t('sms_gateway.allow_plain_lan')" />
@@ -170,7 +170,7 @@ export class OptionsSmsGatewayComponent extends EnhancedComponent {
           <p class="sms-gateway__warning" t-if="isDevelopmentUrl"
              t-esc="t('sms_gateway.warn_dev_url')" />
 
-          <label class="sms-gateway__check">
+          <label class="options-check">
             <input type="checkbox" t-att-checked="state.demoCallAudio"
                    t-on-change="onToggleDemoAudio" />
             <span t-esc="t('sms_gateway.demo_call_audio')" />
@@ -203,7 +203,7 @@ export class OptionsSmsGatewayComponent extends EnhancedComponent {
           <h2 class="sms-gateway__subtitle" t-esc="t('sms_gateway.journal_title')" />
           <p class="sms-gateway__hint" t-esc="t('sms_gateway.journal_hint')" />
 
-          <label class="sms-gateway__check">
+          <label class="options-check">
             <input type="checkbox" t-att-checked="state.keepsBodies"
                    t-on-change="onToggleBodies" />
             <span t-esc="t('sms_gateway.journal_keep_bodies')" />

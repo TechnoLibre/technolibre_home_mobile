@@ -41,26 +41,26 @@ export class OptionsKeepAwakeComponent extends EnhancedComponent {
           <t t-slot="aside"/>
           <div t-if="state.expanded" class="options-camera-stream__body">
             <div class="options-camera-stream__setting">
-              <label class="options-camera-stream__checkbox-label">
+              <label class="options-check">
                 <input type="checkbox"
                        t-att-checked="state.enabled"
                        t-on-change="onToggle" />
                 <t t-esc="t('sleep.screen_on')"/>
               </label>
-              <p class="options-camera-stream__setting-hint"
+              <p class="options-check__hint"
                  t-esc="t('sleep.screen_on_hint')"/>
             </div>
             <div class="options-camera-stream__setting">
-              <label class="options-camera-stream__checkbox-label">
+              <label class="options-check">
                 <input type="checkbox"
                        t-att-checked="state.deckEnabled"
                        t-on-change="onToggleDeck" />
                 <t t-esc="t('sleep.deck_awake')"/>
               </label>
-              <p class="options-camera-stream__setting-hint"
+              <p class="options-check__hint"
                  t-esc="t('sleep.deck_awake_hint')"/>
               <p t-if="state.notice"
-                 class="options-camera-stream__setting-hint"
+                 class="options-check__hint"
                  t-esc="state.notice"/>
             </div>
             <t t-if="state.error">
