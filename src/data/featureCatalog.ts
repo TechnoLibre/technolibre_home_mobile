@@ -8622,6 +8622,7 @@ export const FEATURE_TREE: FeatureNode[] = [
             "src/services/map/mapStore.ts",
             "src/services/map/heading.ts",
             "src/services/map/mapProfiles.ts",
+            "src/services/map/measures.ts",
             "src/services/map/gestures.ts",
             "src/services/migrations/addMapTables.ts",
             "src/services/migrations/addTrackUploadsTable.ts",
@@ -8633,6 +8634,7 @@ export const FEATURE_TREE: FeatureNode[] = [
             "src/__tests__/mapSources.test.ts",
             "src/__tests__/mapStores.test.ts",
             "src/__tests__/mapGestures.test.ts",
+            "src/__tests__/mapMeasures.test.ts",
         ],
         children: [
             {
