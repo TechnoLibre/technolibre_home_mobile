@@ -680,7 +680,15 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "note is saved, the links that sent the original are retargeted, then "
                         + "the original's permission is released if no other entry uses it. A "
                         + "pick the provider grants no lasting permission for is offered the "
-                        + "same copy; the entry is added only once copied.",
+                        + "same copy; the entry is added only once copied. Deleting an entry or a "
+                        + "note, or relinking an entry, frees what it held that no other entry of "
+                        + "any note uses (noteFileCleanup.cleanupPlan): the link's permission is "
+                        + "released, the app copy under notes/ is deleted (never an original, "
+                        + "never a content:// URI nor a path outside notes/), a video's "
+                        + "thumb_<id>.jpg goes, and a deleted note's notes/<id>/ folder. The "
+                        + "confirmation names the size of the copies freed; a relink asks before "
+                        + "deleting the former copy. NoteService.setNotes, which only reorders the "
+                        + "notes, frees nothing.",
                     fr: "En mode édition, une entrée photo, vidéo, fichier ou audio montre un "
                         + "bouton « i » (OPEN_ENTRY_INFO). NoteComponent lit les liens de la note, "
                         + "puis ouvre NoteEntryInfoComponent, qui sonde entièrement le fichier "
@@ -701,7 +709,16 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "l'original sont repointés, puis la permission de l'original est "
                         + "rendue si aucune autre entrée ne l'utilise. Un fichier choisi sans "
                         + "permission durable se voit offrir la même copie ; l'entrée n'est "
-                        + "ajoutée qu'une fois copiée.",
+                        + "ajoutée qu'une fois copiée. Supprimer une entrée ou une note, ou "
+                        + "relier de nouveau une entrée, libère ce qu'elle tenait et qu'aucune "
+                        + "autre entrée d'aucune note n'utilise (noteFileCleanup.cleanupPlan) : "
+                        + "la permission du lien est rendue, la copie de l'app sous notes/ est "
+                        + "supprimée (jamais un original, jamais une URI content:// ni un chemin "
+                        + "hors de notes/), la vignette thumb_<id>.jpg d'une vidéo part, ainsi "
+                        + "que le dossier notes/<id>/ d'une note supprimée. La confirmation nomme "
+                        + "la taille des copies libérées ; un nouveau lien demande avant de "
+                        + "supprimer l'ancienne copie. NoteService.setNotes, qui ne fait que "
+                        + "réordonner les notes, ne libère rien.",
                 },
                 dependsOn: ["notes.entries.file"],
                 demo: { kind: "route", url: "/note/demo" },
@@ -710,10 +727,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/note/entry_info/note_entry_info_component.scss",
                     "src/components/note/file_copy/note_file_copy_component.ts",
                     "src/components/note/file_copy/note_file_copy_component.scss",
+                    "src/services/note/noteFileCleanup.ts",
                 ],
                 tests: [
                     "src/__tests__/noteEntryInfoMount.test.ts",
                     "src/__tests__/noteFileCopyMount.test.ts",
+                    "src/__tests__/noteFileCleanup.test.ts",
+                    "src/__tests__/noteDeleteConfirm.test.ts",
                 ],
             },
             {

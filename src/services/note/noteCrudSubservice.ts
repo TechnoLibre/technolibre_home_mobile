@@ -3,6 +3,7 @@ import { Note } from "../../models/note";
 import type { PerServerSyncStatus } from "../databaseService";
 import { NoteService } from "./noteService";
 import { mergeLocalEdit } from "./noteEditMerge";
+import { cleanupRemovedEntries } from "./noteFileCleanup";
 
 /**
  * How far a deletion reaches: "local" removes the note from this phone
@@ -63,7 +64,26 @@ export class NoteCrudSubservice {
 	}
 
 	/**
-	 * Clears the list of notes, each deleted in mode "local".
+	 * Frees, once notes are deleted, what their entries held on the device
+	 * that no note left uses (see cleanupRemovedEntries). Never rejects.
+	 */
+	private async cleanupDeleted(notes: Note[]): Promise<void> {
+		try {
+			const left = await this._noteService.getNotes();
+			await cleanupRemovedEntries(
+				this._noteService.fileCleanup,
+				notes.flatMap((n) => n.entries ?? []),
+				left,
+				{ removedNoteIds: notes.map((n) => n.id) },
+			);
+		} catch (e) {
+			console.warn("[note] file cleanup failed:", e);
+		}
+	}
+
+	/**
+	 * Clears the list of notes, each deleted in mode "local", then frees
+	 * their files.
 	 */
 	public async clear(): Promise<boolean> {
 		const notes = await this._noteService.getNotes();
@@ -71,11 +91,12 @@ export class NoteCrudSubservice {
 			await this.runBeforeDelete(note, "local");
 			await this._noteService.db.deleteNote(note.id);
 		}
+		await this.cleanupDeleted(notes);
 		return true;
 	}
 
 	/**
-	 * Deletes a note.
+	 * Deletes a note, then frees its files that no other note uses.
 	 *
 	 * @param noteId - The id of the target note
 	 *
@@ -97,6 +118,7 @@ export class NoteCrudSubservice {
 
 		await this.runBeforeDelete(matchingNote, mode);
 		await this._noteService.db.deleteNote(matchingNote.id);
+		await this.cleanupDeleted([matchingNote]);
 		return true;
 	}
 

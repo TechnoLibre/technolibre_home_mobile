@@ -89,6 +89,21 @@ describe("NoteService with SQLite", () => {
   describe("setNotes", () => {
     const CONFIG_ID = "https://odoo.example.com|admin|mydb";
 
+    it("setNotes cleans nothing up", async () => {
+      const cleanup = {
+        appRoot: vi.fn(async () => "file:///storage/x/files/"),
+        release: vi.fn(async () => {}),
+        deleteFile: vi.fn(async () => {}),
+        rmdir: vi.fn(async () => {}),
+        size: vi.fn(async () => null),
+      };
+      noteService.fileCleanup = cleanup;
+      const notes = [makeNote({ entries: [{ id: "e1", type: "video", params: { path: "content://com.example.docs/document/42", linked: true } as NoteEntryVideoParams }] })];
+      await noteService.crud.add(notes[0]);
+      await noteService.setNotes(notes);
+      for (const fn of Object.values(cleanup)) expect(fn).not.toHaveBeenCalled();
+    });
+
     it("writes the notes in the order given, new ones added, others kept", async () => {
       await db.addNote(makeNote({ id: "old" }));
       const newNotes = [
@@ -224,6 +239,67 @@ describe("NoteService with SQLite", () => {
       expect(modes).toEqual(["local", "local"]);
     });
 
+    it("deleting a note cleans its files up", async () => {
+      const root = "file:///storage/x/files/";
+      const copy = root + "notes/note-1/e2-VID_20260101120000.mp4";
+      const calls: string[] = [];
+      noteService.fileCleanup = {
+        appRoot: async () => root,
+        release: async (uri) => { calls.push("release " + uri); },
+        deleteFile: async (path) => { calls.push("deleteFile " + path); },
+        rmdir: async (path) => { calls.push("rmdir " + path); },
+        size: async () => null,
+      };
+      await noteService.crud.add(makeNote({
+        entries: [
+          { id: "e1", type: "video", params: { path: "content://com.example.docs/document/42", linked: true } as NoteEntryVideoParams },
+          { id: "e2", type: "video", params: { path: copy, copiedAt: "2026-01-01T00:00:00Z", thumbnailPath: root + "thumb_e2.jpg" } as NoteEntryVideoParams },
+        ],
+      }));
+      await noteService.crud.add(makeNote({
+        id: "note-2",
+        entries: [{ id: "e9", type: "video", params: { path: "content://com.example.docs/document/7", linked: true } as NoteEntryVideoParams }],
+      }));
+      await noteService.crud.delete("note-1");
+      expect(calls).toEqual([
+        "release content://com.example.docs/document/42",
+        "deleteFile " + copy,
+        "deleteFile " + root + "thumb_e2.jpg",
+        "rmdir " + root + "notes/note-1/",
+      ]);
+    });
+
+    it("a URI another note still links is kept", async () => {
+      const calls: string[] = [];
+      noteService.fileCleanup = {
+        appRoot: async () => "file:///storage/x/files/",
+        release: async (uri) => { calls.push("release " + uri); },
+        deleteFile: async () => {},
+        rmdir: async () => {},
+        size: async () => null,
+      };
+      const uri = "content://com.example.docs/document/42";
+      await noteService.crud.add(makeNote({ entries: [{ id: "e1", type: "file", params: { path: uri, linked: true, name: "a", mimeType: "x" } }] }));
+      await noteService.crud.add(makeNote({ id: "note-2", entries: [{ id: "e1", type: "file", params: { path: uri, linked: true, name: "a", mimeType: "x" } }] }));
+      await noteService.crud.delete("note-1");
+      expect(calls).toEqual([]);
+    });
+
+    it("copiesFreedBy counts the note's unshared copies", async () => {
+      const root = "file:///storage/x/files/";
+      const copy = root + "notes/note-1/e2-a.pdf";
+      noteService.fileCleanup = {
+        appRoot: async () => root,
+        release: async () => {},
+        deleteFile: async () => {},
+        rmdir: async () => {},
+        size: async (path) => (path === copy ? 2048 : null),
+      };
+      await noteService.crud.add(makeNote({ entries: [{ id: "e2", type: "file", params: { path: copy, copiedAt: "t", name: "a.pdf", mimeType: "application/pdf" } }] }));
+      expect(await noteService.copiesFreedBy("note-1")).toEqual({ count: 1, bytes: 2048 });
+      expect(await noteService.copiesFreedBy("nonexistent")).toEqual({ count: 0, bytes: 0 });
+    });
+
     it("should throw NoNoteMatchError if not found", async () => {
       try {
         await noteService.crud.delete("nonexistent");
@@ -324,6 +400,27 @@ describe("NoteService with SQLite", () => {
       });
       await noteService.crud.clear();
       expect(seen.sort()).toEqual(["n1", "n2"]);
+    });
+
+    it("clear cleans every note's files up", async () => {
+      const root = "file:///storage/x/files/";
+      const calls: string[] = [];
+      noteService.fileCleanup = {
+        appRoot: async () => root,
+        release: async (uri) => { calls.push("release " + uri); },
+        deleteFile: async (path) => { calls.push("deleteFile " + path); },
+        rmdir: async (path) => { calls.push("rmdir " + path); },
+        size: async () => null,
+      };
+      await noteService.crud.add(makeNote({ id: "n1", entries: [{ id: "e1", type: "file", params: { path: "content://com.example.docs/document/42", linked: true, name: "a", mimeType: "x" } }] }));
+      await noteService.crud.add(makeNote({ id: "n2", entries: [{ id: "e2", type: "file", params: { path: root + "notes/n2/e2-a", copiedAt: "t", name: "a", mimeType: "x" } }] }));
+      await noteService.crud.clear();
+      expect(calls.sort()).toEqual([
+        "deleteFile " + root + "notes/n2/e2-a",
+        "release content://com.example.docs/document/42",
+        "rmdir " + root + "notes/n1/",
+        "rmdir " + root + "notes/n2/",
+      ]);
     });
 
     it("should remove all notes", async () => {

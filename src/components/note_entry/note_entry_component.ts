@@ -24,7 +24,7 @@ export class NoteEntryComponent extends EnhancedComponent {
 			t-att-data-id="props.id"
 			t-attf-class="note-entry-{{props.type}}-component{{props.pulled ? ' note-entry-component--pulled' : ''}}"
 		>
-			<NoteEntryDeleteComponent id="props.id" editMode="props.editMode" deleteEntry.bind="props.deleteEntry" />
+			<NoteEntryDeleteComponent id="props.id" editMode="props.editMode" deleteEntry.bind="props.deleteEntry" copyNotice="props.copyNotice" />
 			<button
 				t-if="hasInfo"
 				type="button"

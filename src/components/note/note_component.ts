@@ -116,7 +116,9 @@ import { NoteConflictSheetComponent } from "./conflict_sheet/note_conflict_sheet
 import { DataWhereDialogComponent, DataWhereTarget } from "../options/sync_data/data_where_dialog_component";
 import { NoteEntryInfoComponent } from "./entry_info/note_entry_info_component";
 import { NoteFileCopyComponent } from "./file_copy/note_file_copy_component";
-import { copyEntryIntoApp, copyPickedIntoApp } from "../../services/note/noteFileCopy";
+import { copyEntryIntoApp, copyPickedIntoApp, withNote } from "../../services/note/noteFileCopy";
+import { cleanupRemovedEntries, copiesFreed } from "../../services/note/noteFileCleanup";
+import { formatBytes } from "../../utils/formatBytes";
 import type { CopyIO } from "../../services/note/noteFileCopy";
 import { TagManagerComponent } from "./tag_manager/tag_manager_component";
 import { recordName, serverShortName } from "../../utils/syncLabels";
@@ -685,6 +687,7 @@ export class NoteComponent extends EnhancedComponent {
 				saveNoteData.bind="saveNoteData"
 				addText.bind="addText"
 				deleteEntry.bind="deleteEntry"
+				copyNotice.bind="copyNotice"
 			/>
 			<NoteBottomControlsComponent
 				addAudio.bind="addAudio"
@@ -2411,14 +2414,44 @@ export class NoteComponent extends EnhancedComponent {
 	/**
 	 * Points the entry at a file picked again (RELINK_ENTRY), then probes
 	 * the note's files again, so the entry drops the probe of the file it
-	 * no longer uses. A picker failure shows in an alert.
+	 * no longer uses, and frees what the former file held (dropFormerFile).
+	 * A picker failure shows in an alert.
 	 */
 	async relinkEntry(entryId: string): Promise<void> {
+		let relinked: { before: NoteEntry; after: NoteEntry } | null;
 		try {
-			const relinked = await relinkFromPicker(() => this.state.note, entryId, this.fileDeps());
-			if (relinked) await this.refreshFileInfo();
+			relinked = await relinkFromPicker(() => this.state.note, entryId, this.fileDeps());
 		} catch (e: unknown) {
 			await this.pickFailed(e);
+			return;
+		}
+		if (!relinked) return;
+		await this.refreshFileInfo();
+		await this.dropFormerFile(relinked.before);
+	}
+
+	/**
+	 * What a relinked entry's former file held: its permission is released
+	 * when no entry uses it; its app copy, when no entry uses it, is
+	 * deleted only if the user says so (note_file.relink_drop_copy, with
+	 * its size). Never rejects.
+	 */
+	private async dropFormerFile(before: NoteEntry): Promise<void> {
+		try {
+			const io = this.noteService.fileCleanup;
+			const freed = await copiesFreed(io, [before], await this.notesInUse());
+			let keepCopies = false;
+			if (freed.count > 0) {
+				const { value } = await Dialog.confirm({
+					message: this.t("note_file.relink_drop_copy", { size: formatBytes(freed.bytes, getCurrentLocale()) }),
+					okButtonTitle: this.t("button.confirm"),
+					cancelButtonTitle: this.t("button.cancel"),
+				});
+				keepCopies = !value;
+			}
+			await this.cleanupEntries([before], { keepCopies });
+		} catch (e: unknown) {
+			console.warn("[note] former file not freed:", e);
 		}
 	}
 
@@ -2602,11 +2635,46 @@ export class NoteComponent extends EnhancedComponent {
 		}
 
 		const [removed] = entries.splice(entryIndex, 1);
-		this.saveNoteData();
+		const saved = this.saveNoteData();
 		if (removed.type === "track") {
 			discardTrack(entryId, { recorder: TrackRecorder, store: this.trackStore })
 				.catch((e) => console.warn("[note] track points not discarded:", e));
 		}
+		// Once the note no longer holds the entry: its copy and link are freed if nothing else uses them
+		await saved;
+		await this.cleanupEntries([removed]);
+	}
+
+	/**
+	 * The notes whose entries keep a file: the stored notes AND this note's
+	 * in-memory state. An entry the save did not remove from the stored
+	 * note (a failed save) still keeps its file, and so does one added
+	 * here and not saved yet.
+	 */
+	private async notesInUse(): Promise<Note[]> {
+		return [...(await this.noteService.getNotes()), this.state.note];
+	}
+
+	/** Frees what removed held on the device that no note uses (cleanupRemovedEntries); never rejects. */
+	private async cleanupEntries(removed: NoteEntry[], opts: { keepCopies?: boolean } = {}): Promise<void> {
+		try {
+			await cleanupRemovedEntries(this.noteService.fileCleanup, removed, await this.notesInUse(), opts);
+		} catch (e: unknown) {
+			console.warn("[note] file cleanup failed:", e);
+		}
+	}
+
+	/**
+	 * The app copies deleting entryId would delete, and their size, for the
+	 * entry's delete confirmation: compared with the stored notes and this
+	 * note without the entry.
+	 */
+	async copyNotice(entryId: string): Promise<{ count: number; bytes: number }> {
+		const note = this.state.note as Note;
+		const entry = note.entries.find((e) => e.id === entryId);
+		if (!entry) return { count: 0, bytes: 0 };
+		const without: Note = { ...note, entries: note.entries.filter((e) => e.id !== entryId) };
+		return copiesFreed(this.noteService.fileCleanup, [entry], withNote(await this.noteService.getNotes(), without));
 	}
 
 	toggleEditMode() {

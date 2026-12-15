@@ -20,6 +20,8 @@ import {
 import { NoteListComponent } from "../components/note_list/note_list_component";
 import { TagNotesComponent } from "../components/tags/tag_notes_component";
 import { Events } from "../constants/events";
+import { getCurrentLocale, t } from "../i18n";
+import { formatBytes } from "../utils/formatBytes";
 import type { RemoteDeletion } from "../services/noteRemoteDelete";
 import { loadDataMapInput } from "../services/dataMap";
 
@@ -51,6 +53,7 @@ describe("NoteDeleteDialogComponent", () => {
     let eventBus: EventBus;
     let trigger: ReturnType<typeof vi.spyOn>;
     let confirmSpy: ReturnType<typeof vi.spyOn>;
+    let copiesFreedBy: ReturnType<typeof vi.fn>;
 
     beforeEach(() => {
         stubStorage();
@@ -60,6 +63,7 @@ describe("NoteDeleteDialogComponent", () => {
         (Dialog.alert as any).mockClear();
         preview = vi.fn(async () => [] as RemoteDeletion[]);
         crudDelete = vi.fn(async () => true);
+        copiesFreedBy = vi.fn(async () => ({ count: 0, bytes: 0 }));
         eventBus = new EventBus();
         trigger = vi.spyOn(eventBus, "trigger");
         confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
@@ -76,7 +80,7 @@ describe("NoteDeleteDialogComponent", () => {
         return {
             eventBus,
             syncService: { remoteDelete: { preview } },
-            noteService: { crud: { delete: crudDelete }, getNotes: async () => [{ ...NOTE }] },
+            noteService: { crud: { delete: crudDelete }, getNotes: async () => [{ ...NOTE }], copiesFreedBy },
             tagService: { getAllTags: async () => [] },
             databaseService: { getNoteSyncCounts: async () => ({}) },
             ...extra,
@@ -111,6 +115,26 @@ describe("NoteDeleteDialogComponent", () => {
         button(host, "Supprimer").click();
         await until(() => expect(onDone).toHaveBeenCalledWith(true));
         expect(crudDelete).toHaveBeenCalledWith("n1", "everywhere");
+    });
+
+    it("names the app copies the deletion frees, in both layouts", async () => {
+        copiesFreedBy.mockResolvedValue({ count: 2, bytes: 4096 });
+        const { host } = await mountDialog();
+        await choices(host, ["Supprimer", "Annuler"]);
+        expect(copiesFreedBy).toHaveBeenCalledWith("n1");
+        expect(host.querySelector(".note-delete-dialog__copies")!.textContent).toBe(
+            t("note_file.delete_note_copies", { count: 2, size: formatBytes(4096, getCurrentLocale()) }),
+        );
+        preview.mockResolvedValue(ODOO);
+        const second = await mountDialog();
+        await choices(second.host, ["Supprimer partout", "Oublier sur ce téléphone", "Annuler"]);
+        expect(second.host.querySelector(".note-delete-dialog__copies")).not.toBeNull();
+    });
+
+    it("shows no copy line when nothing is freed", async () => {
+        const { host } = await mountDialog();
+        await choices(host, ["Supprimer", "Annuler"]);
+        expect(host.querySelector(".note-delete-dialog__copies")).toBeNull();
     });
 
     it("offers three choices and names what Odoo loses", async () => {

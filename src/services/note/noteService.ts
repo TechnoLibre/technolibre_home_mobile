@@ -6,6 +6,7 @@ import { NoteIntentSubservice } from "./noteIntentSubservice";
 import { NoteEntrySubservice } from "./noteEntrySubservice";
 import { NoteCrudSubservice } from "./noteCrudSubservice";
 import { DatabaseService } from "../databaseService";
+import { copiesFreed, deviceCleanupIO, type CleanupIO } from "./noteFileCleanup";
 
 export interface GetNoteListResult {
 	noteList: Array<Note>;
@@ -23,6 +24,12 @@ export class NoteService {
 	private _crud: NoteCrudSubservice;
 	/** Per note id, the note screens holding it open (markOpen minus markClosed). */
 	private _open = new Map<string, number>();
+	/**
+	 * What crud.delete and crud.clear use to free a deleted note's files
+	 * (cleanupRemovedEntries); setNotes, which only reorders the notes,
+	 * frees nothing.
+	 */
+	public fileCleanup: CleanupIO = deviceCleanupIO;
 
 	constructor(newEventBus: EventBus, db: DatabaseService) {
 		this._db = db;
@@ -110,6 +117,17 @@ export class NoteService {
 		}
 
 		return matches[0];
+	}
+
+	/**
+	 * The app copies deleting noteId would delete, and their size: those no
+	 * other note points to. Nothing for a note not stored.
+	 */
+	public async copiesFreedBy(noteId: string): Promise<{ count: number; bytes: number }> {
+		const notes = await this.getNotes();
+		const note = notes.find((n) => n.id === noteId);
+		if (!note) return { count: 0, bytes: 0 };
+		return copiesFreed(this.fileCleanup, note.entries ?? [], notes.filter((n) => n.id !== noteId));
 	}
 
 	/**

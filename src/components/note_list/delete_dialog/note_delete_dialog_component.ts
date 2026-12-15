@@ -8,6 +8,7 @@ import { Events } from "../../../constants/events";
 import { t } from "../../../i18n";
 import { Note } from "../../../models/note";
 import type { NoteDeleteMode } from "../../../services/note/noteCrudSubservice";
+import { noteCopiesLine } from "../../../services/note/noteFileCleanup";
 import type { RemoteDeletion, RemoteRecord } from "../../../services/noteRemoteDelete";
 import { BiometryUtils } from "../../../utils/biometryUtils";
 
@@ -41,6 +42,8 @@ interface DeleteDialogState {
     failed: boolean;
     /** A choice is running: the buttons are off until onDone. */
     busy: boolean;
+    /** The app copies the deletion frees (noteCopiesLine); "" when none. */
+    copies: string;
 }
 
 /**
@@ -50,7 +53,9 @@ interface DeleteDialogState {
  * nothing to delete in Odoo) and « Cancel ». Otherwise, or when the read
  * fails, it names what « Delete everywhere » deletes on each server (or
  * says it is unknown) and offers « Delete everywhere », « Forget on this
- * phone » (mode "local", Odoo untouched) and « Cancel ».
+ * phone » (mode "local", Odoo untouched) and « Cancel ». Either way, a
+ * line names the app copies the deletion frees on the phone, read on
+ * mount too (noteService.copiesFreedBy), when there is any.
  *
  * A choice asks for the fingerprint when the user turned it on, then
  * deletes through noteService.crud.delete with its mode; after a deletion
@@ -74,6 +79,7 @@ export class NoteDeleteDialogComponent extends EnhancedComponent {
                 t-on-click.stop=""
             >
                 <h2 id="note-delete-dialog-title" class="note-delete-dialog__title" t-esc="title"/>
+                <p t-if="state.copies" class="note-delete-dialog__copies" t-esc="state.copies"/>
                 <div t-if="threeChoices" class="note-delete-dialog__text">
                     <p t-esc="t('note.delete.odoo_intro')"/>
                     <p t-if="state.failed" class="note-delete-dialog__unknown" t-esc="t('note.delete.unknown')"/>
@@ -123,7 +129,7 @@ export class NoteDeleteDialogComponent extends EnhancedComponent {
     `;
 
     setup() {
-        this.state = useState<DeleteDialogState>({ loading: true, summary: [], failed: false, busy: false });
+        this.state = useState<DeleteDialogState>({ loading: true, summary: [], failed: false, busy: false, copies: "" });
         onMounted(() => { void this.load(); });
     }
 
@@ -145,12 +151,14 @@ export class NoteDeleteDialogComponent extends EnhancedComponent {
     }
 
     private async load() {
+        const copies = noteCopiesLine(() => this.noteService.copiesFreedBy(this.note.id));
         try {
             this.state.summary = await this.syncService.remoteDelete.preview(this.note);
         } catch (e) {
             console.warn("[note] what Odoo holds of the note not read:", e);
             this.state.failed = true;
         }
+        this.state.copies = await copies;
         this.state.loading = false;
     }
 

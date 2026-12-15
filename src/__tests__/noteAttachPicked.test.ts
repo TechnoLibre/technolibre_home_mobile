@@ -31,6 +31,7 @@ import { NoteFile, noteFileAvailable } from "../plugins/noteFilePlugin";
 import type { PickKind, PickedFile } from "../plugins/noteFilePlugin";
 import { Events } from "../constants/events";
 import { t } from "../i18n";
+import { formatBytes } from "../utils/formatBytes";
 import type { Note, NoteEntry } from "../models/note";
 import { NoteEntrySubservice } from "../services/note/noteEntrySubservice";
 import {
@@ -363,6 +364,9 @@ describe("note screen wiring", () => {
     let eventBus: EventBus;
     let stored: Note;
     let screen: any;
+    /** The device cleanup the screen's noteService gives, logging each call. */
+    let cleanup: any;
+    let cleanupCalls: string[];
     /** The open-note count of the screen mounted last. */
     let opened: { markOpen: ReturnType<typeof vi.fn>; markClosed: ReturnType<typeof vi.fn> };
 
@@ -381,6 +385,7 @@ describe("note screen wiring", () => {
                 getMatch: async () => stored,
                 getNotes: async () => [stored],
                 isValidId: () => true,
+                fileCleanup: cleanup,
                 entry: new NoteEntrySubservice({ getNewId: () => `new-${++n}` } as any),
                 crud: {
                     editSince: vi.fn(async (_id: string, current: Note) => {
@@ -414,6 +419,14 @@ describe("note screen wiring", () => {
         vi.mocked(NoteFile.probe).mockReset().mockImplementation(async ({ path }) => (path === NEW_URI ? OK : MISSING));
         vi.mocked(NoteFile.thumbnail).mockReset().mockImplementation(async ({ out }) => ({ uri: `file:///storage/x/files/${out}` }));
         vi.mocked(Camera.getPhoto).mockReset();
+        cleanupCalls = [];
+        cleanup = {
+            appRoot: async () => "file:///storage/x/files/",
+            release: async (uri: string) => { cleanupCalls.push("release " + uri); },
+            deleteFile: async (path: string) => { cleanupCalls.push("deleteFile " + path); },
+            rmdir: async (path: string) => { cleanupCalls.push("rmdir " + path); },
+            size: async () => 2048,
+        };
         host = document.createElement("div");
         document.body.appendChild(host);
         eventBus = new EventBus();
@@ -594,6 +607,81 @@ describe("note screen wiring", () => {
         await attached;
         expect(screen.state.note.entries).toHaveLength(0);
         expect(screen.state.fileCopy).toBeNull();
+    });
+
+    /** Makes the screen's saves write the stored note, as the database does. */
+    function persistSaves() {
+        vi.mocked(screen.noteService.crud.editSince).mockImplementation(async (_id: string, current: Note) => {
+            stored = JSON.parse(JSON.stringify(current));
+            return { mine: JSON.parse(JSON.stringify(current)), saved: JSON.parse(JSON.stringify(current)) };
+        });
+    }
+
+    it("deleting an entry saves the note, then frees its copy and its link", async () => {
+        const COPY = "file:///storage/x/files/notes/n1/e2-a.pdf";
+        await mountScreen([
+            { id: "e1", type: "file", params: { path: OLD_URI, linked: true, name: "a.pdf", mimeType: "application/pdf" } },
+            { id: "e2", type: "file", params: { path: COPY, linked: false, copiedAt: "t", originalUri: NEW_URI, name: "a.pdf", mimeType: "application/pdf" } },
+            { id: "e3", type: "file", params: { path: OLD_URI, linked: true, name: "a.pdf", mimeType: "application/pdf" } },
+        ]);
+        persistSaves();
+        const save = vi.spyOn(screen, "saveNoteData");
+        await screen.deleteEntry("e1");
+        expect(save).toHaveBeenCalled();
+        // e3 still links the same URI
+        expect(cleanupCalls).toEqual([]);
+        await screen.deleteEntry("e2");
+        expect(cleanupCalls).toEqual(["deleteFile " + COPY]);
+        await screen.deleteEntry("e3");
+        expect(cleanupCalls).toEqual(["deleteFile " + COPY, "release " + OLD_URI]);
+    });
+
+    it("an entry the save did not remove from the stored note keeps its copy", async () => {
+        const COPY = "file:///storage/x/files/notes/n1/e2-a.pdf";
+        await mountScreen([{ id: "e2", type: "file", params: { path: COPY, linked: false, copiedAt: "t", name: "a.pdf", mimeType: "application/pdf" } }]);
+        // The stored note is left as it was: the save failed
+        stored = JSON.parse(JSON.stringify(screen.state.note));
+        await screen.deleteEntry("e2");
+        expect(screen.state.note.entries).toHaveLength(0);
+        expect(cleanupCalls).toEqual([]);
+    });
+
+    it("copyNotice counts an entry's copy only when no other entry uses it", async () => {
+        const COPY = "file:///storage/x/files/notes/n1/e2-a.pdf";
+        const copied = { path: COPY, linked: false, copiedAt: "t", name: "a.pdf", mimeType: "application/pdf" };
+        await mountScreen([{ id: "e2", type: "file", params: { ...copied } }, { id: "e4", type: "file", params: { path: OLD_URI, linked: true, name: "b", mimeType: "x" } }]);
+        expect(await screen.copyNotice("e2")).toEqual({ count: 1, bytes: 2048 });
+        expect(await screen.copyNotice("e4")).toEqual({ count: 0, bytes: 0 });
+        screen.state.note.entries.push({ id: "e5", type: "file", params: { ...copied } });
+        expect(await screen.copyNotice("e2")).toEqual({ count: 0, bytes: 0 });
+    });
+
+    it("relinking a copied entry asks before deleting its former copy, and releases the old link", async () => {
+        const { Dialog } = await import("@capacitor/dialog");
+        const COPY = "file:///storage/x/files/notes/n1/e1-a.pdf";
+        vi.mocked(NoteFile.pick).mockResolvedValue({ file: picked({ name: "b.pdf", mimeType: "application/pdf" }) });
+
+        vi.mocked(Dialog.confirm).mockReset().mockResolvedValue({ value: false });
+        await mountScreen([{ id: "e1", type: "file", params: { path: COPY, linked: false, copiedAt: "t", originalUri: OLD_URI, name: "a.pdf", mimeType: "application/pdf" } }]);
+        persistSaves();
+        await screen.relinkEntry("e1");
+        expect(vi.mocked(Dialog.confirm).mock.calls[0][0].message).toBe(t("note_file.relink_drop_copy", { size: formatBytes(2048, "fr") }));
+        expect(cleanupCalls).toEqual([]);
+
+        vi.mocked(Dialog.confirm).mockReset().mockResolvedValue({ value: true });
+        stored = note([{ id: "e1", type: "file", params: { path: COPY, linked: false, copiedAt: "t", name: "a.pdf", mimeType: "application/pdf" } }]);
+        screen.state.note = note([{ id: "e1", type: "file", params: { path: COPY, linked: false, copiedAt: "t", name: "a.pdf", mimeType: "application/pdf" } }]);
+        await screen.relinkEntry("e1");
+        expect(cleanupCalls).toEqual(["deleteFile " + COPY]);
+
+        // A linked entry relinked: its former link is released, nothing asked
+        vi.mocked(Dialog.confirm).mockReset();
+        cleanupCalls.length = 0;
+        screen.state.note = note([{ id: "e1", type: "file", params: { path: OLD_URI, linked: true, name: "a.pdf", mimeType: "application/pdf" } }]);
+        stored = screen.state.note;
+        await screen.relinkEntry("e1");
+        expect(Dialog.confirm).not.toHaveBeenCalled();
+        expect(cleanupCalls).toEqual(["release " + OLD_URI]);
     });
 
     it("a file picked while the note is loaded anew lands in the note shown", async () => {

@@ -32,6 +32,8 @@ import { getCurrentLocale, t } from "../i18n";
 import { formatBytes } from "../utils/formatBytes";
 import { NoteEntryComponent } from "../components/note_entry/note_entry_component";
 import { NoteEntryInfoComponent } from "../components/note/entry_info/note_entry_info_component";
+import { NoteEntryDeleteComponent } from "../components/note_entry/delete/note_entry_delete_component";
+import { Dialog } from "@capacitor/dialog";
 
 const URI = "content://com.example.docs/document/42";
 
@@ -261,3 +263,42 @@ describe("entry i button", () => {
         expect(events).toEqual([{ type: Events.OPEN_ENTRY_INFO, detail: { entryId: "e1" } }]);
     });
 });
+
+describe("entry delete confirmation", () => {
+    async function mountDelete(props: Record<string, any>) {
+        const deleteEntry = vi.fn();
+        const c: any = await mount(NoteEntryDeleteComponent as any, host, {
+            props: { id: "e1", editMode: true, deleteEntry, ...props },
+            env: env(),
+        } as any);
+        apps.push({ destroy: () => c.__owl__.app.destroy() });
+        await flush();
+        return { c, deleteEntry };
+    }
+
+    it("names the size of the app copy the deletion frees", async () => {
+        vi.mocked(Dialog.confirm).mockReset().mockResolvedValue({ value: true });
+        const copyNotice = vi.fn(async () => ({ count: 1, bytes: 1_632_000_000 }));
+        const { c, deleteEntry } = await mountDelete({ copyNotice });
+        await c.onNoteEntryDeleteClick();
+        expect(copyNotice).toHaveBeenCalledWith("e1");
+        const message = vi.mocked(Dialog.confirm).mock.calls[0][0].message;
+        expect(message).toContain(t("note_file.delete_copy_confirm", { size: formatBytes(1_632_000_000, getCurrentLocale()) }));
+        expect(deleteEntry).toHaveBeenCalledWith("e1");
+    });
+
+    it("says nothing of copies when none is freed, or when the count fails", async () => {
+        vi.mocked(Dialog.confirm).mockReset().mockResolvedValue({ value: false });
+        const { c, deleteEntry } = await mountDelete({ copyNotice: vi.fn(async () => ({ count: 0, bytes: 0 })) });
+        await c.onNoteEntryDeleteClick();
+        const plain = vi.mocked(Dialog.confirm).mock.calls[0][0].message;
+        expect(plain).not.toContain("\n");
+        expect(deleteEntry).not.toHaveBeenCalled();
+        apps.pop()!.destroy();
+        host.innerHTML = "";
+        const failing = await mountDelete({ copyNotice: vi.fn(async () => { throw new Error("db"); }) });
+        await failing.c.onNoteEntryDeleteClick();
+        expect(vi.mocked(Dialog.confirm).mock.calls[1][0].message).toBe(plain);
+    });
+});
+
