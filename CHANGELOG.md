@@ -71,6 +71,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   asked at startup, and missing hardware reads « Not available ». Sensors
   and satellites run only while their section is open and the page is
   shown, and stop when the page hides or the app pauses
+- **Map measures, dashboard and compass calibration** — a banner along the
+  bottom of the Maps screen shows the active profile's measures in its
+  order, speed and heading large; « ▼ » folds it, and it stays folded.
+  A value it does not know reads « — »: the altitude without its
+  accuracy, the speed until a first speed came (then 0 at a standstill),
+  both once no fix came for 3 s. The trip measures (distance, duration,
+  moving time, average and top speed) show only while a track records.
+  A touch on the banner opens a full-screen dashboard: a large compass
+  rose with the heading, then the altitude and every trip figure, whatever
+  the profile, the profile's measures first. It reads in landscape on a
+  car mount, keeps the screen on without changing its brightness while it
+  shows, and Android back closes it. « Calibrate the compass », reached
+  from the dashboard, from Map settings, or from the banner's « ⚠ » when
+  the compass is inaccurate, reads the sensor's accuracy live, animates
+  the figure-8 gesture and says « All good » once it is good; an amber
+  dot on the rose marks an inaccurate compass. Every sensor stops while
+  its screen is hidden
 - **GPS tracks to Odoo** — when the server has `geo_track`, every
   finished GPS track goes to Odoo as a `geo.track`, to the server of its
   note or else to the first server. « Map settings » shows an « Odoo »

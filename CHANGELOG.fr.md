@@ -79,6 +79,25 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   disponible ». Capteurs et satellites ne tournent que section ouverte et
   page affichée, et s'arrêtent quand la page se cache ou que l'app passe en
   pause
+- **Mesures, tableau de bord et calibration de la boussole** — un bandeau
+  au bas de l'écran Cartes montre les mesures du profil actif dans son
+  ordre, vitesse et cap en grand ; « ▼ » le replie, et il le reste. Une
+  valeur inconnue s'y lit « — » : l'altitude sans sa précision, la vitesse
+  avant une première vitesse reçue (puis 0 à l'arrêt), l'une et l'autre
+  quand aucune position n'est venue depuis 3 s. Les mesures du trajet
+  (distance, durée, temps en mouvement, vitesse moyenne et maximale)
+  n'apparaissent que pendant l'enregistrement d'une trace. Un toucher sur
+  le bandeau ouvre un tableau de bord plein écran : une grande rose des
+  vents avec le cap, puis l'altitude et chaque chiffre du trajet, quel que
+  soit le profil, les mesures du profil d'abord. Il se lit en paysage sur
+  un support d'auto, garde l'écran allumé sans toucher à sa luminosité
+  tant qu'il s'affiche, et le Retour d'Android le ferme. « Calibrer la
+  boussole », ouvert depuis le tableau de bord, depuis Réglages de la
+  carte, ou depuis le « ⚠ » du bandeau quand la boussole est peu précise,
+  lit en direct la précision du capteur, anime le geste en 8 et dit
+  « C'est bon » une fois la précision bonne ; un point ambre sur la rose
+  signale une boussole peu précise. Chaque capteur s'arrête tant que son
+  écran est caché
 - **Traces GPS vers Odoo** — quand le serveur a `geo_track`, chaque trace
   GPS terminée part vers Odoo comme `geo.track`, vers le serveur de sa note
   ou sinon vers le premier serveur. « Réglages de la carte » n'affiche une
