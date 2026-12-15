@@ -20,12 +20,16 @@ vi.mock("@capacitor/app", () => ({
     },
 }));
 
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Geolocation } from "@capacitor/geolocation";
 import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
 import { BackEntry } from "../components/chat/chatBackEntry";
 import { FIX_STALE_MS, fixOf, MapComponent } from "../components/map/map_component";
 import { Events } from "../constants/events";
 import { CompassRoseComponent } from "../components/map/measures/compass_rose_component";
+import { MapViewComponent } from "../components/map/map_view/map_view_component";
 import { BUILTIN_PROFILES } from "../services/map/mapProfiles";
 
 /** The page as the screen reads it: `hidden` is flipped by the tests. */
@@ -363,6 +367,55 @@ describe("Maps screen measures banner", () => {
         expect(ids).toContain("maxSpeed");
         expect(ids).not.toContain("heading");
         expect(c.measures().map((m: any) => m.id)).toEqual(["speed", "heading", "distance", "elapsed", "avgSpeed"]);
+    });
+
+    it("freezes the position given to the map view while the dashboard is open", () => {
+        const source = readFileSync(
+            resolve(dirname(fileURLToPath(import.meta.url)), "..", "components", "map", "map_component.ts"),
+            "utf8",
+        );
+        const view = source.slice(source.indexOf("<MapViewComponent"), source.indexOf("onGesture.bind"));
+        expect(view).toContain('position="viewPosition()"');
+        expect(view).not.toContain('position="state.position"');
+
+        const c = make();
+        useProfile(c, "car");
+        c.state.dashboardOpen = false;
+        const before = { lat: 46.8, lon: -71.2, acc: 5, heading: 10 };
+        c.state.position = before;
+        expect(c.viewPosition()).toBe(before);
+        c.onDashboardOpen();
+        const seen = [c.viewPosition()];
+        for (let i = 1; i <= 5; i++) {
+            c.state.position = { lat: 46.8 + i / 1000, lon: -71.2, acc: 5, heading: 10 + 5 * i };
+            seen.push(c.viewPosition());
+        }
+        expect(seen).toEqual([null, null, null, null, null, null]);
+        // The dashboard still reads the live position.
+        expect(c.dashboardHeading().value).toBe("35°");
+        c.onDashboardClose();
+        expect(c.viewPosition()).toBe(c.state.position);
+    });
+
+    it("the frozen position stops the camera, which catches up in one ease on close", () => {
+        const map = { easeTo: vi.fn(), fitBounds: vi.fn(), resetNorth: vi.fn(), getZoom: () => 16, getBearing: () => 0 };
+        const view = new (MapViewComponent as any)();
+        const camera = { icon: "car", pitch: 60, align: "heading", followZoom: null };
+        const lines = [{ id: "live", live: true, geojson: { type: "LineString", coordinates: [[-71.2, 46.8]] } }];
+        view.props = { follow: true, camera, lines, position: { lat: 46.8, lon: -71.2, acc: 5, heading: 10 } };
+        view.syncCamera(map);
+        expect(map.easeTo).toHaveBeenCalledTimes(1);
+        // Dashboard open: the screen gives the view no position.
+        view.props = { ...view.props, position: null };
+        for (let i = 0; i < 20; i++) view.syncCamera(map);
+        expect(map.easeTo).toHaveBeenCalledTimes(1);
+        expect(map.fitBounds).not.toHaveBeenCalled();
+        // Dashboard closed: one ease to where the device is now.
+        view.props = { ...view.props, position: { lat: 46.81, lon: -71.2, acc: 5, heading: 90 } };
+        view.syncCamera(map);
+        view.syncCamera(map);
+        expect(map.easeTo).toHaveBeenCalledTimes(2);
+        expect(map.easeTo.mock.calls[1][0]).toMatchObject({ center: [-71.2, 46.81], bearing: 90 });
     });
 
     it("calibrate leaves the dashboard entry before navigating", () => {

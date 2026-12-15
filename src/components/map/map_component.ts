@@ -442,7 +442,7 @@ export class MapComponent extends EnhancedComponent {
                             source="source"
                             style="style"
                             lines="viewLines()"
-                            position="state.position"
+                            position="viewPosition()"
                             follow="state.follow"
                             camera="camera()"
                             northRequest="state.northRequest"
@@ -714,6 +714,20 @@ export class MapComponent extends EnhancedComponent {
     viewLines(): MapViewLine[] {
         if (this.state.viewVersion < 0) return [];
         return [this.selectedLine, this.liveLine].filter((l): l is MapViewLine => !!l);
+    }
+
+    /**
+     * The position the map view draws and follows: null while the
+     * dashboard covers the screen. Given null, the view drops its dot
+     * once, then neither eases nor redraws it, so the hidden map stops
+     * rendering at each fix and each heading write of a heading-aligned
+     * profile, while the GPS and the compass keep feeding the dashboard;
+     * only a recording's live line still updates, once per fix. The view
+     * forgets the last position it followed meanwhile, so the first render
+     * after closing eases once to the current position.
+     */
+    viewPosition(): MapViewPosition | null {
+        return this.state.dashboardOpen ? null : this.state.position;
     }
 
     formatDate(ms: number): string {
