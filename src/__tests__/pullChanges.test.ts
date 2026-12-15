@@ -60,6 +60,15 @@ describe("diffPulled", () => {
     expect(diffPulled(before, after)).toEqual({ entryIds: ["c", "x", "b"], fields: [], added: 1, changed: 1, moved: 1, removed: 0 });
   });
 
+  it("a blank text entry on one side only is neither added, removed nor changed", () => {
+    // A text entry left blank is never sent, and a pull that writes text drops it
+    const before = note({ entries: [text("a", "One"), text("e", "")] });
+    expect(diffPulled(before, note({ entries: [text("a", "One"), text("b", "Two")] })))
+      .toEqual({ entryIds: ["b"], fields: [], added: 1, changed: 0, moved: 0, removed: 0 });
+    expect(isEmptyPulled(diffPulled(before, note({ entries: [text("a", "One")] })))).toBe(true);
+    expect(isEmptyPulled(diffPulled(note({ entries: [text("a", "One")] }), note({ entries: [text("a", "One"), text("w", "  ")] })))).toBe(true);
+  });
+
   it("names done, archived and pinned", () => {
     expect(diffPulled(note(), note({ done: true, archived: true, pinned: true })).fields)
       .toEqual(["done", "archived", "pinned"]);

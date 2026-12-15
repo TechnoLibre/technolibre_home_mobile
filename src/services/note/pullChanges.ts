@@ -70,14 +70,17 @@ function movedOf(common: { entry: NoteEntry; at: number }[]): Set<string> {
  * new entry). An entry kept by id with other params is changed too. moved
  * counts the entries kept on both sides whose relative place changed (see
  * movedOf). Non-text entries on one side only are not counted: a pull
- * writes text entries only.
+ * writes text entries only. Nor are blank texts on one side only: one
+ * is never sent, and a pull that writes text drops it (placeEntries in
+ * noteMirror), so it would read as a paragraph removed or rewritten.
  */
 export function diffPulled(before: Note, after: Note): PulledChanges {
   const fields = FIELDS.filter((f) => JSON.stringify(fieldValue(before, f)) !== JSON.stringify(fieldValue(after, f)));
   const beforeAt = new Map(before.entries.map((e, i) => [e.id, i]));
   const afterIds = new Set(after.entries.map((e) => e.id));
-  const onlyAfter = after.entries.filter((e) => e.type === "text" && !beforeAt.has(e.id));
-  const onlyBefore = before.entries.filter((e) => e.type === "text" && !afterIds.has(e.id));
+  const written = (e: NoteEntry) => e.type === "text" && String((e.params as any)?.text ?? "").trim() !== "";
+  const onlyAfter = after.entries.filter((e) => written(e) && !beforeAt.has(e.id));
+  const onlyBefore = before.entries.filter((e) => written(e) && !afterIds.has(e.id));
   const paired = Math.min(onlyAfter.length, onlyBefore.length);
   const common = after.entries.filter((e) => beforeAt.has(e.id)).map((entry) => ({ entry, at: beforeAt.get(entry.id)! }));
   const rewritten = new Set(common
