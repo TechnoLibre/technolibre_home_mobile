@@ -372,7 +372,7 @@ serait écrite.
 un modèle qu'elle n'a pas pu supprimer laisse une ligne `À LA MAIN :` qui le
 nomme. Rien vers un serveur.
 
-### `maps` — les écrans Cartes, leurs sources, zones, traces et profils
+### `maps` — les écrans Cartes, leurs sources, zones, traces, profils et mesures
 
 Vérifie ce que Vitest et un navigateur sans écran ne voient pas : que la
 WebView du téléphone **dessine** chaque carte, lu sur les pixels de
@@ -381,7 +381,8 @@ de MapLibre, que les deux lectures nomment « Map » ; `screencap` brut
 (sans `-p`) donne les pixels, dont une grille de 40 × 40 points est lue
 à l'intérieur du cadre, loin des boutons ronds empilés le long de son bord
 droit (profil, nord, suivi, aide : 20 % de la largeur laissés de côté) et de
-l'attribution en bas. Un cadre absent ou de hauteur nulle, un cadre à plus de 90 % sombre
+l'attribution et du bandeau des mesures en bas (30 % de la hauteur laissés
+de côté). Un cadre absent ou de hauteur nulle, un cadre à plus de 90 % sombre
 (canevas noir, ou fond sombre de la page derrière un canevas qui ne dessine
 rien) ou d'une seule couleur à plus de 97 % (fond du style avant ses
 tuiles, fond clair de la page) n'est pas une carte ; la carte a 45 s
@@ -405,6 +406,8 @@ L'aperçu d'une trace, cadré sur une ligne courte, tolère 99 %. Chaque vérifi
 | `profil_auto` | le profil actif est lu dans « Réglages de la carte », puis « Auto » est choisi par le bouton rond « Choisir un profil » ; en suivant la position (« Suivre la position » touché seulement si le DOM lit le suivi coupé), la carte s'incline à 60° en 20 s au plus (`data-pitch` de la vue, lu dans le DOM, APK de débogage ; sur un APK de publication : « non vérifié ») ; sans position dessinée (`data-position` de la vue), la vérification est ignorée. Le profil lu au départ est remis quoi qu'il arrive (sinon `À LA MAIN :`) |
 | `reglages_carte` | « Réglages de la carte » liste Marche, Vélo et Auto, un seul « Actif », et le choix du nord (« Nord géographique (vrai) », « Nord magnétique ») ; le Retour d'Android ramène à Cartes |
 | `guide_gestes` | le bouton rond « Aide sur les gestes » ouvre le guide « Gestes sur la carte » sur « Fiche 1 sur 7 » ; « Suivant » montre « Fiche 2 sur 7 », « Recentrer » ; « Fermer » le ferme et l'écran Cartes revient |
+| `tableau_de_bord` | le bandeau des mesures, touché, ouvre le tableau de bord plein écran : « Tableau de bord » et « Vitesse » ; le Retour d'Android le ferme et l'écran Cartes revient. Un bandeau replié (« Afficher les mesures ») est déplié pour l'atteindre, puis replié par « Masquer les mesures » quoi qu'il arrive (sinon `À LA MAIN :`), puisque l'app garde cet état |
+| `calibration_boussole` | « Réglages de la carte » › « Calibrer la boussole » montre le titre et la ligne « Précision : … », ou « Ce téléphone n'a pas de boussole. » ; le niveau lu est journalisé, et « C'est bon » s'il s'affiche, sans jamais échouer, car les deux suivent le capteur du téléphone ; le Retour d'Android ramène aux réglages |
 | `notes_supprimees` | les deux notes des enregistrements sont supprimées par le mode édition de la liste, ce qui retire aussi leurs points |
 
 Le guide des gestes s'ouvre de lui-même avec l'écran Cartes tant qu'il
@@ -440,6 +443,13 @@ car `adb shell input` n'injecte qu'un seul doigt : 3 doigts glissés vers le
 haut ou le bas inclinent la carte (bulle « Inclinaison N° »), vers la
 gauche ou la droite ne font rien et ne déplacent pas la carte ; un toucher
 à 2 doigts dézoome d'un cran ; un toucher à 3 doigts recentre.
+
+Les mesures en conditions réelles aussi : le tableau de bord en paysage
+sur un support d'auto reste lisible et garde l'écran allumé au-delà du
+délai de mise en veille, qu'il retrouve une fois fermé ; un grand 8 dessiné
+avec le téléphone amène « Précision : bonne » puis « C'est bon » ; en
+roulant, la vitesse du bandeau suit celle de l'auto et lit 0 km/h à un feu
+rouge ; écran éteint sur la page de calibration, la boussole s'arrête.
 
 Écrit : deux notes portant une trace, supprimées par la dernière
 vérification (une note non supprimée laisse une ligne `À LA MAIN :` qui la
@@ -926,13 +936,23 @@ Python standard library only, nothing installed on the phone.
   gestes » opens the guide « Gestes sur la carte » on card 1 of 7,
   « Suivant » shows card 2 « Recentrer », « Fermer » closes it
   (the guide that opens by itself on a first visit is closed by every
-  opening of Cartes). The 20 % of the
-  frame's width along its right edge, where the round buttons stack, is
+  opening of Cartes); the measures banner opens the full-screen
+  dashboard (« Tableau de bord », « Vitesse »), Android back closes it,
+  and a banner the check unfolded is folded again; « Réglages de la
+  carte » › « Calibrer la boussole » shows its title and its accuracy
+  line or « Ce téléphone n'a pas de boussole. », the level logged, never
+  failed, and back returns to the settings. The 20 % of the
+  frame's width along its right edge, where the round buttons stack, and
+  the bottom 30 %, where the attribution and the measures banner lie, are
   never sampled. Both notes are deleted, the active source put back. What
   the heading does in the hand, at a standstill, in a car mount and when
   the screen sleeps prints as MANUAL lines, and so do the map's 2- and
   3-finger gestures (tilt, sideways drag, 2-finger zoom out, recenter),
-  `adb shell input` injecting a single pointer. A recording running at the start is never touched;
+  `adb shell input` injecting a single pointer, and the measures in real
+  use (the dashboard in landscape on a car mount keeping the screen on,
+  the figure 8 reaching « bonne », the speed while driving and 0 km/h at
+  a red light, the compass stopping with the screen off on the
+  calibration page). A recording running at the start is never touched;
   the position request of the Maps screen is dismissed by back (not a
   refusal from Android 11), the one a recording needs is never answered
   (the check skips).
