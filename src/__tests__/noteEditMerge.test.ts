@@ -49,4 +49,67 @@ describe("mergeLocalEdit", () => {
 		expect(merged.entries.map((e) => e.id)).toEqual(["e1", "e2", "x"]);
 		expect(merged.title).toBe("Server");
 	});
+
+	describe("order of the entries", () => {
+		const four = () => [text("e1", "One"), text("e2", "Two"), text("e3", "Three"), text("e4", "Maman")];
+		const ids = (n: Note) => n.entries.map((e) => e.id);
+
+		it("takes the stored order when the stored note moved entries the editor did not touch", () => {
+			const since = note({ entries: four() });
+			const mine = note({ entries: four() });
+			const stored = note({ entries: [text("e4", "Maman"), text("e1", "One"), text("e2", "Two"), text("e3", "Three")] });
+			const merged = mergeLocalEdit(since, mine, stored);
+			expect(ids(merged)).toEqual(["e4", "e1", "e2", "e3"]);
+			// The editor's objects, only placed in the stored order
+			expect(merged.entries[0]).toBe(mine.entries[3]);
+		});
+
+		it("keeps an entry the editor typed in, at its place in the stored order", () => {
+			const since = note({ entries: four() });
+			const mine = note({ entries: [text("e1", "One"), text("e2", "Two typed"), text("e3", "Three"), text("e4", "Maman")] });
+			const stored = note({ entries: [text("e4", "Maman"), text("e1", "One"), text("e2", "Two"), text("e3", "Three")] });
+			const merged = mergeLocalEdit(since, mine, stored);
+			expect(ids(merged)).toEqual(["e4", "e1", "e2", "e3"]);
+			expect(merged.entries[2]).toBe(mine.entries[1]);
+			expect((merged.entries[2].params as any).text).toBe("Two typed");
+		});
+
+		it("places an entry the editor added after the entry it follows on the editor", () => {
+			const since = note({ entries: four() });
+			const mine = note({ entries: [text("e1", "One"), text("x", "Mine new"), text("e2", "Two"), text("e3", "Three"), text("e4", "Maman")] });
+			const stored = note({ entries: [text("e4", "Maman"), text("e1", "One"), text("e2", "Two"), text("e3", "Three")] });
+			const merged = mergeLocalEdit(since, mine, stored);
+			expect(ids(merged)).toEqual(["e4", "e1", "x", "e2", "e3"]);
+		});
+
+		it("places an entry the editor added first on the editor first", () => {
+			const since = note({ entries: four() });
+			const mine = note({ entries: [text("x", "Mine new"), ...four()] });
+			const stored = note({ entries: [text("e4", "Maman"), text("e1", "One"), text("e2", "Two"), text("e3", "Three")] });
+			expect(ids(mergeLocalEdit(since, mine, stored))).toEqual(["x", "e4", "e1", "e2", "e3"]);
+		});
+
+		it("leaves out an entry the editor deleted while the stored note moved the others", () => {
+			const since = note({ entries: four() });
+			const mine = note({ entries: [text("e1", "One"), text("e3", "Three"), text("e4", "Maman")] });
+			const stored = note({ entries: [text("e4", "Maman"), text("e1", "One"), text("e2", "Two"), text("e3", "Three")] });
+			expect(ids(mergeLocalEdit(since, mine, stored))).toEqual(["e4", "e1", "e3"]);
+		});
+
+		it("keeps the editor's order when the editor moved entries and the stored note did not", () => {
+			const since = note({ entries: four() });
+			const mine = note({ entries: [text("e2", "Two"), text("e1", "One"), text("e3", "Three"), text("e4", "Maman")] });
+			const stored = note({ entries: four(), title: "Server" });
+			const merged = mergeLocalEdit(since, mine, stored);
+			expect(ids(merged)).toEqual(["e2", "e1", "e3", "e4"]);
+			expect(merged.title).toBe("Server");
+		});
+
+		it("keeps the editor's order when both moved entries, the stored note's new ones still placed", () => {
+			const since = note({ entries: four() });
+			const mine = note({ entries: [text("e2", "Two"), text("e1", "One"), text("e3", "Three"), text("e4", "Maman")] });
+			const stored = note({ entries: [text("e4", "Maman"), text("n1", "New from server"), text("e1", "One"), text("e2", "Two"), text("e3", "Three")] });
+			expect(ids(mergeLocalEdit(since, mine, stored))).toEqual(["e2", "e1", "e3", "e4", "n1"]);
+		});
+	});
 });

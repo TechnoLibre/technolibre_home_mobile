@@ -1120,6 +1120,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (android, core et cli ensemble), dont le pont saute l'événement tant que
   la page n'est pas prête ; un test tient le plancher 8.6.1 dans
   `package.json` et vérifie la garde dans la source installée
+- **Une note ouverte prend l'ordre des paragraphes changé dans Odoo** —
+  après une synchronisation, une note ouverte à l'écran montrait son texte,
+  mais pas ses paragraphes déplacés dans Odoo, et son enregistrement suivant
+  renvoyait l'ancien ordre par-dessus. Elle prend désormais l'ordre écrit
+  par la synchronisation, en gardant ce qui est en cours de saisie ; l'ordre
+  de l'écran l'emporte encore quand des entrées y ont été déplacées depuis
+  son dernier enregistrement
 
 ### Sécurité
 - **Secrets masqués dans l'historique** — avant qu'une lecture ou un QR

@@ -2225,7 +2225,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "until the note's conflict dialog keeps, per field, the app's or the "
                         + "server's version. The open note's saves and pulled reloads merge "
                         + "against the note as the screen last knew it: what a pull wrote stays "
-                        + "where the user changed nothing, and keystrokes not saved yet stay.",
+                        + "where the user changed nothing, the order of the entries included "
+                        + "unless the user moved some since, and keystrokes not saved yet stay.",
                     fr: "Chaque lien garde une base : les valeurs miroirs de la note et du "
                         + "record (titre, texte, étiquettes, date, fait, archivée, épinglée, selon "
                         + "le type) au dernier échange. Le pull des tâches, opportunités, factures "
@@ -2240,7 +2241,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "la note garde, champ par champ, la version de l'app ou du serveur. Les "
                         + "sauvegardes et rechargements de la note ouverte fusionnent avec la note "
                         + "telle que l'écran l'a connue : ce qu'un pull a écrit reste là où "
-                        + "l'utilisateur n'a rien changé, et les frappes pas encore sauvées restent.",
+                        + "l'utilisateur n'a rien changé, l'ordre des entrées compris sauf s'il "
+                        + "en a déplacé depuis, et les frappes pas encore sauvées restent.",
                 },
                 dependsOn: ["sync.task-project", "sync.lead", "sync.invoice", "sync.activity"],
                 demo: NONE_BG,

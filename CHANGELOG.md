@@ -996,6 +996,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Capacitor moves to 8.6.3 (android, core and cli together), whose bridge
   skips the event until the page is ready; a test holds the 8.6.1 floor in
   `package.json` and checks the guard in the installed source
+- **An open note takes the order of paragraphs changed in Odoo** — after a
+  sync, a note open on screen showed its text, but not its paragraphs
+  moved in Odoo, and its next save sent the older order back over them. It
+  now takes the order the pull wrote, with what is being typed kept; the
+  screen's order still wins when entries were moved on the phone since
+  its last save
 
 ### Security
 - **Secrets masked in the history** — before a read or a QR code made
