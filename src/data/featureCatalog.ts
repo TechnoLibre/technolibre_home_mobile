@@ -8622,7 +8622,6 @@ export const FEATURE_TREE: FeatureNode[] = [
             "src/services/map/mapStore.ts",
             "src/services/map/heading.ts",
             "src/services/map/mapProfiles.ts",
-            "src/services/map/measures.ts",
             "src/services/map/gestures.ts",
             "src/services/migrations/addMapTables.ts",
             "src/services/migrations/addTrackUploadsTable.ts",
@@ -8634,15 +8633,14 @@ export const FEATURE_TREE: FeatureNode[] = [
             "src/__tests__/mapSources.test.ts",
             "src/__tests__/mapStores.test.ts",
             "src/__tests__/mapGestures.test.ts",
-            "src/__tests__/mapMeasures.test.ts",
         ],
         children: [
             {
                 id: "map.screen",
                 label: { en: "Maps screen", fr: "Écran Cartes" },
                 description: {
-                    en: "Map of the active source, current position and heading, a profile button (walk, bike, car), a north button, a follow button, 3-finger gestures (tilt, recenter) explained by a « ? » guide, live track recording and the list of recorded tracks, each finished one with a « GPX » export.",
-                    fr: "Carte de la source active, position et cap courants, bouton de profil (marche, vélo, auto), bouton nord, bouton de suivi, gestes à 3 doigts (inclinaison, recentrage) expliqués par un guide « ? », enregistrement de trace en direct et liste des traces enregistrées, chaque trace terminée avec un export « GPX ».",
+                    en: "Map of the active source, current position and heading, a profile button (walk, bike, car), a north button, a follow button, 3-finger gestures (tilt, recenter) explained by a « ? » guide, a foldable banner of measures at the bottom of the map, live track recording and the list of recorded tracks, each finished one with a « GPX » export.",
+                    fr: "Carte de la source active, position et cap courants, bouton de profil (marche, vélo, auto), bouton nord, bouton de suivi, gestes à 3 doigts (inclinaison, recentrage) expliqués par un guide « ? », bandeau de mesures repliable en bas de la carte, enregistrement de trace en direct et liste des traces enregistrées, chaque trace terminée avec un export « GPX ».",
                 },
                 howItWorks: {
                     en: "Record asks for location and notification permissions, creates a note holding one track entry and starts the native recorder on it. Each point event drains the encrypted journal into a session that remembers every seq, so a point received live and again from the journal is drawn and stored once; the journal is acknowledged only after the points are stored. The entry summary is rewritten every 10 new points, at each pause or resume and on stop. The position is watched only while the screen is visible, one fix per second. The heading is the GPS course above 1.4 m/s, else the compass turned to true north by the declination (asked at the first fix and after each 10 km), smoothed and written into the position at most every 100 ms when it moved 1 degree or more; the compass runs only while the screen is visible, and without one the heading comes from the GPS alone. The profile button lists the profiles and stores the chosen one, which gives the map its icon, tilt, alignment and follow zoom; the north button turns the map north, its needle turned by the map's bearing. The follow button ◎ turns follow on or off; turned on, the camera goes back to the position, so no separate recenter button exists. On the map, a 3-finger vertical drag tilts it (up raises the tilt, 0 to 60 degrees) and stores the tilt in the active profile when the fingers lift; a 3-finger horizontal drag does nothing; a 3-finger tap recenters and turns follow on. Of these, only the recenter changes follow; a 2-finger tap is MapLibre's: it zooms out one step and, like a pinch, ends follow. A toast over the map names each result for about a second.",
@@ -8664,6 +8662,31 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/mapPositionWatch.test.ts",
                     "src/__tests__/mapHeadingWiring.test.ts",
                     "src/__tests__/mapGesturesWiring.test.ts",
+                ],
+            },
+            {
+                id: "map.measures",
+                label: { en: "Map measures", fr: "Mesures de la carte" },
+                description: {
+                    en: "A banner at the bottom of the Maps screen shows the active profile's measures in its order, speed and heading in large type: speed in km/h, heading in degrees with its point of the compass and a small compass rose, altitude in metres and, while a track records, the trip figures the profile lists (distance, duration, average speed). It folds to a « ▲ » button.",
+                    fr: "Un bandeau en bas de l'écran Cartes montre les mesures du profil actif dans son ordre, vitesse et cap en grand : vitesse en km/h, cap en degrés avec son point cardinal et une petite rose des vents, altitude en mètres et, pendant l'enregistrement d'une trace, les chiffres du trajet que liste le profil (distance, durée, vitesse moyenne). Il se replie en un bouton « ▲ ».",
+                },
+                howItWorks: {
+                    en: "The banner reads the last GPS fix, the heading drawn on the map and the live recording; units are metric. An unknown value reads « — »: the altitude without a vertical accuracy, and the speed until a fix gave one on this screen; after that, a fix without speed (Android sends none at a standstill) reads 0. Speed and altitude also read « — » once no fix came for 3 seconds, until the next one. The heading follows the north chosen in the map settings (true, or magnetic through the declination). Distance, duration, moving time, average and top speed exist only while a track records or pauses, and are left out otherwise; the top speed ignores implausible points and one-point spikes. An amber dot on the rose says the compass gives the heading at a low accuracy. The banner never covers the map's attribution nor feeds its gestures; folding it is stored in map.measures_collapsed. Nothing goes over the network.",
+                    fr: "Le bandeau lit la dernière position GPS, le cap dessiné sur la carte et l'enregistrement en cours ; les unités sont métriques. Une valeur inconnue s'affiche « — » : l'altitude sans précision verticale, et la vitesse tant qu'aucune position n'en a donné une sur cet écran ; ensuite, une position sans vitesse (Android n'en envoie pas à l'arrêt) affiche 0. Vitesse et altitude s'affichent aussi « — » quand aucune position n'est arrivée depuis 3 secondes, jusqu'à la suivante. Le cap suit le nord choisi dans les réglages de la carte (vrai, ou magnétique par la déclinaison). Distance, durée, temps en mouvement, vitesse moyenne et vitesse max n'existent que pendant l'enregistrement ou la pause d'une trace, et sont omises sinon ; la vitesse max ignore les points invraisemblables et les pics d'un seul point. Un point ambré sur la rose signale que la boussole donne le cap avec une précision faible. Le bandeau ne couvre jamais l'attribution de la carte et n'alimente pas ses gestes ; son repli est retenu dans map.measures_collapsed. Rien ne passe par le réseau.",
+                },
+                permissions: ["location"],
+                status: "experimental",
+                demo: { kind: "route", url: "/map" },
+                files: [
+                    "src/services/map/measures.ts",
+                    "src/components/map/measures/compass_rose_component.ts",
+                    "src/components/map/measures/measures_banner_component.ts",
+                    "src/components/map/measures/measures_banner_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/mapMeasures.test.ts",
+                    "src/__tests__/mapMeasuresBanner.test.ts",
                 ],
             },
             {

@@ -1,0 +1,139 @@
+// Measures banner over the bottom of the map. It stops 44px from the right
+// edge so MapLibre's compact attribution stays reachable, and sits outside
+// the map view, so its touches never reach the gesture recognizer. One
+// row that never wraps: wider cells scroll sideways.
+.measures-banner {
+	position: absolute;
+	left: 8px;
+	right: 44px;
+	bottom: 8px;
+	z-index: 2;
+	display: flex;
+	flex-wrap: nowrap;
+	align-items: stretch;
+	overflow-x: auto;
+	border-radius: 10px;
+	background: rgba(17, 24, 39, 0.8);
+	color: #ffffff;
+
+	// Folded, the banner shrinks to its « ▲ » button.
+	&--collapsed {
+		right: auto;
+	}
+
+	&__cells,
+	&__hide,
+	&__show {
+		min-height: 44px;
+		border: none;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
+	}
+
+	&__cells {
+		display: flex;
+		flex: 1 0 auto;
+		flex-wrap: nowrap;
+		align-items: center;
+		gap: 14px;
+		padding: 4px 10px;
+		text-align: left;
+	}
+
+	&__cell {
+		display: flex;
+		flex-direction: column;
+		white-space: nowrap;
+	}
+
+	&__line {
+		display: flex;
+		align-items: center;
+		gap: 3px;
+	}
+
+	&__value {
+		font-size: 1rem;
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+	}
+
+	&__cell--big &__value {
+		font-size: 1.5rem;
+		font-weight: 700;
+	}
+
+	&__unit {
+		font-size: 0.75rem;
+		opacity: 0.85;
+	}
+
+	&__label {
+		font-size: 0.7rem;
+		opacity: 0.75;
+	}
+
+	&__hide {
+		flex: 0 0 auto;
+		width: 44px;
+		font-size: 1rem;
+	}
+
+	&__show {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		padding: 4px 12px;
+		white-space: nowrap;
+		font-size: 0.85rem;
+	}
+}
+
+// Compass rose: fixed dial, north up, and a needle turned by the heading.
+.compass-rose {
+	flex: 0 0 auto;
+	width: 28px;
+	height: 28px;
+
+	&--large {
+		width: min(60vmin, 18rem);
+		height: min(60vmin, 18rem);
+	}
+
+	&__dial {
+		fill: rgba(255, 255, 255, 0.12);
+		stroke: currentColor;
+		stroke-width: 3;
+	}
+
+	&__letter {
+		fill: currentColor;
+		font-size: 14px;
+		font-weight: 700;
+
+		&--north {
+			fill: #f87171;
+		}
+	}
+
+	&__tip {
+		fill: #ef4444;
+	}
+
+	&__tail {
+		fill: currentColor;
+		opacity: 0.7;
+	}
+
+	&__hub {
+		fill: currentColor;
+	}
+
+	&__weak {
+		fill: #f59e0b;
+		stroke: #111827;
+		stroke-width: 2;
+	}
+}
