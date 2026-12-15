@@ -3,8 +3,10 @@ import { NoteEntrySubservice } from "../services/note/noteEntrySubservice";
 import {
     fileRefFromPicked,
     fileState,
+    formatDuration,
     isFileGone,
     mimeFamily,
+    odooState,
     photoExists,
     pickKindOf,
     playsInApp,
@@ -224,5 +226,23 @@ describe("note file entries", () => {
                 throw new Error("sync");
             })("p"),
         ).toBe(true);
+    });
+});
+
+describe("entry information", () => {
+    it("formats a duration in seconds, minutes, hours", () => {
+        expect(formatDuration(45_000)).toBe("45 s");
+        expect(formatDuration(708_000)).toBe("11 min 48 s");
+        expect(formatDuration(3_720_000)).toBe("1 h 02 min");
+        expect(formatDuration(0)).toBe("0 s");
+    });
+
+    it("reads the Odoo state of an entry from the note's links", () => {
+        const link = (params: Record<string, any>) => ({ id: "l", params }) as any;
+        expect(odooState("e1", [link({ attachmentsSkipped: { e1: 1_632_000_000 } })])).toBe("too_big");
+        expect(odooState("e1", [link({ attachmentsSkipped: { e1: "missing" } })])).toBe("missing");
+        expect(odooState("e1", [link({}), link({ attachments: { e1: { id: 7, path: "x" } } })])).toBe("sent");
+        expect(odooState("e1", [link({ attachments: { e2: { id: 7, path: "x" } } })])).toBe("none");
+        expect(odooState("e1", [])).toBe("none");
     });
 });

@@ -654,6 +654,45 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "notes.entry-info",
+                label: { en: "File information", fr: "Informations du fichier" },
+                description: {
+                    en: "The i button of a file entry in edit mode: facts, storage, Odoo state, copy into the app",
+                    fr: "Le bouton i d'une entrée fichier en mode édition : faits, stockage, état Odoo, copie dans l'app",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "In edit mode, a photo, video, file or audio entry shows an « i » button "
+                        + "(OPEN_ENTRY_INFO). NoteComponent reads the note's links, then opens "
+                        + "NoteEntryInfoComponent, which runs a full NoteFile.probe on Android: "
+                        + "type, size, duration (formatDuration), resolution and rotation, bit "
+                        + "rate, capture and modification dates, storage (linked with or without "
+                        + "a lasting permission, or in the app with the copy date and original), "
+                        + "location with a clipboard button, date added and the Odoo state "
+                        + "(odooState: sent, too large, not found, not synced). A GPS position is "
+                        + "never shown. A file gone offers « Link again… »; « Open with… » is not "
+                        + "offered for audio.",
+                    fr: "En mode édition, une entrée photo, vidéo, fichier ou audio montre un "
+                        + "bouton « i » (OPEN_ENTRY_INFO). NoteComponent lit les liens de la note, "
+                        + "puis ouvre NoteEntryInfoComponent, qui sonde entièrement le fichier "
+                        + "(NoteFile.probe) sur Android : type, taille, durée (formatDuration), "
+                        + "résolution et rotation, débit, dates de prise et de modification, "
+                        + "stockage (lié avec ou sans permission durable, ou dans l'app avec la "
+                        + "date de copie et l'original), emplacement avec un bouton qui le copie, "
+                        + "date d'ajout et état Odoo (odooState : envoyée, trop volumineuse, "
+                        + "introuvable, non synchronisée). La position GPS n'est jamais affichée. "
+                        + "Un fichier disparu propose « Relier de nouveau… » ; « Ouvrir avec… » "
+                        + "n'est pas offert pour l'audio.",
+                },
+                dependsOn: ["notes.entries.file"],
+                demo: { kind: "route", url: "/note/demo" },
+                files: [
+                    "src/components/note/entry_info/note_entry_info_component.ts",
+                    "src/components/note/entry_info/note_entry_info_component.scss",
+                ],
+                tests: ["src/__tests__/noteEntryInfoMount.test.ts"],
+            },
+            {
                 id: "notes.tags",
                 label: { en: "Tags", fr: "Tags" },
                 description: {

@@ -1,6 +1,7 @@
 import { t } from "../../i18n";
 import type { Note, NoteEntry, NoteEntryType, NoteEntryVideoParams, NoteFileRef } from "../../models/note";
 import type { FileInfo, PickKind, PickedFile } from "../../plugins/noteFilePlugin";
+import type { NoteLink } from "../databaseService";
 
 /** Entry types whose params point to a file. */
 export const FILE_ENTRY_TYPES: ReadonlySet<NoteEntryType> = new Set<NoteEntryType>([
@@ -73,6 +74,48 @@ export function fileState(info?: FileInfo): FileState {
     if (!info) return "unknown";
     if (!info.exists) return "missing";
     return info.readable ? "ok" : "denied";
+}
+
+/**
+ * A duration for the entry « i » panel: « 45 s » under a minute,
+ * « 11 min 48 s » under an hour, « 1 h 02 min » beyond (seconds dropped).
+ */
+export function formatDuration(ms: number): string {
+    const total = Math.max(0, Math.round(ms / 1000));
+    const h = Math.floor(total / 3600);
+    const min = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    if (h > 0) return `${h} h ${String(min).padStart(2, "0")} min`;
+    if (min > 0) return `${min} min ${s} s`;
+    return `${s} s`;
+}
+
+/**
+ * A date as « YYYY-MM-DD HH:MM » in the device's time zone, from an ISO
+ * 8601 string (one without an offset read as local time) or epoch ms;
+ * "" when it does not parse.
+ */
+export function formatDateTime(value: string | number): string {
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return "";
+    const p = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/**
+ * What the sync did with the file of entryId, read from the note's links:
+ * a size in params.attachmentsSkipped is « too_big », "missing" there is
+ * « missing »; otherwise an attachment in params.attachments of any link
+ * is « sent », and none is « none ». A skip on any link wins over a
+ * send on another.
+ */
+export function odooState(entryId: string, links: NoteLink[]): "sent" | "too_big" | "missing" | "none" {
+    for (const link of links) {
+        const reason = link.params?.attachmentsSkipped?.[entryId];
+        if (typeof reason === "number") return "too_big";
+        if (reason === "missing") return "missing";
+    }
+    return links.some((l) => l.params?.attachments?.[entryId]) ? "sent" : "none";
 }
 
 /** Whether a linked video plays in the app's own player at all. */

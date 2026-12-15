@@ -13,6 +13,7 @@ import { ErrorMessages } from "../../constants/errorMessages";
 import { NoNoteEntryMatchError, NoNoteMatchError, NoteKeyNotFoundError, UndefinedNoteListError } from "../../js/errors";
 import { Events } from "../../constants/events";
 import { Note, NoteEntry, NoteEntryAudioParams, NoteEntryDateParams, NoteEntryPhotoParams, NoteEntryTextParams, NoteEntryTrackParams, NoteEntryVideoParams } from "../../models/note";
+import type { NoteLink } from "../../services/databaseService";
 import { TrackRecorder } from "../../plugins/trackRecorderPlugin";
 import { discardTrack, ownTrack } from "../../services/map/trackReconcile";
 import { requestTrackPermissions, trackTitle, TrackPermissionError } from "../map/map_component";
@@ -113,6 +114,7 @@ import { NoteFileSheetComponent } from "./file_sheet/note_file_sheet_component";
 import { NoteSyncSheetComponent } from "./sync_sheet/note_sync_sheet_component";
 import { NoteConflictSheetComponent } from "./conflict_sheet/note_conflict_sheet_component";
 import { DataWhereDialogComponent, DataWhereTarget } from "../options/sync_data/data_where_dialog_component";
+import { NoteEntryInfoComponent } from "./entry_info/note_entry_info_component";
 import { TagManagerComponent } from "./tag_manager/tag_manager_component";
 import { recordName, serverShortName } from "../../utils/syncLabels";
 
@@ -798,6 +800,7 @@ export class NoteComponent extends EnhancedComponent {
 		<DataWhereDialogComponent t-if="state.whereTarget" target="state.whereTarget" onClose.bind="closeWhere"/>
 		<NoteSyncSheetComponent t-if="state.noteSyncSheet" noteId="state.noteId" onClose.bind="closeNoteSyncSheet" onChanged.bind="refreshSyncStatusFromDb" onResolve.bind="resolveAfterSyncSheet"/>
 		<NoteConflictSheetComponent t-if="state.conflictSheet" noteId="state.noteId" onClose.bind="closeConflictSheet" onResolved.bind="onConflictResolved"/>
+		<NoteEntryInfoComponent t-if="entryInfoEntry" t-key="entryInfoEntry.id" note="state.note" entry="entryInfoEntry" links="state.entryInfoLinks" onClose.bind="closeEntryInfo"/>
 	`;
 
 	static components = {
@@ -809,6 +812,7 @@ export class NoteComponent extends EnhancedComponent {
 		NoteFileSheetComponent,
 		NoteConflictSheetComponent,
 		NoteSyncSheetComponent,
+		NoteEntryInfoComponent,
 		NoteTopControlsComponent,
 		TagManagerComponent
 	};
@@ -880,6 +884,10 @@ export class NoteComponent extends EnhancedComponent {
 			pulledGlowTitle: false,
 			/** Said once « Annuler » restored the note, for PULLED_BANNER_MS. */
 			pulledNotice: "",
+			/** The entry whose « i » panel is open; null while it is closed. */
+			entryInfo: null as string | null,
+			/** The note's links, read when the « i » panel opens, for its Odoo row. */
+			entryInfoLinks: [] as NoteLink[],
 		});
 		this.setParams();
 		const resolveAsked = this.takeResolveParam();
@@ -2401,6 +2409,25 @@ export class NoteComponent extends EnhancedComponent {
 		}
 	}
 
+	/**
+	 * Opens the « i » panel of entryId (OPEN_ENTRY_INFO) once the note's
+	 * links are read; a read that fails gives the panel no link.
+	 */
+	async openEntryInfo(entryId: string): Promise<void> {
+		this.state.entryInfoLinks = await this.databaseService.getNoteLinks(this.state.noteId).catch(() => []);
+		this.state.entryInfo = entryId;
+	}
+
+	closeEntryInfo(): void {
+		this.state.entryInfo = null;
+	}
+
+	/** The entry the « i » panel describes, while the note still holds it. */
+	get entryInfoEntry(): NoteEntry | null {
+		if (!this.state.entryInfo) return null;
+		return this.state.note.entries.find((e: NoteEntry) => e.id === this.state.entryInfo) ?? null;
+	}
+
 	/** The thumbnail of a linked video, written natively as thumb_<entryId>.jpg; undefined when none can be made. */
 	async linkedThumbnail(entryId: string, path: string): Promise<string | undefined> {
 		return (await NoteFile.thumbnail({ path, out: "thumb_" + entryId + ".jpg", maxEdge: 640 })).uri ?? undefined;
@@ -2873,6 +2900,10 @@ export class NoteComponent extends EnhancedComponent {
 			if (!d?.entryId || d.fromNoteId !== this.state.noteId) return;
 			this.state.note.entries = this.state.note.entries.filter((entry: NoteEntry) => entry.id !== d.entryId);
 		};
+		// The « i » button of a file entry in edit mode
+		const onEntryInfo       = (e: any) => {
+			if (e?.detail?.entryId) void this.openEntryInfo(e.detail.entryId);
+		};
 
 		this.eventBus.addEventListener(Events.SET_AUDIO_RECORDING,    onAudio);
 		this.eventBus.addEventListener(Events.SET_VIDEO_RECORDING,    onVideo);
@@ -2893,6 +2924,7 @@ export class NoteComponent extends EnhancedComponent {
 		this.eventBus.addEventListener(Events.RELINK_ENTRY,            onRelink);
 		this.eventBus.addEventListener(Events.OPEN_DATA_WHERE,         onOpenWhere);
 		this.eventBus.addEventListener(Events.TRACK_ENTRY_MOVED,       onTrackMoved);
+		this.eventBus.addEventListener(Events.OPEN_ENTRY_INFO,         onEntryInfo);
 
 		// Tell the StreamDeckController this page is mounted so it
 		// paints keys 1-3. The matching false fires on willDestroy.
@@ -2916,6 +2948,7 @@ export class NoteComponent extends EnhancedComponent {
 			this.eventBus.removeEventListener(Events.RELINK_ENTRY,            onRelink);
 			this.eventBus.removeEventListener(Events.OPEN_DATA_WHERE,         onOpenWhere);
 			this.eventBus.removeEventListener(Events.TRACK_ENTRY_MOVED,       onTrackMoved);
+			this.eventBus.removeEventListener(Events.OPEN_ENTRY_INFO,         onEntryInfo);
 			this.eventBus.trigger(Events.STREAMDECK_NOTE_PAGE_ACTIVE, { active: false });
 		});
 	}
