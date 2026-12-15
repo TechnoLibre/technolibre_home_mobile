@@ -11,7 +11,7 @@ import type { ShareMedia } from "./noteShareTypes";
 export const SHARE_CACHE_DIR = "share";
 
 /** A file name safe as one path segment: separators and control characters out. */
-function segment(name: string): string {
+export function segment(name: string): string {
   const clean = name.replace(/[\\/]/g, "_").replace(/[\u0000-\u001f\u007f]/g, "").trim();
   return clean === "" || /^\.+$/.test(clean) ? "file" : clean;
 }

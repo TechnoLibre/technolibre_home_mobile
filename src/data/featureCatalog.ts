@@ -509,6 +509,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/components/note_entry/missing/note_entry_missing_component.ts",
                             "src/services/note/noteFileEntry.ts",
                             "src/services/note/noteFileGrants.ts",
+                            "src/services/note/noteFileCopy.ts",
                             "src/plugins/noteFilePlugin.ts",
                             "android/app/src/main/java/ca/erplibre/home/notefile/NoteFilePlugin.java",
                         ],
@@ -516,6 +517,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/__tests__/noteFileEntry.test.ts",
                             "src/__tests__/noteEntryFileMount.test.ts",
                             "src/__tests__/noteFileGrants.test.ts",
+                            "src/__tests__/noteFileCopy.test.ts",
                         ],
                     },
                     {
