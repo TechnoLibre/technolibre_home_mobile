@@ -2287,6 +2287,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/noteListPulled.test.ts",
                     "src/__tests__/rootPulledRun.test.ts",
                     "src/__tests__/notificationService.test.ts",
+                    "src/__tests__/migrations.test.ts",
+                    "test-uiautomator/tests/test_pull_visible.py",
+                    "test-uiautomator/scenarios/pull_visible.py",
+                    "test-uiautomator/uia/pull_visible.py",
                 ],
                 howItWorks: {
                     en: "Each merge of a record into its note (applyPulled) compares the note "
@@ -2358,6 +2362,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 files: [
                     "src/services/note/pullChanges.ts",
                     "src/services/migrations/addNotePulledChanges.ts",
+                    "src/services/migrations/index.ts",
                     "src/services/databaseService.ts",
                     "src/services/syncService.ts",
                     "src/components/note/note_component.ts",

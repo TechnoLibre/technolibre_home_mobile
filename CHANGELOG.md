@@ -689,6 +689,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and the inspector refresh by themselves after a sync, on return to the
   app and on a network change, with the time of the last read.
   Read-only, works offline and with no server
+- **Changes brought back from Odoo show** — a note a sync changed with
+  Odoo's values keeps what changed until it is opened. Its changed, added
+  or moved entries and its title then light up in the accent colour and
+  fade over 3 s (a fixed highlight, removed without transition, under
+  reduced motion), and a banner « Updated from Odoo: 1 paragraph moved,
+  title changed » offers « Show », which scrolls to the first change, for
+  10 s. For a sync taken while the note is open it also offers « Undo »,
+  which puts the note back as it was and sends that version back to Odoo
+  at the next sync. The note list badges such a note « Updated » until it
+  is opened, and a full sync says « N notes updated from Odoo », whose
+  « Show » lists only them. Migration 2026121502 keeps these changes
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -1002,6 +1013,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   now takes the order the pull wrote, with what is being typed kept; the
   screen's order still wins when entries were moved on the phone since
   its last save
+- **A paragraph moved in Odoo around a track, photo or date keeps its
+  place** — a paragraph moved in Odoo between the lines the app writes
+  (track, media, date, position) came back to the phone at its old place.
+  The order of the note's entries now syncs like the other fields: a move
+  made in Odoo reaches the phone, one made on the phone still reaches
+  Odoo, and a move on both sides is a conflict. A base kept before this
+  version takes the order at its first sync without counting it as a
+  change
+- **No more doubled track line in an Odoo description** — a track's
+  « 🗺️ Trace : » line read back from Odoo became a text entry of the
+  note, sent again beside the track's own line at the next sync. It is now
+  read as a line of the app, and the copies a note already holds are
+  removed at its next sync
 
 ### Security
 - **Secrets masked in the history** — before a read or a QR code made
