@@ -90,15 +90,33 @@ export const FEATURE_TREE: FeatureNode[] = [
                 status: "stable",
                 howItWorks: {
                     en: "Owl component renders the notes array as Sortable.js list — drag "
-                        + "handles reorder via persistDisplayOrder. Search filters client-side "
+                        + "handles reorder through NoteService.setNotes, which moves rows of "
+                        + "the notes table only (DatabaseService.reorderNotes): links, queued "
+                        + "sync and sync columns stay. Search filters client-side "
                         + "on title and entry text; tag chips toggle a Set of active tag ids "
-                        + "that AND with the text query. Biometry gate (BiometryUtils) wraps "
-                        + "risky actions like delete.",
-                    fr: "Composant Owl rend les notes en liste Sortable.js — handles de drag "
-                        + "réordonnent via persistDisplayOrder. La recherche filtre côté client "
+                        + "that AND with the text query. Deleting a note, from the list or a "
+                        + "tag's note list, opens NoteDeleteDialogComponent: it reads what each "
+                        + "server holds of the note (NoteRemoteDeleteService.preview) and offers "
+                        + "« Delete everywhere », naming per server the task, opportunity and GPS "
+                        + "tracks it also deletes in Odoo through the outbox, « Forget on this "
+                        + "phone », which leaves Odoo untouched, and « Cancel »; a note Odoo never "
+                        + "saw gets « Delete » and « Cancel ». The biometry gate (BiometryUtils) "
+                        + "runs before the deletion.",
+                    fr: "Composant Owl rend les notes en liste Sortable.js — les poignées "
+                        + "réordonnent par NoteService.setNotes, qui ne déplace que des lignes "
+                        + "de la table notes (DatabaseService.reorderNotes) : liens, "
+                        + "synchronisation en file et colonnes de synchro restent. La recherche "
+                        + "filtre côté client "
                         + "sur titre + texte des entrées; les chips de tags togglent un Set "
-                        + "d'ids qui AND avec la query texte. Garde biométrique (BiometryUtils) "
-                        + "protège les actions risquées (suppression).",
+                        + "d'ids qui AND avec la query texte. Supprimer une note, depuis la liste "
+                        + "ou la liste d'un tag, ouvre NoteDeleteDialogComponent : il lit ce que "
+                        + "chaque serveur garde de la note (NoteRemoteDeleteService.preview) et "
+                        + "offre « Supprimer partout », qui nomme par serveur la tâche, "
+                        + "l'opportunité et les traces GPS aussi supprimées dans Odoo par la file "
+                        + "d'envoi, « Oublier sur ce téléphone », qui laisse Odoo intact, et "
+                        + "« Annuler » ; une note qu'Odoo n'a jamais vue offre « Supprimer » et "
+                        + "« Annuler ». La garde biométrique (BiometryUtils) passe avant la "
+                        + "suppression.",
                 },
                 dependsOn: ["security.biometry"],
                 demo: { kind: "route", url: "/notes" },
@@ -108,7 +126,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/note_list/controls/note_list_controls_component.ts",
                     "src/components/note_list/item/note_list_item_component.ts",
                     "src/components/note_list/item/handle/note_list_item_handle_component.ts",
+                    "src/components/note_list/delete_dialog/note_delete_dialog_component.ts",
+                    "src/components/note_list/delete_dialog/note_delete_dialog_component.scss",
                 ],
+                tests: ["src/__tests__/noteDeleteDialogMount.test.ts"],
             },
             {
                 id: "notes.editor",
@@ -457,8 +478,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         permissions: ["location", "notifications"],
                         status: "experimental",
                         howItWorks: {
-                            en: "The Track button asks for location and notification permissions, adds a track entry and starts the native recorder on it. The entry shows its line on a static map of the active source, distance, elapsed and moving time and pace, and Pause / Resume / Stop until it is done; tapping the map opens /map/track/<entry>. At startup and on each return to the foreground, every open track entry not drained by the Maps screen is reconciled, the one still recording included: its journal points are stored, the journal acknowledged, the summary rewritten, and an entry the recorder no longer records is closed at its last point. While the entry is shown, it is also reconciled on its first point, every 10 points and when the recorder stops. Deleting the entry or its note stops its recording and deletes its journal and points; at startup, a recording whose entry no longer exists is stopped and discarded.",
-                            fr: "Le bouton Trace demande les permissions de localisation et de notifications, ajoute une entrée trace et démarre l'enregistreur natif sur elle. L'entrée montre sa ligne sur une carte statique de la source active, la distance, les durées totale et en mouvement et l'allure, et Pause / Reprendre / Arrêter tant qu'elle n'est pas terminée ; toucher la carte ouvre /map/track/<entrée>. Au démarrage et à chaque retour au premier plan, chaque entrée trace ouverte que l'écran Cartes ne vide pas est réconciliée, celle en cours d'enregistrement comprise : les points de son journal sont stockés, le journal acquitté, le résumé réécrit, et une entrée que l'enregistreur n'enregistre plus est close à son dernier point. Tant que l'entrée est affichée, elle est aussi réconciliée à son premier point, tous les 10 points et à l'arrêt de l'enregistreur. Supprimer l'entrée ou sa note arrête son enregistrement et efface son journal et ses points ; au démarrage, un enregistrement dont l'entrée n'existe plus est arrêté et effacé.",
+                            en: "The Track button asks for location and notification permissions, adds a track entry and starts the native recorder on it. The entry shows its line on a static map of the active source, distance, elapsed and moving time and pace, and Pause / Resume / Stop until it is done; tapping the map opens /map/track/<entry>. At startup and on each return to the foreground, every open track entry not drained by the Maps screen is reconciled, the one still recording included: its journal points are stored, the journal acknowledged, the summary rewritten, and an entry the recorder no longer records is closed at its last point. While the entry is shown, it is also reconciled on its first point, every 10 points and when the recorder stops. Deleting the entry or its note stops its recording and deletes its journal and points; at startup, a recording whose entry no longer exists is stopped and discarded. A done entry offers « Export as GPX » under its statistics (map.gpx-export).",
+                            fr: "Le bouton Trace demande les permissions de localisation et de notifications, ajoute une entrée trace et démarre l'enregistreur natif sur elle. L'entrée montre sa ligne sur une carte statique de la source active, la distance, les durées totale et en mouvement et l'allure, et Pause / Reprendre / Arrêter tant qu'elle n'est pas terminée ; toucher la carte ouvre /map/track/<entrée>. Au démarrage et à chaque retour au premier plan, chaque entrée trace ouverte que l'écran Cartes ne vide pas est réconciliée, celle en cours d'enregistrement comprise : les points de son journal sont stockés, le journal acquitté, le résumé réécrit, et une entrée que l'enregistreur n'enregistre plus est close à son dernier point. Tant que l'entrée est affichée, elle est aussi réconciliée à son premier point, tous les 10 points et à l'arrêt de l'enregistreur. Supprimer l'entrée ou sa note arrête son enregistrement et efface son journal et ses points ; au démarrage, un enregistrement dont l'entrée n'existe plus est arrêté et effacé. Une entrée terminée offre « Exporter en GPX » sous ses statistiques (map.gpx-export).",
                         },
                         dependsOn: ["notes.entries.framework", "map.recorder", "map.view"],
                         demo: { kind: "route", url: "/note/demo" },
@@ -2391,6 +2412,23 @@ export const FEATURE_TREE: FeatureNode[] = [
                 dependsOn: ["sync.service"],
                 demo: NONE_BG,
                 files: ["src/services/outboxService.ts"],
+            },
+            {
+                id: "sync.note-delete",
+                label: { en: "Delete a note in Odoo", fr: "Supprimer une note dans Odoo" },
+                description: {
+                    en: "« Delete everywhere » queues the deletion of the note's task, opportunity and GPS track copies on each live server, run when online; a refusal stays blocked",
+                    fr: "« Supprimer partout » met en file la suppression de la tâche, de l'opportunité et des copies de traces GPS de la note sur chaque serveur actif, exécutée en ligne ; un refus reste bloqué",
+                },
+                status: "experimental",
+                tests: ["src/__tests__/noteRemoteDelete.test.ts"],
+                howItWorks: {
+                    en: "A note's deletion hands its mode to the before-delete hooks: « Forget on this phone » (local, the default) leaves Odoo untouched; « Delete everywhere » queues one track.delete per track copy, tied ones included, and, on each live server, one record.unlink row per task or opportunity of the note there. That row is keyed unlink:<note id> rather than by the note id, so the note's own deletion, which drops its outbox rows, keeps it: offline or after a restart it still runs. preview lists, per live server, what Odoo holds of the note: its ok task and opportunity links, its creations already sent (params.createSentAt set; attempts alone do not count, a failure before the send raises them too) and its track copies or uploads already tried; any one of them, an autonomous track copy alone included, makes the note known to Odoo there. Only project.task and crm.lead records are deleted: an invoice stays, and the task's activities and messages go with it through Odoo's own cascade. Each row first probes its model: a model the server no longer has ends the row with no other call. It then searches the record with active_test false, so an archived one is deleted too, by id, or, for a creation whose answer never came, by its marker once the quiet window counted from createSentAt is over. A copy made in Odoo (« Duplicate », by hand) carries the marker too, so the marker search keeps the records the session user created (create_uid) and unlinks a record only when exactly one holds the exact block the app writes (<small>erplibre-mobile:<uuid></small>) and was created between the sending and the end of the quiet window, give or take 5 minutes of clock gap; none found ends the row (the creation never committed), several passing block it as ambiguous, none passing as unverified, with a warning, and nothing is unlinked. Any error Odoo names, on the search or on the unlink, is a warning and blocks the row as refused, never retried; a transport error is retried with the outbox's backoff.",
+                    fr: "La suppression d'une note transmet son mode aux crochets d'avant suppression : « Oublier sur ce téléphone » (local, par défaut) laisse Odoo intact ; « Supprimer partout » met en file un track.delete par copie de trace, y compris les copies rattachées, et, sur chaque serveur actif, une ligne record.unlink par tâche ou opportunité de la note sur ce serveur. Cette ligne a pour clé unlink:<id de la note> plutôt que l'id de la note : la suppression de la note elle-même, qui retire ses lignes de la file, la garde, si bien qu'elle s'exécute encore hors ligne ou après un redémarrage. preview liste, par serveur actif, ce qu'Odoo garde de la note : ses liens ok vers une tâche ou une opportunité, ses créations déjà envoyées (params.createSentAt renseigné ; le nombre d'essais seul ne compte pas, un échec avant l'envoi l'augmente aussi) et ses copies de traces ou envois déjà tentés ; un seul d'entre eux, une copie de trace autonome comprise, suffit à ce qu'Odoo connaisse la note sur ce serveur. Seuls les enregistrements project.task et crm.lead sont supprimés : une facture reste, et les activités et messages de la tâche partent avec elle par la cascade propre à Odoo. Chaque ligne sonde d'abord son modèle : un modèle que le serveur n'a plus termine la ligne sans autre appel. Elle cherche ensuite l'enregistrement avec active_test à false, si bien qu'un enregistrement archivé est supprimé aussi, par son id ou, pour une création dont la réponse n'est jamais venue, par son marqueur une fois finie la fenêtre de silence comptée depuis createSentAt. Une copie faite dans Odoo (« Dupliquer », à la main) porte aussi le marqueur : la recherche par marqueur garde donc les enregistrements créés par l'utilisateur de la session (create_uid) et ne supprime un enregistrement que si un seul porte le bloc exact qu'écrit l'application (<small>erplibre-mobile:<uuid></small>) et a été créé entre l'envoi et la fin de la fenêtre de silence, à 5 minutes d'écart d'horloge près ; aucun trouvé termine la ligne (la création n'a jamais abouti), plusieurs retenus la bloquent comme ambiguë, aucun retenu comme non vérifiée, avec un avertissement, et rien n'est supprimé. Toute erreur nommée par Odoo, à la recherche ou à la suppression, donne un avertissement et bloque la ligne comme refusée, sans nouvel essai ; une erreur de transport est retentée selon les délais de la file.",
+                },
+                dependsOn: ["sync.outbox", "map.odoo-tracks"],
+                demo: { kind: "route", url: "/notes" },
+                files: ["src/services/noteRemoteDelete.ts"],
             },
             {
                 id: "sync.network",
@@ -8367,6 +8405,7 @@ export const FEATURE_TREE: FeatureNode[] = [
             "src/services/map/mapProfiles.ts",
             "src/services/map/gestures.ts",
             "src/services/migrations/addMapTables.ts",
+            "src/services/migrations/addTrackUploadsTable.ts",
         ],
         tests: [
             "src/__tests__/mapTrackStats.test.ts",
@@ -8381,8 +8420,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "map.screen",
                 label: { en: "Maps screen", fr: "Écran Cartes" },
                 description: {
-                    en: "Map of the active source, current position and heading, a profile button (walk, bike, car), a north button, a follow button, 3-finger gestures (tilt, recenter) explained by a « ? » guide, live track recording and the list of recorded tracks.",
-                    fr: "Carte de la source active, position et cap courants, bouton de profil (marche, vélo, auto), bouton nord, bouton de suivi, gestes à 3 doigts (inclinaison, recentrage) expliqués par un guide « ? », enregistrement de trace en direct et liste des traces enregistrées.",
+                    en: "Map of the active source, current position and heading, a profile button (walk, bike, car), a north button, a follow button, 3-finger gestures (tilt, recenter) explained by a « ? » guide, live track recording and the list of recorded tracks, each finished one with a « GPX » export.",
+                    fr: "Carte de la source active, position et cap courants, bouton de profil (marche, vélo, auto), bouton nord, bouton de suivi, gestes à 3 doigts (inclinaison, recentrage) expliqués par un guide « ? », enregistrement de trace en direct et liste des traces enregistrées, chaque trace terminée avec un export « GPX ».",
                 },
                 howItWorks: {
                     en: "Record asks for location and notification permissions, creates a note holding one track entry and starts the native recorder on it. Each point event drains the encrypted journal into a session that remembers every seq, so a point received live and again from the journal is drawn and stored once; the journal is acknowledged only after the points are stored. The entry summary is rewritten every 10 new points, at each pause or resume and on stop. The position is watched only while the screen is visible, one fix per second. The heading is the GPS course above 1.4 m/s, else the compass turned to true north by the declination (asked at the first fix and after each 10 km), smoothed and written into the position at most every 100 ms when it moved 1 degree or more; the compass runs only while the screen is visible, and without one the heading comes from the GPS alone. The profile button lists the profiles and stores the chosen one, which gives the map its icon, tilt, alignment and follow zoom; the north button turns the map north, its needle turned by the map's bearing. The follow button ◎ turns follow on or off; turned on, the camera goes back to the position, so no separate recenter button exists. On the map, a 3-finger vertical drag tilts it (up raises the tilt, 0 to 60 degrees) and stores the tilt in the active profile when the fingers lift; a 3-finger horizontal drag does nothing; a 3-finger tap recenters and turns follow on. Of these, only the recenter changes follow; a 2-finger tap is MapLibre's: it zooms out one step and, like a pinch, ends follow. A toast over the map names each result for about a second.",
@@ -8523,12 +8562,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "map.settings",
                 label: { en: "Map settings", fr: "Réglages de la carte" },
                 description: {
-                    en: "Chooses true or magnetic north and edits the icon, tilt, alignment and follow zoom of the walk, bike and car profiles.",
-                    fr: "Choisit le nord vrai ou magnétique et modifie l'icône, l'inclinaison, l'alignement et le zoom de suivi des profils marche, vélo et auto.",
+                    en: "Chooses true or magnetic north, edits the icon, tilt, alignment and follow zoom of the walk, bike and car profiles, and, with a server, whether tracks go to Odoo and how much they are simplified; « Export all tracks » shares every finished track as a .zip of GPX files.",
+                    fr: "Choisit le nord vrai ou magnétique, modifie l'icône, l'inclinaison, l'alignement et le zoom de suivi des profils marche, vélo et auto et, avec un serveur, si les traces partent vers Odoo et de combien elles sont simplifiées ; « Exporter toutes les traces » partage toutes les traces terminées en .zip de fichiers GPX.",
                 },
                 howItWorks: {
-                    en: "Built-in profiles are code; saving stores only the fields that differ from the profile shown, after a range check (tilt 0 to 60, follow zoom empty or a whole number from 2 to 20). Reset clears the override and appears only when one exists. The north choice is saved on change.",
-                    fr: "Les profils prédéfinis sont du code ; l'enregistrement ne stocke que les champs qui diffèrent du profil affiché, après contrôle des bornes (inclinaison de 0 à 60, zoom de suivi vide ou entier de 2 à 20). Rétablir efface la modification et n'apparaît que s'il y en a une. Le choix du nord est enregistré dès qu'il change.",
+                    en: "Built-in profiles are code; saving stores only the fields that differ from the profile shown, after a range check (tilt 0 to 60, follow zoom empty or a whole number from 2 to 20). Reset clears the override and appears only when one exists. The north choice is saved on change. The « Odoo » section shows only when a live sync config exists (a failed read counts as none): its switch « Send my tracks to Odoo », on by default, and its simplification (None, 5, 15, 30 or 50 m, 5 m by default) are saved on change; the simplification stays editable with the switch off, since it also applies to the tracks of notes linked to a task or an opportunity. The « Export » section, last on the page, shows with or without a server: « Export all tracks » (disabled while it runs) shares every finished track as a .zip of GPX files (map.gpx-export); no finished track, or a failure, is said under the button.",
+                    fr: "Les profils prédéfinis sont du code ; l'enregistrement ne stocke que les champs qui diffèrent du profil affiché, après contrôle des bornes (inclinaison de 0 à 60, zoom de suivi vide ou entier de 2 à 20). Rétablir efface la modification et n'apparaît que s'il y en a une. Le choix du nord est enregistré dès qu'il change. La section « Odoo » n'apparaît que s'il existe une configuration de synchronisation active (une lecture en échec compte pour aucune) : son interrupteur « Envoyer mes traces à Odoo », activé par défaut, et sa simplification (Aucune, 5, 15, 30 ou 50 m, 5 m par défaut) sont enregistrés dès qu'ils changent ; la simplification reste modifiable l'interrupteur coupé, car elle vaut aussi pour les traces des notes liées à une tâche ou à une opportunité. La section « Exportation », la dernière de la page, s'affiche avec ou sans serveur : « Exporter toutes les traces » (désactivé pendant qu'il tourne) partage toutes les traces terminées en .zip de fichiers GPX (map.gpx-export) ; l'absence de trace terminée, ou un échec, est dite sous le bouton.",
                 },
                 status: "experimental",
                 demo: { kind: "route", url: "/map/settings" },
@@ -8538,6 +8577,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 tests: [
                     "src/__tests__/mapSettings.test.ts",
+                    "src/__tests__/mapSettingsOdooMount.test.ts",
                 ],
             },
             {
@@ -8564,6 +8604,57 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/mapGesturesGuide.test.ts",
                     "src/__tests__/mapStores.test.ts",
                 ],
+            },
+            {
+                id: "map.odoo-tracks",
+                label: { en: "Tracks to Odoo", fr: "Traces vers Odoo" },
+                description: {
+                    en: "Sends each finished track to Odoo as a geo.track, simplified",
+                    fr: "Envoie chaque trace terminée à Odoo comme geo.track, simplifiée",
+                },
+                howItWorks: {
+                    en: "A planner runs before every flush of the queue and every full sync, and a finished track starts a flush, one the startup or a return to the foreground closes included. Each finished track of two points or more is queued as one track.upload per server: the servers of its note's links, or else the first server added. A server known for less than 24 h to lack geo.track is skipped, and so is a track whose copy, refusal or « no line » record on that server already holds its signature. A track entry deleted from a note that stays, once its points are gone, gets one track.delete per server holding its copy; a whole note deleted with « Forget on this phone » keeps its copies; « Delete everywhere » queues a track.delete per copy, tied tracks included. The « Send my tracks to Odoo » setting stops new uploads; deletions still follow. A push of a note linked to a task or an opportunity also ties each of its finished tracks to that record through geo_track_ids, whatever the setting, the task, the opportunity and the autonomous upload sharing one geo.track; a track that leaves the note is detached, never deleted, and a server whose model lacks geo_track_ids is left alone. A tie the task or opportunity refuses while the geo.track exists stays on that link (its trackError) and is tried again at its next push; a geo.track deleted in Odoo is not created again while the track is unchanged.",
+                    fr: "Un planificateur passe avant chaque vidage de la file et chaque synchronisation complète, et une trace terminée lance un vidage, y compris celle que ferme le démarrage ou un retour au premier plan. Chaque trace terminée d'au moins deux points est mise en file, un track.upload par serveur : les serveurs des liens de sa note, sinon le premier serveur ajouté. Un serveur dont on sait depuis moins de 24 h qu'il n'a pas geo.track est sauté, comme une trace dont la copie, le refus ou la mention « pas de ligne » sur ce serveur porte déjà la signature. Une entrée de trace supprimée d'une note qui reste, une fois ses points effacés, reçoit un track.delete par serveur qui en garde une copie ; une note supprimée en entier avec « Oublier sur ce téléphone » garde ses copies ; « Supprimer partout » met en file un track.delete par copie, traces rattachées comprises. Le réglage « Envoyer mes traces à Odoo » arrête les nouveaux envois ; les suppressions suivent toujours. L'envoi d'une note liée à une tâche ou à une opportunité rattache aussi chacune de ses traces terminées à cet enregistrement par geo_track_ids, quel que soit le réglage, la tâche, l'opportunité et l'envoi autonome partageant un seul geo.track ; une trace retirée de la note est détachée, jamais supprimée, et un serveur dont le modèle n'a pas geo_track_ids est laissé tel quel. Un rattachement que la tâche ou l'opportunité refuse alors que le geo.track existe reste sur ce lien (son trackError) et est retenté à son envoi suivant ; un geo.track supprimé dans Odoo n'est pas recréé tant que la trace ne change pas.",
+                },
+                status: "experimental",
+                demo: { kind: "route", url: "/map/settings" },
+                files: [
+                    "src/services/map/trackSimplify.ts",
+                    "src/services/map/trackOdoo.ts",
+                    "src/services/map/trackUploadStore.ts",
+                    "src/services/map/trackSync.ts",
+                    "src/services/map/trackReconcile.ts",
+                    "src/services/syncService.ts",
+                ],
+                tests: [
+                    "src/__tests__/mapTrackSimplify.test.ts",
+                    "src/__tests__/mapTrackOdoo.test.ts",
+                    "src/__tests__/mapTrackSync.test.ts",
+                    "src/__tests__/mapTrackReconcile.test.ts",
+                ],
+            },
+            {
+                id: "map.gpx-export",
+                label: { en: "GPX export", fr: "Export GPX" },
+                description: {
+                    en: "Shares a finished track as a GPX 1.1 file, or every finished track as a .zip, with no server",
+                    fr: "Partage une trace terminée en fichier GPX 1.1, ou toutes les traces terminées en .zip, sans serveur",
+                },
+                howItWorks: {
+                    en: "trackGpx writes GPX 1.1 (creator ERPLibre): the name in <metadata> with the first point's time, then one <trkseg> per piece of the track (a pause starts a new one), each <trkpt> with <ele> when the altitude is known and its UTC time. « Export as GPX », on a finished track in its note and in the Maps list, writes it as UTF-8 to cache/share, cleared first, and opens Android's share sheet; a track with no point says so and a closed chooser says nothing. « Export all tracks » in « Map settings » takes the finished tracks of every note, archived ones included, oldest first, and skips those with no point. File names follow the note-folder rules of the share zip (cleaned, unique without regard to case, « Tour (2).gpx ») with .gpx added. cache/share is cleared, then each GPX is written there one track at a time, its points and text dropped before the next, and the native zip streams the files into « tracks-YYYY-MM-DD.zip » (map.export_zip_name, local date): no GPX crosses the bridge as text, so memory holds one track at a time. Only finished tracks are exported. Each entry point runs one share at a time, its button disabled meanwhile (the note's entry, the Maps list, the settings): a second share would clear cache/share while the open chooser reads it.",
+                    fr: "trackGpx écrit du GPX 1.1 (creator ERPLibre) : le nom dans <metadata> avec l'heure du premier point, puis un <trkseg> par morceau de la trace (une pause en ouvre un nouveau), chaque <trkpt> avec <ele> quand l'altitude est connue et son heure UTC. « Exporter en GPX », sur une trace terminée dans sa note et dans la liste de Cartes, l'écrit en UTF-8 dans cache/share, vidé d'abord, et ouvre le partage Android ; une trace sans point le dit et un sélecteur fermé ne dit rien. « Exporter toutes les traces » dans « Réglages de la carte » prend les traces terminées de toutes les notes, archivées comprises, de la plus ancienne à la plus récente, et saute celles sans point. Les noms de fichier suivent les règles des dossiers de note du zip de partage (nettoyés, uniques sans égard à la casse, « Tour (2).gpx ») avec .gpx ajouté. cache/share est vidé, puis chaque GPX y est écrit une trace à la fois, ses points et son texte lâchés avant la suivante, et le zip natif lit les fichiers en flux dans « traces-AAAA-MM-JJ.zip » : aucun GPX ne traverse le pont en texte, si bien que la mémoire ne tient qu'une trace à la fois. Seules les traces terminées sont exportées. Chaque point d'entrée fait un partage à la fois, son bouton désactivé entre-temps (l'entrée de la note, la liste de Cartes, les réglages) : un second partage viderait cache/share pendant que le sélecteur ouvert le lit.",
+                },
+                status: "experimental",
+                demo: { kind: "route", url: "/map/settings" },
+                files: [
+                    "src/services/map/trackGpx.ts",
+                    "src/services/map/trackExport.ts",
+                ],
+                tests: [
+                    "src/__tests__/mapTrackGpx.test.ts",
+                    "src/__tests__/mapTrackExport.test.ts",
+                ],
+                dependsOn: ["map.recorder", "notes.share-out"],
             },
             {
                 id: "map.view",

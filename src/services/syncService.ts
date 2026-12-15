@@ -1,7 +1,7 @@
 import { DatabaseService, NoteLink, NoteLinkKind, OutboxOp } from "./databaseService";
 import { CHAT_NOTE } from "./chat/chatOutbox";
 import { ChatService } from "./chat/chatService";
-import { CREATE_QUIET_WINDOW_MS, clientMarker } from "./outboxMarker";
+import { CREATE_QUIET_WINDOW_MS, clientMarker, clientMarkerBlock } from "./outboxMarker";
 
 export { CREATE_QUIET_WINDOW_MS, clientMarker };
 import { OutboxBlockedError, OutboxRetryLaterError, OutboxService } from "./outboxService";
@@ -29,6 +29,8 @@ import {
   NoteEntryTrackParams,
 } from "../models/note";
 import { trackSummary } from "./map/trackFormat";
+import { TrackSyncService } from "./map/trackSync";
+import { NoteRemoteDeleteService } from "./noteRemoteDelete";
 import { syncConfigIdFor } from "../models/syncConfig";
 import { fitPartnerValues, PHONE_MIN_DIGITS, phoneDigits, samePhone, type PartnerValues } from "./nfc/contactToPartner";
 import {
@@ -850,6 +852,10 @@ export class SyncService {
   readonly outbox: OutboxService;
   /** Cached probes of what each server allows per model. */
   readonly capabilities: CapabilityService;
+  /** The geo.track copies of finished tracks: their outbox kinds and upload records. */
+  readonly tracks: TrackSyncService;
+  /** The deletion in Odoo of a note's task, opportunity and track copies (« Delete everywhere »). */
+  readonly remoteDelete: NoteRemoteDeleteService;
   /** Projects a new task can go to, per server, cached for offline. */
   readonly projects: ProjectService;
   /** Partner search for a new opportunity, with the found ones cached. */
@@ -905,6 +911,14 @@ export class SyncService {
     this.rpc = rpc;
     this.outbox = outbox;
     this.capabilities = new CapabilityService(db, rpc);
+    this.tracks = new TrackSyncService(db, rpc, outbox, this.capabilities);
+    this.remoteDelete = new NoteRemoteDeleteService(
+      db, outbox, this.tracks, this.capabilities,
+      (creds, fn) => this.callWithAuth(creds, (sessionId) =>
+        fn((model, method, args, kwargs) => this.jsonRpc(creds.odooUrl, sessionId, model, method, args, kwargs))),
+      { [TASK_CREATE]: "project.task", [LEAD_CREATE]: "crm.lead" },
+      (creds) => this.rpc.currentUid(creds),
+    );
     this.projects = new ProjectService(db, rpc);
     this.invoiceForms = new InvoiceFormService(db, rpc);
     this.partners = new RecordSearchService(db, rpc, PARTNER_MODEL);
@@ -1391,7 +1405,8 @@ export class SyncService {
           const named = await this.named((await this.db.getNoteById(noteId)) ?? note);
           const result = await this.sendAttachments(creds, sessionId, created.id, def.model, created.resId, named);
           await this.writeFileRefs(creds, sessionId, created.id, kind, named);
-          return result;
+          const tracks = await this.linkTracks(creds, sessionId, kind, created, named);
+          return { held: result.held || tracks.held };
         });
         await this.keepPendingFor(noteId, configId, files.held);
       }
@@ -1456,12 +1471,33 @@ export class SyncService {
         if (!(e instanceof OdooRpcError) || e.odooName !== "odoo.exceptions.MissingError") throw e;
         throw await gone();
       }
+      const tracks = await this.linkTracks(creds, sessionId, kind, link, current);
       const now = new Date().toISOString();
       await this.db.setNoteLinkSyncedAt(link.id, now);
       // The fingerprint of the push's start: a change since, the pull's included, stays to send
       await this.settlePush(noteId, configId, fingerprint, now, null);
-      await this.keepPendingFor(noteId, configId, files.held);
+      await this.keepPendingFor(noteId, configId, files.held || tracks.held);
     });
+  }
+
+  /**
+   * After writeFileRefs: ties the note's finished tracks to the record of
+   * a task or opportunity link (TrackSyncService.linkTracks), through the
+   * session's company-scoped calls. Other kinds have no geo_track_ids and
+   * make no call. held: the server stays pending, the tie to try again.
+   */
+  private linkTracks(
+    creds: SyncCredentials,
+    sessionId: string,
+    kind: TargetKind,
+    link: NoteLink,
+    note: Note
+  ): Promise<{ held: boolean }> {
+    if (kind !== "task" && kind !== "lead") return Promise.resolve({ held: false });
+    return this.tracks.linkTracks(
+      (model, method, args, kwargs) => this.jsonRpc(creds.odooUrl, sessionId, model, method, args, kwargs),
+      syncConfigIdOf(creds), link.id, KINDS[kind].model, link.resId, note
+    );
   }
 
   /**
@@ -2750,7 +2786,7 @@ export class SyncService {
   /** html followed by the marker of clientUuid (see clientMarker), when given. */
   private withMarker(html: string, clientUuid: string | null): string {
     return clientUuid
-      ? [html, `<p><small>${clientMarker(clientUuid)}</small></p>`].filter(Boolean).join("\n")
+      ? [html, `<p>${clientMarkerBlock(clientMarker(clientUuid))}</p>`].filter(Boolean).join("\n")
       : html;
   }
 
@@ -3113,6 +3149,11 @@ export class SyncService {
 
   // ─── Sync all ────────────────────────────────────────────────────────────
 
+  /** Queues the geo.track uploads and deletions due on every live server; see TrackSyncService.plan. */
+  planTrackUploads(): Promise<number> {
+    return this.tracks.plan();
+  }
+
   /** Notes syncAll would push to this config: pending or in error. */
   async pendingNoteIds(configId: string): Promise<string[]> {
     return this.db.getNoteIdsPendingForConfig(configId);
@@ -3178,6 +3219,7 @@ export class SyncService {
 
   /**
    * Full bidirectional sync for one server:
+   * 0. Queue the GPS track uploads and deletions due (TrackSyncService.plan)
    * 1. Push every note pending (or in error) for this config — syncConfigId,
    *    or the id derived from creds — then run the server's other due
    *    outbox operations
@@ -3214,6 +3256,7 @@ export class SyncService {
     configId: string,
     options: { force?: boolean }
   ): Promise<SyncResult> {
+    await this.tracks.plan();
     const result: SyncResult = { pushed: 0, pulled: 0, errors: [] };
 
     const pushed = new Set<string>();

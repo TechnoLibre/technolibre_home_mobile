@@ -261,6 +261,35 @@ describe("MapStore", () => {
         await expect(store.saveProfileOverride("boat" as any, {})).rejects.toThrow();
     });
 
+    it("defaults the track simplification to 5 m", async () => {
+        expect(await store.getTrackSimplifyM()).toBe(5);
+    });
+
+    it("keeps a chosen simplification", async () => {
+        await store.setTrackSimplifyM(15);
+        expect(await store.getTrackSimplifyM()).toBe(15);
+    });
+
+    it("falls back to 5 m for a stored value outside the choices", async () => {
+        const db = await freshDb();
+        await db.setUserGraphicPref("map.track_simplify_m", "7");
+        expect(await new MapStore(db).getTrackSimplifyM()).toBe(5);
+    });
+
+    it("refuses to store a value outside the choices", async () => {
+        await expect(store.setTrackSimplifyM(7)).rejects.toThrow();
+    });
+
+    it("sends tracks to Odoo by default and keeps the switch off", async () => {
+        const db = await freshDb();
+        const s = new MapStore(db);
+        expect(await s.getTrackUploadEnabled()).toBe(true);
+        await s.setTrackUploadEnabled(false);
+        expect(await s.getTrackUploadEnabled()).toBe(false);
+        await db.setUserGraphicPref("map.track_upload", "");
+        expect(await s.getTrackUploadEnabled()).toBe(true);
+    });
+
     it("falls back to walk for an unknown active profile", async () => {
         expect(await store.getActiveProfileId()).toBe("walk");
         await store.setActiveProfileId("car");

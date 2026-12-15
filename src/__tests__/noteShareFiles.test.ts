@@ -6,11 +6,12 @@ const { fs } = vi.hoisted(() => ({
 vi.mock("@capacitor/filesystem", () => ({
     Filesystem: fs,
     Directory: { Data: "DATA", Cache: "CACHE" },
+    Encoding: { UTF8: "utf8" },
 }));
 
 import {
-    clearShareCache, fileUri, noteFolderNames, SHARE_CACHE_DIR, shareFileNames, stageShareData, stageShareFiles, uriPath,
-    zipPaths,
+    clearShareCache, fileUri, noteFolderNames, SHARE_CACHE_DIR, shareFileNames, stageShareData, stageShareFiles,
+    stageShareText, uriPath, writeShareText, zipPaths,
 } from "../services/share/noteShareFiles";
 import type { ShareMedia } from "../services/share/noteShareTypes";
 
@@ -83,6 +84,24 @@ describe("stageShareData", () => {
     it("never writes outside share/", async () => {
         await stageShareData("../x.png", "AA==");
         expect(fs.writeFile).toHaveBeenCalledWith({ path: "share/.._x.png", data: "AA==", directory: "CACHE" });
+    });
+});
+
+describe("stageShareText and writeShareText", () => {
+    it("stageShareText writes UTF-8 text in the share folder", async () => {
+        const uri = await stageShareText("x.gpx", "<gpx/>");
+        const order = [fs.rmdir, fs.mkdir, fs.writeFile, fs.getUri].map((f) => f.mock.invocationCallOrder[0]);
+        expect(order).toEqual([...order].sort((a, b) => a - b));
+        expect(fs.rmdir).toHaveBeenCalledWith({ path: "share", directory: "CACHE", recursive: true });
+        expect(fs.writeFile).toHaveBeenCalledWith({ path: "share/x.gpx", data: "<gpx/>", directory: "CACHE", encoding: "utf8" });
+        expect(uri).toBe("file:///cache/share/x.gpx");
+    });
+
+    it("writeShareText clears nothing", async () => {
+        await writeShareText("a/b.gpx", "<gpx/>");
+        expect(fs.writeFile).toHaveBeenCalledWith({ path: "share/a_b.gpx", data: "<gpx/>", directory: "CACHE", encoding: "utf8" });
+        expect(fs.rmdir).not.toHaveBeenCalled();
+        expect(fs.mkdir).not.toHaveBeenCalled();
     });
 });
 

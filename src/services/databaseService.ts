@@ -737,10 +737,35 @@ export class DatabaseService {
 
   // Notes
 
+  /** Every note, in the note list's order: rowid order (see reorderNotes). */
   async getAllNotes(): Promise<Note[]> {
-    const result = await this.db.query("SELECT * FROM notes");
+    const result = await this.db.query("SELECT * FROM notes ORDER BY rowid");
     const rows = result.values || [];
     return rows.map((row: any) => this.rowToNote(row));
+  }
+
+  /**
+   * Puts the given notes last in rowid order, in the order given: the note
+   * list's order is rowid order. Each row is read as stored, then deleted
+   * and inserted again with every column it holds (content and sync
+   * columns), all in one transaction. Only the notes table is touched: the
+   * note's links and queued sync operations stay, and the list's in-memory
+   * copy of a note never overwrites its row. Ids without a row are skipped.
+   */
+  async reorderNotes(ids: string[]): Promise<void> {
+    const set: { statement: string; values: any[] }[] = [];
+    for (const id of ids) {
+      const result = await this.db.query("SELECT * FROM notes WHERE id = ?", [id]);
+      const row = result.values?.[0];
+      if (!row) continue;
+      const cols = Object.keys(row);
+      set.push({ statement: "DELETE FROM notes WHERE id = ?", values: [id] });
+      set.push({
+        statement: `INSERT INTO notes (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`,
+        values: cols.map((col) => row[col]),
+      });
+    }
+    await this.rawRunSet(set);
   }
 
   async addNote(note: Note): Promise<void> {
@@ -1076,10 +1101,11 @@ export class DatabaseService {
 
   /**
    * Ids of the applications that can sync — those with a database, the set
-   * loadSyncConfigs builds.
+   * loadSyncConfigs builds — in the order the applications were added: the
+   * first one is the server of a track whose note has no link.
    */
   async getLiveSyncConfigIds(): Promise<Set<string>> {
-    const result = await this.db.query("SELECT url, username, database FROM applications");
+    const result = await this.db.query("SELECT url, username, database FROM applications ORDER BY rowid");
     return new Set(
       (result.values ?? [])
         .filter((a: any) => a.database)
@@ -1274,7 +1300,8 @@ export class DatabaseService {
    * Re-keys every sync record of one target after its application's url
    * was respelled: links, queued operations, pull cursor, last-used
    * config, remembered selections, per-server statuses, remembered
-   * targets (sync_target_prefs) and the calendar's activities; its probes
+   * targets (sync_target_prefs), the calendar's activities and the track
+   * uploads (track_uploads, skipped when the table is missing); its probes
    * and cached records are dropped and fetched again. Without it the next push finds no
    * link under the new id and creates a duplicate remote record. The
    * chat cache moves last, in one transaction (renameChatRows): when it
@@ -1318,6 +1345,7 @@ export class DatabaseService {
         delete perServer[oldId];
       });
     }
+    await this.db.run("UPDATE track_uploads SET config_id = ? WHERE config_id = ?", [newId, oldId]).catch(() => {});
     await this.renameChatRows(oldId, newId);
   }
 
@@ -2895,6 +2923,18 @@ export class DatabaseService {
         created_at TEXT NOT NULL
       )
     `);
+  }
+
+  /**
+   * Per track entry and sync config, what the geo.track upload left: the
+   * remote id, the signature last sent, the signature refused (by the
+   * server, or for a track that draws no line) with its error, and when.
+   * See TrackUploadStore.
+   */
+  async createTrackUploadsTable(): Promise<void> {
+    await this.db.execute(
+      "CREATE TABLE IF NOT EXISTS track_uploads (entry_id TEXT NOT NULL, config_id TEXT NOT NULL, remote_id INTEGER, sig TEXT, refused_sig TEXT, error TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (entry_id, config_id))"
+    );
   }
 
   // Tags

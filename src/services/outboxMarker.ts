@@ -13,3 +13,12 @@ export const CREATE_QUIET_WINDOW_MS = 3 * 60 * 1000;
 export function clientMarker(clientUuid: string): string {
   return `erplibre-mobile:${clientUuid}`;
 }
+
+/**
+ * The block a marker (see clientMarker) takes in an html field the app
+ * writes: a record found by its marker is the app's own only when its html
+ * holds this exact block, not when the text appears elsewhere in it.
+ */
+export function clientMarkerBlock(marker: string): string {
+  return `<small>${marker}</small>`;
+}

@@ -5,6 +5,7 @@ import { Events } from "../../constants/events";
 import { Note } from "../../models/note";
 import { Tag } from "../../models/tag";
 import { NotesItemComponent } from "../note_list/item/note_list_item_component";
+import { NoteDeleteDialogComponent } from "../note_list/delete_dialog/note_delete_dialog_component";
 
 interface TagNotesState {
     tag: Tag | null;
@@ -14,12 +15,14 @@ interface TagNotesState {
     loaded: boolean;
     showOptionsMenu: boolean;
     debugDialog: { visible: boolean; message: string };
+    /** The note the delete dialog is open on; null while it is closed. */
+    deleting: Note | null;
 }
 
 export class TagNotesComponent extends EnhancedComponent {
     state!: TagNotesState;
 
-    static components = { NotesItemComponent };
+    static components = { NotesItemComponent, NoteDeleteDialogComponent };
 
     static template = xml`
         <div id="tag-notes-component">
@@ -126,6 +129,7 @@ export class TagNotesComponent extends EnhancedComponent {
                 </div>
             </div>
         </div>
+        <NoteDeleteDialogComponent t-if="state.deleting" note="state.deleting" onDone.bind="onDeleteDone"/>
     `;
 
     setup() {
@@ -137,6 +141,7 @@ export class TagNotesComponent extends EnhancedComponent {
             loaded: false,
             showOptionsMenu: false,
             debugDialog: { visible: false, message: "" },
+            deleting: null,
         });
         onMounted(() => this.load());
     }
@@ -223,15 +228,16 @@ export class TagNotesComponent extends EnhancedComponent {
         });
     }
 
-    async deleteNote(noteId: string) {
-        const confirmed = confirm("Supprimer cette note ?");
-        if (!confirmed) return;
-        try {
-            await this.noteService.crud.delete(noteId);
-            this.state.notes = this.state.notes.filter((n) => n.id !== noteId);
-        } catch {
-            // ignore
-        }
+    /** Opens the delete dialog on the note; it asks how far the deletion goes (NoteDeleteDialogComponent). */
+    deleteNote(noteId: string) {
+        this.state.deleting = this.state.notes.find((n) => n.id === noteId) ?? null;
+    }
+
+    /** The delete dialog closed: a deleted note leaves the list. */
+    onDeleteDone(deleted: boolean) {
+        const noteId = this.state.deleting?.id;
+        this.state.deleting = null;
+        if (deleted) this.state.notes = this.state.notes.filter((n) => n.id !== noteId);
     }
 
     noop() {}

@@ -15,12 +15,15 @@ import {
 } from "./mapProfiles";
 import type { North } from "./heading";
 import { Bbox } from "./trackStats";
+import { DEFAULT_SIMPLIFY_M, SIMPLIFY_CHOICES_M } from "./trackSimplify";
 import { ZonePart } from "./tiles";
 
 const ACTIVE_SOURCE_PREF = "map.active_source";
 const ACTIVE_PROFILE_PREF = "map.active_profile";
 const NORTH_PREF = "map.north";
 const GESTURES_GUIDE_SEEN_PREF = "map.gestures_guide_seen";
+const TRACK_SIMPLIFY_PREF = "map.track_simplify_m";
+const TRACK_UPLOAD_PREF = "map.track_upload";
 const profileOverridePref = (id: string) => `map.profile_override.${id}`;
 
 /**
@@ -151,6 +154,33 @@ export class MapStore {
 
     async setGesturesGuideSeen(): Promise<void> {
         await this.db.setUserGraphicPref(GESTURES_GUIDE_SEEN_PREF, "true");
+    }
+
+    /**
+     * Tolerance in metres of the tracks sent to Odoo; an absent,
+     * non-numeric or unoffered value gives DEFAULT_SIMPLIFY_M.
+     */
+    async getTrackSimplifyM(): Promise<number> {
+        const raw = await this.db.getUserGraphicPref(TRACK_SIMPLIFY_PREF);
+        const m = raw ? Number(raw) : NaN;
+        return SIMPLIFY_CHOICES_M.includes(m) ? m : DEFAULT_SIMPLIFY_M;
+    }
+
+    /** Stores one of SIMPLIFY_CHOICES_M; throws for any other value. */
+    async setTrackSimplifyM(m: number): Promise<void> {
+        if (!SIMPLIFY_CHOICES_M.includes(m)) {
+            throw new Error(`track simplification ${m} m is not offered`);
+        }
+        await this.db.setUserGraphicPref(TRACK_SIMPLIFY_PREF, String(m));
+    }
+
+    /** Whether finished tracks go to Odoo on their own: only "false" turns it off. */
+    async getTrackUploadEnabled(): Promise<boolean> {
+        return (await this.db.getUserGraphicPref(TRACK_UPLOAD_PREF)) !== "false";
+    }
+
+    async setTrackUploadEnabled(on: boolean): Promise<void> {
+        await this.db.setUserGraphicPref(TRACK_UPLOAD_PREF, on ? "true" : "false");
     }
 
     /** Zones oldest first, only those of `sourceId` when given. */

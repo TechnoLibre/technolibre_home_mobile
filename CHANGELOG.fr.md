@@ -70,6 +70,28 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   disponible ». Capteurs et satellites ne tournent que section ouverte et
   page affichée, et s'arrêtent quand la page se cache ou que l'app passe en
   pause
+- **Traces GPS vers Odoo** — quand le serveur a `geo_track`, chaque trace
+  GPS terminée part vers Odoo comme `geo.track`, vers le serveur de sa note
+  ou sinon vers le premier serveur. « Réglages de la carte » n'affiche une
+  section « Odoo » qu'avec un serveur : « Envoyer mes traces à Odoo »,
+  activé par défaut, et la simplification des traces envoyées (aucune, 5,
+  15, 30 ou 50 m). Les traces d'une note liée à une tâche ou à une
+  opportunité apparaissent dans son onglet « Traces ». Supprimer une trace
+  sur le téléphone supprime sa copie dans Odoo ; une note oubliée sur ce
+  téléphone garde ses traces dans Odoo. Sans serveur, rien ne change.
+  Migration 2026121401
+- **Supprimer une note demande ce qu'Odoo garde** — la confirmation offre
+  « Supprimer partout », qui supprime aussi la tâche, l'opportunité et les
+  traces GPS de la note sur chaque serveur où elle est liée, telles que le
+  dialogue les nomme (hors ligne, ces suppressions attendent le réseau ;
+  celle qu'un Odoo refuse reste bloquée), « Oublier sur ce téléphone », qui
+  laisse Odoo intact, et « Annuler ». Une note sans rien dans Odoo affiche
+  « Supprimer » et « Annuler ».
+- **Export GPX** — « Exporter en GPX » sur une trace terminée, dans sa
+  note et dans la liste de Cartes, ouvre le partage Android avec un fichier
+  GPX 1.1 (un segment par morceau, heure et altitude par point) ;
+  « Exporter toutes les traces » dans « Réglages de la carte » en partage
+  un .zip. Fonctionne hors ligne, sans serveur.
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :
@@ -789,6 +811,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   vues suivent le thème, une fonctionnalité sans démo en donne la raison en
   texte au lieu d'un bouton désactivé, et les boutons d'en-tête, ✕ et ▸/▾
   sont plus grands au toucher
+- **Réordonner les notes garde leurs liens Odoo** — glisser une note
+  dans la liste n'oublie plus la tâche, l'opportunité et la
+  synchronisation en attente de chaque note.
 - **Les appels natifs n'attendent plus derrière une requête à un serveur
   injoignable** — chaque requête à Odoo occupait le seul fil que
   Capacitor partage entre les plugins natifs jusqu'à ses délais de 30 s

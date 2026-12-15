@@ -40,6 +40,7 @@ import { STYLE_ASSET_PATH } from "../../services/map/zoneFiles";
 import { ownTrack } from "../../services/map/trackReconcile";
 import { drainJournal, TrackSession } from "../../services/map/trackSession";
 import { formatDuration, formatKm } from "../../services/map/trackFormat";
+import { shareTrackGpx } from "../../services/map/trackExport";
 import { haversineM, toMultiLineString, TrackPoint } from "../../services/map/trackStats";
 import {
     COMPASS_TAU_MS,
@@ -282,6 +283,8 @@ interface MapState {
     tracks: TrackItem[];
     selectedId: string | null;
     busy: boolean;
+    /** A GPX share of the list runs: its button is disabled and another tap does nothing. */
+    gpxBusy: boolean;
     message: string;
     /** The lock layer covers the screen and Android back is blocked. */
     locked: boolean;
@@ -470,7 +473,7 @@ export class MapComponent extends EnhancedComponent {
           <h2 class="map-component__tracks-title" t-esc="t('map.tracks')"/>
           <p t-if="!state.tracks.length" class="map-component__empty" t-esc="t('map.no_tracks')"/>
           <ul t-else="" class="map-component__track-list">
-            <li t-foreach="state.tracks" t-as="track" t-key="track.entryId">
+            <li t-foreach="state.tracks" t-as="track" t-key="track.entryId" class="map-component__track-item">
               <button type="button" class="map-component__track"
                       t-att-class="{'map-component__track--selected': state.selectedId === track.entryId}"
                       t-att-aria-pressed="state.selectedId === track.entryId ? 'true' : 'false'"
@@ -481,6 +484,10 @@ export class MapComponent extends EnhancedComponent {
                   <t t-if="track.state !== 'done'"> · <t t-esc="t('map.track_live')"/></t>
                 </span>
               </button>
+              <button t-if="track.state === 'done'" type="button" class="map-component__track-gpx"
+                      t-att-aria-label="t('track.export_gpx_named', { name: track.name })"
+                      t-att-disabled="state.gpxBusy"
+                      t-on-click="() => this.onTrackGpx(track)">GPX</button>
             </li>
           </ul>
         </section>
@@ -563,6 +570,7 @@ export class MapComponent extends EnhancedComponent {
             tracks: [],
             selectedId: null,
             busy: false,
+            gpxBusy: false,
             message: "",
             locked: false,
             lockSettings: getMapLockSettings(),
@@ -997,7 +1005,10 @@ export class MapComponent extends EnhancedComponent {
         if (release) void this.chain.then(release);
     }
 
-    /** The recorder went idle: last drain, final summary, entry `done`, line kept selected. */
+    /**
+     * The recorder went idle: last drain, final summary, entry `done`
+     * announced (Events.TRACK_FINISHED), line kept selected.
+     */
     private finish(session: TrackSession): void {
         this.session = null;
         this.state.liveStats = "";
@@ -1005,6 +1016,8 @@ export class MapComponent extends EnhancedComponent {
             await drainJournal(session, [], { recorder: TrackRecorder, store: this.trackStore })
                 .catch((e) => console.warn("[map] final drain failed:", e));
             await this.saveSummary(session, { state: "done", endedAt: Date.now() });
+            // Starts a flush that nothing here waits for: Stop never waits on the network
+            this.eventBus.trigger(Events.TRACK_FINISHED, { entryId: session.entryId });
             this.liveLine = null;
             if (this.destroyed) return;
             await this.loadTracks();
@@ -1358,6 +1371,28 @@ export class MapComponent extends EnhancedComponent {
             return;
         }
         await this.selectTrack(entryId);
+    }
+
+    /**
+     * Shares a finished track of the list as a .gpx; a track without a
+     * point, or a failure, is said in the screen's message. A closed
+     * chooser says nothing. One share at a time (state.gpxBusy): a second
+     * one would clear cache/share while the open chooser reads it.
+     */
+    async onTrackGpx(track: TrackItem): Promise<void> {
+        if (this.state.gpxBusy) return;
+        this.state.gpxBusy = true;
+        this.state.message = "";
+        try {
+            const outcome = await shareTrackGpx(track.entryId, track.name, this.trackStore);
+            if (outcome === "empty" && !this.destroyed) this.state.message = t("track.no_points");
+        } catch (e) {
+            if (!this.destroyed) {
+                this.state.message = t("track.export_error", { error: e instanceof Error ? e.message : String(e) });
+            }
+        } finally {
+            if (!this.destroyed) this.state.gpxBusy = false;
+        }
     }
 
     /** Draws a stored track and lets the camera fit it; the live track is already drawn. */

@@ -60,18 +60,21 @@ export class NoteService {
 	}
 
 	/**
-	 * Sets the note list.
+	 * Writes the order of the note list: a listed note without a stored row
+	 * is added, then the listed notes move last in the given order
+	 * (DatabaseService.reorderNotes). Nothing is deleted: notes left out of
+	 * the list keep their place ahead of the listed ones, each note keeps its
+	 * links, queued sync operations and stored content, and no before-delete
+	 * hook runs.
 	 *
-	 * @param newNotes - The new note list
+	 * @param newNotes - The notes in the order the list shows them
 	 */
 	public async setNotes(newNotes: Array<Note>): Promise<boolean> {
-		const existing = await this._db.getAllNotes();
-		for (const note of existing) {
-			await this._db.deleteNote(note.id);
-		}
+		const stored = new Set((await this._db.getAllNotes()).map((n) => n.id));
 		for (const note of newNotes) {
-			await this._db.addNote(note);
+			if (!stored.has(note.id)) await this._db.addNote(note);
 		}
+		await this._db.reorderNotes(newNotes.map((n) => n.id));
 		return true;
 	}
 

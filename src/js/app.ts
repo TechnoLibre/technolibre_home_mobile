@@ -13,7 +13,7 @@ import { runMigrations } from "../services/migrationService";
 import { APP_MIGRATIONS } from "../services/migrations";
 import { TrackStore } from "../services/map/trackStore";
 import { MapStore } from "../services/map/mapStore";
-import { discardNoteTracks, reconcileAtBoot, reconcileTracks } from "../services/map/trackReconcile";
+import { announceFinished, discardNoteTracks, reconcileAtBoot, reconcileTracks } from "../services/map/trackReconcile";
 import { TrackRecorder } from "../plugins/trackRecorderPlugin";
 import { RepoExtractorService } from "../services/repoExtractorService";
 import { RepoEditService } from "../services/repoEditService";
@@ -330,17 +330,31 @@ async function startApp() {
 		console.warn("[boot] fillChatSearchText failed:", e)
 	);
 
+	// Deleting a note first settles what Odoo holds of it, on every
+	// platform: « everywhere » queues the deletion of its task, opportunity
+	// and track copies; « local » forgets its tracks' uploads, the copies
+	// staying in Odoo. Registered before the native hook below, so it runs
+	// while the points are still stored.
+	noteService.crud.onBeforeDelete((note, mode) => mode === "everywhere"
+		? syncService.remoteDelete.queue(note).then(() => undefined)
+		: syncService.tracks.forgetNoteTracks(note));
+
 	// Startup: a recording whose note was deleted is stopped and discarded,
 	// track entries left open by a recording the system ended get their
 	// journal stored and are closed, and the points of deleted entries are
-	// dropped; this runs before the first screen reads any track. Deleting a
-	// note discards its tracks. On each return to the foreground every open
-	// entry not drained by the Maps screen is reconciled, the one still
-	// recording included, and an open note picks up the new params.
+	// dropped; this runs before the first screen reads any track. An entry
+	// it closes is announced as finished: the boot flush notificationService
+	// started above planned while that entry was still open, and the
+	// announcement makes it plan again (flushDue runs once more after a
+	// flush in progress). Deleting a note discards its tracks. On each
+	// return to the foreground every open entry not drained by the Maps
+	// screen is reconciled, the one still recording included, and an open
+	// note picks up the new params; an entry it closes is announced as
+	// finished the same way.
 	if (isNative) {
 		const trackDeps = { recorder: TrackRecorder, store: trackStore, notes: noteService };
 		try {
-			await reconcileAtBoot(trackDeps);
+			announceFinished(await reconcileAtBoot(trackDeps), eventBus);
 		} catch (e) {
 			console.warn("[boot] track reconciliation failed:", e);
 		}
@@ -349,6 +363,7 @@ async function startApp() {
 			reconcileTracks(trackDeps)
 				.then((changes) => {
 					for (const c of changes) eventBus.trigger(Events.SET_TRACK_PARAMS, c);
+					announceFinished(changes, eventBus);
 				})
 				.catch((e) => console.warn("[track] resume reconciliation failed:", e));
 		}).catch(() => {});

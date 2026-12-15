@@ -33,6 +33,7 @@ vi.mock("../plugins/trackRecorderPlugin", () => ({
         ackJournal: vi.fn(),
     },
 }));
+vi.mock("../services/map/trackExport", () => ({ shareTrackGpx: vi.fn() }));
 vi.mock("../components/map/map_view/map_view_component", async () => {
     const { Component, xml } = await import("@odoo/owl");
     class MapViewComponent extends Component {
@@ -54,6 +55,8 @@ import { MapComponent } from "../components/map/map_component";
 import { HOLD_TO_CONFIRM_MS } from "../utils/holdGesture";
 import { isBackBlocked } from "../js/backGuard";
 import { t } from "../i18n";
+import { Events } from "../constants/events";
+import { shareTrackGpx } from "../services/map/trackExport";
 
 const recorder = vi.mocked(TrackRecorder) as any;
 
@@ -91,10 +94,14 @@ function env() {
     };
 }
 
-async function mountMap(): Promise<void> {
-    const c: any = await mount(MapComponent as any, host, { props: {}, env: env() } as any);
+/** Mounts the Maps screen, `notes` as getNotes answers; resolves to the env it was given. */
+async function mountMap(notes: unknown[] = []): Promise<ReturnType<typeof env>> {
+    const e = env();
+    e.noteService.getNotes.mockResolvedValue(notes as never[]);
+    const c: any = await mount(MapComponent as any, host, { props: {}, env: e } as any);
     app = { destroy: () => c.__owl__.app.destroy() };
     for (let i = 0; i < 4; i++) await flush();
+    return e;
 }
 
 /** A pointer event at `clientX`, as the WebView sends it. */
@@ -180,6 +187,7 @@ beforeEach(() => {
     });
     recorder.readJournal.mockReset().mockResolvedValue({ points: [] });
     recorder.ackJournal.mockReset().mockResolvedValue(undefined);
+    vi.mocked(shareTrackGpx).mockReset().mockResolvedValue("shared");
     host = document.createElement("div");
     document.body.appendChild(host);
     app = null;
@@ -235,6 +243,12 @@ describe("Maps screen, Stop guard", () => {
         button(t("map.pause"))!.click();
         await flush();
         expect(recorder.pause).toHaveBeenCalledTimes(1);
+    });
+    it("a native stop announces the finished track", async () => {
+        const env = await mountMap();
+        stateListener!({ state: "idle", entryId: null });
+        for (let i = 0; i < 4; i++) await flush();
+        expect(env.eventBus.trigger).toHaveBeenCalledWith(Events.TRACK_FINISHED, { entryId: "e1" });
     });
 });
 
@@ -454,5 +468,54 @@ describe("Maps screen, screen lock", () => {
         await mountMap();
         expect(setting(t("map.lock_enabled"))).toBeTruthy();
         expect(setting(t("map.lock_release_on_sleep"))).toBeTruthy();
+    });
+});
+
+describe("Maps screen, GPX export", () => {
+    const track = (id: string, name: string, state: string) => ({
+        id,
+        type: "track",
+        params: {
+            name, state, startedAt: 1000, endedAt: state === "done" ? 2000 : null,
+            distanceM: 0, elapsedS: 0, movingS: 0, pointCount: 2, bbox: null,
+        },
+    });
+
+    it("each finished track of the list offers GPX", async () => {
+        const note = {
+            id: "n1", title: "Visite", done: false, archived: false, pinned: false, tags: [],
+            entries: [track("t-done", "Tour", "done"), track("e1", "Live", "recording")],
+        };
+        const env = await mountMap([note]);
+        const buttons = host.querySelectorAll<HTMLButtonElement>(".map-component__track-gpx");
+        expect(buttons).toHaveLength(1);
+        expect(buttons[0].textContent!.trim()).toBe("GPX");
+        expect(buttons[0].getAttribute("aria-label")).toBe("Exporter en GPX : Tour");
+        buttons[0].click();
+        await flush();
+        expect(shareTrackGpx).toHaveBeenCalledWith("t-done", "Tour", env.trackStore);
+    });
+
+    it("a second tap while the chooser is open shares nothing more", async () => {
+        let finish!: (outcome: "shared") => void;
+        vi.mocked(shareTrackGpx).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+        const note = {
+            id: "n1", title: "Visite", done: false, archived: false, pinned: false, tags: [],
+            entries: [track("t-done", "Tour", "done")],
+        };
+        await mountMap([note]);
+        const gpx = () => host.querySelector<HTMLButtonElement>(".map-component__track-gpx")!;
+
+        gpx().click();
+        await flush();
+        expect(gpx().disabled).toBe(true);
+        gpx().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        await flush();
+        expect(shareTrackGpx).toHaveBeenCalledTimes(1);
+
+        finish("shared");
+        await flush();
+        expect(gpx().disabled).toBe(false);
+        expect(host.textContent).not.toContain("Le fichier GPX n'a pu être partagé");
     });
 });

@@ -3,8 +3,14 @@ import { Note } from "../../models/note";
 import { NoteService } from "./noteService";
 import { mergeLocalEdit } from "./noteEditMerge";
 
+/**
+ * How far a deletion reaches: "local" removes the note from this phone
+ * only, its records in Odoo kept; "everywhere" also deletes them there.
+ */
+export type NoteDeleteMode = "everywhere" | "local";
+
 /** Runs on a note about to be deleted; a rejection does not stop the deletion. */
-export type BeforeNoteDelete = (note: Note) => Promise<void>;
+export type BeforeNoteDelete = (note: Note, mode: NoteDeleteMode) => Promise<void>;
 
 export class NoteCrudSubservice {
 	private _noteService: NoteService;
@@ -28,17 +34,18 @@ export class NoteCrudSubservice {
 
 	/**
 	 * Registers `hook`, run on every note before `delete` or `clear` removes
-	 * it, in registration order; data held outside the note (track points,
-	 * a running recording) is released there.
+	 * it, in registration order, with the deletion's mode; data held outside
+	 * the note (track points, a running recording, its Odoo copies) is
+	 * released there.
 	 */
 	public onBeforeDelete(hook: BeforeNoteDelete): void {
 		this._beforeDelete.push(hook);
 	}
 
-	private async runBeforeDelete(note: Note): Promise<void> {
+	private async runBeforeDelete(note: Note, mode: NoteDeleteMode): Promise<void> {
 		for (const hook of this._beforeDelete) {
 			try {
-				await hook(note);
+				await hook(note, mode);
 			} catch (e) {
 				console.warn("[note] before-delete hook failed:", e);
 			}
@@ -46,12 +53,12 @@ export class NoteCrudSubservice {
 	}
 
 	/**
-	 * Clears the list of notes.
+	 * Clears the list of notes, each deleted in mode "local".
 	 */
 	public async clear(): Promise<boolean> {
 		const notes = await this._noteService.getNotes();
 		for (const note of notes) {
-			await this.runBeforeDelete(note);
+			await this.runBeforeDelete(note, "local");
 			await this._noteService.db.deleteNote(note.id);
 		}
 		return true;
@@ -62,12 +69,14 @@ export class NoteCrudSubservice {
 	 *
 	 * @param noteId - The id of the target note
 	 *
+	 * @param mode - Handed to every before-delete hook; "local" by default
+	 *
 	 * @returns True if the deletion succeeded, otherwise false
 	 *
 	 * @throws NoNoteMatchError
 	 * Thrown if the list of matches is empty.
 	 */
-	public async delete(noteId: string): Promise<boolean> {
+	public async delete(noteId: string, mode: NoteDeleteMode = "local"): Promise<boolean> {
 		const matches: Array<Note> = await this._noteService.matches(noteId);
 
 		const matchingNote = matches?.[0];
@@ -76,7 +85,7 @@ export class NoteCrudSubservice {
 			throw new NoNoteMatchError();
 		}
 
-		await this.runBeforeDelete(matchingNote);
+		await this.runBeforeDelete(matchingNote, mode);
 		await this._noteService.db.deleteNote(matchingNote.id);
 		return true;
 	}

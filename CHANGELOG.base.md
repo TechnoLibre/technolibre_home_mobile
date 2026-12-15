@@ -69,6 +69,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   asked at startup, and missing hardware reads « Not available ». Sensors
   and satellites run only while their section is open and the page is
   shown, and stop when the page hides or the app pauses
+- **GPS tracks to Odoo** — when the server has `geo_track`, every
+  finished GPS track goes to Odoo as a `geo.track`, to the server of its
+  note or else to the first server. « Map settings » shows an « Odoo »
+  section only with a server: « Send my tracks to Odoo », on by default,
+  and the simplification of the tracks sent (none, 5, 15, 30 or 50 m).
+  The tracks of a note linked to a task or an opportunity appear in its
+  « Tracks » tab. Deleting a track on the phone deletes its Odoo copy;
+  a note forgotten on this phone keeps its tracks in Odoo. Without a
+  server, nothing changes.
+  Migration 2026121401
+- **Deleting a note asks what Odoo keeps** — the confirmation offers
+  « Delete everywhere », which also deletes the note's task, opportunity
+  and GPS tracks on each server it is linked to, as named in the dialog
+  (offline, these deletions wait for the network; a deletion an Odoo
+  refuses stays blocked), « Forget on this phone », which leaves Odoo
+  untouched, and « Cancel ». A note with nothing in Odoo shows « Delete »
+  and « Cancel ».
+- **GPX export** — « Export as GPX » on a finished track, in its note and
+  in the Maps list, opens Android's share sheet with a GPX 1.1 file (one
+  segment per piece, time and altitude per point); « Export all tracks »
+  in « Map settings » shares a .zip of them. Works offline, with no
+  server.
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,
@@ -706,6 +728,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the search field, the status list and the view menu follow the theme, a
   feature without a demo says why in plain text instead of a disabled
   button, and the header, ✕ and ▸/▾ buttons are larger to touch
+- **Reordering notes keeps their Odoo links** — dragging a note in the
+  list no longer forgets every note's task, opportunity and pending sync.
 - **Native calls no longer wait behind a request to an unreachable
   server** — every request to Odoo held the one thread Capacitor shares
   between native plugins for up to its 30 s connect and 30 s read
@@ -1242,6 +1266,28 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   disponible ». Capteurs et satellites ne tournent que section ouverte et
   page affichée, et s'arrêtent quand la page se cache ou que l'app passe en
   pause
+- **Traces GPS vers Odoo** — quand le serveur a `geo_track`, chaque trace
+  GPS terminée part vers Odoo comme `geo.track`, vers le serveur de sa note
+  ou sinon vers le premier serveur. « Réglages de la carte » n'affiche une
+  section « Odoo » qu'avec un serveur : « Envoyer mes traces à Odoo »,
+  activé par défaut, et la simplification des traces envoyées (aucune, 5,
+  15, 30 ou 50 m). Les traces d'une note liée à une tâche ou à une
+  opportunité apparaissent dans son onglet « Traces ». Supprimer une trace
+  sur le téléphone supprime sa copie dans Odoo ; une note oubliée sur ce
+  téléphone garde ses traces dans Odoo. Sans serveur, rien ne change.
+  Migration 2026121401
+- **Supprimer une note demande ce qu'Odoo garde** — la confirmation offre
+  « Supprimer partout », qui supprime aussi la tâche, l'opportunité et les
+  traces GPS de la note sur chaque serveur où elle est liée, telles que le
+  dialogue les nomme (hors ligne, ces suppressions attendent le réseau ;
+  celle qu'un Odoo refuse reste bloquée), « Oublier sur ce téléphone », qui
+  laisse Odoo intact, et « Annuler ». Une note sans rien dans Odoo affiche
+  « Supprimer » et « Annuler ».
+- **Export GPX** — « Exporter en GPX » sur une trace terminée, dans sa
+  note et dans la liste de Cartes, ouvre le partage Android avec un fichier
+  GPX 1.1 (un segment par morceau, heure et altitude par point) ;
+  « Exporter toutes les traces » dans « Réglages de la carte » en partage
+  un .zip. Fonctionne hors ligne, sans serveur.
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :
@@ -1961,6 +2007,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   vues suivent le thème, une fonctionnalité sans démo en donne la raison en
   texte au lieu d'un bouton désactivé, et les boutons d'en-tête, ✕ et ▸/▾
   sont plus grands au toucher
+- **Réordonner les notes garde leurs liens Odoo** — glisser une note
+  dans la liste n'oublie plus la tâche, l'opportunité et la
+  synchronisation en attente de chaque note.
 - **Les appels natifs n'attendent plus derrière une requête à un serveur
   injoignable** — chaque requête à Odoo occupait le seul fil que
   Capacitor partage entre les plugins natifs jusqu'à ses délais de 30 s

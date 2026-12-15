@@ -851,11 +851,12 @@ class StopFromMapsTest(unittest.TestCase):
         self.assertEqual(phone.swipes()[-1], ("shell", "input", "swipe", "660", "1705", "660", "1705", "1600"))
 
 
-def settings_screen(active: str | None = "Vélo", merged: bool = False, magnetic: bool = True) -> str:
-    """The map settings page: its north choice, then the three profiles, active read « Actif » after its name.
+def settings_screen(active: str | None = "Vélo", merged: bool = False, magnetic: bool = True, odoo: bool = False) -> str:
+    """The map settings page: north choice, the three profiles, active read « Actif » after its name, then the export.
 
     merged=True joins the active name and its badge into one node, as a
-    DOM read of the page may.
+    DOM read of the page may. odoo=True adds the Odoo section after the
+    north choice, as the page shows it with a server configured.
     """
     rows = []
     for name in maps.PROFILES:
@@ -867,7 +868,16 @@ def settings_screen(active: str | None = "Vélo", merged: bool = False, magnetic
     north = [node(cls="android.widget.RadioButton"), node(text="Nord géographique (vrai)")]
     if magnetic:
         north += [node(cls="android.widget.RadioButton"), node(text="Nord magnétique")]
-    return dump(node(text="Réglages de la carte"), node(text="Nord"), *north, *rows)
+    if odoo:
+        north += [
+            node(text="Odoo"),
+            node(cls="android.widget.CheckBox"),
+            node(text="Envoyer mes traces à Odoo"),
+            node(text="Simplification des traces envoyées à Odoo"),
+            node(text="5 m", cls="android.widget.Spinner"),
+        ]
+    export = [node(text="Exportation"), node(text="Exporter toutes les traces", cls=BUTTON)]
+    return dump(node(text="Réglages de la carte"), node(text="Nord"), *north, *rows, *export)
 
 
 # The round buttons down the map's right edge, the profile list opening to their left.
@@ -888,10 +898,11 @@ class ProfilePhone(RecordingDevice):
 
     on = RecorderPhone.on
 
-    def __init__(self, profile="Vélo", position=True, readable=True, tilts=True, follow_on_open=True):
+    def __init__(self, profile="Vélo", position=True, readable=True, tilts=True, follow_on_open=True, odoo=False):
         super().__init__()
         self.active, self.position, self.readable, self.tilts = profile, position, readable, tilts
         self.follow_on_open = follow_on_open
+        self.odoo = odoo  # whether the settings page shows its Odoo section (a server configured)
         self.open, self.follow = False, follow_on_open
 
     def screen_size(self):
@@ -972,6 +983,16 @@ class ProfileHelpersTest(unittest.TestCase):
         no_bike = settings_screen("Auto").replace(node(text="Vélo"), "")
         self.assertEqual(maps.settings_missing(parse_dump(no_bike)), ["Vélo"])
 
+    def test_settings_missing_names_the_export_button(self):
+        no_export = settings_screen().replace(node(text="Exporter toutes les traces", cls=BUTTON), "")
+        self.assertEqual(maps.settings_missing(parse_dump(no_export)), ["Exporter toutes les traces"])
+
+    def test_odoo_section_shown_reads_the_three_labels(self):
+        self.assertTrue(maps.odoo_section_shown(parse_dump(settings_screen(odoo=True))))
+        self.assertFalse(maps.odoo_section_shown(parse_dump(settings_screen())))
+        no_switch = settings_screen(odoo=True).replace(node(text="Envoyer mes traces à Odoo"), "")
+        self.assertFalse(maps.odoo_section_shown(parse_dump(no_switch)))
+
     def test_choose_profile_through_the_list(self):
         phone = ProfilePhone()
         with Clock().patch():
@@ -1019,7 +1040,7 @@ class CarProfileCheckTest(unittest.TestCase):
 
         steps = {
             "open_maps": lambda d: d.reopen(),
-            "open_map_settings": lambda d: parse_dump(settings_screen(d.active)),
+            "open_map_settings": lambda d: parse_dump(settings_screen(d.active, odoo=d.odoo)),
             "page_value": lambda d, expression: d.camera(),
             "choose_profile": choose_or_fail,
         }
@@ -1096,6 +1117,13 @@ class CarProfileCheckTest(unittest.TestCase):
         self.assertEqual(result.status, PASS, result.detail)
         self.assertTrue(any("Vélo" in line for line in logged), logged)
         self.assertEqual(phone.calls[-1], BACK)
+        self.assertIn("section Odoo : absente", logged)
+
+    def test_settings_page_logs_the_odoo_section_shown(self):
+        phone = ProfilePhone("Vélo", odoo=True)
+        result, _, logged = self.run_check(phone, "reglages_carte")
+        self.assertEqual(result.status, PASS, result.detail)
+        self.assertIn("section Odoo : affichée", logged)
 
 
 # The gestures guide over the Maps screen: its buttons, then the « ? » button down the map's right edge.
@@ -1271,6 +1299,8 @@ class ScenarioTest(unittest.TestCase):
             maps_scenario.run(ctx)  # zip(strict=True) raises when CHECKS and the steps differ in length
         self.assertEqual(tuple(c.args[0] for c in ctx.check.call_args_list), maps_scenario.CHECKS)
         self.assertEqual(ctx.manual.call_count, len(maps_scenario.MANUAL))
+        self.assertTrue(any("geo_track" in fr and "geo_track" in en for fr, en in maps_scenario.MANUAL))
+        self.assertTrue(any("GPX" in fr and "GPX" in en for fr, en in maps_scenario.MANUAL))
 
     def test_map_gestures_are_one_manual_line(self):
         # `input` injects a single pointer: the 2- and 3-finger gestures are left to a person.

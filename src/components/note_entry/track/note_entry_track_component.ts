@@ -9,6 +9,7 @@ import { TrackPointEvent, TrackRecorder, TrackRecorderStateEvent } from "../../.
 import type { MapSource } from "../../../services/map/mapSources";
 import { isTrackOwned, reconcileTracks } from "../../../services/map/trackReconcile";
 import { formatDuration, formatKm } from "../../../services/map/trackFormat";
+import { shareTrackGpx } from "../../../services/map/trackExport";
 import { HoldButtonComponent } from "../../hold_button/hold_button_component";
 import { activeMap, SUMMARY_EVERY, trackFeature } from "../../map/map_component";
 import { MapViewComponent, MapViewLine } from "../../map/map_view/map_view_component";
@@ -49,6 +50,9 @@ export function trackStatsLine(p: NoteEntryTrackParams): string {
  * any control pressed while the recorder no longer records this entry,
  * reconciles the entry, which stores its journal and closes it.
  *
+ * A `done` entry offers « Export as GPX », which shares its points as a
+ * .gpx file through Android's share sheet (shareTrackGpx).
+ *
  * While the entry is not `done`, the view follows the recorder's events: it
  * reconciles the entry on its first point, then every SUMMARY_EVERY points,
  * and when the recorder goes idle. The new params reach the note as
@@ -76,6 +80,9 @@ export class NoteEntryTrackComponent extends EnhancedComponent {
             </div>
             <p class="note-entry-track__name" t-esc="props.params.name"/>
             <p class="note-entry-track__stats" t-esc="statsLine()"/>
+            <button t-if="props.params.state === 'done'" type="button" class="note-entry-track__btn note-entry-track__gpx"
+                    t-att-disabled="state.busy" t-on-click.stop.prevent="onExportGpx"
+                    t-esc="t('track.export_gpx')"/>
             <div t-if="props.params.state !== 'done'" class="note-entry-track__controls">
                 <button t-if="props.params.state === 'recording'" type="button" class="note-entry-track__btn"
                         t-att-disabled="state.busy" t-on-click.stop.prevent="onPause">
@@ -258,9 +265,29 @@ export class NoteEntryTrackComponent extends EnhancedComponent {
     }
 
     /**
+     * Shares this track as a .gpx; a track without a point, or a failure,
+     * is said in the entry's message. A closed chooser says nothing.
+     */
+    async onExportGpx(): Promise<void> {
+        this.state.busy = true;
+        this.state.message = "";
+        try {
+            const outcome = await shareTrackGpx(this.props.id, this.props.params.name, this.trackStore);
+            if (outcome === "empty" && !this.destroyed) this.state.message = t("track.no_points");
+        } catch (e) {
+            if (!this.destroyed) {
+                this.state.message = t("track.export_error", { error: e instanceof Error ? e.message : String(e) });
+            }
+        } finally {
+            if (!this.destroyed) this.state.busy = false;
+        }
+    }
+
+    /**
      * Pause and resume reach the recorder only while it records this entry,
      * then set the entry's state. Stop, or a recorder busy elsewhere or idle,
-     * ends in a reconciliation of this entry.
+     * ends in a reconciliation of this entry; a Stop then announces the
+     * finished track (Events.TRACK_FINISHED).
      */
     private async control(action: "pause" | "resume" | "stop"): Promise<void> {
         const entryId: string = this.props.id;
@@ -284,6 +311,7 @@ export class NoteEntryTrackComponent extends EnhancedComponent {
                 { entryId },
             );
             for (const c of changes) this.eventBus.trigger(Events.SET_TRACK_PARAMS, c);
+            if (action === "stop") this.eventBus.trigger(Events.TRACK_FINISHED, { entryId });
         } catch (e) {
             this.state.message = t("map.recorder_error", { error: e instanceof Error ? e.message : String(e) });
         } finally {

@@ -1,0 +1,48 @@
+// The note delete dialog lays its text and buttons in the global
+// .error-dialog box (note_component.scss); these rules add its title,
+// its list of what Odoo loses and its destructive button.
+
+.note-delete-dialog__box {
+	overflow-y: auto;
+}
+
+.note-delete-dialog__title {
+	font-size: 1.1rem;
+	font-weight: 600;
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.note-delete-dialog__text {
+	display: flex;
+	flex-direction: column;
+	font-size: 0.9rem;
+	gap: 0.5rem;
+	line-height: 1.4;
+
+	p {
+		margin: 0;
+	}
+}
+
+.note-delete-dialog__lines {
+	margin: 0;
+	overflow-wrap: anywhere;
+	padding-left: 1.25rem;
+}
+
+.note-delete-dialog__hint {
+	color: var(--text-greyed-out);
+}
+
+.note-delete-dialog__btn--danger {
+	background: var(--btn-red-color);
+	border: 1px solid var(--btn-red-color);
+	color: var(--btn-on-color-text);
+	&:active { background: var(--btn-red-hover-color); }
+}
+
+.note-delete-dialog .error-dialog__btn:disabled {
+	cursor: default;
+	opacity: 0.6;
+}

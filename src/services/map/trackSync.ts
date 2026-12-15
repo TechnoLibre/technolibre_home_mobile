@@ -1,0 +1,553 @@
+/**
+ * The two outbox kinds that keep an Odoo `geo.track` per finished track
+ * entry and server: `track.upload` creates or updates it, `track.delete`
+ * removes it. A row's `noteId` is the track ENTRY id; the record is found
+ * on the server by `client_uuid`, which is that entry id. `plan()` queues
+ * both kinds from the notes and `track_uploads`.
+ */
+
+import { DatabaseService, OutboxOp } from "../databaseService";
+import { OutboxBlockedError, OutboxService } from "../outboxService";
+import { CAPABILITY_MAX_AGE_MS, CapabilityService } from "../odoo/capabilityService";
+import { OdooRpcClient, OdooRpcError, SyncCredentials } from "../odoo/odooRpcClient";
+import { Note, NoteEntry, NoteEntryTrackParams } from "../../models/note";
+import { MapStore } from "./mapStore";
+import { TrackStore } from "./trackStore";
+import { trackGeoJson } from "./trackSimplify";
+import {
+    GEO_TRACK_MODEL, TRACK_LINK_FIELD, geoTrackValues, sendableTracks, trackSignature, trackTargets,
+} from "./trackOdoo";
+import { TrackUpload, TrackUploadStore } from "./trackUploadStore";
+
+export const TRACK_UPLOAD = "track.upload";
+export const TRACK_DELETE = "track.delete";
+
+/** One model call on one server, inside an authenticated session. */
+export type OdooCall = (model: string, method: string, args: any[], kwargs?: Record<string, any>) => Promise<any>;
+
+/** A refusal by Odoo itself (an exception it names), as opposed to a transport failure. */
+const isOdooRefusal = (e: unknown): e is OdooRpcError => e instanceof OdooRpcError && !!e.odooName;
+
+const isTrackOp = (op: OutboxOp): boolean => op.kind === TRACK_UPLOAD || op.kind === TRACK_DELETE;
+
+export class TrackSyncService {
+    readonly uploads: TrackUploadStore;
+    private readonly points: TrackStore;
+    private readonly maps: MapStore;
+    /**
+     * Track entries of the notes forgetNoteTracks released. Entry ids are
+     * never reused, so the set only grows while the app runs: plan()
+     * leaves these entries alone, runUpload sends nothing for them and
+     * upsert keeps no track_uploads row for them, so nothing about them
+     * outlives the set.
+     */
+    private readonly forgotten = new Set<string>();
+    /**
+     * Track entries of the notes deleteNoteTracks is deleting everywhere,
+     * for the app's lifetime (entry ids are never reused): plan() queues no
+     * upload for them, runUpload sends nothing for them, and runDelete
+     * unlinks their copy even while their note is still stored.
+     */
+    private readonly deleting = new Set<string>();
+    /** Whether a model has geo_track_ids, by `configId|model`, for the app's lifetime. */
+    private readonly linkFields = new Map<string, boolean>();
+    /** The last plan() started: plans run one after the other. */
+    private planning: Promise<number> = Promise.resolve(0);
+
+    constructor(
+        private db: DatabaseService,
+        private rpc: OdooRpcClient,
+        private outbox: OutboxService,
+        private capabilities: CapabilityService,
+        private now: () => Date = () => new Date(),
+    ) {
+        this.uploads = new TrackUploadStore(db);
+        this.points = new TrackStore(db);
+        this.maps = new MapStore(db);
+        outbox.registerHandler(TRACK_UPLOAD, (creds, op) => this.runUpload(creds, op));
+        outbox.registerHandler(TRACK_DELETE, (creds, op) => this.runDelete(creds, op));
+    }
+
+    /**
+     * Makes the server hold the current copy of a track and resolves to its
+     * geo.track id, or null when it is not sent:
+     * - a signature already refused on this server sends nothing;
+     * - a signature already sent resolves to the stored id, without a call;
+     * - points that draw no line are recorded as refused ("no line"),
+     *   without a call, the earlier remote id kept for a later delete;
+     * - otherwise the record found by client_uuid is written, or one is
+     *   created. A create Odoo refuses (a concurrent create of the same
+     *   client_uuid answers as a constraint error) is followed by a second
+     *   search: a record found then is written and adopted, none records
+     *   the refusal. A write Odoo refuses records the refusal too. A
+     *   transport failure is thrown and leaves the row as it was.
+     * An entry forgetNoteTracks released while the call was running gets
+     * no row: a row left on a live server, its entry in no note and its
+     * points gone, would make a later plan() queue a delete of the copy.
+     */
+    async upsert(call: OdooCall, configId: string, entryId: string, p: NoteEntryTrackParams): Promise<number | null> {
+        const row = await this.uploads.get(entryId, configId);
+        const sig = trackSignature(p);
+        if (row?.refusedSig === sig) return null;
+        if (row?.sig === sig && row.remoteId) return row.remoteId;
+
+        const toleranceM = await this.maps.getTrackSimplifyM();
+        const geometry = trackGeoJson(await this.points.listPoints(entryId), toleranceM);
+        const save = async (r: TrackUpload): Promise<void> => {
+            if (!this.forgotten.has(entryId)) await this.uploads.put(r);
+        };
+        const refuse = async (error: string, remoteId: number | null = null): Promise<null> => {
+            await save({
+                entryId, configId,
+                remoteId: remoteId ?? row?.remoteId ?? null,
+                sig: row?.sig ?? null,
+                refusedSig: sig,
+                error,
+                updatedAt: this.now().toISOString(),
+            });
+            return null;
+        };
+        if (geometry.coordinates.length === 0) return refuse("no line");
+
+        const values = geoTrackValues(entryId, p, geometry, toleranceM);
+        const write = async (id: number): Promise<boolean> => {
+            try {
+                await call(GEO_TRACK_MODEL, "write", [[id], values]);
+                return true;
+            } catch (e: unknown) {
+                if (!isOdooRefusal(e)) throw e;
+                await refuse(e.message, id);
+                return false;
+            }
+        };
+
+        let id = await this.findRemote(call, entryId);
+        if (id !== null) {
+            if (!(await write(id))) return null;
+        } else {
+            try {
+                id = Number(await call(GEO_TRACK_MODEL, "create", [values]));
+            } catch (e: unknown) {
+                if (!isOdooRefusal(e)) throw e;
+                const crossed = await this.findRemote(call, entryId);
+                if (crossed === null) return refuse(e.message);
+                if (!(await write(crossed))) return null;
+                id = crossed;
+            }
+        }
+        await save({
+            entryId, configId, remoteId: id, sig, refusedSig: null, error: null,
+            updatedAt: this.now().toISOString(),
+        });
+        return id;
+    }
+
+    /**
+     * Ties the note's sendable tracks to one linked record (a project.task
+     * or crm.lead) through its geo_track_ids, and resolves to whether the
+     * server stays pending for them. Never throws.
+     *
+     * - A link with neither a sendable track nor a tied one makes no call;
+     *   a leftover trackError is dropped.
+     * - A model without geo_track_ids (fields_get, cached per configId and
+     *   model for the app's lifetime) is left alone, nothing stored.
+     * - A tied track no longer sendable is detached with command 3, its
+     *   trackError dropped; the geo.track itself is never unlinked here.
+     * - Each sendable track is upserted whatever the upload setting, then
+     *   tied with command 4 (3 then 4 when it was tied to another id). A
+     *   tie Odoo refuses is checked by client_uuid, since a refusal by the
+     *   record (validation, access) and a deleted geo.track answer alike:
+     *   none found records the geo.track as refused at this signature, so
+     *   it is not created again while unchanged; one found keeps the
+     *   message in this link's trackError only, the shared track_uploads
+     *   row going on (its remoteId taken from the search when a crossing
+     *   create replaced it), and the tie is tried again at the next push.
+     * - trackLinks and trackError are saved after each step on a fresh
+     *   read of the link's params. An error Odoo does not name (network)
+     *   stops the round with held; one it names elsewhere stops it without.
+     */
+    async linkTracks(
+        call: OdooCall,
+        configId: string,
+        linkId: string,
+        resModel: string,
+        resId: number,
+        note: Note,
+    ): Promise<{ held: boolean }> {
+        const save = async (links: Record<string, number>, errors: Record<string, string>): Promise<void> => {
+            const fresh = (await this.db.getNoteLinks(note.id)).find((l) => l.id === linkId);
+            if (!fresh) return;
+            await this.db.setNoteLinkParams(linkId, { ...(fresh.params ?? {}), trackLinks: links, trackError: errors });
+        };
+        try {
+            const link = (await this.db.getNoteLinks(note.id)).find((l) => l.id === linkId);
+            if (!link) return { held: false };
+            const sendable = sendableTracks(note);
+            const linked: Record<string, number> = { ...(link.params?.trackLinks ?? {}) };
+            const errors: Record<string, string> = { ...(link.params?.trackError ?? {}) };
+            if (sendable.length === 0 && Object.keys(linked).length === 0) {
+                if (Object.keys(errors).length > 0) await save(linked, {});
+                return { held: false };
+            }
+            if (!(await this.hasLinkField(call, configId, resModel))) return { held: false };
+
+            const sendableIds = new Set(sendable.map((e) => e.id));
+            for (const key of Object.keys(errors)) if (!sendableIds.has(key)) delete errors[key];
+            for (const [entryId, remoteId] of Object.entries(linked)) {
+                if (sendableIds.has(entryId)) continue;
+                await call(resModel, "write", [[resId], { [TRACK_LINK_FIELD]: [[3, remoteId]] }]);
+                delete linked[entryId];
+                await save(linked, errors);
+            }
+
+            for (const entry of sendable) {
+                const p = entry.params as NoteEntryTrackParams;
+                const id = await this.upsert(call, configId, entry.id, p);
+                if (id === null || linked[entry.id] === id) continue;
+                const previous = linked[entry.id];
+                try {
+                    await call(resModel, "write", [[resId], {
+                        [TRACK_LINK_FIELD]: previous ? [[3, previous], [4, id]] : [[4, id]],
+                    }]);
+                } catch (e: unknown) {
+                    if (!isOdooRefusal(e)) throw e;
+                    await this.tieRefused(call, configId, entry.id, trackSignature(p), e.message, errors);
+                    await save(linked, errors);
+                    continue;
+                }
+                linked[entry.id] = id;
+                delete errors[entry.id];
+                await save(linked, errors);
+            }
+            return { held: false };
+        } catch (e: unknown) {
+            console.warn("[track] tracks not tied to the linked record:", e);
+            return { held: !isOdooRefusal(e) };
+        }
+    }
+
+    /**
+     * After Odoo refused tying entryId's geo.track: searches it by
+     * client_uuid. Gone, its track_uploads row takes sig as refused with
+     * the message; found, the message goes to errors (the link's
+     * trackError) and the row takes the found id when it differs. An entry
+     * forgetNoteTracks released keeps no row, as in upsert.
+     */
+    private async tieRefused(
+        call: OdooCall,
+        configId: string,
+        entryId: string,
+        sig: string,
+        message: string,
+        errors: Record<string, string>,
+    ): Promise<void> {
+        const found = await this.findRemote(call, entryId);
+        const row = await this.uploads.get(entryId, configId);
+        const keep = !!row && !this.forgotten.has(entryId);
+        const updatedAt = this.now().toISOString();
+        if (found === null) {
+            if (keep) await this.uploads.put({ ...row!, refusedSig: sig, error: message, updatedAt });
+            return;
+        }
+        errors[entryId] = message;
+        if (keep && row!.remoteId !== found) await this.uploads.put({ ...row!, remoteId: found, updatedAt });
+    }
+
+    /** Whether resModel has geo_track_ids on this server, asked once per configId and model. */
+    private async hasLinkField(call: OdooCall, configId: string, resModel: string): Promise<boolean> {
+        const key = `${configId}|${resModel}`;
+        if (!this.linkFields.has(key)) {
+            const fields = await call(resModel, "fields_get", [[TRACK_LINK_FIELD]], { attributes: ["type"] });
+            this.linkFields.set(key, !!fields && typeof fields === "object" && TRACK_LINK_FIELD in fields);
+        }
+        return this.linkFields.get(key)!;
+    }
+
+    /**
+     * Queues the outbox rows that bring each live server in line with the
+     * notes, and resolves to the number queued. Never throws: an error is
+     * a warning and resolves to the rows queued before it. Two calls never
+     * overlap, so one never queues a row the other is queuing.
+     *
+     * - No live server, unreadable notes, or neither a track entry in any
+     *   note, nor a `track_uploads` row, nor an entry deleteNoteTracks is
+     *   deleting: nothing is queued.
+     * - Deletions, whatever the upload setting: a row of a live server
+     *   whose entry is in no note (an archived note holds its entries) and
+     *   has no stored point gets one `track.delete`, and its queued
+     *   uploads there are cancelled. A point count that cannot be read
+     *   counts as points stored. An upload left for such an entry without
+     *   a row is cancelled; one already tried (attempts > 0) may have
+     *   created the record, so a delete is queued for it first, but only
+     *   while the note that queued it (params.noteId) still exists, or
+     *   while the entry is being deleted everywhere (deleteNoteTracks):
+     *   otherwise the whole note was forgotten and its Odoo copies stay. A
+     *   running row is never cancelled.
+     * - Uploads, only with the setting on: each sendable track goes to the
+     *   live servers of its note's links, or else to the first live
+     *   server, unless that server is known for less than
+     *   CAPABILITY_MAX_AGE_MS to lack geo.track, its row already holds
+     *   that signature as sent or refused, or an upload is queued there.
+     *
+     * Entries forgetNoteTracks released are skipped in both passes: their
+     * note is being deleted and its Odoo copies stay. Entries
+     * deleteNoteTracks is deleting are skipped in the upload pass.
+     */
+    plan(): Promise<number> {
+        const run = this.planning.catch(() => 0).then(() => this.planNow());
+        this.planning = run;
+        return run;
+    }
+
+    private async planNow(): Promise<number> {
+        let queued = 0;
+        try {
+            const live = [...await this.db.getLiveSyncConfigIds()];
+            if (live.length === 0) return 0;
+            const notes = await this.db.getAllNotes();
+            const rows = await this.uploads.list();
+            const held = new Set<string>();
+            for (const note of notes) {
+                for (const e of note.entries) if (e.type === "track") held.add(e.id);
+            }
+            if (held.size === 0 && rows.length === 0 && this.deleting.size === 0) return 0;
+
+            const ops = new Map<string, OutboxOp[]>();
+            for (const configId of live) {
+                ops.set(configId, (await this.db.getOutboxOpsForConfig(configId)).filter(isTrackOp));
+            }
+            const has = (configId: string, entryId: string, kind: string) =>
+                ops.get(configId)!.some((op) => op.noteId === entryId && op.kind === kind);
+            const queue = async (entryId: string, configId: string, kind: string, params: Record<string, any>) => {
+                ops.get(configId)!.push(await this.outbox.enqueue({ noteId: entryId, configId, kind, params }));
+                queued++;
+            };
+            const cancel = async (configId: string, op: OutboxOp) => {
+                await this.outbox.cancel(op.id);
+                ops.set(configId, ops.get(configId)!.filter((o) => o.id !== op.id));
+            };
+            const gone = new Map<string, boolean>();
+            /** Whether the entry is in no note and has no stored point. */
+            const isGone = async (entryId: string): Promise<boolean> => {
+                if (held.has(entryId) || this.forgotten.has(entryId)) return false;
+                if (!gone.has(entryId)) {
+                    gone.set(entryId, await this.points.lastSeq(entryId).then((seq) => seq === -1, () => false));
+                }
+                return gone.get(entryId)!;
+            };
+
+            const liveSet = new Set(live);
+            const noteIds = new Set(notes.map((n) => n.id));
+            const rowOf = new Map(rows.map((r) => [`${r.entryId}|${r.configId}`, r]));
+            for (const row of rows) {
+                if (!liveSet.has(row.configId) || !(await isGone(row.entryId))) continue;
+                for (const op of [...ops.get(row.configId)!]) {
+                    if (op.noteId === row.entryId && op.kind === TRACK_UPLOAD && op.status !== "running") {
+                        await cancel(row.configId, op);
+                    }
+                }
+                if (!has(row.configId, row.entryId, TRACK_DELETE)) {
+                    await queue(row.entryId, row.configId, TRACK_DELETE, {});
+                }
+            }
+            for (const configId of live) {
+                for (const op of [...ops.get(configId)!]) {
+                    if (op.kind !== TRACK_UPLOAD || op.status === "running") continue;
+                    if (rowOf.has(`${op.noteId}|${configId}`) || !(await isGone(op.noteId))) continue;
+                    const deleted = noteIds.has(op.params?.noteId) || this.deleting.has(op.noteId);
+                    if (op.attempts > 0 && deleted && !has(configId, op.noteId, TRACK_DELETE)) {
+                        await queue(op.noteId, configId, TRACK_DELETE, {});
+                    }
+                    await cancel(configId, op);
+                }
+            }
+
+            if (!(await this.maps.getTrackUploadEnabled())) return queued;
+            const lacking = new Map<string, boolean>();
+            const lacksGeoTrack = async (configId: string): Promise<boolean> => {
+                if (!lacking.has(configId)) {
+                    const cap = await this.capabilities.cached(configId, GEO_TRACK_MODEL);
+                    lacking.set(configId, !!cap && !cap.exists
+                        && this.now().getTime() - new Date(cap.probedAt).getTime() < CAPABILITY_MAX_AGE_MS);
+                }
+                return lacking.get(configId)!;
+            };
+            for (const note of notes) {
+                const entries = sendableTracks(note).filter((e) => !this.forgotten.has(e.id) && !this.deleting.has(e.id));
+                if (entries.length === 0) continue;
+                const targets = trackTargets(await this.db.getLiveLinkConfigIds(note.id), live);
+                for (const entry of entries) {
+                    const sig = trackSignature(entry.params as NoteEntryTrackParams);
+                    for (const configId of targets) {
+                        if (await lacksGeoTrack(configId)) continue;
+                        const row = rowOf.get(`${entry.id}|${configId}`);
+                        if (row && (row.sig === sig || row.refusedSig === sig)) continue;
+                        if (has(configId, entry.id, TRACK_UPLOAD)) continue;
+                        await queue(entry.id, configId, TRACK_UPLOAD, { noteId: note.id });
+                    }
+                }
+            }
+            return queued;
+        } catch (e: unknown) {
+            console.warn("[track] upload plan failed:", e);
+            return queued;
+        }
+    }
+
+    /**
+     * Before-delete hook of a whole note forgotten on this phone (mode
+     * "local"): forgets its track entries. Their
+     * `track_uploads` rows are removed and their queued `track.upload` and
+     * `track.delete` rows, on every live server, cancelled unless running.
+     * Nothing is queued and no server is called: the Odoo copies stay,
+     * tied to their task or opportunity, as a deleted note leaves every
+     * other remote record. Never throws: an error is a warning.
+     */
+    async forgetNoteTracks(note: Note): Promise<void> {
+        const ids = new Set(note.entries.filter((e) => e.type === "track").map((e) => e.id));
+        if (ids.size === 0) return;
+        // Before any await: a plan or a drain running meanwhile already skips them
+        for (const id of ids) this.forgotten.add(id);
+        try {
+            for (const id of ids) await this.uploads.deleteEntry(id);
+            for (const configId of await this.db.getLiveSyncConfigIds()) {
+                for (const op of await this.db.getOutboxOpsForConfig(configId)) {
+                    if (isTrackOp(op) && ids.has(op.noteId) && op.status !== "running") await this.outbox.cancel(op.id);
+                }
+            }
+        } catch (e: unknown) {
+            console.warn("[track] tracks of a deleted note not forgotten:", e);
+        }
+    }
+
+    /**
+     * Before-delete hook of a whole note deleted everywhere: queues the
+     * deletion of its tracks' Odoo copies and resolves to the rows queued.
+     * On every live server, each queued track.upload of its entries is
+     * cancelled unless running, a track.delete queued first when it was
+     * already tried (attempts > 0) and no track_uploads row exists there,
+     * since it may have created the record; then each track_uploads row of
+     * its entries gets one track.delete unless one is queued. A copy tied
+     * to a task or opportunity is deleted too. An upload running meanwhile
+     * is left to end: the track_uploads row it saves makes the next plan()
+     * queue its delete once the entry's points are gone. Never throws: an
+     * error is a warning and resolves to the rows queued before it.
+     */
+    async deleteNoteTracks(note: Note): Promise<number> {
+        const ids = new Set(note.entries.filter((e) => e.type === "track").map((e) => e.id));
+        if (ids.size === 0) return 0;
+        // Before any await: a plan or a drain running meanwhile already sees them
+        for (const id of ids) this.deleting.add(id);
+        let queued = 0;
+        try {
+            const rows = (await this.uploads.list()).filter((r) => ids.has(r.entryId));
+            for (const configId of await this.db.getLiveSyncConfigIds()) {
+                const ops = (await this.db.getOutboxOpsForConfig(configId))
+                    .filter((op) => isTrackOp(op) && ids.has(op.noteId));
+                const deleteQueued = new Set(ops.filter((op) => op.kind === TRACK_DELETE).map((op) => op.noteId));
+                const queueDelete = async (entryId: string): Promise<void> => {
+                    if (deleteQueued.has(entryId)) return;
+                    await this.outbox.enqueue({ noteId: entryId, configId, kind: TRACK_DELETE, params: {} });
+                    deleteQueued.add(entryId);
+                    queued++;
+                };
+                const hasRow = (entryId: string) => rows.some((r) => r.entryId === entryId && r.configId === configId);
+                for (const op of ops) {
+                    if (op.kind !== TRACK_UPLOAD || op.status === "running") continue;
+                    if (op.attempts > 0 && !hasRow(op.noteId)) await queueDelete(op.noteId);
+                    await this.outbox.cancel(op.id);
+                }
+                for (const row of rows) {
+                    if (row.configId === configId) await queueDelete(row.entryId);
+                }
+            }
+        } catch (e: unknown) {
+            console.warn("[track] tracks of a deleted note not queued for deletion:", e);
+        }
+        return queued;
+    }
+
+    /** The id of the geo.track whose client_uuid is entryId, or null. */
+    private async findRemote(call: OdooCall, entryId: string): Promise<number | null> {
+        const found = await call(GEO_TRACK_MODEL, "search_read", [], {
+            domain: [["client_uuid", "=", entryId]], fields: ["id"], limit: 1,
+        });
+        return Array.isArray(found) && found.length > 0 ? found[0].id : null;
+    }
+
+    private callFor(odooUrl: string, sessionId: string): OdooCall {
+        return (model, method, args, kwargs = {}) =>
+            this.rpc.jsonRpc(odooUrl, sessionId, model, method, args, kwargs);
+    }
+
+    /** The track entry of that id in any note, archived ones included, or null. */
+    private async findEntry(entryId: string): Promise<NoteEntry | null> {
+        for (const note of await this.db.getAllNotes()) {
+            const entry = note.entries.find((e) => e.id === entryId && e.type === "track");
+            if (entry) return entry;
+        }
+        return null;
+    }
+
+    /**
+     * A `track.upload` row: ends with nothing sent when the upload setting
+     * is off, the entry belongs to a note being deleted (forgetNoteTracks,
+     * deleteNoteTracks), is in no note or is not done, or the server has no geo.track model;
+     * fails (retried) when the model could not be probed; otherwise
+     * upserts the track. A failure once forgetNoteTracks has released the
+     * entry ends the row instead: the note is deleted, its copy stays as
+     * the server holds it, and nothing is left to retry.
+     */
+    private async runUpload(creds: SyncCredentials, op: OutboxOp): Promise<void> {
+        await this.outbox.attempt(op.id, async () => {
+            if (this.forgotten.has(op.noteId) || this.deleting.has(op.noteId)) return;
+            if (!(await this.maps.getTrackUploadEnabled())) return;
+            const entry = await this.findEntry(op.noteId);
+            if (!entry) return;
+            const p = entry.params as NoteEntryTrackParams;
+            if (p.state !== "done") return;
+            try {
+                const cap = await this.capabilities.ensure(creds, GEO_TRACK_MODEL, { online: true });
+                if (!cap) throw new Error("geo.track not probed");
+                if (!cap.exists) return;
+                await this.rpc.callWithRpc(creds, (sessionId) =>
+                    this.upsert(this.callFor(creds.odooUrl, sessionId), op.configId, op.noteId, p));
+            } catch (e: unknown) {
+                if (this.forgotten.has(op.noteId)) return;
+                throw e;
+            }
+        });
+    }
+
+    /**
+     * A `track.delete` row: ends with nothing sent when the entry is in a
+     * note again, unless deleteNoteTracks is deleting it (its note is still
+     * stored until the before-delete hooks end); fails (retried) when geo.track could not be probed;
+     * forgets the upload on a server without the model; otherwise unlinks
+     * the record found by client_uuid, if any, then forgets the upload. An
+     * unlink Odoo refuses blocks the row, the upload row kept.
+     */
+    private async runDelete(creds: SyncCredentials, op: OutboxOp): Promise<void> {
+        await this.outbox.attempt(op.id, async () => {
+            if (!this.deleting.has(op.noteId) && await this.findEntry(op.noteId)) return;
+            const cap = await this.capabilities.ensure(creds, GEO_TRACK_MODEL, { online: true });
+            if (!cap) throw new Error("geo.track not probed");
+            if (cap.exists) {
+                await this.rpc.callWithRpc(creds, async (sessionId) => {
+                    const call = this.callFor(creds.odooUrl, sessionId);
+                    const id = await this.findRemote(call, op.noteId);
+                    if (id === null) return;
+                    try {
+                        await call(GEO_TRACK_MODEL, "unlink", [[id]]);
+                    } catch (e: unknown) {
+                        if (isOdooRefusal(e)) {
+                            throw new OutboxBlockedError(e.message, "refused", [], TRACK_DELETE, op.id);
+                        }
+                        throw e;
+                    }
+                });
+            }
+            await this.uploads.delete(op.noteId, op.configId);
+        });
+    }
+}

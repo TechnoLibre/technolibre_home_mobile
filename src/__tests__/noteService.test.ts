@@ -5,6 +5,7 @@ import { DatabaseService } from "../services/databaseService";
 import { Note } from "../models/note";
 import { NoNoteMatchError } from "../js/errors";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { OutboxService } from "../services/outboxService";
 
 describe("NoteService with SQLite", () => {
   let noteService: NoteService;
@@ -86,7 +87,9 @@ describe("NoteService with SQLite", () => {
   });
 
   describe("setNotes", () => {
-    it("should replace all notes", async () => {
+    const CONFIG_ID = "https://odoo.example.com|admin|mydb";
+
+    it("writes the notes in the order given, new ones added, others kept", async () => {
       await db.addNote(makeNote({ id: "old" }));
       const newNotes = [
         makeNote({ id: "new-1", title: "New 1" }),
@@ -95,12 +98,62 @@ describe("NoteService with SQLite", () => {
       const result = await noteService.setNotes(newNotes);
       expect(result).toBe(true);
       const notes = await noteService.getNotes();
-      expect(notes).toHaveLength(2);
-      expect(notes[0].id).toBe("new-1");
-      expect(notes[1].id).toBe("new-2");
-      // Verify old note is gone
-      const allNotes = await db.getAllNotes();
-      expect(allNotes.find((n) => n.id === "old")).toBeUndefined();
+      expect(notes.map((n) => n.id)).toEqual(["old", "new-1", "new-2"]);
+    });
+
+    it("a reorder keeps note_links, sync_outbox and sync columns", async () => {
+      await db.addSyncColumnsToNotes();
+      await db.addSyncConfigIdColumn();
+      await db.addSelectedSyncConfigIdsColumn();
+      await db.addSyncPerServerStatusColumn();
+      await db.createNoteLinksTable();
+      await db.createSyncOutboxTable();
+      const a = makeNote({ id: "a", title: "A" });
+      const b = makeNote({ id: "b", title: "B" });
+      await db.addNote(a);
+      await db.addNote(b);
+      await db.addNoteLink({
+        id: `link-b-${CONFIG_ID}`,
+        noteId: "b",
+        configId: CONFIG_ID,
+        model: "project.task",
+        resId: 41,
+        kind: "create",
+        remoteState: "ok",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        lastSyncedAt: "2026-01-01T00:00:00.000Z",
+      });
+      await new OutboxService(db).enqueue({ noteId: "b", configId: CONFIG_ID, kind: "task.create" });
+      await db.setNoteSyncInfo("b", { odooId: 41, syncStatus: "synced", syncConfigId: CONFIG_ID });
+      const linksBefore = await db.getNoteLinks("b");
+      const opsBefore = await db.getOutboxOpsForNote("b");
+      const syncBefore = await db.getNoteSyncInfo("b");
+      expect(linksBefore).toHaveLength(1);
+      expect(opsBefore).toHaveLength(1);
+      expect(syncBefore.odooId).toBe(41);
+      const hook = vi.fn();
+      noteService.crud.onBeforeDelete(hook);
+
+      await noteService.setNotes([b, a]);
+
+      expect((await noteService.getNotes()).map((n) => n.id)).toEqual(["b", "a"]);
+      expect(await db.getNoteLinks("b")).toEqual(linksBefore);
+      expect(await db.getOutboxOpsForNote("b")).toEqual(opsBefore);
+      expect(await db.getNoteSyncInfo("b")).toEqual(syncBefore);
+      expect(hook).not.toHaveBeenCalled();
+    });
+
+    it("a reorder keeps the content stored, not the list's copy", async () => {
+      const a = makeNote({ id: "a", title: "A" });
+      const b = makeNote({ id: "b", title: "B" });
+      await db.addNote(a);
+      await db.addNote(b);
+
+      await noteService.setNotes([{ ...b, title: "stale" }, a]);
+
+      const notes = await noteService.getNotes();
+      expect(notes.map((n) => n.id)).toEqual(["b", "a"]);
+      expect(notes.find((n) => n.id === "b")?.title).toBe("B");
     });
   });
 
@@ -149,6 +202,26 @@ describe("NoteService with SQLite", () => {
       expect(warn).toHaveBeenCalledTimes(1);
       warn.mockRestore();
       expect(await noteService.getNotes()).toEqual([]);
+    });
+
+    it("delete hands its mode to every hook, local by default", async () => {
+      await noteService.crud.add(makeNote({ id: "n1" }));
+      await noteService.crud.add(makeNote({ id: "n2" }));
+      await noteService.crud.add(makeNote({ id: "n3" }));
+      const modes: string[] = [];
+      noteService.crud.onBeforeDelete(async (_n, mode) => { modes.push(mode); });
+      noteService.crud.onBeforeDelete(async (_n, mode) => { modes.push(mode); });
+
+      await noteService.crud.delete("n1", "everywhere");
+      expect(modes).toEqual(["everywhere", "everywhere"]);
+
+      modes.length = 0;
+      await noteService.crud.delete("n2");
+      expect(modes).toEqual(["local", "local"]);
+
+      modes.length = 0;
+      await noteService.crud.clear();
+      expect(modes).toEqual(["local", "local"]);
     });
 
     it("should throw NoNoteMatchError if not found", async () => {

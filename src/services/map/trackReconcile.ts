@@ -9,6 +9,7 @@
  * its last point; it is never left empty or open.
  */
 
+import { Events } from "../../constants/events";
 import type { Note, NoteEntryTrackParams } from "../../models/note";
 import type { TrackRecorderApi, TrackRecorderState } from "../../plugins/trackRecorderPlugin";
 import type { TrackStore } from "./trackStore";
@@ -84,6 +85,18 @@ export interface TrackChange {
     noteId: string;
     entryId: string;
     params: NoteEntryTrackParams;
+}
+
+/**
+ * Triggers Events.TRACK_FINISHED ({ entryId }) on bus for each change that
+ * leaves its entry `done`, in order; the other changes announce nothing.
+ * The listener (NotificationService) flushes the outbox, which plans the
+ * finished track's upload.
+ */
+export function announceFinished(changes: TrackChange[], bus: { trigger(name: string, payload?: any): void }): void {
+    for (const c of changes) {
+        if (c.params.state === "done") bus.trigger(Events.TRACK_FINISHED, { entryId: c.entryId });
+    }
 }
 
 /** Entries drained by a live session, with the number of owners of each. */

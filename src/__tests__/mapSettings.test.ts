@@ -3,10 +3,12 @@ import { MapSettingsComponent } from "../components/map/settings/map_settings_co
 import { applyPatch, BUILTIN_PROFILES, cleanPatch } from "../services/map/mapProfiles";
 
 /** A store holding overrides in memory, with the real merge and clean rules. */
-function fakeStore() {
+function fakeStore(prefs: { upload?: boolean; simplifyM?: number } = {}) {
     const overrides: Record<string, any> = {};
     let north = "true";
     let active = "walk";
+    let upload = prefs.upload ?? true;
+    let simplifyM = prefs.simplifyM ?? 5;
     return {
         overrides,
         listProfiles: vi.fn(async () =>
@@ -19,14 +21,24 @@ function fakeStore() {
         setActiveProfileId: vi.fn(async (id: string) => { active = id; }),
         getNorth: vi.fn(async () => north),
         setNorth: vi.fn(async (n: string) => { north = n; }),
+        getTrackUploadEnabled: vi.fn(async () => upload),
+        setTrackUploadEnabled: vi.fn(async (on: boolean) => { upload = on; }),
+        getTrackSimplifyM: vi.fn(async () => simplifyM),
+        setTrackSimplifyM: vi.fn(async (m: number) => { simplifyM = m; }),
     };
 }
 
-async function make() {
-    const store = fakeStore();
+async function make(
+    prefs: { upload?: boolean; simplifyM?: number } = {},
+    servers: () => Promise<Set<string>> = async () => new Set(),
+) {
+    const store = fakeStore(prefs);
     const c = new (MapSettingsComponent as any)();
-    c.env = { mapStore: store };
-    c.state = { profiles: [], activeId: "walk", north: "true", form: null, error: "" };
+    c.env = { mapStore: store, databaseService: { getLiveSyncConfigIds: servers } };
+    c.state = {
+        profiles: [], activeId: "walk", north: "true", form: null, error: "",
+        hasServer: false, trackUpload: true, simplifyM: 5,
+    };
     await c.load();
     return { c, store };
 }
@@ -83,6 +95,28 @@ describe("MapSettingsComponent", () => {
         await c.onNorth("magnetic");
         expect(store.setNorth).toHaveBeenCalledWith("magnetic");
         expect(c.state.north).toBe("magnetic");
+    });
+
+    it("reads the Odoo settings only as stored", async () => {
+        const { c } = await make({ upload: false, simplifyM: 15 }, async () => new Set(["cfg1"]));
+        expect({ hasServer: c.state.hasServer, trackUpload: c.state.trackUpload, simplifyM: c.state.simplifyM })
+            .toEqual({ hasServer: true, trackUpload: false, simplifyM: 15 });
+    });
+
+    it("hides the Odoo settings when the servers cannot be read", async () => {
+        const { c } = await make({}, async () => { throw new Error("db closed"); });
+        expect(c.state.hasServer).toBe(false);
+        expect(c.state.profiles.length).toBe(3);
+    });
+
+    it("stores the switch and the tolerance in the state", async () => {
+        const { c, store } = await make({}, async () => new Set(["cfg1"]));
+        await c.onTrackUpload(false);
+        await c.onSimplify(50);
+        expect(store.setTrackUploadEnabled).toHaveBeenCalledWith(false);
+        expect(store.setTrackSimplifyM).toHaveBeenCalledWith(50);
+        expect({ trackUpload: c.state.trackUpload, simplifyM: c.state.simplifyM })
+            .toEqual({ trackUpload: false, simplifyM: 50 });
     });
 
     it("activates a profile", async () => {

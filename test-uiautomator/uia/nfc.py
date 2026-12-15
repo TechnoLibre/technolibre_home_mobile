@@ -25,9 +25,9 @@ only once brought into view.
 
 Two deletions live here, and only these two: ``delete_template`` and
 ``delete_own_note``. Each removes what the calling scenario created under
-a unique ``uia``/``UIA`` name, and taps the positive button of the native
-confirmation only after reading that it names this very template, or that
-it is the note list's delete confirmation for the row of that title.
+a unique ``uia``/``UIA`` name, and taps a confirmation only after reading
+that it names this very template (the native dialog), or this very note
+(the note list's delete dialog, ``confirm_note_delete``).
 Nothing here arms an erase or a lock, nor empties the history.
 """
 
@@ -154,7 +154,13 @@ RECEIVED_NOTICE_CLOSE = "Fermer la notification"  # aria.close_notification
 # Note list (NoteListComponent, NoteListItemComponent)
 EDIT_MODE = "Mode édition"  # button.edit_mode, aria-label of the toggle
 DELETE_NOTE_DESC = "Supprimer : {title}"  # aria.delete_named, the row's delete button
-DELETE_NOTE_CONFIRM = "Voulez-vous vraiment supprimer cette note?"  # dialog.confirm_delete_note
+# The note list's delete dialog (NoteDeleteDialogComponent), an HTML
+# dialog: its title names the note; « Supprimer partout » and « Oublier
+# sur ce téléphone » when Odoo holds something of the note, else
+# « Supprimer »; « Annuler » always, alone while it reads what Odoo holds.
+DELETE_NOTE_TITLE = "Supprimer « {title} » ?"  # note.delete.title
+DELETE_EVERYWHERE = "Supprimer partout"  # note.delete.everywhere
+DELETE_PLAIN = "Supprimer"  # button.delete
 
 DIALOG_MESSAGE = "android:id/message"
 DIALOG_OK = "android:id/button1"  # the positive button of a native AlertDialog
@@ -915,12 +921,64 @@ def delete_template(d: Device, name: str) -> None:
 
 # ── Notes ────────────────────────────────────────────────────────────────
 
+# The title of a note delete dialog, whichever note it names
+_ANY_DELETE_TITLE = re.compile("^" + re.escape(DELETE_NOTE_TITLE).replace(re.escape("{title}"), ".+") + "$")
+
+
+def confirm_note_delete(d: Device, title: str, timeout: float = 10) -> str:
+    """Taps the deletion of the note list's delete dialog once it names the note titled title.
+
+    Waits for the dialog's title DELETE_NOTE_TITLE of that note and for
+    its choices: taps « Supprimer partout » when offered, else
+    « Supprimer », and returns the label tapped. A native dialog, or a
+    delete dialog titled for another note, is closed with back and raises
+    UiError quoting it, nothing tapped; UiTimeout once timeout seconds
+    pass without the choices.
+    """
+    expected = DELETE_NOTE_TITLE.format(title=title)
+    deadline = time.monotonic() + timeout
+    while True:
+        nodes = d.dump()
+        message = find_all(nodes, resource_id=DIALOG_MESSAGE)
+        if message:
+            text = message[0].text
+            d.back()
+            raise UiError(tr(f"dialogue inattendu : « {text} »", f"unexpected dialog: « {text} »"))
+        if find_all(nodes, text=expected):
+            for label in (DELETE_EVERYWHERE, DELETE_PLAIN):
+                button = find_all(nodes, text=label, class_name="Button")
+                if button:
+                    d.tap(button[0])
+                    return label
+        else:
+            other = find_all(nodes, regex=_ANY_DELETE_TITLE)
+            if other:
+                text = other[0].text or other[0].content_desc
+                d.back()
+                raise UiError(
+                    tr(
+                        f"dialogue d'une autre note : « {text} » (attendu « {expected} »)",
+                        f"dialog of another note: « {text} » (expected « {expected} »)",
+                    )
+                )
+        if time.monotonic() > deadline:
+            raise UiTimeout(
+                tr(
+                    f"pas de choix de suppression après {timeout:.0f}s : « {expected} »",
+                    f"no delete choice after {timeout:.0f}s: « {expected} »",
+                )
+            )
+        time.sleep(0.3)
+
 
 def delete_own_note(ctx, title: str, timeout: float = 60.0) -> None:
     """Deletes the note titled title through the note list's edit mode, then leaves edit mode.
 
-    « Mode édition », the row's « Supprimer : <title> », OK on the list's
-    delete confirmation; the app may then ask for the biometric sensor,
+    « Mode édition », the row's « Supprimer : <title> », then the delete
+    dialog's « Supprimer partout », or « Supprimer » for a note Odoo never
+    saw (confirm_note_delete): « Supprimer partout » also deletes in Odoo
+    what the run's own tracks sent there, the note being the run's own by
+    its unique title. The app may then ask for the biometric sensor,
     asked once in a box (applications.ask_sensor). Returns once the row is gone; any other
     native dialog fails with its message, after timeout seconds UiTimeout.
     """
@@ -930,7 +988,8 @@ def delete_own_note(ctx, title: str, timeout: float = 60.0) -> None:
     d.tap(toggle[0] if toggle else d.wait_for(timeout=10, desc=EDIT_MODE))
     try:
         app.tap_in_view(d, desc=DELETE_NOTE_DESC.format(title=title))
-        confirm_dialog(d, DELETE_NOTE_CONFIRM)
+        label = confirm_note_delete(d, title)
+        ctx.log(tr(f"suppression : « {label} »", f"deletion: « {label} »"))
         deadline = time.monotonic() + timeout
         told = False
         row = app.OPEN_NOTE_DESC.format(title=title)
