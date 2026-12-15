@@ -61,15 +61,6 @@ export async function shareTrackFile(
     return "shared";
 }
 
-/** Shares the track `entryId` as `<name>.gpx` (shareTrackFile in GPX). */
-export async function shareTrackGpx(
-    entryId: string,
-    name: string,
-    store: Pick<TrackStore, "listPoints">,
-): Promise<ExportOutcome> {
-    return shareTrackFile(entryId, name, "gpx", store);
-}
-
 /**
  * Shares `text` (a track summary, its coordinates) through the share
  * sheet under `title`. A chooser the user closes resolves to "cancelled";

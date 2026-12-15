@@ -25,7 +25,6 @@ import {
     openTrackInMapApp,
     shareAllTracksZip,
     shareTrackFile,
-    shareTrackGpx,
     shareTrackText,
     TRACK_FILE_EXT,
 } from "../services/map/trackExport";
@@ -94,10 +93,10 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-describe("shareTrackGpx", () => {
+describe("shareTrackFile gpx", () => {
     it("shares one .gpx through the share sheet", async () => {
         const pts = points(3);
-        const outcome = await shareTrackGpx("e1", "Tour", fakeStore({ e1: pts }));
+        const outcome = await shareTrackFile("e1", "Tour", "gpx", fakeStore({ e1: pts }));
         expect(outcome).toBe("shared");
         expect(fs.writeFile).toHaveBeenCalledTimes(1);
         expect(fs.writeFile.mock.calls[0][0].path).toBe("share/Tour.gpx");
@@ -110,14 +109,14 @@ describe("shareTrackGpx", () => {
     });
 
     it("a track with no point shares nothing", async () => {
-        expect(await shareTrackGpx("e1", "Tour", fakeStore({}))).toBe("empty");
+        expect(await shareTrackFile("e1", "Tour", "gpx", fakeStore({}))).toBe("empty");
         expect(fs.writeFile).not.toHaveBeenCalled();
         expect(share).not.toHaveBeenCalled();
     });
 
     it("a closed chooser is no error", async () => {
         share.mockRejectedValue(new Error("Share canceled"));
-        expect(await shareTrackGpx("e1", "Tour", fakeStore({ e1: points(2) }))).toBe("cancelled");
+        expect(await shareTrackFile("e1", "Tour", "gpx", fakeStore({ e1: points(2) }))).toBe("cancelled");
     });
 });
 

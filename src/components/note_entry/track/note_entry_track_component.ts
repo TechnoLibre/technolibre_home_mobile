@@ -9,10 +9,10 @@ import { TrackPointEvent, TrackRecorder, TrackRecorderStateEvent } from "../../.
 import type { MapSource } from "../../../services/map/mapSources";
 import { isTrackOwned, reconcileTracks } from "../../../services/map/trackReconcile";
 import { formatDuration, formatKm } from "../../../services/map/trackFormat";
-import { shareTrackGpx } from "../../../services/map/trackExport";
 import { HoldButtonComponent } from "../../hold_button/hold_button_component";
 import { activeMap, SUMMARY_EVERY, trackFeature } from "../../map/map_component";
 import { MapViewComponent, MapViewLine } from "../../map/map_view/map_view_component";
+import { TrackMenuComponent } from "../../track_menu/track_menu_component";
 
 /** Moving seconds per kilometre as m:ss, or "–" under one metre. */
 export function formatPace(movingS: number, distanceM: number): string {
@@ -50,10 +50,13 @@ export function trackStatsLine(p: NoteEntryTrackParams): string {
  * any control pressed while the recorder no longer records this entry,
  * reconciles the entry, which stores its journal and closes it.
  *
- * A `done` entry offers « Export as GPX », which shares its points as a
- * .gpx file through Android's share sheet (shareTrackGpx). Every entry
- * offers « Où est cette trace ? », which asks its note screen for the
- * inspector of where the track lives (Events.OPEN_DATA_WHERE).
+ * Beside the name, in every state, the ⋯ of the track (TrackMenuComponent)
+ * opens its action sheet: exports, summary, map app, coordinates, stats,
+ * rename, Odoo and delete, which goes through the note's `deleteEntry`.
+ * The note's id and title (`noteId`, `noteTitle`) come down from the note
+ * screen with `deleteEntry`. Every entry also offers « Où est cette
+ * trace ? », which asks its note screen for the inspector of where the
+ * track lives (Events.OPEN_DATA_WHERE).
  *
  * While the entry is not `done`, the view follows the recorder's events: it
  * reconciles the entry on its first point, then every SUMMARY_EVERY points,
@@ -61,7 +64,7 @@ export function trackStatsLine(p: NoteEntryTrackParams): string {
  * SET_TRACK_PARAMS, which refreshes the stats and the preview.
  */
 export class NoteEntryTrackComponent extends EnhancedComponent {
-    static components = { HoldButtonComponent, MapViewComponent };
+    static components = { HoldButtonComponent, MapViewComponent, TrackMenuComponent };
 
     static template = xml`
         <div class="note-entry-track">
@@ -80,11 +83,13 @@ export class NoteEntryTrackComponent extends EnhancedComponent {
                                   interactive="false"/>
                 <span t-else="" class="note-entry-track__empty" t-esc="previewText()"/>
             </div>
-            <p class="note-entry-track__name" t-esc="props.params.name"/>
+            <div class="note-entry-track__head">
+                <p class="note-entry-track__name" t-esc="props.params.name"/>
+                <TrackMenuComponent noteId="props.noteId or ''" entryId="props.id" params="props.params"
+                                    noteTitle="props.noteTitle or ''" from="'note'"
+                                    deleteEntry="props.deleteEntry"/>
+            </div>
             <p class="note-entry-track__stats" t-esc="statsLine()"/>
-            <button t-if="props.params.state === 'done'" type="button" class="note-entry-track__btn note-entry-track__gpx"
-                    t-att-disabled="state.busy" t-on-click.stop.prevent="onExportGpx"
-                    t-esc="t('track.export_gpx')"/>
             <button type="button" class="note-entry-track__btn note-entry-track__where"
                     t-att-aria-label="t('data_map.where.open_track')"
                     t-on-click.stop.prevent="openWhere">
@@ -275,25 +280,6 @@ export class NoteEntryTrackComponent extends EnhancedComponent {
 
     onStop(): Promise<void> {
         return this.control("stop");
-    }
-
-    /**
-     * Shares this track as a .gpx; a track without a point, or a failure,
-     * is said in the entry's message. A closed chooser says nothing.
-     */
-    async onExportGpx(): Promise<void> {
-        this.state.busy = true;
-        this.state.message = "";
-        try {
-            const outcome = await shareTrackGpx(this.props.id, this.props.params.name, this.trackStore);
-            if (outcome === "empty" && !this.destroyed) this.state.message = t("track.no_points");
-        } catch (e) {
-            if (!this.destroyed) {
-                this.state.message = t("track.export_error", { error: e instanceof Error ? e.message : String(e) });
-            }
-        } finally {
-            if (!this.destroyed) this.state.busy = false;
-        }
     }
 
     /**

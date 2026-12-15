@@ -33,7 +33,11 @@ vi.mock("../plugins/trackRecorderPlugin", () => ({
         ackJournal: vi.fn(),
     },
 }));
-vi.mock("../services/map/trackExport", () => ({ shareTrackGpx: vi.fn() }));
+vi.mock("../services/map/trackExport", () => ({
+    shareTrackFile: vi.fn(),
+    shareTrackText: vi.fn(),
+    openTrackInMapApp: vi.fn(),
+}));
 vi.mock("../components/map/map_view/map_view_component", async () => {
     const { Component, xml } = await import("@odoo/owl");
     class MapViewComponent extends Component {
@@ -56,7 +60,6 @@ import { HOLD_TO_CONFIRM_MS } from "../utils/holdGesture";
 import { isBackBlocked } from "../js/backGuard";
 import { t } from "../i18n";
 import { Events } from "../constants/events";
-import { shareTrackGpx } from "../services/map/trackExport";
 
 const recorder = vi.mocked(TrackRecorder) as any;
 
@@ -187,7 +190,6 @@ beforeEach(() => {
     });
     recorder.readJournal.mockReset().mockResolvedValue({ points: [] });
     recorder.ackJournal.mockReset().mockResolvedValue(undefined);
-    vi.mocked(shareTrackGpx).mockReset().mockResolvedValue("shared");
     host = document.createElement("div");
     document.body.appendChild(host);
     app = null;
@@ -471,7 +473,7 @@ describe("Maps screen, screen lock", () => {
     });
 });
 
-describe("Maps screen, GPX export", () => {
+describe("Maps screen, ⋯ on each track", () => {
     const track = (id: string, name: string, state: string) => ({
         id,
         type: "track",
@@ -481,41 +483,27 @@ describe("Maps screen, GPX export", () => {
         },
     });
 
-    it("each finished track of the list offers GPX", async () => {
+    it("each track of the list offers ⋯", async () => {
         const note = {
             id: "n1", title: "Visite", done: false, archived: false, pinned: false, tags: [],
             entries: [track("t-done", "Tour", "done"), track("e1", "Live", "recording")],
         };
-        const env = await mountMap([note]);
-        const buttons = host.querySelectorAll<HTMLButtonElement>(".map-component__track-gpx");
-        expect(buttons).toHaveLength(1);
-        expect(buttons[0].textContent!.trim()).toBe("GPX");
-        expect(buttons[0].getAttribute("aria-label")).toBe("Exporter en GPX : Tour");
-        buttons[0].click();
-        await flush();
-        expect(shareTrackGpx).toHaveBeenCalledWith("t-done", "Tour", env.trackStore);
+        await mountMap([note]);
+        expect(host.querySelector(".map-component__track-gpx")).toBeNull();
+        const items = [...host.querySelectorAll<HTMLElement>(".map-component__track-item")];
+        expect(items).toHaveLength(2);
+        const menus = items.map((li) => li.querySelectorAll<HTMLButtonElement>(".track-menu__btn"));
+        expect(menus.map((m) => m.length)).toEqual([1, 1]);
+        expect(items.map((li) => li.querySelector(".track-menu__btn")!.getAttribute("aria-label")))
+            .toEqual(["Actions de la trace Tour", "Actions de la trace Live"]);
     });
 
-    it("a second tap while the chooser is open shares nothing more", async () => {
-        let finish!: (outcome: "shared") => void;
-        vi.mocked(shareTrackGpx).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    it("an unnamed track's ⋯ is named after its note", async () => {
         const note = {
             id: "n1", title: "Visite", done: false, archived: false, pinned: false, tags: [],
-            entries: [track("t-done", "Tour", "done")],
+            entries: [track("t-done", "", "done")],
         };
         await mountMap([note]);
-        const gpx = () => host.querySelector<HTMLButtonElement>(".map-component__track-gpx")!;
-
-        gpx().click();
-        await flush();
-        expect(gpx().disabled).toBe(true);
-        gpx().dispatchEvent(new MouseEvent("click", { bubbles: true }));
-        await flush();
-        expect(shareTrackGpx).toHaveBeenCalledTimes(1);
-
-        finish("shared");
-        await flush();
-        expect(gpx().disabled).toBe(false);
-        expect(host.textContent).not.toContain("Le fichier GPX n'a pu être partagé");
+        expect(host.querySelector(".track-menu__btn")!.getAttribute("aria-label")).toBe("Actions de la trace Visite");
     });
 });

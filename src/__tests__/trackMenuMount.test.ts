@@ -1,0 +1,368 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The suite's Owl stub renders nothing: this file mounts the menu on the real Owl
+vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("../services/map/trackExport", () => ({
+    shareTrackFile: vi.fn(),
+    shareTrackText: vi.fn(),
+    openTrackInMapApp: vi.fn(),
+}));
+vi.mock("../services/dataMap", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("../services/dataMap")>()),
+    loadDataMapInput: vi.fn(),
+}));
+vi.mock("../plugins/trackRecorderPlugin", () => ({
+    TrackRecorder: {
+        status: vi.fn(async () => ({ state: "idle", entryId: null, seq: 0, distanceM: 0 })),
+        stop: vi.fn(),
+        readJournal: vi.fn(async () => ({ points: [] })),
+        ackJournal: vi.fn(),
+    },
+}));
+
+import { mount } from "@odoo/owl";
+import { Dialog } from "@capacitor/dialog";
+import { TrackMenuComponent } from "../components/track_menu/track_menu_component";
+import { Events } from "../constants/events";
+import { t } from "../i18n";
+import type { Note, NoteEntryTrackParams } from "../models/note";
+import type { DataMapInput } from "../services/dataMap";
+import { loadDataMapInput } from "../services/dataMap";
+import { openTrackInMapApp, shareTrackFile, shareTrackText } from "../services/map/trackExport";
+import { trackSignature } from "../services/map/trackOdoo";
+import type { TrackPoint } from "../services/map/trackStats";
+
+const T = Date.UTC(2026, 0, 2, 3, 0, 0);
+
+/** Three invented points around lat 45, lon 0. */
+const POINTS: TrackPoint[] = [0, 1, 2].map((seq) => ({
+    seq, t: T + seq * 60000, lat: 45 + seq * 0.001, lon: seq * 0.001, alt: null, acc: 5, speed: null, segment: 0,
+}));
+
+const PARAMS: NoteEntryTrackParams = {
+    name: "Tour", state: "done", startedAt: T, endedAt: T + 120000,
+    distanceM: 2400, elapsedS: 120, movingS: 100, pointCount: 3, bbox: null,
+};
+
+let host: HTMLElement;
+let app: { destroy(): void } | null;
+let env: any;
+let bus: { trigger: ReturnType<typeof vi.fn> };
+let notes: Note[];
+let writeText: ReturnType<typeof vi.fn>;
+
+/** Owl renders on the next animation frame. */
+const flush = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+const settle = async () => {
+    for (let i = 0; i < 4; i++) await flush();
+};
+
+const btn = () => host.querySelector<HTMLButtonElement>(".track-menu__btn")!;
+const sheet = () => host.querySelector<HTMLElement>(".action-sheet")!;
+const item = (id: string) => host.querySelector<HTMLElement>(`[role="menuitem"][data-id="${id}"]`)!;
+const ids = () => [...host.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((b) => b.dataset.id);
+
+/** The popstate of the sheet's back over its own history entry. */
+function popSheet() {
+    const rest = { ...(window.history.state ?? {}) };
+    delete rest.actionSheet;
+    window.history.replaceState(rest, "");
+    window.dispatchEvent(new PopStateEvent("popstate", { state: rest }));
+}
+
+/** The snapshot loadDataMapInput reads: the note, server c1, and `over`. */
+function input(over: Partial<DataMapInput> = {}): DataMapInput {
+    return {
+        notes, syncRows: [], links: [], ops: [], uploads: [], liveConfigIds: ["c1"],
+        geoTrackMissing: [], trackUploadEnabled: true, now: T, ...over,
+    };
+}
+
+async function mountMenu(props: Record<string, unknown> = {}) {
+    const c: any = await mount(TrackMenuComponent as any, host, {
+        env,
+        props: { noteId: "n1", entryId: "e1", params: PARAMS, noteTitle: "Visite", from: "note", ...props },
+    } as any);
+    app = { destroy: () => c.__owl__.app.destroy() };
+    await settle();
+}
+
+beforeEach(() => {
+    vi.stubGlobal("localStorage", {
+        getItem: (k: string) => (k === "app_lang" ? "fr" : null),
+        setItem: () => {},
+        removeItem: () => {},
+    });
+    vi.spyOn(window.history, "back").mockImplementation(() => {});
+    window.history.replaceState({}, "");
+    writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    notes = [{
+        id: "n1", title: "Visite", done: false, archived: false, pinned: false, tags: [],
+        entries: [{ id: "e1", type: "track", params: { ...PARAMS } }],
+    }];
+    bus = { trigger: vi.fn() };
+    env = {
+        eventBus: bus,
+        trackStore: { listPoints: vi.fn(async () => POINTS), deletePoints: vi.fn(async () => undefined) },
+        noteService: { getNotes: vi.fn(async () => notes), crud: { edit: vi.fn(async () => true) } },
+        databaseService: { getLiveSyncConfigIds: vi.fn(async () => new Set(["c1"])) },
+        syncService: { tracks: { sendNow: vi.fn(async () => 1) } },
+    };
+    vi.mocked(loadDataMapInput).mockReset().mockImplementation(async () => input());
+    vi.mocked(shareTrackFile).mockReset().mockResolvedValue("shared");
+    vi.mocked(shareTrackText).mockReset().mockResolvedValue("shared");
+    vi.mocked(openTrackInMapApp).mockReset().mockResolvedValue("opened");
+    vi.mocked(Dialog.alert).mockClear();
+    vi.mocked(Dialog.confirm).mockReset().mockResolvedValue({ value: true });
+    vi.mocked(Dialog.prompt).mockReset().mockResolvedValue({ value: "", cancelled: true });
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    app = null;
+});
+
+afterEach(() => {
+    app?.destroy();
+    host.remove();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    delete (navigator as { clipboard?: unknown }).clipboard;
+});
+
+describe("Track ⋯ menu", () => {
+    it("⋯ is a 44 px button named after the track", async () => {
+        await mountMenu();
+        expect(btn().getAttribute("aria-label")).toBe("Actions de la trace Tour");
+        expect(btn().getAttribute("aria-haspopup")).toBe("menu");
+        expect(btn().textContent!.trim()).toBe("⋯");
+    });
+
+    it("an unnamed track is named after its note", async () => {
+        await mountMenu({ params: { ...PARAMS, name: "" } });
+        expect(btn().getAttribute("aria-label")).toBe("Actions de la trace Visite");
+    });
+
+    it("tapping ⋯ opens the sheet titled with the track and its distance", async () => {
+        await mountMenu();
+        btn().click(); await settle();
+        expect(sheet().querySelector("h2")!.textContent).toBe("Tour");
+        expect(sheet().textContent).toContain("Tour");
+        expect(sheet().textContent).toContain("2.40 km");
+        expect(sheet().textContent).toContain("0:02:00");
+        expect(ids()).toEqual(["export", "summary", "open_app", "copy", "stats", "rename", "send_now", "hold", "delete"]);
+        expect(env.trackStore.listPoints).toHaveBeenCalledWith("e1");
+    });
+
+    it("copy writes the clipboard within the tap", async () => {
+        await mountMenu();
+        btn().click(); await settle();
+        item("copy").click();                                     // no await between the tap and the check
+        expect(navigator.clipboard.writeText).toHaveBeenCalledWith(expect.stringMatching(/^Départ : 45\.\d{5}, /));
+        popSheet(); await settle();
+        expect(host.querySelector('.track-menu__flash[role="status"]')!.textContent).toBe(t("track.menu.copied"));
+    });
+
+    it("a refused copy says so", async () => {
+        writeText.mockRejectedValue(new Error("denied"));
+        await mountMenu();
+        btn().click(); await settle();
+        item("copy").click(); popSheet(); await settle();
+        expect(host.querySelector(".track-menu__flash")!.textContent).toBe(t("track.menu.copy_failed"));
+    });
+
+    it("Exporter… opens the format choice, KML shares a .kml", async () => {
+        await mountMenu();
+        btn().click(); await settle(); item("export").click(); popSheet(); await settle();
+        expect(sheet().querySelector("h2")!.textContent).toBe(t("track.menu.export_title"));
+        expect(ids()).toEqual(["gpx", "kml", "geojson"]);
+        item("kml").click(); popSheet(); await settle();
+        expect(shareTrackFile).toHaveBeenCalledWith("e1", "Tour", "kml", env.trackStore);
+        expect(host.querySelector(".action-sheet")).toBeNull();
+    });
+
+    it("Partager un résumé shares the text summary under the track's name", async () => {
+        await mountMenu();
+        btn().click(); await settle(); item("summary").click(); popSheet(); await settle();
+        expect(shareTrackText).toHaveBeenCalledWith("Tour", expect.stringMatching(/^Tour\n.+\nDistance : /));
+    });
+
+    it("no map app: a clear message offers Exporter…", async () => {
+        vi.mocked(openTrackInMapApp).mockResolvedValue("no_app");
+        vi.mocked(Dialog.confirm).mockResolvedValueOnce({ value: false });
+        await mountMenu();
+        btn().click(); await settle(); item("open_app").click(); popSheet(); await settle();
+        expect(openTrackInMapApp).toHaveBeenCalledWith("e1", "Tour", env.trackStore);
+        expect(Dialog.confirm).toHaveBeenCalledWith(expect.objectContaining({ message: t("track.menu.no_app"), okButtonTitle: t("track.menu.export") }));
+        expect(host.querySelector(".action-sheet")).toBeNull();
+    });
+
+    it("no map app, Exporter… accepted: the format choice opens", async () => {
+        vi.mocked(openTrackInMapApp).mockResolvedValue("no_app");
+        await mountMenu();
+        btn().click(); await settle(); item("open_app").click(); popSheet(); await settle();
+        expect(ids()).toEqual(["gpx", "kml", "geojson"]);
+    });
+
+    it("Statistiques détaillées opens the note's stats page, or the map's from the map", async () => {
+        await mountMenu();
+        btn().click(); await settle(); item("stats").click(); popSheet(); await settle();
+        expect(bus.trigger).toHaveBeenCalledWith(Events.ROUTER_NAVIGATION, { url: "/note/n1/track/e1/stats" });
+        app!.destroy();
+        host.replaceChildren();
+        await mountMenu({ from: "map" });
+        btn().click(); await settle(); item("stats").click(); popSheet(); await settle();
+        expect(bus.trigger).toHaveBeenCalledWith(Events.ROUTER_NAVIGATION, { url: "/map/track/e1/stats" });
+    });
+
+    it("rename refuses an empty name", async () => {
+        vi.mocked(Dialog.prompt).mockResolvedValueOnce({ value: "   ", cancelled: false });
+        await mountMenu();
+        btn().click(); await settle(); item("rename").click(); popSheet(); await settle();
+        expect(Dialog.alert).toHaveBeenCalledWith({ message: t("track.menu.rename_empty") });
+        expect(env.noteService.crud.edit).not.toHaveBeenCalled();
+    });
+
+    it("rename writes the trimmed name and flushes", async () => {
+        vi.mocked(Dialog.prompt).mockResolvedValueOnce({ value: "  Boucle  ", cancelled: false });
+        const onChanged = vi.fn();
+        await mountMenu({ onChanged });
+        btn().click(); await settle(); item("rename").click(); popSheet(); await settle();
+        expect(Dialog.prompt).toHaveBeenCalledWith(expect.objectContaining({ title: t("track.menu.rename"), inputText: "Tour" }));
+        expect(env.noteService.crud.edit).toHaveBeenCalledWith("n1", expect.objectContaining({
+            entries: [expect.objectContaining({ params: expect.objectContaining({ name: "Boucle" }) })] }));
+        expect(bus.trigger).toHaveBeenCalledWith(Events.OUTBOX_QUEUED, expect.anything());
+        expect(onChanged).toHaveBeenCalled();
+    });
+
+    it("a cancelled rename writes nothing", async () => {
+        await mountMenu();
+        btn().click(); await settle(); item("rename").click(); popSheet(); await settle();
+        expect(env.noteService.crud.edit).not.toHaveBeenCalled();
+        expect(Dialog.alert).not.toHaveBeenCalled();
+    });
+
+    it("Envoyer maintenant asks the track sync and flushes", async () => {
+        await mountMenu();
+        btn().click(); await settle(); item("send_now").click(); popSheet(); await settle();
+        expect(env.syncService.tracks.sendNow).toHaveBeenCalledWith("e1");
+        expect(bus.trigger).toHaveBeenCalledWith(Events.OUTBOX_QUEUED, expect.anything());
+        expect(host.querySelector(".track-menu__flash")!.textContent).toBe(t("track.menu.odoo_queued"));
+    });
+
+    it("hold on a sent track asks Retirer / Garder; Garder writes odooHold keep and flushes", async () => {
+        vi.mocked(loadDataMapInput).mockImplementation(async () => input({
+            uploads: [{
+                entryId: "e1", configId: "c1", remoteId: 7, sig: trackSignature(PARAMS),
+                refusedSig: null, error: null, updatedAt: new Date(T).toISOString(),
+            }],
+        }));
+        await mountMenu();
+        btn().click(); await settle();
+        expect(sheet().textContent).toContain(t("track.menu.odoo.sent"));
+        item("hold").click(); popSheet(); await settle();
+        expect(sheet().textContent).toContain(t("track.menu.hold_remove"));
+        expect(sheet().querySelector("h2")!.textContent).toBe(t("track.menu.hold_title"));
+        expect(sheet().textContent).toContain(t("track.menu.hold_text"));
+        item("keep").click(); popSheet(); await settle();
+        expect(env.noteService.crud.edit).toHaveBeenCalledWith("n1", expect.objectContaining({
+            entries: [expect.objectContaining({ params: expect.objectContaining({ odooHold: "keep" }) })] }));
+        expect(bus.trigger).toHaveBeenCalledWith(Events.OUTBOX_QUEUED, expect.anything());
+    });
+
+    it("hold on a track never sent keeps it on the phone without asking", async () => {
+        await mountMenu();
+        btn().click(); await settle(); item("hold").click(); popSheet(); await settle();
+        expect(host.querySelector(".action-sheet")).toBeNull();
+        expect(env.noteService.crud.edit).toHaveBeenCalledWith("n1", expect.objectContaining({
+            entries: [expect.objectContaining({ params: expect.objectContaining({ odooHold: "keep" }) })] }));
+    });
+
+    it("a held track offers Envoyer à nouveau, which clears the hold", async () => {
+        notes[0].entries[0].params = { ...PARAMS, odooHold: "keep" };
+        await mountMenu({ params: { ...PARAMS, odooHold: "keep" } });
+        btn().click(); await settle();
+        expect(sheet().textContent).toContain(t("track.menu.odoo.held_keep"));
+        expect(host.querySelector('[data-id="hold"]')).toBeNull();
+        item("send_again").click(); popSheet(); await settle();
+        const written = env.noteService.crud.edit.mock.calls[0][1] as Note;
+        expect("odooHold" in written.entries[0].params).toBe(false);
+        expect(bus.trigger).toHaveBeenCalledWith(Events.OUTBOX_QUEUED, expect.anything());
+    });
+
+    it("a server without geo.track: the Odoo line says so and there is no Envoyer maintenant", async () => {
+        vi.mocked(loadDataMapInput).mockImplementation(async () => input({ geoTrackMissing: ["c1"] }));
+        await mountMenu();
+        btn().click(); await settle();
+        expect(sheet().textContent).toContain(t("track.menu.odoo.no_module"));
+        expect(host.querySelector('[data-id="send_now"]')).toBeNull();
+    });
+
+    it("no server: no Odoo group, and the snapshot is not read", async () => {
+        env.databaseService.getLiveSyncConfigIds.mockResolvedValue(new Set());
+        await mountMenu();
+        btn().click(); await settle();
+        expect(sheet().textContent).not.toContain("Odoo");
+        expect(loadDataMapInput).not.toHaveBeenCalled();
+        expect(ids()).toEqual(["export", "summary", "open_app", "copy", "stats", "rename", "delete"]);
+    });
+
+    it("delete asks first, then calls the host's deleteEntry", async () => {
+        const deleteEntry = vi.fn(async () => undefined);
+        await mountMenu({ deleteEntry });
+        btn().click(); await settle(); item("delete").click(); popSheet(); await settle();
+        expect(Dialog.confirm).toHaveBeenCalledWith(expect.objectContaining({
+            title: t("track.menu.delete_title"),
+            message: t("data_map.action.delete_track.text"),
+            okButtonTitle: t("track.menu.delete"),
+        }));
+        expect(deleteEntry).toHaveBeenCalledWith("e1");
+        expect(env.noteService.crud.edit).not.toHaveBeenCalled();
+        expect(bus.trigger).toHaveBeenCalledWith(Events.OUTBOX_QUEUED, expect.anything());
+    });
+
+    it("delete refused at the question deletes nothing", async () => {
+        vi.mocked(Dialog.confirm).mockResolvedValueOnce({ value: false });
+        const deleteEntry = vi.fn(async () => undefined);
+        await mountMenu({ deleteEntry });
+        btn().click(); await settle(); item("delete").click(); popSheet(); await settle();
+        expect(deleteEntry).not.toHaveBeenCalled();
+    });
+
+    it("delete from the map removes the entry from its note, discards its points and reloads the list", async () => {
+        const onChanged = vi.fn();
+        await mountMenu({ from: "map", onChanged });
+        btn().click(); await settle(); item("delete").click(); popSheet(); await settle();
+        expect(env.noteService.crud.edit).toHaveBeenCalledWith("n1", expect.objectContaining({ entries: [] }));
+        expect(env.trackStore.deletePoints).toHaveBeenCalledWith("e1");
+        expect(onChanged).toHaveBeenCalled();
+        expect(bus.trigger).toHaveBeenCalledWith(Events.OUTBOX_QUEUED, expect.anything());
+    });
+
+    it("while recording the sheet shows only copy, stats and rename", async () => {
+        await mountMenu({ params: { ...PARAMS, state: "recording", endedAt: null } });
+        btn().click(); await settle();
+        expect(ids()).toEqual(["copy", "stats", "rename"]);
+        expect(loadDataMapInput).not.toHaveBeenCalled();
+    });
+
+    it("a failed share says its message", async () => {
+        vi.mocked(shareTrackFile).mockRejectedValue(new Error("disque plein"));
+        await mountMenu();
+        btn().click(); await settle(); item("export").click(); popSheet(); await settle();
+        item("gpx").click(); popSheet(); await settle();
+        expect(host.querySelector(".track-menu__flash")!.textContent).toContain("disque plein");
+    });
+
+    it("one action at a time: ⋯ waits while a share is open", async () => {
+        let finish!: (v: "shared") => void;
+        vi.mocked(shareTrackText).mockImplementation(() => new Promise((r) => { finish = r; }));
+        await mountMenu();
+        btn().click(); await settle(); item("summary").click(); popSheet(); await settle();
+        expect(btn().disabled).toBe(true);
+        btn().click(); await settle();
+        expect(host.querySelector(".action-sheet")).toBeNull();
+        finish("shared"); await settle();
+        expect(btn().disabled).toBe(false);
+    });
+});

@@ -18,7 +18,11 @@ vi.mock("../plugins/trackRecorderPlugin", () => ({
         ackJournal: vi.fn(),
     },
 }));
-vi.mock("../services/map/trackExport", () => ({ shareTrackGpx: vi.fn() }));
+vi.mock("../services/map/trackExport", () => ({
+    shareTrackFile: vi.fn(),
+    shareTrackText: vi.fn(),
+    openTrackInMapApp: vi.fn(),
+}));
 vi.mock("../components/map/map_view/map_view_component", async () => {
     const { Component, xml } = await import("@odoo/owl");
     class MapViewComponent extends Component {
@@ -30,11 +34,11 @@ vi.mock("../components/map/map_view/map_view_component", async () => {
 import { mount } from "@odoo/owl";
 import { TrackRecorder } from "../plugins/trackRecorderPlugin";
 import { NoteEntryTrackComponent } from "../components/note_entry/track/note_entry_track_component";
+import { NoteEntryComponent } from "../components/note_entry/note_entry_component";
 import type { NoteEntryTrackParams } from "../models/note";
 import { HOLD_TO_CONFIRM_MS } from "../utils/holdGesture";
 import { t } from "../i18n";
 import { Events } from "../constants/events";
-import { shareTrackGpx } from "../services/map/trackExport";
 
 const recorder = vi.mocked(TrackRecorder) as any;
 
@@ -63,7 +67,7 @@ const PARAMS: NoteEntryTrackParams = {
     bbox: null,
 };
 
-async function mountEntry(params: NoteEntryTrackParams = PARAMS): Promise<{ outer: ReturnType<typeof vi.fn>; env: { eventBus: { trigger: ReturnType<typeof vi.fn> } } }> {
+async function mountEntry(params: NoteEntryTrackParams = PARAMS, extra: Record<string, unknown> = {}): Promise<{ outer: ReturnType<typeof vi.fn>; env: { eventBus: { trigger: ReturnType<typeof vi.fn> } } }> {
     const env = {
         mapStore: {
             getActiveSourceId: vi.fn(async () => "osm"),
@@ -77,7 +81,7 @@ async function mountEntry(params: NoteEntryTrackParams = PARAMS): Promise<{ oute
     };
     const outer = vi.fn();
     host.addEventListener("click", outer);
-    const c: any = await mount(NoteEntryTrackComponent as any, host, { props: { id: "e1", params }, env } as any);
+    const c: any = await mount(NoteEntryTrackComponent as any, host, { props: { id: "e1", params, ...extra }, env } as any);
     app = { destroy: () => c.__owl__.app.destroy() };
     for (let i = 0; i < 3; i++) await flush();
     return { outer, env };
@@ -102,7 +106,6 @@ beforeEach(() => {
     recorder.resume.mockReset().mockResolvedValue(undefined);
     recorder.readJournal.mockReset().mockResolvedValue({ points: [] });
     recorder.ackJournal.mockReset().mockResolvedValue(undefined);
-    vi.mocked(shareTrackGpx).mockReset().mockResolvedValue("shared");
     host = document.createElement("div");
     document.body.appendChild(host);
     app = null;
@@ -157,30 +160,51 @@ describe("Track entry, Stop guard", () => {
     });
 });
 
-describe("Track entry, GPX export", () => {
+describe("Track entry, ⋯", () => {
     const gpx = () => host.querySelector<HTMLButtonElement>(".note-entry-track__gpx");
+    const menu = () => host.querySelector<HTMLButtonElement>(".track-menu__btn");
 
-    it("a finished track offers Exporter en GPX", async () => {
-        const { env } = await mountEntry({ ...PARAMS, state: "done", endedAt: 1 });
-        expect(gpx()).not.toBeNull();
-        expect(gpx()!.textContent!.trim()).toBe("Exporter en GPX");
-        gpx()!.click();
-        await flush();
-        expect(shareTrackGpx).toHaveBeenCalledWith("e1", "Trace", (env as any).trackStore);
-        expect(host.querySelector(".note-entry-track__message")).toBeNull();
-    });
-
-    it("a track still recording offers no export", async () => {
-        await mountEntry();
-        expect(gpx()).toBeNull();
-    });
-
-    it("a track with no point says so", async () => {
-        vi.mocked(shareTrackGpx).mockResolvedValue("empty");
+    it("a finished track offers ⋯, no Exporter en GPX", async () => {
         await mountEntry({ ...PARAMS, state: "done", endedAt: 1 });
-        gpx()!.click();
-        await flush();
-        await flush();
-        expect(host.querySelector(".note-entry-track__message")!.textContent).toBe("Aucun point enregistré.");
+        expect(gpx()).toBeNull();
+        expect(button("Exporter en GPX")).toBeNull();
+        expect(menu()).not.toBeNull();
+        expect(menu()!.getAttribute("aria-label")).toBe("Actions de la trace Trace");
+    });
+
+    it("a track still recording offers ⋯ next to Pause", async () => {
+        await mountEntry();
+        expect(menu()).not.toBeNull();
+        expect(button(t("map.pause"))).not.toBeNull();
+    });
+
+    it("the ⋯ sits beside the track's name", async () => {
+        await mountEntry({ ...PARAMS, state: "done", endedAt: 1 });
+        const name = host.querySelector(".note-entry-track__name")!;
+        expect(name.parentElement!.contains(menu())).toBe(true);
+    });
+
+    it("the note's entry hands its note's id and title down to the track", async () => {
+        const env = {
+            mapStore: { getActiveSourceId: vi.fn(async () => "osm"), listSources: vi.fn(async () => []) },
+            noteService: { getNotes: vi.fn(async () => []), crud: { edit: vi.fn(async () => true) } },
+            trackStore: { listPoints: vi.fn(async () => []), appendPoints: vi.fn(async () => undefined) },
+            eventBus: { trigger: vi.fn() },
+        };
+        const c: any = await mount(NoteEntryComponent as any, host, {
+            props: {
+                type: "track", id: "e1", params: { ...PARAMS, name: "", state: "done", endedAt: 1 },
+                editMode: false, deleteEntry: vi.fn(), noteId: "n1", noteTitle: "Visite",
+            },
+            env,
+        } as any);
+        app = { destroy: () => c.__owl__.app.destroy() };
+        for (let i = 0; i < 3; i++) await flush();
+        expect(menu()!.getAttribute("aria-label")).toBe("Actions de la trace Visite");
+    });
+
+    it("⋯ takes the note's id and title from the entry", async () => {
+        await mountEntry({ ...PARAMS, name: "", state: "done", endedAt: 1 }, { noteId: "n1", noteTitle: "Visite" });
+        expect(menu()!.getAttribute("aria-label")).toBe("Actions de la trace Visite");
     });
 });

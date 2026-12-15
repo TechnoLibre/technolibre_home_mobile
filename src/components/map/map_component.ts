@@ -18,6 +18,7 @@ import { DataWhereDialogComponent, DataWhereTarget } from "../options/sync_data/
 import { MapDashboardComponent } from "./dashboard/map_dashboard_component";
 import { MapLockComponent } from "./lock/map_lock_component";
 import { MeasuresBannerComponent } from "./measures/measures_banner_component";
+import { TrackMenuComponent } from "../track_menu/track_menu_component";
 import {
     MapViewCamera,
     MapViewComponent,
@@ -44,7 +45,6 @@ import { STYLE_ASSET_PATH } from "../../services/map/zoneFiles";
 import { ownTrack } from "../../services/map/trackReconcile";
 import { drainJournal, TrackSession } from "../../services/map/trackSession";
 import { formatDuration, formatKm } from "../../services/map/trackFormat";
-import { shareTrackGpx } from "../../services/map/trackExport";
 import { haversineM, toMultiLineString, TrackPoint } from "../../services/map/trackStats";
 import {
     COMPASS_TAU_MS,
@@ -309,6 +309,9 @@ interface TrackItem {
     startedAt: number;
     distanceM: number;
     state: NoteEntryTrackParams["state"];
+    /** The entry's params, as its ⋯ reads them. */
+    params: NoteEntryTrackParams;
+    noteTitle: string;
 }
 
 interface MapState {
@@ -324,8 +327,6 @@ interface MapState {
     tracks: TrackItem[];
     selectedId: string | null;
     busy: boolean;
-    /** A GPX share of the list runs: its button is disabled and another tap does nothing. */
-    gpxBusy: boolean;
     message: string;
     /** The lock layer covers the screen and Android back is blocked. */
     locked: boolean;
@@ -412,8 +413,11 @@ interface MapState {
  * shown while the compass is weak, open the calibration screen
  * (`onCalibrate`).
  *
- * Each track of the list has « GPX » once finished, and « ℹ », which opens
- * the inspector of where it lives (DataWhereDialogComponent).
+ * Each track of the list has its ⋯ (TrackMenuComponent), whose sheet
+ * shares, renames, holds back from Odoo or deletes it; the list is read
+ * again after any of them changes the track (`loadTracks`). Each also has
+ * « ℹ », which opens the inspector of where it lives
+ * (DataWhereDialogComponent).
  *
  * The « ? » button opens the gestures guide (GesturesGuideComponent). The
  * guide also opens by itself in the screen's first render until it has
@@ -431,6 +435,7 @@ export class MapComponent extends EnhancedComponent {
         MapLockComponent,
         MapViewComponent,
         MeasuresBannerComponent,
+        TrackMenuComponent,
     };
 
     static template = xml`
@@ -569,10 +574,8 @@ export class MapComponent extends EnhancedComponent {
                   <t t-if="track.state !== 'done'"> · <t t-esc="t('map.track_live')"/></t>
                 </span>
               </button>
-              <button t-if="track.state === 'done'" type="button" class="map-component__track-gpx"
-                      t-att-aria-label="t('track.export_gpx_named', { name: track.name })"
-                      t-att-disabled="state.gpxBusy"
-                      t-on-click="() => this.onTrackGpx(track)">GPX</button>
+              <TrackMenuComponent noteId="track.noteId" entryId="track.entryId" params="track.params"
+                                  noteTitle="track.noteTitle" from="'map'" onChanged.bind="loadTracks"/>
               <button type="button" class="map-component__track-where"
                       t-att-aria-label="t('data_map.where.open_named', { title: track.name })"
                       t-on-click="() => this.onTrackWhere(track.entryId)">
@@ -675,7 +678,6 @@ export class MapComponent extends EnhancedComponent {
             tracks: [],
             selectedId: null,
             busy: false,
-            gpxBusy: false,
             message: "",
             locked: false,
             lockSettings: getMapLockSettings(),
@@ -1578,8 +1580,11 @@ export class MapComponent extends EnhancedComponent {
         this.state.follow = !this.state.follow;
     }
 
-    /** Every track entry of every note, newest first. */
-    private async loadTracks(): Promise<void> {
+    /**
+     * Every track entry of every note, newest first. A selected track no
+     * longer listed (deleted from its ⋯) is no longer drawn.
+     */
+    async loadTracks(): Promise<void> {
         const notes = await this.noteService.getNotes();
         const tracks: TrackItem[] = [];
         for (const n of notes) {
@@ -1593,11 +1598,19 @@ export class MapComponent extends EnhancedComponent {
                     startedAt: p.startedAt,
                     distanceM: p.distanceM,
                     state: p.state,
+                    params: p,
+                    noteTitle: n.title,
                 });
             }
         }
         tracks.sort((a, b) => b.startedAt - a.startedAt);
-        if (!this.destroyed) this.state.tracks = tracks;
+        if (this.destroyed) return;
+        this.state.tracks = tracks;
+        if (this.state.selectedId !== null && !tracks.some((tr) => tr.entryId === this.state.selectedId)) {
+            this.state.selectedId = null;
+            this.selectedLine = null;
+            this.bumpView();
+        }
     }
 
     async onTrackClick(entryId: string): Promise<void> {
@@ -1608,28 +1621,6 @@ export class MapComponent extends EnhancedComponent {
             return;
         }
         await this.selectTrack(entryId);
-    }
-
-    /**
-     * Shares a finished track of the list as a .gpx; a track without a
-     * point, or a failure, is said in the screen's message. A closed
-     * chooser says nothing. One share at a time (state.gpxBusy): a second
-     * one would clear cache/share while the open chooser reads it.
-     */
-    async onTrackGpx(track: TrackItem): Promise<void> {
-        if (this.state.gpxBusy) return;
-        this.state.gpxBusy = true;
-        this.state.message = "";
-        try {
-            const outcome = await shareTrackGpx(track.entryId, track.name, this.trackStore);
-            if (outcome === "empty" && !this.destroyed) this.state.message = t("track.no_points");
-        } catch (e) {
-            if (!this.destroyed) {
-                this.state.message = t("track.export_error", { error: e instanceof Error ? e.message : String(e) });
-            }
-        } finally {
-            if (!this.destroyed) this.state.gpxBusy = false;
-        }
     }
 
     /** Opens the inspector of where a track of the list lives, on this phone and on each server. */

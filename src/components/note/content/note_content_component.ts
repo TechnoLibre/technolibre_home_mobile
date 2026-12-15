@@ -52,6 +52,8 @@ export class NoteContentComponent extends EnhancedComponent {
 						fileInfo="props.files ? props.files[entry.id] : undefined"
 						editMode="props.editMode"
 						deleteEntry.bind="props.deleteEntry"
+						noteId="props.note.id"
+						noteTitle="props.note.title"
 					/>
 				</div>
 			</section>

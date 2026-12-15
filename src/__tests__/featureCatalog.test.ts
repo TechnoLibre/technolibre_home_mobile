@@ -157,9 +157,6 @@ describe("featureCatalog", () => {
         "src/utils/debugUtils.ts",     // glue for the debug ⋮ menu
         "src/testing/syncTestKit.ts",  // test entry point of ERPLibre's integration tests
         "src/testing/deviceTestHook.ts", // test entry point of ERPLibre's device tests
-        // generic action sheet, no caller yet: the feature that first shows it lists it
-        "src/components/action_sheet/action_sheet_component.ts",
-        "src/components/action_sheet/action_sheet_component.scss",
     ]);
 
     it("every src/ file is referenced by some feature (or allow-listed)", () => {

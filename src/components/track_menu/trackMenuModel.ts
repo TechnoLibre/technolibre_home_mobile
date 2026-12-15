@@ -1,0 +1,157 @@
+/**
+ * The rows of a track's ⋯ sheet, pure: which actions a track offers and
+ * the line that says where it stands with Odoo.
+ *
+ * The Odoo line has one tone, the first that applies:
+ * - "held": the track is held back (trackHold), its text says whether
+ *   the copy stays in Odoo or is removed;
+ * - a LocalReason ("no_server", "recording", "no_line", "upload_off",
+ *   "no_module"): the track has no place on any server, and the reason
+ *   says why it stays on this phone;
+ * - "blocked": a server refused it or one of its rows waits for the
+ *   user, `detail` holding that refusal;
+ * - "pending": a server still has to receive it;
+ * - "sent": a server holds its copy;
+ * - "not_sent": none of the above.
+ *
+ * « Envoyer maintenant » is offered for "blocked", "pending" and
+ * "not_sent" only. A LocalReason never offers it, since sending now
+ * changes none of them: the planner skips a server without geo.track,
+ * never sends a track under two points, and queues nothing with the
+ * upload switch off, while recording or without a server. A held track
+ * offers « Envoyer à nouveau », which clears the hold, in its place.
+ */
+
+import { t } from "../../i18n";
+import type { LocalReason, TrackWhere } from "../../services/dataMap";
+import type { TrackHold } from "../../services/map/trackOdoo";
+import type { SheetAction, SheetGroup } from "../action_sheet/action_sheet_component";
+
+export type TrackActionId = "export" | "summary" | "open_app" | "copy" | "stats" | "rename" | "send_now" | "hold" | "send_again" | "delete";
+
+export type TrackOdooTone = "sent" | "pending" | "blocked" | "not_sent" | "held" | LocalReason;
+
+export interface TrackOdooLine {
+    tone: TrackOdooTone;
+    text: string;
+    detail: string | null;
+    /** « Envoyer maintenant » can change something for this track. */
+    canSendNow: boolean;
+    /** A server holds a copy of the track (some place has a remoteId). */
+    sent: boolean;
+}
+
+/** The text of each tone but "held", whose text depends on the hold. */
+const TONE_TEXT: Record<Exclude<TrackOdooTone, "held">, () => string> = {
+    sent: () => t("track.menu.odoo.sent"),
+    pending: () => t("track.menu.odoo.pending"),
+    blocked: () => t("track.menu.odoo.blocked"),
+    not_sent: () => t("track.menu.odoo.not_sent"),
+    no_server: () => t("track.menu.odoo.no_server"),
+    recording: () => t("track.menu.odoo.recording"),
+    no_line: () => t("track.menu.odoo.no_line"),
+    upload_off: () => t("track.menu.odoo.upload_off"),
+    no_module: () => t("track.menu.odoo.no_module"),
+};
+
+/**
+ * The tone of the sheet's status dot for a line's tone: the sheet draws
+ * "ok", "pending" and "error" in colour, any other tone grey.
+ */
+const DOT_TONE: Partial<Record<TrackOdooTone, string>> = { sent: "ok", pending: "pending", blocked: "error" };
+
+/**
+ * Where the track stands with Odoo, from its place on the live servers
+ * (`where`, null when no note holds it) and its hold. See the module
+ * comment for the order of the tones.
+ */
+export function trackOdooLine(where: TrackWhere | null, hold: TrackHold | null): TrackOdooLine {
+    const places = where?.places ?? [];
+    const sent = places.some((p) => p.remoteId !== null);
+    if (hold) {
+        const text = hold === "keep" ? t("track.menu.odoo.held_keep") : t("track.menu.odoo.held_remove");
+        return { tone: "held", text, detail: null, canSendNow: false, sent };
+    }
+    if (where && places.length === 0 && where.reason) {
+        return { tone: where.reason, text: TONE_TEXT[where.reason](), detail: null, canSendNow: false, sent: false };
+    }
+    const error = places.find((p) => p.state === "error");
+    if (error) return { tone: "blocked", text: TONE_TEXT.blocked(), detail: error.error, canSendNow: true, sent };
+    if (places.some((p) => p.state === "pending")) {
+        return { tone: "pending", text: TONE_TEXT.pending(), detail: null, canSendNow: true, sent };
+    }
+    if (sent) return { tone: "sent", text: TONE_TEXT.sent(), detail: null, canSendNow: false, sent };
+    return { tone: "not_sent", text: TONE_TEXT.not_sent(), detail: null, canSendNow: true, sent: false };
+}
+
+/** The row of `id`, its label and fixed icon. */
+function action(id: TrackActionId): SheetAction {
+    switch (id) {
+        case "export": return { id, label: t("track.menu.export"), icon: "⤓", hint: t("track.menu.export_hint") };
+        case "summary": return { id, label: t("track.menu.summary"), icon: "✉" };
+        case "open_app": return { id, label: t("track.menu.open_app"), icon: "↗" };
+        case "copy": return { id, label: t("track.menu.copy"), icon: "⧉" };
+        case "stats": return { id, label: t("track.menu.stats"), icon: "📈" };
+        case "rename": return { id, label: t("track.menu.rename"), icon: "✎" };
+        case "send_now": return { id, label: t("track.menu.send_now"), icon: "⟳" };
+        case "hold": return { id, label: t("track.menu.hold"), icon: "⊘" };
+        case "send_again": return { id, label: t("track.menu.send_again"), icon: "⟳" };
+        case "delete": return { id, label: t("track.menu.delete"), icon: "🗑", danger: true };
+    }
+}
+
+/**
+ * The groups of the ⋯ sheet, in this order: « Partager » (export,
+ * summary, open in an app, copy), « Trace » (stats, rename), « Odoo »
+ * when `odoo` is given (a server exists), then the delete row under a
+ * separator. While the track records, only copy, stats and rename.
+ */
+export function trackActionGroups(o: { recording: boolean; odoo: TrackOdooLine | null; hold: TrackHold | null }): SheetGroup[] {
+    const share = t("track.menu.group_share");
+    const track = t("track.menu.group_track");
+    if (o.recording) {
+        return [
+            { title: share, actions: [action("copy")] },
+            { title: track, actions: [action("stats"), action("rename")] },
+        ];
+    }
+    const groups: SheetGroup[] = [
+        { title: share, actions: [action("export"), action("summary"), action("open_app"), action("copy")] },
+        { title: track, actions: [action("stats"), action("rename")] },
+    ];
+    if (o.odoo) {
+        const odooActions: SheetAction[] = o.hold
+            ? [action("send_again")]
+            : [...(o.odoo.canSendNow ? [action("send_now")] : []), action("hold")];
+        groups.push({
+            title: t("track.menu.group_odoo"),
+            status: { tone: DOT_TONE[o.odoo.tone] ?? o.odoo.tone, text: o.odoo.text, detail: o.odoo.detail },
+            actions: odooActions,
+        });
+    }
+    groups.push({ title: null, actions: [action("delete")] });
+    return groups;
+}
+
+/** The format choice of « Exporter… »: ids "gpx", "kml", "geojson". */
+export function exportGroups(): SheetGroup[] {
+    return [{
+        title: null,
+        actions: [
+            { id: "gpx", label: t("track.menu.format_gpx"), icon: "⤓" },
+            { id: "kml", label: t("track.menu.format_kml"), icon: "⤓" },
+            { id: "geojson", label: t("track.menu.format_geojson"), icon: "⤓" },
+        ],
+    }];
+}
+
+/** The choice for a track Odoo already holds: ids "remove", then "keep". */
+export function holdGroups(): SheetGroup[] {
+    return [{
+        title: null,
+        actions: [
+            { id: "remove", label: t("track.menu.hold_remove"), icon: "⊘", danger: true },
+            { id: "keep", label: t("track.menu.hold_keep"), icon: "⊘" },
+        ],
+    }];
+}
