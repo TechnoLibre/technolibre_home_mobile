@@ -4479,6 +4479,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/appService.test.ts",
                     "src/__tests__/migrations.test.ts",
                     "src/__tests__/databaseService.test.ts",
+                    "src/__tests__/applicationsAddLayout.test.ts",
                 ],
                 description: {
                     en: "Manage Odoo instances (URL, version, sync flags).",
@@ -4491,7 +4492,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "server stay independent. addOdooVersionToApplications migration "
                         + "backfills the version column. Each Application signs in with its "
                         + "password or, once paired, with a per-device API key stored encrypted "
-                        + "(addApplicationPairingColumns adds the pairing columns).",
+                        + "(addApplicationPairingColumns adds the pairing columns). The add "
+                        + "page offers pairing first (scan a QR, log in), then the manual form "
+                        + "folded under « or enter manually », whose Cancel / Add bar stays "
+                        + "above the keyboard.",
                     fr: "Une Application lie un Server à une URL Odoo + database + version "
                         + "précise. Les flags sync (autoSync, pollIntervalMinutes, ntfyTopic, "
                         + "selectedSyncConfigIds) vivent ici pour que plusieurs instances sur le "
@@ -4499,7 +4503,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "addOdooVersionToApplications backfille la colonne version. Chaque "
                         + "Application se connecte par son mot de passe ou, une fois appariée, par "
                         + "une clé API propre à l'appareil, stockée chiffrée "
-                        + "(addApplicationPairingColumns ajoute les colonnes d'appariement).",
+                        + "(addApplicationPairingColumns ajoute les colonnes d'appariement). La "
+                        + "page d'ajout propose d'abord l'appariement (scanner un QR, se "
+                        + "connecter), puis le formulaire manuel replié sous « ou saisir "
+                        + "manuellement », dont la barre Annuler / Ajouter reste au-dessus du "
+                        + "clavier.",
                 },
                 dependsOn: ["deployment.servers"],
                 demo: { kind: "route", url: "/applications" },

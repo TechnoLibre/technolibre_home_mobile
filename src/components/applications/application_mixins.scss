@@ -1,3 +1,7 @@
+// The form of the add and edit pages: a label above each field, fields,
+// lists and buttons 48 px (3rem) tall. A check row (.options-check) keeps its
+// own layout, text on the left and box on the right, so the label rule
+// leaves it alone.
 @mixin appFormComponent($action) {
 	#applications-#{$action}-component #app-#{$action}__form {
 		margin: 0 auto;
@@ -6,23 +10,28 @@
 	}
 
 	#applications-#{$action}-component .app-#{$action}__form-group {
-		& label {
+		& > label:not(.options-check) {
 			display: block;
+			margin-bottom: 0.375rem;
 		}
 		& input[type="text"],
-		& input[type="password"] {
+		& input[type="password"],
+		& input[type="url"],
+		& select {
 			background-color: var(--input-bg);
 			border: 2px solid var(--input-border);
 			border-radius: 0.25em;
 			box-shadow: 0px 4px 4px 0 rgba(0, 0, 0, 0.35);
 			color: var(--text);
 			font-size: 1em;
-			margin-top: 0.5em;
+			margin-top: 0;
+			min-height: 3rem;
 			outline: none;
 			padding: 0.75em;
 			width: 100%;
 		}
 		& #app-#{$action}__submit {
+			min-height: 3rem;
 			background-color: var(--btn-blue-color);
 			border: none;
 			border-radius: 0.25em;
@@ -37,6 +46,7 @@
 			}
 		}
 		& #app-#{$action}__cancel {
+			min-height: 3rem;
 			background-color: var(--btn-grey-color);
 			border: none;
 			border-radius: 0.25em;
@@ -86,7 +96,8 @@
 			color: var(--btn-on-color-text);
 			cursor: pointer;
 			font-size: 0.85em;
-			margin-top: 0.5em;
+			margin-top: 0;
+			min-height: 3rem;
 			padding: 0.6em 0.75em;
 			white-space: nowrap;
 			&:hover:not(:disabled) {
