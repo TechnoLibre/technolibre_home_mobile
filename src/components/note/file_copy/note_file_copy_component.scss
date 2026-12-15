@@ -1,0 +1,76 @@
+@use "../../../css/mixins.scss";
+
+// « Copy into the app? »: a fixed shade over the whole window, a card with
+// the file, the free space or the progress, Cancel and Copy under them.
+.note-file-copy {
+	align-items: center;
+	background: rgba(0, 0, 0, 0.7);
+	bottom: 0;
+	display: flex;
+	justify-content: center;
+	left: 0;
+	padding: 1rem;
+	position: fixed;
+	right: 0;
+	top: 0;
+	z-index: 510;
+}
+
+.note-file-copy__panel {
+	background: var(--card-hover-bg);
+	border: 1px solid var(--surface-subtle);
+	border-radius: 0.5rem;
+	box-sizing: border-box;
+	color: var(--text);
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	max-width: 32rem;
+	padding: 1.25rem;
+	width: 100%;
+}
+
+.note-file-copy__title {
+	font-size: 1.05rem;
+	font-weight: 600;
+	margin: 0;
+}
+
+.note-file-copy__body,
+.note-file-copy__progress {
+	line-height: 1.4;
+	margin: 0;
+	word-break: break-word;
+}
+
+.note-file-copy__error {
+	font-weight: 600;
+}
+
+.note-file-copy__bar {
+	width: 100%;
+}
+
+.note-file-copy__actions {
+	display: flex;
+	gap: 0.5rem;
+	justify-content: flex-end;
+}
+
+.note-file-copy__confirm {
+	@include mixins.button();
+	font-size: 0.9rem;
+}
+
+// Theme surface and text: --btn-grey-color under --text reads poorly on the light-warm theme.
+.note-file-copy__cancel {
+	@include mixins.button-clear;
+	background-color: var(--surface-btn);
+	border: 1px solid var(--surface-subtle);
+	border-radius: 0.5rem;
+	color: var(--text);
+	cursor: pointer;
+	font: inherit;
+	font-size: 0.9rem;
+	padding: 0.75rem 1rem;
+}

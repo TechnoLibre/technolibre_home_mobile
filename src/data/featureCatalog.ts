@@ -671,7 +671,16 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "location with a clipboard button, date added and the Odoo state "
                         + "(odooState: sent, too large, not found, not synced). A GPS position is "
                         + "never shown. A file gone offers « Link again… »; « Open with… » is not "
-                        + "offered for audio.",
+                        + "offered for audio. « Copy into the app » (a linked file only) opens "
+                        + "NoteFileCopyComponent: it reads NoteFile.freeSpace, refuses a copy that "
+                        + "would leave less than a 200 MB margin (copyVerdict), and otherwise names "
+                        + "the size and the free space before and after; Copy runs "
+                        + "copyEntryIntoApp under a fresh id with its copyProgress events and a "
+                        + "Cancel (NoteFile.cancel). Once the entry points at the copy and the "
+                        + "note is saved, the links that sent the original are retargeted, then "
+                        + "the original's permission is released if no other entry uses it. A "
+                        + "pick the provider grants no lasting permission for is offered the "
+                        + "same copy; the entry is added only once copied.",
                     fr: "En mode édition, une entrée photo, vidéo, fichier ou audio montre un "
                         + "bouton « i » (OPEN_ENTRY_INFO). NoteComponent lit les liens de la note, "
                         + "puis ouvre NoteEntryInfoComponent, qui sonde entièrement le fichier "
@@ -682,15 +691,30 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "date d'ajout et état Odoo (odooState : envoyée, trop volumineuse, "
                         + "introuvable, non synchronisée). La position GPS n'est jamais affichée. "
                         + "Un fichier disparu propose « Relier de nouveau… » ; « Ouvrir avec… » "
-                        + "n'est pas offert pour l'audio.",
+                        + "n'est pas offert pour l'audio. « Copier dans l'app » (fichier lié "
+                        + "seulement) ouvre NoteFileCopyComponent : il lit NoteFile.freeSpace, "
+                        + "refuse une copie qui laisserait moins de 200 Mo de marge (copyVerdict), "
+                        + "sinon nomme la taille et l'espace libre avant et après ; Copier lance "
+                        + "copyEntryIntoApp sous un identifiant neuf, avec ses événements "
+                        + "copyProgress et un Annuler (NoteFile.cancel). Une fois l'entrée "
+                        + "pointée sur la copie et la note sauvegardée, les liens qui ont envoyé "
+                        + "l'original sont repointés, puis la permission de l'original est "
+                        + "rendue si aucune autre entrée ne l'utilise. Un fichier choisi sans "
+                        + "permission durable se voit offrir la même copie ; l'entrée n'est "
+                        + "ajoutée qu'une fois copiée.",
                 },
                 dependsOn: ["notes.entries.file"],
                 demo: { kind: "route", url: "/note/demo" },
                 files: [
                     "src/components/note/entry_info/note_entry_info_component.ts",
                     "src/components/note/entry_info/note_entry_info_component.scss",
+                    "src/components/note/file_copy/note_file_copy_component.ts",
+                    "src/components/note/file_copy/note_file_copy_component.scss",
                 ],
-                tests: ["src/__tests__/noteEntryInfoMount.test.ts"],
+                tests: [
+                    "src/__tests__/noteEntryInfoMount.test.ts",
+                    "src/__tests__/noteFileCopyMount.test.ts",
+                ],
             },
             {
                 id: "notes.tags",

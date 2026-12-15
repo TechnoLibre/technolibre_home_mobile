@@ -17,6 +17,7 @@ vi.mock("../plugins/noteFilePlugin", () => ({
         cancel: vi.fn(),
         freeSpace: vi.fn(),
         release: vi.fn(),
+        persisted: vi.fn(async () => ({ uris: [] })),
         open: vi.fn(),
         addListener: vi.fn(async () => ({ remove: vi.fn() })),
     },
@@ -70,6 +71,8 @@ function deps(over: Partial<AttachDeps> = {}): AttachDeps & { [K in keyof Attach
         thumbnail: vi.fn(async () => undefined),
         alert: vi.fn(async () => {}),
         save: vi.fn(async () => {}),
+        confirm: vi.fn(async () => false),
+        copyNow: vi.fn(async () => null),
         ...over,
     } as any;
 }
@@ -171,13 +174,53 @@ describe("attachFromPicker", () => {
         expect(reloaded.entries).toEqual([entry]);
     });
 
-    it("a non-persisted pick creates no entry and tells why", async () => {
-        const n = note();
-        const d = deps({ pick: vi.fn(async () => picked({ persisted: false })) });
-        expect(await attachFromPicker(() => n, "video", d)).toBeNull();
-        expect(n.entries).toHaveLength(0);
-        expect(d.alert).toHaveBeenCalledWith(t("note_file.not_persisted"));
-        expect(d.save).not.toHaveBeenCalled();
+    it("a non-persisted pick is saved only once copied", async () => {
+        const COPY = "file:///storage/x/files/notes/n1/id-x-VID_20260101120000.mp4";
+        const nonPersisted = { pick: vi.fn(async () => picked({ persisted: false })) };
+
+        // Copy declined: no entry, no copy
+        const declined = note();
+        const d1 = deps(nonPersisted);
+        expect(await attachFromPicker(() => declined, "video", d1)).toBeNull();
+        expect(d1.confirm).toHaveBeenCalledWith(t("note_file.not_persisted_copy"));
+        expect(d1.copyNow).not.toHaveBeenCalled();
+        expect(declined.entries).toHaveLength(0);
+        expect(d1.save).not.toHaveBeenCalled();
+
+        // Copy accepted then closed or failed: no entry
+        const closed = note();
+        const d2 = deps({ ...nonPersisted, confirm: vi.fn(async () => true) });
+        expect(await attachFromPicker(() => closed, "video", d2)).toBeNull();
+        expect(d2.copyNow).toHaveBeenCalledTimes(1);
+        expect(closed.entries).toHaveLength(0);
+        expect(d2.save).not.toHaveBeenCalled();
+
+        // Copy running: nothing saved until it resolves
+        let resolveCopy!: (p: any) => void;
+        const copied = note();
+        const d3 = deps({
+            ...nonPersisted,
+            confirm: vi.fn(async () => true),
+            copyNow: vi.fn((e: NoteEntry) => new Promise((r) => {
+                resolveCopy = (p) => r({ ...e.params, ...p });
+            })) as any,
+        });
+        const pending = attachFromPicker(() => copied, "video", d3, now);
+        await new Promise((r) => setTimeout(r, 0));
+        expect(d3.copyNow).toHaveBeenCalledTimes(1);
+        const unsaved = vi.mocked(d3.copyNow).mock.calls[0][0] as NoteEntry;
+        expect(unsaved.params).toMatchObject({ path: NEW_URI, linked: true });
+        expect(copied.entries).toHaveLength(0);
+        expect(d3.save).not.toHaveBeenCalled();
+        resolveCopy({ path: COPY, linked: false, copiedAt: now.toISOString(), originalUri: NEW_URI });
+        const entry = await pending;
+        expect(copied.entries).toHaveLength(1);
+        expect(copied.entries[0]).toBe(entry);
+        expect(entry!.id).toBe(unsaved.id);
+        expect(entry!.params).toMatchObject({ path: COPY, linked: false, originalUri: NEW_URI });
+        expect(d3.save).toHaveBeenCalledTimes(1);
+        expect(d3.thumbnail).toHaveBeenCalledWith(unsaved.id, COPY);
+        expect(d3.alert).not.toHaveBeenCalled();
     });
 });
 
@@ -471,6 +514,86 @@ describe("note screen wiring", () => {
             [{ message: t("note_file.pick_failed") }],
         ]);
         expect(warn).toHaveBeenCalledWith("[NoteFile] pick failed:", "no picker");
+    });
+
+    it("the « i » panel's Copy runs the confirmed copy and releases the link", async () => {
+        const COPY = "file:///storage/x/files/notes/n1/e1-a.pdf";
+        vi.mocked(NoteFile.copyIn).mockReset().mockResolvedValue({ uri: COPY, bytes: 10 });
+        vi.mocked(NoteFile.release).mockReset().mockResolvedValue(undefined);
+        await mountScreen([{ id: "e1", type: "file", params: { path: OLD_URI, linked: true, name: "a.pdf", mimeType: "application/pdf", size: 10 } }]);
+
+        eventBus.trigger(Events.OPEN_ENTRY_INFO, { entryId: "e1" });
+        await flush();
+        expect(screen.entryInfoEntry?.id).toBe("e1");
+        screen.copyEntryInfo();
+        expect(screen.entryInfoEntry).toBeNull();
+        expect(screen.state.fileCopy).toEqual({ name: "a.pdf", size: 10 });
+
+        const params = await screen.runCopy("cp1");
+        expect(NoteFile.copyIn).toHaveBeenCalledWith({ id: "cp1", path: OLD_URI, to: "notes/n1/e1-a.pdf" });
+        expect(screen.state.note.entries[0].params).toMatchObject({ path: COPY, linked: false, originalUri: OLD_URI });
+        expect(NoteFile.release).toHaveBeenCalledWith({ uri: OLD_URI });
+        screen.copyDone(params);
+        expect(screen.state.fileCopy).toBeNull();
+    });
+
+    it("a copy keeps what the entry gained while it ran, writing only the copy's fields", async () => {
+        const COPY = "file:///storage/x/files/notes/n1/e1-VID_1.mp4";
+        let finish!: (r: { uri: string; bytes: number }) => void;
+        vi.mocked(NoteFile.copyIn).mockReset().mockReturnValue(new Promise((r) => { finish = r; }));
+        vi.mocked(NoteFile.release).mockReset().mockResolvedValue(undefined);
+        await mountScreen([{ id: "e1", type: "video", params: { path: OLD_URI, linked: true, name: "VID_1.mp4", mimeType: "video/mp4", size: 10 } }]);
+
+        eventBus.trigger(Events.OPEN_ENTRY_INFO, { entryId: "e1" });
+        await flush();
+        screen.copyEntryInfo();
+        const running = screen.runCopy("cp1");
+        await flush();
+        // A reload swaps in a new params object, carrying a transcription the copy never saw
+        screen.state.note.entries[0].params = { ...screen.state.note.entries[0].params, transcription: "Bonjour" };
+        finish({ uri: COPY, bytes: 10 });
+        await running;
+
+        expect(screen.state.note.entries[0].params).toMatchObject({
+            path: COPY,
+            linked: false,
+            originalUri: OLD_URI,
+            transcription: "Bonjour",
+        });
+        expect(screen.state.note.entries[0].params.copiedAt).toEqual(expect.any(String));
+    });
+
+    it("a non-persisted pick on the screen goes through the copy dialog", async () => {
+        const { Dialog } = await import("@capacitor/dialog");
+        const COPY = "file:///storage/x/files/notes/n1/x-a.pdf";
+        vi.mocked(Dialog.confirm).mockReset().mockResolvedValue({ value: true });
+        vi.mocked(NoteFile.copyIn).mockReset().mockResolvedValue({ uri: COPY, bytes: 10 });
+        vi.mocked(NoteFile.pick).mockResolvedValue({ file: picked({ name: "a.pdf", mimeType: "application/pdf", size: 10, persisted: false }) });
+        await mountScreen([]);
+
+        const attached = screen.onFileKind("any");
+        await flush();
+        expect(Dialog.confirm).toHaveBeenCalledWith(expect.objectContaining({ message: t("note_file.not_persisted_copy") }));
+        expect(screen.state.fileCopy).toEqual({ name: "a.pdf", size: 10 });
+        expect(screen.state.note.entries).toHaveLength(0);
+        screen.copyDone(await screen.runCopy("cp1"));
+        await attached;
+
+        expect(screen.state.note.entries).toHaveLength(1);
+        expect(screen.state.note.entries[0].params).toMatchObject({ path: COPY, linked: false, originalUri: NEW_URI });
+    });
+
+    it("a copy dialog closed adds nothing", async () => {
+        const { Dialog } = await import("@capacitor/dialog");
+        vi.mocked(Dialog.confirm).mockReset().mockResolvedValue({ value: true });
+        vi.mocked(NoteFile.pick).mockResolvedValue({ file: picked({ persisted: false }) });
+        await mountScreen([]);
+        const attached = screen.onFileKind("video");
+        await flush();
+        screen.copyClosed();
+        await attached;
+        expect(screen.state.note.entries).toHaveLength(0);
+        expect(screen.state.fileCopy).toBeNull();
     });
 
     it("a file picked while the note is loaded anew lands in the note shown", async () => {

@@ -27,7 +27,8 @@ interface InfoRow {
 /**
  * The « i » panel of a photo, video, file or audio entry, over the note
  * (fixed overlay, role dialog). Props: note, entry, links (the note's
- * NoteLinks, for the Odoo row) and onClose.
+ * NoteLinks, for the Odoo row), onClose, and onCopy (optional: « Copy into
+ * the app », offered for a linked file that is there, on Android).
  *
  * On mount it runs a full probe of the entry's file where the native
  * plugin exists; the rows read the probe first and the params remembered
@@ -48,6 +49,7 @@ export class NoteEntryInfoComponent extends EnhancedComponent {
         entry: Object,
         links: Array,
         onClose: Function,
+        onCopy: { type: Function, optional: true },
     };
 
     static template = xml`
@@ -72,6 +74,8 @@ export class NoteEntryInfoComponent extends EnhancedComponent {
         <div class="note-entry-info__actions">
           <button t-if="canRelink" type="button" class="note-entry-info__relink"
                   t-on-click.stop.prevent="relink" t-esc="t('note_file.relink')"/>
+          <button t-if="canCopy" type="button" class="note-entry-info__copy"
+                  t-on-click.stop.prevent="() => this.props.onCopy()" t-esc="t('note_file.copy_into_app')"/>
           <button t-if="canOpen" type="button" class="note-entry-info__open"
                   t-on-click.stop.prevent="openWith" t-esc="t('note_file.open_with')"/>
           <button type="button" class="note-entry-info__close"
@@ -131,6 +135,11 @@ export class NoteEntryInfoComponent extends EnhancedComponent {
 
     get canOpen(): boolean {
         return this.available && this.props.entry.type !== "audio" && !this.gone;
+    }
+
+    /** « Copy into the app », for a linked file that is there, when the note gives onCopy. */
+    get canCopy(): boolean {
+        return this.available && !!this.props.onCopy && !!this.params.linked && !this.gone;
     }
 
     get canRelink(): boolean {

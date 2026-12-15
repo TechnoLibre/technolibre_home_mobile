@@ -60,14 +60,15 @@ function link(params: Record<string, any>) {
 
 async function mountPanel(entry: any, extra: Record<string, any> = {}) {
     const onClose = vi.fn();
+    const onCopy = vi.fn();
     const c: any = await mount(NoteEntryInfoComponent as any, host, {
-        props: { note: note([entry]), entry, links: [], onClose, ...extra },
+        props: { note: note([entry]), entry, links: [], onClose, onCopy, ...extra },
         env: env(),
     } as any);
     apps.push({ destroy: () => c.__owl__.app.destroy() });
     await flush();
     await flush();
-    return { onClose };
+    return { onClose, onCopy };
 }
 
 const text = () => host.textContent ?? "";
@@ -193,6 +194,22 @@ describe("entry information panel", () => {
         host.querySelector<HTMLElement>(".note-entry-info__relink")!.click();
         expect(events).toEqual([{ type: Events.RELINK_ENTRY, detail: { entryId: "e1" } }]);
         expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("offers Copy into the app only for a linked entry", async () => {
+        const { onCopy } = await mountPanel({ id: "e1", type: "video", params: { path: URI, linked: true } });
+        host.querySelector<HTMLElement>(".note-entry-info__copy")!.click();
+        expect(onCopy).toHaveBeenCalledTimes(1);
+        apps.pop()!.destroy();
+        for (const params of [
+            { path: "file:///storage/x/files/notes/n1/e1-a.mp4", linked: false, copiedAt: "2026-01-01T00:00:00Z", originalUri: URI },
+            { path: "file:///storage/x/files/VID_20260101120000.mp4" },
+        ]) {
+            host.innerHTML = "";
+            await mountPanel({ id: "e1", type: "video", params });
+            expect(host.querySelector(".note-entry-info__copy")).toBeNull();
+            apps.pop()!.destroy();
+        }
     });
 
     it("Close calls onClose", async () => {

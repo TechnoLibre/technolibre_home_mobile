@@ -225,6 +225,14 @@ export interface AttachDeps {
     /** The URL of a thumbnail of the video at path, written for entryId; undefined when none can be made. */
     thumbnail(entryId: string, path: string): Promise<string | undefined>;
     alert(message: string): Promise<void>;
+    /** Asks a yes/no question; true for yes. */
+    confirm(message: string): Promise<boolean>;
+    /**
+     * Copies the file of an entry not yet in the note into the app, through
+     * the confirmed copy dialog; the entry's params pointed at the copy, or
+     * null when the copy is refused, cancelled or fails.
+     */
+    copyNow(entry: NoteEntry): Promise<NoteFileRef | null>;
     /** Stores the note as it is now. */
     save(): Promise<void>;
 }
@@ -256,13 +264,17 @@ async function videoThumbnail(entryId: string, path: string, deps: AttachDeps): 
  * Opens the picker of kind and, once a file is chosen, appends to the note
  * one entry linking it in place and saves the note. note gives the note as
  * the screen holds it now, read again after each wait: the screen may load
- * the note anew during the pick. A video's thumbnail comes after: once
- * made, it is set on the entry the note holds under the same id (a pull
- * may have replaced the entries meanwhile, a deletion removed it) with
- * thumbnailVersion now, and the note is saved again; a video without a
- * thumbnail stays as it is. A
- * closed picker or a file that cannot be kept as a link adds nothing and
- * saves nothing. Returns the new entry, or null.
+ * the note anew during the pick or the copy. A file the provider gives no
+ * lasting permission for is offered a copy into the app instead
+ * (note_file.not_persisted_copy): the entry, not yet in the note, goes to
+ * copyNow, and is appended pointed at the copy only once copyNow answers
+ * its params. A video's thumbnail comes after, made from the entry's
+ * path: once made, it is set on the entry the note holds under the same
+ * id (a pull may have replaced the entries meanwhile, a deletion removed
+ * it) with thumbnailVersion now, and the note is saved again; a video
+ * without a thumbnail stays as it is. A closed picker, a copy declined,
+ * refused, cancelled or failed adds nothing and saves nothing. Returns
+ * the new entry, or null.
  */
 export async function attachFromPicker(
     note: () => Note,
@@ -271,12 +283,18 @@ export async function attachFromPicker(
     now: Date = new Date(),
 ): Promise<NoteEntry | null> {
     const picked = await deps.pick(kind);
-    if (!picked || !(await linkable(picked, deps))) return null;
-    const entry = deps.newEntry(kind, picked);
+    if (!picked) return null;
+    let entry = deps.newEntry(kind, picked);
+    if (!picked.persisted) {
+        if (!(await deps.confirm(t("note_file.not_persisted_copy")))) return null;
+        const params = await deps.copyNow(entry);
+        if (!params) return null;
+        entry = { ...entry, params: params as NoteEntry["params"] };
+    }
     note().entries.push(entry);
     await deps.save();
     if (entry.type === "video") {
-        const thumb = await videoThumbnail(entry.id, picked.uri, deps);
+        const thumb = await videoThumbnail(entry.id, (entry.params as NoteFileRef).path, deps);
         const held = note().entries.find((e) => e.id === entry.id);
         if (thumb && held) {
             const params = held.params as NoteEntryVideoParams;

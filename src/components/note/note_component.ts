@@ -12,7 +12,7 @@ import { EnhancedComponent } from "../../js/enhancedComponent";
 import { ErrorMessages } from "../../constants/errorMessages";
 import { NoNoteEntryMatchError, NoNoteMatchError, NoteKeyNotFoundError, UndefinedNoteListError } from "../../js/errors";
 import { Events } from "../../constants/events";
-import { Note, NoteEntry, NoteEntryAudioParams, NoteEntryDateParams, NoteEntryPhotoParams, NoteEntryTextParams, NoteEntryTrackParams, NoteEntryVideoParams } from "../../models/note";
+import { Note, NoteEntry, NoteFileRef, NoteEntryAudioParams, NoteEntryDateParams, NoteEntryPhotoParams, NoteEntryTextParams, NoteEntryTrackParams, NoteEntryVideoParams } from "../../models/note";
 import type { NoteLink } from "../../services/databaseService";
 import { TrackRecorder } from "../../plugins/trackRecorderPlugin";
 import { discardTrack, ownTrack } from "../../services/map/trackReconcile";
@@ -115,6 +115,9 @@ import { NoteSyncSheetComponent } from "./sync_sheet/note_sync_sheet_component";
 import { NoteConflictSheetComponent } from "./conflict_sheet/note_conflict_sheet_component";
 import { DataWhereDialogComponent, DataWhereTarget } from "../options/sync_data/data_where_dialog_component";
 import { NoteEntryInfoComponent } from "./entry_info/note_entry_info_component";
+import { NoteFileCopyComponent } from "./file_copy/note_file_copy_component";
+import { copyEntryIntoApp, copyPickedIntoApp } from "../../services/note/noteFileCopy";
+import type { CopyIO } from "../../services/note/noteFileCopy";
 import { TagManagerComponent } from "./tag_manager/tag_manager_component";
 import { recordName, serverShortName } from "../../utils/syncLabels";
 
@@ -800,7 +803,8 @@ export class NoteComponent extends EnhancedComponent {
 		<DataWhereDialogComponent t-if="state.whereTarget" target="state.whereTarget" onClose.bind="closeWhere"/>
 		<NoteSyncSheetComponent t-if="state.noteSyncSheet" noteId="state.noteId" onClose.bind="closeNoteSyncSheet" onChanged.bind="refreshSyncStatusFromDb" onResolve.bind="resolveAfterSyncSheet"/>
 		<NoteConflictSheetComponent t-if="state.conflictSheet" noteId="state.noteId" onClose.bind="closeConflictSheet" onResolved.bind="onConflictResolved"/>
-		<NoteEntryInfoComponent t-if="entryInfoEntry" t-key="entryInfoEntry.id" note="state.note" entry="entryInfoEntry" links="state.entryInfoLinks" onClose.bind="closeEntryInfo"/>
+		<NoteEntryInfoComponent t-if="entryInfoEntry" t-key="entryInfoEntry.id" note="state.note" entry="entryInfoEntry" links="state.entryInfoLinks" onClose.bind="closeEntryInfo" onCopy.bind="copyEntryInfo"/>
+		<NoteFileCopyComponent t-if="state.fileCopy" name="state.fileCopy.name" size="state.fileCopy.size" run.bind="runCopy" onDone.bind="copyDone" onClose.bind="copyClosed"/>
 	`;
 
 	static components = {
@@ -813,6 +817,7 @@ export class NoteComponent extends EnhancedComponent {
 		NoteConflictSheetComponent,
 		NoteSyncSheetComponent,
 		NoteEntryInfoComponent,
+		NoteFileCopyComponent,
 		NoteTopControlsComponent,
 		TagManagerComponent
 	};
@@ -888,6 +893,8 @@ export class NoteComponent extends EnhancedComponent {
 			entryInfo: null as string | null,
 			/** The note's links, read when the « i » panel opens, for its Odoo row. */
 			entryInfoLinks: [] as NoteLink[],
+			/** The file the copy dialog is open on; null while it is closed. */
+			fileCopy: null as { name: string; size: number | null } | null,
 		});
 		this.setParams();
 		const resolveAsked = this.takeResolveParam();
@@ -2372,6 +2379,12 @@ export class NoteComponent extends EnhancedComponent {
 			newEntry: (kind, picked) => this.noteService.entry.getNewLinkedEntry(kind, picked),
 			thumbnail: (entryId, path) => this.linkedThumbnail(entryId, path),
 			alert: async (message) => { await Dialog.alert({ message }); },
+			confirm: async (message) => (await Dialog.confirm({
+				message,
+				okButtonTitle: this.t("note_file.copy_into_app"),
+				cancelButtonTitle: this.t("button.cancel"),
+			})).value,
+			copyNow: (entry) => this.copyNow(entry),
 			save: () => this.saveNoteData(),
 		};
 	}
@@ -2420,6 +2433,103 @@ export class NoteComponent extends EnhancedComponent {
 
 	closeEntryInfo(): void {
 		this.state.entryInfo = null;
+	}
+
+	/** What the copy dialog runs and whom it answers; null while it is closed. */
+	private _copyJob: { run(copyId: string): Promise<NoteFileRef>; done(params: NoteFileRef | null): void } | null = null;
+
+	/** Opens the copy dialog on the file of params; done gets the copied params, or null once it closes. */
+	private openCopy(
+		entryId: string,
+		params: NoteFileRef,
+		run: (copyId: string) => Promise<NoteFileRef>,
+		done: (params: NoteFileRef | null) => void,
+	): void {
+		this._copyJob?.done(null);
+		this._copyJob = { run, done };
+		this.state.fileCopy = {
+			name: params.name || params.path.split("/").pop() || this.t("label.file"),
+			size: this.state.files[entryId]?.size ?? params.size ?? null,
+		};
+	}
+
+	runCopy(copyId: string): Promise<NoteFileRef> {
+		if (!this._copyJob) return Promise.reject(new Error("no copy"));
+		return this._copyJob.run(copyId);
+	}
+
+	/** Closes the copy dialog and answers its job. */
+	private endCopy(params: NoteFileRef | null): void {
+		const job = this._copyJob;
+		this._copyJob = null;
+		this.state.fileCopy = null;
+		job?.done(params);
+	}
+
+	copyDone(params: NoteFileRef): void {
+		this.endCopy(params);
+	}
+
+	copyClosed(): void {
+		this.endCopy(null);
+	}
+
+	/**
+	 * The panel's « Copy into the app »: the panel closes and the copy
+	 * dialog runs copyEntryIntoApp on the entry; once copied, the note's
+	 * files are probed again.
+	 */
+	copyEntryInfo(): void {
+		const entry = this.entryInfoEntry;
+		if (!entry) return;
+		this.closeEntryInfo();
+		this.openCopy(
+			entry.id,
+			entry.params as NoteFileRef,
+			(copyId) => copyEntryIntoApp(this.deviceCopyIO(), this.state.note, entry, copyId),
+			(params) => { if (params) void this.refreshFileInfo(); },
+		);
+	}
+
+	/** A picked file without a lasting permission: the copy dialog copies it for the entry not yet added. */
+	copyNow(entry: NoteEntry): Promise<NoteFileRef | null> {
+		return new Promise((resolve) => this.openCopy(
+			entry.id,
+			entry.params as NoteFileRef,
+			(copyId) => copyPickedIntoApp((o) => NoteFile.copyIn(o), this.state.note.id, entry, copyId),
+			resolve,
+		));
+	}
+
+	/**
+	 * What copyEntryIntoApp uses here: saveEntry writes the copy's fields
+	 * (path, linked, copiedAt, originalUri) on the entry this note holds
+	 * under the id, if still there, and saves. The params it gets are a
+	 * snapshot from the copy's start: a reload during the copy may hold a
+	 * new params object carrying a transcription or a pulled change, which
+	 * writing the whole snapshot would overwrite.
+	 */
+	private deviceCopyIO(): CopyIO {
+		return {
+			copyIn: (o) => NoteFile.copyIn(o),
+			saveEntry: async (entryId, params) => {
+				const held = this.state.note.entries.find((e: NoteEntry) => e.id === entryId);
+				if (held) {
+					held.params = {
+						...held.params,
+						path: params.path,
+						linked: false,
+						copiedAt: params.copiedAt,
+						originalUri: params.originalUri,
+					} as NoteEntry["params"];
+				}
+				await this.saveNoteData();
+			},
+			release: (uri) => NoteFile.release({ uri }),
+			allNotes: () => this.noteService.getNotes(),
+			noteLinks: (noteId) => this.databaseService.getNoteLinks(noteId),
+			setNoteLinkParams: (linkId, params) => this.databaseService.setNoteLinkParams(linkId, params),
+		};
 	}
 
 	/** The entry the « i » panel describes, while the note still holds it. */
