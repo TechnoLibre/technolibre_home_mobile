@@ -121,11 +121,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   celle qu'un Odoo refuse reste bloquée), « Oublier sur ce téléphone », qui
   laisse Odoo intact, et « Annuler ». Une note sans rien dans Odoo affiche
   « Supprimer » et « Annuler ».
-- **Export GPX** — « Exporter en GPX » sur une trace terminée, dans sa
-  note et dans la liste de Cartes, ouvre le partage Android avec un fichier
-  GPX 1.1 (un segment par morceau, heure et altitude par point) ;
-  « Exporter toutes les traces » dans « Réglages de la carte » en partage
-  un .zip. Fonctionne hors ligne, sans serveur.
+- **Export GPX** — « ⋯ › Exporter… » sur une trace terminée, dans sa
+  note et dans la liste de Cartes, offre GPX, KML ou GeoJSON et ouvre le
+  partage Android avec le fichier, un GPX 1.1 portant un segment par
+  morceau, heure et altitude par point ; « Exporter toutes les traces »
+  dans « Réglages de la carte » en partage un .zip. Fonctionne hors ligne,
+  sans serveur.
 - **Actions d'une trace** — un ⋯ sur chaque trace, dans sa note et dans la
   liste de Cartes, ouvre une seule feuille : « Exporter… » (GPX, KML ou
   GeoJSON), « Partager un résumé », « Ouvrir dans une appli de carte »,
@@ -134,10 +135,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   d'altitude, le dénivelé compté au-delà d'un seuil de bruit de 3 m),
   « Renommer », l'état Odoo de la trace, « Envoyer maintenant », « Ne
   pas envoyer cette trace » — garder ou retirer la copie d'Odoo,
-  réversible —, et « Supprimer la trace ». Pendant l'enregistrement, la
-  feuille n'offre que les statistiques, « Renommer » et « Copier les
-  coordonnées ». Fonctionne hors ligne ; le groupe Odoo n'apparaît
-  qu'avec un serveur
+  réversible —, et « Supprimer la trace ». Tant que la trace n'est pas
+  terminée, la feuille n'offre que les statistiques, « Renommer » et
+  « Copier les coordonnées ». Fonctionne hors ligne ; le groupe Odoo
+  n'apparaît qu'avec un serveur.
 - **Menu de synchro d'une note** — le ⟳ de la note gagne un ⋯ qui ouvre
   « Synchro de cette note » : l'état par serveur, chaque enregistrement
   lié avec « Odoo ↗ », « Ramener depuis Odoo », qui tire sans envoyer, et
@@ -867,9 +868,6 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   compilation nomme la version du paquet
 - **L'outil Code rouvre dans le dernier mode choisi** — Bundle, SSH Chemin
   ou Git URL est mémorisé d'une ouverture à l'autre
-- **L'export GPX passe dans la feuille ⋯ de la trace** — « Exporter en
-  GPX » dans une note et « GPX » dans la liste de Cartes cèdent la place
-  au ⋯ de la trace, dont « Exporter… » offre GPX, KML et GeoJSON
 
 ### Corrigé
 - **Les boutons, champs et listes suivent le thème** — un bouton, un champ
