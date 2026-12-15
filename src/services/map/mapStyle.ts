@@ -77,6 +77,20 @@ export function rasterStyle(s: MapSource): object {
 }
 
 /**
+ * A MapLibre style v8 holding one plain background layer and nothing to
+ * fetch: no source, no glyphs, no sprite. It stands in for a vector style
+ * that neither the network nor an offline zone can give, so the view still
+ * draws the position and the tracks. A new object on each call.
+ */
+export function fallbackStyle(): object {
+    return {
+        version: 8,
+        sources: {},
+        layers: [{ id: "fallback-background", type: "background", paint: { "background-color": "#e6e2d8" } }],
+    };
+}
+
+/**
  * Fetches a vector style and inlines each vector source's TileJSON: `url`
  * is replaced by `tiles`, `minzoom`, `maxzoom` and `attribution`, so tile
  * URLs are known without a further request.

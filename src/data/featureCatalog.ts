@@ -478,8 +478,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         permissions: ["location", "notifications"],
                         status: "experimental",
                         howItWorks: {
-                            en: "The Track button asks for location and notification permissions, adds a track entry and starts the native recorder on it. The entry shows its line on a static map of the active source, distance, elapsed and moving time and pace, and Pause / Resume / Stop until it is done; tapping the map opens /map/track/<entry>. At startup and on each return to the foreground, every open track entry not drained by the Maps screen is reconciled, the one still recording included: its journal points are stored, the journal acknowledged, the summary rewritten, and an entry the recorder no longer records is closed at its last point. While the entry is shown, it is also reconciled on its first point, every 10 points and when the recorder stops. Deleting the entry or its note stops its recording and deletes its journal and points; at startup, a recording whose entry no longer exists is stopped and discarded. A done entry offers « Export as GPX » under its statistics (map.gpx-export).",
-                            fr: "Le bouton Trace demande les permissions de localisation et de notifications, ajoute une entrée trace et démarre l'enregistreur natif sur elle. L'entrée montre sa ligne sur une carte statique de la source active, la distance, les durées totale et en mouvement et l'allure, et Pause / Reprendre / Arrêter tant qu'elle n'est pas terminée ; toucher la carte ouvre /map/track/<entrée>. Au démarrage et à chaque retour au premier plan, chaque entrée trace ouverte que l'écran Cartes ne vide pas est réconciliée, celle en cours d'enregistrement comprise : les points de son journal sont stockés, le journal acquitté, le résumé réécrit, et une entrée que l'enregistreur n'enregistre plus est close à son dernier point. Tant que l'entrée est affichée, elle est aussi réconciliée à son premier point, tous les 10 points et à l'arrêt de l'enregistreur. Supprimer l'entrée ou sa note arrête son enregistrement et efface son journal et ses points ; au démarrage, un enregistrement dont l'entrée n'existe plus est arrêté et effacé. Une entrée terminée offre « Exporter en GPX » sous ses statistiques (map.gpx-export).",
+                            en: "The Track button asks for location and notification permissions, adds a track entry and starts the native recorder on it. The entry shows its line on a static map of the active source, distance, elapsed and moving time and pace, and Pause / Resume / Stop until it is done; tapping the map opens /map/track/<entry>. At startup and on each return to the foreground, every open track entry not drained by the Maps screen is reconciled, the one still recording included: its journal points are stored, the journal acknowledged, the summary rewritten, and an entry the recorder no longer records is closed at its last point. While the entry is shown, it is also reconciled on its first point, every 10 points and when the recorder stops. Deleting the entry or its note stops its recording and deletes its journal and points; at startup, a recording whose entry no longer exists is stopped and discarded. A done entry offers « Export as GPX » under its statistics (map.gpx-export). Without network nor offline zone, the preview draws the line on the same plain background style as the Maps screen.",
+                            fr: "Le bouton Trace demande les permissions de localisation et de notifications, ajoute une entrée trace et démarre l'enregistreur natif sur elle. L'entrée montre sa ligne sur une carte statique de la source active, la distance, les durées totale et en mouvement et l'allure, et Pause / Reprendre / Arrêter tant qu'elle n'est pas terminée ; toucher la carte ouvre /map/track/<entrée>. Au démarrage et à chaque retour au premier plan, chaque entrée trace ouverte que l'écran Cartes ne vide pas est réconciliée, celle en cours d'enregistrement comprise : les points de son journal sont stockés, le journal acquitté, le résumé réécrit, et une entrée que l'enregistreur n'enregistre plus est close à son dernier point. Tant que l'entrée est affichée, elle est aussi réconciliée à son premier point, tous les 10 points et à l'arrêt de l'enregistreur. Supprimer l'entrée ou sa note arrête son enregistrement et efface son journal et ses points ; au démarrage, un enregistrement dont l'entrée n'existe plus est arrêté et effacé. Une entrée terminée offre « Exporter en GPX » sous ses statistiques (map.gpx-export). Sans réseau ni zone hors ligne, l'aperçu dessine la ligne sur le même style à fond uni que l'écran Cartes.",
                         },
                         dependsOn: ["notes.entries.framework", "map.recorder", "map.view"],
                         demo: { kind: "route", url: "/note/demo" },
@@ -489,7 +489,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/services/map/trackReconcile.ts",
                             "src/assets/icon/track.svg",
                         ],
-                        tests: ["src/__tests__/mapTrackReconcile.test.ts", "src/__tests__/noteService.test.ts"],
+                        tests: [
+                            "src/__tests__/mapTrackReconcile.test.ts",
+                            "src/__tests__/noteService.test.ts",
+                            "src/__tests__/mapStyleFallback.test.ts",
+                        ],
                     },
                     {
                         id: "notes.entries.framework",
@@ -2124,8 +2128,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "sync.calendar",
                 label: { en: "Activity calendar", fr: "Calendrier des activités" },
                 description: {
-                    en: "A month of the activities of every server, mine and my team's, with done, reschedule and reminders.",
-                    fr: "Un mois des activités de tous les serveurs, les miennes et celles de l'équipe, avec fait, report et rappels.",
+                    en: "A month of the dated notes, with no server needed, plus the activities of every server, mine and my team's, with done, reschedule and reminders.",
+                    fr: "Un mois des notes datées, sans serveur, plus les activités de tous les serveurs, les miennes et celles de l'équipe, avec fait, report et rappels.",
                 },
                 status: "experimental",
                 permissions: ["internet", "notifications"],
@@ -2133,9 +2137,20 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/activityCalendarService.test.ts",
                     "src/__tests__/calendarView.test.ts",
                     "src/__tests__/calendarReminders.test.ts",
+                    "src/__tests__/calendarLocalNotes.test.ts",
+                    "src/__tests__/noteNoServer.test.ts",
+                    "src/__tests__/noteTopControlsMount.test.ts",
                 ],
                 howItWorks: {
-                    en: "Per server, the open mail.activity of the connected user (uid from "
+                    en: "The local notes are a first source, read with no server: each date "
+                        + "entry of a note that is not archived counts on its local day and is "
+                        + "listed under « Notes » in the day, opening the note; a note an "
+                        + "activity came from shows only as that activity. The Odoo activities "
+                        + "are added per configured server; the mine and team filters, the team "
+                        + "panel and the offline line show only with a server. Without a server, "
+                        + "a day's \"New note\" opens the note alone, and both its sync buttons "
+                        + "(breadcrumb and control bar) stay hidden until a server is added. "
+                        + "Per server, the open mail.activity of the connected user (uid from "
                         + "get_session_info) and of the users chosen, due up to 90 days ahead, "
                         + "overdue ones included, plus on Odoo 17+ those done (archived) in the "
                         + "last 30 days, kept in activities_cache for offline. Team: users "
@@ -2147,7 +2162,16 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "due that day. Each refresh, and the app's start from the cache (an "
                         + "update or a forced stop cancels alarms), reschedules local reminders "
                         + "of the user's open activities (hour and days before, in the sync options).",
-                    fr: "Par serveur, les mail.activity ouvertes de l'utilisateur connecté (uid "
+                    fr: "Les notes locales sont une première source, lue sans serveur : chaque "
+                        + "entrée date d'une note non archivée compte sur son jour local et est "
+                        + "listée sous « Notes » dans le jour, ouvrant la note ; une note dont "
+                        + "vient une activité ne s'affiche que comme cette activité. Les activités "
+                        + "Odoo s'ajoutent par serveur configuré ; les filtres miennes et équipe, "
+                        + "le panneau d'équipe et la ligne hors ligne ne s'affichent qu'avec un "
+                        + "serveur. Sans serveur, « Nouvelle note » d'un jour ouvre la note seule, "
+                        + "et ses deux boutons de sync (fil d'Ariane et barre de contrôle) restent "
+                        + "cachés jusqu'à l'ajout d'un serveur. "
+                        + "Par serveur, les mail.activity ouvertes de l'utilisateur connecté (uid "
                         + "de get_session_info) et des utilisateurs choisis, dues jusqu'à 90 jours, "
                         + "celles en retard comprises, plus en Odoo 17+ celles faites (archivées) "
                         + "depuis 30 jours, gardées dans activities_cache hors ligne. Équipe : des "
@@ -2438,7 +2462,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                     fr: "État en ligne et type de lien ; vide la file au retour du réseau.",
                 },
                 status: "experimental",
-                tests: ["src/__tests__/networkService.test.ts", "src/__tests__/notificationService.test.ts"],
+                tests: [
+                    "src/__tests__/networkService.test.ts",
+                    "src/__tests__/notificationService.test.ts",
+                    "src/__tests__/notePushUnreachable.test.ts",
+                ],
                 howItWorks: {
                     en: "NetworkService reads @capacitor/network (Android "
                         + "ConnectivityManager), falling back to navigator.onLine and the "
@@ -2452,7 +2480,16 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "quiet window. The timer waits at least 5 s. The plugin's own connected flag needs a "
                         + "validated internet link, so any Wi-Fi or cellular link counts as "
                         + "connected (Ethernet and tethering report \"unknown\"): a server on "
-                        + "a LAN without internet stays reachable.",
+                        + "a LAN without internet stays reachable. A request to a server that "
+                        + "does not answer (connection failure, timeout, gateway 502-504) "
+                        + "leaves the note pending without a dialog. syncAll stops at the "
+                        + "first request that never left, and at the second timeout or "
+                        + "gateway answer in a row, a pushed note resetting the count: one "
+                        + "note whose request always fails does not hold back the others. "
+                        + "A refusal keeps \"error\", and so does a "
+                        + "configuration error (a redirect, a page that is not Odoo's JSON), "
+                        + "whose dialog shows the start of the answer. In key mode the key is "
+                        + "masked in every error.",
                     fr: "NetworkService lit @capacitor/network (ConnectivityManager "
                         + "d'Android), avec repli sur navigator.onLine et l'événement online "
                         + "de la fenêtre pour un APK construit sans le plugin. "
@@ -2467,7 +2504,17 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "« connected » du plugin exige un lien internet validé : tout lien "
                         + "Wi-Fi ou cellulaire compte donc comme connecté (Ethernet et partage "
                         + "de connexion donnent « unknown »), et un serveur sur un réseau "
-                        + "local sans internet reste joignable.",
+                        + "local sans internet reste joignable. Une requête à un serveur qui "
+                        + "ne répond pas (échec de connexion, délai dépassé, passerelle "
+                        + "502-504) laisse la note en attente, sans boîte de dialogue. "
+                        + "syncAll s'arrête à la première requête qui n'est pas partie, et au "
+                        + "deuxième délai dépassé ou réponse de passerelle de suite, une note "
+                        + "envoyée remettant le compte à zéro : une note dont la requête échoue "
+                        + "toujours ne retient pas les autres. Un refus garde "
+                        + "« erreur », tout comme une erreur de configuration (une "
+                        + "redirection, une page qui n'est pas le JSON d'Odoo), dont la boîte "
+                        + "de dialogue montre le début de la réponse. En mode clé, la clé est "
+                        + "masquée dans toute erreur.",
                 },
                 dependsOn: ["sync.outbox"],
                 demo: NONE_BG,
@@ -3007,12 +3054,31 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "cpp/whisper and built as a static lib by CMake. The "
                         + "JNI shim (whisper_jni.cpp) wraps it as "
                         + "libwhisper_jni.so. WhisperLib statically loads the "
-                        + "library; WhisperPlugin exposes load/transcribe to JS.",
+                        + "library; WhisperPlugin exposes load/transcribe to JS. "
+                        + "This local model is also the fallback of Groq: when "
+                        + "Groq cannot be reached (fetch rejects, "
+                        + "GroqUnreachableError), transcribe() runs the selected "
+                        + "model if it is downloaded, and otherwise says that "
+                        + "Groq is unreachable and no local model is there. An "
+                        + "HTTP answer from Groq, a refused key included, is "
+                        + "shown as is, without the fallback. Without Groq, a "
+                        + "model never downloaded gives the message to download "
+                        + "it in Options › Transcription before loadModel runs.",
                     fr: "whisper.cpp est cloné dans android/app/src/main/cpp/"
                         + "whisper et compilé en lib statique par CMake. Le "
                         + "shim JNI (whisper_jni.cpp) l'enveloppe en "
                         + "libwhisper_jni.so. WhisperLib charge la lib en "
-                        + "static; WhisperPlugin expose load/transcribe à JS.",
+                        + "static; WhisperPlugin expose load/transcribe à JS. "
+                        + "Ce modèle local sert aussi de repli à Groq : quand "
+                        + "Groq est injoignable (fetch rejette, "
+                        + "GroqUnreachableError), transcribe() lance le modèle "
+                        + "sélectionné s'il est téléchargé, et sinon dit que "
+                        + "Groq est injoignable et qu'aucun modèle local n'est "
+                        + "là. Une réponse HTTP de Groq, clé refusée comprise, "
+                        + "est affichée telle quelle, sans repli. Sans Groq, un "
+                        + "modèle jamais téléchargé donne le message de le "
+                        + "télécharger dans Options › Transcription avant "
+                        + "loadModel.",
                 },
                 demo: NONE_PLUMBING,
                 files: [
@@ -3020,6 +3086,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/main/cpp/CMakeLists.txt",
                     "android/app/src/main/java/ca/erplibre/home/WhisperPlugin.java",
                     "android/app/src/main/java/ca/erplibre/home/WhisperLib.java",
+                ],
+                tests: [
+                    "src/__tests__/transcriptionGroq.test.ts",
+                    "src/__tests__/transcriptionService.test.ts",
                 ],
             },
             {
@@ -3137,12 +3207,33 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "Tapping one downloads it (queues a process), shows live progress, and "
                         + "selects it when complete. Includes a 'test transcription' recorder "
                         + "that runs a short clip end-to-end so the user can verify the pipeline "
-                        + "works.",
+                        + "works. A failed download shows its error and that internet is needed "
+                        + "once; a download the user cancelled shows nothing. The audio and video "
+                        + "entries show their transcribe button only when transcription is enabled and "
+                        + "TranscriptionService.isReady() is true: Groq enabled with a key, or "
+                        + "the selected model downloaded. A failed transcription shows its "
+                        + "translated message. A model is downloaded once, or imported from a "
+                        + "file for a phone with no internet: « Import a file » takes a "
+                        + "ggml-<model>.bin, which the native ModelImport writes beside the "
+                        + "model and accepts only with whisper.cpp's file magic; the old model "
+                        + "is kept until the new one is complete, and a refused file shows its "
+                        + "error.",
                     fr: "Liste chaque modèle whisper disponible avec taille + langues "
                         + "couvertes. Tap un modèle déclenche le download (queue un process), "
                         + "affiche le progrès live, et le sélectionne au complete. Inclut un "
                         + "enregistreur 'test de transcription' qui run un clip court end-to-end "
-                        + "pour vérifier le pipeline.",
+                        + "pour vérifier le pipeline. Un téléchargement échoué affiche son erreur "
+                        + "et qu'il faut internet une seule fois ; un téléchargement annulé par "
+                        + "l'utilisateur n'affiche rien. Les entrées audio et vidéo n'affichent "
+                        + "leur bouton de transcription que si la transcription est activée et que "
+                        + "TranscriptionService.isReady() est vrai : Groq activé avec une clé, ou "
+                        + "le modèle sélectionné téléchargé. Une transcription échouée affiche "
+                        + "son message traduit. Un modèle se télécharge une fois, ou s'importe "
+                        + "d'un fichier pour un téléphone sans internet : « Importer un "
+                        + "fichier » prend un ggml-<modèle>.bin, que le ModelImport natif écrit "
+                        + "à côté du modèle et n'accepte qu'avec la signature de fichier de "
+                        + "whisper.cpp ; l'ancien modèle reste jusqu'à ce que le nouveau soit "
+                        + "complet, et un fichier refusé affiche son erreur.",
                 },
                 dependsOn: [
                     "transcription.bridge",
@@ -3153,6 +3244,17 @@ export const FEATURE_TREE: FeatureNode[] = [
                 files: [
                     "src/components/options/transcription/options_transcription_component.ts",
                     "src/components/options/transcription/options_transcription_component.scss",
+                    "src/components/note_entry/audio/note_entry_audio_component.ts",
+                    "src/components/note_entry/video/note_entry_video_component.ts",
+                    "src/services/transcriptionService.ts",
+                    "src/plugins/whisperPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/WhisperPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/ModelImport.java",
+                ],
+                tests: [
+                    "src/__tests__/noteEntryTranscribeReady.test.ts",
+                    "src/__tests__/modelImport.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/ModelImportTest.java",
                 ],
             },
         ],
@@ -4748,11 +4850,40 @@ export const FEATURE_TREE: FeatureNode[] = [
                     en: "One of several translation backends, chosen in Options and persisted.",
                     fr: "Un service de traduction parmi plusieurs, choisi dans Options et conservé.",
                 },
+                howItWorks: {
+                    en: "MarianMT on the phone is the default when no backend is saved; an "
+                        + "install that stored an https Ollama URL without saving the backend "
+                        + "keeps Ollama, an http one gets MarianMT. TranslationService.isReady(direction) says whether a direction "
+                        + "can answer: MarianMT on Android with that direction's model "
+                        + "downloaded, Ollama or LibreTranslate at an https address (the "
+                        + "WebView's CSP refuses http), MyMemory always. The text, audio and "
+                        + "video entries load it on mount and show the FR→EN and EN→FR buttons "
+                        + "only for a ready direction; a missing MarianMT model is a "
+                        + "TranslationModelMissingError whose message points to Options.",
+                    fr: "MarianMT sur le téléphone est le service par défaut quand aucun n'est "
+                        + "enregistré ; une installation qui a enregistré une URL Ollama en "
+                        + "https sans enregistrer le service garde Ollama, une URL en http passe "
+                        + "à MarianMT. TranslationService.isReady(sens) "
+                        + "dit si un sens peut répondre : MarianMT sur Android avec le modèle de "
+                        + "ce sens téléchargé, Ollama ou LibreTranslate à une adresse https (la "
+                        + "CSP de la WebView refuse le http), MyMemory toujours. Les entrées "
+                        + "texte, audio et vidéo le chargent au montage et n'affichent les "
+                        + "boutons FR→EN et EN→FR que pour un sens prêt ; un modèle MarianMT "
+                        + "absent est une TranslationModelMissingError dont le message renvoie "
+                        + "aux Options.",
+                },
                 demo: { kind: "route", url: "/options/translation" },
                 files: [
                     "src/services/translationService.ts",
                     "src/components/options/translation/options_translation_component.ts",
                     "src/components/options/translation/options_translation_component.scss",
+                    "src/components/note_entry/text/note_entry_text_component.ts",
+                    "src/components/note_entry/audio/note_entry_audio_component.ts",
+                    "src/components/note_entry/video/note_entry_video_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/translationService.test.ts",
+                    "src/__tests__/noteEntryTranslateReady.test.ts",
                 ],
             },
             {
@@ -4766,16 +4897,39 @@ export const FEATURE_TREE: FeatureNode[] = [
                     en: "The Java plugin tokenises with SentencePiece, runs the ONNX encoder, "
                         + "then beam-search decodes. MarianLib.isAvailable() returns false when "
                         + "libmarian_jni.so failed to load, so the app still runs when "
-                        + "sentencepiece was never compiled.",
+                        + "sentencepiece was never compiled. Each model is downloaded once from "
+                        + "Options › Translation; a failed download says that internet is needed "
+                        + "that once, and translating without the model names where to get it. "
+                        + "With no internet, « Import a file » takes a .zip holding encoder.onnx, "
+                        + "decoder.onnx, source.spm and target.spm, at its root or in a folder: "
+                        + "the native ModelImport writes only those four names beside the model, "
+                        + "refuses a zip where one is missing or twice, and keeps the old model "
+                        + "until the new one is complete.",
                     fr: "Le plugin Java tokenise avec SentencePiece, execute l'encodeur ONNX, "
                         + "puis decode en recherche par faisceau. MarianLib.isAvailable() rend "
                         + "faux quand libmarian_jni.so n'a pas pu etre charge : l'application "
-                        + "tourne quand meme si sentencepiece n'a jamais ete compile.",
+                        + "tourne quand meme si sentencepiece n'a jamais ete compile. Chaque "
+                        + "modèle se télécharge une fois depuis Options › Traduction ; un "
+                        + "téléchargement échoué dit qu'il faut internet cette fois-là, et "
+                        + "traduire sans le modèle indique où l'obtenir. Sans internet, "
+                        + "« Importer un fichier » prend un .zip contenant encoder.onnx, "
+                        + "decoder.onnx, source.spm et target.spm, à sa racine ou dans un "
+                        + "dossier : le ModelImport natif n'écrit que ces quatre noms à côté du "
+                        + "modèle, refuse un zip où l'un manque ou figure deux fois, et garde "
+                        + "l'ancien modèle jusqu'à ce que le nouveau soit complet.",
                 },
                 demo: { kind: "route", url: "/options/translation" },
                 files: [
                     "src/services/marianService.ts",
                     "src/plugins/marianPlugin.ts",
+                    "src/components/options/translation/options_translation_component.ts",
+                    "src/components/options/translation/options_translation_component.scss",
+                    "android/app/src/main/java/ca/erplibre/home/MarianPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/ModelImport.java",
+                ],
+                tests: [
+                    "src/__tests__/modelImport.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/ModelImportTest.java",
                 ],
             },
         ],
@@ -8664,8 +8818,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     fr: "Carte MapLibre qui montre les traces et la position courante, tuiles stockées d'abord.",
                 },
                 howItWorks: {
-                    en: "MapLibre GL JS is imported on first display, in its own chunk. A source that allows downloads has its style rewritten to erplibre-tiles://, a protocol that reads files/map_tiles through convertFileSrc and fetches the original URL when the file is missing; an empty file is a tile the server does not have. Lines and the position with its accuracy circle are GeoJSON layers; the position shows as the profile's icon turned to the heading, or as the blue dot when no heading is known. The root element carries the rounded pitch and bearing of the last frame as data-pitch and data-bearing, and data-position while a position is drawn. While following, the camera takes the profile's tilt, zoom and bearing (the heading, or north), and follows until the user drags, rotates, tilts or pinches the map. Given onGesture, the view listens to touches on the map's container in the capture phase, before MapLibre's canvas container: from the third finger on, MapLibre's touch handlers get a touchcancel and every touch of that session is withheld; a 2-finger touch reaches MapLibre (pinch, rotate, tilt, the 2-finger tap that zooms out) except, while still short and under 10 px, its moves and first finger up, so a wiggle before a third finger lands never pans the map; the 1-finger double tap still zooms in. A 3-finger vertical drag sets the pitch itself, without ending follow.",
-                    fr: "MapLibre GL JS est importé au premier affichage, dans son propre fragment. Une source qui permet les téléchargements voit son style réécrit vers erplibre-tiles://, un protocole qui lit files/map_tiles par convertFileSrc et récupère l'URL d'origine quand le fichier manque ; un fichier vide est une tuile que le serveur n'a pas. Les traces et la position avec son cercle de précision sont des couches GeoJSON ; la position s'affiche comme l'icône du profil tournée vers le cap, ou comme le point bleu quand aucun cap n'est connu. L'élément racine porte l'inclinaison et l'orientation arrondies de la dernière image en data-pitch et data-bearing, et data-position tant qu'une position est dessinée. En suivi, la caméra prend l'inclinaison, le zoom et l'orientation du profil (le cap, ou le nord), et suit jusqu'à ce que l'utilisateur déplace, tourne, incline ou pince la carte. Avec onGesture, la vue écoute les touchers sur le conteneur de la carte en phase de capture, avant le conteneur du canevas de MapLibre : dès le troisième doigt, les gestionnaires tactiles de MapLibre reçoivent un touchcancel et chaque toucher de la séance est retenu ; un toucher à 2 doigts atteint MapLibre (pincer, tourner, incliner, le toucher à 2 doigts qui dézoome) sauf, tant qu'il reste bref et sous 10 px, ses mouvements et son premier doigt levé, si bien qu'un frémissement avant l'arrivée d'un troisième doigt ne déplace jamais la carte ; le double toucher à 1 doigt zoome toujours. Un glissé vertical à 3 doigts règle lui-même l'inclinaison, sans quitter le suivi.",
+                    en: "MapLibre GL JS is imported on first display, in its own chunk. A source that allows downloads has its style rewritten to erplibre-tiles://, a protocol that reads files/map_tiles through convertFileSrc and fetches the original URL when the file is missing; an empty file is a tile the server does not have. Lines and the position with its accuracy circle are GeoJSON layers; the position shows as the profile's icon turned to the heading, or as the blue dot when no heading is known. The root element carries the rounded pitch and bearing of the last frame as data-pitch and data-bearing, and data-position while a position is drawn. While following, the camera takes the profile's tilt, zoom and bearing (the heading, or north), and follows until the user drags, rotates, tilts or pinches the map. Given onGesture, the view listens to touches on the map's container in the capture phase, before MapLibre's canvas container: from the third finger on, MapLibre's touch handlers get a touchcancel and every touch of that session is withheld; a 2-finger touch reaches MapLibre (pinch, rotate, tilt, the 2-finger tap that zooms out) except, while still short and under 10 px, its moves and first finger up, so a wiggle before a third finger lands never pans the map; the 1-finger double tap still zooms in. A 3-finger vertical drag sets the pitch itself, without ending follow. A vector style comes from the network, each request (the style, then each TileJSON) aborted after 5 s, then from the style an offline zone of the source stored; when neither answers, a built-in plain background style with no source, glyphs or sprite stands in, never kept for the session, and the Maps screen keeps its view, position and tracks with a banner « Basemap unavailable offline ». The offline zones screen still needs the source's real style: it shows the style error instead.",
+                    fr: "MapLibre GL JS est importé au premier affichage, dans son propre fragment. Une source qui permet les téléchargements voit son style réécrit vers erplibre-tiles://, un protocole qui lit files/map_tiles par convertFileSrc et récupère l'URL d'origine quand le fichier manque ; un fichier vide est une tuile que le serveur n'a pas. Les traces et la position avec son cercle de précision sont des couches GeoJSON ; la position s'affiche comme l'icône du profil tournée vers le cap, ou comme le point bleu quand aucun cap n'est connu. L'élément racine porte l'inclinaison et l'orientation arrondies de la dernière image en data-pitch et data-bearing, et data-position tant qu'une position est dessinée. En suivi, la caméra prend l'inclinaison, le zoom et l'orientation du profil (le cap, ou le nord), et suit jusqu'à ce que l'utilisateur déplace, tourne, incline ou pince la carte. Avec onGesture, la vue écoute les touchers sur le conteneur de la carte en phase de capture, avant le conteneur du canevas de MapLibre : dès le troisième doigt, les gestionnaires tactiles de MapLibre reçoivent un touchcancel et chaque toucher de la séance est retenu ; un toucher à 2 doigts atteint MapLibre (pincer, tourner, incliner, le toucher à 2 doigts qui dézoome) sauf, tant qu'il reste bref et sous 10 px, ses mouvements et son premier doigt levé, si bien qu'un frémissement avant l'arrivée d'un troisième doigt ne déplace jamais la carte ; le double toucher à 1 doigt zoome toujours. Un glissé vertical à 3 doigts règle lui-même l'inclinaison, sans quitter le suivi. Un style vectoriel vient du réseau, chaque requête (le style, puis chaque TileJSON) abandonnée après 5 s, puis du style qu'une zone hors ligne de la source a stocké ; quand aucun ne répond, un style intégré à fond uni, sans source, glyphes ni sprite, le remplace, jamais conservé pour la session, et l'écran Cartes garde sa vue, la position et les traces avec un bandeau « Fond de carte indisponible hors ligne ». L'écran des zones hors ligne exige toujours le vrai style de la source : il affiche l'erreur de style à la place.",
                 },
                 permissions: ["internet"],
                 status: "experimental",
@@ -8681,6 +8835,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/mapViewIcon.test.ts",
                     "src/__tests__/mapPositionIcons.test.ts",
                     "src/__tests__/mapGesturesWiring.test.ts",
+                    "src/__tests__/mapStyleFallback.test.ts",
                 ],
             },
             {

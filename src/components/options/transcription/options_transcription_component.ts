@@ -1,8 +1,11 @@
 import { onMounted, onWillDestroy, useState, xml } from "@odoo/owl";
 import { Capacitor } from "@capacitor/core";
+import { Dialog } from "@capacitor/dialog";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { HeadingComponent } from "../../heading/heading_component";
 import type { WhisperModel } from "../../../plugins/whisperPlugin";
+import { NoteFile } from "../../../plugins/noteFilePlugin";
+import type { PickedFile } from "../../../plugins/noteFilePlugin";
 import type { DownloadProgress } from "../../../services/transcriptionService";
 import type { ProcessRecord } from "../../../models/process";
 
@@ -290,8 +293,15 @@ export class OptionsTranscriptionComponent extends EnhancedComponent {
                                                 <span class="transcription-model__badge transcription-model__badge--pending" t-esc="t('label.model_to_download')"/>
                                                 <button class="transcription-model__dl-btn"
                                                         t-att-data-model-key="m.key"
+                                                        t-att-disabled="state.importingModels[m.key]"
                                                         t-on-click.stop="onModelDownloadClick"
                                                         t-esc="t('button.download')"
+                                                />
+                                                <button type="button"
+                                                        class="transcription-model__dl-btn transcription-model__import-btn"
+                                                        t-att-disabled="state.importingModels[m.key] or state.downloadingModels[m.key]"
+                                                        t-on-click.stop="() => this.importModel(m.key)"
+                                                        t-esc="t('label.model_import')"
                                                 />
                                             </div>
                                         </t>
@@ -299,6 +309,7 @@ export class OptionsTranscriptionComponent extends EnhancedComponent {
                                     </div>
                                 </div>
                             </t>
+                            <p class="transcription-section__hint" t-esc="t('hint.model_import_whisper')"/>
                         </div>
 
                         <!-- ── Download mode toggle ───────────────────────── -->
@@ -435,6 +446,7 @@ export class OptionsTranscriptionComponent extends EnhancedComponent {
                 "distil-large-v3": false,
             } as Record<WhisperModel, boolean>,
             downloadingModels: {} as Partial<Record<WhisperModel, DownloadProgress>>,
+            importingModels:  {} as Partial<Record<WhisperModel, boolean>>,
             downloadMode:     "wakelock" as "wakelock" | "foreground",
             isDeleting:       false,
             deleteError:      "",
@@ -578,9 +590,44 @@ export class OptionsTranscriptionComponent extends EnhancedComponent {
             await this.transcriptionService.downloadModel(model, this.state.downloadMode);
         } catch (e: unknown) {
             const msg = e instanceof Error ? e.message : String(e);
-            if (!msg.toLowerCase().includes("cancelled")) {
+            // A cancel, from the Annuler button here or in the notification,
+            // rejects with the native « Téléchargement annulé » and needs no
+            // dialog; every download failure starts with « Échec du
+            // téléchargement » instead.
+            if (!/annul|cancel/i.test(msg)) {
                 console.warn("[Transcription] Download error:", msg);
+                await Dialog.alert({ message: this.t("error.model_download_failed", { error: msg }) });
             }
+        }
+    }
+
+    /**
+     * Import the model from a file the user picks: a closed picker does
+     * nothing; a picked file is handed to the service, then the row shows
+     * whether the model is now on the phone. The file's persistable read
+     * permission is given back afterwards, on success or failure; a failure
+     * shows its message.
+     */
+    async importModel(model: WhisperModel): Promise<void> {
+        if (this.state.importingModels[model]) return;
+        let file: PickedFile | null = null;
+        this.state.importingModels = { ...this.state.importingModels, [model]: true };
+        try {
+            file = (await NoteFile.pick({ kind: "any" })).file;
+            if (file === null) return;
+            await this.transcriptionService.importModel(model, file.uri);
+            this.state.downloadedModels[model] =
+                await this.transcriptionService.isModelDownloaded(model);
+        } catch (e: unknown) {
+            const msg = e instanceof Error ? e.message : String(e);
+            await Dialog.alert({ message: this.t("error.model_import_failed", { error: msg }) });
+        } finally {
+            if (file?.persisted) {
+                try { await NoteFile.release({ uri: file.uri }); } catch { /* already released */ }
+            }
+            const next = { ...this.state.importingModels };
+            delete next[model];
+            this.state.importingModels = next;
         }
     }
 

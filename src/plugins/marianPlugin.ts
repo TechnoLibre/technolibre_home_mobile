@@ -55,6 +55,13 @@ interface MarianPlugin {
     translate(opts: { text: string; model: MarianModel }): Promise<{ text: string }>;
     /** Delete all model files for the given variant. */
     deleteModel(opts: { model: MarianModel }): Promise<void>;
+    /**
+     * Import a .zip picked by the user (content:// uri) holding encoder.onnx,
+     * decoder.onnx, source.spm and target.spm, at its root or in a folder.
+     * A zip missing one, or holding one twice, is refused and the model
+     * already there is kept.
+     */
+    importModel(options: { model: string; uri: string }): Promise<void>;
     /** Cancel any in-progress download. */
     cancelDownload(): Promise<void>;
     addListener(

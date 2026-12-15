@@ -196,6 +196,44 @@ export class OdooRpcError extends Error {
 export class RequestNotSentError extends Error {}
 
 /**
+ * The server did not answer: a read timeout, or a gateway in front of it
+ * answering HTTP 502, 503 or 504. Unlike RequestNotSentError, the request
+ * may have reached the server. A redirect (3xx) and a page that is not
+ * Odoo's JSON are configuration errors and stay plain Errors.
+ * callWithAuth passes it through unwrapped.
+ */
+export class ServerUnreachableError extends Error {}
+
+/**
+ * The messages of the TypeError fetch() raises when no answer came, one per
+ * engine: Chromium ("Failed to fetch"), Firefox ("NetworkError when
+ * attempting to fetch resource."), WebKit ("Load failed") and the fetch
+ * polyfills ("Network request failed"). Anchored so that a programming
+ * TypeError naming a fetch or network property does not match.
+ */
+const FETCH_FAILED_MESSAGE = /^Failed to fetch$|NetworkError|Load failed|Network request failed/;
+
+/**
+ * Whether e is the TypeError fetch() raises on the web path when no answer
+ * came (FETCH_FAILED_MESSAGE): the request never reached the server.
+ */
+function isFetchFailure(e: unknown): boolean {
+  return e instanceof TypeError && FETCH_FAILED_MESSAGE.test(e.message);
+}
+
+/**
+ * Whether e says the server could not be reached, as opposed to a refusal:
+ * a RequestNotSentError, a ServerUnreachableError, or a fetch failure
+ * (isFetchFailure). Every other error — HTTP 3xx, 4xx or 500, a body that
+ * is not JSON, an Odoo error, an auth refusal, any other TypeError — is a
+ * refusal the user must see.
+ */
+export function isServerUnreachable(e: unknown): boolean {
+  if (e instanceof RequestNotSentError || e instanceof ServerUnreachableError) return true;
+  return isFetchFailure(e);
+}
+
+/**
  * The task a note is linked to on this server was deleted there. Raised by
  * pushNote instead of creating a new task: a record deleted on the server
  * is recreated only on explicit request (pushNote's recreateDeleted).
@@ -545,7 +583,9 @@ export class OdooRpcClient {
    * `data.name` is Odoo's AccessDenied throws KeyRefusedError; every other
    * failure throws an Error whose message has the key masked, since a server
    * or proxy may echo the request back. A request that never left
-   * (RequestNotSentError) keeps its class.
+   * (RequestNotSentError) keeps its class; a ServerUnreachableError keeps
+   * its class too, with the key masked, since its message carries the start
+   * of an answer that may echo the request.
    */
   private async keyRpc(
     creds: SyncCredentials,
@@ -575,6 +615,7 @@ export class OdooRpcClient {
       status = resp.status;
       json = this.parseNativeResponse(resp, endpoint);
     } catch (e: unknown) {
+      if (e instanceof ServerUnreachableError) throw new ServerUnreachableError(mask(e.message));
       if (isTypedError(e)) throw e;
       throw new Error(mask(e instanceof Error ? e.message : String(e)));
     }
@@ -980,6 +1021,8 @@ export class OdooRpcClient {
       } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : String(e);
         if ((e as { code?: unknown } | null)?.code === RAW_HTTP_UNSENT) throw new RequestNotSentError(msg);
+        // Sent, but no answer came before the read timeout
+        if (/time(d)? ?out/i.test(msg)) throw new ServerUnreachableError(msg);
         if (msg.toLowerCase().includes("not implement")) {
           throw new Error(
             "Le plugin HTTP natif (RawHttp) n'est pas disponible. " +
@@ -989,7 +1032,9 @@ export class OdooRpcClient {
         throw e;
       }
     }
-    // Web/dev path — fetch() works here (no Android WebView CORS restriction)
+    // Web/dev path — fetch() works here (no Android WebView CORS restriction).
+    // A request that gets no answer rejects with a TypeError, which
+    // isServerUnreachable reads as an unreachable server.
     const resp = await fetch(url, {
       method: "POST",
       headers,
@@ -1023,14 +1068,20 @@ export class OdooRpcClient {
 
   /**
    * Validates a CapacitorHttp response and returns its parsed JSON data.
-   * Throws a descriptive error for non-2xx status or non-object data.
+   * Throws "HTTP <status> depuis <url> — <preview>" for a non-2xx status:
+   * a ServerUnreachableError for 502, 503 and 504 (a gateway whose server
+   * did not answer), a plain Error for every other one, 3xx included (the
+   * re-auth on /^HTTP 401\b/ and the chat's /^HTTP 404\b/ read that
+   * message). Data that is not a JSON object throws a plain Error too.
    */
   private parseNativeResponse(resp: { status: number; data: any }, url: string): any {
     const ok = resp.status >= 200 && resp.status < 300;
     if (!ok) {
       const preview = (typeof resp.data === "string" ? resp.data : JSON.stringify(resp.data))
         .slice(0, 200).replace(/\s+/g, " ");
-      throw new Error(`HTTP ${resp.status} depuis ${url} — ${preview}`);
+      const message = `HTTP ${resp.status} depuis ${url} — ${preview}`;
+      if (resp.status >= 502 && resp.status <= 504) throw new ServerUnreachableError(message);
+      throw new Error(message);
     }
     // CapacitorHttp may return data as a string even with responseType:'json' in some
     // Android configurations. Attempt to parse if so.

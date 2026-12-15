@@ -2,6 +2,7 @@ import { Capacitor } from "@capacitor/core";
 import type { PluginListenerHandle } from "@capacitor/core";
 import { MarianPlugin } from "../plugins/marianPlugin";
 import type { MarianModel, MarianDownloadProgress } from "../plugins/marianPlugin";
+import { t } from "../i18n";
 
 export type { MarianModel, MarianDownloadProgress };
 
@@ -70,6 +71,19 @@ export class MarianService {
     async deleteModel(model: MarianModel): Promise<void> {
         if (!Capacitor.isNativePlatform()) return;
         await MarianPlugin.deleteModel({ model });
+    }
+
+    /**
+     * Import the model from a .zip the user picked (content:// uri), for a
+     * phone with no internet. Rejects with error.model_import_failed off
+     * native; a native refusal (a file missing or twice in the zip, a copy
+     * failure) rejects with the plugin's message.
+     */
+    async importModel(model: MarianModel, uri: string): Promise<void> {
+        if (!Capacitor.isNativePlatform()) {
+            throw new Error(t("error.model_import_failed", { error: "Android only" }));
+        }
+        await MarianPlugin.importModel({ model, uri });
     }
 
     async cancelDownload(): Promise<void> {

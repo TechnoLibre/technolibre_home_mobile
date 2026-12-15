@@ -32,7 +32,7 @@ import {
 	TARGET_KINDS,
 	USER_MODEL,
 } from "../../services/syncService";
-import { credentialsOf } from "../../services/odoo/odooRpcClient";
+import { credentialsOf, isServerUnreachable } from "../../services/odoo/odooRpcClient";
 import { getCurrentLocale, t } from "../../i18n";
 import { mergeLocalEdit } from "../../services/note/noteEditMerge";
 import { attachFromPicker, probeFileEntries, relinkFromPicker, setAppFilePath, sheetKinds } from "../../services/note/noteFileEntry";
@@ -154,7 +154,7 @@ export class NoteComponent extends EnhancedComponent {
 						t-att-disabled="!hasNext"
 						t-on-click.stop.prevent="navigateNext"
 					>›</button>
-					<div class="breadcrumb__sync-wrap">
+					<div t-if="showSyncButton" class="breadcrumb__sync-wrap">
 						<button
 							type="button"
 							t-att-class="'breadcrumb__sync-btn breadcrumb__sync-btn--' + state.syncStatus + (state.isPressing ? ' breadcrumb__sync-btn--pressing' : '')"
@@ -620,6 +620,7 @@ export class NoteComponent extends EnhancedComponent {
 				toggleDone.bind="toggleDone"
 				toggleOptionMode.bind="toggleOptionMode"
 				optionMode="state.optionMode"
+				showSync="showSyncButton"
 				syncStatus="state.syncStatus"
 				syncLabel="syncLabel"
 				isSyncing="state.isSyncing"
@@ -966,12 +967,32 @@ export class NoteComponent extends EnhancedComponent {
 		this.state.isPressing = false;
 	}
 
+	/**
+	 * Both sync buttons, the breadcrumb one and the control bar one, show
+	 * once some Odoo server is configured, or when the note already has a
+	 * sync state (pushed, pending, in error) that the user must still see
+	 * after the server was removed.
+	 */
+	get showSyncButton(): boolean {
+		return this.state.syncConfigs.length > 0 || this.state.syncStatus !== "local";
+	}
+
+	/** Without any Odoo server: offers to add one, and opens the add screen on yes. */
+	private async offerServer(): Promise<void> {
+		const { value } = await Dialog.confirm({
+			message: this.t("label.sync_no_server"),
+			okButtonTitle: this.t("label.sync_add_server"),
+			cancelButtonTitle: this.t("button.cancel"),
+		});
+		if (value) this.eventBus.trigger(Events.ROUTER_NAVIGATION, { url: "/applications/add" });
+	}
+
 	async openSyncPicker() {
 		if (this.state.showConfigPicker) return;
 		const configs = await loadSyncConfigs(this.appService);
 		this.state.syncConfigs = configs;
 		if (configs.length === 0) {
-			await Dialog.alert({ message: "Configurez la synchronisation dans les options." });
+			await this.offerServer();
 			return;
 		}
 		if (this.state.selectedConfigIds.length === 0) {
@@ -1296,7 +1317,9 @@ export class NoteComponent extends EnhancedComponent {
 	/**
 	 * A note the calendar just created for a day (see
 	 * ActivityCalendarComponent.newNoteOn) opens the sync picker with an
-	 * activity due that day, on the first selected server.
+	 * activity due that day, on the first selected server. Without any
+	 * server the handoff is dropped and nothing opens: the note stays a
+	 * local dated note.
 	 */
 	private async consumeCalendarHandoff() {
 		let handoff: { noteId?: string; day?: string } | null = null;
@@ -1307,6 +1330,9 @@ export class NoteComponent extends EnhancedComponent {
 		}
 		if (!handoff || handoff.noteId !== this.state.noteId || !handoff.day) return;
 		try { sessionStorage.removeItem(CALENDAR_HANDOFF_KEY); } catch { /* read once anyway */ }
+		const configs = await loadSyncConfigs(this.appService);
+		this.state.syncConfigs = configs;
+		if (configs.length === 0) return;
 		await this.openSyncPicker();
 		const cfg = this.state.syncConfigs.find((c: SyncConfig) => this.state.selectedConfigIds.includes(c.id));
 		if (!cfg || !this.state.showConfigPicker) return;
@@ -1441,13 +1467,18 @@ export class NoteComponent extends EnhancedComponent {
 		else if (this.state.debugDialog.visible) { ev.preventDefault(); this.closeDebugDialog(); }
 	}
 
-	private announceSyncStatus(status: string, offline = false) {
+	/**
+	 * Sets the screen reader announcement of a sync status; reason says why
+	 * a "pending" note waits (no network, or a server that did not answer).
+	 */
+	private announceSyncStatus(status: string, reason: "offline" | "unreachable" | null = null) {
+		const pending = reason === "offline" ? this.t("label.sync_announce_pending_offline")
+			: reason === "unreachable" ? this.t("label.sync_announce_pending_unreachable")
+			: this.t("label.sync_announce_pending");
 		const messages: Record<string, string> = {
-			synced:  "Note synchronisée.",
-			error:   "Erreur de synchronisation.",
-			pending: offline
-				? "Synchronisation en attente — hors ligne."
-				: "Synchronisation en attente.",
+			synced:  this.t("label.sync_announce_synced"),
+			error:   this.t("label.sync_announce_error"),
+			pending,
 		};
 		this.state.syncAnnouncement = messages[status] ?? "";
 		// Clear after screen reader has time to read it
@@ -1464,7 +1495,7 @@ export class NoteComponent extends EnhancedComponent {
 		this.state.syncConfigs = configs;
 
 		if (configs.length === 0) {
-			await Dialog.alert({ message: "Configurez la synchronisation dans les options." });
+			await this.offerServer();
 			return;
 		}
 
@@ -1617,7 +1648,7 @@ export class NoteComponent extends EnhancedComponent {
 		if (queued.length === 0) return;
 		await this.databaseService.markNotePendingForConfigs(this.state.noteId, queued.map((c) => c.id));
 		this.state.syncStatus = "pending";
-		this.announceSyncStatus("pending", true);
+		this.announceSyncStatus("pending", "offline");
 	}
 
 	/** Reads which of the note's files some servers did not get, and the dates they propose. */
@@ -1805,6 +1836,13 @@ export class NoteComponent extends EnhancedComponent {
 			this.announceSyncStatus(await this.refreshSyncStatusFromDb());
 			await this.loadSyncNotices();
 		} catch (e: unknown) {
+			// A server that did not answer: the note waits for it, without a dialog
+			if (isServerUnreachable(e)) {
+				await this.databaseService.markNotePendingForConfigs(this.state.noteId, [cfg.id]).catch(() => {});
+				this.state.syncStatus = "pending";
+				this.announceSyncStatus("pending", "unreachable");
+				return;
+			}
 			await this.databaseService.setNotePerServerStatus(this.state.noteId, cfg.id, "error").catch(() => {});
 			await this.databaseService.refreshNoteSyncStatus(this.state.noteId).catch(() => {});
 			this.state.syncStatus = "error";
@@ -1816,15 +1854,26 @@ export class NoteComponent extends EnhancedComponent {
 		}
 	}
 
+	/**
+	 * Pushes the note to every server of configs. A server that did not
+	 * answer (isServerUnreachable) leaves the note pending for it; the
+	 * dialog lists the refusals only, and with none the note shows pending.
+	 */
 	private async doPushAll(configs: SyncConfig[]) {
 		this.state.isSyncing = true;
 		const errors: string[] = [];
+		const unreachable: string[] = [];
 		try {
 			await this.syncService.pushEach(this.state.noteId, configs.map((c) => c.id), async (configId) => {
 				const cfg = configs.find((c) => c.id === configId)!;
 				try {
 					return await this.doPushCore(cfg);
 				} catch (e: unknown) {
+					if (isServerUnreachable(e)) {
+						await this.databaseService.markNotePendingForConfigs(this.state.noteId, [cfg.id]).catch(() => {});
+						unreachable.push(cfg.id);
+						return false;
+					}
 					await this.databaseService.setNotePerServerStatus(this.state.noteId, cfg.id, "error").catch(() => {});
 					await this.databaseService.refreshNoteSyncStatus(this.state.noteId).catch(() => {});
 					errors.push(`${cfg.name || cfg.appUrl}: ${e instanceof Error ? e.message : String(e)}`);
@@ -1842,6 +1891,9 @@ export class NoteComponent extends EnhancedComponent {
 			this.announceSyncStatus("error");
 			const msg = errors.join("\n");
 			this.showErrorDialog(`Erreurs sync :\n${msg}`);
+		} else if (unreachable.length > 0) {
+			this.state.syncStatus = "pending";
+			this.announceSyncStatus("pending", "unreachable");
 		} else {
 			this.announceSyncStatus(await this.refreshSyncStatusFromDb());
 		}

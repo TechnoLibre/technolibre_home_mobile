@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Model import from a file** — with no internet, Options › Transcription
+  and Options › Translation offer « Import a file » beside each model's
+  download: a `ggml-<model>.bin` for Whisper, a `.zip` holding
+  `encoder.onnx`, `decoder.onnx`, `source.spm` and `target.spm` for
+  MarianMT, copied to the phone by cable, SD card or a file manager. A
+  Whisper file without whisper.cpp's signature, or a zip where a file is
+  missing or found twice, is refused with its cause, and the model already
+  on the phone stays as it was until the new one is complete
 - **Maps and GPS tracks** — a Maps screen with a MapLibre view, and a track
   entry type in notes. Recording runs in a `location` foreground service
   that keeps going with the screen off, writes every point to an encrypted
@@ -722,6 +730,52 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the search field, the status list and the view menu follow the theme, a
   feature without a demo says why in plain text instead of a disabled
   button, and the header, ✕ and ▸/▾ buttons are larger to touch
+- **Transcription without network** — when Groq cannot be reached, a
+  transcription now runs on the phone's Whisper model if it is downloaded,
+  and otherwise reads « Groq unreachable and no local model: download a
+  model in Options › Transcription. ». A refusal from Groq, such as a bad
+  key, is still shown, without the fallback. Without Groq, a model never
+  downloaded reads « Transcription model not downloaded: download it in
+  Options › Transcription. ». The transcribe button of an audio or video
+  entry shows only when Groq has a key or the model is downloaded,
+  and a failed Whisper download says that internet is needed once
+- **Translation on the phone by default** — with no backend saved,
+  translation now uses MarianMT on the phone instead of Ollama at the
+  phone's own address, which never answered; an install that stored an
+  https Ollama URL keeps Ollama. A note's FR→EN and EN→FR buttons, on text,
+  audio and video, show only for a direction that can answer: its MarianMT
+  model downloaded, or an https Ollama or LibreTranslate address, the app
+  refusing http. A missing model reads « No translation model: download it
+  in Options › Translation. », and a failed download says that internet is
+  needed once
+- **Maps and track previews without network** — when the map style comes
+  neither from the network nor from an offline zone, the Maps screen and a
+  note's track preview draw on a plain background instead of an error: the
+  position and the tracks stay shown, under the banner « Basemap
+  unavailable offline ». Each style request gives up after 5 s, so a
+  stalled Wi-Fi reaches the zone's stored style within seconds; the plain
+  background is never kept, and the real map returns the next time the
+  map opens. The offline zones screen still needs the real style. A
+  source that forbids downloads reads « Online only: no offline zone »
+- **Calendar and notes without a server** — the calendar shows the dated
+  notes, which need no server: each date entry counts on its day and the
+  day lists it under « Notes », opening the note; a note an activity came
+  from shows once, as the activity. The filters, the team panel and the
+  offline line show only with an Odoo server. Without a server, a day's
+  « New note » opens the note alone, both sync buttons of a local note
+  (breadcrumb and control bar) are hidden, and a sync asked from the note
+  offers to add a server instead of an alert
+- **Sync to an unreachable server waits quietly** — a server that does not
+  answer (connection failure, timeout, a gateway answering 502, 503 or 504)
+  no longer puts the note in error with a dialog: the note stays pending
+  and is sent at the next sync. A full sync stops at the first request
+  that never left, and at the second timeout or gateway answer in a row
+  instead of waiting out a timeout for each note, while one note whose
+  request always fails does not hold back the others. A refusal
+  (wrong password, HTTP 500, an Odoo error) still shows the error, and so
+  does a configuration error, such as a redirect or a page that is not
+  Odoo's JSON, whose dialog shows the start of the answer. In key mode the
+  key is masked in every error
 - **Reordering notes keeps their Odoo links** — dragging a note in the
   list no longer forgets every note's task, opportunity and pending sync.
 - **Native calls no longer wait behind a request to an unreachable

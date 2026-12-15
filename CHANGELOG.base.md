@@ -14,6 +14,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 <!-- [en] -->
 ### Added
+- **Model import from a file** — with no internet, Options › Transcription
+  and Options › Translation offer « Import a file » beside each model's
+  download: a `ggml-<model>.bin` for Whisper, a `.zip` holding
+  `encoder.onnx`, `decoder.onnx`, `source.spm` and `target.spm` for
+  MarianMT, copied to the phone by cable, SD card or a file manager. A
+  Whisper file without whisper.cpp's signature, or a zip where a file is
+  missing or found twice, is refused with its cause, and the model already
+  on the phone stays as it was until the new one is complete
 - **Maps and GPS tracks** — a Maps screen with a MapLibre view, and a track
   entry type in notes. Recording runs in a `location` foreground service
   that keeps going with the screen off, writes every point to an encrypted
@@ -728,6 +736,52 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the search field, the status list and the view menu follow the theme, a
   feature without a demo says why in plain text instead of a disabled
   button, and the header, ✕ and ▸/▾ buttons are larger to touch
+- **Transcription without network** — when Groq cannot be reached, a
+  transcription now runs on the phone's Whisper model if it is downloaded,
+  and otherwise reads « Groq unreachable and no local model: download a
+  model in Options › Transcription. ». A refusal from Groq, such as a bad
+  key, is still shown, without the fallback. Without Groq, a model never
+  downloaded reads « Transcription model not downloaded: download it in
+  Options › Transcription. ». The transcribe button of an audio or video
+  entry shows only when Groq has a key or the model is downloaded,
+  and a failed Whisper download says that internet is needed once
+- **Translation on the phone by default** — with no backend saved,
+  translation now uses MarianMT on the phone instead of Ollama at the
+  phone's own address, which never answered; an install that stored an
+  https Ollama URL keeps Ollama. A note's FR→EN and EN→FR buttons, on text,
+  audio and video, show only for a direction that can answer: its MarianMT
+  model downloaded, or an https Ollama or LibreTranslate address, the app
+  refusing http. A missing model reads « No translation model: download it
+  in Options › Translation. », and a failed download says that internet is
+  needed once
+- **Maps and track previews without network** — when the map style comes
+  neither from the network nor from an offline zone, the Maps screen and a
+  note's track preview draw on a plain background instead of an error: the
+  position and the tracks stay shown, under the banner « Basemap
+  unavailable offline ». Each style request gives up after 5 s, so a
+  stalled Wi-Fi reaches the zone's stored style within seconds; the plain
+  background is never kept, and the real map returns the next time the
+  map opens. The offline zones screen still needs the real style. A
+  source that forbids downloads reads « Online only: no offline zone »
+- **Calendar and notes without a server** — the calendar shows the dated
+  notes, which need no server: each date entry counts on its day and the
+  day lists it under « Notes », opening the note; a note an activity came
+  from shows once, as the activity. The filters, the team panel and the
+  offline line show only with an Odoo server. Without a server, a day's
+  « New note » opens the note alone, both sync buttons of a local note
+  (breadcrumb and control bar) are hidden, and a sync asked from the note
+  offers to add a server instead of an alert
+- **Sync to an unreachable server waits quietly** — a server that does not
+  answer (connection failure, timeout, a gateway answering 502, 503 or 504)
+  no longer puts the note in error with a dialog: the note stays pending
+  and is sent at the next sync. A full sync stops at the first request
+  that never left, and at the second timeout or gateway answer in a row
+  instead of waiting out a timeout for each note, while one note whose
+  request always fails does not hold back the others. A refusal
+  (wrong password, HTTP 500, an Odoo error) still shows the error, and so
+  does a configuration error, such as a redirect or a page that is not
+  Odoo's JSON, whose dialog shows the start of the answer. In key mode the
+  key is masked in every error
 - **Reordering notes keeps their Odoo links** — dragging a note in the
   list no longer forgets every note's task, opportunity and pending sync.
 - **Native calls no longer wait behind a request to an unreachable
@@ -1204,6 +1258,15 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 <!-- [fr] -->
 ### Ajouté
+- **Import d'un modèle depuis un fichier** — sans internet, Options ›
+  Transcription et Options › Traduction offrent « Importer un fichier » à
+  côté du téléchargement de chaque modèle : un `ggml-<modèle>.bin` pour
+  Whisper, un `.zip` contenant `encoder.onnx`, `decoder.onnx`, `source.spm`
+  et `target.spm` pour MarianMT, copié sur le téléphone par câble, carte SD
+  ou gestionnaire de fichiers. Un fichier Whisper sans la signature de
+  whisper.cpp, ou un zip où un fichier manque ou figure deux fois, est
+  refusé avec sa cause, et le modèle déjà sur le téléphone reste tel quel
+  jusqu'à ce que le nouveau soit complet
 - **Cartes et traces GPS** — un écran Cartes avec une vue MapLibre, et un
   type d'entrée trace dans les notes. L'enregistrement tourne dans un
   service de premier plan `location` qui continue écran éteint, écrit
@@ -2007,6 +2070,58 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   vues suivent le thème, une fonctionnalité sans démo en donne la raison en
   texte au lieu d'un bouton désactivé, et les boutons d'en-tête, ✕ et ▸/▾
   sont plus grands au toucher
+- **Transcription sans réseau** — quand Groq est injoignable, une
+  transcription passe désormais par le modèle Whisper du téléphone s'il est
+  téléchargé, et sinon affiche « Groq injoignable et aucun modèle local :
+  téléchargez un modèle dans Options › Transcription. ». Un refus de Groq,
+  comme une clé invalide, reste affiché, sans repli. Sans Groq, un modèle
+  jamais téléchargé affiche « Modèle de transcription non téléchargé :
+  téléchargez-le dans Options › Transcription. ». Le bouton de
+  transcription d'une entrée audio ou vidéo ne s'affiche que si Groq a une
+  clé ou que le modèle est téléchargé, et un téléchargement Whisper échoué
+  dit qu'il faut internet une seule fois
+- **Traduction sur le téléphone par défaut** — sans service enregistré, la
+  traduction utilise désormais MarianMT sur le téléphone au lieu d'Ollama à
+  l'adresse du téléphone lui-même, qui ne répondait jamais ; une
+  installation qui a enregistré une URL Ollama en https garde Ollama. Les
+  boutons FR→EN et EN→FR d'une note, sur le texte, l'audio et la vidéo, ne
+  s'affichent que pour un sens qui peut répondre : son modèle MarianMT
+  téléchargé, ou une adresse Ollama ou LibreTranslate en https,
+  l'application refusant le http. Un modèle absent affiche « Modèle de
+  traduction absent : téléchargez-le dans Options › Traduction. », et un
+  téléchargement échoué dit qu'il faut internet une seule fois
+- **Cartes et aperçus de trace sans réseau** — quand le style de la carte
+  ne vient ni du réseau ni d'une zone hors ligne, l'écran Cartes et
+  l'aperçu d'une trace dans une note dessinent sur un fond uni au lieu
+  d'une erreur : la position et les traces restent affichées, sous le
+  bandeau « Fond de carte indisponible hors ligne ». Chaque requête de
+  style abandonne après 5 s, si bien qu'un Wi-Fi bloqué atteint en
+  quelques secondes le style stocké par la zone ; le fond uni n'est jamais
+  conservé, et la vraie carte revient à la prochaine ouverture de la
+  carte. L'écran des zones hors ligne exige toujours le vrai style. Une
+  source qui interdit les téléchargements affiche « En ligne seulement :
+  aucune zone hors ligne »
+- **Calendrier et notes sans serveur** — le calendrier affiche les notes
+  datées, qui n'ont besoin d'aucun serveur : chaque entrée date compte sur
+  son jour et le jour la liste sous « Notes », ouvrant la note ; une note
+  dont vient une activité s'affiche une fois, comme l'activité. Les
+  filtres, le panneau d'équipe et la ligne hors ligne ne s'affichent
+  qu'avec un serveur Odoo. Sans serveur, « Nouvelle note » d'un jour ouvre
+  la note seule, les deux boutons de sync d'une note locale (fil d'Ariane
+  et barre de contrôle) sont cachés, et une sync demandée depuis la note
+  propose d'ajouter un serveur au lieu d'une alerte
+- **La synchronisation vers un serveur injoignable attend sans bruit** — un
+  serveur qui ne répond pas (échec de connexion, délai dépassé, passerelle
+  qui répond 502, 503 ou 504) ne met plus la note en erreur avec une boîte
+  de dialogue : la note reste en attente et part à la synchronisation
+  suivante. Une synchronisation complète s'arrête à la première requête
+  qui n'est pas partie, et au deuxième délai dépassé ou réponse de
+  passerelle de suite au lieu d'attendre un délai pour chaque note, sans
+  qu'une note dont la requête échoue toujours retienne les autres. Un refus
+  (mot de passe erroné, HTTP 500, erreur d'Odoo) montre toujours l'erreur,
+  tout comme une erreur de configuration, telle une redirection ou une page
+  qui n'est pas le JSON d'Odoo, dont la boîte de dialogue montre le début
+  de la réponse. En mode clé, la clé est masquée dans toute erreur
 - **Réordonner les notes garde leurs liens Odoo** — glisser une note
   dans la liste n'oublie plus la tâche, l'opportunité et la
   synchronisation en attente de chaque note.

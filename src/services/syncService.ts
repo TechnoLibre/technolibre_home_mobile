@@ -36,10 +36,12 @@ import { fitPartnerValues, PHONE_MIN_DIGITS, phoneDigits, samePhone, type Partne
 import {
   credentialsOf,
   isKeyMode,
+  isServerUnreachable,
   KeyGuard,
   OdooRpcClient,
   OdooRpcError,
   RemoteRecordDeletedError,
+  ServerUnreachableError,
   StoredSession,
   SyncCredentials,
 } from "./odoo/odooRpcClient";
@@ -92,6 +94,8 @@ export interface SyncResult {
   pushed: number;
   pulled: number;
   errors: string[];
+  /** The server did not answer (isServerUnreachable): the run stopped, its notes stay pending. */
+  unreachable?: boolean;
 }
 
 /** Remote model a note is mirrored to by pushNote / pullNotes. */
@@ -3229,6 +3233,16 @@ export class SyncService {
    * 3. In key mode, send the activity ping (see ping())
    * 4. With no error, store the time it ended (recordSyncRun)
    *
+   * A push the server does not answer (isServerUnreachable) leaves its note
+   * pending and sets result.unreachable. A request that never left
+   * (RequestNotSentError, a fetch failure) ends the run at once; a
+   * ServerUnreachableError (a timeout, a 502 to 504, which one note's own
+   * request can cause) ends it only at the second in a row, a pushed note
+   * resetting the count: a run waits out at most two timeouts, and a note
+   * whose request always fails does not keep the notes after it unsent.
+   * An ended run makes no other push, outbox operation, pull, ping or
+   * recordSyncRun.
+   *
    * A note is pushed when some kind of it has something due (see
    * hasDueKind); its kinds whose creation waits out its retry delay or
    * for the user (blocked, incomplete) are skipped within the push. force
@@ -3260,6 +3274,7 @@ export class SyncService {
     const result: SyncResult = { pushed: 0, pulled: 0, errors: [] };
 
     const pushed = new Set<string>();
+    let unansweredInARow = 0;
     for (const noteId of await this.db.getNoteIdsPendingForConfig(configId)) {
       if (!(await this.hasDueKind(noteId, configId, !!options.force))) continue;
       pushed.add(noteId);
@@ -3270,8 +3285,21 @@ export class SyncService {
           return true;
         });
         result.pushed++;
+        unansweredInARow = 0;
       } catch (e: unknown) {
         result.errors.push(`Push ${noteId}: ${e instanceof Error ? e.message : String(e)}`);
+        // The note stays pending. A request that never left says the
+        // server is out of reach: the run stops here. One the server did
+        // not answer may be this note's alone (a worker killed on a time
+        // or memory limit): the next note is tried, and a second in a row
+        // stops the run, each one having waited out its own timeout
+        if (isServerUnreachable(e)) {
+          await this.db.setNotePerServerStatus(noteId, configId, "pending").catch(() => {});
+          await this.db.refreshNoteSyncStatus(noteId).catch(() => {});
+          result.unreachable = true;
+          if (!(e instanceof ServerUnreachableError) || ++unansweredInARow >= 2) return result;
+          continue;
+        }
         // Deleted remote task: already dropped from the queue by pushNote;
         // a conflict: the server's status says so already
         if (e instanceof RemoteRecordDeletedError || e instanceof SyncConflictError) continue;

@@ -12,6 +12,7 @@ import { Note, NoteEntry } from "../models/note";
 import { syncConfigIdFor } from "../models/syncConfig";
 import { addNoteLinksTable } from "../services/migrations/addNoteLinksTable";
 import { LAST_SYNC_RUN_KEY } from "../services/lastSyncRun";
+import { RequestNotSentError, ServerUnreachableError } from "../services/odoo/odooRpcClient";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -1093,6 +1094,76 @@ describe("SyncService.syncAll", () => {
     const result = await svc.syncAll(CREDS);
     expect(result.pushed).toBe(1);
     expect(result.errors).toHaveLength(1);
+  });
+
+  it("stops at the first note whose fetch failed and leaves the notes pending", async () => {
+    await db.addNote(makeNote({ id: "ur-1" }));
+    await db.markNotePendingForConfigs("ur-1", [CONFIG_ID]);
+    await db.addNote(makeNote({ id: "ur-2" }));
+    await db.markNotePendingForConfigs("ur-2", [CONFIG_ID]);
+
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await svc.syncAll(CREDS);
+    expect(result.unreachable).toBe(true);
+    expect(result.errors.length).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await db.getNotePerServerStatus("ur-1")).toEqual({ [CONFIG_ID]: "pending" });
+    expect((await db.getNoteSyncInfo("ur-1")).syncStatus).toBe("pending");
+    expect(await db.getNotePerServerStatus("ur-2")).toEqual({ [CONFIG_ID]: "pending" });
+    expect((await db.getNoteSyncInfo("ur-2")).syncStatus).toBe("pending");
+  });
+
+  it("a note the server does not answer stays pending, the next note is still pushed", async () => {
+    await db.addNote(makeNote({ id: "ur-a" }));
+    await db.markNotePendingForConfigs("ur-a", [CONFIG_ID]);
+    await db.addNote(makeNote({ id: "ur-b" }));
+    await db.markNotePendingForConfigs("ur-b", [CONFIG_ID]);
+    const [stuck, next] = await db.getNoteIdsPendingForConfig(CONFIG_ID);
+    const pushNote = vi.spyOn(svc, "pushNote").mockImplementation(async (_c, noteId) => {
+      if (noteId === stuck) throw new ServerUnreachableError("HTTP 502 depuis /x — y");
+    });
+    vi.stubGlobal("fetch", mockFetch({ result: [] }));
+
+    const result = await svc.syncAll(CREDS);
+    expect(pushNote.mock.calls.map((c) => c[1])).toEqual([stuck, next]);
+    expect(result.pushed).toBe(1);
+    expect(result.unreachable).toBe(true);
+    expect(await db.getNotePerServerStatus(stuck)).toEqual({ [CONFIG_ID]: "pending" });
+  });
+
+  it("stops at the second unreachable note in a row, a push in between resets the count", async () => {
+    for (const id of ["ur-c", "ur-d", "ur-e", "ur-f", "ur-g"]) {
+      await db.addNote(makeNote({ id }));
+      await db.markNotePendingForConfigs(id, [CONFIG_ID]);
+    }
+    const order = await db.getNoteIdsPendingForConfig(CONFIG_ID);
+    // unreachable, pushed, unreachable, unreachable: the run stops, the 5th is never tried
+    const pushNote = vi.spyOn(svc, "pushNote").mockImplementation(async (_c, noteId) => {
+      if (noteId !== order[1]) throw new ServerUnreachableError("timeout");
+    });
+    const fetchMock = mockFetch({ result: [] });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await svc.syncAll(CREDS);
+    expect(pushNote.mock.calls.map((c) => c[1])).toEqual(order.slice(0, 4));
+    expect(result.unreachable).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await db.getNotePerServerStatus(order[4])).toEqual({ [CONFIG_ID]: "pending" });
+  });
+
+  it("stops at once on a request that never left", async () => {
+    await db.addNote(makeNote({ id: "ur-h" }));
+    await db.markNotePendingForConfigs("ur-h", [CONFIG_ID]);
+    await db.addNote(makeNote({ id: "ur-i" }));
+    await db.markNotePendingForConfigs("ur-i", [CONFIG_ID]);
+    const pushNote = vi.spyOn(svc, "pushNote").mockRejectedValue(new RequestNotSentError("unsent"));
+    vi.stubGlobal("fetch", mockFetch({ result: [] }));
+
+    const result = await svc.syncAll(CREDS);
+    expect(pushNote).toHaveBeenCalledTimes(1);
+    expect(result.unreachable).toBe(true);
   });
 
   it("stores the end of a sync without error, not of one with an error", async () => {

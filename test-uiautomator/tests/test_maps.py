@@ -208,6 +208,13 @@ class DumpHelpersTest(unittest.TestCase):
         )
         self.assertEqual(maps.frame_error(parse_dump(MAPS_SCREEN)), "")
 
+    def test_basemap_banner_is_not_a_frame_error(self):
+        fr = (Path(__file__).resolve().parents[2] / "src/i18n/fr.ts").read_text(encoding="utf-8")
+        self.assertIn(f'"map.basemap_offline": "{maps.BASEMAP_OFFLINE}"', fr)
+        self.assertNotIn(maps.BASEMAP_OFFLINE, maps.FRAME_ERRORS)
+        shown = dump(node(text=maps.BASEMAP_OFFLINE), node(desc="Map"))
+        self.assertEqual(maps.frame_error(parse_dump(shown)), "")
+
     def test_permission_request(self):
         prompt = dump(node(text="Allow?", pkg="com.android.permissioncontroller"))
         self.assertTrue(android.is_permission_request(parse_dump(prompt)))

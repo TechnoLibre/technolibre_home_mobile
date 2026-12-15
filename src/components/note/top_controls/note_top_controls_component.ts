@@ -75,6 +75,7 @@ export class NoteTopControlsComponent extends EnhancedComponent {
 			<p t-esc="t('button.edit_mode')"/>
 		</a>
 		<a
+			t-if="props.showSync"
 			id="note__control__sync"
 			t-att-class="'note__control note__control__sync--' + props.syncStatus + (state.isPressing ? ' note__control__sync--pressing' : '')"
 			role="button"

@@ -2,6 +2,7 @@ import { Capacitor } from "@capacitor/core";
 import { MarianPlugin } from "../plugins/marianPlugin";
 import type { MarianModel } from "../plugins/marianPlugin";
 import { DatabaseService } from "./databaseService";
+import { t } from "../i18n";
 
 const PREF_API_TYPE          = "translation_api_type";
 const PREF_LIBRE_URL         = "translation_libre_url";
@@ -29,6 +30,23 @@ const LANG_NAMES: Record<TranslationLang, string> = {
     en: "English",
 };
 
+/**
+ * MarianMT is selected but the model of the asked direction is not on the
+ * device. Its message tells the user where to download it, and is the only
+ * text the note entries show for it.
+ */
+export class TranslationModelMissingError extends Error {
+    constructor() {
+        super(t("error.translation_model_missing"));
+        this.name = "TranslationModelMissingError";
+    }
+}
+
+/** The WebView's CSP blocks http:// fetches: only an https:// server answers. */
+function isHttpsUrl(url: string): boolean {
+    return /^https:\/\//i.test(url.trim());
+}
+
 export class TranslationService {
     private readonly db: DatabaseService;
 
@@ -41,7 +59,13 @@ export class TranslationService {
     async getApiType(): Promise<TranslationApiType> {
         const v = await this.db.getUserGraphicPref(PREF_API_TYPE).catch(() => null);
         if (v === "marian" || v === "libretranslate" || v === "mymemory" || v === "ollama") return v;
-        return "ollama"; // default (existing installs keep Ollama; new installs can switch to MarianMT)
+        // MarianMT runs on the phone and is the default: Ollama's default
+        // address is the phone's own localhost over http, which never answers
+        // (no Ollama runs there, and the WebView's CSP blocks http). An https
+        // Ollama URL stored without a saved backend keeps Ollama selected; an
+        // http one could never answer and gives MarianMT.
+        const ollamaUrl = await this.db.getUserGraphicPref(PREF_OLLAMA_URL).catch(() => null);
+        return isHttpsUrl(ollamaUrl ?? "") ? "ollama" : "marian";
     }
 
     async setApiType(type: TranslationApiType): Promise<void> {
@@ -93,6 +117,35 @@ export class TranslationService {
 
     // ── Public API ────────────────────────────────────────────────────────────
 
+    /**
+     * Whether translate() in this direction can answer with the stored
+     * settings, so the note entries show only the buttons that work.
+     * MarianMT: on Android with the direction's selected model downloaded (a
+     * failed check counts as absent). Ollama and LibreTranslate: the stored
+     * URL is https, the only scheme the WebView lets through. MyMemory:
+     * always, its endpoint is https.
+     */
+    async isReady(direction: "fr-en" | "en-fr"): Promise<boolean> {
+        switch (await this.getApiType()) {
+            case "marian": {
+                if (!Capacitor.isNativePlatform()) return false;
+                const model = await this.getSelectedMarianModel(direction);
+                try {
+                    const { exists } = await MarianPlugin.isModelDownloaded({ model });
+                    return exists === true;
+                } catch {
+                    return false;
+                }
+            }
+            case "ollama":
+                return isHttpsUrl(await this.getOllamaUrl());
+            case "libretranslate":
+                return isHttpsUrl(await this.getLibreTranslateUrl());
+            case "mymemory":
+                return true;
+        }
+    }
+
     async translate(
         text: string,
         source: TranslationLang,
@@ -127,6 +180,10 @@ export class TranslationService {
         }
         const direction = `${source}-${target}` as "fr-en" | "en-fr";
         const model = await this.getSelectedMarianModel(direction);
+        // Checked first: the native translate() of a missing model fails with
+        // a technical message the user cannot act on.
+        const { exists } = await MarianPlugin.isModelDownloaded({ model });
+        if (!exists) throw new TranslationModelMissingError();
         const { text: translated } = await MarianPlugin.translate({ text, model });
         if (!translated?.trim()) throw new Error("MarianMT returned an empty translation.");
         return translated;

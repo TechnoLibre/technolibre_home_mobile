@@ -83,6 +83,8 @@ TITLE = "Cartes"  # map.title, the heading of /map
 CANVAS = re.compile(r"^Map$")  # MapLibre's aria-label of its canvas (Map.Title, not translated)
 LOADING = "Chargement de la carte…"  # map.loading
 STYLE_ERROR = "Le style de la carte ne se charge ni du réseau ni du téléphone."  # map.style_error
+# map.basemap_offline, a banner over a map that still shows: not a frame error
+BASEMAP_OFFLINE = "Fond de carte indisponible hors ligne : la position et les traces restent affichées."
 VIEW_ERROR = "La carte ne peut pas être affichée."  # map.view_error, over the frame
 NO_WEBGL = "La carte exige WebGL, que cet appareil ne fournit pas."  # map.no_webgl
 FRAME_ERRORS = (STYLE_ERROR, VIEW_ERROR, NO_WEBGL)

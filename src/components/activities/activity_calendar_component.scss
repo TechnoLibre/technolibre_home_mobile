@@ -163,6 +163,13 @@
 	background: #7f8c8d;
 }
 
+/* A dated local note: an outlined pill, apart from the filled activity counts. */
+.activity-calendar__count--note {
+	background: transparent;
+	border: 1px solid var(--accent-color);
+	color: var(--accent-color);
+}
+
 .activity-calendar__day {
 	display: flex;
 	flex-direction: column;
@@ -206,6 +213,19 @@
 .activity-calendar__item--srv-3 { border-left-color: #d35400; }
 .activity-calendar__item--srv-4 { border-left-color: #16a085; }
 .activity-calendar__item--srv-5 { border-left-color: #c0392b; }
+
+/* A dated local note of the selected day: the whole row opens the note. */
+.activity-calendar__note-row {
+	background: var(--card-hover-bg);
+	border: none;
+	border-left: 4px dashed var(--text-greyed-out);
+	border-radius: 0.375rem;
+	color: inherit;
+	cursor: pointer;
+	font-size: 0.9rem;
+	padding: 0.5rem 0.75rem;
+	text-align: left;
+}
 
 .activity-calendar__item-title {
 	font-size: 0.9rem;

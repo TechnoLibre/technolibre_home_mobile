@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
-import { TranslationService } from "../services/translationService";
+import { TranslationModelMissingError, TranslationService } from "../services/translationService";
 import { DatabaseService } from "../services/databaseService";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import type { MarianModel } from "../plugins/marianPlugin";
@@ -42,6 +42,8 @@ describe("TranslationService", () => {
 
         // Re-apply default mock return values cleared by vi.clearAllMocks().
         vi.mocked(MarianPlugin.translate).mockResolvedValue({ text: "translated text" });
+        // The model is on the device unless a test says otherwise.
+        vi.mocked(MarianPlugin.isModelDownloaded).mockResolvedValue({ exists: true });
     });
 
     afterEach(() => {
@@ -51,8 +53,18 @@ describe("TranslationService", () => {
     // ── getApiType ────────────────────────────────────────────────────────────
 
     describe("getApiType", () => {
-        it("returns 'ollama' by default when no pref is stored", async () => {
+        it("returns 'marian' by default when no pref is stored", async () => {
+            expect(await service.getApiType()).toBe("marian");
+        });
+
+        it("keeps Ollama when no backend is stored but an https Ollama URL is", async () => {
+            await db.setUserGraphicPref("translation_ollama_url", "https://ollama.example.com");
             expect(await service.getApiType()).toBe("ollama");
+        });
+
+        it("returns 'marian' when no backend is stored and the Ollama URL is http", async () => {
+            await db.setUserGraphicPref("translation_ollama_url", "http://localhost:11434");
+            expect(await service.getApiType()).toBe("marian");
         });
 
         it("returns 'marian' when stored as 'marian'", async () => {
@@ -75,14 +87,14 @@ describe("TranslationService", () => {
             expect(await service.getApiType()).toBe("ollama");
         });
 
-        it("falls back to 'ollama' when an unknown value is stored", async () => {
+        it("falls back to 'marian' when an unknown value is stored", async () => {
             await db.setUserGraphicPref("translation_api_type", "deepl_unknown");
-            expect(await service.getApiType()).toBe("ollama");
+            expect(await service.getApiType()).toBe("marian");
         });
 
-        it("falls back to 'ollama' when an empty string is stored", async () => {
+        it("falls back to 'marian' when an empty string is stored", async () => {
             await db.setUserGraphicPref("translation_api_type", "");
-            expect(await service.getApiType()).toBe("ollama");
+            expect(await service.getApiType()).toBe("marian");
         });
     });
 
@@ -993,6 +1005,17 @@ describe("TranslationService", () => {
             );
         });
 
+        it("rejects with TranslationModelMissingError without the model, MarianPlugin.translate not called", async () => {
+            (Capacitor as { isNativePlatform: () => boolean }).isNativePlatform = () => true;
+            vi.mocked(MarianPlugin.isModelDownloaded).mockResolvedValue({ exists: false });
+
+            await expect(service.translate("Bonjour", "fr", "en")).rejects.toBeInstanceOf(
+                TranslationModelMissingError
+            );
+            expect(MarianPlugin.isModelDownloaded).toHaveBeenCalledWith({ model: "fr-en-tiny" });
+            expect(MarianPlugin.translate).not.toHaveBeenCalled();
+        });
+
         it("propagates rejection from MarianPlugin.translate", async () => {
             (Capacitor as { isNativePlatform: () => boolean }).isNativePlatform = () => true;
             vi.mocked(MarianPlugin.translate).mockRejectedValue(new Error("Model not loaded"));
@@ -1000,6 +1023,69 @@ describe("TranslationService", () => {
             await expect(service.translate("Bonjour", "fr", "en")).rejects.toThrow(
                 "Model not loaded"
             );
+        });
+    });
+
+    // ── isReady ───────────────────────────────────────────────────────────────
+
+    describe("isReady", () => {
+        const native = (on: boolean) => {
+            (Capacitor as { isNativePlatform: () => boolean }).isNativePlatform = () => on;
+        };
+
+        it("marian on native with the model downloaded is ready", async () => {
+            native(true);
+            await service.setApiType("marian");
+            await service.setSelectedMarianModel("en-fr-base");
+            expect(await service.isReady("en-fr")).toBe(true);
+            expect(MarianPlugin.isModelDownloaded).toHaveBeenCalledWith({ model: "en-fr-base" });
+        });
+
+        it("marian on native without the model is not ready", async () => {
+            native(true);
+            await service.setApiType("marian");
+            vi.mocked(MarianPlugin.isModelDownloaded).mockResolvedValue({ exists: false });
+            expect(await service.isReady("fr-en")).toBe(false);
+        });
+
+        it("marian is not ready when the model check rejects", async () => {
+            native(true);
+            await service.setApiType("marian");
+            vi.mocked(MarianPlugin.isModelDownloaded).mockRejectedValue(new Error("no plugin"));
+            expect(await service.isReady("fr-en")).toBe(false);
+        });
+
+        it("marian off native is not ready", async () => {
+            native(false);
+            await service.setApiType("marian");
+            expect(await service.isReady("fr-en")).toBe(false);
+            expect(MarianPlugin.isModelDownloaded).not.toHaveBeenCalled();
+        });
+
+        it("ollama over http://localhost:11434 is not ready", async () => {
+            await service.setApiType("ollama");
+            await service.setOllamaUrl("http://localhost:11434");
+            expect(await service.isReady("fr-en")).toBe(false);
+        });
+
+        it("ollama with an https:// URL is ready", async () => {
+            await service.setApiType("ollama");
+            await service.setOllamaUrl("https://ollama.example.com");
+            expect(await service.isReady("fr-en")).toBe(true);
+        });
+
+        it("libretranslate over http is not ready, over https it is", async () => {
+            await service.setApiType("libretranslate");
+            await service.setLibreTranslateUrl("http://translate.example.com/translate");
+            expect(await service.isReady("en-fr")).toBe(false);
+            await service.setLibreTranslateUrl("https://translate.example.com/translate");
+            expect(await service.isReady("en-fr")).toBe(true);
+        });
+
+        it("mymemory is ready", async () => {
+            await service.setApiType("mymemory");
+            expect(await service.isReady("fr-en")).toBe(true);
+            expect(await service.isReady("en-fr")).toBe(true);
         });
     });
 

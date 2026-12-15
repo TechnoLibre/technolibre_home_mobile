@@ -47,6 +47,12 @@ interface WhisperPlugin {
     unloadModel(): Promise<void>;
     /** Delete the model file from disk, unloading it from memory first if needed. */
     deleteModel(opts: { model: WhisperModel }): Promise<void>;
+    /**
+     * Import a ggml-<model>.bin file picked by the user (content:// uri) as
+     * the model, unloading it first when it is the loaded one. A file without
+     * whisper.cpp's magic is refused and the model already there is kept.
+     */
+    importModel(options: { model: string; uri: string }): Promise<void>;
     addListener(
         event: "progress",
         fn: (data: WhisperProgressEvent) => void

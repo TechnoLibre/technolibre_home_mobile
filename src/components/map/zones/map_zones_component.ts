@@ -229,8 +229,14 @@ export class MapZonesComponent extends EnhancedComponent {
         }
         await this.loadZones();
         try {
-            const { source, style } = await activeMap(this.mapStore);
+            const { source, style, fallback } = await activeMap(this.mapStore);
             if (this.destroyed) return;
+            // A zone is planned on the tile layers of the source's own style,
+            // which the plain fallback does not have.
+            if (fallback) {
+                this.state.styleError = true;
+                return;
+            }
             this.source = source;
             this.style = style;
             this.layers = tileLayers(style, source);

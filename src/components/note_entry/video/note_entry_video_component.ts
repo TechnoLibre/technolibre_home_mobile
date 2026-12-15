@@ -6,6 +6,7 @@ import { NoteEntryVideoParams } from "../../../models/note";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { Events } from "../../../constants/events";
+import { TranslationModelMissingError } from "../../../services/translationService";
 import { noteFileAvailable } from "../../../plugins/noteFilePlugin";
 import type { FileInfo } from "../../../plugins/noteFilePlugin";
 import { isFileGone, playsInApp } from "../../../services/note/noteFileEntry";
@@ -130,6 +131,7 @@ export class NoteEntryVideoComponent extends EnhancedComponent {
 						<button
 							type="button"
 							class="note-entry__video__translate-btn"
+							t-if="state.translateReady.en"
 							t-att-disabled="state.isTranslating"
 							t-att-aria-busy="state.translatingTarget === 'en' ? 'true' : 'false'"
 							t-att-aria-label="t('button.translate_fr_en')"
@@ -141,6 +143,7 @@ export class NoteEntryVideoComponent extends EnhancedComponent {
 						<button
 							type="button"
 							class="note-entry__video__translate-btn"
+							t-if="state.translateReady.fr"
 							t-att-disabled="state.isTranslating"
 							t-att-aria-busy="state.translatingTarget === 'fr' ? 'true' : 'false'"
 							t-att-aria-label="t('button.translate_en_fr')"
@@ -187,6 +190,7 @@ export class NoteEntryVideoComponent extends EnhancedComponent {
 			transcriptionEnabled:  false,
 			isTranslating:         false,
 			translatingTarget:     null as "fr" | "en" | null,
+			translateReady:        { en: false, fr: false },
 		});
 
 		let _unsubProgress: (() => void) | null = null;
@@ -197,11 +201,8 @@ export class NoteEntryVideoComponent extends EnhancedComponent {
 			this.state.transcriptionPercent = 0;
 		};
 
-		this.transcriptionService.isEnabled()
-			.then((enabled) => {
-				this.state.transcriptionEnabled = enabled && Capacitor.isNativePlatform();
-			})
-			.catch(() => {});
+		// Non-blocking check: the button stays hidden until it resolves.
+		this.loadTranscriptionEnabled();
 
 		onMounted(() => {
 			const raw = this.props.params?.path;
@@ -222,6 +223,8 @@ export class NoteEntryVideoComponent extends EnhancedComponent {
 			}
 		});
 
+		onMounted(() => this.loadTranslateReady());
+
 		onWillDestroy(() => {
 			if (_unsubProgress) _unsubProgress();
 			if (_unsubDone) _unsubDone();
@@ -241,6 +244,38 @@ export class NoteEntryVideoComponent extends EnhancedComponent {
 		});
 	}
 
+	/**
+	 * Shows the transcribe button when transcription is enabled, the app runs on
+	 * the device, and a backend is ready (Groq with a key, or the selected
+	 * local model downloaded). Any failure of the check leaves it hidden.
+	 */
+	async loadTranscriptionEnabled(): Promise<void> {
+		try {
+			this.state.transcriptionEnabled = Capacitor.isNativePlatform()
+				&& await this.transcriptionService.isEnabled()
+				&& await this.transcriptionService.isReady();
+		} catch {
+			this.state.transcriptionEnabled = false;
+		}
+	}
+
+	/**
+	 * Which translate buttons to show: en for the fr-en direction, fr for
+	 * en-fr, each true only when TranslationService.isReady says that
+	 * direction can answer. A failed check hides both.
+	 */
+	async loadTranslateReady(): Promise<void> {
+		try {
+			const [en, fr] = await Promise.all([
+				this.translationService.isReady("fr-en"),
+				this.translationService.isReady("en-fr"),
+			]);
+			this.state.translateReady = { en, fr };
+		} catch {
+			this.state.translateReady = { en: false, fr: false };
+		}
+	}
+
 	async translateTranscription(source: "fr" | "en", target: "fr" | "en") {
 		const text = this.props.params?.transcription;
 		if (!text?.trim() || this.state.isTranslating) return;
@@ -256,9 +291,12 @@ export class NoteEntryVideoComponent extends EnhancedComponent {
 				field: "transcription",
 			});
 		} catch (e: unknown) {
+			// A missing model has its own message, which says what to do.
 			const msg = e instanceof Error ? e.message : String(e);
 			await Dialog.alert({
-				message: this.t("error.translation_failed", { error: msg }),
+				message: e instanceof TranslationModelMissingError
+					? msg
+					: this.t("error.translation_failed", { error: msg }),
 			});
 		} finally {
 			this.state.isTranslating     = false;
@@ -376,7 +414,7 @@ export class NoteEntryVideoComponent extends EnhancedComponent {
 			await this.transcriptionService.transcribe(path, "fr", noteId, this.props.id, rawPath);
 		} catch (e: unknown) {
 			const msg = e instanceof Error ? e.message : String(e);
-			Dialog.alert({ message: `Transcription échouée : ${msg}` });
+			Dialog.alert({ message: this.t("error.transcription_failed", { error: msg }) });
 		} finally {
 			unsubProgress();
 			this.state.isTranscribing = false;

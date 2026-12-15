@@ -6,15 +6,16 @@
  * untouched when Groq is disabled or the key is missing.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { TranscriptionService, GROQ_MAX_BYTES, groqTooBig, groqFileName } from "../services/transcriptionService";
+import { TranscriptionService, GROQ_MAX_BYTES, GroqUnreachableError, groqTooBig, groqFileName } from "../services/transcriptionService";
 import { DatabaseService } from "../services/databaseService";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import { Capacitor } from "@capacitor/core";
 import { Events } from "../constants/events";
 import { Filesystem } from "@capacitor/filesystem";
 import { formatBytes } from "../utils/formatBytes";
-import { getCurrentLocale } from "../i18n";
+import { getCurrentLocale, t } from "../i18n";
 import { NoteFile, noteFileAvailable } from "../plugins/noteFilePlugin";
+import { WhisperPlugin } from "../plugins/whisperPlugin";
 
 vi.mock("../plugins/whisperPlugin", () => ({
     WhisperPlugin: {
@@ -57,6 +58,8 @@ describe("TranscriptionService — Groq cloud branch", () => {
         vi.mocked(Filesystem.stat).mockReset().mockRejectedValue(new Error("no stat"));
         vi.mocked(NoteFile.probe).mockReset();
         vi.mocked(noteFileAvailable).mockReturnValue(true);
+        vi.mocked(WhisperPlugin.getModelPath).mockResolvedValue({ path: "/p", exists: true });
+        vi.mocked(WhisperPlugin.transcribe).mockClear();
         service = new TranscriptionService(db);
     });
 
@@ -129,6 +132,41 @@ describe("TranscriptionService — Groq cloud branch", () => {
         });
         await expect(service.transcribe("audio.m4a", "fr", "n1", "e1"))
             .rejects.toThrow(/Groq HTTP 401.*Invalid API key/);
+    });
+
+    it("Groq unreachable falls back to the local model", async () => {
+        await enableGroq();
+        fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+        expect(await service.transcribe("audio.m4a", "fr", "n1", "e1")).toBe("local result");
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(WhisperPlugin.transcribe).toHaveBeenCalledTimes(1);
+    });
+
+    it("Groq unreachable without a local model says so", async () => {
+        await enableGroq();
+        fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+        vi.mocked(WhisperPlugin.getModelPath).mockResolvedValue({ path: "/p", exists: false });
+        await expect(service.transcribe("audio.m4a", "fr", "n1", "e1"))
+            .rejects.toThrow(t("transcription.groq_offline"));
+        expect(WhisperPlugin.transcribe).not.toHaveBeenCalled();
+    });
+
+    it("an HTTP 401 from Groq is raised, the local model is not used", async () => {
+        await enableGroq();
+        fetchMock.mockResolvedValue({ ok: false, status: 401, text: async () => "bad key" });
+        await expect(service.transcribe("audio.m4a", "fr", "n1", "e1"))
+            .rejects.toThrow("Groq HTTP 401");
+        expect(WhisperPlugin.transcribe).not.toHaveBeenCalled();
+    });
+
+    it("throws GroqUnreachableError only when fetch itself rejects", async () => {
+        const groq = (service as any)._transcribeViaGroq.bind(service);
+        fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+        await expect(groq("audio.m4a", "fr", "k", () => {}, null)).rejects.toBeInstanceOf(GroqUnreachableError);
+        fetchMock.mockResolvedValue({ ok: false, status: 503, text: async () => "" });
+        const refused = await groq("audio.m4a", "fr", "k", () => {}, null).catch((e: unknown) => e);
+        expect(refused).not.toBeInstanceOf(GroqUnreachableError);
+        expect((refused as Error).message).toContain("Groq HTTP 503");
     });
 
     it("fires SET_ENTRY_TRANSCRIPTION on success when bus + entryId set", async () => {

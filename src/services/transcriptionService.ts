@@ -24,6 +24,19 @@ const GROQ_MODEL = "whisper-large-v3";
 export const GROQ_MAX_BYTES = 25_000_000;
 
 /**
+ * Groq could not be reached: `fetch` itself rejected (no network, DNS or
+ * TLS failure), so no answer came back. An HTTP answer, a refusal of the
+ * key included, is a plain Error "Groq HTTP <status>" instead, so that
+ * transcribe() falls back to the local model only when Groq is offline.
+ */
+export class GroqUnreachableError extends Error {
+    constructor(cause: unknown) {
+        super(`Groq unreachable: ${cause instanceof Error ? cause.message : String(cause)}`);
+        this.name = "GroqUnreachableError";
+    }
+}
+
+/**
  * Whether a file is not sent to Groq: a known size over GROQ_MAX_BYTES, or
  * an unknown size on a content:// link, whose bytes would otherwise be read
  * blind. A local path of unknown size is a missing file, left to readFile
@@ -294,11 +307,16 @@ export class TranscriptionService {
         form.append("response_format", "json");
 
         dbg("Appel Groq…");
-        const resp = await fetch(GROQ_URL, {
-            method: "POST",
-            headers: { Authorization: `Bearer ${apiKey}` },
-            body: form,
-        });
+        let resp: Response;
+        try {
+            resp = await fetch(GROQ_URL, {
+                method: "POST",
+                headers: { Authorization: `Bearer ${apiKey}` },
+                body: form,
+            });
+        } catch (e) {
+            throw new GroqUnreachableError(e);
+        }
         if (!resp.ok) {
             const txt = await resp.text().catch(() => "");
             throw new Error(`Groq HTTP ${resp.status}: ${txt.slice(0, 200)}`);
@@ -377,6 +395,16 @@ export class TranscriptionService {
 
     async setDownloadMode(mode: "wakelock" | "foreground"): Promise<void> {
         await this.db.setUserGraphicPref("whisper_download_mode", mode);
+    }
+
+    /**
+     * Whether transcribe() has a backend to run on: Groq enabled with a
+     * key, or the selected local model downloaded. The note entries show their
+     * transcribe button only when this is true.
+     */
+    async isReady(): Promise<boolean> {
+        if (await this.isGroqEnabled() && await this.getGroqApiKey()) return true;
+        return this.isModelDownloaded(await this.getSelectedModel());
     }
 
     // ── Model management ─────────────────────────────────────────────────────
@@ -507,6 +535,19 @@ export class TranscriptionService {
         await WhisperPlugin.deleteModel({ model });
     }
 
+    /**
+     * Import the model from a file the user picked (content:// uri), for a
+     * phone with no internet. Rejects with error.model_import_failed off
+     * native; a native refusal (not a whisper.cpp model, a copy failure)
+     * rejects with the plugin's message.
+     */
+    async importModel(model: WhisperModel, uri: string): Promise<void> {
+        if (!Capacitor.isNativePlatform()) {
+            throw new Error(t("error.model_import_failed", { error: "Android only" }));
+        }
+        await WhisperPlugin.importModel({ model, uri });
+    }
+
     // ── Transcription ─────────────────────────────────────────────────────────
 
     /**
@@ -555,6 +596,10 @@ export class TranscriptionService {
             // key, route there instead of the local model. Skips the
             // whisper.cpp listener wiring entirely (no per-segment
             // progress event to subscribe to — Groq returns one shot).
+            // A Groq that cannot be reached (GroqUnreachableError) falls
+            // through to the local path when the selected model is
+            // downloaded; an HTTP answer from Groq, a refused key
+            // included, is raised as is so the user sees it.
             const groqEnabled = await this.isGroqEnabled();
             const groqKey = groqEnabled ? await this.getGroqApiKey() : "";
             if (groqEnabled && groqKey) {
@@ -571,17 +616,29 @@ export class TranscriptionService {
                         ? t("transcription.groq_size_unknown")
                         : t("transcription.groq_too_big", { size: formatBytes(size, getCurrentLocale()) }));
                 }
-                const text = await this._transcribeViaGroq(
-                    audioPath, lang, groqKey, dbg, link,
-                );
-                dbg(`Résultat (${text.trim().length} car.) : ${text.trim().slice(0, 80)}`);
-                if (processId) await this._processService?.completeProcess(processId, undefined, text);
-                if (this._eventBus && entryId) {
-                    this._eventBus.trigger(Events.SET_ENTRY_TRANSCRIPTION, {
-                        entryId, text, noteId, audioPath,
-                    });
+                let text: string | null = null;
+                try {
+                    text = await this._transcribeViaGroq(
+                        audioPath, lang, groqKey, dbg, link,
+                    );
+                } catch (e) {
+                    if (!(e instanceof GroqUnreachableError)) throw e;
+                    dbg(e.message);
+                    if (!await this.isModelDownloaded(await this.getSelectedModel())) {
+                        throw new Error(t("transcription.groq_offline"));
+                    }
+                    dbg("Groq injoignable : modèle local");
                 }
-                return text;
+                if (text !== null) {
+                    dbg(`Résultat (${text.trim().length} car.) : ${text.trim().slice(0, 80)}`);
+                    if (processId) await this._processService?.completeProcess(processId, undefined, text);
+                    if (this._eventBus && entryId) {
+                        this._eventBus.trigger(Events.SET_ENTRY_TRANSCRIPTION, {
+                            entryId, text, noteId, audioPath,
+                        });
+                    }
+                    return text;
+                }
             }
 
             // Listen for Whisper segment-by-segment progress (ratio 0→1).
@@ -600,6 +657,11 @@ export class TranscriptionService {
             dbg(`Modèle en mémoire : ${loaded ? "oui" : "non"}`);
 
             if (!loaded) {
+                // A model never downloaded would make loadModel fail in
+                // native code with a message the user cannot act on.
+                if (!await this.isModelDownloaded(model)) {
+                    throw new Error(t("transcription.model_missing"));
+                }
                 dbg("Chargement du modèle…");
                 await WhisperPlugin.loadModel({ model });
                 dbg("Modèle chargé");
