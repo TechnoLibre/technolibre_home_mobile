@@ -1614,7 +1614,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "post-sleep silent-reader state. A deck whose info carries "
                         + "controlPipeOk false shows a line saying brightness and key "
                         + "clearing are off until it answers again, and that a "
-                        + "replug restores them.",
+                        + "replug restores them. The event journal is one › row counting its "
+                        + "entries; it opens /options/streamdeck/log, a reading page that "
+                        + "follows streamDeckEventLog while open (subscribed on mount, "
+                        + "unsubscribed on unmount), copies every « time text » line, enlarges "
+                        + "the text and clears the journal. returnToOptionsAt('streamdeck') "
+                        + "first makes Back land on the panel open.",
                     fr: "Panel Owl listant chaque deck connecté avec : slider brightness "
                         + "(persisté localStorage), dropdown reader-mode (request/bulk/polled), "
                         + "sliders gap de bezels pour le cover-fit camera-stream, et un bouton "
@@ -1622,7 +1627,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "reader-silencieux post-sleep. Un deck dont les infos portent "
                         + "controlPipeOk faux affiche une ligne disant que luminosité et "
                         + "effacement des touches sont coupés jusqu'à ce qu'il réponde "
-                        + "de nouveau, et qu'un rebranchement les rétablit.",
+                        + "de nouveau, et qu'un rebranchement les rétablit. Le journal "
+                        + "d'événements est une ligne › qui compte ses entrées ; elle ouvre "
+                        + "/options/streamdeck/log, une page de lecture qui suit "
+                        + "streamDeckEventLog tant qu'elle est ouverte (abonnée au montage, "
+                        + "désabonnée au démontage), copie chaque ligne « heure texte », "
+                        + "agrandit le texte et vide le journal. returnToOptionsAt('streamdeck') "
+                        + "fait d'abord revenir Retour sur le panel ouvert.",
                 },
                 dependsOn: [
                     "streamdeck.controller",
@@ -1632,8 +1643,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                 files: [
                     "src/components/options/streamdeck/options_streamdeck_component.ts",
                     "src/components/options/streamdeck/options_streamdeck_component.scss",
+                    "src/components/options/streamdeck/options_streamdeck_log_component.ts",
+                    "src/components/options/streamdeck/options_streamdeck_log_component.scss",
                 ],
-                tests: ["src/__tests__/streamDeckPanelI18n.test.ts"],
+                tests: ["src/__tests__/streamDeckPanelI18n.test.ts", "src/__tests__/optionsStreamDeckLog.test.ts"],
             },
         ],
     },
@@ -5160,35 +5173,43 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 status: "stable",
                 howItWorks: {
-                    en: "An expandable Options entry lists THIRD_PARTY_NOTICES as one folding card per "
-                        + "library: the MP3 encoder @breezystack/lamejs (LGPL-3.0), the chat's emoji data "
-                        + "(Unicode license of CLDR, converted from the Odoo 18 web module), the QR code "
-                        + "generator qrcode and dijkstrajs, the one of its dependencies the browser bundle "
-                        + "carries (MIT). Folded, a card shows the name, the version, a license badge and "
-                        + "a purpose line. Open, it shows what the app uses the library for, the source "
-                        + "link, the authors' notice only when the license text lacks it "
-                        + "(authorsNoticeShown: an MIT text carries its copyright), then the license text "
-                        + "and any base license text (the GPL-3.0 under the LGPL-3.0), each folded. Texts "
-                        + "are reflowed for display by paragraphsOf, once per text; the shipped files, "
-                        + "bundled as text assets, stay unchanged.",
-                    fr: "Une entrée dépliable des Options liste THIRD_PARTY_NOTICES en une carte repliable "
-                        + "par bibliothèque : l'encodeur MP3 @breezystack/lamejs (LGPL-3.0), les données "
+                    en: "An expandable Options entry lists THIRD_PARTY_NOTICES as one › row per library: "
+                        + "the MP3 encoder @breezystack/lamejs (LGPL-3.0), the chat's emoji data (Unicode "
+                        + "license of CLDR, converted from the Odoo 18 web module), the QR code generator "
+                        + "qrcode and dijkstrajs, the one of its dependencies the browser bundle carries "
+                        + "(MIT). A row shows the name, the version, a license badge and a purpose line, "
+                        + "and opens /options/licenses/<id> (noticeById; an unknown id says so with a "
+                        + "button back), after returnToOptionsAt('licenses') so Back lands on the row "
+                        + "open. The reading page shows a card with what the app uses the library for, "
+                        + "the source link and any work it builds on, then tabs: the license text, the "
+                        + "authors' notice when not blank, the base license text when any (the GPL-3.0 "
+                        + "under the LGPL-3.0). The open tab's text is reflowed by paragraphsOf, once "
+                        + "per text, in monospace; « Copy the text » copies it raw (copyText), « Larger "
+                        + "text » enlarges it. The shipped files, bundled as text assets, stay unchanged.",
+                    fr: "Une entrée dépliable des Options liste THIRD_PARTY_NOTICES en une ligne › par "
+                        + "bibliothèque : l'encodeur MP3 @breezystack/lamejs (LGPL-3.0), les données "
                         + "d'émojis du clavardage (licence Unicode de CLDR, converties depuis le module web "
                         + "d'Odoo 18), le générateur de codes QR qrcode et dijkstrajs, la seule de ses "
-                        + "dépendances que porte le paquet du navigateur (MIT). Repliée, une carte montre "
-                        + "le nom, la version, une pastille de licence et une ligne d'usage. Ouverte, elle "
-                        + "montre l'usage qu'en fait l'application, le lien vers le code source, la mention "
-                        + "des auteurs seulement quand le texte de la licence ne la porte pas "
-                        + "(authorsNoticeShown : un texte MIT porte son droit d'auteur), puis le texte de la "
-                        + "licence et celui de la licence de base s'il y en a un (la GPL-3.0 sous la "
-                        + "LGPL-3.0), chacun replié. Les textes sont remis en paragraphes pour l'affichage "
-                        + "par paragraphsOf, une fois par texte ; les fichiers livrés, embarqués comme "
-                        + "ressources texte, restent inchangés.",
+                        + "dépendances que porte le paquet du navigateur (MIT). Une ligne montre le nom, "
+                        + "la version, une pastille de licence et une ligne d'usage, et ouvre "
+                        + "/options/licenses/<id> (noticeById ; un id inconnu le dit avec un bouton de "
+                        + "retour), après returnToOptionsAt('licenses') pour que Retour revienne sur la "
+                        + "ligne ouverte. La page de lecture montre une carte avec l'usage qu'en fait "
+                        + "l'application, le lien vers le code source et l'œuvre dont elle dérive, puis "
+                        + "des onglets : le texte de la licence, la mention des auteurs quand elle n'est "
+                        + "pas vide, le texte de la licence de base s'il y en a un (la GPL-3.0 sous la "
+                        + "LGPL-3.0). Le texte de l'onglet ouvert est remis en paragraphes par "
+                        + "paragraphsOf, une fois par texte, en chasse fixe ; « Copier le texte » le copie "
+                        + "brut (copyText), « Agrandir le texte » le grossit. Les fichiers livrés, "
+                        + "embarqués comme ressources texte, restent inchangés.",
                 },
                 demo: { kind: "options", sectionId: "licenses" },
                 files: [
                     "src/components/options/licenses/options_licenses_component.ts",
                     "src/components/options/licenses/options_licenses_component.scss",
+                    "src/components/options/licenses/options_license_reader_component.ts",
+                    "src/components/options/licenses/options_license_reader_component.scss",
+                    "src/components/options/reader/readerText.ts",
                     "src/assets/licenses/breezystack-lamejs.LICENSE.txt",
                     "src/assets/licenses/LGPL-3.0.txt",
                     "src/assets/licenses/GPL-3.0.txt",
@@ -5196,6 +5217,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/assets/licenses/qrcode.LICENSE.txt",
                     "src/assets/licenses/dijkstrajs.LICENSE.txt",
                 ],
+                tests: ["src/__tests__/optionsLicensesComponent.test.ts", "src/__tests__/optionsLicenseReader.test.ts"],
             },
             {
                 id: "meta.erplibre",

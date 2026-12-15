@@ -5,6 +5,7 @@ import { StreamDeckPlugin } from "../../../plugins/streamDeckPlugin";
 import { StreamDeckCameraStreamer } from "../../../services/streamDeckCameraStreamer";
 import { useFeatureSection } from "../../../utils/featureSection";
 import { useOptionsFold, type OptionsFold } from "../fold/optionsFold";
+import { OptionsHelpComponent } from "../help/options_help_component";
 import { OptionsIconComponent } from "../optionsIcons";
 
 /**
@@ -27,8 +28,10 @@ export class OptionsCameraStreamComponent extends EnhancedComponent {
           <t t-slot="aside"/>
 
           <div t-if="state.expanded" id="options-camera-stream__body" class="options-fold__body options-camera-stream__body">
-            <p class="options-camera-stream__hint"
-               t-esc="t('camera_stream.hint')"/>
+            <div class="options-camera-stream__intro">
+              <p class="options-fold__intro" t-esc="t('options.intro.camera-stream')"/>
+              <OptionsHelpComponent id="'options-camera-stream__help'" title="t('section.camera_to_deck')" text="t('camera_stream.hint')"/>
+            </div>
 
             <div class="options-camera-stream__row">
               <button
@@ -126,7 +129,7 @@ export class OptionsCameraStreamComponent extends EnhancedComponent {
         </li>
     `;
 
-    static components = { OptionsIconComponent };
+    static components = { OptionsHelpComponent, OptionsIconComponent };
 
     state = useState({
         expanded: false,

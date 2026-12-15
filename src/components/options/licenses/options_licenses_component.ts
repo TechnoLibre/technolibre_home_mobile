@@ -2,7 +2,7 @@ import { useState, xml } from "@odoo/owl";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { useFeatureSection } from "../../../utils/featureSection";
-import { useOptionsFold, type OptionsFold } from "../fold/optionsFold";
+import { returnToOptionsAt, useOptionsFold, type OptionsFold } from "../fold/optionsFold";
 import { OptionsIconComponent } from "../optionsIcons";
 import lamejsLicense from "../../../assets/licenses/breezystack-lamejs.LICENSE.txt?raw";
 import lgplText from "../../../assets/licenses/LGPL-3.0.txt?raw";
@@ -13,10 +13,12 @@ import dijkstrajsLicense from "../../../assets/licenses/dijkstrajs.LICENSE.txt?r
 
 /** One bundled third-party library or data set whose licence asks to be named in the app. */
 export interface ThirdPartyNotice {
+    /** The library's key in the reading page's address, /options/licenses/<id>: stable, unlike its display name. */
+    id: string;
     name: string;
     version: string;
     license: string;
-    /** The i18n key of the short line under the name on the folded card. */
+    /** The i18n key of the short line under the name on the list row. */
     purposeKey: string;
     /** The i18n key of the sentence on what the app uses it for, given {name} and {license}; `options.licenses_use` when absent. */
     useKey?: string;
@@ -26,7 +28,7 @@ export interface ThirdPartyNotice {
     authorsNotice: string;
     /** The i18n key of a notice sentence written for the app, shown in place of authorsNotice when present. */
     authorsKey?: string;
-    /** The full licence text, and the text of the licence it builds on; absent when none, and the card holds no second text. */
+    /** The full licence text, and the text of the licence it builds on; absent when none, and the page has no third tab. */
     licenseText: string;
     baseLicenseName?: string;
     baseLicenseText?: string;
@@ -77,17 +79,6 @@ export function paragraphsOf(text: string): string[] {
 }
 
 /**
- * Whether the authors' notice of an entry is shown on its own: `false` when
- * it is blank or when the licence text already contains it word for word
- * (an MIT text carries its copyright line), so each notice is shown exactly
- * once, either alone or inside the licence text.
- */
-export function authorsNoticeShown(notice: ThirdPartyNotice): boolean {
-    const authors = notice.authorsNotice;
-    return authors.trim() !== "" && !notice.licenseText.includes(authors);
-}
-
-/**
  * The libraries the app bundles under a licence that requires a notice. The
  * MP3 encoder of the chat voice messages is LGPL-3.0 and is linked as a
  * separate module of the bundle, which the licence allows when the app names
@@ -101,6 +92,7 @@ export function authorsNoticeShown(notice: ThirdPartyNotice): boolean {
  */
 export const THIRD_PARTY_NOTICES: ThirdPartyNotice[] = [
     {
+        id: "lamejs",
         name: "@breezystack/lamejs",
         version: "1.2.7",
         license: "LGPL-3.0",
@@ -113,6 +105,7 @@ export const THIRD_PARTY_NOTICES: ThirdPartyNotice[] = [
         basedOn: { name: "LAME", url: "https://lame.sourceforge.net" },
     },
     {
+        id: "cldr-emoji",
         name: "Unicode CLDR emoji data",
         version: "Odoo 18.0",
         license: "Unicode-DFS-2016",
@@ -124,6 +117,7 @@ export const THIRD_PARTY_NOTICES: ThirdPartyNotice[] = [
         licenseText: unicodeLicense,
     },
     {
+        id: "qrcode",
         name: "qrcode",
         version: "1.5.4",
         license: "MIT",
@@ -134,6 +128,7 @@ export const THIRD_PARTY_NOTICES: ThirdPartyNotice[] = [
         licenseText: qrcodeLicense,
     },
     {
+        id: "dijkstrajs",
         name: "dijkstrajs",
         version: "1.0.3",
         license: "MIT",
@@ -145,17 +140,16 @@ export const THIRD_PARTY_NOTICES: ThirdPartyNotice[] = [
     },
 ];
 
-/**
- * The reflowed paragraphs of each text already shown, keyed by the text: a
- * render of an open card reads the GPL (674 lines) again, the reflow runs
- * once per text for the life of the app.
- */
-const PARAGRAPHS = new Map<string, string[]>();
+/** The library listed under `id`, or undefined for an id no entry carries (a stale or typed address). */
+export function noticeById(id: string): ThirdPartyNotice | undefined {
+    return THIRD_PARTY_NOTICES.find((n) => n.id === id);
+}
 
 /**
- * The Options entry that lists the bundled third-party libraries, one
- * folding card each. Every `<details>` keeps its own open state, so opening
- * a card or one of its licence texts opens nothing else.
+ * The Options entry that lists the bundled third-party libraries, one row
+ * each: name, version, licence badge and purpose line, then a ›. A row opens
+ * the library's reading page (OptionsLicenseReaderComponent), which holds
+ * the long texts, so the list stays short whatever their length.
  */
 export class OptionsLicensesComponent extends EnhancedComponent {
     static template = xml`
@@ -170,47 +164,20 @@ export class OptionsLicensesComponent extends EnhancedComponent {
       </div>
       <t t-slot="aside"/>
       <div t-if="state.expanded" id="options-licenses__body" class="options-fold__body options-licenses">
-        <p class="options-licenses__intro" t-esc="t('options.licenses_intro')"/>
+        <p class="options-fold__intro" t-esc="t('options.licenses_intro')"/>
         <ul class="options-licenses__list">
-          <li t-foreach="notices" t-as="notice" t-key="notice.name">
-            <details class="options-licenses__item">
-              <summary class="options-licenses__summary">
+          <li t-foreach="notices" t-as="notice" t-key="notice.id">
+            <button type="button" class="options-licenses__row" t-on-click="() => this.openNotice(notice.id)">
+              <span class="options-licenses__main">
                 <span class="options-licenses__name">
-                  <t t-esc="notice.name"/>
+                  <span t-esc="notice.name"/>
                   <span class="options-licenses__version" t-esc="notice.version"/>
                   <span class="options-licenses__badge" t-esc="notice.license"/>
                 </span>
                 <span class="options-licenses__purpose" t-esc="t(notice.purposeKey)"/>
-              </summary>
-              <div class="options-licenses__detail">
-                <p t-esc="t(notice.useKey or 'options.licenses_use', {name: notice.name, license: notice.license})"/>
-                <p><a t-att-href="notice.sourceUrl" target="_blank" rel="noreferrer noopener"
-                      t-att-aria-label="t('options.licenses_source') + ' ' + notice.sourceUrl"><t t-esc="t('options.licenses_source_link')"/> <span aria-hidden="true">↗</span></a></p>
-                <p t-if="notice.basedOn">
-                  <t t-esc="t('options.licenses_based_on', {name: notice.basedOn.name})"/>
-                  <t t-esc="' '"/>
-                  <a t-att-href="notice.basedOn.url" target="_blank" rel="noreferrer noopener" t-esc="notice.basedOn.url"/>
-                </p>
-                <t t-if="authorsShown(notice)">
-                  <p class="options-licenses__label" t-esc="t('options.licenses_authors')"/>
-                  <div class="options-licenses__notice">
-                    <p t-foreach="paragraphs(authorsOf(notice))" t-as="para" t-key="para_index" t-esc="para"/>
-                  </div>
-                </t>
-                <details class="options-licenses__text">
-                  <summary t-esc="t('options.licenses_text', {license: notice.license})"/>
-                  <div class="options-licenses__body">
-                    <p t-foreach="paragraphs(notice.licenseText)" t-as="para" t-key="para_index" t-esc="para"/>
-                  </div>
-                </details>
-                <details t-if="notice.baseLicenseText" class="options-licenses__text">
-                  <summary t-esc="t('options.licenses_base_text', {name: notice.baseLicenseName})"/>
-                  <div class="options-licenses__body">
-                    <p t-foreach="paragraphs(notice.baseLicenseText)" t-as="para" t-key="para_index" t-esc="para"/>
-                  </div>
-                </details>
-              </div>
-            </details>
+              </span>
+              <span class="options-licenses__go" aria-hidden="true"><OptionsIconComponent name="'next'"/></span>
+            </button>
           </li>
         </ul>
       </div>
@@ -234,24 +201,14 @@ export class OptionsLicensesComponent extends EnhancedComponent {
         return THIRD_PARTY_NOTICES;
     }
 
-    /** The paragraphs of a text as `paragraphsOf` gives them, computed once per text and then returned as the same array. */
-    paragraphs(text: string): string[] {
-        let paras = PARAGRAPHS.get(text);
-        if (!paras) {
-            paras = paragraphsOf(text);
-            PARAGRAPHS.set(text, paras);
-        }
-        return paras;
-    }
-
-    /** Whether the card shows the authors' notice apart from the licence text (`authorsNoticeShown`). */
-    authorsShown(notice: ThirdPartyNotice): boolean {
-        return authorsNoticeShown(notice);
-    }
-
-    /** The authors' notice to show: the app's translated sentence when the entry has one, else the notice as shipped. */
-    authorsOf(notice: ThirdPartyNotice): string {
-        return notice.authorsKey ? this.t(notice.authorsKey) : notice.authorsNotice;
+    /**
+     * Opens the reading page of library `id`. The current entry becomes
+     * /options#licenses first, so Back from the page lands on Options with
+     * this row open and in view.
+     */
+    openNotice(id: string): void {
+        returnToOptionsAt("licenses");
+        this.navigate("/options/licenses/" + id);
     }
 
     toggleExpanded(): void {

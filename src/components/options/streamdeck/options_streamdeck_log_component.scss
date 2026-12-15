@@ -1,0 +1,81 @@
+// The reading page of the Stream Deck journal: the heading, then one
+// scrolling column holding the actions (copy and larger side by side, clear
+// under them, all 48 px), the status line and the lines of the journal.
+
+#options-streamdeck-log-component {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+}
+
+.streamdeck-log__body {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	overflow-y: auto;
+	padding: 1rem;
+}
+
+.streamdeck-log__actions {
+	display: grid;
+	gap: 0.5rem;
+	grid-template-columns: 1fr 1fr;
+}
+
+.streamdeck-log__action {
+	background: var(--surface-btn);
+	border: 1px solid var(--section-border-color);
+	border-radius: 0.5rem;
+	color: var(--text);
+	cursor: pointer;
+	min-height: 3rem;
+	overflow-wrap: anywhere;
+	padding: 0.25rem 0.75rem;
+	white-space: normal;
+}
+
+.streamdeck-log__action[aria-pressed="true"] {
+	border-color: var(--accent-color);
+	font-weight: 700;
+}
+
+.streamdeck-log__clear {
+	grid-column: 1 / -1;
+}
+
+// Empty until a copy. It stays rendered while empty: a live region that
+// appears with its text is not announced by every screen reader.
+.streamdeck-log__status {
+	margin: 0;
+}
+
+// One line per entry, in monospace, a long USB name or reason broken
+// anywhere rather than widening the page.
+.streamdeck-log__text {
+	background: var(--input-bg);
+	border: 1px solid var(--section-border-color);
+	border-radius: 0.5rem;
+	color: var(--text);
+	display: flex;
+	flex-direction: column;
+	font-family: monospace;
+	font-size: 0.875rem;
+	gap: 0.25rem;
+	line-height: 1.45;
+	overflow-wrap: anywhere;
+	padding: 0.75rem;
+
+	p {
+		margin: 0;
+	}
+}
+
+.streamdeck-log__text--large {
+	font-size: 1.125rem;
+}
+
+// The timestamp keeps the text colour: the grey of --text-greyed-out on the
+// --input-bg field falls under 4.5:1 in the dark theme.
+.streamdeck-log__ts {
+	color: var(--text);
+}

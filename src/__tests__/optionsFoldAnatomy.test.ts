@@ -38,7 +38,13 @@ const PROBE_PANELS: Array<[string, string]> = CALL_PROBE_OPTIONS_ROWS.filter((r)
 ]);
 
 /** The panels whose body already opens on its one-line intro. */
-const INTRO_DONE = ["sync", "chat", "chat-notifications", "reminders", "graphic", "code-style", "keep-awake"];
+const INTRO_DONE = [
+    "sync", "chat", "chat-notifications", "reminders", "graphic", "code-style", "keep-awake",
+    "licenses", "streamdeck", "camera-stream",
+];
+
+/** The intro key of a panel: `options.intro.<id>`, except the licences' own older key. */
+const introKey = (id: string): string => (id === "licenses" ? "options.licenses_intro" : `options.intro.${id}`);
 
 const source = (id: string): string => PANELS.find(([p]) => p === id)![1];
 
@@ -69,7 +75,17 @@ describe("Options expandable rows", () => {
     });
 
     it.each(INTRO_DONE)("%s opens its body on one intro line", (id) => {
-        expect(source(id)).toContain(`<p class="options-fold__intro" t-esc="t('options.intro.${id}')"/>`);
+        expect(source(id)).toContain(`<p class="options-fold__intro" t-esc="t('${introKey(id)}')"/>`);
+    });
+
+    it.each(PANELS)("%s keeps long texts off the list: no <pre>", (_id, src) => {
+        expect(src).not.toContain("<pre");
+    });
+
+    it("Caméra vers Stream Deck keeps its long help behind its ⓘ", () => {
+        const src = source("camera-stream");
+        expect(src).toMatch(/<OptionsHelpComponent[^>]*text="t\('camera_stream\.hint'\)"/);
+        expect(src).not.toMatch(/<p[^>]*\n?[^>]*t-esc="t\('camera_stream\.hint'\)"/);
     });
 
     it("Apparence offers theme and font as radio groups", () => {

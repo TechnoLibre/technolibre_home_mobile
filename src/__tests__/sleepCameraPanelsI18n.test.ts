@@ -78,8 +78,11 @@ describe.each(PANELS)("Options › $name — every visible string goes through t
     });
 
     it("has no words in a static placeholder, title, alt or aria-label", () => {
+        // A sub-component's prop (OptionsHelpComponent's title) is an
+        // expression: one that is a whole t('key') call is translated.
         const words = [...markup.matchAll(/\s(?:placeholder|title|alt|aria-label)="([^"]*)"/g)]
             .map((m) => m[1])
+            .filter((s) => !/^t\('[a-z0-9_.-]+'\)$/.test(s))
             .filter((s) => LETTER.test(s));
         expect(words).toEqual([]);
     });
