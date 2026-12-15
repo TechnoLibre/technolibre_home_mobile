@@ -118,6 +118,19 @@ function conflictText(value: any): string {
 	return String(value);
 }
 
+/**
+ * A conflicting value of field as the conflict dialog shows it. An order
+ * (one letter per body paragraph, see orderOf) reads as numbered lines,
+ * "T" a paragraph of the user's, "A" an item of the app's; any other
+ * field as conflictText.
+ */
+export function conflictValueText(field: string, value: any): string {
+	if (field !== "order" || typeof value !== "string" || value === "") return conflictText(value);
+	return [...value]
+		.map((letter, i) => `${i + 1}. ${t(letter === "A" ? "label.conflict_order_app" : "label.conflict_order_text")}`)
+		.join("\n");
+}
+
 /** One remote record of the note, offered by "Ouvrir dans l'app". */
 interface OpenInAppItem {
 	label: string;
@@ -1944,7 +1957,7 @@ export class NoteComponent extends EnhancedComponent {
 			linkId: c.linkId,
 			label: `${configs.find((cfg: SyncConfig) => cfg.id === c.configId)?.name || c.configId} — ${c.model} #${c.resId}`,
 			rows: (Object.entries(c.fields) as Array<[string, { mine: any; theirs: any }]>).map(([field, v]) => ({
-				field, mine: conflictText(v.mine), theirs: conflictText(v.theirs), choice: "mine" as const,
+				field, mine: conflictValueText(field, v.mine), theirs: conflictValueText(field, v.theirs), choice: "mine" as const,
 			})),
 		}));
 		this.state.conflictDialog.visible = true;

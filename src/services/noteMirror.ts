@@ -27,14 +27,17 @@ export interface MirrorBase {
   remote: MirrorValues;
 }
 
-/** The fields each kind mirrors; a task's done needs Odoo 17+ (state). */
+/**
+ * The fields each kind mirrors; a task's done needs Odoo 17+ (state).
+ * Every kind's body is one HTML, so each mirrors its order.
+ */
 export function mirrorFields(kind: MirrorKind, odooVersion: number): MirrorField[] {
   if (kind === "task") {
-    return ["title", "text", "media", "tags", "date", ...(odooVersion >= 17 ? ["done" as const] : []), "archived", "pinned"];
+    return ["title", "text", "media", "order", "tags", "date", ...(odooVersion >= 17 ? ["done" as const] : []), "archived", "pinned"];
   }
-  if (kind === "lead") return ["title", "text", "media", "tags", "date"];
-  if (kind === "invoice") return ["title", "text", "media"];
-  return ["title", "text", "media", "date"];
+  if (kind === "lead") return ["title", "text", "media", "order", "tags", "date"];
+  if (kind === "invoice") return ["title", "text", "media", "order"];
+  return ["title", "text", "media", "order", "date"];
 }
 
 /** Fields a kind brings back from the server but never sends: an activity's deadline is chosen at its creation. */
@@ -223,20 +226,36 @@ export function steadyOrder(base: MirrorBase, remote: MirrorValues): MirrorValue
   return { ...remote, order: before };
 }
 
+/** The non-empty lines of a text value, trimmed; none for a value that is no string. */
+function linesOf(value: unknown): string[] {
+  return typeof value === "string" ? value.split("\n").map((l) => l.trim()).filter(Boolean) : [];
+}
+
 /**
  * A base kept before the order and the track line existed, brought to
  * today's form: app lines removed from the text of both sides (the track
  * line was read as text), and a side without an order taking the one of
  * local or remote, so the first comparison after the update counts no
- * change of either.
+ * change of either. Such a side's media lacks the app lines its text
+ * held: when its media and those lines list the same lines as the
+ * current media, in any order, it takes the current media; any other
+ * difference (a file added or removed since) stays a change of media.
  */
 export function upgradeBase(base: MirrorBase, local: MirrorValues, remote: MirrorValues): MirrorBase {
+  const sorted = (lines: string[]) => JSON.stringify([...lines].sort());
   const side = (values: MirrorValues, current: MirrorValues): MirrorValues => {
     const next: MirrorValues = { ...values };
+    const moved = linesOf(next.text).filter((l) => isAppLine(l));
     if (typeof next.text === "string") {
       next.text = next.text.split("\n").filter((l: string) => !isAppLine(l.trim())).join("\n");
     }
-    if (next.order == null) next.order = current.order;
+    if (next.order == null) {
+      next.order = current.order;
+      if (typeof current.media === "string"
+        && sorted([...linesOf(next.media), ...moved]) === sorted(linesOf(current.media))) {
+        next.media = current.media;
+      }
+    }
     return next;
   };
   return { local: side(base.local, local), remote: side(base.remote, remote) };

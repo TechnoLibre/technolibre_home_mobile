@@ -63,8 +63,9 @@ describe("mirrored values", () => {
   it("mirrors what each kind has", () => {
     expect(mirrorFields("task", 16)).not.toContain("done");
     expect(mirrorFields("task", 17)).toContain("done");
-    expect(mirrorFields("invoice", 18)).toEqual(["title", "text", "media"]);
-    expect(mirrorFields("activity", 18)).toEqual(["title", "text", "media", "date"]);
+    expect(mirrorFields("invoice", 18)).toEqual(["title", "text", "media", "order"]);
+    expect(mirrorFields("activity", 18)).toEqual(["title", "text", "media", "order", "date"]);
+    expect(mirrorFields("task", 17)).toContain("order");
   });
 });
 
@@ -207,6 +208,20 @@ describe("the track line and the order", () => {
     expect(up.remote).toMatchObject({ text: "Maman", order: "AAT" });
     const now = { local: { text: "Maman", order: "TA" }, remote: { text: "Maman", order: "TA" } };
     expect(upgradeBase(now, { order: "AT" }, { order: "AT" })).toEqual(now);
+  });
+
+  it("upgrades an old base's media to hold the track line its text held, a real media change kept", () => {
+    const old = { local: { text: `${TRACE}\nMaman`, media: "📷 Photo" }, remote: { text: `${TRACE}\nMaman`, media: "📷 Photo" } };
+    const current = { order: "AAT", media: `📷 Photo\n${TRACE}` };
+    const up = upgradeBase(old, current, current);
+    expect(up.local.media).toBe(`📷 Photo\n${TRACE}`);
+    expect(up.remote.media).toBe(`📷 Photo\n${TRACE}`);
+    // A photo added since the last exchange still reads as a change of media
+    const added = upgradeBase(old, { order: "AAAT", media: `📷 Photo\n📷 Photo\n${TRACE}` }, current);
+    expect(added.local.media).toBe("📷 Photo");
+    // A base with an order is today's form: its media stays
+    const now = { local: { text: "Maman", media: "", order: "AT" }, remote: { text: "Maman", media: "", order: "AT" } };
+    expect(upgradeBase(now, current, current).local.media).toBe("");
   });
 });
 
