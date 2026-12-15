@@ -13,6 +13,11 @@ const native = vi.hoisted(() => ({
     stopGnss: vi.fn(),
     requestPermissions: vi.fn(),
     addListener: vi.fn(),
+    getUsageAccess: vi.fn(),
+    openUsageAccessSettings: vi.fn(),
+    getTopNetwork: vi.fn(),
+    getTopScreenTime: vi.fn(),
+    getOwnProcesses: vi.fn(),
 }));
 
 vi.mock("@capacitor/core", () => ({
@@ -28,6 +33,10 @@ import {
     SensorReading,
     GnssStatusEvent,
     MAX_SENSOR_HZ,
+    TOP_PERIODS,
+    TOP_LIMIT,
+    TopNetworkResult,
+    OwnProcessesResult,
 } from "../plugins/deviceStatsPlugin";
 
 describe("DeviceStatsPlugin TS bridge", () => {
@@ -155,5 +164,77 @@ describe("DeviceStatsPlugin TS bridge", () => {
         expect(await DeviceStatsPlugin.addListener("gnss", onGnss)).toBe(handle);
         expect(native.addListener).toHaveBeenCalledWith("sensor", onSensor);
         expect(native.addListener).toHaveBeenCalledWith("gnss", onGnss);
+    });
+
+    it("exposes the three periods and the ranking length", () => {
+        expect(TOP_PERIODS).toEqual(["1h", "24h", "7d"]);
+        expect(TOP_LIMIT).toBe(20);
+    });
+
+    it("getUsageAccess forwards the access state", async () => {
+        native.getUsageAccess.mockResolvedValue({ granted: false });
+        expect(await DeviceStatsPlugin.getUsageAccess()).toEqual({ granted: false });
+    });
+
+    it("openUsageAccessSettings rejection carries no_settings", async () => {
+        native.openUsageAccessSettings.mockRejectedValue(
+            Object.assign(new Error("no_settings"), { code: "no_settings" }),
+        );
+        await expect(DeviceStatsPlugin.openUsageAccessSettings()).rejects.toMatchObject({
+            code: "no_settings",
+        });
+    });
+
+    it("getTopNetwork sends the period and limit and returns unnamed rows as null", async () => {
+        const payload: TopNetworkResult = {
+            period: "1h",
+            sinceMs: 1_000,
+            untilMs: 3_601_000,
+            mobile: "needs_permission",
+            apps: [
+                {
+                    uid: -4,
+                    kind: "removed",
+                    packageName: null,
+                    label: null,
+                    icon: null,
+                    wifiBytes: 50,
+                    mobileBytes: null,
+                },
+            ],
+        };
+        native.getTopNetwork.mockResolvedValue(payload);
+        const r = await DeviceStatsPlugin.getTopNetwork({ period: "1h", limit: TOP_LIMIT });
+        expect(native.getTopNetwork).toHaveBeenCalledWith({ period: "1h", limit: 20 });
+        expect(r).toEqual(payload);
+    });
+
+    it("getTopScreenTime rejection carries no_usage_access", async () => {
+        native.getTopScreenTime.mockRejectedValue(
+            Object.assign(new Error("no_usage_access"), { code: "no_usage_access" }),
+        );
+        await expect(
+            DeviceStatsPlugin.getTopScreenTime({ period: "24h" }),
+        ).rejects.toMatchObject({ code: "no_usage_access" });
+    });
+
+    it("getOwnProcesses returns the renderer state and missing figures as null", async () => {
+        const result: OwnProcessesResult = {
+            cores: 8,
+            renderer: "unknown",
+            processes: [
+                {
+                    pid: 4242,
+                    name: "ca.erplibre.home",
+                    self: true,
+                    pssKb: null,
+                    cpuMs: 1200,
+                    cpuPctSinceStart: 0.4,
+                    threads: 31,
+                },
+            ],
+        };
+        native.getOwnProcesses.mockResolvedValue(result);
+        expect(await DeviceStatsPlugin.getOwnProcesses()).toEqual(result);
     });
 });
