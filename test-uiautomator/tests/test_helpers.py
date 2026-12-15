@@ -341,6 +341,7 @@ class ScenarioRegistryTest(unittest.TestCase):
                 "bench_setup",
                 "migration_history",
                 "create_and_sync",
+                "pull_visible",
                 "sync_stars",
                 "chat_push",
                 "nfc_ui",
