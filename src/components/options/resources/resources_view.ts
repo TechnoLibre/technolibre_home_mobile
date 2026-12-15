@@ -3,13 +3,14 @@
  * formatting of the native measures.
  */
 
-export const SECTION_IDS = ["system", "battery", "networks", "storage", "sensors", "gps"] as const;
+export const SECTION_IDS = ["system", "battery", "networks", "storage", "sensors", "gps", "hardware"] as const;
 export type SectionId = typeof SECTION_IDS[number];
 export type OpenSections = Record<SectionId, boolean>;
 
 /**
  * Sections open on a first visit: the snapshot ones, read at each refresh.
- * Sensors and GPS keep hardware running while open, so they start closed.
+ * Sensors, GPS and Matériel keep hardware or watches running while open, so
+ * they start closed.
  */
 export const DEFAULT_OPEN: Readonly<OpenSections> = {
     system: true,
@@ -18,6 +19,7 @@ export const DEFAULT_OPEN: Readonly<OpenSections> = {
     storage: true,
     sensors: false,
     gps: false,
+    hardware: false,
 };
 
 /** localStorage key of the open state, a JSON object by section id. */

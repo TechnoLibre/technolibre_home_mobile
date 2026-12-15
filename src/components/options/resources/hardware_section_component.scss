@@ -1,0 +1,123 @@
+// Options › Ressources › Matériel. The blocks reuse .devres__card,
+// .devres__row and .devres__note of the Ressources page; what is the
+// section's own is prefixed devres__hw / devres__camera.
+//
+// .devres__card keeps a dark background whatever the theme, so the text
+// here declares no colour: the template gives it .devres__row-label or
+// .devres__row-value, the card's fixed palette, and a nested camera block
+// draws the card's own line through --devres-card-line. A theme text
+// colour would turn near-black on that background in the light themes.
+
+.devres__hw {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+// One camera inside the Caméras block
+.devres__camera {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 0.7rem 0.8rem;
+    border: 1px solid var(--devres-card-line);
+    border-radius: 0.4rem;
+}
+
+// Colour from .devres__row-value
+.devres__camera-title {
+    font-weight: 600;
+}
+
+// Filled like .devres__grant: the card background does not follow the
+// theme, the on-colour text stays readable on the theme blue.
+.devres__hw-action {
+    align-self: flex-start;
+    min-height: 44px;
+    padding: 0 1rem;
+    border: 1px solid var(--btn-blue-color);
+    border-radius: 0.4rem;
+    background: var(--btn-blue-color);
+    color: var(--btn-on-color-text);
+    font-weight: 600;
+    cursor: pointer;
+
+    &:disabled {
+        opacity: 0.5;
+        cursor: default;
+    }
+}
+
+// Label colour from .devres__row-label on its text, value colour from
+// .devres__row-value
+.devres__hw-amplitude {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 0.85rem;
+
+    input[type="range"] {
+        flex: 1;
+        min-height: 44px;
+        accent-color: var(--btn-blue-color);
+    }
+}
+
+// .devres__row-value is a flex box: the number sits right through
+// justify-content, text-align does not reach it
+.devres__hw-amplitude-value {
+    min-width: 2.5rem;
+    justify-content: flex-end;
+}
+
+// Vibreur: the mode select then Tester, wrapping on a narrow screen
+.devres__hw-vibrate {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+
+    .devres__hw-action {
+        align-self: center;
+    }
+}
+
+// Label colour from .devres__row-label; the select inherits the colour of
+// its .devres__row-value wrapper. Its options take the system colours of
+// the dropdown, which does not sit on the card.
+.devres__hw-vibrate-mode {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 0.85rem;
+
+    select {
+        min-height: 44px;
+        padding: 0 0.6rem;
+        border: 1px solid var(--devres-card-line);
+        border-radius: 0.4rem;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+    }
+
+    option {
+        background-color: Canvas;
+        color: CanvasText;
+    }
+}
+
+// A long press on Tester must reach the pointer handlers only: no text
+// selection, no iOS / WebView callout.
+.devres__hw-press {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+
+// Maintenir only: no touch panning, which would end the press with a
+// pointercancel. The other modes keep it, so a swipe started on Tester
+// still scrolls the page.
+.devres__hw-press--hold {
+    touch-action: none;
+}

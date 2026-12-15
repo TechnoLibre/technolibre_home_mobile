@@ -4311,6 +4311,65 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "system.device-hardware",
+                label: { en: "Hardware section", fr: "Section Matériel" },
+                description: {
+                    en: "Options › Resources › Hardware: torch state, each camera with its lenses and a live preview, vibrator test in three modes, audio devices, hardware present and manufacturer sensors.",
+                    fr: "Options › Ressources › Matériel : état de la lampe, chaque caméra avec ses optiques et un aperçu en direct, test du vibreur en trois modes, périphériques audio, matériel présent et capteurs du fabricant.",
+                },
+                permissions: ["camera"],
+                dependsOn: ["system.hardware-measures", "system.device-resources"],
+                status: "experimental",
+                howItWorks: {
+                    en: "HardwareSectionComponent is mounted only while its section is open. It reads "
+                        + "the torch, the cameras, the vibrator, the audio devices and the presences "
+                        + "once at mount; a failed read shows « Non disponible » in its block only. "
+                        + "Two LiveFeeds, the torch state (torch events only) and the audio list (read "
+                        + "again at each start, then audioDevices events), run only while the page "
+                        + "runs (visible, app not paused) and pass the hardware-section owner; nothing "
+                        + "is polled. A camera with DEPTH_OUTPUT carries the depth sensor row; with "
+                        + "none, one note says no depth sensor is open to apps. Aperçu, offered only "
+                        + "for a camera CameraX can open, calls openCameraPreview once per click, "
+                        + "which asks CAMERA only then; a refusal or a failure leaves a message on "
+                        + "that camera's card and nothing is retried by itself. The vibrator's Tester "
+                        + "follows a mode select, Maintenir at each visit first: Maintenir vibrates "
+                        + "from the press (pointer, or Space / Enter) to its release, cancel, leave, "
+                        + "blur, the document hidden, the page inactive or the unmount; Impulsion "
+                        + "plays one pulse and Motif three per click. The button cancels its context "
+                        + "menu and, in CSS, selection, callout and touch panning.",
+                    fr: "HardwareSectionComponent n'est monté que tant que sa section est ouverte. Il "
+                        + "lit la lampe, les caméras, le vibreur, les périphériques audio et les "
+                        + "présences une fois au montage ; une lecture ratée affiche « Non "
+                        + "disponible » dans son bloc seulement. Deux LiveFeed, l'état de la lampe "
+                        + "(événements torch seulement) et la liste audio (relue à chaque démarrage, "
+                        + "puis événements audioDevices), ne tournent que tant que la page tourne "
+                        + "(visible, application hors pause) et passent le propriétaire "
+                        + "hardware-section ; rien n'est interrogé à intervalle. Une caméra "
+                        + "DEPTH_OUTPUT porte la ligne capteur de profondeur ; sans aucune, une note "
+                        + "dit qu'aucun capteur de profondeur n'est ouvert aux applis. Aperçu, offert "
+                        + "seulement pour une caméra que CameraX peut ouvrir, appelle "
+                        + "openCameraPreview une fois par toucher, qui ne demande CAMERA qu'alors ; un "
+                        + "refus ou un échec laisse un message sur la carte de cette caméra, sans "
+                        + "nouvel essai automatique. Tester du vibreur suit un choix de mode, "
+                        + "Maintenir d'abord à chaque visite : Maintenir vibre de l'appui (pointeur, "
+                        + "ou Espace / Entrée) jusqu'au relâchement, à l'annulation, à la sortie, à "
+                        + "la perte du focus, au document masqué, à la page inactive ou au "
+                        + "démontage ; Impulsion joue une impulsion et Motif trois par toucher. Le "
+                        + "bouton annule son menu contextuel et, en CSS, la sélection, la bulle "
+                        + "d'appui long et le défilement tactile.",
+                },
+                demo: { kind: "route", url: "/options/resources" },
+                files: [
+                    "src/components/options/resources/hardware_view.ts",
+                    "src/components/options/resources/hardware_section_component.ts",
+                    "src/components/options/resources/hardware_section_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/hardwareView.test.ts",
+                    "src/__tests__/hardwareSection.test.ts",
+                ],
+            },
+            {
                 id: "system.webview-check",
                 label: { en: "WebView too old at boot", fr: "WebView trop ancienne au démarrage" },
                 description: {

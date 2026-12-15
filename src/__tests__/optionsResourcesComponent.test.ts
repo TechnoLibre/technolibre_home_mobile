@@ -34,6 +34,8 @@ import { OptionsResourcesComponent } from "../components/options/resources/optio
 import { OPEN_SECTIONS_KEY } from "../components/options/resources/resources_view";
 import type { BatteryInfo, NetworksInfo, SensorInfo } from "../plugins/deviceStatsPlugin";
 import { t } from "../i18n";
+import { makeHardwareMock } from "./fixtures/hardwareMock";
+import type { HardwareMock } from "./fixtures/hardwareMock";
 
 const NA = () => t("resources.unavailable");
 
@@ -74,6 +76,7 @@ let native: Record<string, ReturnType<typeof vi.fn>>;
 /** Every listener handle the page asked for, by event name. */
 let handles: Map<string, Handle[]>;
 let listeners: Map<string, (e: any) => void>;
+let hardware: HardwareMock;
 
 function makeNative() {
     handles = new Map();
@@ -101,6 +104,8 @@ function makeNative() {
         }),
     };
     __setPluginMock("DeviceStatsPlugin", native);
+    hardware = makeHardwareMock();
+    __setPluginMock("HardwarePlugin", hardware.hw);
 }
 
 /** Listener handles of `name` still registered. */
@@ -509,6 +514,57 @@ describe("Options › Ressources page", () => {
         expect(button).toBeTruthy();
         button!.click();
         expect(urls).toEqual(["/options/resources/top"]);
+    });
+
+    it("Matériel starts closed and calls no HardwarePlugin method", async () => {
+        await mountPage();
+        expect(header("resources.section.hardware").getAttribute("aria-expanded")).toBe("false");
+        for (const fn of Object.values(hardware.hw)) expect(fn).not.toHaveBeenCalled();
+    });
+
+    it("opening Matériel starts its watches; a hidden page stops them; showing restarts them; closing stops them", async () => {
+        const owner = { owner: "hardware-section" };
+        await mountPage();
+        await toggle("resources.section.hardware");
+        expect(hardware.hw.listCameras).toHaveBeenCalledTimes(1);
+        expect(hardware.hw.startTorchWatch).toHaveBeenCalledWith(owner);
+        expect(hardware.hw.startAudioWatch).toHaveBeenCalledWith(owner);
+        expect(section("resources.section.hardware").querySelectorAll(".devres__camera")).toHaveLength(2);
+
+        setHidden(true);
+        await settle();
+        expect(hardware.hw.stopTorchWatch).toHaveBeenCalledWith(owner);
+        expect(hardware.hw.stopAudioWatch).toHaveBeenCalledWith(owner);
+        expect(hardware.live("torch") + hardware.live("audioDevices")).toBe(0);
+
+        setHidden(false);
+        await settle();
+        expect(hardware.hw.startTorchWatch).toHaveBeenCalledTimes(2);
+        expect(hardware.live("torch")).toBe(1);
+
+        appListeners.get("pause")!();
+        await settle();
+        expect(hardware.hw.stopTorchWatch).toHaveBeenCalledTimes(2);
+        appListeners.get("resume")!();
+        await settle();
+        expect(hardware.hw.startTorchWatch).toHaveBeenCalledTimes(3);
+
+        await toggle("resources.section.hardware");
+        expect(hardware.hw.stopTorchWatch).toHaveBeenCalledTimes(3);
+        expect(hardware.hw.stopAudioWatch).toHaveBeenCalledTimes(3);
+        expect(hardware.live("torch") + hardware.live("audioDevices")).toBe(0);
+        expect(hardware.hw.listCameras).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaving the page with Matériel open stops its watches", async () => {
+        localStorage.setItem(OPEN_SECTIONS_KEY, JSON.stringify({ hardware: true }));
+        await mountPage();
+        expect(hardware.live("torch")).toBe(1);
+        app!.destroy();
+        app = null;
+        await settle();
+        expect(hardware.hw.stopTorchWatch).toHaveBeenCalledTimes(1);
+        expect(hardware.live("torch") + hardware.live("audioDevices")).toBe(0);
     });
 
     it("shows the web notice and calls nothing outside the app", async () => {
