@@ -52,7 +52,7 @@ Features:
 - Drag and drop to reorder (through `sortablejs`)
 - Archived notes filtered out
 - Edit mode for bulk actions
-- **Cloud sync badge** — each card shows the number of synced (✓) and failing (✗) servers, fed by `DatabaseService.getNoteSyncCounts()`
+- **Cloud sync badge** — a linked note's card shows a cloud in the theme's text colour, from `DatabaseService.getNoteSyncCounts()` over the live servers: ✓ for one synced server, the number for two or more, ↑ while a server waits to be sent, and in red ! with the error count when a server is in error (a conflict counts as an error); a note without a link has no cloud. Its spoken text names each count (« Synced with 2 servers »), and a tap opens « Sync of this note » without opening the note
 
 Sub-components:
 - **NoteListItemComponent** — a single note card with its sync badge

@@ -17,6 +17,7 @@ import { NoteListControlsComponent } from "./controls/note_list_controls_compone
 import { NoteShareSheetComponent } from "../note/share_sheet/note_share_sheet_component";
 import { NoteDeleteDialogComponent } from "./delete_dialog/note_delete_dialog_component";
 import { DataWhereDialogComponent, DataWhereTarget } from "../options/sync_data/data_where_dialog_component";
+import { NoteSyncSheetComponent } from "../note/sync_sheet/note_sync_sheet_component";
 
 // @ts-ignore
 import NoteAddIcon from "../../assets/icon/note_add.svg";
@@ -143,11 +144,13 @@ export class NoteListComponent extends EnhancedComponent {
 							tagMap="state.tagMap"
 							syncSynced="state.syncCounts[noteItem.id] ? state.syncCounts[noteItem.id].synced : 0"
 							syncError="state.syncCounts[noteItem.id] ? state.syncCounts[noteItem.id].error : 0"
+							syncPending="state.syncCounts[noteItem.id] ? state.syncCounts[noteItem.id].pending : 0"
 							pulled="state.pulledIds.has(noteItem.id)"
 							openNote.bind="openNote"
 							editNote.bind="editNote"
 							deleteNote.bind="deleteNote"
 							openWhere.bind="openWhere"
+							openSync.bind="openSync"
 							onSort.bind="onSort"
 						/>
 					</ul>
@@ -171,11 +174,13 @@ export class NoteListComponent extends EnhancedComponent {
 							tagMap="state.tagMap"
 							syncSynced="state.syncCounts[noteItem.id] ? state.syncCounts[noteItem.id].synced : 0"
 							syncError="state.syncCounts[noteItem.id] ? state.syncCounts[noteItem.id].error : 0"
+							syncPending="state.syncCounts[noteItem.id] ? state.syncCounts[noteItem.id].pending : 0"
 							pulled="state.pulledIds.has(noteItem.id)"
 							openNote.bind="openNote"
 							editNote.bind="editNote"
 							deleteNote.bind="deleteNote"
 							openWhere.bind="openWhere"
+							openSync.bind="openSync"
 							onSort.bind="onSort"
 						/>
 					</ul>
@@ -204,12 +209,18 @@ export class NoteListComponent extends EnhancedComponent {
 			<NoteShareSheetComponent t-if="state.shareNotes" notes="state.shareNotes" onClose.bind="closeShareSheet"/>
 			<NoteDeleteDialogComponent t-if="state.deleting" note="state.deleting" onDone.bind="onDeleteDone"/>
 			<DataWhereDialogComponent t-if="state.where" target="state.where" onClose.bind="closeWhere"/>
+			<NoteSyncSheetComponent
+				t-if="state.syncSheet"
+				noteId="state.syncSheet"
+				onClose.bind="closeSyncSheet"
+				onChanged.bind="onSyncSheetChanged"
+			/>
 		</div>
 	`;
 
 	static components = {
 		HeadingComponent, NotesItemComponent, NoteListControlsComponent, NoteShareSheetComponent, NoteDeleteDialogComponent,
-		DataWhereDialogComponent,
+		DataWhereDialogComponent, NoteSyncSheetComponent,
 	};
 
 	pinnedSortable: any = undefined;
@@ -230,7 +241,7 @@ export class NoteListComponent extends EnhancedComponent {
 			showArchivedNotes: false,
 			editMode: false,
 			sortByPriority: false,
-			syncCounts: {} as Record<string, { synced: number; error: number }>,
+			syncCounts: {} as Record<string, { synced: number; error: number; pending: number }>,
 			tagMap: {} as Record<string, Tag>,
 			showOptionsMenu: false,
 			debugDialog: { visible: false, message: "" },
@@ -242,6 +253,8 @@ export class NoteListComponent extends EnhancedComponent {
 			deleting: null as Note | null,
 			/** What the inspector of where the data lives is open on; null while it is closed. */
 			where: null as DataWhereTarget | null,
+			/** The note whose « Synchro de cette note » sheet is open over the list; null while it is closed. */
+			syncSheet: null as string | null,
 			/** The note carrying notes-item--highlight; null when none does. */
 			highlightId: null as string | null,
 			/** The ids of the notes a sync changed that were not opened since: they wear the « Mis à jour » badge. */
@@ -576,6 +589,28 @@ export class NoteListComponent extends EnhancedComponent {
 
 	closeWhere(): void {
 		this.state.where = null;
+	}
+
+	/**
+	 * A tap on a note's cloud opens « Synchro de cette note » over the list,
+	 * the note itself staying closed; in selection mode it toggles the note,
+	 * as a tap on the row does.
+	 */
+	openSync(noteId: string): void {
+		if (this.state.selection.size > 0) {
+			this.toggleSelected(noteId);
+			return;
+		}
+		this.state.syncSheet = noteId;
+	}
+
+	closeSyncSheet(): void {
+		this.state.syncSheet = null;
+	}
+
+	/** The sheet changed the note's sync (stop, resume, pull): its cloud is read again. */
+	onSyncSheetChanged(): Promise<void> {
+		return this.getNoteSyncCounts();
 	}
 
 	private get notes(): Array<Note> {

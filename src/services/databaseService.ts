@@ -1163,21 +1163,27 @@ export class DatabaseService {
     };
   }
 
-  /** Per note, how many live servers are "synced" and how many in "error". */
-  async getNoteSyncCounts(): Promise<Record<string, { synced: number; error: number }>> {
+  /**
+   * Per note, over the live servers only: how many are "synced", how many
+   * in "error" or "conflict" (a conflict counts as an error, as the sync
+   * sheet shows it) and how many "pending". A note is listed when one of
+   * the three is above 0; a server no application has is skipped.
+   */
+  async getNoteSyncCounts(): Promise<Record<string, { synced: number; error: number; pending: number }>> {
     const live = await this.getLiveSyncConfigIds();
     const result = await this.db.query(
       "SELECT id, sync_per_server_status FROM notes WHERE sync_per_server_status IS NOT NULL"
     );
-    const counts: Record<string, { synced: number; error: number }> = {};
+    const counts: Record<string, { synced: number; error: number; pending: number }> = {};
     for (const row of result.values ?? []) {
-      let synced = 0, error = 0;
+      let synced = 0, error = 0, pending = 0;
       for (const [configId, status] of Object.entries(this.parsePerServerStatus(row.sync_per_server_status))) {
         if (!live.has(configId)) continue;
         if (status === "synced") synced++;
-        else if (status === "error") error++;
+        else if (status === "error" || status === "conflict") error++;
+        else if (status === "pending") pending++;
       }
-      if (synced > 0 || error > 0) counts[row.id] = { synced, error };
+      if (synced > 0 || error > 0 || pending > 0) counts[row.id] = { synced, error, pending };
     }
     return counts;
   }

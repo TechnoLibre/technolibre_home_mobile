@@ -1029,8 +1029,6 @@ export const translations: Record<string, string> = {
   "aria.transcribe_recording": "Transcrire l'enregistrement",
   "aria.open_note_named": "Ouvrir la note : {title}",
   "aria.delete_named": "Supprimer : {title}",
-  "aria.sync_synced": "{count} sync",
-  "aria.sync_errors": "{count} erreur(s)",
 
   // Font family labels
   "font.sans": "Sans",
@@ -2279,6 +2277,12 @@ export const translations: Record<string, string> = {
   "note_list.selected_count": "{count} sélectionnée(s)",
   "note_list.share_selected": "Partager",
   "note_list.cancel_selection": "Annuler",
+
+  // Note list cloud (spoken text of a linked note's cloud)
+  "note_list.cloud_synced_one": "Synchronisée avec 1 serveur",
+  "note_list.cloud_synced_other": "Synchronisée avec {count} serveurs",
+  "note_list.cloud_errors": "{count} erreur(s) de synchro",
+  "note_list.cloud_pending": "En attente d'envoi vers {count} serveur(s)",
 
   // Pairing prompt
   "pairing.prompt.submit": "Confirmer",

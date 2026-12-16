@@ -52,7 +52,7 @@ Fonctionnalités :
 - Glisser-déposer pour réordonner (via `sortablejs`)
 - Filtrage des notes archivées
 - Mode édition pour actions groupées
-- **Badge de synchronisation cloud** — chaque carte affiche le nombre de serveurs synchronisés (✓) et en erreur (✗), alimenté par `DatabaseService.getNoteSyncCounts()`
+- **Badge de synchronisation cloud** — la carte d'une note liée affiche un nuage à la couleur du texte du thème, d'après `DatabaseService.getNoteSyncCounts()` sur les serveurs vivants : ✓ pour un serveur synchronisé, le nombre pour deux ou plus, ↑ tant qu'un serveur attend un envoi, et en rouge ! avec le nombre d'erreurs quand un serveur est en erreur (un conflit compte comme une erreur) ; une note sans lien n'a pas de nuage. Son texte lu nomme chaque compte (« Synchronisée avec 2 serveurs »), et un toucher ouvre « Synchro de cette note » sans ouvrir la note
 
 Sous-composants :
 - **NoteListItemComponent** — carte individuelle d'une note avec badge de synchro
