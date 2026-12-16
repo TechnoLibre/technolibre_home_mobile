@@ -7,6 +7,7 @@ import type { Position } from "@capacitor/geolocation";
 import { LocalNotifications } from "@capacitor/local-notifications";
 
 import { blockBack } from "../../js/backGuard";
+import { BackEntry } from "../chat/chatBackEntry";
 import { EnhancedComponent } from "../../js/enhancedComponent";
 import { Events } from "../../constants/events";
 import { getCurrentLocale, t } from "../../i18n";
@@ -14,7 +15,9 @@ import { HeadingComponent } from "../heading/heading_component";
 import { HoldButtonComponent } from "../hold_button/hold_button_component";
 import { GesturesGuideComponent } from "./gestures_guide/gestures_guide_component";
 import { DataWhereDialogComponent, DataWhereTarget } from "../options/sync_data/data_where_dialog_component";
+import { MapDashboardComponent } from "./dashboard/map_dashboard_component";
 import { MapLockComponent } from "./lock/map_lock_component";
+import { MeasuresBannerComponent } from "./measures/measures_banner_component";
 import {
     MapViewCamera,
     MapViewComponent,
@@ -24,7 +27,7 @@ import {
     MapViewPosition,
 } from "./map_view/map_view_component";
 import { ICON_SVG } from "./map_view/positionIcons";
-import { Compass, CompassHeadingEvent } from "../../plugins/compassPlugin";
+import { Compass, CompassAccuracy, CompassHeadingEvent } from "../../plugins/compassPlugin";
 import { MapTiles } from "../../plugins/mapTilesPlugin";
 import {
     TrackPointEvent,
@@ -45,11 +48,22 @@ import { shareTrackGpx } from "../../services/map/trackExport";
 import { haversineM, toMultiLineString, TrackPoint } from "../../services/map/trackStats";
 import {
     COMPASS_TAU_MS,
+    displayDeg,
     GPS_TAU_MS,
     HeadingSmoother,
     HeadingSource,
+    North,
     selectHeading,
 } from "../../services/map/heading";
+import {
+    compassWarning,
+    dashboardMeasureIds,
+    MeasureCell,
+    measureCells,
+    MeasureInput,
+    maxSpeedMps,
+    shownSpeedMps,
+} from "../../services/map/measures";
 import type { BuiltinProfileId, IconId, MapProfile } from "../../services/map/mapProfiles";
 import { summarize } from "../../services/map/trackStore";
 import type { MapStore } from "../../services/map/mapStore";
@@ -332,6 +346,16 @@ interface MapState {
     guideOpen: boolean;
     /** The track the inspector of where the data lives is open on; null while it is closed. */
     whereTarget: DataWhereTarget | null;
+    /** Reference of the degrees the measures show, read from `map.north`. */
+    north: North;
+    /** Accuracy of the last compass reading; null before the first one. */
+    compassAccuracy: CompassAccuracy | null;
+    /** No fix came for `FIX_STALE_MS`: the measures ignore the last one. */
+    fixStale: boolean;
+    /** The measures banner is folded to its « ▲ » button. */
+    measuresCollapsed: boolean;
+    /** The full-screen dashboard covers the screen. */
+    dashboardOpen: boolean;
 }
 
 /**
@@ -371,6 +395,23 @@ interface MapState {
  * Multi-finger gestures on the map (see `onGesture`) tilt the active
  * profile or recenter, each named for `TOAST_MS` by a toast over the map.
  *
+ * The measures banner (MeasuresBannerComponent) at the bottom of the map
+ * shows the active profile's measures in its order (`measures`): the
+ * speed reads « — » until a fix gave one, then 0 when a fix gives none
+ * (Android sends no speed at a standstill); speed and altitude read « — »
+ * once no fix came for `FIX_STALE_MS`; the heading follows `map.north`;
+ * the trip measures show only while a track records. Folding it is
+ * stored in `map.measures_collapsed`.
+ *
+ * A touch on the banner opens MapDashboardComponent over the whole
+ * screen, under the lock layer: the heading on its large rose
+ * (`dashboardHeading`, present whatever the profile lists) and the fixed
+ * set of `dashboardCells` (altitude and every trip figure, the profile's
+ * measures first), which the profile's banner list does not limit.
+ * The dashboard's « Calibrer la boussole » button, and the banner's « ⚠ »
+ * shown while the compass is weak, open the calibration screen
+ * (`onCalibrate`).
+ *
  * Each track of the list has « GPX » once finished, and « ℹ », which opens
  * the inspector of where it lives (DataWhereDialogComponent).
  *
@@ -386,8 +427,10 @@ export class MapComponent extends EnhancedComponent {
         GesturesGuideComponent,
         HeadingComponent,
         HoldButtonComponent,
+        MapDashboardComponent,
         MapLockComponent,
         MapViewComponent,
+        MeasuresBannerComponent,
     };
 
     static template = xml`
@@ -399,7 +442,7 @@ export class MapComponent extends EnhancedComponent {
                             source="source"
                             style="style"
                             lines="viewLines()"
-                            position="state.position"
+                            position="viewPosition()"
                             follow="state.follow"
                             camera="camera()"
                             northRequest="state.northRequest"
@@ -410,6 +453,14 @@ export class MapComponent extends EnhancedComponent {
           <p t-else="" class="map-component__notice" t-esc="t('map.loading')"/>
           <p t-if="state.basemapMissing" class="map-component__banner" role="status" t-esc="t('map.basemap_offline')"/>
           <p class="map-component__toast" role="status" t-esc="state.toast"/>
+          <t t-set="cells" t-value="measures()"/>
+          <MeasuresBannerComponent t-if="cells.length"
+                                   cells="cells"
+                                   collapsed="state.measuresCollapsed"
+                                   compassWeak="compassWeak()"
+                                   onToggle.bind="onMeasuresToggle"
+                                   onOpen.bind="onDashboardOpen"
+                                   onCalibrate.bind="onCalibrate"/>
           <div class="map-component__float">
             <div t-if="activeProfile()" class="map-component__profile">
               <button type="button" class="map-component__round"
@@ -533,6 +584,13 @@ export class MapComponent extends EnhancedComponent {
 
         <GesturesGuideComponent t-if="state.guideOpen" onClose.bind="onGuideClose"/>
         <DataWhereDialogComponent t-if="state.whereTarget" target="state.whereTarget" onClose.bind="closeWhere"/>
+        <MapDashboardComponent t-if="state.dashboardOpen and activeProfile()"
+                               title="t(activeProfile().nameKey)"
+                               heading="dashboardHeading()"
+                               cells="dashboardCells()"
+                               compassWeak="compassWeak()"
+                               onClose.bind="onDashboardClose"
+                               onCalibrate.bind="onCalibrate"/>
         <MapLockComponent t-if="state.locked" onUnlock.bind="onUnlock"/>
       </div>
     `;
@@ -590,6 +648,12 @@ export class MapComponent extends EnhancedComponent {
      */
     private needleDeg = 0;
     private toastTimer: ReturnType<typeof setTimeout> | null = null;
+    /** A fix gave a speed on this screen: an unknown speed then reads 0. */
+    private speedSeen = false;
+    /** Top speed of the live session, in m/s; null without one or before 3 usable points. */
+    private maxSpeed: number | null = null;
+    /** Sets `fixStale` once `FIX_STALE_MS` pass without a fix; restarted by each fix. */
+    private staleTimer: ReturnType<typeof setTimeout> | null = null;
     /** The « ? » button, which takes the focus back when the guide closes. */
     private helpRef: { el: HTMLElement | null } | null = null;
     /** The guide is recorded as seen; true until the preference says otherwise, so a failed read opens nothing. */
@@ -623,6 +687,11 @@ export class MapComponent extends EnhancedComponent {
             toast: "",
             guideOpen: false,
             whereTarget: null,
+            north: "true",
+            compassAccuracy: null,
+            fixStale: false,
+            measuresCollapsed: false,
+            dashboardOpen: false,
         });
         this.needleRef = useRef("needle");
         this.helpRef = useRef("gesturesHelp");
@@ -647,6 +716,20 @@ export class MapComponent extends EnhancedComponent {
         return [this.selectedLine, this.liveLine].filter((l): l is MapViewLine => !!l);
     }
 
+    /**
+     * The position the map view draws and follows: null while the
+     * dashboard covers the screen. Given null, the view drops its dot
+     * once, then neither eases nor redraws it, so the hidden map stops
+     * rendering at each fix and each heading write of a heading-aligned
+     * profile, while the GPS and the compass keep feeding the dashboard;
+     * only a recording's live line still updates, once per fix. The view
+     * forgets the last position it followed meanwhile, so the first render
+     * after closing eases once to the current position.
+     */
+    viewPosition(): MapViewPosition | null {
+        return this.state.dashboardOpen ? null : this.state.position;
+    }
+
     formatDate(ms: number): string {
         return new Date(ms).toLocaleDateString(getCurrentLocale(), { day: "numeric", month: "short", year: "numeric" });
     }
@@ -663,6 +746,7 @@ export class MapComponent extends EnhancedComponent {
         void this.startCompass();
         void this.loadSource();
         void this.loadProfiles();
+        void this.loadMeasurePrefs();
         void this.listenAppPause();
         try {
             this.listeners.push(
@@ -689,6 +773,8 @@ export class MapComponent extends EnhancedComponent {
         this.headingTimer = null;
         if (this.toastTimer !== null) clearTimeout(this.toastTimer);
         this.toastTimer = null;
+        if (this.staleTimer !== null) clearTimeout(this.staleTimer);
+        this.staleTimer = null;
         this.removeListeners();
         if (this.state.guideOpen) this.markGuideSeen();
     }
@@ -752,10 +838,21 @@ export class MapComponent extends EnhancedComponent {
         this.watchId = null;
     }
 
-    /** Takes a fix as the position, with the heading as it stands after it. */
+    /**
+     * Takes a fix as the position, with the heading as it stands after it.
+     * It also notes a known speed (`speedSeen`), clears `fixStale` and
+     * restarts the delay after which the fix counts as stale.
+     */
     private onFix(fix: GpsFix): void {
         this.fix = fix;
         this.fixAtMs = Date.now();
+        if (fix.speedMps !== null) this.speedSeen = true;
+        if (this.state.fixStale) this.state.fixStale = false;
+        if (this.staleTimer !== null) clearTimeout(this.staleTimer);
+        this.staleTimer = setTimeout(() => {
+            this.staleTimer = null;
+            this.state.fixStale = true;
+        }, FIX_STALE_MS);
         this.askDeclination(fix);
         this.updateHeading();
         this.state.position = { lat: fix.lat, lon: fix.lon, acc: fix.acc, heading: this.heading };
@@ -824,7 +921,9 @@ export class MapComponent extends EnhancedComponent {
         console.warn(`[map] ${message}`, reason);
     }
 
+    /** Each write of `compassAccuracy` renders the screen: it is written only when it changes. */
     private onCompass(e: CompassHeadingEvent): void {
+        if (this.state.compassAccuracy !== e.accuracy) this.state.compassAccuracy = e.accuracy;
         this.compassDeg = finite(e.magneticDeg);
         if (this.updateHeading()) this.writeHeadingSoon();
     }
@@ -1000,6 +1099,7 @@ export class MapComponent extends EnhancedComponent {
     private showLive(session: TrackSession): void {
         if (this.session !== session) return;
         const stats = session.stats;
+        this.maxSpeed = maxSpeedMps(session.points);
         this.liveLine = { id: `live-${session.entryId}`, geojson: trackFeature(session.points), live: true };
         this.state.liveStats = t("map.live_stats", {
             distance: formatKm(stats.distanceM),
@@ -1054,6 +1154,7 @@ export class MapComponent extends EnhancedComponent {
      */
     private finish(session: TrackSession): void {
         this.session = null;
+        this.maxSpeed = null;
         this.state.liveStats = "";
         this.enqueue(async () => {
             await drainJournal(session, [], { recorder: TrackRecorder, store: this.trackStore })
@@ -1244,6 +1345,99 @@ export class MapComponent extends EnhancedComponent {
 
     onNorth(): void {
         this.state.northRequest++;
+    }
+
+    // ── Measures ────────────────────────────────────────────────────────
+
+    /**
+     * Reads `map.north` and `map.measures_collapsed`. Apart from
+     * `loadProfiles`, so a failed read leaves the profiles loaded; it
+     * leaves the defaults (true north, banner open) in place.
+     */
+    private async loadMeasurePrefs(): Promise<void> {
+        try {
+            const [north, collapsed] = await Promise.all([
+                this.mapStore.getNorth(),
+                this.mapStore.getMeasuresCollapsed(),
+            ]);
+            if (this.destroyed) return;
+            this.state.north = north;
+            this.state.measuresCollapsed = collapsed;
+        } catch (e) {
+            console.warn("[map] measures preferences unavailable:", e);
+        }
+    }
+
+    /**
+     * What the measures read: the last fix, unless it is stale; the shown
+     * heading turned to the chosen north; the live session's stats.
+     */
+    measureInput(): MeasureInput {
+        const fix = this.state.fixStale ? null : this.fix;
+        const heading = this.state.position?.heading;
+        return {
+            speedMps: fix ? shownSpeedMps(fix.speedMps, this.speedSeen) : null,
+            headingDeg: typeof heading === "number"
+                ? displayDeg(heading, this.declinationDeg, this.state.north)
+                : null,
+            altitudeM: fix?.altitudeM ?? null,
+            trip: this.session ? { stats: this.session.stats, maxSpeedMps: this.maxSpeed } : null,
+        };
+    }
+
+    /** The banner's cells, in the active profile's order; none before the profiles load. */
+    measures(): MeasureCell[] {
+        const p = this.activeProfile();
+        return p ? measureCells(p.measures, this.measureInput()) : [];
+    }
+
+    /** The compass gives the heading at a low or unreliable accuracy. */
+    compassWeak(): boolean {
+        return compassWarning(this.state.compassAccuracy, this.smoother?.source ?? null);
+    }
+
+    /** Folds or opens the banner and stores it; a refused write is only logged. */
+    onMeasuresToggle(): void {
+        const collapsed = !this.state.measuresCollapsed;
+        this.state.measuresCollapsed = collapsed;
+        this.mapStore.setMeasuresCollapsed(collapsed)
+            .catch((e) => console.warn("[map] measures banner state not saved:", e));
+    }
+
+    /** The heading drawn on the dashboard's rose, whatever the profile lists. */
+    dashboardHeading(): MeasureCell {
+        return measureCells(["heading"], this.measureInput())[0];
+    }
+
+    /**
+     * The dashboard's figures: `DASHBOARD_MEASURES` with the active
+     * profile's first, never the heading, the trip ones only while a
+     * track records; none before the profiles load.
+     */
+    dashboardCells(): MeasureCell[] {
+        const p = this.activeProfile();
+        return p ? measureCells(dashboardMeasureIds(p.measures), this.measureInput()) : [];
+    }
+
+    /** A touch on the banner's cells (`onOpen`): the dashboard covers the screen, the profile list closes. */
+    onDashboardOpen(): void {
+        this.state.profilesOpen = false;
+        this.state.dashboardOpen = true;
+    }
+
+    /** The dashboard went (✕, Escape or Android's back). */
+    onDashboardClose(): void {
+        this.state.dashboardOpen = false;
+    }
+
+    /**
+     * Opens the compass calibration screen, from the banner or the
+     * dashboard. The dashboard's history entry is gone back over first
+     * (BackEntry.leaveAll), so one Android back from the calibration
+     * screen lands on the map.
+     */
+    onCalibrate(): void {
+        BackEntry.leaveAll(() => this.eventBus.trigger(Events.ROUTER_NAVIGATION, { url: "/map/compass" }));
     }
 
     // ── Gestures ────────────────────────────────────────────────────────

@@ -1,4 +1,5 @@
-"""The Maps screens on the phone: each built-in source drawn, offline zones, sources, tracks, profiles, settings.
+"""The Maps screens on the phone: each built-in source drawn, offline zones, sources, tracks, profiles, settings,
+the measures dashboard and the compass calibration.
 
 Checks what Vitest and a headless browser cannot: that the phone's
 WebView draws each map, read on the screen's pixels (maps.wait_drawn),
@@ -59,6 +60,17 @@ fail alone:
   « Fiche 2 sur 7 », « Recentrer »; « Fermer » closes it and the
   Maps screen shows again. The guide that opens by itself the first time
   is closed by every opening of the Maps screen (maps.wait_maps);
+- ``tableau_de_bord``: the measures banner's cells open the full-screen
+  dashboard, which shows « Tableau de bord » and « Vitesse »; Android
+  back closes it and the Maps screen shows again. A folded banner is
+  unfolded to reach its cells, then folded again (else a ``MANUAL:``
+  line), since the app keeps that state;
+- ``calibration_boussole``: « Réglages de la carte » › « Calibrer la
+  boussole » shows the screen's title and its accuracy line (« Précision
+  : … ») or « Ce téléphone n'a pas de boussole. »; the level read is
+  logged, and « C'est bon » when it shows, never a failure, since both
+  follow the phone's sensor; Android back returns to « Réglages de la
+  carte »;
 - ``notes_supprimees``: the notes the two recordings made are deleted
   through the note list's edit mode (nfc.delete_own_note), which also
   discards their points; its dialog's « Supprimer partout », when
@@ -76,7 +88,10 @@ the heading does in a person's hand, at standstill, in a car mount and
 when the screen sleeps; the map's 2- and 3-finger gestures (tilt,
 sideways drag, 2-finger zoom out, recenter), since ``adb shell input``
 injects a single pointer; a stopped track reaching Odoo's GPS tracks; the
-GPX export of a track and the .zip of all tracks opening in another app.
+GPX export of a track and the .zip of all tracks opening in another app;
+the dashboard in landscape on a car mount, the screen it keeps on, the
+figure 8 that calibrates the compass, the speed while driving, and the
+compass stopping with the screen off on the calibration screen.
 
 Writes: two notes with one track each, deleted by the last check (a note
 it could not delete leaves a ``MANUAL:`` line naming it); one zone, its
@@ -113,6 +128,8 @@ CHECKS = (
     "profil_auto",
     "reglages_carte",
     "guide_gestes",
+    "tableau_de_bord",
+    "calibration_boussole",
     "notes_supprimees",
 )
 # Each item is a (French, English) pair.
@@ -159,6 +176,34 @@ MANUAL = (
             "Export as GPX on a track opens Android's share sheet with a .gpx another app (OsmAnd) opens;"
             " Export all tracks shares a .zip"
         ),
+    ),
+    (
+        (
+            "tableau de bord en paysage sur un support d'auto : lisible d'un coup d'œil, l'écran reste allumé"
+            " au-delà du délai de mise en veille, puis reprend ce délai une fois le tableau fermé"
+        ),
+        (
+            "dashboard in landscape on a car mount: readable at a glance, the screen stays on past the sleep"
+            " delay, then goes back to that delay once the dashboard is closed"
+        ),
+    ),
+    (
+        (
+            "Calibrer la boussole : un grand 8 tracé en faisant pivoter le poignet amène « Précision : bonne »"
+            " en 5 à 10 s, puis « C'est bon » ; sans « bonne » après 15 s, une ligne demande de pivoter davantage"
+        ),
+        (
+            "Calibrer la boussole: a large 8 drawn while turning the wrist brings « Précision : bonne » (good)"
+            " within 5 to 10 s, then « C'est bon »; without « bonne » after 15 s, a line asks to turn it more"
+        ),
+    ),
+    (
+        "en roulant, la vitesse du bandeau suit celle de l'auto ; arrêté à un feu rouge, elle lit 0 km/h",
+        "while driving, the banner's speed matches the car's; stopped at a red light, it reads 0 km/h",
+    ),
+    (
+        "écran éteint sur la page de calibration : la boussole s'arrête (batterie), reprend au réveil",
+        "screen off on the calibration page: the compass stops (battery), resumes on wake",
     ),
 )
 #: Seconds a stopped track entry's preview is given to load, then to draw.
@@ -789,6 +834,93 @@ class MapsRun:
             )
         )
 
+    # ── Measures dashboard and compass calibration ───────────────────────
+
+    def dashboard(self) -> None:
+        """The banner's cells open the dashboard with its title and the speed; Android back closes it.
+
+        A banner the check unfolded to reach its cells is folded again
+        (fold_banner), whatever the check's outcome: the unfold is recorded
+        before the waits for the cells and the dashboard, which can fail.
+        """
+        ctx, d = self.ctx, self.ctx.device
+        maps.open_maps(d)
+        unfolded = maps.unfold_banner(d)
+        try:
+            nodes = maps.open_dashboard(d)
+            missing = [label for label in (maps.DASHBOARD_TITLE, maps.MEASURE_SPEED) if not find_all(nodes, text=label)]
+            if missing:
+                raise UiError(
+                    tr(
+                        f"absents du « {maps.DASHBOARD_TITLE} » : {missing}",
+                        f"missing from « {maps.DASHBOARD_TITLE} »: {missing}",
+                    )
+                )
+            d.back()
+            try:
+                d.wait_gone(timeout=10, text=maps.DASHBOARD_TITLE)
+            except UiError:
+                raise UiError(
+                    tr(
+                        f"le retour Android laisse « {maps.DASHBOARD_TITLE} » ouvert",
+                        f"Android back leaves « {maps.DASHBOARD_TITLE} » open",
+                    )
+                ) from None
+            maps.wait_screen(d, text=maps.SOURCES, class_name="Button")
+        finally:
+            if unfolded:
+                self.fold_banner()
+        ctx.log(
+            tr(
+                f"« {maps.DASHBOARD_TITLE} » ouvert depuis le bandeau, « {maps.MEASURE_SPEED} » lue,"
+                " fermé par le retour Android",
+                f"« {maps.DASHBOARD_TITLE} » opened from the banner, « {maps.MEASURE_SPEED} » read,"
+                " closed by Android back",
+            )
+        )
+
+    def fold_banner(self) -> None:
+        """Folds the measures banner again by « Masquer les mesures »; a MANUAL line when it cannot be.
+
+        A banner that already reads « Afficher les mesures » (an unfold tap
+        the app did not act on) is left as it is.
+        """
+        ctx, d = self.ctx, self.ctx.device
+        try:
+            if find_all(d.dump(), regex=maps.MEASURES_SHOW, class_name="Button"):
+                ctx.log(tr("bandeau des mesures déjà replié", "measures banner already folded"))
+                return
+            maps.tap_button(d, maps.MEASURES_HIDE)
+            d.wait_for(timeout=10, regex=maps.MEASURES_SHOW, class_name="Button")
+            ctx.log(tr("bandeau des mesures replié de nouveau", "measures banner folded again"))
+        except Exception as exc:  # noqa: BLE001 — reported as MANUAL, the check's own outcome stays the one shown
+            ctx.log(tr(f"bandeau non replié : {exc}", f"banner not folded: {exc}"))
+            label = maps.MEASURES_HIDE.pattern.lstrip("^")
+            ctx.manual(
+                tr(
+                    f"replier le bandeau des mesures : Cartes › « {label} »",
+                    f"fold the measures banner: Cartes › « {label} »",
+                )
+            )
+
+    def compass_calibration(self) -> None:
+        """« Calibrer la boussole » from the settings page shows its title and accuracy; back returns to the page.
+
+        The level read, and « C'est bon » when it shows, are logged and never
+        failed: both follow the phone's sensor and how it was last moved.
+        """
+        ctx, d = self.ctx, self.ctx.device
+        maps.open_maps(d)
+        nodes = maps.open_compass(d)
+        if not find_all(nodes, text=maps.COMPASS_TITLE):
+            raise UiError(tr(f"titre « {maps.COMPASS_TITLE} » absent", f"heading « {maps.COMPASS_TITLE} » missing"))
+        level = maps.compass_accuracy(nodes)
+        ctx.log(tr(f"précision de la boussole : {level}", f"compass accuracy: {level}"))
+        if find_all(nodes, text=maps.COMPASS_DONE):
+            ctx.log(tr(f"« {maps.COMPASS_DONE} » affiché", f"« {maps.COMPASS_DONE} » shown"))
+        d.back()
+        maps.wait_map_settings(d)
+
     def delete_notes(self) -> None:
         """Deletes the notes this run made; each one it cannot delete leaves a MANUAL line."""
         ctx = self.ctx
@@ -824,6 +956,8 @@ def run(ctx) -> None:
         state.car_profile,
         state.map_settings,
         state.gestures_guide,
+        state.dashboard,
+        state.compass_calibration,
         state.delete_notes,
     )
     try:

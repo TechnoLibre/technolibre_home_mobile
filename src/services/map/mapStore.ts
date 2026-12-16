@@ -22,6 +22,7 @@ const ACTIVE_SOURCE_PREF = "map.active_source";
 const ACTIVE_PROFILE_PREF = "map.active_profile";
 const NORTH_PREF = "map.north";
 const GESTURES_GUIDE_SEEN_PREF = "map.gestures_guide_seen";
+const MEASURES_COLLAPSED_PREF = "map.measures_collapsed";
 const TRACK_SIMPLIFY_PREF = "map.track_simplify_m";
 const TRACK_UPLOAD_PREF = "map.track_upload";
 const profileOverridePref = (id: string) => `map.profile_override.${id}`;
@@ -154,6 +155,15 @@ export class MapStore {
 
     async setGesturesGuideSeen(): Promise<void> {
         await this.db.setUserGraphicPref(GESTURES_GUIDE_SEEN_PREF, "true");
+    }
+
+    /** Whether the measures banner of the map is folded; only "true" folds it. */
+    async getMeasuresCollapsed(): Promise<boolean> {
+        return (await this.db.getUserGraphicPref(MEASURES_COLLAPSED_PREF)) === "true";
+    }
+
+    async setMeasuresCollapsed(on: boolean): Promise<void> {
+        await this.db.setUserGraphicPref(MEASURES_COLLAPSED_PREF, on ? "true" : "false");
     }
 
     /**

@@ -312,6 +312,20 @@ describe("MapStore", () => {
         expect(await store.getGesturesGuideSeen()).toBe(true);
     });
 
+    it('reads the banner folded only from "true"', async () => {
+        const db = await freshDb();
+        const s = new MapStore(db);
+        expect(await s.getMeasuresCollapsed()).toBe(false);
+        await db.setUserGraphicPref("map.measures_collapsed", "true");
+        expect(await s.getMeasuresCollapsed()).toBe(true);
+        await db.setUserGraphicPref("map.measures_collapsed", "yes");
+        expect(await s.getMeasuresCollapsed()).toBe(false);
+        await s.setMeasuresCollapsed(true);
+        expect(await s.getMeasuresCollapsed()).toBe(true);
+        await s.setMeasuresCollapsed(false);
+        expect(await s.getMeasuresCollapsed()).toBe(false);
+    });
+
     it("lists the presets when no custom source exists", async () => {
         expect(await store.listSources()).toEqual(PRESET_SOURCES);
     });

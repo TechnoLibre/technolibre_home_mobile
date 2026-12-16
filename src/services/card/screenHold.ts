@@ -1,5 +1,6 @@
-// The screen held bright and awake while a QR code shows full screen, and
-// given back as it was. No Capacitor here: the port is KeepAwakePlugin.
+// The screen held awake (and bright, unless asked not to) while a
+// full-screen layer shows, and given back as it was. No Capacitor here:
+// the port is KeepAwakePlugin.
 
 /** The screen calls a hold drives (KeepAwakePlugin's API). */
 export interface ScreenPort {
@@ -11,7 +12,9 @@ export interface ScreenPort {
 /**
  * hold() sets the brightness to its maximum and keeps the screen on;
  * release() gives the brightness back to the system and keep-awake its
- * state from before the hold, so a keep-awake already on stays on.
+ * state from before the hold, so a keep-awake already on stays on. With
+ * `bright: false` (default true) neither ever calls setBrightness: the
+ * screen stays at the brightness the system gives it.
  *
  * A hold cycle runs from the first hold() after a release (or from the
  * start) to the next release(): the keep-awake state is read once, at its
@@ -31,7 +34,11 @@ export class ScreenHold {
   /** Keep-awake as it was at the start of the cycle; null when unknown. */
   private before: boolean | null = null;
 
-  constructor(private readonly port: ScreenPort) {}
+  private readonly bright: boolean;
+
+  constructor(private readonly port: ScreenPort, opts: { bright?: boolean } = {}) {
+    this.bright = opts.bright ?? true;
+  }
 
   hold(): Promise<void> {
     return this.run(async () => {
@@ -40,7 +47,7 @@ export class ScreenHold {
         this.before = (await this.attempt("isEnabled", () => this.port.isEnabled()))?.enabled ?? null;
       }
       if (this.before !== null) await this.attempt("setEnabled", () => this.port.setEnabled({ enabled: true }));
-      await this.attempt("setBrightness", () => this.port.setBrightness({ level: 1 }));
+      if (this.bright) await this.attempt("setBrightness", () => this.port.setBrightness({ level: 1 }));
     });
   }
 
@@ -50,14 +57,14 @@ export class ScreenHold {
       this.held = false;
       const before = this.before;
       this.before = null;
-      await this.attempt("setBrightness", () => this.port.setBrightness({ level: null }));
+      if (this.bright) await this.attempt("setBrightness", () => this.port.setBrightness({ level: null }));
       if (before !== null) await this.attempt("setEnabled", () => this.port.setEnabled({ enabled: before }));
     });
   }
 
   /** Queues a step after the earlier ones; a step that throws leaves the queue running. */
   private run(step: () => Promise<void>): Promise<void> {
-    this.queue = this.queue.then(step).catch((error) => console.warn("[qr] screen step failed:", error));
+    this.queue = this.queue.then(step).catch((error) => console.warn("[screen] step failed:", error));
     return this.queue;
   }
 
@@ -66,7 +73,7 @@ export class ScreenHold {
     try {
       return await call();
     } catch (error) {
-      console.warn(`[qr] screen ${name} failed:`, error);
+      console.warn(`[screen] ${name} failed:`, error);
       return undefined;
     }
   }

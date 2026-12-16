@@ -7,6 +7,12 @@ export type CompassAccuracy = "unknown" | "unreliable" | "low" | "medium" | "hig
 export interface CompassHeadingEvent {
     /** Degrees clockwise from magnetic north, in [0, 360), that the user faces. */
     magneticDeg: number;
+    /**
+     * The magnetometer's last calibration status, from its status changes
+     * and from each of its readings, so a sensor already calibrated when
+     * the compass starts leaves `unknown` at the magnetometer's first
+     * reading.
+     */
     accuracy: CompassAccuracy;
     /** The sensor's own heading error estimate, in radians; null when it gives none. */
     accuracyRad: number | null;

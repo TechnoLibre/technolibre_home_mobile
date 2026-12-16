@@ -52,10 +52,19 @@ closed, or left open by leaving the screen, once: open_maps closes it
 (wait_maps) so every check reaches the screen under it. Its counter « Fiche n sur 7 » is a text; each of its dots
 is a button whose label reads the same (guide_card).
 
+The measures banner at the bottom of the map is one button holding its
+cells, « Ouvrir le tableau de bord », beside « Masquer les mesures »;
+folded, it shows « Afficher les mesures » alone, a state the app keeps.
+The cells open the full-screen dashboard (unfold_banner, open_dashboard,
+dashboard_shown), which Android back closes. The calibration screen opens
+from the settings page's « Calibrer la boussole » and reads the sensor's
+accuracy live (compass_accuracy, open_compass).
+
 The pure functions (parse_screencap, frame_stats, drawn, map_frame,
 frame_error, geometry_text, preview_state, camera_angles,
 camera_has_position, camera_following, active_profile,
-settings_missing, guide_shown, guide_card, source_items, track_items, note_title_for,
+settings_missing, guide_shown, guide_card, dashboard_shown,
+compass_accuracy, source_items, track_items, note_title_for,
 track_share_row, zone_form, zones, part_outcome) take
 data and return data; the others drive the phone. Nothing here deletes a
 note: the scenario deletes the notes it made with nfc.delete_own_note. A
@@ -176,6 +185,23 @@ GUIDE_SECOND = "Recentrer"  # map.gestures.recenter.title, the second card's hea
 #: Either ends the wait for the Maps screen: the guide is modal, so a dump may hide the links under it.
 MAPS_OR_GUIDE = re.compile("^(" + re.escape(SOURCES) + "|" + re.escape(GUIDE_TITLE) + ")$")
 
+# The measures banner along the map's bottom edge, the full-screen dashboard it opens, and the
+# compass calibration screen. A WebView may append a button's title to its aria-label.
+MEASURES_OPEN = re.compile(r"^Ouvrir le tableau de bord")  # map.measures.open, the banner's cells as one button
+MEASURES_SHOW = re.compile(r"^Afficher les mesures")  # map.measures.show, the folded banner's only button
+MEASURES_HIDE = re.compile(r"^Masquer les mesures")  # map.measures.hide, the ▼ that folds the banner
+DASHBOARD_TITLE = "Tableau de bord"  # map.dashboard.title, the dashboard's heading
+DASHBOARD_CLOSE = re.compile(r"^Retour à la carte")  # map.dashboard.close, the dashboard's ✕
+MEASURE_SPEED = "Vitesse"  # map.measure.speed, a cell's label on the banner and on the dashboard
+SETTINGS_CALIBRATE = "Calibrer la boussole"  # map.settings.calibrate, the settings page's way to the screen
+COMPASS_TITLE = "Calibrer la boussole"  # map.compass.title, the calibration screen's heading
+#: map.compass.accuracy_*, the calibration screen's line read live from the sensor; group 1 is the level.
+COMPASS_ACCURACY = re.compile(r"^Précision : (en attente du capteur|non fiable|faible|moyenne|bonne)$")
+COMPASS_MISSING = "Ce téléphone n'a pas de boussole."  # map.compass.missing, instead of the accuracy line
+COMPASS_DONE = "C'est bon : la boussole est calibrée."  # map.compass.done, shown at « bonne »
+#: What the calibration screen shows once it read the sensor or found none.
+COMPASS_READ = re.compile(COMPASS_ACCURACY.pattern + "|^" + re.escape(COMPASS_MISSING) + "$")
+
 TRACK_ADD_ID = "note__control__track"  # NoteBottomControlsComponent, aria-label track.add
 NOTE_MORE_ID = "note__control__more"  # the toggle « Plus » that shows the track control among others
 TRACK_ADD_DESC = "Enregistrer une trace GPS"  # track.add
@@ -199,8 +225,9 @@ HEADER_SIZES = (12, 16)
 GRID = 40
 #: Fractions of the frame left out on each side: (left, top, right, bottom). The right one keeps out
 #: the round buttons stacked down the Maps screen's right edge, 44 CSS px wide and 8 px in: 52 px,
-#: under 20 % of any frame 260 CSS px wide or more. The bottom one keeps out the attribution.
-INSET = (0.05, 0.15, 0.2, 0.15)
+#: under 20 % of any frame 260 CSS px wide or more. The bottom one keeps out the attribution and the
+#: measures banner laid along the Maps screen's bottom edge, its big speed and heading included.
+INSET = (0.05, 0.15, 0.2, 0.3)
 #: A sample whose brightest channel is below this counts as dark.
 DARK_LEVEL = 40
 #: Above this share of dark samples, the frame is empty.
@@ -589,6 +616,26 @@ def guide_card(nodes: list[Node]) -> tuple[int, int] | None:
     return None
 
 
+def dashboard_shown(nodes: list[Node]) -> bool:
+    """Whether the full-screen dashboard is open: its heading shows."""
+    return any(n.visible for n in find_all(nodes, text=DASHBOARD_TITLE))
+
+
+def compass_accuracy(nodes: list[Node]) -> str | None:
+    """The level the calibration screen reads (« bonne », « en attente du capteur »…); « absente » without a compass.
+
+    None when neither the accuracy line nor COMPASS_MISSING shows.
+    """
+    for n in nodes:
+        text = n.text.strip()
+        if text == COMPASS_MISSING:
+            return "absente"
+        found = COMPASS_ACCURACY.match(text)
+        if found:
+            return found.group(1)
+    return None
+
+
 def geometry_text(value: object) -> str:
     """GEOMETRY_EXPRESSION's result as « DOM : cadre W×H, conteneur W×H (position P), toile W×H px CSS », or ""."""
     if not isinstance(value, dict):
@@ -844,7 +891,48 @@ def _not_found(d: Device, timeout: float, criteria: dict) -> UiTimeout:
 def open_map_settings(d: Device) -> list[Node]:
     """The map settings page, from the Maps screen; returns its dump once a profile reads « Actif »."""
     app.tap_in_view(d, text=SETTINGS, class_name="Button")
+    return wait_map_settings(d)
+
+
+def wait_map_settings(d: Device) -> list[Node]:
+    """Waits for the map settings page; returns its dump once a profile reads « Actif ».
+
+    The badge is what tells the page from the Maps screen, whose link
+    reads « Réglages de la carte » too.
+    """
     return wait_screen(d, regex="^(" + "|".join(PROFILES) + r")?\s*" + PROFILE_ACTIVE + "$")
+
+
+def unfold_banner(d: Device) -> bool:
+    """On the Maps screen: taps « Afficher les mesures » when the banner is folded; returns whether it tapped.
+
+    The app stores the fold state, so a caller that got True folds the
+    banner again (« Masquer les mesures »). Nothing here waits for the
+    cells: a caller records the bool before any wait that can fail.
+    """
+    nodes = d.dump()
+    if not find_all(nodes, regex=MEASURES_SHOW, class_name="Button"):
+        return False
+    tap_button(d, MEASURES_SHOW, nodes)
+    return True
+
+
+def open_dashboard(d: Device) -> list[Node]:
+    """On the Maps screen with the banner unfolded (unfold_banner): taps its cells; returns the dashboard's dump."""
+    nodes = d.wait_dump(timeout=10, regex=MEASURES_OPEN, class_name="Button")
+    tap_button(d, MEASURES_OPEN, nodes)
+    return d.wait_dump(timeout=10, text=DASHBOARD_TITLE)
+
+
+def open_compass(d: Device) -> list[Node]:
+    """The calibration screen, from the Maps screen through its settings page; returns its dump once it read the sensor.
+
+    The settings button and the screen's heading read the same: the
+    screen counts as open once its accuracy line or COMPASS_MISSING shows.
+    """
+    nodes = open_map_settings(d)
+    app.tap_in_view(d, nodes=nodes, text=SETTINGS_CALIBRATE, class_name="Button")
+    return wait_screen(d, regex=COMPASS_READ)
 
 
 def choose_profile(d: Device, name: str) -> None:

@@ -77,6 +77,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   asked at startup, and missing hardware reads « Not available ». Sensors
   and satellites run only while their section is open and the page is
   shown, and stop when the page hides or the app pauses
+- **Map measures, dashboard and compass calibration** — a banner along the
+  bottom of the Maps screen shows the active profile's measures in its
+  order, speed and heading large; « ▼ » folds it, and it stays folded.
+  A value it does not know reads « — »: the altitude without its
+  accuracy, the speed until a first speed came (then 0 at a standstill),
+  both once no fix came for 3 s. The trip measures (distance, duration,
+  moving time, average and top speed) show only while a track records.
+  A touch on the banner opens a full-screen dashboard: a large compass
+  rose with the heading, then the altitude and every trip figure, whatever
+  the profile, the profile's measures first. It reads in landscape on a
+  car mount, keeps the screen on without changing its brightness while it
+  shows, and Android back closes it. « Calibrate the compass », reached
+  from the dashboard, from Map settings, or from the banner's « ⚠ » when
+  the compass is inaccurate, reads the sensor's accuracy live, shows the
+  gesture as a hand gripping a phone that rides a figure 8 top first,
+  its forearm trailing, and dives into each loop while the wrist turns
+  it, screen at the crossing, edge, then back at the loop's far end,
+  the back darkening as it dives, with numbered steps, asks after
+  15 s below good to turn the phone itself more, not only the arm, and
+  says « All good » once it is good;
+  an amber dot on the rose marks an inaccurate compass. Every sensor
+  stops while its screen is hidden
 - **GPS tracks to Odoo** — when the server has `geo_track`, every
   finished GPS track goes to Odoo as a `geo.track`, to the server of its
   note or else to the first server. « Map settings » shows an « Odoo »
@@ -1343,6 +1365,31 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   disponible ». Capteurs et satellites ne tournent que section ouverte et
   page affichée, et s'arrêtent quand la page se cache ou que l'app passe en
   pause
+- **Mesures, tableau de bord et calibration de la boussole** — un bandeau
+  au bas de l'écran Cartes montre les mesures du profil actif dans son
+  ordre, vitesse et cap en grand ; « ▼ » le replie, et il le reste. Une
+  valeur inconnue s'y lit « — » : l'altitude sans sa précision, la vitesse
+  avant une première vitesse reçue (puis 0 à l'arrêt), l'une et l'autre
+  quand aucune position n'est venue depuis 3 s. Les mesures du trajet
+  (distance, durée, temps en mouvement, vitesse moyenne et maximale)
+  n'apparaissent que pendant l'enregistrement d'une trace. Un toucher sur
+  le bandeau ouvre un tableau de bord plein écran : une grande rose des
+  vents avec le cap, puis l'altitude et chaque chiffre du trajet, quel que
+  soit le profil, les mesures du profil d'abord. Il se lit en paysage sur
+  un support d'auto, garde l'écran allumé sans toucher à sa luminosité
+  tant qu'il s'affiche, et le Retour d'Android le ferme. « Calibrer la
+  boussole », ouvert depuis le tableau de bord, depuis Réglages de la
+  carte, ou depuis le « ⚠ » du bandeau quand la boussole est peu précise,
+  lit en direct la précision du capteur, montre le geste par une main
+  tenant un téléphone qui suit un 8 le dessus en avant, l'avant-bras
+  derrière, et plonge dans chaque boucle pendant que le poignet le fait
+  tourner, écran au croisement, profil puis dos au bout de la boucle,
+  le dos s'assombrissant à mesure qu'il plonge, avec des étapes
+  numérotées,
+  demande après 15 s sous « bonne » de faire davantage pivoter le
+  téléphone, pas seulement le bras, et dit « C'est bon » une fois la
+  précision bonne ; un point ambre sur la rose signale une boussole peu
+  précise. Chaque capteur s'arrête tant que son écran est caché
 - **Traces GPS vers Odoo** — quand le serveur a `geo_track`, chaque trace
   GPS terminée part vers Odoo comme `geo.track`, vers le serveur de sa note
   ou sinon vers le premier serveur. « Réglages de la carte » n'affiche une

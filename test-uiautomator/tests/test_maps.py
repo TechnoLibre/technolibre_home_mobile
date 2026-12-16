@@ -1292,6 +1292,287 @@ class GuideTest(unittest.TestCase):
         self.assertIn("Gestes sur la carte", result.detail)
 
 
+# The measures banner along the map's bottom edge: its cells, the fold button at their right, the
+# unfold button the folded banner leaves; the Maps screen's settings link; the dashboard's close
+# button at its top; the settings page's way to the calibration screen.
+CELLS_B, HIDE_B, SHOW_B = "[53,1430][900,1547]", "[910,1430][1000,1547]", "[53,1490][500,1547]"
+SETTINGS_B, DASH_CLOSE_B, CALIBRATE_B = "[28,1900][1050,2000]", "[940,60][1050,170]", "[28,600][1050,700]"
+
+
+class DashboardPhone(RecordingDevice):
+    """The Maps screen, its measures banner and dashboard, and the map settings page with its calibration screen.
+
+    Each answers as the app's does: a tap on the banner's cells opens the
+    dashboard, whose layer swallows the taps outside its ✕; « Afficher les
+    mesures » and « Masquer les mesures » unfold and fold the banner;
+    Android back closes the dashboard, then leaves the calibration screen,
+    then the settings page. folded=True starts with the banner folded;
+    stuck_back plays a back that leaves the dashboard open. cells is
+    « open » for cells that open the dashboard, « dead » for cells whose
+    tap opens nothing, « missing » for an unfolded banner without them,
+    and « stuck » for an « Afficher les mesures » tap that unfolds nothing.
+    level is the word of the calibration screen's accuracy line, None for
+    a phone without a compass; « C'est bon » shows at « bonne ».
+    """
+
+    on = RecorderPhone.on
+
+    def __init__(self, folded=False, stuck_back=False, level="moyenne", cells="open"):
+        super().__init__()
+        self.folded, self.stuck_back, self.level, self.cells = folded, stuck_back, level, cells
+        self.page, self.dashboard = "maps", False
+        #: « show » and « hide », one per tap that unfolded or folded the banner, in order.
+        self.toggles: list[str] = []
+
+    def screen_size(self):
+        return 1080, 2400
+
+    def reopen(self) -> list:
+        """The Maps screen, as open_maps leaves it: the dashboard closed, the banner as it was left."""
+        self.page, self.dashboard = "maps", False
+        return self.dump()
+
+    def dump(self, retries=3):
+        nav = node(text="Navigation principale", rid="nav", bounds="[0,2094][1080,2337]")
+        if self.page == "settings":
+            return parse_dump(
+                dump(
+                    node(text="Réglages de la carte", bounds="[28,128][924,299]"),
+                    node(text="Nord", bounds="[28,320][924,380]"),
+                    node(text="Calibrer la boussole", cls=BUTTON, bounds=CALIBRATE_B),
+                    node(text="Marche", bounds="[28,800][600,860]"),
+                    node(text="Actif", bounds="[620,800][800,860]"),
+                    nav,
+                )
+            )
+        if self.page == "compass":
+            if self.level is None:
+                body = [node(text=maps.COMPASS_MISSING, bounds="[28,320][1050,400]")]
+            else:
+                body = [node(text=f"Précision : {self.level}", bounds="[28,320][1050,400]")]
+                if self.level == "bonne":
+                    body.append(node(text=maps.COMPASS_DONE, bounds="[28,1400][1050,1480]"))
+            return parse_dump(dump(node(text="Calibrer la boussole", bounds="[28,128][924,299]"), *body, nav))
+        if self.folded:
+            banner = [node(text="Afficher les mesures", cls=BUTTON, bounds=SHOW_B)]
+        else:
+            banner = [
+                node(desc="Ouvrir le tableau de bord", cls=BUTTON, bounds=CELLS_B),
+                node(text="12", bounds="[60,1440][200,1500]"),
+                node(text="Vitesse", bounds="[60,1500][200,1540]"),
+                node(desc="Masquer les mesures Masquer les mesures", cls=BUTTON, bounds=HIDE_B),
+            ]
+            if self.cells == "missing":
+                banner = banner[3:]
+        layer = []
+        if self.dashboard:
+            layer = [
+                node(text="Tableau de bord", bounds="[28,60][700,130]"),
+                node(text="Marche", bounds="[28,130][700,170]"),
+                node(text="✕", desc="Retour à la carte Retour à la carte", cls=BUTTON, bounds=DASH_CLOSE_B),
+                node(text="Vitesse", bounds="[540,900][1050,950]"),
+                node(text="12", bounds="[540,950][900,1100]"),
+                node(text="km/h", bounds="[900,950][1050,1100]"),
+                node(text="Altitude", bounds="[540,1150][1050,1200]"),
+                node(text="Calibrer la boussole", cls=BUTTON, bounds="[28,2200][1050,2300]"),
+            ]
+        return parse_dump(
+            dump(
+                node(text="Cartes", bounds="[28,128][924,299]"),
+                node(text="Map", bounds="[31,320][1047,1569]"),
+                *banner,
+                node(text="Sources de carte", cls=BUTTON, bounds="[548,1780][1050,1880]"),
+                node(text="Réglages de la carte", cls=BUTTON, bounds=SETTINGS_B),
+                nav,
+                *layer,
+            )
+        )
+
+    def adb(self, *args, timeout=30, check=True):
+        if args == BACK:
+            if self.dashboard:
+                self.dashboard = self.stuck_back
+            elif self.page == "compass":
+                self.page = "settings"
+            elif self.page == "settings":
+                self.page = "maps"
+        elif args[1:3] == ("input", "tap"):
+            x, y = int(args[3]), int(args[4])
+            if self.dashboard:
+                if self.on(DASH_CLOSE_B, x, y):
+                    self.dashboard = False
+            elif self.page == "settings":
+                if self.on(CALIBRATE_B, x, y):
+                    self.page = "compass"
+            elif self.page == "maps":
+                if self.folded and self.on(SHOW_B, x, y):
+                    if self.cells != "stuck":
+                        self.folded = False
+                        self.toggles.append("show")
+                elif not self.folded and self.on(HIDE_B, x, y):
+                    self.folded = True
+                    self.toggles.append("hide")
+                elif not self.folded and self.on(CELLS_B, x, y):
+                    self.dashboard = self.cells == "open"
+                elif self.on(SETTINGS_B, x, y):
+                    self.page = "settings"
+        return super().adb(*args, timeout=timeout, check=check)
+
+
+class DashboardTest(unittest.TestCase):
+    """The dashboard and the calibration screen: their labels, then tableau_de_bord and calibration_boussole."""
+
+    def test_dashboard_constants_match_the_app(self):
+        fr = (Path(__file__).resolve().parents[2] / "src/i18n/fr.ts").read_text(encoding="utf-8")
+        self.assertIn(f'"map.dashboard.title": "{maps.DASHBOARD_TITLE}"', fr)
+        self.assertIn('"map.measures.open": "Ouvrir le tableau de bord"', fr)
+        self.assertIn(f'"map.compass.title": "{maps.COMPASS_TITLE}"', fr)
+        self.assertIn(f'"map.compass.missing": "{maps.COMPASS_MISSING}"', fr)
+        self.assertIn(f'"map.compass.done": "{maps.COMPASS_DONE}"', fr)
+        self.assertIn(f'"map.settings.calibrate": "{maps.SETTINGS_CALIBRATE}"', fr)
+        self.assertIn(f'"map.measure.speed": "{maps.MEASURE_SPEED}"', fr)
+        for key, pattern in (
+            ("measures.open", maps.MEASURES_OPEN),
+            ("measures.show", maps.MEASURES_SHOW),
+            ("measures.hide", maps.MEASURES_HIDE),
+            ("dashboard.close", maps.DASHBOARD_CLOSE),
+        ):
+            label = re.search(rf'"map\.{re.escape(key)}": "([^"]+)"', fr).group(1)
+            self.assertTrue(pattern.search(label), label)
+            self.assertTrue(pattern.search(f"{label} {label}"), label)  # the title a WebView appends
+        for key in ("unknown", "unreliable", "low", "medium", "high"):
+            line = re.search(rf'"map\.compass\.accuracy_{key}": "([^"]+)"', fr).group(1)
+            self.assertTrue(maps.COMPASS_ACCURACY.match(line), line)
+
+    def test_compass_accuracy_reads_each_level(self):
+        def read(text):
+            return maps.compass_accuracy(parse_dump(dump(node(text=text))))
+
+        self.assertEqual(read("Précision : bonne"), "bonne")
+        self.assertEqual(read("Précision : en attente du capteur"), "en attente du capteur")
+        self.assertEqual(read(maps.COMPASS_MISSING), "absente")
+        self.assertIsNone(read(maps.COMPASS_TITLE))
+        self.assertIsNone(maps.compass_accuracy([]))
+
+    def test_inset_keeps_out_the_banner(self):
+        self.assertEqual(maps.INSET[3], 0.3)
+
+    def test_dashboard_shown_reads_its_title(self):
+        phone = DashboardPhone()
+        self.assertFalse(maps.dashboard_shown(phone.dump()))
+        phone.dashboard = True
+        self.assertTrue(maps.dashboard_shown(phone.dump()))
+
+    def test_unfold_banner_says_whether_it_tapped_then_the_cells_open_the_dashboard(self):
+        for folded in (False, True):
+            with self.subTest(folded=folded):
+                phone = DashboardPhone(folded=folded)
+                with Clock().patch():
+                    unfolded = maps.unfold_banner(phone)
+                    nodes = maps.open_dashboard(phone)
+                self.assertEqual(unfolded, folded)
+                self.assertTrue(maps.dashboard_shown(nodes))
+                self.assertEqual(phone.toggles, ["show"] if folded else [])
+
+    def run_check(self, phone, name="tableau_de_bord"):
+        ctx = Context("maps", phone, {})
+        state = maps_scenario.MapsRun(ctx)
+        logged = []
+        with (
+            Clock().patch(),
+            mock.patch.object(maps, "open_maps", lambda d: d.reopen()),
+            mock.patch.object(ctx, "log", side_effect=logged.append),
+            mock.patch("builtins.print"),
+        ):
+            step = state.dashboard if name == "tableau_de_bord" else state.compass_calibration
+            result = ctx.check(name, step)
+        return result, ctx, logged
+
+    def test_dashboard_opens_and_back_closes(self):
+        phone = DashboardPhone()
+        result, _, logged = self.run_check(phone)
+        self.assertEqual(result.status, PASS, result.detail)
+        self.assertFalse(phone.dashboard)
+        self.assertEqual(phone.page, "maps")
+        self.assertIn(BACK, phone.calls)
+        self.assertEqual(phone.toggles, [])
+        self.assertTrue(any("Vitesse" in line for line in logged), logged)
+
+    def test_a_folded_banner_is_unfolded_then_folded_again(self):
+        phone = DashboardPhone(folded=True)
+        result, _, _ = self.run_check(phone)
+        self.assertEqual(result.status, PASS, result.detail)
+        self.assertEqual(phone.toggles, ["show", "hide"])
+        self.assertTrue(phone.folded)
+
+    def test_a_back_that_leaves_the_dashboard_open_fails(self):
+        phone = DashboardPhone(stuck_back=True)
+        result, _, _ = self.run_check(phone)
+        self.assertEqual(result.status, FAIL)
+        self.assertIn("Tableau de bord", result.detail)
+        phone = DashboardPhone(stuck_back=True)
+        state = maps_scenario.MapsRun(Context("maps", phone, {}))
+        with (
+            Clock().patch(),
+            mock.patch.object(maps, "open_maps", lambda d: d.reopen()),
+            mock.patch.object(state.ctx, "log"),
+            self.assertRaises(UiError),
+        ):
+            state.dashboard()
+
+    def test_a_banner_left_unfolded_is_a_manual_line(self):
+        phone = DashboardPhone(folded=True, stuck_back=True)
+        result, ctx, _ = self.run_check(phone)
+        self.assertEqual(result.status, FAIL)
+        self.assertIn("Tableau de bord", result.detail)
+        self.assertTrue(any("« Masquer les mesures »" in item for item in ctx.manual_items), ctx.manual_items)
+
+    def test_a_dashboard_that_never_opens_after_the_unfold_folds_the_banner_again(self):
+        for cells in ("dead", "missing"):
+            with self.subTest(cells=cells):
+                phone = DashboardPhone(folded=True, cells=cells)
+                result, ctx, _ = self.run_check(phone)
+                self.assertEqual(result.status, FAIL)
+                self.assertEqual(phone.toggles, ["show", "hide"])
+                self.assertTrue(phone.folded)
+                self.assertEqual(ctx.manual_items, [])
+
+    def test_an_unfold_the_app_ignores_is_not_folded_again(self):
+        phone = DashboardPhone(folded=True, cells="stuck")
+        result, ctx, logged = self.run_check(phone)
+        self.assertEqual(result.status, FAIL)
+        self.assertEqual(phone.toggles, [])
+        self.assertTrue(phone.folded)
+        self.assertEqual(ctx.manual_items, [])
+        self.assertTrue(any("déjà replié" in line or "already folded" in line for line in logged), logged)
+
+    def test_calibration_logs_the_level_and_back_returns(self):
+        for level, word in (("moyenne", "moyenne"), ("bonne", "bonne"), (None, "absente")):
+            with self.subTest(level=level):
+                phone = DashboardPhone(level=level)
+                result, _, logged = self.run_check(phone, "calibration_boussole")
+                self.assertEqual(result.status, PASS, result.detail)
+                self.assertTrue(any(word in line for line in logged), logged)
+                self.assertEqual(any("C'est bon" in line for line in logged), level == "bonne", logged)
+                self.assertEqual(phone.page, "settings")
+                self.assertEqual(phone.calls[-1], BACK)
+
+    def test_a_calibration_screen_without_its_title_fails(self):
+        phone = DashboardPhone()
+        real_dump = phone.dump
+
+        def without_title(retries=3):
+            nodes = real_dump()
+            if phone.page != "compass":
+                return nodes
+            return [n for n in nodes if n.text != maps.COMPASS_TITLE]
+
+        phone.dump = without_title
+        result, _, _ = self.run_check(phone, "calibration_boussole")
+        self.assertEqual(result.status, FAIL)
+        self.assertIn(maps.COMPASS_TITLE, result.detail)
+
+
 class ScenarioTest(unittest.TestCase):
     def test_registered_and_run_by_default(self):
         self.assertIs(SCENARIOS["maps"], maps_scenario)
@@ -1300,7 +1581,10 @@ class ScenarioTest(unittest.TestCase):
     def test_checks_match_steps(self):
         self.assertEqual(len(maps_scenario.CHECKS), len(set(maps_scenario.CHECKS)))
         self.assertEqual(maps_scenario.CHECKS[-1], "notes_supprimees")
-        self.assertEqual(maps_scenario.CHECKS[-4:-1], ("profil_auto", "reglages_carte", "guide_gestes"))
+        self.assertEqual(
+            maps_scenario.CHECKS[-6:-1],
+            ("profil_auto", "reglages_carte", "guide_gestes", "tableau_de_bord", "calibration_boussole"),
+        )
         ctx = mock.Mock()
         with mock.patch.object(maps_scenario.MapsRun, "restore_source"):
             maps_scenario.run(ctx)  # zip(strict=True) raises when CHECKS and the steps differ in length
@@ -1308,6 +1592,10 @@ class ScenarioTest(unittest.TestCase):
         self.assertEqual(ctx.manual.call_count, len(maps_scenario.MANUAL))
         self.assertTrue(any("geo_track" in fr and "geo_track" in en for fr, en in maps_scenario.MANUAL))
         self.assertTrue(any("GPX" in fr and "GPX" in en for fr, en in maps_scenario.MANUAL))
+        self.assertTrue(any("paysage" in fr and "landscape" in en for fr, en in maps_scenario.MANUAL))
+        self.assertTrue(any("bonne" in fr and "good" in en for fr, en in maps_scenario.MANUAL))
+        self.assertTrue(any("0 km/h" in fr and "0 km/h" in en for fr, en in maps_scenario.MANUAL))
+        self.assertTrue(any("calibration" in fr and "calibration" in en for fr, en in maps_scenario.MANUAL))
 
     def test_map_gestures_are_one_manual_line(self):
         # `input` injects a single pointer: the 2- and 3-finger gestures are left to a person.
