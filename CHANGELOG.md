@@ -707,6 +707,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   received, deleted), shown read-only in a « Mobile sync » tab of the task
   and the opportunity. Without the module nothing is traced and the sync
   works as before
+- **Recheck the server** — an Odoo application's form offers « Recheck
+  the server » in its « Odoo Sync » section: it probes again the optional
+  modules the app uses (projects, CRM, invoicing, GPS tracks, mobile sync
+  trace) and says in one line which are found, missing or not checked, or
+  that the server is unreachable. A module found missing is asked again
+  after an hour instead of a day, and a « Synchronise » tapped by hand
+  rechecks them first, so a module installed on the server counts at
+  once; offline, the previous answers stay
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

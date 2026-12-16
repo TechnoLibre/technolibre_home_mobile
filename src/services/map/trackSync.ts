@@ -8,7 +8,7 @@
 
 import { DatabaseService, OutboxOp } from "../databaseService";
 import { OutboxBlockedError, OutboxService } from "../outboxService";
-import { CAPABILITY_MAX_AGE_MS, CapabilityService } from "../odoo/capabilityService";
+import { CapabilityService, knownAbsent } from "../odoo/capabilityService";
 import { OdooRpcClient, OdooRpcError, SyncCredentials } from "../odoo/odooRpcClient";
 import { Note, NoteEntry, NoteEntryTrackParams } from "../../models/note";
 import { MapStore } from "./mapStore";
@@ -310,9 +310,10 @@ export class TrackSyncService {
      * - Uploads, only with the setting on: each sendable track goes to the
      *   live servers of its note's links, or else to the first live
      *   server, unless that server is known for less than
-     *   CAPABILITY_MAX_AGE_MS to lack geo.track, its row already holds
-     *   that signature as sent or refused, or an upload is queued there.
-     *   A held track is not sendable (sendableTracks with its note's stop).
+     *   CAPABILITY_ABSENT_MAX_AGE_MS to lack geo.track (knownAbsent), its
+     *   row already holds that signature as sent or refused, or an upload
+     *   is queued there. A held track is not sendable (sendableTracks with
+     *   its note's stop).
      *
      * Entries forgetNoteTracks released are skipped in both passes: their
      * note is being deleted and its Odoo copies stay. Entries
@@ -404,8 +405,7 @@ export class TrackSyncService {
             const lacksGeoTrack = async (configId: string): Promise<boolean> => {
                 if (!lacking.has(configId)) {
                     const cap = await this.capabilities.cached(configId, GEO_TRACK_MODEL);
-                    lacking.set(configId, !!cap && !cap.exists
-                        && this.now().getTime() - new Date(cap.probedAt).getTime() < CAPABILITY_MAX_AGE_MS);
+                    lacking.set(configId, knownAbsent(cap, this.now().getTime()));
                 }
                 return lacking.get(configId)!;
             };

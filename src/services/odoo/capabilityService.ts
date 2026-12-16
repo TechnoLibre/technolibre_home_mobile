@@ -1,9 +1,40 @@
 import { DatabaseService, ServerCapability } from "../databaseService";
 import { syncConfigIdFor } from "../../models/syncConfig";
-import { OdooRpcClient, OdooRpcError, SyncCredentials } from "./odooRpcClient";
+import { isServerUnreachable, OdooRpcClient, OdooRpcError, SyncCredentials } from "./odooRpcClient";
 
-/** Age past which ensure() probes again when online. */
+/** Age past which ensure() probes again, when online, a model the server has. */
 export const CAPABILITY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Age past which ensure() probes again, when online, a model the server
+ * lacked: a module installed after that probe is seen within this delay.
+ */
+export const CAPABILITY_ABSENT_MAX_AGE_MS = 60 * 60 * 1000;
+
+/**
+ * How long cap stays fresh: CAPABILITY_MAX_AGE_MS when its model exists,
+ * else CAPABILITY_ABSENT_MAX_AGE_MS.
+ */
+export function capabilityMaxAgeMs(cap: Pick<ServerCapability, "exists">): number {
+  return cap.exists ? CAPABILITY_MAX_AGE_MS : CAPABILITY_ABSENT_MAX_AGE_MS;
+}
+
+/**
+ * Whether cap says the server lacks its model, probed less than
+ * CAPABILITY_ABSENT_MAX_AGE_MS before nowMs (epoch milliseconds). A
+ * model never probed, found, or whose absence is older is not.
+ */
+export function knownAbsent(cap: ServerCapability | null, nowMs: number): boolean {
+  return !!cap && !cap.exists && nowMs - new Date(cap.probedAt).getTime() < CAPABILITY_ABSENT_MAX_AGE_MS;
+}
+
+/** What recheck() found. */
+export interface RecheckResult {
+  /** At least one probe got the server's answer. */
+  reached: boolean;
+  /** Per model asked: the new probe, else the cache (null when none). */
+  caps: Record<string, ServerCapability | null>;
+}
 
 /** What an operation needs from a model. */
 export type CapabilityNeed = "read" | "create" | "write" | "activities" | "chatter";
@@ -102,9 +133,10 @@ export class CapabilityService {
   }
 
   /**
-   * The cached probe while younger than maxAgeMs; otherwise a new probe
-   * when online, or the stale cache (null if none) when offline or when
-   * the probe cannot reach the server.
+   * The cached probe while younger than maxAgeMs, by default
+   * capabilityMaxAgeMs of the cache (24 h found, 1 h missing); otherwise
+   * a new probe when online, or the stale cache (null if none) when
+   * offline or when the probe cannot reach the server.
    */
   async ensure(
     creds: SyncCredentials,
@@ -113,13 +145,54 @@ export class CapabilityService {
   ): Promise<ServerCapability | null> {
     const configId = syncConfigIdFor(creds.odooUrl, creds.username, creds.database);
     const cached = await this.cached(configId, model);
-    const maxAge = options.maxAgeMs ?? CAPABILITY_MAX_AGE_MS;
-    const fresh = cached && this.now().getTime() - new Date(cached.probedAt).getTime() < maxAge;
+    const fresh = cached
+      && this.now().getTime() - new Date(cached.probedAt).getTime() < (options.maxAgeMs ?? capabilityMaxAgeMs(cached));
     if (fresh || !options.online) return cached;
     try {
       return await this.probe(creds, model);
     } catch {
       return cached;
     }
+  }
+
+  /**
+   * Probes each of models again, in order, whatever the age of its cache;
+   * a server failure never throws, a local database one does. Offline,
+   * nothing is sent and the cache is served. A probe that fails keeps
+   * that model's cache: a server out of reach (isServerUnreachable) ends
+   * the run, so it costs one failed request; any other failure goes on
+   * with the next model. With clear, once the server answered one probe,
+   * every other probe cached for this server (models not in models
+   * included) is dropped, so the next ensure() of each asks the server
+   * again, and the models not probed read null.
+   */
+  async recheck(
+    creds: SyncCredentials,
+    models: readonly string[],
+    options: { online: boolean; clear?: boolean }
+  ): Promise<RecheckResult> {
+    const configId = syncConfigIdFor(creds.odooUrl, creds.username, creds.database);
+    const caps: Record<string, ServerCapability | null> = {};
+    const fresh: ServerCapability[] = [];
+    let down = !options.online;
+    for (const model of models) {
+      if (!down) {
+        try {
+          const cap = await this.probe(creds, model);
+          fresh.push(cap);
+          caps[model] = cap;
+          continue;
+        } catch (e: unknown) {
+          if (isServerUnreachable(e)) down = true;
+        }
+      }
+      caps[model] = await this.cached(configId, model);
+    }
+    if (options.clear && fresh.length > 0) {
+      await this.db.deleteServerCapabilities(configId);
+      for (const cap of fresh) await this.db.setServerCapability(cap);
+      for (const model of models) if (!fresh.some((c) => c.model === model)) caps[model] = null;
+    }
+    return { reached: fresh.length > 0, caps };
   }
 }

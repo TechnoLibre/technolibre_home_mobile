@@ -10,9 +10,10 @@
  * newest TRACE_BUFFER_MAX entries of a server are kept, the oldest
  * dropped. flush() sends a server's whole buffer in one mobile_trace call,
  * once per sync run, after the module was detected by the cached probe of
- * CapabilityService (24 h): a server without it, or whose model lacks
- * client_uuid, has its buffer dropped without any call; one never probed
- * keeps it. A refusal Odoo names drops the entries sent (KeyError or
+ * CapabilityService (24 h when found, 1 h when missing; a sync started by
+ * hand probes again, SyncService.recheckOptionalModels): a server without
+ * it, or whose model lacks client_uuid, has its buffer dropped without
+ * any call; one never probed keeps it. A refusal Odoo names drops the entries sent (KeyError or
  * AttributeError, the module removed since the probe, also probes again);
  * any other failure puts them back for the next run. The buffer lives in
  * memory: a restart of the app loses it, which only shortens the trace.

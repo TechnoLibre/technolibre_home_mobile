@@ -22,7 +22,7 @@ import type { TrackHold } from "./map/trackOdoo";
 import { TRACK_DELETE, TRACK_UPLOAD } from "./map/trackSync";
 import { TrackUpload, TrackUploadStore } from "./map/trackUploadStore";
 import { MapStore } from "./map/mapStore";
-import { CAPABILITY_MAX_AGE_MS } from "./odoo/capabilityService";
+import { knownAbsent } from "./odoo/capabilityService";
 
 export type PlaceState = "synced" | "pending" | "error";
 /** Why a track has no place on any live server, the first that applies. */
@@ -42,7 +42,7 @@ export interface DataMapInput {
   ops: OutboxOp[];
   uploads: TrackUpload[];
   liveConfigIds: string[];
-  /** Live servers known for less than CAPABILITY_MAX_AGE_MS to lack geo.track. */
+  /** Live servers known for less than CAPABILITY_ABSENT_MAX_AGE_MS to lack geo.track (knownAbsent). */
   geoTrackMissing: string[];
   trackUploadEnabled: boolean;
   /** The stop of each note whose sync is stopped, by note id (getSyncStoppedNotes). */
@@ -430,8 +430,9 @@ export function buildDataMap(input: DataMapInput): DataMap {
  * Reads the snapshot the rules work on, one query per table: every note
  * (archived ones included), their per-server statuses, every link, every
  * outbox row (oldest first), every track_uploads row, the live servers,
- * those known for less than CAPABILITY_MAX_AGE_MS to lack geo.track, the
- * upload switch and the stop of each stopped note. Writes nothing.
+ * those known for less than CAPABILITY_ABSENT_MAX_AGE_MS to lack
+ * geo.track, the upload switch and the stop of each stopped note. Writes
+ * nothing.
  */
 export async function loadDataMapInput(db: DatabaseService, now: Date = new Date()): Promise<DataMapInput> {
   const at = now.getTime();
@@ -439,7 +440,7 @@ export async function loadDataMapInput(db: DatabaseService, now: Date = new Date
   const geoTrackMissing: string[] = [];
   for (const configId of liveConfigIds) {
     const cap = await db.getServerCapability(configId, GEO_TRACK_MODEL);
-    if (cap && !cap.exists && at - new Date(cap.probedAt).getTime() < CAPABILITY_MAX_AGE_MS) {
+    if (knownAbsent(cap, at)) {
       geoTrackMissing.push(configId);
     }
   }

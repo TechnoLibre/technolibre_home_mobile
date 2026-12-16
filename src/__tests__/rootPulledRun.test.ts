@@ -11,6 +11,7 @@ import { EventBus } from "@odoo/owl";
 import { RootComponent } from "../components/root/root_component";
 import { Events } from "../constants/events";
 import { PULLED_RUN_MS } from "../services/note/pullChanges";
+import { networkService } from "../services/networkService";
 
 /** A root without Owl: its state and env set by hand, navigations recorded. */
 function root(pullNotesReport = vi.fn(async () => ({ updated: 0, noteIds: [] as string[] }))) {
@@ -19,9 +20,10 @@ function root(pullNotesReport = vi.fn(async () => ({ updated: 0, noteIds: [] as 
     const navigations: string[] = [];
     eventBus.addEventListener(Events.ROUTER_NAVIGATION, (ev: any) => navigations.push(ev.detail.url));
     vi.spyOn(eventBus, "trigger");
-    c.env = { eventBus, syncService: { pullNotesReport } };
+    const recheckOptionalModels = vi.fn(async () => ({ reached: true, caps: {} }));
+    c.env = { eventBus, syncService: { pullNotesReport, recheckOptionalModels } };
     c.state = { syncBanner: false, syncBannerCount: 0, syncBannerCreds: null, pulledRun: 0 };
-    return { c, eventBus, navigations, pullNotesReport };
+    return { c, eventBus, navigations, pullNotesReport, recheckOptionalModels };
 }
 
 beforeEach(() => {
@@ -125,6 +127,31 @@ describe("RootComponent pulled run message", () => {
         report.mockResolvedValueOnce({ updated: 0, noteIds: [] });
         await c.onSyncBannerSync();
         expect((eventBus.trigger as any).mock.calls.map((call: any[]) => call[0])).toEqual([Events.RELOAD_NOTES]);
+    });
+
+    it("the banner's « Synchroniser », tapped by hand, rechecks the server before the pull", async () => {
+        vi.spyOn(networkService, "isOnline").mockResolvedValue(true);
+        const report = vi.fn(async () => ({ updated: 0, noteIds: [] as string[] }));
+        const { c, recheckOptionalModels } = root(report);
+        const creds = { url: "https://odoo.invalid", username: "u", password: "p", database: "db" };
+        c.state.syncBannerCreds = creds;
+        await c.onSyncBannerSync();
+        expect(recheckOptionalModels).toHaveBeenCalledWith(creds, { online: true });
+        expect(recheckOptionalModels.mock.invocationCallOrder[0]).toBeLessThan(report.mock.invocationCallOrder[0]);
+
+        vi.spyOn(networkService, "isOnline").mockResolvedValue(false);
+        await c.onSyncBannerSync();
+        expect(recheckOptionalModels).toHaveBeenLastCalledWith(creds, { online: false });
+        expect(report).toHaveBeenCalledTimes(2);
+    });
+
+    it("a failed recheck from the sync banner still pulls", async () => {
+        const { c, recheckOptionalModels, pullNotesReport } = root();
+        recheckOptionalModels.mockRejectedValueOnce(new Error("db busy"));
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        c.state.syncBannerCreds = { url: "https://odoo.invalid", username: "u", password: "p", database: "db" };
+        await c.onSyncBannerSync();
+        expect(pullNotesReport).toHaveBeenCalled();
     });
 
     it("a failed pull from the sync banner only warns", async () => {

@@ -10,6 +10,7 @@ import { MapStore } from "../services/map/mapStore";
 import { TrackPoint } from "../services/map/trackStats";
 import { trackSignature } from "../services/map/trackOdoo";
 import { TRACK_DELETE, TRACK_UPLOAD } from "../services/map/trackSync";
+import { CAPABILITY_ABSENT_MAX_AGE_MS } from "../services/odoo/capabilityService";
 import { addActivitiesCacheTable } from "../services/migrations/addActivitiesCacheTable";
 import { addSyncTargetTables } from "../services/migrations/addSyncTargetTables";
 
@@ -897,7 +898,7 @@ describe("TrackSyncService — plan", () => {
     expect(warn).toHaveBeenCalledWith("[track] upload plan failed:", expect.any(Error));
   });
 
-  it("skips a server known within 24 h to lack geo.track, asks again after", async () => {
+  it("skips a server known within 1 h to lack geo.track, asks again after", async () => {
     await start();
     await db.addNote(trackNote("n-trk", "trk-1"));
     const lacking = (probedAt: Date) => db.setServerCapability({
@@ -909,8 +910,33 @@ describe("TrackSyncService — plan", () => {
     await lacking(new Date());
     expect(await svc.tracks.plan()).toBe(0);
 
-    await lacking(new Date(Date.now() - 25 * 60 * 60 * 1000));
+    await lacking(new Date(Date.now() - CAPABILITY_ABSENT_MAX_AGE_MS + 60 * 1000));
+    expect(await svc.tracks.plan()).toBe(0);
+
+    await lacking(new Date(Date.now() - CAPABILITY_ABSENT_MAX_AGE_MS - 60 * 1000));
     expect(await svc.tracks.plan()).toBe(1);
+  });
+
+  it("an automatic syncAll keeps a fresh absence; a recheck by hand sees the module installed since", async () => {
+    await start();
+    await db.addNote(trackNote("n-trk", "trk-1"));
+    await seedPoints(db, "trk-1");
+    await db.setServerCapability({
+      configId: CONFIG_ID, model: "geo.track", exists: false,
+      canRead: null, canCreate: null, canWrite: null, hasActivities: false, hasChatter: false,
+      fields: {}, odooVersion: 18, probedAt: new Date().toISOString(), error: null,
+    });
+    // The module is installed on the server after that probe
+    const fetchMock = geoServer();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await svc.syncAll(CREDS);
+    expect(geoCalls(fetchMock)).toEqual([]);
+
+    await svc.recheckOptionalModels(CREDS, { online: true });
+    expect(sent(fetchMock, "geo.track", "fields_get")).toHaveLength(1);
+    await svc.syncAll(CREDS);
+    expect(sent(fetchMock, "geo.track", "create")).toHaveLength(1);
   });
 
   it("syncAll sends an unlinked finished track", async () => {

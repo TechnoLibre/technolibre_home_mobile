@@ -713,6 +713,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   received, deleted), shown read-only in a « Mobile sync » tab of the task
   and the opportunity. Without the module nothing is traced and the sync
   works as before
+- **Recheck the server** — an Odoo application's form offers « Recheck
+  the server » in its « Odoo Sync » section: it probes again the optional
+  modules the app uses (projects, CRM, invoicing, GPS tracks, mobile sync
+  trace) and says in one line which are found, missing or not checked, or
+  that the server is unreachable. A module found missing is asked again
+  after an hour instead of a day, and a « Synchronise » tapped by hand
+  rechecks them first, so a module installed on the server counts at
+  once; offline, the previous answers stay
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -2144,6 +2152,15 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   réception, suppression), affichés en lecture seule dans un onglet
   « Synchro mobile » de la tâche et de l'opportunité. Sans le module, rien
   n'est tracé et la synchro marche comme avant
+- **Revérifier le serveur** — la fiche d'une application Odoo offre
+  « Revérifier le serveur » dans sa section « Synchronisation Odoo » : elle
+  sonde de nouveau les modules facultatifs dont l'appli se sert (projets,
+  CRM, facturation, traces GPS, trace des synchros mobiles) et dit en une
+  ligne ceux qui sont trouvés, absents ou non vérifiés, ou que le serveur
+  est injoignable. Un module trouvé absent est redemandé après une heure
+  au lieu d'un jour, et un « Synchroniser » touché à la main les revérifie
+  d'abord, si bien qu'un module installé sur le serveur compte tout de
+  suite ; hors ligne, les réponses précédentes restent
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

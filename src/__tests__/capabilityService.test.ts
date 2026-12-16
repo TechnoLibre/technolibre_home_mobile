@@ -1,7 +1,13 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import { DatabaseService } from "../services/databaseService";
-import { CapabilityService, unusableReason } from "../services/odoo/capabilityService";
+import {
+  CAPABILITY_ABSENT_MAX_AGE_MS,
+  CAPABILITY_MAX_AGE_MS,
+  CapabilityService,
+  knownAbsent,
+  unusableReason,
+} from "../services/odoo/capabilityService";
 import { OdooRpcError, SyncCredentials } from "../services/odoo/odooRpcClient";
 
 const CREDS: SyncCredentials = { odooUrl: "https://odoo.example.com", username: "u", password: "p", database: "db" };
@@ -110,6 +116,127 @@ describe("CapabilityService", () => {
     clock = new Date(clock.getTime() + 25 * 3600 * 1000);
     const cap = await service(fakeRpc({ fieldsError: new TypeError("offline") })).ensure(CREDS, "crm.lead", { online: true });
     expect(cap!.exists).toBe(true);
+  });
+
+  it("ensure probes a missing model again after 1 h, a found one after 24 h", async () => {
+    const rpc = fakeRpc();
+    rpc.fieldsGet = async (_c: SyncCredentials, model: string) => {
+      rpc.calls.push(`fields_get ${model}`);
+      if (model === "geo.track") throw new OdooRpcError("KeyError: geo.track", "builtins.KeyError");
+      return { name: {} };
+    };
+    const svc = service(rpc);
+    const probes = (model: string) => rpc.calls.filter((c: string) => c === `fields_get ${model}`).length;
+    const start = clock.getTime();
+    await svc.ensure(CREDS, "geo.track", { online: true });
+    await svc.ensure(CREDS, "crm.lead", { online: true });
+
+    clock = new Date(start + CAPABILITY_ABSENT_MAX_AGE_MS - 1);
+    await svc.ensure(CREDS, "geo.track", { online: true });
+    expect(probes("geo.track")).toBe(1);
+
+    clock = new Date(start + CAPABILITY_ABSENT_MAX_AGE_MS);
+    await svc.ensure(CREDS, "geo.track", { online: true });
+    await svc.ensure(CREDS, "crm.lead", { online: true });
+    expect(probes("geo.track")).toBe(2);
+    expect(probes("crm.lead")).toBe(1);
+
+    clock = new Date(start + CAPABILITY_MAX_AGE_MS - 1);
+    await svc.ensure(CREDS, "crm.lead", { online: true });
+    expect(probes("crm.lead")).toBe(1);
+    clock = new Date(start + CAPABILITY_MAX_AGE_MS);
+    await svc.ensure(CREDS, "crm.lead", { online: true });
+    expect(probes("crm.lead")).toBe(2);
+  });
+
+  it("ensure keeps a stale missing model offline", async () => {
+    const svc = service(fakeRpc({ fieldsError: new OdooRpcError("KeyError", "builtins.KeyError") }));
+    await svc.probe(CREDS, "geo.track");
+    clock = new Date(clock.getTime() + 2 * CAPABILITY_ABSENT_MAX_AGE_MS);
+    expect((await svc.ensure(CREDS, "geo.track", { online: false }))!.exists).toBe(false);
+  });
+
+  it("knownAbsent holds a missing model for CAPABILITY_ABSENT_MAX_AGE_MS only", async () => {
+    const at = clock.getTime();
+    const absent = await service(fakeRpc({ fieldsError: new OdooRpcError("KeyError", "builtins.KeyError") }))
+      .probe(CREDS, "geo.track");
+    expect(knownAbsent(absent, at + CAPABILITY_ABSENT_MAX_AGE_MS - 1)).toBe(true);
+    expect(knownAbsent(absent, at + CAPABILITY_ABSENT_MAX_AGE_MS)).toBe(false);
+    const found = await service(fakeRpc()).probe(CREDS, "crm.lead");
+    expect(knownAbsent(found, at)).toBe(false);
+    expect(knownAbsent(null, at)).toBe(false);
+  });
+
+  describe("recheck", () => {
+    /** A server lacking the models of missing, answering the others; down throws a transport error. */
+    function server(missing: string[], down = false) {
+      const rpc = fakeRpc();
+      rpc.fieldsGet = async (_c: SyncCredentials, model: string) => {
+        rpc.calls.push(`fields_get ${model}`);
+        if (down) throw new TypeError("Failed to fetch");
+        if (missing.includes(model)) throw new OdooRpcError(`KeyError: ${model}`, "builtins.KeyError");
+        return { name: {} };
+      };
+      return rpc;
+    }
+    const fieldsGets = (rpc: any) => rpc.calls.filter((c: string) => c.startsWith("fields_get"));
+
+    it("probes every model again, however fresh its cache", async () => {
+      await service(server(["geo.track"])).probe(CREDS, "geo.track");
+      await service(server([])).probe(CREDS, "crm.lead");
+      const rpc = server(["crm.lead"]);
+      const result = await service(rpc).recheck(CREDS, ["geo.track", "crm.lead"], { online: true });
+      expect(result.reached).toBe(true);
+      expect(result.caps["geo.track"]!.exists).toBe(true);
+      expect(result.caps["crm.lead"]!.exists).toBe(false);
+      expect((await db.getServerCapability(CONFIG, "geo.track"))!.exists).toBe(true);
+      expect(fieldsGets(rpc)).toEqual(["fields_get geo.track", "fields_get crm.lead"]);
+    });
+
+    it("offline sends nothing and serves the cache", async () => {
+      await service(server(["geo.track"])).probe(CREDS, "geo.track");
+      const rpc = server([]);
+      const result = await service(rpc).recheck(CREDS, ["geo.track", "crm.lead"], { online: false });
+      expect(rpc.calls).toEqual([]);
+      expect(result.reached).toBe(false);
+      expect(result.caps["geo.track"]!.exists).toBe(false);
+      expect(result.caps["crm.lead"]).toBeNull();
+    });
+
+    it("an unreachable server stops at the first probe and keeps the cache", async () => {
+      await service(server(["geo.track"])).probe(CREDS, "geo.track");
+      await service(server([])).probe(CREDS, "mail.message");
+      const rpc = server([], true);
+      const result = await service(rpc).recheck(CREDS, ["geo.track", "crm.lead"], { online: true, clear: true });
+      expect(result.reached).toBe(false);
+      expect(fieldsGets(rpc)).toEqual(["fields_get geo.track"]);
+      expect(result.caps["geo.track"]!.exists).toBe(false);
+      expect((await db.getServerCapability(CONFIG, "geo.track"))!.exists).toBe(false);
+      expect(await db.getServerCapability(CONFIG, "mail.message")).not.toBeNull();
+    });
+
+    it("a server error on one model keeps its cache and goes on", async () => {
+      await service(server([])).probe(CREDS, "crm.lead");
+      const rpc = server(["geo.track"]);
+      const fieldsGet = rpc.fieldsGet;
+      rpc.fieldsGet = async (c: SyncCredentials, model: string) => {
+        if (model === "crm.lead") throw new OdooRpcError("boom", "odoo.exceptions.UserError");
+        return fieldsGet(c, model);
+      };
+      const result = await service(rpc).recheck(CREDS, ["crm.lead", "geo.track"], { online: true });
+      expect(result.reached).toBe(true);
+      expect(result.caps["crm.lead"]!.exists).toBe(true);
+      expect(result.caps["geo.track"]!.exists).toBe(false);
+    });
+
+    it("clear drops the server's other probes once it answered", async () => {
+      await service(server([])).probe(CREDS, "mail.message");
+      await service(server(["geo.track"])).probe(CREDS, "geo.track");
+      const result = await service(server([])).recheck(CREDS, ["geo.track"], { online: true, clear: true });
+      expect(result.reached).toBe(true);
+      expect(await db.getServerCapability(CONFIG, "mail.message")).toBeNull();
+      expect((await db.getServerCapability(CONFIG, "geo.track"))!.exists).toBe(true);
+    });
   });
 
   it("forgets a server's probes", async () => {

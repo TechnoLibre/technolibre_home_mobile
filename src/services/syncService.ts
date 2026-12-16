@@ -11,7 +11,8 @@ import { CapabilityService } from "./odoo/capabilityService";
 import { PROJECT_MODEL, ProjectService } from "./odoo/projectService";
 import { PARTNER_MODEL, RecordSearchService } from "./odoo/recordSearchService";
 import { ACTIVITY_TYPE_MODEL, ActivityTypeService } from "./odoo/activityTypeService";
-import { unusableReason } from "./odoo/capabilityService";
+import { type RecheckResult, unusableReason } from "./odoo/capabilityService";
+import { OPTIONAL_MODELS } from "./odoo/serverModules";
 import { InvoiceFormService } from "./odoo/invoiceForm";
 import { ActivityCalendarService } from "./activityCalendarService";
 import {
@@ -2617,10 +2618,11 @@ export class SyncService {
 
   /**
    * Blocks a creation as "model_unusable" when the probe of its record's
-   * model (cached for a day, see CapabilityService.ensure) says the server
-   * lacks the model, or its activities (activity) or chatter (message): a
-   * model typed by its technical name is probed only here. A probe that
-   * cannot reach the server does not block; the create then decides.
+   * model (cached a day, an hour when missing: CapabilityService.ensure)
+   * says the server lacks the model, or its activities (activity) or
+   * chatter (message): a model typed by its technical name is probed
+   * only here. A probe that cannot reach the server does not block; the
+   * create then decides.
    */
   private async checkAttachedModel(kind: AttachedKind, creds: SyncCredentials, model: string, opId: string): Promise<void> {
     const cap = await this.capabilities.ensure(creds, model, { online: true });
@@ -3711,6 +3713,21 @@ export class SyncService {
     } catch (e: unknown) {
       console.warn("[sync] ping failed:", e instanceof Error ? e.name : typeof e);
     }
+  }
+
+  /**
+   * Probes again, on creds' server, every model of OPTIONAL_MODELS,
+   * whatever the age of their cache (CapabilityService.recheck): what a
+   * sync started by hand runs first, so a module installed or removed
+   * since the last probe counts at once, and what « Recheck the server »
+   * runs with clear. A sync that starts on its own keeps the cache ages
+   * of ensure(). Offline, nothing is sent.
+   */
+  recheckOptionalModels(
+    creds: SyncCredentials,
+    options: { online: boolean; clear?: boolean }
+  ): Promise<RecheckResult> {
+    return this.capabilities.recheck(creds, OPTIONAL_MODELS, options);
   }
 
   // ─── Database discovery ───────────────────────────────────────────────────
