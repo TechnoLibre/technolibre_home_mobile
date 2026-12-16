@@ -181,3 +181,10 @@
 	text-align: left;
 	text-decoration: underline;
 }
+
+// « Historique des synchros », under « État actuel »
+.sync-data__history {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+}

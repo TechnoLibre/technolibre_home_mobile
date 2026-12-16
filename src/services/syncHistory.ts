@@ -1,6 +1,7 @@
+import { t } from "../i18n";
 import type { Note, NoteEntry } from "../models/note";
 import type { DatabaseService } from "./databaseService";
-import { diffPulled, movedOf, type PulledChanges } from "./note/pullChanges";
+import { diffPulled, movedOf, pulledSummary, type PulledChanges } from "./note/pullChanges";
 
 /**
  * The history of a note's syncs, kept on the phone in sync_history (see
@@ -119,6 +120,85 @@ export function historyDiff(before: Note, after: Note, tagName: (id: string) => 
   }
   for (const e of onlyBefore.slice(paired)) lines.push({ kind: "removed", before: textOf(e) });
   return lines;
+}
+
+/** The headline of a row: its kind, and for a push its action. */
+export function historyHeadline(entry: SyncHistoryEntry): string {
+  if (entry.kind === "pushed") return t(`sync_history.pushed_${entry.action ?? "update"}`);
+  return t(`sync_history.${entry.kind}`);
+}
+
+/** A mirror field sent, in the user's language; the raw name when no key names it. */
+function fieldLabel(field: string): string {
+  const key = `sync_history.field_${field}`;
+  const label = t(key);
+  return label === key ? field : label;
+}
+
+/**
+ * The one-line summary of a row: what a pull or a restore changed
+ * (pulledSummary), the fields an update sent, a deletion that found the
+ * record already gone, an error's code then its reason; "" otherwise.
+ */
+export function historySummary(entry: SyncHistoryEntry): string {
+  switch (entry.kind) {
+    case "pulled":
+    case "restored":
+      return entry.changes ? pulledSummary(entry.changes) : "";
+    case "pushed":
+      if (entry.action === "update" && entry.fields.length) {
+        return t("sync_history.fields_sent", { fields: entry.fields.map(fieldLabel).join(", ") });
+      }
+      if (entry.action === "delete" && entry.reason === "gone") return t("sync_history.pushed_delete_gone");
+      return "";
+    case "error": {
+      const code = t(`sync_history.error_${entry.action ?? "failed"}`);
+      return entry.reason ? t("sync_history.error_reason", { code, reason: entry.reason }) : code;
+    }
+  }
+}
+
+/** One HistoryLine as text; tag names come sorted from historyDiff, « aucune » for none. */
+function lineText(line: HistoryLine): string {
+  switch (line.kind) {
+    case "title":
+      return t("sync_history.line_title", { before: line.before, after: line.after });
+    case "tags": {
+      const names = (list: string[]) => (list.length ? list.join(", ") : t("sync_history.no_tags"));
+      return t("sync_history.line_tags", { before: names(line.before), after: names(line.after) });
+    }
+    case "done":
+    case "archived":
+    case "pinned":
+      return t(`sync_history.line_${line.kind}_${line.after ? "on" : "off"}`);
+    case "added":
+      return t("sync_history.line_added", { text: line.after });
+    case "removed":
+      return t("sync_history.line_removed", { text: line.before });
+    case "changed":
+      return t("sync_history.line_changed", { before: line.before, after: line.after });
+    case "moved":
+      return line.after ? t("sync_history.line_moved", { text: line.after }) : t("sync_history.line_moved_item");
+  }
+}
+
+/**
+ * The detail of a row, one text per line: the historyDiff of its two
+ * snapshots when both are kept (tag ids named through tagName), the
+ * summary of a pushed update, the full reason of an error; [] otherwise,
+ * among them a pull or a restore whose snapshots the note's deletion
+ * cleared, whose summary still says what changed.
+ */
+export function historyLines(entry: SyncHistoryEntry, tagName: (id: string) => string): string[] {
+  if (entry.kind === "pulled" || entry.kind === "restored") {
+    return entry.before && entry.after ? historyDiff(entry.before, entry.after, tagName).map(lineText) : [];
+  }
+  if (entry.kind === "pushed" && entry.action === "update") {
+    const summary = historySummary(entry);
+    return summary ? [summary] : [];
+  }
+  if (entry.kind === "error" && entry.reason) return [entry.reason];
+  return [];
 }
 
 /** A pulled row with both snapshots, whose note was not deleted. */

@@ -8,6 +8,7 @@ import { NoteEntryTrackParams } from "../../../models/note";
 import { recordName } from "../../../utils/syncLabels";
 import { CoalescedRead, watchDataMapSignals } from "../../../services/dataMapRefresh";
 import { DataWhereDialogComponent, DataWhereTarget } from "./data_where_dialog_component";
+import { SyncHistoryComponent } from "../../sync_history/sync_history_component";
 
 const BREADCRUMBS = [{ label: "Options", url: "/options" }];
 
@@ -89,6 +90,10 @@ export interface ListItem {
  * track of an open list is a button that opens the inspector of where it
  * lives (DataWhereDialogComponent); a pending deletion is plain text: what
  * it deletes is already gone from this phone.
+ *
+ * Last, « Historique des synchros » lists every row of sync_history,
+ * filterable by note, server and kind (SyncHistoryComponent without
+ * noteId); it reads the phone only, so it shows offline and without server.
  */
 export class OptionsSyncDataComponent extends EnhancedComponent {
 	static template = xml`
@@ -183,12 +188,17 @@ export class OptionsSyncDataComponent extends EnhancedComponent {
             </div>
           </t>
         </section>
+
+        <section class="sync-data__history" aria-labelledby="sync-data-history-title">
+          <h2 id="sync-data-history-title" class="sync-data__state-title" t-esc="t('sync_history.title_all')" />
+          <SyncHistoryComponent />
+        </section>
       </div>
       <DataWhereDialogComponent t-if="state.whereTarget" target="state.whereTarget" onClose.bind="closeWhere" />
     </div>
   `;
 
-	static components = { DataWhereDialogComponent, HeadingComponent };
+	static components = { DataWhereDialogComponent, HeadingComponent, SyncHistoryComponent };
 
 	private reader!: CoalescedRead;
 	private stopSignals: (() => void) | null = null;
