@@ -48,20 +48,39 @@ const FIGURE_EIGHT = figureEight();
 const FINGERS = [21, 28, 35, 42] as const;
 
 /**
+ * The palm under the phone on the front, in the front face's 48 x 60 box:
+ * from the fingers' side (x 11) and the thumb's (x 42) at y 28, past the
+ * phone's bottom (y 50) down to the wrist (x 14..34 at y 60). Its fill is
+ * one closed path; its outline is drawn apart in two pieces, the upper
+ * part (FRONT_PALM_LINE) and the heel, from the edge at y 44 round the
+ * bottom to the thumb's side (FRONT_PALM_HEEL), which fades out as the
+ * turn narrows the palm (see __heel).
+ */
+const FRONT_PALM_LINE = "M41 48 L42 36 C42 32 42 28 39 28 L13 28 C11.5 28 11 29.5 11 31 L11 44";
+const FRONT_PALM_HEEL = "M11 44 C9 45 7 46 7 48 C8 55 11 60 14 60 L34 60 C37 60 40 55 41 48";
+const FRONT_PALM = `${FRONT_PALM_LINE} ${FRONT_PALM_HEEL.replace("M11 44 ", "")} Z`;
+
+/**
  * Back of the hand, in the back face's 48 x 60 box, seen from behind (the
- * phone's back spans x 11..37, y 2..50). One outline: the wrist at the
+ * phone's back spans x 11..37, y 2..50). One shape: the wrist at the
  * bottom centre, the base of the thumb bulging past the phone's left edge,
  * the dorsum up to the index, then the four fingers side by side running
  * right to the phone's edge on that side (x 37 here, x 11 in the hand's
  * box), each ending in a shallow knuckle that covers the edge's outline
  * (to x 37.75) without passing it: the side face draws the fingers going
  * round the edge. Below them the heel of the hand covers the phone's
- * bottom corner, then narrows to the wrist.
+ * bottom corner, then narrows to the wrist. BACK_HAND fills it; its
+ * outline is drawn apart in two pieces, BACK_HAND_LINE and the heel,
+ * BACK_HAND_HEEL, which fades out as the turn narrows the hand (see
+ * __heel).
  */
-const BACK_HAND =
-    "M16 60 C15 56 9 53 7.5 46 C6 39 9 32 13 28 C15.5 23.5 18.5 21 23 21 L36 21 " +
-    FINGERS.map((y) => `A4.4 4.4 0 0 1 36 ${y + 7}`).join(" ") +
-    " C36 53 33 55 32 60 Z";
+const BACK_HAND_LINE =
+    "M7.5 46 C6 39 9 32 13 28 C15.5 23.5 18.5 21 23 21 L36 21 " +
+    FINGERS.map((y) => `A4.4 4.4 0 0 1 36 ${y + 7}`).join(" ");
+/** The back of the hand's heel, its outline from the base of the thumb (y 46) down to the wrist and up to the little finger. */
+const BACK_HAND_HEEL = "M7.5 46 C9 53 15 56 16 60 L32 60 C33 55 36 53 36 49";
+/** The fill of the back of the hand, one closed path; BACK_HAND_LINE and BACK_HAND_HEEL outline it. */
+const BACK_HAND = `M16 60 C15 56 9 53 ${BACK_HAND_LINE.slice(1)} C36 53 33 55 32 60 Z`;
 
 /** Folds of the back of the hand: a line between each pair of fingers, from the dorsum to the knuckles. */
 const BACK_CREASES = FINGERS.slice(1)
@@ -74,13 +93,20 @@ const BACK_CREASES = FINGERS.slice(1)
  * 6..10 the phone's thickness, 10 the screen, 16 the front. The back of
  * the hand lies behind the phone (x 3.5..6), the thumb on the screen
  * (x 10..15), and the palm below takes the phone's bottom (from y 45)
- * and narrows to the wrist, as wide as the forearm. The fingers are not
- * part of it: the side face draws them over it, across the edge.
+ * and widens into the wrist: from y 50 down, its sides lie on the wrist
+ * band's (__cuff), which carry on the forearm's. Edge-on, the side face
+ * stands 13 px nearer than the band, and the holder's perspective of
+ * 300 px enlarges it by 4.5 %: the sides are drawn as much closer to the
+ * middle (x 8), so that they meet the band's. The fingers are not part of
+ * it: their own face draws them in front of it, across the edge. Its
+ * outline, SIDE_HAND_LINE, leaves the bottom open, where the palm runs on
+ * into the wrist; SIDE_HAND closes it for the fill.
  */
-const SIDE_HAND =
-    "M6 21 C4.5 21 3.5 22.5 3.5 25 V46" +
-    " C2.5 51 0.3 54 0.3 60 H15.7 C15.9 55 15.6 51 14.8 47 C14.5 40 14.8 34 14.6 31" +
-    " C14.4 29 13.2 28 12 28.2 C10.8 28.4 10 29.5 10 31 V45 H6 Z";
+const SIDE_HAND_LINE =
+    "M16.39 60 L15.34 50 C15.34 48.5 14.8 48 14.8 47 C14.5 40 14.8 34 14.6 31" +
+    " C14.4 29 13.2 28 12 28.2 C10.8 28.4 10 29.5 10 31 V45 H6 V21" +
+    " C4.5 21 3.5 22.5 3.5 25 V42 C3.5 46 0.66 46.5 0.66 50 L-0.39 60";
+const SIDE_HAND = `${SIDE_HAND_LINE} Z`;
 
 /**
  * The phone's two rounded top corners, two flat facets each, in the
@@ -169,38 +195,52 @@ export class MapCompassComponent extends EnhancedComponent {
                     <rect class="map-compass-component__sleeve" x="0" y="17" width="22" height="13" rx="3"/>
                   </svg>
                   <div class="map-compass-component__wrist">
+                    <svg class="map-compass-component__cuff" viewBox="14 48 20 13"
+                         t-att-class="{'map-compass-component__cuff--moving': !state.still}">
+                      <path class="map-compass-component__skin map-compass-component__skin--bare" d="M16.53 49 H31.47 L32.63 60 H15.37 Z"/>
+                      <path class="map-compass-component__line" d="M16.53 49 L15.37 60 M31.47 49 L32.63 60"/>
+                    </svg>
                     <div class="map-compass-component__hand"
                          t-att-class="{'map-compass-component__hand--moving': !state.still}">
                       <svg class="map-compass-component__face map-compass-component__face--front" viewBox="0 0 48 60">
-                        <path class="map-compass-component__skin map-compass-component__grip"
-                              d="M13 28 C11.5 28 11 29.5 11 31 L11 44 C9 45 7 46 7 48 C8 55 11 60 14 60 L34 60 C37 60 40 55 41 48 L42 36 C42 32 42 28 39 28 Z"/>
+                        <path class="map-compass-component__skin map-compass-component__skin--bare" t-att-d="frontPalm"/>
+                        <path class="map-compass-component__line" t-att-d="frontPalmLine"/>
+                        <path class="map-compass-component__line map-compass-component__heel" t-att-d="frontPalmHeel"/>
                         <rect class="map-compass-component__body" x="11" y="2" width="26" height="48" rx="5"/>
                         <rect class="map-compass-component__screen" x="14" y="7" width="20" height="36" rx="2"/>
                         <rect t-foreach="fingers" t-as="y" t-key="y" class="map-compass-component__skin map-compass-component__front-finger"
                               x="4" t-att-y="y" width="11" height="7" rx="3.5"/>
-                        <path class="map-compass-component__thumb-line map-compass-component__grip" d="M40 47 L32 31"/>
-                        <path class="map-compass-component__thumb map-compass-component__grip" d="M40 47 L32 31"/>
+                        <path class="map-compass-component__thumb-line" d="M40 47 L32 31"/>
+                        <path class="map-compass-component__thumb" d="M40 47 L32 31"/>
                       </svg>
                       <svg class="map-compass-component__face map-compass-component__face--back" viewBox="0 0 48 60">
                         <rect class="map-compass-component__body map-compass-component__body--back"
                               x="11" y="2" width="26" height="48" rx="5"/>
                         <rect class="map-compass-component__camera" x="14" y="5" width="9" height="11" rx="3"/>
                         <circle class="map-compass-component__lens" cx="18.5" cy="10.5" r="2.5"/>
-                        <path class="map-compass-component__skin map-compass-component__grip" t-att-d="backHand"/>
-                        <path class="map-compass-component__crease map-compass-component__grip" t-att-d="backCreases"/>
+                        <path class="map-compass-component__skin map-compass-component__skin--bare" t-att-d="backHand"/>
+                        <path class="map-compass-component__line" t-att-d="backHandLine"/>
+                        <path class="map-compass-component__line map-compass-component__heel" t-att-d="backHandHeel"/>
+                        <path class="map-compass-component__crease" t-att-d="backCreases"/>
                       </svg>
                       <svg class="map-compass-component__face map-compass-component__face--side" viewBox="0 0 16 60">
                         <rect class="map-compass-component__body map-compass-component__body--edge map-compass-component__body--bare"
                               x="6" y="6" width="4" height="44"/>
                         <path class="map-compass-component__rim" d="M6 6 V50 H10 V6"/>
                         <rect class="map-compass-component__button" x="7.2" y="10" width="1.6" height="7" rx="0.8"/>
-                        <path class="map-compass-component__skin map-compass-component__profile" t-att-d="sideHand"/>
+                        <g class="map-compass-component__profile">
+                          <path class="map-compass-component__skin map-compass-component__skin--bare" t-att-d="sideHand"/>
+                          <path class="map-compass-component__line" t-att-d="sideHandLine"/>
+                        </g>
+                      </svg>
+                      <svg class="map-compass-component__face map-compass-component__face--fingers" viewBox="0 0 16 60">
                         <rect t-foreach="fingers" t-as="y" t-key="y" class="map-compass-component__skin map-compass-component__side-finger"
                               x="4" t-att-y="y" width="8" height="7" rx="3.5"/>
                       </svg>
-                      <svg class="map-compass-component__face map-compass-component__face--top" viewBox="-1 -1 18 7">
-                        <rect class="map-compass-component__body map-compass-component__body--lid"
-                              x="0" y="0" width="16" height="5" rx="0.5"/>
+                      <svg class="map-compass-component__face map-compass-component__face--top" viewBox="-1 -1 18 6">
+                        <rect class="map-compass-component__body map-compass-component__body--lid map-compass-component__body--bare"
+                              x="0" y="0" width="16" height="4"/>
+                        <path class="map-compass-component__rim" d="M0 0 H16 M0 4 H16"/>
                       </svg>
                       <svg t-foreach="corners" t-as="corner" t-key="corner.facet" viewBox="-1 -1 7 6"
                            t-att-class="'map-compass-component__face map-compass-component__face--' + corner.facet">
@@ -236,9 +276,15 @@ export class MapCompassComponent extends EnhancedComponent {
     readonly figure = FIGURE_EIGHT;
     /** Tops of the four fingers wrapped round the phone, index first, in the hand's 48 x 60 box. */
     readonly fingers = FINGERS;
+    readonly frontPalm = FRONT_PALM;
+    readonly frontPalmLine = FRONT_PALM_LINE;
+    readonly frontPalmHeel = FRONT_PALM_HEEL;
     readonly backHand = BACK_HAND;
+    readonly backHandLine = BACK_HAND_LINE;
+    readonly backHandHeel = BACK_HAND_HEEL;
     readonly backCreases = BACK_CREASES;
     readonly sideHand = SIDE_HAND;
+    readonly sideHandLine = SIDE_HAND_LINE;
     readonly corners = CORNERS;
     breadcrumbs = [
         { label: t("nav.home"), url: "/" },
