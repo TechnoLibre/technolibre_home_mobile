@@ -12,8 +12,9 @@ import { translations as fr } from "../i18n/fr";
 import { CardActions, cardActionsAvailable } from "../plugins/cardActionsPlugin";
 import type { NotePlace, NoteWhere, RecordView, TrackPlace, TrackWhere } from "../services/dataMap";
 import type { NoteLinkKind, NoteLinkRemoteState } from "../services/databaseService";
+import type { Application } from "../models/application";
 import {
-  DataWhereDialogComponent, odooLinksOf, pageLinksOf,
+  DataWhereDialogComponent, odooLinksOf, pageLinksOf, recordInAppOf,
 } from "../components/options/sync_data/data_where_dialog_component";
 
 const A = "https://odoo.example.com|admin|mydb";
@@ -100,6 +101,8 @@ describe("data where navigation", () => {
       url: "https://odoo.example.com/web#id=41&model=project.task&view_type=form",
       label: "Fiche Odoo : la tâche #41",
       ariaLabel: "Fiche Odoo : la tâche #41, sur odoo.example.com (ouvre le navigateur)",
+      inAppAriaLabel: "Fiche Odoo : la tâche #41, sur odoo.example.com : ouvrir dans l'application, connexion automatique",
+      configId: A, model: "project.task", resId: 41,
     });
     expect(odooLinksOf(placeWith([rec("project.task", 41, "create", "ok")], "odoo.example.com:8069|admin|mydb"))[0].url)
       .toBe("https://odoo.example.com:8069/web#id=41&model=project.task&view_type=form");
@@ -115,6 +118,37 @@ describe("data where navigation", () => {
   it("odooLinksOf for a track place: its geo.track when Odoo holds a copy", () => {
     expect(odooLinksOf(trackPlace(7)).map((l) => l.url)).toEqual(["https://odoo.example.com/web#id=7&model=geo.track&view_type=form"]);
     expect(odooLinksOf(trackPlace(null))).toEqual([]);
+  });
+
+  /** An application of this phone, on the server of `A` unless told otherwise. */
+  function app(over: Partial<Application> = {}): Application {
+    return {
+      url: "https://odoo.example.com", username: "admin", password: "secret", database: "mydb",
+      ...over,
+    } as Application;
+  }
+
+  it("recordInAppOf opens the record with the login of the application of its server", () => {
+    const [task] = odooLinksOf(placeWith([rec("project.task", 41, "create", "ok")]));
+    const other = app({ database: "otherdb", password: "other" });
+    expect(recordInAppOf(task, [other, app()])).toEqual({
+      label: "Fiche Odoo : la tâche #41",
+      appUrl: "https://odoo.example.com", username: "admin", password: "secret",
+      model: "project.task", resId: 41,
+    });
+    const [geo] = odooLinksOf(trackPlace(7));
+    expect(recordInAppOf(geo, [app()])).toMatchObject({ model: "geo.track", resId: 7, password: "secret" });
+  });
+
+  it("recordInAppOf gives null when no application of this phone is on the record's server", () => {
+    const [task] = odooLinksOf(placeWith([rec("project.task", 41, "create", "ok")]));
+    expect(recordInAppOf(task, [])).toBeNull();
+    expect(recordInAppOf(task, [app({ username: "someone" }), app({ url: "https://odoo.example.org" })])).toBeNull();
+  });
+
+  it("recordInAppOf still opens for an application with no password kept: Odoo shows its login page", () => {
+    const [task] = odooLinksOf(placeWith([rec("project.task", 41, "create", "ok")]));
+    expect(recordInAppOf(task, [app({ password: "" })])).toMatchObject({ password: "", resId: 41 });
   });
 
   it("go closes the dialog, then navigates", () => {
@@ -155,7 +189,7 @@ describe("data where navigation", () => {
     expect(CardActions.openUrl).not.toHaveBeenCalled();
   });
 
-  it("fr and en carry the seven go keys", () => {
+  it("fr and en carry the go keys", () => {
     const keys: Array<[string, string, string]> = [
       ["data_map.where.go_title", "Aller voir", "Go to"],
       ["data_map.where.go_note", "Ouvrir la note", "Open the note"],
@@ -164,6 +198,12 @@ describe("data where navigation", () => {
       ["data_map.where.go_list", "Liste des notes", "Notes list"],
       ["data_map.where.go_odoo", "Fiche Odoo : {record}", "Odoo record: {record}"],
       ["data_map.where.go_odoo_aria", "Fiche Odoo : {record}, sur {server} (ouvre le navigateur)", "Odoo record: {record}, on {server} (opens the browser)"],
+      ["data_map.where.open_in_app", "Ouvrir dans l'appli", "Open in the app"],
+      [
+        "data_map.where.open_in_app_aria",
+        "Fiche Odoo : {record}, sur {server} : ouvrir dans l'application, connexion automatique",
+        "Odoo record: {record}, on {server}: open in the app, automatic login",
+      ],
     ];
     for (const [key, frText, enText] of keys) {
       expect(fr[key]).toBe(frText);

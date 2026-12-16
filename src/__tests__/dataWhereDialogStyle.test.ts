@@ -5,7 +5,7 @@
 // read at 4.5:1 on that tinted surface, at rest and pressed, in every theme;
 // the sheet is compiled as the app builds it and its rules read back.
 import { describe, expect, it } from "vitest";
-import { contrast, declsOf, resolveVar, sheet, THEMES, themeVars } from "./themeSheets";
+import { contrast, declsOf, resolveVar, rules, sheet, THEMES, themeVars } from "./themeSheets";
 
 const CSS = sheet("components/options/sync_data/data_where_dialog_component.scss");
 const BTN = ".data-where-dialog__go-btn";
@@ -45,5 +45,22 @@ describe("data where dialog buttons", () => {
         expect(btn.border).toContain("var(--accent-color)");
         expect(btn.background).toContain("var(--accent-color)");
         expect(declsOf(CSS, `${BTN} > [aria-hidden=true]`).color).toBe("var(--accent-color)");
+    });
+
+    it("the in-app and ↗ buttons of a record keep the go button's label colour and tint", () => {
+        const own = rules(CSS).filter((r) => /__in-app|__external/.test(r.selector));
+        expect(own.length).toBeGreaterThan(0);
+        for (const r of own) {
+            for (const prop of ["color", "background", "background-color", "opacity"]) {
+                expect(r.props.has(prop), `${r.selector} sets ${prop}`).toBe(false);
+            }
+        }
+    });
+
+    it.each(THEMES.map((t) => [t]))("%s: the record label reads at 4.5:1 on the dialog", (theme) => {
+        const vars = themeVars(theme);
+        const label = declsOf(CSS, ".data-where-dialog__odoo-label");
+        expect(label.color).toBe("var(--text)");
+        expect(contrast(resolveVar(label.color, vars), resolveVar("var(--card-hover-bg)", vars))).toBeGreaterThanOrEqual(4.5);
     });
 });

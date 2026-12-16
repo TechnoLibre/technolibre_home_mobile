@@ -8,6 +8,11 @@ vi.mock("../services/dataMap", async (importOriginal) => ({
     ...(await importOriginal<typeof import("../services/dataMap")>()),
     loadDataMapInput: vi.fn(),
 }));
+// The URL helpers stay real: only the opening of the in-app browser is recorded.
+vi.mock("../utils/openRecordInApp", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("../utils/openRecordInApp")>()),
+    openRecordInApp: vi.fn(async () => {}),
+}));
 /** The Capacitor App listeners the components registered, by event name. */
 const appListeners = vi.hoisted(() => new Map<string, () => void>());
 vi.mock("@capacitor/app", () => ({
@@ -28,6 +33,8 @@ import { Note, NoteEntry, NoteEntryTrackParams } from "../models/note";
 import { trackSignature } from "../services/map/trackOdoo";
 import { RECORD_UNLINK, type RemoteDeletion } from "../services/noteRemoteDelete";
 import { DataMapInput, loadDataMapInput } from "../services/dataMap";
+import type { Application } from "../models/application";
+import { openRecordInApp } from "../utils/openRecordInApp";
 import { DataWhereDialogComponent } from "../components/options/sync_data/data_where_dialog_component";
 import { OptionsSyncDataComponent } from "../components/options/sync_data/options_sync_data_component";
 
@@ -67,6 +74,9 @@ function synced(entries: NoteEntry[] = [], over: Partial<DataMapInput> = {}): Da
     };
 }
 
+/** The application of this phone whose sync config is A. */
+const APP_A = { url: "https://odoo.example.com", username: "admin", password: "secret", database: "mydb" } as Application;
+
 const ODOO: RemoteDeletion[] = [{
     configId: A, server: "odoo.example.com", records: [{ model: "project.task", resId: 41 }], tracks: 0,
 }];
@@ -83,6 +93,7 @@ describe("DataWhereDialogComponent mounted", () => {
         apps = [];
         preview = vi.fn(async () => ODOO);
         vi.mocked(loadDataMapInput).mockReset();
+        vi.mocked(openRecordInApp).mockClear();
     });
 
     afterEach(() => {
@@ -94,7 +105,7 @@ describe("DataWhereDialogComponent mounted", () => {
         document.body.innerHTML = "";
     });
 
-    async function mountDialog(data: DataMapInput) {
+    async function mountDialog(data: DataMapInput, phoneApps: Application[] = [APP_A]) {
         vi.mocked(loadDataMapInput).mockResolvedValue(data);
         const host = document.createElement("div");
         document.body.appendChild(host);
@@ -104,7 +115,10 @@ describe("DataWhereDialogComponent mounted", () => {
         eventBus.addEventListener(Events.ROUTER_NAVIGATION, (e: any) => urls.push(e.detail.url));
         const dialog: any = await mount(DataWhereDialogComponent as any, host, {
             props: { target: { kind: "note", noteId: "n1" }, onClose },
-            env: { databaseService: {}, syncService: { remoteDelete: { preview } }, eventBus },
+            env: {
+                databaseService: {}, syncService: { remoteDelete: { preview } }, eventBus,
+                appService: { getApps: vi.fn(async () => phoneApps) },
+            },
         } as any);
         let destroyed = false;
         const destroy = () => {
@@ -174,7 +188,7 @@ describe("DataWhereDialogComponent mounted", () => {
         const go = [...host.querySelectorAll<HTMLButtonElement>(".data-where-dialog__go button")];
         expect(go.map((b) => b.textContent!.replace("→", "").trim())).toEqual(["Ouvrir la note", "Liste des notes"]);
         expect(go[0].querySelector("[aria-hidden=true]")!.textContent).toBe("→");
-        const odoo = host.querySelector<HTMLButtonElement>(".data-where-dialog__place .data-where-dialog__odoo button")!;
+        const odoo = host.querySelector<HTMLButtonElement>(".data-where-dialog__place .data-where-dialog__external")!;
         expect(odoo.getAttribute("aria-label")).toBe("Fiche Odoo : la tâche #41, sur odoo.example.com (ouvre le navigateur)");
         expect(odoo.querySelector("[aria-hidden=true]")!.textContent).toBe("↗");
         const open = vi.spyOn(window, "open").mockReturnValue(null);
@@ -191,8 +205,8 @@ describe("DataWhereDialogComponent mounted", () => {
             }],
         });
         const { host } = await mountDialog(data);
-        await until(() => expect(host.querySelector(".data-where-dialog__tracks .data-where-dialog__odoo button")).not.toBeNull());
-        const odoo = host.querySelector<HTMLButtonElement>(".data-where-dialog__tracks .data-where-dialog__odoo button")!;
+        await until(() => expect(host.querySelector(".data-where-dialog__tracks .data-where-dialog__external")).not.toBeNull());
+        const odoo = host.querySelector<HTMLButtonElement>(".data-where-dialog__tracks .data-where-dialog__external")!;
         expect(odoo.getAttribute("aria-label")).toBe("Fiche Odoo : la trace GPS #7, sur odoo.example.com (ouvre le navigateur)");
         const go = [...host.querySelectorAll<HTMLButtonElement>(".data-where-dialog__go button")];
         expect(go.map((b) => b.textContent!.replace("→", "").trim()))
@@ -210,6 +224,57 @@ describe("DataWhereDialogComponent mounted", () => {
         expect(urls).toEqual(["/notes?highlight=n1"]);
     });
 
+    it("each Odoo record: its label, « Ouvrir dans l'appli » with the application's login, then ↗", async () => {
+        window.history.pushState({}, "", "/options/sync_data");
+        const other = { ...APP_A, database: "otherdb", password: "other" } as Application;
+        const { host, onClose } = await mountDialog(synced(), [other, APP_A]);
+        await until(() => expect(host.querySelector(".data-where-dialog__in-app")).not.toBeNull());
+        const row = host.querySelector<HTMLElement>(".data-where-dialog__place .data-where-dialog__odoo-row")!;
+        expect(row.querySelector(".data-where-dialog__odoo-label")!.textContent).toBe("Fiche Odoo : la tâche #41");
+        const buttons = [...row.querySelectorAll<HTMLButtonElement>("button")];
+        expect(buttons.map((b) => b.className)).toEqual([
+            "data-where-dialog__go-btn data-where-dialog__in-app",
+            "data-where-dialog__go-btn data-where-dialog__external",
+        ]);
+        const inApp = buttons[0];
+        expect(inApp.textContent!.replace("🔑", "").trim()).toBe("Ouvrir dans l'appli");
+        expect(inApp.querySelector("[aria-hidden=true]")!.textContent).toBe("🔑");
+        expect(inApp.getAttribute("aria-label"))
+            .toBe("Fiche Odoo : la tâche #41, sur odoo.example.com : ouvrir dans l'application, connexion automatique");
+        inApp.click();
+        await until(() => expect(openRecordInApp).toHaveBeenCalledTimes(1));
+        expect(openRecordInApp).toHaveBeenCalledWith({
+            label: "Fiche Odoo : la tâche #41",
+            appUrl: "https://odoo.example.com", username: "admin", password: "secret",
+            model: "project.task", resId: 41,
+        });
+        expect(onClose).not.toHaveBeenCalled();
+        expect(host.querySelector(".data-where-dialog")).not.toBeNull();
+    });
+
+    it("a track Odoo holds opens its geo.track in the app", async () => {
+        window.history.pushState({}, "", "/options/sync_data");
+        const data = synced([{ id: "e1", type: "track", params: { ...PARAMS } }], {
+            uploads: [{
+                entryId: "e1", configId: A, remoteId: 7, sig: trackSignature(PARAMS), refusedSig: null,
+                error: null, updatedAt: T,
+            }],
+        });
+        const { host } = await mountDialog(data);
+        await until(() => expect(host.querySelector(".data-where-dialog__tracks .data-where-dialog__in-app")).not.toBeNull());
+        host.querySelector<HTMLButtonElement>(".data-where-dialog__tracks .data-where-dialog__in-app")!.click();
+        await until(() => expect(openRecordInApp).toHaveBeenCalledTimes(1));
+        expect(openRecordInApp).toHaveBeenCalledWith(expect.objectContaining({ model: "geo.track", resId: 7, password: "secret" }));
+    });
+
+    it("no « Ouvrir dans l'appli » when no application of this phone is on the server; ↗ stays", async () => {
+        window.history.pushState({}, "", "/options/sync_data");
+        const { host } = await mountDialog(synced(), [{ ...APP_A, database: "otherdb" } as Application]);
+        await until(() => expect(host.querySelector(".data-where-dialog__external")).not.toBeNull());
+        expect(host.querySelector(".data-where-dialog__in-app")).toBeNull();
+        expect(host.querySelector(".data-where-dialog__odoo-label")!.textContent).toBe("Fiche Odoo : la tâche #41");
+    });
+
     it("a note not stored yet gets no → button", async () => {
         window.history.pushState({}, "", "/options/sync_data");
         const { host } = await mountDialog(synced([], { notes: [] }));
@@ -220,10 +285,10 @@ describe("DataWhereDialogComponent mounted", () => {
     it("a failed ↗ shows its error line above the actions", async () => {
         window.history.pushState({}, "", "/options/sync_data");
         const { host } = await mountDialog(synced());
-        await until(() => expect(host.querySelector(".data-where-dialog__odoo button")).not.toBeNull());
+        await until(() => expect(host.querySelector(".data-where-dialog__external")).not.toBeNull());
         vi.spyOn(console, "warn").mockImplementation(() => {});
         vi.spyOn(window, "open").mockImplementation(() => { throw new Error("blocked"); });
-        host.querySelector<HTMLButtonElement>(".data-where-dialog__odoo button")!.click();
+        host.querySelector<HTMLButtonElement>(".data-where-dialog__external")!.click();
         await until(() => expect(host.querySelector(".data-where-dialog__open-error")).not.toBeNull());
         const error = host.querySelector<HTMLElement>(".data-where-dialog__open-error")!;
         expect(error.textContent).toBe("Le lien n'a pas pu s'ouvrir");

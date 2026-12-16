@@ -652,7 +652,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   servers, Odoo record and name, last sync, queued operations and their
   state, and what each delete button would do; buttons from the
   inspector to the note, its tracks on the map, the notes list with the
-  note highlighted (→) and each Odoo record in the browser (↗); the page
+  note highlighted (→), and each Odoo record in the app with automatic
+  login (🔑) or in the browser (↗); the page
   and the inspector refresh by themselves after a sync, on return to the
   app and on a network change, with the time of the last read.
   Read-only, works offline and with no server
@@ -1989,7 +1990,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   dernière synchro, opérations en file et leur état, et ce que ferait
   chaque bouton de suppression ; des boutons de l'inspecteur vers la note,
   ses traces sur la carte, la liste des notes avec la note en surbrillance
-  (→) et chaque fiche Odoo dans le navigateur (↗) ; la page et
+  (→), et chaque fiche Odoo dans l'application avec connexion automatique
+  (🔑) ou dans le navigateur (↗) ; la page et
   l'inspecteur se mettent à jour d'eux-mêmes après une synchro, au retour
   dans l'application et à un changement de réseau, avec l'heure de la
   dernière lecture. En lecture seule, fonctionne hors ligne et sans serveur

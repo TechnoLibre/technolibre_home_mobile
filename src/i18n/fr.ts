@@ -2651,6 +2651,8 @@ export const translations: Record<string, string> = {
   "data_map.where.go_list": "Liste des notes",
   "data_map.where.go_odoo": "Fiche Odoo : {record}",
   "data_map.where.go_odoo_aria": "Fiche Odoo : {record}, sur {server} (ouvre le navigateur)",
+  "data_map.where.open_in_app": "Ouvrir dans l'appli",
+  "data_map.where.open_in_app_aria": "Fiche Odoo : {record}, sur {server} : ouvrir dans l'application, connexion automatique",
   "data_map.op.task.create": "Création de la tâche",
   "data_map.op.lead.create": "Création de l'opportunité",
   "data_map.op.invoice.create": "Création de la facture",

@@ -726,7 +726,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   dernière synchro, opérations en file et leur état, et ce que ferait
   chaque bouton de suppression ; des boutons de l'inspecteur vers la note,
   ses traces sur la carte, la liste des notes avec la note en surbrillance
-  (→) et chaque fiche Odoo dans le navigateur (↗) ; la page et
+  (→), et chaque fiche Odoo dans l'application avec connexion automatique
+  (🔑) ou dans le navigateur (↗) ; la page et
   l'inspecteur se mettent à jour d'eux-mêmes après une synchro, au retour
   dans l'application et à un changement de réseau, avec l'heure de la
   dernière lecture. En lecture seule, fonctionne hors ligne et sans serveur

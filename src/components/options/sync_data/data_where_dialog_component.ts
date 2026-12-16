@@ -10,7 +10,9 @@ import { CoalescedRead, watchDataMapSignals } from "../../../services/dataMapRef
 import { GEO_TRACK_MODEL } from "../../../services/map/trackOdoo";
 import type { RemoteDeletion } from "../../../services/noteRemoteDelete";
 import { CardActions, cardActionsAvailable } from "../../../plugins/cardActionsPlugin";
-import { recordUrl } from "../../../utils/openRecordInApp";
+import type { Application } from "../../../models/application";
+import { syncConfigIdFor } from "../../../models/syncConfig";
+import { RecordInApp, openRecordInApp, recordUrl } from "../../../utils/openRecordInApp";
 import { recordName } from "../../../utils/syncLabels";
 import { relativeTime } from "../../../utils/relativeTime";
 import { deletionLines } from "../../note_list/delete_dialog/note_delete_dialog_component";
@@ -39,11 +41,20 @@ export interface PageLink {
 	label: string;
 }
 
-/** An Odoo record the inspector opens in the browser (↗); ariaLabel names the server and the browser. */
+/**
+ * An Odoo record the inspector opens in the app's web view (🔑) or in the
+ * browser (↗). ariaLabel names the server and the browser, inAppAriaLabel
+ * the server and the automatic login; configId, model and resId find the
+ * application whose login opens it in the app (recordInAppOf).
+ */
 export interface OdooLink {
 	url: string;
 	label: string;
 	ariaLabel: string;
+	inAppAriaLabel: string;
+	configId: string;
+	model: string;
+	resId: number;
 }
 
 /** The note page of the router (/note/:id). */
@@ -92,7 +103,8 @@ export function pageLinksOf(where: NoteWhere | TrackWhere | null, stored: boolea
 }
 
 /**
- * The Odoo records of one server place to open in the browser (↗). A note
+ * The Odoo records of one server place to open in the app (🔑) or in the
+ * browser (↗). A note
  * place gives one link per record it created that Odoo still holds
  * (kind "create", remoteState "ok"); an activity or a message is not a
  * form the user opens, and a deleted, dismissed or done record would open
@@ -112,8 +124,27 @@ export function odooLinksOf(place: NotePlace | TrackPlace): OdooLink[] {
 			url: recordUrl(appUrl, model, resId),
 			label: t("data_map.where.go_odoo", { record }),
 			ariaLabel: t("data_map.where.go_odoo_aria", { record, server: place.server }),
+			inAppAriaLabel: t("data_map.where.open_in_app_aria", { record, server: place.server }),
+			configId: place.configId, model, resId,
 		};
 	});
+}
+
+/**
+ * The record of `link` to open in the app's web view, with the login of the
+ * application whose sync config (syncConfigIdFor of its url, username and
+ * database) is the link's configId; the first such application wins. Null
+ * when none of `apps` has that config. An application that kept no
+ * password still gets a target: the web view then stops on Odoo's login
+ * page.
+ */
+export function recordInAppOf(link: OdooLink, apps: Application[]): RecordInApp | null {
+	const app = apps.find((a) => syncConfigIdFor(a.url, a.username, a.database) === link.configId);
+	if (!app) return null;
+	return {
+		label: link.label, appUrl: app.url, username: app.username, password: app.password,
+		model: link.model, resId: link.resId,
+	};
 }
 
 /**
@@ -202,13 +233,20 @@ export function timeAhead(then: string, locale: string, now: Date = new Date()):
  * the notes list with the note highlighted; the button to the page
  * already shown is left out. A → button calls onClose first, then
  * navigates, so the dialog never stays over the new page. Each server
- * block, and each track place of the note's track list, has a ↗ button
- * per Odoo record it still holds (odooLinksOf), opened outside the app:
- * CardActions.openUrl on Android, window.open elsewhere. A ↗ that fails
- * shows one error line above « Fermer ».
+ * block, and each track place of the note's track list, has one row per
+ * Odoo record it still holds (odooLinksOf): the record's label, then
+ * « Ouvrir dans l'appli 🔑 » and a small ↗. 🔑 opens the record in the
+ * app's web view with the login of the matching application
+ * (recordInAppOf, openRecordInApp) and leaves the dialog open, since the
+ * web view lies over the app; it shows only when an application of this
+ * phone has the place's sync config, read with the snapshot. ↗ opens the
+ * record outside the app: CardActions.openUrl on Android, window.open
+ * elsewhere. A button that fails shows one error line above « Fermer ».
  */
 export class DataWhereDialogComponent extends EnhancedComponent {
 	private reader!: CoalescedRead;
+	/** The applications of this phone, read with each snapshot; held outside the state, as they carry passwords. */
+	private apps: Application[] = [];
 	private stopSignals: (() => void) | null = null;
 	private destroyed = false;
 
@@ -260,16 +298,27 @@ export class DataWhereDialogComponent extends EnhancedComponent {
                 <li t-foreach="recordLines(place)" t-as="line" t-key="line_index" t-esc="line"/>
               </ul>
               <div t-if="odooLinks(place).length" class="data-where-dialog__odoo">
-                <button
-                  t-foreach="odooLinks(place)" t-as="link" t-key="link.url"
-                  type="button"
-                  class="data-where-dialog__go-btn"
-                  t-att-aria-label="link.ariaLabel"
-                  t-on-click.stop.prevent="() => this.openOdoo(link.url)"
-                >
-                  <span t-esc="link.label"/>
-                  <span aria-hidden="true">↗</span>
-                </button>
+                <div t-foreach="odooLinks(place)" t-as="link" t-key="link.url" class="data-where-dialog__odoo-row">
+                  <span class="data-where-dialog__odoo-label" t-esc="link.label"/>
+                  <div class="data-where-dialog__odoo-btns">
+                    <button
+                      t-if="canOpenInApp(link)"
+                      type="button"
+                      class="data-where-dialog__go-btn data-where-dialog__in-app"
+                      t-att-aria-label="link.inAppAriaLabel"
+                      t-on-click.stop.prevent="() => this.openInApp(link)"
+                    >
+                      <span t-esc="t('data_map.where.open_in_app')"/>
+                      <span aria-hidden="true">🔑</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="data-where-dialog__go-btn data-where-dialog__external"
+                      t-att-aria-label="link.ariaLabel"
+                      t-on-click.stop.prevent="() => this.openOdoo(link.url)"
+                    ><span aria-hidden="true">↗</span></button>
+                  </div>
+                </div>
               </div>
               <p t-if="place.error" class="data-where-dialog__line data-where-dialog__line--error" t-esc="place.error"/>
               <p t-if="place.lastSyncedAt" class="data-where-dialog__line" t-esc="lastSyncText(place.lastSyncedAt)"/>
@@ -299,16 +348,27 @@ export class DataWhereDialogComponent extends EnhancedComponent {
                     <t t-esc="trackPlaceLine(tp)"/>
                     <span t-if="tp.stale" class="data-where-dialog__stale" t-esc="' ' + t('data_map.where.stale')"/>
                     <div t-if="odooLinks(tp).length" class="data-where-dialog__odoo">
-                      <button
-                        t-foreach="odooLinks(tp)" t-as="link" t-key="link.url"
-                        type="button"
-                        class="data-where-dialog__go-btn"
-                        t-att-aria-label="link.ariaLabel"
-                        t-on-click.stop.prevent="() => this.openOdoo(link.url)"
-                      >
-                        <span t-esc="link.label"/>
-                        <span aria-hidden="true">↗</span>
-                      </button>
+                      <div t-foreach="odooLinks(tp)" t-as="link" t-key="link.url" class="data-where-dialog__odoo-row">
+                        <span class="data-where-dialog__odoo-label" t-esc="link.label"/>
+                        <div class="data-where-dialog__odoo-btns">
+                          <button
+                            t-if="canOpenInApp(link)"
+                            type="button"
+                            class="data-where-dialog__go-btn data-where-dialog__in-app"
+                            t-att-aria-label="link.inAppAriaLabel"
+                            t-on-click.stop.prevent="() => this.openInApp(link)"
+                          >
+                            <span t-esc="t('data_map.where.open_in_app')"/>
+                            <span aria-hidden="true">🔑</span>
+                          </button>
+                          <button
+                            type="button"
+                            class="data-where-dialog__go-btn data-where-dialog__external"
+                            t-att-aria-label="link.ariaLabel"
+                            t-on-click.stop.prevent="() => this.openOdoo(link.url)"
+                          ><span aria-hidden="true">↗</span></button>
+                        </div>
+                      </div>
                     </div>
                   </li>
                 </ul>
@@ -364,7 +424,9 @@ export class DataWhereDialogComponent extends EnhancedComponent {
 	 * trackDeleteLines, or nothing when no note holds it any more. A read
 	 * that succeeds clears failed; one that fails empties the body and sets
 	 * failed. loading turns false when the first read lands and is never
-	 * set again. A read that lands after the dialog unmounted writes
+	 * set again. The applications of this phone are read with the
+	 * snapshot (none when that read fails: no 🔑 button) and land with
+	 * the state. A read that lands after the dialog unmounted writes
 	 * nothing.
 	 */
 	async load(): Promise<void> {
@@ -373,8 +435,14 @@ export class DataWhereDialogComponent extends EnhancedComponent {
 		let deleteLines: string[] = [];
 		let stored = false;
 		let failed = false;
+		let apps: Application[] = [];
 		try {
 			const input = await loadDataMapInput(this.databaseService);
+			try {
+				apps = await this.appService.getApps();
+			} catch (e) {
+				console.warn("[data_where] applications not read, no in-app button:", e);
+			}
 			const target = this.target;
 			if (target.kind === "track") {
 				track = trackWhere(input, target.entryId);
@@ -403,6 +471,7 @@ export class DataWhereDialogComponent extends EnhancedComponent {
 			failed = true;
 		}
 		if (this.destroyed) return;
+		this.apps = apps;
 		Object.assign(this.state, { note, track, deleteLines, stored, failed });
 		if (this.state.loading) this.state.loading = false;
 	}
@@ -418,6 +487,30 @@ export class DataWhereDialogComponent extends EnhancedComponent {
 
 	odooLinks(place: NotePlace | TrackPlace): OdooLink[] {
 		return odooLinksOf(place);
+	}
+
+	/** Whether an application of this phone can open `link` in the app (the 🔑 button shows). */
+	canOpenInApp(link: OdooLink): boolean {
+		return recordInAppOf(link, this.apps) !== null;
+	}
+
+	/**
+	 * Opens `link` in the app's web view with the login of its application
+	 * (openRecordInApp: same http policy, login script bound to the
+	 * server's origin). The dialog stays open under the web view. Nothing
+	 * happens when no application matches any more; a failure sets
+	 * openError to card.link.failed, each try clearing the previous error.
+	 */
+	async openInApp(link: OdooLink): Promise<void> {
+		const target = recordInAppOf(link, this.apps);
+		if (!target) return;
+		this.state.openError = "";
+		try {
+			await openRecordInApp(target);
+		} catch (e) {
+			console.warn("[data_where] Odoo record not opened in the app:", e);
+			this.state.openError = t("card.link.failed");
+		}
 	}
 
 	/** Closes the dialog, then asks the router for `url`: the dialog never outlives the page it was opened on. */

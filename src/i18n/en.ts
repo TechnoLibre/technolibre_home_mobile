@@ -2651,6 +2651,8 @@ export const translations: Record<string, string> = {
   "data_map.where.go_list": "Notes list",
   "data_map.where.go_odoo": "Odoo record: {record}",
   "data_map.where.go_odoo_aria": "Odoo record: {record}, on {server} (opens the browser)",
+  "data_map.where.open_in_app": "Open in the app",
+  "data_map.where.open_in_app_aria": "Odoo record: {record}, on {server}: open in the app, automatic login",
   "data_map.op.task.create": "Task creation",
   "data_map.op.lead.create": "Opportunity creation",
   "data_map.op.invoice.create": "Invoice creation",

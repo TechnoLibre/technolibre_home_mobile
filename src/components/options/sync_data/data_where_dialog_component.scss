@@ -3,11 +3,13 @@
 // for this phone, one per server, the note's tracks and the deletions,
 // each a heading followed by its lines; « Fermer » stays below the body.
 // The → buttons to the pages of the app stand in a column at the top of
-// the body; the ↗ buttons to Odoo records stand in the block of their
-// server. Both read as a full-width row: the label on the left, the sign
-// on the right. The label takes the theme's text colour, which reads on the
-// accent tint at rest and pressed in every theme; the accent stays on the
-// border, the tint and the aria-hidden sign.
+// the body and read as a full-width row: the label on the left, the sign
+// on the right. Each Odoo record stands in the block of its server as a
+// row of its own: its label, then « Ouvrir dans l'appli 🔑 » stretched
+// over the width and the small ↗ to its right, both drawn as go buttons.
+// Every label takes the theme's text colour, which reads on the dialog and
+// on the accent tint at rest and pressed in every theme; the accent stays
+// on the border, the tint and the aria-hidden sign.
 
 .data-where-dialog__title {
 	font-size: 1.1rem;
@@ -39,6 +41,36 @@
 
 .data-where-dialog__odoo {
 	margin-top: 0.25rem;
+}
+
+.data-where-dialog__odoo-row {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+}
+
+.data-where-dialog__odoo-label {
+	color: var(--text);
+}
+
+.data-where-dialog__odoo-btns {
+	display: flex;
+	gap: 0.375rem;
+}
+
+// The primary button takes the room the ↗ leaves.
+.data-where-dialog__in-app {
+	flex: 1 1 auto;
+	font-weight: 600;
+	min-width: 0;
+}
+
+// The ↗ keeps the width of its sign, at the height of its neighbour.
+.data-where-dialog__external {
+	flex: 0 0 auto;
+	justify-content: center;
+	min-width: 2.75rem;
+	width: auto;
 }
 
 .data-where-dialog__go-btn {
