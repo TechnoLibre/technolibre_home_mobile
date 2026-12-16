@@ -584,6 +584,7 @@ export const translations: Record<string, string> = {
   "label.sync_date_record_mail_activity": "l'activité #{id}",
   "label.sync_date_record_account_move": "la facture #{id}",
   "label.sync_date_record_geo_track": "la trace GPS #{id}",
+  "label.sync_date_record_mail_message": "le message #{id}",
   "label.sync_date_changed": "La date de {record} a changé sur {server} : {to}.",
   "label.sync_date_removed": "La date de {record} a été retirée sur {server}.",
   "label.sync_date_note_is": "La note est au {from}.",

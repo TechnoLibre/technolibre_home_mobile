@@ -124,6 +124,14 @@ describe("Sync history view", () => {
         expect(r.every((b) => b.getAttribute("aria-expanded") === "false")).toBe(true);
     });
 
+    it("a chatter message's row names the message, not its model", async () => {
+        ROWS = [row({ id: "m", kind: "pushed", action: "create", model: "mail.message", resId: 600 })];
+        await mountView();
+        expect(rows()[0].textContent).toContain("le message #600");
+        expect(rows()[0].textContent).not.toContain("mail.message");
+        expect(en["label.sync_date_record_mail_message"]).toBe("message #{id}");
+    });
+
     it("filters by kind, note and server", async () => {
         await mountView();
         expect([...select("note").options].map((o) => o.textContent)).toEqual([
