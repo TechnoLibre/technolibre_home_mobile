@@ -643,6 +643,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   shows "Existing contact" with "Open in Odoo" and "Create anyway",
   otherwise the contact is created as a `res.partner` and "Open in Odoo"
   follows. An error shows a short message and nothing is tried again
+- **Where is my data?** — Options › Sync & Odoo: a guide with a diagram
+  (phone → outbox → Odoo servers) and what each action does; the live
+  state per server (notes, tasks and GPS tracks synced, pending — an
+  unreachable server included —, in error or blocked; deletions waiting;
+  phone-only), each count listing its items; an ℹ inspector on each note
+  (note options, note list in edit mode), track entry and Maps track row:
+  servers, Odoo record and name, last sync, queued operations and their
+  state, and what each delete button would do; buttons from the
+  inspector to the note, its tracks on the map, the notes list with the
+  note highlighted (→), and each Odoo record in the app with automatic
+  login (🔑) or in the browser (↗); the page
+  and the inspector refresh by themselves after a sync, on return to the
+  app and on a network change, with the time of the last read.
+  Read-only, works offline and with no server
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -1965,6 +1979,22 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   avec « Ouvrir dans Odoo » et « Créer quand même », sinon le contact est
   créé en `res.partner` et « Ouvrir dans Odoo » suit. Une erreur affiche un
   court message et rien n'est retenté
+- **Où sont mes données ?** — Options › Synchronisation & Odoo : un guide
+  avec un schéma (téléphone → file d'envoi → serveurs Odoo) et ce que fait
+  chaque action ; l'état réel par serveur (notes, tâches et traces GPS
+  synchronisées, en attente — un serveur injoignable compris —, en erreur
+  ou bloquées ; suppressions en attente ; seulement sur le téléphone),
+  chaque compteur listant ses éléments ; un inspecteur ℹ sur chaque note
+  (options de la note, liste des notes en mode édition), entrée de trace
+  et ligne de trace de Cartes : serveurs, enregistrement Odoo et son nom,
+  dernière synchro, opérations en file et leur état, et ce que ferait
+  chaque bouton de suppression ; des boutons de l'inspecteur vers la note,
+  ses traces sur la carte, la liste des notes avec la note en surbrillance
+  (→), et chaque fiche Odoo dans l'application avec connexion automatique
+  (🔑) ou dans le navigateur (↗) ; la page et
+  l'inspecteur se mettent à jour d'eux-mêmes après une synchro, au retour
+  dans l'application et à un changement de réseau, avec l'heure de la
+  dernière lecture. En lecture seule, fonctionne hors ligne et sans serveur
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

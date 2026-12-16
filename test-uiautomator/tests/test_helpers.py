@@ -350,6 +350,7 @@ class ScenarioRegistryTest(unittest.TestCase):
                 "qr_generate",
                 "note_share",
                 "options",
+                "data_map",
                 "resources",
             ],
         )

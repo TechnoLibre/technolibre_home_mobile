@@ -616,13 +616,32 @@ Les valeurs des capteurs en direct et la liste des satellites demandent une
 main qui bouge le téléphone et un ciel dégagé : deux lignes `À LA MAIN :`.
 Rien n'est modifié ni accordé.
 
+### `data_map` — où sont mes données
+
+Options › Synchronisation & Odoo › « Où sont mes données ? ». La WebView
+liste aussi les éléments sous l'écran : un seul dump tient toute la page,
+lue sans défiler. L'état est attendu jusqu'à ce que la page ait lu les
+tables du téléphone (« Seulement sur ce téléphone » ou la ligne d'erreur
+de lecture). Chaque vérification peut échouer seule :
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `guide_complet` | le guide montre les huit actions : « Synchroniser », « Hors ligne ou serveur injoignable », « Opération refusée ou bloquée », « Supprimer partout », « Oublier sur ce téléphone », « Supprimer une trace », « Couper l'envoi des traces », « Sans serveur » |
+| `etat_par_serveur` | soit « Aucun serveur configuré… » et aucun serveur, soit chaque serveur avec ses trois lignes « Notes », « Tâches », « Traces GPS » de trois compteurs (« Synchronisées », « En attente », « En erreur ou bloquées ») ; puis « Seulement sur ce téléphone » avec « Notes : » et « Traces GPS : » ; échoue sur la ligne d'erreur de lecture |
+| `inspecteur_note` | Notes › Nouvelle note `UIA donnees AAAAMMJJ-HHMMSS` ; rouverte, ses options puis ℹ « Où sont ses données ? » montrent « Où est cette note ? » avec « Seulement sur ce téléphone. » ou l'état d'un serveur ; « Fermer » le referme |
+| `note_supprimee` | la note supprimée par le mode édition de la liste (l'app peut demander le capteur biométrique) ; ignorée si aucune note n'a été créée ; une note non supprimée laisse une ligne `À LA MAIN :` qui la nomme |
+
+Écrit : une note sur le téléphone, supprimée par `note_supprimee`. Rien
+n'est synchronisé : la page et l'inspecteur ne font que lire les tables du
+téléphone.
+
 ### Ce que les tests ne touchent jamais
 
 Supprimer, archiver, désinstaller, `pm clear`, « Réinitialiser
 navigateur », « Retirer ntfy », quitter une conversation, le bouton
 positif d'un dialogue inconnu, ni le dialogue d'exemption de batterie
 d'Android. Seule exception à « Supprimer » : le modèle et la note que
-`nfc_ui`, `nfc_card` et `note_share` viennent de créer sous un nom
+`nfc_ui`, `nfc_card`, `note_share` et `data_map` viennent de créer sous un nom
 `uia`/`UIA` unique, après avoir lu que le dialogue de confirmation est
 bien le leur, et les deux notes de `maps` : la sienne, `UIA trace …`, et
 celle que son enregistrement depuis Cartes vient de nommer « Trajet … »,
@@ -682,7 +701,11 @@ et du message de recherche vide, l'ordre des noms sans casse ni accents, le
 nombre de touchers du bouton de tri, les candidates hors des favoris, la
 vérification du tri ignorée sur un téléphone « Réordonnable », même sans
 favori, le mode et les épinglages remis après un échec, « Ranger » puis
-« Terminé », et l'ordre des récents ; pour `nfc_read_actions`, la clé, l'ordre des étapes,
+« Terminé », et l'ordre des récents ; pour `data_map`, les huit actions du
+guide, les compteurs par serveur et du téléphone lus hors de la barre de
+navigation, l'état attendu tant que la page n'a pas lu ses tables, l'état refusé sans ses neuf
+compteurs, le titre de la note tapable, les lignes du seul dialogue de
+l'inspecteur et son absence citée avec l'écran ; pour `nfc_read_actions`, la clé, l'ordre des étapes,
 la lecture reconnue hors du champ caché, l'avertissement de secret
 accepté seulement s'il ne nomme que le mot de passe Wi-Fi, les actions de
 la lecture et le générateur rempli. Les fixtures de `tests/fixtures/`
@@ -975,6 +998,16 @@ Python standard library only, nothing installed on the phone.
   section, opened when folded, shows a « Niveau » row reading « N % »
   (0-100), or « Non disponible » (logged, passes). Live sensor values and
   GNSS satellites are MANUAL lines.
+- `data_map`: Options › Synchronisation & Odoo › « Où sont mes
+  données ? », read from one dump (the WebView lists the elements below
+  the screen too), the state waited for until the page has read the
+  phone's tables: the guide's eight action titles; either « Aucun
+  serveur configuré… » and no server, or each server with three rows
+  (« Notes », « Tâches », « Traces GPS ») of three counts, then
+  « Seulement sur ce téléphone » with two; a note `UIA donnees <stamp>`,
+  its options › ℹ show « Où est cette note ? » with « Seulement sur ce
+  téléphone. » or a server's state, « Fermer » closes it; the note is then
+  deleted (MANUAL line otherwise). Nothing is synced.
 - `nfc_read_actions` (semi-automatic, `UIA_NFC_CARD`, nfc_card's prompts
   and waits): writes a Wi-Fi network `UIA-NFC-<stamp>` with an invented
   password on a test card (the secret warning accepted only when it names

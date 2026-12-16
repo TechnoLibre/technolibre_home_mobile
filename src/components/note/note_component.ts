@@ -98,6 +98,7 @@ import { NoteContentComponent } from "./content/note_content_component";
 import { NoteTopControlsComponent } from "./top_controls/note_top_controls_component";
 import { NoteShareSheetComponent } from "./share_sheet/note_share_sheet_component";
 import { NoteFileSheetComponent } from "./file_sheet/note_file_sheet_component";
+import { DataWhereDialogComponent, DataWhereTarget } from "../options/sync_data/data_where_dialog_component";
 import { TagManagerComponent } from "./tag_manager/tag_manager_component";
 import { recordName, serverShortName } from "../../utils/syncLabels";
 
@@ -615,6 +616,7 @@ export class NoteComponent extends EnhancedComponent {
 				toggleEditMode.bind="toggleEditMode"
 				onTagsClick.bind="onTagsClick"
 				onShareClick.bind="openShareSheet"
+				onWhereClick.bind="openWhere"
 				onArchiveClick.bind="onArchiveClick"
 				onPinClick.bind="onPinClick"
 				toggleDone.bind="toggleDone"
@@ -794,9 +796,11 @@ export class NoteComponent extends EnhancedComponent {
 		</div>
 		<NoteShareSheetComponent t-if="state.shareNotes" notes="state.shareNotes" onClose.bind="closeShareSheet"/>
 		<NoteFileSheetComponent t-if="state.fileSheet" kinds="fileSheetKinds" onChoose.bind="onFileKind" onClose.bind="closeFileSheet"/>
+		<DataWhereDialogComponent t-if="state.whereTarget" target="state.whereTarget" onClose.bind="closeWhere"/>
 	`;
 
 	static components = {
+		DataWhereDialogComponent,
 		DatePickerComponent,
 		NoteBottomControlsComponent,
 		NoteContentComponent,
@@ -857,6 +861,8 @@ export class NoteComponent extends EnhancedComponent {
 			files: {} as Record<string, FileInfo>,
 			/** The « File » sheet is open. */
 			fileSheet: false,
+			/** What the inspector of where the data lives is open on; null while it is closed. */
+			whereTarget: null as DataWhereTarget | null,
 		});
 		this.setParams();
 		this.getNote();
@@ -879,6 +885,7 @@ export class NoteComponent extends EnhancedComponent {
 	/** Focus management: move focus into dialogs when they open; restore on close. */
 	private _manageFocusAfterPatch() {
 		const openDialog =
+			this.state.whereTarget            ? "where" :
 			this.state.priorityPicker.visible ? "priority" :
 			this.state.errorDialog.visible    ? "error" :
 			this.state.openInApp.visible      ? "openInApp" :
@@ -1459,7 +1466,8 @@ export class NoteComponent extends EnhancedComponent {
 	/** Close whichever overlay is open when the user presses Escape. */
 	private _onKeydownEscape(ev: KeyboardEvent) {
 		if (ev.key !== "Escape") return;
-		if (this.state.priorityPicker.visible) { ev.preventDefault(); this.closePriorityPicker(); }
+		if (this.state.whereTarget) { ev.preventDefault(); this.closeWhere(); }
+		else if (this.state.priorityPicker.visible) { ev.preventDefault(); this.closePriorityPicker(); }
 		else if (this.state.errorDialog.visible) { ev.preventDefault(); this.closeErrorDialog(); }
 		else if (this.state.openInApp.visible) { ev.preventDefault(); this.closeOpenInApp(); }
 		else if (this.state.showConfigPicker) { ev.preventDefault(); this.cancelConfigPick(); }
@@ -2406,6 +2414,15 @@ export class NoteComponent extends EnhancedComponent {
 		this.state.shareNotes = null;
 	}
 
+	/** Opens the inspector of where this note lives, on this phone and on each server. */
+	openWhere(): void {
+		this.state.whereTarget = { kind: "note", noteId: this.state.noteId };
+	}
+
+	closeWhere(): void {
+		this.state.whereTarget = null;
+	}
+
 	onArchiveClick() {
 		this.state.note.archived = !this.state.note.archived;
 		this.saveNoteData();
@@ -2613,6 +2630,14 @@ export class NoteComponent extends EnhancedComponent {
 		const onRelink          = (e: any) => {
 			if (e?.detail?.entryId) void this.relinkEntry(e.detail.entryId);
 		};
+		// A track entry of this note asks for the inspector on itself
+		const onOpenWhere       = (e: any) => {
+			const target = e?.detail as DataWhereTarget | undefined;
+			if (target?.kind === "track"
+				&& this.state.note.entries.some((entry: NoteEntry) => entry.id === target.entryId)) {
+				this.state.whereTarget = target;
+			}
+		};
 
 		this.eventBus.addEventListener(Events.SET_AUDIO_RECORDING,    onAudio);
 		this.eventBus.addEventListener(Events.SET_VIDEO_RECORDING,    onVideo);
@@ -2628,6 +2653,7 @@ export class NoteComponent extends EnhancedComponent {
 		this.eventBus.addEventListener(Events.STREAMDECK_ADD_AUDIO,    onDeckAddAudio);
 		this.eventBus.addEventListener(Events.STREAMDECK_ADD_LOCATION, onDeckAddLocation);
 		this.eventBus.addEventListener(Events.RELINK_ENTRY,            onRelink);
+		this.eventBus.addEventListener(Events.OPEN_DATA_WHERE,         onOpenWhere);
 
 		// Tell the StreamDeckController this page is mounted so it
 		// paints keys 1-3. The matching false fires on willDestroy.
@@ -2648,6 +2674,7 @@ export class NoteComponent extends EnhancedComponent {
 			this.eventBus.removeEventListener(Events.STREAMDECK_ADD_AUDIO,    onDeckAddAudio);
 			this.eventBus.removeEventListener(Events.STREAMDECK_ADD_LOCATION, onDeckAddLocation);
 			this.eventBus.removeEventListener(Events.RELINK_ENTRY,            onRelink);
+			this.eventBus.removeEventListener(Events.OPEN_DATA_WHERE,         onOpenWhere);
 			this.eventBus.trigger(Events.STREAMDECK_NOTE_PAGE_ACTIVE, { active: false });
 		});
 	}

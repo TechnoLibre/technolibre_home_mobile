@@ -97,6 +97,7 @@ export const OPTIONS_ROWS: OptionsRow[] = [
 	{ id: "camera-stream", section: "tools", titleKey: "section.camera_to_deck", keywordsKey: kw("camera-stream"), icon: "camera", kind: "panel", component: OptionsCameraStreamComponent },
 
 	{ id: "sync", section: "sync-odoo", titleKey: "button.odoo_sync", keywordsKey: kw("sync"), icon: "sync", kind: "panel", component: OptionsSyncComponent, status: lastSyncStatus },
+	{ id: "sync-data", section: "sync-odoo", titleKey: "options.sync_data", keywordsKey: kw("sync-data"), icon: "where", kind: "route", url: "/options/sync_data" },
 	{ id: "erplibre", section: "sync-odoo", titleKey: "options.erplibre", keywordsKey: kw("erplibre"), icon: "server", kind: "route", url: "/options/erplibre", status: serversStatus },
 	{ id: "sms-gateway", section: "sync-odoo", titleKey: "options.sms_gateway", keywordsKey: kw("sms-gateway"), icon: "sms", kind: "route", url: "/options/sms_gateway" },
 

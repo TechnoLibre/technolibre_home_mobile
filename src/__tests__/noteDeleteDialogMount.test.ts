@@ -6,6 +6,11 @@ vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist
 vi.mock("sortablejs", () => ({ Sortable: { create: vi.fn(() => ({})) } }));
 const biometry = vi.hoisted(() => vi.fn(async () => true));
 vi.mock("../utils/biometryUtils", () => ({ BiometryUtils: { authenticateIfAvailable: biometry } }));
+// The inspector's rules stay real: only the read of the local tables is stubbed.
+vi.mock("../services/dataMap", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("../services/dataMap")>()),
+    loadDataMapInput: vi.fn(),
+}));
 
 import { EventBus, mount } from "@odoo/owl";
 import { Dialog } from "@capacitor/dialog";
@@ -16,6 +21,7 @@ import { NoteListComponent } from "../components/note_list/note_list_component";
 import { TagNotesComponent } from "../components/tags/tag_notes_component";
 import { Events } from "../constants/events";
 import type { RemoteDeletion } from "../services/noteRemoteDelete";
+import { loadDataMapInput } from "../services/dataMap";
 
 function stubStorage(lang = "fr") {
     const store: Record<string, string> = { app_lang: lang };
@@ -200,6 +206,32 @@ describe("NoteDeleteDialogComponent", () => {
         button(host, "Annuler").click();
         await until(() => expect(host.querySelector(".note-delete-dialog")).toBeNull());
         expect(crudDelete).not.toHaveBeenCalled();
+    });
+
+    it("the note list opens the inspector of where a note lives", async () => {
+        vi.mocked(loadDataMapInput).mockResolvedValue({
+            notes: [{ ...NOTE }], syncRows: [], links: [], ops: [], uploads: [],
+            liveConfigIds: [], geoTrackMissing: [], trackUploadEnabled: true, now: Date.now(),
+        });
+        const host = document.createElement("div");
+        document.body.appendChild(host);
+        const list: any = await mount(NoteListComponent as any, host, { props: {}, env: env() } as any);
+        apps.push({ destroy: () => list.__owl__.app.destroy() });
+        await until(() => expect(host.querySelectorAll(".notes-item")).toHaveLength(1));
+        list.onToggleEditModeClick();
+        await until(() => expect(host.querySelector(".notes-item__actions.active")).not.toBeNull());
+        const where = host.querySelector<HTMLButtonElement>("button[aria-label=\"Où est « Tournée » ?\"]")!;
+        expect(where.classList.contains("notes-item__where")).toBe(true);
+        where.click();
+        await until(() => expect(host.querySelector(".data-where-dialog")).not.toBeNull());
+        expect(host.querySelector("#data-where-dialog-title")!.textContent).toBe("Où est cette note ?");
+        expect(host.querySelector(".note-delete-dialog")).toBeNull();
+        await until(() => expect(host.querySelector(".data-where-dialog")!.textContent)
+            .toContain("Seulement sur ce téléphone."));
+
+        // « Fermer » closes it
+        host.querySelector<HTMLButtonElement>(".data-where-dialog__close")!.click();
+        await until(() => expect(host.querySelector(".data-where-dialog")).toBeNull());
     });
 
     it("the tag's note list opens the same dialog", async () => {

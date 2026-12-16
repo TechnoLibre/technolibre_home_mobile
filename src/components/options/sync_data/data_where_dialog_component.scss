@@ -1,0 +1,157 @@
+// The inspector lays its text in the global .error-dialog box
+// (note_component.scss): a title, then a scrolling body of sections, one
+// for this phone, one per server, the note's tracks and the deletions,
+// each a heading followed by its lines; « Fermer » stays below the body.
+// The → buttons to the pages of the app stand in a column at the top of
+// the body and read as a full-width row: the label on the left, the sign
+// on the right. Each Odoo record stands in the block of its server as a
+// row of its own: its label, then « Ouvrir dans l'appli 🔑 » stretched
+// over the width and the small ↗ to its right, both drawn as go buttons.
+// Every label takes the theme's text colour, which reads on the dialog and
+// on the accent tint at rest and pressed in every theme; the accent stays
+// on the border, the tint and the aria-hidden sign.
+
+.data-where-dialog__title {
+	font-size: 1.1rem;
+	font-weight: 600;
+	margin: 0;
+}
+
+.data-where-dialog__body {
+	display: flex;
+	flex-direction: column;
+	font-size: 0.9rem;
+	gap: 0.75rem;
+	line-height: 1.4;
+	min-height: 0;
+	overflow-wrap: anywhere;
+	overflow-y: auto;
+
+	p {
+		margin: 0;
+	}
+}
+
+.data-where-dialog__go,
+.data-where-dialog__odoo {
+	display: flex;
+	flex-direction: column;
+	gap: 0.375rem;
+}
+
+.data-where-dialog__odoo {
+	margin-top: 0.25rem;
+}
+
+.data-where-dialog__odoo-row {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+}
+
+.data-where-dialog__odoo-label {
+	color: var(--text);
+}
+
+.data-where-dialog__odoo-btns {
+	display: flex;
+	gap: 0.375rem;
+}
+
+.data-where-dialog__go-btn {
+	align-items: center;
+	background: color-mix(in srgb, var(--accent-color) 10%, transparent);
+	border: 1px solid var(--accent-color);
+	border-radius: 0.375rem;
+	color: var(--text);
+	cursor: pointer;
+	display: flex;
+	font-size: 0.9rem;
+	gap: 0.5rem;
+	justify-content: space-between;
+	padding: 0.5rem 0.75rem;
+	text-align: left;
+	width: 100%;
+
+	&:active { background: color-mix(in srgb, var(--accent-color) 20%, transparent); }
+
+	> [aria-hidden="true"] { color: var(--accent-color); }
+}
+
+// The two buttons of a record are go buttons too: their selectors carry
+// both classes, so they outweigh the go button's width: 100% and
+// space-between wherever they stand in the sheet.
+// The primary button takes the room the ↗ leaves.
+.data-where-dialog__go-btn.data-where-dialog__in-app {
+	flex: 1 1 auto;
+	font-weight: 600;
+	min-width: 0;
+}
+
+// The ↗ keeps the width of its sign, at the height of its neighbour.
+.data-where-dialog__go-btn.data-where-dialog__external {
+	flex: 0 0 auto;
+	justify-content: center;
+	min-width: 2.75rem;
+	width: auto;
+}
+
+.data-where-dialog__section {
+	border-top: 1px solid var(--section-border-color);
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	padding-top: 0.5rem;
+}
+
+.data-where-dialog__server {
+	font-size: 0.95rem;
+	font-weight: 600;
+	margin: 0;
+}
+
+.data-where-dialog__state {
+	font-weight: 600;
+
+	&--synced { color: var(--btn-green-color, inherit); }
+	&--error { color: var(--status-error-text, inherit); }
+}
+
+.data-where-dialog__line--error,
+.data-where-dialog__op-error {
+	color: var(--status-error-text, inherit);
+}
+
+.data-where-dialog__reason,
+.data-where-dialog__removed,
+.data-where-dialog__op-retry,
+.data-where-dialog__stale {
+	color: var(--text-greyed-out);
+}
+
+.data-where-dialog__records,
+.data-where-dialog__ops {
+	margin: 0;
+	padding-left: 1.25rem;
+}
+
+.data-where-dialog__op {
+	display: flex;
+	flex-direction: column;
+}
+
+.data-where-dialog__track {
+	display: flex;
+	flex-direction: column;
+	gap: 0.125rem;
+}
+
+.data-where-dialog__track-name {
+	font-weight: 600;
+}
+
+// The control of the note screen shows « ℹ » where the others show an icon.
+#note-component .note__control__where-icon {
+	font-size: 1.1rem;
+	line-height: 1;
+}

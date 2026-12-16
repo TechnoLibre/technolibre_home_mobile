@@ -10,9 +10,15 @@ import CloudSyncIcon from "../../../assets/icon/cloud_sync.svg";
 
 /**
  * A note of a list, as a button that calls openNote. selected marks it in
- * the list's selection mode (notes-item--selected, aria-pressed). Its
+ * the list's selection mode (notes-item--selected, aria-pressed);
+ * highlighted marks it while the list reveals it from its URL
+ * (notes-item--highlight: a blue border, the hover background). Its
  * contextmenu is prevented, so a long press selects the note and never
  * opens the system menu.
+ *
+ * In edit mode its actions slide in: « ℹ » calls openWhere with the note's
+ * id when the list passes openWhere (no prop, no button), then the delete
+ * button calls deleteNote.
  */
 export class NotesItemComponent extends EnhancedComponent {
     // Module-level constants exposed to the static template so the xml`...`
@@ -27,6 +33,7 @@ export class NotesItemComponent extends EnhancedComponent {
 			t-att-class="{
 				'notes-item--done': props.note.done,
 				'notes-item--selected': props.selected,
+				'notes-item--highlight': props.highlighted,
 				'has-tags': resolvedTags().length !== 0,
 				'notes-item--priority-1': props.note.priority === 1,
 				'notes-item--priority-2': props.note.priority === 2,
@@ -98,9 +105,19 @@ export class NotesItemComponent extends EnhancedComponent {
 			<div
 				class="notes-item__actions"
 				t-att-class="{
-					'active': props.editMode
+					'active': props.editMode,
+					'notes-item__actions--where': !!props.openWhere
 				}"
 			>
+				<button
+					t-if="props.openWhere"
+					type="button"
+					class="notes-item__action notes-item__where"
+					t-att-aria-label="t('data_map.where.open_named', { title: props.note.title || t('label.untitled') })"
+					t-on-click.stop.prevent="() => this.props.openWhere(props.note.id)"
+				>
+					<span class="notes-item__where-icon" aria-hidden="true">ℹ</span>
+				</button>
 				<button
 					type="button"
 					class="notes-item__action notes-item__delete"

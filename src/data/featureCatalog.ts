@@ -101,7 +101,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "tracks it also deletes in Odoo through the outbox, « Forget on this "
                         + "phone », which leaves Odoo untouched, and « Cancel »; a note Odoo never "
                         + "saw gets « Delete » and « Cancel ». The biometry gate (BiometryUtils) "
-                        + "runs before the deletion.",
+                        + "runs before the deletion. /notes?highlight=<note id> switches the list to "
+                        + "the archived or active notes holding that note, scrolls it to the middle "
+                        + "and highlights it for HIGHLIGHT_MS, then drops the query from the history.",
                     fr: "Composant Owl rend les notes en liste Sortable.js — les poignées "
                         + "réordonnent par NoteService.setNotes, qui ne déplace que des lignes "
                         + "de la table notes (DatabaseService.reorderNotes) : liens, "
@@ -116,7 +118,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "d'envoi, « Oublier sur ce téléphone », qui laisse Odoo intact, et "
                         + "« Annuler » ; une note qu'Odoo n'a jamais vue offre « Supprimer » et "
                         + "« Annuler ». La garde biométrique (BiometryUtils) passe avant la "
-                        + "suppression.",
+                        + "suppression. /notes?highlight=<id de note> bascule la liste sur les notes "
+                        + "archivées ou actives qui la contiennent, la fait défiler au milieu et la "
+                        + "surligne pendant HIGHLIGHT_MS, puis retire la query de l'historique.",
                 },
                 dependsOn: ["security.biometry"],
                 demo: { kind: "route", url: "/notes" },
@@ -129,7 +133,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/note_list/delete_dialog/note_delete_dialog_component.ts",
                     "src/components/note_list/delete_dialog/note_delete_dialog_component.scss",
                 ],
-                tests: ["src/__tests__/noteDeleteDialogMount.test.ts"],
+                tests: ["src/__tests__/noteDeleteDialogMount.test.ts", "src/__tests__/noteListHighlight.test.ts"],
             },
             {
                 id: "notes.editor",
@@ -2453,6 +2457,67 @@ export const FEATURE_TREE: FeatureNode[] = [
                 dependsOn: ["sync.outbox", "map.odoo-tracks"],
                 demo: { kind: "route", url: "/notes" },
                 files: ["src/services/noteRemoteDelete.ts"],
+            },
+            {
+                id: "sync.data-map",
+                label: { en: "Where is my data?", fr: "Où sont mes données ?" },
+                description: {
+                    en: "A guide to where notes and GPS tracks live, and live per-server counts of notes, tasks and tracks synced, pending or in error",
+                    fr: "Un guide de l'endroit où vivent notes et traces GPS, et le compte en direct, par serveur, des notes, tâches et traces synchronisées, en attente ou en erreur",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "Opening the page reads a read-only snapshot of the local tables (loadDataMapInput: notes, per-server statuses, links, outbox rows, track uploads, live servers, geo.track capability, upload switch; no network call, no write) and buildDataMap sorts it per live server into synced, pending and error. Pending is what the outbox still runs by itself, an unreachable server included: a failed row waits for its retry and is never an error. Error is what waits for the user: a blocked or incomplete row, a conflict, a refused track signature. A task counts on a server when the note holds an ok project.task « create » link or a task.create row there. The record.unlink rows, and the track.delete rows of a track no note holds, are listed as that server's pending deletions. What has a place on no live server is counted under « Only on this phone ». Each count above 0 opens the list of the notes, tasks or tracks it counts, one list at a time. The page reads the snapshot again on five signals (watchDataMapSignals in dataMapRefresh.ts): the end of a sync (OPTIONS_STATUS_CHANGED), notes reloaded (RELOAD_NOTES), a note pulled (NOTE_PULLED), the app back in the foreground (App resume) and a network change (NetworkService.onChange); CoalescedRead runs one read at a time and folds the signals that arrive during it into one more read. The listeners are removed when the page unmounts. A reread keeps the open list and the inspector open, an open list that falls to 0 shows nothing until it refills, and « Updated at hh:mm » under the title gives the time of the last read that succeeded.",
+                    fr: "L'ouverture de la page lit un instantané en lecture seule des tables locales (loadDataMapInput : notes, statuts par serveur, liens, lignes de la file, envois de traces, serveurs actifs, présence de geo.track, interrupteur d'envoi ; aucun appel réseau, aucune écriture) et buildDataMap le répartit, par serveur actif, en synchronisé, en attente et en erreur. En attente, c'est ce que la file exécute encore seule, serveur injoignable compris : une ligne failed attend son nouvel essai et n'est jamais une erreur. En erreur, c'est ce qui attend l'utilisateur : une ligne blocked ou incomplete, un conflit, une signature de trace refusée. Une tâche compte sur un serveur quand la note y a un lien ok « create » vers project.task ou une ligne task.create. Les lignes record.unlink, et les lignes track.delete d'une trace qu'aucune note ne garde, sont listées comme suppressions en attente de ce serveur. Ce qui n'a de place sur aucun serveur actif est compté sous « Seulement sur ce téléphone ». Chaque compte au-dessus de 0 ouvre la liste des notes, tâches ou traces qu'il compte, une liste à la fois. La page relit l'instantané sur cinq signaux (watchDataMapSignals dans dataMapRefresh.ts) : la fin d'une synchro (OPTIONS_STATUS_CHANGED), le rechargement des notes (RELOAD_NOTES), une note tirée d'Odoo (NOTE_PULLED), le retour de l'application au premier plan (App resume) et un changement de réseau (NetworkService.onChange) ; CoalescedRead fait une lecture à la fois et regroupe les signaux reçus pendant celle-ci en une seule lecture de plus. Les écouteurs sont retirés quand la page se démonte. Une relecture garde ouverts la liste et l'inspecteur, une liste ouverte tombée à 0 n'affiche rien jusqu'à ce qu'elle se remplisse, et « Mis à jour à hh:mm » sous le titre donne l'heure de la dernière lecture réussie.",
+                },
+                demo: { kind: "route", url: "/options/sync_data" },
+                files: [
+                    "src/services/dataMap.ts",
+                    "src/services/dataMapRefresh.ts",
+                    "src/components/options/sync_data/options_sync_data_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/dataMap.test.ts",
+                    "src/__tests__/dataMapLoad.test.ts",
+                    "src/__tests__/optionsSyncData.test.ts",
+                    "src/__tests__/optionsSyncDataState.test.ts",
+                    "src/__tests__/dataMapRefresh.test.ts",
+                ],
+                dependsOn: ["sync.outbox", "sync.note-delete"],
+            },
+            {
+                id: "sync.data-where",
+                label: { en: "Where is this note?", fr: "Où est cette note ?" },
+                description: {
+                    en: "A read-only inspector of where one note or one GPS track lives: on this phone only or on which server, in which state, with its outbox rows and what each deletion would do",
+                    fr: "Un inspecteur en lecture seule de l'endroit où vit une note ou une trace GPS : seulement sur ce téléphone ou sur quel serveur, dans quel état, avec ses lignes de la file et l'effet de chaque suppression",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "The « Where is its data? » control of the note's options, « Where is this track? » on a track entry (Events.OPEN_DATA_WHERE, taken by the note screen holding the entry), « ℹ » on a note of the list in edit mode, « ℹ » on a track of the Maps list, and each note or track listed on « Where is my data? » open a dialog. It reads the local snapshot (loadDataMapInput, no network call) and shows noteWhere or trackWhere: « On this phone », why the data is there only, then per live server its state, linked records, last sync, stale track copy and outbox rows with status, error and next try; servers removed from the app are named. A stored note also reads syncService.remoteDelete.preview to say what « Delete », « Delete everywhere » and « Forget on this phone » would do; a note not saved yet asks no preview. At the top of the body, → buttons (pageLinksOf) lead to the note (/note/:id), each of its tracks on the map (/map/track/:entryId) and the notes list with the note highlighted (/notes?highlight=); the one to the page already shown is hidden, and none shows for a note not saved yet. A → button closes the dialog, then navigates. Each server block, and each track of the note's track list, has one row per Odoo record still there (odooLinksOf: a task, opportunity or invoice it created, or the geo.track copy): its label, then « Open in the app 🔑 » and a small ↗. 🔑 opens the record in the app's web view with automatic login (openRecordInApp), with the credentials of the application whose syncConfigIdFor(url, username, database) is the server's (recordInAppOf, applications read with each snapshot); it shows only when such an application exists, an application with no password kept opens on Odoo's login page, and the dialog stays open under the web view. ↗ opens the record in the browser through CardActions.openUrl on Android or window.open elsewhere. A failure shows one error line. While open, the dialog reads the snapshot again on the five signals of « Where is my data? » (watchDataMapSignals: OPTIONS_STATUS_CHANGED, RELOAD_NOTES, NOTE_PULLED, App resume, NetworkService.onChange), one read at a time with the signals of a running read folded into one more (CoalescedRead); only the first read shows « Reading… », a reread replaces the body when it lands, a successful one clears the error line, and closing the dialog removes the listeners.",
+                    fr: "Le contrôle « Où sont ses données ? » des options de la note, « Où est cette trace ? » sur une entrée de trace (Events.OPEN_DATA_WHERE, pris par l'écran de la note qui la contient), « ℹ » sur une note de la liste en mode édition, « ℹ » sur une trace de la liste de Cartes et chaque note ou trace listée dans « Où sont mes données ? » ouvrent une boîte de dialogue. Elle lit l'instantané local (loadDataMapInput, aucun appel réseau) et montre noteWhere ou trackWhere : « Sur ce téléphone », pourquoi les données n'y sont que là, puis par serveur actif son état, les enregistrements liés, la dernière synchro, la copie de trace périmée et les lignes de la file avec statut, erreur et prochain essai ; les serveurs retirés de l'application sont nommés. Une note enregistrée lit aussi syncService.remoteDelete.preview pour dire l'effet de « Supprimer », « Supprimer partout » et « Oublier sur ce téléphone » ; une note pas encore enregistrée ne demande pas d'aperçu. En haut du corps, des boutons → (pageLinksOf) mènent à la note (/note/:id), à chacune de ses traces sur la carte (/map/track/:entryId) et à la liste des notes, la note en surbrillance (/notes?highlight=) ; celui de la page déjà affichée est masqué, et aucun ne paraît pour une note pas encore enregistrée. Un bouton → ferme la boîte de dialogue, puis navigue. Chaque bloc de serveur, et chaque trace de la liste des traces de la note, porte une ligne par fiche Odoo encore présente (odooLinksOf : tâche, opportunité ou facture créée, ou copie geo.track) : son libellé, puis « Ouvrir dans l'appli 🔑 » et un petit ↗. 🔑 ouvre la fiche dans le navigateur interne avec connexion automatique (openRecordInApp), avec les identifiants de l'application dont syncConfigIdFor(url, username, database) est celui du serveur (recordInAppOf, applications lues avec chaque instantané) ; il ne paraît que si une telle application existe, une application sans mot de passe conservé s'ouvre sur la page de connexion d'Odoo, et la boîte de dialogue reste ouverte sous le navigateur interne. ↗ ouvre la fiche dans le navigateur par CardActions.openUrl sur Android ou window.open ailleurs. Un échec affiche une ligne d'erreur. Tant qu'elle est ouverte, la boîte de dialogue relit l'instantané sur les cinq signaux de « Où sont mes données ? » (watchDataMapSignals : OPTIONS_STATUS_CHANGED, RELOAD_NOTES, NOTE_PULLED, App resume, NetworkService.onChange), une lecture à la fois, les signaux reçus pendant une lecture regroupés en une seule de plus (CoalescedRead) ; seule la première lecture affiche « Lecture… », une relecture remplace le corps quand elle aboutit, une lecture réussie efface la ligne d'erreur, et fermer la boîte de dialogue retire les écouteurs.",
+                },
+                demo: { kind: "route", url: "/notes" },
+                files: [
+                    "src/components/options/sync_data/data_where_dialog_component.ts",
+                    "src/components/note/top_controls/note_top_controls_component.ts",
+                    "src/components/note_entry/track/note_entry_track_component.ts",
+                    "src/components/note_list/item/note_list_item_component.ts",
+                    "src/components/note_list/note_list_component.ts",
+                    "src/components/map/map_component.ts",
+                    "src/components/options/sync_data/options_sync_data_component.ts",
+                    "src/utils/openRecordInApp.ts",
+                    "src/plugins/cardActionsPlugin.ts",
+                ],
+                tests: [
+                    "src/__tests__/dataWhereDialog.test.ts",
+                    "src/__tests__/dataWhereDialogMount.test.ts",
+                    "src/__tests__/dataWhereEntryPoints.test.ts",
+                    "src/__tests__/noteDeleteDialogMount.test.ts",
+                    "src/__tests__/dataWhereNav.test.ts",
+                    "src/__tests__/dataWhereDialogStyle.test.ts",
+                ],
+                dependsOn: ["sync.data-map"],
             },
             {
                 id: "sync.network",

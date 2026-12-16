@@ -9,6 +9,7 @@ from . import (
     bench_setup,
     chat_push,
     create_and_sync,
+    data_map,
     maps,
     migration_history,
     nfc_card,
@@ -36,6 +37,7 @@ SCENARIOS = {
         qr_generate,
         note_share,
         options,
+        data_map,
         resources,
     )
 }
