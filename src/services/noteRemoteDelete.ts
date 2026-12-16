@@ -15,6 +15,7 @@ import { OdooRpcError, SyncCredentials } from "./odoo/odooRpcClient";
 import { CREATE_QUIET_WINDOW_MS, clientMarker, clientMarkerBlock } from "./outboxMarker";
 import { OdooCall, TRACK_UPLOAD, TrackSyncService } from "./map/trackSync";
 import { Note } from "../models/note";
+import type { NewSyncHistoryEntry } from "./syncHistory";
 
 export const RECORD_UNLINK = "record.unlink";
 
@@ -43,6 +44,8 @@ export interface RemoteDeletion {
  * clientUuid names the note's record for the trace (onUnlinked): the
  * link's, null when it has none, or the creation's; a row queued before
  * it was kept has none.
+ * noteTitle: the note's title when queued, for the sync history, since
+ * the note is usually gone when the row runs.
  */
 interface UnlinkParams {
   model: RemoteModel;
@@ -50,6 +53,7 @@ interface UnlinkParams {
   marker?: string;
   quietUntil?: string;
   clientUuid?: string | null;
+  noteTitle?: string;
 }
 
 /** The host of the url part of a config id ("<url>|<username>|<database>"); the url itself when it does not parse. */
@@ -175,7 +179,8 @@ export class NoteRemoteDeleteService {
    * note's links and creations are still stored: they say what to delete.
    * Used by queue, and by a stop of the note's sync in mode "remove",
    * which keeps the note and lets TrackSyncService.plan delete its track
-   * copies. Resolves to the rows queued. Never throws: an error is a
+   * copies. Each row carries the note's title (params.noteTitle) for the
+   * sync history. Resolves to the rows queued. Never throws: an error is a
    * warning and resolves to the rows queued before it.
    */
   async queueRecords(note: Note): Promise<number> {
@@ -183,7 +188,9 @@ export class NoteRemoteDeleteService {
     try {
       for (const [configId, records] of await this.records(note)) {
         for (const params of records) {
-          await this.outbox.enqueue({ noteId: `unlink:${note.id}`, configId, kind: RECORD_UNLINK, params: { ...params } });
+          await this.outbox.enqueue({
+            noteId: `unlink:${note.id}`, configId, kind: RECORD_UNLINK, params: { ...params, noteTitle: note.title },
+          });
           queued++;
         }
       }
@@ -240,28 +247,39 @@ export class NoteRemoteDeleteService {
    * error is thrown and retried with the outbox's backoff. A record
    * unlinked is reported to onUnlinked with the row's clientUuid, or for a
    * row without one the uuid its marker carries.
+   *
+   * The sync history gets a "delete" row for a row that ended, under the
+   * note's id and the title it was queued with, reason "gone" when no
+   * record was found or the model is gone; and a "refused" error row for
+   * a refusal. A row waiting or retried writes nothing.
    */
   private async run(creds: SyncCredentials, op: OutboxOp): Promise<void> {
     await this.outbox.attempt(op.id, async (row) => {
-      const { model, resId, marker, quietUntil, clientUuid } = row.params as UnlinkParams;
+      const { model, resId, marker, quietUntil, clientUuid, noteTitle } = row.params as UnlinkParams;
+      const log = (entry: Pick<NewSyncHistoryEntry, "kind" | "action" | "resId" | "reason">) =>
+        this.logHistory(op, model, noteTitle ?? "", entry);
       if (quietUntil && Date.parse(quietUntil) > this.now().getTime()) {
         throw new OutboxRetryLaterError("creation may still be running", quietUntil);
       }
       const cap = await this.capabilities.ensure(creds, model, { online: true });
       if (!cap) throw new Error(`${model} not probed`);
-      if (cap.exists === false) return;
+      if (cap.exists === false) {
+        await log({ kind: "pushed", action: "delete", resId, reason: "gone" });
+        return;
+      }
       const byId = resId !== null && resId !== undefined;
       const uid = byId ? null : await this.uid(creds);
       const unlinked = await this.call(creds, async (call): Promise<number | null> => {
         try {
-          const id = byId
+          const found = byId
             ? await this.byId(call, model, resId)
             : await this.marked(call, model, uid!, marker!, quietUntil!, op.id);
-          if (id !== null) await call(model, "unlink", [[id]]);
-          return id;
+          if (found !== null) await call(model, "unlink", [[found]]);
+          return found;
         } catch (e: unknown) {
           if (!isOdooRefusal(e)) throw e;
           console.warn("[note] remote deletion refused:", `${model} #${resId ?? marker}`, e.message);
+          await log({ kind: "error", action: "refused", resId, reason: e.message });
           throw new OutboxBlockedError(e.message, "refused", [], RECORD_UNLINK, op.id);
         }
       });
@@ -271,7 +289,34 @@ export class NoteRemoteDeleteService {
           clientUuid: clientUuid ?? (marker ? marker.slice(clientMarker("").length) : null),
         });
       }
+      await log({ kind: "pushed", action: "delete", resId: unlinked ?? resId, reason: unlinked === null ? "gone" : null });
     });
+  }
+
+  /**
+   * Writes a row of a record.unlink to the sync history: the note's id is
+   * op's without its "unlink:" prefix, noteDeleted when the note is no
+   * longer stored. A write that fails is a warning, never raised.
+   */
+  private async logHistory(
+    op: OutboxOp,
+    model: RemoteModel,
+    noteTitle: string,
+    entry: Pick<NewSyncHistoryEntry, "kind" | "action" | "resId" | "reason">,
+  ): Promise<void> {
+    try {
+      const noteId = op.noteId.replace(/^unlink:/, "");
+      await this.db.addSyncHistory({
+        ...entry,
+        noteId,
+        noteTitle,
+        noteDeleted: !(await this.db.getNoteById(noteId)),
+        configId: op.configId,
+        model,
+      });
+    } catch (e: unknown) {
+      console.warn("[note] deletion history not written:", e instanceof Error ? e.name : typeof e);
+    }
   }
 
   /** The id of model's record resId when it still exists, archived included; null otherwise. */

@@ -4,11 +4,11 @@ import { DatabaseService } from "../services/databaseService";
 import {
   SyncService, SyncCredentials, syncSessionKey, syncConfigIdOf, RemoteRecordDeletedError,
   TASK_CREATE, LEAD_CREATE, ACTIVITY_CREATE, MESSAGE_POST, INVOICE_CREATE, clientMarker, SyncConflictError,
-  KeyUnavailableError, PingResult, SessionRequiredError, textHash,
+  KeyUnavailableError, PingResult, SessionRequiredError, textHash, pushErrorCode,
 } from "../services/syncService";
 import { hiddenMarkerParagraph, visibleMarkerParagraph } from "../services/outboxMarker";
 import { Application, PASSWORD_MODE } from "../models/application";
-import { OutboxBlockedError } from "../services/outboxService";
+import { OutboxBlockedError, OutboxHeldError, OutboxRetryLaterError } from "../services/outboxService";
 import { Note, NoteEntry } from "../models/note";
 import { syncConfigIdFor } from "../models/syncConfig";
 import { addNoteLinksTable } from "../services/migrations/addNoteLinksTable";
@@ -16,6 +16,9 @@ import { LAST_SYNC_RUN_KEY } from "../services/lastSyncRun";
 import { RequestNotSentError, ServerUnreachableError } from "../services/odoo/odooRpcClient";
 import { entrySlots, localValues } from "../services/noteMirror";
 import { SYNC_LINK_MODEL } from "../services/syncTrace";
+import { restorePulled } from "../services/syncHistory";
+import { NoteService } from "../services/note/noteService";
+import { EventBus } from "@odoo/owl";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -2956,6 +2959,7 @@ describe("SyncService — activities", () => {
     await db.initialize();
     await prepareSyncDb(db);
     await db.addParamsToNoteLinks();
+    await db.createSyncHistoryTable();
     svc = new SyncService(db);
     await SecureStoragePlugin.set({
       key: syncSessionKey(CREDS),
@@ -3051,6 +3055,31 @@ describe("SyncService — activities", () => {
     const [link] = await activityLinks("ac-1");
     expect(link).toMatchObject({ model: "mail.activity", resId: 500, remoteState: "ok", params: ON_PARTNER });
     expect((await db.getNoteSyncInfo("ac-1")).syncStatus).toBe("synced");
+  });
+
+  it("an activity's creation and each write go to the history", async () => {
+    await db.addNote(makeNote({ id: "ac-h" }));
+    vi.stubGlobal("fetch", server());
+    await svc.setActivity("ac-h", CONFIG_ID, ON_PARTNER);
+    await svc.pushNote(CREDS, "ac-h", { userInitiated: true });
+    let rows = await db.getSyncHistory("ac-h");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: "pushed", action: "create", model: "mail.activity", resId: 500, configId: CONFIG_ID });
+
+    await db.updateNote("ac-h", makeNote({ id: "ac-h", title: "Renamed" }));
+    await svc.pushNote(CREDS, "ac-h");
+    rows = await db.getSyncHistory("ac-h");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ kind: "pushed", action: "update", model: "mail.activity", resId: 500, fields: ["title"] });
+
+    // Nothing to send: no row
+    await svc.pushNote(CREDS, "ac-h");
+    expect(await db.getSyncHistory("ac-h")).toHaveLength(2);
+
+    await db.updateNote("ac-h", makeNote({ id: "ac-h", title: "Renamed", done: true }));
+    await svc.pushNote(CREDS, "ac-h");
+    rows = await db.getSyncHistory("ac-h");
+    expect(rows[0]).toMatchObject({ kind: "pushed", action: "update", fields: ["done"] });
   });
 
   it("leaves the server's defaults when no type, deadline or user is chosen", async () => {
@@ -3437,6 +3466,7 @@ describe("SyncService — messages in a record's chatter", () => {
     await db.initialize();
     await prepareSyncDb(db);
     await db.addParamsToNoteLinks();
+    await db.createSyncHistoryTable();
     svc = new SyncService(db);
     await session(17);
   });
@@ -3518,6 +3548,25 @@ describe("SyncService — messages in a record's chatter", () => {
     expect(link.params).toMatchObject({ resModel: "crm.lead", resId: 7, typeId: null, deadline: null, userId: null });
     expect(link.params!.bodyHash).toMatch(/^[0-9a-f]+$/);
     expect((await db.getNoteSyncInfo("ms-1")).syncStatus).toBe("synced");
+  });
+
+  it("a message's posting and its edit go to the history", async () => {
+    await db.addNote(makeNote({ id: "ms-h" }));
+    vi.stubGlobal("fetch", server());
+    await svc.setMessage("ms-h", CONFIG_ID, ON_LEAD);
+    await svc.pushNote(CREDS, "ms-h", { userInitiated: true });
+    let rows = await db.getSyncHistory("ms-h");
+    // The write that follows the post sends nothing and adds no row
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: "pushed", action: "create", model: "mail.message", resId: 600 });
+
+    await svc.pushNote(CREDS, "ms-h", { userInitiated: true });
+    expect(await db.getSyncHistory("ms-h")).toHaveLength(1);
+
+    await db.updateNote("ms-h", makeNote({ id: "ms-h", title: "Renamed" }));
+    await svc.pushNote(CREDS, "ms-h");
+    rows = await db.getSyncHistory("ms-h");
+    expect(rows[0]).toMatchObject({ kind: "pushed", action: "update", model: "mail.message", resId: 600, fields: ["text"] });
   });
 
   it("sends no body_is_html to Odoo 16, which does not know it", async () => {
@@ -4013,6 +4062,7 @@ describe("SyncService — two-way sync and conflicts", () => {
     await prepareSyncDb(db);
     await db.addParamsToNoteLinks();
     await db.addNotePulledChangesColumn();
+    await db.createSyncHistoryTable();
     svc = new SyncService(db);
     await SecureStoragePlugin.set({
       key: syncSessionKey(CREDS),
@@ -4856,6 +4906,138 @@ describe("SyncService — two-way sync and conflicts", () => {
     await svc.syncAll(CREDS);
     expect((await db.getNoteById("tw-10"))!.title).toBe("Server");
     expect((await db.findNoteLink("tw-10", CONFIG_ID, "project.task", "create"))!.params!.base).toBeTruthy();
+  });
+
+  // ─── The history of the syncs ──────────────────────────────────────────────
+
+  it("a pull writes one history row with the note before and after", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "hi-1");
+    server.edit("project.task", link.resId, { name: "Plan v2" });
+    await svc.syncAll(CREDS);
+    const pulled = (await db.getSyncHistory("hi-1")).filter((e) => e.kind === "pulled");
+    expect(pulled).toHaveLength(1);
+    expect(pulled[0]).toMatchObject({ configId: CONFIG_ID, model: "project.task", resId: link.resId, noteTitle: "Plan v2" });
+    expect(pulled[0].before!.title).toBe("Plan");
+    expect(pulled[0].after!.title).toBe("Plan v2");
+    expect(pulled[0].changes!.fields).toEqual(["title"]);
+    await svc.syncAll(CREDS);
+    expect((await db.getSyncHistory("hi-1")).filter((e) => e.kind === "pulled")).toHaveLength(1);
+  });
+
+  it("a note deleted while its pull is applied keeps no snapshot in the pulled row", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "hi-1d");
+    server.edit("project.task", link.resId, { name: "Plan v2" });
+    // The deletion starts right before the pulled row is written and gets
+    // up to 50 ms: done by then, it ran ahead of the row
+    let deletion: Promise<void> | null = null;
+    const add = db.addSyncHistory.bind(db);
+    vi.spyOn(db, "addSyncHistory").mockImplementation(async (entry, now) => {
+      if (entry.kind === "pulled" && !deletion) {
+        deletion = db.deleteNote("hi-1d");
+        await Promise.race([deletion, new Promise((r) => setTimeout(r, 50))]);
+      }
+      return add(entry, now);
+    });
+    await svc.syncAll(CREDS);
+    expect(deletion).not.toBeNull();
+    await deletion;
+    expect(await db.getNoteById("hi-1d")).toBeNull();
+    const pulled = (await db.getSyncHistory("hi-1d")).filter((e) => e.kind === "pulled");
+    expect(pulled).toHaveLength(1);
+    expect(pulled[0]).toMatchObject({ noteDeleted: true, before: null, after: null });
+  });
+
+  it("the creation writes a create row", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "hi-2");
+    const rows = await db.getSyncHistory("hi-2");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: "pushed", action: "create", model: "project.task", resId: link.resId });
+  });
+
+  it("a push of a change writes an update row naming the fields sent", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "hi-3");
+    await db.updateNote("hi-3", { ...(await db.getNoteById("hi-3"))!, title: "Plan v3" });
+    await db.setNotePerServerStatus("hi-3", CONFIG_ID, "pending");
+    await svc.pushNote(CREDS, "hi-3");
+    const rows = await db.getSyncHistory("hi-3");
+    expect(rows[0]).toMatchObject({ kind: "pushed", action: "update", resId: link.resId });
+    expect(rows[0].fields).toContain("title");
+    const count = rows.length;
+    await svc.pushNote(CREDS, "hi-3");
+    expect(await db.getSyncHistory("hi-3")).toHaveLength(count);
+  });
+
+  it("a write the server keeps refusing writes one error row, a server out of reach none", async () => {
+    const server = odoo();
+    await sentTask(server, "hi-4");
+    await db.updateNote("hi-4", { ...(await db.getNoteById("hi-4"))!, title: "Plan v4" });
+    await db.setNotePerServerStatus("hi-4", CONFIG_ID, "pending");
+    const refusal = routeFetch(() => ({
+      error: { code: 200, message: "Odoo Server Error", data: { name: "odoo.exceptions.UserError", message: "nope" } },
+    }));
+    vi.stubGlobal("fetch", vi.fn(async (url: string, opts: { body: string }) =>
+      JSON.parse(opts.body).params?.method === "write" ? refusal(url, opts) : server.fetchMock(url, opts)));
+    await svc.syncAll(CREDS);
+    await svc.syncAll(CREDS);
+    const errors = async () => (await db.getSyncHistory("hi-4")).filter((e) => e.kind === "error");
+    expect(await errors()).toHaveLength(1);
+    expect((await errors())[0]).toMatchObject({ action: "failed", configId: CONFIG_ID });
+    expect((await errors())[0].reason).toContain("nope");
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+    await svc.syncAll(CREDS);
+    expect(await errors()).toHaveLength(1);
+  });
+
+  it("a conflict writes one error row naming its fields", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "hi-5");
+    server.edit("project.task", link.resId, { name: "Server" });
+    await db.updateNote("hi-5", { ...(await db.getNoteById("hi-5"))!, title: "Phone" });
+    await db.setNotePerServerStatus("hi-5", CONFIG_ID, "pending");
+    await svc.syncAll(CREDS);
+    await svc.syncAll(CREDS);
+    const errors = (await db.getSyncHistory("hi-5")).filter((e) => e.kind === "error");
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ kind: "error", action: "conflict" });
+    expect(errors[0].reason).toContain("title");
+  });
+
+  it("a history that cannot be written fails no sync", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "hi-6");
+    vi.spyOn(db, "addSyncHistory").mockRejectedValue(new Error("disk full"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      server.edit("project.task", link.resId, { name: "Plan v2" });
+      const result = await svc.syncAll(CREDS);
+      expect(result.errors).toEqual([]);
+      expect((await db.getNoteById("hi-6"))!.title).toBe("Plan v2");
+      expect(warn).toHaveBeenCalledWith("[sync] history not written:", "Error");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("a restored pull goes back to Odoo at the next sync, the link's base untouched", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "hi-7");
+    server.edit("project.task", link.resId, { name: "Plan v2" });
+    await svc.syncAll(CREDS);
+    const entry = (await db.getSyncHistory("hi-7")).find((e) => e.kind === "pulled")!;
+    const base = (await linkOf("hi-7")).params!.base;
+    const notes = new NoteService(new EventBus(), db);
+    await restorePulled(db, (id, mine, since) => notes.crud.editSince(id, mine, since), entry);
+    expect((await db.getNoteById("hi-7"))!.title).toBe("Plan");
+    expect((await db.getNotePerServerStatus("hi-7"))[CONFIG_ID]).toBe("pending");
+    expect((await linkOf("hi-7")).params!.base).toEqual(base);
+    server.fetchMock.mockClear();
+    await svc.syncAll(CREDS);
+    expect(server.records["project.task"].get(link.resId).name).toBe("Plan");
+    expect((await db.getSyncHistory("hi-7")).some((e) => e.kind === "restored" && e.sourceId === entry.id)).toBe(true);
   });
 });
 
@@ -6155,5 +6337,19 @@ describe("SyncService — key transport", () => {
       authMode: "apikey",
       key: { uid: 7, key: KEY, deviceUuid: UUID },
     });
+  });
+});
+
+describe("pushErrorCode", () => {
+  it("leaves out what is retried or settled elsewhere, and names the rest", () => {
+    expect(pushErrorCode(new ServerUnreachableError("x"))).toBeNull();
+    expect(pushErrorCode(new RequestNotSentError("x"))).toBeNull();
+    expect(pushErrorCode(new SyncConflictError("x"))).toBeNull();
+    expect(pushErrorCode(new OutboxRetryLaterError("x", new Date().toISOString()))).toBeNull();
+    expect(pushErrorCode(new OutboxHeldError("x", "slot"))).toBeNull();
+    expect(pushErrorCode(new OutboxBlockedError("x", "refused"))).toBe("refused");
+    expect(pushErrorCode(new OutboxBlockedError("x", "ambiguous"))).toBe("blocked");
+    expect(pushErrorCode(new RemoteRecordDeletedError("x"))).toBe("deleted");
+    expect(pushErrorCode(new Error("x"))).toBe("failed");
   });
 });
