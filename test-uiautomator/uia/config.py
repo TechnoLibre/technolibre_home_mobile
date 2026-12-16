@@ -36,6 +36,12 @@ Keys of the chat_push scenario (read by chat_config):
 - ``UIA_CHAT_WAIT_HOURLY``: ``1`` lets the level 4 check wait up to an hour
   for the hourly poll when the last one is too recent.
 
+Keys of the pull_visible scenario: UIA_SYNC_SERVER, the server its note
+is sent to, and the PC's login on it — UIA_CHAT_DB, UIA_SELF_LOGIN and
+UIA_SELF_PASSWORD, the account the phone uses there, with which the PC
+writes a paragraph into the note's task; UIA_ALLOW_HTTP is honoured.
+Without any of them the scenario is skipped.
+
 Keys of the bench_setup scenario, which the ERPLibre mobile test bench
 writes with the chat_push keys above (UIA_CHAT_SERVER, UIA_CHAT_DB,
 UIA_SELF_LOGIN, UIA_SELF_PASSWORD, UIA_ALLOW_HTTP):

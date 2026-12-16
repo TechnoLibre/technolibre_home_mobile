@@ -11,6 +11,29 @@
 	}
 }
 
+// An entry a sync brought from Odoo, lit while the class is on (PULLED_GLOW_MS)
+.note-entry-component--pulled {
+	animation: note-entry-pulled-fade 3s ease-out forwards;
+	background-color: var(--pulled-bg);
+	border-radius: 0.375rem;
+	box-shadow: 0 0 0 2px var(--accent-color);
+	color: var(--text);
+}
+
+@keyframes note-entry-pulled-fade {
+	to {
+		background-color: transparent;
+		box-shadow: 0 0 0 2px transparent;
+	}
+}
+
+// Reduced motion: the highlight stays fixed until the class goes
+@media (prefers-reduced-motion: reduce) {
+	.note-entry-component--pulled {
+		animation: none;
+	}
+}
+
 .note-entry__content {
 	@include mixins.flex(center);
 	flex-grow: 1;

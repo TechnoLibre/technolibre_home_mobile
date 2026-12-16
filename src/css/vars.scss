@@ -73,6 +73,8 @@
 	--status-error-text: #ff8a80;
 	--status-warning-bg: #1a1100;
 	--status-debug-bg: #0d1a12;
+	// What a sync brought from Odoo, lit up in the open note; --text on it is at least 11:1
+	--pulled-bg: #0e3a12;
 }
 
 // ─── Contraste (dark grey) — charcoal, vivid accents ─────────────────────────
@@ -132,6 +134,8 @@
 	--status-error-text: #ff8a80;
 	--status-warning-bg: #2a1a00;
 	--status-debug-bg: #0d1a12;
+	// What a sync brought from Odoo, lit up in the open note; --text on it is at least 11:1
+	--pulled-bg: #1d3557;
 }
 
 // ─── Coloré (light warm) — parchment, fin d'après-midi ───────────────────────
@@ -191,6 +195,8 @@
 	--status-error-text: #b3261e;
 	--status-warning-bg: #fef3c7;
 	--status-debug-bg: #dcfce7;
+	// What a sync brought from Odoo, lit up in the open note; --text on it is at least 11:1
+	--pulled-bg: #fcd9a8;
 }
 
 // ─── Clair (light clean) — white, high contrast ───────────────────────────────
@@ -250,4 +256,6 @@
 	--status-error-text: #b3261e;
 	--status-warning-bg: #fefce8;
 	--status-debug-bg: #f0fdf4;
+	// What a sync brought from Odoo, lit up in the open note; --text on it is at least 11:1
+	--pulled-bg: #c9efd5;
 }

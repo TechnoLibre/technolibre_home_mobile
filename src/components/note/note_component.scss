@@ -168,6 +168,41 @@
 	padding: 0.4rem 0.75rem;
 }
 
+// Always rendered, so a screen reader announces the banner when it appears;
+// empty, it is taken out of the flow (no gap of #note-component) yet stays
+// in the accessibility tree, which display: none would remove
+.note-pulled-region:empty {
+	position: absolute;
+}
+
+// What the last pull changed, with « Voir » and « Annuler » (see NoteComponent.showPulled)
+.note-pulled-banner {
+	background-color: var(--pulled-bg);
+	border-left: 4px solid var(--accent-color);
+	border-radius: 0.375rem;
+	color: var(--text);
+	font-size: 0.9rem;
+	margin: 0.25rem 0.75rem;
+	padding: 0.5rem 0.75rem;
+}
+
+.note-pulled-banner__actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	margin-top: 0.25rem;
+}
+
+.note-pulled-banner__btn {
+	background-color: transparent;
+	border: none;
+	color: var(--text);
+	font-weight: 700;
+	min-height: 2.75rem;
+	padding: 0 0.75rem;
+	text-decoration: underline;
+}
+
 .breadcrumb__config-kind-label {
 	align-items: center;
 	display: flex;

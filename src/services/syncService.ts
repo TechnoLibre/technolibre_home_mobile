@@ -13,9 +13,9 @@ import { unusableReason } from "./odoo/capabilityService";
 import { InvoiceFormService } from "./odoo/invoiceForm";
 import { ActivityCalendarService } from "./activityCalendarService";
 import {
-  applyValues, changedFields, htmlToParagraphs, localValues, mediaOf, MergeResult, mergeFields, MirrorBase,
-  MirrorField, mirrorFields, MirrorKind, MirrorValues, PULL_ONLY, PUSH_ONLY, remoteDay, tagFileRefs, textOf, titledValues,
-  titleOf,
+  applyValues, changedFields, dropTraceCopies, htmlToParagraphs, localValues, mediaOf, MergeResult, mergeFields,
+  MirrorBase, MirrorField, mirrorFields, MirrorKind, MirrorValues, orderOf, PULL_ONLY, PUSH_ONLY, remoteDay,
+  steadyOrder, tagFileRefs, textOf, titledValues, titleOf, upgradeBase,
 } from "./noteMirror";
 import type { Tag } from "../models/tag";
 import { AttachmentIO, attachmentSettings, deviceAttachmentIO, fileVerdict, mediaFiles } from "./attachmentService";
@@ -47,6 +47,7 @@ import {
   SyncCredentials,
 } from "./odoo/odooRpcClient";
 import { v4 as uuidv4 } from "uuid";
+import { diffPulled, isEmptyPulled, mergePulled } from "./note/pullChanges";
 import { chatPushNative, type ChatPushNative } from "../plugins/chatPushPlugin";
 import { recordSyncRun } from "./lastSyncRun";
 
@@ -97,6 +98,12 @@ export interface SyncResult {
   errors: string[];
   /** The server did not answer (isServerUnreachable): the run stopped, its notes stay pending. */
   unreachable?: boolean;
+  /**
+   * The notes the run changed with values read from the server, each
+   * once, in the order first changed: by the read before a push as well
+   * as by the pull phase (see SyncService.collectPulls).
+   */
+  pulledNoteIds: string[];
 }
 
 /** Remote model a note is mirrored to by pushNote / pullNotes. */
@@ -394,17 +401,17 @@ const TASK_STATE_DONE = "1_done";
 const MIRROR_KINDS: MirrorKind[] = ["task", "lead", "invoice", "activity"];
 
 /**
- * A record's text and app lines, as noteMirror compares them (see
- * MirrorField). An image or link of an attachment in files (the link's
- * sent files, see knownFileIds) reads as the app line of its entry, as
- * the app's own rendering does (see tagFileRefs), never as text.
+ * A record's text, app lines and paragraph order, as noteMirror compares
+ * them (see MirrorField). An image or link of an attachment in files (the
+ * link's sent files, see knownFileIds) reads as the app line of its entry,
+ * as the app's own rendering does (see tagFileRefs), never as text.
  */
 function remoteBody(
   html: string | false | null | undefined,
   files: ReadonlySet<number> = new Set()
-): { text: string; media: string } {
+): { text: string; media: string; order: string } {
   const paragraphs = htmlToParagraphs(html ? tagFileRefs(String(html), files) : html);
-  return { text: textOf(paragraphs), media: mediaOf(paragraphs) };
+  return { text: textOf(paragraphs), media: mediaOf(paragraphs), order: orderOf(paragraphs) };
 }
 
 /** Tag names of a row's tag_ids, sorted. */
@@ -446,8 +453,8 @@ const MIRROR_SPECS: Record<MirrorKind, {
     model: INVOICE_MODEL, linkKind: "create", tagModel: null,
     fields: () => ["narration"],
     values: (row) => {
-      const { title, text, media } = titledValues(row.narration);
-      return { ...(title !== null ? { title } : {}), text, media };
+      const { title, text, media, order } = titledValues(row.narration);
+      return { ...(title !== null ? { title } : {}), text, media, order };
     },
   },
   activity: {
@@ -553,20 +560,38 @@ function pushFields(kind: MirrorKind, odooVersion: number): MirrorField[] {
   return mirrorFields(kind, odooVersion).filter((f) => !pullOnly.includes(f));
 }
 
-/** The payload keys each mirrored field is written through, per kind. */
+/**
+ * The payload keys each mirrored field is written through, per kind. The
+ * key of order is the record's body: the one HTML text, media and order
+ * all live in.
+ */
 const PAYLOAD_KEYS: Record<MirrorKind, Partial<Record<MirrorField, string[]>>> = {
   task: {
-    title: ["name"], text: ["description"], media: ["description", "geo_task_point"], tags: ["tag_ids"],
-    date: ["date_deadline", "description"], done: ["state"], archived: ["active"], pinned: ["priority"],
+    title: ["name"], text: ["description"], media: ["description", "geo_task_point"], order: ["description"],
+    tags: ["tag_ids"], date: ["date_deadline", "description"], done: ["state"], archived: ["active"], pinned: ["priority"],
   },
-  lead: { title: ["name"], text: ["description"], media: ["description"], tags: ["tag_ids"], date: ["date_deadline", "description"] },
-  invoice: { title: ["narration"], text: ["narration"], media: ["narration"] },
-  activity: { title: ["summary"], text: ["note"], media: ["note"] },
+  lead: {
+    title: ["name"], text: ["description"], media: ["description"], order: ["description"], tags: ["tag_ids"],
+    date: ["date_deadline", "description"],
+  },
+  invoice: { title: ["narration"], text: ["narration"], media: ["narration"], order: ["narration"] },
+  activity: { title: ["summary"], text: ["note"], media: ["note"], order: ["note"] },
 };
 
-/** The fields of changed whose payload keys a payload holds: those it actually sends. */
+/** The fields a record's body carries whole: a write of the body sends each of them as the note has it. */
+const BODY_FIELDS: readonly MirrorField[] = ["text", "media", "order"];
+
+/**
+ * The fields a payload actually sends: those of changed whose payload keys
+ * it holds, tags always (sent as commands, see changedPayload). A payload
+ * holding the record's body (the key of order) sends text, media and order
+ * too, changed or not: the body is written whole, so the record then holds
+ * the note's value of each.
+ */
 function sentFields(kind: MirrorKind, changed: MirrorField[], payload: Record<string, any>): MirrorField[] {
-  return changed.filter((f) => f === "tags" || (PAYLOAD_KEYS[kind][f] ?? []).some((key) => key in payload));
+  const sent = changed.filter((f) => f === "tags" || (PAYLOAD_KEYS[kind][f] ?? []).some((key) => key in payload));
+  if (!(PAYLOAD_KEYS[kind].order ?? []).some((key) => key in payload)) return sent;
+  return [...sent, ...BODY_FIELDS.filter((f) => !sent.includes(f))];
 }
 
 /**
@@ -901,6 +926,11 @@ export class SyncService {
    * the foreground firing together run one after the other.
    */
   private _syncAllChain = new Map<string, Promise<unknown>>();
+  /**
+   * One per running collectPulls: applyPulled adds to each one of the
+   * link's server the id of a note it changed.
+   */
+  private pullCollectors: { configId: string; ids: Set<string> }[] = [];
   /**
    * Called with the id of each note a pull changed, so a screen showing
    * that note reloads it instead of saving its older copy over it.
@@ -1521,10 +1551,11 @@ export class SyncService {
    * it now holds change how the body shows them (see buildHtml), so a photo
    * sent by this push shows in it at once; the attachment ids exist only
    * once the record does, after its create or write. The body goes whole,
-   * so the link's base takes the note's text and media as written, and the
-   * next push and pull find nothing changed. Nothing is written when no
-   * new file changed the media, for a kind whose body shows no files, for
-   * a link with no base (its next push writes it all) or with a conflict.
+   * so the link's base takes the note's text, media and order as written,
+   * and the next push and pull find nothing changed. Nothing is written
+   * when no new file changed the media, for a kind whose body shows no
+   * files, for a link with no base (its next push writes it all) or with
+   * a conflict.
    */
   private async writeFileRefs(
     creds: SyncCredentials,
@@ -1544,7 +1575,7 @@ export class SyncService {
     await this.jsonRpc(creds.odooUrl, sessionId, KINDS[kind].model, "write", [
       [link.resId], { description: this.withMarker(html, link.clientUuid ?? null) },
     ]);
-    const written = changedFields(["text", "media"], base, local);
+    const written = changedFields(["text", "media", "order"], base, local);
     await this.db.setNoteLinkParams(link.id, { ...(link.params ?? {}), base: advanceBase(base, local, written, written) });
   }
 
@@ -2937,9 +2968,38 @@ export class SyncService {
    * pullMirrored). Returns the count of updated notes.
    */
   async pullNotes(creds: SyncCredentials, lastSync: Date): Promise<number> {
-    let updated = 0;
-    for (const kind of MIRROR_KINDS) updated += (await this.pullMirrored(creds, kind, lastSync.toISOString())).updated;
-    return updated;
+    return (await this.pullNotesReport(creds, lastSync)).updated;
+  }
+
+  /**
+   * pullNotes, with the notes it changed (see collectPulls), each once in
+   * the order first changed.
+   */
+  async pullNotesReport(creds: SyncCredentials, lastSync: Date): Promise<{ updated: number; noteIds: string[] }> {
+    const { value, noteIds } = await this.collectPulls(syncConfigIdOf(creds), async () => {
+      let updated = 0;
+      for (const kind of MIRROR_KINDS) updated += (await this.pullMirrored(creds, kind, lastSync.toISOString())).updated;
+      return updated;
+    });
+    return { updated: value, noteIds };
+  }
+
+  /**
+   * Runs run while collecting the notes applyPulled changes from configId's
+   * records, whichever path calls it (the read before a push, a pull), and
+   * returns them with run's value, each once in the order first changed.
+   * Each caller has its own collector, removed when run ends or throws, so
+   * two runs on two servers never mix their notes.
+   */
+  private async collectPulls<T>(configId: string, run: () => Promise<T>): Promise<{ value: T; noteIds: string[] }> {
+    const collector = { configId, ids: new Set<string>() };
+    this.pullCollectors.push(collector);
+    try {
+      const value = await run();
+      return { value, noteIds: [...collector.ids] };
+    } finally {
+      this.pullCollectors = this.pullCollectors.filter((c) => c !== collector);
+    }
   }
 
   /**
@@ -3098,9 +3158,29 @@ export class SyncService {
    * the note, and nothing more is written there until it is settled. The
    * link's base moves to the values now agreed.
    *
+   * The order of the body's paragraphs merges like any field: changed on
+   * the server only, the note's entries follow it (see applyValues). An
+   * incoming order counting another number of app lines than the base's
+   * is an app line deleted or duplicated in the record: the base's order
+   * stands for it (see steadyOrder), so it is neither applied nor a
+   * conflict, and the base keeps it until the next push writes the body.
+   *
+   * A base kept before the order existed is first brought to today's form
+   * (see upgradeBase), so the first pull after the update counts no change
+   * of text or order. A copy of a track line an earlier pull left in the
+   * note as text is dropped (see dropTraceCopies), and the note written
+   * without it even when nothing else changed: its next push rewrites the
+   * body, which held the line twice.
+   *
    * A link with no base yet (linked before bases were kept) takes the
    * server's values as they are when the note has nothing waiting for
    * this server, and treats the note's as changes to send otherwise.
+   *
+   * The note changed when the pull changed something the user sees (see
+   * diffPulled): a date proposal, or an app line deleted or duplicated in
+   * the record, is no change. What it changed is merged, under the same
+   * lock, into the note's pulled changes kept until it is opened, and the
+   * note is named to every running collectPulls of the link's server.
    * Returns whether the note changed; a changed note becomes pending for
    * its other servers, and for this one when another of its records there
    * holds the older values.
@@ -3110,18 +3190,22 @@ export class SyncService {
     let changed = false;
     let applied = false;
     let proposed = false;
+    let repaired = false;
     await this.db.updateNotePerServerStatus(link.noteId, async (perServer) => {
       const note = await this.db.getNoteById(link.noteId);
       const fresh = (await this.db.getNoteLinks(link.noteId)).find((l) => l.id === link.id);
       if (!note || !fresh || fresh.remoteState !== "ok") return;
       const status = perServer[link.configId];
-      const named = await this.named(note);
+      const withNames = await this.named(note);
+      const named = dropTraceCopies(withNames);
+      repaired = named !== withNames;
       // The same files as the push renders (see fileRefsOf): an unchanged note reads as such
       const refs = fileRefsOf(kind, named, fresh);
       const local = localValues(named, this.buildHtml(named.entries, refs));
       const waiting = status === "pending" || status === "error" || status === "conflict";
-      const legacy = !baseOf(fresh);
-      const base: MirrorBase = baseOf(fresh) ?? (waiting
+      const kept = baseOf(fresh);
+      const legacy = !kept;
+      const base: MirrorBase = kept ? upgradeBase(kept, local, remote) : (waiting
         ? { local: { ...remote }, remote: { ...remote } }
         : { local: { ...local }, remote: { ...local } });
       if (legacy) {
@@ -3131,6 +3215,8 @@ export class SyncService {
       }
       // A field the record did not give (an invoice without its title paragraph) stays as it was
       for (const f of fields) if (!(f in remote)) remote[f] = base.remote[f];
+      // An app line deleted or duplicated in the record is no move
+      remote = steadyOrder(base, remote);
       const merge = mergeKind(kind, fields, base, local, remote);
       // A date changed on the server only is proposed, not applied: its base
       // stays, so it is not sent back, and each pull finds it again until the
@@ -3139,11 +3225,15 @@ export class SyncService {
       if (dateProposal) delete merge.apply.date;
       proposed = JSON.stringify(dateProposal) !== JSON.stringify(fresh.params?.dateProposal ?? null);
       const next = applyValues(named, merge.apply, uuidv4);
-      changed = Object.keys(merge.apply).length > 0;
-      if (changed) {
+      const pulled = diffPulled(named, next);
+      changed = !isEmptyPulled(pulled);
+      if (changed || repaired) {
         await this.db.updateNote(link.noteId, {
           ...next, tags: "tags" in merge.apply ? await this.tagIdsFor(next.tags) : note.tags,
         });
+      }
+      if (changed) {
+        await this.db.setNotePulledChanges(link.noteId, mergePulled(await this.db.getNotePulledChanges(link.noteId), pulled));
       }
       const nextLocal = localValues(next, this.buildHtml(next.entries, refs));
       const settled = [...Object.keys(merge.apply), ...merge.agreed] as MirrorField[];
@@ -3168,11 +3258,12 @@ export class SyncService {
     const now = new Date().toISOString();
     await this.db.setNoteLinkSyncedAt(link.id, now);
     if (changed) {
+      for (const collector of this.pullCollectors) if (collector.configId === link.configId) collector.ids.add(link.noteId);
       await this.db.setNoteSyncInfo(link.noteId, { lastSyncedAt: now });
       // The note's other servers still hold the previous values
       await this.db.markNotePendingForConfigs(link.noteId, await this.db.getLiveLinkConfigIds(link.noteId, link.configId));
       this.onNotePulled?.(link.noteId);
-    } else if (proposed) this.onNotePulled?.(link.noteId);
+    } else if (proposed || repaired) this.onNotePulled?.(link.noteId);
     await this.db.refreshNoteSyncStatus(link.noteId);
     return changed;
   }
@@ -3418,7 +3509,12 @@ export class SyncService {
   ): Promise<SyncResult> {
     const configId = syncConfigId ?? syncConfigIdOf(creds);
     const previous = this._syncAllChain.get(configId) ?? Promise.resolve();
-    const current = previous.catch(() => {}).then(() => this.syncAllNow(creds, configId, options));
+    const current = previous.catch(() => {}).then(async () => {
+      // Every return of syncAllNow, an early one included, names the notes its reads changed
+      const { value, noteIds } = await this.collectPulls(configId, () => this.syncAllNow(creds, configId, options));
+      value.pulledNoteIds = noteIds;
+      return value;
+    });
     this._syncAllChain.set(configId, current);
     try {
       return await current;
@@ -3434,7 +3530,7 @@ export class SyncService {
     options: { force?: boolean }
   ): Promise<SyncResult> {
     await this.tracks.plan();
-    const result: SyncResult = { pushed: 0, pulled: 0, errors: [] };
+    const result: SyncResult = { pushed: 0, pulled: 0, errors: [], pulledNoteIds: [] };
 
     const pushed = new Set<string>();
     let unansweredInARow = 0;

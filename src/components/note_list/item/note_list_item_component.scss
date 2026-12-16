@@ -186,3 +186,18 @@
 		border-left: 4px solid #555;
 	}
 }
+
+// The « Mis à jour » badge of a note a sync changed, not opened since: a
+// top-level rule whose selector is the bare class, which the theme tests read.
+.notes-item__pulled-badge {
+	background-color: var(--pulled-bg);
+	border: 1px solid var(--accent-color);
+	border-radius: 999px;
+	color: var(--text);
+	flex-shrink: 0;
+	font-size: 0.7rem;
+	font-weight: 700;
+	line-height: 1.2;
+	padding: 0.15rem 0.5rem;
+	white-space: nowrap;
+}

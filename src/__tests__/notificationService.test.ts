@@ -691,6 +691,59 @@ describe("NotificationService", () => {
         });
     });
 
+    describe("pulled notes", () => {
+        it("counts once the notes a flush pulled on every server", async () => {
+            const { appService, syncService, bus } = makeServices([fakeApp({ database: "a" }), fakeApp({ database: "b" })]);
+            syncService.hasDueWork.mockResolvedValue(true);
+            syncService.syncAll
+                .mockResolvedValueOnce({ pulledNoteIds: ["n1", "n2"] })
+                .mockResolvedValueOnce({ pulledNoteIds: ["n2", "n3"] });
+            const order: string[] = [];
+            const handler = vi.fn(() => order.push("run"));
+            bus.addEventListener(Events.RELOAD_NOTES, () => order.push("reload"));
+            bus.addEventListener(Events.NOTES_PULLED_RUN, handler);
+
+            new NotificationService(syncService, appService, bus, network).start();
+            for (let i = 0; i < 40; i++) await Promise.resolve();
+
+            expect(syncService.syncAll).toHaveBeenCalledTimes(2);
+            expect(handler).toHaveBeenCalledTimes(1);
+            expect((handler.mock.calls[0] as any)[0].detail).toEqual({ count: 3 });
+            expect(order).toEqual(["reload", "run"]);
+        });
+
+        it("says nothing after a run that pulled nothing, or whose syncAll gives no result", async () => {
+            const { appService, syncService, bus } = makeServices([fakeApp({ database: "a" }), fakeApp({ database: "b" })]);
+            syncService.hasDueWork.mockResolvedValue(true);
+            syncService.syncAll.mockResolvedValueOnce({ pulledNoteIds: [] });
+            const handler = vi.fn();
+            bus.addEventListener(Events.NOTES_PULLED_RUN, handler);
+
+            new NotificationService(syncService, appService, bus, network).start();
+            for (let i = 0; i < 40; i++) await Promise.resolve();
+
+            // The second server's syncAll resolves undefined (the default mock)
+            expect(syncService.syncAll).toHaveBeenCalledTimes(2);
+            expect(handler).not.toHaveBeenCalled();
+        });
+
+        it("a network restore counts its pulled notes too", async () => {
+            const { appService, syncService, bus } = makeServices([fakeApp({ database: "a" })]);
+            const handler = vi.fn();
+            bus.addEventListener(Events.NOTES_PULLED_RUN, handler);
+            new NotificationService(syncService, appService, bus, network).start();
+            for (let i = 0; i < 20; i++) await Promise.resolve();
+            expect(handler).not.toHaveBeenCalled();
+
+            syncService.syncAll.mockResolvedValueOnce({ pulledNoteIds: ["n1"] });
+            onlineCb!();
+            for (let i = 0; i < 40; i++) await Promise.resolve();
+
+            expect(handler).toHaveBeenCalledTimes(1);
+            expect((handler.mock.calls[0] as any)[0].detail).toEqual({ count: 1 });
+        });
+    });
+
     describe("reload", () => {
         it("re-reads apps and restarts NTFY with new config", async () => {
             const { appService, syncService, bus } = makeServices([

@@ -8,6 +8,7 @@ import { androidBack } from "../../js/backGuard";
 import { EnhancedComponent } from "../../js/enhancedComponent";
 import { Events } from "../../constants/events";
 import { StorageConstants } from "../../constants/storage";
+import { PULLED_RUN_MS } from "../../services/note/pullChanges";
 import { StorageGetResult, StorageUtils } from "../../utils/storageUtils";
 
 import { ContentComponent } from "../content/content_component";
@@ -46,6 +47,13 @@ export class RootComponent extends EnhancedComponent {
 			<button class="sync-banner__btn" t-on-click="onSyncBannerSync"><t t-esc="t('button.synchronise')"/></button>
 			<button class="sync-banner__close" t-on-click="onSyncBannerDismiss" t-att-aria-label="t('aria.close_notification')">✕</button>
 		</div>
+		<div class="pulled-run-region" role="status" aria-live="polite">
+			<div t-if="state.pulledRun > 0" class="pulled-run">
+				<span class="pulled-run__text" t-esc="pulledRunText()"/>
+				<button type="button" class="pulled-run__btn" t-on-click="seePulledRun" t-esc="t('note_pulled.see')"/>
+				<button type="button" class="pulled-run__close" t-on-click="closePulledRun" t-att-aria-label="t('aria.close_notification')">✕</button>
+			</div>
+		</div>
 		<NfcReceivedNoticeComponent />
 		<VideoCameraComponent
 			t-if="state.isCameraOpen"
@@ -65,22 +73,64 @@ export class RootComponent extends EnhancedComponent {
 			syncBanner: false,
 			syncBannerCount: 0,
 			syncBannerCreds: null as any,
+			/** The notes the last sync run changed, shown in the run message while above 0. */
+			pulledRun: 0,
 		});
 		this.enableEdgeToEdge();
 		this.setupAndroidBackButton();
 		this.setDefaultBiometryStorageValue();
 		this.listenForEvents();
+		onWillDestroy(() => this.stopPulledRunTimer());
 	}
 
+	/** Hides the run message PULLED_RUN_MS after it was shown last. */
+	private _pulledRunTimer: ReturnType<typeof setTimeout> | null = null;
+
+	/**
+	 * The banner's « Synchroniser »: pulls every note of its server, then
+	 * reloads the notes and, when the pull changed some, says how many
+	 * (NOTES_PULLED_RUN), as a background sync does. A failure only warns.
+	 */
 	async onSyncBannerSync() {
 		this.state.syncBanner = false;
 		if (!this.state.syncBannerCreds) return;
 		try {
-			await this.syncService.pullNotes(this.state.syncBannerCreds, new Date(0));
+			const { noteIds } = await this.syncService.pullNotesReport(this.state.syncBannerCreds, new Date(0));
 			this.eventBus.trigger(Events.RELOAD_NOTES);
+			if (noteIds.length > 0) this.eventBus.trigger(Events.NOTES_PULLED_RUN, { count: noteIds.length });
 		} catch (e) {
 			console.warn("[sync banner] pull failed:", e);
 		}
+	}
+
+	/** Shows « N notes mises à jour depuis Odoo » for PULLED_RUN_MS; a count of 0 or none shows nothing. */
+	showPulledRun(event: any) {
+		const count = Number(event?.detail?.count) || 0;
+		if (count <= 0) return;
+		this.stopPulledRunTimer();
+		this.state.pulledRun = count;
+		this._pulledRunTimer = setTimeout(() => this.closePulledRun(), PULLED_RUN_MS);
+	}
+
+	pulledRunText(): string {
+		const count = this.state.pulledRun;
+		return count === 1 ? this.t("note_pulled.run_one") : this.t("note_pulled.run_other", { count });
+	}
+
+	/** « Voir »: closes the message and opens the list filtered on the badged notes. */
+	seePulledRun() {
+		this.closePulledRun();
+		this.navigate("/notes/updated");
+	}
+
+	closePulledRun() {
+		this.stopPulledRunTimer();
+		this.state.pulledRun = 0;
+	}
+
+	private stopPulledRunTimer() {
+		if (this._pulledRunTimer) clearTimeout(this._pulledRunTimer);
+		this._pulledRunTimer = null;
 	}
 
 	onSyncBannerDismiss() {
@@ -114,13 +164,16 @@ export class RootComponent extends EnhancedComponent {
 		const onOpenCamera = this.showCamera.bind(this);
 		const onCloseCamera = this.hideCamera.bind(this);
 		const onSyncChanges = this.showSyncBanner.bind(this);
+		const onPulledRun = this.showPulledRun.bind(this);
 		this.eventBus.addEventListener(Events.OPEN_CAMERA, onOpenCamera);
 		this.eventBus.addEventListener(Events.CLOSE_CAMERA, onCloseCamera);
 		this.eventBus.addEventListener(Events.SYNC_CHANGES_DETECTED, onSyncChanges);
+		this.eventBus.addEventListener(Events.NOTES_PULLED_RUN, onPulledRun);
 		onWillDestroy(() => {
 			this.eventBus.removeEventListener(Events.OPEN_CAMERA, onOpenCamera);
 			this.eventBus.removeEventListener(Events.CLOSE_CAMERA, onCloseCamera);
 			this.eventBus.removeEventListener(Events.SYNC_CHANGES_DETECTED, onSyncChanges);
+			this.eventBus.removeEventListener(Events.NOTES_PULLED_RUN, onPulledRun);
 		});
 	}
 

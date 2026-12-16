@@ -48,6 +48,7 @@ import { addCardMedium } from "../services/migrations/addCardMedium";
 import { addMapTables } from "../services/migrations/addMapTables";
 import { addTrackUploadsTable } from "../services/migrations/addTrackUploadsTable";
 import { addNoteSyncStopped } from "../services/migrations/addNoteSyncStopped";
+import { addNotePulledChanges } from "../services/migrations/addNotePulledChanges";
 
 // Each migration is a thin wrapper that delegates to one DatabaseService
 // method and returns { counts: {} }. The contract under test is that
@@ -98,6 +99,7 @@ const cases: Array<{
     { name: "addCardMedium",             migration: addCardMedium,             method: "addCardMediumColumns" },
     { name: "addMapTables",               migration: addMapTables,               method: "createMapTables" },
     { name: "addTrackUploadsTable",       migration: addTrackUploadsTable,       method: "createTrackUploadsTable" },
+    { name: "addNotePulledChanges",       migration: addNotePulledChanges,       method: "addNotePulledChangesColumn" },
 ];
 
 describe("schema migrations (one-method wrappers)", () => {
@@ -304,13 +306,25 @@ describe("addTrackUploadsTable in the app's migrations", () => {
 });
 
 describe("addNoteSyncStopped in the app's migrations", () => {
-    it("2026121501 is the last migration, after 2026121401", () => {
+    it("2026121501 is followed by 2026121502, after 2026121401", () => {
         const versions = APP_MIGRATIONS.map((m) => m.version);
-        expect(versions[versions.length - 1]).toBe(2026121501);
+        expect(versions[versions.indexOf(2026121501) + 1]).toBe(2026121502);
         expect(versions[versions.indexOf(2026121501) - 1]).toBe(2026121401);
         expect(new Set(versions).size).toBe(versions.length);
         const migration = APP_MIGRATIONS.find((m) => m.version === 2026121501)!;
         expect(migration.run).toBe(addNoteSyncStopped);
         expect(migration.description).toBe("Colonne sync_stopped des notes (synchro arrêtée)");
+    });
+});
+
+describe("addNotePulledChanges in the app's migrations", () => {
+    it("2026121502 is the last migration, after 2026121501", () => {
+        const versions = APP_MIGRATIONS.map((m) => m.version);
+        expect(versions[versions.length - 1]).toBe(2026121502);
+        expect(versions[versions.indexOf(2026121502) - 1]).toBe(2026121501);
+        expect(new Set(versions).size).toBe(versions.length);
+        const migration = APP_MIGRATIONS.find((m) => m.version === 2026121502)!;
+        expect(migration.run).toBe(addNotePulledChanges);
+        expect(migration.description).toBe("Colonne pulled_changes des notes (changements ramenés d'Odoo)");
     });
 });

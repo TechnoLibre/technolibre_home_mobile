@@ -19,6 +19,8 @@ export const Events: Record<string, string> = {
 	SYNC_CHANGES_DETECTED: "sync_changes_detected",
 	/** A pull changed a note — detail { noteId }. */
 	NOTE_PULLED: "note_pulled",
+	/** A sync run (background flush, network restore, the sync banner's pull) changed notes — detail { count }, the notes counted once. */
+	NOTES_PULLED_RUN: "notes_pulled_run",
 	DEV_MODE_UNLOCKED: "dev_mode_unlocked",
 	ADD_TRANSCRIPTION_TEXT: "add_transcription_text",
 	SET_ENTRY_TRANSCRIPTION: "set_entry_transcription",

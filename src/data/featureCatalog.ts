@@ -2209,10 +2209,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 status: "experimental",
                 permissions: ["internet"],
-                tests: ["src/__tests__/noteMirror.test.ts", "src/__tests__/syncService.test.ts"],
+                tests: ["src/__tests__/noteMirror.test.ts", "src/__tests__/syncService.test.ts", "src/__tests__/noteConflictOrder.test.ts"],
                 howItWorks: {
                     en: "Each link keeps a base: the note's and the record's mirrored values "
-                        + "(title, text, tags, date, done, archived, pinned, as each kind has "
+                        + "(title, text, order, tags, date, done, archived, pinned, as each kind has "
                         + "them) at their last exchange. A pull of tasks, opportunities, invoices "
                         + "and activities (one cursor per model), and every push before writing, "
                         + "read the record and merge three ways: a field changed on the server "
@@ -2223,11 +2223,21 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "(commands 4 and 3) and a task's state only when done changed. A field "
                         + "changed on both sides puts the server in conflict: nothing is written "
                         + "until the note's conflict dialog keeps, per field, the app's or the "
-                        + "server's version. The open note's saves and pulled reloads merge "
+                        + "server's version. The order is the place of the user's paragraphs "
+                        + "among the app's lines (track, photo, date, position), one letter per "
+                        + "paragraph of the body: merged like a field, a move made in Odoo is "
+                        + "placed slot by slot among the note's entries, one made in the app is "
+                        + "sent with the body, a move on both sides is a conflict shown as "
+                        + "numbered lines. An app line deleted or duplicated in Odoo is no move; "
+                        + "the track line reads as an app line, and a copy of it an earlier pull "
+                        + "left as text is dropped. A base kept before the order is upgraded at "
+                        + "the first sync without counting it as a change. "
+                        + "The open note's saves and pulled reloads merge "
                         + "against the note as the screen last knew it: what a pull wrote stays "
-                        + "where the user changed nothing, and keystrokes not saved yet stay.",
+                        + "where the user changed nothing, the order of the entries included "
+                        + "unless the user moved some since, and keystrokes not saved yet stay.",
                     fr: "Chaque lien garde une base : les valeurs miroirs de la note et du "
-                        + "record (titre, texte, étiquettes, date, fait, archivée, épinglée, selon "
+                        + "record (titre, texte, ordre, étiquettes, date, fait, archivée, épinglée, selon "
                         + "le type) au dernier échange. Le pull des tâches, opportunités, factures "
                         + "et activités (un curseur par modèle), et chaque envoi avant d'écrire, "
                         + "lisent le record et fusionnent à trois voies : un champ changé sur le "
@@ -2237,14 +2247,141 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "étiquettes en ajouts et retraits (commandes 4 et 3) et l'état d'une "
                         + "tâche seulement si fait change. Un champ changé des deux côtés met le "
                         + "serveur en conflit : rien n'est écrit avant que l'écran de conflit de "
-                        + "la note garde, champ par champ, la version de l'app ou du serveur. Les "
+                        + "la note garde, champ par champ, la version de l'app ou du serveur. "
+                        + "L'ordre est la place des paragraphes de l'utilisateur parmi les lignes "
+                        + "de l'app (trace, photo, date, position), une lettre par paragraphe du "
+                        + "corps : fusionné comme un champ, un déplacement fait dans Odoo est placé "
+                        + "case par case parmi les entrées de la note, un déplacement fait dans "
+                        + "l'app part avec le corps, un déplacement des deux côtés est un conflit "
+                        + "montré en lignes numérotées. Une ligne de l'app supprimée ou dupliquée "
+                        + "dans Odoo n'est pas un déplacement ; la ligne de trace se lit comme une "
+                        + "ligne de l'app, et sa copie laissée en texte par un pull précédent est "
+                        + "retirée. Une base gardée avant l'ordre est mise à niveau à la première "
+                        + "synchro sans compter comme un changement. Les "
                         + "sauvegardes et rechargements de la note ouverte fusionnent avec la note "
                         + "telle que l'écran l'a connue : ce qu'un pull a écrit reste là où "
-                        + "l'utilisateur n'a rien changé, et les frappes pas encore sauvées restent.",
+                        + "l'utilisateur n'a rien changé, l'ordre des entrées compris sauf s'il "
+                        + "en a déplacé depuis, et les frappes pas encore sauvées restent.",
                 },
                 dependsOn: ["sync.task-project", "sync.lead", "sync.invoice", "sync.activity"],
                 demo: NONE_BG,
                 files: ["src/services/noteMirror.ts", "src/services/note/noteEditMerge.ts", "src/components/note/note_component.ts"],
+            },
+            {
+                id: "sync.pull-visible",
+                label: { en: "Changes brought back from Odoo, shown", fr: "Changements ramenés d'Odoo, visibles" },
+                description: {
+                    en: "A note a sync changed with Odoo's values keeps what changed until it is opened, then lights it up, with Show and Undo; the list badges it, and a full sync says how many notes it changed.",
+                    fr: "Une note changée par une synchro avec les valeurs d'Odoo garde ce qui a changé jusqu'à son ouverture, puis l'illumine, avec Voir et Annuler ; la liste la marque, et une synchro complète dit combien de notes elle a changées.",
+                },
+                status: "experimental",
+                demo: { kind: "route", url: "/notes" },
+                dependsOn: ["sync.two-way"],
+                tests: [
+                    "src/__tests__/pullChanges.test.ts",
+                    "src/__tests__/notePulledChangesDb.test.ts",
+                    "src/__tests__/syncService.test.ts",
+                    "src/__tests__/notePulledBanner.test.ts",
+                    "src/__tests__/notePulledGlowMount.test.ts",
+                    "src/__tests__/pulledTheme.test.ts",
+                    "src/__tests__/noteListPulled.test.ts",
+                    "src/__tests__/rootPulledRun.test.ts",
+                    "src/__tests__/notificationService.test.ts",
+                    "src/__tests__/migrations.test.ts",
+                    "test-uiautomator/tests/test_pull_visible.py",
+                    "test-uiautomator/scenarios/pull_visible.py",
+                    "test-uiautomator/uia/pull_visible.py",
+                ],
+                howItWorks: {
+                    en: "Each merge of a record into its note (applyPulled) compares the note "
+                        + "before and after (diffPulled): the title, tags, done, archived and "
+                        + "pinned fields changed, the text entries added, removed or rewritten "
+                        + "(paired as changed), and the entries moved, those outside the "
+                        + "heaviest run kept in order, an app line weighing more than a "
+                        + "paragraph so the paragraph is the one moved. A date proposal, or an "
+                        + "app line deleted or duplicated in Odoo, changes nothing the user "
+                        + "sees and is no change. What changed is merged into the note's "
+                        + "notes.pulled_changes (migration 2026121502), kept until the note is "
+                        + "opened. Every merge is counted for the run that made it, the read "
+                        + "before a push included: syncAll and pullNotesReport collect the "
+                        + "notes changed per server and return them. The open note reads them "
+                        + "(at opening, or on NOTE_PULLED while open) and clears them: the "
+                        + "entries and title changed glow in --pulled-bg with an accent ring "
+                        + "fading over 3 s (PULLED_GLOW_MS; under reduced motion a fixed "
+                        + "highlight removed without transition), and a role=\"status\" banner "
+                        + "sums them up for 10 s (PULLED_BANNER_MS). « Show » scrolls to the "
+                        + "first change and lights it again. « Undo », offered only for a pull "
+                        + "taken while the note is open and withdrawn by the next save, puts "
+                        + "the note back as it was and saves it as an edit, so the next sync "
+                        + "sends that version back to Odoo. Until the note is opened, the "
+                        + "list shows a « Updated » badge on it (getPulledNoteIds, read again "
+                        + "on RELOAD_NOTES and NOTE_PULLED, its label saying it to a screen "
+                        + "reader), and /notes/updated lists only the badged notes, archived "
+                        + "or not, with « All notes » back to /notes. A full sync (the "
+                        + "background flush, the network restore, or the root sync banner's "
+                        + "pull through pullNotesReport) counts once the notes its pulls changed on "
+                        + "every server and fires NOTES_PULLED_RUN: the root shows « N notes "
+                        + "updated from Odoo » for 8 s (PULLED_RUN_MS) in a role=\"status\" "
+                        + "region, with « Show », which opens /notes/updated. A run that changed "
+                        + "nothing says nothing.",
+                    fr: "Chaque fusion d'un record dans sa note (applyPulled) compare la note "
+                        + "avant et après (diffPulled) : les champs titre, étiquettes, fait, "
+                        + "archivée et épinglée changés, les entrées texte ajoutées, retirées "
+                        + "ou réécrites (appariées en modifiées), et les entrées déplacées, "
+                        + "celles hors de la plus lourde suite gardée dans l'ordre, une ligne de "
+                        + "l'app pesant plus qu'un paragraphe pour que le paragraphe soit celui "
+                        + "déplacé. Une proposition de date, ou une ligne de l'app supprimée ou "
+                        + "dupliquée dans Odoo, ne change rien de visible et n'est pas un "
+                        + "changement. Ce qui a changé est fusionné dans notes.pulled_changes "
+                        + "de la note (migration 2026121502), gardé jusqu'à son ouverture. "
+                        + "Chaque fusion compte pour la synchro qui l'a faite, la lecture avant "
+                        + "un envoi comprise : syncAll et pullNotesReport recueillent les notes "
+                        + "changées par serveur et les rendent. La note ouverte les lit (à "
+                        + "l'ouverture, ou sur NOTE_PULLED pendant qu'elle est ouverte) et les "
+                        + "efface : les entrées et le titre changés s'illuminent en --pulled-bg "
+                        + "avec un anneau d'accent qui s'estompe en 3 s (PULLED_GLOW_MS ; avec "
+                        + "« réduire les animations », surlignage fixe retiré sans transition), "
+                        + "et une bannière role=\"status\" les résume 10 s (PULLED_BANNER_MS). "
+                        + "« Voir » défile jusqu'au premier changement et l'illumine de nouveau. "
+                        + "« Annuler », offert seulement pour un pull reçu note ouverte et retiré "
+                        + "par l'enregistrement suivant, remet la note comme avant et l'enregistre "
+                        + "comme une modification : la prochaine synchro renvoie cette version à "
+                        + "Odoo. Tant que la note n'est pas ouverte, la liste la marque d'une "
+                        + "pastille « Mis à jour » (getPulledNoteIds, relu sur RELOAD_NOTES et "
+                        + "NOTE_PULLED, son libellé le disant au lecteur d'écran), et "
+                        + "/notes/updated ne liste que les notes marquées, archivées ou non, avec "
+                        + "« Toutes les notes » pour revenir à /notes. Une synchro complète (le "
+                        + "vidage en arrière-plan, le retour du réseau, ou le pull de la bannière "
+                        + "de synchro de la racine par pullNotesReport) compte une fois les notes "
+                        + "que ses pulls ont changées sur tous les serveurs et émet "
+                        + "NOTES_PULLED_RUN : la racine affiche « N notes mises à jour depuis "
+                        + "Odoo » 8 s (PULLED_RUN_MS) dans une région role=\"status\", avec "
+                        + "« Voir », qui ouvre /notes/updated. Une synchro qui n'a rien changé "
+                        + "ne dit rien.",
+                },
+                files: [
+                    "src/services/note/pullChanges.ts",
+                    "src/services/migrations/addNotePulledChanges.ts",
+                    "src/services/migrations/index.ts",
+                    "src/services/databaseService.ts",
+                    "src/services/syncService.ts",
+                    "src/components/note/note_component.ts",
+                    "src/components/note/note_component.scss",
+                    "src/components/note/content/note_content_component.ts",
+                    "src/components/note/content/note_content_component.scss",
+                    "src/components/note_entry/note_entry_component.ts",
+                    "src/components/note_entry/note_entry_component.scss",
+                    "src/css/vars.scss",
+                    "src/components/note_list/note_list_component.ts",
+                    "src/components/note_list/note_list_component.scss",
+                    "src/components/note_list/item/note_list_item_component.ts",
+                    "src/components/note_list/item/note_list_item_component.scss",
+                    "src/components/root/root_component.ts",
+                    "src/components/root/root_component.scss",
+                    "src/services/notificationService.ts",
+                    "src/constants/events.ts",
+                    "src/js/routes.ts",
+                ],
             },
             {
                 id: "sync.background-notice",

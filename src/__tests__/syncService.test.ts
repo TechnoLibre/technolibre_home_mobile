@@ -13,6 +13,7 @@ import { syncConfigIdFor } from "../models/syncConfig";
 import { addNoteLinksTable } from "../services/migrations/addNoteLinksTable";
 import { LAST_SYNC_RUN_KEY } from "../services/lastSyncRun";
 import { RequestNotSentError, ServerUnreachableError } from "../services/odoo/odooRpcClient";
+import { entrySlots, localValues } from "../services/noteMirror";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -301,6 +302,22 @@ describe("SyncService.buildHtml", () => {
   it("leaves a blank track name out, with no stray separator", () => {
     expect(svc.buildHtml(track("   ")))
       .toBe("<p>🗺️ Trace : 12.35 km — 1:02:05</p>");
+  });
+
+  it("entrySlots reads the entries as buildHtml renders them", () => {
+    const entries = [
+      { id: "d", type: "date", params: { date: "2026-11-05T09:00:00.000Z" } },
+      { id: "g", type: "geolocation", params: { latitude: 1.5, longitude: 2.5, text: "Here", timestamp: 1_000 } },
+      { id: "p", type: "photo", params: { path: "p.jpg" } },
+      { id: "a", type: "audio", params: { path: "a.m4a" } },
+      { id: "v", type: "video", params: { path: "v.mp4" } },
+      { id: "f", type: "file", params: { path: "f", name: "f.pdf", mimeType: "application/pdf" } },
+      ...track("Walk"),
+      { id: "t1", type: "text", params: { text: "a\nb", readonly: false } },
+      { id: "t2", type: "text", params: { text: "", readonly: false } },
+    ] as NoteEntry[];
+    expect(entrySlots(entries)).toBe("AAAAAAATT");
+    expect(entrySlots(entries)).toBe(localValues(makeNote({ entries }), svc.buildHtml(entries)).order);
   });
 
   it("renders mixed entries in order", () => {
@@ -3917,6 +3934,7 @@ describe("SyncService — two-way sync and conflicts", () => {
     await db.initialize();
     await prepareSyncDb(db);
     await db.addParamsToNoteLinks();
+    await db.addNotePulledChangesColumn();
     svc = new SyncService(db);
     await SecureStoragePlugin.set({
       key: syncSessionKey(CREDS),
@@ -4504,6 +4522,251 @@ describe("SyncService — two-way sync and conflicts", () => {
     await svc.pushNote(CREDS, "tw-19", { userInitiated: true });
     expect(await svc.conflictsOf("tw-19")).toEqual([]);
     expect((await db.getNoteById("tw-19"))!.entries.some((e) => e.type === "text" && (e.params as any).text === "Edited")).toBe(true);
+  });
+
+  /** A finished track entry, rendered as one « 🗺️ Trace » line (see buildHtml). */
+  const trackEntry = (id: string) => ({
+    id, type: "track",
+    params: {
+      name: "Walk", state: "done", startedAt: 1_000, endedAt: 3_726_000, distanceM: 12_345.6,
+      elapsedS: 3725, movingS: 3600, pointCount: 900, bbox: [20, 10, 20.1, 10.1],
+    },
+  } as any);
+  const textEntry = (id: string, text: string) => ({ id, type: "text", params: { text, readonly: false } } as any);
+  const mamanEntry = textEntry("m", "Maman");
+  /** The line the track entry renders as, once read back. */
+  const TRACE = "🗺️ Trace : Walk — 12.35 km — 1:02:05";
+  const entryIds = async (id: string) => (await db.getNoteById(id))!.entries.map((e) => e.id);
+  const linkOf = async (id: string) => (await db.findNoteLink(id, CONFIG_ID, "project.task", "create"))!;
+  /** The record's body paragraphs as the app wrote them, one per line, the marker last. */
+  const bodyLines = (server: ReturnType<typeof odoo>, resId: number): string[] =>
+    String(server.records["project.task"].get(resId).description).split("\n");
+  /** A link's base rewritten to the form kept before the order: no order, the track line in the text. */
+  const oldBase = async (id: string, text: string) => {
+    const link = await linkOf(id);
+    const side = (values: any) => {
+      const { order: _order, ...rest } = values;
+      return { ...rest, text, media: "" };
+    };
+    await db.setNoteLinkParams(link.id, {
+      ...link.params, base: { local: side(link.params!.base.local), remote: side(link.params!.base.remote) },
+    });
+  };
+
+  it("takes a paragraph moved above the track in Odoo, and writes nothing back", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "ord-1", { entries: [trackEntry("k"), mamanEntry] });
+    const [trace, maman, marker] = bodyLines(server, link.resId);
+    expect(trace).toContain("🗺️ Trace");
+    server.edit("project.task", link.resId, { description: [maman, trace, marker].join("\n") });
+    await svc.syncAll(CREDS);
+    expect(await entryIds("ord-1")).toEqual(["m", "k"]);
+    expect((await db.getNoteById("ord-1"))!.entries[0]).toEqual(mamanEntry);
+    server.fetchMock.mockClear();
+    await svc.syncAll(CREDS);
+    expect(writes(server.fetchMock, "project.task").some((v) => "description" in v)).toBe(false);
+    expect((await db.getNotePerServerStatus("ord-1"))[CONFIG_ID]).toBe("synced");
+  });
+
+  it("an undone pull goes back to Odoo at the next sync", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "ord-1u", { entries: [trackEntry("k"), mamanEntry] });
+    const before = (await db.getNoteById("ord-1u"))!;
+    const [trace, maman, marker] = bodyLines(server, link.resId);
+    server.edit("project.task", link.resId, { description: [maman, trace, marker].join("\n") });
+    await svc.syncAll(CREDS);
+    expect(await entryIds("ord-1u")).toEqual(["m", "k"]);
+    // What « Annuler » saves: the note before the pull, marked pending as any edit
+    await db.updateNote("ord-1u", before);
+    await db.setNotePerServerStatus("ord-1u", CONFIG_ID, "pending");
+    server.fetchMock.mockClear();
+    await svc.syncAll(CREDS);
+    const description: string = writes(server.fetchMock, "project.task").filter((v) => "description" in v).at(-1)!.description;
+    expect(description.indexOf("🗺️ Trace")).toBeGreaterThanOrEqual(0);
+    expect(description.indexOf("🗺️ Trace")).toBeLessThan(description.indexOf("Maman"));
+    expect(await entryIds("ord-1u")).toEqual(["k", "m"]);
+    expect(await svc.conflictsOf("ord-1u")).toEqual([]);
+    expect((await linkOf("ord-1u")).params!.base.local.order).toBe("AT");
+  });
+
+  it("sends a paragraph moved above the track on the phone", async () => {
+    const server = odoo();
+    await sentTask(server, "ord-2", { entries: [trackEntry("k"), mamanEntry] });
+    await db.updateNote("ord-2", { ...(await db.getNoteById("ord-2"))!, entries: [mamanEntry, trackEntry("k")] });
+    await db.setNotePerServerStatus("ord-2", CONFIG_ID, "pending");
+    server.fetchMock.mockClear();
+    await svc.pushNote(CREDS, "ord-2");
+    const description: string = writes(server.fetchMock, "project.task").filter((v) => "description" in v).at(-1)!.description;
+    expect(description.startsWith("<p>Maman</p>")).toBe(true);
+    expect(description.split("🗺️ Trace")).toHaveLength(2);
+  });
+
+  it("upgrades a base kept before the order without counting it as a change", async () => {
+    const server = odoo();
+    await sentTask(server, "ord-3", { entries: [trackEntry("k"), mamanEntry] });
+    await oldBase("ord-3", `${TRACE}\nMaman`);
+    server.fetchMock.mockClear();
+    await svc.syncAll(CREDS);
+    await svc.syncAll(CREDS);
+    expect(writes(server.fetchMock, "project.task")).toEqual([]);
+    expect(await svc.conflictsOf("ord-3")).toEqual([]);
+    expect(await entryIds("ord-3")).toEqual(["k", "m"]);
+    const base = (await linkOf("ord-3")).params!.base;
+    expect(base.local.order).toBe("AT");
+    expect(base.remote.order).toBe("AT");
+    expect((await db.getNotePerServerStatus("ord-3"))[CONFIG_ID]).toBe("synced");
+
+    // A text the server changed meanwhile is taken, not turned into a conflict
+    const other = await sentTask(server, "ord-3b", { entries: [trackEntry("k"), mamanEntry] });
+    await oldBase("ord-3b", `${TRACE}\nMaman`);
+    const [trace, maman, marker] = bodyLines(server, other.resId);
+    server.edit("project.task", other.resId, { description: [trace, maman, "<p>Papa</p>", marker].join("\n") });
+    await svc.syncAll(CREDS);
+    expect(await svc.conflictsOf("ord-3b")).toEqual([]);
+    const texts = (await db.getNoteById("ord-3b"))!.entries.filter((e) => e.type === "text").map((e) => (e.params as any).text);
+    expect(texts).toEqual(["Maman", "Papa"]);
+  });
+
+  it("drops the track line copied by an earlier pull, and does not read the doubled body as a move", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "ord-4", { entries: [trackEntry("k"), textEntry("c", TRACE), mamanEntry] });
+    expect(bodyLines(server, link.resId).filter((l) => l.includes("🗺️ Trace"))).toHaveLength(2);
+    await oldBase("ord-4", `${TRACE}\n${TRACE}\nMaman`);
+    server.fetchMock.mockClear();
+    await svc.syncAll(CREDS);
+    const note = (await db.getNoteById("ord-4"))!;
+    expect(note.entries.some((e) => e.type === "text" && String((e.params as any).text).startsWith("🗺️"))).toBe(false);
+    expect(note.entries.map((e) => e.id)).toEqual(["k", "m"]);
+    expect(await svc.conflictsOf("ord-4")).toEqual([]);
+    // The pull comes after the run's pushes: the body is rewritten at the next one
+    expect((await db.getNotePerServerStatus("ord-4"))[CONFIG_ID]).toBe("pending");
+    await svc.syncAll(CREDS);
+    const description: string = writes(server.fetchMock, "project.task").find((v) => "description" in v)!.description;
+    expect(description.split("🗺️ Trace")).toHaveLength(2);
+  });
+
+  it("puts an order changed on both sides in conflict, settled by the server's choice", async () => {
+    const server = odoo();
+    const papa = textEntry("p", "Papa");
+    const link = await sentTask(server, "ord-5", { entries: [trackEntry("k"), mamanEntry, papa] });
+    expect(link.params!.base.local.order).toBe("ATT");
+    await db.updateNote("ord-5", { ...(await db.getNoteById("ord-5"))!, entries: [mamanEntry, trackEntry("k"), papa] });
+    await db.setNotePerServerStatus("ord-5", CONFIG_ID, "pending");
+    const [trace, maman, papaLine, marker] = bodyLines(server, link.resId);
+    server.edit("project.task", link.resId, { description: [maman, papaLine, trace, marker].join("\n") });
+    await svc.syncAll(CREDS);
+    const [conflict] = await svc.conflictsOf("ord-5");
+    expect(conflict.fields.order).toEqual({ mine: "TAT", theirs: "TTA" });
+    await svc.resolveConflict("ord-5", conflict.linkId, { order: "theirs" });
+    expect(await entryIds("ord-5")).toEqual(["m", "p", "k"]);
+  });
+
+  it("an app line deleted in Odoo moves no paragraph and raises no conflict", async () => {
+    const server = odoo();
+    const photo = { id: "p", type: "photo", params: { path: "p.jpg" } } as any;
+    const link = await sentTask(server, "ord-6", { entries: [photo, mamanEntry, trackEntry("k")] });
+    expect(link.params!.base.remote.order).toBe("ATA");
+    const dropPhoto = (resId: number) => server.edit("project.task", resId, {
+      description: bodyLines(server, resId).filter((l) => !l.includes("📷 Photo")).join("\n"),
+    });
+    dropPhoto(link.resId);
+    server.fetchMock.mockClear();
+    await svc.syncAll(CREDS);
+    expect(await entryIds("ord-6")).toEqual(["p", "m", "k"]);
+    expect(await svc.conflictsOf("ord-6")).toEqual([]);
+    expect((await linkOf("ord-6")).params!.base.remote.order).toBe("ATA");
+    expect(writes(server.fetchMock, "project.task").some((v) => "description" in v)).toBe(false);
+    expect((await db.getNotePerServerStatus("ord-6"))[CONFIG_ID]).toBe("synced");
+
+    // With a paragraph added on the phone meanwhile: no order conflict, the body goes back whole
+    const other = await sentTask(server, "ord-6b", { entries: [photo, mamanEntry, trackEntry("k")] });
+    dropPhoto(other.resId);
+    const papa = textEntry("pp", "Papa");
+    await db.updateNote("ord-6b", { ...(await db.getNoteById("ord-6b"))!, entries: [photo, mamanEntry, trackEntry("k"), papa] });
+    await db.setNotePerServerStatus("ord-6b", CONFIG_ID, "pending");
+    server.fetchMock.mockClear();
+    await svc.syncAll(CREDS);
+    expect(await svc.conflictsOf("ord-6b")).toEqual([]);
+    const description: string = writes(server.fetchMock, "project.task").filter((v) => "description" in v).at(-1)!.description;
+    expect(description).toContain("📷 Photo");
+    expect(description).toContain("Papa");
+    expect(await entryIds("ord-6b")).toEqual(["p", "m", "k", "pp"]);
+  });
+
+  /** The record's body with paragraph inserted before the marker. */
+  const withParagraph = (server: ReturnType<typeof odoo>, resId: number, paragraph: string) => {
+    const lines = bodyLines(server, resId);
+    return [...lines.slice(0, -1), paragraph, lines[lines.length - 1]].join("\n");
+  };
+  const thirdId = async (id: string) =>
+    (await db.getNoteById(id))!.entries.find((e) => e.type === "text" && (e.params as any).text === "Third")!.id;
+
+  it("keeps what a pull changed with the note, and names the note in the run's result", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pv-1");
+    server.edit("project.task", link.resId, { description: withParagraph(server, link.resId, "<p>Third</p>") });
+    const result = await svc.syncAll(CREDS);
+    expect(result.pulledNoteIds).toEqual(["pv-1"]);
+    const pulled = (await db.getNotePulledChanges("pv-1"))!;
+    expect(pulled).toMatchObject({ added: 1 });
+    expect(pulled.entryIds).toContain(await thirdId("pv-1"));
+  });
+
+  it("a pull merged by the read before the push still names the note in the run's result", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pv-2");
+    await db.updateNote("pv-2", { ...(await db.getNoteById("pv-2"))!, title: "Plan phone" });
+    await db.setNotePerServerStatus("pv-2", CONFIG_ID, "pending");
+    server.edit("project.task", link.resId, { description: withParagraph(server, link.resId, "<p>Third</p>") });
+    const result = await svc.syncAll(CREDS);
+    // The read before the push merged it: the pull phase found nothing new
+    expect(result.pulled).toBe(0);
+    expect(result.pulledNoteIds).toEqual(["pv-2"]);
+    expect(await db.getNotePulledChanges("pv-2")).toMatchObject({ added: 1 });
+    expect(server.records["project.task"].get(link.resId).name).toBe("Plan phone");
+  });
+
+  it("pullNotesReport names the notes a pull changed", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pv-3");
+    server.edit("project.task", link.resId, { description: withParagraph(server, link.resId, "<p>Third</p>") });
+    expect(await svc.pullNotesReport(CREDS, new Date(0))).toEqual({ updated: 1, noteIds: ["pv-3"] });
+    expect(await svc.pullNotesReport(CREDS, new Date(0))).toEqual({ updated: 0, noteIds: [] });
+    expect(typeof await svc.pullNotes(CREDS, new Date(0))).toBe("number");
+  });
+
+  it("an app line deleted in Odoo leaves no pulled changes", async () => {
+    const server = odoo();
+    const photo = { id: "p", type: "photo", params: { path: "p.jpg" } } as any;
+    const link = await sentTask(server, "pv-4", { entries: [photo, mamanEntry, trackEntry("k")] });
+    server.edit("project.task", link.resId, {
+      description: bodyLines(server, link.resId).filter((l) => !l.includes("📷 Photo")).join("\n"),
+    });
+    const result = await svc.syncAll(CREDS);
+    expect(result.pulledNoteIds).toEqual([]);
+    expect(await db.getNotePulledChanges("pv-4")).toBeNull();
+  });
+
+  it("a date proposal alone leaves no pulled changes", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pv-5");
+    server.edit("project.task", link.resId, { date_deadline: "2026-11-05 12:00:00" });
+    const result = await svc.syncAll(CREDS);
+    expect(await svc.dateProposals("pv-5")).toHaveLength(1);
+    expect(result.pulledNoteIds).toEqual([]);
+    expect(await db.getNotePulledChanges("pv-5")).toBeNull();
+  });
+
+  it("a duplicated app line on the server is no change", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pv-6", { entries: [trackEntry("k"), mamanEntry] });
+    const before = (await db.getNoteById("pv-6"))!.entries;
+    const [trace, maman, marker] = bodyLines(server, link.resId);
+    server.edit("project.task", link.resId, { description: [trace, trace, maman, marker].join("\n") });
+    const result = await svc.syncAll(CREDS);
+    expect(result.pulledNoteIds).toEqual([]);
+    expect(await db.getNotePulledChanges("pv-6")).toBeNull();
+    expect((await db.getNoteById("pv-6"))!.entries).toEqual(before);
   });
 
   it("applies the server's values to a link sent before bases existed, then keeps a base", async () => {

@@ -775,6 +775,19 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   l'inspecteur se mettent à jour d'eux-mêmes après une synchro, au retour
   dans l'application et à un changement de réseau, avec l'heure de la
   dernière lecture. En lecture seule, fonctionne hors ligne et sans serveur
+- **Changements ramenés d'Odoo visibles** — une note changée par une
+  synchro avec les valeurs d'Odoo garde ce qui a changé jusqu'à son
+  ouverture. Ses entrées modifiées, ajoutées ou déplacées et son titre
+  s'illuminent alors à la couleur d'accent puis s'estompent en 3 s
+  (surlignage fixe retiré sans transition avec « réduire les animations »),
+  et un bandeau « Mis à jour depuis Odoo : 1 paragraphe déplacé, titre
+  modifié » offre 10 s « Voir », qui défile jusqu'au premier changement.
+  Pour une synchro reçue note ouverte, il offre aussi « Annuler », qui
+  remet la note comme avant et renvoie cette version à Odoo à la synchro
+  suivante. La liste des notes marque une telle note d'une pastille « Mis
+  à jour » jusqu'à son ouverture, et une synchro complète dit « N notes
+  mises à jour depuis Odoo », dont « Voir » ne liste qu'elles. La
+  migration 2026121502 garde ces changements
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un
@@ -1120,6 +1133,27 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (android, core et cli ensemble), dont le pont saute l'événement tant que
   la page n'est pas prête ; un test tient le plancher 8.6.1 dans
   `package.json` et vérifie la garde dans la source installée
+- **Une note ouverte prend l'ordre des paragraphes changé dans Odoo** —
+  après une synchronisation, une note ouverte à l'écran montrait son texte,
+  mais pas ses paragraphes déplacés dans Odoo, et son enregistrement suivant
+  renvoyait l'ancien ordre par-dessus. Elle prend désormais l'ordre écrit
+  par la synchronisation, en gardant ce qui est en cours de saisie ; l'ordre
+  de l'écran l'emporte encore quand des entrées y ont été déplacées depuis
+  son dernier enregistrement
+- **Un paragraphe déplacé dans Odoo autour d'une trace, d'une photo ou
+  d'une date garde sa place** — un paragraphe déplacé dans Odoo entre les
+  lignes qu'écrit l'appli (trace, média, date, position) revenait sur le
+  téléphone à son ancienne place. L'ordre des entrées de la note se
+  synchronise désormais comme les autres champs : un déplacement fait dans
+  Odoo arrive sur le téléphone, un déplacement fait sur le téléphone
+  arrive toujours dans Odoo, et un déplacement des deux côtés est un
+  conflit. Une base gardée avant cette version prend l'ordre à sa première
+  synchro sans le compter comme un changement
+- **Plus de ligne de trace en double dans une description Odoo** — la
+  ligne « 🗺️ Trace : » d'une trace, relue depuis Odoo, devenait une entrée
+  texte de la note, renvoyée à côté de la ligne de la trace à la synchro
+  suivante. Elle est désormais lue comme une ligne de l'appli, et les
+  copies qu'une note contient déjà sont retirées à sa synchro suivante
 
 ### Sécurité
 - **Secrets masqués dans l'historique** — avant qu'une lecture ou un QR

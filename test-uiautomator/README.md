@@ -87,7 +87,8 @@ montre un, ne garde que le dump.
   l'écran et lève un verrouillage sans code ; un code PIN reste à taper à la
   main. Une mise en veille longue (Paramètres Android › Écran) évite que le
   téléphone se verrouille au milieu d'un scénario.
-- Pour `create_and_sync` et `sync_stars` : l'app connaît déjà le serveur.
+- Pour `create_and_sync`, `sync_stars` et `pull_visible` : l'app connaît
+  déjà le serveur.
   Le test ne tape **jamais** d'URL, d'utilisateur ni de mot de passe :
   l'application Odoo existe dans Applications, avec sa base (crayon de
   l'application), et Options › ☁️ Synchronisation Odoo est réglé.
@@ -646,6 +647,38 @@ de lecture). Chaque vérification peut échouer seule :
 n'est synchronisé : la page et l'inspecteur ne font que lire les tables du
 téléphone.
 
+### `pull_visible` — un changement fait dans Odoo, vu dans la note ouverte
+
+Écrit une note et une tâche, comme `create_and_sync` : la note
+`uia-pv-AAAAMMJJ-HHMMSS` part en tâche vers `UIA_SYNC_SERVER`, son
+numéro lu en « Lié à #N ». Puis le **PC** se connecte par JSON-RPC à ce
+serveur et **remplace la description de la tâche** par un paragraphe
+`UIA ajouté depuis Odoo`. Contrairement à `create_and_sync` et
+`sync_stars`, le PC écrit donc ici dans un enregistrement du serveur.
+
+| Vérification | Ce que le téléphone prouve |
+|--------------|----------------------------|
+| `bandeau_apres_pull` | dans la note ouverte, ⋯ › « Ramener depuis Odoo » finit sur « Note mise à jour depuis … » ; la feuille fermée, le bandeau « Mis à jour depuis Odoo : … » montre « Voir » et « Annuler » (lu dans ses 10 s) |
+| `liste_sans_pastille` | de retour à la liste, la note y est sans la pastille « Mis à jour » : elle était ouverte pendant le pull ; ignorée quand le pull n'a rien ramené |
+
+Clés : `UIA_SYNC_SERVER` (et `UIA_SYNC_PROJECT`, comme pour
+`create_and_sync`), puis la connexion du PC : `UIA_CHAT_DB`,
+`UIA_SELF_LOGIN`, `UIA_SELF_PASSWORD` — le compte du téléphone sur ce
+serveur, pour que la tâche soit la sienne — et `UIA_ALLOW_HTTP` pour un
+serveur `http://`. Une de ces clés absente (sauf les deux facultatives)
+ignore le scénario avant de toucher au téléphone.
+
+`UIA_CHAT_DB` doit être la base de `UIA_SYNC_SERVER` : le scénario
+l'emprunte à `chat_push` et ne le vérifie pas. Une autre base fait
+échouer la connexion du PC **après** la création de la note et de la
+tâche : `bandeau_apres_pull` est alors en échec, pas ignoré (et
+`liste_sans_pastille` ignorée).
+
+Écrit : une note sur le téléphone et une tâche sur le serveur, gardées
+toutes deux (à supprimer à la main si voulu), et la description de cette
+tâche, remplacée une fois. Ni « Voir » ni « Annuler » n'est touché ; rien
+n'est supprimé.
+
 ### Ce que les tests ne touchent jamais
 
 Supprimer, archiver, désinstaller, `pm clear`, « Réinitialiser
@@ -662,7 +695,10 @@ verrouiller, ni effacer une carte, ni vider l'historique NFC. Un dialogue natif 
 ferme par la touche retour (annuler), le choix d'app d'Android aussi
 (jamais « Une seule fois » ni « Toujours »), le choix de partage d'Android
 aussi (aucune cible touchée : rien ne quitte le téléphone), le panneau de synchro par
-« Annuler », la vue web intégrée par sa croix.
+« Annuler », la vue web intégrée par sa croix. Sur le serveur, le PC ne supprime
+rien ; il n'y écrit que pour `chat_push`, dont le pair écrit dans la
+conversation, et pour `pull_visible`, la description de la tâche que ce
+scénario vient de créer.
 
 ## Tests hors ligne des outils
 
@@ -1029,6 +1065,24 @@ Python standard library only, nothing installed on the phone.
   its options › ℹ show « Où est cette note ? » with « Seulement sur ce
   téléphone. » or a server's state, « Fermer » closes it; the note is then
   deleted (MANUAL line otherwise). Nothing is synced.
+- `pull_visible`: like `create_and_sync`, a note `uia-pv-<stamp>` is sent
+  as a task to `UIA_SYNC_SERVER` (`UIA_SYNC_PROJECT` honoured), its id
+  read as « Lié à #N »; then the PC logs in over JSON-RPC and **replaces
+  the task's description** with one paragraph: unlike `create_and_sync`
+  and `sync_stars`, the PC writes a server record here. `bandeau_apres_pull`: in the
+  open note, ⋯ › « Ramener depuis Odoo » ends on « Note mise à jour
+  depuis … », and the banner « Mis à jour depuis Odoo : … » shows « Voir »
+  and « Annuler » (read within its 10 s); `liste_sans_pastille`: the note
+  is listed without the « Mis à jour » badge (skipped when nothing was
+  pulled). Keys: `UIA_SYNC_SERVER`, `UIA_CHAT_DB`, `UIA_SELF_LOGIN`,
+  `UIA_SELF_PASSWORD` (the phone's own account), optional
+  `UIA_ALLOW_HTTP`; a missing key skips the scenario before the phone is
+  touched. `UIA_CHAT_DB` is assumed to be the database of
+  `UIA_SYNC_SERVER` and is not checked: another one makes the PC's login
+  fail after the note and the task exist: `bandeau_apres_pull` FAILs
+  rather than SKIPs.
+  Writes a note and a task, both kept, and the task's description once;
+  neither « Voir » nor « Annuler » is tapped, nothing is deleted.
 - `nfc_read_actions` (semi-automatic, `UIA_NFC_CARD`, nfc_card's prompts
   and waits): writes a Wi-Fi network `UIA-NFC-<stamp>` with an invented
   password on a test card (the secret warning accepted only when it names
