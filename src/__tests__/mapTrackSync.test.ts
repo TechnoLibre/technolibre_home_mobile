@@ -151,6 +151,8 @@ function geoServer(over: {
     }
     if (model === "geo.track" && method === "create") return { result: 7 };
     if (method === "search_read") return { result: [] };
+    // Every other model exists, without fields: a recheck goes past it
+    if (method === "fields_get") return { result: {} };
     return { result: true };
   });
 }

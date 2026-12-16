@@ -1714,6 +1714,8 @@ export const translations: Record<string, string> = {
   "server_recheck.missing": "Missing: {list}.",
   "server_recheck.unchecked": "Not checked: {list}.",
   "server_recheck.unreachable": "Server unreachable: nothing was checked, the previous answers are kept.",
+  "server_recheck.refused": "The server refused the check: {error}",
+  "server_recheck.failed": "The check failed: {error}",
   "server_recheck.module.project": "Projects",
   "server_recheck.module.crm": "CRM",
   "server_recheck.module.invoicing": "Invoicing",

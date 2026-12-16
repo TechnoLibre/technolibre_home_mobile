@@ -83,6 +83,8 @@ beforeEach(() => {
     recheckOptionalModels = vi.fn(async () => ({
         reached: true,
         caps: Object.fromEntries(OPTIONAL_MODELS.map((m) => [m, cap(m, m !== "geo.track")])),
+        stopped: null,
+        error: null,
     }));
     moduleState.mockReset().mockResolvedValue("installed");
     host = document.createElement("div");
@@ -115,7 +117,7 @@ describe("Applications › form: « Revérifier le serveur »", () => {
     });
 
     it("says the server is unreachable when no probe got an answer", async () => {
-        recheckOptionalModels.mockResolvedValue({ reached: false, caps: {} });
+        recheckOptionalModels.mockResolvedValue({ reached: false, caps: {}, stopped: "unreachable", error: null });
         vi.spyOn(networkService, "isOnline").mockResolvedValue(false);
         await mountForm();
         button().click();
@@ -124,12 +126,23 @@ describe("Applications › form: « Revérifier le serveur »", () => {
         expect(line()!.textContent!.trim()).toBe(fr["server_recheck.unreachable"]);
     });
 
-    it("a recheck that throws reads as unreachable", async () => {
+    it("says the server refused, with its error, when the login is refused", async () => {
+        recheckOptionalModels.mockResolvedValue({
+            reached: false, caps: {}, stopped: "refused", error: "Odoo auth error: Access Denied",
+        });
+        await mountForm({ ...APP, odooVersion: "18.0" });
+        button().click();
+        await settle();
+        expect(line()!.textContent!.trim()).toBe("Le serveur a refusé la vérification : Odoo auth error: Access Denied");
+        expect(moduleState).toHaveBeenCalledTimes(1);
+    });
+
+    it("a recheck that throws says the check failed, not that the server is unreachable", async () => {
         recheckOptionalModels.mockRejectedValue(new Error("db busy"));
         await mountForm();
         button().click();
         await settle();
-        expect(line()!.textContent!.trim()).toBe(fr["server_recheck.unreachable"]);
+        expect(line()!.textContent!.trim()).toBe("La vérification a échoué : db busy");
         expect(button().disabled).toBe(false);
     });
 

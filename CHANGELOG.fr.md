@@ -801,10 +801,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sonde de nouveau les modules facultatifs dont l'appli se sert (projets,
   CRM, facturation, traces GPS, trace des synchros mobiles) et dit en une
   ligne ceux qui sont trouvés, absents ou non vérifiés, ou que le serveur
-  est injoignable. Un module trouvé absent est redemandé après une heure
-  au lieu d'un jour, et un « Synchroniser » touché à la main les revérifie
-  d'abord, si bien qu'un module installé sur le serveur compte tout de
-  suite ; hors ligne, les réponses précédentes restent
+  est injoignable ou a refusé, avec son erreur. Un module trouvé absent
+  est redemandé après une heure au lieu d'un jour, et un « Synchroniser »
+  touché à la main les revérifie d'abord, si bien qu'un module installé
+  sur le serveur compte tout de suite ; hors ligne, les réponses
+  précédentes restent. Une revérification se connecte une seule fois, si
+  bien qu'un mot de passe refusé coûte un échec de connexion et non un
+  par module
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

@@ -1932,7 +1932,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "cache stays. « Recheck the server » on an application's form "
                         + "probes them again, drops every other probe cached for that "
                         + "server once it answers, and says in one line the modules found, "
-                        + "missing or not checked, or that the server is unreachable.",
+                        + "missing or not checked, or that the server is unreachable or "
+                        + "refused, with its error. A recheck logs in once before its probes "
+                        + "and ends on any failure not tied to one model, so a refused login "
+                        + "costs one request and not one per module.",
                     fr: "OdooRpcClient parle à Odoo 16 à 18 par les seules routes standard "
                         + "(session/authenticate, dataset/call_kw), garde une session par url, "
                         + "utilisateur et base, et se reconnecte une fois sur le code 100 ou un "
@@ -1952,7 +1955,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "cache reste. « Revérifier le serveur » dans la fiche d'une "
                         + "application les sonde de nouveau, efface toute autre sonde gardée "
                         + "pour ce serveur dès qu'il répond, et dit en une ligne les modules "
-                        + "trouvés, absents ou non vérifiés, ou que le serveur est injoignable.",
+                        + "trouvés, absents ou non vérifiés, ou que le serveur est injoignable "
+                        + "ou a refusé, avec son erreur. Une revérification se connecte une "
+                        + "fois avant ses sondes et s'arrête à tout échec qui ne tient pas à "
+                        + "un modèle, si bien qu'une connexion refusée coûte une requête et "
+                        + "non une par module.",
                 },
                 dependsOn: ["deployment.applications"],
                 demo: NONE_BG,

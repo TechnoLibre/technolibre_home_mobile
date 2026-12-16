@@ -32,18 +32,23 @@ export const OPTIONAL_MODELS: readonly string[] = OPTIONAL_MODULES.map((m) => m.
 /**
  * One line, in the current language: the modules found, those missing,
  * and those unchecked (nothing known: a server error on a cache cleared
- * or never filled), each group left out when empty. A server that answered no probe reads
+ * or never filled), each group left out when empty, then the server's
+ * error when it refused (RecheckResult.stopped). A server that answered
+ * no probe reads « refused » with its error when it refused, else
  * « unreachable », whatever the cache holds.
  */
 export function recheckSummary(result: RecheckResult): string {
-  if (!result.reached) return t("server_recheck.unreachable");
+  const refused = result.stopped === "refused" ? t("server_recheck.refused", { error: result.error ?? "" }) : "";
+  if (!result.reached) return refused || t("server_recheck.unreachable");
   const groups: Record<"found" | "missing" | "unchecked", string[]> = { found: [], missing: [], unchecked: [] };
   for (const m of OPTIONAL_MODULES) {
     const cap = result.caps[m.model] ?? null;
     groups[cap === null ? "unchecked" : cap.exists ? "found" : "missing"].push(t(m.labelKey));
   }
-  return (["found", "missing", "unchecked"] as const)
-    .filter((g) => groups[g].length > 0)
-    .map((g) => t(`server_recheck.${g}`, { list: groups[g].join(", ") }))
-    .join(" ");
+  return [
+    ...(["found", "missing", "unchecked"] as const)
+      .filter((g) => groups[g].length > 0)
+      .map((g) => t(`server_recheck.${g}`, { list: groups[g].join(", ") })),
+    ...(refused ? [refused] : []),
+  ].join(" ");
 }

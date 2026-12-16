@@ -439,10 +439,12 @@ export class ApplicationsEditComponent extends EnhancedComponent {
      * « Recheck the server »: probes the optional modules of the stored
      * app's server again, dropping every probe cached for it once the
      * server answers (SyncService.recheckOptionalModels with clear), then
-     * shows in one line what was found or that the server is unreachable
-     * (recheckSummary); a recheck that throws reads as unreachable. An app
-     * on Odoo 18 then reads its chat module state again, its cache being
-     * gone. Offline, nothing is sent and the cache stays.
+     * shows in one line what was found, or that the server is unreachable
+     * or refused with its error (recheckSummary); a recheck that throws,
+     * which only a local database failure does, reads as a failed check
+     * with its message. An app on Odoo 18 then reads its chat module
+     * state again, its cache being gone. Offline, nothing is sent and the
+     * cache stays.
      */
     async recheckServer(): Promise<void> {
         const target = this.chatTarget();
@@ -454,8 +456,8 @@ export class ApplicationsEditComponent extends EnhancedComponent {
             const result = await this.syncService.recheckOptionalModels(target.creds, { online, clear: true });
             this.state.recheckLine = recheckSummary(result);
             if (result.reached) await this.loadChatModule();
-        } catch {
-            this.state.recheckLine = t("server_recheck.unreachable");
+        } catch (e: unknown) {
+            this.state.recheckLine = t("server_recheck.failed", { error: e instanceof Error ? e.message : String(e) });
         } finally {
             this.state.rechecking = false;
         }

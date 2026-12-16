@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import { DatabaseService } from "../services/databaseService";
 import {
@@ -8,7 +8,8 @@ import {
   knownAbsent,
   unusableReason,
 } from "../services/odoo/capabilityService";
-import { OdooRpcError, SyncCredentials } from "../services/odoo/odooRpcClient";
+import { OdooRpcClient, OdooRpcError, SyncCredentials, syncSessionKey } from "../services/odoo/odooRpcClient";
+import { OPTIONAL_MODELS } from "../services/odoo/serverModules";
 
 const CREDS: SyncCredentials = { odooUrl: "https://odoo.example.com", username: "u", password: "p", database: "db" };
 const CONFIG = "https://odoo.example.com|u|db";
@@ -227,6 +228,88 @@ describe("CapabilityService", () => {
       expect(result.reached).toBe(true);
       expect(result.caps["crm.lead"]!.exists).toBe(true);
       expect(result.caps["geo.track"]!.exists).toBe(false);
+    });
+
+    it("a failure tied to no model ends the run as refused, with its message", async () => {
+      await service(server(["geo.track"])).probe(CREDS, "geo.track");
+      const rpc = server([]);
+      rpc.fieldsGet = async (_c: SyncCredentials, model: string) => {
+        rpc.calls.push(`fields_get ${model}`);
+        throw new Error("HTTP 500 Internal Server Error");
+      };
+      const result = await service(rpc).recheck(CREDS, ["crm.lead", "geo.track"], { online: true, clear: true });
+      expect(fieldsGets(rpc)).toEqual(["fields_get crm.lead"]);
+      expect(result).toMatchObject({ reached: false, stopped: "refused", error: "HTTP 500 Internal Server Error" });
+      expect(result.caps["geo.track"]!.exists).toBe(false);
+      expect((await db.getServerCapability(CONFIG, "geo.track"))!.exists).toBe(false);
+    });
+
+    it("a server error on every model reads as refused, with the last message", async () => {
+      const rpc = server([]);
+      rpc.fieldsGet = async (_c: SyncCredentials, model: string) => {
+        throw new OdooRpcError(`boom ${model}`, "odoo.exceptions.UserError");
+      };
+      const result = await service(rpc).recheck(CREDS, ["crm.lead", "geo.track"], { online: true });
+      expect(result).toMatchObject({ reached: false, stopped: "refused", error: "boom geo.track" });
+    });
+
+    it("a run that asked every model, or got an answer, has no stop", async () => {
+      const result = await service(server(["geo.track"])).recheck(CREDS, ["crm.lead", "geo.track"], { online: true });
+      expect(result).toMatchObject({ reached: true, stopped: null, error: null });
+    });
+
+    it("offline and out of reach both end the run as unreachable", async () => {
+      expect(await service(server([])).recheck(CREDS, ["crm.lead"], { online: false }))
+        .toMatchObject({ reached: false, stopped: "unreachable", error: null });
+      expect(await service(server([], true)).recheck(CREDS, ["crm.lead"], { online: true }))
+        .toMatchObject({ reached: false, stopped: "unreachable", error: null });
+    });
+
+    describe("against a server that refuses the login", () => {
+      const ACCESS_DENIED = {
+        jsonrpc: "2.0", id: 1,
+        error: { code: 200, message: "Odoo Server Error", data: { name: "odoo.exceptions.AccessDenied", message: "Access Denied" } },
+      };
+      const SESSION_EXPIRED = {
+        jsonrpc: "2.0", id: 1,
+        error: { code: 100, message: "Odoo Session Expired", data: { name: "odoo.http.SessionExpiredException", message: "Session expired" } },
+      };
+      let paths: string[];
+
+      beforeEach(() => {
+        paths = [];
+        vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+          const path = new URL(url).pathname;
+          paths.push(path);
+          const body = path === "/web/session/authenticate" ? ACCESS_DENIED : SESSION_EXPIRED;
+          return new Response(JSON.stringify(body), { status: 200 });
+        }));
+      });
+      afterEach(() => vi.unstubAllGlobals());
+
+      const logins = () => paths.filter((p) => p === "/web/session/authenticate");
+
+      it("without a session, it is asked to log in once for the whole run", async () => {
+        await service(server(["geo.track"])).probe(CREDS, "geo.track");
+        const result = await service(new OdooRpcClient()).recheck(CREDS, OPTIONAL_MODELS, { online: true, clear: true });
+        expect(logins()).toHaveLength(1);
+        expect(paths).toEqual(["/web/session/authenticate"]);
+        expect(result).toMatchObject({ reached: false, stopped: "refused" });
+        expect(result.error).toContain("Access Denied");
+        expect(result.caps["geo.track"]!.exists).toBe(false);
+        expect((await db.getServerCapability(CONFIG, "geo.track"))!.exists).toBe(false);
+      });
+
+      it("with an expired session, it is asked to log in once for the whole run", async () => {
+        await SecureStoragePlugin.set({
+          key: syncSessionKey(CREDS),
+          value: JSON.stringify({ sessionId: "EXPIRED-1", odooMajorVersion: 17, createdAt: new Date().toISOString() }),
+        });
+        const result = await service(new OdooRpcClient()).recheck(CREDS, OPTIONAL_MODELS, { online: true });
+        expect(logins()).toHaveLength(1);
+        expect(result).toMatchObject({ reached: false, stopped: "refused" });
+        expect(result.error).toContain("Access Denied");
+      });
     });
 
     it("clear drops the server's other probes once it answered", async () => {

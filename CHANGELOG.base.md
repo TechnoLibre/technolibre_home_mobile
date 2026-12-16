@@ -717,10 +717,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the server » in its « Odoo Sync » section: it probes again the optional
   modules the app uses (projects, CRM, invoicing, GPS tracks, mobile sync
   trace) and says in one line which are found, missing or not checked, or
-  that the server is unreachable. A module found missing is asked again
-  after an hour instead of a day, and a « Synchronise » tapped by hand
-  rechecks them first, so a module installed on the server counts at
-  once; offline, the previous answers stay
+  that the server is unreachable or refused, with its error. A module
+  found missing is asked again after an hour instead of a day, and a
+  « Synchronise » tapped by hand rechecks them first, so a module
+  installed on the server counts at once; offline, the previous answers
+  stay. A recheck logs in once, so a refused password costs one failed
+  login and not one per module
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -2157,10 +2159,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sonde de nouveau les modules facultatifs dont l'appli se sert (projets,
   CRM, facturation, traces GPS, trace des synchros mobiles) et dit en une
   ligne ceux qui sont trouvés, absents ou non vérifiés, ou que le serveur
-  est injoignable. Un module trouvé absent est redemandé après une heure
-  au lieu d'un jour, et un « Synchroniser » touché à la main les revérifie
-  d'abord, si bien qu'un module installé sur le serveur compte tout de
-  suite ; hors ligne, les réponses précédentes restent
+  est injoignable ou a refusé, avec son erreur. Un module trouvé absent
+  est redemandé après une heure au lieu d'un jour, et un « Synchroniser »
+  touché à la main les revérifie d'abord, si bien qu'un module installé
+  sur le serveur compte tout de suite ; hors ligne, les réponses
+  précédentes restent. Une revérification se connecte une seule fois, si
+  bien qu'un mot de passe refusé coûte un échec de connexion et non un
+  par module
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un
