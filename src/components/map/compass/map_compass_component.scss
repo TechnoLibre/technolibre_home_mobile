@@ -10,16 +10,20 @@
 // of each period, plus half for lane-y), so the holder at the lanes'
 // centre follows x = 100 + 90 sin θ, y = 50 - 40 sin 2θ — the curve the
 // component draws. The holder carries a hand gripping a phone, over a
-// forearm that does not turn. Meanwhile the wrist turns the hand and the
-// phone together about the forearm's axis (mc-wrist, rotateY, 3 s there
-// and back): the hand is a 16 px deep 3D card, its front face showing
-// the screen with the thumb over it, its back face the phone's back
-// crossed by the fingers, and a profile across its middle seen when both
-// are edge-on. Colours come from the theme variables, so the dark, light
-// and Contraste themes all read it; the skin is one soft tone outlined in
-// --text. `--still` (reduced motion) stops the lanes and the wrist: the
-// hand stands face-on at the 8's centre, and the component draws a ring
-// of arrows round the wrist.
+// forearm that does not turn. Meanwhile the wrist moves the hand and the
+// phone together on two axes. It turns them about the forearm's axis
+// (mc-wrist on __hand, rotateY, 3 s there and back), and it tips them
+// about the wrist's hinge (mc-tilt on __wrist, rotateX ±35°, in phase
+// with lane-y): leaning back at the loops' tops, where the screen facing
+// you looks up, and forward at their bottoms, where it looks down. The
+// hand is a 16 px deep 3D card, its front face showing the screen with
+// the thumb over it, its back face the phone's back crossed by the
+// fingers, and a profile across its middle seen when both are edge-on.
+// Colours come from the theme variables, so the dark, light and
+// Contraste themes all read it; the skin is one soft tone outlined in
+// --text. `--still` (reduced motion) stops the lanes and both turns of
+// the wrist: the hand stands face-on at the 8's centre, and the
+// component draws a ring of arrows round the wrist.
 $mc-sine: cubic-bezier(0.37, 0, 0.63, 1);
 $mc-skin: #f1c7a0;
 .map-compass-component {
@@ -132,7 +136,8 @@ $mc-skin: #f1c7a0;
 	}
 
 	&__guide--still &__lane-x,
-	&__guide--still &__lane-y {
+	&__guide--still &__lane-y,
+	&__guide--still &__wrist {
 		animation: none;
 	}
 
@@ -154,6 +159,17 @@ $mc-skin: #f1c7a0;
 		width: 22px;
 		height: 30px;
 		overflow: visible;
+	}
+
+	// The hinge at the wrist, the bottom middle of the hand's box: it tips
+	// the hand and the phone back and forth, and passes the holder's
+	// perspective on to the hand's faces.
+	&__wrist {
+		position: absolute;
+		inset: 0;
+		transform-style: preserve-3d;
+		transform-origin: 50% 100%;
+		animation: mc-tilt 0.75s $mc-sine -1.125s infinite alternate;
 	}
 
 	&__hand {
@@ -319,10 +335,23 @@ $mc-skin: #f1c7a0;
 	}
 }
 
+// The wrist tips the hand back at the loops' tops and forward at their
+// bottoms: same period and delay as lane-y, whose `from` is the top.
+// rotateX with a positive angle sends the top of the hand away from you.
+@keyframes mc-tilt {
+	from {
+		transform: rotateX(35deg);
+	}
+	to {
+		transform: rotateX(-35deg);
+	}
+}
+
 // The OS setting alone, before the component reads it, keeps the hand still too.
 @media (prefers-reduced-motion: reduce) {
 	.map-compass-component__lane-x,
 	.map-compass-component__lane-y,
+	.map-compass-component__wrist,
 	.map-compass-component__hand {
 		animation: none !important;
 	}

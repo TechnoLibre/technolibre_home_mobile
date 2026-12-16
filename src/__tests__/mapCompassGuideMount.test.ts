@@ -14,6 +14,9 @@ vi.mock("@capacitor/app", () => ({
     App: { addListener: vi.fn(async () => ({ remove: vi.fn(async () => undefined) })) },
 }));
 
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { mount } from "@odoo/owl";
 import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
 import { MapCompassComponent } from "../components/map/compass/map_compass_component";
@@ -91,14 +94,19 @@ describe("MapCompassComponent guide", () => {
         expect(host.querySelector(".map-compass-component__guide circle:not(.map-compass-component__lens)")).toBeNull();
     };
 
-    it("animates a hand that grips the phone and turns at the wrist along the 8", async () => {
+    it("animates a hand that grips the phone and turns and tips at the wrist along the 8", async () => {
         await mountScreen();
         expect(guide().classList.contains("map-compass-component__guide--still")).toBe(false);
         const hand = host.querySelector<HTMLElement>(".map-compass-component__hand")!;
         expect(hand).not.toBeNull();
         expect(hand.classList.contains("map-compass-component__hand--moving")).toBe(true);
-        expect(hand.closest(".map-compass-component__lane-y")).not.toBeNull();
-        expect(host.querySelector(".map-compass-component__forearm")).not.toBeNull();
+        // The wrist tips the hand, the hand turns inside it; the forearm stays outside both.
+        const wrist = hand.parentElement!;
+        expect(wrist.classList.contains("map-compass-component__wrist")).toBe(true);
+        expect(wrist.closest(".map-compass-component__lane-y")).not.toBeNull();
+        const forearm = host.querySelector(".map-compass-component__forearm")!;
+        expect(forearm).not.toBeNull();
+        expect(wrist.contains(forearm)).toBe(false);
         // Screen and thumb on the front, the phone's back crossed by four fingers on the back, a profile between.
         expect(hand.querySelector(".map-compass-component__face--front .map-compass-component__screen")).not.toBeNull();
         expect(hand.querySelector(".map-compass-component__face--front .map-compass-component__thumb")).not.toBeNull();
@@ -123,6 +131,30 @@ describe("MapCompassComponent guide", () => {
         expect(host.querySelector(".map-compass-component__arrow--back")).not.toBeNull();
         expect(host.querySelector(".map-compass-component__path")).not.toBeNull();
         noDot();
+    });
+
+    it("turns the hand about the forearm and tips it in phase with lane-y, still under reduced motion", () => {
+        // Styles are not rendered in this suite: the rules are read from source.
+        const scss = readFileSync(
+            resolve(dirname(fileURLToPath(import.meta.url)), "../components/map/compass/map_compass_component.scss"),
+            "utf-8",
+        );
+        const keyframes = (name: string) => {
+            const at = scss.indexOf(`@keyframes ${name} {`);
+            expect(at, name).toBeGreaterThanOrEqual(0);
+            return scss.slice(at, scss.indexOf("\n}", at));
+        };
+        expect(keyframes("mc-wrist")).toMatch(/rotateY\(0deg\)[\s\S]*rotateY\(180deg\)/);
+        // Back at the loops' tops (lane-y's `from`), forward at their bottoms.
+        expect(keyframes("mc-tilt")).toMatch(/from \{\s*transform: rotateX\(35deg\)[\s\S]*to \{\s*transform: rotateX\(-35deg\)/);
+        expect(scss).toContain("animation: mc-lane-y 0.75s $mc-sine -1.125s infinite alternate;");
+        expect(scss).toMatch(
+            /&__wrist \{[^}]*transform-origin: 50% 100%;[^}]*animation: mc-tilt 0\.75s \$mc-sine -1\.125s infinite alternate;/,
+        );
+        expect(scss).toMatch(/&__guide--still &__wrist \{\s*animation: none;/);
+        const reduced = scss.slice(scss.indexOf("@media (prefers-reduced-motion: reduce)"));
+        expect(reduced).toContain(".map-compass-component__wrist,");
+        expect(reduced).toContain(".map-compass-component__hand {");
     });
 
     it("shows the hint line while it is due, and removes it at high", async () => {

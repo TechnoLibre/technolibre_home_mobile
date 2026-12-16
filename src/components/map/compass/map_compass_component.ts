@@ -67,7 +67,8 @@ interface CompassState {
  * read live from the Compass plugin, in words and on a 4-segment meter
  * (`accuracyLevel`), a hand gripping a phone that travels a figure 8
  * while the wrist turns it about the forearm (screen towards you, edge-on,
- * back, edge-on) to show the gesture, the numbered steps and the note on
+ * back, edge-on) and tips it back at the loops' tops and forward at their
+ * bottoms, to show the gesture, the numbered steps and the note on
  * metal; « C'est bon » appears once the accuracy is high. Without a
  * compass only that is said. With reduced motion the 8 is drawn still,
  * the hand face-on at its centre in a ring of arrows round the wrist,
@@ -116,35 +117,37 @@ export class MapCompassComponent extends EnhancedComponent {
                     <path class="map-compass-component__skin" d="M3 0 H19 L21 19 H1 Z"/>
                     <rect class="map-compass-component__sleeve" x="0" y="17" width="22" height="13" rx="3"/>
                   </svg>
-                  <div class="map-compass-component__hand"
-                       t-att-class="{'map-compass-component__hand--moving': !state.still}">
-                    <svg class="map-compass-component__face map-compass-component__face--front" viewBox="0 0 48 60">
-                      <path class="map-compass-component__skin"
-                            d="M9 28 C6 28 6 32 6 36 L7 48 C8 55 11 60 14 60 L34 60 C37 60 40 55 41 48 L42 36 C42 32 42 28 39 28 Z"/>
-                      <rect class="map-compass-component__body" x="11" y="2" width="26" height="48" rx="5"/>
-                      <rect class="map-compass-component__screen" x="14" y="7" width="20" height="36" rx="2"/>
-                      <rect t-foreach="fingers" t-as="y" t-key="y" class="map-compass-component__skin"
-                            x="4" t-att-y="y" width="11" height="7" rx="3.5"/>
-                      <path class="map-compass-component__thumb-line" d="M40 47 L32 31"/>
-                      <path class="map-compass-component__thumb" d="M40 47 L32 31"/>
-                    </svg>
-                    <svg class="map-compass-component__face map-compass-component__face--back" viewBox="0 0 48 60">
-                      <rect class="map-compass-component__body map-compass-component__body--back"
-                            x="11" y="2" width="26" height="48" rx="5"/>
-                      <circle class="map-compass-component__lens" cx="31" cy="9" r="3"/>
-                      <path class="map-compass-component__skin"
-                            d="M9 27 C6 27 6 31 6 35 L7 48 C8 55 11 60 14 60 L34 60 C37 60 38 55 36 48 L32 27 Z"/>
-                      <rect t-foreach="fingers" t-as="y" t-key="y" class="map-compass-component__skin"
-                            x="17" t-att-y="y" width="27" height="7" rx="3.5"/>
-                    </svg>
-                    <svg class="map-compass-component__face map-compass-component__face--side" viewBox="0 0 16 60">
-                      <rect class="map-compass-component__body map-compass-component__body--edge"
-                            x="5" y="2" width="6" height="48" rx="3"/>
-                      <path class="map-compass-component__skin"
-                            d="M3 22 C1 22 1 25 1 28 L2 52 C3 57 5 60 7 60 L11 60 C13 60 14 56 14 52 L15 26 C15 22 14 20 12 20 Z"/>
-                      <path t-foreach="fingers" t-as="y" t-key="y" class="map-compass-component__crease"
-                            t-att-d="'M9 ' + (y + 7) + ' H14'"/>
-                    </svg>
+                  <div class="map-compass-component__wrist">
+                    <div class="map-compass-component__hand"
+                         t-att-class="{'map-compass-component__hand--moving': !state.still}">
+                      <svg class="map-compass-component__face map-compass-component__face--front" viewBox="0 0 48 60">
+                        <path class="map-compass-component__skin"
+                              d="M9 28 C6 28 6 32 6 36 L7 48 C8 55 11 60 14 60 L34 60 C37 60 40 55 41 48 L42 36 C42 32 42 28 39 28 Z"/>
+                        <rect class="map-compass-component__body" x="11" y="2" width="26" height="48" rx="5"/>
+                        <rect class="map-compass-component__screen" x="14" y="7" width="20" height="36" rx="2"/>
+                        <rect t-foreach="fingers" t-as="y" t-key="y" class="map-compass-component__skin"
+                              x="4" t-att-y="y" width="11" height="7" rx="3.5"/>
+                        <path class="map-compass-component__thumb-line" d="M40 47 L32 31"/>
+                        <path class="map-compass-component__thumb" d="M40 47 L32 31"/>
+                      </svg>
+                      <svg class="map-compass-component__face map-compass-component__face--back" viewBox="0 0 48 60">
+                        <rect class="map-compass-component__body map-compass-component__body--back"
+                              x="11" y="2" width="26" height="48" rx="5"/>
+                        <circle class="map-compass-component__lens" cx="31" cy="9" r="3"/>
+                        <path class="map-compass-component__skin"
+                              d="M9 27 C6 27 6 31 6 35 L7 48 C8 55 11 60 14 60 L34 60 C37 60 38 55 36 48 L32 27 Z"/>
+                        <rect t-foreach="fingers" t-as="y" t-key="y" class="map-compass-component__skin"
+                              x="17" t-att-y="y" width="27" height="7" rx="3.5"/>
+                      </svg>
+                      <svg class="map-compass-component__face map-compass-component__face--side" viewBox="0 0 16 60">
+                        <rect class="map-compass-component__body map-compass-component__body--edge"
+                              x="5" y="2" width="6" height="48" rx="3"/>
+                        <path class="map-compass-component__skin"
+                              d="M3 22 C1 22 1 25 1 28 L2 52 C3 57 5 60 7 60 L11 60 C13 60 14 56 14 52 L15 26 C15 22 14 20 12 20 Z"/>
+                        <path t-foreach="fingers" t-as="y" t-key="y" class="map-compass-component__crease"
+                              t-att-d="'M9 ' + (y + 7) + ' H14'"/>
+                      </svg>
+                    </div>
                   </div>
                 </div>
               </div>

@@ -86,8 +86,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   from the dashboard, from Map settings, or from the banner's « ⚠ » when
   the compass is inaccurate, reads the sensor's accuracy live, shows the
   gesture as a hand gripping a phone that travels a figure 8 while the
-  wrist turns it, screen, edge, then back, with numbered steps, asks after 15 s below good to turn the phone
-  itself more, not only the arm, and says « All good » once it is good;
+  wrist turns it, screen, edge, then back, and tips it back at the top of
+  each loop and forward at the bottom, with numbered steps, asks after
+  15 s below good to turn the phone itself more, not only the arm, and
+  says « All good » once it is good;
   an amber dot on the rose marks an inaccurate compass. Every sensor
   stops while its screen is hidden
 - **GPS tracks to Odoo** — when the server has `geo_track`, every

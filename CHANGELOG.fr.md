@@ -96,7 +96,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   carte, ou depuis le « ⚠ » du bandeau quand la boussole est peu précise,
   lit en direct la précision du capteur, montre le geste par une main
   tenant un téléphone qui parcourt un 8 pendant que le poignet le fait
-  tourner, écran, profil puis dos, avec des étapes numérotées,
+  tourner, écran, profil puis dos, et le penche en arrière en haut de
+  chaque boucle et en avant en bas, avec des étapes numérotées,
   demande après 15 s sous « bonne » de faire davantage pivoter le
   téléphone, pas seulement le bras, et dit « C'est bon » une fois la
   précision bonne ; un point ambre sur la rose signale une boussole peu
