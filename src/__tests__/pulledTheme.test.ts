@@ -12,13 +12,14 @@ const ENTRY_SEL = ".note-entry-component--pulled";
 const TITLE_SEL = "#note-component #note__title.note__title--pulled";
 const BANNER_SEL = ".note-pulled-banner";
 const BTN_SEL = ".note-pulled-banner__btn";
+const CLOSE_SEL = ".note-pulled-banner__close";
 const BADGE_SEL = ".notes-item__pulled-badge";
 const RUN_SEL = ".pulled-run";
 const RUN_BTN_SEL = ".pulled-run__btn";
 
 /** Each new selector with its sheet. */
 const PULLED: [string, string][] = [
-    [ENTRY, ENTRY_SEL], [NOTE, BANNER_SEL], [NOTE, BTN_SEL], [CONTENT, TITLE_SEL],
+    [ENTRY, ENTRY_SEL], [NOTE, BANNER_SEL], [NOTE, BTN_SEL], [NOTE, CLOSE_SEL], [CONTENT, TITLE_SEL],
     [ITEM, BADGE_SEL], [ROOT, RUN_SEL], [ROOT, RUN_BTN_SEL],
 ];
 
@@ -66,6 +67,19 @@ describe("pulled changes theme", () => {
 
     it("the banner's buttons are 44 px tall", () => {
         expect(declsOf(sheet(NOTE), BTN_SEL)["min-height"]).toBe("2.75rem");
+    });
+
+    it.each(THEMES)("theme %s: the banner's ✕ reaches 4.5:1", (theme) => {
+        const v = themeVars(theme);
+        const bannerBg = resolveVar(declsOf(sheet(NOTE), BANNER_SEL)["background-color"], v);
+        const close = declsOf(sheet(NOTE), CLOSE_SEL);
+        expect(contrast(resolveVar(close.color, v), bannerBg), `${CLOSE_SEL} in ${theme}`).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it("the banner's ✕ is 44 px", () => {
+        const close = declsOf(sheet(NOTE), CLOSE_SEL);
+        expect(close["min-height"]).toBe("2.75rem");
+        expect(close["min-width"]).toBe("2.75rem");
     });
 
     it("the new rules take their colours from theme variables only", () => {

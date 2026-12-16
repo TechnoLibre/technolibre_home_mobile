@@ -683,6 +683,7 @@ export class NoteComponent extends EnhancedComponent {
 					<div class="note-pulled-banner__actions">
 						<button type="button" class="note-pulled-banner__btn" t-on-click="seePulled" t-esc="t('note_pulled.see')"/>
 						<button t-if="state.pulled.undo" type="button" class="note-pulled-banner__btn" t-on-click="undoPull" t-esc="t('note_pulled.undo')"/>
+						<button type="button" class="note-pulled-banner__close" t-att-aria-label="t('button.close')" t-on-click="dismissPulled">✕</button>
 					</div>
 				</div>
 				<p t-if="state.pulledNotice" class="note-pulled-banner note-pulled-banner__text" t-esc="state.pulledNotice"/>
@@ -2785,6 +2786,16 @@ export class NoteComponent extends EnhancedComponent {
 		this.state.pulledNotice = t("note_pulled.undone");
 		this.closePulledLater();
 		await this.saveNoteData();
+	}
+
+	/**
+	 * ✕: hides the banner and ends the glow now, as the end of
+	 * PULLED_BANNER_MS does; the note keeps the pulled values and nothing
+	 * is saved.
+	 */
+	dismissPulled(): void {
+		this.closePulled();
+		this.lightPulled([], false);
 	}
 
 	/** Hides the banner and the notice after « Annuler ». */

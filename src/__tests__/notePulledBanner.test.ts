@@ -143,6 +143,35 @@ describe("the open note after a pull", () => {
         expect(c.state.pulledNotice).toBe("Version d'avant la synchro rétablie : la prochaine synchro la renverra à Odoo.");
     });
 
+    it("✕ closes the banner and ends the glow, keeping the pulled note unsaved", async () => {
+        const { c, editSince } = screen(note(PULLED()), CHANGES);
+        c.state.note = note(PULLED());
+        c.showPulled(CHANGES, note(FOUR()));
+        expect(c.state.pulled).not.toBeNull();
+        expect(c.state.pulledGlow).toEqual(["e4"]);
+        c.dismissPulled();
+        expect(c.state.pulled).toBeNull();
+        expect(c.state.pulledGlow).toEqual([]);
+        expect(c.state.pulledGlowTitle).toBe(false);
+        expect(ids(c.state.note)).toEqual(["e4", "e1", "e2", "e3"]);
+        vi.advanceTimersByTime(10_000);
+        expect(c.state.pulled).toBeNull();
+        expect(editSince).not.toHaveBeenCalled();
+        c.showPulled(CHANGES, null);
+        expect(c.state.pulled).not.toBeNull();
+    });
+
+    it("the banner's ✕ is a button named Fermer", () => {
+        const tpl = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../components/note/note_component.ts"), "utf-8");
+        const start = tpl.indexOf('class="note-pulled-banner"');
+        const banner = tpl.slice(start, tpl.indexOf("</div>", tpl.indexOf('class="note-pulled-banner__actions"', start)));
+        const close = banner.match(/<button[^>]*class="note-pulled-banner__close"[^>]*>/);
+        expect(close).not.toBeNull();
+        expect(close![0]).toContain('type="button"');
+        expect(close![0]).toContain(`t-att-aria-label="t('button.close')"`);
+        expect(close![0]).toContain('t-on-click="dismissPulled"');
+    });
+
     it("a save after the pull withdraws Annuler", async () => {
         const { c } = screen(note(PULLED(), "Plan 2"), CHANGES);
         await c.reloadPulledFields();
