@@ -100,6 +100,9 @@ const FRONT_PALM_LINE = "M41 48 L42 36 C42 32 42 28 39 28 L13 28 C11.5 28 11 29.
 const FRONT_PALM_HEEL = "M11 44 V48.5 C9 49 7.5 50 7.5 52 C8.5 56 11 60 14 60 L34 60 C37 60 40 55 41 48";
 const FRONT_PALM = `${FRONT_PALM_LINE} ${FRONT_PALM_HEEL.replace("M11 44 ", "")} Z`;
 
+/** Where the little finger's knuckle meets the heel: its arc's point at y 47, on the circle of radius 4.4 round (33.33, 45.5). */
+const KNUCKLE_END = "37.47 47";
+
 /**
  * Back of the hand, in the back face's 48 x 60 box, seen from behind (the
  * phone's back spans x 11..37, y 2..50). One shape: the wrist at the
@@ -109,20 +112,24 @@ const FRONT_PALM = `${FRONT_PALM_LINE} ${FRONT_PALM_HEEL.replace("M11 44 ", "")}
  * box), each ending in a shallow knuckle that covers the edge's outline
  * (to x 37.75) without passing it: the side face draws the fingers going
  * round the edge. Below them the heel of the hand runs down that outline
- * too, from under the little finger (y 47), and covers the phone's bottom
- * corner whole before it narrows to the wrist: under the little finger
- * nothing of the phone's back shows. BACK_HAND fills it; its
- * outline is drawn apart in two pieces, BACK_HAND_LINE and the heel,
- * BACK_HAND_HEEL, which runs under the wrist band's cover (BACK_COVER)
- * where the band lies behind it, while the knuckles stay over it.
+ * too, from under the little finger, and covers the phone's bottom corner
+ * whole before it narrows to the wrist: under the little finger nothing
+ * of the phone's back shows. BACK_HAND fills it; its outline is drawn
+ * apart in two pieces, BACK_HAND_LINE and the heel, BACK_HAND_HEEL, which
+ * runs under the wrist band's cover (BACK_COVER) where the band lies
+ * behind it, while the knuckles stay over it. The two meet at KNUCKLE_END,
+ * on the little finger's knuckle: its arc stops there instead of curling
+ * back in under the finger, and the heel's round cap lies on the arc, so
+ * that neither end sticks out past the finger drawn round the edge when
+ * the cover hides the heel's outline next to it.
  */
 const BACK_HAND_LINE =
     "M7.5 46 C6 39 9 32 13 28 C15.5 23.5 18.5 21 23 21 L36 21 " +
-    FINGERS.map((y) => `A4.4 4.4 0 0 1 36 ${y + 7}`).join(" ");
-/** The back of the hand's heel, its outline from the base of the thumb (y 46) down to the wrist and up the phone's edge to under the little finger. */
-const BACK_HAND_HEEL = "M7.5 46 C9 53 15 56 16 60 L32 60 C33 55 37.75 54.5 37.75 47";
+    FINGERS.map((y, i) => `A4.4 4.4 0 0 1 ${i === FINGERS.length - 1 ? KNUCKLE_END : `36 ${y + 7}`}`).join(" ");
+/** The back of the hand's heel, its outline from the base of the thumb (y 46) down to the wrist and up the phone's edge to the little finger's knuckle. */
+const BACK_HAND_HEEL = `M7.5 46 C9 53 15 56 16 60 L32 60 C33 55 37.75 54.5 ${KNUCKLE_END}`;
 /** The fill of the back of the hand, one closed path; BACK_HAND_LINE and BACK_HAND_HEEL outline it. */
-const BACK_HAND = `M16 60 C15 56 9 53 ${BACK_HAND_LINE.slice(1)} L37.75 47 C37.75 54.5 33 55 32 60 Z`;
+const BACK_HAND = `M16 60 C15 56 9 53 ${BACK_HAND_LINE.slice(1)} C37.75 54.5 33 55 32 60 Z`;
 
 /**
  * The wrist band's cover on a face, in the holder's px, the hand's box: a
@@ -144,11 +151,37 @@ const FRONT_COVER = bandCover(49);
 const BACK_COVER = bandCover(47.5);
 
 /**
- * The phone's back as one path, the body's rectangle rounded by 5: with
- * BACK_HAND, the two pieces of the shade (__shade) that darkens the back
- * as the hand dives, so the dive reads as the back tipping away.
+ * The phone's back, the body's rectangle rounded by 5, in the back face's
+ * box (the phone's left edge at x 37). Its top corner on that edge turns
+ * by two chords of 45° instead of an arc, the chords of the corner's
+ * facets (CORNERS): the facets' rims on the back's side lie on it, and
+ * no step parts them where the back and the left edge show together.
  */
-const BACK_SHADE = `M16 2 H32 A5 5 0 0 1 37 7 V45 A5 5 0 0 1 32 50 H16 A5 5 0 0 1 11 45 V7 A5 5 0 0 1 16 2 Z`;
+const BACK_BODY = "M16 2 H32 L35.54 3.46 L37 7 V45 A5 5 0 0 1 32 50 H16 A5 5 0 0 1 11 45 V7 A5 5 0 0 1 16 2 Z";
+
+/**
+ * BACK_BODY inset by half a stroke (0.75), its chords' joins moved along
+ * their bisectors: with CAMERA_SHADE and BACK_HAND, the three pieces of
+ * the shade (__shade) that darkens the back as the hand dives, so the
+ * dive reads as the back tipping away. Each piece darkens fills only:
+ * this one stops on the inner edge of the body's outline, and the hand's
+ * lies under every outline of the hand, so the outlines keep the --text
+ * colour of the forearm's, which runs on into them.
+ */
+const BACK_SHADE =
+    "M16 2.75 H31.85 L34.99 4.01 L36.25 7.15 V45 A4.25 4.25 0 0 1 32 49.25" +
+    " H16 A4.25 4.25 0 0 1 11.75 45 V7 A4.25 4.25 0 0 1 16 2.75 Z";
+
+/**
+ * The shade's piece over the camera, filled even-odd: the camera's rect
+ * inset by half its stroke (0.5), less the lens's ring of stroke (radius
+ * 1.75 to 3.25 round its centre), so it darkens the camera's and the
+ * lens's fills and none of their outlines.
+ */
+const CAMERA_SHADE =
+    "M17 5.5 H20 A2.5 2.5 0 0 1 22.5 8 V13 A2.5 2.5 0 0 1 20 15.5 H17 A2.5 2.5 0 0 1 14.5 13 V8 A2.5 2.5 0 0 1 17 5.5 Z" +
+    " M15.25 10.5 A3.25 3.25 0 1 0 21.75 10.5 A3.25 3.25 0 1 0 15.25 10.5 Z" +
+    " M16.75 10.5 A1.75 1.75 0 1 0 20.25 10.5 A1.75 1.75 0 1 0 16.75 10.5 Z";
 
 /** Folds of the back of the hand: a line between each pair of fingers, from the dorsum to the knuckles. */
 const BACK_CREASES = FINGERS.slice(1)
@@ -196,16 +229,20 @@ const CHORD = 3.83;
  * its neighbour's and the left edge's, so they meet at shared points,
  * where the round caps join them as one bent line; its fill runs a
  * quarter unit past both ends, under its neighbour's, so no hairline of
- * background shows between two fills. The phone has no top face nor
- * right corners: the top faces up, away from the eye of the holder's
- * perspective (level with the holder's middle, below the top), and the
- * dive only tips it further; the right edge faces away all through the
- * turn, 0 to 180°. Never drawn, they would still be sorted with the
- * faces in 3D, which splits planes and leaves specks where none shows.
+ * background shows between two fills. The rim on the back's side lies on
+ * the back's outline (BACK_BODY), which turns that corner by the same
+ * two chords. The lower facet's `end` closes the band across the depth at
+ * its upper end, shown only while the upper facet hides (__rim--end).
+ * The phone has no top face nor right corners: the top faces up, away
+ * from the eye of the holder's perspective (level with the holder's
+ * middle, below the top), and the dive only tips it further; the right
+ * edge faces away all through the turn, 0 to 180°. Never drawn, they
+ * would still be sorted with the faces in 3D, which splits planes and
+ * leaves specks where none shows.
  */
 const CORNERS = [
-    { facet: "corner-left-low", rim: `M0 0 H${CHORD} M0 4 H${CHORD}` },
-    { facet: "corner-left-high", rim: `M0 0 H${CHORD} V4 H0` },
+    { facet: "corner-left-low", rim: `M0 0 H${CHORD} M0 4 H${CHORD}`, end: `M${CHORD} 0 V4` },
+    { facet: "corner-left-high", rim: `M0 0 H${CHORD} V4 H0`, end: "" },
 ] as const;
 
 /** Lit segments of the meter for `a`: unknown 0, unreliable 1, low 2, medium 3, high 4. */
@@ -309,25 +346,37 @@ export class MapCompassComponent extends EnhancedComponent {
                         <path class="map-compass-component__thumb" d="M40 47 L32 31"/>
                       </svg>
                       <svg class="map-compass-component__face map-compass-component__face--back" viewBox="0 0 48 60">
-                        <rect class="map-compass-component__body map-compass-component__body--back"
-                              x="11" y="2" width="26" height="48" rx="5"/>
+                        <defs>
+                          <clipPath id="map-compass-component-cover-back" clipPathUnits="userSpaceOnUse">
+                            <rect x="0" y="0" width="38.5" height="62"/>
+                          </clipPath>
+                          <linearGradient id="map-compass-component-wrist-fade" gradientUnits="userSpaceOnUse"
+                                          x1="0" y1="47.5" x2="0" y2="60">
+                            <stop offset="0" stop-color="#000000"/>
+                            <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+                          </linearGradient>
+                        </defs>
+                        <path class="map-compass-component__body map-compass-component__body--back" t-att-d="backBody"/>
+                        <path class="map-compass-component__shade" t-att-d="backShade"/>
                         <rect class="map-compass-component__camera" x="14" y="5" width="9" height="11" rx="3"/>
                         <circle class="map-compass-component__lens" cx="18.5" cy="10.5" r="2.5"/>
+                        <path class="map-compass-component__shade" fill-rule="evenodd" t-att-d="cameraShade"/>
                         <path class="map-compass-component__skin map-compass-component__skin--bare" t-att-d="backHand"/>
+                        <path class="map-compass-component__shade map-compass-component__shade--wrist" t-att-d="backHand"/>
                         <path class="map-compass-component__line map-compass-component__heel" t-att-d="backHandHeel"/>
-                        <path class="map-compass-component__skin map-compass-component__skin--bare map-compass-component__cover map-compass-component__cover--back"
-                              t-att-d="backCover"/>
+                        <g class="map-compass-component__cover-clip" clip-path="url(#map-compass-component-cover-back)">
+                          <g class="map-compass-component__cover map-compass-component__cover--back">
+                            <path class="map-compass-component__skin map-compass-component__skin--bare" t-att-d="backCover"/>
+                            <path class="map-compass-component__shade map-compass-component__shade--wrist" t-att-d="backCover"/>
+                          </g>
+                        </g>
                         <path class="map-compass-component__line" t-att-d="backHandLine"/>
                         <path class="map-compass-component__crease" t-att-d="backCreases"/>
-                        <g class="map-compass-component__shade">
-                          <path t-att-d="backShade"/>
-                          <path t-att-d="backHand"/>
-                        </g>
                       </svg>
                       <svg class="map-compass-component__face map-compass-component__face--side" viewBox="0 0 16 60">
                         <rect class="map-compass-component__body map-compass-component__body--edge map-compass-component__body--bare"
                               x="6.5" y="6.5" width="3" height="42"/>
-                        <path class="map-compass-component__rim" d="M6 7 V48.5 M10 21 V7"/>
+                        <path class="map-compass-component__rim" d="M6 7 V45.5 M10 21 V7"/>
                         <rect class="map-compass-component__button" x="7.2" y="10" width="1.6" height="7" rx="0.8"/>
                         <g class="map-compass-component__profile">
                           <path class="map-compass-component__skin map-compass-component__skin--bare" t-att-d="sideHand"/>
@@ -343,6 +392,7 @@ export class MapCompassComponent extends EnhancedComponent {
                         <rect class="map-compass-component__body map-compass-component__body--edge map-compass-component__body--bare"
                               x="-0.25" y="0" t-att-width="chord + 0.5" height="4"/>
                         <path class="map-compass-component__rim" t-att-d="corner.rim"/>
+                        <path t-if="corner.end" class="map-compass-component__rim map-compass-component__rim--end" t-att-d="corner.end"/>
                       </svg>
                     </div>
                   </div>
@@ -382,7 +432,9 @@ export class MapCompassComponent extends EnhancedComponent {
     readonly backCreases = BACK_CREASES;
     readonly frontCover = FRONT_COVER;
     readonly backCover = BACK_COVER;
+    readonly backBody = BACK_BODY;
     readonly backShade = BACK_SHADE;
+    readonly cameraShade = CAMERA_SHADE;
     readonly sideHand = SIDE_HAND;
     readonly sideHandLine = SIDE_HAND_LINE;
     readonly corners = CORNERS;
