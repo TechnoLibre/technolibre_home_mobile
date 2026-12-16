@@ -124,6 +124,15 @@ describe("MapCompassComponent guide", () => {
         for (const [x, y] of [[x1, y1], [x2, y2]]) expect(x).toBeCloseTo(16 - (2 * (y - 54)) / 19, 1);
         // No line across the band's top nor its bottom: it runs on into the palm and the forearm.
         expect(sides.split("M").length - 1).toBe(2);
+        // Its nape runs the same sides 1.5 units higher, under the little finger, with no line across its top.
+        const nape = cuff.querySelector(".map-compass-component__nape")!;
+        const napeSides = nape.querySelector(".map-compass-component__line")!.getAttribute("d")!;
+        const ends = Array.from(napeSides.matchAll(/([\d.]+) ([\d.]+)/g), (m) => [Number(m[1]), Number(m[2])]);
+        expect(ends.length).toBe(4);
+        // Each on a side's line, the right side the left one mirrored about the axis (x 24).
+        for (const [x, y] of ends) expect(Math.min(x, 48 - x)).toBeCloseTo(16 - (2 * (y - 54)) / 19, 1);
+        expect(Math.min(...ends.map(([, y]) => y))).toBe(47.5);
+        expect(napeSides.split("M").length - 1).toBe(2);
         // Screen and thumb on the front.
         const face = (name: string) => hand.querySelector(`.map-compass-component__face--${name}`)!;
         expect(face("front").querySelector(".map-compass-component__screen")).not.toBeNull();
@@ -140,6 +149,9 @@ describe("MapCompassComponent guide", () => {
         const backD = back[0].getAttribute("d")!;
         const knuckles = Array.from(backD.matchAll(/A([\d.]+) [\d.]+ 0 0 1 ([\d.]+) ([\d.]+)/g));
         expect(backD).toMatch(/^M16 60 .*Z$/);
+        // Below the little finger the heel runs down the edge's outline, over the phone's bottom corner.
+        expect(backD).toContain("L37.75 47 C37.75");
+        expect(face("back").querySelector(".map-compass-component__heel")!.getAttribute("d")).toMatch(/ 37\.75 47$/);
         expect(knuckles.length).toBe(4);
         // Each knuckle is a 7-unit arc between the fingers' rows: its bulge stays within the edge's outline (x 37.75).
         for (const [, r, x] of knuckles) {
@@ -154,10 +166,12 @@ describe("MapCompassComponent guide", () => {
         const edge = face("side").querySelector(".map-compass-component__body--edge")!;
         expect(Number(edge.getAttribute("width"))).toBeLessThanOrEqual(26 / 6);
         // Its fill stays off the front's and the back's planes (x 6 and 10), and its outline on the screen's side
-        // stops where the front's fingers lie in that plane (y 21 to 49).
+        // stops where the front's fingers lie in that plane (y 21 to 49). It starts where the corner's lower facet
+        // does (y 7) and ends inside the little finger (y 42 to 49), where the palm wraps the phone's corner.
         expect(Number(edge.getAttribute("x"))).toBeGreaterThan(6);
         expect(Number(edge.getAttribute("x")) + Number(edge.getAttribute("width"))).toBeLessThan(10);
-        expect(face("side").querySelector(".map-compass-component__rim")!.getAttribute("d")).toBe("M6 6 V50 H10 V49 M10 21 V6");
+        expect(Number(edge.getAttribute("y")) + Number(edge.getAttribute("height"))).toBe(48.5);
+        expect(face("side").querySelector(".map-compass-component__rim")!.getAttribute("d")).toBe("M6 7 V48.5 M10 21 V7");
         expect(face("side").querySelector(".map-compass-component__button")).not.toBeNull();
         expect(face("side").querySelectorAll(".map-compass-component__profile").length).toBe(1);
         // The profile's outline leaves its bottom open, where the palm runs on into the wrist, past the hinge (y 60):
@@ -184,7 +198,17 @@ describe("MapCompassComponent guide", () => {
         expect(lid.getAttribute("height")).toBe("4");
         expect(lid.classList.contains("map-compass-component__body--bare")).toBe(true);
         expect(face("top").querySelector(".map-compass-component__rim")!.getAttribute("d")).toBe("M0 0 H16 M0 4 H16");
-        expect(hand.querySelectorAll("[class*='__face--corner-']").length).toBe(4);
+        // The corners' facets lie on the arc of radius 5 that the left edge (x 11) and the top (y 2) run into:
+        // each one 45° of it, its chord (2 x 5 sin 22.5°) long, so that the facets and the edge meet end on end.
+        const facets = Array.from(hand.querySelectorAll("[class*='__face--corner-']"));
+        expect(facets.length).toBe(4);
+        const chord = 10 * Math.sin(Math.PI / 8);
+        for (const f of facets) {
+            const rim = f.querySelector(".map-compass-component__rim")!.getAttribute("d")!;
+            const xs = Array.from(rim.matchAll(/[MH](-?[\d.]+)/g), (m) => Number(m[1]));
+            expect(Math.min(...xs)).toBe(0);
+            expect(Math.max(...xs)).toBeCloseTo(chord, 2);
+        }
         expect(host.querySelector(".map-compass-component__arrows")).toBeNull();
         noDot();
     });
@@ -278,15 +302,47 @@ describe("MapCompassComponent guide", () => {
         // face-on at the crossings (no delay: the rail starts there), furthest and back at the far ends.
         expect(keyframes("mc-wrist")).toMatch(/rotateY\(0deg\)[\s\S]*rotateY\(180deg\)/);
         expect(scss).toContain("animation: mc-wrist 0.75s $mc-sine infinite alternate;");
-        expect(keyframes("mc-tilt")).toMatch(/from \{\s*transform: rotateX\(0deg\)[\s\S]*to \{\s*transform: rotateX\(\$mc-dive\)/);
+        // The dive follows the turn: $mc-dive times the fourth power of the eased angle's share, sampled on
+        // $mc-turn, straight between the samples. Each sample is the share cubic-bezier(0.37, 0, 0.63, 1) gives.
         expect(scss).toMatch(/\$mc-dive: 35deg;/);
+        expect(keyframes("mc-tilt")).toMatch(
+            /@each \$at, \$share in \$mc-turn \{\s*#\{\$at\} \{\s*transform: rotateX\(\$mc-dive \* math\.pow\(\$share, 4\)\);/,
+        );
         expect(block("\n\t&__wrist {")).toContain("transform-origin: 50% 100%;");
-        expect(block("\n\t&__wrist {")).toContain("animation: mc-tilt 0.75s $mc-sine infinite alternate;");
+        expect(block("\n\t&__wrist {")).toContain("animation: mc-tilt 0.75s linear infinite alternate;");
+        expect(scss).toContain('@use "sass:math";');
+        const turnMap = scss.slice(scss.indexOf("$mc-turn: ("), scss.indexOf(");", scss.indexOf("$mc-turn: (")));
+        const turn = Array.from(turnMap.matchAll(/([\d.]+)%: ([\d.]+)/g), (m) => [Number(m[1]), Number(m[2])]);
+        expect(turn[0]).toEqual([0, 0]);
+        expect(turn[turn.length - 1]).toEqual([100, 1]);
+        /** The eased share of the angle at share `p` of the time, on cubic-bezier(0.37, 0, 0.63, 1). */
+        const eased = (p: number) => {
+            const at = (t: number, a: number, b: number) => 3 * (1 - t) ** 2 * t * a + 3 * (1 - t) * t * t * b + t ** 3;
+            let [lo, hi] = [0, 1];
+            for (let i = 0; i < 50; i++) {
+                const mid = (lo + hi) / 2;
+                if (at(mid, 0.37, 0.63) < p) lo = mid;
+                else hi = mid;
+            }
+            return at(lo, 0, 1);
+        };
+        for (const [p, share] of turn) expect(share, `share at ${p}%`).toBeCloseTo(eased(p / 100), 3);
+        /** The dive, in degrees, at share `p` (in %) of the time, as the keyframes interpolate it. */
+        const dive = (p: number) => {
+            const k = turn.findIndex(([at]) => at >= p);
+            if (turn[k][0] === p) return 35 * turn[k][1] ** 4;
+            const [[p0, s0], [p1, s1]] = [turn[k - 1], turn[k]];
+            return 35 * (s0 ** 4 + ((s1 ** 4 - s0 ** 4) * (p - p0)) / (p1 - p0));
+        };
+        // Under 10° up to 130° (64.53 % of the time), while the left edge and its fingers stand out of the
+        // phone; the whole of it at the far end.
+        for (let p = 0; p <= 64.53; p += 0.01) expect(dive(p), `dive at ${p}%`).toBeLessThan(10);
+        expect(dive(100)).toBe(35);
         // The profile, the faces, both sets of fingers and the left edge switch on and off with the wrist's period
         // and direction, by visibility, never by opacity: no hand is ever half drawn.
         expect(scss).toMatch(/&__hand--moving &__face--front,\s*&__hand--moving &__face--back \{\s*animation: mc-faces /);
-        for (const name of ["profile", "faces", "front-finger", "side-finger", "side"]) {
-            expect(scss).toContain(`animation: mc-${name} 0.75s linear infinite alternate;`);
+        for (const name of ["profile", "faces", "front-finger", "side-finger", "side", "heel", "cuff", "nape"]) {
+            expect(scss).toMatch(new RegExp(`mc-${name} 0\\.75s linear infinite alternate[;,]`));
             expect(keyframes(`mc-${name}`)).not.toContain("opacity");
         }
         expect(scss).toMatch(/&__profile \{\s*visibility: hidden;/);
@@ -310,6 +366,8 @@ describe("MapCompassComponent guide", () => {
         const front = visibleAt("mc-front-finger");
         const side = visibleAt("mc-side-finger");
         const edge = visibleAt("mc-side");
+        // The corner's lower facet faces the same way as the left edge, and goes with it.
+        expect(scss).toMatch(/&__hand--moving &__face--side,\s*&__hand--moving &__face--corner-left-low \{\s*animation: mc-side /);
         // The eased angle (cubic-bezier(0.37, 0, 0.63, 1)) passes 45° at 33.47 %, 72° at 43.65 %, 108° at
         // 56.35 % and 155° at 75.53 %.
         expect([43.65, 43.655, 56.345, 56.35].map(profile)).toEqual([false, true, true, false]);
@@ -341,23 +399,23 @@ describe("MapCompassComponent guide", () => {
             [100, 0],
         ]);
         expect([43.65, 43.66, 56.34, 56.35].map(profile)).toEqual([false, true, true, false]);
-        // The heels' outlines and the wrist band cross-fade, with the wrist's period and direction: the heels whole
-        // below 50° (35.47 %) and past 130° (64.53 %), the band whole from 60° to 120° (39.29 % to 60.71 %).
+        // The heels' outlines and the wrist band swap at 55° (37.4 %) and 125° (62.6 %), with the wrist's period
+        // and direction, never both drawn; the band's nape shows with the band, past 90° (50 %) only.
         expect(scss).toContain("animation: mc-heel 0.75s linear infinite alternate;");
         expect(scss).toContain("mc-cuff 0.75s linear infinite alternate,");
-        /** The opacity of `name` at each of its keyframes, by share in %. */
-        const opacities = (name: string) => {
-            const at = new Map<number, number>();
-            for (const m of keyframes(name).matchAll(/((?:[\d.]+%,?\s*)+)\{\s*opacity: ([\d.]+);/g)) {
-                for (const p of m[1].split(",")) at.set(parseFloat(p), Number(m[2]));
-            }
-            return at;
-        };
-        const heel = opacities("mc-heel");
-        const band = opacities("mc-cuff");
-        expect([...heel.keys()]).toEqual([...band.keys()]);
-        for (const [p, o] of heel) expect(o + band.get(p)!, `heel and band at ${p}%`).toBe(1);
-        expect([0, 35.47, 39.29, 60.71, 64.53, 100].map((p) => heel.get(p))).toEqual([1, 1, 0, 0, 1, 1]);
+        expect(scss).toMatch(/&__cuff--moving &__nape \{\s*animation: mc-nape 0.75s linear infinite alternate;/);
+        expect(scss).toMatch(/&__nape \{\s*visibility: hidden;/);
+        const heel = visibleAt("mc-heel");
+        const band = visibleAt("mc-cuff");
+        const nape = visibleAt("mc-nape");
+        expect([37.39, 37.4, 37.41, 62.59, 62.6, 62.61].map(heel)).toEqual([true, false, false, false, false, true]);
+        expect([37.4, 37.41, 62.59, 62.6].map(band)).toEqual([false, true, true, false]);
+        expect([50, 50.01, 62.59, 62.6].map(nape)).toEqual([false, true, true, false]);
+        for (let i = 0; i <= 10000; i++) {
+            const p = i / 100;
+            expect(heel(p) && band(p), `heel and band at ${p}%`).toBe(false);
+            if (nape(p)) expect(band(p) && p > 50, `nape at ${p}%`).toBe(true);
+        }
         // The OS setting alone stops every animation and takes the holder off the rail, back to the centre.
         const reduced = scss.slice(scss.indexOf("@media (prefers-reduced-motion: reduce)"));
         for (const name of [
@@ -370,8 +428,10 @@ describe("MapCompassComponent guide", () => {
             "face--front",
             "face--back",
             "face--side",
+            "face--corner-left-low",
             "heel",
             "cuff",
+            "nape",
             "forearm",
             "front-finger",
         ]) {

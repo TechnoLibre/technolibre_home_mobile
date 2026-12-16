@@ -89,11 +89,14 @@ const FINGERS = [21, 28, 35, 42] as const;
  * phone's bottom (y 50) down to the wrist (x 14..34 at y 60). Its fill is
  * one closed path; its outline is drawn apart in two pieces, the upper
  * part (FRONT_PALM_LINE) and the heel, from the edge at y 44 round the
- * bottom to the thumb's side (FRONT_PALM_HEEL), which fades out as the
- * turn narrows the palm (see __heel).
+ * bottom to the thumb's side (FRONT_PALM_HEEL), which hides as the turn
+ * narrows the palm (see __heel). The heel keeps to the edge (x 11) beside
+ * the little finger and bulges out only below it (from y 48.5): standing
+ * out past the plane of the fingers across the edge, a bulge beside the
+ * finger would cross it once the hand turns.
  */
 const FRONT_PALM_LINE = "M41 48 L42 36 C42 32 42 28 39 28 L13 28 C11.5 28 11 29.5 11 31 L11 44";
-const FRONT_PALM_HEEL = "M11 44 C9 45 7 46 7 48 C8 55 11 60 14 60 L34 60 C37 60 40 55 41 48";
+const FRONT_PALM_HEEL = "M11 44 V48.5 C9 49 7.5 50 7.5 52 C8.5 56 11 60 14 60 L34 60 C37 60 40 55 41 48";
 const FRONT_PALM = `${FRONT_PALM_LINE} ${FRONT_PALM_HEEL.replace("M11 44 ", "")} Z`;
 
 /**
@@ -104,19 +107,21 @@ const FRONT_PALM = `${FRONT_PALM_LINE} ${FRONT_PALM_HEEL.replace("M11 44 ", "")}
  * right to the phone's edge on that side (x 37 here, x 11 in the hand's
  * box), each ending in a shallow knuckle that covers the edge's outline
  * (to x 37.75) without passing it: the side face draws the fingers going
- * round the edge. Below them the heel of the hand covers the phone's
- * bottom corner, then narrows to the wrist. BACK_HAND fills it; its
+ * round the edge. Below them the heel of the hand runs down that outline
+ * too, from under the little finger (y 47), and covers the phone's bottom
+ * corner whole before it narrows to the wrist: under the little finger
+ * nothing of the phone's back shows. BACK_HAND fills it; its
  * outline is drawn apart in two pieces, BACK_HAND_LINE and the heel,
- * BACK_HAND_HEEL, which fades out as the turn narrows the hand (see
+ * BACK_HAND_HEEL, which hides as the turn narrows the hand (see
  * __heel).
  */
 const BACK_HAND_LINE =
     "M7.5 46 C6 39 9 32 13 28 C15.5 23.5 18.5 21 23 21 L36 21 " +
     FINGERS.map((y) => `A4.4 4.4 0 0 1 36 ${y + 7}`).join(" ");
-/** The back of the hand's heel, its outline from the base of the thumb (y 46) down to the wrist and up to the little finger. */
-const BACK_HAND_HEEL = "M7.5 46 C9 53 15 56 16 60 L32 60 C33 55 36 53 36 49";
+/** The back of the hand's heel, its outline from the base of the thumb (y 46) down to the wrist and up the phone's edge to under the little finger. */
+const BACK_HAND_HEEL = "M7.5 46 C9 53 15 56 16 60 L32 60 C33 55 37.75 54.5 37.75 47";
 /** The fill of the back of the hand, one closed path; BACK_HAND_LINE and BACK_HAND_HEEL outline it. */
-const BACK_HAND = `M16 60 C15 56 9 53 ${BACK_HAND_LINE.slice(1)} C36 53 33 55 32 60 Z`;
+const BACK_HAND = `M16 60 C15 56 9 53 ${BACK_HAND_LINE.slice(1)} L37.75 47 C37.75 54.5 33 55 32 60 Z`;
 
 /** Folds of the back of the hand: a line between each pair of fingers, from the dorsum to the knuckles. */
 const BACK_CREASES = FINGERS.slice(1)
@@ -136,9 +141,9 @@ const BACK_CREASES = FINGERS.slice(1)
  * middle (x 8), so that they meet the band's. They run on 8 units past
  * the hand's bottom (y 60), over the forearm, along its sides: the dive
  * about the wrist's hinge (y 60) lifts the profile, 13 px nearer, by
- * 13 sin(dive), up to 4.7 px while the profile shows, and the palm still
- * reaches the forearm. The fingers are not part of
- * it: their own face draws them in front of it, across the edge. Its
+ * 13 sin(dive), about 1 px while the profile shows, and the palm still
+ * reaches the forearm. The fingers are not part of it: their own face
+ * draws them in front of it, across the edge. Its
  * outline, SIDE_HAND_LINE, leaves the bottom open, where the palm runs on
  * into the wrist; SIDE_HAND closes it for the fill.
  */
@@ -149,18 +154,29 @@ const SIDE_HAND_LINE =
 const SIDE_HAND = `${SIDE_HAND_LINE} Z`;
 
 /**
+ * The chord of a 45° arc of radius 5, the phone's corner on the outlines'
+ * middle line: the length of a corner facet (2 x 5 sin 22.5°).
+ */
+const CHORD = 3.83;
+
+/**
  * The phone's two rounded top corners, two flat facets each, in the
- * facets' 5 x 4 box (x along the corner, y across the phone's depth),
+ * facets' CHORD x 4 box (x along the corner, y across the phone's depth),
  * drawn with a margin of 1 so that no outline reaches the SVG's edge.
  * __rim outlines their long sides, so the left edge, the facets and the
  * top run on as one band; the facet next to the top also closes its end
  * there, which outlines the band's top whenever the top itself is hidden.
+ * Each facet's rims span its chord exactly, end on end with its
+ * neighbours' and the left edge's, so they meet at shared points, where
+ * the round caps join them as one bent line; its fill runs a quarter unit
+ * past both ends, under its neighbours', so no hairline of background
+ * shows between two fills.
  */
 const CORNERS = [
-    { facet: "corner-left-low", rim: "M0 0 H5 M0 4 H5" },
-    { facet: "corner-left-high", rim: "M0 0 H5 V4 H0" },
-    { facet: "corner-right-high", rim: "M5 0 H0 V4 H5" },
-    { facet: "corner-right-low", rim: "M0 0 H5 M0 4 H5" },
+    { facet: "corner-left-low", rim: `M0 0 H${CHORD} M0 4 H${CHORD}` },
+    { facet: "corner-left-high", rim: `M0 0 H${CHORD} V4 H0` },
+    { facet: "corner-right-high", rim: `M${CHORD} 0 H0 V4 H${CHORD}` },
+    { facet: "corner-right-low", rim: `M0 0 H${CHORD} M0 4 H${CHORD}` },
 ] as const;
 
 /** Lit segments of the meter for `a`: unknown 0, unreliable 1, low 2, medium 3, high 4. */
@@ -237,10 +253,14 @@ export class MapCompassComponent extends EnhancedComponent {
                     <rect class="map-compass-component__sleeve" x="0" y="17" width="22" height="13" rx="3"/>
                   </svg>
                   <div class="map-compass-component__wrist">
-                    <svg class="map-compass-component__cuff" viewBox="14 48 20 13"
+                    <svg class="map-compass-component__cuff" viewBox="14 46.5 20 14.5"
                          t-att-class="{'map-compass-component__cuff--moving': !state.still}">
                       <path class="map-compass-component__skin map-compass-component__skin--bare" d="M16.53 49 H31.47 L32.63 60 H15.37 Z"/>
                       <path class="map-compass-component__line" d="M16.53 49 L15.37 60 M31.47 49 L32.63 60"/>
+                      <g class="map-compass-component__nape">
+                        <path class="map-compass-component__skin map-compass-component__skin--bare" d="M16.68 47.5 H31.32 L31.5 49.5 H16.5 Z"/>
+                        <path class="map-compass-component__line" d="M16.68 47.5 L16.53 49 M31.32 47.5 L31.47 49"/>
+                      </g>
                     </svg>
                     <div class="map-compass-component__hand"
                          t-att-class="{'map-compass-component__hand--moving': !state.still}">
@@ -267,8 +287,8 @@ export class MapCompassComponent extends EnhancedComponent {
                       </svg>
                       <svg class="map-compass-component__face map-compass-component__face--side" viewBox="0 0 16 60">
                         <rect class="map-compass-component__body map-compass-component__body--edge map-compass-component__body--bare"
-                              x="6.5" y="6" width="3" height="44"/>
-                        <path class="map-compass-component__rim" d="M6 6 V50 H10 V49 M10 21 V6"/>
+                              x="6.5" y="6.5" width="3" height="42"/>
+                        <path class="map-compass-component__rim" d="M6 7 V48.5 M10 21 V7"/>
                         <rect class="map-compass-component__button" x="7.2" y="10" width="1.6" height="7" rx="0.8"/>
                         <g class="map-compass-component__profile">
                           <path class="map-compass-component__skin map-compass-component__skin--bare" t-att-d="sideHand"/>
@@ -284,10 +304,10 @@ export class MapCompassComponent extends EnhancedComponent {
                               x="0" y="0" width="16" height="4"/>
                         <path class="map-compass-component__rim" d="M0 0 H16 M0 4 H16"/>
                       </svg>
-                      <svg t-foreach="corners" t-as="corner" t-key="corner.facet" viewBox="-1 -1 7 6"
+                      <svg t-foreach="corners" t-as="corner" t-key="corner.facet" t-att-viewBox="facetBox"
                            t-att-class="'map-compass-component__face map-compass-component__face--' + corner.facet">
                         <rect class="map-compass-component__body map-compass-component__body--edge map-compass-component__body--bare"
-                              x="0" y="0" width="5" height="4"/>
+                              x="-0.25" y="0" t-att-width="chord + 0.5" height="4"/>
                         <path class="map-compass-component__rim" t-att-d="corner.rim"/>
                       </svg>
                     </div>
@@ -329,6 +349,9 @@ export class MapCompassComponent extends EnhancedComponent {
     readonly sideHand = SIDE_HAND;
     readonly sideHandLine = SIDE_HAND_LINE;
     readonly corners = CORNERS;
+    readonly chord = CHORD;
+    /** The facets' viewBox: the chord and the depth, with a margin of 1 all round. */
+    readonly facetBox = `-1 -1 ${CHORD + 2} 6`;
     breadcrumbs = [
         { label: t("nav.home"), url: "/" },
         { label: t("map.title"), url: "/map" },
