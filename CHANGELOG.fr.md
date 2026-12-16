@@ -98,7 +98,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tenant un téléphone qui suit un 8 le dessus en avant, l'avant-bras
   derrière, et plonge dans chaque boucle pendant que le poignet le fait
   tourner, écran au croisement, profil puis dos au bout de la boucle,
-  avec des étapes numérotées,
+  le dos s'assombrissant à mesure qu'il plonge, avec des étapes
+  numérotées,
   demande après 15 s sous « bonne » de faire davantage pivoter le
   téléphone, pas seulement le bras, et dit « C'est bon » une fois la
   précision bonne ; un point ambre sur la rose signale une boussole peu

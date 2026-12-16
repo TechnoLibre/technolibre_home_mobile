@@ -88,7 +88,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   gesture as a hand gripping a phone that rides a figure 8 top first,
   its forearm trailing, and dives into each loop while the wrist turns
   it, screen at the crossing, edge, then back at the loop's far end,
-  with numbered steps, asks after
+  the back darkening as it dives, with numbered steps, asks after
   15 s below good to turn the phone itself more, not only the arm, and
   says « All good » once it is good;
   an amber dot on the rose marks an inaccurate compass. Every sensor

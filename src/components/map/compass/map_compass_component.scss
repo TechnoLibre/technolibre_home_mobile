@@ -27,15 +27,17 @@
 // out. A band of wrist between the hand and the forearm dives with the
 // hand but does not turn. The dive grows as the fourth power of the turn:
 // under 10° up to 130°, while the hand stands near edge-on, and the rest
-// of it on the way to the back (see mc-tilt).
+// of it on the way to the back (see mc-tilt); the back darkens with it
+// (mc-shade).
 //
 // The phone is a 3D box as thick as $mc-depth: its front face shows the
 // screen with the thumb over it, its back face the phone's back with the
 // back of the hand, its left side the thin edge seen when both are
 // edge-on, with the fingers across it and the hand in profile round it,
-// and its top, joined to the edges by its rounded corners, closes the box
-// when the top comes towards you. Every face stands on the box's own
-// surface, so none crosses the phone nor rises above it. Colours come
+// joined to the top by its rounded corner. Only faces the eye can see are
+// drawn: the top and the right edge face away all through the turn and
+// the dive (see CORNERS in the component). Every face stands on the box's
+// own surface, so none crosses the phone nor rises above it. Colours come
 // from the theme variables, so the dark, light and Contraste themes all
 // read it; the skin is one soft tone outlined in --text. `--still`
 // (reduced motion) stops the rail, the lanes and both turns of the wrist:
@@ -44,6 +46,9 @@
 @use "sass:math";
 
 $mc-sine: cubic-bezier(0.37, 0, 0.63, 1);
+// The holder's perspective, in px: the eye stands this far in front of the
+// holder's middle.
+$mc-eye: 300;
 $mc-skin: #f1c7a0;
 // The phone's thickness: the front and the back face stand this far apart.
 $mc-depth: 4px;
@@ -69,6 +74,78 @@ $mc-turn: (
 
 // The length of a corner facet, the component's CHORD.
 $mc-chord: 3.83px;
+
+// How dark the shade over the back gets at the deepest dive.
+$mc-shade: 0.18;
+
+// cubic-bezier's coordinate at $t for control coordinates $a and $b.
+@function mc-bezier($t, $a, $b) {
+	@return 3 * (1 - $t) * (1 - $t) * $t * $a + 3 * (1 - $t) * $t * $t * $b + $t * $t * $t;
+}
+
+// mc-wrist's eased angle, as a share of its 180°, at share $p of its time:
+// $mc-sine solved for the time by bisection, then read for the angle.
+@function mc-eased($p) {
+	$lo: 0;
+	$hi: 1;
+	@for $i from 1 through 40 {
+		$mid: ($lo + $hi) * 0.5;
+		@if mc-bezier($mid, 0.37, 0.63) < $p {
+			$lo: $mid;
+		} @else {
+			$hi: $mid;
+		}
+	}
+	@return mc-bezier($lo, 0, 1);
+}
+
+// The x on a face, from the hand's axis (x 24), that the holder's
+// perspective draws $xs px from the axis, the face turned $r about the
+// axis and standing $z in front of it (the front 2, the back -2): the
+// inverse of xs = (x cos r + z sin r) $mc-eye / ($mc-eye - (z cos r - x
+// sin r)). The dive is left out: within 10° it moves no point of the
+// heel more than 0.1 px across.
+@function mc-face-x($xs, $r, $z) {
+	$c: math.cos($r);
+	$s: math.sin($r);
+	@return math.div($xs * ($mc-eye - $z * $c) - $mc-eye * $z * $s, $mc-eye * $c - $xs * $s);
+}
+
+// The keyframes of a face's band cover (see __cover), shown from $from to
+// $to (shares of the time, in %) and hidden either side: at 26 steps
+// between, the face turned by mc-wrist's eased angle, a scaleX about the
+// axis and a shift map the cover's sides, 7.25 px from the axis at y 54,
+// onto the face's x where the band's are drawn. $z is the face's depth;
+// the back face is mirrored about the axis, so its scale and shift are
+// negated.
+@mixin mc-cover($from, $to, $z) {
+	0%,
+	#{$from - 0.01%} {
+		visibility: hidden;
+	}
+	@for $i from 0 through 25 {
+		$p: $from + math.div(($to - $from) * $i, 25);
+		$r: 180deg * mc-eased(math.div($p, 100%));
+		$left: mc-face-x(-7.25, $r, $z);
+		$right: mc-face-x(7.25, $r, $z);
+		$scale: math.div($right - $left, 14.5);
+		$shift: ($left + $right) * 0.5;
+		@if $z < 0 {
+			$scale: -$scale;
+			$shift: -$shift;
+		}
+		$x: math.div(math.round((24 + $shift - 24 * $scale) * 1000px), 1000);
+		$scale: math.div(math.round($scale * 10000), 10000);
+		#{$p} {
+			visibility: visible;
+			transform: translateX($x) scaleX($scale);
+		}
+	}
+	#{$to + 0.01%},
+	100% {
+		visibility: hidden;
+	}
+}
 
 // A $mc-chord x $mc-depth facet of a rounded corner, centred on ($x, $y) of
 // the hand's box, facing up and then leaned out by $angle round the depth.
@@ -223,7 +300,7 @@ $mc-chord: 3.83px;
 		width: 48px;
 		height: 60px;
 		margin: -30px 0 0 -24px;
-		perspective: 300px;
+		perspective: $mc-eye * 1px;
 
 		// Rides the rail, its centre on the 8, turned so that its top
 		// points along the 8's tangent: auto turns the holder's x axis
@@ -253,7 +330,11 @@ $mc-chord: 3.83px;
 
 	// The hinge at the wrist, the bottom middle of the hand's box: it dives
 	// the hand and the phone forward into each loop and raises them out of
-	// it, and passes the holder's perspective on to the hand's faces.
+	// it, and passes the holder's perspective on to the hand's faces. The
+	// wrist band has a hinge of its own (--band), the same, before the
+	// hand's: the holder keeps no 3D of its own, so each is drawn flat in
+	// turn, and the band lies behind every face of the hand whatever the
+	// turn, never cut by a face that crosses its plane.
 	&__wrist {
 		position: absolute;
 		inset: 0;
@@ -263,16 +344,15 @@ $mc-chord: 3.83px;
 	}
 
 	// The wrist between the hand and the forearm: a band of skin in the
-	// wrist's plane through the axis the hand turns about, so it dives with
-	// the hand but does not turn. A round wrist seen from any side is as
-	// wide as this band, whose sides carry on the forearm's from the
-	// phone's bottom (y 49) down: a palm narrowed by the turn keeps a
-	// wrist as wide as the forearm under it. The hand's faces lie in front
-	// of it or behind, each where the turn puts it; __line outlines its
-	// two sides. Face-on the palm covers it whole, and askew it would cut
-	// the outlines of the phone's bottom and of the palm's heel where they
-	// run behind its plane: it shows from 55° to 125° only (mc-cuff), while
-	// the heels' outlines hide, and switches with visibility as they do.
+	// plane through the axis the hand turns about, so it dives with the
+	// hand but does not turn. A round wrist seen from any side is as wide
+	// as this band, whose sides carry on the forearm's from the phone's
+	// bottom (y 49) down: a palm narrowed by the turn keeps a wrist as wide
+	// as the forearm under it. It lies behind the hand (see __wrist), and
+	// __line outlines its two sides. Face-on the palm covers it whole; it
+	// shows from 55° to 125° only (mc-cuff), switched with visibility, and
+	// there the faces' covers (__cover) hide the palm's heel where it lies
+	// in front of the band.
 	&__cuff {
 		position: absolute;
 		left: 14px;
@@ -288,12 +368,13 @@ $mc-chord: 3.83px;
 		}
 	}
 
-	// The band's top, 1.5 units higher, under the little finger: past
-	// edge-on the dive lifts the finger, which stands up to 15 px nearer
-	// than the band, by that depth times sin(dive), and the nape keeps the
-	// band's sides running on up into it. It shows only from 90° to the
-	// band's end (mc-nape): before 90°, nearer than the phone's bottom
-	// behind it, it would cover the bezel's far corner.
+	// The band's top, 1.5 units higher, under the little finger: with the
+	// back towards you the dive lifts the finger, which stands up to 15 px
+	// nearer than the band, by that depth times sin(dive), and the nape
+	// keeps the band's sides running on up into it. It shows only while
+	// the back does within the band's window, from 108° to 125° (mc-nape):
+	// in profile the palm narrows above y 50 and the nape's corners would
+	// stand out of it.
 	&__nape {
 		visibility: hidden;
 	}
@@ -360,37 +441,15 @@ $mc-chord: 3.83px;
 			transform: rotateY(-90deg) translateZ(15px);
 		}
 
-		// The phone's top (y 2), facing up: it shows whenever the top
-		// comes towards you, and closes the box there. It spans only the
-		// straight part of the top edge (x 16..32): the corners are rounded
-		// by 5, and a lid past them would jut out over them. As deep as the
-		// phone, it stands on the front's and the back's outlines' middle
-		// line, as the left edge and the corners do: their strokes overhang
-		// it by half their width, outwards, and none crosses it. Like the
-		// left edge and the corners, it is filled bare and __rim outlines
-		// its long sides only: its ends run on into the corners' facets,
-		// which close the band where it meets them. Its SVG has a margin of
-		// 1 all round, so its outline is never clipped.
-		&--top {
-			top: 30px - $mc-depth * 0.5 - 1px;
-			left: 15px;
-			width: 18px;
-			height: $mc-depth + 2px;
-			transform: rotateX(90deg) translateZ(28px);
-		}
-
-		// The rounded top corners (radius 5 round x 16 and x 32, y 7), each
-		// as two facets of 45° on the arc that runs on the outlines' middle
-		// line, the left edge's plane (x 11): the left edge (y 7) turns into
-		// the top (y 2) through them, each facet's ends on the arc's points
-		// at 0°, 45° and 90°, where its neighbour's start. Each is centred
-		// on its chord's middle and turns about it: rotateX lays it flat
-		// across the depth like the top, rotateZ leans it out by the angle
-		// of its chord.
+		// The rounded top left corner (radius 5 round x 16, y 7), as two
+		// facets of 45° on the arc that runs on the outlines' middle line,
+		// the left edge's plane (x 11): the left edge (y 7) turns into the
+		// top (y 2) through them, each facet's ends on the arc's points at
+		// 0°, 45° and 90°, where its neighbour's start. Each is centred on
+		// its chord's middle and turns about it: rotateX lays it flat across
+		// the depth, rotateZ leans it out by the angle of its chord.
 		&--corner-left-low,
-		&--corner-left-high,
-		&--corner-right-high,
-		&--corner-right-low {
+		&--corner-left-high {
 			width: $mc-chord + 2px;
 			height: $mc-depth + 2px;
 		}
@@ -401,14 +460,6 @@ $mc-chord: 3.83px;
 
 		&--corner-left-high {
 			@include mc-facet(14.23px, 2.73px, -22.5deg);
-		}
-
-		&--corner-right-high {
-			@include mc-facet(33.77px, 2.73px, 22.5deg);
-		}
-
-		&--corner-right-low {
-			@include mc-facet(36.27px, 5.23px, 67.5deg);
 		}
 	}
 
@@ -460,10 +511,12 @@ $mc-chord: 3.83px;
 	}
 
 	// The left edge goes with its fingers past 155°, for the same reason,
-	// and the corner's lower facet with it, which faces the same way: left
-	// alone, it would stand as a spur off the back's top corner.
+	// and the corner's facets with it: the lower one faces the same way and,
+	// left alone, would stand as a spur off the back's top corner; the
+	// upper one, facing up too, is turned away from the eye by then.
 	&__hand--moving &__face--side,
-	&__hand--moving &__face--corner-left-low {
+	&__hand--moving &__face--corner-left-low,
+	&__hand--moving &__face--corner-left-high {
 		animation: mc-side 0.75s linear infinite alternate;
 	}
 
@@ -498,14 +551,40 @@ $mc-chord: 3.83px;
 		stroke-linecap: round;
 	}
 
-	// The palm's heel on the front and on the back, the part of its outline
-	// round the bottom. Turned 60° away, the palm narrows to the wrist
-	// band's width, and the heel's outline would cross the band where it
-	// runs in front of it: the heel hides from 55° to 125°, where the band
-	// shows and its sides take over. Both switch with visibility at one
-	// instant, never fade: a half-faded outline reads as a ghost line.
-	&__hand--moving &__heel {
-		animation: mc-heel 0.75s linear infinite alternate;
+	// The wrist band's cover on the front and on the back (FRONT_COVER and
+	// BACK_COVER in the component), drawn over the heel's outline and under
+	// the rest of the face. While the band shows behind the hand, the
+	// palm's heel lies in front of it: narrower than the band, its outline
+	// would cross the wrist; wider, the palm stands out past the band's
+	// sides and needs its outline there. The cover hides the outline over
+	// the band and leaves it past it, so the hand and the band are outlined
+	// as one. It shows with the band while its face does (55° to 72°, 108°
+	// to 125°), each step of the turn mapping it onto the band (mc-cover).
+	&__cover {
+		visibility: hidden;
+	}
+
+	&__hand--moving &__cover--front {
+		animation: mc-cover-front 0.75s linear infinite alternate;
+	}
+
+	&__hand--moving &__cover--back {
+		animation: mc-cover-back 0.75s linear infinite alternate;
+	}
+
+	// The shade over the back (BACK_SHADE and BACK_HAND), outlines included:
+	// darker as the dive deepens past 125°, $mc-shade at the loop's far end
+	// (mc-shade).
+	&__shade {
+		fill: #000000;
+		stroke: #000000;
+		stroke-width: 1.5;
+		stroke-linejoin: round;
+		opacity: 0;
+	}
+
+	&__hand--moving &__shade {
+		animation: mc-shade 0.75s linear infinite alternate;
 	}
 
 	&__body {
@@ -514,12 +593,6 @@ $mc-chord: 3.83px;
 		&--back,
 		&--edge {
 			fill: var(--text-greyed-out);
-		}
-
-		// The top, lit from above: lighter than the edge below it, so the
-		// two read as faces of one box and not as two blocks.
-		&--lid {
-			fill: color-mix(in srgb, var(--text-greyed-out) 85%, #ffffff);
 		}
 
 		// The left edge and the corners continue one another: each is
@@ -741,24 +814,8 @@ $mc-chord: 3.83px;
 }
 
 // mc-wrist's eased angle passes 55° and 125° at 37.4 % and 62.6 % of the
-// time: the heels' outlines hide from one to the other included, the band
-// shows strictly between, as mc-faces and mc-profile swap.
-@keyframes mc-heel {
-	0%,
-	37.39% {
-		visibility: visible;
-	}
-	37.4%,
-	62.6% {
-		visibility: hidden;
-	}
-	62.61%,
-	100% {
-		visibility: visible;
-	}
-}
-
-// The wrist band, the other way round from mc-heel.
+// time: the wrist band shows strictly between, as mc-faces and mc-profile
+// swap.
 @keyframes mc-cuff {
 	0%,
 	37.4% {
@@ -774,13 +831,14 @@ $mc-chord: 3.83px;
 	}
 }
 
-// The band's nape, from 90° (50 %) to where the band goes (125°).
+// The band's nape, from where the back shows (108°, 56.35 %) to where the
+// band goes (125°).
 @keyframes mc-nape {
 	0%,
-	50% {
+	56.35% {
 		visibility: hidden;
 	}
-	50.01%,
+	56.36%,
 	62.59% {
 		visibility: visible;
 	}
@@ -832,6 +890,36 @@ $mc-chord: 3.83px;
 	}
 }
 
+// The covers follow the front from 55° until it hides at 72° (37.41 % to
+// 43.64 %), the back from where it shows at 108° until 125° (56.36 % to
+// 62.59 %).
+@keyframes mc-cover-front {
+	@include mc-cover(37.41%, 43.64%, 2);
+}
+
+@keyframes mc-cover-back {
+	@include mc-cover(56.36%, 62.59%, -2);
+}
+
+// The shade follows the dive (mc-tilt), the fourth power of the turn's
+// share, from none at 125° (62.6 %) to $mc-shade at the far end: before
+// 125° the wrist band shows beside the back of the hand, and a darker hand
+// would stand out of it where the cover hides their joint.
+@keyframes mc-shade {
+	$from: math.pow(math.div(125, 180), 4);
+	0%,
+	62.6% {
+		opacity: 0;
+	}
+	@each $at, $share in $mc-turn {
+		@if $at > 62.6% {
+			#{$at} {
+				opacity: $mc-shade * math.div(math.pow($share, 4) - $from, 1 - $from);
+			}
+		}
+	}
+}
+
 // The OS setting alone, before the component reads it, keeps the hand still too.
 @media (prefers-reduced-motion: reduce) {
 	.map-compass-component__lane-x,
@@ -844,7 +932,9 @@ $mc-chord: 3.83px;
 	.map-compass-component__face--back,
 	.map-compass-component__face--side,
 	.map-compass-component__face--corner-left-low,
-	.map-compass-component__heel,
+	.map-compass-component__face--corner-left-high,
+	.map-compass-component__cover,
+	.map-compass-component__shade,
 	.map-compass-component__cuff,
 	.map-compass-component__nape,
 	.map-compass-component__forearm,
