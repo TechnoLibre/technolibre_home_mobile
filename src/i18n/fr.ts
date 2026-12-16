@@ -2593,6 +2593,7 @@ export const translations: Record<string, string> = {
   "data_map.action.no_server.title": "Sans serveur",
   "data_map.action.no_server.text": "Sans application Odoo configurée, tout reste sur ce téléphone.",
   "data_map.state.title": "État actuel",
+  "data_map.state.updated_at": "Mis à jour à {time}",
   "data_map.state.notes": "Notes",
   "data_map.state.tasks": "Tâches",
   "data_map.state.tracks": "Traces GPS",

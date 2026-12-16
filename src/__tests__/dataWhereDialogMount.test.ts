@@ -8,8 +8,19 @@ vi.mock("../services/dataMap", async (importOriginal) => ({
     ...(await importOriginal<typeof import("../services/dataMap")>()),
     loadDataMapInput: vi.fn(),
 }));
+/** The Capacitor App listeners the components registered, by event name. */
+const appListeners = vi.hoisted(() => new Map<string, () => void>());
+vi.mock("@capacitor/app", () => ({
+    App: {
+        addListener: vi.fn(async (name: string, fn: () => void) => {
+            appListeners.set(name, fn);
+            return { remove: vi.fn(async () => { if (appListeners.get(name) === fn) appListeners.delete(name); }) };
+        }),
+    },
+}));
 
 import { EventBus, mount } from "@odoo/owl";
+import { __resetNetwork, __setNetworkStatus } from "@capacitor/network";
 import { Events } from "../constants/events";
 import { t } from "../i18n";
 import { NoteLink } from "../services/databaseService";
@@ -78,6 +89,8 @@ describe("DataWhereDialogComponent mounted", () => {
         for (const app of apps) app.destroy();
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
+        __resetNetwork();
+        appListeners.clear();
         document.body.innerHTML = "";
     });
 
@@ -93,8 +106,14 @@ describe("DataWhereDialogComponent mounted", () => {
             props: { target: { kind: "note", noteId: "n1" }, onClose },
             env: { databaseService: {}, syncService: { remoteDelete: { preview } }, eventBus },
         } as any);
-        apps.push({ destroy: () => dialog.__owl__.app.destroy() });
-        return { host, onClose, urls };
+        let destroyed = false;
+        const destroy = () => {
+            if (destroyed) return;
+            destroyed = true;
+            dialog.__owl__.app.destroy();
+        };
+        apps.push({ destroy });
+        return { host, onClose, urls, eventBus, destroy };
     }
 
     const text = (host: HTMLElement) => host.querySelector(".data-where-dialog")!.textContent!;
@@ -210,6 +229,63 @@ describe("DataWhereDialogComponent mounted", () => {
         expect(error.textContent).toBe("Le lien n'a pas pu s'ouvrir");
         expect(error.nextElementSibling!.classList.contains("error-dialog__actions")).toBe(true);
     });
+
+    /** n1 queued for A, nothing in Odoo yet. */
+    const pending = () => synced([], { syncRows: [{ id: "n1", perServer: { [A]: "pending" } }], links: [] });
+
+    it("the inspector reads again on each signal and stops once closed", async () => {
+        vi.mocked(loadDataMapInput).mockResolvedValueOnce(pending());
+        const { host, eventBus, destroy } = await mountDialog(synced());
+        await until(() => expect(text(host)).toContain(t("data_map.where.state.pending")));
+        eventBus.trigger(Events.OPTIONS_STATUS_CHANGED, {});
+        await until(() => expect(text(host)).toContain(t("data_map.where.state.synced")));
+        expect(text(host)).toContain("la tâche #41");
+        const signals: Array<[number, () => void]> = [
+            [3, () => eventBus.trigger(Events.RELOAD_NOTES)],
+            [4, () => eventBus.trigger(Events.NOTE_PULLED, { noteId: "n1" })],
+            [5, () => appListeners.get("resume")!()],
+            [6, () => __setNetworkStatus({ connected: false, connectionType: "none" })],
+        ];
+        for (const [n, fire] of signals) {
+            await until(() => expect(appListeners.has("resume")).toBe(true));
+            fire();
+            await until(() => expect(loadDataMapInput).toHaveBeenCalledTimes(n));
+        }
+        destroy();
+        eventBus.trigger(Events.RELOAD_NOTES);
+        __setNetworkStatus({ connected: true, connectionType: "wifi" });
+        await new Promise((r) => setTimeout(r, 50));
+        expect(loadDataMapInput).toHaveBeenCalledTimes(6);
+        expect(appListeners.has("resume")).toBe(false);
+    });
+
+    it("a refresh keeps the shown content until the new read lands", async () => {
+        let landSecond!: (data: DataMapInput) => void;
+        vi.mocked(loadDataMapInput)
+            .mockResolvedValueOnce(synced())
+            .mockImplementationOnce(() => new Promise<DataMapInput>((r) => { landSecond = r; }));
+        const { host, eventBus } = await mountDialog(synced());
+        await until(() => expect(text(host)).toContain("la tâche #41"));
+        eventBus.trigger(Events.RELOAD_NOTES);
+        await until(() => expect(loadDataMapInput).toHaveBeenCalledTimes(2));
+        await new Promise((r) => setTimeout(r, 50));
+        expect(text(host)).toContain("la tâche #41");
+        expect(text(host)).not.toContain("Lecture…");
+        landSecond(synced([], { links: [{ ...LINK, resId: 52 }] }));
+        await until(() => expect(text(host)).toContain("la tâche #52"));
+        const place = host.querySelector<HTMLElement>(".data-where-dialog__place .data-where-dialog__records")!;
+        expect(place.textContent).not.toContain("la tâche #41");
+    });
+
+    it("a read that succeeds after a failure clears the error", async () => {
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        vi.mocked(loadDataMapInput).mockRejectedValueOnce(new Error("database locked"));
+        const { host, eventBus } = await mountDialog(synced());
+        await until(() => expect(text(host)).toContain(t("data_map.where.load_error")));
+        eventBus.trigger(Events.RELOAD_NOTES);
+        await until(() => expect(text(host)).toContain("la tâche #41"));
+        expect(text(host)).not.toContain(t("data_map.where.load_error"));
+    });
 });
 
 describe("OptionsSyncDataComponent mounted", () => {
@@ -223,9 +299,55 @@ describe("OptionsSyncDataComponent mounted", () => {
 
     afterEach(() => {
         for (const app of apps) app.destroy();
+        vi.useRealTimers();
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
+        __resetNetwork();
+        appListeners.clear();
         document.body.innerHTML = "";
+    });
+
+    /** Mounts the page on the eventBus given; the dialog it opens shares that env. */
+    async function mountPage(eventBus: EventBus) {
+        const host = document.createElement("div");
+        document.body.appendChild(host);
+        const page: any = await mount(OptionsSyncDataComponent as any, host, {
+            props: {},
+            env: { databaseService: {}, syncService: { remoteDelete: { preview: vi.fn(async () => ODOO) } }, eventBus },
+        } as any);
+        apps.push({ destroy: () => page.__owl__.app.destroy() });
+        return host;
+    }
+
+    it("the page reads again, keeps its open list and its dialog, and says when", async () => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date(2026, 0, 2, 14, 5));
+        const pendingData = synced([], { syncRows: [{ id: "n1", perServer: { [A]: "pending" } }], links: [] });
+        const syncedData = synced();
+        // The page and its open dialog both read: one current value rather than a queue of answers
+        let current = pendingData;
+        vi.mocked(loadDataMapInput).mockImplementation(async () => current);
+        const eventBus = new EventBus();
+        const host = await mountPage(eventBus);
+        await until(() => expect(host.querySelector(".sync-data__count--pending")).not.toBeNull());
+        host.querySelector<HTMLButtonElement>(".sync-data__count--pending")!.click();
+        await until(() => expect(host.querySelector(".sync-data__list .sync-data__item")).not.toBeNull());
+        host.querySelector<HTMLButtonElement>(".sync-data__list .sync-data__item")!.click();
+        await until(() => expect(host.querySelector(".data-where-dialog")).not.toBeNull());
+        expect(host.querySelector(".sync-data__updated")!.textContent).toBe("Mis à jour à 14:05");
+        expect(host.querySelector(".sync-data__state-title")!.nextElementSibling!.classList.contains("sync-data__updated")).toBe(true);
+
+        vi.setSystemTime(new Date(2026, 0, 2, 14, 7));
+        current = syncedData;
+        eventBus.trigger(Events.OPTIONS_STATUS_CHANGED, {});
+        await until(() => expect(host.querySelector(".sync-data__updated")!.textContent).toBe("Mis à jour à 14:07"));
+        expect(host.querySelector(".sync-data__list")).toBeNull();
+        expect(host.querySelector(".data-where-dialog")).not.toBeNull();
+
+        current = pendingData;
+        eventBus.trigger(Events.RELOAD_NOTES);
+        await until(() => expect(host.querySelector(".sync-data__list .sync-data__item")).not.toBeNull());
+        expect(host.querySelector(".data-where-dialog")).not.toBeNull();
     });
 
     it("a listed note opens the inspector; a pending deletion stays plain text", async () => {

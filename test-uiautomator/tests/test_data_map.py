@@ -39,14 +39,15 @@ def guide_dump(titles) -> list:
     return parse_dump(dump(node(rid=data_map.PAGE_ID), *items))
 
 
-def state_dump(start: int = 0, stop: int | None = None) -> list:
+def state_dump(start: int = 0, stop: int | None = None, extra_after_title: tuple[str, ...] = ()) -> list:
     """The state: one server with nine counts, then the phone-only group with two.
 
     start and stop cut the page's texts, the page's root and the
-    navigation bar kept.
+    navigation bar kept. extra_after_title adds texts right after
+    « État actuel », before the first server.
     """
     rows = {"Notes": (3, 1, 0), "Tâches": (2, 1, 0), "Traces GPS": (1, 0, 1)}
-    items = [node(text="État actuel"), node(text="odoo.example.com")]
+    items = [node(text="État actuel"), *(node(text=text) for text in extra_after_title), node(text="odoo.example.com")]
     for label, (synced, pending, error) in rows.items():
         items.append(node(text=label))
         items.append(node(cls=BUTTON, text=f"Synchronisées : {synced}"))
@@ -117,6 +118,11 @@ class GuideTest(unittest.TestCase):
 class CountsTest(unittest.TestCase):
     def test_server_rows_and_phone_only_group(self):
         self.assertEqual(data_map.counts(state_dump()), FULL_COUNTS)
+
+    def test_the_updated_line_is_no_group(self):
+        nodes = state_dump(extra_after_title=("Mis à jour à 14:05",))
+        self.assertEqual(data_map.counts(nodes), FULL_COUNTS)
+        self.assertTrue(data_map.state_read(nodes))
 
     def test_labels_are_the_french_of_the_app(self):
         self.assertEqual(data_map.ROW_LABELS, {"Notes": "notes", "Tâches": "tasks", "Traces GPS": "tracks"})

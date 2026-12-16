@@ -90,6 +90,13 @@
 	margin: 0;
 }
 
+// The time of the last read, right under « État actuel »
+.sync-data__updated {
+	color: var(--text-greyed-out);
+	font-size: 0.85rem;
+	margin: 0;
+}
+
 .sync-data__state-line {
 	color: var(--text-greyed-out);
 	font-size: 0.9rem;

@@ -1,4 +1,4 @@
-import { onMounted, useState, xml } from "@odoo/owl";
+import { onMounted, onWillUnmount, useState, xml } from "@odoo/owl";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { getCurrentLocale, t } from "../../../i18n";
@@ -6,6 +6,7 @@ import {
 	LocalReason, NotePlace, NoteWhere, OpView, PlaceState, RecordView, TrackPlace, TrackWhere,
 	loadDataMapInput, noteWhere, trackWhere,
 } from "../../../services/dataMap";
+import { CoalescedRead, watchDataMapSignals } from "../../../services/dataMapRefresh";
 import { GEO_TRACK_MODEL } from "../../../services/map/trackOdoo";
 import type { RemoteDeletion } from "../../../services/noteRemoteDelete";
 import { CardActions, cardActionsAvailable } from "../../../plugins/cardActionsPlugin";
@@ -18,7 +19,7 @@ import { deletionLines } from "../../note_list/delete_dialog/note_delete_dialog_
 export type DataWhereTarget = { kind: "note"; noteId: string } | { kind: "track"; entryId: string };
 
 export interface DataWhereState {
-	/** The snapshot is being read: only the loading line and « Fermer » show. */
+	/** The first read has not landed: only the loading line and « Fermer » show. */
 	loading: boolean;
 	/** The snapshot could not be read. */
 	failed: boolean;
@@ -176,9 +177,14 @@ export function timeAhead(then: string, locale: string, now: Date = new Date()):
 
 /**
  * Read-only inspector of where one note or one GPS track lives, over the
- * screen. On mount it reads the snapshot of the local tables once
- * (loadDataMapInput: no network call, no write) and asks noteWhere or
- * trackWhere where the target lives. For a stored note it also reads what
+ * screen. It reads the snapshot of the local tables (loadDataMapInput: no
+ * network call, no write) and asks noteWhere or trackWhere where the
+ * target lives: on mount, then again on each signal of watchDataMapSignals
+ * (end of a sync, notes reloaded, a note pulled, the app back in the
+ * foreground, a network change) until it unmounts, the signals that arrive
+ * during a read folded into one more read (CoalescedRead). Only the first
+ * read shows the loading line: a reread keeps the body shown until its
+ * result lands, then replaces it in one go. For a stored note it also reads what
  * Odoo holds of it (syncService.remoteDelete.preview, local tables only) to
  * say what each deletion would do; a note not stored yet asks no preview
  * and has no deletion lines. A preview that rejects shows the unknown
@@ -202,6 +208,10 @@ export function timeAhead(then: string, locale: string, now: Date = new Date()):
  * shows one error line above « Fermer ».
  */
 export class DataWhereDialogComponent extends EnhancedComponent {
+	private reader!: CoalescedRead;
+	private stopSignals: (() => void) | null = null;
+	private destroyed = false;
+
 	static props = {
 		target: Object,
 		onClose: Function,
@@ -330,7 +340,16 @@ export class DataWhereDialogComponent extends EnhancedComponent {
 		this.state = useState<DataWhereState>({
 			loading: true, failed: false, note: null, track: null, deleteLines: [], stored: false, openError: "",
 		});
-		onMounted(() => { void this.load(); });
+		this.reader = new CoalescedRead(() => this.load());
+		onMounted(() => {
+			void this.reader.run();
+			this.stopSignals = watchDataMapSignals(this.eventBus, () => { void this.reader.run(); });
+		});
+		onWillUnmount(() => {
+			this.destroyed = true;
+			this.stopSignals?.();
+			this.stopSignals = null;
+		});
 	}
 
 	get target(): DataWhereTarget {
@@ -338,44 +357,54 @@ export class DataWhereDialogComponent extends EnhancedComponent {
 	}
 
 	/**
-	 * Reads the snapshot and settles the state once. A stored note's
+	 * Reads the snapshot and writes the whole state at once when the read
+	 * lands, so a reread never blanks what is shown. A stored note's
 	 * deletion lines come from its preview, null when preview rejects; a
 	 * note id no stored note has gets no preview and no lines. A track gets
-	 * trackDeleteLines, or nothing when no note holds it any more.
+	 * trackDeleteLines, or nothing when no note holds it any more. A read
+	 * that succeeds clears failed; one that fails empties the body and sets
+	 * failed. loading turns false when the first read lands and is never
+	 * set again. A read that lands after the dialog unmounted writes
+	 * nothing.
 	 */
 	async load(): Promise<void> {
+		let note: NoteWhere | null = null;
+		let track: TrackWhere | null = null;
+		let deleteLines: string[] = [];
+		let stored = false;
+		let failed = false;
 		try {
 			const input = await loadDataMapInput(this.databaseService);
 			const target = this.target;
 			if (target.kind === "track") {
-				const track = trackWhere(input, target.entryId);
-				this.state.track = track;
-				this.state.stored = track !== null;
-				this.state.deleteLines = track ? trackDeleteLines(track) : [];
+				track = trackWhere(input, target.entryId);
+				stored = track !== null;
+				deleteLines = track ? trackDeleteLines(track) : [];
 			} else {
-				const where = noteWhere(input, target.noteId);
-				this.state.note = where;
-				const stored = input.notes.find((n) => n.id === target.noteId);
-				this.state.stored = stored !== undefined;
-				if (stored) {
+				note = noteWhere(input, target.noteId);
+				const storedNote = input.notes.find((n) => n.id === target.noteId);
+				stored = storedNote !== undefined;
+				if (storedNote) {
 					let preview: RemoteDeletion[] | null = null;
 					try {
-						preview = await this.syncService.remoteDelete.preview(stored);
+						preview = await this.syncService.remoteDelete.preview(storedNote);
 					} catch (e) {
 						console.warn("[data_where] what Odoo holds of the note not read:", e);
 					}
-					this.state.deleteLines = noteDeleteLines(where, preview);
+					deleteLines = noteDeleteLines(note, preview);
 				}
 			}
 		} catch (e) {
-			console.warn("[data_where] data map load failed:", e);
-			this.state.note = null;
-			this.state.track = null;
-			this.state.deleteLines = [];
-			this.state.stored = false;
-			this.state.failed = true;
+			if (!this.destroyed) console.warn("[data_where] data map load failed:", e);
+			note = null;
+			track = null;
+			deleteLines = [];
+			stored = false;
+			failed = true;
 		}
-		this.state.loading = false;
+		if (this.destroyed) return;
+		Object.assign(this.state, { note, track, deleteLines, stored, failed });
+		if (this.state.loading) this.state.loading = false;
 	}
 
 	close(): void {

@@ -1,10 +1,12 @@
-import { onMounted, useState, xml } from "@odoo/owl";
+import { onMounted, onWillUnmount, useState, xml } from "@odoo/owl";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
+import { getCurrentLocale } from "../../../i18n";
 import { HeadingComponent } from "../../heading/heading_component";
 import { DataMap, DeletionView, PlaceState, buildDataMap, loadDataMapInput } from "../../../services/dataMap";
 import { GEO_TRACK_MODEL } from "../../../services/map/trackOdoo";
 import { NoteEntryTrackParams } from "../../../models/note";
 import { recordName } from "../../../utils/syncLabels";
+import { CoalescedRead, watchDataMapSignals } from "../../../services/dataMapRefresh";
 import { DataWhereDialogComponent, DataWhereTarget } from "./data_where_dialog_component";
 
 const BREADCRUMBS = [{ label: "Options", url: "/options" }];
@@ -36,9 +38,16 @@ export const LOCAL_GROUP = "local";
 
 export type ListGroup = "notes" | "tasks" | "tracks" | "deletions";
 
+/** The hour and minute of `at` (ms since the epoch) in `locale`'s format: « 14:05 », "2:05 PM". */
+export function clockTime(at: number, locale: string): string {
+	return new Date(at).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+}
+
 export interface SyncDataState {
 	map: DataMap | null;
 	failed: boolean;
+	/** When the last read that succeeded landed (ms since the epoch); null before it. */
+	updatedAt: number | null;
 	/** The key of the one list shown open, or null. */
 	open: string | null;
 	/** Note id → its title (« Sans titre » when empty); track entry id → its name, else its note's. */
@@ -62,15 +71,24 @@ export interface ListItem {
  * definition list whose `<dt>` is an action's title and `<dd>` its effect on
  * where the data lives.
  *
- * Below the guide, « État actuel » shows a read-only snapshot built once
- * when the page opens (loadDataMapInput then buildDataMap: local tables
- * only, no network call): per live server, the notes, tasks and GPS tracks
- * synced, pending or in error, and the deletions it still has to run; then
- * what lives on this phone only. Each count above 0 is a button that opens
- * the list of what it counts, one list at a time; a count of 0 is plain
- * text. Each note or track of an open list is a button that opens the
- * inspector of where it lives (DataWhereDialogComponent); a pending
- * deletion is plain text: what it deletes is already gone from this phone.
+ * Below the guide, « État actuel » shows a read-only snapshot of the local
+ * tables (loadDataMapInput then buildDataMap: no network call): per live
+ * server, the notes, tasks and GPS tracks synced, pending or in error, and
+ * the deletions it still has to run; then what lives on this phone only.
+ * The snapshot is read when the page opens, then again on each signal of
+ * watchDataMapSignals (end of a sync, notes reloaded, a note pulled, the
+ * app back in the foreground, a network change) until the page unmounts;
+ * CoalescedRead folds the signals that arrive during a read into one more
+ * read. A reread replaces the counts in place: the open list and the
+ * inspector stay open, and a line under the title gives the time of the
+ * last read that succeeded (« Mis à jour à 14:05 »).
+ *
+ * Each count above 0 is a button that opens the list of what it counts,
+ * one list at a time; a count of 0 is plain text. An open list whose count
+ * falls to 0 shows nothing and shows again if it refills. Each note or
+ * track of an open list is a button that opens the inspector of where it
+ * lives (DataWhereDialogComponent); a pending deletion is plain text: what
+ * it deletes is already gone from this phone.
  */
 export class OptionsSyncDataComponent extends EnhancedComponent {
 	static template = xml`
@@ -101,6 +119,7 @@ export class OptionsSyncDataComponent extends EnhancedComponent {
 
         <section class="sync-data__state">
           <h2 class="sync-data__state-title" t-esc="t('data_map.state.title')" />
+          <p t-if="state.map and state.updatedAt" class="sync-data__updated" t-esc="updatedText" />
           <p t-if="state.failed" class="sync-data__state-line sync-data__state-line--error" t-esc="t('data_map.state.load_error')" />
           <t t-elif="state.map">
             <p t-if="!state.map.trackUploadEnabled" class="sync-data__state-line" t-esc="t('data_map.state.upload_off')" />
@@ -124,7 +143,7 @@ export class OptionsSyncDataComponent extends EnhancedComponent {
                   </span>
                 </div>
                 <t t-foreach="buckets" t-as="bucket" t-key="bucket">
-                  <ul t-if="state.open === listKey(srv.configId, row, bucket)" class="sync-data__list">
+                  <ul t-if="state.open === listKey(srv.configId, row, bucket) and items(state.open).length" class="sync-data__list">
                     <li t-foreach="items(state.open)" t-as="item" t-key="item.id">
                       <button type="button" class="sync-data__item" t-on-click="() => this.openItem(row, item.id)"
                         t-esc="item.label" />
@@ -137,7 +156,7 @@ export class OptionsSyncDataComponent extends EnhancedComponent {
                   t-att-aria-expanded="state.open === listKey(srv.configId, 'deletions', 'all') ? 'true' : 'false'"
                   t-on-click="() => this.toggle(this.listKey(srv.configId, 'deletions', 'all'))"
                   t-esc="t('data_map.state.deletions', { count: srv.deletions.length })" />
-                <ul t-if="state.open === listKey(srv.configId, 'deletions', 'all')" class="sync-data__list">
+                <ul t-if="state.open === listKey(srv.configId, 'deletions', 'all') and items(state.open).length" class="sync-data__list">
                   <li t-foreach="items(state.open)" t-as="item" t-key="item.id" t-esc="item.label" />
                 </ul>
               </t>
@@ -154,7 +173,7 @@ export class OptionsSyncDataComponent extends EnhancedComponent {
                   <span t-else="" class="sync-data__count sync-data__count--zero"
                     t-esc="t(local.labelKey, { count: 0 })" />
                 </div>
-                <ul t-if="state.open === listKey('local', local.group, 'all')" class="sync-data__list">
+                <ul t-if="state.open === listKey('local', local.group, 'all') and items(state.open).length" class="sync-data__list">
                   <li t-foreach="items(state.open)" t-as="item" t-key="item.id">
                     <button type="button" class="sync-data__item" t-on-click="() => this.openItem(local.group, item.id)"
                       t-esc="item.label" />
@@ -171,19 +190,36 @@ export class OptionsSyncDataComponent extends EnhancedComponent {
 
 	static components = { DataWhereDialogComponent, HeadingComponent };
 
+	private reader!: CoalescedRead;
+	private stopSignals: (() => void) | null = null;
+	private destroyed = false;
+
 	setup() {
-		this.state = useState<SyncDataState>({ map: null, failed: false, open: null, labels: {}, whereTarget: null });
-		onMounted(() => this.load());
+		this.state = useState<SyncDataState>({
+			map: null, failed: false, updatedAt: null, open: null, labels: {}, whereTarget: null,
+		});
+		this.reader = new CoalescedRead(() => this.load());
+		onMounted(() => {
+			void this.reader.run();
+			this.stopSignals = watchDataMapSignals(this.eventBus, () => { void this.reader.run(); });
+		});
+		onWillUnmount(() => {
+			this.destroyed = true;
+			this.stopSignals?.();
+			this.stopSignals = null;
+		});
 	}
 
 	/**
-	 * Reads the local tables once and builds the map and the labels its
-	 * lists show. Any failure leaves map null and sets failed, so the page
-	 * shows the error line instead of counts.
+	 * Reads the local tables and builds the map and the labels its lists
+	 * show, then stamps updatedAt. Any failure leaves map null and sets
+	 * failed, so the page shows the error line instead of counts. A read
+	 * that lands after the page unmounted writes nothing.
 	 */
 	async load(): Promise<void> {
 		try {
 			const input = await loadDataMapInput(this.databaseService);
+			if (this.destroyed) return;
 			const labels: Record<string, string> = {};
 			for (const n of input.notes) {
 				const title = n.title || this.t("label.untitled");
@@ -195,7 +231,9 @@ export class OptionsSyncDataComponent extends EnhancedComponent {
 			this.state.labels = labels;
 			this.state.map = buildDataMap(input);
 			this.state.failed = false;
+			this.state.updatedAt = Date.now();
 		} catch (e) {
+			if (this.destroyed) return;
 			console.warn("[sync_data] data map load failed", e);
 			this.state.map = null;
 			this.state.failed = true;
@@ -277,6 +315,11 @@ export class OptionsSyncDataComponent extends EnhancedComponent {
 			{ group: "notes", labelKey: "data_map.state.local_notes", ids: map?.localNotes ?? [] },
 			{ group: "tracks", labelKey: "data_map.state.local_tracks", ids: map?.localTracks ?? [] },
 		];
+	}
+
+	/** « Mis à jour à 14:05 »: the time of the last read that succeeded. */
+	get updatedText(): string {
+		return this.t("data_map.state.updated_at", { time: clockTime(this.state.updatedAt, getCurrentLocale()) });
 	}
 
 	get breadcrumbs() {
