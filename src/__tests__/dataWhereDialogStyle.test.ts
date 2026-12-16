@@ -1,0 +1,49 @@
+// @vitest-environment node
+// The → and ↗ buttons of the « Où est cette note ? » inspector lay an accent
+// tint (color-mix of the accent with transparent) over the dialog surface,
+// var(--card-hover-bg) of the global .error-dialog box. Their label must
+// read at 4.5:1 on that tinted surface, at rest and pressed, in every theme;
+// the sheet is compiled as the app builds it and its rules read back.
+import { describe, expect, it } from "vitest";
+import { contrast, declsOf, resolveVar, sheet, THEMES, themeVars } from "./themeSheets";
+
+const CSS = sheet("components/options/sync_data/data_where_dialog_component.scss");
+const BTN = ".data-where-dialog__go-btn";
+
+/** `#rrggbb` of `fg` laid at `alpha` (0 to 1) over the opaque `bg`. */
+function over(fg: string, alpha: number, bg: string): string {
+    const ch = (hex: string, k: number) => parseInt(hex.replace(/^#/, "").slice(k, k + 2), 16);
+    return (
+        "#" +
+        [0, 2, 4]
+            .map((k) => Math.round(ch(fg, k) * alpha + ch(bg, k) * (1 - alpha)))
+            .map((v) => v.toString(16).padStart(2, "0"))
+            .join("")
+    );
+}
+
+/** The surface a `color-mix(in srgb, <colour> N%, transparent)` background draws over `base`. */
+function tinted(background: string, vars: Record<string, string>, base: string): string {
+    const m = background.match(/^color-mix\(in srgb, (.+) (\d+)%, transparent\)$/);
+    if (!m) throw new Error(`not an accent tint: ${background}`);
+    return over(resolveVar(m[1], vars), Number(m[2]) / 100, base);
+}
+
+describe("data where dialog buttons", () => {
+    it.each(THEMES.map((t) => [t]))("%s: the label reads at 4.5:1 on the tint, at rest and pressed", (theme) => {
+        const vars = themeVars(theme);
+        const surface = resolveVar("var(--card-hover-bg)", vars);
+        const btn = declsOf(CSS, BTN);
+        const label = resolveVar(btn.color, vars);
+        expect(contrast(label, tinted(btn.background, vars, surface))).toBeGreaterThanOrEqual(4.5);
+        const pressed = declsOf(CSS, `${BTN}:active`).background;
+        expect(contrast(label, tinted(pressed, vars, surface))).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it("keeps the accent on the border, the tint and the aria-hidden sign", () => {
+        const btn = declsOf(CSS, BTN);
+        expect(btn.border).toContain("var(--accent-color)");
+        expect(btn.background).toContain("var(--accent-color)");
+        expect(declsOf(CSS, `${BTN} > [aria-hidden=true]`).color).toBe("var(--accent-color)");
+    });
+});
