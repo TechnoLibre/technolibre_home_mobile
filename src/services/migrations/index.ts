@@ -48,6 +48,7 @@ import { addMapTables } from "./addMapTables";
 import { addTrackUploadsTable } from "./addTrackUploadsTable";
 import { addNoteSyncStopped } from "./addNoteSyncStopped";
 import { addNotePulledChanges } from "./addNotePulledChanges";
+import { addSyncHistoryTable } from "./addSyncHistoryTable";
 
 /**
  * The app's database migrations, in version order: runMigrations runs at
@@ -303,5 +304,10 @@ export const APP_MIGRATIONS: Migration[] = [
 		version: 2026121502,
 		description: "Colonne pulled_changes des notes (changements ramenés d'Odoo)",
 		run: addNotePulledChanges,
+	},
+	{
+		version: 2026121701,
+		description: "Table sync_history de l'historique des synchros",
+		run: addSyncHistoryTable,
 	},
 ];

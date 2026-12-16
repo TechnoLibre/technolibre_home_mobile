@@ -2931,6 +2931,32 @@ export const FEATURE_TREE: FeatureNode[] = [
                 dependsOn: ["sync.data-map", "sync.note-delete", "sync.outbox"],
             },
             {
+                id: "sync.history",
+                label: { en: "Sync history", fr: "Historique des synchros" },
+                description: {
+                    en: "What each sync brought from Odoo, sent to it or failed on, kept on the phone, with the version before a pulled change and its restore",
+                    fr: "Ce que chaque synchro a ramené d'Odoo, lui a envoyé ou n'a pas pu faire, gardé sur le téléphone, avec la version d'avant d'un changement ramené et sa restauration",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "The sync_history table (migration 2026121701) holds one row per event of a note's sync: when (at), the note and its title when written, the server (config_id), the record (model, res_id), the kind (pulled, pushed, error, restored) and its action (create, update or delete for a push, conflict, refused, blocked, deleted or failed for an error), the summary of a pulled change (changes), the fields sent, the reason of an error, and for a pull or a restore the note before and after (before_json, after_json). DatabaseService.addSyncHistory writes a row then prunes at each write: past the 500 newest rows, or older than 90 days, a row goes, never the one just written; the ids to drop are picked in TypeScript and deleted by id. Without the table nothing is written and the history reads empty. Deleting a note or forgetting it on this phone (both through deleteNote) keeps its rows, marked « note supprimée », and clears their before/after snapshots: what happened stays, the note's content does not. historyDiff lists what differs between the two snapshots of a row: title, tags by name, done, archived, pinned, then the paragraphs added, changed, moved (movedOf) and removed. restorePulled undoes a pulled row through NoteCrudSubservice.editSince (mergeLocalEdit with the pull's after as the common version): what the pull changed takes its value from before, a change made since is kept, the links' base is untouched and the note is pending on its servers, so the next sync sends that version to Odoo; the restore writes a restored row naming the row it undid.",
+                    fr: "La table sync_history (migration 2026121701) garde une ligne par événement de la synchro d'une note : quand (at), la note et son titre au moment de l'écriture, le serveur (config_id), l'enregistrement (model, res_id), le genre (pulled, pushed, error, restored) et son action (create, update ou delete pour un envoi, conflict, refused, blocked, deleted ou failed pour une erreur), le résumé d'un changement ramené (changes), les champs envoyés, la raison d'une erreur, et pour un tirage ou une restauration la note avant et après (before_json, after_json). DatabaseService.addSyncHistory écrit une ligne puis élague à chaque écriture : au-delà des 500 lignes les plus récentes, ou plus vieille que 90 jours, une ligne part, jamais celle qui vient d'être écrite ; les id à retirer sont choisis en TypeScript et supprimés par id. Sans la table rien n'est écrit et l'historique se lit vide. Supprimer une note ou l'oublier sur ce téléphone (les deux passent par deleteNote) garde ses lignes, marquées « note supprimée », et efface leurs instantanés avant/après : ce qui s'est passé reste, le contenu de la note non. historyDiff liste ce qui diffère entre les deux instantanés d'une ligne : titre, étiquettes par nom, fait, archivée, épinglée, puis les paragraphes ajoutés, modifiés, déplacés (movedOf) et retirés. restorePulled défait une ligne ramenée par NoteCrudSubservice.editSince (mergeLocalEdit avec l'après du tirage comme version commune) : ce que le tirage a changé reprend sa valeur d'avant, un changement fait depuis est gardé, la base des liens ne bouge pas et la note est en attente sur ses serveurs, si bien que la prochaine synchro renvoie cette version à Odoo ; la restauration inscrit une ligne restored qui nomme la ligne défaite.",
+                },
+                demo: { kind: "route", url: "/options/sync_data" },
+                files: [
+                    "src/services/syncHistory.ts",
+                    "src/services/migrations/addSyncHistoryTable.ts",
+                    "src/services/databaseService.ts",
+                    "src/services/migrations/index.ts",
+                ],
+                tests: [
+                    "src/__tests__/syncHistory.test.ts",
+                    "src/__tests__/syncHistoryDb.test.ts",
+                    "src/__tests__/migrations.test.ts",
+                ],
+                dependsOn: ["sync.pull-visible", "sync.data-map", "sync.note-menu"],
+            },
+            {
                 id: "sync.network",
                 label: { en: "Network detection", fr: "Détection du réseau" },
                 description: {

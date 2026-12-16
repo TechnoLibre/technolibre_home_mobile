@@ -41,7 +41,7 @@ function fieldValue(note: Note, field: PulledField): unknown {
  * are the ones that moved. A non-text entry weighs 2 and a text 1, so when
  * a paragraph and an app line swap places the paragraph is the one moved.
  */
-function movedOf(common: { entry: NoteEntry; at: number }[]): Set<string> {
+export function movedOf(common: { entry: NoteEntry; at: number }[]): Set<string> {
   const weight = (e: NoteEntry) => (e.type === "text" ? 1 : 2);
   const best: number[] = [];
   const prev: number[] = [];
