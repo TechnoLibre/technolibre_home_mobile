@@ -44,7 +44,46 @@ export function figureEight(points = 72): string {
 
 const FIGURE_EIGHT = figureEight();
 
+/** Tops of the four fingers, index first: each is 7 units tall, the little finger ends at 49. */
 const FINGERS = [21, 28, 35, 42] as const;
+
+/**
+ * Back of the hand, in the back face's 48 x 60 box, seen from behind (the
+ * phone's back spans x 11..37, y 2..50). One outline: the wrist at the
+ * bottom centre, the base of the thumb bulging past the phone's left edge,
+ * the dorsum up to the index, then the four fingers side by side running
+ * right and folding over the phone's right edge, each fold a rounded
+ * knuckle just past it; below them the heel of the hand covers the
+ * phone's bottom corner, then narrows to the wrist.
+ */
+const BACK_HAND =
+    "M16 60 C15 56 9 53 7.5 46 C6 39 9 32 13 28 C15.5 23.5 18.5 21 23 21 L37.5 21 " +
+    FINGERS.map((y) => `A3.5 3.5 0 0 1 37.5 ${y + 7}`).join(" ") +
+    " C37.5 53 33 55 32 60 Z";
+
+/**
+ * Folds of the back of the hand: a line between each pair of fingers up
+ * to the folding knuckles, and an arc at each finger's root on the
+ * dorsum, the row of knuckles the fist shows.
+ */
+const BACK_CREASES = [
+    ...FINGERS.slice(1).map((y) => `M28 ${y} H37.5`),
+    ...FINGERS.map((y) => `M27.5 ${y + 1.5} q-2.2 2 0 4`),
+].join(" ");
+
+/**
+ * The hand gripping the phone, seen from the phone's left edge, in the
+ * side face's 16 x 60 box, whose x is the depth: 0 the back of the hand,
+ * 6..10 the phone's thickness, 10 the screen, 16 the front. The four
+ * fingers curl against the phone's back side by side, the thumb lies on
+ * the screen opposite them, and the palm below takes the phone's bottom
+ * (from y 45) and narrows to the wrist, as wide as the forearm.
+ */
+const SIDE_HAND =
+    "M6 21 H5 " +
+    FINGERS.map((y) => `A3.5 3.5 0 0 0 5 ${y + 7}`).join(" ") +
+    " C2.5 51 0.3 54 0.3 60 H15.7 C15.9 55 15.6 51 14.8 47 C14.5 40 14.8 34 14.6 31" +
+    " C14.4 29 13.2 28 12 28.2 C10.8 28.4 10 29.5 10 31 V45 H6 Z";
 
 /** Lit segments of the meter for `a`: unknown 0, unreliable 1, low 2, medium 3, high 4. */
 export function accuracyLevel(a: CompassAccuracy): 0 | 1 | 2 | 3 | 4 {
@@ -133,19 +172,20 @@ export class MapCompassComponent extends EnhancedComponent {
                       <svg class="map-compass-component__face map-compass-component__face--back" viewBox="0 0 48 60">
                         <rect class="map-compass-component__body map-compass-component__body--back"
                               x="11" y="2" width="26" height="48" rx="5"/>
-                        <circle class="map-compass-component__lens" cx="31" cy="9" r="3"/>
-                        <path class="map-compass-component__skin"
-                              d="M9 27 C6 27 6 31 6 35 L7 48 C8 55 11 60 14 60 L34 60 C37 60 38 55 36 48 L32 27 Z"/>
-                        <rect t-foreach="fingers" t-as="y" t-key="y" class="map-compass-component__skin"
-                              x="17" t-att-y="y" width="27" height="7" rx="3.5"/>
+                        <rect class="map-compass-component__camera" x="14" y="5" width="9" height="11" rx="3"/>
+                        <circle class="map-compass-component__lens" cx="18.5" cy="10.5" r="2.5"/>
+                        <path class="map-compass-component__skin" t-att-d="backHand"/>
+                        <path class="map-compass-component__crease" t-att-d="backCreases"/>
                       </svg>
                       <svg class="map-compass-component__face map-compass-component__face--side" viewBox="0 0 16 60">
                         <rect class="map-compass-component__body map-compass-component__body--edge"
-                              x="5" y="2" width="6" height="48" rx="3"/>
-                        <path class="map-compass-component__skin"
-                              d="M3 22 C1 22 1 25 1 28 L2 52 C3 57 5 60 7 60 L11 60 C13 60 14 56 14 52 L15 26 C15 22 14 20 12 20 Z"/>
-                        <path t-foreach="fingers" t-as="y" t-key="y" class="map-compass-component__crease"
-                              t-att-d="'M9 ' + (y + 7) + ' H14'"/>
+                              x="6" y="2" width="4" height="48" rx="1"/>
+                        <rect class="map-compass-component__button" x="7.2" y="10" width="1.6" height="7" rx="0.8"/>
+                        <path class="map-compass-component__skin map-compass-component__profile" t-att-d="sideHand"/>
+                      </svg>
+                      <svg class="map-compass-component__face map-compass-component__face--top" viewBox="0 0 26 5">
+                        <rect class="map-compass-component__body map-compass-component__body--edge"
+                              x="0" y="0" width="26" height="5" rx="3" ry="1"/>
                       </svg>
                     </div>
                   </div>
@@ -175,6 +215,9 @@ export class MapCompassComponent extends EnhancedComponent {
     readonly figure = FIGURE_EIGHT;
     /** Tops of the four fingers wrapped round the phone, index first, in the hand's 48 x 60 box. */
     readonly fingers = FINGERS;
+    readonly backHand = BACK_HAND;
+    readonly backCreases = BACK_CREASES;
+    readonly sideHand = SIDE_HAND;
     breadcrumbs = [
         { label: t("nav.home"), url: "/" },
         { label: t("map.title"), url: "/map" },

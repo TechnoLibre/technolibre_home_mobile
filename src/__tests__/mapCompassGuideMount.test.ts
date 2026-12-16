@@ -107,12 +107,26 @@ describe("MapCompassComponent guide", () => {
         const forearm = host.querySelector(".map-compass-component__forearm")!;
         expect(forearm).not.toBeNull();
         expect(wrist.contains(forearm)).toBe(false);
-        // Screen and thumb on the front, the phone's back crossed by four fingers on the back, a profile between.
-        expect(hand.querySelector(".map-compass-component__face--front .map-compass-component__screen")).not.toBeNull();
-        expect(hand.querySelector(".map-compass-component__face--front .map-compass-component__thumb")).not.toBeNull();
-        expect(hand.querySelector(".map-compass-component__face--back .map-compass-component__body--back")).not.toBeNull();
-        expect(hand.querySelectorAll(".map-compass-component__face--back .map-compass-component__skin").length).toBe(5);
-        expect(hand.querySelector(".map-compass-component__face--side")).not.toBeNull();
+        // Screen and thumb on the front.
+        const face = (name: string) => hand.querySelector(`.map-compass-component__face--${name}`)!;
+        expect(face("front").querySelector(".map-compass-component__screen")).not.toBeNull();
+        expect(face("front").querySelector(".map-compass-component__thumb")).not.toBeNull();
+        // The phone's back with its camera, under one outline of the back of the hand, its fingers parted by creases.
+        expect(face("back").querySelector(".map-compass-component__body--back")).not.toBeNull();
+        expect(face("back").querySelector(".map-compass-component__lens")).not.toBeNull();
+        const back = face("back").querySelectorAll(".map-compass-component__skin");
+        expect(back.length).toBe(1);
+        expect(back[0].getAttribute("d")).toMatch(/^M16 60 [^Z]*(A3\.5 3\.5 0 0 1 [^A]*){4}Z$/);
+        expect(face("back").querySelector(".map-compass-component__crease")!.getAttribute("d")).toMatch(/^M/);
+        // The thin edge with its button, the hand in profile round it, and the top closing the box.
+        expect(face("side").getAttribute("viewBox")).toBe("0 0 16 60");
+        const edge = face("side").querySelector(".map-compass-component__body--edge")!;
+        expect(Number(edge.getAttribute("width"))).toBeLessThanOrEqual(26 / 6);
+        expect(face("side").querySelector(".map-compass-component__button")).not.toBeNull();
+        const profile = face("side").querySelectorAll(".map-compass-component__skin");
+        expect(profile.length).toBe(1);
+        expect(profile[0].classList.contains("map-compass-component__profile")).toBe(true);
+        expect(face("top").querySelector(".map-compass-component__body--edge")).not.toBeNull();
         expect(host.querySelector(".map-compass-component__arrows")).toBeNull();
         noDot();
     });
@@ -152,9 +166,14 @@ describe("MapCompassComponent guide", () => {
             /&__wrist \{[^}]*transform-origin: 50% 100%;[^}]*animation: mc-tilt 0\.75s \$mc-sine -1\.125s infinite alternate;/,
         );
         expect(scss).toMatch(/&__guide--still &__wrist \{\s*animation: none;/);
+        // The profile shows round edge-on only: mc-profile keeps the wrist's period and direction.
+        expect(scss).toMatch(/&__profile \{\s*opacity: 0;/);
+        expect(scss).toContain("animation: mc-profile 1.5s linear infinite alternate;");
+        expect(keyframes("mc-profile")).toMatch(/39\.3% \{\s*opacity: 0;[\s\S]*55\.3% \{\s*opacity: 1;[\s\S]*60\.7%,/);
         const reduced = scss.slice(scss.indexOf("@media (prefers-reduced-motion: reduce)"));
         expect(reduced).toContain(".map-compass-component__wrist,");
-        expect(reduced).toContain(".map-compass-component__hand {");
+        expect(reduced).toContain(".map-compass-component__hand,");
+        expect(reduced).toContain(".map-compass-component__profile {");
     });
 
     it("shows the hint line while it is due, and removes it at high", async () => {
