@@ -154,4 +154,17 @@ describe("loadDataMapInput", () => {
     expect(loaded.notes.map((n) => n.id)).toEqual(["n1"]);
     expect(loaded.syncRows).toEqual([{ id: "n1", perServer: {} }]);
   });
+
+  it("reads the stop of each stopped note, by note id", async () => {
+    await db.addNoteSyncStoppedColumn();
+    await db.addNote(trackNote("n1", "e1"));
+    await db.addNote(trackNote("n2", "e2"));
+    await db.setNoteSyncStop("n1", { at: "2026-01-02T11:00:00.000Z", mode: "remove", removed: [] });
+    expect((await loadDataMapInput(db, NOW)).syncStopped).toEqual(new Map([["n1", "remove"]]));
+  });
+
+  it("before sync_stopped exists no note is stopped", async () => {
+    await db.addNote(trackNote("n1", "e1"));
+    expect((await loadDataMapInput(db, NOW)).syncStopped).toEqual(new Map());
+  });
 });

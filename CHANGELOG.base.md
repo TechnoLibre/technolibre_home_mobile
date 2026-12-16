@@ -116,11 +116,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   refuses stays blocked), « Forget on this phone », which leaves Odoo
   untouched, and « Cancel ». A note with nothing in Odoo shows « Delete »
   and « Cancel ».
-- **GPX export** — « Export as GPX » on a finished track, in its note and
-  in the Maps list, opens Android's share sheet with a GPX 1.1 file (one
-  segment per piece, time and altitude per point); « Export all tracks »
-  in « Map settings » shares a .zip of them. Works offline, with no
-  server.
+- **GPX export** — « ⋯ › Export… » on a finished track, in its note and
+  in the Maps list, offers GPX, KML or GeoJSON and opens Android's share
+  sheet with the file, a GPX 1.1 one holding one segment per piece, time
+  and altitude per point; « Export all tracks » in « Map settings »
+  shares a .zip of them. Works offline, with no server.
+- **Track actions** — a ⋯ on every track, in its note and in the Maps
+  list, opens one sheet: « Export… » (GPX, KML or GeoJSON), « Share a
+  summary », « Open in a map app », « Copy the coordinates » (start and
+  end with an OpenStreetMap link), « Detailed statistics » (a page with
+  the altitude profile, elevation counted above a 3 m noise threshold),
+  « Rename », the track's Odoo state, « Send now », « Do not send this
+  track » — keep or remove the Odoo copy, reversible —, and « Delete the
+  track ». While a track is not finished, the sheet offers only the
+  statistics, « Rename » and « Copy the coordinates ». Works offline; the
+  Odoo group shows only with a server.
+- **Note sync menu** — the note's ⟳ gains a ⋯ that opens « Sync of this
+  note »: the state per server, each linked record with « Odoo ↗ »,
+  « Bring back from Odoo », which pulls without sending, and « Stop
+  syncing », which keeps or removes the Odoo copies; « Sync again »
+  undoes it.
+  Migration 2026121501
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,
@@ -1407,11 +1423,30 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   celle qu'un Odoo refuse reste bloquée), « Oublier sur ce téléphone », qui
   laisse Odoo intact, et « Annuler ». Une note sans rien dans Odoo affiche
   « Supprimer » et « Annuler ».
-- **Export GPX** — « Exporter en GPX » sur une trace terminée, dans sa
-  note et dans la liste de Cartes, ouvre le partage Android avec un fichier
-  GPX 1.1 (un segment par morceau, heure et altitude par point) ;
-  « Exporter toutes les traces » dans « Réglages de la carte » en partage
-  un .zip. Fonctionne hors ligne, sans serveur.
+- **Export GPX** — « ⋯ › Exporter… » sur une trace terminée, dans sa
+  note et dans la liste de Cartes, offre GPX, KML ou GeoJSON et ouvre le
+  partage Android avec le fichier, un GPX 1.1 portant un segment par
+  morceau, heure et altitude par point ; « Exporter toutes les traces »
+  dans « Réglages de la carte » en partage un .zip. Fonctionne hors ligne,
+  sans serveur.
+- **Actions d'une trace** — un ⋯ sur chaque trace, dans sa note et dans la
+  liste de Cartes, ouvre une seule feuille : « Exporter… » (GPX, KML ou
+  GeoJSON), « Partager un résumé », « Ouvrir dans une appli de carte »,
+  « Copier les coordonnées » (départ et arrivée avec un lien
+  OpenStreetMap), « Statistiques détaillées » (une page avec le profil
+  d'altitude, le dénivelé compté au-delà d'un seuil de bruit de 3 m),
+  « Renommer », l'état Odoo de la trace, « Envoyer maintenant », « Ne
+  pas envoyer cette trace » — garder ou retirer la copie d'Odoo,
+  réversible —, et « Supprimer la trace ». Tant que la trace n'est pas
+  terminée, la feuille n'offre que les statistiques, « Renommer » et
+  « Copier les coordonnées ». Fonctionne hors ligne ; le groupe Odoo
+  n'apparaît qu'avec un serveur.
+- **Menu de synchro d'une note** — le ⟳ de la note gagne un ⋯ qui ouvre
+  « Synchro de cette note » : l'état par serveur, chaque enregistrement
+  lié avec « Odoo ↗ », « Ramener depuis Odoo », qui tire sans envoyer, et
+  « Ne plus synchroniser », qui garde ou retire les copies d'Odoo ;
+  « Synchroniser à nouveau » l'annule.
+  Migration 2026121501
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :

@@ -98,6 +98,7 @@ import { NoteContentComponent } from "./content/note_content_component";
 import { NoteTopControlsComponent } from "./top_controls/note_top_controls_component";
 import { NoteShareSheetComponent } from "./share_sheet/note_share_sheet_component";
 import { NoteFileSheetComponent } from "./file_sheet/note_file_sheet_component";
+import { NoteSyncSheetComponent } from "./sync_sheet/note_sync_sheet_component";
 import { DataWhereDialogComponent, DataWhereTarget } from "../options/sync_data/data_where_dialog_component";
 import { TagManagerComponent } from "./tag_manager/tag_manager_component";
 import { recordName, serverShortName } from "../../utils/syncLabels";
@@ -169,6 +170,16 @@ export class NoteComponent extends EnhancedComponent {
 							t-on-pointercancel="onSyncPointerCancel"
 							t-esc="syncIcon"
 						/>
+						<button
+							type="button"
+							class="breadcrumb__sync-more"
+							t-att-disabled="state.newNote"
+							t-att-aria-label="t('note_sync.more')"
+							t-att-title="t('note_sync.more')"
+							aria-haspopup="dialog"
+							t-att-aria-expanded="state.noteSyncSheet ? 'true' : 'false'"
+							t-on-click.stop.prevent="openNoteSyncSheet"
+						>⋯</button>
 						<div
 							t-if="state.showConfigPicker"
 							class="breadcrumb__config-picker"
@@ -797,6 +808,7 @@ export class NoteComponent extends EnhancedComponent {
 		<NoteShareSheetComponent t-if="state.shareNotes" notes="state.shareNotes" onClose.bind="closeShareSheet"/>
 		<NoteFileSheetComponent t-if="state.fileSheet" kinds="fileSheetKinds" onChoose.bind="onFileKind" onClose.bind="closeFileSheet"/>
 		<DataWhereDialogComponent t-if="state.whereTarget" target="state.whereTarget" onClose.bind="closeWhere"/>
+		<NoteSyncSheetComponent t-if="state.noteSyncSheet" noteId="state.noteId" onClose.bind="closeNoteSyncSheet" onChanged.bind="refreshSyncStatusFromDb"/>
 	`;
 
 	static components = {
@@ -806,6 +818,7 @@ export class NoteComponent extends EnhancedComponent {
 		NoteContentComponent,
 		NoteShareSheetComponent,
 		NoteFileSheetComponent,
+		NoteSyncSheetComponent,
 		NoteTopControlsComponent,
 		TagManagerComponent
 	};
@@ -863,6 +876,8 @@ export class NoteComponent extends EnhancedComponent {
 			fileSheet: false,
 			/** What the inspector of where the data lives is open on; null while it is closed. */
 			whereTarget: null as DataWhereTarget | null,
+			/** The « Synchro de cette note » sheet is open. */
+			noteSyncSheet: false,
 		});
 		this.setParams();
 		this.getNote();
@@ -996,6 +1011,12 @@ export class NoteComponent extends EnhancedComponent {
 
 	async openSyncPicker() {
 		if (this.state.showConfigPicker) return;
+		// A stopped note queues nothing: the picker's targets and activities
+		// would sit in the outbox, never sent, so the long-press opens its sync sheet
+		if (await this.databaseService.getNoteSyncStop(this.state.noteId)) {
+			this.state.noteSyncSheet = true;
+			return;
+		}
 		const configs = await loadSyncConfigs(this.appService);
 		this.state.syncConfigs = configs;
 		if (configs.length === 0) {
@@ -1495,6 +1516,11 @@ export class NoteComponent extends EnhancedComponent {
 
 	async pushToOdoo() {
 		if (this.state.isSyncing || this.state.newNote || this.state.showConfigPicker) return;
+		// A note whose sync is stopped sends nothing: ⟳ opens its sync sheet, where it resumes
+		if (await this.databaseService.getNoteSyncStop(this.state.noteId)) {
+			this.state.noteSyncSheet = true;
+			return;
+		}
 		// A conflict is settled first: nothing is sent to its server before
 		if (this.state.syncStatus === "conflict" && await this.openConflictDialog()) return;
 
@@ -2250,6 +2276,16 @@ export class NoteComponent extends EnhancedComponent {
 	/** The bottom bar's File button: opens the « File » sheet. */
 	addFile() {
 		this.state.fileSheet = true;
+	}
+
+	/** Opens the « Synchro de cette note » sheet of the ⋯ beside ⟳. */
+	openNoteSyncSheet() {
+		if (this.state.newNote) return;
+		this.state.noteSyncSheet = true;
+	}
+
+	closeNoteSyncSheet() {
+		this.state.noteSyncSheet = false;
 	}
 
 	closeFileSheet() {

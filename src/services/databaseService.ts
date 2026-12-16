@@ -15,6 +15,8 @@ import { encryptCredential, decryptCredential } from "../utils/cryptoUtils";
 import { sameServerUrl, syncConfigIdFor } from "../models/syncConfig";
 import { searchTextOf } from "./chat/chatBody";
 import type { NoteSyncRow } from "./dataMap";
+import type { TargetKind } from "./syncService";
+import type { TrackHold } from "./map/trackOdoo";
 
 export type SyncStatus = "local" | "pending" | "synced" | "conflict" | "error";
 
@@ -99,6 +101,30 @@ export interface CalendarActivity {
 }
 
 export type NoteLinkRemoteState = "ok" | "deleted" | "dismissed" | "done";
+
+/**
+ * A record a stop in mode "remove" queued for deletion in Odoo: its link
+ * (marked deleted), its server, the kind of target it is and its id.
+ * Resume reads it back to cancel the deletion, or to recreate the record.
+ */
+export interface RemovedRecord {
+  linkId: string;
+  configId: string;
+  kind: TargetKind;
+  resId: number;
+}
+
+/**
+ * The stop of a note's sync, stored as JSON in notes.sync_stopped: when it
+ * was stopped, how its records and tracks are held back (TrackHold:
+ * "keep" leaves them in Odoo as they are, "remove" deletes them there),
+ * and, for "remove", the records queued for deletion (empty for "keep").
+ */
+export interface NoteSyncStop {
+  at: string;
+  mode: TrackHold;
+  removed: RemovedRecord[];
+}
 
 const NOTE_LINK_REMOTE_STATES: NoteLinkRemoteState[] = ["ok", "deleted", "dismissed", "done"];
 
@@ -905,6 +931,71 @@ export class DatabaseService {
     }
   }
 
+  /** Adds notes.sync_stopped (see getNoteSyncStop) when missing. */
+  async addNoteSyncStoppedColumn(): Promise<void> {
+    const existing = await this.db.query("PRAGMA table_info(notes)");
+    const existingNames = (existing.values ?? []).map((r: any) => r.name as string);
+    if (!existingNames.includes("sync_stopped")) {
+      await this.db.execute(`ALTER TABLE notes ADD COLUMN sync_stopped TEXT`);
+    }
+  }
+
+  /**
+   * The stop of the note's sync, or null while it syncs, the note is not
+   * stored, or sync_stopped does not exist yet. A stored value that does
+   * not parse reads as a "keep" stop without removed records, so a damaged
+   * value never sends the note again.
+   */
+  async getNoteSyncStop(noteId: string): Promise<NoteSyncStop | null> {
+    let raw: string | null | undefined;
+    try {
+      raw = (await this.db.query("SELECT sync_stopped FROM notes WHERE id = ?", [noteId])).values?.[0]?.sync_stopped;
+    } catch {
+      return null;
+    }
+    return raw ? this.parseNoteSyncStop(raw) : null;
+  }
+
+  /** Stores the stop of the note's sync; null clears it (the note syncs again). */
+  async setNoteSyncStop(noteId: string, stop: NoteSyncStop | null): Promise<void> {
+    await this.db.run("UPDATE notes SET sync_stopped = ? WHERE id = ?",
+      [stop ? JSON.stringify(stop) : null, noteId]);
+  }
+
+  /**
+   * The mode of each note whose sync is stopped, by note id; empty while
+   * sync_stopped does not exist yet.
+   */
+  async getSyncStoppedNotes(): Promise<Map<string, TrackHold>> {
+    const stops = new Map<string, TrackHold>();
+    for (const row of await this.syncStoppedRows()) {
+      if (row.sync_stopped) stops.set(row.id, this.parseNoteSyncStop(row.sync_stopped).mode);
+    }
+    return stops;
+  }
+
+  /** id and sync_stopped of every note; none while sync_stopped does not exist yet. */
+  private async syncStoppedRows(): Promise<Array<{ id: string; sync_stopped: string | null }>> {
+    try {
+      return (await this.db.query("SELECT id, sync_stopped FROM notes")).values ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  private parseNoteSyncStop(raw: string): NoteSyncStop {
+    try {
+      const parsed = JSON.parse(raw);
+      return {
+        at: typeof parsed?.at === "string" ? parsed.at : "",
+        mode: parsed?.mode === "remove" ? "remove" : "keep",
+        removed: Array.isArray(parsed?.removed) ? parsed.removed : [],
+      };
+    } catch {
+      return { at: "", mode: "keep", removed: [] };
+    }
+  }
+
   async addCreatedAtToReminders(): Promise<void> {
     const existing = await this.db.query("PRAGMA table_info(reminders)");
     const existingNames = (existing.values ?? []).map((r: any) => r.name as string);
@@ -1099,10 +1190,13 @@ export class DatabaseService {
   /**
    * Marks the note as waiting to be pushed to each of the given servers,
    * then re-derives its global status. syncAll(config) later pushes exactly
-   * the notes pending (or in error) for that config.
+   * the notes pending (or in error) for that config. Does nothing for a
+   * note whose sync is stopped (getNoteSyncStop): no push would come to
+   * clear the mark. Resume clears the stop before it marks the note.
    */
   async markNotePendingForConfigs(noteId: string, configIds: string[]): Promise<void> {
     if (configIds.length === 0) return;
+    if (await this.getNoteSyncStop(noteId)) return;
     await this.updateNotePerServerStatus(noteId, (perServer) => {
       for (const id of configIds) perServer[id] = "pending";
     });
@@ -1143,9 +1237,15 @@ export class DatabaseService {
    * switched to another database) are ignored: nothing would ever clear
    * them. With no live entry left, the note is "synced" if it still has a
    * live link, "local" otherwise. A note "synced" or "local" with a
-   * creation still in the outbox for a live server is "pending".
+   * creation still in the outbox for a live server is "pending". A note
+   * whose sync is stopped (getNoteSyncStop) is "local", whatever its
+   * statuses and links: nothing goes to or comes from a server for it.
    */
   async refreshNoteSyncStatus(noteId: string): Promise<SyncStatus> {
+    if (await this.getNoteSyncStop(noteId)) {
+      await this.setNoteSyncInfo(noteId, { syncStatus: "local" });
+      return "local";
+    }
     const live = await this.getLiveSyncConfigIds();
     const statuses = Object.entries(await this.getNotePerServerStatus(noteId))
       .filter(([configId]) => live.has(configId))
@@ -1202,12 +1302,17 @@ export class DatabaseService {
    * Returns the ids of the notes to push to one server: those whose
    * per-server status for configId is "pending" or "error". An error stays
    * queued, so a push that failed (server unreachable right after the
-   * network came back, 5xx…) is retried by the next syncAll.
+   * network came back, 5xx…) is retried by the next syncAll. A note whose
+   * sync is stopped (a non-null sync_stopped) is left out, whatever its
+   * status; every note is read as syncing while the column does not
+   * exist yet.
    */
   async getNoteIdsPendingForConfig(configId: string): Promise<string[]> {
+    const stopped = new Set((await this.syncStoppedRows()).filter((r) => !!r.sync_stopped).map((r) => r.id));
     const result = await this.db.query("SELECT id, sync_per_server_status FROM notes");
     return (result.values ?? [])
       .filter((row: any) => {
+        if (stopped.has(row.id)) return false;
         const status = this.parsePerServerStatus(row.sync_per_server_status)[configId];
         return status === "pending" || status === "error";
       })
@@ -2226,6 +2331,11 @@ export class DatabaseService {
 
   async setNoteLinkRemoteDeleted(linkId: string): Promise<void> {
     await this.db.run("UPDATE note_links SET remote_state = ? WHERE id = ?", ["deleted", linkId]);
+  }
+
+  /** Marks a link ok again: its record was never deleted (a removal cancelled before it ran). */
+  async setNoteLinkRemoteOk(linkId: string): Promise<void> {
+    await this.db.run("UPDATE note_links SET remote_state = ? WHERE id = ?", ["ok", linkId]);
   }
 
   /** Replaces a link's params (see NoteLink.params). */

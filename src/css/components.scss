@@ -108,6 +108,9 @@
 @use "../components/chat/chat_record_reply_component.scss";
 
 @use "../components/hold_button/hold_button_component.scss";
+@use "../components/action_sheet/action_sheet_component.scss";
+@use "../components/track_menu/track_menu_component.scss";
+@use "../components/note/sync_sheet/note_sync_sheet_component.scss";
 @use "../components/map/map_component.scss";
 @use "../components/map/lock/map_lock_component.scss";
 @use "../components/map/gestures_guide/gestures_guide_component.scss";
@@ -118,3 +121,4 @@
 @use "../components/map/measures/measures_banner_component.scss";
 @use "../components/map/dashboard/map_dashboard_component.scss";
 @use "../components/map/compass/map_compass_component.scss";
+@use "../components/map/track_stats/track_stats_component.scss";

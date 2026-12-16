@@ -172,6 +172,26 @@ public final class NoteZip {
     }
 
     /**
+     * The file path names directly inside shareDir: path must be shareDir's
+     * absolute path, a slash, then a name holding no « / » that is neither
+     * empty, « . » nor « .. ». Unlike outFile the name is taken as is, never
+     * cleaned, so the file is the one already written there. Throws
+     * IllegalArgumentException for a path elsewhere, in a subfolder, or
+     * naming the folder itself or its parent.
+     */
+    public static File inShareDir(File shareDir, String path) {
+        String prefix = shareDir.getAbsolutePath() + "/";
+        if (path == null || !path.startsWith(prefix)) {
+            throw new IllegalArgumentException("path must lie in the share folder");
+        }
+        String name = path.substring(prefix.length());
+        if (name.isEmpty() || name.contains("/") || name.equals(".") || name.equals("..")) {
+            throw new IllegalArgumentException("path must name a file of the share folder");
+        }
+        return new File(shareDir, name);
+    }
+
+    /**
      * A file name made from a note title: / \ : * ? " < > | and control
      * characters become _, each run of spaces one space, the ends trimmed,
      * then cut to MAX_NAME chars without splitting a surrogate pair. An

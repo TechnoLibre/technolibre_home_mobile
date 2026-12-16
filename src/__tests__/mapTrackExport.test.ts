@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { fs, share, zip, log } = vi.hoisted(() => ({
+const { fs, share, zip, viewFile, log } = vi.hoisted(() => ({
     fs: { rmdir: vi.fn(), mkdir: vi.fn(), copy: vi.fn(), getUri: vi.fn(), writeFile: vi.fn() },
     share: vi.fn(),
     zip: vi.fn(),
+    viewFile: vi.fn(),
     /** What the fakes did, in order: « list:<id> », « write:<path> », « written:<path> », « zip ». */
     log: [] as string[],
 }));
@@ -14,11 +15,20 @@ vi.mock("@capacitor/filesystem", () => ({
 }));
 vi.mock("@capacitor/share", () => ({ Share: { share } }));
 vi.mock("../plugins/noteSharePlugin", () => ({
-    NoteShare: { zip },
+    NoteShare: { zip, viewFile },
     NOTE_SHARE_CANCELLED: "CANCELLED",
+    NOTE_SHARE_NO_APP: "no_app",
 }));
 
-import { shareAllTracksZip, shareTrackGpx } from "../services/map/trackExport";
+import {
+    GPX_MIME,
+    openTrackInMapApp,
+    shareAllTracksZip,
+    shareTrackFile,
+    shareTrackText,
+    TRACK_FILE_EXT,
+} from "../services/map/trackExport";
+import { trackGeoJsonFile, trackKml } from "../services/map/trackFormats";
 import { trackGpx } from "../services/map/trackGpx";
 import type { TrackPoint } from "../services/map/trackStats";
 import type { Note, NoteEntryTrackParams } from "../models/note";
@@ -72,6 +82,7 @@ beforeEach(() => {
     });
     fs.getUri.mockImplementation(async ({ path }: { path: string }) => ({ uri: `file:///cache/${path}` }));
     share.mockReset().mockResolvedValue({});
+    viewFile.mockReset().mockResolvedValue(undefined);
     zip.mockReset().mockImplementation(async () => {
         log.push("zip");
         return { path: "/cache/share/traces-2026-01-02.zip", bytes: 10 };
@@ -82,10 +93,10 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-describe("shareTrackGpx", () => {
+describe("shareTrackFile gpx", () => {
     it("shares one .gpx through the share sheet", async () => {
         const pts = points(3);
-        const outcome = await shareTrackGpx("e1", "Tour", fakeStore({ e1: pts }));
+        const outcome = await shareTrackFile("e1", "Tour", "gpx", fakeStore({ e1: pts }));
         expect(outcome).toBe("shared");
         expect(fs.writeFile).toHaveBeenCalledTimes(1);
         expect(fs.writeFile.mock.calls[0][0].path).toBe("share/Tour.gpx");
@@ -93,19 +104,100 @@ describe("shareTrackGpx", () => {
         expect(share).toHaveBeenCalledWith({
             title: "Tour",
             files: ["file:///cache/share/Tour.gpx"],
-            dialogTitle: "Exporter en GPX",
+            dialogTitle: "Exporter…",
         });
     });
 
     it("a track with no point shares nothing", async () => {
-        expect(await shareTrackGpx("e1", "Tour", fakeStore({}))).toBe("empty");
+        expect(await shareTrackFile("e1", "Tour", "gpx", fakeStore({}))).toBe("empty");
         expect(fs.writeFile).not.toHaveBeenCalled();
         expect(share).not.toHaveBeenCalled();
     });
 
     it("a closed chooser is no error", async () => {
         share.mockRejectedValue(new Error("Share canceled"));
-        expect(await shareTrackGpx("e1", "Tour", fakeStore({ e1: points(2) }))).toBe("cancelled");
+        expect(await shareTrackFile("e1", "Tour", "gpx", fakeStore({ e1: points(2) }))).toBe("cancelled");
+    });
+});
+
+describe("shareTrackFile", () => {
+    it("names the three formats and the GPX MIME type", () => {
+        expect(TRACK_FILE_EXT).toEqual({ gpx: ".gpx", kml: ".kml", geojson: ".geojson" });
+        expect(GPX_MIME).toBe("application/gpx+xml");
+    });
+
+    it("shareTrackFile kml stages <name>.kml and shares it", async () => {
+        const pts = points(3);
+        expect(await shareTrackFile("e1", "Tour", "kml", fakeStore({ e1: pts }))).toBe("shared");
+        expect(fs.writeFile).toHaveBeenCalledWith(expect.objectContaining({ path: "share/Tour.kml" }));
+        expect(fs.writeFile.mock.calls[0][0].data).toBe(trackKml("Tour", pts));
+        expect(share).toHaveBeenCalledWith({
+            title: "Tour",
+            files: ["file:///cache/share/Tour.kml"],
+            dialogTitle: "Exporter…",
+        });
+    });
+
+    it("shareTrackFile geojson stages <name>.geojson", async () => {
+        const pts = points(2);
+        expect(await shareTrackFile("e1", "a/b", "geojson", fakeStore({ e1: pts }))).toBe("shared");
+        expect(fs.writeFile.mock.calls[0][0].path).toBe("share/a_b.geojson");
+        expect(fs.writeFile.mock.calls[0][0].data).toBe(trackGeoJsonFile("a/b", pts));
+    });
+
+    it("a track without point shares nothing, a closed chooser is cancelled", async () => {
+        expect(await shareTrackFile("e1", "Tour", "kml", fakeStore({}))).toBe("empty");
+        expect(share).not.toHaveBeenCalled();
+        share.mockRejectedValue(new Error("Share canceled"));
+        expect(await shareTrackFile("e1", "Tour", "geojson", fakeStore({ e1: points(2) }))).toBe("cancelled");
+    });
+});
+
+describe("shareTrackText", () => {
+    it("shares the text with the summary chooser title", async () => {
+        expect(await shareTrackText("Tour", "Tour\nDistance : 1.00 km")).toBe("shared");
+        expect(share).toHaveBeenCalledWith({
+            title: "Tour",
+            text: "Tour\nDistance : 1.00 km",
+            dialogTitle: "Partager un résumé",
+        });
+    });
+
+    it("a closed chooser is cancelled, another failure is thrown", async () => {
+        share.mockRejectedValueOnce(new Error("Share canceled"));
+        expect(await shareTrackText("Tour", "x")).toBe("cancelled");
+        share.mockRejectedValueOnce(new Error("boom"));
+        await expect(shareTrackText("Tour", "x")).rejects.toThrow("boom");
+    });
+});
+
+describe("openTrackInMapApp", () => {
+    it("openTrackInMapApp hands the GPX to ACTION_VIEW with application/gpx+xml", async () => {
+        const pts = points(3);
+        expect(await openTrackInMapApp("e1", "Tour", fakeStore({ e1: pts }))).toBe("opened");
+        expect(fs.writeFile.mock.calls[0][0].path).toBe("share/Tour.gpx");
+        expect(fs.writeFile.mock.calls[0][0].data).toBe(trackGpx("Tour", pts));
+        expect(viewFile).toHaveBeenCalledWith({
+            path: expect.stringMatching(/\/share\/Tour\.gpx$/),
+            mimeType: "application/gpx+xml",
+        });
+        expect(viewFile.mock.calls[0][0].path).toBe("/cache/share/Tour.gpx");
+    });
+
+    it("openTrackInMapApp answers no_app when Android finds no app", async () => {
+        viewFile.mockRejectedValueOnce(Object.assign(new Error("no app"), { code: "no_app" }));
+        expect(await openTrackInMapApp("e1", "Tour", fakeStore({ e1: points(3) }))).toBe("no_app");
+    });
+
+    it("any other refusal is thrown", async () => {
+        viewFile.mockRejectedValueOnce(new Error("outside"));
+        await expect(openTrackInMapApp("e1", "Tour", fakeStore({ e1: points(3) }))).rejects.toThrow("outside");
+    });
+
+    it("openTrackInMapApp of a track without point opens nothing", async () => {
+        expect(await openTrackInMapApp("e1", "Tour", fakeStore({}))).toBe("empty");
+        expect(viewFile).not.toHaveBeenCalled();
+        expect(fs.writeFile).not.toHaveBeenCalled();
     });
 });
 

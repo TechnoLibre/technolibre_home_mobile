@@ -88,10 +88,11 @@ the heading does in a person's hand, at standstill, in a car mount and
 when the screen sleeps; the map's 2- and 3-finger gestures (tilt,
 sideways drag, 2-finger zoom out, recenter), since ``adb shell input``
 injects a single pointer; a stopped track reaching Odoo's GPS tracks; the
-GPX export of a track and the .zip of all tracks opening in another app;
-the dashboard in landscape on a car mount, the screen it keeps on, the
-figure 8 that calibrates the compass, the speed while driving, and the
-compass stopping with the screen off on the calibration screen.
+exports of a track's ⋯ sheet and the .zip of all tracks opening in another
+app, and a track opened in an installed map app; the dashboard in
+landscape on a car mount, the screen it keeps on, the figure 8 that
+calibrates the compass, the speed while driving, and the compass stopping
+with the screen off on the calibration screen.
 
 Writes: two notes with one track each, deleted by the last check (a note
 it could not delete leaves a ``MANUAL:`` line naming it); one zone, its
@@ -169,12 +170,22 @@ MANUAL = (
     ),
     (
         (
-            "Exporter en GPX sur une trace ouvre le partage Android avec un fichier .gpx qu'une autre app"
-            " (OsmAnd) ouvre ; Exporter toutes les traces partage un .zip"
+            "⋯ › Exporter… sur une trace : GPX, KML et GeoJSON ouvrent le partage Android avec un fichier"
+            " qu'une autre app (OsmAnd, Google Earth) ouvre ; Exporter toutes les traces partage un .zip"
         ),
         (
-            "Export as GPX on a track opens Android's share sheet with a .gpx another app (OsmAnd) opens;"
-            " Export all tracks shares a .zip"
+            "⋯ › Export… on a track: GPX, KML and GeoJSON open Android's share sheet with a file another app"
+            " (OsmAnd, Google Earth) opens; Export all tracks shares a .zip"
+        ),
+    ),
+    (
+        (
+            "⋯ › Ouvrir dans une appli de carte ouvre la trace dans une appli de carte installée ;"
+            " sans appli, le message propose Exporter…"
+        ),
+        (
+            "⋯ › Open in a map app opens the track in an installed map app;"
+            " with none, the message offers Export…"
         ),
     ),
     (

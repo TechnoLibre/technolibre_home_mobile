@@ -37,14 +37,26 @@ export interface NoteSharePluginApi {
      * the print dialog is launched.
      */
     print(options: { html: string; title: string }): Promise<void>;
+    /**
+     * Opens a file of cache/share in the app the user picks, through
+     * Android's ACTION_VIEW with mimeType and a read grant on its
+     * FileProvider URI. path is absolute and names a file directly inside
+     * the cache/share folder (NoteZip.inShareDir); any other path is
+     * rejected. Rejects with code NOTE_SHARE_NO_APP when no app takes the
+     * file; resolves once the chosen app is started.
+     */
+    viewFile(options: { path: string; mimeType: string }): Promise<void>;
     /** Stops the zip id at its next buffer; an id that is not running is no error. */
     cancel(options: { id: string }): Promise<void>;
     /** At most one event every 250 ms per zip. */
     addListener(event: "noteShareProgress", fn: (ev: NoteShareProgress) => void): Promise<PluginListenerHandle>;
 }
 
-/** Native zip of a shared note (NoteSharePlugin.java). */
+/** Native zip, print and view of shared files (NoteSharePlugin.java). */
 export const NoteShare = registerPlugin<NoteSharePluginApi>("NoteShare");
 
 /** Code of a zip rejection caused by cancel(). */
 export const NOTE_SHARE_CANCELLED = "CANCELLED";
+
+/** Code of a viewFile rejection: no app on the phone takes that file type. */
+export const NOTE_SHARE_NO_APP = "no_app";

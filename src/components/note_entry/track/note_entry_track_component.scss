@@ -26,9 +26,19 @@
 	opacity: 0.7;
 }
 
+// The name, then the track's ⋯ at the end of the row.
+.note-entry-track__head {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+
 .note-entry-track__name {
+	flex: 1;
+	min-width: 0;
 	margin: 0;
 	font-weight: 600;
+	overflow-wrap: anywhere;
 }
 
 .note-entry-track__stats,
@@ -63,8 +73,7 @@
 	}
 }
 
-// « Export as GPX » and « Where is this track? » keep their own width in the column.
-.note-entry-track__gpx,
+// « Where is this track? » keeps its own width in the column.
 .note-entry-track__where {
 	align-self: flex-start;
 }

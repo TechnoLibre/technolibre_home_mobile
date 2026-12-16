@@ -1,0 +1,100 @@
+// Detailed statistics of a track: when it ran, a two-column grid of
+// figures (label over value), then the altitude profile. The profile's SVG
+// keeps its 334 x 150 viewBox and scales to the page's width; its area is
+// the accent colour, faded, under a line of the same colour. Every colour
+// is a theme variable, so the four themes keep their contrast.
+.track-stats-component {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 0 12px 24px;
+	color: var(--text);
+
+	&__when,
+	&__missing,
+	&__no-altitude,
+	&__note {
+		margin: 0;
+	}
+
+	&__when,
+	&__note {
+		color: var(--text-greyed-out);
+	}
+
+	&__grid {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 8px;
+		margin: 0;
+	}
+
+	&__cell {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		padding: 8px 10px;
+		border: 1px solid var(--section-border-color);
+		border-radius: 8px;
+	}
+
+	&__label {
+		font-size: 0.85rem;
+		color: var(--text-greyed-out);
+	}
+
+	&__value {
+		margin: 0;
+		font-size: 1.15rem;
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+	}
+
+	&__profile {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	&__heading {
+		margin: 8px 0 0;
+		font-size: 1.05rem;
+	}
+
+	&__chart {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	&__axis {
+		font-size: 0.8rem;
+		color: var(--text-greyed-out);
+
+		&--bottom {
+			display: flex;
+			justify-content: space-between;
+		}
+	}
+
+	&__svg {
+		display: block;
+		width: 100%;
+		height: auto;
+		border-bottom: 1px solid var(--section-border-color);
+	}
+
+	&__area {
+		fill: var(--accent-color);
+		fill-opacity: 0.2;
+		stroke: none;
+	}
+
+	&__line {
+		fill: none;
+		stroke: var(--accent-color);
+		stroke-width: 2;
+		stroke-linejoin: round;
+		stroke-linecap: round;
+	}
+}

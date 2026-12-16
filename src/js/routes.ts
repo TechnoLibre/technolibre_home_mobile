@@ -42,6 +42,7 @@ import { MapZonesComponent } from "../components/map/zones/map_zones_component";
 import { MapSettingsComponent } from "../components/map/settings/map_settings_component";
 import { MapCompassComponent } from "../components/map/compass/map_compass_component";
 import { MapSourcesComponent } from "../components/map/sources/map_sources_component";
+import { TrackStatsComponent } from "../components/map/track_stats/track_stats_component";
 
 export interface Route {
 	pathname: string;
@@ -72,6 +73,7 @@ export const routes: Route[] = [
 	{ pathname: "/activities", component: ActivityCalendarComponent },
 	{ pathname: "/notes", component: NoteListComponent },
 	{ pathname: "/notes/edit/:id", component: NoteListComponent },
+	{ pathname: "/note/:id/track/:entryId/stats", component: TrackStatsComponent },
 	{ pathname: "/note/:id", component: NoteComponent },
 	{ pathname: "/intent/:type", component: IntentComponent },
 	{ pathname: "/options/language", component: OptionsLanguageComponent },
@@ -85,6 +87,7 @@ export const routes: Route[] = [
 	{ pathname: "/map/sources", component: MapSourcesComponent },
 	{ pathname: "/map/settings", component: MapSettingsComponent },
 	{ pathname: "/map/compass", component: MapCompassComponent },
+	{ pathname: "/map/track/:entryId/stats", component: TrackStatsComponent },
 	{ pathname: "/map/track/:entryId", component: MapComponent },
 	{ pathname: "/map", component: MapComponent },
 	{ pathname: "/options/database", component: OptionsDatabaseComponent },

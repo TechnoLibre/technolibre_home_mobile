@@ -1,4 +1,5 @@
 import type { Bbox } from "../services/map/trackStats";
+import type { TrackHold } from "../services/map/trackOdoo";
 
 export interface Note {
 	id: string;
@@ -105,6 +106,12 @@ export interface NoteEntryTrackParams {
 	movingS: number;
 	pointCount: number;
 	bbox: Bbox | null;
+	/**
+	 * Holds the track back from Odoo. Absent: sent as usual. "keep": the
+	 * copy Odoo holds stays as it is, still tied to its task or opportunity,
+	 * and is never updated. "remove": the copy is deleted from Odoo.
+	 */
+	odooHold?: TrackHold;
 }
 
 export type NoteEntryType = "audio" | "date" | "file" | "geolocation" | "photo" | "text" | "track" | "video";

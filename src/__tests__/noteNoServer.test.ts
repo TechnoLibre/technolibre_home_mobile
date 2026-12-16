@@ -53,7 +53,11 @@ function screen(apps: unknown[] = []) {
         showConfigPicker: false,
         syncAnnouncement: "",
     };
-    c.env = { appService: { getApps: vi.fn(async () => apps) }, eventBus };
+    c.env = {
+        appService: { getApps: vi.fn(async () => apps) },
+        databaseService: { getNoteSyncStop: vi.fn(async () => null) },
+        eventBus,
+    };
     return { c, eventBus };
 }
 

@@ -12,7 +12,7 @@ export const GPX_CREATOR = "ERPLibre";
 const GPX_NAMESPACE = "http://www.topografix.com/GPX/1/1";
 
 /** `text` with the five XML special characters escaped, for an element or an attribute value. */
-function xmlEscape(text: string): string {
+export function xmlEscape(text: string): string {
     return text
         .replace(/&/g, "&amp;")
         .replace(/</g, "&lt;")
@@ -65,4 +65,12 @@ export function trackGpx(name: string, points: TrackPoint[]): string {
  */
 export function gpxFileNames(names: string[]): string[] {
     return noteFolderNames(names).map((n) => n + ".gpx");
+}
+
+/**
+ * The file name of one track exported alone: its name cleaned as a zip
+ * folder name (noteFolderNames), then `ext` (« .gpx », « .kml »…).
+ */
+export function trackFileName(name: string, ext: string): string {
+    return noteFolderNames([name])[0] + ext;
 }

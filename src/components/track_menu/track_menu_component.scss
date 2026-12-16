@@ -1,0 +1,55 @@
+// The ⋯ of a track: a 44 px square button, then the short flash that says
+// what came of an action, under it. The sheet itself is .action-sheet.
+// Colours come from the theme variables only.
+.track-menu {
+	position: relative;
+	display: inline-flex;
+	flex-direction: column;
+	align-items: flex-end;
+	align-self: center;
+	flex: none;
+}
+
+.track-menu__btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 2.75rem;
+	min-height: 2.75rem;
+	padding: 0;
+	border: 1px solid var(--section-border-color);
+	border-radius: 0.6rem;
+	background: transparent;
+	color: var(--text);
+	font: inherit;
+	font-size: 1.3rem;
+	line-height: 1;
+	cursor: pointer;
+}
+
+.track-menu__btn:focus-visible {
+	outline: 2px solid var(--accent-color);
+	outline-offset: 2px;
+}
+
+.track-menu__btn:disabled {
+	cursor: default;
+	opacity: 0.6;
+}
+
+// Over what follows, so the row it sits in keeps its height.
+.track-menu__flash {
+	position: absolute;
+	top: 100%;
+	right: 0;
+	z-index: 1;
+	margin-top: 0.25rem;
+	padding: 0.3rem 0.6rem;
+	border: 1px solid var(--section-border-color);
+	border-radius: 0.5rem;
+	background: var(--background);
+	color: var(--text);
+	font-size: 0.85rem;
+	width: max-content;
+	max-width: 16rem;
+}

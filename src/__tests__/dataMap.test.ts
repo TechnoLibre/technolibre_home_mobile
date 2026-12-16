@@ -18,7 +18,7 @@ const NOW = Date.parse("2026-01-02T12:00:00.000Z");
 function input(over: Partial<DataMapInput> = {}): DataMapInput {
   return {
     notes: [], syncRows: [], links: [], ops: [], uploads: [],
-    liveConfigIds: [A, B], geoTrackMissing: [], trackUploadEnabled: true, now: NOW,
+    liveConfigIds: [A, B], geoTrackMissing: [], trackUploadEnabled: true, syncStopped: new Map(), now: NOW,
     ...over,
   };
 }
@@ -372,6 +372,49 @@ describe("dataMap — tracks", () => {
     expect(place.state).toBe("pending");
     expect(place.ops.map((o) => o.kind)).toEqual([TRACK_DELETE]);
     expect(buildDataMap(held).servers[0].deletions).toEqual([]);
+  });
+
+  it("a track held back from Odoo is never pending: no row, no place; an older copy stays synced", () => {
+    const data = input({
+      notes: [note("n1", "Walk", [
+        track("e1", { odooHold: "keep" }),
+        track("e2", { odooHold: "keep" }),
+        track("e3", { odooHold: "remove" }),
+      ])],
+      uploads: [upload("e2", A, { remoteId: 7, sig: "old" })],
+    });
+    expect(trackWhere(data, "e1")).toMatchObject({ localOnly: true, places: [] });
+    expect(trackWhere(data, "e2")!.places).toEqual([
+      expect.objectContaining({ configId: A, state: "synced", stale: true, remoteId: 7 }),
+    ]);
+    // e3: its track.delete has run, so neither the row nor an op is left.
+    expect(trackWhere(data, "e3")).toMatchObject({ localOnly: true, places: [] });
+    expect(buildDataMap(data).servers[0].tracks).toEqual({ synced: ["e2"], pending: [], error: [] });
+  });
+
+  it("a note stopped « remove »: once its copy is removed, its track has no pending place", () => {
+    // The stop deleted the task link's record and runDelete forgot the track_uploads row.
+    const data = input({
+      notes: [note("n1", "Walk", [track("e1")])],
+      links: [link("n1", B, { remoteState: "deleted" })],
+      syncStopped: new Map([["n1", "remove"]]),
+    });
+    expect(trackWhere(data, "e1")).toMatchObject({ localOnly: true, places: [] });
+    const map = buildDataMap(data);
+    expect(map.servers.map((s) => s.tracks.pending)).toEqual([[], []]);
+    expect(map.localTracks).toEqual(["e1"]);
+  });
+
+  it("a note stopped « keep »: a renamed track keeps its older copy synced and stale, never pending", () => {
+    const data = input({
+      notes: [note("n1", "Walk", [track("e1", { name: "Renamed" })])],
+      uploads: [upload("e1", A, { remoteId: 7 })],
+      syncStopped: new Map([["n1", "keep"]]),
+    });
+    expect(trackWhere(data, "e1")!.places).toEqual([
+      expect.objectContaining({ configId: A, state: "synced", stale: true, remoteId: 7 }),
+    ]);
+    expect(buildDataMap(data).servers[0].tracks).toEqual({ synced: ["e1"], pending: [], error: [] });
   });
 
   it("buildDataMap buckets tracks per server", () => {

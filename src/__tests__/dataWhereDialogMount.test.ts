@@ -69,7 +69,7 @@ const LINK: NoteLink = {
 function synced(entries: NoteEntry[] = [], over: Partial<DataMapInput> = {}): DataMapInput {
     return {
         notes: [note(entries)], syncRows: [{ id: "n1", perServer: { [A]: "synced" } }], links: [LINK], ops: [],
-        uploads: [], liveConfigIds: [A], geoTrackMissing: [], trackUploadEnabled: true, now: NOW,
+        uploads: [], liveConfigIds: [A], geoTrackMissing: [], trackUploadEnabled: true, syncStopped: new Map(), now: NOW,
         ...over,
     };
 }

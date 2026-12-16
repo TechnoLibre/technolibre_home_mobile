@@ -15,7 +15,8 @@ import { MapStore } from "./mapStore";
 import { TrackStore } from "./trackStore";
 import { trackGeoJson } from "./trackSimplify";
 import {
-    GEO_TRACK_MODEL, TRACK_LINK_FIELD, geoTrackValues, sendableTracks, trackSignature, trackTargets,
+    GEO_TRACK_MODEL, TRACK_LINK_FIELD, TrackHold, geoTrackValues, sendableTracks, trackHold, trackHolds,
+    trackSignature, trackTargets,
 } from "./trackOdoo";
 import { TrackUpload, TrackUploadStore } from "./trackUploadStore";
 
@@ -30,6 +31,17 @@ const isOdooRefusal = (e: unknown): e is OdooRpcError => e instanceof OdooRpcErr
 
 const isTrackOp = (op: OutboxOp): boolean => op.kind === TRACK_UPLOAD || op.kind === TRACK_DELETE;
 
+/**
+ * Keeps each server's geo.track copies in line with the notes' tracks.
+ *
+ * A track can be held back from Odoo. Its hold is trackHold of the
+ * entry's params (odooHold) with its note's stop (noteStops), every
+ * decision here reading it that way: a held track is never uploaded nor
+ * written; held "keep", its copy stays as the server holds it, still tied
+ * to its task or opportunity; held "remove", its copy is deleted on every
+ * live server, as the copy of an entry that left its note, and detached
+ * from the records it was tied to.
+ */
 export class TrackSyncService {
     readonly uploads: TrackUploadStore;
     private readonly points: TrackStore;
@@ -151,8 +163,10 @@ export class TrackSyncService {
      *   a leftover trackError is dropped.
      * - A model without geo_track_ids (fields_get, cached per configId and
      *   model for the app's lifetime) is left alone, nothing stored.
-     * - A tied track no longer sendable is detached with command 3, its
-     *   trackError dropped; the geo.track itself is never unlinked here.
+     * - A tied track no longer sendable (gone from the note, unfinished,
+     *   or held "remove") is detached with command 3, its trackError
+     *   dropped; the geo.track itself is never unlinked here. A tied
+     *   track held "keep" stays tied and is not upserted: no call at all.
      * - Each sendable track is upserted whatever the upload setting, then
      *   tied with command 4 (3 then 4 when it was tied to another id). A
      *   tie Odoo refuses is checked by client_uuid, since a refusal by the
@@ -182,19 +196,24 @@ export class TrackSyncService {
         try {
             const link = (await this.db.getNoteLinks(note.id)).find((l) => l.id === linkId);
             if (!link) return { held: false };
-            const sendable = sendableTracks(note);
+            const noteStop = (await this.noteStops()).get(note.id) ?? null;
+            const sendable = sendableTracks(note, noteStop);
+            const sendableIds = new Set(sendable.map((e) => e.id));
+            const kept = new Set(note.entries
+                .filter((e) => e.type === "track" && trackHold(e.params as NoteEntryTrackParams, noteStop) === "keep")
+                .map((e) => e.id));
             const linked: Record<string, number> = { ...(link.params?.trackLinks ?? {}) };
             const errors: Record<string, string> = { ...(link.params?.trackError ?? {}) };
-            if (sendable.length === 0 && Object.keys(linked).length === 0) {
+            const detach = Object.keys(linked).filter((id) => !sendableIds.has(id) && !kept.has(id));
+            if (sendable.length === 0 && detach.length === 0) {
                 if (Object.keys(errors).length > 0) await save(linked, {});
                 return { held: false };
             }
             if (!(await this.hasLinkField(call, configId, resModel))) return { held: false };
 
-            const sendableIds = new Set(sendable.map((e) => e.id));
             for (const key of Object.keys(errors)) if (!sendableIds.has(key)) delete errors[key];
-            for (const [entryId, remoteId] of Object.entries(linked)) {
-                if (sendableIds.has(entryId)) continue;
+            for (const entryId of detach) {
+                const remoteId = linked[entryId];
                 await call(resModel, "write", [[resId], { [TRACK_LINK_FIELD]: [[3, remoteId]] }]);
                 delete linked[entryId];
                 await save(linked, errors);
@@ -272,6 +291,11 @@ export class TrackSyncService {
      * - No live server, unreadable notes, or neither a track entry in any
      *   note, nor a `track_uploads` row, nor an entry deleteNoteTracks is
      *   deleting: nothing is queued.
+     * - Holds are read once per plan: trackHolds of the notes with
+     *   noteStops. An entry held "remove" counts below as an entry in no
+     *   note without points, though its note and points are stored; an
+     *   entry held "keep" has its queued uploads cancelled on every live
+     *   server, unless running, and nothing queued.
      * - Deletions, whatever the upload setting: a row of a live server
      *   whose entry is in no note (an archived note holds its entries) and
      *   has no stored point gets one `track.delete`, and its queued
@@ -288,6 +312,7 @@ export class TrackSyncService {
      *   server, unless that server is known for less than
      *   CAPABILITY_MAX_AGE_MS to lack geo.track, its row already holds
      *   that signature as sent or refused, or an upload is queued there.
+     *   A held track is not sendable (sendableTracks with its note's stop).
      *
      * Entries forgetNoteTracks released are skipped in both passes: their
      * note is being deleted and its Odoo copies stay. Entries
@@ -306,11 +331,16 @@ export class TrackSyncService {
             if (live.length === 0) return 0;
             const notes = await this.db.getAllNotes();
             const rows = await this.uploads.list();
-            const held = new Set<string>();
+            const inNotes = new Set<string>();
             for (const note of notes) {
-                for (const e of note.entries) if (e.type === "track") held.add(e.id);
+                for (const e of note.entries) if (e.type === "track") inNotes.add(e.id);
             }
-            if (held.size === 0 && rows.length === 0 && this.deleting.size === 0) return 0;
+            if (inNotes.size === 0 && rows.length === 0 && this.deleting.size === 0) return 0;
+            const stops = await this.noteStops();
+            const holds = trackHolds(notes, stops);
+            /** The entry's hold; none for an entry forgetNoteTracks released. */
+            const holdOf = (entryId: string): TrackHold | null =>
+                this.forgotten.has(entryId) ? null : holds.get(entryId) ?? null;
 
             const ops = new Map<string, OutboxOp[]>();
             for (const configId of live) {
@@ -329,18 +359,21 @@ export class TrackSyncService {
             const gone = new Map<string, boolean>();
             /** Whether the entry is in no note and has no stored point. */
             const isGone = async (entryId: string): Promise<boolean> => {
-                if (held.has(entryId) || this.forgotten.has(entryId)) return false;
+                if (inNotes.has(entryId) || this.forgotten.has(entryId)) return false;
                 if (!gone.has(entryId)) {
                     gone.set(entryId, await this.points.lastSeq(entryId).then((seq) => seq === -1, () => false));
                 }
                 return gone.get(entryId)!;
             };
+            /** Whether the entry's copies are to be deleted: held "remove", or gone. */
+            const removed = async (entryId: string): Promise<boolean> =>
+                holdOf(entryId) === "remove" || await isGone(entryId);
 
             const liveSet = new Set(live);
             const noteIds = new Set(notes.map((n) => n.id));
             const rowOf = new Map(rows.map((r) => [`${r.entryId}|${r.configId}`, r]));
             for (const row of rows) {
-                if (!liveSet.has(row.configId) || !(await isGone(row.entryId))) continue;
+                if (!liveSet.has(row.configId) || !(await removed(row.entryId))) continue;
                 for (const op of [...ops.get(row.configId)!]) {
                     if (op.noteId === row.entryId && op.kind === TRACK_UPLOAD && op.status !== "running") {
                         await cancel(row.configId, op);
@@ -353,7 +386,11 @@ export class TrackSyncService {
             for (const configId of live) {
                 for (const op of [...ops.get(configId)!]) {
                     if (op.kind !== TRACK_UPLOAD || op.status === "running") continue;
-                    if (rowOf.has(`${op.noteId}|${configId}`) || !(await isGone(op.noteId))) continue;
+                    if (holdOf(op.noteId) === "keep") {
+                        await cancel(configId, op);
+                        continue;
+                    }
+                    if (rowOf.has(`${op.noteId}|${configId}`) || !(await removed(op.noteId))) continue;
                     const deleted = noteIds.has(op.params?.noteId) || this.deleting.has(op.noteId);
                     if (op.attempts > 0 && deleted && !has(configId, op.noteId, TRACK_DELETE)) {
                         await queue(op.noteId, configId, TRACK_DELETE, {});
@@ -373,7 +410,8 @@ export class TrackSyncService {
                 return lacking.get(configId)!;
             };
             for (const note of notes) {
-                const entries = sendableTracks(note).filter((e) => !this.forgotten.has(e.id) && !this.deleting.has(e.id));
+                const entries = sendableTracks(note, stops.get(note.id) ?? null)
+                    .filter((e) => !this.forgotten.has(e.id) && !this.deleting.has(e.id));
                 if (entries.length === 0) continue;
                 const targets = trackTargets(await this.db.getLiveLinkConfigIds(note.id), live);
                 for (const entry of entries) {
@@ -392,6 +430,52 @@ export class TrackSyncService {
             console.warn("[track] upload plan failed:", e);
             return queued;
         }
+    }
+
+    /**
+     * « Envoyer maintenant » for one track entry, resolving to the number
+     * of its track.upload rows now queued or due, on every live server.
+     * Each track_uploads row of the entry whose refusal holds the entry's
+     * current signature is put back without it (refusedSig and error
+     * null), so plan() queues the track again there; plan() then runs,
+     * and each failed track.upload of the entry is made due now instead
+     * of waiting for its retry. A held entry stays held: plan() queues
+     * nothing for it. An entry in no note resolves to 0. Never throws: an
+     * error is a warning and resolves to 0.
+     */
+    async sendNow(entryId: string): Promise<number> {
+        try {
+            const found = await this.findEntry(entryId);
+            if (!found) return 0;
+            const sig = trackSignature(found.entry.params as NoteEntryTrackParams);
+            for (const row of await this.uploads.list()) {
+                if (row.entryId !== entryId || row.refusedSig !== sig) continue;
+                await this.uploads.put({ ...row, refusedSig: null, error: null, updatedAt: this.now().toISOString() });
+            }
+            await this.plan();
+            let ready = 0;
+            for (const configId of await this.db.getLiveSyncConfigIds()) {
+                for (const op of await this.db.getOutboxOpsForConfig(configId)) {
+                    if (op.kind !== TRACK_UPLOAD || op.noteId !== entryId) continue;
+                    if (op.status === "failed") await this.outbox.dueNow(op.id);
+                    if (op.status === "queued" || op.status === "failed") ready++;
+                }
+            }
+            return ready;
+        } catch (e: unknown) {
+            console.warn("[track] track not sent now:", e);
+            return 0;
+        }
+    }
+
+    /**
+     * The stop of each note whose sync is stopped, by note id
+     * (DatabaseService.getSyncStoppedNotes), read with trackHold as the
+     * hold of all its tracks: "keep" leaves their copies as Odoo holds
+     * them, "remove" deletes them. Empty before sync_stopped exists.
+     */
+    private async noteStops(): Promise<Map<string, TrackHold>> {
+        return this.db.getSyncStoppedNotes();
     }
 
     /**
@@ -480,19 +564,26 @@ export class TrackSyncService {
             this.rpc.jsonRpc(odooUrl, sessionId, model, method, args, kwargs);
     }
 
-    /** The track entry of that id in any note, archived ones included, or null. */
-    private async findEntry(entryId: string): Promise<NoteEntry | null> {
+    /** The track entry of that id and its note, archived notes included, or null. */
+    private async findEntry(entryId: string): Promise<{ note: Note; entry: NoteEntry } | null> {
         for (const note of await this.db.getAllNotes()) {
             const entry = note.entries.find((e) => e.id === entryId && e.type === "track");
-            if (entry) return entry;
+            if (entry) return { note, entry };
         }
         return null;
+    }
+
+    /** The hold of a found entry: its odooHold with its note's stop. */
+    private async holdOfEntry(found: { note: Note; entry: NoteEntry }): Promise<TrackHold | null> {
+        const stops = await this.noteStops();
+        return trackHold(found.entry.params as NoteEntryTrackParams, stops.get(found.note.id) ?? null);
     }
 
     /**
      * A `track.upload` row: ends with nothing sent when the upload setting
      * is off, the entry belongs to a note being deleted (forgetNoteTracks,
-     * deleteNoteTracks), is in no note or is not done, or the server has no geo.track model;
+     * deleteNoteTracks), is in no note, is not done or is held (holdOfEntry,
+     * read when the row runs), or the server has no geo.track model;
      * fails (retried) when the model could not be probed; otherwise
      * upserts the track. A failure once forgetNoteTracks has released the
      * entry ends the row instead: the note is deleted, its copy stays as
@@ -502,10 +593,11 @@ export class TrackSyncService {
         await this.outbox.attempt(op.id, async () => {
             if (this.forgotten.has(op.noteId) || this.deleting.has(op.noteId)) return;
             if (!(await this.maps.getTrackUploadEnabled())) return;
-            const entry = await this.findEntry(op.noteId);
-            if (!entry) return;
-            const p = entry.params as NoteEntryTrackParams;
+            const found = await this.findEntry(op.noteId);
+            if (!found) return;
+            const p = found.entry.params as NoteEntryTrackParams;
             if (p.state !== "done") return;
+            if (await this.holdOfEntry(found)) return;
             try {
                 const cap = await this.capabilities.ensure(creds, GEO_TRACK_MODEL, { online: true });
                 if (!cap) throw new Error("geo.track not probed");
@@ -522,14 +614,19 @@ export class TrackSyncService {
     /**
      * A `track.delete` row: ends with nothing sent when the entry is in a
      * note again, unless deleteNoteTracks is deleting it (its note is still
-     * stored until the before-delete hooks end); fails (retried) when geo.track could not be probed;
+     * stored until the before-delete hooks end) or it is held "remove"
+     * (holdOfEntry, read when the row runs); fails (retried) when geo.track
+     * could not be probed;
      * forgets the upload on a server without the model; otherwise unlinks
      * the record found by client_uuid, if any, then forgets the upload. An
      * unlink Odoo refuses blocks the row, the upload row kept.
      */
     private async runDelete(creds: SyncCredentials, op: OutboxOp): Promise<void> {
         await this.outbox.attempt(op.id, async () => {
-            if (!this.deleting.has(op.noteId) && await this.findEntry(op.noteId)) return;
+            if (!this.deleting.has(op.noteId)) {
+                const found = await this.findEntry(op.noteId);
+                if (found && (await this.holdOfEntry(found)) !== "remove") return;
+            }
             const cap = await this.capabilities.ensure(creds, GEO_TRACK_MODEL, { online: true });
             if (!cap) throw new Error("geo.track not probed");
             if (cap.exists) {

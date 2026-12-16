@@ -31,6 +31,8 @@ export class NoteEntryComponent extends EnhancedComponent {
 					fileInfo="props.fileInfo"
 					editMode="props.editMode"
 					deleteEntry.bind="props.deleteEntry"
+					noteId="props.noteId"
+					noteTitle="props.noteTitle"
 				/>
 			</div>
 			<NoteEntryDragComponent editMode="props.editMode" />

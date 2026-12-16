@@ -1444,3 +1444,167 @@ describe("TrackSyncService — linked to a task or opportunity", () => {
     expect(task.trackError ?? {}).not.toHaveProperty("trk-1");
   });
 });
+
+describe("TrackSyncService — a track held back from Odoo", () => {
+  let svc: SyncService;
+  let db: DatabaseService;
+  const LINK_ID = `link-n-trk-${CONFIG_ID}`;
+
+  /** Sets (or clears, with undefined) the odooHold of entry trk-1 in note n-trk. */
+  async function setHold(hold: "keep" | "remove" | undefined): Promise<Note> {
+    const note = (await db.getNoteById("n-trk"))!;
+    const entries = note.entries.map((e) => {
+      if (e.id !== "trk-1") return e;
+      const params = { ...(e.params as NoteEntryTrackParams), odooHold: hold };
+      if (hold === undefined) delete params.odooHold;
+      return { ...e, params };
+    });
+    const updated = { ...note, entries };
+    await db.updateNote("n-trk", updated);
+    return updated;
+  }
+
+  const uploadsOf = async (entryId: string) =>
+    (await db.getOutboxOpsForConfig(CONFIG_ID)).filter((op) => op.kind === TRACK_UPLOAD && op.noteId === entryId);
+
+  /** A track_uploads row of trk-1 on CONFIG_ID holding remote id 7. */
+  const copyRow = (over: Record<string, any> = {}) => svc.tracks.uploads.put({
+    entryId: "trk-1", configId: CONFIG_ID, remoteId: 7, sig: trackSignature(trackParams()),
+    refusedSig: null, error: null, updatedAt: "2026-01-01T00:00:00.000Z", ...over,
+  });
+
+  /** The note n-trk linked to project.task 5, trk-1 tied to geo.track 7. */
+  async function tiedLink(): Promise<void> {
+    await linkTask(db, "n-trk", 5);
+    await db.setNoteLinkParams(LINK_ID, { trackLinks: { "trk-1": 7 } });
+  }
+
+  beforeEach(async () => {
+    SecureStoragePlugin._store.clear();
+    db = new DatabaseService();
+    await db.initialize();
+    await prepare(db);
+    svc = new SyncService(db);
+    await SecureStoragePlugin.set({
+      key: syncSessionKey(CREDS),
+      value: JSON.stringify({ sessionId: "fake-session", odooMajorVersion: 18 }),
+    });
+    await db.addNote(trackNote("n-trk", "trk-1"));
+    await seedPoints(db, "trk-1");
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("plan queues no upload for a held track and cancels its queued one", async () => {
+    await queueUpload(svc, "trk-1", CONFIG_ID, "n-trk");
+    await setHold("keep");
+
+    expect(await svc.tracks.plan()).toBe(0);
+    expect(await uploadsOf("trk-1")).toEqual([]);
+  });
+
+  it("a held remove entry still in its note gets its copy unlinked", async () => {
+    await copyRow();
+    await setHold("remove");
+    const fetchMock = geoServer({ found: [{ id: 7 }] });
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(await svc.tracks.plan()).toBe(1);
+    expect((await db.getOutboxOpsForConfig(CONFIG_ID)).map((op) => op.kind)).toEqual([TRACK_DELETE]);
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+
+    expect(sent(fetchMock, "geo.track", "unlink")).toHaveLength(1);
+    expect(sent(fetchMock, "geo.track", "unlink")[0].body.params.args).toEqual([[7]]);
+    expect(await svc.tracks.uploads.get("trk-1", CONFIG_ID)).toBeNull();
+    expect(await db.getOutboxOpsForConfig(CONFIG_ID)).toEqual([]);
+  });
+
+  it("runUpload sends nothing for a held track", async () => {
+    await queueUpload(svc, "trk-1", CONFIG_ID, "n-trk");
+    await setHold("keep");
+    const fetchMock = geoServer();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+
+    expect(sent(fetchMock, "geo.track", "create")).toEqual([]);
+    expect(sent(fetchMock, "geo.track", "write")).toEqual([]);
+    expect(await db.getOutboxOpsForConfig(CONFIG_ID)).toEqual([]);
+    expect(await svc.tracks.uploads.get("trk-1", CONFIG_ID)).toBeNull();
+  });
+
+  it("a track held keep stays tied: no command 3, no upsert", async () => {
+    // The copy was sent under an older name: an upsert would write it
+    await copyRow({ sig: "older" });
+    await tiedLink();
+    const note = await setHold("keep");
+    const fetchMock = geoServer({ found: [{ id: 7 }] });
+    vi.stubGlobal("fetch", fetchMock);
+    const call = (svc.tracks as any).callFor(CREDS.odooUrl, "fake-session");
+
+    await svc.tracks.linkTracks(call, CONFIG_ID, LINK_ID, "project.task", 5, note);
+
+    expect(sent(fetchMock, "project.task", "write")).toEqual([]);
+    expect(sent(fetchMock, "geo.track", "write")).toEqual([]);
+    expect(sent(fetchMock, "geo.track", "create")).toEqual([]);
+    expect((await db.getNoteLinks(note.id))[0].params.trackLinks).toEqual({ "trk-1": 7 });
+  });
+
+  it("a track held remove is detached from its record", async () => {
+    await copyRow();
+    await tiedLink();
+    const note = await setHold("remove");
+    const fetchMock = geoServer({ found: [{ id: 7 }] });
+    vi.stubGlobal("fetch", fetchMock);
+    const call = (svc.tracks as any).callFor(CREDS.odooUrl, "fake-session");
+
+    await svc.tracks.linkTracks(call, CONFIG_ID, LINK_ID, "project.task", 5, note);
+
+    expect(sent(fetchMock, "project.task", "write").map((c) => c.body.params.args))
+      .toEqual([[[5], { geo_track_ids: [[3, 7]] }]]);
+    expect(sent(fetchMock, "geo.track", "unlink")).toEqual([]);
+    expect((await db.getNoteLinks(note.id))[0].params.trackLinks).toEqual({});
+  });
+
+  it("sendNow drops this signature's refusal and queues the upload", async () => {
+    await copyRow({ remoteId: null, sig: null, refusedSig: trackSignature(trackParams()), error: "refused" });
+
+    expect(await svc.tracks.plan()).toBe(0);
+    expect(await svc.tracks.sendNow("trk-1")).toBe(1);
+
+    const row = await svc.tracks.uploads.get("trk-1", CONFIG_ID);
+    expect([row!.refusedSig, row!.error]).toEqual([null, null]);
+    expect(await uploadsOf("trk-1")).toHaveLength(1);
+  });
+
+  it("sendNow makes a failed upload of the entry due now", async () => {
+    const op = await queueUpload(svc, "trk-1", CONFIG_ID, "n-trk");
+    const later = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    await db.updateOutboxOp(op.id, { status: "failed", attempts: 1, nextAttemptAt: later, updatedAt: later });
+
+    expect(await svc.tracks.sendNow("trk-1")).toBe(1);
+
+    const row = await db.getOutboxOp(op.id);
+    expect(row!.status).toBe("failed");
+    expect(new Date(row!.nextAttemptAt!).getTime()).toBeLessThanOrEqual(Date.now());
+    expect(await uploadsOf("trk-1")).toHaveLength(1);
+  });
+
+  it("send again after remove creates a fresh copy", async () => {
+    await copyRow();
+    await setHold("remove");
+    const fetchMock = geoServer({ found: [{ id: 7 }] });
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.tracks.plan();
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+    expect(await svc.tracks.uploads.get("trk-1", CONFIG_ID)).toBeNull();
+
+    await setHold(undefined);
+
+    expect(await svc.tracks.plan()).toBe(1);
+    expect(await uploadsOf("trk-1")).toHaveLength(1);
+  });
+});

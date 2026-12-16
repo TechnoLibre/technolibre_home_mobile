@@ -211,7 +211,7 @@ describe("NoteDeleteDialogComponent", () => {
     it("the note list opens the inspector of where a note lives", async () => {
         vi.mocked(loadDataMapInput).mockResolvedValue({
             notes: [{ ...NOTE }], syncRows: [], links: [], ops: [], uploads: [],
-            liveConfigIds: [], geoTrackMissing: [], trackUploadEnabled: true, now: Date.now(),
+            liveConfigIds: [], geoTrackMissing: [], trackUploadEnabled: true, syncStopped: new Map(), now: Date.now(),
         });
         const host = document.createElement("div");
         document.body.appendChild(host);
