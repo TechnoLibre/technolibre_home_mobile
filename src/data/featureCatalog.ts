@@ -101,7 +101,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "tracks it also deletes in Odoo through the outbox, « Forget on this "
                         + "phone », which leaves Odoo untouched, and « Cancel »; a note Odoo never "
                         + "saw gets « Delete » and « Cancel ». The biometry gate (BiometryUtils) "
-                        + "runs before the deletion.",
+                        + "runs before the deletion. /notes?highlight=<note id> switches the list to "
+                        + "the archived or active notes holding that note, scrolls it to the middle "
+                        + "and highlights it for HIGHLIGHT_MS, then drops the query from the history.",
                     fr: "Composant Owl rend les notes en liste Sortable.js — les poignées "
                         + "réordonnent par NoteService.setNotes, qui ne déplace que des lignes "
                         + "de la table notes (DatabaseService.reorderNotes) : liens, "
@@ -116,7 +118,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "d'envoi, « Oublier sur ce téléphone », qui laisse Odoo intact, et "
                         + "« Annuler » ; une note qu'Odoo n'a jamais vue offre « Supprimer » et "
                         + "« Annuler ». La garde biométrique (BiometryUtils) passe avant la "
-                        + "suppression.",
+                        + "suppression. /notes?highlight=<id de note> bascule la liste sur les notes "
+                        + "archivées ou actives qui la contiennent, la fait défiler au milieu et la "
+                        + "surligne pendant HIGHLIGHT_MS, puis retire la query de l'historique.",
                 },
                 dependsOn: ["security.biometry"],
                 demo: { kind: "route", url: "/notes" },
@@ -129,7 +133,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/note_list/delete_dialog/note_delete_dialog_component.ts",
                     "src/components/note_list/delete_dialog/note_delete_dialog_component.scss",
                 ],
-                tests: ["src/__tests__/noteDeleteDialogMount.test.ts"],
+                tests: ["src/__tests__/noteDeleteDialogMount.test.ts", "src/__tests__/noteListHighlight.test.ts"],
             },
             {
                 id: "notes.editor",

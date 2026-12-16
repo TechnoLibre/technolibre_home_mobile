@@ -1,4 +1,4 @@
-import { onMounted, useRef, useState, xml } from "@odoo/owl";
+import { onMounted, onPatched, onWillUnmount, useRef, useState, xml } from "@odoo/owl";
 
 import { Sortable } from "sortablejs";
 
@@ -34,6 +34,23 @@ const ENV = {
     DEBUG_DEV: import.meta.env.VITE_DEBUG_DEV === "true",
 };
 
+/** How long a note named by `?highlight=` keeps its highlight once it is shown. */
+export const HIGHLIGHT_MS = 2000;
+
+/** The note id of a `?highlight=<id>` query (decoded), or null when it is absent or empty. */
+export function highlightParam(search: string): string | null {
+	return new URLSearchParams(search).get("highlight") || null;
+}
+
+/**
+ * The notes list. `/notes?highlight=<encodeURIComponent(noteId)>` names a
+ * note to reveal: once the notes are read, a known note switches the list
+ * to the archived or the active notes, whichever holds it, is scrolled to
+ * the middle of the screen and carries notes-item--highlight for
+ * HIGHLIGHT_MS. The query is replaced in the history by the bare path at
+ * setup, so going Back to the list does not reveal the note again. An
+ * unknown id changes nothing.
+ */
 export class NoteListComponent extends EnhancedComponent {
     // Module-level constants exposed to the static template so the xml`...`
     // literal stays interpolation-free and AOT-precompilable.
@@ -115,6 +132,7 @@ export class NoteListComponent extends EnhancedComponent {
 							note="noteItem"
 							editMode="state.editMode"
 							selected="state.selection.has(noteItem.id)"
+							highlighted="state.highlightId === noteItem.id"
 							tagMap="state.tagMap"
 							syncSynced="state.syncCounts[noteItem.id] ? state.syncCounts[noteItem.id].synced : 0"
 							syncError="state.syncCounts[noteItem.id] ? state.syncCounts[noteItem.id].error : 0"
@@ -141,6 +159,7 @@ export class NoteListComponent extends EnhancedComponent {
 							note="noteItem"
 							editMode="state.editMode"
 							selected="state.selection.has(noteItem.id)"
+							highlighted="state.highlightId === noteItem.id"
 							tagMap="state.tagMap"
 							syncSynced="state.syncCounts[noteItem.id] ? state.syncCounts[noteItem.id].synced : 0"
 							syncError="state.syncCounts[noteItem.id] ? state.syncCounts[noteItem.id].error : 0"
@@ -189,6 +208,12 @@ export class NoteListComponent extends EnhancedComponent {
 
 	pinnedRef = useRef("pinned");
 	unpinnedRef = useRef("unpinned");
+	notesRef = useRef("notes");
+
+	/** The note to scroll to once its item is in the DOM; null when none is waiting. */
+	private pendingReveal: string | null = null;
+	/** Clears the highlight HIGHLIGHT_MS after the reveal; cleared at unmount. */
+	private highlightTimer: ReturnType<typeof setTimeout> | undefined = undefined;
 
 	setup() {
 		this.state = useState({
@@ -208,11 +233,20 @@ export class NoteListComponent extends EnhancedComponent {
 			deleting: null as Note | null,
 			/** What the inspector of where the data lives is open on; null while it is closed. */
 			where: null as DataWhereTarget | null,
+			/** The note carrying notes-item--highlight; null when none does. */
+			highlightId: null as string | null,
 		});
+		// The node test environment builds the list without a window: nothing to reveal there
+		const highlight = typeof window === "undefined" ? null : highlightParam(window.location.search);
+		if (highlight) window.history.replaceState(window.history.state, "", window.location.pathname);
 		onMounted(this.onMounted.bind(this));
+		onPatched(() => this.flushReveal());
+		onWillUnmount(() => clearTimeout(this.highlightTimer));
 		// Load tags first so tagMap is populated before notes render
 		this.getTags().then(() => {
-			this.getNotes();
+			this.getNotes().then(() => {
+				if (highlight) this.reveal(highlight);
+			});
 			this.getNoteSyncCounts();
 		});
 		this.eventBus.addEventListener(Events.TAGS_UPDATED, () => this.getTags());
@@ -234,6 +268,43 @@ export class NoteListComponent extends EnhancedComponent {
 			handle: ".notes-item-handle-component",
 			onSort: this.onSort.bind(this, this.unpinnedRef)
 		});
+		this.flushReveal();
+	}
+
+	/**
+	 * Marks the note to reveal: the list switches to the archived or the
+	 * active notes, whichever holds it, and the note is highlighted. The
+	 * scroll waits for the render that shows its item (flushReveal, from
+	 * onMounted or onPatched). A note not in the list changes nothing.
+	 */
+	private reveal(noteId: string) {
+		const note = this.state.notes.find((n: Note) => n.id === noteId);
+		if (!note) return;
+		this.state.showArchivedNotes = !!note.archived;
+		this.state.highlightId = noteId;
+		this.pendingReveal = noteId;
+	}
+
+	/**
+	 * Scrolls to the pending note once its item is rendered, then starts the
+	 * timer that drops its highlight. Owl mounts on the next animation frame
+	 * and the notes may be read before it: the first render showing the item
+	 * ends either by onMounted or by onPatched, so both call it. Items are
+	 * matched on dataset.id, so no selector is built from the id. Without a
+	 * pending note or its item, it does nothing.
+	 */
+	private flushReveal() {
+		const noteId = this.pendingReveal;
+		if (!noteId) return;
+		const items = this.notesRef.el?.querySelectorAll<HTMLElement>(".notes-item[data-id]") ?? [];
+		const item = Array.from(items).find((el) => el.dataset.id === noteId);
+		if (!item) return;
+		this.pendingReveal = null;
+		item.scrollIntoView?.({ block: "center" });
+		clearTimeout(this.highlightTimer);
+		this.highlightTimer = setTimeout(() => {
+			if (this.state.highlightId === noteId) this.state.highlightId = null;
+		}, HIGHLIGHT_MS);
 	}
 
 	onSort(ref: { el: HTMLElement | null }) {

@@ -10,7 +10,9 @@ import CloudSyncIcon from "../../../assets/icon/cloud_sync.svg";
 
 /**
  * A note of a list, as a button that calls openNote. selected marks it in
- * the list's selection mode (notes-item--selected, aria-pressed). Its
+ * the list's selection mode (notes-item--selected, aria-pressed);
+ * highlighted marks it while the list reveals it from its URL
+ * (notes-item--highlight: a blue border, the hover background). Its
  * contextmenu is prevented, so a long press selects the note and never
  * opens the system menu.
  *
@@ -31,6 +33,7 @@ export class NotesItemComponent extends EnhancedComponent {
 			t-att-class="{
 				'notes-item--done': props.note.done,
 				'notes-item--selected': props.selected,
+				'notes-item--highlight': props.highlighted,
 				'has-tags': resolvedTags().length !== 0,
 				'notes-item--priority-1': props.note.priority === 1,
 				'notes-item--priority-2': props.note.priority === 2,
