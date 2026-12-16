@@ -19,7 +19,8 @@
 // phone is a 3D box as thick as $mc-depth: its front face shows the
 // screen with the thumb over it, its back face the phone's back with the
 // back of the hand, its left side the thin edge seen when both are
-// edge-on, with the hand in profile round it, and its top closes the box
+// edge-on, with the fingers across it and the hand in profile round it,
+// and its top, joined to the edges by its rounded corners, closes the box
 // when the tilt brings the top towards you. Every face stands on the
 // box's own surface, so none crosses the phone nor rises above it.
 // Colours come from the theme variables, so the dark, light and
@@ -31,6 +32,15 @@ $mc-sine: cubic-bezier(0.37, 0, 0.63, 1);
 $mc-skin: #f1c7a0;
 // The phone's thickness: the front and the back face stand this far apart.
 $mc-depth: 4px;
+
+// A 5 x $mc-depth facet of a rounded corner, centred on ($x, $y) of the
+// hand's box, facing up and then leaned out by $angle round the depth. Its
+// SVG has a margin of 1 all round, so its outline is never clipped.
+@mixin mc-facet($x, $y, $angle) {
+	left: $x - 3.5px;
+	top: $y - $mc-depth * 0.5 - 1px;
+	transform: rotateZ($angle) rotateX(90deg);
+}
 .map-compass-component {
 	display: flex;
 	flex-direction: column;
@@ -206,8 +216,9 @@ $mc-depth: 4px;
 
 		// The phone's left edge (x 11), facing left: the wrist turn shows it
 		// between the front and the back. 16 px across the depth, centred on
-		// the phone, wide enough for the fingers behind it, the thumb in
-		// front and the palm below.
+		// the phone, wide enough for the fingers across it, the back of the
+		// hand behind it, the thumb in front and the palm below. The edge
+		// itself starts at y 6, under the corner's lower facet.
 		&--side {
 			left: 16px;
 			width: 16px;
@@ -215,28 +226,88 @@ $mc-depth: 4px;
 		}
 
 		// The phone's top (y 2), facing up: the tilt shows it when the top
-		// comes towards you, and closes the box there. 1 px deeper than the
-		// phone, it overlaps the top edges of the front and the back, so no
-		// gap opens between them.
+		// comes towards you, and closes the box there. It spans only the
+		// straight part of the top edge (x 16..32): the corners are rounded
+		// by 5, and a lid past them would jut out over them. 1 px deeper
+		// than the phone, it overlaps the top edges of the front and the
+		// back, and it stands on their outlines' outer edge (half the 1.5
+		// stroke above y 2), so they do not cross it. Its SVG has a margin
+		// of 1 all round, so its outline is never clipped.
 		&--top {
-			top: 30px - ($mc-depth + 1px) * 0.5;
-			left: 11px;
-			width: 26px;
-			height: $mc-depth + 1px;
-			transform: rotateX(90deg) translateZ(28px);
+			top: 30px - ($mc-depth + 1px) * 0.5 - 1px;
+			left: 15px;
+			width: 18px;
+			height: $mc-depth + 3px;
+			transform: rotateX(90deg) translateZ(28.75px);
+		}
+
+		// The rounded top corners (radius 5 round x 16 and x 32, y 7), each
+		// as two facets of 45° on the arc that runs on the outlines' outer
+		// edge (radius 5.75), the same as the top: the left edge (y 7)
+		// turns into the top's end (y 1.25) through them. Each is centred
+		// on its chord's middle and turns about it: rotateX lays it flat
+		// across the depth like the top, rotateZ leans it out by the angle
+		// of its chord.
+		&--corner-left-low,
+		&--corner-left-high,
+		&--corner-right-high,
+		&--corner-right-low {
+			width: 7px;
+			height: $mc-depth + 2px;
+		}
+
+		&--corner-left-low {
+			@include mc-facet(11.09px, 4.97px, -67.5deg);
+		}
+
+		&--corner-left-high {
+			@include mc-facet(13.97px, 2.09px, -22.5deg);
+		}
+
+		&--corner-right-high {
+			@include mc-facet(34.03px, 2.09px, 22.5deg);
+		}
+
+		&--corner-right-low {
+			@include mc-facet(36.91px, 4.97px, 67.5deg);
 		}
 	}
 
-	// The hand seen in profile, on the side face: fingers, thumb and palm
-	// round the edge. It stands out of the phone in front and behind, so
-	// seen askew it would cross the front and the back drawings: it shows
-	// only while the turn is within 15° to 30° of edge-on.
+	// The hand seen in profile, on the side face: the back of the hand
+	// behind the phone, the thumb on the screen and the palm below. It
+	// stands out of the phone in front and behind, so seen askew it would
+	// cross the front's and the back's hand: it shows only within 7° of
+	// edge-on, and there those hands (__grip) hide, so one hand alone is
+	// ever drawn. Both switch with visibility, never fade: no hand is
+	// half there.
 	&__profile {
-		opacity: 0;
+		visibility: hidden;
 	}
 
 	&__hand--moving &__profile {
 		animation: mc-profile 1.5s linear infinite alternate;
+	}
+
+	&__hand--moving &__grip {
+		animation: mc-grip 1.5s linear infinite alternate;
+	}
+
+	// The fingers on the front stick out past the left edge, flat in the
+	// screen's plane; the side face draws the same fingers going round the
+	// edge, across its depth. Seen together they would cross, so one set
+	// shows at a time: the front's up to 45°, past which the side's are
+	// the wider of the two, then the side's. Under the fingers the front's
+	// palm stops at the edge: without them, nothing of it sticks out there.
+	&__side-finger {
+		visibility: hidden;
+	}
+
+	&__hand--moving &__front-finger {
+		animation: mc-front-finger 1.5s linear infinite alternate;
+	}
+
+	&__hand--moving &__side-finger {
+		animation: mc-side-finger 1.5s linear infinite alternate;
 	}
 
 	&__skin,
@@ -261,9 +332,29 @@ $mc-depth: 4px;
 		&--edge {
 			fill: var(--text-greyed-out);
 		}
+
+		// The top, lit from above: lighter than the edge below it, so the
+		// two read as faces of one box and not as two blocks.
+		&--lid {
+			fill: color-mix(in srgb, var(--text-greyed-out) 70%, #ffffff);
+		}
+
+		// The left edge and the corners continue one another: each is
+		// filled bare and __rim outlines its long sides, so no line crosses
+		// the edge where it turns into a corner.
+		&--bare {
+			stroke: none;
+		}
 	}
 
-	// The folds between the fingers on the profile.
+	&__rim {
+		fill: none;
+		stroke: var(--text);
+		stroke-width: 1.5;
+		stroke-linejoin: round;
+	}
+
+	// The folds between the fingers on the back of the hand.
 	&__crease {
 		fill: none;
 		stroke: var(--text);
@@ -376,21 +467,63 @@ $mc-depth: 4px;
 	}
 }
 
-// Follows mc-wrist (same duration and direction, no delay): its eased
-// angle passes 60°, 75°, 105° and 120° at these shares of the time, so
-// the profile fades in from 60° to 75° and out from 105° to 120°.
+// These follow mc-wrist (same duration and direction, no delay): its
+// eased angle passes 45°, 83° and 97° at 33.47 %, 47.55 % and 52.45 % of
+// the time. Between two keyframes, visibility is visible all the way if
+// either end is, so each swap puts the keyframe that turns one set off at
+// the share where the other turns on, and never are both drawn. The
+// profile shows strictly between 83° and 97°, the front's and the back's
+// hand hide from 83° to 97° included; the front's fingers show below 45°,
+// the side's from 45° on.
 @keyframes mc-profile {
 	0%,
-	39.3% {
-		opacity: 0;
+	47.55% {
+		visibility: hidden;
 	}
-	44.7%,
-	55.3% {
-		opacity: 1;
+	47.56%,
+	52.44% {
+		visibility: visible;
 	}
-	60.7%,
+	52.45%,
 	100% {
-		opacity: 0;
+		visibility: hidden;
+	}
+}
+
+@keyframes mc-grip {
+	0%,
+	47.54% {
+		visibility: visible;
+	}
+	47.55%,
+	52.45% {
+		visibility: hidden;
+	}
+	52.46%,
+	100% {
+		visibility: visible;
+	}
+}
+
+@keyframes mc-front-finger {
+	0%,
+	33.46% {
+		visibility: visible;
+	}
+	33.47%,
+	100% {
+		visibility: hidden;
+	}
+}
+
+@keyframes mc-side-finger {
+	0%,
+	33.47% {
+		visibility: hidden;
+	}
+	33.48%,
+	100% {
+		visibility: visible;
 	}
 }
 
@@ -412,7 +545,10 @@ $mc-depth: 4px;
 	.map-compass-component__lane-y,
 	.map-compass-component__wrist,
 	.map-compass-component__hand,
-	.map-compass-component__profile {
+	.map-compass-component__profile,
+	.map-compass-component__grip,
+	.map-compass-component__front-finger,
+	.map-compass-component__side-finger {
 		animation: none !important;
 	}
 }
