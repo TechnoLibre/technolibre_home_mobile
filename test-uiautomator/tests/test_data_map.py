@@ -290,6 +290,17 @@ class WhereLinesTest(unittest.TestCase):
         self.assertFalse(data_map.where_shown(data_map.where_lines(dialog_dump(["Lecture…"]))))
 
 
+class GoShownTest(unittest.TestCase):
+    def test_label_alone_or_followed_by_its_sign(self):
+        self.assertTrue(data_map.go_shown(["Liste des notes"], data_map.GO_LIST))
+        self.assertTrue(data_map.go_shown(["Liste des notes →"], data_map.GO_LIST))
+        self.assertFalse(data_map.go_shown(["Liste des notesX"], data_map.GO_LIST))
+        self.assertFalse(data_map.go_shown(["Fermer"], data_map.GO_NOTE))
+
+    def test_labels_are_the_french_of_the_app(self):
+        self.assertEqual((data_map.GO_NOTE, data_map.GO_LIST), ("Ouvrir la note", "Liste des notes"))
+
+
 class FakeDevice(RecordingDevice):
     """A RecordingDevice whose dumps are the given ones in turn, then the last."""
 

@@ -12,7 +12,7 @@ page and it is read without scrolling. The state is read from the
 phone's tables after the page mounts: read_state waits for it.
 
 The pure functions (``missing_actions``, ``page_nodes``, ``counts``, ``state_read``,
-``note_title``, ``dialog_nodes``, ``where_lines``, ``where_shown``) take a dump or data and
+``note_title``, ``dialog_nodes``, ``where_lines``, ``where_shown``, ``go_shown``) take a dump or data and
 return data; the others drive the phone. Nothing here writes: the page
 and the inspector are read-only, and the inspector is closed by « Fermer ».
 """
@@ -63,7 +63,9 @@ OPTION_ID = "note__control__option"  # the note's options button, which shows th
 WHERE_ID = "note__control__where"  # data_map.where.open: the inspector's control among the note's options
 DIALOG_TITLE_ID = "data-where-dialog-title"  # the inspector's heading
 DIALOG_TITLE_NOTE = "Où est cette note ?"  # data_map.where.title_note
-CLOSE = "Fermer"  # button.close: the inspector's only button
+CLOSE = "Fermer"  # button.close: the inspector's close button
+GO_NOTE = "Ouvrir la note"  # data_map.where.go_note
+GO_LIST = "Liste des notes"  # data_map.where.go_list
 WHERE_LOADING = "Lecture…"  # data_map.where.loading, while the inspector reads the tables
 WHERE_PHONE_ONLY = "Seulement sur ce téléphone."  # data_map.where.phone_only
 #: data_map.where.state.synced, .pending, .error: the state line under each server of the inspector
@@ -212,6 +214,16 @@ def where_lines(nodes: list[Node]) -> list[str]:
 def where_shown(lines: list[str]) -> bool:
     """Whether the inspector's lines say where the note is: phone only, or a server's state."""
     return WHERE_PHONE_ONLY in lines or any(state in lines for state in WHERE_STATES)
+
+
+def go_shown(lines: list[str], label: str) -> bool:
+    """Whether a → button labelled label is among the inspector's lines.
+
+    The button's text is its label then the sign « → »; the WebView may
+    read the sign after the label in the same text, so a line equal to
+    label or starting with label and a space counts.
+    """
+    return any(line == label or line.startswith(label + " ") for line in lines)
 
 
 def quote(nodes: list[Node]) -> str:

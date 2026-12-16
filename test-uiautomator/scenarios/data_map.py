@@ -17,7 +17,9 @@ the last:
 - ``inspecteur_note``: Notes › Nouvelle note ``UIA donnees <stamp>``;
   the note reopened, its options, then ℹ (« Où sont ses données ? »)
   show « Où est cette note ? » with « Seulement sur ce téléphone. » or a
-  server's state line; « Fermer » closes it;
+  server's state line, and the → button « Liste des notes » but not
+  « Ouvrir la note », since the inspector is opened on the note's own
+  page; « Fermer » closes it;
 - ``note_supprimee``: the note is deleted through the note list's edit
   mode (nfc.delete_own_note: the app may ask for the biometric sensor).
   Skipped when no note was made; a note it could not delete leaves a
@@ -100,7 +102,7 @@ class DataMapRun:
         ctx.log(check_state(data_map.counts(nodes), no_server_shown=data_map.NO_SERVER in shown))
 
     def inspector(self) -> None:
-        """A new note's ℹ says where it is, phone only or on a server; « Fermer » closes it."""
+        """A new note's ℹ says where it is and leads to the list, not to the note shown; « Fermer » closes it."""
         ctx, d = self.ctx, self.ctx.device
         app.open_notes_list(d, app.reset_to_home(d))
         self.created = True
@@ -110,6 +112,13 @@ class DataMapRun:
         lines = data_map.where_lines(data_map.open_note_inspector(d, self.title))
         if not data_map.where_shown(lines):
             raise UiError(tr(f"inspecteur : {lines}", f"inspector: {lines}"))
+        if not data_map.go_shown(lines, data_map.GO_LIST) or data_map.go_shown(lines, data_map.GO_NOTE):
+            raise UiError(
+                tr(
+                    f"boutons → : « {data_map.GO_LIST} » attendu, « {data_map.GO_NOTE} » masqué ; {lines}",
+                    f"→ buttons: « {data_map.GO_LIST} » expected, « {data_map.GO_NOTE} » hidden; {lines}",
+                )
+            )
         ctx.log(tr(f"inspecteur : {' | '.join(lines)}", f"inspector: {' | '.join(lines)}"))
         data_map.close_dialog(d)
         ctx.log(tr(f"« {data_map.CLOSE} » le referme", f"« {data_map.CLOSE} » closes it"))

@@ -9,7 +9,8 @@ vi.mock("../services/dataMap", async (importOriginal) => ({
     loadDataMapInput: vi.fn(),
 }));
 
-import { mount } from "@odoo/owl";
+import { EventBus, mount } from "@odoo/owl";
+import { Events } from "../constants/events";
 import { t } from "../i18n";
 import { NoteLink } from "../services/databaseService";
 import { Note, NoteEntry, NoteEntryTrackParams } from "../models/note";
@@ -85,12 +86,15 @@ describe("DataWhereDialogComponent mounted", () => {
         const host = document.createElement("div");
         document.body.appendChild(host);
         const onClose = vi.fn();
+        const eventBus = new EventBus();
+        const urls: string[] = [];
+        eventBus.addEventListener(Events.ROUTER_NAVIGATION, (e: any) => urls.push(e.detail.url));
         const dialog: any = await mount(DataWhereDialogComponent as any, host, {
             props: { target: { kind: "note", noteId: "n1" }, onClose },
-            env: { databaseService: {}, syncService: { remoteDelete: { preview } } },
+            env: { databaseService: {}, syncService: { remoteDelete: { preview } }, eventBus },
         } as any);
         apps.push({ destroy: () => dialog.__owl__.app.destroy() });
-        return { host, onClose };
+        return { host, onClose, urls };
     }
 
     const text = (host: HTMLElement) => host.querySelector(".data-where-dialog")!.textContent!;
@@ -143,6 +147,69 @@ describe("DataWhereDialogComponent mounted", () => {
         expect(after).toContain("odoo.example.com");
         expect(after).toContain(t("data_map.where.state.synced"));
     });
+
+    it("on the data page: → buttons with a hidden sign, ↗ with its browser label", async () => {
+        window.history.pushState({}, "", "/options/sync_data");
+        const { host } = await mountDialog(synced());
+        await until(() => expect(host.querySelector(".data-where-dialog__go")).not.toBeNull());
+        const go = [...host.querySelectorAll<HTMLButtonElement>(".data-where-dialog__go button")];
+        expect(go.map((b) => b.textContent!.replace("→", "").trim())).toEqual(["Ouvrir la note", "Liste des notes"]);
+        expect(go[0].querySelector("[aria-hidden=true]")!.textContent).toBe("→");
+        const odoo = host.querySelector<HTMLButtonElement>(".data-where-dialog__place .data-where-dialog__odoo button")!;
+        expect(odoo.getAttribute("aria-label")).toBe("Fiche Odoo : la tâche #41, sur odoo.example.com (ouvre le navigateur)");
+        expect(odoo.querySelector("[aria-hidden=true]")!.textContent).toBe("↗");
+        const open = vi.spyOn(window, "open").mockReturnValue(null);
+        odoo.click();
+        expect(open).toHaveBeenCalledWith("https://odoo.example.com/web#id=41&model=project.task&view_type=form", "_blank", "noopener");
+    });
+
+    it("a track Odoo holds gets its ↗ under the note's track list", async () => {
+        window.history.pushState({}, "", "/options/sync_data");
+        const data = synced([{ id: "e1", type: "track", params: { ...PARAMS } }], {
+            uploads: [{
+                entryId: "e1", configId: A, remoteId: 7, sig: trackSignature(PARAMS), refusedSig: null,
+                error: null, updatedAt: T,
+            }],
+        });
+        const { host } = await mountDialog(data);
+        await until(() => expect(host.querySelector(".data-where-dialog__tracks .data-where-dialog__odoo button")).not.toBeNull());
+        const odoo = host.querySelector<HTMLButtonElement>(".data-where-dialog__tracks .data-where-dialog__odoo button")!;
+        expect(odoo.getAttribute("aria-label")).toBe("Fiche Odoo : la trace GPS #7, sur odoo.example.com (ouvre le navigateur)");
+        const go = [...host.querySelectorAll<HTMLButtonElement>(".data-where-dialog__go button")];
+        expect(go.map((b) => b.textContent!.replace("→", "").trim()))
+            .toEqual(["Ouvrir la note", "Voir « Tournée du matin » sur la carte", "Liste des notes"]);
+    });
+
+    it("on the note's own page the note button is hidden; « Liste des notes » closes then navigates", async () => {
+        window.history.pushState({}, "", "/note/n1");
+        const { host, onClose, urls } = await mountDialog(synced());
+        await until(() => expect(host.querySelector(".data-where-dialog__go")).not.toBeNull());
+        const go = [...host.querySelectorAll<HTMLButtonElement>(".data-where-dialog__go button")];
+        expect(go.map((b) => b.textContent!.replace("→", "").trim())).toEqual(["Liste des notes"]);
+        go[0].click();
+        expect(onClose).toHaveBeenCalledTimes(1);
+        expect(urls).toEqual(["/notes?highlight=n1"]);
+    });
+
+    it("a note not stored yet gets no → button", async () => {
+        window.history.pushState({}, "", "/options/sync_data");
+        const { host } = await mountDialog(synced([], { notes: [] }));
+        await until(() => expect(text(host)).toContain("Sur ce téléphone"));
+        expect(host.querySelector(".data-where-dialog__go")).toBeNull();
+    });
+
+    it("a failed ↗ shows its error line above the actions", async () => {
+        window.history.pushState({}, "", "/options/sync_data");
+        const { host } = await mountDialog(synced());
+        await until(() => expect(host.querySelector(".data-where-dialog__odoo button")).not.toBeNull());
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        vi.spyOn(window, "open").mockImplementation(() => { throw new Error("blocked"); });
+        host.querySelector<HTMLButtonElement>(".data-where-dialog__odoo button")!.click();
+        await until(() => expect(host.querySelector(".data-where-dialog__open-error")).not.toBeNull());
+        const error = host.querySelector<HTMLElement>(".data-where-dialog__open-error")!;
+        expect(error.textContent).toBe("Le lien n'a pas pu s'ouvrir");
+        expect(error.nextElementSibling!.classList.contains("error-dialog__actions")).toBe(true);
+    });
 });
 
 describe("OptionsSyncDataComponent mounted", () => {
@@ -173,7 +240,7 @@ describe("OptionsSyncDataComponent mounted", () => {
         document.body.appendChild(host);
         const page: any = await mount(OptionsSyncDataComponent as any, host, {
             props: {},
-            env: { databaseService: {}, syncService: { remoteDelete: { preview: vi.fn(async () => ODOO) } } },
+            env: { databaseService: {}, syncService: { remoteDelete: { preview: vi.fn(async () => ODOO) } }, eventBus: new EventBus() },
         } as any);
         apps.push({ destroy: () => page.__owl__.app.destroy() });
         await until(() => expect(host.querySelector(".sync-data__count--deletions")).not.toBeNull());

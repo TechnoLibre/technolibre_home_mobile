@@ -8,6 +8,8 @@ import {
 } from "../../../services/dataMap";
 import { GEO_TRACK_MODEL } from "../../../services/map/trackOdoo";
 import type { RemoteDeletion } from "../../../services/noteRemoteDelete";
+import { CardActions, cardActionsAvailable } from "../../../plugins/cardActionsPlugin";
+import { recordUrl } from "../../../utils/openRecordInApp";
 import { recordName } from "../../../utils/syncLabels";
 import { relativeTime } from "../../../utils/relativeTime";
 import { deletionLines } from "../../note_list/delete_dialog/note_delete_dialog_component";
@@ -24,6 +26,93 @@ export interface DataWhereState {
 	track: TrackWhere | null;
 	/** What each deletion would do; [] for a note not stored yet. */
 	deleteLines: string[];
+	/** A stored note, or a track some note holds: only then do the → buttons lead somewhere. */
+	stored: boolean;
+	/** Why the last ↗ did not open; "" when none. */
+	openError: string;
+}
+
+/** A page of the app the inspector leads to (→). */
+export interface PageLink {
+	url: string;
+	label: string;
+}
+
+/** An Odoo record the inspector opens in the browser (↗); ariaLabel names the server and the browser. */
+export interface OdooLink {
+	url: string;
+	label: string;
+	ariaLabel: string;
+}
+
+/** The note page of the router (/note/:id). */
+export function noteUrl(noteId: string): string {
+	return `/note/${encodeURIComponent(noteId)}`;
+}
+
+/** The map centred on one track (/map/track/:entryId, MapComponent.routeEntryId). */
+export function trackMapUrl(entryId: string): string {
+	return `/map/track/${encodeURIComponent(entryId)}`;
+}
+
+/** The notes list, scrolled to the note and highlighting it (NoteListComponent reads ?highlight=). */
+export function notesListUrl(noteId: string): string {
+	return `/notes?highlight=${encodeURIComponent(noteId)}`;
+}
+
+/**
+ * The pages of the app that show `where`, in the order of the buttons. A
+ * note: its page, one map button per track (named after the track), then
+ * the list. A track: its note's page, the map, then the list. A link
+ * whose path (query dropped) is `currentPath` is left out, since that page
+ * is already shown. Nothing for a note not stored yet (no page holds it)
+ * or a track no note holds any more (`where` null).
+ */
+export function pageLinksOf(where: NoteWhere | TrackWhere | null, stored: boolean, currentPath: string): PageLink[] {
+	if (!where || !stored) return [];
+	let links: PageLink[];
+	if ("entryId" in where) {
+		links = [
+			{ url: noteUrl(where.noteId), label: t("data_map.where.go_note") },
+			{ url: trackMapUrl(where.entryId), label: t("data_map.where.go_map") },
+			{ url: notesListUrl(where.noteId), label: t("data_map.where.go_list") },
+		];
+	} else {
+		links = [
+			{ url: noteUrl(where.noteId), label: t("data_map.where.go_note") },
+			...where.tracks.map((tr) => ({
+				url: trackMapUrl(tr.entryId),
+				label: t("data_map.where.go_map_named", { name: tr.name }),
+			})),
+			{ url: notesListUrl(where.noteId), label: t("data_map.where.go_list") },
+		];
+	}
+	return links.filter((l) => l.url.split("?")[0] !== currentPath);
+}
+
+/**
+ * The Odoo records of one server place to open in the browser (↗). A note
+ * place gives one link per record it created that Odoo still holds
+ * (kind "create", remoteState "ok"); an activity or a message is not a
+ * form the user opens, and a deleted, dismissed or done record would open
+ * an error page. A track place gives its geo.track when Odoo holds a copy.
+ * The server URL is the part of the place's configId before the first
+ * « | » (url|username|database), so no table is read; places exist only
+ * for live servers, so a removed server never gets a link.
+ */
+export function odooLinksOf(place: NotePlace | TrackPlace): OdooLink[] {
+	const appUrl = place.configId.split("|")[0];
+	const targets: Array<{ model: string; resId: number }> = "records" in place
+		? place.records.filter((r) => r.kind === "create" && r.remoteState === "ok")
+		: place.remoteId !== null ? [{ model: GEO_TRACK_MODEL, resId: place.remoteId }] : [];
+	return targets.map(({ model, resId }) => {
+		const record = recordName(t, model, resId);
+		return {
+			url: recordUrl(appUrl, model, resId),
+			label: t("data_map.where.go_odoo", { record }),
+			ariaLabel: t("data_map.where.go_odoo_aria", { record, server: place.server }),
+		};
+	});
 }
 
 /**
@@ -101,6 +190,16 @@ export function timeAhead(then: string, locale: string, now: Date = new Date()):
  * their status, error and next try. Servers no longer configured that
  * received the note are named. A note lists its tracks with their own
  * places. « Fermer » calls onClose.
+ *
+ * At the top of the body, → buttons lead to the pages of the app that
+ * show the data (pageLinksOf): the note, each of its tracks on the map,
+ * the notes list with the note highlighted; the button to the page
+ * already shown is left out. A → button calls onClose first, then
+ * navigates, so the dialog never stays over the new page. Each server
+ * block, and each track place of the note's track list, has a ↗ button
+ * per Odoo record it still holds (odooLinksOf), opened outside the app:
+ * CardActions.openUrl on Android, window.open elsewhere. A ↗ that fails
+ * shows one error line above « Fermer ».
  */
 export class DataWhereDialogComponent extends EnhancedComponent {
 	static props = {
@@ -123,6 +222,18 @@ export class DataWhereDialogComponent extends EnhancedComponent {
           <p t-elif="state.failed" class="data-where-dialog__line data-where-dialog__line--error" t-esc="t('data_map.where.load_error')"/>
           <p t-elif="!where" class="data-where-dialog__line" t-esc="t('data_map.where.track_gone')"/>
           <t t-else="">
+            <nav t-if="pageLinks.length" class="data-where-dialog__go" t-att-aria-label="t('data_map.where.go_title')">
+              <button
+                t-foreach="pageLinks" t-as="link" t-key="link.url"
+                type="button"
+                class="data-where-dialog__go-btn"
+                t-on-click.stop.prevent="() => this.go(link.url)"
+              >
+                <span t-esc="link.label"/>
+                <span aria-hidden="true">→</span>
+              </button>
+            </nav>
+
             <section class="data-where-dialog__section data-where-dialog__phone">
               <h3 class="data-where-dialog__server" t-esc="t('data_map.where.phone')"/>
               <t t-if="where.localOnly">
@@ -138,6 +249,18 @@ export class DataWhereDialogComponent extends EnhancedComponent {
               <ul t-if="recordLines(place).length" class="data-where-dialog__records">
                 <li t-foreach="recordLines(place)" t-as="line" t-key="line_index" t-esc="line"/>
               </ul>
+              <div t-if="odooLinks(place).length" class="data-where-dialog__odoo">
+                <button
+                  t-foreach="odooLinks(place)" t-as="link" t-key="link.url"
+                  type="button"
+                  class="data-where-dialog__go-btn"
+                  t-att-aria-label="link.ariaLabel"
+                  t-on-click.stop.prevent="() => this.openOdoo(link.url)"
+                >
+                  <span t-esc="link.label"/>
+                  <span aria-hidden="true">↗</span>
+                </button>
+              </div>
               <p t-if="place.error" class="data-where-dialog__line data-where-dialog__line--error" t-esc="place.error"/>
               <p t-if="place.lastSyncedAt" class="data-where-dialog__line" t-esc="lastSyncText(place.lastSyncedAt)"/>
               <p t-if="place.stale" class="data-where-dialog__line" t-esc="t('data_map.where.stale')"/>
@@ -165,6 +288,18 @@ export class DataWhereDialogComponent extends EnhancedComponent {
                   <li t-foreach="tr.places" t-as="tp" t-key="tp.configId">
                     <t t-esc="trackPlaceLine(tp)"/>
                     <span t-if="tp.stale" class="data-where-dialog__stale" t-esc="' ' + t('data_map.where.stale')"/>
+                    <div t-if="odooLinks(tp).length" class="data-where-dialog__odoo">
+                      <button
+                        t-foreach="odooLinks(tp)" t-as="link" t-key="link.url"
+                        type="button"
+                        class="data-where-dialog__go-btn"
+                        t-att-aria-label="link.ariaLabel"
+                        t-on-click.stop.prevent="() => this.openOdoo(link.url)"
+                      >
+                        <span t-esc="link.label"/>
+                        <span aria-hidden="true">↗</span>
+                      </button>
+                    </div>
                   </li>
                 </ul>
               </div>
@@ -178,6 +313,7 @@ export class DataWhereDialogComponent extends EnhancedComponent {
             </section>
           </t>
         </div>
+        <p t-if="state.openError" class="data-where-dialog__line data-where-dialog__line--error data-where-dialog__open-error" t-esc="state.openError"/>
         <div class="error-dialog__actions">
           <button
             type="button"
@@ -191,7 +327,9 @@ export class DataWhereDialogComponent extends EnhancedComponent {
   `;
 
 	setup() {
-		this.state = useState<DataWhereState>({ loading: true, failed: false, note: null, track: null, deleteLines: [] });
+		this.state = useState<DataWhereState>({
+			loading: true, failed: false, note: null, track: null, deleteLines: [], stored: false, openError: "",
+		});
 		onMounted(() => { void this.load(); });
 	}
 
@@ -212,11 +350,13 @@ export class DataWhereDialogComponent extends EnhancedComponent {
 			if (target.kind === "track") {
 				const track = trackWhere(input, target.entryId);
 				this.state.track = track;
+				this.state.stored = track !== null;
 				this.state.deleteLines = track ? trackDeleteLines(track) : [];
 			} else {
 				const where = noteWhere(input, target.noteId);
 				this.state.note = where;
 				const stored = input.notes.find((n) => n.id === target.noteId);
+				this.state.stored = stored !== undefined;
 				if (stored) {
 					let preview: RemoteDeletion[] | null = null;
 					try {
@@ -232,6 +372,7 @@ export class DataWhereDialogComponent extends EnhancedComponent {
 			this.state.note = null;
 			this.state.track = null;
 			this.state.deleteLines = [];
+			this.state.stored = false;
 			this.state.failed = true;
 		}
 		this.state.loading = false;
@@ -239,6 +380,45 @@ export class DataWhereDialogComponent extends EnhancedComponent {
 
 	close(): void {
 		this.props.onClose();
+	}
+
+	/** The → buttons of the body: pageLinksOf on the page the router shows. */
+	get pageLinks(): PageLink[] {
+		return pageLinksOf(this.where, this.state.stored, window.location.pathname);
+	}
+
+	odooLinks(place: NotePlace | TrackPlace): OdooLink[] {
+		return odooLinksOf(place);
+	}
+
+	/** Closes the dialog, then asks the router for `url`: the dialog never outlives the page it was opened on. */
+	go(url: string): void {
+		this.props.onClose();
+		this.navigate(url);
+	}
+
+	/**
+	 * Opens an Odoo record's URL outside the app: CardActions.openUrl where
+	 * the native plugin exists (Android), window.open elsewhere. A failure
+	 * sets openError to card.link.no_app when no app handles the URL,
+	 * card.link.failed otherwise; each try clears the previous error first.
+	 */
+	async openOdoo(url: string): Promise<void> {
+		this.state.openError = "";
+		try {
+			if (cardActionsAvailable()) {
+				await CardActions.openUrl({ url });
+			} else {
+				window.open(url, "_blank", "noopener");
+			}
+		} catch (e) {
+			if ((e as { code?: unknown } | null)?.code === "no_app") {
+				this.state.openError = t("card.link.no_app");
+			} else {
+				console.warn("[data_where] Odoo record not opened:", e);
+				this.state.openError = t("card.link.failed");
+			}
+		}
 	}
 
 	get title(): string {
