@@ -29,6 +29,22 @@ function tinted(background: string, vars: Record<string, string>, base: string):
     return over(resolveVar(m[1], vars), Number(m[2]) / 100, base);
 }
 
+/**
+ * Declarations the cascade gives an element carrying exactly `classes`:
+ * every rule whose selector is a compound of class selectors all held by
+ * the element applies, the one with more classes winning, then the later
+ * one in the sheet at equal specificity, as the browser resolves them.
+ */
+function cascaded(css: string, classes: string[]): Record<string, string> {
+    const applying = rules(css)
+        .map((r, order) => ({ r, order, own: /^(\.[\w-]+)+$/.test(r.selector) ? r.selector.slice(1).split(".") : null }))
+        .filter((x) => x.own !== null && x.own.every((c) => classes.includes(c)))
+        .sort((a, b) => a.own!.length - b.own!.length || a.order - b.order);
+    const out: Record<string, string> = {};
+    for (const { r } of applying) for (const [k, v] of r.props) out[k] = v;
+    return out;
+}
+
 describe("data where dialog buttons", () => {
     it.each(THEMES.map((t) => [t]))("%s: the label reads at 4.5:1 on the tint, at rest and pressed", (theme) => {
         const vars = themeVars(theme);
@@ -55,6 +71,16 @@ describe("data where dialog buttons", () => {
                 expect(r.props.has(prop), `${r.selector} sets ${prop}`).toBe(false);
             }
         }
+    });
+
+    it("the ↗ keeps the width of its sign and the in-app button takes the rest of the row", () => {
+        const external = cascaded(CSS, [BTN.slice(1), "data-where-dialog__external"]);
+        expect(external.width).toBe("auto");
+        expect(external["justify-content"]).toBe("center");
+        expect(external.flex).toBe("0 0 auto");
+        const inApp = cascaded(CSS, [BTN.slice(1), "data-where-dialog__in-app"]);
+        expect(inApp.flex).toBe("1 1 auto");
+        expect(inApp["min-width"]).toBe("0");
     });
 
     it.each(THEMES.map((t) => [t]))("%s: the record label reads at 4.5:1 on the dialog", (theme) => {

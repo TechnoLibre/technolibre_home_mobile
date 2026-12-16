@@ -58,21 +58,6 @@
 	gap: 0.375rem;
 }
 
-// The primary button takes the room the ↗ leaves.
-.data-where-dialog__in-app {
-	flex: 1 1 auto;
-	font-weight: 600;
-	min-width: 0;
-}
-
-// The ↗ keeps the width of its sign, at the height of its neighbour.
-.data-where-dialog__external {
-	flex: 0 0 auto;
-	justify-content: center;
-	min-width: 2.75rem;
-	width: auto;
-}
-
 .data-where-dialog__go-btn {
 	align-items: center;
 	background: color-mix(in srgb, var(--accent-color) 10%, transparent);
@@ -91,6 +76,24 @@
 	&:active { background: color-mix(in srgb, var(--accent-color) 20%, transparent); }
 
 	> [aria-hidden="true"] { color: var(--accent-color); }
+}
+
+// The two buttons of a record are go buttons too: their selectors carry
+// both classes, so they outweigh the go button's width: 100% and
+// space-between wherever they stand in the sheet.
+// The primary button takes the room the ↗ leaves.
+.data-where-dialog__go-btn.data-where-dialog__in-app {
+	flex: 1 1 auto;
+	font-weight: 600;
+	min-width: 0;
+}
+
+// The ↗ keeps the width of its sign, at the height of its neighbour.
+.data-where-dialog__go-btn.data-where-dialog__external {
+	flex: 0 0 auto;
+	justify-content: center;
+	min-width: 2.75rem;
+	width: auto;
 }
 
 .data-where-dialog__section {
