@@ -85,8 +85,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   shows, and Android back closes it. « Calibrate the compass », reached
   from the dashboard, from Map settings, or from the banner's « ⚠ » when
   the compass is inaccurate, reads the sensor's accuracy live, shows the
-  gesture as a phone that pivots on itself while it travels a figure 8,
-  with numbered steps, asks after 15 s below good to turn the phone
+  gesture as a hand gripping a phone that travels a figure 8 while the
+  wrist turns it, screen, edge, then back, with numbered steps, asks after 15 s below good to turn the phone
   itself more, not only the arm, and says « All good » once it is good;
   an amber dot on the rose marks an inaccurate compass. Every sensor
   stops while its screen is hidden

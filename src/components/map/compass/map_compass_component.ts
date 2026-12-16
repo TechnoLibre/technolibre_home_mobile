@@ -44,6 +44,8 @@ export function figureEight(points = 72): string {
 
 const FIGURE_EIGHT = figureEight();
 
+const FINGERS = [21, 28, 35, 42] as const;
+
 /** Lit segments of the meter for `a`: unknown 0, unreliable 1, low 2, medium 3, high 4. */
 export function accuracyLevel(a: CompassAccuracy): 0 | 1 | 2 | 3 | 4 {
     return LEVELS[a] ?? 0;
@@ -54,7 +56,7 @@ interface CompassState {
     accuracy: CompassAccuracy;
     /** No compass: the device has no sensor, or it refused to start. */
     missing: boolean;
-    /** Reduced motion: the figure 8 is drawn still, with rotation arrows instead of the moving phone. */
+    /** Reduced motion: the hand stands still at the 8's centre, in a ring of arrows round the wrist. */
     still: boolean;
     /** The accuracy stayed below high for `HINT_DELAY_MS` on the screen: the hint to pivot the phone shows. */
     hint: boolean;
@@ -63,11 +65,13 @@ interface CompassState {
 /**
  * Compass calibration screen (`/map/compass`): the magnetometer's accuracy
  * read live from the Compass plugin, in words and on a 4-segment meter
- * (`accuracyLevel`), a phone that travels a figure 8 while pivoting on
- * itself to show the gesture, the numbered steps and the note on metal;
- * « C'est bon » appears once the accuracy is high. Without a compass only
- * that is said. With reduced motion the 8 is drawn still, a phone at its
- * centre between two rotation arrows.
+ * (`accuracyLevel`), a hand gripping a phone that travels a figure 8
+ * while the wrist turns it about the forearm (screen towards you, edge-on,
+ * back, edge-on) to show the gesture, the numbered steps and the note on
+ * metal; « C'est bon » appears once the accuracy is high. Without a
+ * compass only that is said. With reduced motion the 8 is drawn still,
+ * the hand face-on at its centre in a ring of arrows round the wrist,
+ * whose back half passes behind the hand and front half over it.
  *
  * The 8 alone leaves the sensor unreliable: the phone has to turn on
  * itself while the arm draws it. When the accuracy stays below high for
@@ -102,21 +106,54 @@ export class MapCompassComponent extends EnhancedComponent {
                t-att-class="{'map-compass-component__guide--still': state.still}">
             <svg class="map-compass-component__figure" viewBox="0 0 200 100">
               <path class="map-compass-component__path" t-att-d="figure"/>
-              <g t-if="state.still" class="map-compass-component__arrows">
-                <rect class="map-compass-component__still-phone" x="92" y="35" width="16" height="30" rx="3"/>
-                <path class="map-compass-component__arrow" d="M83 31 Q100 15 117 31"/>
-                <path class="map-compass-component__arrowhead" d="M117 31 L109 30 L115 24 Z"/>
-                <path class="map-compass-component__arrow" d="M117 69 Q100 85 83 69"/>
-                <path class="map-compass-component__arrowhead" d="M83 69 L91 70 L85 76 Z"/>
-              </g>
+              <path t-if="state.still" class="map-compass-component__arrow map-compass-component__arrow--back"
+                    d="M124 66 A24 7 0 0 0 76 66"/>
             </svg>
-            <div t-if="!state.still" class="map-compass-component__lane-x">
+            <div class="map-compass-component__lane-x">
               <div class="map-compass-component__lane-y">
-                <div class="map-compass-component__phone map-compass-component__phone--moving">
-                  <span class="map-compass-component__screen"/>
+                <div class="map-compass-component__holder">
+                  <svg class="map-compass-component__forearm" viewBox="0 0 22 30">
+                    <path class="map-compass-component__skin" d="M3 0 H19 L21 19 H1 Z"/>
+                    <rect class="map-compass-component__sleeve" x="0" y="17" width="22" height="13" rx="3"/>
+                  </svg>
+                  <div class="map-compass-component__hand"
+                       t-att-class="{'map-compass-component__hand--moving': !state.still}">
+                    <svg class="map-compass-component__face map-compass-component__face--front" viewBox="0 0 48 60">
+                      <path class="map-compass-component__skin"
+                            d="M9 28 C6 28 6 32 6 36 L7 48 C8 55 11 60 14 60 L34 60 C37 60 40 55 41 48 L42 36 C42 32 42 28 39 28 Z"/>
+                      <rect class="map-compass-component__body" x="11" y="2" width="26" height="48" rx="5"/>
+                      <rect class="map-compass-component__screen" x="14" y="7" width="20" height="36" rx="2"/>
+                      <rect t-foreach="fingers" t-as="y" t-key="y" class="map-compass-component__skin"
+                            x="4" t-att-y="y" width="11" height="7" rx="3.5"/>
+                      <path class="map-compass-component__thumb-line" d="M40 47 L32 31"/>
+                      <path class="map-compass-component__thumb" d="M40 47 L32 31"/>
+                    </svg>
+                    <svg class="map-compass-component__face map-compass-component__face--back" viewBox="0 0 48 60">
+                      <rect class="map-compass-component__body map-compass-component__body--back"
+                            x="11" y="2" width="26" height="48" rx="5"/>
+                      <circle class="map-compass-component__lens" cx="31" cy="9" r="3"/>
+                      <path class="map-compass-component__skin"
+                            d="M9 27 C6 27 6 31 6 35 L7 48 C8 55 11 60 14 60 L34 60 C37 60 38 55 36 48 L32 27 Z"/>
+                      <rect t-foreach="fingers" t-as="y" t-key="y" class="map-compass-component__skin"
+                            x="17" t-att-y="y" width="27" height="7" rx="3.5"/>
+                    </svg>
+                    <svg class="map-compass-component__face map-compass-component__face--side" viewBox="0 0 16 60">
+                      <rect class="map-compass-component__body map-compass-component__body--edge"
+                            x="5" y="2" width="6" height="48" rx="3"/>
+                      <path class="map-compass-component__skin"
+                            d="M3 22 C1 22 1 25 1 28 L2 52 C3 57 5 60 7 60 L11 60 C13 60 14 56 14 52 L15 26 C15 22 14 20 12 20 Z"/>
+                      <path t-foreach="fingers" t-as="y" t-key="y" class="map-compass-component__crease"
+                            t-att-d="'M9 ' + (y + 7) + ' H14'"/>
+                    </svg>
+                  </div>
                 </div>
               </div>
             </div>
+            <svg t-if="state.still" class="map-compass-component__figure map-compass-component__arrows"
+                 viewBox="0 0 200 100">
+              <path class="map-compass-component__arrow" d="M76 66 A24 7 0 0 0 124 66"/>
+              <path class="map-compass-component__arrowhead" d="M127 63 L125 72 L118 66 Z"/>
+            </svg>
           </div>
           <ol class="map-compass-component__steps">
             <li t-esc="t('map.compass.step_hold')"/>
@@ -133,6 +170,8 @@ export class MapCompassComponent extends EnhancedComponent {
     state!: CompassState;
     readonly segments = SEGMENTS;
     readonly figure = FIGURE_EIGHT;
+    /** Tops of the four fingers wrapped round the phone, index first, in the hand's 48 x 60 box. */
+    readonly fingers = FINGERS;
     breadcrumbs = [
         { label: t("nav.home"), url: "/" },
         { label: t("map.title"), url: "/map" },

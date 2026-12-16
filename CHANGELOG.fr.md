@@ -94,8 +94,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tant qu'il s'affiche, et le Retour d'Android le ferme. « Calibrer la
   boussole », ouvert depuis le tableau de bord, depuis Réglages de la
   carte, ou depuis le « ⚠ » du bandeau quand la boussole est peu précise,
-  lit en direct la précision du capteur, montre le geste par un téléphone
-  qui pivote sur lui-même en parcourant un 8, avec des étapes numérotées,
+  lit en direct la précision du capteur, montre le geste par une main
+  tenant un téléphone qui parcourt un 8 pendant que le poignet le fait
+  tourner, écran, profil puis dos, avec des étapes numérotées,
   demande après 15 s sous « bonne » de faire davantage pivoter le
   téléphone, pas seulement le bras, et dit « C'est bon » une fois la
   précision bonne ; un point ambre sur la rose signale une boussole peu

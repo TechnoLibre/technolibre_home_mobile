@@ -84,21 +84,45 @@ describe("MapCompassComponent guide", () => {
         });
     }
 
-    it("animates a phone along the 8", async () => {
+    /** The figure holds no blue dot nor bare phone any more: a hand grips the phone. */
+    const noDot = () => {
+        expect(host.querySelector(".map-compass-component__dot")).toBeNull();
+        expect(host.querySelector(".map-compass-component__phone")).toBeNull();
+        expect(host.querySelector(".map-compass-component__guide circle:not(.map-compass-component__lens)")).toBeNull();
+    };
+
+    it("animates a hand that grips the phone and turns at the wrist along the 8", async () => {
         await mountScreen();
         expect(guide().classList.contains("map-compass-component__guide--still")).toBe(false);
-        expect(host.querySelector(".map-compass-component__phone--moving")).not.toBeNull();
+        const hand = host.querySelector<HTMLElement>(".map-compass-component__hand")!;
+        expect(hand).not.toBeNull();
+        expect(hand.classList.contains("map-compass-component__hand--moving")).toBe(true);
+        expect(hand.closest(".map-compass-component__lane-y")).not.toBeNull();
+        expect(host.querySelector(".map-compass-component__forearm")).not.toBeNull();
+        // Screen and thumb on the front, the phone's back crossed by four fingers on the back, a profile between.
+        expect(hand.querySelector(".map-compass-component__face--front .map-compass-component__screen")).not.toBeNull();
+        expect(hand.querySelector(".map-compass-component__face--front .map-compass-component__thumb")).not.toBeNull();
+        expect(hand.querySelector(".map-compass-component__face--back .map-compass-component__body--back")).not.toBeNull();
+        expect(hand.querySelectorAll(".map-compass-component__face--back .map-compass-component__skin").length).toBe(5);
+        expect(hand.querySelector(".map-compass-component__face--side")).not.toBeNull();
         expect(host.querySelector(".map-compass-component__arrows")).toBeNull();
+        noDot();
     });
 
-    it("draws the 8 still with rotation arrows under reduced motion", async () => {
+    it("draws the 8 still, the hand at its centre in a ring of arrows, under reduced motion", async () => {
         document.documentElement.dataset.reduceMotion = "true";
         await mountScreen();
         expect(guide().classList.contains("map-compass-component__guide--still")).toBe(true);
         expect(host.querySelector("[class*='--moving']")).toBeNull();
         expect(host.querySelector("animateMotion")).toBeNull();
-        expect(host.querySelector(".map-compass-component__arrows")).not.toBeNull();
+        const hand = host.querySelector<HTMLElement>(".map-compass-component__hand")!;
+        expect(hand).not.toBeNull();
+        expect(hand.querySelector(".map-compass-component__face--front .map-compass-component__screen")).not.toBeNull();
+        expect(host.querySelector(".map-compass-component__forearm")).not.toBeNull();
+        expect(host.querySelector(".map-compass-component__arrows .map-compass-component__arrowhead")).not.toBeNull();
+        expect(host.querySelector(".map-compass-component__arrow--back")).not.toBeNull();
         expect(host.querySelector(".map-compass-component__path")).not.toBeNull();
+        noDot();
     });
 
     it("shows the hint line while it is due, and removes it at high", async () => {
