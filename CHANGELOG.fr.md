@@ -724,8 +724,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (options de la note, liste des notes en mode édition), entrée de trace
   et ligne de trace de Cartes : serveurs, enregistrement Odoo et son nom,
   dernière synchro, opérations en file et leur état, et ce que ferait
-  chaque bouton de suppression. En lecture seule, fonctionne hors ligne et
-  sans serveur
+  chaque bouton de suppression ; des boutons de l'inspecteur vers la note,
+  ses traces sur la carte, la liste des notes avec la note en surbrillance
+  (→) et chaque fiche Odoo dans le navigateur (↗) ; la page et
+  l'inspecteur se mettent à jour d'eux-mêmes après une synchro, au retour
+  dans l'application et à un changement de réseau, avec l'heure de la
+  dernière lecture. En lecture seule, fonctionne hors ligne et sans serveur
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

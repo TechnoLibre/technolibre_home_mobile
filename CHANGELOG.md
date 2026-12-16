@@ -644,8 +644,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   phone-only), each count listing its items; an ℹ inspector on each note
   (note options, note list in edit mode), track entry and Maps track row:
   servers, Odoo record and name, last sync, queued operations and their
-  state, and what each delete button would do. Read-only, works offline
-  and with no server
+  state, and what each delete button would do; buttons from the
+  inspector to the note, its tracks on the map, the notes list with the
+  note highlighted (→) and each Odoo record in the browser (↗); the page
+  and the inspector refresh by themselves after a sync, on return to the
+  app and on a network change, with the time of the last read.
+  Read-only, works offline and with no server
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
