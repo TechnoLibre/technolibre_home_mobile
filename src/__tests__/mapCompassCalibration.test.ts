@@ -13,7 +13,7 @@ vi.mock("@capacitor/app", () => ({
 
 import { App } from "@capacitor/app";
 import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
-import { accuracyLevel, MapCompassComponent } from "../components/map/compass/map_compass_component";
+import { accuracyLevel, HINT_DELAY_MS, MapCompassComponent } from "../components/map/compass/map_compass_component";
 
 /** The page as the screen reads it: `hidden` is flipped by the tests. */
 let doc: { hidden: boolean; addEventListener: any; removeEventListener: any };
@@ -30,7 +30,7 @@ function reading(accuracy: string) {
 function make() {
     const c = new (MapCompassComponent as any)();
     c.env = {};
-    c.state = { accuracy: "unknown", missing: false, still: false };
+    c.state = { accuracy: "unknown", missing: false, still: false, hint: false };
     return c;
 }
 
@@ -54,6 +54,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     __clearPluginMocks();
@@ -200,5 +201,104 @@ describe("compass calibration screen", () => {
         await Promise.all([c.start(), c.start()]);
         await c.start();
         expect(compass.start).toHaveBeenCalledTimes(1);
+    });
+});
+
+/** Lets the awaits of `start` run without moving the fake clock. */
+async function settle() {
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+}
+
+describe("compass calibration hint", () => {
+    it("waits 15 seconds on the screen before the hint", () => {
+        expect(HINT_DELAY_MS).toBe(15_000);
+    });
+
+    it("adds the hint after 15 s below high, and drops it at high", async () => {
+        vi.useFakeTimers();
+        const c = make();
+        await c.start();
+        compassCb!(reading("low"));
+        vi.advanceTimersByTime(HINT_DELAY_MS - 1);
+        expect(c.state.hint).toBe(false);
+        compassCb!(reading("medium"));
+        vi.advanceTimersByTime(1);
+        expect(c.state.hint).toBe(true);
+        compassCb!(reading("high"));
+        expect(c.state.hint).toBe(false);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("never shows the hint when high comes within 15 s", async () => {
+        vi.useFakeTimers();
+        const c = make();
+        await c.start();
+        vi.advanceTimersByTime(5_000);
+        compassCb!(reading("high"));
+        vi.advanceTimersByTime(HINT_DELAY_MS * 2);
+        expect(c.state.hint).toBe(false);
+    });
+
+    it("counts 15 s again once the accuracy falls back from high", async () => {
+        vi.useFakeTimers();
+        const c = make();
+        await c.start();
+        compassCb!(reading("high"));
+        compassCb!(reading("medium"));
+        vi.advanceTimersByTime(HINT_DELAY_MS - 1);
+        expect(c.state.hint).toBe(false);
+        vi.advanceTimersByTime(1);
+        expect(c.state.hint).toBe(true);
+    });
+
+    it("clears the timer when the screen leaves", async () => {
+        vi.useFakeTimers();
+        const c = make();
+        await c.init();
+        expect(vi.getTimerCount()).toBe(1);
+        c.teardown();
+        expect(vi.getTimerCount()).toBe(0);
+        vi.advanceTimersByTime(HINT_DELAY_MS * 2);
+        expect(c.state.hint).toBe(false);
+    });
+
+    it("counts only while the page is shown", async () => {
+        vi.useFakeTimers();
+        const c = make();
+        await c.start();
+        vi.advanceTimersByTime(10_000);
+        doc.hidden = true;
+        c.visibilityChanged();
+        expect(vi.getTimerCount()).toBe(0);
+        vi.advanceTimersByTime(HINT_DELAY_MS * 2);
+        expect(c.state.hint).toBe(false);
+        doc.hidden = false;
+        c.visibilityChanged();
+        await settle();
+        expect(compass.start).toHaveBeenCalledTimes(2);
+        vi.advanceTimersByTime(HINT_DELAY_MS - 1);
+        expect(c.state.hint).toBe(false);
+        vi.advanceTimersByTime(1);
+        expect(c.state.hint).toBe(true);
+    });
+
+    it("stops counting while the App is paused", async () => {
+        vi.useFakeTimers();
+        const c = make();
+        await c.init();
+        appListeners.get("pause")!();
+        expect(vi.getTimerCount()).toBe(0);
+        vi.advanceTimersByTime(HINT_DELAY_MS * 2);
+        expect(c.state.hint).toBe(false);
+    });
+
+    it("gives no hint without a compass", async () => {
+        vi.useFakeTimers();
+        const c = make();
+        compass.isAvailable.mockResolvedValueOnce({ available: false });
+        await c.start();
+        vi.advanceTimersByTime(HINT_DELAY_MS * 2);
+        expect(c.state.hint).toBe(false);
+        expect(vi.getTimerCount()).toBe(0);
     });
 });

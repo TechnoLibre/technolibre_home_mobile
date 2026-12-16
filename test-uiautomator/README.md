@@ -446,8 +446,9 @@ gauche ou la droite ne font rien et ne déplacent pas la carte ; un toucher
 
 Les mesures en conditions réelles aussi : le tableau de bord en paysage
 sur un support d'auto reste lisible et garde l'écran allumé au-delà du
-délai de mise en veille, qu'il retrouve une fois fermé ; un grand 8 dessiné
-avec le téléphone amène « Précision : bonne » puis « C'est bon » ; en
+délai de mise en veille, qu'il retrouve une fois fermé ; un grand 8 tracé
+avec le téléphone en faisant pivoter le poignet amène « Précision : bonne »
+en 5 à 10 s, puis « C'est bon » ; en
 roulant, la vitesse du bandeau suit celle de l'auto et lit 0 km/h à un feu
 rouge ; écran éteint sur la page de calibration, la boussole s'arrête.
 

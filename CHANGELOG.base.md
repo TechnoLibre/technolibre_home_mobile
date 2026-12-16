@@ -90,10 +90,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   car mount, keeps the screen on without changing its brightness while it
   shows, and Android back closes it. « Calibrate the compass », reached
   from the dashboard, from Map settings, or from the banner's « ⚠ » when
-  the compass is inaccurate, reads the sensor's accuracy live, animates
-  the figure-8 gesture and says « All good » once it is good; an amber
-  dot on the rose marks an inaccurate compass. Every sensor stops while
-  its screen is hidden
+  the compass is inaccurate, reads the sensor's accuracy live, shows the
+  gesture as a phone that pivots on itself while it travels a figure 8,
+  with numbered steps, asks after 15 s below good to turn the phone
+  itself more, not only the arm, and says « All good » once it is good;
+  an amber dot on the rose marks an inaccurate compass. Every sensor
+  stops while its screen is hidden
 - **GPS tracks to Odoo** — when the server has `geo_track`, every
   finished GPS track goes to Odoo as a `geo.track`, to the server of its
   note or else to the first server. « Map settings » shows an « Odoo »
@@ -1375,10 +1377,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tant qu'il s'affiche, et le Retour d'Android le ferme. « Calibrer la
   boussole », ouvert depuis le tableau de bord, depuis Réglages de la
   carte, ou depuis le « ⚠ » du bandeau quand la boussole est peu précise,
-  lit en direct la précision du capteur, anime le geste en 8 et dit
-  « C'est bon » une fois la précision bonne ; un point ambre sur la rose
-  signale une boussole peu précise. Chaque capteur s'arrête tant que son
-  écran est caché
+  lit en direct la précision du capteur, montre le geste par un téléphone
+  qui pivote sur lui-même en parcourant un 8, avec des étapes numérotées,
+  demande après 15 s sous « bonne » de faire davantage pivoter le
+  téléphone, pas seulement le bras, et dit « C'est bon » une fois la
+  précision bonne ; un point ambre sur la rose signale une boussole peu
+  précise. Chaque capteur s'arrête tant que son écran est caché
 - **Traces GPS vers Odoo** — quand le serveur a `geo_track`, chaque trace
   GPS terminée part vers Odoo comme `geo.track`, vers le serveur de sa note
   ou sinon vers le premier serveur. « Réglages de la carte » n'affiche une

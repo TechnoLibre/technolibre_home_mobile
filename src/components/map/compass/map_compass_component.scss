@@ -1,6 +1,20 @@
 // Compass calibration screen: the accuracy in words over a 4-segment
-// meter, the figure 8 of the gesture, then the instructions. The meter's
+// meter, the figure 8 of the gesture, then the numbered steps. The meter's
 // lit segments take the colour of the level reached, red to green.
+//
+// The gesture: the stage holds the 8 drawn by the component and two
+// full-size lanes. Each lane moves by a share of its own size, which is
+// the stage's: lane-x swings ±45 % of the width, 1.5 s each way, lane-y
+// ±40 % of the height twice as fast. easeInOutSine on an alternate
+// animation is a sine, and the negative delays set the phase (a quarter
+// of each period, plus half for lane-y), so the phone at the lanes'
+// centre follows x = 100 + 90 sin θ, y = 50 - 40 sin 2θ — the curve the
+// component draws. Meanwhile the phone pivots on itself (mc-pivot, 3 s):
+// its screen faces you, up, to the side, then down and back. Colours come
+// from the theme variables, so the dark, light and Contraste themes all
+// read it. `--still` (reduced motion) has no lanes: the component draws a
+// phone and two rotation arrows on the 8 instead.
+$mc-sine: cubic-bezier(0.37, 0, 0.63, 1);
 .map-compass-component {
 	display: flex;
 	flex-direction: column;
@@ -53,10 +67,22 @@
 		}
 	}
 
-	&__figure {
+	&__guide {
+		position: relative;
 		width: 100%;
 		max-width: 320px;
+		aspect-ratio: 2 / 1;
 		align-self: center;
+		// The phone leaves the stage by half its height at the loops' tops.
+		margin: 28px 0;
+	}
+
+	&__figure {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		overflow: visible;
 	}
 
 	&__path {
@@ -67,8 +93,95 @@
 		opacity: 0.45;
 	}
 
-	&__dot {
-		fill: #2563eb;
+	&__arrow {
+		fill: none;
+		stroke: var(--accent-color);
+		stroke-width: 3;
+		stroke-linecap: round;
+	}
+
+	&__arrowhead {
+		fill: var(--accent-color);
+	}
+
+	&__still-phone {
+		fill: var(--card-bg);
+		stroke: var(--text);
+		stroke-width: 2.5;
+	}
+
+	&__lane-x,
+	&__lane-y {
+		position: absolute;
+		inset: 0;
+	}
+
+	&__lane-x {
+		animation: mc-lane-x 1.5s $mc-sine -0.75s infinite alternate;
+	}
+
+	&__lane-y {
+		perspective: 360px;
+		animation: mc-lane-y 0.75s $mc-sine -1.125s infinite alternate;
+	}
+
+	&__phone {
+		position: absolute;
+		left: 50%;
+		top: 50%;
+		width: 28px;
+		height: 50px;
+		margin: -25px 0 0 -14px;
+		box-sizing: border-box;
+		border: 3px solid var(--text);
+		border-radius: 7px;
+		background: var(--card-bg);
+		transform-style: preserve-3d;
+
+		// The earpiece: it tells the top of the phone, hence its turn.
+		&::before {
+			content: "";
+			position: absolute;
+			top: 2px;
+			left: 50%;
+			width: 8px;
+			height: 2px;
+			margin-left: -4px;
+			border-radius: 1px;
+			background: var(--text);
+		}
+
+		&--moving {
+			animation: mc-pivot 3s ease-in-out infinite;
+		}
+	}
+
+	&__screen {
+		position: absolute;
+		inset: 6px 2px 4px;
+		border-radius: 2px;
+		background: var(--accent-color);
+		opacity: 0.85;
+	}
+
+	&__steps {
+		margin: 0;
+		padding-left: 1.6em;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		line-height: 1.45;
+	}
+
+	&__hint {
+		margin: 0;
+		padding: 10px 12px;
+		border-left: 4px solid #f59e0b;
+		border-radius: 6px;
+		background: var(--status-warning-bg);
+		color: var(--text);
+		font-weight: 600;
+		line-height: 1.45;
 	}
 
 	&__text,
@@ -84,5 +197,49 @@
 		background: #16a34a;
 		color: #ffffff;
 		font-weight: 600;
+	}
+}
+
+@keyframes mc-lane-x {
+	from {
+		transform: translateX(-45%);
+	}
+	to {
+		transform: translateX(45%);
+	}
+}
+
+@keyframes mc-lane-y {
+	from {
+		transform: translateY(-40%);
+	}
+	to {
+		transform: translateY(40%);
+	}
+}
+
+// Screen towards you, tilted up, turned to the side, tilted down, back.
+@keyframes mc-pivot {
+	0%,
+	100% {
+		transform: rotateX(0deg) rotateY(0deg) rotateZ(0deg);
+	}
+	25% {
+		transform: rotateX(65deg) rotateY(0deg) rotateZ(-15deg);
+	}
+	50% {
+		transform: rotateX(0deg) rotateY(70deg) rotateZ(0deg);
+	}
+	75% {
+		transform: rotateX(-55deg) rotateY(-30deg) rotateZ(15deg);
+	}
+}
+
+// The OS setting alone, before the component reads it, keeps the phone still too.
+@media (prefers-reduced-motion: reduce) {
+	.map-compass-component__lane-x,
+	.map-compass-component__lane-y,
+	.map-compass-component__phone {
+		animation: none !important;
 	}
 }

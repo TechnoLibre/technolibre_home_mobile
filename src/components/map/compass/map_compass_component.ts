@@ -20,14 +20,29 @@ const LEVELS: Record<CompassAccuracy, 0 | 1 | 2 | 3 | 4> = {
 /** The four segments of the meter, by the level that lights each. */
 const SEGMENTS = [1, 2, 3, 4] as const;
 
+/** Milliseconds on the screen below « high » before the hint to pivot the phone shows. */
+export const HINT_DELAY_MS = 15_000;
+
 /**
- * Figure 8 lying on its side in a 200 x 100 box, drawn from the centre:
- * the right loop over the top, then the left loop over the top. Both
- * crossings at the centre keep their direction, so the dot that follows
- * it never turns sharply.
+ * Figure 8 lying on its side in a 200 x 100 box: the Lissajous curve
+ * x = 100 + 90 sin θ, y = 50 - 40 sin 2θ, drawn from the centre through
+ * the right loop over the top, then the left loop over the top. The
+ * phone's two lanes in the stylesheet move it along this same curve
+ * (90 and 40 are 45 % of the width and 40 % of the height), so it stays
+ * on the drawn line.
  */
-const FIGURE_EIGHT =
-    "M100 50 C130 10 190 10 190 50 C190 90 130 90 100 50 C70 10 10 10 10 50 C10 90 70 90 100 50 Z";
+export function figureEight(points = 72): string {
+    const parts: string[] = [];
+    for (let i = 0; i < points; i++) {
+        const a = (2 * Math.PI * i) / points;
+        const x = 100 + 90 * Math.sin(a);
+        const y = 50 - 40 * Math.sin(2 * a);
+        parts.push(`${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`);
+    }
+    return `${parts.join(" ")} Z`;
+}
+
+const FIGURE_EIGHT = figureEight();
 
 /** Lit segments of the meter for `a`: unknown 0, unreliable 1, low 2, medium 3, high 4. */
 export function accuracyLevel(a: CompassAccuracy): 0 | 1 | 2 | 3 | 4 {
@@ -39,16 +54,26 @@ interface CompassState {
     accuracy: CompassAccuracy;
     /** No compass: the device has no sensor, or it refused to start. */
     missing: boolean;
-    /** Reduced motion: the figure 8 is drawn without its moving dot. */
+    /** Reduced motion: the figure 8 is drawn still, with rotation arrows instead of the moving phone. */
     still: boolean;
+    /** The accuracy stayed below high for `HINT_DELAY_MS` on the screen: the hint to pivot the phone shows. */
+    hint: boolean;
 }
 
 /**
  * Compass calibration screen (`/map/compass`): the magnetometer's accuracy
  * read live from the Compass plugin, in words and on a 4-segment meter
- * (`accuracyLevel`), a figure 8 with a dot running along it to show the
- * gesture, and the two instructions; « C'est bon » appears once the
- * accuracy is high. Without a compass only that is said.
+ * (`accuracyLevel`), a phone that travels a figure 8 while pivoting on
+ * itself to show the gesture, the numbered steps and the note on metal;
+ * « C'est bon » appears once the accuracy is high. Without a compass only
+ * that is said. With reduced motion the 8 is drawn still, a phone at its
+ * centre between two rotation arrows.
+ *
+ * The 8 alone leaves the sensor unreliable: the phone has to turn on
+ * itself while the arm draws it. When the accuracy stays below high for
+ * `HINT_DELAY_MS` while the compass runs, a line asks to pivot the phone
+ * more; it goes at high. The delay counts only while the compass runs:
+ * `stop` clears it, and each start counts it again from zero.
  *
  * The sensor runs only while the screen shows: it starts on mount and
  * when the page becomes visible or the App resumes, and stops when the
@@ -73,13 +98,32 @@ export class MapCompassComponent extends EnhancedComponent {
                     t-att-class="{'map-compass-component__segment--on': n &lt;= level()}"/>
             </div>
           </div>
-          <svg class="map-compass-component__figure" viewBox="0 0 200 100" aria-hidden="true">
-            <path class="map-compass-component__path" t-att-d="figure"/>
-            <circle t-if="!state.still" class="map-compass-component__dot" r="9">
-              <animateMotion dur="4s" repeatCount="indefinite" t-att-path="figure"/>
-            </circle>
-          </svg>
-          <p class="map-compass-component__text" t-esc="t('map.compass.how')"/>
+          <div class="map-compass-component__guide" aria-hidden="true"
+               t-att-class="{'map-compass-component__guide--still': state.still}">
+            <svg class="map-compass-component__figure" viewBox="0 0 200 100">
+              <path class="map-compass-component__path" t-att-d="figure"/>
+              <g t-if="state.still" class="map-compass-component__arrows">
+                <rect class="map-compass-component__still-phone" x="92" y="35" width="16" height="30" rx="3"/>
+                <path class="map-compass-component__arrow" d="M83 31 Q100 15 117 31"/>
+                <path class="map-compass-component__arrowhead" d="M117 31 L109 30 L115 24 Z"/>
+                <path class="map-compass-component__arrow" d="M117 69 Q100 85 83 69"/>
+                <path class="map-compass-component__arrowhead" d="M83 69 L91 70 L85 76 Z"/>
+              </g>
+            </svg>
+            <div t-if="!state.still" class="map-compass-component__lane-x">
+              <div class="map-compass-component__lane-y">
+                <div class="map-compass-component__phone map-compass-component__phone--moving">
+                  <span class="map-compass-component__screen"/>
+                </div>
+              </div>
+            </div>
+          </div>
+          <ol class="map-compass-component__steps">
+            <li t-esc="t('map.compass.step_hold')"/>
+            <li t-esc="t('map.compass.step_draw')"/>
+            <li t-esc="t('map.compass.step_until', { level: t('map.compass.accuracy_high') })"/>
+          </ol>
+          <p t-if="state.hint" class="map-compass-component__hint" role="status" t-esc="t('map.compass.hint')"/>
           <p class="map-compass-component__text" t-esc="t('map.compass.away')"/>
           <p t-if="done()" class="map-compass-component__done" role="status" t-esc="t('map.compass.done')"/>
         </t>
@@ -105,9 +149,16 @@ export class MapCompassComponent extends EnhancedComponent {
     /** The App `pause` and `resume` listeners. */
     private listeners: PluginListenerHandle[] = [];
     private readonly onVisibility = () => this.visibilityChanged();
+    /** Counts `HINT_DELAY_MS` towards the hint; null while it does not count. */
+    private hintTimer: ReturnType<typeof setTimeout> | null = null;
 
     setup() {
-        this.state = useState<CompassState>({ accuracy: "unknown", missing: false, still: prefersStill() });
+        this.state = useState<CompassState>({
+            accuracy: "unknown",
+            missing: false,
+            still: prefersStill(),
+            hint: false,
+        });
         onMounted(() => void this.init());
         onWillUnmount(() => this.teardown());
     }
@@ -170,6 +221,7 @@ export class MapCompassComponent extends EnhancedComponent {
                 return;
             }
             this.handle = handle;
+            this.armHint();
         } catch (e) {
             if (handle) void handle.remove();
             console.warn("[map] compass unavailable:", e);
@@ -179,17 +231,43 @@ export class MapCompassComponent extends EnhancedComponent {
         }
     }
 
-    /** Removes the compass listener and stops the sensor; nothing when it is not running. */
+    /** Removes the compass listener, stops the sensor and the hint's delay; nothing when it is not running. */
     stop(): void {
+        this.disarmHint();
         if (!this.handle) return;
         void this.handle.remove();
         this.handle = null;
         void Compass.stop().catch(() => undefined);
     }
 
-    /** Each write of `accuracy` renders the screen: it is written only when it changes. */
+    /**
+     * Each write of `accuracy` renders the screen: it is written only when
+     * it changes. High drops the hint and its delay; below high, the delay
+     * counts again from zero when none counts and the hint is not shown.
+     */
     onHeading(e: CompassHeadingEvent): void {
         if (this.state.accuracy !== e.accuracy) this.state.accuracy = e.accuracy;
+        if (this.done()) {
+            this.disarmHint();
+            if (this.state.hint) this.state.hint = false;
+        } else {
+            this.armHint();
+        }
+    }
+
+    /** Starts the hint's delay while the compass runs below high, unless it counts already or the hint shows. */
+    private armHint(): void {
+        if (this.hintTimer || this.state.hint || this.done() || !this.handle) return;
+        this.hintTimer = setTimeout(() => {
+            this.hintTimer = null;
+            this.state.hint = true;
+        }, HINT_DELAY_MS);
+    }
+
+    private disarmHint(): void {
+        if (!this.hintTimer) return;
+        clearTimeout(this.hintTimer);
+        this.hintTimer = null;
     }
 
     /** Hidden: the compass stops. Visible again: it starts. */

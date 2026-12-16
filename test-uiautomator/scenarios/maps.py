@@ -188,8 +188,14 @@ MANUAL = (
         ),
     ),
     (
-        "Calibrer la boussole : dessiner un grand 8 amène « Précision : bonne » puis « C'est bon »",
-        "Calibrer la boussole: drawing a large 8 brings « Précision : bonne » (good) then « C'est bon »",
+        (
+            "Calibrer la boussole : un grand 8 tracé en faisant pivoter le poignet amène « Précision : bonne »"
+            " en 5 à 10 s, puis « C'est bon » ; sans « bonne » après 15 s, une ligne demande de pivoter davantage"
+        ),
+        (
+            "Calibrer la boussole: a large 8 drawn while turning the wrist brings « Précision : bonne » (good)"
+            " within 5 to 10 s, then « C'est bon »; without « bonne » after 15 s, a line asks to turn it more"
+        ),
     ),
     (
         "en roulant, la vitesse du bandeau suit celle de l'auto ; arrêté à un feu rouge, elle lit 0 km/h",
