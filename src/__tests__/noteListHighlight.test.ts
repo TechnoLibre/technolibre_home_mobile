@@ -55,14 +55,17 @@ describe("NoteListComponent highlight", () => {
         window.history.replaceState({}, "", "/");
     });
 
-    /** Mounts the list on url; Owl renders on the next animation frame. */
-    async function mounted(url: string) {
+    /**
+     * Mounts the list on url; Owl renders on the next animation frame.
+     * getNotes replaces the note read, which otherwise resolves before the mount.
+     */
+    async function mounted(url: string, getNotes = async () => NOTES.map((n) => ({ ...n }))) {
         window.history.pushState({}, "", url);
         const host = document.createElement("div");
         document.body.appendChild(host);
         const env = {
             eventBus: new EventBus(),
-            noteService: { getNotes: async () => NOTES.map((n) => ({ ...n })) },
+            noteService: { getNotes },
             tagService: { getAllTags: async () => [] },
             databaseService: { getNoteSyncCounts: async () => ({}) },
         };
@@ -83,6 +86,19 @@ describe("NoteListComponent highlight", () => {
         await vi.waitFor(() => expect(host.querySelector(".notes-item--highlight")).toBeNull(),
             { timeout: HIGHLIGHT_MS + 3_000 });
     }, HIGHLIGHT_MS + 10_000);
+
+    it("notes read after the mount are revealed by the render that shows them", async () => {
+        // On a device the note read lands after the first render: only onPatched reveals then
+        let resolveNotes!: (notes: typeof NOTES) => void;
+        const read = new Promise<typeof NOTES>((r) => { resolveNotes = r; });
+        const { host } = await mounted("/notes?highlight=b", () => read);
+        expect(host.querySelectorAll(".notes-item").length).toBe(0);
+        resolveNotes(NOTES.map((n) => ({ ...n })));
+        await until(() => expect(host.querySelector(".notes-item--highlight")?.getAttribute("data-id")).toBe("b"));
+        const item = host.querySelector<HTMLElement>(".notes-item--highlight")!;
+        expect(item.scrollIntoView).toHaveBeenCalledWith({ block: "center" });
+        expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+    });
 
     it("an archived note switches the list to archived notes and is highlighted", async () => {
         const { host, list } = await mounted("/notes?highlight=c");
