@@ -24,25 +24,61 @@ const SEGMENTS = [1, 2, 3, 4] as const;
 export const HINT_DELAY_MS = 15_000;
 
 /**
- * Figure 8 lying on its side in a 200 x 100 box: the Lissajous curve
- * x = 100 + 90 sin θ, y = 50 - 40 sin 2θ, drawn from the centre through
- * the right loop over the top, then the left loop over the top. The
- * phone's two lanes in the stylesheet move it along this same curve
- * (90 and 40 are 45 % of the width and 40 % of the height), so it stays
- * on the drawn line.
+ * Figure 8 lying on its side, `width` x `height`, centred on `centre`:
+ * the Lissajous curve x = cx + 0.45 width sin θ, y = cy - 0.4 height sin 2θ,
+ * drawn from the centre up through the right loop, clockwise round it,
+ * then up through the left loop, the other way round. Each of the
+ * `segments` arcs is a cubic Bézier whose control points lie on the
+ * curve's tangents at its ends (a third of the step times the
+ * derivative), so the direction turns without a break at the joins: the
+ * hand riding it as an offset-path turns smoothly with it. The path ends
+ * on its start without a closing segment, which would have no length and
+ * so no direction.
  */
-export function figureEight(points = 72): string {
-    const parts: string[] = [];
-    for (let i = 0; i < points; i++) {
-        const a = (2 * Math.PI * i) / points;
-        const x = 100 + 90 * Math.sin(a);
-        const y = 50 - 40 * Math.sin(2 * a);
-        parts.push(`${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`);
+export function figureEight(
+    width = 200,
+    height = 100,
+    centre: [number, number] = [width / 2, height / 2],
+    segments = 24,
+): string {
+    const [cx, cy] = centre;
+    const a = 0.45 * width;
+    const b = 0.4 * height;
+    const step = (2 * Math.PI) / segments;
+    const at = (t: number) => [cx + a * Math.sin(t), cy - b * Math.sin(2 * t)];
+    const slope = (t: number) => [a * Math.cos(t), -2 * b * Math.cos(2 * t)];
+    const n = (v: number) => String(Math.round(v * 100) / 100);
+    const pt = ([x, y]: number[]) => `${n(x)} ${n(y)}`;
+    const parts = [`M${pt(at(0))}`];
+    for (let i = 0; i < segments; i++) {
+        const t0 = i * step;
+        const t1 = t0 + step;
+        const [p0, p1, d0, d1] = [at(t0), at(t1), slope(t0), slope(t1)];
+        const c0 = [p0[0] + (d0[0] * step) / 3, p0[1] + (d0[1] * step) / 3];
+        const c1 = [p1[0] - (d1[0] * step) / 3, p1[1] - (d1[1] * step) / 3];
+        parts.push(`C${pt(c0)} ${pt(c1)} ${pt(i === segments - 1 ? at(0) : p1)}`);
     }
-    return `${parts.join(" ")} Z`;
+    return parts.join(" ");
 }
 
+/** The 8 drawn on the stage, in the figure's 200 x 100 viewBox. */
 const FIGURE_EIGHT = figureEight();
+
+/**
+ * The stage's width when the hand rides the 8 as an offset-path, in px:
+ * the guide's widest. The stylesheet falls back on the two lanes when the
+ * stage is narrower, where this rail would leave the drawn 8.
+ */
+export const RAIL_WIDTH = 320;
+
+/**
+ * The 8 the hand rides, as the `--mc-rail` offset-path of the holder: the
+ * drawn 8 at the stage's RAIL_WIDTH x RAIL_WIDTH / 2. An offset-path's
+ * coordinates start at the holder's own top-left corner, and the holder's
+ * centre (24, 30) lies on the stage's centre: the rail is centred there,
+ * and the offset-anchor, the holder's centre too, rides it.
+ */
+export const RAIL = `--mc-rail: path('${figureEight(RAIL_WIDTH, RAIL_WIDTH / 2, [24, 30])}')`;
 
 /** Tops of the four fingers, index first: each is 7 units tall, the little finger ends at 49. */
 const FINGERS = [21, 28, 35, 42] as const;
@@ -97,15 +133,19 @@ const BACK_CREASES = FINGERS.slice(1)
  * band's (__cuff), which carry on the forearm's. Edge-on, the side face
  * stands 13 px nearer than the band, and the holder's perspective of
  * 300 px enlarges it by 4.5 %: the sides are drawn as much closer to the
- * middle (x 8), so that they meet the band's. The fingers are not part of
+ * middle (x 8), so that they meet the band's. They run on 8 units past
+ * the hand's bottom (y 60), over the forearm, along its sides: the dive
+ * about the wrist's hinge (y 60) lifts the profile, 13 px nearer, by
+ * 13 sin(dive), up to 4.7 px while the profile shows, and the palm still
+ * reaches the forearm. The fingers are not part of
  * it: their own face draws them in front of it, across the edge. Its
  * outline, SIDE_HAND_LINE, leaves the bottom open, where the palm runs on
  * into the wrist; SIDE_HAND closes it for the fill.
  */
 const SIDE_HAND_LINE =
-    "M16.39 60 L15.34 50 C15.34 48.5 14.8 48 14.8 47 C14.5 40 14.8 34 14.6 31" +
+    "M17.23 68 L15.34 50 C15.34 48.5 14.8 48 14.8 47 C14.5 40 14.8 34 14.6 31" +
     " C14.4 29 13.2 28 12 28.2 C10.8 28.4 10 29.5 10 31 V45 H6 V21" +
-    " C4.5 21 3.5 22.5 3.5 25 V42 C3.5 46 0.66 46.5 0.66 50 L-0.39 60";
+    " C4.5 21 3.5 22.5 3.5 25 V42 C3.5 46 0.66 46.5 0.66 50 L-1.23 68";
 const SIDE_HAND = `${SIDE_HAND_LINE} Z`;
 
 /**
@@ -142,10 +182,11 @@ interface CompassState {
 /**
  * Compass calibration screen (`/map/compass`): the magnetometer's accuracy
  * read live from the Compass plugin, in words and on a 4-segment meter
- * (`accuracyLevel`), a hand gripping a phone that travels a figure 8
- * while the wrist turns it about the forearm (screen towards you, edge-on,
- * back, edge-on) and tips it back at the loops' tops and forward at their
- * bottoms, to show the gesture, the numbered steps and the note on
+ * (`accuracyLevel`), a hand gripping a phone that rides a figure 8 top
+ * first, its forearm trailing behind, while in each loop the wrist turns
+ * it about the forearm (screen towards you, edge-on, back at the loop's
+ * far end, then back again) and dives it forward, upright again at the
+ * crossing, to show the gesture, the numbered steps and the note on
  * metal; « C'est bon » appears once the accuracy is high. Without a
  * compass only that is said. With reduced motion the 8 is drawn still,
  * the hand face-on at its centre in a ring of arrows round the wrist,
@@ -189,7 +230,8 @@ export class MapCompassComponent extends EnhancedComponent {
             </svg>
             <div class="map-compass-component__lane-x">
               <div class="map-compass-component__lane-y">
-                <div class="map-compass-component__holder">
+                <div class="map-compass-component__holder" t-att-style="state.still ? undefined : rail"
+                     t-att-class="{'map-compass-component__holder--moving': !state.still}">
                   <svg class="map-compass-component__forearm" viewBox="0 0 22 30">
                     <path class="map-compass-component__skin" d="M3 0 H19 L21 19 H1 Z"/>
                     <rect class="map-compass-component__sleeve" x="0" y="17" width="22" height="13" rx="3"/>
@@ -225,8 +267,8 @@ export class MapCompassComponent extends EnhancedComponent {
                       </svg>
                       <svg class="map-compass-component__face map-compass-component__face--side" viewBox="0 0 16 60">
                         <rect class="map-compass-component__body map-compass-component__body--edge map-compass-component__body--bare"
-                              x="6" y="6" width="4" height="44"/>
-                        <path class="map-compass-component__rim" d="M6 6 V50 H10 V6"/>
+                              x="6.5" y="6" width="3" height="44"/>
+                        <path class="map-compass-component__rim" d="M6 6 V50 H10 V49 M10 21 V6"/>
                         <rect class="map-compass-component__button" x="7.2" y="10" width="1.6" height="7" rx="0.8"/>
                         <g class="map-compass-component__profile">
                           <path class="map-compass-component__skin map-compass-component__skin--bare" t-att-d="sideHand"/>
@@ -274,6 +316,7 @@ export class MapCompassComponent extends EnhancedComponent {
     state!: CompassState;
     readonly segments = SEGMENTS;
     readonly figure = FIGURE_EIGHT;
+    readonly rail = RAIL;
     /** Tops of the four fingers wrapped round the phone, index first, in the hand's 48 x 60 box. */
     readonly fingers = FINGERS;
     readonly frontPalm = FRONT_PALM;

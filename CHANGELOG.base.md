@@ -91,9 +91,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   shows, and Android back closes it. « Calibrate the compass », reached
   from the dashboard, from Map settings, or from the banner's « ⚠ » when
   the compass is inaccurate, reads the sensor's accuracy live, shows the
-  gesture as a hand gripping a phone that travels a figure 8 while the
-  wrist turns it, screen, edge, then back, and tips it back at the top of
-  each loop and forward at the bottom, with numbered steps, asks after
+  gesture as a hand gripping a phone that rides a figure 8 top first,
+  its forearm trailing, and dives into each loop while the wrist turns
+  it, screen at the crossing, edge, then back at the loop's far end,
+  with numbered steps, asks after
   15 s below good to turn the phone itself more, not only the arm, and
   says « All good » once it is good;
   an amber dot on the rose marks an inaccurate compass. Every sensor
@@ -1380,9 +1381,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   boussole », ouvert depuis le tableau de bord, depuis Réglages de la
   carte, ou depuis le « ⚠ » du bandeau quand la boussole est peu précise,
   lit en direct la précision du capteur, montre le geste par une main
-  tenant un téléphone qui parcourt un 8 pendant que le poignet le fait
-  tourner, écran, profil puis dos, et le penche en arrière en haut de
-  chaque boucle et en avant en bas, avec des étapes numérotées,
+  tenant un téléphone qui suit un 8 le dessus en avant, l'avant-bras
+  derrière, et plonge dans chaque boucle pendant que le poignet le fait
+  tourner, écran au croisement, profil puis dos au bout de la boucle,
+  avec des étapes numérotées,
   demande après 15 s sous « bonne » de faire davantage pivoter le
   téléphone, pas seulement le bras, et dit « C'est bon » une fois la
   précision bonne ; un point ambre sur la rose signale une boussole peu

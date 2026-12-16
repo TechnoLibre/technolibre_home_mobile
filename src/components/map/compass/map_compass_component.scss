@@ -2,37 +2,49 @@
 // meter, the figure 8 of the gesture, then the numbered steps. The meter's
 // lit segments take the colour of the level reached, red to green.
 //
-// The gesture: the stage holds the 8 drawn by the component and two
-// full-size lanes. Each lane moves by a share of its own size, which is
-// the stage's: lane-x swings ±45 % of the width, 1.5 s each way, lane-y
-// ±40 % of the height twice as fast. easeInOutSine on an alternate
-// animation is a sine, and the negative delays set the phase (a quarter
-// of each period, plus half for lane-y), so the holder at the lanes'
-// centre follows x = 100 + 90 sin θ, y = 50 - 40 sin 2θ — the curve the
-// component draws. The holder carries a hand gripping a phone, over a
-// forearm that does not turn; a band of wrist between them tips with
-// the hand but does not turn either. Meanwhile the wrist moves the hand
-// and the phone together on two axes. It turns them about the forearm's
-// axis (mc-wrist on __hand, rotateY, 3 s there and back), and it tips
-// them about the wrist's hinge (mc-tilt on __wrist, rotateX ±35°, in
-// phase with lane-y): leaning back at the loops' tops, where the screen
-// facing you looks up, and forward at their bottoms, where it looks down.
+// The gesture: the stage holds the 8 drawn by the component, and the
+// holder rides it as an offset-path (--mc-rail, the same curve at the
+// stage's 320 px, set by the component), at a steady speed, once round in
+// 3 s: from the crossing up through the right loop, whose far end it
+// reaches at 0.75 s, the crossing again at 1.5 s, the left loop's far end
+// at 2.25 s. offset-rotate turns it so that the phone's top points the
+// way it goes, tangent to the 8, and the forearm below the hand trails
+// behind along the phone's axis. Without offset-path, or on a stage
+// narrower than the rail, two full-size lanes move the holder instead,
+// upright: lane-x swings ±45 % of the width, 1.5 s each way, lane-y ±40 %
+// of the height twice as fast; easeInOutSine on an alternate animation is
+// a sine, and the negative delays set the phase, so the holder follows
+// x = 100 + 90 sin θ, y = 50 - 40 sin 2θ, the curve drawn, at the same
+// crossings and far ends.
+//
+// In each loop the wrist moves the hand and the phone together on two
+// more axes, both 0.75 s each way, in step with the loop: it turns them
+// about the forearm's axis (mc-wrist on __hand, rotateY 0 to 180°), and
+// dives them forward about the wrist's hinge (mc-tilt on __wrist, rotateX
+// 0 to $mc-dive). The screen faces you at the crossing, upright; the
+// phone dives into the loop as it turns, and shows its back, dived
+// furthest, at the loop's far end; it rises and turns back on the way
+// out. A band of wrist between the hand and the forearm dives with the
+// hand but does not turn.
+//
 // The phone is a 3D box as thick as $mc-depth: its front face shows the
 // screen with the thumb over it, its back face the phone's back with the
 // back of the hand, its left side the thin edge seen when both are
 // edge-on, with the fingers across it and the hand in profile round it,
 // and its top, joined to the edges by its rounded corners, closes the box
-// when the tilt brings the top towards you. Every face stands on the
-// box's own surface, so none crosses the phone nor rises above it.
-// Colours come from the theme variables, so the dark, light and
-// Contraste themes all read it; the skin is one soft tone outlined in
-// --text. `--still` (reduced motion) stops the lanes and both turns of
-// the wrist: the hand stands face-on at the 8's centre, and the
-// component draws a ring of arrows round the wrist.
+// when the top comes towards you. Every face stands on the box's own
+// surface, so none crosses the phone nor rises above it. Colours come
+// from the theme variables, so the dark, light and Contraste themes all
+// read it; the skin is one soft tone outlined in --text. `--still`
+// (reduced motion) stops the rail, the lanes and both turns of the wrist:
+// the hand stands face-on at the 8's centre, and the component draws a
+// ring of arrows round the wrist.
 $mc-sine: cubic-bezier(0.37, 0, 0.63, 1);
 $mc-skin: #f1c7a0;
 // The phone's thickness: the front and the back face stand this far apart.
 $mc-depth: 4px;
+// How far the phone dives forward at a loop's far end.
+$mc-dive: 35deg;
 
 // A 5 x $mc-depth facet of a rounded corner, centred on ($x, $y) of the
 // hand's box, facing up and then leaned out by $angle round the depth. Its
@@ -41,6 +53,18 @@ $mc-depth: 4px;
 	left: $x - 3.5px;
 	top: $y - $mc-depth * 0.5 - 1px;
 	transform: rotateZ($angle) rotateX(90deg);
+}
+
+// The lanes that move the holder upright along the 8 where it cannot ride
+// the rail: see the head of this file.
+@mixin mc-lanes {
+	.map-compass-component__lane-x {
+		animation: mc-lane-x 1.5s $mc-sine -0.75s infinite alternate;
+	}
+
+	.map-compass-component__lane-y {
+		animation: mc-lane-y 0.75s $mc-sine -1.125s infinite alternate;
+	}
 }
 .map-compass-component {
 	display: flex;
@@ -100,9 +124,13 @@ $mc-depth: 4px;
 		max-width: 320px;
 		aspect-ratio: 2 / 1;
 		align-self: center;
-		// The hand leaves the stage by half its height at the loops' tops,
-		// and its forearm hangs 54 px below the point at their bottoms.
-		margin: 30px 0 56px;
+		// Riding the rail, the hand and its forearm, turned along the 8,
+		// leave the stage by up to 27 px above and 19 px below it; on the
+		// lanes, upright, the forearm hangs 54 px below the lowest point,
+		// 39 px under the stage.
+		margin: 30px 0 40px;
+		// The holder rides the rail only on a stage as wide as it.
+		container: mc-stage / inline-size;
 	}
 
 	&__figure {
@@ -143,12 +171,17 @@ $mc-depth: 4px;
 		inset: 0;
 	}
 
-	&__lane-x {
-		animation: mc-lane-x 1.5s $mc-sine -0.75s infinite alternate;
+	@supports not (offset-path: path("M0 0")) {
+		@include mc-lanes;
 	}
 
-	&__lane-y {
-		animation: mc-lane-y 0.75s $mc-sine -1.125s infinite alternate;
+	@container mc-stage (width < 320px) {
+		@include mc-lanes;
+
+		.map-compass-component__holder--moving {
+			offset-path: none;
+			animation: none;
+		}
 	}
 
 	&__guide--still &__lane-x,
@@ -157,7 +190,8 @@ $mc-depth: 4px;
 		animation: none;
 	}
 
-	// Centred on the lanes' point of the 8; the forearm hangs below it.
+	// Centred on the lanes' point of the 8, the stage's centre while it
+	// stands still; the forearm hangs below it.
 	&__holder {
 		position: absolute;
 		left: 50%;
@@ -166,6 +200,18 @@ $mc-depth: 4px;
 		height: 60px;
 		margin: -30px 0 0 -24px;
 		perspective: 300px;
+
+		// Rides the rail, its centre on the 8, turned so that its top
+		// points along the 8's tangent: auto turns the holder's x axis
+		// along it, and 90deg more turns its top there. The perspective is
+		// the holder's own, so the turn spins the 3D hand as a whole in
+		// the stage's plane and does not change which faces show.
+		&--moving {
+			offset-path: var(--mc-rail);
+			offset-anchor: 50% 50%;
+			offset-rotate: auto 90deg;
+			animation: mc-rail 3s linear infinite;
+		}
 	}
 
 	&__forearm {
@@ -177,19 +223,23 @@ $mc-depth: 4px;
 		overflow: visible;
 	}
 
-	// The hinge at the wrist, the bottom middle of the hand's box: it tips
-	// the hand and the phone back and forth, and passes the holder's
-	// perspective on to the hand's faces.
+	&__holder--moving &__forearm {
+		animation: mc-align 0.75s linear infinite alternate;
+	}
+
+	// The hinge at the wrist, the bottom middle of the hand's box: it dives
+	// the hand and the phone forward into each loop and raises them out of
+	// it, and passes the holder's perspective on to the hand's faces.
 	&__wrist {
 		position: absolute;
 		inset: 0;
 		transform-style: preserve-3d;
 		transform-origin: 50% 100%;
-		animation: mc-tilt 0.75s $mc-sine -1.125s infinite alternate;
+		animation: mc-tilt 0.75s $mc-sine infinite alternate;
 	}
 
 	// The wrist between the hand and the forearm: a band of skin in the
-	// wrist's plane through the axis the hand turns about, so it tips with
+	// wrist's plane through the axis the hand turns about, so it dives with
 	// the hand but does not turn. A round wrist seen from any side is as
 	// wide as this band, whose sides carry on the forearm's from the
 	// phone's bottom (y 49) down: a palm narrowed by the turn keeps a
@@ -208,7 +258,9 @@ $mc-depth: 4px;
 		overflow: visible;
 
 		&--moving {
-			animation: mc-cuff 1.5s linear infinite alternate;
+			animation:
+				mc-cuff 0.75s linear infinite alternate,
+				mc-align 0.75s linear infinite alternate;
 		}
 	}
 
@@ -218,7 +270,7 @@ $mc-depth: 4px;
 		transform-style: preserve-3d;
 
 		&--moving {
-			animation: mc-wrist 1.5s $mc-sine infinite alternate;
+			animation: mc-wrist 0.75s $mc-sine infinite alternate;
 		}
 	}
 
@@ -244,7 +296,13 @@ $mc-depth: 4px;
 		// the phone, wide enough for the back of the hand behind it, the
 		// thumb in front and the palm below; the fingers across it have a
 		// face of their own (--fingers). The edge itself starts at y 6,
-		// under the corner's lower facet.
+		// under the corner's lower facet. Its outline on the screen's side
+		// (x 10 of its box) lies in the screen's plane, the plane of the
+		// front's fingers: it stops where they start (y 21 to 49), or it
+		// would cross them. The fingers across the edge cover that stretch
+		// whenever they show. Its fill stops half a unit short of the front's
+		// and the back's planes (x 6.5..9.5) for the same reason, under the
+		// outline's stroke.
 		&--side {
 			left: 16px;
 			width: 16px;
@@ -261,7 +319,7 @@ $mc-depth: 4px;
 			transform: rotateY(-90deg) translateZ(15px);
 		}
 
-		// The phone's top (y 2), facing up: the tilt shows it when the top
+		// The phone's top (y 2), facing up: it shows whenever the top
 		// comes towards you, and closes the box there. It spans only the
 		// straight part of the top edge (x 16..32): the corners are rounded
 		// by 5, and a lid past them would jut out over them. As deep as the
@@ -314,42 +372,53 @@ $mc-depth: 4px;
 	// The hand seen in profile, on the side face: the back of the hand
 	// behind the phone, the thumb on the screen and the palm below. It
 	// stands out of the phone in front and behind, so seen askew it would
-	// cross the front's and the back's hand: it shows only within 7° of
+	// cross the front's and the back's hand: it shows only within 18° of
 	// edge-on, and there the front and the back faces hide whole, their
-	// hands with them, so one hand alone is ever drawn. Within 7° of
-	// edge-on those faces are 3 px wide at most, and a face drawn so
-	// close to the side's plane is sorted wrongly against it: its screen
-	// would cross the profile's fingers. All switch with visibility,
-	// never fade: no hand is half there.
+	// hands with them, so one hand alone is ever drawn. Within 18° of
+	// edge-on those faces are 8 px wide at most: a face drawn so close to
+	// the side's plane is sorted wrongly against it, its screen crossing
+	// the profile's fingers, and once the hand turns in the stage's plane
+	// such a sliver breaks up into specks along its outlines. Its wrist
+	// stands 13 sin(18°) aside of the forearm's at the window's ends, which
+	// mc-align makes up for. All switch with visibility, never fade: no
+	// hand is half there.
 	&__profile {
 		visibility: hidden;
 	}
 
 	&__hand--moving &__profile {
-		animation: mc-profile 1.5s linear infinite alternate;
+		animation: mc-profile 0.75s linear infinite alternate;
 	}
 
 	&__hand--moving &__face--front,
 	&__hand--moving &__face--back {
-		animation: mc-faces 1.5s linear infinite alternate;
+		animation: mc-faces 0.75s linear infinite alternate;
 	}
 
 	// The fingers on the front stick out past the left edge, flat in the
 	// screen's plane; the side face draws the same fingers going round the
 	// edge, across its depth. Seen together they would cross, so one set
 	// shows at a time: the front's up to 45°, past which the side's are
-	// the wider of the two, then the side's. Under the fingers the front's
-	// palm stops at the edge: without them, nothing of it sticks out there.
+	// the wider of the two, then the side's, up to 155°: past it the side
+	// face is a sliver seen at a grazing angle, which breaks up into specks
+	// once the hand turns in the stage's plane, and the back's knuckles
+	// end on the edge by themselves. Under the fingers the front's palm
+	// stops at the edge: without them, nothing of it sticks out there.
 	&__side-finger {
 		visibility: hidden;
 	}
 
 	&__hand--moving &__front-finger {
-		animation: mc-front-finger 1.5s linear infinite alternate;
+		animation: mc-front-finger 0.75s linear infinite alternate;
 	}
 
 	&__hand--moving &__side-finger {
-		animation: mc-side-finger 1.5s linear infinite alternate;
+		animation: mc-side-finger 0.75s linear infinite alternate;
+	}
+
+	// The left edge goes with its fingers past 155°, for the same reason.
+	&__hand--moving &__face--side {
+		animation: mc-side 0.75s linear infinite alternate;
 	}
 
 	&__skin,
@@ -389,7 +458,7 @@ $mc-depth: 4px;
 	// runs in front of it: the heel fades out from 50° to 60°, as the band
 	// fades in and its sides take over, and back in from 120° to 130°.
 	&__hand--moving &__heel {
-		animation: mc-heel 1.5s linear infinite alternate;
+		animation: mc-heel 0.75s linear infinite alternate;
 	}
 
 	&__body {
@@ -505,6 +574,16 @@ $mc-depth: 4px;
 	}
 }
 
+// Once round the 8 at a steady speed, from the crossing.
+@keyframes mc-rail {
+	from {
+		offset-distance: 0%;
+	}
+	to {
+		offset-distance: 100%;
+	}
+}
+
 @keyframes mc-lane-x {
 	from {
 		transform: translateX(-45%);
@@ -523,8 +602,9 @@ $mc-depth: 4px;
 	}
 }
 
-// The wrist turns the hand about the forearm: screen towards you, edge-on
-// at 0.75 s, its back at 1.5 s, then the same way back.
+// The wrist turns the hand about the forearm: screen towards you at the
+// crossing, edge-on midway, its back at the loop's far end (0.75 s), then
+// the same way back to the next crossing.
 @keyframes mc-wrist {
 	from {
 		transform: rotateY(0deg);
@@ -535,23 +615,23 @@ $mc-depth: 4px;
 }
 
 // These follow mc-wrist (same duration and direction, no delay): its
-// eased angle passes 45°, 83° and 97° at 33.47 %, 47.55 % and 52.45 % of
-// the time. Between two keyframes, visibility is visible all the way if
-// either end is, so each swap puts the keyframe that turns one set off at
-// the share where the other turns on, and never are both drawn. The
-// profile shows strictly between 83° and 97°, the front and the back
-// faces hide from 83° to 97° included; the front's fingers show below
-// 45°, the side's from 45° on.
+// eased angle passes 45°, 72°, 108° and 155° at 33.47 %, 43.65 %,
+// 56.35 % and 75.53 % of the time. Between two keyframes, visibility is
+// visible all the way if either end is, so each swap puts the keyframe
+// that turns one set off at the share where the other turns on, and
+// never are both drawn. The profile shows strictly between 72° and 108°,
+// the front and the back faces hide from 72° to 108° included; the
+// front's fingers show below 45°, the side's from 45° to 155°.
 @keyframes mc-profile {
 	0%,
-	47.55% {
+	43.65% {
 		visibility: hidden;
 	}
-	47.56%,
-	52.44% {
+	43.66%,
+	56.34% {
 		visibility: visible;
 	}
-	52.45%,
+	56.35%,
 	100% {
 		visibility: hidden;
 	}
@@ -559,14 +639,14 @@ $mc-depth: 4px;
 
 @keyframes mc-faces {
 	0%,
-	47.54% {
+	43.64% {
 		visibility: visible;
 	}
-	47.55%,
-	52.45% {
+	43.65%,
+	56.35% {
 		visibility: hidden;
 	}
-	52.46%,
+	56.36%,
 	100% {
 		visibility: visible;
 	}
@@ -589,8 +669,23 @@ $mc-depth: 4px;
 		visibility: hidden;
 	}
 	33.48%,
-	100% {
+	75.52% {
 		visibility: visible;
+	}
+	75.53%,
+	100% {
+		visibility: hidden;
+	}
+}
+
+@keyframes mc-side {
+	0%,
+	75.52% {
+		visibility: visible;
+	}
+	75.53%,
+	100% {
+		visibility: hidden;
 	}
 }
 
@@ -628,15 +723,40 @@ $mc-depth: 4px;
 	}
 }
 
-// The wrist tips the hand back at the loops' tops and forward at their
-// bottoms: same period and delay as lane-y, whose `from` is the top.
-// rotateX with a positive angle sends the top of the hand away from you.
+// The forearm and the wrist band follow the profile's wrist while it
+// shows (mc-profile): the side face stands on the phone's left edge,
+// 13 px from the axis they lie on, so turned r away from edge-on its
+// wrist is drawn 13 sin r aside, 4.2 px at 18° with the perspective.
+// They shift as much, the same way, back to the axis as the profile goes.
+// The eased angle runs nearly straight through this window, so a linear
+// shift between its ends follows it.
+@keyframes mc-align {
+	0%,
+	43.65% {
+		transform: translateX(0);
+	}
+	43.66% {
+		transform: translateX(-4.2px);
+	}
+	56.34% {
+		transform: translateX(4.2px);
+	}
+	56.35%,
+	100% {
+		transform: translateX(0);
+	}
+}
+
+// The wrist dives the hand forward into each loop, furthest at its far
+// end, and raises it upright at the crossing: same period, easing and
+// direction as mc-wrist. rotateX with a positive angle sends the top of
+// the hand away from you.
 @keyframes mc-tilt {
 	from {
-		transform: rotateX(35deg);
+		transform: rotateX(0deg);
 	}
 	to {
-		transform: rotateX(-35deg);
+		transform: rotateX($mc-dive);
 	}
 }
 
@@ -644,15 +764,22 @@ $mc-depth: 4px;
 @media (prefers-reduced-motion: reduce) {
 	.map-compass-component__lane-x,
 	.map-compass-component__lane-y,
+	.map-compass-component__holder,
 	.map-compass-component__wrist,
 	.map-compass-component__hand,
 	.map-compass-component__profile,
 	.map-compass-component__face--front,
 	.map-compass-component__face--back,
+	.map-compass-component__face--side,
 	.map-compass-component__heel,
 	.map-compass-component__cuff,
+	.map-compass-component__forearm,
 	.map-compass-component__front-finger,
 	.map-compass-component__side-finger {
 		animation: none !important;
+	}
+
+	.map-compass-component__holder {
+		offset-path: none !important;
 	}
 }
