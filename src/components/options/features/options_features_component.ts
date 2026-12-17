@@ -13,9 +13,11 @@ import {
     pickLabel,
     ancestorIdsOf,
     buildUsedByIndex,
-    fuzzyScore,
     computeFlatLeaves,
     computeFilteredRoots,
+    computeSearchOpenIds,
+    isNodeExpanded,
+    toggleNodeExpanded,
     computeMatrix,
     computeDashboard,
     computeFreshness,
@@ -45,12 +47,18 @@ const STATUS_LABEL: Record<string, FeatureI18n> = {
 
 interface SharedTreeState {
     lang: Lang;
-    /** id → true when expanded. Plain object for Owl 2 reactivity. */
+    /** id → true when expanded, outside a search. Plain object for
+     *  Owl 2 reactivity. */
     expanded: Record<string, boolean>;
     selectedId: string;
-    /** When non-empty, force-expand every visible node so the user
-     *  sees match context regardless of manual collapse state. */
+    /** Current search. While non-empty, searchOpen and searchExpanded
+     *  decide the expansion (isNodeExpanded) and `expanded` waits. */
     query: string;
+    /** id → true for the ancestors of a match, opened by the search. */
+    searchOpen: Record<string, boolean>;
+    /** id → the user's toggle during the search; wins over searchOpen.
+     *  Emptied when the search is cleared. */
+    searchExpanded: Record<string, boolean>;
 }
 
 interface NodeProps {
@@ -123,12 +131,8 @@ class FeatureTreeNodeComponent extends Component<NodeProps> {
     get rowStyle(): string {
         return `padding-left:${this.props.depth * 1.1 + 0.5}rem`;
     }
-    /** Expanded if the user toggled it OR a search is active (we
-     *  want every match-ancestor visible without forcing the user
-     *  to manually expand on every keystroke). */
     get isExpanded(): boolean {
-        if (this.props.shared.query.length > 0) return true;
-        return !!this.props.shared.expanded[this.props.node.id];
+        return isNodeExpanded(this.props.node.id, this.props.shared);
     }
 }
 // Owl 2 needs a self-reference for recursive components.
@@ -183,7 +187,7 @@ export class OptionsFeaturesComponent extends EnhancedComponent {
             <div class="features__filters">
                 <input class="features__search"
                        type="search"
-                       placeholder="Rechercher (fuzzy)…"
+                       t-att-placeholder="t('placeholder.search_features')"
                        t-att-value="state.query"
                        t-on-input="onSearch" />
                 <select class="features__status-filter"
@@ -212,6 +216,10 @@ export class OptionsFeaturesComponent extends EnhancedComponent {
                     </ul>
                 </div>
             </div>
+
+            <p t-if="noMatch" class="features__no-match" role="status">
+                <t t-esc="t('features.no_match')"/>
+            </p>
 
             <div class="features__layout">
                 <ul t-if="state.view === 'tree'"
@@ -542,6 +550,19 @@ export class OptionsFeaturesComponent extends EnhancedComponent {
         return this.allNodes.find((n) => n.id === this.state.selectedId);
     }
 
+    /** True when a search or status filter leaves the current view
+     *  empty. The dashboard ignores both filters, so it never is. */
+    get noMatch(): boolean {
+        if (!this.state.query.trim() && !this.state.statusFilter) return false;
+        switch (this.state.view) {
+            case "tree": return this.filteredRoots.length === 0;
+            case "graph": return this.graphGroups.length === 0;
+            case "matrix":
+            case "cards": return this.flatLeavesFiltered.length === 0;
+            default: return false;
+        }
+    }
+
     get filteredRoots(): FeatureNode[] {
         return computeFilteredRoots(FEATURE_TREE, {
             query: this.state.query,
@@ -652,6 +673,8 @@ export class OptionsFeaturesComponent extends EnhancedComponent {
             expanded: expandedInit,
             selectedId: initialSelectedId,
             query: "",
+            searchOpen: {},
+            searchExpanded: {},
             counts,
             view: "tree",
             viewMenuOpen: false,
@@ -694,14 +717,28 @@ export class OptionsFeaturesComponent extends EnhancedComponent {
     onLangToggle(): void {
         this.state.lang = this.state.lang === "fr" ? "en" : "fr";
         try { localStorage.setItem(STORAGE_LANG_KEY, this.state.lang); } catch { /* ignore */ }
+        this.refreshSearchOpen();
+    }
+
+    /** Recompute the branches the search opens. A cleared search also
+     *  forgets the toggles made during it, so the manual state is back. */
+    private refreshSearchOpen(): void {
+        const open: Record<string, boolean> = {};
+        for (const id of computeSearchOpenIds(FEATURE_TREE, this.filterOpts)) {
+            open[id] = true;
+        }
+        this.state.searchOpen = open;
+        if (!this.state.query.trim()) this.state.searchExpanded = {};
     }
 
     onSearch(ev: Event): void {
         this.state.query = (ev.target as HTMLInputElement).value;
+        this.refreshSearchOpen();
     }
 
     onStatusFilterChange(ev: Event): void {
         this.state.statusFilter = (ev.target as HTMLSelectElement).value;
+        this.refreshSearchOpen();
     }
 
     onViewChange(view: ViewMode | string): void {
@@ -714,7 +751,7 @@ export class OptionsFeaturesComponent extends EnhancedComponent {
     }
 
     onToggle(id: string): void {
-        this.state.expanded[id] = !this.state.expanded[id];
+        toggleNodeExpanded(id, this.state);
     }
 
     onSelect(id: string): void {

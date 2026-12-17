@@ -13,7 +13,13 @@ import {
     computeDashboard,
     computeGraphGroups,
     computeFreshness,
+    computeSearchOpenIds,
+    isNodeExpanded,
+    normalizeSearchText,
+    toggleNodeExpanded,
+    type TreeExpansion,
 } from "../components/options/features/featureViewUtils";
+import { FEATURE_TREE } from "../data/featureCatalog";
 
 // Synthetic tree used across tests — small but exercises every
 // combination (status, perms, deps, tests, howItWorks, demo kinds).
@@ -133,6 +139,255 @@ describe("fuzzyScore", () => {
     it("matches a subsequence with a non-zero score", () => {
         // 'aone' is a subsequence of 'alpha.one'
         expect(fuzzyScore(node, "aone", "fr")).toBeGreaterThan(0);
+    });
+
+    it("ignores case and accents on both sides", () => {
+        expect(fuzzyScore(node, "PREMIERE", "fr")).toBeGreaterThan(0);
+        expect(fuzzyScore(node, "comment ca", "fr")).toBeGreaterThan(0);
+        const beta = TREE[1];
+        expect(fuzzyScore(beta, "beta", "fr")).toBeGreaterThan(0);
+        expect(fuzzyScore(beta, "BÉTA", "fr")).toBeGreaterThan(0);
+    });
+
+    it("finds a subsequence of 3+ characters in the id or label only", () => {
+        // « pfe » : p(remière) f(euill)e, only in the description.
+        expect(fuzzyScore(node, "pfe", "fr")).toBe(0);
+        // « aun » : A(lpha) U(n)... scattered in the label « Alpha Un ».
+        expect(fuzzyScore(node, "aun", "fr")).toBeGreaterThan(0);
+    });
+
+    it("needs a substring below 3 characters", () => {
+        // « ao » is a subsequence of « alpha.one » but not a substring.
+        expect(fuzzyScore(node, "ao", "fr")).toBe(0);
+        expect(fuzzyScore(node, "on", "fr")).toBeGreaterThan(0);
+    });
+
+    it("does not count issues, nor a subsequence in long texts", () => {
+        const n: FeatureNode = {
+            id: "x.y",
+            label: { en: "X", fr: "X" },
+            description: { en: "c l a v a r d a g e", fr: "c l a v a r d a g e" },
+            issues: [{ en: "clavardage", fr: "clavardage" }],
+        };
+        expect(fuzzyScore(n, "clavardage", "fr")).toBe(0);
+    });
+});
+
+describe("normalizeSearchText", () => {
+    it("lower-cases and strips diacritics", () => {
+        expect(normalizeSearchText("Échange à Noël")).toBe("echange a noel");
+    });
+});
+
+// A chat subtree beside a notes list whose long description holds
+// every letter of « clavardage », in order but scattered.
+const SEARCH_TREE: FeatureNode[] = [
+    {
+        id: "notes",
+        label: { en: "Notes", fr: "Notes" },
+        children: [
+            {
+                id: "notes.list",
+                label: { en: "Note list", fr: "Liste des notes" },
+                description: {
+                    en: "x",
+                    fr: "Chaque ligne affiche le titre, avec la vue arrangée "
+                        + "par date, le glisser pour agir sur la note.",
+                },
+                status: "stable",
+            },
+        ],
+    },
+    {
+        id: "chat",
+        label: { en: "Chat", fr: "Clavardage" },
+        children: [
+            {
+                id: "chat.sources",
+                label: { en: "Chat sources", fr: "Sources de clavardage" },
+                status: "experimental",
+            },
+            {
+                id: "chat.call-spike",
+                label: { en: "Call spike (throwaway)", fr: "Sonde d'appel (jetable)" },
+                status: "experimental",
+            },
+            {
+                id: "chat.unread",
+                label: { en: "Unread count", fr: "Compte de non lus" },
+                description: {
+                    en: "Unread messages of a conversation.",
+                    fr: "Les messages non lus d'un échange.",
+                },
+                status: "stable",
+            },
+        ],
+    },
+];
+
+describe("search on a chat subtree", () => {
+    it("'clavardage' keeps the chat subtree only", () => {
+        // The notes.list description holds « clavardage » as a
+        // subsequence, which no longer counts in a long text.
+        const desc = SEARCH_TREE[0].children![0].description!.fr;
+        expect(subsequence(normalizeSearchText(desc), "clavardage")).toBe(true);
+        const roots = computeFilteredRoots(SEARCH_TREE, { query: "clavardage" });
+        expect(roots.map((r) => r.id)).toEqual(["chat"]);
+        // The label hit on « chat » keeps its whole subtree.
+        expect(roots[0].children?.map((c) => c.id)).toEqual(
+            ["chat.sources", "chat.call-spike", "chat.unread"],
+        );
+        const flat = computeFlatLeaves(SEARCH_TREE, { query: "Clavardage" });
+        expect(flat.map((n) => n.id)).toEqual(["chat.sources"]);
+    });
+
+    it("'sonde' finds the call spike by its label, first", () => {
+        const flat = computeFlatLeaves(SEARCH_TREE, { query: "sonde", lang: "fr" });
+        expect(flat.map((n) => n.id)).toEqual(["chat.call-spike"]);
+    });
+
+    it("'echange' finds « échange »", () => {
+        const flat = computeFlatLeaves(SEARCH_TREE, { query: "echange" });
+        expect(flat.map((n) => n.id)).toEqual(["chat.unread"]);
+    });
+
+    it("ranks a label hit before a description hit", () => {
+        const tree: FeatureNode[] = [
+            { id: "a", label: { en: "A", fr: "A" },
+              description: { en: "about sync", fr: "à propos de sync" } },
+            { id: "b", label: { en: "Sync", fr: "Sync" } },
+        ];
+        expect(computeFlatLeaves(tree, { query: "sync" }).map((n) => n.id))
+            .toEqual(["b", "a"]);
+    });
+
+    it("ranks a lone label hit before many hits in lower fields", () => {
+        const tree: FeatureNode[] = [
+            { id: "a", label: { en: "A", fr: "A" },
+              description: { en: "sync first", fr: "sync d'abord" },
+              files: ["src/sync/one.ts", "src/sync/two.ts"],
+              howItWorks: { en: "sync then", fr: "sync puis" } },
+            { id: "b", label: { en: "Note sync", fr: "Note sync" } },
+        ];
+        expect(computeFlatLeaves(tree, { query: "sync" }).map((n) => n.id))
+            .toEqual(["b", "a"]);
+    });
+
+    it("ranks an id hit before a label hit", () => {
+        const tree: FeatureNode[] = [
+            { id: "a", label: { en: "Sync", fr: "Sync" },
+              description: { en: "sync", fr: "sync" } },
+            { id: "x.sync", label: { en: "X", fr: "X" } },
+        ];
+        expect(computeFlatLeaves(tree, { query: "sync" }).map((n) => n.id))
+            .toEqual(["x.sync", "a"]);
+    });
+
+    it("counts the files as one field, by their best hit", () => {
+        const one: FeatureNode = {
+            id: "a", label: { en: "A", fr: "A" }, files: ["src/sync.ts"],
+        };
+        const three: FeatureNode = {
+            ...one, files: ["src/sync.ts", "src/x/sync.ts", "src/y/sync.ts"],
+        };
+        expect(fuzzyScore(three, "sync", "fr"))
+            .toBe(fuzzyScore(one, "sync", "fr"));
+    });
+
+    it("finds nothing for a query no field holds", () => {
+        expect(computeFilteredRoots(SEARCH_TREE, { query: "zzqx" })).toEqual([]);
+        expect(computeFlatLeaves(SEARCH_TREE, { query: "zzqx" })).toEqual([]);
+        expect(computeGraphGroups(SEARCH_TREE, { query: "zzqx" })).toEqual([]);
+    });
+});
+
+describe("search on the real catalogue", () => {
+    it("'Clavardage' keeps the chat root and leaves notes out", () => {
+        const roots = computeFilteredRoots(FEATURE_TREE, { query: "Clavardage" });
+        const ids = roots.map((r) => r.id);
+        expect(ids).toContain("chat");
+        expect(ids).not.toContain("notes");
+        const flat = computeFlatLeaves(FEATURE_TREE, { query: "clavardage" });
+        expect(flat.map((n) => n.id)).not.toContain("notes.list");
+        expect(flat[0].id.startsWith("chat.")).toBe(true);
+        const leaves = flatten(FEATURE_TREE)
+            .filter((n) => !n.children || n.children.length === 0);
+        expect(flat.length).toBeLessThan(leaves.length / 4);
+    });
+
+    it.each(["odoo", "note"])(
+        "'%s' lists every id or label hit before the others",
+        (query) => {
+            const q = normalizeSearchText(query);
+            // From 3 characters, a subsequence on the id or the label
+            // counts as a hit there; a substring is one too.
+            const top = (n: FeatureNode): boolean =>
+                subsequence(normalizeSearchText(n.id), q)
+                || subsequence(normalizeSearchText(pickLabel(n.label, "fr")), q);
+            const flat = computeFlatLeaves(FEATURE_TREE, { query, lang: "fr" });
+            const tops = flat.map(top);
+            expect(tops).toContain(true);
+            expect(tops).toContain(false);
+            // Once a leaf without an id or label hit appears, none with
+            // one follows.
+            expect(tops.slice(tops.indexOf(false))).not.toContain(true);
+        },
+    );
+});
+
+describe("tree expansion during a search", () => {
+    const fresh = (query: string): TreeExpansion => ({
+        query,
+        expanded: { notes: true },
+        searchOpen: Object.fromEntries(
+            computeSearchOpenIds(SEARCH_TREE, { query }).map((id) => [id, true]),
+        ),
+        searchExpanded: {},
+    });
+
+    it("opens the ancestors of a match", () => {
+        const s = fresh("sonde");
+        expect(isNodeExpanded("chat", s)).toBe(true);
+        expect(isNodeExpanded("notes", s)).toBe(false);
+    });
+
+    it("opens the parent of a matching leaf, not a matching branch", () => {
+        expect(computeSearchOpenIds(SEARCH_TREE, { query: "jetable" })).toEqual(["chat"]);
+        // A branch that matches by itself shows folded, its children kept.
+        const tree: FeatureNode[] = [{
+            id: "r", label: { en: "Root", fr: "Racine" },
+            children: [{ id: "r.k", label: { en: "Kid", fr: "Enfant" } }],
+        }];
+        expect(computeSearchOpenIds(tree, { query: "racine" })).toEqual([]);
+        expect(computeFilteredRoots(tree, { query: "racine" })[0].children?.map((c) => c.id))
+            .toEqual(["r.k"]);
+    });
+
+    it("a toggle folds an auto-opened branch and unfolds it again", () => {
+        const s = fresh("sonde");
+        toggleNodeExpanded("chat", s);
+        expect(isNodeExpanded("chat", s)).toBe(false);
+        toggleNodeExpanded("chat", s);
+        expect(isNodeExpanded("chat", s)).toBe(true);
+        toggleNodeExpanded("chat", s);
+        expect(isNodeExpanded("chat", s)).toBe(false);
+        // The manual state is left alone during the search.
+        expect(s.expanded).toEqual({ notes: true });
+    });
+
+    it("the manual state applies again once the search is cleared", () => {
+        const s = fresh("sonde");
+        toggleNodeExpanded("chat", s);
+        s.query = "";
+        s.searchExpanded = {};
+        expect(isNodeExpanded("chat", s)).toBe(false);
+        expect(isNodeExpanded("notes", s)).toBe(true);
+        toggleNodeExpanded("chat", s);
+        expect(s.expanded.chat).toBe(true);
+    });
+
+    it("opens nothing without a query", () => {
+        expect(computeSearchOpenIds(SEARCH_TREE, { query: "  " })).toEqual([]);
     });
 });
 

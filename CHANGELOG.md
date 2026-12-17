@@ -820,6 +820,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   lost creation and « Delete everywhere » work as before
 
 ### Fixed
+- **Search in Options › Features** — the search now filters: a word must
+  appear as is, case and accents aside, in a feature's id, label,
+  description, files or how-it-works; letters scattered in order count
+  only in the id and label, and from 3 characters. « Clavardage » used to
+  keep most features, through letters spread over long texts. Lists put
+  id hits, then label hits, ahead of any feature found only in its
+  description, files or how-it-works, however many hits it holds there.
+  During a search, the parents of each match open on their own and a
+  ▸/▾ touch still folds or unfolds them; clearing the search brings back
+  the tree as it was. A search that finds nothing reads « No feature
+  matches »
 - **Buttons, fields and lists follow the theme** — a button, field or list
   the app left unstyled kept the WebView's black text in a small system
   font, black on black in Night and Contrast; each now takes the page's

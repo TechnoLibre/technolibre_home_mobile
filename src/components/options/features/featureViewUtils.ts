@@ -70,30 +70,72 @@ export function subsequence(haystack: string, needle: string): boolean {
     return j === needle.length;
 }
 
-/** Scored fuzzy match. Higher = better. 0 = no match. */
+/** Lower-case `text` and strip its diacritics (NFD, then the
+ *  combining marks dropped), so « échange » and « Echange » both read
+ *  « echange ». */
+export function normalizeSearchText(text: string): string {
+    return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+/** Shortest query for which a subsequence counts as a match: below
+ *  it, two scattered letters are found in nearly every label. */
+export const MIN_SUBSEQUENCE_QUERY = 3;
+
+/** Weights of the fields fuzzyScore reads, in decreasing order of
+ *  importance; their order is also the rank of each field. */
+const FIELD_WEIGHTS = [8, 6, 3, 2, 1] as const;
+
+/** Span of one field rank in a fuzzyScore: above the largest sum of
+ *  weighted hits, 3 * (8 + 6 + 3 + 2 + 1) = 60, so that the sum only
+ *  breaks ties between nodes whose best field is the same. */
+const FIELD_RANK_SPAN = 100;
+
+/** Score of `node` against `q`. Higher = better, 0 = no match, 1 for
+ *  an empty query.
+ *
+ *  The query and every field are compared after normalizeSearchText.
+ *  A substring counts on the id, the label, the description, the
+ *  files and howItWorks, in that order of importance, a prefix worth
+ *  more than an inner hit. A subsequence (letters in order,
+ *  scattered) counts only on the id and the label, and only for a
+ *  query of MIN_SUBSEQUENCE_QUERY characters or more: in a long text,
+ *  almost any word is a subsequence.
+ *
+ *  The best field hit sets the rank: an id hit outranks any node
+ *  whose best hit is its label, a label hit any node whose best hit
+ *  is lower, whatever the number of lower hits. The weighted hits,
+ *  summed, order nodes of the same rank. The files count as one
+ *  field, by their best hit, so a long file list weighs no more than
+ *  a single file. */
 export function fuzzyScore(
     node: FeatureNode,
     q: string,
     lang: Lang,
 ): number {
-    if (!q) return 1;
-    const qLower = q.toLowerCase();
-    let score = 0;
-    const hit = (text: string | undefined, weight: number): void => {
-        if (!text) return;
-        const t = text.toLowerCase();
-        const idx = t.indexOf(qLower);
-        if (idx === 0) score += weight * 3;
-        else if (idx > 0) score += weight * 2;
-        else if (subsequence(t, qLower)) score += weight;
+    const query = normalizeSearchText(q.trim());
+    if (!query) return 1;
+    const allowSubsequence = query.length >= MIN_SUBSEQUENCE_QUERY;
+    // 3 for a prefix, 2 for an inner hit, 1 for a subsequence where
+    // `short` allows one, 0 for no hit.
+    const hit = (text: string | undefined, short: boolean): number => {
+        if (!text) return 0;
+        const t = normalizeSearchText(text);
+        const idx = t.indexOf(query);
+        if (idx === 0) return 3;
+        if (idx > 0) return 2;
+        return short && allowSubsequence && subsequence(t, query) ? 1 : 0;
     };
-    hit(node.id, 8);
-    hit(pickLabel(node.label, lang), 6);
-    hit(pickLabel(node.description, lang), 3);
-    for (const f of node.files ?? []) hit(f, 2);
-    hit(pickLabel(node.howItWorks, lang), 1);
-    for (const i of node.issues ?? []) hit(pickLabel(i, lang), 1);
-    return score;
+    const hits = [
+        hit(node.id, true),
+        hit(pickLabel(node.label, lang), true),
+        hit(pickLabel(node.description, lang), false),
+        Math.max(0, ...(node.files ?? []).map((f) => hit(f, false))),
+        hit(pickLabel(node.howItWorks, lang), false),
+    ];
+    const best = hits.findIndex((h) => h > 0);
+    if (best < 0) return 0;
+    const sum = hits.reduce((acc, h, i) => acc + h * FIELD_WEIGHTS[i], 0);
+    return (hits.length - best) * FIELD_RANK_SPAN + sum;
 }
 
 export interface FilterOpts {
@@ -102,7 +144,10 @@ export interface FilterOpts {
     lang?: Lang;
 }
 
-/** Leaves only, filtered by status and fuzzy query. */
+/** Leaves only, filtered by status and query. With a query, the
+ *  leaves come best fuzzyScore first: an id hit, then a label hit,
+ *  outranks any hit in the description, the files or howItWorks.
+ *  Equal scores keep the tree order. */
 export function computeFlatLeaves(
     nodes: FeatureNode[],
     opts: FilterOpts = {},
@@ -110,16 +155,23 @@ export function computeFlatLeaves(
     const q = (opts.query ?? "").trim();
     const sf = opts.statusFilter ?? "";
     const lang = opts.lang ?? "fr";
-    return flatten(nodes).filter((n) => {
+    const leaves = flatten(nodes).filter((n) => {
         if (n.children && n.children.length > 0) return false;
         if (sf && (n.status ?? "") !== sf) return false;
-        if (q && fuzzyScore(n, q, lang) === 0) return false;
         return true;
     });
+    if (!q) return leaves;
+    return leaves
+        .map((n) => ({ n, s: fuzzyScore(n, q, lang) }))
+        .filter((e) => e.s > 0)
+        .sort((a, b) => b.s - a.s)
+        .map((e) => e.n);
 }
 
-/** Filtered tree (preserves shape) keeping only branches with at
- *  least one descendant that scores >0 and matches the status filter. */
+/** Filtered tree (preserves shape). A node that matches the query
+ *  itself is kept with its whole subtree; any other branch is kept
+ *  for the matching nodes below it. The status filter constrains the
+ *  leaves only, so a branch whose leaves all fail it is dropped. */
 export function computeFilteredRoots(
     nodes: FeatureNode[],
     opts: FilterOpts = {},
@@ -128,31 +180,67 @@ export function computeFilteredRoots(
     const sf = opts.statusFilter ?? "";
     const lang = opts.lang ?? "fr";
     if (!q && !sf) return nodes;
-    const score = (n: FeatureNode): number => {
-        const self = q ? fuzzyScore(n, q, lang) : 1;
-        if (self === 0) return 0;
+    const statusOk = (n: FeatureNode): boolean =>
+        !sf || (n.status ?? "") === sf;
+    const filt = (n: FeatureNode, ancestorMatched: boolean): FeatureNode | null => {
+        const matched = ancestorMatched || !q || fuzzyScore(n, q, lang) > 0;
         const isLeaf = !n.children || n.children.length === 0;
-        if (sf && isLeaf && (n.status ?? "") !== sf) return 0;
-        return self;
-    };
-    const subtree = new Map<string, number>();
-    const compute = (n: FeatureNode): number => {
-        const self = score(n);
-        const childMax = n.children?.reduce((m, c) => Math.max(m, compute(c)), 0) ?? 0;
-        const s = Math.max(self, childMax);
-        subtree.set(n.id, s);
-        return s;
-    };
-    nodes.forEach(compute);
-    const filt = (n: FeatureNode): FeatureNode | null => {
-        if ((subtree.get(n.id) ?? 0) === 0) return null;
-        const isLeaf = !n.children || n.children.length === 0;
-        if (isLeaf) return { ...n };
-        const kids = n.children!.map(filt).filter((c): c is FeatureNode => c !== null);
+        if (isLeaf) return matched && statusOk(n) ? { ...n } : null;
+        const kids = n.children!
+            .map((c) => filt(c, matched))
+            .filter((c): c is FeatureNode => c !== null);
         if (kids.length === 0) return null;
         return { ...n, children: kids };
     };
-    return nodes.map(filt).filter((n): n is FeatureNode => n !== null);
+    return nodes
+        .map((n) => filt(n, false))
+        .filter((n): n is FeatureNode => n !== null);
+}
+
+/** Ids of the branches a search opens on its own: every ancestor of a
+ *  node that matches `opts.query` itself, inside the tree
+ *  computeFilteredRoots keeps. Empty for an empty query, where the
+ *  manual expansion state applies. */
+export function computeSearchOpenIds(
+    nodes: FeatureNode[],
+    opts: FilterOpts = {},
+): string[] {
+    const q = (opts.query ?? "").trim();
+    if (!q) return [];
+    const lang = opts.lang ?? "fr";
+    const open = new Set<string>();
+    const walk = (n: FeatureNode, path: string[]): void => {
+        if (fuzzyScore(n, q, lang) > 0) for (const a of path) open.add(a);
+        for (const c of n.children ?? []) walk(c, [...path, n.id]);
+    };
+    for (const r of computeFilteredRoots(nodes, opts)) walk(r, []);
+    return [...open];
+}
+
+/** Expansion state of the Features tree. `expanded` is the manual
+ *  state, the one that applies without a query. During a search,
+ *  `searchOpen` holds the branches the search opens and
+ *  `searchExpanded` the user's own toggles, which win over it. */
+export interface TreeExpansion {
+    query: string;
+    expanded: Record<string, boolean>;
+    searchOpen: Record<string, boolean>;
+    searchExpanded: Record<string, boolean>;
+}
+
+export function isNodeExpanded(id: string, s: TreeExpansion): boolean {
+    if (s.query.trim().length === 0) return !!s.expanded[id];
+    const own = s.searchExpanded[id];
+    if (own !== undefined) return own;
+    return !!s.searchOpen[id];
+}
+
+/** Flip the expansion of `id` in place. During a search the flip is
+ *  recorded in `searchExpanded` and leaves the manual state alone. */
+export function toggleNodeExpanded(id: string, s: TreeExpansion): void {
+    const next = !isNodeExpanded(id, s);
+    if (s.query.trim().length === 0) s.expanded[id] = next;
+    else s.searchExpanded[id] = next;
 }
 
 export interface MatrixRow {
@@ -302,15 +390,8 @@ export function computeGraphGroups(
     const order = ["broken", "experimental", "stable", "deprecated", "unknown"];
     const buckets: Record<string, FeatureNode[]> = {};
     for (const k of order) buckets[k] = [];
-    const q = (opts.query ?? "").trim();
-    const sf = opts.statusFilter ?? "";
-    const lang = opts.lang ?? "fr";
-    for (const n of flatten(nodes)) {
-        if (n.children && n.children.length > 0) continue;
-        const status = n.status ?? "unknown";
-        if (sf && status !== sf) continue;
-        if (q && fuzzyScore(n, q, lang) === 0) continue;
-        buckets[status].push(n);
+    for (const n of computeFlatLeaves(nodes, opts)) {
+        buckets[n.status ?? "unknown"].push(n);
     }
     return order
         .filter((s) => buckets[s].length > 0)

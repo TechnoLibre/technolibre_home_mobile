@@ -925,6 +925,19 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   « Supprimer partout » marchent comme avant
 
 ### Corrigé
+- **Recherche dans Options › Fonctionnalités** — la recherche filtre
+  désormais : un mot doit figurer tel quel, casse et accents mis à part,
+  dans l'id, le libellé, la description, les fichiers ou le fonctionnement
+  d'une fonctionnalité ; des lettres éparses dans l'ordre ne comptent que
+  dans l'id et le libellé, et dès 3 caractères. « Clavardage » gardait la
+  plupart des fonctionnalités, par des lettres semées dans de longs textes.
+  Les listes mettent les correspondances de l'id, puis du libellé, devant
+  toute fonctionnalité trouvée seulement dans sa description, ses fichiers
+  ou son fonctionnement, quel que soit le nombre de correspondances
+  qu'elle y porte. Pendant une recherche, les parents de chaque résultat
+  s'ouvrent d'eux-mêmes et un toucher sur ▸/▾ les replie ou les rouvre
+  encore ; vider la recherche rend l'arbre tel qu'il était. Une recherche
+  sans résultat affiche « Aucune fonctionnalité ne correspond »
 - **Les boutons, champs et listes suivent le thème** — un bouton, un champ
   ou une liste que l'app laissait sans style gardait le texte noir de la
   WebView, dans une petite police système, noir sur noir en Nuit et en

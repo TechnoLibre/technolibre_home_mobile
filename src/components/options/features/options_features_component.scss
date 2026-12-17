@@ -59,6 +59,11 @@
         font: inherit;
     }
 
+    .features__no-match {
+        color: var(--text-secondary);
+        margin: 0.5rem 1rem;
+    }
+
     .features__status-filter {
         padding: 0.4rem 0.6rem;
         border: 1px solid var(--border-color, #ddd);
