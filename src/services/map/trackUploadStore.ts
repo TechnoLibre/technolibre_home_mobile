@@ -5,7 +5,9 @@
  * `sig` is the signature (trackSignature) of the copy Odoo holds as
  * `remoteId`; `refusedSig` the signature that is not sent again while it
  * is unchanged, either because the server refused it (`error` holds its
- * message) or because the track draws no line (`error` "no line").
+ * message; « Envoyer maintenant » and a recheck by hand drop it, see
+ * TrackSyncService) or because the track draws no line (`error` "no
+ * line").
  */
 
 import { DatabaseService } from "../databaseService";

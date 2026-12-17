@@ -346,6 +346,103 @@ describe("TrackSyncService — outbox kinds", () => {
     expect(row?.error).toBeTruthy();
   });
 
+  it.each(["odoo.exceptions.AccessError", "odoo.exceptions.UserError"])(
+    "records a search by client_uuid Odoo refuses (%s) as a refusal, not a failure",
+    async (name) => {
+      const note = trackNote("n1", "trk-1");
+      await db.addNote(note);
+      await seedPoints(db, "trk-1");
+      await queueUpload(svc, "trk-1");
+      const fetchMock = geoServer({ refuse: { model: "geo.track", method: "search_read", name } });
+      vi.stubGlobal("fetch", fetchMock);
+
+      const result = await svc.outbox.drain(CREDS, CONFIG_ID);
+
+      expect(result).toMatchObject({ failed: 0, blocked: 0 });
+      expect(sent(fetchMock, "geo.track", "create")).toHaveLength(0);
+      expect(await db.getOutboxOpsForConfig(CONFIG_ID)).toEqual([]);
+      expect(await svc.tracks.uploads.get("trk-1", CONFIG_ID)).toMatchObject({
+        remoteId: null,
+        sig: null,
+        refusedSig: trackSignature(note.entries[0].params as NoteEntryTrackParams),
+        error: expect.stringContaining("nope"),
+      });
+      expect(await svc.tracks.plan()).toBe(0);
+    },
+  );
+
+  it("records a refused second search, after a refused create, as a refusal", async () => {
+    const note = trackNote("n1", "trk-1");
+    await db.addNote(note);
+    await seedPoints(db, "trk-1");
+    await queueUpload(svc, "trk-1");
+    const server = geoServer({
+      refuse: { model: "geo.track", method: "create", name: "odoo.exceptions.ValidationError" },
+    });
+    const denied = routeFetch(() => odooError("odoo.exceptions.AccessError"));
+    let searches = 0;
+    const fetchMock = vi.fn(async (url: string, opts: { body: string }) => {
+      const { model, method } = JSON.parse(opts.body).params ?? {};
+      if (model === "geo.track" && method === "search_read" && searches++ > 0) return denied(url, opts);
+      return server(url, opts);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await svc.outbox.drain(CREDS, CONFIG_ID);
+
+    expect(result).toMatchObject({ failed: 0, blocked: 0 });
+    expect(searches).toBe(2);
+    expect(await db.getOutboxOpsForConfig(CONFIG_ID)).toEqual([]);
+    expect(await svc.tracks.uploads.get("trk-1", CONFIG_ID)).toMatchObject({
+      remoteId: null,
+      refusedSig: trackSignature(note.entries[0].params as NoteEntryTrackParams),
+      error: expect.stringContaining("nope"),
+    });
+  });
+
+  it("a recheck by hand that reaches the server sends a refused track again", async () => {
+    await db.addNote(trackNote("n1", "trk-1"));
+    await seedPoints(db, "trk-1");
+    await queueUpload(svc, "trk-1");
+    vi.stubGlobal("fetch", geoServer({
+      refuse: { model: "geo.track", method: "search_read", name: "odoo.exceptions.AccessError" },
+    }));
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+    expect(await svc.tracks.plan()).toBe(0);
+
+    // The user is granted the group; offline, the recheck changes nothing
+    const fetchMock = geoServer();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.recheckOptionalModels(CREDS, { online: false });
+    expect(await svc.tracks.plan()).toBe(0);
+
+    await svc.recheckOptionalModels(CREDS, { online: true });
+    expect(await svc.tracks.plan()).toBe(1);
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+
+    expect(sent(fetchMock, "geo.track", "create")).toHaveLength(1);
+    expect(await svc.tracks.uploads.get("trk-1", CONFIG_ID)).toMatchObject({
+      remoteId: 7, refusedSig: null, error: null,
+    });
+  });
+
+  it("a recheck by hand keeps a « no line » record and the other server's refusals", async () => {
+    const sig = trackSignature(trackParams());
+    await db.addNote(trackNote("n1", "trk-1"));
+    const refused = (configId: string, error: string) => svc.tracks.uploads.put({
+      entryId: "trk-1", configId, remoteId: null, sig: null, refusedSig: sig, error,
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    await refused(CONFIG_ID, "no line");
+    await refused(OTHER_CONFIG_ID, "refused");
+    vi.stubGlobal("fetch", geoServer());
+
+    await svc.recheckOptionalModels(CREDS, { online: true });
+
+    expect(await svc.tracks.uploads.get("trk-1", CONFIG_ID)).toMatchObject({ refusedSig: sig, error: "no line" });
+    expect(await svc.tracks.uploads.get("trk-1", OTHER_CONFIG_ID)).toMatchObject({ refusedSig: sig, error: "refused" });
+  });
+
   it("sends nothing for an unchanged track", async () => {
     await db.addNote(trackNote("n1", "trk-1"));
     await seedPoints(db, "trk-1");
@@ -1292,6 +1389,7 @@ describe("TrackSyncService — linked to a task or opportunity", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it("ties a finished track to the new task", async () => {
@@ -1359,6 +1457,40 @@ describe("TrackSyncService — linked to a task or opportunity", () => {
     expect(geoCalls(fetchMock)).toHaveLength(0);
     expect((await db.getNoteSyncInfo("n-trk")).syncStatus).toBe("synced");
     expect(await linkParams("project.task")).not.toHaveProperty("trackLinks");
+  });
+
+  it("asks geo_track_ids again 1 h after the server lacked it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(START);
+    vi.stubGlobal("fetch", geoServer({ noLinkField: true }));
+    await svc.pushNote(CREDS, "n-trk");
+
+    // The field appears on the server (group granted, module installed)
+    const fetchMock = geoServer();
+    vi.stubGlobal("fetch", fetchMock);
+    vi.setSystemTime(START + CAPABILITY_ABSENT_MAX_AGE_MS - 60 * 1000);
+    await editTitle("Walk again");
+    await svc.pushNote(CREDS, "n-trk");
+    expect(geoCalls(fetchMock)).toHaveLength(0);
+
+    vi.setSystemTime(START + CAPABILITY_ABSENT_MAX_AGE_MS + 60 * 1000);
+    await editTitle("Walk once more");
+    await svc.pushNote(CREDS, "n-trk");
+    expect(ties(fetchMock, "project.task")).toEqual([[[41], { geo_track_ids: [[4, 7]] }]]);
+  });
+
+  it("a recheck by hand asks geo_track_ids again at the next push", async () => {
+    vi.stubGlobal("fetch", geoServer({ noLinkField: true }));
+    await svc.pushNote(CREDS, "n-trk");
+
+    const fetchMock = geoServer();
+    vi.stubGlobal("fetch", fetchMock);
+    await svc.recheckOptionalModels(CREDS, { online: true });
+    await editTitle("Walk again");
+    await svc.pushNote(CREDS, "n-trk");
+
+    expect(ties(fetchMock, "project.task")).toEqual([[[41], { geo_track_ids: [[4, 7]] }]]);
+    expect((await linkParams("project.task")).trackLinks).toEqual({ "trk-1": 7 });
   });
 
   it("makes no extra call for a note without tracks", async () => {

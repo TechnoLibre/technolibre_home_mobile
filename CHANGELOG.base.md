@@ -722,7 +722,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   « Synchronise » tapped by hand rechecks them first, so a module
   installed on the server counts at once; offline, the previous answers
   stay. A recheck logs in once, so a refused password costs one failed
-  login and not one per module
+  login and not one per module. A recheck that reaches the server also
+  asks again whether its tasks and opportunities take GPS tracks, and
+  sends again the tracks it refused, so a « GPS tracks » group granted
+  since counts at once. A track Odoo refuses, access included, shows
+  blocked with Odoo's message in the data map and in its ⋯ instead of
+  waiting forever, until « Send now » or such a recheck
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -2165,7 +2170,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sur le serveur compte tout de suite ; hors ligne, les réponses
   précédentes restent. Une revérification se connecte une seule fois, si
   bien qu'un mot de passe refusé coûte un échec de connexion et non un
-  par module
+  par module. Une revérification qui joint le serveur redemande aussi si
+  ses tâches et opportunités prennent les traces GPS, et renvoie les
+  traces qu'il a refusées, si bien qu'un groupe « Traces GPS » accordé
+  depuis compte tout de suite. Une trace qu'Odoo refuse, accès compris,
+  se montre bloquée avec le message d'Odoo dans la carte des données et
+  dans son ⋯ au lieu d'attendre sans fin, jusqu'à « Envoyer maintenant »
+  ou une telle revérification
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

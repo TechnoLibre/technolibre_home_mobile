@@ -4,7 +4,7 @@ import { translations as en } from "../i18n/en";
 import { translations as fr } from "../i18n/fr";
 import type { ServerCapability } from "../services/databaseService";
 import { OPTIONAL_MODULES, OPTIONAL_MODELS, recheckSummary } from "../services/odoo/serverModules";
-import { SyncService } from "../services/syncService";
+import { SyncService, syncConfigIdOf } from "../services/syncService";
 
 const CREDS = { odooUrl: "https://odoo.example.test", username: "u", password: "p", database: "db" };
 
@@ -96,9 +96,24 @@ describe("SyncService.recheckOptionalModels", () => {
         const svc = Object.create(SyncService.prototype);
         const recheck = vi.fn(async () => ({ reached: true, caps: {}, stopped: null, error: null }));
         svc.capabilities = { recheck };
+        svc.tracks = { recheck: vi.fn(async () => {}) };
         await svc.recheckOptionalModels(CREDS, { online: true });
         expect(recheck).toHaveBeenCalledWith(CREDS, OPTIONAL_MODELS, { online: true });
         await svc.recheckOptionalModels(CREDS, { online: false, clear: true });
         expect(recheck).toHaveBeenLastCalledWith(CREDS, OPTIONAL_MODELS, { online: false, clear: true });
+    });
+
+    it("rechecks the tracks of the server only once a probe reached it", async () => {
+        const svc = Object.create(SyncService.prototype);
+        let reached = false;
+        svc.capabilities = { recheck: vi.fn(async () => ({ reached, caps: {}, stopped: null, error: null })) };
+        svc.tracks = { recheck: vi.fn(async () => {}) };
+
+        await svc.recheckOptionalModels(CREDS, { online: false });
+        expect(svc.tracks.recheck).not.toHaveBeenCalled();
+
+        reached = true;
+        await svc.recheckOptionalModels(CREDS, { online: true });
+        expect(svc.tracks.recheck).toHaveBeenCalledWith(syncConfigIdOf(CREDS));
     });
 });

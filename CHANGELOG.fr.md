@@ -807,7 +807,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sur le serveur compte tout de suite ; hors ligne, les réponses
   précédentes restent. Une revérification se connecte une seule fois, si
   bien qu'un mot de passe refusé coûte un échec de connexion et non un
-  par module
+  par module. Une revérification qui joint le serveur redemande aussi si
+  ses tâches et opportunités prennent les traces GPS, et renvoie les
+  traces qu'il a refusées, si bien qu'un groupe « Traces GPS » accordé
+  depuis compte tout de suite. Une trace qu'Odoo refuse, accès compris,
+  se montre bloquée avec le message d'Odoo dans la carte des données et
+  dans son ⋯ au lieu d'attendre sans fin, jusqu'à « Envoyer maintenant »
+  ou une telle revérification
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

@@ -3721,13 +3721,18 @@ export class SyncService {
    * sync started by hand runs first, so a module installed or removed
    * since the last probe counts at once, and what « Recheck the server »
    * runs with clear. A sync that starts on its own keeps the cache ages
-   * of ensure(). Offline, nothing is sent.
+   * of ensure(). Offline, nothing is sent. Once one probe got the
+   * server's answer, the tracks are rechecked there too
+   * (TrackSyncService.recheck): geo_track_ids asked again, refusals
+   * dropped so the next plan sends those tracks again.
    */
-  recheckOptionalModels(
+  async recheckOptionalModels(
     creds: SyncCredentials,
     options: { online: boolean; clear?: boolean }
   ): Promise<RecheckResult> {
-    return this.capabilities.recheck(creds, OPTIONAL_MODELS, options);
+    const result = await this.capabilities.recheck(creds, OPTIONAL_MODELS, options);
+    if (result.reached) await this.tracks.recheck(syncConfigIdOf(creds));
+    return result;
   }
 
   // ─── Database discovery ───────────────────────────────────────────────────

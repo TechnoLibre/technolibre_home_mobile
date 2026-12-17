@@ -716,7 +716,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   « Synchronise » tapped by hand rechecks them first, so a module
   installed on the server counts at once; offline, the previous answers
   stay. A recheck logs in once, so a refused password costs one failed
-  login and not one per module
+  login and not one per module. A recheck that reaches the server also
+  asks again whether its tasks and opportunities take GPS tracks, and
+  sends again the tracks it refused, so a « GPS tracks » group granted
+  since counts at once. A track Odoo refuses, access included, shows
+  blocked with Odoo's message in the data map and in its ⋯ instead of
+  waiting forever, until « Send now » or such a recheck
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
