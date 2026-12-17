@@ -81,61 +81,90 @@ export function normalizeSearchText(text: string): string {
  *  it, two scattered letters are found in nearly every label. */
 export const MIN_SUBSEQUENCE_QUERY = 3;
 
-/** Weights of the fields fuzzyScore reads, in decreasing order of
- *  importance; their order is also the rank of each field. */
-const FIELD_WEIGHTS = [8, 6, 3, 2, 1] as const;
-
-/** Span of one field rank in a fuzzyScore: above the largest sum of
- *  weighted hits, 3 * (8 + 6 + 3 + 2 + 1) = 60, so that the sum only
- *  breaks ties between nodes whose best field is the same. */
-const FIELD_RANK_SPAN = 100;
-
-/** Score of `node` against `q`. Higher = better, 0 = no match, 1 for
- *  an empty query.
+/** Relevance tier of `node` for `q`, 0 for no match, 1 for an empty
+ *  query, which every node matches. Higher = better.
  *
  *  The query and every field are compared after normalizeSearchText.
- *  A substring counts on the id, the label, the description, the
- *  files and howItWorks, in that order of importance, a prefix worth
- *  more than an inner hit. A subsequence (letters in order,
- *  scattered) counts only on the id and the label, and only for a
- *  query of MIN_SUBSEQUENCE_QUERY characters or more: in a long text,
- *  almost any word is a subsequence.
- *
- *  The best field hit sets the rank: an id hit outranks any node
- *  whose best hit is its label, a label hit any node whose best hit
- *  is lower, whatever the number of lower hits. The weighted hits,
- *  summed, order nodes of the same rank. The files count as one
- *  field, by their best hit, so a long file list weighs no more than
- *  a single file. */
-export function fuzzyScore(
-    node: FeatureNode,
-    q: string,
-    lang: Lang,
-): number {
+ *  A substring of the id or the label gives tier 4, a substring of the
+ *  description, of a file path or of howItWorks tier 3, and the query
+ *  as letters in order, scattered, in the id or the label tier 2. The
+ *  best hit alone sets the tier: a prefix and an inner hit, one hit or
+ *  many, share it, so nodes of one tier are hits of equal quality.
+ *  Scattered letters count only in the id and the label, and only for
+ *  a query of MIN_SUBSEQUENCE_QUERY characters or more: in a long
+ *  text, almost any word is a subsequence. The issues are not read. */
+export function fuzzyTier(node: FeatureNode, q: string, lang: Lang): number {
     const query = normalizeSearchText(q.trim());
     if (!query) return 1;
-    const allowSubsequence = query.length >= MIN_SUBSEQUENCE_QUERY;
-    // 3 for a prefix, 2 for an inner hit, 1 for a subsequence where
-    // `short` allows one, 0 for no hit.
-    const hit = (text: string | undefined, short: boolean): number => {
-        if (!text) return 0;
-        const t = normalizeSearchText(text);
-        const idx = t.indexOf(query);
-        if (idx === 0) return 3;
-        if (idx > 0) return 2;
-        return short && allowSubsequence && subsequence(t, query) ? 1 : 0;
+    const id = normalizeSearchText(node.id);
+    const label = normalizeSearchText(pickLabel(node.label, lang));
+    if (id.includes(query) || label.includes(query)) return 4;
+    const holds = (text: string | undefined): boolean =>
+        !!text && normalizeSearchText(text).includes(query);
+    if (holds(pickLabel(node.description, lang))
+        || (node.files ?? []).some(holds)
+        || holds(pickLabel(node.howItWorks, lang))) return 3;
+    if (query.length >= MIN_SUBSEQUENCE_QUERY
+        && (subsequence(id, query) || subsequence(label, query))) return 2;
+    return 0;
+}
+
+/** Sort key of a label: its leading emoji, symbols and spaces
+ *  dropped, so « 📝 Notes » files under N. */
+export function labelSortKey(label: string): string {
+    return label.replace(/^[^\p{L}\p{N}]+/u, "");
+}
+
+/** Comparator of nodes by their label in `lang`, through an
+ *  Intl.Collator of that language: case and accents ignored, so « É »
+ *  sorts with « E », and digits compared as numbers. Equal labels
+ *  fall back to the id, so the order never depends on the input. */
+export function labelComparator(
+    lang: Lang,
+): (a: FeatureNode, b: FeatureNode) => number {
+    const collator = new Intl.Collator(lang, {
+        sensitivity: "base",
+        numeric: true,
+    });
+    const keys = new Map<FeatureNode, string>();
+    const key = (n: FeatureNode): string => {
+        let k = keys.get(n);
+        if (k === undefined) {
+            k = labelSortKey(pickLabel(n.label, lang, n.id));
+            keys.set(n, k);
+        }
+        return k;
     };
-    const hits = [
-        hit(node.id, true),
-        hit(pickLabel(node.label, lang), true),
-        hit(pickLabel(node.description, lang), false),
-        Math.max(0, ...(node.files ?? []).map((f) => hit(f, false))),
-        hit(pickLabel(node.howItWorks, lang), false),
-    ];
-    const best = hits.findIndex((h) => h > 0);
-    if (best < 0) return 0;
-    const sum = hits.reduce((acc, h, i) => acc + h * FIELD_WEIGHTS[i], 0);
-    return (hits.length - best) * FIELD_RANK_SPAN + sum;
+    return (a, b) =>
+        collator.compare(key(a), key(b))
+        || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
+/** Copy of `ids` in labelComparator order of the nodes they name in
+ *  `nodes`, searched at every level. An id no node holds sorts by the
+ *  id itself, as the page shows it. `ids` is left as is. */
+export function sortIdsByLabel(
+    ids: string[],
+    nodes: FeatureNode[],
+    lang: Lang,
+): string[] {
+    const byId = new Map(flatten(nodes).map((n) => [n.id, n]));
+    return ids
+        .map((id): FeatureNode => byId.get(id) ?? { id, label: { en: id, fr: id } })
+        .sort(labelComparator(lang))
+        .map((n) => n.id);
+}
+
+/** Copy of `nodes` with every level sorted by labelComparator. The
+ *  nodes that hold children are copied too; `nodes` is left as is. */
+export function sortTreeByLabel(nodes: FeatureNode[], lang: Lang): FeatureNode[] {
+    const byLabel = labelComparator(lang);
+    const sortLevel = (list: FeatureNode[]): FeatureNode[] =>
+        list
+            .map((n) =>
+                n.children ? { ...n, children: sortLevel(n.children) } : n)
+            .sort(byLabel);
+    return sortLevel(nodes);
 }
 
 export interface FilterOpts {
@@ -144,10 +173,12 @@ export interface FilterOpts {
     lang?: Lang;
 }
 
-/** Leaves only, filtered by status and query. With a query, the
- *  leaves come best fuzzyScore first: an id hit, then a label hit,
- *  outranks any hit in the description, the files or howItWorks.
- *  Equal scores keep the tree order. */
+/** Leaves only, filtered by status and query, in a new array. Without
+ *  a query, the leaves come in labelComparator order. With one, they
+ *  come by fuzzyTier, highest first: a substring of the id or the
+ *  label, then a substring of the description, the files or
+ *  howItWorks, then scattered letters in the id or the label; the
+ *  leaves of one tier come in labelComparator order. */
 export function computeFlatLeaves(
     nodes: FeatureNode[],
     opts: FilterOpts = {},
@@ -160,18 +191,21 @@ export function computeFlatLeaves(
         if (sf && (n.status ?? "") !== sf) return false;
         return true;
     });
-    if (!q) return leaves;
+    const byLabel = labelComparator(lang);
+    if (!q) return leaves.sort(byLabel);
     return leaves
-        .map((n) => ({ n, s: fuzzyScore(n, q, lang) }))
-        .filter((e) => e.s > 0)
-        .sort((a, b) => b.s - a.s)
+        .map((n) => ({ n, t: fuzzyTier(n, q, lang) }))
+        .filter((e) => e.t > 0)
+        .sort((a, b) => b.t - a.t || byLabel(a.n, b.n))
         .map((e) => e.n);
 }
 
-/** Filtered tree (preserves shape). A node that matches the query
- *  itself is kept with its whole subtree; any other branch is kept
- *  for the matching nodes below it. The status filter constrains the
- *  leaves only, so a branch whose leaves all fail it is dropped. */
+/** Filtered tree (preserves shape), every level in labelComparator
+ *  order, built from copies so `nodes` is left as is. A node that
+ *  matches the query itself is kept with its whole subtree; any other
+ *  branch is kept for the matching nodes below it. The status filter
+ *  constrains the leaves only, so a branch whose leaves all fail it
+ *  is dropped. */
 export function computeFilteredRoots(
     nodes: FeatureNode[],
     opts: FilterOpts = {},
@@ -179,22 +213,24 @@ export function computeFilteredRoots(
     const q = (opts.query ?? "").trim();
     const sf = opts.statusFilter ?? "";
     const lang = opts.lang ?? "fr";
-    if (!q && !sf) return nodes;
+    if (!q && !sf) return sortTreeByLabel(nodes, lang);
+    const byLabel = labelComparator(lang);
     const statusOk = (n: FeatureNode): boolean =>
         !sf || (n.status ?? "") === sf;
     const filt = (n: FeatureNode, ancestorMatched: boolean): FeatureNode | null => {
-        const matched = ancestorMatched || !q || fuzzyScore(n, q, lang) > 0;
+        const matched = ancestorMatched || !q || fuzzyTier(n, q, lang) > 0;
         const isLeaf = !n.children || n.children.length === 0;
         if (isLeaf) return matched && statusOk(n) ? { ...n } : null;
         const kids = n.children!
             .map((c) => filt(c, matched))
             .filter((c): c is FeatureNode => c !== null);
         if (kids.length === 0) return null;
-        return { ...n, children: kids };
+        return { ...n, children: kids.sort(byLabel) };
     };
     return nodes
         .map((n) => filt(n, false))
-        .filter((n): n is FeatureNode => n !== null);
+        .filter((n): n is FeatureNode => n !== null)
+        .sort(byLabel);
 }
 
 /** Ids of the branches a search opens on its own: every ancestor of a
@@ -210,7 +246,7 @@ export function computeSearchOpenIds(
     const lang = opts.lang ?? "fr";
     const open = new Set<string>();
     const walk = (n: FeatureNode, path: string[]): void => {
-        if (fuzzyScore(n, q, lang) > 0) for (const a of path) open.add(a);
+        if (fuzzyTier(n, q, lang) > 0) for (const a of path) open.add(a);
         for (const c of n.children ?? []) walk(c, [...path, n.id]);
     };
     for (const r of computeFilteredRoots(nodes, opts)) walk(r, []);
@@ -282,10 +318,16 @@ export interface DashboardData {
     missing: Array<{ kind: string; ids: string[] }>;
 }
 
-export function computeDashboard(nodes: FeatureNode[]): DashboardData {
-    const leaves = flatten(nodes).filter(
-        (n) => !n.children || n.children.length === 0,
-    );
+/** Counts of the leaves of `nodes`. The `missing` lists hold the ids
+ *  of the leaves without a test, description, howItWorks or demo, in
+ *  labelComparator order of `lang`, cut to their first 20. */
+export function computeDashboard(
+    nodes: FeatureNode[],
+    lang: Lang = "fr",
+): DashboardData {
+    const leaves = flatten(nodes)
+        .filter((n) => !n.children || n.children.length === 0)
+        .sort(labelComparator(lang));
     const total = leaves.length || 1;
     const pct = (n: number) => Math.round((n / total) * 100);
 

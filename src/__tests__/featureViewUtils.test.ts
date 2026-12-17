@@ -6,7 +6,6 @@ import {
     ancestorIdsOf,
     buildUsedByIndex,
     subsequence,
-    fuzzyScore,
     computeFlatLeaves,
     computeFilteredRoots,
     computeMatrix,
@@ -14,7 +13,12 @@ import {
     computeGraphGroups,
     computeFreshness,
     computeSearchOpenIds,
+    fuzzyTier,
     isNodeExpanded,
+    labelComparator,
+    labelSortKey,
+    sortIdsByLabel,
+    sortTreeByLabel,
     normalizeSearchText,
     toggleNodeExpanded,
     type TreeExpansion,
@@ -119,47 +123,46 @@ describe("subsequence", () => {
     });
 });
 
-describe("fuzzyScore", () => {
+describe("fuzzyTier", () => {
     const node = TREE[0].children![0]; // alpha.one
 
     it("returns 1 for empty query (everything matches)", () => {
-        expect(fuzzyScore(node, "", "fr")).toBeGreaterThan(0);
+        expect(fuzzyTier(node, "", "fr")).toBe(1);
+        expect(fuzzyTier(node, "  ", "fr")).toBe(1);
     });
 
-    it("scores a prefix match higher than a substring match", () => {
-        const prefix = fuzzyScore(node, "alpha", "fr");
-        const sub = fuzzyScore(node, "pha", "fr");
-        expect(prefix).toBeGreaterThan(sub);
+    it("gives a prefix and an inner substring the same tier", () => {
+        expect(fuzzyTier(node, "alpha", "fr")).toBe(fuzzyTier(node, "pha", "fr"));
     });
 
     it("returns 0 when nothing matches", () => {
-        expect(fuzzyScore(node, "zzzzznopezz", "fr")).toBe(0);
+        expect(fuzzyTier(node, "zzzzznopezz", "fr")).toBe(0);
     });
 
-    it("matches a subsequence with a non-zero score", () => {
+    it("matches a subsequence with a non-zero tier", () => {
         // 'aone' is a subsequence of 'alpha.one'
-        expect(fuzzyScore(node, "aone", "fr")).toBeGreaterThan(0);
+        expect(fuzzyTier(node, "aone", "fr")).toBeGreaterThan(1);
     });
 
     it("ignores case and accents on both sides", () => {
-        expect(fuzzyScore(node, "PREMIERE", "fr")).toBeGreaterThan(0);
-        expect(fuzzyScore(node, "comment ca", "fr")).toBeGreaterThan(0);
+        expect(fuzzyTier(node, "PREMIERE", "fr")).toBeGreaterThan(1);
+        expect(fuzzyTier(node, "comment ca", "fr")).toBeGreaterThan(1);
         const beta = TREE[1];
-        expect(fuzzyScore(beta, "beta", "fr")).toBeGreaterThan(0);
-        expect(fuzzyScore(beta, "BÉTA", "fr")).toBeGreaterThan(0);
+        expect(fuzzyTier(beta, "beta", "fr")).toBeGreaterThan(1);
+        expect(fuzzyTier(beta, "BÉTA", "fr")).toBeGreaterThan(1);
     });
 
     it("finds a subsequence of 3+ characters in the id or label only", () => {
         // « pfe » : p(remière) f(euill)e, only in the description.
-        expect(fuzzyScore(node, "pfe", "fr")).toBe(0);
+        expect(fuzzyTier(node, "pfe", "fr")).toBe(0);
         // « aun » : A(lpha) U(n)... scattered in the label « Alpha Un ».
-        expect(fuzzyScore(node, "aun", "fr")).toBeGreaterThan(0);
+        expect(fuzzyTier(node, "aun", "fr")).toBeGreaterThan(1);
     });
 
     it("needs a substring below 3 characters", () => {
         // « ao » is a subsequence of « alpha.one » but not a substring.
-        expect(fuzzyScore(node, "ao", "fr")).toBe(0);
-        expect(fuzzyScore(node, "on", "fr")).toBeGreaterThan(0);
+        expect(fuzzyTier(node, "ao", "fr")).toBe(0);
+        expect(fuzzyTier(node, "on", "fr")).toBeGreaterThan(1);
     });
 
     it("does not count issues, nor a subsequence in long texts", () => {
@@ -169,7 +172,46 @@ describe("fuzzyScore", () => {
             description: { en: "c l a v a r d a g e", fr: "c l a v a r d a g e" },
             issues: [{ en: "clavardage", fr: "clavardage" }],
         };
-        expect(fuzzyScore(n, "clavardage", "fr")).toBe(0);
+        expect(fuzzyTier(n, "clavardage", "fr")).toBe(0);
+    });
+
+    it("ranks name substring, then text substring, then scattered letters", () => {
+        const inId: FeatureNode = { id: "x.camera", label: { en: "X", fr: "X" } };
+        const inLabel: FeatureNode = { id: "y", label: { en: "Camera", fr: "Caméra" } };
+        const inDesc: FeatureNode = {
+            id: "z", label: { en: "Z", fr: "Z" },
+            description: { en: "a camera", fr: "une caméra" },
+        };
+        const inFile: FeatureNode = {
+            id: "w", label: { en: "W", fr: "W" }, files: ["src/camera.ts"],
+        };
+        const inHow: FeatureNode = {
+            id: "v", label: { en: "V", fr: "V" },
+            howItWorks: { en: "uses a camera", fr: "utilise une caméra" },
+        };
+        const scattered: FeatureNode = {
+            id: "cxaxmxexrxa", label: { en: "U", fr: "U" },
+        };
+        const tier = (n: FeatureNode) => fuzzyTier(n, "camera", "fr");
+        expect(tier(inId)).toBe(tier(inLabel));
+        expect(tier(inDesc)).toBe(tier(inFile));
+        expect(tier(inDesc)).toBe(tier(inHow));
+        expect(tier(inLabel)).toBeGreaterThan(tier(inDesc));
+        expect(tier(inDesc)).toBeGreaterThan(tier(scattered));
+        expect(tier(scattered)).toBeGreaterThan(1);
+    });
+
+    it("lets the best hit set the tier, whatever the number of hits", () => {
+        const one: FeatureNode = {
+            id: "a", label: { en: "A", fr: "A" }, files: ["src/sync.ts"],
+        };
+        const many: FeatureNode = {
+            ...one,
+            files: ["src/sync.ts", "src/x/sync.ts", "src/y/sync.ts"],
+            description: { en: "sync", fr: "sync" },
+            howItWorks: { en: "sync", fr: "sync" },
+        };
+        expect(fuzzyTier(many, "sync", "fr")).toBe(fuzzyTier(one, "sync", "fr"));
     });
 });
 
@@ -233,9 +275,10 @@ describe("search on a chat subtree", () => {
         expect(subsequence(normalizeSearchText(desc), "clavardage")).toBe(true);
         const roots = computeFilteredRoots(SEARCH_TREE, { query: "clavardage" });
         expect(roots.map((r) => r.id)).toEqual(["chat"]);
-        // The label hit on « chat » keeps its whole subtree.
+        // The label hit on « chat » keeps its whole subtree, by label:
+        // « Compte… », « Sonde… », « Sources… ».
         expect(roots[0].children?.map((c) => c.id)).toEqual(
-            ["chat.sources", "chat.call-spike", "chat.unread"],
+            ["chat.unread", "chat.call-spike", "chat.sources"],
         );
         const flat = computeFlatLeaves(SEARCH_TREE, { query: "Clavardage" });
         expect(flat.map((n) => n.id)).toEqual(["chat.sources"]);
@@ -273,25 +316,23 @@ describe("search on a chat subtree", () => {
             .toEqual(["b", "a"]);
     });
 
-    it("ranks an id hit before a label hit", () => {
+    it("ranks an id hit and a label hit together, by label", () => {
         const tree: FeatureNode[] = [
-            { id: "a", label: { en: "Sync", fr: "Sync" },
-              description: { en: "sync", fr: "sync" } },
             { id: "x.sync", label: { en: "X", fr: "X" } },
+            { id: "a", label: { en: "Sync", fr: "Sync" } },
         ];
         expect(computeFlatLeaves(tree, { query: "sync" }).map((n) => n.id))
-            .toEqual(["x.sync", "a"]);
+            .toEqual(["a", "x.sync"]);
     });
 
-    it("counts the files as one field, by their best hit", () => {
-        const one: FeatureNode = {
-            id: "a", label: { en: "A", fr: "A" }, files: ["src/sync.ts"],
-        };
-        const three: FeatureNode = {
-            ...one, files: ["src/sync.ts", "src/x/sync.ts", "src/y/sync.ts"],
-        };
-        expect(fuzzyScore(three, "sync", "fr"))
-            .toBe(fuzzyScore(one, "sync", "fr"));
+    it("ranks a description hit before scattered letters in the id", () => {
+        const tree: FeatureNode[] = [
+            { id: "s.y.n.c", label: { en: "A", fr: "A" } },
+            { id: "b", label: { en: "B", fr: "B" },
+              description: { en: "sync", fr: "sync" } },
+        ];
+        expect(computeFlatLeaves(tree, { query: "sync" }).map((n) => n.id))
+            .toEqual(["b", "s.y.n.c"]);
     });
 
     it("finds nothing for a query no field holds", () => {
@@ -315,24 +356,48 @@ describe("search on the real catalogue", () => {
         expect(flat.length).toBeLessThan(leaves.length / 4);
     });
 
-    it.each(["odoo", "note"])(
-        "'%s' lists every id or label hit before the others",
+    /** Group of `n` for `query`, read from the fields themselves: 3
+     *  for a substring of the id or label, 2 for a substring of the
+     *  description, a file or how-it-works, 1 for the rest. */
+    const group = (n: FeatureNode, query: string): number => {
+        const q = normalizeSearchText(query);
+        const has = (text: string): boolean => normalizeSearchText(text).includes(q);
+        if (has(n.id) || has(pickLabel(n.label, "fr"))) return 3;
+        if (has(pickLabel(n.description, "fr"))
+            || (n.files ?? []).some(has)
+            || has(pickLabel(n.howItWorks, "fr"))) return 2;
+        return 1;
+    };
+
+    it.each(["odoo", "note", "cam", "gps", "son"])(
+        "'%s' lists name substrings, then text substrings, then scattered letters",
         (query) => {
-            const q = normalizeSearchText(query);
-            // From 3 characters, a subsequence on the id or the label
-            // counts as a hit there; a substring is one too.
-            const top = (n: FeatureNode): boolean =>
-                subsequence(normalizeSearchText(n.id), q)
-                || subsequence(normalizeSearchText(pickLabel(n.label, "fr")), q);
             const flat = computeFlatLeaves(FEATURE_TREE, { query, lang: "fr" });
-            const tops = flat.map(top);
-            expect(tops).toContain(true);
-            expect(tops).toContain(false);
-            // Once a leaf without an id or label hit appears, none with
-            // one follows.
-            expect(tops.slice(tops.indexOf(false))).not.toContain(true);
+            const groups = flat.map((n) => group(n, query));
+            expect(groups[0]).toBe(3);
+            for (let i = 1; i < groups.length; i++) {
+                expect(groups[i]).toBeLessThanOrEqual(groups[i - 1]);
+            }
+            // Inside a group, the label order applies.
+            const byLabel = labelComparator("fr");
+            for (let i = 1; i < flat.length; i++) {
+                if (groups[i] === groups[i - 1]) {
+                    expect(byLabel(flat[i - 1], flat[i])).toBeLessThan(0);
+                }
+            }
         },
     );
+
+    it("'son' lists every label holding « son » before any scattered id", () => {
+        const flat = computeFlatLeaves(FEATURE_TREE, { query: "son", lang: "fr" });
+        const labelHolds = flat.map((n) =>
+            normalizeSearchText(pickLabel(n.label, "fr")).includes("son"));
+        const scatteredId = flat.map((n) => group(n, "son") === 1
+            && subsequence(normalizeSearchText(n.id), "son"));
+        expect(labelHolds).toContain(true);
+        expect(scatteredId).toContain(true);
+        expect(labelHolds.lastIndexOf(true)).toBeLessThan(scatteredId.indexOf(true));
+    });
 });
 
 describe("tree expansion during a search", () => {
@@ -393,8 +458,9 @@ describe("tree expansion during a search", () => {
 
 describe("computeFlatLeaves", () => {
     it("returns leaves only", () => {
+        // By French label: « Alpha Deux » before « Alpha Un ».
         const ids = computeFlatLeaves(TREE).map((n) => n.id);
-        expect(ids).toEqual(["alpha.one", "alpha.two", "beta.one"]);
+        expect(ids).toEqual(["alpha.two", "alpha.one", "beta.one"]);
     });
     it("filters by status", () => {
         const ids = computeFlatLeaves(TREE, { statusFilter: "broken" }).map((n) => n.id);
@@ -407,8 +473,12 @@ describe("computeFlatLeaves", () => {
 });
 
 describe("computeFilteredRoots", () => {
-    it("returns the original tree when no filters set", () => {
-        expect(computeFilteredRoots(TREE)).toBe(TREE);
+    it("returns a sorted copy of the tree when no filters set", () => {
+        const result = computeFilteredRoots(TREE);
+        expect(result).not.toBe(TREE);
+        expect(result.map((n) => n.id)).toEqual(["alpha", "beta"]);
+        expect(result[0].children?.map((c) => c.id)).toEqual(["alpha.two", "alpha.one"]);
+        expect(TREE[0].children?.map((c) => c.id)).toEqual(["alpha.one", "alpha.two"]);
     });
     it("prunes branches with no matches", () => {
         const result = computeFilteredRoots(TREE, { query: "beta" });
@@ -541,5 +611,193 @@ describe("computeFreshness", () => {
         const r = computeFreshness(TREE, map, NOW);
         expect(r.buckets.every((b) => b.count > 0)).toBe(true);
         expect(r.buckets.some((b) => b.kind === "Périmé (>180j)")).toBe(false);
+    });
+});
+
+// Labels whose order differs between the declaration, French and
+// English, with an emoji, an accent and a number.
+const SORT_TREE: FeatureNode[] = [
+    {
+        id: "z",
+        label: { en: "Zebra", fr: "Zèbre" },
+        children: [
+            { id: "z.10", label: { en: "Step 10", fr: "Étape 10" } },
+            { id: "z.2", label: { en: "Step 2", fr: "Étape 2" } },
+            { id: "z.f", label: { en: "Ending", fr: "Fin" } },
+            { id: "z.d", label: { en: "Departure", fr: "Début" } },
+        ],
+    },
+    {
+        id: "n",
+        label: { en: "📝 Notes", fr: "📝 Notes" },
+        children: [
+            { id: "n.t", label: { en: "Text", fr: "Texte" } },
+            { id: "n.e", label: { en: "Editor", fr: "Éditeur" } },
+        ],
+    },
+    {
+        id: "e",
+        label: { en: "Exchange", fr: "Échange" },
+        children: [
+            { id: "e.x", label: { en: "x", fr: "x" } },
+        ],
+    },
+    { id: "c", label: { en: "Camera", fr: "Caméra" } },
+];
+
+describe("alphabetical order", () => {
+    const ids = (nodes: FeatureNode[]) => nodes.map((n) => n.id);
+    const snapshot = JSON.stringify(SORT_TREE);
+
+    it("drops leading emoji and symbols from the sort key", () => {
+        expect(labelSortKey("📝 Notes")).toBe("Notes");
+        expect(labelSortKey("🎛️ Stream Deck")).toBe("Stream Deck");
+        expect(labelSortKey("Étape 2")).toBe("Étape 2");
+    });
+
+    it("sorts roots and children by the French label", () => {
+        const roots = computeFilteredRoots(SORT_TREE, { lang: "fr" });
+        // « Caméra », « Échange », « 📝 Notes » under N, « Zèbre ».
+        expect(ids(roots)).toEqual(["c", "e", "n", "z"]);
+        // « Éditeur » with the E, before « Texte ».
+        expect(ids(roots[2].children!)).toEqual(["n.e", "n.t"]);
+        // « Début », « Étape 2 », « Étape 10 », « Fin ».
+        expect(ids(roots[3].children!)).toEqual(["z.d", "z.2", "z.10", "z.f"]);
+    });
+
+    it("sorts roots and children by the English label", () => {
+        const roots = computeFilteredRoots(SORT_TREE, { lang: "en" });
+        expect(ids(roots)).toEqual(["c", "e", "n", "z"]);
+        expect(ids(roots[2].children!)).toEqual(["n.e", "n.t"]);
+        // « Departure », « Ending », « Step 2 », « Step 10 ».
+        expect(ids(roots[3].children!)).toEqual(["z.d", "z.f", "z.2", "z.10"]);
+    });
+
+    it("sorts the flat views by label, the language changing the order", () => {
+        expect(ids(computeFlatLeaves(SORT_TREE, { lang: "fr" })))
+            .toEqual(["c", "z.d", "n.e", "z.2", "z.10", "z.f", "n.t", "e.x"]);
+        expect(ids(computeFlatLeaves(SORT_TREE, { lang: "en" })))
+            .toEqual(["c", "z.d", "n.e", "z.f", "z.2", "z.10", "n.t", "e.x"]);
+        expect(computeMatrix(SORT_TREE, { lang: "en" }).map((r) => r.id))
+            .toEqual(["c", "z.d", "n.e", "z.f", "z.2", "z.10", "n.t", "e.x"]);
+        expect(ids(computeGraphGroups(SORT_TREE, { lang: "fr" })[0].nodes))
+            .toEqual(["c", "z.d", "n.e", "z.2", "z.10", "z.f", "n.t", "e.x"]);
+    });
+
+    it("keeps every level sorted under a status filter", () => {
+        const tree: FeatureNode[] = [{
+            id: "r", label: { en: "R", fr: "R" },
+            children: [
+                { id: "r.b", label: { en: "B", fr: "B" }, status: "stable" },
+                { id: "r.a", label: { en: "A", fr: "A" }, status: "stable" },
+                { id: "r.c", label: { en: "C", fr: "C" }, status: "broken" },
+            ],
+        }];
+        const roots = computeFilteredRoots(tree, { statusFilter: "stable" });
+        expect(ids(roots[0].children!)).toEqual(["r.a", "r.b"]);
+    });
+
+    it("sorts a search by tier, then by label inside a tier", () => {
+        const tree: FeatureNode[] = [
+            { id: "a", label: { en: "Zulu", fr: "Zoulou" },
+              description: { en: "sync", fr: "sync" } },
+            { id: "b", label: { en: "Sync later", fr: "Sync plus tard" } },
+            { id: "c", label: { en: "Alpha", fr: "Alpha" },
+              description: { en: "sync sync", fr: "sync sync" },
+              files: ["src/sync.ts"], howItWorks: { en: "sync", fr: "sync" } },
+            { id: "d", label: { en: "Auto sync", fr: "Synchro auto" } },
+        ];
+        expect(fuzzyTier(tree[1], "sync", "en")).toBeGreaterThan(
+            fuzzyTier(tree[0], "sync", "en"));
+        expect(fuzzyTier(tree[2], "sync", "en"))
+            .toBe(fuzzyTier(tree[0], "sync", "en"));
+        // Label tier: « Auto sync », « Sync later »; description tier:
+        // « Alpha » before « Zulu », whatever its extra hits.
+        expect(ids(computeFlatLeaves(tree, { query: "sync", lang: "en" })))
+            .toEqual(["d", "b", "c", "a"]);
+        // « Sync plus tard » before « Synchro auto » in French.
+        expect(ids(computeFlatLeaves(tree, { query: "sync", lang: "fr" })))
+            .toEqual(["b", "d", "c", "a"]);
+    });
+
+    it("puts any substring hit ahead of scattered letters", () => {
+        const tree: FeatureNode[] = [
+            { id: "x1", label: { en: "Calm mode", fr: "Mode calme" } },
+            { id: "x2", label: { en: "Camera", fr: "Caméra" } },
+            { id: "x3", label: { en: "Alpha", fr: "Alpha" },
+              description: { en: "camera", fr: "caméra" } },
+        ];
+        // « Calm mode » sorts first but holds « cam » only as scattered
+        // letters; « Camera » holds it as is, and so does the
+        // description of « Alpha ».
+        expect(fuzzyTier(tree[1], "cam", "en")).toBeGreaterThan(
+            fuzzyTier(tree[2], "cam", "en"));
+        expect(fuzzyTier(tree[2], "cam", "en")).toBeGreaterThan(
+            fuzzyTier(tree[0], "cam", "en"));
+        expect(ids(computeFlatLeaves(tree, { query: "cam", lang: "en" })))
+            .toEqual(["x2", "x3", "x1"]);
+        expect(ids(computeFlatLeaves(tree, { query: "cam", lang: "fr" })))
+            .toEqual(["x2", "x3", "x1"]);
+    });
+
+    it("returns tier 0 without a match, 1 for an empty query, more for a hit", () => {
+        expect(fuzzyTier(SORT_TREE[3], "zzqx", "fr")).toBe(0);
+        expect(fuzzyTier(SORT_TREE[3], "  ", "fr")).toBe(1);
+        const weakest: FeatureNode = {
+            id: "w", label: { en: "W", fr: "W" },
+            howItWorks: { en: "uses a camera", fr: "utilise une caméra" },
+        };
+        expect(fuzzyTier(weakest, "camera", "en")).toBeGreaterThan(1);
+    });
+
+    it("sorts the dashboard's missing ids by label, before the cut", () => {
+        // No leaf of SORT_TREE has a test, a description or a demo.
+        const missing = (lang: "fr" | "en") => computeDashboard(SORT_TREE, lang)
+            .missing.find((g) => g.kind === "Sans test")!.ids;
+        expect(missing("fr"))
+            .toEqual(["c", "z.d", "n.e", "z.2", "z.10", "z.f", "n.t", "e.x"]);
+        expect(missing("en"))
+            .toEqual(["c", "z.d", "n.e", "z.f", "z.2", "z.10", "n.t", "e.x"]);
+        // 25 leaves declared from Z down to A: the 20 kept are the
+        // first 20 by label, not the first 20 declared.
+        const letters = "ABCDEFGHIJKLMNOPQRSTUVWXY".split("").reverse();
+        const many: FeatureNode[] = letters.map((l) => ({
+            id: "k" + l, label: { en: l, fr: l },
+        }));
+        const kept = computeDashboard(many, "fr").missing[0].ids;
+        expect(kept).toEqual("ABCDEFGHIJKLMNOPQRST".split("").map((l) => "k" + l));
+    });
+
+    it("sorts ids by their label, an unknown id by itself", () => {
+        const input = ["z.f", "unknown", "z.2", "c"];
+        expect(sortIdsByLabel(input, SORT_TREE, "fr"))
+            .toEqual(["c", "z.2", "z.f", "unknown"]);
+        expect(sortIdsByLabel(input, SORT_TREE, "en"))
+            .toEqual(["c", "z.f", "z.2", "unknown"]);
+        expect(input).toEqual(["z.f", "unknown", "z.2", "c"]);
+    });
+
+    it("leaves the input tree untouched", () => {
+        computeFilteredRoots(SORT_TREE, { lang: "fr" });
+        computeFilteredRoots(SORT_TREE, { lang: "en", query: "step" });
+        computeFlatLeaves(SORT_TREE, { lang: "en" });
+        sortTreeByLabel(SORT_TREE, "fr");
+        expect(JSON.stringify(SORT_TREE)).toBe(snapshot);
+    });
+
+    it("sorts the real catalogue without changing it", () => {
+        const before = JSON.stringify(FEATURE_TREE);
+        const coll = new Intl.Collator("fr", { sensitivity: "base", numeric: true });
+        const check = (nodes: FeatureNode[]) => {
+            const keys = nodes.map((n) => labelSortKey(pickLabel(n.label, "fr")));
+            for (let i = 1; i < keys.length; i++) {
+                expect(coll.compare(keys[i - 1], keys[i])).toBeLessThanOrEqual(0);
+            }
+            for (const n of nodes) if (n.children) check(n.children);
+        };
+        const roots = computeFilteredRoots(FEATURE_TREE, { lang: "fr" });
+        check(roots);
+        expect(ids(roots)).not.toEqual(ids(FEATURE_TREE));
+        expect(JSON.stringify(FEATURE_TREE)).toBe(before);
     });
 });

@@ -823,14 +823,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Search in Options › Features** — the search now filters: a word must
   appear as is, case and accents aside, in a feature's id, label,
   description, files or how-it-works; letters scattered in order count
-  only in the id and label, and from 3 characters. « Clavardage » used to
-  keep most features, through letters spread over long texts. Lists put
-  id hits, then label hits, ahead of any feature found only in its
-  description, files or how-it-works, however many hits it holds there.
-  During a search, the parents of each match open on their own and a
-  ▸/▾ touch still folds or unfolds them; clearing the search brings back
-  the tree as it was. A search that finds nothing reads « No feature
-  matches »
+  only in the id and label, and from 3 characters. « Clavardage » used
+  to keep most features, through letters spread over long texts. Lists
+  put first the features holding the word as is in their id or label,
+  then those holding it in their description, files or how-it-works,
+  then those found only through scattered letters, however many hits a
+  feature holds. Inside each of these groups, and everywhere without a
+  search, the tree at every level and the lists sort alphabetically by
+  the label in the page's language, a leading emoji aside: « 📝 Notes »
+  files under N, and switching FR/EN re-sorts. The dashboard's
+  « À compléter » chips, which now show labels rather than ids, each
+  graph node's dependencies and the detail's « Dépend de » and
+  « Utilisé par » lists follow the same order. During a search, the
+  parents of each match open on their own and a ▸/▾ touch still folds
+  or unfolds them; clearing the search brings back the tree as it was.
+  A search that finds nothing reads « No feature matches »
 - **Buttons, fields and lists follow the theme** — a button, field or list
   the app left unstyled kept the WebView's black text in a small system
   font, black on black in Night and Contrast; each now takes the page's

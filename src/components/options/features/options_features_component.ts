@@ -21,6 +21,7 @@ import {
     computeMatrix,
     computeDashboard,
     computeFreshness,
+    sortIdsByLabel,
     type FreshnessData,
     computeGraphGroups,
     type MatrixRow,
@@ -365,7 +366,7 @@ export class OptionsFeaturesComponent extends EnhancedComponent {
                                   class="features__todo-id">
                                 <button class="features__dep"
                                         t-on-click="() => this.onSelect(id)"
-                                        t-esc="id"/>
+                                        t-esc="labelOfId(id)"/>
                             </span>
                         </li>
                     </ul>
@@ -417,7 +418,7 @@ export class OptionsFeaturesComponent extends EnhancedComponent {
                                     <t t-if="n.dependsOn and n.dependsOn.length > 0">
                                         <span class="features__graph-arrow" aria-hidden="true">→</span>
                                         <span class="features__graph-deps">
-                                            <t t-foreach="n.dependsOn" t-as="depId" t-key="depId">
+                                            <t t-foreach="depsOf(n)" t-as="depId" t-key="depId">
                                                 <button class="features__dep"
                                                         t-on-click="() => this.onSelect(depId)">
                                                     <t t-esc="labelOfId(depId)"/>
@@ -510,10 +511,10 @@ export class OptionsFeaturesComponent extends EnhancedComponent {
                             </ul>
                         </t>
 
-                        <t t-if="selectedNode.dependsOn and selectedNode.dependsOn.length > 0">
+                        <t t-if="dependsOnIds.length > 0">
                             <h3>Dépend de</h3>
                             <ul class="features__deps">
-                                <li t-foreach="selectedNode.dependsOn" t-as="depId" t-key="depId">
+                                <li t-foreach="dependsOnIds" t-as="depId" t-key="depId">
                                     <button class="features__dep"
                                             t-on-click="() => this.onSelect(depId)">
                                         <t t-esc="labelOfId(depId)"/>
@@ -571,11 +572,26 @@ export class OptionsFeaturesComponent extends EnhancedComponent {
         });
     }
 
-    /** Reverse-dep map for the currently-selected node only.
-     *  Cheap (one walk) and avoids passing the whole index around. */
+    /** Ids the selected node depends on, by label in the page
+     *  language; empty without a selection. */
+    get dependsOnIds(): string[] {
+        const deps = this.selectedNode?.dependsOn ?? [];
+        return sortIdsByLabel(deps, FEATURE_TREE, this.state.lang);
+    }
+
+    /** Ids node `n` depends on, by label in the page language, for
+     *  the graph view's inline list; empty when it depends on none. */
+    depsOf(n: FeatureNode): string[] {
+        return sortIdsByLabel(n.dependsOn ?? [], FEATURE_TREE, this.state.lang);
+    }
+
+    /** Ids that depend on the selected node, by label in the page
+     *  language; empty without a selection. One walk of the catalogue
+     *  per read, so no index is kept between renders. */
     get usedByIds(): string[] {
         if (!this.state.selectedId) return [];
-        return buildUsedByIndex(FEATURE_TREE).get(this.state.selectedId) ?? [];
+        const users = buildUsedByIndex(FEATURE_TREE).get(this.state.selectedId) ?? [];
+        return sortIdsByLabel(users, FEATURE_TREE, this.state.lang);
     }
 
     /** All view modes in display order. Used by the dropdown menu. */
@@ -613,7 +629,7 @@ export class OptionsFeaturesComponent extends EnhancedComponent {
     }
 
     get dashboard(): DashboardData {
-        return computeDashboard(FEATURE_TREE);
+        return computeDashboard(FEATURE_TREE, this.state.lang);
     }
 
     get freshness(): FreshnessData {

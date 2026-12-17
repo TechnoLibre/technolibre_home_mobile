@@ -927,17 +927,26 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Corrigé
 - **Recherche dans Options › Fonctionnalités** — la recherche filtre
   désormais : un mot doit figurer tel quel, casse et accents mis à part,
-  dans l'id, le libellé, la description, les fichiers ou le fonctionnement
-  d'une fonctionnalité ; des lettres éparses dans l'ordre ne comptent que
-  dans l'id et le libellé, et dès 3 caractères. « Clavardage » gardait la
-  plupart des fonctionnalités, par des lettres semées dans de longs textes.
-  Les listes mettent les correspondances de l'id, puis du libellé, devant
-  toute fonctionnalité trouvée seulement dans sa description, ses fichiers
-  ou son fonctionnement, quel que soit le nombre de correspondances
-  qu'elle y porte. Pendant une recherche, les parents de chaque résultat
-  s'ouvrent d'eux-mêmes et un toucher sur ▸/▾ les replie ou les rouvre
-  encore ; vider la recherche rend l'arbre tel qu'il était. Une recherche
-  sans résultat affiche « Aucune fonctionnalité ne correspond »
+  dans l'id, le libellé, la description, les fichiers ou le
+  fonctionnement d'une fonctionnalité ; des lettres éparses dans l'ordre
+  ne comptent que dans l'id et le libellé, et dès 3 caractères.
+  « Clavardage » gardait la plupart des fonctionnalités, par des lettres
+  semées dans de longs textes. Les listes mettent d'abord les
+  fonctionnalités qui portent le mot tel quel dans leur id ou leur
+  libellé, puis celles qui le portent dans leur description, leurs
+  fichiers ou leur fonctionnement, puis celles trouvées seulement par
+  des lettres éparses, quel que soit le nombre de correspondances. Dans
+  chacun de ces groupes, et partout sans recherche, l'arbre à chaque
+  niveau et les listes suivent l'ordre alphabétique du libellé dans la
+  langue de la page, emoji de tête mis à part : « 📝 Notes » se range
+  sous N, et basculer FR/EN retrie. Les puces « À compléter » du tableau
+  de bord, qui affichent désormais le libellé plutôt que l'id, les
+  dépendances de chaque nœud du graphe et les listes « Dépend de » et
+  « Utilisé par » du détail suivent le même ordre. Pendant une
+  recherche, les parents de chaque résultat s'ouvrent d'eux-mêmes et un
+  toucher sur ▸/▾ les replie ou les rouvre encore ; vider la recherche
+  rend l'arbre tel qu'il était. Une recherche sans résultat affiche
+  « Aucune fonctionnalité ne correspond »
 - **Les boutons, champs et listes suivent le thème** — un bouton, un champ
   ou une liste que l'app laissait sans style gardait le texte noir de la
   WebView, dans une petite police système, noir sur noir en Nuit et en
