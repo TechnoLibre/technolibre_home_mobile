@@ -22,3 +22,31 @@ export function clientMarker(clientUuid: string): string {
 export function clientMarkerBlock(marker: string): string {
   return `<small>${marker}</small>`;
 }
+
+/**
+ * The paragraph the app writes its marker in: Odoo's d-none class hides it
+ * in the web client, the html sanitizer and the editor keep it, and it
+ * holds the exact block (clientMarkerBlock) the recovery and the remote
+ * deletion look for.
+ */
+export function hiddenMarkerParagraph(clientUuid: string): string {
+  return `<p class="d-none">${clientMarkerBlock(clientMarker(clientUuid))}</p>`;
+}
+
+/**
+ * The paragraph a marker took in a body written by an older app, shown in
+ * Odoo: recognised only, to be swapped for the hidden one (see
+ * hideVisibleMarker), never written.
+ */
+export function visibleMarkerParagraph(clientUuid: string): string {
+  return `<p>${clientMarkerBlock(clientMarker(clientUuid))}</p>`;
+}
+
+/**
+ * html with every exact visible marker paragraph of clientUuid replaced
+ * by the hidden one; nothing else of the html moves, so formatting added
+ * in Odoo stays. Returns html as is when it holds no visible paragraph.
+ */
+export function hideVisibleMarker(html: string, clientUuid: string): string {
+  return html.split(visibleMarkerParagraph(clientUuid)).join(hiddenMarkerParagraph(clientUuid));
+}

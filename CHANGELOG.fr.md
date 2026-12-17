@@ -788,6 +788,37 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   à jour » jusqu'à son ouverture, et une synchro complète dit « N notes
   mises à jour depuis Odoo », dont « Voir » ne liste qu'elles. La
   migration 2026121502 garde ces changements
+- **Traçabilité de la synchro dans Odoo** — avec le module
+  `erplibre_mobile_sync` 18.0.1.1.0 sur le serveur, une synchro inscrit
+  dans Odoo qui synchronise chaque tâche et opportunité depuis l'appli :
+  l'utilisateur, le téléphone appairé, la version de l'appli, les dates de
+  première et de dernière synchro et les 20 derniers échanges (envoi,
+  réception, suppression), affichés en lecture seule dans un onglet
+  « Synchro mobile » de la tâche et de l'opportunité. La synchro d'une
+  seule note (son ⟳) et un pull envoient leurs échanges dès qu'ils
+  finissent, une synchro complète une seule fois, avant son dernier appel
+  au serveur, et les échanges pas encore envoyés restent sur le téléphone
+  pour la synchro suivante, même au redémarrage de l'appli. Sans le
+  module, rien n'est tracé et la synchro marche comme avant
+- **Revérifier le serveur** — la fiche d'une application Odoo offre
+  « Revérifier le serveur » dans sa section « Synchronisation Odoo » : elle
+  sonde de nouveau les modules facultatifs dont l'appli se sert (projets,
+  CRM, facturation, traces GPS, trace des synchros mobiles) et dit en une
+  ligne ceux qui sont trouvés, absents ou non vérifiés, ou que le serveur
+  est injoignable ou a refusé, avec son erreur. Un module trouvé absent
+  est redemandé après une heure au lieu d'un jour, et un « Synchroniser »
+  touché à la main les revérifie d'abord, si bien qu'un module installé
+  sur le serveur compte tout de suite ; hors ligne, les réponses
+  précédentes restent. Une revérification se connecte une seule fois, si
+  bien qu'un mot de passe refusé coûte un échec de connexion et non un
+  par module. Une revérification qui joint le serveur redemande aussi si
+  ses tâches et opportunités prennent les traces GPS, et renvoie les
+  traces qu'il a refusées, si bien qu'un groupe « Traces GPS » accordé
+  depuis compte tout de suite. Une trace qu'Odoo refuse, accès compris,
+  se montre bloquée avec le message d'Odoo dans la carte des données et
+  dans son ⋯ au lieu d'attendre sans fin, jusqu'à « Envoyer maintenant »
+  ou une telle revérification ; la suppression d'une telle trace,
+  refusée par Odoo, se montre bloquée de même
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un
@@ -881,6 +912,17 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   compilation nomme la version du paquet
 - **L'outil Code rouvre dans le dernier mode choisi** — Bundle, SSH Chemin
   ou Git URL est mémorisé d'une ouverture à l'autre
+- **Signature de l'appli cachée dans Odoo** — la ligne
+  `erplibre-mobile:<id>` que l'appli écrit à la fin d'une tâche, d'une
+  opportunité, d'une facture ou d'une activité est désormais dans un
+  paragraphe caché : invisible dans la vue web d'Odoo, toujours stockée,
+  et gardée quand la description est modifiée puis enregistrée dans Odoo.
+  Une ancienne signature visible est cachée au prochain envoi de son
+  enregistrement, seul son paragraphe remplacé, si bien que la mise en
+  forme ajoutée dans Odoo est gardée. Un message du chatter la garde
+  jusqu'à sa prochaine modification de texte et n'est jamais marqué
+  « (modifié) » pour elle. La récupération d'une création perdue et
+  « Supprimer partout » marchent comme avant
 
 ### Corrigé
 - **Les boutons, champs et listes suivent le thème** — un bouton, un champ

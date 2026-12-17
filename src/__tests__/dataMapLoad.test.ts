@@ -6,7 +6,7 @@ import { Note, NoteEntryTrackParams } from "../models/note";
 import { MapStore } from "../services/map/mapStore";
 import { TrackUploadStore } from "../services/map/trackUploadStore";
 import { trackSignature } from "../services/map/trackOdoo";
-import { CAPABILITY_MAX_AGE_MS } from "../services/odoo/capabilityService";
+import { CAPABILITY_ABSENT_MAX_AGE_MS } from "../services/odoo/capabilityService";
 import { loadDataMapInput } from "../services/dataMap";
 
 // ─── Helpers (copied from noteRemoteDelete.test.ts, never imported from it) ──
@@ -135,8 +135,10 @@ describe("loadDataMapInput", () => {
     expect(perNoteOps).not.toHaveBeenCalled();
   });
 
-  it("a geo.track probe older than CAPABILITY_MAX_AGE_MS is no longer missing", async () => {
-    await probeGeoTrack(db, false, new Date(NOW.getTime() - CAPABILITY_MAX_AGE_MS - 60 * 1000));
+  it("a geo.track absence older than CAPABILITY_ABSENT_MAX_AGE_MS is no longer missing", async () => {
+    await probeGeoTrack(db, false, new Date(NOW.getTime() - CAPABILITY_ABSENT_MAX_AGE_MS + 60 * 1000));
+    expect((await loadDataMapInput(db, NOW)).geoTrackMissing).toEqual([A]);
+    await probeGeoTrack(db, false, new Date(NOW.getTime() - CAPABILITY_ABSENT_MAX_AGE_MS - 60 * 1000));
     expect((await loadDataMapInput(db, NOW)).geoTrackMissing).toEqual([]);
   });
 

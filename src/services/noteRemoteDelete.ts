@@ -40,12 +40,16 @@ export interface RemoteDeletion {
 /**
  * The params of a record.unlink row: a linked record by its id, or a
  * creation already sent by its marker, searched once quietUntil is past.
+ * clientUuid names the note's record for the trace (onUnlinked): the
+ * link's, null when it has none, or the creation's; a row queued before
+ * it was kept has none.
  */
 interface UnlinkParams {
   model: RemoteModel;
   resId: number | null;
   marker?: string;
   quietUntil?: string;
+  clientUuid?: string | null;
 }
 
 /** The host of the url part of a config id ("<url>|<username>|<database>"); the url itself when it does not parse. */
@@ -96,7 +100,9 @@ export class NoteRemoteDeleteService {
    * creates maps the outbox kind of each creation (task.create,
    * lead.create) to the model it creates; it is passed in rather than
    * imported, syncService importing this module. uid gives the id of the
-   * user the credentials log in as.
+   * user the credentials log in as. onUnlinked is told each record run
+   * unlinked, with the client uuid of the note's record there (null when
+   * unknown), for the trace in Odoo.
    */
   constructor(
     private db: DatabaseService,
@@ -107,6 +113,9 @@ export class NoteRemoteDeleteService {
     private creates: Record<string, RemoteModel>,
     private uid: (creds: SyncCredentials) => Promise<number>,
     private now: () => Date = () => new Date(),
+    private onUnlinked: (
+      configId: string, record: { model: RemoteModel; resId: number; clientUuid: string | null },
+    ) => void = () => {},
   ) {
     outbox.registerHandler(RECORD_UNLINK, (creds, op) => this.run(creds, op));
   }
@@ -200,7 +209,7 @@ export class NoteRemoteDeleteService {
     for (const configId of await this.db.getLiveSyncConfigIds()) {
       const params: UnlinkParams[] = links
         .filter((l) => l.configId === configId)
-        .map((l) => ({ model: l.model, resId: l.resId }));
+        .map((l) => ({ model: l.model, resId: l.resId, clientUuid: l.clientUuid ?? null }));
       for (const op of creations) {
         const model = this.creates[op.kind];
         if (op.configId !== configId || params.some((p) => p.model === model && p.resId !== null)) continue;
@@ -211,6 +220,7 @@ export class NoteRemoteDeleteService {
           resId: null,
           marker: clientMarker(op.clientUuid),
           quietUntil: new Date(from + CREATE_QUIET_WINDOW_MS).toISOString(),
+          clientUuid: op.clientUuid,
         });
       }
       result.set(configId, params);
@@ -227,11 +237,13 @@ export class NoteRemoteDeleteService {
    * unlinks it; none found ends the row. Any error Odoo names, on the
    * search or on the unlink (access rights, a record its own rules keep),
    * is a warning and blocks the row as "refused", never retried; any other
-   * error is thrown and retried with the outbox's backoff.
+   * error is thrown and retried with the outbox's backoff. A record
+   * unlinked is reported to onUnlinked with the row's clientUuid, or for a
+   * row without one the uuid its marker carries.
    */
   private async run(creds: SyncCredentials, op: OutboxOp): Promise<void> {
     await this.outbox.attempt(op.id, async (row) => {
-      const { model, resId, marker, quietUntil } = row.params as UnlinkParams;
+      const { model, resId, marker, quietUntil, clientUuid } = row.params as UnlinkParams;
       if (quietUntil && Date.parse(quietUntil) > this.now().getTime()) {
         throw new OutboxRetryLaterError("creation may still be running", quietUntil);
       }
@@ -240,18 +252,25 @@ export class NoteRemoteDeleteService {
       if (cap.exists === false) return;
       const byId = resId !== null && resId !== undefined;
       const uid = byId ? null : await this.uid(creds);
-      await this.call(creds, async (call) => {
+      const unlinked = await this.call(creds, async (call): Promise<number | null> => {
         try {
           const id = byId
             ? await this.byId(call, model, resId)
             : await this.marked(call, model, uid!, marker!, quietUntil!, op.id);
           if (id !== null) await call(model, "unlink", [[id]]);
+          return id;
         } catch (e: unknown) {
           if (!isOdooRefusal(e)) throw e;
           console.warn("[note] remote deletion refused:", `${model} #${resId ?? marker}`, e.message);
           throw new OutboxBlockedError(e.message, "refused", [], RECORD_UNLINK, op.id);
         }
       });
+      if (unlinked !== null) {
+        this.onUnlinked(op.configId, {
+          model, resId: unlinked,
+          clientUuid: clientUuid ?? (marker ? marker.slice(clientMarker("").length) : null),
+        });
+      }
     });
   }
 
@@ -269,7 +288,9 @@ export class NoteRemoteDeleteService {
    * (« Duplicate », a copy by hand), so the marker alone does not name the
    * record the app created: the search keeps the records uid created, and
    * a candidate must hold the exact block withMarker writes
-   * (clientMarkerBlock) and be created between the sending of the creation
+   * (clientMarkerBlock, inside the paragraph Odoo hides, see
+   * hiddenMarkerParagraph, or the visible one an older app wrote) and be
+   * created between the sending of the creation
    * (quietUntil less the quiet window) and quietUntil, each widened by
    * CLOCK_MARGIN_MS; a later copy by the same user fails that test. None
    * found: the creation never committed, null. Exactly one candidate

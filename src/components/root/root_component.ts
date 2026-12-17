@@ -8,6 +8,7 @@ import { androidBack } from "../../js/backGuard";
 import { EnhancedComponent } from "../../js/enhancedComponent";
 import { Events } from "../../constants/events";
 import { StorageConstants } from "../../constants/storage";
+import { networkService } from "../../services/networkService";
 import { PULLED_RUN_MS } from "../../services/note/pullChanges";
 import { StorageGetResult, StorageUtils } from "../../utils/storageUtils";
 
@@ -87,13 +88,22 @@ export class RootComponent extends EnhancedComponent {
 	private _pulledRunTimer: ReturnType<typeof setTimeout> | null = null;
 
 	/**
-	 * The banner's « Synchroniser »: pulls every note of its server, then
+	 * The banner's « Synchroniser »: probes the server's optional modules
+	 * again, as any sync tapped by hand (SyncService.recheckOptionalModels;
+	 * offline, the cache stays), then pulls every note of its server,
 	 * reloads the notes and, when the pull changed some, says how many
-	 * (NOTES_PULLED_RUN), as a background sync does. A failure only warns.
+	 * (NOTES_PULLED_RUN), as a background sync does. A failure only warns,
+	 * and a failed recheck does not stop the pull.
 	 */
 	async onSyncBannerSync() {
 		this.state.syncBanner = false;
 		if (!this.state.syncBannerCreds) return;
+		try {
+			const online = await networkService.isOnline();
+			await this.syncService.recheckOptionalModels(this.state.syncBannerCreds, { online });
+		} catch (e) {
+			console.warn("[sync banner] recheck failed:", e instanceof Error ? e.name : typeof e);
+		}
 		try {
 			const { noteIds } = await this.syncService.pullNotesReport(this.state.syncBannerCreds, new Date(0));
 			this.eventBus.trigger(Events.RELOAD_NOTES);

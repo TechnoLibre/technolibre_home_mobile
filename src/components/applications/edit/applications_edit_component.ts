@@ -14,6 +14,7 @@ import { editLeavesConfigId } from "../../../services/appService";
 import { unsentChat, unsentChatLines } from "../../../services/chat/unsentChat";
 import { CHAT_MAJOR, parseOdooMajor } from "../../../services/chat/chatSources";
 import { installModule, moduleState, upgradeModule } from "../../../services/chat/chatModule";
+import { recheckSummary } from "../../../services/odoo/serverModules";
 import type { SyncCredentials } from "../../../services/odoo/odooRpcClient";
 import { t } from "../../../i18n";
 
@@ -95,6 +96,16 @@ export class ApplicationsEditComponent extends EnhancedComponent {
                 </t>
             </div>
 
+            <div class="app-edit__form-group" t-if="state.hasServer">
+                <button type="button" class="app-edit__autocomplete-btn app-edit__recheck"
+                        t-att-disabled="state.rechecking"
+                        t-on-click="recheckServer">
+                    <t t-if="state.rechecking"><t t-esc="t('server_recheck.running')"/></t>
+                    <t t-else=""><t t-esc="t('server_recheck.button')"/></t>
+                </button>
+                <p class="app-edit__recheck-result" role="status" t-if="state.recheckLine" t-esc="state.recheckLine"/>
+            </div>
+
             <div class="app-edit__form-group">
                 <label for="app-edit__auto_sync"><t t-esc="t('label.auto_sync')"/></label>
                 <label class="app-edit__toggle">
@@ -167,6 +178,10 @@ export class ApplicationsEditComponent extends EnhancedComponent {
             chatInstalling: false,
             chatCanUpgrade: false,
             chatError: "",
+            // « Recheck the server »: shown once the stored app has a database
+            hasServer: false,
+            rechecking: false,
+            recheckLine: "",
             // Outside `app`, which is merged over the stored record on save.
             // Read-only until `loadAppData` has read the stored mode.
             keyMode: true,
@@ -319,6 +334,7 @@ export class ApplicationsEditComponent extends EnhancedComponent {
                 this.state.detectedVersion = `Odoo ${app.odooVersion}`;
             }
             this.chatApp = app;
+            this.state.hasServer = this.chatTarget() !== null;
         } catch {
             // App not found or migration not yet run — keep defaults
             this.state.keyMode = false;
@@ -416,6 +432,34 @@ export class ApplicationsEditComponent extends EnhancedComponent {
             this.state.chatError = t("chat.module_install_error");
         } finally {
             this.state.chatInstalling = false;
+        }
+    }
+
+    /**
+     * « Recheck the server »: probes the optional modules of the stored
+     * app's server again, dropping every probe cached for it once the
+     * server answers (SyncService.recheckOptionalModels with clear), then
+     * shows in one line what was found, or that the server is unreachable
+     * or refused with its error (recheckSummary); a recheck that throws,
+     * which only a local database failure does, reads as a failed check
+     * with its message. An app on Odoo 18 then reads its chat module
+     * state again, its cache being gone. Offline, nothing is sent and the
+     * cache stays.
+     */
+    async recheckServer(): Promise<void> {
+        const target = this.chatTarget();
+        if (!target || this.state.rechecking) return;
+        this.state.rechecking = true;
+        this.state.recheckLine = "";
+        try {
+            const online = await networkService.isOnline();
+            const result = await this.syncService.recheckOptionalModels(target.creds, { online, clear: true });
+            this.state.recheckLine = recheckSummary(result);
+            if (result.reached) await this.loadChatModule();
+        } catch (e: unknown) {
+            this.state.recheckLine = t("server_recheck.failed", { error: e instanceof Error ? e.message : String(e) });
+        } finally {
+            this.state.rechecking = false;
         }
     }
 

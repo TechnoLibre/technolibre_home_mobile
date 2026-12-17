@@ -1669,6 +1669,7 @@ export class NoteComponent extends EnhancedComponent {
 			await this.queueForReconnect(configs);
 			return;
 		}
+		await this.recheckServers(configs);
 		if (configs.length === 1) {
 			await this.doPush(configs[0]);
 		} else {
@@ -1677,6 +1678,29 @@ export class NoteComponent extends EnhancedComponent {
 		if (this._pickAfterSync) {
 			this._pickAfterSync = false;
 			await this.showPicker(this.state.syncConfigs);
+		}
+	}
+
+	/**
+	 * A sync tapped by hand first probes again, on each server of configs,
+	 * the models of the optional modules (SyncService.recheckOptionalModels):
+	 * a module installed since a probe found it missing is used by this
+	 * push. The screen shows the sync running meanwhile, which also keeps a
+	 * second tap out. A failed recheck only warns: the push goes on with the
+	 * cache.
+	 */
+	private async recheckServers(configs: SyncConfig[]) {
+		this.state.isSyncing = true;
+		try {
+			for (const cfg of configs) {
+				try {
+					await this.syncService.recheckOptionalModels(await this.credsFor(cfg), { online: true });
+				} catch (e: unknown) {
+					console.warn("[sync] recheck failed:", e instanceof Error ? e.name : typeof e);
+				}
+			}
+		} finally {
+			this.state.isSyncing = false;
 		}
 	}
 

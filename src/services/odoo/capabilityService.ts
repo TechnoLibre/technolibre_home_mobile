@@ -1,9 +1,62 @@
 import { DatabaseService, ServerCapability } from "../databaseService";
 import { syncConfigIdFor } from "../../models/syncConfig";
-import { OdooRpcClient, OdooRpcError, SyncCredentials } from "./odooRpcClient";
+import { isServerUnreachable, OdooRpcClient, OdooRpcError, SyncCredentials } from "./odooRpcClient";
 
-/** Age past which ensure() probes again when online. */
+/** Age past which ensure() probes again, when online, a model the server has. */
 export const CAPABILITY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Age past which ensure() probes again, when online, a model the server
+ * lacked: a module installed after that probe is seen within this delay.
+ */
+export const CAPABILITY_ABSENT_MAX_AGE_MS = 60 * 60 * 1000;
+
+/**
+ * How long cap stays fresh: CAPABILITY_MAX_AGE_MS when its model exists,
+ * else CAPABILITY_ABSENT_MAX_AGE_MS.
+ */
+export function capabilityMaxAgeMs(cap: Pick<ServerCapability, "exists">): number {
+  return cap.exists ? CAPABILITY_MAX_AGE_MS : CAPABILITY_ABSENT_MAX_AGE_MS;
+}
+
+/**
+ * Whether cap says the server lacks its model, probed less than
+ * CAPABILITY_ABSENT_MAX_AGE_MS before nowMs (epoch milliseconds). A
+ * model never probed, found, or whose absence is older is not.
+ */
+export function knownAbsent(cap: ServerCapability | null, nowMs: number): boolean {
+  return !!cap && !cap.exists && nowMs - new Date(cap.probedAt).getTime() < CAPABILITY_ABSENT_MAX_AGE_MS;
+}
+
+/**
+ * Why recheck() asked no further, when it did not get every answer:
+ * - unreachable: offline, or the server out of reach (isServerUnreachable);
+ * - refused: the server answered with a failure tied to no one model — a
+ *   login refused, an HTTP or server error — or with a server error on
+ *   every model.
+ */
+export type RecheckStop = "unreachable" | "refused";
+
+/** What recheck() found. */
+export interface RecheckResult {
+  /** At least one probe got the server's answer. */
+  reached: boolean;
+  /** Per model asked: the new probe, else the cache (null when none). */
+  caps: Record<string, ServerCapability | null>;
+  /** What ended the run, or null when each model got its answer or a server error of its own. */
+  stopped: RecheckStop | null;
+  /** The server's message when stopped is refused, else null. */
+  error: string | null;
+}
+
+/**
+ * How a failure ends recheck(): unreachable when isServerUnreachable(e),
+ * else refused with e's message.
+ */
+function recheckEnd(e: unknown): Pick<RecheckResult, "stopped" | "error"> {
+  if (isServerUnreachable(e)) return { stopped: "unreachable", error: null };
+  return { stopped: "refused", error: e instanceof Error ? e.message : String(e) };
+}
 
 /** What an operation needs from a model. */
 export type CapabilityNeed = "read" | "create" | "write" | "activities" | "chatter";
@@ -102,9 +155,10 @@ export class CapabilityService {
   }
 
   /**
-   * The cached probe while younger than maxAgeMs; otherwise a new probe
-   * when online, or the stale cache (null if none) when offline or when
-   * the probe cannot reach the server.
+   * The cached probe while younger than maxAgeMs, by default
+   * capabilityMaxAgeMs of the cache (24 h found, 1 h missing); otherwise
+   * a new probe when online, or the stale cache (null if none) when
+   * offline or when the probe cannot reach the server.
    */
   async ensure(
     creds: SyncCredentials,
@@ -113,13 +167,71 @@ export class CapabilityService {
   ): Promise<ServerCapability | null> {
     const configId = syncConfigIdFor(creds.odooUrl, creds.username, creds.database);
     const cached = await this.cached(configId, model);
-    const maxAge = options.maxAgeMs ?? CAPABILITY_MAX_AGE_MS;
-    const fresh = cached && this.now().getTime() - new Date(cached.probedAt).getTime() < maxAge;
+    const fresh = cached
+      && this.now().getTime() - new Date(cached.probedAt).getTime() < (options.maxAgeMs ?? capabilityMaxAgeMs(cached));
     if (fresh || !options.online) return cached;
     try {
       return await this.probe(creds, model);
     } catch {
       return cached;
     }
+  }
+
+  /**
+   * Probes each of models again, in order, whatever the age of its cache;
+   * a server failure never throws, a local database one does. Offline,
+   * nothing is sent and the cache is served. The session is opened once,
+   * before the first probe (OdooRpcClient.odooVersion), so a refused login
+   * costs one request to /web/session/authenticate and not one per model:
+   * Odoo counts failed logins per address and blocks the next ones
+   * (base.login_cooldown_after, 5 by default). A probe that fails keeps
+   * that model's cache; only an OdooRpcError, raised for that model, goes
+   * on with the next one. Any other failure — the login, an expired
+   * session that cannot be renewed, HTTP, the network — ends the run and
+   * is told in stopped (RecheckStop) and error. With clear, once the
+   * server answered one probe, every other probe cached for this server
+   * (models not in models included) is dropped, so the next ensure() of
+   * each asks the server again, and the models not probed read null.
+   */
+  async recheck(
+    creds: SyncCredentials,
+    models: readonly string[],
+    options: { online: boolean; clear?: boolean }
+  ): Promise<RecheckResult> {
+    const configId = syncConfigIdFor(creds.odooUrl, creds.username, creds.database);
+    const caps: Record<string, ServerCapability | null> = {};
+    const fresh: ServerCapability[] = [];
+    let end: Pick<RecheckResult, "stopped" | "error"> | null = options.online
+      ? null
+      : { stopped: "unreachable", error: null };
+    let modelError: string | null = null;
+    if (!end) {
+      try {
+        await this.rpc.odooVersion(creds);
+      } catch (e: unknown) {
+        end = recheckEnd(e);
+      }
+    }
+    for (const model of models) {
+      if (!end) {
+        try {
+          const cap = await this.probe(creds, model);
+          fresh.push(cap);
+          caps[model] = cap;
+          continue;
+        } catch (e: unknown) {
+          if (e instanceof OdooRpcError) modelError = e.message;
+          else end = recheckEnd(e);
+        }
+      }
+      caps[model] = await this.cached(configId, model);
+    }
+    if (!end && fresh.length === 0 && modelError !== null) end = { stopped: "refused", error: modelError };
+    if (options.clear && fresh.length > 0) {
+      await this.db.deleteServerCapabilities(configId);
+      for (const cap of fresh) await this.db.setServerCapability(cap);
+      for (const model of models) if (!fresh.some((c) => c.model === model)) caps[model] = null;
+    }
+    return { reached: fresh.length > 0, caps, stopped: end?.stopped ?? null, error: end?.error ?? null };
   }
 }

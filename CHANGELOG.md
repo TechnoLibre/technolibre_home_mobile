@@ -700,6 +700,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   at the next sync. The note list badges such a note « Updated » until it
   is opened, and a full sync says « N notes updated from Odoo », whose
   « Show » lists only them. Migration 2026121502 keeps these changes
+- **Sync traceability in Odoo** — with the `erplibre_mobile_sync` module
+  18.0.1.1.0 on the server, a sync records in Odoo who syncs each task
+  and opportunity from the app: the user, the paired phone, the app
+  version, the first and last sync dates and the 20 last exchanges (sent,
+  received, deleted), shown read-only in a « Mobile sync » tab of the task
+  and the opportunity. The sync of a single note (its ⟳) and a pull send
+  their exchanges as soon as they end, a full sync once, before its last
+  call to the server, and exchanges not sent yet are kept on the phone
+  for the next sync, across a restart of the app. Without the module
+  nothing is traced and the sync works as before
+- **Recheck the server** — an Odoo application's form offers « Recheck
+  the server » in its « Odoo Sync » section: it probes again the optional
+  modules the app uses (projects, CRM, invoicing, GPS tracks, mobile sync
+  trace) and says in one line which are found, missing or not checked, or
+  that the server is unreachable or refused, with its error. A module
+  found missing is asked again after an hour instead of a day, and a
+  « Synchronise » tapped by hand rechecks them first, so a module
+  installed on the server counts at once; offline, the previous answers
+  stay. A recheck logs in once, so a refused password costs one failed
+  login and not one per module. A recheck that reaches the server also
+  asks again whether its tasks and opportunities take GPS tracks, and
+  sends again the tracks it refused, so a « GPS tracks » group granted
+  since counts at once. A track Odoo refuses, access included, shows
+  blocked with Odoo's message in the data map and in its ⋯ instead of
+  waiting forever, until « Send now » or such a recheck; the deletion
+  of such a track, refused by Odoo, shows blocked the same way
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -783,6 +809,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   names the package version
 - **The Code tool reopens in the last mode chosen** — Bundle, SSH path or
   Git URL is remembered from one opening to the next
+- **The app's signature is hidden in Odoo** — the
+  `erplibre-mobile:<id>` line the app writes at the end of a task,
+  opportunity, invoice or activity now sits in a hidden paragraph:
+  invisible in Odoo's web view, still stored, and kept when the
+  description is edited and saved in Odoo. An old visible signature is
+  hidden at the next push of its record, only its paragraph swapped, so
+  formatting added in Odoo is kept. A chatter message keeps it until its
+  next text edit and is never marked « (edited) » for it. Recovery of a
+  lost creation and « Delete everywhere » work as before
 
 ### Fixed
 - **Buttons, fields and lists follow the theme** — a button, field or list

@@ -8,7 +8,7 @@
 
 import { DatabaseService, OutboxOp } from "../databaseService";
 import { OutboxBlockedError, OutboxService } from "../outboxService";
-import { CAPABILITY_MAX_AGE_MS, CapabilityService } from "../odoo/capabilityService";
+import { CAPABILITY_ABSENT_MAX_AGE_MS, CapabilityService, knownAbsent } from "../odoo/capabilityService";
 import { OdooRpcClient, OdooRpcError, SyncCredentials } from "../odoo/odooRpcClient";
 import { Note, NoteEntry, NoteEntryTrackParams } from "../../models/note";
 import { MapStore } from "./mapStore";
@@ -30,6 +30,9 @@ export type OdooCall = (model: string, method: string, args: any[], kwargs?: Rec
 const isOdooRefusal = (e: unknown): e is OdooRpcError => e instanceof OdooRpcError && !!e.odooName;
 
 const isTrackOp = (op: OutboxOp): boolean => op.kind === TRACK_UPLOAD || op.kind === TRACK_DELETE;
+
+/** track_uploads.error of points that draw no line: a refusal by the phone, not by Odoo. */
+const NO_LINE = "no line";
 
 /**
  * Keeps each server's geo.track copies in line with the notes' tracks.
@@ -61,8 +64,13 @@ export class TrackSyncService {
      * unlinks their copy even while their note is still stored.
      */
     private readonly deleting = new Set<string>();
-    /** Whether a model has geo_track_ids, by `configId|model`, for the app's lifetime. */
-    private readonly linkFields = new Map<string, boolean>();
+    /**
+     * Whether a model has geo_track_ids, by `configId|model`, and when it
+     * was asked (epoch milliseconds). A field found holds until recheck();
+     * a missing one is asked again past CAPABILITY_ABSENT_MAX_AGE_MS, as a
+     * module probe is, or at recheck().
+     */
+    private readonly linkFields = new Map<string, { has: boolean; at: number }>();
     /** The last plan() started: plans run one after the other. */
     private planning: Promise<number> = Promise.resolve(0);
 
@@ -91,8 +99,12 @@ export class TrackSyncService {
      *   created. A create Odoo refuses (a concurrent create of the same
      *   client_uuid answers as a constraint error) is followed by a second
      *   search: a record found then is written and adopted, none records
-     *   the refusal. A write Odoo refuses records the refusal too. A
-     *   transport failure is thrown and leaves the row as it was.
+     *   the refusal. A search or a write Odoo refuses records the refusal
+     *   too, with Odoo's message: a user outside the geo.track group gets
+     *   an AccessError on the search itself. A refusal is never retried
+     *   on its own (plan() skips its signature); sendNow and recheck()
+     *   drop it. A transport failure is thrown and leaves the row as it
+     *   was, for the outbox to retry.
      * An entry forgetNoteTracks released while the call was running gets
      * no row: a row left on a live server, its entry in no note and its
      * points gone, would make a later plan() queue a delete of the copy.
@@ -119,7 +131,7 @@ export class TrackSyncService {
             });
             return null;
         };
-        if (geometry.coordinates.length === 0) return refuse("no line");
+        if (geometry.coordinates.length === 0) return refuse(NO_LINE);
 
         const values = geoTrackValues(entryId, p, geometry, toleranceM);
         const write = async (id: number): Promise<boolean> => {
@@ -133,7 +145,19 @@ export class TrackSyncService {
             }
         };
 
-        let id = await this.findRemote(call, entryId);
+        /** findRemote; undefined once a search Odoo refuses is recorded. */
+        const find = async (): Promise<number | null | undefined> => {
+            try {
+                return await this.findRemote(call, entryId);
+            } catch (e: unknown) {
+                if (!isOdooRefusal(e)) throw e;
+                await refuse(e.message);
+                return undefined;
+            }
+        };
+
+        let id = await find();
+        if (id === undefined) return null;
         if (id !== null) {
             if (!(await write(id))) return null;
         } else {
@@ -141,7 +165,8 @@ export class TrackSyncService {
                 id = Number(await call(GEO_TRACK_MODEL, "create", [values]));
             } catch (e: unknown) {
                 if (!isOdooRefusal(e)) throw e;
-                const crossed = await this.findRemote(call, entryId);
+                const crossed = await find();
+                if (crossed === undefined) return null;
                 if (crossed === null) return refuse(e.message);
                 if (!(await write(crossed))) return null;
                 id = crossed;
@@ -162,7 +187,7 @@ export class TrackSyncService {
      * - A link with neither a sendable track nor a tied one makes no call;
      *   a leftover trackError is dropped.
      * - A model without geo_track_ids (fields_get, cached per configId and
-     *   model for the app's lifetime) is left alone, nothing stored.
+     *   model by hasLinkField) is left alone, nothing stored.
      * - A tied track no longer sendable (gone from the note, unfinished,
      *   or held "remove") is detached with command 3, its trackError
      *   dropped; the geo.track itself is never unlinked here. A tied
@@ -172,7 +197,8 @@ export class TrackSyncService {
      *   tie Odoo refuses is checked by client_uuid, since a refusal by the
      *   record (validation, access) and a deleted geo.track answer alike:
      *   none found records the geo.track as refused at this signature, so
-     *   it is not created again while unchanged; one found keeps the
+     *   it is not created again while unchanged (until sendNow or
+     *   recheck() drops the refusal); one found keeps the
      *   message in this link's trackError only, the shared track_uploads
      *   row going on (its remoteId taken from the search when a crossing
      *   create replaced it), and the tie is tried again at the next push.
@@ -272,14 +298,45 @@ export class TrackSyncService {
         if (keep && row!.remoteId !== found) await this.uploads.put({ ...row!, remoteId: found, updatedAt });
     }
 
-    /** Whether resModel has geo_track_ids on this server, asked once per configId and model. */
+    /**
+     * Whether resModel has geo_track_ids on this server. fields_get hides
+     * a field from a user outside its groups, so a missing field may only
+     * be out of reach: that answer is asked again past
+     * CAPABILITY_ABSENT_MAX_AGE_MS; a field found is asked once (see
+     * linkFields). recheck() forgets both.
+     */
     private async hasLinkField(call: OdooCall, configId: string, resModel: string): Promise<boolean> {
         const key = `${configId}|${resModel}`;
-        if (!this.linkFields.has(key)) {
-            const fields = await call(resModel, "fields_get", [[TRACK_LINK_FIELD]], { attributes: ["type"] });
-            this.linkFields.set(key, !!fields && typeof fields === "object" && TRACK_LINK_FIELD in fields);
+        const nowMs = this.now().getTime();
+        const known = this.linkFields.get(key);
+        if (known && (known.has || nowMs - known.at < CAPABILITY_ABSENT_MAX_AGE_MS)) return known.has;
+        const fields = await call(resModel, "fields_get", [[TRACK_LINK_FIELD]], { attributes: ["type"] });
+        const has = !!fields && typeof fields === "object" && TRACK_LINK_FIELD in fields;
+        this.linkFields.set(key, { has, at: nowMs });
+        return has;
+    }
+
+    /**
+     * What a recheck by hand that reached configId's server
+     * (SyncService.recheckOptionalModels) changes for tracks: the
+     * geo_track_ids answers of that server are forgotten, so the next push
+     * asks fields_get again, and every refusal recorded there except « no
+     * line » is dropped (refusedSig and error null), so the next plan()
+     * queues those tracks again: a group granted since counts at once.
+     * Never throws: an error is a warning.
+     */
+    async recheck(configId: string): Promise<void> {
+        for (const key of [...this.linkFields.keys()]) {
+            if (key.startsWith(`${configId}|`)) this.linkFields.delete(key);
         }
-        return this.linkFields.get(key)!;
+        try {
+            for (const row of await this.uploads.list()) {
+                if (row.configId !== configId || row.refusedSig === null || row.error === NO_LINE) continue;
+                await this.uploads.put({ ...row, refusedSig: null, error: null, updatedAt: this.now().toISOString() });
+            }
+        } catch (e: unknown) {
+            console.warn("[track] refusals not dropped by the recheck:", e);
+        }
     }
 
     /**
@@ -310,9 +367,10 @@ export class TrackSyncService {
      * - Uploads, only with the setting on: each sendable track goes to the
      *   live servers of its note's links, or else to the first live
      *   server, unless that server is known for less than
-     *   CAPABILITY_MAX_AGE_MS to lack geo.track, its row already holds
-     *   that signature as sent or refused, or an upload is queued there.
-     *   A held track is not sendable (sendableTracks with its note's stop).
+     *   CAPABILITY_ABSENT_MAX_AGE_MS to lack geo.track (knownAbsent), its
+     *   row already holds that signature as sent or refused, or an upload
+     *   is queued there. A held track is not sendable (sendableTracks with
+     *   its note's stop).
      *
      * Entries forgetNoteTracks released are skipped in both passes: their
      * note is being deleted and its Odoo copies stay. Entries
@@ -404,8 +462,7 @@ export class TrackSyncService {
             const lacksGeoTrack = async (configId: string): Promise<boolean> => {
                 if (!lacking.has(configId)) {
                     const cap = await this.capabilities.cached(configId, GEO_TRACK_MODEL);
-                    lacking.set(configId, !!cap && !cap.exists
-                        && this.now().getTime() - new Date(cap.probedAt).getTime() < CAPABILITY_MAX_AGE_MS);
+                    lacking.set(configId, knownAbsent(cap, this.now().getTime()));
                 }
                 return lacking.get(configId)!;
             };
@@ -618,8 +675,9 @@ export class TrackSyncService {
      * (holdOfEntry, read when the row runs); fails (retried) when geo.track
      * could not be probed;
      * forgets the upload on a server without the model; otherwise unlinks
-     * the record found by client_uuid, if any, then forgets the upload. An
-     * unlink Odoo refuses blocks the row, the upload row kept.
+     * the record found by client_uuid, if any, then forgets the upload. A
+     * search or an unlink Odoo refuses blocks the row, the upload row kept:
+     * a refusal answers the same at every retry.
      */
     private async runDelete(creds: SyncCredentials, op: OutboxOp): Promise<void> {
         await this.outbox.attempt(op.id, async () => {
@@ -632,9 +690,9 @@ export class TrackSyncService {
             if (cap.exists) {
                 await this.rpc.callWithRpc(creds, async (sessionId) => {
                     const call = this.callFor(creds.odooUrl, sessionId);
-                    const id = await this.findRemote(call, op.noteId);
-                    if (id === null) return;
                     try {
+                        const id = await this.findRemote(call, op.noteId);
+                        if (id === null) return;
                         await call(GEO_TRACK_MODEL, "unlink", [[id]]);
                     } catch (e: unknown) {
                         if (isOdooRefusal(e)) {

@@ -1,7 +1,9 @@
 import { DatabaseService, NoteLink, NoteLinkKind, OutboxOp, RemovedRecord } from "./databaseService";
 import { CHAT_NOTE } from "./chat/chatOutbox";
 import { ChatService } from "./chat/chatService";
-import { CREATE_QUIET_WINDOW_MS, clientMarker, clientMarkerBlock } from "./outboxMarker";
+import {
+  CREATE_QUIET_WINDOW_MS, clientMarker, hiddenMarkerParagraph, hideVisibleMarker, visibleMarkerParagraph,
+} from "./outboxMarker";
 
 export { CREATE_QUIET_WINDOW_MS, clientMarker };
 import { OutboxBlockedError, OutboxRetryLaterError, OutboxService } from "./outboxService";
@@ -9,7 +11,8 @@ import { CapabilityService } from "./odoo/capabilityService";
 import { PROJECT_MODEL, ProjectService } from "./odoo/projectService";
 import { PARTNER_MODEL, RecordSearchService } from "./odoo/recordSearchService";
 import { ACTIVITY_TYPE_MODEL, ActivityTypeService } from "./odoo/activityTypeService";
-import { unusableReason } from "./odoo/capabilityService";
+import { type RecheckResult, unusableReason } from "./odoo/capabilityService";
+import { OPTIONAL_MODELS } from "./odoo/serverModules";
 import { InvoiceFormService } from "./odoo/invoiceForm";
 import { ActivityCalendarService } from "./activityCalendarService";
 import {
@@ -31,6 +34,7 @@ import {
 import { trackSummary } from "./map/trackFormat";
 import { TrackSyncService } from "./map/trackSync";
 import { NoteRemoteDeleteService, RECORD_UNLINK } from "./noteRemoteDelete";
+import { SyncTraceService } from "./syncTrace";
 import type { TrackHold } from "./map/trackOdoo";
 import { syncConfigIdFor } from "../models/syncConfig";
 import { fitPartnerValues, PHONE_MIN_DIGITS, phoneDigits, samePhone, type PartnerValues } from "./nfc/contactToPartner";
@@ -849,7 +853,7 @@ function messagePostKwargs(body: string, odooVersion: number): Record<string, an
 }
 
 /** A short hash of a text (FNV-1a, 32 bits), to tell whether it changed. */
-function textHash(text: string): string {
+export function textHash(text: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);
@@ -890,6 +894,8 @@ export class SyncService {
   readonly capabilities: CapabilityService;
   /** The geo.track copies of finished tracks: their outbox kinds and upload records. */
   readonly tracks: TrackSyncService;
+  /** The exchanges of tasks and opportunities traced in Odoo, on a server with erplibre_mobile_sync. */
+  readonly trace: SyncTraceService;
   /** The deletion in Odoo of a note's task, opportunity and track copies (« Delete everywhere »). */
   readonly remoteDelete: NoteRemoteDeleteService;
   /** Projects a new task can go to, per server, cached for offline. */
@@ -927,6 +933,12 @@ export class SyncService {
    */
   private _syncAllChain = new Map<string, Promise<unknown>>();
   /**
+   * Per config id, the operations running that end by sending the trace
+   * (withTrace): only the last one to end sends, so the pushes of a
+   * syncAll, or a tap on a note's sync during one, add no call of their own.
+   */
+  private _traceScopes = new Map<string, number>();
+  /**
    * One per running collectPulls: applyPulled adds to each one of the
    * link's server the id of a note it changed.
    */
@@ -953,12 +965,15 @@ export class SyncService {
     this.outbox = outbox;
     this.capabilities = new CapabilityService(db, rpc);
     this.tracks = new TrackSyncService(db, rpc, outbox, this.capabilities);
+    this.trace = new SyncTraceService(this.capabilities, () => this.appVersion);
     this.remoteDelete = new NoteRemoteDeleteService(
       db, outbox, this.tracks, this.capabilities,
       (creds, fn) => this.callWithAuth(creds, (sessionId) =>
         fn((model, method, args, kwargs) => this.jsonRpc(creds.odooUrl, sessionId, model, method, args, kwargs))),
       { [TASK_CREATE]: "project.task", [LEAD_CREATE]: "crm.lead" },
       (creds) => this.rpc.currentUid(creds),
+      undefined,
+      (configId, r) => this.trace.note(configId, r, "delete"),
     );
     this.projects = new ProjectService(db, rpc);
     this.invoiceForms = new InvoiceFormService(db, rpc);
@@ -1287,18 +1302,25 @@ export class SyncService {
    * A note whose sync is stopped (stopNoteSync) is not pushed: the push
    * returns at once, without a call, its turn in the queue of pushes
    * included, so one queued before the stop sends nothing either.
+   *
+   * The exchanges traced (SyncTraceService) go to the server at the end
+   * of the push, or of the syncAll it runs in (withTrace).
    */
   async pushNote(creds: SyncCredentials, noteId: string, options: PushOptions = {}): Promise<void> {
-    const key = `${noteId}|${syncConfigIdOf(creds)}`;
-    const previous = this._pushInFlight.get(key) ?? Promise.resolve();
-    const current = previous.catch(() => {}).then(() => this.pushNoteNow(creds, noteId, options));
-    this._pushInFlight.set(key, current);
-    try {
-      await current;
-    } finally {
-      if (this._pushInFlight.get(key) === current) this._pushInFlight.delete(key);
-      this.onAfterSync?.();
-    }
+    const configId = syncConfigIdOf(creds);
+    const key = `${noteId}|${configId}`;
+    // The trace of a push on its own (a tap on the note's sync) goes at its end
+    await this.withTrace(creds, configId, async () => {
+      const previous = this._pushInFlight.get(key) ?? Promise.resolve();
+      const current = previous.catch(() => {}).then(() => this.pushNoteNow(creds, noteId, options));
+      this._pushInFlight.set(key, current);
+      try {
+        await current;
+      } finally {
+        if (this._pushInFlight.get(key) === current) this._pushInFlight.delete(key);
+        this.onAfterSync?.();
+      }
+    });
   }
 
   /**
@@ -1501,6 +1523,12 @@ export class SyncService {
         ? await this.changedPayload(kind, creds, sessionId, full, changed, base, local)
         : full;
       const sent = base ? sentFields(kind, changed, payload) : changed;
+      // A body written by an older app shows its marker: swapped for the
+      // hidden one once, after sent, so the base counts no body field sent
+      const bodyKey = (PAYLOAD_KEYS[kind].text ?? [])[0];
+      if (link.clientUuid && fresh.params?.markerHidden !== true && !(bodyKey in payload)) {
+        Object.assign(payload, await this.hideOldMarker(creds, sessionId, def.model, link.resId, bodyKey, link.clientUuid));
+      }
       if (Object.keys(payload).length > 0) {
         try {
           await this.jsonRpc(creds.odooUrl, sessionId, def.model, "write", [[link.resId], payload]);
@@ -1508,8 +1536,12 @@ export class SyncService {
           if (!(e instanceof OdooRpcError) || e.odooName !== "odoo.exceptions.MissingError") throw e;
           throw await gone();
         }
+        this.trace.note(configId, { model: def.model, resId: link.resId, clientUuid: link.clientUuid }, "send");
       }
-      await this.db.setNoteLinkParams(fresh.id, { ...(fresh.params ?? {}), base: advanceBase(base, local, sent, fields) });
+      await this.db.setNoteLinkParams(fresh.id, {
+        ...(fresh.params ?? {}), base: advanceBase(base, local, sent, fields),
+        ...(link.clientUuid ? { markerHidden: true } : {}),
+      });
       const files = await this.sendAttachments(creds, sessionId, link.id, def.model, link.resId, current);
       try {
         await this.writeFileRefs(creds, sessionId, link.id, kind, current);
@@ -1576,7 +1608,10 @@ export class SyncService {
       [link.resId], { description: this.withMarker(html, link.clientUuid ?? null) },
     ]);
     const written = changedFields(["text", "media", "order"], base, local);
-    await this.db.setNoteLinkParams(link.id, { ...(link.params ?? {}), base: advanceBase(base, local, written, written) });
+    await this.db.setNoteLinkParams(link.id, {
+      ...(link.params ?? {}), base: advanceBase(base, local, written, written),
+      ...(link.clientUuid ? { markerHidden: true } : {}),
+    });
   }
 
   /**
@@ -1907,8 +1942,12 @@ export class SyncService {
         params: {
           ...(spec.link.params ?? {}), ...sent, ...after,
           ...(spec.mirror ? { base: this.createdBase(note, spec.mirror, odooVersion, spec.baseRemote) } : {}),
+          // A record adopted unchanged was not written: its body may still
+          // hold the visible marker, swapped by the next push
+          ...(adopted && unchanged ? {} : { markerHidden: true }),
         },
       });
+      this.trace.note(op.configId, { model: spec.model, resId: resId!, clientUuid: op.clientUuid }, "send");
     });
   }
 
@@ -2592,10 +2631,11 @@ export class SyncService {
 
   /**
    * Blocks a creation as "model_unusable" when the probe of its record's
-   * model (cached for a day, see CapabilityService.ensure) says the server
-   * lacks the model, or its activities (activity) or chatter (message): a
-   * model typed by its technical name is probed only here. A probe that
-   * cannot reach the server does not block; the create then decides.
+   * model (cached a day, an hour when missing: CapabilityService.ensure)
+   * says the server lacks the model, or its activities (activity) or
+   * chatter (message): a model typed by its technical name is probed
+   * only here. A probe that cannot reach the server does not block; the
+   * create then decides.
    */
   private async checkAttachedModel(kind: AttachedKind, creds: SyncCredentials, model: string, opId: string): Promise<void> {
     const cap = await this.capabilities.ensure(creds, model, { online: true });
@@ -2659,12 +2699,19 @@ export class SyncService {
           const base = baseOf(fresh);
           const changed = base && state === "ok" ? changedFields(fields, base, local) : fields;
           const full = this.buildActivityPayload(note, link.clientUuid ?? null);
-          const payload = Object.fromEntries(Object.entries(full)
+          const payload: Record<string, any> = Object.fromEntries(Object.entries(full)
             .filter(([key]) => changed.some((f) => (PAYLOAD_KEYS.activity[f] ?? []).includes(key))));
+          // Its body written by an older app: the marker swapped once, see pushKind
+          if (link.clientUuid && fresh.params?.markerHidden !== true && !("note" in payload)) {
+            Object.assign(payload, await this.hideOldMarker(creds, sessionId, ACTIVITY_MODEL, link.resId, "note", link.clientUuid));
+          }
           if (Object.keys(payload).length > 0) {
             await this.jsonRpc(creds.odooUrl, sessionId, ACTIVITY_MODEL, "write", [[link.resId], payload]);
           }
-          await this.db.setNoteLinkParams(fresh.id, { ...(fresh.params ?? {}), base: advanceBase(base, local, changed, fields) });
+          await this.db.setNoteLinkParams(fresh.id, {
+            ...(fresh.params ?? {}), base: advanceBase(base, local, changed, fields),
+            ...(link.clientUuid ? { markerHidden: true } : {}),
+          });
         }
       } catch (e: unknown) {
         if (!(e instanceof OdooRpcError) || e.odooName !== "odoo.exceptions.MissingError") throw e;
@@ -2685,7 +2732,11 @@ export class SyncService {
    * Writes one live message: its body is replaced with the note's (see
    * updateMessage), unless it is the body last sent (link params
    * bodyHash): an edit shows as such in the chatter, and a push that
-   * changes nothing of the text must not add one. The message is read
+   * changes nothing of the text must not add one. A body differing from
+   * the one last sent only by the marker's form (visible, as an older app
+   * posted it) is current too: the message keeps that form until its next
+   * text edit, which sends the hidden one, rather than every message being
+   * marked edited for the marker alone. The message is read
    * first through call_kw (see readMessage): the edit route accepts
    * anonymous requests, so a session no longer valid would reach it as the
    * public user and get NotFound, where call_kw answers "session expired"
@@ -2703,8 +2754,12 @@ export class SyncService {
     if (!note) return;
     const body = this.messageBody(note, link.clientUuid ?? null);
     const hash = textHash(body);
+    // The same body with the marker as an older app posted it, shown
+    const legacyHash = link.clientUuid
+      ? textHash(this.messageBody(note, link.clientUuid, visibleMarkerParagraph)) : null;
+    const stored = link.params?.bodyHash;
     await this.callWithAuth(creds, async (sessionId) => {
-      if (link.params?.bodyHash !== hash) {
+      if (stored !== hash && (legacyHash === null || stored !== legacyHash)) {
         const current = await this.readMessage(creds, sessionId, link.resId);
         let gone = !current;
         try {
@@ -2920,17 +2975,57 @@ export class SyncService {
     return { summary: note.title, note: this.withMarker(this.buildHtml(note.entries), clientUuid) };
   }
 
-  /** The body of a note's message: its title in bold, then its HTML, then the marker. */
-  private messageBody(note: Note, clientUuid: string | null): string {
+  /**
+   * The body of a note's message: its title in bold, then its HTML, then
+   * the marker in paragraph (see withMarker).
+   */
+  private messageBody(
+    note: Note,
+    clientUuid: string | null,
+    paragraph: (clientUuid: string) => string = hiddenMarkerParagraph
+  ): string {
     const title = note.title.trim() ? `<p><b>${this.escapeHtml(note.title)}</b></p>` : "";
-    return this.withMarker([title, this.buildHtml(note.entries)].filter(Boolean).join("\n"), clientUuid);
+    return this.withMarker([title, this.buildHtml(note.entries)].filter(Boolean).join("\n"), clientUuid, paragraph);
   }
 
-  /** html followed by the marker of clientUuid (see clientMarker), when given. */
-  private withMarker(html: string, clientUuid: string | null): string {
-    return clientUuid
-      ? [html, `<p>${clientMarkerBlock(clientMarker(clientUuid))}</p>`].filter(Boolean).join("\n")
-      : html;
+  /**
+   * html followed by the marker of clientUuid (see clientMarker), when
+   * given, in paragraph: the one Odoo hides (hiddenMarkerParagraph), or
+   * the visible form an older app wrote, to recognise its body.
+   */
+  private withMarker(
+    html: string,
+    clientUuid: string | null,
+    paragraph: (clientUuid: string) => string = hiddenMarkerParagraph
+  ): string {
+    return clientUuid ? [html, paragraph(clientUuid)].filter(Boolean).join("\n") : html;
+  }
+
+  /**
+   * The body write that hides the visible marker of a record written by an
+   * older app: reads the record's bodyKey and returns it with only the
+   * visible marker paragraph swapped for the hidden one (see
+   * hideVisibleMarker), or {} when the record is not read, its body is
+   * empty or holds no visible marker. The body is never rebuilt from the
+   * note: the note holds the server's text only as plain paragraphs (see
+   * htmlToParagraphs), so a rebuild would flatten the bold, lists, tables
+   * and links added in Odoo.
+   */
+  private async hideOldMarker(
+    creds: SyncCredentials,
+    sessionId: string,
+    model: string,
+    resId: number,
+    bodyKey: string,
+    clientUuid: string
+  ): Promise<Record<string, string>> {
+    const rows: Array<Record<string, any>> = await this.jsonRpc(creds.odooUrl, sessionId, model, "search_read", [], {
+      domain: [["id", "=", resId]], fields: [bodyKey], limit: 1, context: WITH_ARCHIVED,
+    });
+    const html = rows?.[0]?.[bodyKey];
+    if (typeof html !== "string" || !html) return {};
+    const hidden = hideVisibleMarker(html, clientUuid);
+    return hidden === html ? {} : { [bodyKey]: hidden };
   }
 
   // ─── Poll ────────────────────────────────────────────────────────────────
@@ -2973,14 +3068,15 @@ export class SyncService {
 
   /**
    * pullNotes, with the notes it changed (see collectPulls), each once in
-   * the order first changed.
+   * the order first changed. Sends the trace at its end (withTrace).
    */
   async pullNotesReport(creds: SyncCredentials, lastSync: Date): Promise<{ updated: number; noteIds: string[] }> {
-    const { value, noteIds } = await this.collectPulls(syncConfigIdOf(creds), async () => {
+    const configId = syncConfigIdOf(creds);
+    const { value, noteIds } = await this.withTrace(creds, configId, () => this.collectPulls(configId, async () => {
       let updated = 0;
       for (const kind of MIRROR_KINDS) updated += (await this.pullMirrored(creds, kind, lastSync.toISOString())).updated;
       return updated;
-    });
+    }));
     return { updated: value, noteIds };
   }
 
@@ -3086,7 +3182,8 @@ export class SyncService {
    * (mergePulledRow). Sends nothing: no write, no create. read counts the
    * records the server returned, a record deleted there reading as none.
    * A note whose sync is stopped is refused without a call ({ changed:
-   * false, read: 0 }); a transport failure is thrown.
+   * false, read: 0 }); a transport failure is thrown. A pull that read
+   * sends the trace at its end (withTrace).
    */
   async pullNote(creds: SyncCredentials, noteId: string): Promise<{ changed: boolean; read: number }> {
     if (await this.db.getNoteSyncStop(noteId)) return { changed: false, read: 0 };
@@ -3094,7 +3191,7 @@ export class SyncService {
     const links = (await this.db.getNoteLinks(noteId))
       .filter((l) => l.configId === configId && l.remoteState === "ok" && mirrorKindOf(l) !== null);
     if (links.length === 0) return { changed: false, read: 0 };
-    return this.callWithAuth(creds, async (sessionId, odooVersion) => {
+    return this.withTrace(creds, configId, () => this.callWithAuth(creds, async (sessionId, odooVersion) => {
       let changed = false;
       let read = 0;
       for (const link of links) {
@@ -3112,7 +3209,7 @@ export class SyncService {
         }
       }
       return { changed, read };
-    });
+    }));
   }
 
   /** The names of the tags the rows name (tag_ids), read on tagModel. */
@@ -3258,6 +3355,7 @@ export class SyncService {
     const now = new Date().toISOString();
     await this.db.setNoteLinkSyncedAt(link.id, now);
     if (changed) {
+      this.trace.note(link.configId, link, "receive");
       for (const collector of this.pullCollectors) if (collector.configId === link.configId) collector.ids.add(link.noteId);
       await this.db.setNoteSyncInfo(link.noteId, { lastSyncedAt: now });
       // The note's other servers still hold the previous values
@@ -3484,7 +3582,8 @@ export class SyncService {
    * 2. Pull the tasks written since the pull cursor of this config (first
    *    pull: a day before the oldest link synced, else everything), then
    *    move the cursor to the highest write_date read
-   * 3. In key mode, send the activity ping (see ping())
+   * 3. Send the trace in Odoo (flushTrace), then, in key mode, the
+   *    activity ping (see ping())
    * 4. With no error, store the time it ended (recordSyncRun)
    *
    * A push the server does not answer (isServerUnreachable) leaves its note
@@ -3510,8 +3609,14 @@ export class SyncService {
     const configId = syncConfigId ?? syncConfigIdOf(creds);
     const previous = this._syncAllChain.get(configId) ?? Promise.resolve();
     const current = previous.catch(() => {}).then(async () => {
-      // Every return of syncAllNow, an early one included, names the notes its reads changed
-      const { value, noteIds } = await this.collectPulls(configId, () => this.syncAllNow(creds, configId, options));
+      // Every return of syncAllNow, an early one included, names the notes its
+      // reads changed. withTrace sends no trace at the end of a run: one that
+      // reached the server sent it before the ping already, and the ping
+      // stays its last call. Entries put back by a failed send, or noted
+      // after it by an operation running beside, wait for the next operation
+      const { value, noteIds } = await this.withTrace(creds, configId,
+        () => this.collectPulls(configId, () => this.syncAllNow(creds, configId, options)),
+        () => false);
       value.pulledNoteIds = noteIds;
       return value;
     });
@@ -3595,9 +3700,61 @@ export class SyncService {
       }
     }
 
+    // The trace goes before the ping, which stays the run's last call
+    await this.flushTrace(creds, configId);
     if (isKeyMode(creds)) await this.ping(creds);
     if (result.errors.length === 0) recordSyncRun(new Date().toISOString());
     return result;
+  }
+
+  /**
+   * Runs run, one operation exchanging records with configId's server (a
+   * syncAll, a push or a pull of one note), then sends the trace entries
+   * buffered for that server (flushTrace) when no other such operation on
+   * it is still running: the last to end sends for all, in one call. No
+   * trace is sent when run threw an error saying the server is out of
+   * reach (isServerUnreachable), or when reached(value) is false: the
+   * entries wait, stored, for the next operation. The caller gets run's
+   * value or error; the trace adds neither.
+   */
+  private async withTrace<T>(
+    creds: SyncCredentials,
+    configId: string,
+    run: () => Promise<T>,
+    reached: (value: T) => boolean = () => true,
+  ): Promise<T> {
+    this._traceScopes.set(configId, (this._traceScopes.get(configId) ?? 0) + 1);
+    let send = false;
+    try {
+      const value = await run();
+      send = reached(value);
+      return value;
+    } catch (e: unknown) {
+      send = !isServerUnreachable(e);
+      throw e;
+    } finally {
+      const left = (this._traceScopes.get(configId) ?? 1) - 1;
+      if (left > 0) this._traceScopes.set(configId, left);
+      else this._traceScopes.delete(configId);
+      if (left === 0 && send) await this.flushTrace(creds, configId);
+    }
+  }
+
+  /**
+   * Sends the trace entries buffered for configId (SyncTraceService.flush)
+   * through an authenticated session; no call when none waits. A failure
+   * is only a console warning naming the error class, never a sync error.
+   * A run ended early (server unreachable) does not get here: its entries
+   * wait for the next operation.
+   */
+  private async flushTrace(creds: SyncCredentials, configId: string): Promise<void> {
+    if (!this.trace.hasPending(configId)) return;
+    try {
+      await this.callWithAuth(creds, (sessionId) => this.trace.flush(creds, configId, (model, method, args, kwargs) =>
+        this.jsonRpc(creds.odooUrl, sessionId, model, method, args, kwargs)));
+    } catch (e: unknown) {
+      console.warn("[sync] trace failed:", e instanceof Error ? e.name : typeof e);
+    }
   }
 
   /**
@@ -3611,6 +3768,26 @@ export class SyncService {
     } catch (e: unknown) {
       console.warn("[sync] ping failed:", e instanceof Error ? e.name : typeof e);
     }
+  }
+
+  /**
+   * Probes again, on creds' server, every model of OPTIONAL_MODELS,
+   * whatever the age of their cache (CapabilityService.recheck): what a
+   * sync started by hand runs first, so a module installed or removed
+   * since the last probe counts at once, and what « Recheck the server »
+   * runs with clear. A sync that starts on its own keeps the cache ages
+   * of ensure(). Offline, nothing is sent. Once one probe got the
+   * server's answer, the tracks are rechecked there too
+   * (TrackSyncService.recheck): geo_track_ids asked again, refusals
+   * dropped so the next plan sends those tracks again.
+   */
+  async recheckOptionalModels(
+    creds: SyncCredentials,
+    options: { online: boolean; clear?: boolean }
+  ): Promise<RecheckResult> {
+    const result = await this.capabilities.recheck(creds, OPTIONAL_MODELS, options);
+    if (result.reached) await this.tracks.recheck(syncConfigIdOf(creds));
+    return result;
   }
 
   // ─── Database discovery ───────────────────────────────────────────────────
@@ -3764,8 +3941,9 @@ export class SyncService {
    * Excludes fields not available in older Odoo versions, and project_id,
    * which only a create sets (see createTask): a task moved to another
    * project on the server stays there. With clientUuid,
-   * the description ends with its marker (see clientMarker), kept on every
-   * write so the task stays findable. files: the task's files its
+   * the description ends with its marker (see clientMarker) in a paragraph
+   * Odoo hides (hiddenMarkerParagraph), kept on every write so the task
+   * stays findable. files: the task's files its
    * description shows (see buildHtml).
    */
   private buildTaskPayload(
