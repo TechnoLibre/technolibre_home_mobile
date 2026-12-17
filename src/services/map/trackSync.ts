@@ -675,8 +675,9 @@ export class TrackSyncService {
      * (holdOfEntry, read when the row runs); fails (retried) when geo.track
      * could not be probed;
      * forgets the upload on a server without the model; otherwise unlinks
-     * the record found by client_uuid, if any, then forgets the upload. An
-     * unlink Odoo refuses blocks the row, the upload row kept.
+     * the record found by client_uuid, if any, then forgets the upload. A
+     * search or an unlink Odoo refuses blocks the row, the upload row kept:
+     * a refusal answers the same at every retry.
      */
     private async runDelete(creds: SyncCredentials, op: OutboxOp): Promise<void> {
         await this.outbox.attempt(op.id, async () => {
@@ -689,9 +690,9 @@ export class TrackSyncService {
             if (cap.exists) {
                 await this.rpc.callWithRpc(creds, async (sessionId) => {
                     const call = this.callFor(creds.odooUrl, sessionId);
-                    const id = await this.findRemote(call, op.noteId);
-                    if (id === null) return;
                     try {
+                        const id = await this.findRemote(call, op.noteId);
+                        if (id === null) return;
                         await call(GEO_TRACK_MODEL, "unlink", [[id]]);
                     } catch (e: unknown) {
                         if (isOdooRefusal(e)) {

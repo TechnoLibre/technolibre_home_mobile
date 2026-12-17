@@ -624,6 +624,28 @@ describe("TrackSyncService — outbox kinds", () => {
     expect(await svc.tracks.uploads.get("trk-1", CONFIG_ID)).not.toBeNull();
   });
 
+  it("a delete whose search the server refuses stays blocked, not failed", async () => {
+    await svc.tracks.uploads.put({
+      entryId: "trk-1", configId: CONFIG_ID, remoteId: null, sig: "s", refusedSig: "s",
+      error: "nope", updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const op = await queueDelete(svc, "trk-1");
+    const fetchMock = geoServer({
+      refuse: { model: "geo.track", method: "search_read", name: "odoo.exceptions.AccessError" },
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await svc.outbox.drain(CREDS, CONFIG_ID);
+
+    expect(result).toMatchObject({ blocked: 1, failed: 0 });
+    const row = await db.getOutboxOp(op.id);
+    expect(row?.status).toBe("blocked");
+    expect(row?.lastError).toContain("nope");
+    expect(row?.params.blockedReason).toBe("refused");
+    expect(sent(fetchMock, "geo.track", "unlink")).toHaveLength(0);
+    expect(await svc.tracks.uploads.get("trk-1", CONFIG_ID)).not.toBeNull();
+  });
+
   it("a delete on a server without geo.track forgets the upload", async () => {
     await svc.tracks.uploads.put({
       entryId: "trk-1", configId: CONFIG_ID, remoteId: 7, sig: "s", refusedSig: null, error: null,

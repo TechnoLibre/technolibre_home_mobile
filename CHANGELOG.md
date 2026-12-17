@@ -721,7 +721,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sends again the tracks it refused, so a « GPS tracks » group granted
   since counts at once. A track Odoo refuses, access included, shows
   blocked with Odoo's message in the data map and in its ⋯ instead of
-  waiting forever, until « Send now » or such a recheck
+  waiting forever, until « Send now » or such a recheck; the deletion
+  of such a track, refused by Odoo, shows blocked the same way
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

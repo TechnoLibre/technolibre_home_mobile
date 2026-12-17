@@ -813,7 +813,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   depuis compte tout de suite. Une trace qu'Odoo refuse, accès compris,
   se montre bloquée avec le message d'Odoo dans la carte des données et
   dans son ⋯ au lieu d'attendre sans fin, jusqu'à « Envoyer maintenant »
-  ou une telle revérification
+  ou une telle revérification ; la suppression d'une telle trace,
+  refusée par Odoo, se montre bloquée de même
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un
