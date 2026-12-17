@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
-  localTraceStore, SyncTraceService, SYNC_LINK_MODEL, TRACE_BUFFER_MAX, TRACE_PENDING_KEY, TraceEntry, TraceStore,
+  localTraceSettingsStore, localTraceStore, SyncTraceService, SYNC_LINK_MODEL, TRACE_BUFFER_MAX, TRACE_PENDING_KEY,
+  TRACE_SETTINGS_KEY, TraceEntry, TraceSettings, TraceStore,
 } from "../services/syncTrace";
+import { TraceChanges } from "../services/traceChanges";
 import { OdooRpcError, SyncCredentials } from "../services/odoo/odooRpcClient";
 
 const CREDS: SyncCredentials = {
@@ -27,6 +29,20 @@ function memoryStore(initial: Record<string, unknown> = {}) {
     saved: null as Record<string, TraceEntry[]> | null,
     load: vi.fn(() => initial),
     save: vi.fn((pending: Record<string, TraceEntry[]>) => { store.saved = structuredClone(pending); }),
+  };
+  return store;
+}
+
+const CHANGES: TraceChanges = { fields: ["title"], added: 1, changed: 0, moved: 0, removed: 0 };
+const T3 = { model: "project.task", resId: 3, clientUuid: "c-3" };
+const T5 = { model: "project.task", resId: 5, clientUuid: "c-5" };
+
+/** Settings kept in memory: saved holds what the service wrote last, null before any write. */
+function settingsStore(initial: Record<string, unknown> = {}) {
+  const store = {
+    saved: null as Record<string, TraceSettings> | null,
+    load: vi.fn(() => initial),
+    save: vi.fn((s: Record<string, TraceSettings>) => { store.saved = structuredClone(s); }),
   };
   return store;
 }
@@ -184,6 +200,132 @@ describe("SyncTraceService", () => {
   });
 });
 
+describe("SyncTraceService — detailed trace", () => {
+  let capabilities: { ensure: ReturnType<typeof vi.fn>; probe: ReturnType<typeof vi.fn> };
+  let settings: ReturnType<typeof settingsStore>;
+  let answer: unknown;
+  let call: ReturnType<typeof vi.fn>;
+  let t: SyncTraceService;
+  const settingsCalls = () => call.mock.calls.filter((c) => c[1] === "mobile_trace_settings");
+  const traced = () => call.mock.calls.filter((c) => c[1] === "mobile_trace").map((c) => c[2][0]);
+
+  beforeEach(() => {
+    capabilities = { ensure: vi.fn().mockResolvedValue({ ...TRACED, probedAt: "P1" }), probe: vi.fn() };
+    settings = settingsStore();
+    answer = { detail: true };
+    call = vi.fn(async (_model: string, method: string) => (method === "mobile_trace_settings" ? answer : 1));
+    t = new SyncTraceService(capabilities as any, () => "", () => new Date(AT), memoryStore(), settings);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  it("note keeps the changes of a send and a receive, never of a delete", () => {
+    t.note("cfg", T3, "send", CHANGES);
+    t.note("cfg", T3, "receive", CHANGES);
+    t.note("cfg", T5, "delete", CHANGES);
+    expect(t.pending("cfg").map((e) => e.changes)).toEqual([CHANGES, CHANGES, undefined]);
+  });
+
+  it("detail on: each entry carries its changes", async () => {
+    t.note("cfg", T3, "send", CHANGES);
+    t.note("cfg", T5, "delete");
+    await t.flush(CREDS, "cfg", call);
+    expect(call).toHaveBeenNthCalledWith(1, SYNC_LINK_MODEL, "mobile_trace_settings", [], {});
+    expect(call).toHaveBeenNthCalledWith(2, SYNC_LINK_MODEL, "mobile_trace", [[
+      { model: "project.task", res_id: 3, client_uuid: "c-3", event: "send", at: AT, changes: CHANGES },
+      { model: "project.task", res_id: 5, client_uuid: "c-5", event: "delete", at: AT },
+    ]], {});
+    expect(settings.saved).toEqual({ cfg: { probedAt: "P1", detail: true } });
+  });
+
+  for (const off of [{ detail: false }, true, null, { detail: "yes" }, []]) {
+    it(`detail off (${JSON.stringify(off)}): no entry carries changes`, async () => {
+      answer = off;
+      t.note("cfg", T3, "send", CHANGES);
+      await t.flush(CREDS, "cfg", call);
+      expect(traced()).toEqual([[{ model: "project.task", res_id: 3, client_uuid: "c-3", event: "send", at: AT }]]);
+    });
+  }
+
+  it("no entry with changes: the settings are not read", async () => {
+    t.note("cfg", T3, "send");
+    await t.flush(CREDS, "cfg", call);
+    expect(settingsCalls()).toHaveLength(0);
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+
+  it("the settings are read once per probe, again after a new probe", async () => {
+    t.note("cfg", T3, "send", CHANGES);
+    await t.flush(CREDS, "cfg", call);
+    t.note("cfg", T3, "send", CHANGES);
+    await t.flush(CREDS, "cfg", call);
+    expect(settingsCalls()).toHaveLength(1);
+    capabilities.ensure.mockResolvedValue({ ...TRACED, probedAt: "P2" });
+    answer = { detail: false };
+    t.note("cfg", T3, "send", CHANGES);
+    await t.flush(CREDS, "cfg", call);
+    expect(settingsCalls()).toHaveLength(2);
+    expect(traced()[2][0]).not.toHaveProperty("changes");
+  });
+
+  it("the settings kept survive a restart", async () => {
+    t.note("cfg", T3, "send", CHANGES);
+    await t.flush(CREDS, "cfg", call);
+    const restarted = new SyncTraceService(
+      capabilities as any, () => "", () => new Date(AT), memoryStore(), settingsStore(settings.saved!),
+    );
+    restarted.note("cfg", T3, "send", CHANGES);
+    await restarted.flush(CREDS, "cfg", call);
+    expect(settingsCalls()).toHaveLength(1);
+    expect(traced()[1][0].changes).toEqual(CHANGES);
+  });
+
+  it("malformed settings stored are ignored", async () => {
+    t = new SyncTraceService(capabilities as any, () => "", () => new Date(AT), memoryStore(),
+      settingsStore({ cfg: { probedAt: 1, detail: "yes" }, other: null }));
+    t.note("cfg", T3, "send", CHANGES);
+    await t.flush(CREDS, "cfg", call);
+    expect(settingsCalls()).toHaveLength(1);
+  });
+
+  it("a module without the method reads as off: the entries go, no probe, not asked again before the next probe", async () => {
+    call.mockImplementation(async (_m: string, method: string) => {
+      if (method === "mobile_trace_settings") throw new OdooRpcError("no method", "builtins.AttributeError");
+      return 1;
+    });
+    t.note("cfg", T3, "send", CHANGES);
+    await expect(t.flush(CREDS, "cfg", call)).resolves.toBeUndefined();
+    expect(traced()).toEqual([[{ model: "project.task", res_id: 3, client_uuid: "c-3", event: "send", at: AT }]]);
+    expect(capabilities.probe).not.toHaveBeenCalled();
+    expect(settings.saved).toEqual({ cfg: { probedAt: "P1", detail: false } });
+    t.note("cfg", T3, "send", CHANGES);
+    await t.flush(CREDS, "cfg", call);
+    expect(settingsCalls()).toHaveLength(1);
+  });
+
+  it("a transport failure reading the settings sends nothing and keeps the entries", async () => {
+    call.mockImplementation(async (_m: string, method: string) => {
+      if (method === "mobile_trace_settings") throw new TypeError("Failed to fetch");
+      return 1;
+    });
+    t.note("cfg", T3, "send", CHANGES);
+    await expect(t.flush(CREDS, "cfg", call)).resolves.toBeUndefined();
+    expect(traced()).toEqual([]);
+    expect(t.pending("cfg").map((e) => e.changes)).toEqual([CHANGES]);
+    expect(settings.saved).toBeNull();
+    expect(console.warn).toHaveBeenCalledWith("[sync] trace failed:", "TypeError");
+  });
+
+  it("entries put back by a failed send keep their changes", async () => {
+    call.mockImplementation(async (_m: string, method: string) => {
+      if (method === "mobile_trace_settings") return { detail: true };
+      throw new Error("offline");
+    });
+    t.note("cfg", T3, "send", CHANGES);
+    await t.flush(CREDS, "cfg", call);
+    expect(t.pending("cfg").map((e) => e.changes)).toEqual([CHANGES]);
+  });
+});
+
 describe("SyncTraceService — entries kept on the device", () => {
   const entry = (resId: number, event = "send"): TraceEntry =>
     ({ model: "project.task", resId, clientUuid: `c-${resId}`, event: event as TraceEntry["event"], at: AT });
@@ -206,6 +348,18 @@ describe("SyncTraceService — entries kept on the device", () => {
     expect(t.pending("big")).toHaveLength(TRACE_BUFFER_MAX);
     expect(t.pending("big")[0].resId).toBe(1);
     expect(t.hasPending("broken")).toBe(false);
+  });
+
+  it("an entry stored with malformed changes is kept without them", () => {
+    const store = memoryStore({ cfg: [
+      { ...entry(1), changes: { fields: ["text"], added: 1, changed: 0, moved: 0, removed: 0 } },
+      { ...entry(2), changes: CHANGES },
+    ] });
+    const t = new SyncTraceService(capabilities as any, () => "", () => new Date(AT), store);
+    const [first, second] = t.pending("cfg");
+    expect(first).toEqual(entry(1));
+    expect(first).not.toHaveProperty("changes");
+    expect(second).toEqual({ ...entry(2), changes: CHANGES });
   });
 
   it("stores each entry noted, and what a flush leaves", async () => {
@@ -265,6 +419,29 @@ describe("SyncTraceService — entries kept on the device", () => {
       });
       expect(store.load()).toEqual({});
       expect(() => store.save({ cfg: [entry(3)] })).not.toThrow();
+    });
+  });
+
+  describe("localTraceSettingsStore", () => {
+    let storage: Map<string, string>;
+    beforeEach(() => {
+      storage = new Map();
+      vi.stubGlobal("localStorage", {
+        getItem: (k: string) => storage.get(k) ?? null,
+        setItem: (k: string, v: string) => { storage.set(k, String(v)); },
+        removeItem: (k: string) => { storage.delete(k); },
+      });
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("writes the settings as JSON under TRACE_SETTINGS_KEY and removes the key when none", () => {
+      localTraceSettingsStore.save({ cfg: { probedAt: "P1", detail: true } });
+      expect(JSON.parse(storage.get(TRACE_SETTINGS_KEY)!)).toEqual({ cfg: { probedAt: "P1", detail: true } });
+      expect(localTraceSettingsStore.load()).toEqual({ cfg: { probedAt: "P1", detail: true } });
+      localTraceSettingsStore.save({});
+      expect(storage.has(TRACE_SETTINGS_KEY)).toBe(false);
+      storage.set(TRACE_SETTINGS_KEY, "{oops");
+      expect(localTraceSettingsStore.load()).toEqual({});
     });
   });
 });
