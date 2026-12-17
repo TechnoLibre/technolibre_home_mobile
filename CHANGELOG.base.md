@@ -743,6 +743,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   call to the server, and exchanges not sent yet are kept on the phone
   for the next sync, across a restart of the app. Without the module
   nothing is traced and the sync works as before
+- **Detailed sync traceability** — when the server's `erplibre_mobile_sync`
+  module has its detailed traceability turned on (off by default), each
+  exchange the app traces also says what it changed, as the green banner
+  of the phone does: the fields touched (title, tags, deadline, done,
+  archived, pinned) and the number of paragraphs added, changed, moved and
+  removed, never the text of the note. The app reads the setting with its
+  check of the module, and again after « Recheck the server » or a sync
+  tapped by hand; a server whose module predates the setting is traced as
+  before
 - **Recheck the server** — an Odoo application's form offers « Recheck
   the server » in its « Odoo Sync » section: it probes again the optional
   modules the app uses (projects, CRM, invoicing, GPS tracks, mobile sync
@@ -2293,6 +2302,15 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   au serveur, et les échanges pas encore envoyés restent sur le téléphone
   pour la synchro suivante, même au redémarrage de l'appli. Sans le
   module, rien n'est tracé et la synchro marche comme avant
+- **Traçabilité détaillée des synchros** — quand le module
+  `erplibre_mobile_sync` du serveur a sa traçabilité détaillée activée
+  (désactivée par défaut), chaque échange que l'appli trace dit aussi ce
+  qu'il a changé, comme le bandeau vert du téléphone : les champs touchés
+  (titre, étiquettes, échéance, terminé, archivé, épinglé) et le nombre de
+  paragraphes ajoutés, modifiés, déplacés et retirés, jamais le texte de la
+  note. L'appli lit ce réglage avec sa vérification du module, et de
+  nouveau après « Revérifier le serveur » ou une synchro touchée à la main ;
+  un serveur dont le module précède ce réglage est tracé comme avant
 - **Revérifier le serveur** — la fiche d'une application Odoo offre
   « Revérifier le serveur » dans sa section « Synchronisation Odoo » : elle
   sonde de nouveau les modules facultatifs dont l'appli se sert (projets,

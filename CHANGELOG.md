@@ -737,6 +737,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   call to the server, and exchanges not sent yet are kept on the phone
   for the next sync, across a restart of the app. Without the module
   nothing is traced and the sync works as before
+- **Detailed sync traceability** — when the server's `erplibre_mobile_sync`
+  module has its detailed traceability turned on (off by default), each
+  exchange the app traces also says what it changed, as the green banner
+  of the phone does: the fields touched (title, tags, deadline, done,
+  archived, pinned) and the number of paragraphs added, changed, moved and
+  removed, never the text of the note. The app reads the setting with its
+  check of the module, and again after « Recheck the server » or a sync
+  tapped by hand; a server whose module predates the setting is traced as
+  before
 - **Recheck the server** — an Odoo application's form offers « Recheck
   the server » in its « Odoo Sync » section: it probes again the optional
   modules the app uses (projects, CRM, invoicing, GPS tracks, mobile sync

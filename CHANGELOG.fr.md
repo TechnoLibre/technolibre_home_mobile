@@ -834,6 +834,15 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   au serveur, et les échanges pas encore envoyés restent sur le téléphone
   pour la synchro suivante, même au redémarrage de l'appli. Sans le
   module, rien n'est tracé et la synchro marche comme avant
+- **Traçabilité détaillée des synchros** — quand le module
+  `erplibre_mobile_sync` du serveur a sa traçabilité détaillée activée
+  (désactivée par défaut), chaque échange que l'appli trace dit aussi ce
+  qu'il a changé, comme le bandeau vert du téléphone : les champs touchés
+  (titre, étiquettes, échéance, terminé, archivé, épinglé) et le nombre de
+  paragraphes ajoutés, modifiés, déplacés et retirés, jamais le texte de la
+  note. L'appli lit ce réglage avec sa vérification du module, et de
+  nouveau après « Revérifier le serveur » ou une synchro touchée à la main ;
+  un serveur dont le module précède ce réglage est tracé comme avant
 - **Revérifier le serveur** — la fiche d'une application Odoo offre
   « Revérifier le serveur » dans sa section « Synchronisation Odoo » : elle
   sonde de nouveau les modules facultatifs dont l'appli se sert (projets,

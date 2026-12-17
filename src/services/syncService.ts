@@ -52,7 +52,8 @@ import {
   SyncCredentials,
 } from "./odoo/odooRpcClient";
 import { v4 as uuidv4 } from "uuid";
-import { diffPulled, isEmptyPulled, mergePulled } from "./note/pullChanges";
+import { diffPulled, isEmptyPulled, mergePulled, type PulledChanges } from "./note/pullChanges";
+import { EMPTY_VALUES, receiveChanges, sendChanges } from "./traceChanges";
 import { chatPushNative, type ChatPushNative } from "../plugins/chatPushPlugin";
 import { recordSyncRun } from "./lastSyncRun";
 
@@ -1537,7 +1538,11 @@ export class SyncService {
           if (!(e instanceof OdooRpcError) || e.odooName !== "odoo.exceptions.MissingError") throw e;
           throw await gone();
         }
-        this.trace.note(configId, { model: def.model, resId: link.resId, clientUuid: link.clientUuid }, "send");
+        // Without a base the values before the write are unknown: no change is claimed
+        this.trace.note(
+          configId, { model: def.model, resId: link.resId, clientUuid: link.clientUuid }, "send",
+          base ? sendChanges(base.local, local, sent) : undefined,
+        );
       }
       await this.db.setNoteLinkParams(fresh.id, {
         ...(fresh.params ?? {}), base: advanceBase(base, local, sent, fields),
@@ -1929,6 +1934,7 @@ export class SyncService {
       }
       if (adopted && spec.afterCreate) after = await spec.afterCreate(sessionId, odooVersion, resId!, true);
       const now = new Date().toISOString();
+      const created = spec.mirror ? this.createdBase(note, spec.mirror, odooVersion, spec.baseRemote) : null;
       await this.settlePush(op.noteId, op.configId, fingerprint, now, {
         id: uuidv4(),
         noteId: op.noteId,
@@ -1942,13 +1948,17 @@ export class SyncService {
         clientUuid: op.clientUuid,
         params: {
           ...(spec.link.params ?? {}), ...sent, ...after,
-          ...(spec.mirror ? { base: this.createdBase(note, spec.mirror, odooVersion, spec.baseRemote) } : {}),
+          ...(created ? { base: created } : {}),
           // A record adopted unchanged was not written: its body may still
           // hold the visible marker, swapped by the next push
           ...(adopted && unchanged ? {} : { markerHidden: true }),
         },
       });
-      this.trace.note(op.configId, { model: spec.model, resId: resId!, clientUuid: op.clientUuid }, "send");
+      // A creation starts from an empty note: its summary is what the create wrote
+      this.trace.note(
+        op.configId, { model: spec.model, resId: resId!, clientUuid: op.clientUuid }, "send",
+        spec.mirror && created ? sendChanges(EMPTY_VALUES, created.local, pushFields(spec.mirror, odooVersion)) : undefined,
+      );
     });
   }
 
@@ -3278,7 +3288,8 @@ export class SyncService {
    * diffPulled): a date proposal, or an app line deleted or duplicated in
    * the record, is no change. What it changed is merged, under the same
    * lock, into the note's pulled changes kept until it is opened, and the
-   * note is named to every running collectPulls of the link's server.
+   * note is named to every running collectPulls of the link's server; the
+   * receive traced carries what diffPulled counted (receiveChanges).
    * Returns whether the note changed; a changed note becomes pending for
    * its other servers, and for this one when another of its records there
    * holds the older values.
@@ -3286,6 +3297,7 @@ export class SyncService {
   private async applyPulled(link: NoteLink, kind: MirrorKind, remote: MirrorValues, odooVersion: number): Promise<boolean> {
     const fields = mirrorFields(kind, odooVersion);
     let changed = false;
+    let pulledChanges: PulledChanges | null = null;
     let applied = false;
     let proposed = false;
     let repaired = false;
@@ -3331,6 +3343,7 @@ export class SyncService {
         });
       }
       if (changed) {
+        pulledChanges = pulled;
         await this.db.setNotePulledChanges(link.noteId, mergePulled(await this.db.getNotePulledChanges(link.noteId), pulled));
       }
       const nextLocal = localValues(next, this.buildHtml(next.entries, refs));
@@ -3356,7 +3369,7 @@ export class SyncService {
     const now = new Date().toISOString();
     await this.db.setNoteLinkSyncedAt(link.id, now);
     if (changed) {
-      this.trace.note(link.configId, link, "receive");
+      this.trace.note(link.configId, link, "receive", pulledChanges ? receiveChanges(pulledChanges) : undefined);
       for (const collector of this.pullCollectors) if (collector.configId === link.configId) collector.ids.add(link.noteId);
       await this.db.setNoteSyncInfo(link.noteId, { lastSyncedAt: now });
       // The note's other servers still hold the previous values
