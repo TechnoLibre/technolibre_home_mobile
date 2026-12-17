@@ -15,6 +15,7 @@ import { addNoteLinksTable } from "../services/migrations/addNoteLinksTable";
 import { LAST_SYNC_RUN_KEY } from "../services/lastSyncRun";
 import { RequestNotSentError, ServerUnreachableError } from "../services/odoo/odooRpcClient";
 import { entrySlots, localValues } from "../services/noteMirror";
+import { SYNC_LINK_MODEL } from "../services/syncTrace";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -1254,6 +1255,12 @@ function afterQuietWindow(): void {
 
 const rpcCalls = (fetchMock: ReturnType<typeof routeFetch>) =>
   fetchMock.mock.calls.map(([url, opts]) => ({ url, body: JSON.parse(opts.body) as RpcBody }));
+/**
+ * rpcCalls without those of the trace in Odoo (its probe and mobile_trace
+ * on SYNC_LINK_MODEL), which a push or a pull sends at its end.
+ */
+const appCalls = (fetchMock: ReturnType<typeof routeFetch>) =>
+  rpcCalls(fetchMock).filter((c) => c.body.params.model !== SYNC_LINK_MODEL);
 
 describe("SyncService — per-server binding", () => {
   let svc: SyncService;
@@ -1709,7 +1716,7 @@ describe("SyncService — pending notes", () => {
 
     await Promise.all([svc.pushNote(CREDS, "pd-8"), svc.pushNote(CREDS, "pd-8")]);
 
-    const methods = rpcCalls(fetchMock).map((c) => c.body.params.method);
+    const methods = appCalls(fetchMock).map((c) => c.body.params.method);
     // The second push reads the task back before writing it: no second create
     expect(methods).toEqual(["create", "search_read", "write"]);
     expect(await db.getNoteLinks("pd-8")).toHaveLength(1);
@@ -1757,7 +1764,7 @@ describe("SyncService — geo_task_point probe", () => {
     await svc.pushNote(CREDS, "geo-1");
     await svc.pushNote(CREDS, "geo-1");
     expect(JSON.parse(createPayload(fetchMock).geo_task_point).type).toBe("MultiPoint");
-    expect(rpcCalls(fetchMock).filter((c) => c.body.params.method === "fields_get")).toHaveLength(1);
+    expect(appCalls(fetchMock).filter((c) => c.body.params.method === "fields_get")).toHaveLength(1);
   });
 
   it("does not probe for a note without positions", async () => {
@@ -1765,7 +1772,7 @@ describe("SyncService — geo_task_point probe", () => {
     const fetchMock = serverWith({});
     vi.stubGlobal("fetch", fetchMock);
     await svc.pushNote(CREDS, "geo-2");
-    expect(rpcCalls(fetchMock).map((c) => c.body.params.method)).toEqual(["create"]);
+    expect(appCalls(fetchMock).map((c) => c.body.params.method)).toEqual(["create"]);
   });
 });
 
@@ -2033,7 +2040,7 @@ describe("SyncService — task creation through the outbox", () => {
     const fetchMock = serverWith([]);
     vi.stubGlobal("fetch", fetchMock);
     await svc.pushNote(CREDS, "ob-2");
-    expect(rpcCalls(fetchMock).map((c) => c.body.params.method)).toEqual(["create"]);
+    expect(appCalls(fetchMock).map((c) => c.body.params.method)).toEqual(["create"]);
   });
 
   it("keeps a failed creation queued with its attempt counted and a retry delay", async () => {
@@ -2058,7 +2065,7 @@ describe("SyncService — task creation through the outbox", () => {
     vi.stubGlobal("fetch", fetchMock);
     await svc.pushNote(CREDS, "ob-4");
 
-    const calls = rpcCalls(fetchMock).map((c) => c.body.params as any);
+    const calls = appCalls(fetchMock).map((c) => c.body.params as any);
     expect(calls.map((c) => c.method)).toEqual(["search_read", "write"]);
     expect(calls[0].kwargs.domain).toEqual([["description", "ilike", clientMarker(op.clientUuid)]]);
     expect(calls[0].kwargs.context).toEqual({ active_test: false });
@@ -2078,7 +2085,7 @@ describe("SyncService — task creation through the outbox", () => {
     const fetchMock = serverWith([]);
     vi.stubGlobal("fetch", fetchMock);
     await svc.pushNote(CREDS, "ob-5");
-    expect(rpcCalls(fetchMock).map((c) => c.body.params.method)).toEqual(["search_read", "create"]);
+    expect(appCalls(fetchMock).map((c) => c.body.params.method)).toEqual(["search_read", "create"]);
     expect((await db.getNoteLinks("ob-5"))[0].resId).toBe(50);
   });
 
@@ -2100,7 +2107,7 @@ describe("SyncService — task creation through the outbox", () => {
     vi.stubGlobal("fetch", quiet);
     await svc.syncAll(CREDS, undefined, { force: true });
     await svc.pushNote(CREDS, "ob-6");
-    expect(rpcCalls(quiet).some((c) => c.body.params.method === "create" || c.body.params.method === "search_read"
+    expect(appCalls(quiet).some((c) => c.body.params.method === "create" || c.body.params.method === "search_read"
       && JSON.stringify((c.body.params as any).kwargs.domain).includes("erplibre-mobile:"))).toBe(false);
 
     // The block keeps the candidates; a tap on sync runs the search again
@@ -2125,7 +2132,7 @@ describe("SyncService — task creation through the outbox", () => {
     vi.stubGlobal("fetch", fetchMock);
     await svc.pushNote(CREDS, "ob-6b", { userInitiated: true, adoptTaskId: 2 });
 
-    const calls = rpcCalls(fetchMock).map((c) => c.body.params as any);
+    const calls = appCalls(fetchMock).map((c) => c.body.params as any);
     expect(calls.map((c) => c.method)).toEqual(["write"]);
     expect(calls[0].args[0]).toEqual([2]);
     expect((await db.getNoteLinks("ob-6b"))[0].resId).toBe(2);
@@ -2252,9 +2259,9 @@ describe("SyncService — task creation through the outbox", () => {
     vi.stubGlobal("fetch", quiet);
     await svc.syncAll(CREDS, undefined, { force: true });
     await expect(svc.pushNote(CREDS, "ob-18", { userInitiated: true })).rejects.toThrow("peut encore être en cours");
-    expect(rpcCalls(quiet).filter((c) => c.body.params.method !== "search_read" || (c.body.params as any).model !== "project.task")
+    expect(appCalls(quiet).filter((c) => c.body.params.method !== "search_read" || (c.body.params as any).model !== "project.task")
       .map((c) => c.body.params.method)).not.toContain("create");
-    expect(rpcCalls(quiet).some((c) => JSON.stringify((c.body.params as any).kwargs?.domain ?? []).includes("erplibre-mobile:"))).toBe(false);
+    expect(appCalls(quiet).some((c) => JSON.stringify((c.body.params as any).kwargs?.domain ?? []).includes("erplibre-mobile:"))).toBe(false);
     const [op] = await db.getOutboxOpsForNote("ob-18");
     expect(op.attempts).toBe(1);
 
@@ -2262,7 +2269,7 @@ describe("SyncService — task creation through the outbox", () => {
     const later = serverWith([]);
     vi.stubGlobal("fetch", later);
     await svc.pushNote(CREDS, "ob-18", { userInitiated: true });
-    expect(rpcCalls(later).map((c) => c.body.params.method)).toEqual(["search_read", "create"]);
+    expect(appCalls(later).map((c) => c.body.params.method)).toEqual(["search_read", "create"]);
   });
 
   it("restarts the quiet window from now when the clock was set back after a create", async () => {
@@ -2277,7 +2284,7 @@ describe("SyncService — task creation through the outbox", () => {
     const fetchMock = serverWith([]);
     vi.stubGlobal("fetch", fetchMock);
     await svc.pushNote(CREDS, "ob-19", { userInitiated: true });
-    expect(rpcCalls(fetchMock).map((c) => c.body.params.method)).toEqual(["search_read", "create"]);
+    expect(appCalls(fetchMock).map((c) => c.body.params.method)).toEqual(["search_read", "create"]);
   });
 
   it("creates once when a reconnect and a resume sync the same server together", async () => {
@@ -4906,9 +4913,9 @@ describe("SyncService — companies", () => {
     await svc.setTarget("co-1", CONFIG_ID, "task", { projectId: null });
     await svc.setCreationCompany("co-1", CONFIG_ID, 2);
     await svc.pushNote(CREDS, "co-1", { userInitiated: true });
-    const create = rpcCalls(fetchMock).find((c) => (c.body.params as any).method === "create")!;
+    const create = appCalls(fetchMock).find((c) => (c.body.params as any).method === "create")!;
     expect((create.body.params as any).kwargs.context.allowed_company_ids).toEqual([2, 1]);
-    const others = rpcCalls(fetchMock).filter((c) => c.body.params.model && (c.body.params as any).method !== "create");
+    const others = appCalls(fetchMock).filter((c) => c.body.params.model && (c.body.params as any).method !== "create");
     for (const c of others) expect((c.body.params as any).kwargs.context?.allowed_company_ids).toEqual([1, 2]);
     expect((await svc.serverCompanies(CREDS, { online: false })).last).toBe(2);
   });
@@ -5591,6 +5598,136 @@ describe("SyncService — trace in Odoo", () => {
 
     expect(result.unreachable).toBe(true);
     expect(svc.trace.pending(CONFIG_ID)).toHaveLength(1);
+  });
+
+  /** Edits the note's title and marks it pending on CONFIG_ID, as an edit on the phone does. */
+  async function editOnPhone(id: string, title: string) {
+    await db.updateNote(id, { ...(await db.getNoteById(id))!, title });
+    await db.setNotePerServerStatus(id, CONFIG_ID, "pending");
+  }
+
+  it("a push of one note alone sends its trace at its end, each push its own call", async () => {
+    const server = odoo(true);
+    const { link } = await createdBySync(server, "tr-p");
+
+    for (const title of ["First edit", "Second edit"]) {
+      await editOnPhone("tr-p", title);
+      server.fetchMock.mockClear();
+
+      await svc.pushNote(CREDS, "tr-p", { userInitiated: true });
+
+      const sent = traces(server.fetchMock);
+      expect(sent).toHaveLength(1);
+      expect(sent[0].body.params.args![0]).toEqual([{
+        model: "project.task", res_id: link.resId, client_uuid: link.clientUuid, event: "send", at: expect.any(String),
+      }]);
+      expect(rpcCalls(server.fetchMock).at(-1)!.body.params.method).toBe("mobile_trace");
+      expect(svc.trace.hasPending(CONFIG_ID)).toBe(false);
+    }
+  });
+
+  it("a note created by a push alone sends the creation's trace", async () => {
+    const server = odoo(true);
+    vi.stubGlobal("fetch", server.fetchMock);
+    await db.addNote(makeNote({ id: "tr-c", entries: [text("Hello")] }));
+    await svc.setTarget("tr-c", CONFIG_ID, "task", { projectId: null });
+    await db.markNotePendingForConfigs("tr-c", [CONFIG_ID]);
+
+    await svc.pushNote(CREDS, "tr-c", { userInitiated: true });
+
+    const link = (await db.findNoteLink("tr-c", CONFIG_ID, "project.task", "create"))!;
+    expect(traces(server.fetchMock).map((c) => c.body.params.args![0])).toEqual([[{
+      model: "project.task", res_id: link.resId, client_uuid: link.clientUuid, event: "send", at: expect.any(String),
+    }]]);
+  });
+
+  it("pushes inside a syncAll leave the trace to the run: one call for two notes", async () => {
+    const server = odoo(true);
+    await createdBySync(server, "tr-a");
+    await createdBySync(server, "tr-b");
+    await editOnPhone("tr-a", "A");
+    await editOnPhone("tr-b", "B");
+    server.fetchMock.mockClear();
+
+    await svc.syncAll(CREDS);
+
+    const sent = traces(server.fetchMock);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body.params.args![0].map((e: any) => e.event)).toEqual(["send", "send"]);
+  });
+
+  it("a pull of one note sends the receive at its end", async () => {
+    const server = odoo(true);
+    const { link } = await createdBySync(server, "tr-pn");
+    server.edit("project.task", link.resId, { name: "Renamed in Odoo" });
+    server.fetchMock.mockClear();
+
+    const res = await svc.pullNote(CREDS, "tr-pn");
+
+    expect(res.changed).toBe(true);
+    const sent = traces(server.fetchMock);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body.params.args![0]).toEqual([{
+      model: "project.task", res_id: link.resId, client_uuid: link.clientUuid, event: "receive", at: expect.any(String),
+    }]);
+  });
+
+  it("a pull of the linked records (pullNotesReport) sends the receives at its end", async () => {
+    const server = odoo(true);
+    const { link } = await createdBySync(server, "tr-pr");
+    server.edit("project.task", link.resId, { name: "Renamed in Odoo" });
+    server.fetchMock.mockClear();
+
+    const { noteIds } = await svc.pullNotesReport(CREDS, new Date(0));
+
+    expect(noteIds).toEqual(["tr-pr"]);
+    expect(traces(server.fetchMock).map((c) => c.body.params.args![0].map((e: any) => e.event))).toEqual([["receive"]]);
+  });
+
+  it("a deletion everywhere sends its delete in the call of the run that unlinks", async () => {
+    const server = odoo(true);
+    const { link } = await createdBySync(server, "tr-d");
+    await svc.remoteDelete.queueRecords((await db.getNoteById("tr-d"))!);
+    server.fetchMock.mockClear();
+
+    const result = await svc.syncAll(CREDS);
+
+    expect(result.errors).toEqual([]);
+    expect(rpcCalls(server.fetchMock).some((c) => c.body.params.method === "unlink")).toBe(true);
+    const sent = traces(server.fetchMock);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body.params.args![0]).toEqual([{
+      model: "project.task", res_id: link.resId, client_uuid: link.clientUuid, event: "delete", at: expect.any(String),
+    }]);
+  });
+
+  it("a push the server does not answer sends no trace: the entries wait", async () => {
+    const server = odoo(true);
+    await createdBySync(server, "tr-u");
+    svc.trace.note(CONFIG_ID, { model: "project.task", resId: 5, clientUuid: "c-5" }, "send");
+    const offline = vi.fn(async (_url: string, _opts: { body: string }) => { throw new TypeError("Failed to fetch"); });
+    vi.stubGlobal("fetch", offline);
+    await editOnPhone("tr-u", "Renamed");
+
+    await expect(svc.pushNote(CREDS, "tr-u")).rejects.toThrow();
+
+    expect(offline.mock.calls.some(([, opts]) => JSON.parse(opts.body).params?.model === "erplibre.mobile.sync.link")).toBe(false);
+    expect(svc.trace.pending(CONFIG_ID)).toHaveLength(1);
+  });
+
+  it("entries waiting survive a restart of the app: the next service sends them", async () => {
+    const server = odoo(true);
+    await createdBySync(server, "tr-r");
+    svc.trace.note(CONFIG_ID, { model: "project.task", resId: 5, clientUuid: "c-5" }, "send");
+
+    const restarted = new SyncService(db);
+    expect(restarted.trace.pending(CONFIG_ID)).toEqual(svc.trace.pending(CONFIG_ID));
+    server.fetchMock.mockClear();
+    await restarted.syncAll(CREDS);
+
+    expect(traces(server.fetchMock).map((c) => c.body.params.args![0].map((e: any) => e.client_uuid))).toEqual([["c-5"]]);
+    expect(restarted.trace.hasPending(CONFIG_ID)).toBe(false);
+    expect(new SyncService(db).trace.hasPending(CONFIG_ID)).toBe(false);
   });
 });
 

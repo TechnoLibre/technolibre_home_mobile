@@ -933,6 +933,12 @@ export class SyncService {
    */
   private _syncAllChain = new Map<string, Promise<unknown>>();
   /**
+   * Per config id, the operations running that end by sending the trace
+   * (withTrace): only the last one to end sends, so the pushes of a
+   * syncAll, or a tap on a note's sync during one, add no call of their own.
+   */
+  private _traceScopes = new Map<string, number>();
+  /**
    * One per running collectPulls: applyPulled adds to each one of the
    * link's server the id of a note it changed.
    */
@@ -1296,18 +1302,25 @@ export class SyncService {
    * A note whose sync is stopped (stopNoteSync) is not pushed: the push
    * returns at once, without a call, its turn in the queue of pushes
    * included, so one queued before the stop sends nothing either.
+   *
+   * The exchanges traced (SyncTraceService) go to the server at the end
+   * of the push, or of the syncAll it runs in (withTrace).
    */
   async pushNote(creds: SyncCredentials, noteId: string, options: PushOptions = {}): Promise<void> {
-    const key = `${noteId}|${syncConfigIdOf(creds)}`;
-    const previous = this._pushInFlight.get(key) ?? Promise.resolve();
-    const current = previous.catch(() => {}).then(() => this.pushNoteNow(creds, noteId, options));
-    this._pushInFlight.set(key, current);
-    try {
-      await current;
-    } finally {
-      if (this._pushInFlight.get(key) === current) this._pushInFlight.delete(key);
-      this.onAfterSync?.();
-    }
+    const configId = syncConfigIdOf(creds);
+    const key = `${noteId}|${configId}`;
+    // The trace of a push on its own (a tap on the note's sync) goes at its end
+    await this.withTrace(creds, configId, async () => {
+      const previous = this._pushInFlight.get(key) ?? Promise.resolve();
+      const current = previous.catch(() => {}).then(() => this.pushNoteNow(creds, noteId, options));
+      this._pushInFlight.set(key, current);
+      try {
+        await current;
+      } finally {
+        if (this._pushInFlight.get(key) === current) this._pushInFlight.delete(key);
+        this.onAfterSync?.();
+      }
+    });
   }
 
   /**
@@ -3055,14 +3068,15 @@ export class SyncService {
 
   /**
    * pullNotes, with the notes it changed (see collectPulls), each once in
-   * the order first changed.
+   * the order first changed. Sends the trace at its end (withTrace).
    */
   async pullNotesReport(creds: SyncCredentials, lastSync: Date): Promise<{ updated: number; noteIds: string[] }> {
-    const { value, noteIds } = await this.collectPulls(syncConfigIdOf(creds), async () => {
+    const configId = syncConfigIdOf(creds);
+    const { value, noteIds } = await this.withTrace(creds, configId, () => this.collectPulls(configId, async () => {
       let updated = 0;
       for (const kind of MIRROR_KINDS) updated += (await this.pullMirrored(creds, kind, lastSync.toISOString())).updated;
       return updated;
-    });
+    }));
     return { updated: value, noteIds };
   }
 
@@ -3168,7 +3182,8 @@ export class SyncService {
    * (mergePulledRow). Sends nothing: no write, no create. read counts the
    * records the server returned, a record deleted there reading as none.
    * A note whose sync is stopped is refused without a call ({ changed:
-   * false, read: 0 }); a transport failure is thrown.
+   * false, read: 0 }); a transport failure is thrown. A pull that read
+   * sends the trace at its end (withTrace).
    */
   async pullNote(creds: SyncCredentials, noteId: string): Promise<{ changed: boolean; read: number }> {
     if (await this.db.getNoteSyncStop(noteId)) return { changed: false, read: 0 };
@@ -3176,7 +3191,7 @@ export class SyncService {
     const links = (await this.db.getNoteLinks(noteId))
       .filter((l) => l.configId === configId && l.remoteState === "ok" && mirrorKindOf(l) !== null);
     if (links.length === 0) return { changed: false, read: 0 };
-    return this.callWithAuth(creds, async (sessionId, odooVersion) => {
+    return this.withTrace(creds, configId, () => this.callWithAuth(creds, async (sessionId, odooVersion) => {
       let changed = false;
       let read = 0;
       for (const link of links) {
@@ -3194,7 +3209,7 @@ export class SyncService {
         }
       }
       return { changed, read };
-    });
+    }));
   }
 
   /** The names of the tags the rows name (tag_ids), read on tagModel. */
@@ -3567,7 +3582,8 @@ export class SyncService {
    * 2. Pull the tasks written since the pull cursor of this config (first
    *    pull: a day before the oldest link synced, else everything), then
    *    move the cursor to the highest write_date read
-   * 3. In key mode, send the activity ping (see ping())
+   * 3. Send the trace in Odoo (flushTrace), then, in key mode, the
+   *    activity ping (see ping())
    * 4. With no error, store the time it ended (recordSyncRun)
    *
    * A push the server does not answer (isServerUnreachable) leaves its note
@@ -3593,8 +3609,12 @@ export class SyncService {
     const configId = syncConfigId ?? syncConfigIdOf(creds);
     const previous = this._syncAllChain.get(configId) ?? Promise.resolve();
     const current = previous.catch(() => {}).then(async () => {
-      // Every return of syncAllNow, an early one included, names the notes its reads changed
-      const { value, noteIds } = await this.collectPulls(configId, () => this.syncAllNow(creds, configId, options));
+      // Every return of syncAllNow, an early one included, names the notes its
+      // reads changed. A run ended on an unreachable server sends no trace
+      // at its end; one that reached it sent it before the ping already
+      const { value, noteIds } = await this.withTrace(creds, configId,
+        () => this.collectPulls(configId, () => this.syncAllNow(creds, configId, options)),
+        ({ value }) => !value.unreachable);
       value.pulledNoteIds = noteIds;
       return value;
     });
@@ -3686,11 +3706,44 @@ export class SyncService {
   }
 
   /**
+   * Runs run, one operation exchanging records with configId's server (a
+   * syncAll, a push or a pull of one note), then sends the trace entries
+   * buffered for that server (flushTrace) when no other such operation on
+   * it is still running: the last to end sends for all, in one call. No
+   * trace is sent when run threw an error saying the server is out of
+   * reach (isServerUnreachable), or when reached(value) is false: the
+   * entries wait, stored, for the next operation. The caller gets run's
+   * value or error; the trace adds neither.
+   */
+  private async withTrace<T>(
+    creds: SyncCredentials,
+    configId: string,
+    run: () => Promise<T>,
+    reached: (value: T) => boolean = () => true,
+  ): Promise<T> {
+    this._traceScopes.set(configId, (this._traceScopes.get(configId) ?? 0) + 1);
+    let send = false;
+    try {
+      const value = await run();
+      send = reached(value);
+      return value;
+    } catch (e: unknown) {
+      send = !isServerUnreachable(e);
+      throw e;
+    } finally {
+      const left = (this._traceScopes.get(configId) ?? 1) - 1;
+      if (left > 0) this._traceScopes.set(configId, left);
+      else this._traceScopes.delete(configId);
+      if (left === 0 && send) await this.flushTrace(creds, configId);
+    }
+  }
+
+  /**
    * Sends the trace entries buffered for configId (SyncTraceService.flush)
    * through an authenticated session; no call when none waits. A failure
    * is only a console warning naming the error class, never a sync error.
    * A run ended early (server unreachable) does not get here: its entries
-   * wait for the next run.
+   * wait for the next operation.
    */
   private async flushTrace(creds: SyncCredentials, configId: string): Promise<void> {
     if (!this.trace.hasPending(configId)) return;

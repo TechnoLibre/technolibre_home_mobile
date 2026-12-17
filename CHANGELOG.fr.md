@@ -794,8 +794,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   l'utilisateur, le téléphone appairé, la version de l'appli, les dates de
   première et de dernière synchro et les 20 derniers échanges (envoi,
   réception, suppression), affichés en lecture seule dans un onglet
-  « Synchro mobile » de la tâche et de l'opportunité. Sans le module, rien
-  n'est tracé et la synchro marche comme avant
+  « Synchro mobile » de la tâche et de l'opportunité. La synchro d'une
+  seule note (son ⟳) et un pull envoient leurs échanges dès qu'ils
+  finissent, et les échanges pas encore envoyés restent sur le téléphone
+  au redémarrage de l'appli. Sans le module, rien n'est tracé et la
+  synchro marche comme avant
 - **Revérifier le serveur** — la fiche d'une application Odoo offre
   « Revérifier le serveur » dans sa section « Synchronisation Odoo » : elle
   sonde de nouveau les modules facultatifs dont l'appli se sert (projets,

@@ -711,8 +711,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and opportunity from the app: the user, the paired phone, the app
   version, the first and last sync dates and the 20 last exchanges (sent,
   received, deleted), shown read-only in a « Mobile sync » tab of the task
-  and the opportunity. Without the module nothing is traced and the sync
-  works as before
+  and the opportunity. The sync of a single note (its ⟳) and a pull send
+  their exchanges as soon as they end, and exchanges not sent yet are kept
+  on the phone across a restart of the app. Without the module nothing is
+  traced and the sync works as before
 - **Recheck the server** — an Odoo application's form offers « Recheck
   the server » in its « Odoo Sync » section: it probes again the optional
   modules the app uses (projects, CRM, invoicing, GPS tracks, mobile sync
@@ -2158,8 +2160,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   l'utilisateur, le téléphone appairé, la version de l'appli, les dates de
   première et de dernière synchro et les 20 derniers échanges (envoi,
   réception, suppression), affichés en lecture seule dans un onglet
-  « Synchro mobile » de la tâche et de l'opportunité. Sans le module, rien
-  n'est tracé et la synchro marche comme avant
+  « Synchro mobile » de la tâche et de l'opportunité. La synchro d'une
+  seule note (son ⟳) et un pull envoient leurs échanges dès qu'ils
+  finissent, et les échanges pas encore envoyés restent sur le téléphone
+  au redémarrage de l'appli. Sans le module, rien n'est tracé et la
+  synchro marche comme avant
 - **Revérifier le serveur** — la fiche d'une application Odoo offre
   « Revérifier le serveur » dans sa section « Synchronisation Odoo » : elle
   sonde de nouveau les modules facultatifs dont l'appli se sert (projets,

@@ -705,8 +705,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and opportunity from the app: the user, the paired phone, the app
   version, the first and last sync dates and the 20 last exchanges (sent,
   received, deleted), shown read-only in a « Mobile sync » tab of the task
-  and the opportunity. Without the module nothing is traced and the sync
-  works as before
+  and the opportunity. The sync of a single note (its ⟳) and a pull send
+  their exchanges as soon as they end, and exchanges not sent yet are kept
+  on the phone across a restart of the app. Without the module nothing is
+  traced and the sync works as before
 - **Recheck the server** — an Odoo application's form offers « Recheck
   the server » in its « Odoo Sync » section: it probes again the optional
   modules the app uses (projects, CRM, invoicing, GPS tracks, mobile sync
