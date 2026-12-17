@@ -5914,6 +5914,35 @@ describe("SyncService — key transport", () => {
     expect(svc.trace.hasPending(syncConfigIdOf(KEY_CREDS))).toBe(false);
   });
 
+  it("a trace whose request fails is not sent again after the ping", async () => {
+    svc.setKeyGuard(fakeGuard(() => KEY_CREDS));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const configId = syncConfigIdOf(KEY_CREDS);
+    svc.trace.note(configId, { model: "project.task", resId: 3, clientUuid: "c-3" }, "send");
+    const answered = routedFetch((body) => {
+      const method = body.params.args?.[4];
+      if (method === "mobile_ping") return { result: { state: "active" } };
+      if (method === "fields_get") return { result: { client_uuid: {} } };
+      if (method === "mobile_trace") return { result: 1 };
+      return { result: [] };
+    });
+    let traceCalls = 0;
+    const fetchMock = vi.fn(async (url: string, init: { body: string }) => {
+      if (JSON.parse(init.body).params.args?.[4] === "mobile_trace" && traceCalls++ === 0) {
+        throw new TypeError("Failed to fetch");
+      }
+      return answered(url, init);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await svc.syncAll(KEY_CREDS);
+
+    const methods = fetchMock.mock.calls.map((_c, i) => bodyOf(fetchMock, i).params.args?.[4]);
+    expect(methods.filter((m) => m === "mobile_trace")).toHaveLength(1);
+    expect(methods.at(-1)).toBe("mobile_ping");
+    expect(svc.trace.pending(configId).map((e) => e.clientUuid)).toEqual(["c-3"]);
+  });
+
   it("a failed ping is a warning, not a sync error", async () => {
     const guard = fakeGuard(() => KEY_CREDS);
     svc.setKeyGuard(guard);

@@ -3610,11 +3610,13 @@ export class SyncService {
     const previous = this._syncAllChain.get(configId) ?? Promise.resolve();
     const current = previous.catch(() => {}).then(async () => {
       // Every return of syncAllNow, an early one included, names the notes its
-      // reads changed. A run ended on an unreachable server sends no trace
-      // at its end; one that reached it sent it before the ping already
+      // reads changed. withTrace sends no trace at the end of a run: one that
+      // reached the server sent it before the ping already, and the ping
+      // stays its last call. Entries put back by a failed send, or noted
+      // after it by an operation running beside, wait for the next operation
       const { value, noteIds } = await this.withTrace(creds, configId,
         () => this.collectPulls(configId, () => this.syncAllNow(creds, configId, options)),
-        ({ value }) => !value.unreachable);
+        () => false);
       value.pulledNoteIds = noteIds;
       return value;
     });
