@@ -12,6 +12,7 @@ vi.mock("../services/dataMap", async (importOriginal) => ({
     ...(await importOriginal<typeof import("../services/dataMap")>()),
     loadDataMapInput: vi.fn(),
 }));
+vi.mock("../services/networkService", () => ({ networkService: { isOnline: vi.fn(async () => true) } }));
 vi.mock("../plugins/trackRecorderPlugin", () => ({
     TrackRecorder: {
         status: vi.fn(async () => ({ state: "idle", entryId: null, seq: 0, distanceM: 0 })),
@@ -28,6 +29,7 @@ import { Events } from "../constants/events";
 import { t } from "../i18n";
 import type { Note, NoteEntryTrackParams } from "../models/note";
 import type { DataMapInput } from "../services/dataMap";
+import type { NoteLink } from "../services/databaseService";
 import { loadDataMapInput } from "../services/dataMap";
 import { openTrackInMapApp, shareTrackFile, shareTrackText } from "../services/map/trackExport";
 import { trackSignature } from "../services/map/trackOdoo";
@@ -71,10 +73,25 @@ function popSheet() {
     window.dispatchEvent(new PopStateEvent("popstate", { state: rest }));
 }
 
-/** The snapshot loadDataMapInput reads: the note, server c1, and `over`. */
+/** The popstate of the picker's back over its own history entry. */
+function popPicker() {
+    const rest = { ...(window.history.state ?? {}) };
+    delete rest.trackMovePicker;
+    window.history.replaceState(rest, "");
+    window.dispatchEvent(new PopStateEvent("popstate", { state: rest }));
+}
+const pickerRows = () => [...host.querySelectorAll<HTMLElement>(".track-move-picker [data-note-id]")].map((b) => b.dataset.noteId);
+
+/** The note n1 linked to project.task 41 on c1: its tracks go there. */
+const TASK_C1: NoteLink = {
+    id: "l1", noteId: "n1", configId: "c1", model: "project.task", resId: 41, kind: "create",
+    remoteState: "ok", createdAt: "2026-01-01T00:00:00.000Z", lastSyncedAt: null, params: {},
+};
+
+/** The snapshot loadDataMapInput reads: the note linked on server c1, and `over`. */
 function input(over: Partial<DataMapInput> = {}): DataMapInput {
     return {
-        notes, syncRows: [], links: [], ops: [], uploads: [], liveConfigIds: ["c1"],
+        notes, syncRows: [], links: [TASK_C1], ops: [], uploads: [], liveConfigIds: ["c1"],
         geoTrackMissing: [], trackUploadEnabled: true, syncStopped: new Map(), now: T, ...over,
     };
 }
@@ -101,14 +118,29 @@ beforeEach(() => {
     notes = [{
         id: "n1", title: "Visite", done: false, archived: false, pinned: false, tags: [],
         entries: [{ id: "e1", type: "track", params: { ...PARAMS } }],
+    }, {
+        id: "n2", title: "Chantier", done: false, archived: false, pinned: false, tags: [],
+        entries: [],
     }];
     bus = { trigger: vi.fn() };
     env = {
         eventBus: bus,
         trackStore: { listPoints: vi.fn(async () => POINTS), deletePoints: vi.fn(async () => undefined) },
-        noteService: { getNotes: vi.fn(async () => notes), crud: { edit: vi.fn(async () => true) } },
-        databaseService: { getLiveSyncConfigIds: vi.fn(async () => new Set(["c1"])) },
-        syncService: { tracks: { sendNow: vi.fn(async () => 1) } },
+        noteService: {
+            getNotes: vi.fn(async () => notes),
+            getNewId: vi.fn(() => "n3"),
+            crud: { edit: vi.fn(async () => true), add: vi.fn(async () => true), delete: vi.fn(async () => true) },
+        },
+        appService: { getApps: vi.fn(async () => []) },
+        databaseService: {
+            getLiveSyncConfigIds: vi.fn(async () => new Set(["c1"])),
+            getServerCapability: vi.fn(async () => null),
+            getNoteSyncStop: vi.fn(async () => null),
+        },
+        syncService: {
+            tracks: { sendNow: vi.fn(async () => 1), releaseQueuedUploads: vi.fn(async () => 0) },
+            recheckOptionalModels: vi.fn(),
+        },
     };
     vi.mocked(loadDataMapInput).mockReset().mockImplementation(async () => input());
     vi.mocked(shareTrackFile).mockReset().mockResolvedValue("shared");
@@ -150,7 +182,7 @@ describe("Track ⋯ menu", () => {
         expect(sheet().textContent).toContain("Tour");
         expect(sheet().textContent).toContain("2.40 km");
         expect(sheet().textContent).toContain("0:02:00");
-        expect(ids()).toEqual(["export", "summary", "open_app", "copy", "stats", "rename", "send_now", "hold", "delete"]);
+        expect(ids()).toEqual(["export", "summary", "open_app", "copy", "stats", "where", "rename", "move", "why", "send_now", "hold", "note_sync", "delete"]);
         expect(env.trackStore.listPoints).toHaveBeenCalledWith("e1");
     });
 
@@ -271,7 +303,7 @@ describe("Track ⋯ menu", () => {
         expect(sheet().textContent).toContain(t("track.menu.odoo.note_stopped_keep"));
         expect(sheet().textContent).not.toContain(t("track.menu.odoo.pending"));
         for (const id of ["send_now", "hold", "send_again"]) expect(host.querySelector(`[data-id="${id}"]`)).toBeNull();
-        expect(ids()).toEqual(["export", "summary", "open_app", "copy", "stats", "rename", "delete"]);
+        expect(ids()).toEqual(["export", "summary", "open_app", "copy", "stats", "where", "rename", "move", "note_sync", "delete"]);
     });
 
     it("hold on a sent track asks Retirer / Garder; Garder writes odooHold keep and flushes", async () => {
@@ -322,13 +354,23 @@ describe("Track ⋯ menu", () => {
         expect(host.querySelector('[data-id="send_now"]')).toBeNull();
     });
 
+    it("a note synced with no server: the Odoo line says the track stays here, nothing to send", async () => {
+        vi.mocked(loadDataMapInput).mockImplementation(async () => input({ links: [] }));
+        await mountMenu();
+        btn().click(); await settle();
+        expect(sheet().textContent).toContain("Note non synchronisée : la trace reste sur ce téléphone");
+        expect(host.querySelector('[data-id="send_now"]')).toBeNull();
+        expect(host.querySelector('[data-id="why"]')).toBeNull();
+        expect(ids()).toContain("note_sync");
+    });
+
     it("no server: no Odoo group, and the snapshot is not read", async () => {
         env.databaseService.getLiveSyncConfigIds.mockResolvedValue(new Set());
         await mountMenu();
         btn().click(); await settle();
         expect(sheet().textContent).not.toContain("Odoo");
         expect(loadDataMapInput).not.toHaveBeenCalled();
-        expect(ids()).toEqual(["export", "summary", "open_app", "copy", "stats", "rename", "delete"]);
+        expect(ids()).toEqual(["export", "summary", "open_app", "copy", "stats", "where", "rename", "move", "delete"]);
     });
 
     it("delete asks first, then calls the host's deleteEntry", async () => {
@@ -363,11 +405,190 @@ describe("Track ⋯ menu", () => {
         expect(bus.trigger).toHaveBeenCalledWith(Events.OUTBOX_QUEUED, expect.anything());
     });
 
-    it("while recording the sheet shows only copy, stats and rename", async () => {
+    it("while recording the sheet shows only copy, stats, where and rename", async () => {
         await mountMenu({ params: { ...PARAMS, state: "recording", endedAt: null } });
         btn().click(); await settle();
-        expect(ids()).toEqual(["copy", "stats", "rename"]);
+        expect(ids()).toEqual(["copy", "stats", "where", "rename"]);
         expect(loadDataMapInput).not.toHaveBeenCalled();
+    });
+
+    it("from the map, « Dans la note » opens the note; in the note it is not offered", async () => {
+        await mountMenu({ from: "map" });
+        btn().click();
+        await settle();
+        expect(item("in_note").textContent).toContain("Dans la note « Visite »");
+        item("in_note").click();
+        popSheet();
+        await settle();
+        expect(bus.trigger).toHaveBeenCalledWith(Events.ROUTER_NAVIGATION, { url: "/note/n1" });
+        app!.destroy();
+        app = null;
+        await mountMenu({ from: "note" });
+        btn().click();
+        await settle();
+        expect(ids()).not.toContain("in_note");
+    });
+
+    it("Déplacer… lists the other notes, searches, confirms what changes, then moves", async () => {
+        await mountMenu();
+        btn().click();
+        await settle();
+        item("move").click();
+        popSheet();
+        await settle();
+        expect(pickerRows()).toEqual(["", "n2"]);
+        const search = host.querySelector<HTMLInputElement>(".track-move-picker__search")!;
+        search.value = "zzz";
+        search.dispatchEvent(new Event("input"));
+        await settle();
+        expect(pickerRows()).toEqual([""]);
+        expect(host.querySelector(".track-move-picker__none")!.textContent).toBe("Aucune autre note ne correspond.");
+        search.value = "chant";
+        search.dispatchEvent(new Event("input"));
+        await settle();
+        host.querySelector<HTMLElement>('.track-move-picker [data-note-id="n2"]')!.click();
+        popPicker();
+        await settle();
+        const asked = vi.mocked(Dialog.confirm).mock.calls[0][0];
+        expect(asked.title).toBe("Déplacer la trace dans « Chantier » ?");
+        expect(asked.message.split("\n\n")[0])
+            .toBe("Elle quitte « Visite » et s'ajoute à la fin de « Chantier », avec la même identité : rien n'est copié.");
+        expect(asked.okButtonTitle).toBe("Déplacer");
+        expect(env.noteService.crud.edit.mock.calls.map((c: any[]) => [c[0], c[1].entries.map((e: any) => e.id)]))
+            .toEqual([["n2", ["e1"]], ["n1", []]]);
+        expect(bus.trigger).toHaveBeenCalledWith(Events.TRACK_ENTRY_MOVED, { fromNoteId: "n1", toNoteId: "n2", entryId: "e1" });
+        expect(bus.trigger).toHaveBeenCalledWith(Events.OUTBOX_QUEUED, {});
+    });
+
+    it("« Nouvelle note » makes a note named after the track; a refused confirmation moves nothing", async () => {
+        vi.mocked(Dialog.confirm).mockResolvedValueOnce({ value: false });
+        await mountMenu();
+        btn().click();
+        await settle();
+        item("move").click();
+        popSheet();
+        await settle();
+        host.querySelector<HTMLElement>('.track-move-picker [data-note-id=""]')!.click();
+        popPicker();
+        await settle();
+        expect(vi.mocked(Dialog.confirm).mock.calls[0][0].title).toBe("Déplacer la trace dans « Tour » ?");
+        expect(env.noteService.crud.add).not.toHaveBeenCalled();
+        expect(env.noteService.crud.edit).not.toHaveBeenCalled();
+    });
+
+    it("while recording, no Déplacer…", async () => {
+        await mountMenu({ params: { ...PARAMS, state: "recording" } });
+        btn().click();
+        await settle();
+        expect(ids()).not.toContain("move");
+    });
+
+    const A = "https://odoo.example.com|admin|mydb";
+    const queued = (over: Record<string, any> = {}) => ({
+        id: "op-1", clientUuid: "u-1", noteId: "e1", configId: "c1", kind: "track.upload", params: { noteId: "n1" },
+        status: "queued", attempts: 0, nextAttemptAt: null, lastError: null, dependsOn: null,
+        createdAt: new Date(T).toISOString(), updatedAt: new Date(T).toISOString(), ...over,
+    });
+
+    it("a pending Odoo line is a button that opens why the track waits and what to do", async () => {
+        vi.mocked(loadDataMapInput).mockImplementation(async () => input({ ops: [queued()] as any }));
+        await mountMenu();
+        btn().click();
+        await settle();
+        const status = host.querySelector<HTMLElement>(".action-sheet__status--action")!;
+        expect(status.textContent).toContain("En attente");
+        status.click();
+        popSheet();
+        await settle();
+        expect(host.querySelector(".action-sheet__title")!.textContent).toBe("Pourquoi cette trace attend");
+        const lines = [...host.querySelectorAll(".action-sheet__lines li")].map((li) => li.textContent);
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toMatch(/^c1 : dans la file d'envoi depuis .+ ; elle part au prochain envoi\.$/);
+        expect(ids()).toEqual(["send_now", "where"]);
+    });
+
+    it("Où est cette trace ? calls the host's openWhere, else asks the note screen", async () => {
+        vi.mocked(loadDataMapInput).mockImplementation(async () => input({ ops: [queued()] as any }));
+        const openWhere = vi.fn();
+        await mountMenu({ from: "map", openWhere });
+        btn().click();
+        await settle();
+        host.querySelector<HTMLElement>(".action-sheet__status--action")!.click();
+        popSheet();
+        await settle();
+        item("where").click();
+        popSheet();
+        await settle();
+        expect(openWhere).toHaveBeenCalledWith("e1");
+        app!.destroy();
+        app = null;
+        await mountMenu();
+        btn().click();
+        await settle();
+        host.querySelector<HTMLElement>(".action-sheet__status--action")!.click();
+        popSheet();
+        await settle();
+        item("where").click();
+        popSheet();
+        await settle();
+        expect(bus.trigger).toHaveBeenCalledWith(Events.OPEN_DATA_WHERE, { kind: "track", entryId: "e1" });
+    });
+
+    it("the ⋯ sheet's Où est cette trace ? asks the note screen once the sheet's back has landed", async () => {
+        await mountMenu();
+        btn().click(); await settle();
+        expect(item("where").textContent).toContain("Où est cette trace ?");
+        item("where").click();
+        expect(bus.trigger).not.toHaveBeenCalledWith(Events.OPEN_DATA_WHERE, expect.anything());
+        popSheet(); await settle();
+        expect(bus.trigger).toHaveBeenCalledWith(Events.OPEN_DATA_WHERE, { kind: "track", entryId: "e1" });
+        expect(host.querySelector(".action-sheet")).toBeNull();
+    });
+
+    it("the ⋯ sheet's Où est cette trace ? opens the Maps list's inspector there, recording too", async () => {
+        const openWhere = vi.fn();
+        await mountMenu({ from: "map", openWhere, params: { ...PARAMS, state: "recording", endedAt: null } });
+        btn().click(); await settle();
+        item("where").click();
+        expect(openWhere).not.toHaveBeenCalled();
+        popSheet(); await settle();
+        expect(openWhere).toHaveBeenCalledWith("e1");
+        expect(bus.trigger).not.toHaveBeenCalledWith(Events.OPEN_DATA_WHERE, expect.anything());
+    });
+
+    it("Revérifier le serveur rechecks the server of the cause, then shows its answer in the sheet", async () => {
+        env.databaseService.getLiveSyncConfigIds = vi.fn(async () => new Set([A]));
+        env.appService.getApps = vi.fn(async () => [{ url: "https://odoo.example.com", username: "admin", database: "mydb", password: "x" }]);
+        env.syncService.recheckOptionalModels = vi.fn(async () => ({ reached: false, caps: {}, stopped: "unreachable", error: null }));
+        vi.mocked(loadDataMapInput).mockImplementation(async () => input({
+            liveConfigIds: [A],
+            ops: [queued({ configId: A, status: "failed", attempts: 1, lastError: "Failed to fetch" })] as any,
+        }));
+        await mountMenu();
+        btn().click();
+        await settle();
+        host.querySelector<HTMLElement>(".action-sheet__status--action")!.click();
+        popSheet();
+        await settle();
+        item("recheck").click();
+        popSheet();
+        await settle();
+        expect(env.syncService.recheckOptionalModels).toHaveBeenCalledWith(
+            expect.objectContaining({ odooUrl: "https://odoo.example.com", database: "mydb" }), { online: true, clear: true });
+        expect(bus.trigger).toHaveBeenCalledWith(Events.OUTBOX_QUEUED, {});
+        expect(host.querySelector(".action-sheet__text")!.textContent)
+            .toBe("odoo.example.com : Serveur injoignable : rien n'a été vérifié, les réponses précédentes sont gardées.");
+    });
+
+    it("Synchro de la note opens the note's sync sheet once the track sheet is gone", async () => {
+        await mountMenu();
+        btn().click();
+        await settle();
+        item("note_sync").click();
+        popSheet();
+        await settle();
+        expect(host.querySelector(".action-sheet")).toBeNull();
+        expect(host.querySelector(".note-sync-sheet")).not.toBeNull();
     });
 
     it("a failed share says its message", async () => {

@@ -93,10 +93,19 @@ describe("trackOdoo", () => {
         expect(values.name).toBe("Trajet 2026-01-02 03:04:05");
     });
 
-    it("targets the note's servers, else the first one", () => {
-        expect(trackTargets(["b", "x"], ["a", "b"])).toEqual(["b"]);
-        expect(trackTargets([], ["a", "b"])).toEqual(["a"]);
-        expect(trackTargets(["x"], [])).toEqual([]);
+    it("targets the note's live servers only: a note linked to none goes nowhere", () => {
+        expect(trackTargets(["b", "x"], ["a", "b"], null)).toEqual(["b"]);
+        expect(trackTargets([], ["a", "b"], null)).toEqual([]);
+        expect(trackTargets([], ["a"], null)).toEqual([]);
+        expect(trackTargets(["x"], [], null)).toEqual([]);
+    });
+
+    it("adds the server of « Synchroniser toutes les notes » once, while it is live", () => {
+        expect(trackTargets([], ["a"], "a")).toEqual(["a"]);
+        expect(trackTargets([], ["a", "b"], "b")).toEqual(["b"]);
+        expect(trackTargets(["a"], ["a", "b"], "b")).toEqual(["a", "b"]);
+        expect(trackTargets(["b", "b"], ["a", "b"], "b")).toEqual(["b"]);
+        expect(trackTargets([], ["a"], "gone")).toEqual([]);
     });
 
     it("trackHold: remove wins, then keep, else null", () => {

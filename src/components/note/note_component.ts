@@ -2865,6 +2865,14 @@ export class NoteComponent extends EnhancedComponent {
 				this.state.whereTarget = target;
 			}
 		};
+		// A track of this note moved to another note (track ⋯ sheet): the stored
+		// note already lacks it; dropped here without a save, the next save keeps
+		// it out, since mergeLocalEdit leaves an entry the editor dropped dropped
+		const onTrackMoved      = (e: any) => {
+			const d = e?.detail;
+			if (!d?.entryId || d.fromNoteId !== this.state.noteId) return;
+			this.state.note.entries = this.state.note.entries.filter((entry: NoteEntry) => entry.id !== d.entryId);
+		};
 
 		this.eventBus.addEventListener(Events.SET_AUDIO_RECORDING,    onAudio);
 		this.eventBus.addEventListener(Events.SET_VIDEO_RECORDING,    onVideo);
@@ -2881,6 +2889,7 @@ export class NoteComponent extends EnhancedComponent {
 		this.eventBus.addEventListener(Events.STREAMDECK_ADD_LOCATION, onDeckAddLocation);
 		this.eventBus.addEventListener(Events.RELINK_ENTRY,            onRelink);
 		this.eventBus.addEventListener(Events.OPEN_DATA_WHERE,         onOpenWhere);
+		this.eventBus.addEventListener(Events.TRACK_ENTRY_MOVED,       onTrackMoved);
 
 		// Tell the StreamDeckController this page is mounted so it
 		// paints keys 1-3. The matching false fires on willDestroy.
@@ -2902,6 +2911,7 @@ export class NoteComponent extends EnhancedComponent {
 			this.eventBus.removeEventListener(Events.STREAMDECK_ADD_LOCATION, onDeckAddLocation);
 			this.eventBus.removeEventListener(Events.RELINK_ENTRY,            onRelink);
 			this.eventBus.removeEventListener(Events.OPEN_DATA_WHERE,         onOpenWhere);
+			this.eventBus.removeEventListener(Events.TRACK_ENTRY_MOVED,       onTrackMoved);
 			this.eventBus.trigger(Events.STREAMDECK_NOTE_PAGE_ACTIVE, { active: false });
 		});
 	}

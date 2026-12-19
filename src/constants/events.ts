@@ -62,4 +62,6 @@ export const Events: Record<string, string> = {
 	OPTIONS_REVEAL: "options_reveal",
 	/** A track entry → its note screen: open the inspector of where the data lives, detail a DataWhereTarget. */
 	OPEN_DATA_WHERE: "open_data_where",
+	/** A track entry left a note for another (moveTrackEntry) — detail { fromNoteId, toNoteId, entryId }. */
+	TRACK_ENTRY_MOVED: "track_entry_moved",
 }

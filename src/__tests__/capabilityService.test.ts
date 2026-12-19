@@ -150,6 +150,32 @@ describe("CapabilityService", () => {
     expect(probes("crm.lead")).toBe(2);
   });
 
+  it("ensureWithCause tells why a probe that failed did, recheck's way", async () => {
+    const down = await service(fakeRpc({ fieldsError: new TypeError("Failed to fetch") }))
+      .ensureWithCause(CREDS, "geo.track", { online: true });
+    expect(down).toEqual({ cap: null, stopped: "unreachable", error: null });
+
+    const refused = await service(fakeRpc({ fieldsError: new Error("Authentication failed — invalid credentials") }))
+      .ensureWithCause(CREDS, "geo.track", { online: true });
+    expect(refused).toEqual({ cap: null, stopped: "refused", error: "Authentication failed — invalid credentials" });
+
+    const offline = await service(fakeRpc()).ensureWithCause(CREDS, "geo.track", { online: false });
+    expect(offline).toEqual({ cap: null, stopped: "unreachable", error: null });
+  });
+
+  it("ensureWithCause has no stop when it has an answer, and keeps the stale cache beside the cause", async () => {
+    const found = await service(fakeRpc({ fields: { "geo.track": { name: {} } } }))
+      .ensureWithCause(CREDS, "geo.track", { online: true });
+    expect(found.cap!.exists).toBe(true);
+    expect(found).toMatchObject({ stopped: null, error: null });
+
+    clock = new Date(clock.getTime() + 25 * 3600 * 1000);
+    const stale = await service(fakeRpc({ fieldsError: new TypeError("Failed to fetch") }))
+      .ensureWithCause(CREDS, "geo.track", { online: true });
+    expect(stale.cap!.exists).toBe(true);
+    expect(stale.stopped).toBe("unreachable");
+  });
+
   it("ensure keeps a stale missing model offline", async () => {
     const svc = service(fakeRpc({ fieldsError: new OdooRpcError("KeyError", "builtins.KeyError") }));
     await svc.probe(CREDS, "geo.track");

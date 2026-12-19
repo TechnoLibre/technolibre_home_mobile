@@ -31,6 +31,7 @@ import { t } from "../i18n";
 import { NoteLink } from "../services/databaseService";
 import { Note, NoteEntry, NoteEntryTrackParams } from "../models/note";
 import { trackSignature } from "../services/map/trackOdoo";
+import { TRACK_UNREACHABLE, TRACK_UPLOAD } from "../services/map/trackSync";
 import { RECORD_UNLINK, type RemoteDeletion } from "../services/noteRemoteDelete";
 import { DataMapInput, loadDataMapInput } from "../services/dataMap";
 import type { Application } from "../models/application";
@@ -105,7 +106,10 @@ describe("DataWhereDialogComponent mounted", () => {
         document.body.innerHTML = "";
     });
 
-    async function mountDialog(data: DataMapInput, phoneApps: Application[] = [APP_A]) {
+    async function mountDialog(
+        data: DataMapInput, phoneApps: Application[] = [APP_A],
+        target: { kind: "note"; noteId: string } | { kind: "track"; entryId: string } = { kind: "note", noteId: "n1" },
+    ) {
         vi.mocked(loadDataMapInput).mockResolvedValue(data);
         const host = document.createElement("div");
         document.body.appendChild(host);
@@ -114,7 +118,7 @@ describe("DataWhereDialogComponent mounted", () => {
         const urls: string[] = [];
         eventBus.addEventListener(Events.ROUTER_NAVIGATION, (e: any) => urls.push(e.detail.url));
         const dialog: any = await mount(DataWhereDialogComponent as any, host, {
-            props: { target: { kind: "note", noteId: "n1" }, onClose },
+            props: { target, onClose },
             env: {
                 databaseService: {}, syncService: { remoteDelete: { preview } }, eventBus,
                 appService: { getApps: vi.fn(async () => phoneApps) },
@@ -179,6 +183,26 @@ describe("DataWhereDialogComponent mounted", () => {
         const after = body.slice(body.indexOf("Tournée du matin"));
         expect(after).toContain("odoo.example.com");
         expect(after).toContain(t("data_map.where.state.synced"));
+    });
+
+    it("a track of a note synced with no server: the reason says it stays on the phone", async () => {
+        const data = synced([{ id: "e1", type: "track", params: { ...PARAMS } }], { links: [], syncRows: [] });
+        const { host } = await mountDialog(data);
+        await until(() => expect(text(host)).toContain("Traces de cette note"));
+        expect(host.querySelector(".data-where-dialog__tracks")!.textContent)
+            .toContain("Sa note n'est synchronisée avec aucun serveur : la trace reste sur ce téléphone.");
+    });
+
+    it("a track row whose server was out of reach reads « Serveur injoignable »", async () => {
+        const failed = {
+            id: "op-1", clientUuid: "u-1", noteId: "e1", configId: A, kind: TRACK_UPLOAD, params: { noteId: "n1" },
+            status: "failed" as const, attempts: 3, nextAttemptAt: null, lastError: TRACK_UNREACHABLE, dependsOn: null,
+            createdAt: T, updatedAt: T,
+        };
+        const data = synced([{ id: "e1", type: "track", params: { ...PARAMS } }], { ops: [failed] });
+        const { host } = await mountDialog(data, [APP_A], { kind: "track", entryId: "e1" });
+        await until(() => expect(host.querySelector(".data-where-dialog__op-error")).not.toBeNull());
+        expect(host.querySelector(".data-where-dialog__op-error")!.textContent).toBe("Serveur injoignable");
     });
 
     it("on the data page: → buttons with a hidden sign, ↗ with its browser label", async () => {

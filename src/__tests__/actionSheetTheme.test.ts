@@ -22,6 +22,18 @@ describe("Action sheet theme", () => {
         }
     });
 
+    it("the status button is 44 px and its text reaches 4.5:1 in every theme", () => {
+        const s = sheet(SHEET);
+        expect(declsOf(s, ".action-sheet__status--action")["min-height"]).toBe("2.75rem");
+        for (const theme of THEMES) {
+            const v = themeVars(theme);
+            const bg = resolveVar("var(--background)", v);
+            for (const sel of [".action-sheet__status--action", ".action-sheet__lines", ".action-sheet__chevron"]) {
+                expect(contrast(resolveVar(declsOf(s, sel).color, v), bg), `${sel} in ${theme}`).toBeGreaterThanOrEqual(4.5);
+            }
+        }
+    });
+
     it("rows are 56 px, Annuler 48 px", () => {
         const s = sheet(SHEET);
         expect(declsOf(s, ".action-sheet__item")["min-height"]).toBe("3.5rem");
@@ -54,5 +66,17 @@ describe("Action sheet theme", () => {
 
     it("the components index loads the track menu", () => {
         expect(sheet("css/components.scss")).toContain(".track-menu__btn");
+    });
+
+    it.each(THEMES)("theme %s: the move picker's search field reads 4.5:1, 48 px, from theme variables only", (theme) => {
+        const v = themeVars(theme);
+        const s = sheet("components/track_menu/track_move_picker_component.scss");
+        const field = declsOf(s, ".track-move-picker__search");
+        expect(field["min-height"]).toBe("3rem");
+        expect(contrast(resolveVar(field.color, v), resolveVar(field.background, v))).toBeGreaterThanOrEqual(4.5);
+        const none = declsOf(s, ".track-move-picker__none");
+        expect(contrast(resolveVar(none.color, v), resolveVar("var(--background)", v))).toBeGreaterThanOrEqual(4.5);
+        expect(s).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);
+        expect(sheet("css/components.scss")).toContain(".track-move-picker__search");
     });
 });

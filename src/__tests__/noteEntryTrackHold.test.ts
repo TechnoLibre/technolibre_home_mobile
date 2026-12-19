@@ -178,6 +178,17 @@ describe("Track entry, ⋯", () => {
         expect(button(t("map.pause"))).not.toBeNull();
     });
 
+    it.each([
+        ["finished", { ...PARAMS, state: "done" as const, endedAt: 1 }],
+        ["recording", PARAMS],
+    ])("a %s track shows no « Où est cette trace ? » on its face: the row lives in ⋯", async (_s, params) => {
+        await mountEntry(params);
+        expect(host.querySelector(".note-entry-track__where")).toBeNull();
+        expect(button(t("data_map.where.open_track"))).toBeNull();
+        expect(host.querySelector(`[aria-label="${t("data_map.where.open_track")}"]`)).toBeNull();
+        expect(menu()).not.toBeNull();
+    });
+
     it("the ⋯ sits beside the track's name", async () => {
         await mountEntry({ ...PARAMS, state: "done", endedAt: 1 });
         const name = host.querySelector(".note-entry-track__name")!;

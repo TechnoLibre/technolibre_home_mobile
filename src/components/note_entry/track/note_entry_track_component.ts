@@ -52,11 +52,10 @@ export function trackStatsLine(p: NoteEntryTrackParams): string {
  *
  * Beside the name, in every state, the ⋯ of the track (TrackMenuComponent)
  * opens its action sheet: exports, summary, map app, coordinates, stats,
- * rename, Odoo and delete, which goes through the note's `deleteEntry`.
- * The note's id and title (`noteId`, `noteTitle`) come down from the note
- * screen with `deleteEntry`. Every entry also offers « Où est cette
- * trace ? », which asks its note screen for the inspector of where the
- * track lives (Events.OPEN_DATA_WHERE).
+ * « Où est cette trace ? › » (the note screen's inspector, asked through
+ * Events.OPEN_DATA_WHERE), rename, Odoo and delete, which goes through
+ * the note's `deleteEntry`. The note's id and title (`noteId`,
+ * `noteTitle`) come down from the note screen with `deleteEntry`.
  *
  * While the entry is not `done`, the view follows the recorder's events: it
  * reconciles the entry on its first point, then every SUMMARY_EVERY points,
@@ -90,12 +89,6 @@ export class NoteEntryTrackComponent extends EnhancedComponent {
                                     deleteEntry="props.deleteEntry"/>
             </div>
             <p class="note-entry-track__stats" t-esc="statsLine()"/>
-            <button type="button" class="note-entry-track__btn note-entry-track__where"
-                    t-att-aria-label="t('data_map.where.open_track')"
-                    t-on-click.stop.prevent="openWhere">
-                <span aria-hidden="true">ℹ</span>
-                <span t-esc="t('data_map.where.open_track')"/>
-            </button>
             <div t-if="props.params.state !== 'done'" class="note-entry-track__controls">
                 <button t-if="props.params.state === 'recording'" type="button" class="note-entry-track__btn"
                         t-att-disabled="state.busy" t-on-click.stop.prevent="onPause">
@@ -257,11 +250,6 @@ export class NoteEntryTrackComponent extends EnhancedComponent {
 
     openMap(): void {
         this.eventBus.trigger(Events.ROUTER_NAVIGATION, { url: `/map/track/${encodeURIComponent(this.props.id)}` });
-    }
-
-    /** Asks the note screen holding this entry to open the inspector on this track. */
-    openWhere(): void {
-        this.eventBus.trigger(Events.OPEN_DATA_WHERE, { kind: "track", entryId: this.props.id });
     }
 
     onPreviewKey(ev: KeyboardEvent): void {

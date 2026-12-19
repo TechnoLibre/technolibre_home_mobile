@@ -23,10 +23,11 @@ import { TRACK_DELETE, TRACK_UPLOAD } from "./map/trackSync";
 import { TrackUpload, TrackUploadStore } from "./map/trackUploadStore";
 import { MapStore } from "./map/mapStore";
 import { knownAbsent } from "./odoo/capabilityService";
+import { readSyncAllTarget } from "./syncAllNotes";
 
 export type PlaceState = "synced" | "pending" | "error";
 /** Why a track has no place on any live server, the first that applies. */
-export type LocalReason = "no_server" | "recording" | "no_line" | "upload_off" | "no_module";
+export type LocalReason = "no_server" | "note_not_synced" | "recording" | "no_line" | "upload_off" | "no_module";
 
 /** A note's per-server statuses (notes.sync_per_server_status). */
 export interface NoteSyncRow {
@@ -47,6 +48,12 @@ export interface DataMapInput {
   trackUploadEnabled: boolean;
   /** The stop of each note whose sync is stopped, by note id (getSyncStoppedNotes). */
   syncStopped: Map<string, TrackHold>;
+  /**
+   * The server « Synchroniser toutes les notes » sends every note that is
+   * not archived to (readSyncAllTarget); absent or null when the setting
+   * is off or names no live server.
+   */
+  syncAllTarget?: string | null;
   now: number;
 }
 
@@ -144,7 +151,7 @@ export interface DataMap {
 
 const TASK_MODEL = "project.task";
 /** The records whose push ties the note's tracks (TrackSyncService.linkTracks), whatever the upload switch. */
-const TRACK_HOLDERS = ["project.task", "crm.lead"];
+export const TRACK_HOLDERS = ["project.task", "crm.lead"];
 /** track_uploads.error of points that draw no line. */
 const NO_LINE = "no line";
 
@@ -255,10 +262,19 @@ function taskState(ix: Index, n: Note, configId: string): PlaceState | null {
   return tasks.length > 0 ? "synced" : null;
 }
 
-function noteWhereIn(ix: Index, n: Note): NoteWhere {
-  const places = ix.input.liveConfigIds
+/**
+ * The note on each live server its sync was chosen for (notePlace: a
+ * per-server status, an ok link or an outbox row there), in
+ * liveConfigIds order: the servers its sync sheet shows.
+ */
+function notePlaces(ix: Index, n: Note): NotePlace[] {
+  return ix.input.liveConfigIds
     .map((configId) => notePlace(ix, n, configId))
     .filter((p): p is NotePlace => p !== null);
+}
+
+function noteWhereIn(ix: Index, n: Note): NoteWhere {
+  const places = notePlaces(ix, n);
   const removed = (ix.links.get(n.id) ?? [])
     .filter((l) => l.remoteState === "ok" && !ix.live.has(l.configId))
     .map((l) => serverLabel(l.configId));
@@ -274,15 +290,38 @@ function noteWhereIn(ix: Index, n: Note): NoteWhere {
   };
 }
 
+/** The server « Synchroniser toutes les notes » sends the note to, or null: none for an archived note. */
+function allNotesTo(ix: Index, n: Note): string | null {
+  return n.archived ? null : ix.input.syncAllTarget ?? null;
+}
+
+/**
+ * Whether the note syncs to some live server: one its sync was chosen
+ * for (`places`, notePlaces), whatever the state there, or the server of
+ * « Synchroniser toutes les notes » (allNotesTo) while live. A note that
+ * does not sends nothing, its tracks included.
+ */
+function noteSyncs(ix: Index, n: Note, places: NotePlace[]): boolean {
+  const to = allNotesTo(ix, n);
+  return places.length > 0 || (to !== null && ix.live.has(to));
+}
+
 /**
  * The live servers the track would go to, before the geo.track check:
- * with the upload switch on, trackTargets of the note's ok links (the
- * first live server when it has none); off, only the servers of its ok
- * task or opportunity links, whose push ties the track anyway.
+ * with the upload switch on, trackTargets of the note's ok links, of the
+ * servers where its sync is still pending or in error (`places` not
+ * synced: plan() sends the track once that sync makes the link) and of
+ * allNotesTo, none for a note chosen for no server, the setting off; a
+ * note synced on a server with no ok link left sends no track there.
+ * Off, only the servers of its ok task or opportunity links, whose push
+ * ties the track anyway.
  */
-function trackCandidates(ix: Index, n: Note): string[] {
+function trackCandidates(ix: Index, n: Note, places: NotePlace[]): string[] {
   const ok = (ix.links.get(n.id) ?? []).filter((l) => l.remoteState === "ok");
-  if (ix.input.trackUploadEnabled) return trackTargets(ok.map((l) => l.configId), ix.input.liveConfigIds);
+  if (ix.input.trackUploadEnabled) {
+    const waiting = places.filter((p) => p.state !== "synced").map((p) => p.configId);
+    return trackTargets([...ok.map((l) => l.configId), ...waiting], ix.input.liveConfigIds, allNotesTo(ix, n));
+  }
   const holders = ok.filter((l) => l.kind === "create" && TRACK_HOLDERS.includes(l.model) && ix.live.has(l.configId));
   return [...new Set(holders.map((l) => l.configId))];
 }
@@ -335,9 +374,18 @@ function trackPlace(
   };
 }
 
-/** Why a track with no place stays on this phone, the first reason that applies, or null. */
-function localReason(ix: Index, p: NoteEntryTrackParams, sig: string, entryId: string, candidates: string[]): LocalReason | null {
+/**
+ * Why a track with no place stays on this phone, the first reason that
+ * applies, or null. « note_not_synced » (its note syncs to no server,
+ * noteSyncs over `places`) comes right after « no_server »: neither
+ * recording nor the points change where it goes.
+ */
+function localReason(
+  ix: Index, n: Note, places: NotePlace[], p: NoteEntryTrackParams, sig: string, entryId: string,
+  candidates: string[],
+): LocalReason | null {
   if (ix.live.size === 0) return "no_server";
+  if (!noteSyncs(ix, n, places)) return "note_not_synced";
   if (p.state !== "done") return "recording";
   if (p.pointCount < 2
     || (ix.uploads.get(entryId) ?? []).some((u) => u.refusedSig === sig && u.error === NO_LINE)) return "no_line";
@@ -349,7 +397,8 @@ function localReason(ix: Index, p: NoteEntryTrackParams, sig: string, entryId: s
 function trackWhereIn(ix: Index, n: Note, e: NoteEntry): TrackWhere {
   const p = e.params as NoteEntryTrackParams;
   const sig = trackSignature(p);
-  const candidates = trackCandidates(ix, n);
+  const notePlacesOf = notePlaces(ix, n);
+  const candidates = trackCandidates(ix, n, notePlacesOf);
   const targets = new Set(candidates.filter((c) => !ix.missing.has(c)));
   const noteStop = ix.input.syncStopped.get(n.id) ?? null;
   const places = ix.input.liveConfigIds
@@ -361,7 +410,7 @@ function trackWhereIn(ix: Index, n: Note, e: NoteEntry): TrackWhere {
     name: p.name || n.title,
     places,
     localOnly: places.length === 0,
-    reason: places.length === 0 ? localReason(ix, p, sig, e.id, candidates) : null,
+    reason: places.length === 0 ? localReason(ix, n, notePlacesOf, p, sig, e.id, candidates) : null,
   };
 }
 
@@ -431,8 +480,8 @@ export function buildDataMap(input: DataMapInput): DataMap {
  * (archived ones included), their per-server statuses, every link, every
  * outbox row (oldest first), every track_uploads row, the live servers,
  * those known for less than CAPABILITY_ABSENT_MAX_AGE_MS to lack
- * geo.track, the upload switch and the stop of each stopped note. Writes
- * nothing.
+ * geo.track, the upload switch, the stop of each stopped note and the
+ * server of « Synchroniser toutes les notes ». Writes nothing.
  */
 export async function loadDataMapInput(db: DatabaseService, now: Date = new Date()): Promise<DataMapInput> {
   const at = now.getTime();
@@ -454,6 +503,7 @@ export async function loadDataMapInput(db: DatabaseService, now: Date = new Date
     geoTrackMissing,
     trackUploadEnabled: await new MapStore(db).getTrackUploadEnabled(),
     syncStopped: await db.getSyncStoppedNotes(),
+    syncAllTarget: await readSyncAllTarget(db, liveConfigIds),
     now: at,
   };
 }

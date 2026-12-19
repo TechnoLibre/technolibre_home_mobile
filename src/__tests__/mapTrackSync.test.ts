@@ -9,10 +9,14 @@ import { TrackStore } from "../services/map/trackStore";
 import { MapStore } from "../services/map/mapStore";
 import { TrackPoint } from "../services/map/trackStats";
 import { trackSignature } from "../services/map/trackOdoo";
-import { TRACK_DELETE, TRACK_UPLOAD } from "../services/map/trackSync";
+import {
+  TRACK_DELETE, TRACK_SERVER_REFUSED, TRACK_UNREACHABLE, TRACK_UPLOAD, errorClass,
+} from "../services/map/trackSync";
+import { moveTrackEntry } from "../services/map/trackEntryEdit";
 import { CAPABILITY_ABSENT_MAX_AGE_MS } from "../services/odoo/capabilityService";
 import { addActivitiesCacheTable } from "../services/migrations/addActivitiesCacheTable";
 import { addSyncTargetTables } from "../services/migrations/addSyncTargetTables";
+import { readSyncAll, writeSyncAll } from "../services/syncAllNotes";
 
 // ─── Helpers (copied from syncService.test.ts, never imported from it) ───────
 
@@ -400,8 +404,109 @@ describe("TrackSyncService — outbox kinds", () => {
     });
   });
 
+  it("an upload whose server cannot be reached fails as « server unreachable », retried", async () => {
+    await db.addNote(trackNote("n1", "trk-1"));
+    await linkTask(db, "n1", 41);
+    await seedPoints(db, "trk-1");
+    const op = await queueUpload(svc, "trk-1");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+
+    const result = await svc.outbox.drain(CREDS, CONFIG_ID);
+
+    expect(result).toMatchObject({ failed: 1, blocked: 0 });
+    const row = await db.getOutboxOp(op.id);
+    expect(row).toMatchObject({ status: "failed", attempts: 1, lastError: TRACK_UNREACHABLE });
+    expect(row!.nextAttemptAt).not.toBeNull();
+    expect(warn).toHaveBeenCalledWith("[track] upload failed (attempt 1): Error");
+    warn.mockRestore();
+  });
+
+  it("a delete whose server cannot be reached fails as « server unreachable », retried", async () => {
+    await svc.tracks.uploads.put({
+      entryId: "gone-1", configId: CONFIG_ID, remoteId: 7, sig: "s", refusedSig: null, error: null,
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const op = await queueDelete(svc, "gone-1");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+
+    expect(await db.getOutboxOp(op.id)).toMatchObject({ status: "failed", lastError: TRACK_UNREACHABLE });
+    vi.restoreAllMocks();
+  });
+
+  describe("against a server that refuses the login", () => {
+    const ACCESS_DENIED = {
+      jsonrpc: "2.0", id: 1,
+      error: { code: 200, message: "Odoo Server Error", data: { name: "odoo.exceptions.AccessDenied", message: "Access Denied" } },
+    };
+    let logins: number;
+
+    beforeEach(async () => {
+      SecureStoragePlugin._store.clear();
+      logins = 0;
+      vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+        if (new URL(url).pathname === "/web/session/authenticate") logins++;
+        return new Response(JSON.stringify(ACCESS_DENIED), { status: 200 });
+      }));
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it("blocks the upload with the server's reason, and tries no more by itself", async () => {
+      await db.addNote(trackNote("n1", "trk-1"));
+      await linkTask(db, "n1", 41);
+      const op = await queueUpload(svc, "trk-1");
+
+      const result = await svc.outbox.drain(CREDS, CONFIG_ID);
+
+      expect(result).toMatchObject({ failed: 0, blocked: 1 });
+      const row = await db.getOutboxOp(op.id);
+      expect(row).toMatchObject({ status: "blocked", attempts: 1 });
+      expect(row!.params.blockedReason).toBe(TRACK_SERVER_REFUSED);
+      expect(row!.lastError).toContain("Access Denied");
+      expect(console.warn).toHaveBeenCalledWith("[track] upload blocked: the server refused the connection");
+      expect(logins).toBe(1);
+
+      await svc.outbox.drain(CREDS, CONFIG_ID, { force: true });
+      expect(logins).toBe(1);
+      expect(await svc.tracks.plan()).toBe(0);
+    });
+
+    it("blocks the delete the same way", async () => {
+      const op = await queueDelete(svc, "gone-1");
+      await svc.outbox.drain(CREDS, CONFIG_ID);
+      const row = await db.getOutboxOp(op.id);
+      expect(row).toMatchObject({ status: "blocked" });
+      expect(row!.params.blockedReason).toBe(TRACK_SERVER_REFUSED);
+    });
+
+    it("a recheck that reaches the server, or « Envoyer maintenant », queues the blocked rows again", async () => {
+      await db.addNote(trackNote("n1", "trk-1"));
+      await linkTask(db, "n1", 41);
+      const upload = await queueUpload(svc, "trk-1");
+      const del = await queueDelete(svc, "gone-1");
+      const other = await queueUpload(svc, "trk-1", OTHER_CONFIG_ID);
+      await svc.outbox.drain(CREDS, CONFIG_ID);
+      await db.updateOutboxOp(other.id, { status: "blocked", params: { noteId: "n1", blockedReason: TRACK_SERVER_REFUSED } });
+
+      await svc.tracks.recheck(CONFIG_ID);
+      expect((await db.getOutboxOp(upload.id))!.status).toBe("queued");
+      expect((await db.getOutboxOp(del.id))!.status).toBe("queued");
+      expect((await db.getOutboxOp(other.id))!.status).toBe("blocked");
+
+      await svc.outbox.drain(CREDS, CONFIG_ID);
+      expect((await db.getOutboxOp(upload.id))!.status).toBe("blocked");
+      expect(await svc.tracks.sendNow("trk-1")).toBe(1);
+      expect((await db.getOutboxOp(upload.id))!.status).toBe("queued");
+    });
+  });
+
   it("a recheck by hand that reaches the server sends a refused track again", async () => {
     await db.addNote(trackNote("n1", "trk-1"));
+    await linkTask(db, "n1", 41);
     await seedPoints(db, "trk-1");
     await queueUpload(svc, "trk-1");
     vi.stubGlobal("fetch", geoServer({
@@ -784,26 +889,90 @@ describe("TrackSyncService — plan", () => {
     expect(await queued(db)).toEqual([]);
   });
 
-  it("queues one upload per finished track, on the first configured server", async () => {
+  it("queues nothing for a note linked to no server, one server or several", async () => {
     await start([OTHER_CREDS, CREDS]);
     await db.addNote(trackNote("n-trk", "trk-1"));
-
-    expect(await svc.tracks.plan()).toBe(1);
-    expect(await queued(db)).toEqual([{ kind: TRACK_UPLOAD, noteId: "trk-1", configId: OTHER_CONFIG_ID }]);
-    const [op] = await db.getOutboxOpsForConfig(OTHER_CONFIG_ID);
-    expect(op.params).toEqual({ noteId: "n-trk" });
-
     expect(await svc.tracks.plan()).toBe(0);
-    expect(await queued(db)).toHaveLength(1);
+    expect(await queued(db)).toEqual([]);
+
+    db = new DatabaseService();
+    await db.initialize();
+    await start([CREDS]);
+    await db.addNote(trackNote("n-trk", "trk-1"));
+    expect(await svc.tracks.plan()).toBe(0);
+    expect(await queued(db)).toEqual([]);
   });
 
-  it("sends a linked note's track to the server of its link", async () => {
+  it("sends a linked note's track to the server of its link, once", async () => {
     await start([OTHER_CREDS, CREDS]);
     await db.addNote(trackNote("n-trk", "trk-1"));
     await linkTask(db, "n-trk", 41, CONFIG_ID);
 
     expect(await svc.tracks.plan()).toBe(1);
     expect(await queued(db)).toEqual([{ kind: TRACK_UPLOAD, noteId: "trk-1", configId: CONFIG_ID }]);
+    const [op] = await db.getOutboxOpsForConfig(CONFIG_ID);
+    expect(op.params).toEqual({ noteId: "n-trk" });
+
+    expect(await svc.tracks.plan()).toBe(0);
+    expect(await queued(db)).toHaveLength(1);
+  });
+
+  it("« Synchroniser toutes les notes » sends an unlinked note's track to the only server", async () => {
+    await start([CREDS]);
+    await db.addNote(trackNote("n-trk", "trk-1"));
+    await writeSyncAll(db, { on: true, configId: null });
+
+    expect(await svc.tracks.plan()).toBe(1);
+    expect(await queued(db)).toEqual([{ kind: TRACK_UPLOAD, noteId: "trk-1", configId: CONFIG_ID }]);
+  });
+
+  it("« Synchroniser toutes les notes » among several servers sends to the chosen one only", async () => {
+    await start([OTHER_CREDS, CREDS]);
+    await db.addNote(trackNote("n-trk", "trk-1"));
+    await writeSyncAll(db, { on: true, configId: null });
+    expect(await svc.tracks.plan()).toBe(0);
+
+    await writeSyncAll(db, { on: true, configId: CONFIG_ID });
+    expect(await svc.tracks.plan()).toBe(1);
+    expect(await queued(db)).toEqual([{ kind: TRACK_UPLOAD, noteId: "trk-1", configId: CONFIG_ID }]);
+  });
+
+  it("« Synchroniser toutes les notes » leaves an archived note on the phone", async () => {
+    await start([CREDS]);
+    await db.addNote({ ...trackNote("n-trk", "trk-1"), archived: true });
+    await writeSyncAll(db, { on: true, configId: null });
+
+    expect(await svc.tracks.plan()).toBe(0);
+  });
+
+  it("cancels the uploads queued to a server the note does not sync to, running ones aside", async () => {
+    await start([OTHER_CREDS, CREDS]);
+    await db.addNote(trackNote("n-trk", "trk-1"));
+    await db.addNote(trackNote("n-two", "trk-2"));
+    await linkTask(db, "n-trk", 41, CONFIG_ID);
+    const failed = await queueUpload(svc, "trk-1", OTHER_CONFIG_ID, "n-trk");
+    await db.updateOutboxOp(failed.id, { status: "failed", attempts: 32, lastError: "x", updatedAt: "2026-01-01T00:00:00.000Z" });
+    const blocked = await queueUpload(svc, "trk-2", OTHER_CONFIG_ID, "n-two");
+    await db.updateOutboxOp(blocked.id, { status: "blocked", updatedAt: "2026-01-01T00:00:00.000Z" });
+    const running = await queueUpload(svc, "trk-2", CONFIG_ID, "n-two");
+    await db.updateOutboxOp(running.id, { status: "running", attempts: 1, updatedAt: "2026-01-01T00:00:00.000Z" });
+    const kept = await queueUpload(svc, "trk-1", CONFIG_ID, "n-trk");
+
+    expect(await svc.tracks.plan()).toBe(0);
+
+    expect(await db.getOutboxOpsForConfig(OTHER_CONFIG_ID)).toEqual([]);
+    expect((await db.getOutboxOpsForConfig(CONFIG_ID)).map((op) => op.id).sort()).toEqual([kept.id, running.id].sort());
+  });
+
+  it("turning « Synchroniser toutes les notes » off cancels what it queued for unlinked notes", async () => {
+    await start([CREDS]);
+    await db.addNote(trackNote("n-trk", "trk-1"));
+    await writeSyncAll(db, { on: true, configId: null });
+    expect(await svc.tracks.plan()).toBe(1);
+
+    await writeSyncAll(db, { on: false, configId: null });
+    expect(await svc.tracks.plan()).toBe(0);
+    expect(await queued(db)).toEqual([]);
   });
 
   it("skips recording tracks and tracks already sent unchanged", async () => {
@@ -1016,12 +1185,13 @@ describe("TrackSyncService — plan", () => {
 
     expect(await svc.tracks.plan()).toBe(0);
     expect(await queued(db)).toEqual([]);
-    expect(warn).toHaveBeenCalledWith("[track] upload plan failed:", expect.any(Error));
+    expect(warn).toHaveBeenCalledWith("[track] plan failed: Error");
   });
 
   it("skips a server known within 1 h to lack geo.track, asks again after", async () => {
     await start();
     await db.addNote(trackNote("n-trk", "trk-1"));
+    await linkTask(db, "n-trk", 41);
     const lacking = (probedAt: Date) => db.setServerCapability({
       configId: CONFIG_ID, model: "geo.track", exists: false,
       canRead: null, canCreate: null, canWrite: null, hasActivities: false, hasChatter: false,
@@ -1041,6 +1211,7 @@ describe("TrackSyncService — plan", () => {
   it("an automatic syncAll keeps a fresh absence; a recheck by hand sees the module installed since", async () => {
     await start();
     await db.addNote(trackNote("n-trk", "trk-1"));
+    await linkTask(db, "n-trk", 41);
     await seedPoints(db, "trk-1");
     await db.setServerCapability({
       configId: CONFIG_ID, model: "geo.track", exists: false,
@@ -1060,7 +1231,7 @@ describe("TrackSyncService — plan", () => {
     expect(sent(fetchMock, "geo.track", "create")).toHaveLength(1);
   });
 
-  it("syncAll sends an unlinked finished track", async () => {
+  it("syncAll sends nothing of a note linked to no server, the only server included", async () => {
     await start();
     await db.addNote(trackNote("n-trk", "trk-1"));
     await seedPoints(db, "trk-1");
@@ -1069,10 +1240,58 @@ describe("TrackSyncService — plan", () => {
 
     await svc.syncAll(CREDS);
 
-    expect(sent(fetchMock, "geo.track", "create")).toHaveLength(1);
+    expect(geoCalls(fetchMock)).toEqual([]);
     expect(sent(fetchMock, "project.task", "create")).toHaveLength(0);
     expect((await db.getNoteSyncInfo("n-trk")).syncStatus).toBe("local");
     expect(await queued(db)).toEqual([]);
+  });
+
+  it("syncAll with « Synchroniser toutes les notes » creates the note's task and its track", async () => {
+    await start();
+    await db.addNote(trackNote("n-trk", "trk-1"));
+    await seedPoints(db, "trk-1");
+    await writeSyncAll(db, { on: true, configId: null });
+    const fetchMock = geoServer();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await svc.syncAll(CREDS);
+
+    expect(sent(fetchMock, "project.task", "create")).toHaveLength(1);
+    expect(sent(fetchMock, "geo.track", "create")).toHaveLength(1);
+    expect((await db.getNoteLinks("n-trk")).map((l) => [l.configId, l.model])).toEqual([[CONFIG_ID, "project.task"]]);
+    expect((await db.getNoteSyncInfo("n-trk")).syncStatus).toBe("synced");
+  });
+
+  it("planSyncAll marks pending only the notes the « sync all » server does not know yet", async () => {
+    await start([OTHER_CREDS, CREDS]);
+    const plain = (id: string, over: Partial<Note> = {}): Note => ({
+      id, title: id, done: false, archived: false, pinned: false, tags: [], entries: [], ...over,
+    });
+    for (const n of [plain("fresh"), plain("archived", { archived: true }), plain("linked"), plain("synced"),
+      plain("elsewhere"), plain("stopped")]) await db.addNote(n);
+    await linkTask(db, "linked", 41, CONFIG_ID);
+    await db.setNotePerServerStatus("synced", CONFIG_ID, "synced");
+    await linkTask(db, "elsewhere", 42, OTHER_CONFIG_ID);
+    await db.addNoteSyncStoppedColumn();
+    await db.setNoteSyncStop("stopped", { at: "2026-01-01T00:00:00.000Z", mode: "keep", removed: [] });
+
+    expect(await svc.planSyncAll()).toBe(0);
+    await writeSyncAll(db, { on: true, configId: null });
+    expect(await svc.planSyncAll()).toBe(0);
+    expect(await svc.pendingNoteIds(CONFIG_ID)).toEqual([]);
+
+    await writeSyncAll(db, { on: true, configId: CONFIG_ID });
+    expect(await svc.planSyncAll()).toBe(2);
+    expect((await svc.pendingNoteIds(CONFIG_ID)).sort()).toEqual(["elsewhere", "fresh"]);
+    expect(await svc.pendingNoteIds(OTHER_CONFIG_ID)).toEqual([]);
+    expect(await svc.planSyncAll()).toBe(0);
+  });
+
+  it("planSyncAll with one server stores it as the setting's choice", async () => {
+    await start([CREDS]);
+    await writeSyncAll(db, { on: true, configId: null });
+    await svc.planSyncAll();
+    expect(await readSyncAll(db)).toEqual({ on: true, configId: CONFIG_ID });
   });
 
   it("lists the live configs in the order the applications were added", async () => {
@@ -1752,6 +1971,7 @@ describe("TrackSyncService — a track held back from Odoo", () => {
   });
 
   it("sendNow drops this signature's refusal and queues the upload", async () => {
+    await linkTask(db, "n-trk", 5);
     await copyRow({ remoteId: null, sig: null, refusedSig: trackSignature(trackParams()), error: "refused" });
 
     expect(await svc.tracks.plan()).toBe(0);
@@ -1763,6 +1983,7 @@ describe("TrackSyncService — a track held back from Odoo", () => {
   });
 
   it("sendNow makes a failed upload of the entry due now", async () => {
+    await linkTask(db, "n-trk", 5);
     const op = await queueUpload(svc, "trk-1", CONFIG_ID, "n-trk");
     const later = new Date(Date.now() + 60 * 60 * 1000).toISOString();
     await db.updateOutboxOp(op.id, { status: "failed", attempts: 1, nextAttemptAt: later, updatedAt: later });
@@ -1776,6 +1997,7 @@ describe("TrackSyncService — a track held back from Odoo", () => {
   });
 
   it("send again after remove creates a fresh copy", async () => {
+    await linkTask(db, "n-trk", 5);
     await copyRow();
     await setHold("remove");
     const fetchMock = geoServer({ found: [{ id: 7 }] });
@@ -1788,5 +2010,161 @@ describe("TrackSyncService — a track held back from Odoo", () => {
 
     expect(await svc.tracks.plan()).toBe(1);
     expect(await uploadsOf("trk-1")).toHaveLength(1);
+  });
+});
+
+describe("TrackSyncService — a track moved to another note", () => {
+  let svc: SyncService;
+  let db: DatabaseService;
+  const OLD_LINK = `link-n-trk-${CONFIG_ID}`;
+
+  const uploadsOn = async (configId: string) =>
+    (await db.getOutboxOpsForConfig(configId)).filter((op) => op.kind === TRACK_UPLOAD && op.noteId === "trk-1");
+  const deps = () => ({
+    notes: new NoteService(new EventBus(), db), bus: { trigger: vi.fn() }, tracks: svc.tracks,
+  });
+  const other = (): Note => ({ id: "n-two", title: "Other", done: false, archived: false, pinned: false, tags: [], entries: [] });
+
+  beforeEach(async () => {
+    SecureStoragePlugin._store.clear();
+    db = new DatabaseService();
+    await db.initialize();
+    await prepare(db, [CREDS, OTHER_CREDS]);
+    svc = new SyncService(db);
+    await SecureStoragePlugin.set({
+      key: syncSessionKey(CREDS),
+      value: JSON.stringify({ sessionId: "fake-session", odooMajorVersion: 18 }),
+    });
+    await db.addNote(trackNote("n-trk", "trk-1"));
+    await seedPoints(db, "trk-1");
+    await db.addNote(other());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("keeps its geo.track: detached from the old task, tied to the new one, both notes pending", async () => {
+    await svc.tracks.uploads.put({
+      entryId: "trk-1", configId: CONFIG_ID, remoteId: 7, sig: trackSignature(trackParams()),
+      refusedSig: null, error: null, updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    await linkTask(db, "n-trk", 5);
+    await db.setNoteLinkParams(OLD_LINK, { trackLinks: { "trk-1": 7 } });
+    await linkTask(db, "n-two", 6);
+
+    expect(await moveTrackEntry(deps(), "n-trk", "n-two", "trk-1")).toBe("moved");
+    expect(await db.getNotePerServerStatus("n-trk")).toEqual({ [CONFIG_ID]: "pending" });
+    expect(await db.getNotePerServerStatus("n-two")).toEqual({ [CONFIG_ID]: "pending" });
+
+    const fetchMock = geoServer({ found: [{ id: 7 }] });
+    vi.stubGlobal("fetch", fetchMock);
+    const call = (svc.tracks as any).callFor(CREDS.odooUrl, "fake-session");
+    await svc.tracks.linkTracks(call, CONFIG_ID, OLD_LINK, "project.task", 5, (await db.getNoteById("n-trk"))!);
+    await svc.tracks.linkTracks(call, CONFIG_ID, `link-n-two-${CONFIG_ID}`, "project.task", 6, (await db.getNoteById("n-two"))!);
+
+    expect(sent(fetchMock, "geo.track", "create")).toEqual([]);
+    expect(sent(fetchMock, "project.task", "write").map((c) => c.body.params.args)).toEqual([
+      [[5], { geo_track_ids: [[3, 7]] }],
+      [[6], { geo_track_ids: [[4, 7]] }],
+    ]);
+    expect((await db.getNoteLinks("n-trk"))[0].params.trackLinks).toEqual({});
+    expect((await db.getNoteLinks("n-two"))[0].params.trackLinks).toEqual({ "trk-1": 7 });
+  });
+
+  it("an untried upload is released and queued again for the new note's server; a tried one stays", async () => {
+    await linkTask(db, "n-trk", 5);
+    await linkTask(db, "n-two", 6, OTHER_CONFIG_ID);
+    await queueUpload(svc, "trk-1", CONFIG_ID, "n-trk");
+
+    expect(await moveTrackEntry(deps(), "n-trk", "n-two", "trk-1")).toBe("moved");
+    expect(await uploadsOn(CONFIG_ID)).toEqual([]);
+    expect(await svc.tracks.plan()).toBe(1);
+    expect((await uploadsOn(OTHER_CONFIG_ID)).map((op) => op.params.noteId)).toEqual(["n-two"]);
+    expect(await uploadsOn(CONFIG_ID)).toEqual([]);
+
+    const tried = await queueUpload(svc, "trk-1", CONFIG_ID, "n-two");
+    await db.updateOutboxOp(tried.id, { status: "failed", attempts: 1 });
+    // Only the untried row plan() just queued on the other server goes
+    expect(await svc.tracks.releaseQueuedUploads("trk-1")).toBe(1);
+    expect(await uploadsOn(OTHER_CONFIG_ID)).toEqual([]);
+    expect((await uploadsOn(CONFIG_ID)).map((op) => op.id)).toEqual([tried.id]);
+  });
+});
+
+describe("TrackSyncService — console warnings", () => {
+  let svc: SyncService;
+  let db: DatabaseService;
+  let warn: ReturnType<typeof vi.spyOn>;
+  const lines = () => warn.mock.calls.map((c) => c.map(String).join(" "));
+  const leaks = () => JSON.stringify(warn.mock.calls);
+
+  beforeEach(async () => {
+    SecureStoragePlugin._store.clear();
+    db = new DatabaseService();
+    await db.initialize();
+    await prepare(db, [CREDS, OTHER_CREDS]);
+    svc = new SyncService(db);
+    for (const creds of [CREDS, OTHER_CREDS]) {
+      await SecureStoragePlugin.set({
+        key: syncSessionKey(creds),
+        value: JSON.stringify({ sessionId: "fake-session", odooMajorVersion: 18 }),
+      });
+    }
+    await db.addNote(trackNote("n1", "trk-1"));
+    await seedPoints(db, "trk-1");
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("a refused upload warns with Odoo's exception name only", async () => {
+    vi.stubGlobal("fetch", geoServer({ refuse: { model: "geo.track", method: "create", name: "odoo.exceptions.AccessError" } }));
+    await queueUpload(svc, "trk-1");
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+    expect(lines()).toContain("[track] upload refused by Odoo: odoo.exceptions.AccessError");
+    expect(leaks()).not.toContain("nope");             // Odoo's message
+    expect(leaks()).not.toContain("trk-1");
+    expect(leaks()).not.toContain("odoo.example.com");
+  });
+
+  it("a transport failure warns with the error class and the attempt", async () => {
+    const inner = geoServer();
+    vi.stubGlobal("fetch", vi.fn(async (url: string, opts: { body: string }) => {
+      const b = JSON.parse(opts.body);
+      if (b.params.model === "geo.track" && b.params.method === "create") throw new TypeError("Failed to fetch");
+      return inner(url, opts);
+    }));
+    await queueUpload(svc, "trk-1");
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+    // The RPC layer may wrap a fetch failure (RequestNotSentError…): the class name only, whichever it is
+    expect(lines().filter((l) => /^\[track\] upload failed \(attempt 1\): \w+$/.test(l))).toHaveLength(1);
+    expect(leaks()).not.toContain("Failed to fetch");
+    expect(leaks()).not.toContain("trk-1");
+    expect(leaks()).not.toContain("odoo.example.com");
+  });
+
+  it("an upload that ends unsent says why", async () => {
+    vi.stubGlobal("fetch", geoServer());
+    await new MapStore(db).setTrackUploadEnabled(false);
+    await queueUpload(svc, "trk-1");
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+    expect(lines()).toContain("[track] upload not sent: track upload is off");
+  });
+
+  it("a delete that ends unsent, its track in a note again, says why", async () => {
+    vi.stubGlobal("fetch", geoServer());
+    await queueDelete(svc, "trk-1");
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+    expect(lines()).toEqual(["[track] delete not sent: the track is in a note again"]);
+  });
+
+  it("errorClass names Odoo's exception, else the error's name", () => {
+    expect(errorClass(new TypeError("x"))).toBe("TypeError");
+    expect(errorClass("x")).toBe("string");
   });
 });

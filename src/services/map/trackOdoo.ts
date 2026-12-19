@@ -102,12 +102,15 @@ export function geoTrackValues(
 
 /**
  * Servers a track goes to: the note's linked servers that are still live,
- * in their order and without repeat; with none, the first live server;
- * with no live server, none.
+ * in their order and without repeat, then `allNotesTo` (the server of
+ * « Synchroniser toutes les notes », syncAllTarget; null when the setting
+ * does not apply to the note) when it is live and not among them. A note
+ * linked to no server, the setting off, sends its tracks nowhere: no
+ * server is ever picked for it.
  */
-export function trackTargets(linkConfigIds: string[], liveConfigIds: string[]): string[] {
+export function trackTargets(linkConfigIds: string[], liveConfigIds: string[], allNotesTo: string | null): string[] {
     const live = new Set(liveConfigIds);
-    const linked = [...new Set(linkConfigIds.filter((id) => live.has(id)))];
-    if (linked.length > 0) return linked;
-    return liveConfigIds.length > 0 ? [liveConfigIds[0]] : [];
+    const targets = [...new Set(linkConfigIds.filter((id) => live.has(id)))];
+    if (allNotesTo !== null && live.has(allNotesTo) && !targets.includes(allNotesTo)) targets.push(allNotesTo);
+    return targets;
 }

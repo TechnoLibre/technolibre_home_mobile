@@ -6,29 +6,40 @@ import { Events } from "../../constants/events";
 import { ErrorMessages } from "../../constants/errorMessages";
 import { getCurrentLocale, t } from "../../i18n";
 import type { NoteEntryTrackParams } from "../../models/note";
+import { syncConfigIdFor } from "../../models/syncConfig";
 import { TrackRecorder } from "../../plugins/trackRecorderPlugin";
+import type { ServerCapability } from "../../services/databaseService";
 import { loadDataMapInput, trackWhere } from "../../services/dataMap";
 import type { TrackWhere } from "../../services/dataMap";
 import { trackDetail } from "../../services/map/trackDetail";
-import { deleteTrackEntry, writeTrackParams } from "../../services/map/trackEntryEdit";
+import { deleteTrackEntry, moveTrackEntry, writeTrackParams } from "../../services/map/trackEntryEdit";
 import { openTrackInMapApp, shareTrackFile, shareTrackText } from "../../services/map/trackExport";
 import type { TrackFileFormat } from "../../services/map/trackExport";
 import { formatDuration, formatKm } from "../../services/map/trackFormat";
 import { trackCoordinatesText, trackShareText } from "../../services/map/trackFormats";
-import { trackHold } from "../../services/map/trackOdoo";
+import { GEO_TRACK_MODEL, trackHold } from "../../services/map/trackOdoo";
 import type { TrackHold } from "../../services/map/trackOdoo";
 import type { TrackPoint } from "../../services/map/trackStats";
+import { networkService } from "../../services/networkService";
+import { serverLabel } from "../../services/noteRemoteDelete";
+import { credentialsOf } from "../../services/odoo/odooRpcClient";
+import { recheckSummary } from "../../services/odoo/serverModules";
 import { BiometryUtils } from "../../utils/biometryUtils";
 import { ActionSheetComponent } from "../action_sheet/action_sheet_component";
 import type { SheetGroup } from "../action_sheet/action_sheet_component";
-import { exportGroups, holdGroups, trackActionGroups, trackOdooLine } from "./trackMenuModel";
+import { NoteSyncSheetComponent } from "../note/sync_sheet/note_sync_sheet_component";
+import { exportGroups, holdGroups, trackActionGroups, trackOdooLine, whyGroups } from "./trackMenuModel";
 import type { TrackActionId, TrackOdooLine } from "./trackMenuModel";
+import { moveConfirmLines } from "./trackMoveModel";
+import { TrackMovePickerComponent } from "./track_move_picker_component";
+import { trackWhy, whyTime } from "./trackWhy";
+import type { TrackWhy } from "./trackWhy";
 
 /** How long a flash under the ⋯ stays, in ms. */
 const FLASH_MS = 1500;
 
-/** Which sheet is open: the actions, the format choice, or the hold choice. */
-type SheetKind = "actions" | "export" | "hold";
+/** Which sheet is open: the actions, the format choice, the hold choice, or why the track waits. */
+type SheetKind = "actions" | "export" | "hold" | "why";
 
 interface OpenSheet {
     /** Changes with each sheet, so a follow-up sheet mounts afresh over a history entry of its own. */
@@ -37,6 +48,8 @@ interface OpenSheet {
     title: string;
     subtitle?: string;
     text?: string;
+    /** The causes of the « why » sheet, a list under the text. */
+    lines?: string[];
     groups: SheetGroup[];
 }
 
@@ -56,8 +69,9 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
  * and, for a finished track with a server, where it lives (trackWhere
  * over loadDataMapInput, local tables only) and the stop of its note's
  * sync, read from the same snapshot, for the Odoo line. Without a server
- * there is no Odoo group; while the track records, only copy, stats and
- * rename.
+ * there is no Odoo group; while the track records, only copy, then
+ * « Dans la note « … » › » outside the note screen, stats, « Où est
+ * cette trace ? › » and rename.
  *
  * « Copier les coordonnées » writes the clipboard inside the tap
  * (onChoose runs in it): a write after an await loses the tap's user
@@ -79,9 +93,38 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
  * checks the biometry and removes the entry from its stored note
  * (deleteTrackEntry). `onChanged` runs after any write, for a host that
  * lists tracks.
+ *
+ * Outside the note screen (`from` other than "note"), the Trace group
+ * starts with « Dans la note « … » › », which opens the note. « Déplacer
+ * vers une autre note… » (finished tracks) opens TrackMovePickerComponent
+ * over a history entry of its own; its pick is kept, and runs in
+ * onPickerClose once the picker's popstate has landed, so the
+ * confirmation never shares the picker's entry. The confirmation lists
+ * what the move changes in Odoo (moveConfirmLines over a fresh snapshot),
+ * then moveTrackEntry moves the entry, a « Nouvelle note » being created
+ * under the track's name. From the note screen the moved entry leaves
+ * the screen (TRACK_ENTRY_MOVED), which unmounts this menu: done()
+ * ignores a destroyed menu, so no flash shows there.
+ *
+ * The Odoo line of a pending, blocked or not sent track is a menu item
+ * that opens « Pourquoi cette trace attend »: its causes (trackWhy over a
+ * fresh snapshot, the online state and the stored geo.track probe of
+ * each live server) as a list, then what can change them (whyGroups):
+ * « Envoyer maintenant », « Revérifier le serveur » (recheckOptionalModels
+ * on each server of the causes, then a flush; the sheet opens again with
+ * each server's answer above the causes), « Synchro de la note », the
+ * map's or the server's settings, and « Où est cette trace ? › ». That
+ * row, also in the Trace group of the ⋯ sheet, calls the host's
+ * `openWhere` (the Maps list opens its own inspector), else asks the
+ * note screen (Events.OPEN_DATA_WHERE), once the sheet's popstate has
+ * landed like every follow-up dialog. « Synchro de la
+ * note › », in the Odoo group too, opens NoteSyncSheetComponent once the
+ * track sheet's popstate has landed; a change there reloads the notes
+ * (Events.RELOAD_NOTES, read by the note screen's sync indicator) and
+ * calls `onChanged`.
  */
 export class TrackMenuComponent extends EnhancedComponent {
-    static components = { ActionSheetComponent };
+    static components = { ActionSheetComponent, NoteSyncSheetComponent, TrackMovePickerComponent };
 
     static props = {
         noteId: String,
@@ -92,6 +135,8 @@ export class TrackMenuComponent extends EnhancedComponent {
         from: String,
         deleteEntry: { type: Function, optional: true },
         onChanged: { type: Function, optional: true },
+        /** (entryId) => void: opens the host's own inspector of where the track lives. */
+        openWhere: { type: Function, optional: true },
     };
 
     static template = xml`
@@ -103,23 +148,31 @@ export class TrackMenuComponent extends EnhancedComponent {
       <span t-if="state.flash" class="track-menu__flash" role="status" t-esc="state.flash"/>
       <ActionSheetComponent t-if="state.sheet" t-key="state.sheet.key"
                             title="state.sheet.title" subtitle="state.sheet.subtitle" text="state.sheet.text"
-                            groups="state.sheet.groups"
+                            lines="state.sheet.lines" groups="state.sheet.groups"
                             onChoose.bind="onChoose" onClose.bind="onClose"/>
+      <TrackMovePickerComponent t-if="state.picker" fromNoteId="props.noteId"
+                                onPick.bind="onPick" onClose.bind="onPickerClose"/>
+      <NoteSyncSheetComponent t-if="state.noteSync" noteId="props.noteId"
+                              onClose.bind="closeNoteSync" onChanged.bind="noteSyncChanged"/>
     </span>`;
 
-    state!: { busy: boolean; sheet: OpenSheet | null; flash: string };
+    state!: { busy: boolean; sheet: OpenSheet | null; flash: string; picker: boolean; noteSync: boolean };
     private sheetCount = 0;
     /** The choice of the open sheet, run once it has closed. */
     private chosen: { kind: SheetKind; id: string } | null = null;
+    /** The note picked in the move picker (null: a new note), undefined for none; run once it has closed. */
+    private picked: string | null | undefined = undefined;
     private points: TrackPoint[] = [];
     private odoo: TrackOdooLine | null = null;
     /** The stop of the note's sync, read with the Odoo line; null while it syncs or unknown. */
     private noteStop: TrackHold | null = null;
+    /** The why of the last « why » sheet, for its recheck and settings rows. */
+    private why: TrackWhy | null = null;
     private flashTimer: ReturnType<typeof setTimeout> | null = null;
     private destroyed = false;
 
     setup() {
-        this.state = useState({ busy: false, sheet: null, flash: "" });
+        this.state = useState({ busy: false, sheet: null, flash: "", picker: false, noteSync: false });
         onWillUnmount(() => {
             this.destroyed = true;
             if (this.flashTimer !== null) clearTimeout(this.flashTimer);
@@ -146,7 +199,7 @@ export class TrackMenuComponent extends EnhancedComponent {
 
     /** Reads the points and the Odoo line, then shows the actions. */
     async open(): Promise<void> {
-        if (this.state.busy || this.state.sheet) return;
+        if (this.state.busy || this.state.sheet || this.state.picker || this.state.noteSync) return;
         this.state.busy = true;
         try {
             this.points = await this.trackStore.listPoints(this.props.entryId);
@@ -161,7 +214,12 @@ export class TrackMenuComponent extends EnhancedComponent {
         this.showSheet("actions", {
             title: this.name(),
             subtitle: `${trackDate(p.startedAt)} · ${formatKm(p.distanceM)} km · ${formatDuration(p.elapsedS)}`,
-            groups: trackActionGroups({ recording: this.recording, odoo: this.odoo, hold: this.hold }),
+            groups: trackActionGroups({
+                recording: this.recording,
+                odoo: this.odoo,
+                hold: this.hold,
+                noteTitle: this.props.from === "note" ? null : (this.props.noteTitle ?? ""),
+            }),
         });
     }
 
@@ -213,6 +271,31 @@ export class TrackMenuComponent extends EnhancedComponent {
         void this.run(chosen.kind, chosen.id);
     }
 
+    /** Inside the tap of the picker: the note is kept, and moved to once the picker has closed. */
+    onPick(noteId: string | null): void {
+        this.picked = noteId;
+    }
+
+    /** The picker's popstate landed: the picker goes, then the move asks and runs. */
+    onPickerClose(): void {
+        const picked = this.picked;
+        this.picked = undefined;
+        this.state.picker = false;
+        if (picked === undefined || this.destroyed) return;
+        void this.runMove(picked);
+    }
+
+    /** The note's sync sheet closed over its own history entry. */
+    closeNoteSync(): void {
+        this.state.noteSync = false;
+    }
+
+    /** The note's sync changed: the note screen reads its sync state again, a listing host reloads. */
+    noteSyncChanged(): void {
+        this.eventBus.trigger(Events.RELOAD_NOTES, {});
+        this.props.onChanged?.();
+    }
+
     /** Writes the coordinates text, synchronously within the tap. */
     private copy(): void {
         const text = trackCoordinatesText(this.points);
@@ -240,7 +323,21 @@ export class TrackMenuComponent extends EnhancedComponent {
         try {
             if (kind === "export") message = await this.exportAs(id as TrackFileFormat);
             else if (kind === "hold") message = await this.setHold(id as TrackHold);
+            // "actions" and "why" share the ids of TrackActionId
             else message = await this.act(id as TrackActionId);
+        } catch (e) {
+            message = errorText(e);
+        }
+        this.done(message);
+    }
+
+    /** The busy and flash frame of run(), around moveTo. */
+    private async runMove(toNoteId: string | null): Promise<void> {
+        if (this.state.busy) return;
+        this.state.busy = true;
+        let message = "";
+        try {
+            message = await this.moveTo(toNoteId);
         } catch (e) {
             message = errorText(e);
         }
@@ -287,6 +384,13 @@ export class TrackMenuComponent extends EnhancedComponent {
             }
             case "rename":
                 return this.rename();
+            case "in_note":
+                this.eventBus.trigger(Events.ROUTER_NAVIGATION, { url: `/note/${encodeURIComponent(this.props.noteId)}` });
+                return "";
+            case "move":
+                this.picked = undefined;
+                this.state.picker = true;
+                return "";
             case "send_now": {
                 const ready = await this.syncService.tracks.sendNow(entryId);
                 if (ready === 0) return t("track.menu.odoo_nothing");
@@ -308,9 +412,75 @@ export class TrackMenuComponent extends EnhancedComponent {
                 return "";
             case "delete":
                 return this.remove();
+            case "why":
+                await this.openWhy("");
+                return "";
+            case "note_sync":
+                this.state.noteSync = true;
+                return "";
+            case "where":
+                if (this.props.openWhere) this.props.openWhere(entryId);
+                else this.eventBus.trigger(Events.OPEN_DATA_WHERE, { kind: "track", entryId });
+                return "";
+            case "recheck":
+                return this.recheck();
+            case "map_settings":
+                this.eventBus.trigger(Events.ROUTER_NAVIGATION, { url: "/map/settings" });
+                return "";
+            case "server_settings":
+                return this.openServerSettings();
             default:
                 return "";
         }
+    }
+
+    /** Reads the snapshot, the online state and the probes, then shows why the track waits; `text` above the causes. */
+    private async openWhy(text: string): Promise<void> {
+        const input = await loadDataMapInput(this.databaseService);
+        const online = await networkService.isOnline();
+        const probes = new Map<string, ServerCapability>();
+        for (const configId of input.liveConfigIds) {
+            const cap = await this.databaseService.getServerCapability(configId, GEO_TRACK_MODEL);
+            if (cap) probes.set(configId, cap);
+        }
+        const locale = getCurrentLocale();
+        this.why = trackWhy({
+            input, entryId: this.props.entryId, online, probes, time: (iso) => whyTime(iso, input.now, locale),
+        });
+        if (this.destroyed) return;
+        this.showSheet("why", {
+            title: t("track.why.title"), subtitle: this.odoo?.text, text: text || undefined,
+            lines: this.why.lines, groups: whyGroups(this.why),
+        });
+    }
+
+    /** Rechecks each server of the cause, queues, then shows the why sheet again with each answer. */
+    private async recheck(): Promise<string> {
+        const apps = await this.appService.getApps();
+        const online = await networkService.isOnline();
+        const answers: string[] = [];
+        for (const configId of this.why?.servers ?? []) {
+            const app = apps.find((a) => syncConfigIdFor(a.url, a.username, a.database) === configId);
+            if (!app) continue;
+            const result = await this.syncService.recheckOptionalModels(credentialsOf(app, app.database), { online, clear: true });
+            answers.push(t("track.why.recheck_result", { server: serverLabel(configId), result: recheckSummary(result) }));
+        }
+        this.queued();
+        await this.openWhy(answers.join(" "));
+        return "";
+    }
+
+    /** Opens the settings of the first server of the cause that has an application, else the list of applications. */
+    private async openServerSettings(): Promise<string> {
+        const apps = await this.appService.getApps();
+        const app = (this.why?.servers ?? [])
+            .map((configId) => apps.find((a) => syncConfigIdFor(a.url, a.username, a.database) === configId))
+            .find((a) => a !== undefined);
+        const url = app
+            ? `/applications/edit/${encodeURIComponent(app.url)}/${encodeURIComponent(app.username)}`
+            : "/applications";
+        this.eventBus.trigger(Events.ROUTER_NAVIGATION, { url });
+        return "";
     }
 
     private openExport(): void {
@@ -352,6 +522,34 @@ export class TrackMenuComponent extends EnhancedComponent {
         }
         await this.write({ name });
         return "";
+    }
+
+    /**
+     * Asks what the move to `toNoteId` (null: a new note named after the
+     * track) changes, then moves; resolves to the flash.
+     */
+    private async moveTo(toNoteId: string | null): Promise<string> {
+        const entryId: string = this.props.entryId;
+        const input = await loadDataMapInput(this.databaseService);
+        const title = toNoteId === null
+            ? this.name()
+            : (input.notes.find((n) => n.id === toNoteId)?.title.trim() || t("label.untitled"));
+        const { value } = await Dialog.confirm({
+            title: t("track.move.confirm_title", { title }),
+            message: moveConfirmLines(input, entryId, { noteId: toNoteId, title }).join("\n\n"),
+            okButtonTitle: t("track.move.confirm_ok"),
+            cancelButtonTitle: t("button.cancel"),
+        });
+        if (!value) return "";
+        const to = toNoteId ?? { id: this.noteService.getNewId(), title, date: new Date().toISOString() };
+        const outcome = await moveTrackEntry(
+            { notes: this.noteService, bus: this.eventBus, tracks: this.syncService.tracks },
+            this.props.noteId, to, entryId,
+        );
+        if (outcome !== "moved") return t("track.move.refused");
+        this.queued();
+        this.props.onChanged?.();
+        return t("track.move.done", { title });
     }
 
     private async setHold(hold: TrackHold): Promise<string> {

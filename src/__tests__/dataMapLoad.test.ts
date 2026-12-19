@@ -8,6 +8,7 @@ import { TrackUploadStore } from "../services/map/trackUploadStore";
 import { trackSignature } from "../services/map/trackOdoo";
 import { CAPABILITY_ABSENT_MAX_AGE_MS } from "../services/odoo/capabilityService";
 import { loadDataMapInput } from "../services/dataMap";
+import { writeSyncAll } from "../services/syncAllNotes";
 
 // ─── Helpers (copied from noteRemoteDelete.test.ts, never imported from it) ──
 
@@ -168,5 +169,11 @@ describe("loadDataMapInput", () => {
   it("before sync_stopped exists no note is stopped", async () => {
     await db.addNote(trackNote("n1", "e1"));
     expect((await loadDataMapInput(db, NOW)).syncStopped).toEqual(new Map());
+  });
+
+  it("reads the server of « Synchroniser toutes les notes », null while it is off", async () => {
+    expect((await loadDataMapInput(db, NOW)).syncAllTarget).toBeNull();
+    await writeSyncAll(db, { on: true, configId: null });
+    expect((await loadDataMapInput(db, NOW)).syncAllTarget).toBe(A);
   });
 });

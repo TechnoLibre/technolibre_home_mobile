@@ -20,6 +20,14 @@
 	color: var(--text);
 }
 
+// The sentences of `lines`, a list under the text.
+.action-sheet__lines {
+	margin: 0.4rem 0.5rem 0;
+	padding-left: 1.1rem;
+	font-size: 0.9rem;
+	color: var(--text);
+}
+
 .action-sheet__menu {
 	display: flex;
 	flex-direction: column;
@@ -54,6 +62,29 @@
 	margin: 0.25rem 0.5rem;
 	font-size: 0.85rem;
 	color: var(--text);
+}
+
+// A status that opens more: a 44 px button, drawn as the line it replaces.
+.action-sheet__status--action {
+	width: calc(100% - 1rem);
+	min-height: 2.75rem;
+	padding: 0.25rem 0;
+	border: none;
+	border-radius: 0.5rem;
+	background: transparent;
+	color: var(--text);
+	font: inherit;
+	text-align: left;
+	flex-wrap: nowrap;
+}
+
+.action-sheet__status--action:active {
+	background: var(--btn-back-color);
+}
+
+.action-sheet__status--action:focus-visible {
+	outline: 2px solid var(--accent-color);
+	outline-offset: -2px;
 }
 
 .action-sheet__status-detail {
@@ -134,6 +165,13 @@
 .action-sheet__hint {
 	font-size: 0.8rem;
 	color: var(--text-greyed-out);
+}
+
+// The row opens a page or a sheet; pushed to the row's end.
+.action-sheet__chevron {
+	margin-left: auto;
+	color: var(--text-greyed-out);
+	font-size: 1.2rem;
 }
 
 .action-sheet__cancel {

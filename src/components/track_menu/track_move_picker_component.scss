@@ -1,0 +1,26 @@
+// The note picker of « Déplacer vers une autre note… »: the action sheet's
+// panel and rows, plus a 48 px search field and the line shown when no
+// note matches. Colours from theme variables only.
+.track-move-picker__search {
+	box-sizing: border-box;
+	width: calc(100% - 1rem);
+	min-height: 3rem;
+	margin: 0.5rem 0.5rem 0;
+	padding: 0 0.75rem;
+	border: 1px solid var(--input-border);
+	border-radius: 0.5rem;
+	background: var(--input-bg);
+	color: var(--text);
+	font: inherit;
+}
+
+.track-move-picker__list {
+	max-height: 50vh;
+	overflow-y: auto;
+}
+
+.track-move-picker__none {
+	margin: 0.5rem;
+	font-size: 0.9rem;
+	color: var(--text-greyed-out);
+}

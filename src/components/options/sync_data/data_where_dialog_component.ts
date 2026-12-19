@@ -8,6 +8,7 @@ import {
 } from "../../../services/dataMap";
 import { CoalescedRead, watchDataMapSignals } from "../../../services/dataMapRefresh";
 import { GEO_TRACK_MODEL } from "../../../services/map/trackOdoo";
+import { trackErrorText } from "../../../services/map/trackSync";
 import type { RemoteDeletion } from "../../../services/noteRemoteDelete";
 import { CardActions, cardActionsAvailable } from "../../../plugins/cardActionsPlugin";
 import type { Application } from "../../../models/application";
@@ -326,7 +327,7 @@ export class DataWhereDialogComponent extends EnhancedComponent {
               <ul t-if="place.ops.length" class="data-where-dialog__ops">
                 <li t-foreach="place.ops" t-as="op" t-key="op.id" class="data-where-dialog__op">
                   <span class="data-where-dialog__op-line" t-esc="opLine(op)"/>
-                  <span t-if="op.lastError" class="data-where-dialog__op-error" t-esc="op.lastError"/>
+                  <span t-if="op.lastError" class="data-where-dialog__op-error" t-esc="opError(op.lastError)"/>
                   <span t-if="op.retryAt" class="data-where-dialog__op-retry" t-esc="retryText(op.retryAt)"/>
                 </li>
               </ul>
@@ -608,5 +609,10 @@ export class DataWhereDialogComponent extends EnhancedComponent {
 
 	retryText(at: string): string {
 		return t("data_map.where.retry", { when: timeAhead(at, getCurrentLocale()) ?? at });
+	}
+
+	/** An outbox row's last error as the user reads it (trackErrorText). */
+	opError(error: string): string {
+		return trackErrorText(error);
 	}
 }

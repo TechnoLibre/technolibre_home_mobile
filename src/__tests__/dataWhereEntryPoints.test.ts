@@ -95,7 +95,9 @@ describe("inspector entry points", () => {
         expect(list.match(/openWhere\.bind="openWhere"/g)).toHaveLength(2);
         expect(list).toContain("<DataWhereDialogComponent t-if=\"state.where\"");
         const map = source("components/map/map_component.ts");
-        expect(map).toContain("map-component__track-where");
+        // A track of the Maps list reaches the inspector only through its ⋯ sheet.
+        expect(map).not.toContain("map-component__track-where");
+        expect(map).toContain("openWhere.bind=\"onTrackWhere\"");
         expect(map).toContain("<DataWhereDialogComponent t-if=\"state.whereTarget\"");
         const page = source("components/options/sync_data/options_sync_data_component.ts");
         expect(page).toContain("<DataWhereDialogComponent t-if=\"state.whereTarget\"");

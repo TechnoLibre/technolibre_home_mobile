@@ -44,6 +44,15 @@ fail alone:
   point enregistré. », and opens the Maps screen, which draws its map;
 - ``partage_trace``: that note's share sheet lists the track as
   « 🗺️ name — 0.00 km — 0:00:00 »; « Fermer » closes it, nothing is shared;
+- ``menu_trace``: in that note, the track entry's face shows no « Où est
+  cette trace ? », and its ⋯ offers it, « Déplacer vers une autre note… »
+  and no « Dans la note « … » »; the picker, searched for the note the
+  Maps recording made, moves the track there once its confirmation opens
+  on « Elle quitte « <note> » et s'ajoute à la fin de « <other> » … »; in
+  the Maps list the same track shows no « Où est « <name> » ? » button,
+  and its ⋯ then offers « Où est cette trace ? » and reads « Dans la note
+  « <other> » », and « Annuler » closes it. Each row read is logged;
+  skipped without both notes;
 - ``profil_auto``: the active profile read on « Réglages de la carte »,
   « Auto » is chosen through the round button « Choisir un profil »; on a
   debug APK the map view's ``data-pitch`` reads CAR_PITCH within TILT_WAIT
@@ -89,13 +98,16 @@ when the screen sleeps; the map's 2- and 3-finger gestures (tilt,
 sideways drag, 2-finger zoom out, recenter), since ``adb shell input``
 injects a single pointer; a stopped track reaching Odoo's GPS tracks; the
 exports of a track's ⋯ sheet and the .zip of all tracks opening in another
-app, and a track opened in an installed map app; the dashboard in
+app, and a track opened in an installed map app; a moved track's GPS
+track in Odoo, and the sheet that says why a track waits; the dashboard in
 landscape on a car mount, the screen it keeps on, the figure 8 that
 calibrates the compass, the speed while driving, and the compass stopping
 with the screen off on the calibration screen.
 
-Writes: two notes with one track each, deleted by the last check (a note
-it could not delete leaves a ``MANUAL:`` line naming it); one zone, its
+Writes: two notes with one track each, the track of ``UIA trace
+<stamp>`` then moved into the other (menu_trace), both deleted by the
+last check (a note it could not delete leaves a ``MANUAL:`` line naming
+it); one zone, its
 tiles and its style files, downloaded from OpenFreeMap within its limits
 and deleted by its own check (a zone it could not delete leaves a
 ``MANUAL:`` line naming it; tiles another zone covers stay); the active
@@ -106,6 +118,7 @@ does. No source is saved; nothing goes to a server.
 
 from __future__ import annotations
 
+import re
 import time
 
 from uia import app, maps, nfc
@@ -126,6 +139,7 @@ CHECKS = (
     "enregistrer_depuis_cartes",
     "trace_dans_une_note",
     "partage_trace",
+    "menu_trace",
     "profil_auto",
     "reglages_carte",
     "guide_gestes",
@@ -160,12 +174,22 @@ MANUAL = (
     ),
     (
         (
-            "avec un serveur Odoo muni de geo_track : une trace arrêtée apparaît dans Odoo › Traces GPS"
-            " après le retour au premier plan"
+            "avec un serveur Odoo muni de geo_track : une trace arrêtée d'une note synchronisée avec ce serveur"
+            " apparaît dans Odoo › Traces GPS après le retour au premier plan"
         ),
         (
-            "with an Odoo server that has geo_track: a stopped track shows in Odoo › GPS Tracks"
-            " after returning to the foreground"
+            "with an Odoo server that has geo_track: a stopped track of a note synced with that server shows"
+            " in Odoo › GPS Tracks after returning to the foreground"
+        ),
+    ),
+    (
+        (
+            "une trace d'une note synchronisée avec aucun serveur reste sur le téléphone : son ⋯ dit « Note non"
+            " synchronisée » ; Options › Synchronisation › « Synchroniser toutes les notes » l'envoie au serveur"
+        ),
+        (
+            "a track of a note synced with no server stays on the phone: its ⋯ says « Note not synced »;"
+            " Options › Sync › « Sync all notes » sends it to the server"
         ),
     ),
     (
@@ -216,6 +240,28 @@ MANUAL = (
         "écran éteint sur la page de calibration : la boussole s'arrête (batterie), reprend au réveil",
         "screen off on the calibration page: the compass stops (battery), resumes on wake",
     ),
+    (
+        (
+            "avec un serveur Odoo : ⋯ › Déplacer vers une autre note… sur une trace envoyée ; après la synchro"
+            " des deux notes, Odoo › Traces GPS garde le même enregistrement, détaché de la tâche de l'ancienne"
+            " note et rattaché à celle de la nouvelle ; « 🗺️ Trace » passe d'une description à l'autre"
+        ),
+        (
+            "with an Odoo server: ⋯ › Move to another note… on a sent track; after both notes sync, Odoo › GPS"
+            " Tracks keeps the same record, detached from the old note's task and tied to the new one's;"
+            " « 🗺️ Trace » moves from one description to the other"
+        ),
+    ),
+    (
+        (
+            "trace en attente : ⋯ › la ligne « En attente » ouvre « Pourquoi cette trace attend », qui dit la"
+            " cause (file, prochaine tentative, erreur) ; logcat montre une ligne « [track] … » sans nom ni serveur"
+        ),
+        (
+            "waiting track: ⋯ › the « En attente » line opens « Pourquoi cette trace attend », which says the"
+            " cause (queue, next try, error); logcat shows one « [track] … » line with no name nor server"
+        ),
+    ),
 )
 #: Seconds a stopped track entry's preview is given to load, then to draw.
 PREVIEW_WAIT = 20.0
@@ -231,6 +277,8 @@ SETTLE = 1.5
 AFTER_HOLD = 2.0
 #: Seconds the map is given to tilt to the car profile's pitch once following.
 TILT_WAIT = 20.0
+#: Seconds the move picker is given to list the target note once its title is typed.
+PICKER_WAIT = 10.0
 
 
 class MapsRun:
@@ -680,6 +728,138 @@ class MapsRun:
             raise UiError(tr("aucune ligne « 🗺️ … » dans la feuille", "no « 🗺️ … » row in the sheet"))
         ctx.log(tr(f"ligne de la trace : « {row} »", f"track row: « {row} »"))
 
+    def track_menu(self) -> None:
+        """In the note, the track's ⋯ offers « Déplacer… » and « Où est cette trace ? », and no « Dans la
+        note »; the entry's face shows no « Où est cette trace ? ». The track moves to the note the Maps
+        recording made; in the Maps list the track shows no « Où est « <name> » ? » button, and its ⋯
+        offers « Où est cette trace ? » and names that note.
+
+        A label counts in a node's text and in its content-desc alike (maps.labels_hold, maps.sheet_offers).
+
+        Both notes are this run's own and are deleted by the last check. Nothing goes to a server:
+        the confirmation is read for its first sentence only.
+
+        The track's name is read in the note from its ⋯'s aria-label (« Actions de la trace <name> »),
+        the note holding one track; the same ⋯ is then found in the Maps list by that label. The
+        picker's search gets the target title as ``input text`` can type it (maps.move_query).
+        """
+        ctx, d = self.ctx, self.ctx.device
+        others = [title for title in self.notes if title != self.note_title]
+        if not self.note_with_track or not others:
+            raise ScenarioSkipped(
+                tr(
+                    "il faut la note avec une trace et la note de l'enregistrement depuis Cartes",
+                    "needs the note holding a track and the note of the recording from Maps",
+                )
+            )
+        other = others[0]
+        app.open_notes_list(d, app.reset_to_home(d))
+        app.open_note(d, self.note_title)
+        prefix = maps.TRACK_MENU_DESC.format(name="")
+        nodes = d.wait_dump(timeout=10, regex="^" + re.escape(prefix))
+        menus = [n for n in nodes if n.content_desc.startswith(prefix)]
+        if len(menus) != 1:
+            raise UiError(tr(f"{len(menus)} ⋯ de trace dans la note", f"{len(menus)} track ⋯ in the note"))
+        desc = menus[0].content_desc
+        if maps.labels_hold(nodes, maps.TRACK_WHERE):
+            raise UiError(
+                tr(
+                    f"« {maps.TRACK_WHERE} » encore sur l'entrée de trace",
+                    f"« {maps.TRACK_WHERE} » still on the track entry",
+                )
+            )
+        sheet = self.open_track_sheet(desc)
+        rows = maps.sheet_rows(sheet)
+        ctx.log(tr(f"⋯ dans la note : {rows}", f"⋯ in the note: {rows}"))
+        problem = ""
+        if not maps.sheet_offers(sheet, maps.TRACK_WHERE):
+            problem = tr(f"« {maps.TRACK_WHERE} » absent de la feuille", f"« {maps.TRACK_WHERE} » missing from the sheet")
+        elif not any(maps.TRACK_MOVE in row for row in rows):
+            problem = tr(f"« {maps.TRACK_MOVE} » absent de la feuille", f"« {maps.TRACK_MOVE} » missing from the sheet")
+        elif maps.in_note_title(rows) is not None:
+            problem = tr("« Dans la note » offert dans sa propre note", "« Dans la note » offered in its own note")
+        if problem:
+            self.close_track_sheet()
+            raise UiError(problem)
+        app.tap_in_view(d, contains=maps.TRACK_MOVE)
+        nodes = d.wait_dump(timeout=15, text=maps.MOVE_TITLE)
+        field = maps.move_search_field(nodes)
+        if field is None:
+            raise UiError(tr("champ de recherche absent du choix de note", "search field missing from the note picker"))
+        d.tap(field)
+        d.type_checked(maps.move_query(other), maps.move_search_field)
+        d.hide_keyboard()
+        row = self.wait_picker_row(other)
+        d.tap(row)
+        message = d.wait_for(timeout=10, resource_id=nfc.DIALOG_MESSAGE).text
+        ctx.log(tr(f"confirmation : « {message} »", f"confirmation: « {message} »"))
+        if not maps.move_confirm_expected(message, self.note_title, other):
+            d.back()
+            raise UiError(
+                tr(
+                    f"la confirmation ne nomme pas « {self.note_title} » puis « {other} »",
+                    f"the confirmation does not name « {self.note_title} » then « {other} »",
+                )
+            )
+        d.tap(d.wait_for(timeout=5, resource_id=nfc.DIALOG_OK))
+        d.wait_gone(timeout=10, resource_id=nfc.DIALOG_MESSAGE)
+        if not maps.track_items(maps.open_maps(d)):
+            app.tap_in_view(d, text=maps.TRACKS)
+        named = maps.WHERE_NAMED.format(title=desc[len(prefix) :])
+        if maps.labels_hold(d.wait_dump(timeout=10, desc=desc), named):
+            raise UiError(tr(f"« {named} » encore dans la liste de Cartes", f"« {named} » still in the Maps list"))
+        sheet = self.open_track_sheet(desc)
+        rows = maps.sheet_rows(sheet)
+        ctx.log(tr(f"⋯ dans Cartes : {rows}", f"⋯ in Maps: {rows}"))
+        self.close_track_sheet()
+        if not maps.sheet_offers(sheet, maps.TRACK_WHERE):
+            raise UiError(
+                tr(
+                    f"« {maps.TRACK_WHERE} » absent de la feuille de Cartes",
+                    f"« {maps.TRACK_WHERE} » missing from the Maps sheet",
+                )
+            )
+        moved_to = maps.in_note_title(rows)
+        if moved_to != other:
+            raise UiError(
+                tr(
+                    f"la trace se dit dans « {moved_to} », attendu « {other} »",
+                    f"the track reads in « {moved_to} », expected « {other} »",
+                )
+            )
+
+    def wait_picker_row(self, title: str) -> Node:
+        """The move picker's row of title (maps.move_picker_row), polled for PICKER_WAIT seconds; UiError after."""
+        d = self.ctx.device
+        deadline = time.monotonic() + PICKER_WAIT
+        while True:
+            row = maps.move_picker_row(d.dump(), title)
+            if row is not None:
+                return row
+            if time.monotonic() >= deadline:
+                raise UiError(tr(f"« {title} » absente du choix de note", f"« {title} » missing from the note picker"))
+            time.sleep(0.5)
+
+    def open_track_sheet(self, desc: str) -> list[Node]:
+        """Taps the ⋯ whose aria-label is desc; returns the dump once its sheet shows « Renommer ».
+
+        The sheet is left open: the caller taps a row or closes it (close_track_sheet).
+        """
+        d = self.ctx.device
+        app.tap_in_view(d, desc=desc)
+        return d.wait_dump(timeout=15, contains=maps.TRACK_RENAME)
+
+    def close_track_sheet(self) -> None:
+        """Closes the open ⋯ sheet by its « Annuler », the last one of the dump; nothing is chosen."""
+        d = self.ctx.device
+        cancel = [n for n in find_all(d.dump(), text=maps.SHEET_CANCEL, class_name="Button") if n.visible]
+        if not cancel:
+            raise UiError(
+                tr(f"« {maps.SHEET_CANCEL} » absent de la feuille", f"« {maps.SHEET_CANCEL} » missing from the sheet")
+            )
+        d.tap(cancel[-1])
+        d.wait_gone(timeout=10, contains=maps.TRACK_RENAME)
+
     # ── Profiles and map settings ────────────────────────────────────────
 
     def car_profile(self) -> None:
@@ -964,6 +1144,7 @@ def run(ctx) -> None:
         state.record_from_maps,
         state.track_in_note,
         state.share_track,
+        state.track_menu,
         state.car_profile,
         state.map_settings,
         state.gestures_guide,

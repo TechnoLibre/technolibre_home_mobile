@@ -65,7 +65,9 @@ frame_error, geometry_text, preview_state, camera_angles,
 camera_has_position, camera_following, active_profile,
 settings_missing, guide_shown, guide_card, dashboard_shown,
 compass_accuracy, source_items, track_items, note_title_for,
-track_share_row, zone_form, zones, part_outcome) take
+track_share_row, sheet_rows, sheet_offers, labels_hold, in_note_title,
+move_confirm_expected, move_query, move_search_field, move_picker_row,
+zone_form, zones, part_outcome) take
 data and return data; the others drive the phone. Nothing here deletes a
 note: the scenario deletes the notes it made with nfc.delete_own_note. A
 zone is deleted only by delete_zone, under the name the scenario gave it,
@@ -77,6 +79,7 @@ from __future__ import annotations
 import re
 import struct
 import time
+import unicodedata
 from dataclasses import dataclass, field
 
 from . import android, app, nfc, webview
@@ -214,6 +217,23 @@ NOTE_SHARE_ID = "note__control__share"  # shown while the note's options are ope
 SHARE_CLOSE = "Fermer"  # button.close, the share sheet's last button
 # NoteShareSheetComponent.entryLabel of a track: 🗺️ + trackSummary « name — 0.00 km — 0:00:00 »
 TRACK_SHARE_ROW = re.compile(r"^🗺\ufe0f? (?P<name>.+) — \d+\.\d\d km — \d+:\d\d:\d\d$")
+TRACK_MENU_DESC = "Actions de la trace {name}"  # track.menu.open, the aria-label of a track's ⋯
+TRACK_MOVE = "Déplacer vers une autre note…"  # track.menu.move
+TRACK_WHERE = "Où est cette trace ?"  # data_map.where.open_track, a row of the ⋯ sheet, not on the entry's face
+#: data_map.where.open_named, the aria-label of an inspector button named after its note or track; a track of
+#: the Maps list has none, its inspector is a row of its ⋯ sheet.
+WHERE_NAMED = "Où est « {title} » ?"
+MOVE_SEARCH = "Rechercher une note"  # track.move.search, the picker's field
+MOVE_TITLE = "Choisir une note"  # track.move.title, the picker's heading
+# track.move.confirm_moves, the first sentence of the move's confirmation
+MOVE_CONFIRM_FIRST = (
+    "Elle quitte « {source} » et s'ajoute à la fin de « {target} », avec la même identité : rien n'est copié."
+)
+TRACK_IN_NOTE = re.compile(r"Dans la note « (.+?) »")  # track.menu.in_note, shown outside the track's note
+TRACK_RENAME = "Renommer"  # track.menu.rename, a row of every track's ⋯ sheet
+SHEET_CANCEL = "Annuler"  # button.cancel, the last button of a ⋯ sheet and of the move picker
+#: Classes of a sheet row: a ``<button>``, or one with ``role="menuitem"``, which the WebView reads as a MenuItem.
+SHEET_ROW_CLASSES = ("Button", "MenuItem")
 
 # ── The frame's pixels ───────────────────────────────────────────────────
 
@@ -463,6 +483,87 @@ def track_share_row(nodes: list[Node]) -> str | None:
     for n in nodes:
         if TRACK_SHARE_ROW.match(n.text.strip()):
             return n.text.strip()
+    return None
+
+
+def _sheet_row(node: Node) -> bool:
+    """A button or a menu item: the WebView reads a sheet row (``role="menuitem"``) as ``android.view.MenuItem``."""
+    return node.class_name.endswith(SHEET_ROW_CLASSES)
+
+
+def sheet_rows(nodes: list[Node]) -> list[str]:
+    """The labels of the buttons and menu items of the dump, in order: the rows of an open ⋯ sheet, then « Annuler »."""
+    return [(n.text or n.content_desc).strip() for n in nodes if _sheet_row(n) and (n.text or n.content_desc).strip()]
+
+
+def labels_hold(nodes: list[Node], needle: str) -> bool:
+    """Whether needle is in the text or in the content-desc of one of nodes.
+
+    The WebView reads a button's visible text as ``text`` and its
+    aria-label as ``content_desc``; a node can carry both, different, and
+    either one alone names the control.
+    """
+    return any(needle in n.text or needle in n.content_desc for n in nodes)
+
+
+def sheet_offers(nodes: list[Node], needle: str) -> bool:
+    """Whether a button or menu item of the dump holds needle in its text or its content-desc (labels_hold)."""
+    return labels_hold([n for n in nodes if _sheet_row(n)], needle)
+
+
+def in_note_title(rows: list[str]) -> str | None:
+    """The note title of the « Dans la note « … » » row, or None when the sheet has none."""
+    for row in rows:
+        m = TRACK_IN_NOTE.search(row)
+        if m:
+            return m.group(1)
+    return None
+
+
+def move_confirm_expected(message: str, source: str, target: str) -> bool:
+    """Whether the move's confirmation opens on the sentence that names both notes."""
+    return message.startswith(MOVE_CONFIRM_FIRST.format(source=source, target=target))
+
+
+def move_query(title: str) -> str:
+    """What to type in the picker's search to find title: its accents dropped, cut at the first untypable character.
+
+    The picker matches its query without case nor accents
+    (moveCandidates), so « déc. » is found by « dec. »; ``input text``
+    types printable ASCII only (textinput), so a character still outside
+    it once folded (a narrow no-break space of a date) ends the query.
+    """
+    folded = "".join(c for c in unicodedata.normalize("NFD", title) if not unicodedata.combining(c))
+    typable = re.match(r"[ -~]*", folded).group(0)
+    return typable.rstrip()
+
+
+def move_search_field(nodes: list[Node]) -> Node | None:
+    """The picker's search field: the EditText labelled « Rechercher une note », else the dump's last EditText.
+
+    The WebView may expose the field's aria-label as its content-desc or
+    not at all; the picker is rendered after the note it covers, so its
+    field comes after the note's own fields in document order.
+    """
+    fields = [n for n in nodes if n.class_name.endswith("EditText")]
+    named = [n for n in fields if MOVE_SEARCH in (n.text, n.content_desc)]
+    if named:
+        return named[0]
+    return fields[-1] if fields else None
+
+
+def move_picker_row(nodes: list[Node], title: str) -> Node | None:
+    """The picker's row of the note title: the first row after the search field whose text holds title.
+
+    Only the buttons after the field count: before it, the note under the
+    picker may show a track named like the target (its ⋯ reads the name).
+    """
+    field = move_search_field(nodes)
+    if field is None:
+        return None
+    for n in nodes[nodes.index(field) + 1 :]:
+        if _sheet_row(n) and title in n.text:
+            return n
     return None
 
 

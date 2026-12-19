@@ -1,10 +1,20 @@
-import { useState, xml } from "@odoo/owl";
+import { onWillStart, useState, xml } from "@odoo/owl";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { useFeatureSection } from "../../../utils/featureSection";
 import { isHttpAllowed, setHttpAllowed } from "../../../services/odoo/httpPolicy";
 import { reminderSettings, scheduleReminders, setReminderSettings } from "../../../services/calendarReminders";
 import { attachmentSettings, setAttachmentSettings } from "../../../services/attachmentService";
+import { readSyncAll, syncAllTarget, writeSyncAll, type SyncAllSetting } from "../../../services/syncAllNotes";
+import { serverLabel } from "../../../services/noteRemoteDelete";
+import { syncConfigIdFor } from "../../../models/syncConfig";
+import { Events } from "../../../constants/events";
+
+/** A server « Synchroniser toutes les notes » can name: its sync config id and how the picker shows it. */
+interface SyncAllServer {
+  id: string;
+  label: string;
+}
 
 export class OptionsSyncComponent extends EnhancedComponent {
   static template = xml`
@@ -25,6 +35,20 @@ export class OptionsSyncComponent extends EnhancedComponent {
       <t t-slot="aside"/>
       <div t-if="state.expanded" id="options-sync__body" class="options-sync__body">
         <p class="options-sync__info" t-esc="t('message.sync_config_info')" />
+        <label class="options-check">
+          <input type="checkbox" id="options-sync__all-notes" t-att-checked="state.syncAll.on" t-on-change="(ev) => this.setSyncAllOn(ev.target.checked)" />
+          <t t-esc="t('sync.all_notes')"/>
+        </label>
+        <label t-if="showServerPicker" class="options-sync__info">
+          <t t-esc="t('sync.all_notes_server')"/>
+          <select id="options-sync__all-notes-server" t-on-change="(ev) => this.setSyncAllServer(ev.target.value)">
+            <option value="" t-att-selected="!chosenServer" t-esc="t('sync.all_notes_choose')"/>
+            <t t-foreach="state.servers" t-as="server" t-key="server.id">
+              <option t-att-value="server.id" t-att-selected="server.id === chosenServer" t-esc="server.label"/>
+            </t>
+          </select>
+        </label>
+        <p class="options-check__hint" id="options-sync__all-notes-hint" t-esc="syncAllHint" />
         <label class="options-check">
           <input type="checkbox" t-att-checked="state.allowHttp" t-on-change="onToggleHttp" />
           <t t-esc="t('sync.allow_http')"/>
@@ -63,7 +87,87 @@ export class OptionsSyncComponent extends EnhancedComponent {
     useFeatureSection("sync", () => { this.state.expanded = true; });
     this.state = useState({
       expanded: false, allowHttp: isHttpAllowed(), reminders: { ...reminderSettings() }, attachments: { ...attachmentSettings() },
+      syncAll: { on: false, configId: null } as SyncAllSetting,
+      servers: [] as SyncAllServer[],
     });
+    onWillStart(() => this.loadSyncAll());
+  }
+
+  /**
+   * Reads « Synchroniser toutes les notes » and the servers it can name:
+   * the applications that can sync, in the order they were added, each
+   * shown by its host and database. A read that fails leaves it off.
+   */
+  async loadSyncAll(): Promise<void> {
+    try {
+      const apps = (await this.appService.getApps()).filter((a) => a.database);
+      this.state.servers = apps.map((a) => {
+        const id = syncConfigIdFor(a.url, a.username, a.database);
+        return { id, label: `${serverLabel(id)} · ${a.database}` };
+      });
+      this.state.syncAll = await readSyncAll(this.databaseService);
+    } catch {
+      this.state.syncAll = { on: false, configId: null };
+    }
+  }
+
+  /** The server the setting stores, while it is set up; else null. */
+  get chosenServer(): string | null {
+    const id = this.state.syncAll.configId;
+    return id !== null && this.state.servers.some((s: SyncAllServer) => s.id === id) ? id : null;
+  }
+
+  /**
+   * The server picker shows while the setting is on and there is a
+   * server to choose: several servers, or one while the stored server is
+   * no longer set up (syncAllTarget then sends nothing until a choice).
+   */
+  get showServerPicker(): boolean {
+    const servers: SyncAllServer[] = this.state.servers;
+    if (!this.state.syncAll.on || servers.length === 0) return false;
+    return servers.length > 1 || (this.state.syncAll.configId !== null && this.chosenServer === null);
+  }
+
+  /**
+   * What « Synchroniser toutes les notes » does now, one sentence: no
+   * server, off, a server still to choose (among several, or the stored
+   * one no longer set up), or the server every note goes to
+   * (syncAllTarget).
+   */
+  get syncAllHint(): string {
+    const servers: SyncAllServer[] = this.state.servers;
+    if (servers.length === 0) return this.t("sync.all_notes_hint_none");
+    if (!this.state.syncAll.on) return this.t("sync.all_notes_hint_off");
+    const target = syncAllTarget(this.state.syncAll, servers.map((s) => s.id));
+    const server = servers.find((s) => s.id === target);
+    return server ? this.t("sync.all_notes_hint_on", { server: server.label }) : this.t("sync.all_notes_hint_choose");
+  }
+
+  /**
+   * Turns « Synchroniser toutes les notes » on or off, the stored server
+   * kept; turned on with a single server, that server is stored as the
+   * one chosen, so a second server added later does not end the setting.
+   */
+  async setSyncAllOn(on: boolean): Promise<void> {
+    const servers: SyncAllServer[] = this.state.servers;
+    const configId = on && servers.length === 1 ? servers[0].id : this.state.syncAll.configId;
+    await this.saveSyncAll({ on, configId });
+  }
+
+  /** Names the server « Synchroniser toutes les notes » sends to; "" names none. */
+  async setSyncAllServer(configId: string): Promise<void> {
+    await this.saveSyncAll({ ...this.state.syncAll, configId: configId || null });
+  }
+
+  /**
+   * Stores the setting, then asks for a flush (Events.OUTBOX_QUEUED): the
+   * flush queues the notes it now sends (SyncService.planSyncAll) and
+   * cancels the track uploads it no longer does (TrackSyncService.plan).
+   */
+  private async saveSyncAll(next: SyncAllSetting): Promise<void> {
+    await writeSyncAll(this.databaseService, next);
+    this.state.syncAll = next;
+    this.eventBus?.trigger(Events.OUTBOX_QUEUED, {});
   }
 
   /** Stores one attachment setting; an empty or zero size is no limit. */
