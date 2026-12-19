@@ -66,7 +66,7 @@ describe("Fonctionnalités: the demo of a feature", () => {
 
     it("in English the reason is the English one", async () => {
         const { host } = await mounted("system.webview-check");
-        host.querySelector<HTMLElement>(".features__lang-toggle")!.click();
+        host.querySelector<HTMLElement>(".features__lang button[lang='en']")!.click();
         await nextRender();
         expect(host.querySelector("p.features__demo-reason")?.textContent?.trim())
             .toBe("Shows only on a WebView older than the build target.");

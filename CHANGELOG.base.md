@@ -826,6 +826,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   lost creation and « Delete everywhere » work as before
 
 ### Fixed
+- **Search in Options › Features** — the search now filters: a word must
+  appear as is, case and accents aside, in a feature's id, label,
+  description, files or how-it-works; letters scattered in order count
+  only in the id and label, and from 3 characters. « Clavardage » used
+  to keep most features, through letters spread over long texts. Lists
+  put first the features holding the word as is in their id or label,
+  then those holding it in their description, files or how-it-works,
+  then those found only through scattered letters, however many hits a
+  feature holds. Inside each of these groups, and everywhere without a
+  search, the tree at every level and the lists sort alphabetically by
+  the label in the page's language, a leading emoji aside: « 📝 Notes »
+  files under N, and switching FR/EN re-sorts. The dashboard's
+  « À compléter » chips, which now show labels rather than ids, each
+  graph node's dependencies and the detail's « Dépend de » and
+  « Utilisé par » lists follow the same order. During a search, the
+  parents of each match open on their own and a ▸/▾ touch still folds or
+  unfolds them; the rows kept only around a match are greyed, so the
+  matching ones stand out; clearing the search brings back the tree as
+  it was. A « Titles only » switch beside the field, off by default,
+  kept across visits and with a knob that stands out in every theme,
+  limits the search to the label in the page's language, which must hold
+  the query as is, case, accents and repeated spaces aside, in the tree
+  as in the lists: « liste » no longer finds a label that only scatters
+  its letters. A search that finds nothing reads « No feature matches ».
+  The FR | EN control of the header shows both languages, the current
+  one pressed: the former button showed the language a tap leads to,
+  which read as the current one. Choosing a language now also redraws
+  the texts the page writes itself, which stayed in English or in
+  French whatever the choice: the counters, the status list, the
+  matrix head and its status and demo cells, the cards' « ▶ demo », the
+  whole dashboard, and the detail's section titles and demo button
 - **Buttons, fields and lists follow the theme** — a button, field or list
   the app left unstyled kept the WebView's black text in a small system
   font, black on black in Night and Contrast; each now takes the page's
@@ -2292,6 +2323,43 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   « Supprimer partout » marchent comme avant
 
 ### Corrigé
+- **Recherche dans Options › Fonctionnalités** — la recherche filtre
+  désormais : un mot doit figurer tel quel, casse et accents mis à part,
+  dans l'id, le libellé, la description, les fichiers ou le
+  fonctionnement d'une fonctionnalité ; des lettres éparses dans l'ordre
+  ne comptent que dans l'id et le libellé, et dès 3 caractères.
+  « Clavardage » gardait la plupart des fonctionnalités, par des lettres
+  semées dans de longs textes. Les listes mettent d'abord les
+  fonctionnalités qui portent le mot tel quel dans leur id ou leur
+  libellé, puis celles qui le portent dans leur description, leurs
+  fichiers ou leur fonctionnement, puis celles trouvées seulement par
+  des lettres éparses, quel que soit le nombre de correspondances. Dans
+  chacun de ces groupes, et partout sans recherche, l'arbre à chaque
+  niveau et les listes suivent l'ordre alphabétique du libellé dans la
+  langue de la page, emoji de tête mis à part : « 📝 Notes » se range
+  sous N, et basculer FR/EN retrie. Les puces « À compléter » du tableau
+  de bord, qui affichent désormais le libellé plutôt que l'id, les
+  dépendances de chaque nœud du graphe et les listes « Dépend de » et
+  « Utilisé par » du détail suivent le même ordre. Pendant une
+  recherche, les parents de chaque résultat s'ouvrent d'eux-mêmes et un
+  toucher sur ▸/▾ les replie ou les rouvre encore ; les lignes gardées
+  seulement autour d'un résultat sont grisées, pour que les résultats
+  ressortent ; vider la recherche rend l'arbre tel qu'il était. Un
+  interrupteur « Titres seulement » à côté du champ, éteint par défaut,
+  gardé d'une visite à l'autre et dont le bouton se détache dans tous
+  les thèmes, limite la recherche au libellé dans la langue de la page,
+  qui doit porter la recherche telle quelle, casse, accents et espaces
+  répétés mis à part, dans l'arbre comme dans les listes : « liste » ne
+  trouve plus un libellé qui n'en sème que les lettres. Une recherche
+  sans résultat affiche « Aucune fonctionnalité ne correspond ». Le
+  contrôle FR | EN de l'en-tête montre les deux langues, la courante
+  enfoncée : l'ancien bouton affichait la langue où mène un toucher, qui
+  se lisait comme la langue courante. Choisir une langue retraduit aussi
+  les textes que la page écrit elle-même, restés en anglais ou en
+  français quel que soit le choix : les compteurs, la liste des statuts,
+  l'en-tête de la matrice et ses cellules de statut et de démo, le
+  « ▶ démo » des cartes, tout le tableau de bord, et les titres de
+  section et le bouton de démo du détail
 - **Les boutons, champs et listes suivent le thème** — un bouton, un champ
   ou une liste que l'app laissait sans style gardait le texte noir de la
   WebView, dans une petite police système, noir sur noir en Nuit et en

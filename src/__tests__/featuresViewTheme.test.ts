@@ -57,7 +57,7 @@ describe("features view theme", () => {
     );
 
     it.each(CASES.map((t) => [label(t), t] as const))(
-        "%s: links, descriptions and the count chip read at 4.5:1 at least",
+        "%s: links, descriptions, context rows and the count chip read at 4.5:1 at least",
         (_name, theme) => {
             const vars = featureVars(theme);
             const bg = resolveVar("var(--background)", vars);
@@ -68,11 +68,47 @@ describe("features view theme", () => {
             expect(contrast(color("#options-features .features__description"), bg)).toBeGreaterThanOrEqual(4.5);
             expect(contrast(color("#options-features .features__card-desc"), card)).toBeGreaterThanOrEqual(4.5);
             expect(contrast(color("#options-features .features__demo-reason"), bg)).toBeGreaterThanOrEqual(4.5);
+            // A row a search keeps only for the matches around it; selected, it keeps the text colour.
+            const context = color(
+                "#options-features .features__row--context:not(.features__row--selected) .features__label");
+            expect(contrast(context, bg)).toBeGreaterThanOrEqual(4.5);
             // The count chip draws its own surface: its digits read against it, not the page.
             expect(contrast(color("#options-features .features__count"), resolveVar("var(--row-selected-bg)", vars)))
                 .toBeGreaterThanOrEqual(4.5);
         },
     );
+
+    it.each(CASES.map((t) => [label(t), t] as const))(
+        "%s: the « Titres seulement » knob reads at 3:1 at least on its track, off and on",
+        (_name, theme) => {
+            const vars = featureVars(theme);
+            const bg = (selector: string) => resolveVar(declsOf(CSS, selector).background, vars);
+            // The on rule moves the knob without repainting it: it keeps the off colour.
+            const knob = bg("#options-features .features__switch-knob::after");
+            expect(contrast(knob, bg("#options-features .features__switch-knob"))).toBeGreaterThanOrEqual(3);
+            expect(contrast(knob, bg("#options-features .features__switch--on .features__switch-knob")))
+                .toBeGreaterThanOrEqual(3);
+        },
+    );
+
+    it.each(CASES.map((t) => [label(t), t] as const))(
+        "%s: the pressed catalogue language reads at 4.5:1 at least on its surface",
+        (_name, theme) => {
+            const vars = featureVars(theme);
+            const on = declsOf(CSS, "#options-features .features__header .features__lang .features__lang--on");
+            expect(contrast(resolveVar("var(--text)", vars), resolveVar(on.background, vars)))
+                .toBeGreaterThanOrEqual(4.5);
+        },
+    );
+
+    it("the pressed catalogue language outranks the header's transparent button rule, in bold", () => {
+        const on = "#options-features .features__header .features__lang .features__lang--on";
+        expect(declsOf(CSS, on).background).toBe("var(--surface-btn-active)");
+        expect(declsOf(CSS, on)["font-weight"]).toBe("600");
+        expect(outranks(specificity(on), specificity("#options-features .features__header button"))).toBe(true);
+        expect(outranks(specificity(on),
+            specificity("#options-features .features__header .features__lang button"))).toBe(true);
+    });
 
     it("the view takes the theme's text colour", () => {
         expect(declsOf(CSS, "#options-features").color).toBe("var(--text)");

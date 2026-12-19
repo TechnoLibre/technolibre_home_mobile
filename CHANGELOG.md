@@ -820,6 +820,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   lost creation and « Delete everywhere » work as before
 
 ### Fixed
+- **Search in Options › Features** — the search now filters: a word must
+  appear as is, case and accents aside, in a feature's id, label,
+  description, files or how-it-works; letters scattered in order count
+  only in the id and label, and from 3 characters. « Clavardage » used
+  to keep most features, through letters spread over long texts. Lists
+  put first the features holding the word as is in their id or label,
+  then those holding it in their description, files or how-it-works,
+  then those found only through scattered letters, however many hits a
+  feature holds. Inside each of these groups, and everywhere without a
+  search, the tree at every level and the lists sort alphabetically by
+  the label in the page's language, a leading emoji aside: « 📝 Notes »
+  files under N, and switching FR/EN re-sorts. The dashboard's
+  « À compléter » chips, which now show labels rather than ids, each
+  graph node's dependencies and the detail's « Dépend de » and
+  « Utilisé par » lists follow the same order. During a search, the
+  parents of each match open on their own and a ▸/▾ touch still folds or
+  unfolds them; the rows kept only around a match are greyed, so the
+  matching ones stand out; clearing the search brings back the tree as
+  it was. A « Titles only » switch beside the field, off by default,
+  kept across visits and with a knob that stands out in every theme,
+  limits the search to the label in the page's language, which must hold
+  the query as is, case, accents and repeated spaces aside, in the tree
+  as in the lists: « liste » no longer finds a label that only scatters
+  its letters. A search that finds nothing reads « No feature matches ».
+  The FR | EN control of the header shows both languages, the current
+  one pressed: the former button showed the language a tap leads to,
+  which read as the current one. Choosing a language now also redraws
+  the texts the page writes itself, which stayed in English or in
+  French whatever the choice: the counters, the status list, the
+  matrix head and its status and demo cells, the cards' « ▶ demo », the
+  whole dashboard, and the detail's section titles and demo button
 - **Buttons, fields and lists follow the theme** — a button, field or list
   the app left unstyled kept the WebView's black text in a small system
   font, black on black in Night and Contrast; each now takes the page's
