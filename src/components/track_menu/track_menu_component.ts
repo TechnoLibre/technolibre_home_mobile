@@ -70,7 +70,8 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
  * over loadDataMapInput, local tables only) and the stop of its note's
  * sync, read from the same snapshot, for the Odoo line. Without a server
  * there is no Odoo group; while the track records, only copy, then
- * « Dans la note « … » › » outside the note screen, stats and rename.
+ * « Dans la note « … » › » outside the note screen, stats, « Où est
+ * cette trace ? › » and rename.
  *
  * « Copier les coordonnées » writes the clipboard inside the tap
  * (onChoose runs in it): a write after an await loses the tap's user
@@ -112,9 +113,11 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
  * « Envoyer maintenant », « Revérifier le serveur » (recheckOptionalModels
  * on each server of the causes, then a flush; the sheet opens again with
  * each server's answer above the causes), « Synchro de la note », the
- * map's or the server's settings, and « Où est cette trace ? › », which
- * calls the host's `openWhere` (the Maps list opens its own inspector),
- * else asks the note screen (Events.OPEN_DATA_WHERE). « Synchro de la
+ * map's or the server's settings, and « Où est cette trace ? › ». That
+ * row, also in the Trace group of the ⋯ sheet, calls the host's
+ * `openWhere` (the Maps list opens its own inspector), else asks the
+ * note screen (Events.OPEN_DATA_WHERE), once the sheet's popstate has
+ * landed like every follow-up dialog. « Synchro de la
  * note › », in the Odoo group too, opens NoteSyncSheetComponent once the
  * track sheet's popstate has landed; a change there reloads the notes
  * (Events.RELOAD_NOTES, read by the note screen's sync indicator) and

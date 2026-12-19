@@ -496,6 +496,9 @@ describe("Maps screen, ⋯ on each track", () => {
         expect(menus.map((m) => m.length)).toEqual([1, 1]);
         expect(items.map((li) => li.querySelector(".track-menu__btn")!.getAttribute("aria-label")))
             .toEqual(["Actions de la trace Tour", "Actions de la trace Live"]);
+        // Each row holds the track's button and its ⋯ only: the inspector is a row of the ⋯ sheet.
+        expect(items.map((li) => li.querySelectorAll(":scope > button").length)).toEqual([1, 1]);
+        expect(host.querySelector('[aria-label^="Où est « "]')).toBeNull();
     });
 
     it("an unnamed track's ⋯ is named after its note", async () => {

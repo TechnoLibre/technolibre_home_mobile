@@ -182,7 +182,7 @@ describe("Track ⋯ menu", () => {
         expect(sheet().textContent).toContain("Tour");
         expect(sheet().textContent).toContain("2.40 km");
         expect(sheet().textContent).toContain("0:02:00");
-        expect(ids()).toEqual(["export", "summary", "open_app", "copy", "stats", "rename", "move", "why", "send_now", "hold", "note_sync", "delete"]);
+        expect(ids()).toEqual(["export", "summary", "open_app", "copy", "stats", "where", "rename", "move", "why", "send_now", "hold", "note_sync", "delete"]);
         expect(env.trackStore.listPoints).toHaveBeenCalledWith("e1");
     });
 
@@ -303,7 +303,7 @@ describe("Track ⋯ menu", () => {
         expect(sheet().textContent).toContain(t("track.menu.odoo.note_stopped_keep"));
         expect(sheet().textContent).not.toContain(t("track.menu.odoo.pending"));
         for (const id of ["send_now", "hold", "send_again"]) expect(host.querySelector(`[data-id="${id}"]`)).toBeNull();
-        expect(ids()).toEqual(["export", "summary", "open_app", "copy", "stats", "rename", "move", "note_sync", "delete"]);
+        expect(ids()).toEqual(["export", "summary", "open_app", "copy", "stats", "where", "rename", "move", "note_sync", "delete"]);
     });
 
     it("hold on a sent track asks Retirer / Garder; Garder writes odooHold keep and flushes", async () => {
@@ -370,7 +370,7 @@ describe("Track ⋯ menu", () => {
         btn().click(); await settle();
         expect(sheet().textContent).not.toContain("Odoo");
         expect(loadDataMapInput).not.toHaveBeenCalled();
-        expect(ids()).toEqual(["export", "summary", "open_app", "copy", "stats", "rename", "move", "delete"]);
+        expect(ids()).toEqual(["export", "summary", "open_app", "copy", "stats", "where", "rename", "move", "delete"]);
     });
 
     it("delete asks first, then calls the host's deleteEntry", async () => {
@@ -405,10 +405,10 @@ describe("Track ⋯ menu", () => {
         expect(bus.trigger).toHaveBeenCalledWith(Events.OUTBOX_QUEUED, expect.anything());
     });
 
-    it("while recording the sheet shows only copy, stats and rename", async () => {
+    it("while recording the sheet shows only copy, stats, where and rename", async () => {
         await mountMenu({ params: { ...PARAMS, state: "recording", endedAt: null } });
         btn().click(); await settle();
-        expect(ids()).toEqual(["copy", "stats", "rename"]);
+        expect(ids()).toEqual(["copy", "stats", "where", "rename"]);
         expect(loadDataMapInput).not.toHaveBeenCalled();
     });
 
@@ -532,6 +532,28 @@ describe("Track ⋯ menu", () => {
         popSheet();
         await settle();
         expect(bus.trigger).toHaveBeenCalledWith(Events.OPEN_DATA_WHERE, { kind: "track", entryId: "e1" });
+    });
+
+    it("the ⋯ sheet's Où est cette trace ? asks the note screen once the sheet's back has landed", async () => {
+        await mountMenu();
+        btn().click(); await settle();
+        expect(item("where").textContent).toContain("Où est cette trace ?");
+        item("where").click();
+        expect(bus.trigger).not.toHaveBeenCalledWith(Events.OPEN_DATA_WHERE, expect.anything());
+        popSheet(); await settle();
+        expect(bus.trigger).toHaveBeenCalledWith(Events.OPEN_DATA_WHERE, { kind: "track", entryId: "e1" });
+        expect(host.querySelector(".action-sheet")).toBeNull();
+    });
+
+    it("the ⋯ sheet's Où est cette trace ? opens the Maps list's inspector there, recording too", async () => {
+        const openWhere = vi.fn();
+        await mountMenu({ from: "map", openWhere, params: { ...PARAMS, state: "recording", endedAt: null } });
+        btn().click(); await settle();
+        item("where").click();
+        expect(openWhere).not.toHaveBeenCalled();
+        popSheet(); await settle();
+        expect(openWhere).toHaveBeenCalledWith("e1");
+        expect(bus.trigger).not.toHaveBeenCalledWith(Events.OPEN_DATA_WHERE, expect.anything());
     });
 
     it("Revérifier le serveur rechecks the server of the cause, then shows its answer in the sheet", async () => {

@@ -44,13 +44,15 @@ fail alone:
   point enregistré. », and opens the Maps screen, which draws its map;
 - ``partage_trace``: that note's share sheet lists the track as
   « 🗺️ name — 0.00 km — 0:00:00 »; « Fermer » closes it, nothing is shared;
-- ``menu_trace``: in that note, the track's ⋯ offers « Déplacer vers une
-  autre note… » and no « Dans la note « … » »; the picker, searched for
-  the note the Maps recording made, moves the track there once its
-  confirmation opens on « Elle quitte « <note> » et s'ajoute à la fin de
-  « <other> » … »; the same track's ⋯ in the Maps list then reads « Dans
-  la note « <other> » », and « Annuler » closes it. Each row read is
-  logged; skipped without both notes;
+- ``menu_trace``: in that note, the track entry's face shows no « Où est
+  cette trace ? », and its ⋯ offers it, « Déplacer vers une autre note… »
+  and no « Dans la note « … » »; the picker, searched for the note the
+  Maps recording made, moves the track there once its confirmation opens
+  on « Elle quitte « <note> » et s'ajoute à la fin de « <other> » … »; in
+  the Maps list the same track shows no « Où est « <name> » ? » button,
+  and its ⋯ then offers « Où est cette trace ? » and reads « Dans la note
+  « <other> » », and « Annuler » closes it. Each row read is logged;
+  skipped without both notes;
 - ``profil_auto``: the active profile read on « Réglages de la carte »,
   « Auto » is chosen through the round button « Choisir un profil »; on a
   debug APK the map view's ``data-pitch`` reads CAR_PITCH within TILT_WAIT
@@ -727,8 +729,12 @@ class MapsRun:
         ctx.log(tr(f"ligne de la trace : « {row} »", f"track row: « {row} »"))
 
     def track_menu(self) -> None:
-        """In the note, the track's ⋯ offers « Déplacer… » and no « Dans la note »; the track moves to
-        the note the Maps recording made, and the Maps list's ⋯ then names that note.
+        """In the note, the track's ⋯ offers « Déplacer… » and « Où est cette trace ? », and no « Dans la
+        note »; the entry's face shows no « Où est cette trace ? ». The track moves to the note the Maps
+        recording made; in the Maps list the track shows no « Où est « <name> » ? » button, and its ⋯
+        offers « Où est cette trace ? » and names that note.
+
+        A label counts in a node's text and in its content-desc alike (maps.labels_hold, maps.sheet_offers).
 
         Both notes are this run's own and are deleted by the last check. Nothing goes to a server:
         the confirmation is read for its first sentence only.
@@ -755,10 +761,20 @@ class MapsRun:
         if len(menus) != 1:
             raise UiError(tr(f"{len(menus)} ⋯ de trace dans la note", f"{len(menus)} track ⋯ in the note"))
         desc = menus[0].content_desc
-        rows = self.open_track_sheet(desc)
+        if maps.labels_hold(nodes, maps.TRACK_WHERE):
+            raise UiError(
+                tr(
+                    f"« {maps.TRACK_WHERE} » encore sur l'entrée de trace",
+                    f"« {maps.TRACK_WHERE} » still on the track entry",
+                )
+            )
+        sheet = self.open_track_sheet(desc)
+        rows = maps.sheet_rows(sheet)
         ctx.log(tr(f"⋯ dans la note : {rows}", f"⋯ in the note: {rows}"))
         problem = ""
-        if not any(maps.TRACK_MOVE in row for row in rows):
+        if not maps.sheet_offers(sheet, maps.TRACK_WHERE):
+            problem = tr(f"« {maps.TRACK_WHERE} » absent de la feuille", f"« {maps.TRACK_WHERE} » missing from the sheet")
+        elif not any(maps.TRACK_MOVE in row for row in rows):
             problem = tr(f"« {maps.TRACK_MOVE} » absent de la feuille", f"« {maps.TRACK_MOVE} » missing from the sheet")
         elif maps.in_note_title(rows) is not None:
             problem = tr("« Dans la note » offert dans sa propre note", "« Dans la note » offered in its own note")
@@ -789,9 +805,20 @@ class MapsRun:
         d.wait_gone(timeout=10, resource_id=nfc.DIALOG_MESSAGE)
         if not maps.track_items(maps.open_maps(d)):
             app.tap_in_view(d, text=maps.TRACKS)
-        rows = self.open_track_sheet(desc)
+        named = maps.WHERE_NAMED.format(title=desc[len(prefix) :])
+        if maps.labels_hold(d.wait_dump(timeout=10, desc=desc), named):
+            raise UiError(tr(f"« {named} » encore dans la liste de Cartes", f"« {named} » still in the Maps list"))
+        sheet = self.open_track_sheet(desc)
+        rows = maps.sheet_rows(sheet)
         ctx.log(tr(f"⋯ dans Cartes : {rows}", f"⋯ in Maps: {rows}"))
         self.close_track_sheet()
+        if not maps.sheet_offers(sheet, maps.TRACK_WHERE):
+            raise UiError(
+                tr(
+                    f"« {maps.TRACK_WHERE} » absent de la feuille de Cartes",
+                    f"« {maps.TRACK_WHERE} » missing from the Maps sheet",
+                )
+            )
         moved_to = maps.in_note_title(rows)
         if moved_to != other:
             raise UiError(
@@ -813,14 +840,14 @@ class MapsRun:
                 raise UiError(tr(f"« {title} » absente du choix de note", f"« {title} » missing from the note picker"))
             time.sleep(0.5)
 
-    def open_track_sheet(self, desc: str) -> list[str]:
-        """Taps the ⋯ whose aria-label is desc; returns its sheet's rows (maps.sheet_rows) once « Renommer » shows.
+    def open_track_sheet(self, desc: str) -> list[Node]:
+        """Taps the ⋯ whose aria-label is desc; returns the dump once its sheet shows « Renommer ».
 
         The sheet is left open: the caller taps a row or closes it (close_track_sheet).
         """
         d = self.ctx.device
         app.tap_in_view(d, desc=desc)
-        return maps.sheet_rows(d.wait_dump(timeout=15, contains=maps.TRACK_RENAME))
+        return d.wait_dump(timeout=15, contains=maps.TRACK_RENAME)
 
     def close_track_sheet(self) -> None:
         """Closes the open ⋯ sheet by its « Annuler », the last one of the dump; nothing is chosen."""

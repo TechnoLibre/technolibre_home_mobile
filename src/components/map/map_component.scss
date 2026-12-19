@@ -266,7 +266,7 @@
 		gap: 6px;
 	}
 
-	// The track's button, then its ⋯, then « ℹ ».
+	// The track's button, then its ⋯.
 	&__track-item {
 		display: flex;
 		gap: 6px;
@@ -290,19 +290,6 @@
 			border-color: #2563eb;
 			box-shadow: inset 3px 0 0 #2563eb;
 		}
-	}
-
-	&__track-where {
-		flex: none;
-		min-width: 48px;
-		padding: 0 12px;
-		border: 1px solid rgba(128, 128, 128, 0.35);
-		border-radius: 10px;
-		background: transparent;
-		color: inherit;
-		font-size: 1.2rem;
-		font-weight: 700;
-		cursor: pointer;
 	}
 
 	&__track-name {

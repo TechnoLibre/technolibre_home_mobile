@@ -269,13 +269,9 @@ describe("DataWhereDialogComponent.load", () => {
 });
 
 describe("the inspector's entry points", () => {
-  it("the track entry asks the note to open its inspector", () => {
+  it("the track entry leaves the inspector to its ⋯ sheet: no openWhere of its own", () => {
     const c = new (NoteEntryTrackComponent as any)();
-    const eventBus = { trigger: vi.fn() };
-    c.env = { eventBus };
-    c.props = { id: "e1" };
-    c.openWhere();
-    expect(eventBus.trigger).toHaveBeenCalledWith(Events.OPEN_DATA_WHERE, { kind: "track", entryId: "e1" });
+    expect(c.openWhere).toBeUndefined();
   });
 
   it("the note screen opens its inspector on itself and closes it", () => {

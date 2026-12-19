@@ -39,19 +39,19 @@ describe("trackActionGroups", () => {
         const g = trackActionGroups({ recording: false, odoo: line("sent"), hold: null });
         expect(g.map((x) => x.title)).toEqual(["Partager", "Trace", "Odoo", null]);
         expect(ids(g))
-            .toEqual(["export", "summary", "open_app", "copy", "stats", "rename", "move", "send_now", "hold", "note_sync", "delete"]);
+            .toEqual(["export", "summary", "open_app", "copy", "stats", "where", "rename", "move", "send_now", "hold", "note_sync", "delete"]);
         expect(g[3].actions[0].danger).toBe(true);
     });
 
     it("the fixed icons, labels and the export hint", () => {
         const all = trackActionGroups({ recording: false, odoo: line("sent"), hold: null }).flatMap((x) => x.actions);
         expect(Object.fromEntries(all.map((a) => [a.id, a.icon]))).toEqual({
-            export: "⤓", summary: "✉", open_app: "↗", copy: "⧉", stats: "📈",
+            export: "⤓", summary: "✉", open_app: "↗", copy: "⧉", stats: "📈", where: "ℹ",
             rename: "✎", move: "↪", send_now: "⟳", hold: "⊘", note_sync: "⚙", delete: "🗑",
         });
         expect(all.map((a) => a.label)).toEqual([
             "Exporter…", "Partager un résumé", "Ouvrir dans une appli de carte", "Copier les coordonnées",
-            "Statistiques détaillées", "Renommer", "Déplacer vers une autre note…", "Envoyer maintenant", "Ne pas envoyer cette trace",
+            "Statistiques détaillées", "Où est cette trace ?", "Renommer", "Déplacer vers une autre note…", "Envoyer maintenant", "Ne pas envoyer cette trace",
             "Synchro de la note", "Supprimer la trace",
         ]);
         expect(all[0].hint).toBe("GPX, KML, GeoJSON");
@@ -71,17 +71,26 @@ describe("trackActionGroups", () => {
 
     it("« Dans la note » heads the Trace group when its title is given, with a chevron", () => {
         const g = trackActionGroups({ recording: false, odoo: null, hold: null, noteTitle: "Visite" });
-        expect(g[1].actions.map((a) => a.id)).toEqual(["in_note", "stats", "rename", "move"]);
+        expect(g[1].actions.map((a) => a.id)).toEqual(["in_note", "stats", "where", "rename", "move"]);
         expect(g[1].actions[0]).toMatchObject({ label: "Dans la note « Visite »", icon: "📒", chevron: true });
         expect(trackActionGroups({ recording: true, odoo: null, hold: null, noteTitle: "Visite" })[1].actions.map((a) => a.id))
-            .toEqual(["in_note", "stats", "rename"]);
+            .toEqual(["in_note", "stats", "where", "rename"]);
         expect(trackActionGroups({ recording: false, odoo: null, hold: null, noteTitle: "" })[1].actions[0].label)
             .toBe("Dans la note « (Sans titre) »");
     });
 
-    it("while recording: only copy, stats and rename", () => {
+    it("while recording: only copy, stats, where and rename", () => {
         expect(ids(trackActionGroups({ recording: true, odoo: line("sent"), hold: null })))
-            .toEqual(["copy", "stats", "rename"]);
+            .toEqual(["copy", "stats", "where", "rename"]);
+    });
+
+    it("« Où est cette trace ? › » follows the stats in the Trace group, with a chevron, recording or not", () => {
+        for (const recording of [false, true]) {
+            const trace = trackActionGroups({ recording, odoo: null, hold: null })[1];
+            expect(trace.title).toBe("Trace");
+            expect(trace.actions.map((a) => a.id).slice(0, 2)).toEqual(["stats", "where"]);
+            expect(trace.actions[1]).toMatchObject({ label: "Où est cette trace ?", icon: "ℹ", chevron: true });
+        }
     });
 
     it("En attente, Bloquée and Pas envoyée are buttons that open why; the other tones are not", () => {

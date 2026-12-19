@@ -148,11 +148,13 @@ function inNote(title: string): SheetAction {
 /**
  * The groups of the ⋯ sheet, in this order: « Partager » (export,
  * summary, open in an app, copy), « Trace » (« Dans la note « … » › »
- * when `noteTitle` is given, stats, rename, « Déplacer vers une autre
- * note… »), « Odoo » when `odoo` is given (a server exists), then the
- * delete row under a separator. While the track records, « Partager »
- * holds only copy, « Trace » has no move (a recording entry cannot leave
- * its note), and there is neither an Odoo group nor the delete row. The
+ * when `noteTitle` is given, stats, « Où est cette trace ? › », rename,
+ * « Déplacer vers une autre note… »), « Odoo » when `odoo` is given (a
+ * server exists), then the delete row under a separator. While the track
+ * records, « Partager » holds only copy, « Trace » has no move (a
+ * recording entry cannot leave its note), and there is neither an Odoo
+ * group nor the delete row; « Où est cette trace ? › » stays, the
+ * inspector reading a recording track too. The
  * Odoo group of a track of a stopped note holds its line and only
  * « Synchro de la note › ».
  */
@@ -169,6 +171,7 @@ export function trackActionGroups(o: {
         actions: [
             ...(o.noteTitle != null ? [inNote(o.noteTitle)] : []),
             action("stats"),
+            action("where"),
             action("rename"),
             ...(o.recording ? [] : [action("move")]),
         ],

@@ -1680,6 +1680,84 @@ class TrackSheetTest(unittest.TestCase):
                 run.track_menu()
         run.ctx.device.assert_not_called()
 
+    def test_labels_hold_reads_text_and_content_desc(self):
+        # A node can carry a visible text and a different aria-label: either one names the control.
+        by_text = parse_dump(dump(node(text=maps.TRACK_WHERE, desc="Inspecteur", cls=BUTTON)))
+        by_desc = parse_dump(dump(node(text="ℹ", desc=maps.TRACK_WHERE, cls=BUTTON)))
+        self.assertTrue(maps.labels_hold(by_text, maps.TRACK_WHERE))
+        self.assertTrue(maps.labels_hold(by_desc, maps.TRACK_WHERE))
+        self.assertFalse(maps.labels_hold(parse_dump(dump(node(text="Renommer", cls=BUTTON))), maps.TRACK_WHERE))
+
+    def test_sheet_offers_reads_only_rows(self):
+        row_desc = parse_dump(dump(node(text="", desc=maps.TRACK_WHERE, cls="android.view.MenuItem")))
+        heading = parse_dump(dump(node(text=maps.TRACK_WHERE, cls="android.view.View")))
+        self.assertTrue(maps.sheet_offers(row_desc, maps.TRACK_WHERE))
+        self.assertFalse(maps.sheet_offers(heading, maps.TRACK_WHERE))
+
+    def test_where_named_is_the_inspector_label(self):
+        self.assertEqual(maps.WHERE_NAMED.format(title="Trajet 2 janv."), "Où est « Trajet 2 janv. » ?")
+
+    MENU = node(desc="Actions de la trace Trajet 17 déc.", cls=BUTTON)
+
+    def track_menu_run(self, entry: list[str], sheet: list[str] | None = None):
+        """A MapsRun whose note shows entry (the screen under the ⋯) and, once the ⋯ is tapped, sheet.
+
+        The device is a Mock whose wait_dump answers entry then sheet, and whose dump answers the
+        sheet followed by its « Annuler », for close_track_sheet.
+        """
+        run = maps_scenario.MapsRun.__new__(maps_scenario.MapsRun)
+        run.ctx = mock.Mock()
+        run.note_title, run.notes, run.note_with_track = "UIA trace 1", ["UIA trace 1", "Trajet 2 janv."], True
+        answers = [parse_dump(dump(*entry))]
+        if sheet is not None:
+            answers.append(parse_dump(dump(*sheet, node(text=maps.SHEET_CANCEL, cls=BUTTON))))
+            run.ctx.device.dump.return_value = answers[-1]
+        run.ctx.device.wait_dump.side_effect = answers
+        return run
+
+    def navigation(self):
+        """Patches the navigation helpers of uia.app the scenario calls; returns the context manager."""
+        return mock.patch.multiple(
+            maps_scenario.app,
+            reset_to_home=mock.DEFAULT,
+            open_notes_list=mock.DEFAULT,
+            open_note=mock.DEFAULT,
+            tap_in_view=mock.DEFAULT,
+        )
+
+    def test_track_menu_fails_when_the_entry_still_shows_where(self):
+        for where in (node(text=maps.TRACK_WHERE, cls=BUTTON), node(text="ℹ", desc=maps.TRACK_WHERE, cls=BUTTON)):
+            run = self.track_menu_run([self.MENU, where])
+            with self.navigation() as patched, self.assertRaises(UiError) as caught:
+                run.track_menu()
+            self.assertIn("encore sur l'entrée de trace", str(caught.exception))
+            patched["tap_in_view"].assert_not_called()  # the ⋯ is never opened
+
+    def test_track_menu_fails_when_the_sheet_lacks_where(self):
+        sheet = [
+            node(text=maps.TRACK_RENAME, cls="android.view.MenuItem"),
+            node(text=maps.TRACK_MOVE, cls="android.view.MenuItem"),
+            # The label in a heading, not in a row, does not count.
+            node(text=maps.TRACK_WHERE, cls="android.view.View"),
+        ]
+        run = self.track_menu_run([self.MENU], sheet)
+        with self.navigation() as patched, self.assertRaises(UiError) as caught:
+            run.track_menu()
+        self.assertIn(f"« {maps.TRACK_WHERE} » absent de la feuille", str(caught.exception))
+        patched["tap_in_view"].assert_called_once_with(run.ctx.device, desc="Actions de la trace Trajet 17 déc.")
+        run.ctx.device.tap.assert_called_once()  # « Annuler », nothing chosen
+
+    def test_track_menu_reads_where_in_a_row_content_desc(self):
+        # A row named by its aria-label alone passes the « Où est » check; the run stops at the next one.
+        sheet = [
+            node(text=maps.TRACK_RENAME, cls="android.view.MenuItem"),
+            node(text="", desc=maps.TRACK_WHERE, cls="android.view.MenuItem"),
+        ]
+        run = self.track_menu_run([self.MENU], sheet)
+        with self.navigation(), self.assertRaises(UiError) as caught:
+            run.track_menu()
+        self.assertIn(f"« {maps.TRACK_MOVE} » absent de la feuille", str(caught.exception))
+
     def test_manual_lists_the_move_in_odoo_and_the_why_sheet(self):
         self.assertTrue(
             any("Déplacer vers une autre note" in fr and "Move to another note" in en for fr, en in maps_scenario.MANUAL)
