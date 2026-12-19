@@ -33,6 +33,20 @@
             min-height: 2.5rem;
             min-width: 2.5rem;
         }
+        // The catalogue language: both choices side by side, the current
+        // one pressed on the active surface and in bold, so the control
+        // reads as a state rather than as the language a tap leads to.
+        .features__lang { display: flex; }
+        .features__lang button { border-radius: 0; }
+        .features__lang button:first-child { border-radius: 6px 0 0 6px; }
+        .features__lang button:last-child {
+            border-left: 0;
+            border-radius: 0 6px 6px 0;
+        }
+        .features__lang .features__lang--on {
+            background: var(--surface-btn-active);
+            font-weight: 600;
+        }
     }
 
     .features__stats {

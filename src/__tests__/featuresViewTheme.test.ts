@@ -91,6 +91,25 @@ describe("features view theme", () => {
         },
     );
 
+    it.each(CASES.map((t) => [label(t), t] as const))(
+        "%s: the pressed catalogue language reads at 4.5:1 at least on its surface",
+        (_name, theme) => {
+            const vars = featureVars(theme);
+            const on = declsOf(CSS, "#options-features .features__header .features__lang .features__lang--on");
+            expect(contrast(resolveVar("var(--text)", vars), resolveVar(on.background, vars)))
+                .toBeGreaterThanOrEqual(4.5);
+        },
+    );
+
+    it("the pressed catalogue language outranks the header's transparent button rule, in bold", () => {
+        const on = "#options-features .features__header .features__lang .features__lang--on";
+        expect(declsOf(CSS, on).background).toBe("var(--surface-btn-active)");
+        expect(declsOf(CSS, on)["font-weight"]).toBe("600");
+        expect(outranks(specificity(on), specificity("#options-features .features__header button"))).toBe(true);
+        expect(outranks(specificity(on),
+            specificity("#options-features .features__header .features__lang button"))).toBe(true);
+    });
+
     it("the view takes the theme's text colour", () => {
         expect(declsOf(CSS, "#options-features").color).toBe("var(--text)");
     });

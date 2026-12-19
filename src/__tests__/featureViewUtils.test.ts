@@ -691,10 +691,10 @@ describe("computeDashboard", () => {
     it("emits 'missing' groups only when non-empty", () => {
         const d = computeDashboard(TREE);
         const kinds = d.missing.map((g) => g.kind);
-        expect(kinds).toContain("Sans test");
-        expect(kinds).toContain("Sans how-it-works");
+        expect(kinds).toContain("tests");
+        expect(kinds).toContain("howItWorks");
         // every leaf has a description in our fixture? alpha.two has none
-        expect(d.missing.find((g) => g.kind === "Sans description")?.ids)
+        expect(d.missing.find((g) => g.kind === "description")?.ids)
             .toContain("alpha.two");
     });
 });
@@ -729,16 +729,16 @@ describe("computeFreshness", () => {
         };
         const r = computeFreshness(TREE, map, NOW);
         const byKind = Object.fromEntries(r.buckets.map((b) => [b.kind, b.ids]));
-        expect(byKind["Récent (≤14j)"]).toEqual(["alpha.one"]);
-        expect(byKind["Tiède (14–60j)"]).toEqual(["alpha.two"]);
-        expect(byKind["Périmé (>180j)"]).toEqual(["beta.one"]);
+        expect(byKind.hot).toEqual(["alpha.one"]);
+        expect(byKind.warm).toEqual(["alpha.two"]);
+        expect(byKind.stale).toEqual(["beta.one"]);
         expect(r.staleest[0].id).toBe("beta.one");
         expect(r.staleest[0].ageDays).toBe(200);
     });
 
-    it("collects leaves with no timestamp under 'Inconnu'", () => {
+    it("collects leaves with no timestamp under 'unknown'", () => {
         const r = computeFreshness(TREE, {}, NOW);
-        const unknown = r.buckets.find((b) => b.kind === "Inconnu");
+        const unknown = r.buckets.find((b) => b.kind === "unknown");
         expect(unknown!.count).toBe(3);
     });
 
@@ -748,7 +748,7 @@ describe("computeFreshness", () => {
                       "beta.one":   { ts: NOW - 3 * day } };
         const r = computeFreshness(TREE, map, NOW);
         expect(r.buckets.every((b) => b.count > 0)).toBe(true);
-        expect(r.buckets.some((b) => b.kind === "Périmé (>180j)")).toBe(false);
+        expect(r.buckets.some((b) => b.kind === "stale")).toBe(false);
     });
 });
 
@@ -891,7 +891,7 @@ describe("alphabetical order", () => {
     it("sorts the dashboard's missing ids by label, before the cut", () => {
         // No leaf of SORT_TREE has a test, a description or a demo.
         const missing = (lang: "fr" | "en") => computeDashboard(SORT_TREE, lang)
-            .missing.find((g) => g.kind === "Sans test")!.ids;
+            .missing.find((g) => g.kind === "tests")!.ids;
         expect(missing("fr"))
             .toEqual(["c", "z.d", "n.e", "z.2", "z.10", "z.f", "n.t", "e.x"]);
         expect(missing("en"))

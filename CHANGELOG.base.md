@@ -841,16 +841,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   « À compléter » chips, which now show labels rather than ids, each
   graph node's dependencies and the detail's « Dépend de » and
   « Utilisé par » lists follow the same order. During a search, the
-  parents of each match open on their own and a ▸/▾ touch still folds
-  or unfolds them; the rows kept only around a match are greyed, so
-  the matching ones stand out; clearing the search brings back the
-  tree as it was.
-  A « Titles only » switch beside the field, off by default, kept
-  across visits and with a knob that stands out in every theme, limits
-  the search to the label in the page's language, which must hold the
-  query as is, case, accents and repeated spaces aside, in the tree as
-  in the lists: « liste » no longer finds a label that only scatters
-  its letters. A search that finds nothing reads « No feature matches »
+  parents of each match open on their own and a ▸/▾ touch still folds or
+  unfolds them; the rows kept only around a match are greyed, so the
+  matching ones stand out; clearing the search brings back the tree as
+  it was. A « Titles only » switch beside the field, off by default,
+  kept across visits and with a knob that stands out in every theme,
+  limits the search to the label in the page's language, which must hold
+  the query as is, case, accents and repeated spaces aside, in the tree
+  as in the lists: « liste » no longer finds a label that only scatters
+  its letters. A search that finds nothing reads « No feature matches ».
+  The FR | EN control of the header shows both languages, the current
+  one pressed: the former button showed the language a tap leads to,
+  which read as the current one. Choosing a language now also redraws
+  the texts the page writes itself, which stayed in English or in
+  French whatever the choice: the counters, the status list, the
+  matrix head and its status and demo cells, the cards' « ▶ demo », the
+  whole dashboard, and the detail's section titles and demo button
 - **Buttons, fields and lists follow the theme** — a button, field or list
   the app left unstyled kept the WebView's black text in a small system
   font, black on black in Night and Contrast; each now takes the page's
@@ -2338,14 +2344,22 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   recherche, les parents de chaque résultat s'ouvrent d'eux-mêmes et un
   toucher sur ▸/▾ les replie ou les rouvre encore ; les lignes gardées
   seulement autour d'un résultat sont grisées, pour que les résultats
-  ressortent ; vider la recherche rend l'arbre tel qu'il était. Un interrupteur « Titres seulement » à
-  côté du champ, éteint par défaut, gardé d'une visite à l'autre et dont
-  le bouton se détache dans tous les thèmes, limite la recherche au
-  libellé dans la langue de la page, qui doit porter la recherche telle
-  quelle, casse, accents et espaces répétés mis à part, dans l'arbre
-  comme dans les listes : « liste » ne trouve plus un libellé qui n'en
-  sème que les lettres. Une recherche sans résultat affiche « Aucune
-  fonctionnalité ne correspond »
+  ressortent ; vider la recherche rend l'arbre tel qu'il était. Un
+  interrupteur « Titres seulement » à côté du champ, éteint par défaut,
+  gardé d'une visite à l'autre et dont le bouton se détache dans tous
+  les thèmes, limite la recherche au libellé dans la langue de la page,
+  qui doit porter la recherche telle quelle, casse, accents et espaces
+  répétés mis à part, dans l'arbre comme dans les listes : « liste » ne
+  trouve plus un libellé qui n'en sème que les lettres. Une recherche
+  sans résultat affiche « Aucune fonctionnalité ne correspond ». Le
+  contrôle FR | EN de l'en-tête montre les deux langues, la courante
+  enfoncée : l'ancien bouton affichait la langue où mène un toucher, qui
+  se lisait comme la langue courante. Choisir une langue retraduit aussi
+  les textes que la page écrit elle-même, restés en anglais ou en
+  français quel que soit le choix : les compteurs, la liste des statuts,
+  l'en-tête de la matrice et ses cellules de statut et de démo, le
+  « ▶ démo » des cartes, tout le tableau de bord, et les titres de
+  section et le bouton de démo du détail
 - **Les boutons, champs et listes suivent le thème** — un bouton, un champ
   ou une liste que l'app laissait sans style gardait le texte noir de la
   WebView, dans une petite police système, noir sur noir en Nuit et en

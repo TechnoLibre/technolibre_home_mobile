@@ -355,8 +355,16 @@ export interface DashboardData {
     demoCoverage: number;
     byStatus: Array<{ status: string; count: number; pct: number }>;
     perms: Array<{ name: string; count: number }>;
-    missing: Array<{ kind: string; ids: string[] }>;
+    missing: Array<{ kind: MissingKind; ids: string[] }>;
 }
+
+/** What a leaf lacks, one `missing` group of the dashboard each; the
+ *  page draws each kind as a label in its language. */
+export type MissingKind = "tests" | "description" | "howItWorks" | "demo";
+
+/** A band of computeFreshness; the page draws each kind as a label in
+ *  its language. */
+export type FreshnessKind = "hot" | "warm" | "cold" | "stale" | "unknown";
 
 /** Counts of the leaves of `nodes`. The `missing` lists hold the ids
  *  of the leaves without a test, description, howItWorks or demo, in
@@ -406,12 +414,12 @@ export function computeDashboard(
         demoCoverage: pct(leaves.length - missingDemo.length),
         byStatus,
         perms,
-        missing: [
-            { kind: "Sans test", ids: missingTests.slice(0, 20) },
-            { kind: "Sans description", ids: missingDescription.slice(0, 20) },
-            { kind: "Sans how-it-works", ids: missingHowItWorks.slice(0, 20) },
-            { kind: "Sans démo", ids: missingDemo.slice(0, 20) },
-        ].filter((g) => g.ids.length > 0),
+        missing: ([
+            { kind: "tests", ids: missingTests.slice(0, 20) },
+            { kind: "description", ids: missingDescription.slice(0, 20) },
+            { kind: "howItWorks", ids: missingHowItWorks.slice(0, 20) },
+            { kind: "demo", ids: missingDemo.slice(0, 20) },
+        ] as DashboardData["missing"]).filter((g) => g.ids.length > 0),
     };
 }
 
@@ -424,7 +432,7 @@ export function computeDashboard(
  *  Plus a sorted list of the staleest leaves for surfacing.
  */
 export interface FreshnessData {
-    buckets: Array<{ kind: string; count: number; ids: string[] }>;
+    buckets: Array<{ kind: FreshnessKind; count: number; ids: string[] }>;
     staleest: Array<{ id: string; ts: number; ageDays: number }>;
 }
 
@@ -454,13 +462,13 @@ export function computeFreshness(
         else if (ageDays <= 180) cold.push(n.id);
         else stale.push(n.id);
     }
-    const buckets = [
-        { kind: "Récent (≤14j)",       count: hot.length,     ids: hot },
-        { kind: "Tiède (14–60j)",      count: warm.length,    ids: warm },
-        { kind: "Froid (60–180j)",     count: cold.length,    ids: cold },
-        { kind: "Périmé (>180j)",      count: stale.length,   ids: stale },
-        { kind: "Inconnu",             count: unknown.length, ids: unknown },
-    ].filter((b) => b.count > 0);
+    const buckets = ([
+        { kind: "hot",     count: hot.length,     ids: hot },
+        { kind: "warm",    count: warm.length,    ids: warm },
+        { kind: "cold",    count: cold.length,    ids: cold },
+        { kind: "stale",   count: stale.length,   ids: stale },
+        { kind: "unknown", count: unknown.length, ids: unknown },
+    ] as FreshnessData["buckets"]).filter((b) => b.count > 0);
     const staleest = ages.sort((a, b) => b.ageDays - a.ageDays).slice(0, 10);
     return { buckets, staleest };
 }

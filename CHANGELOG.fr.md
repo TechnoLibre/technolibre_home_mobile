@@ -946,14 +946,22 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   recherche, les parents de chaque résultat s'ouvrent d'eux-mêmes et un
   toucher sur ▸/▾ les replie ou les rouvre encore ; les lignes gardées
   seulement autour d'un résultat sont grisées, pour que les résultats
-  ressortent ; vider la recherche rend l'arbre tel qu'il était. Un interrupteur « Titres seulement » à
-  côté du champ, éteint par défaut, gardé d'une visite à l'autre et dont
-  le bouton se détache dans tous les thèmes, limite la recherche au
-  libellé dans la langue de la page, qui doit porter la recherche telle
-  quelle, casse, accents et espaces répétés mis à part, dans l'arbre
-  comme dans les listes : « liste » ne trouve plus un libellé qui n'en
-  sème que les lettres. Une recherche sans résultat affiche « Aucune
-  fonctionnalité ne correspond »
+  ressortent ; vider la recherche rend l'arbre tel qu'il était. Un
+  interrupteur « Titres seulement » à côté du champ, éteint par défaut,
+  gardé d'une visite à l'autre et dont le bouton se détache dans tous
+  les thèmes, limite la recherche au libellé dans la langue de la page,
+  qui doit porter la recherche telle quelle, casse, accents et espaces
+  répétés mis à part, dans l'arbre comme dans les listes : « liste » ne
+  trouve plus un libellé qui n'en sème que les lettres. Une recherche
+  sans résultat affiche « Aucune fonctionnalité ne correspond ». Le
+  contrôle FR | EN de l'en-tête montre les deux langues, la courante
+  enfoncée : l'ancien bouton affichait la langue où mène un toucher, qui
+  se lisait comme la langue courante. Choisir une langue retraduit aussi
+  les textes que la page écrit elle-même, restés en anglais ou en
+  français quel que soit le choix : les compteurs, la liste des statuts,
+  l'en-tête de la matrice et ses cellules de statut et de démo, le
+  « ▶ démo » des cartes, tout le tableau de bord, et les titres de
+  section et le bouton de démo du détail
 - **Les boutons, champs et listes suivent le thème** — un bouton, un champ
   ou une liste que l'app laissait sans style gardait le texte noir de la
   WebView, dans une petite police système, noir sur noir en Nuit et en
