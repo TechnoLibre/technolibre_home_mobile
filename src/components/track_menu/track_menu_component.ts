@@ -10,7 +10,7 @@ import { TrackRecorder } from "../../plugins/trackRecorderPlugin";
 import { loadDataMapInput, trackWhere } from "../../services/dataMap";
 import type { TrackWhere } from "../../services/dataMap";
 import { trackDetail } from "../../services/map/trackDetail";
-import { deleteTrackEntry, writeTrackParams } from "../../services/map/trackEntryEdit";
+import { deleteTrackEntry, moveTrackEntry, writeTrackParams } from "../../services/map/trackEntryEdit";
 import { openTrackInMapApp, shareTrackFile, shareTrackText } from "../../services/map/trackExport";
 import type { TrackFileFormat } from "../../services/map/trackExport";
 import { formatDuration, formatKm } from "../../services/map/trackFormat";
@@ -23,6 +23,8 @@ import { ActionSheetComponent } from "../action_sheet/action_sheet_component";
 import type { SheetGroup } from "../action_sheet/action_sheet_component";
 import { exportGroups, holdGroups, trackActionGroups, trackOdooLine } from "./trackMenuModel";
 import type { TrackActionId, TrackOdooLine } from "./trackMenuModel";
+import { moveConfirmLines } from "./trackMoveModel";
+import { TrackMovePickerComponent } from "./track_move_picker_component";
 
 /** How long a flash under the ⋯ stays, in ms. */
 const FLASH_MS = 1500;
@@ -56,8 +58,8 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
  * and, for a finished track with a server, where it lives (trackWhere
  * over loadDataMapInput, local tables only) and the stop of its note's
  * sync, read from the same snapshot, for the Odoo line. Without a server
- * there is no Odoo group; while the track records, only copy, stats and
- * rename.
+ * there is no Odoo group; while the track records, only copy, then
+ * « Dans la note « … » › » outside the note screen, stats and rename.
  *
  * « Copier les coordonnées » writes the clipboard inside the tap
  * (onChoose runs in it): a write after an await loses the tap's user
@@ -79,9 +81,21 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
  * checks the biometry and removes the entry from its stored note
  * (deleteTrackEntry). `onChanged` runs after any write, for a host that
  * lists tracks.
+ *
+ * Outside the note screen (`from` other than "note"), the Trace group
+ * starts with « Dans la note « … » › », which opens the note. « Déplacer
+ * vers une autre note… » (finished tracks) opens TrackMovePickerComponent
+ * over a history entry of its own; its pick is kept, and runs in
+ * onPickerClose once the picker's popstate has landed, so the
+ * confirmation never shares the picker's entry. The confirmation lists
+ * what the move changes in Odoo (moveConfirmLines over a fresh snapshot),
+ * then moveTrackEntry moves the entry, a « Nouvelle note » being created
+ * under the track's name. From the note screen the moved entry leaves
+ * the screen (TRACK_ENTRY_MOVED), which unmounts this menu: done()
+ * ignores a destroyed menu, so no flash shows there.
  */
 export class TrackMenuComponent extends EnhancedComponent {
-    static components = { ActionSheetComponent };
+    static components = { ActionSheetComponent, TrackMovePickerComponent };
 
     static props = {
         noteId: String,
@@ -105,12 +119,16 @@ export class TrackMenuComponent extends EnhancedComponent {
                             title="state.sheet.title" subtitle="state.sheet.subtitle" text="state.sheet.text"
                             groups="state.sheet.groups"
                             onChoose.bind="onChoose" onClose.bind="onClose"/>
+      <TrackMovePickerComponent t-if="state.picker" fromNoteId="props.noteId"
+                                onPick.bind="onPick" onClose.bind="onPickerClose"/>
     </span>`;
 
-    state!: { busy: boolean; sheet: OpenSheet | null; flash: string };
+    state!: { busy: boolean; sheet: OpenSheet | null; flash: string; picker: boolean };
     private sheetCount = 0;
     /** The choice of the open sheet, run once it has closed. */
     private chosen: { kind: SheetKind; id: string } | null = null;
+    /** The note picked in the move picker (null: a new note), undefined for none; run once it has closed. */
+    private picked: string | null | undefined = undefined;
     private points: TrackPoint[] = [];
     private odoo: TrackOdooLine | null = null;
     /** The stop of the note's sync, read with the Odoo line; null while it syncs or unknown. */
@@ -119,7 +137,7 @@ export class TrackMenuComponent extends EnhancedComponent {
     private destroyed = false;
 
     setup() {
-        this.state = useState({ busy: false, sheet: null, flash: "" });
+        this.state = useState({ busy: false, sheet: null, flash: "", picker: false });
         onWillUnmount(() => {
             this.destroyed = true;
             if (this.flashTimer !== null) clearTimeout(this.flashTimer);
@@ -146,7 +164,7 @@ export class TrackMenuComponent extends EnhancedComponent {
 
     /** Reads the points and the Odoo line, then shows the actions. */
     async open(): Promise<void> {
-        if (this.state.busy || this.state.sheet) return;
+        if (this.state.busy || this.state.sheet || this.state.picker) return;
         this.state.busy = true;
         try {
             this.points = await this.trackStore.listPoints(this.props.entryId);
@@ -161,7 +179,12 @@ export class TrackMenuComponent extends EnhancedComponent {
         this.showSheet("actions", {
             title: this.name(),
             subtitle: `${trackDate(p.startedAt)} · ${formatKm(p.distanceM)} km · ${formatDuration(p.elapsedS)}`,
-            groups: trackActionGroups({ recording: this.recording, odoo: this.odoo, hold: this.hold }),
+            groups: trackActionGroups({
+                recording: this.recording,
+                odoo: this.odoo,
+                hold: this.hold,
+                noteTitle: this.props.from === "note" ? null : (this.props.noteTitle ?? ""),
+            }),
         });
     }
 
@@ -213,6 +236,20 @@ export class TrackMenuComponent extends EnhancedComponent {
         void this.run(chosen.kind, chosen.id);
     }
 
+    /** Inside the tap of the picker: the note is kept, and moved to once the picker has closed. */
+    onPick(noteId: string | null): void {
+        this.picked = noteId;
+    }
+
+    /** The picker's popstate landed: the picker goes, then the move asks and runs. */
+    onPickerClose(): void {
+        const picked = this.picked;
+        this.picked = undefined;
+        this.state.picker = false;
+        if (picked === undefined || this.destroyed) return;
+        void this.runMove(picked);
+    }
+
     /** Writes the coordinates text, synchronously within the tap. */
     private copy(): void {
         const text = trackCoordinatesText(this.points);
@@ -241,6 +278,19 @@ export class TrackMenuComponent extends EnhancedComponent {
             if (kind === "export") message = await this.exportAs(id as TrackFileFormat);
             else if (kind === "hold") message = await this.setHold(id as TrackHold);
             else message = await this.act(id as TrackActionId);
+        } catch (e) {
+            message = errorText(e);
+        }
+        this.done(message);
+    }
+
+    /** The busy and flash frame of run(), around moveTo. */
+    private async runMove(toNoteId: string | null): Promise<void> {
+        if (this.state.busy) return;
+        this.state.busy = true;
+        let message = "";
+        try {
+            message = await this.moveTo(toNoteId);
         } catch (e) {
             message = errorText(e);
         }
@@ -287,6 +337,13 @@ export class TrackMenuComponent extends EnhancedComponent {
             }
             case "rename":
                 return this.rename();
+            case "in_note":
+                this.eventBus.trigger(Events.ROUTER_NAVIGATION, { url: `/note/${encodeURIComponent(this.props.noteId)}` });
+                return "";
+            case "move":
+                this.picked = undefined;
+                this.state.picker = true;
+                return "";
             case "send_now": {
                 const ready = await this.syncService.tracks.sendNow(entryId);
                 if (ready === 0) return t("track.menu.odoo_nothing");
@@ -352,6 +409,34 @@ export class TrackMenuComponent extends EnhancedComponent {
         }
         await this.write({ name });
         return "";
+    }
+
+    /**
+     * Asks what the move to `toNoteId` (null: a new note named after the
+     * track) changes, then moves; resolves to the flash.
+     */
+    private async moveTo(toNoteId: string | null): Promise<string> {
+        const entryId: string = this.props.entryId;
+        const input = await loadDataMapInput(this.databaseService);
+        const title = toNoteId === null
+            ? this.name()
+            : (input.notes.find((n) => n.id === toNoteId)?.title.trim() || t("label.untitled"));
+        const { value } = await Dialog.confirm({
+            title: t("track.move.confirm_title", { title }),
+            message: moveConfirmLines(input, entryId, { noteId: toNoteId, title }).join("\n\n"),
+            okButtonTitle: t("track.move.confirm_ok"),
+            cancelButtonTitle: t("button.cancel"),
+        });
+        if (!value) return "";
+        const to = toNoteId ?? { id: this.noteService.getNewId(), title, date: new Date().toISOString() };
+        const outcome = await moveTrackEntry(
+            { notes: this.noteService, bus: this.eventBus, tracks: this.syncService.tracks },
+            this.props.noteId, to, entryId,
+        );
+        if (outcome !== "moved") return t("track.move.refused");
+        this.queued();
+        this.props.onChanged?.();
+        return t("track.move.done", { title });
     }
 
     private async setHold(hold: TrackHold): Promise<string> {

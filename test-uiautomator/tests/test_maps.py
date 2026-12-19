@@ -1624,5 +1624,104 @@ class ScenarioTest(unittest.TestCase):
             run.refuse_when_recording()
 
 
+class TrackSheetTest(unittest.TestCase):
+    def test_sheet_rows_are_the_button_labels(self):
+        nodes = parse_dump(
+            dump(
+                node(text="Trace", cls="android.view.View"),
+                node(text="Dans la note « UIA trace 1 »", cls=BUTTON),
+                node(text="Déplacer vers une autre note…", cls=BUTTON),
+                node(desc="Annuler", cls=BUTTON),
+            )
+        )
+        self.assertEqual(
+            maps.sheet_rows(nodes),
+            ["Dans la note « UIA trace 1 »", "Déplacer vers une autre note…", "Annuler"],
+        )
+
+    def test_sheet_rows_read_menu_items(self):
+        # The WebView reads a row of role="menuitem" as android.view.MenuItem, not as a Button.
+        nodes = parse_dump(
+            dump(
+                node(text="Dans la note « Visite »", cls="android.view.MenuItem"),
+                node(text="Déplacer vers une autre note…", cls="android.view.MenuItem"),
+                node(text="Trace", cls="android.view.View"),
+                node(text="Annuler", cls=BUTTON),
+            )
+        )
+        self.assertEqual(
+            maps.sheet_rows(nodes),
+            ["Dans la note « Visite »", "Déplacer vers une autre note…", "Annuler"],
+        )
+
+    def test_in_note_title_reads_the_row(self):
+        self.assertEqual(maps.in_note_title(["Renommer", "📒 Dans la note « Trajet 2 janv. » ›"]), "Trajet 2 janv.")
+        self.assertIsNone(maps.in_note_title(["Renommer", maps.TRACK_MOVE]))
+
+    def test_move_confirm_expected_reads_the_first_sentence(self):
+        message = (
+            "Elle quitte « A » et s'ajoute à la fin de « B », avec la même identité : rien n'est copié.\n\n"
+            "Dans Odoo, tout change à la prochaine synchro des deux notes."
+        )
+        self.assertTrue(maps.move_confirm_expected(message, "A", "B"))
+        self.assertFalse(maps.move_confirm_expected(message, "B", "A"))
+
+    def test_scenario_lists_the_check(self):
+        self.assertIn("menu_trace", maps_scenario.CHECKS)
+        self.assertEqual(maps_scenario.CHECKS.index("menu_trace"), maps_scenario.CHECKS.index("partage_trace") + 1)
+
+    def test_track_menu_skips_without_both_notes(self):
+        run = maps_scenario.MapsRun.__new__(maps_scenario.MapsRun)
+        run.ctx = mock.Mock()
+        run.note_title = "UIA trace 1"
+        for with_track, notes in ((False, ["Visite", "UIA trace 1"]), (True, ["UIA trace 1"])):
+            run.note_with_track, run.notes = with_track, notes
+            with self.assertRaises(ScenarioSkipped):
+                run.track_menu()
+        run.ctx.device.assert_not_called()
+
+    def test_manual_lists_the_move_in_odoo_and_the_why_sheet(self):
+        self.assertTrue(
+            any("Déplacer vers une autre note" in fr and "Move to another note" in en for fr, en in maps_scenario.MANUAL)
+        )
+        self.assertTrue(any("Pourquoi cette trace attend" in fr and "[track]" in en for fr, en in maps_scenario.MANUAL))
+
+    def test_move_query_is_the_typable_start_of_the_title(self):
+        # The picker's search ignores case and accents: the folded title finds the note.
+        self.assertEqual(maps.move_query("Trajet 17 déc. 2026, 03:45"), "Trajet 17 dec. 2026, 03:45")
+        # A character `input text` cannot type even folded ends the query.
+        self.assertEqual(maps.move_query("Trajet 2 janv.\u202f03:45"), "Trajet 2 janv.")
+        self.assertEqual(maps.move_query("UIA trace 1"), "UIA trace 1")
+
+    def test_move_search_field_and_row_follow_the_picker(self):
+        nodes = parse_dump(
+            dump(
+                node(text="UIA trace 1", rid="note__title", cls="android.widget.EditText"),
+                node(desc="Actions de la trace Trajet 17 déc. 2026, 03:45", cls=BUTTON),
+                node(text="Choisir une note", cls="android.view.View"),
+                node(text="Trajet 17 dec", cls="android.widget.EditText"),
+                node(text="＋ Nouvelle note", cls=BUTTON),
+                node(text="📒 Trajet 17 déc. 2026, 03:45 17 déc. 2026", cls="android.view.MenuItem"),
+                node(text="Annuler", cls=BUTTON),
+            )
+        )
+        field = maps.move_search_field(nodes)
+        self.assertEqual(field.text, "Trajet 17 dec")
+        row = maps.move_picker_row(nodes, "Trajet 17 déc. 2026, 03:45")
+        self.assertEqual(row.text, "📒 Trajet 17 déc. 2026, 03:45 17 déc. 2026")
+        self.assertIsNone(maps.move_picker_row(nodes, "Chantier"))
+
+    def test_move_search_field_by_its_label(self):
+        nodes = parse_dump(
+            dump(
+                node(text="", desc="Rechercher une note", cls="android.widget.EditText"),
+                node(text="Visite", cls="android.widget.EditText"),
+            )
+        )
+        self.assertEqual(maps.move_search_field(nodes).content_desc, maps.MOVE_SEARCH)
+        self.assertIsNone(maps.move_search_field(parse_dump(dump(node(text="Visite", cls=BUTTON)))))
+        self.assertIsNone(maps.move_picker_row(parse_dump(dump(node(text="Visite", cls=BUTTON))), "Visite"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -16,6 +16,8 @@ export interface SheetAction {
     danger?: boolean;
     /** Shown, announced as unavailable, and ignored on tap. */
     disabled?: boolean;
+    /** Draws a trailing ›, hidden from screen readers: the row opens a page or a sheet. */
+    chevron?: boolean;
 }
 
 /**
@@ -85,6 +87,7 @@ export class ActionSheetComponent extends EnhancedComponent {
                   <span class="action-sheet__label" t-esc="action.label"/>
                   <span t-if="action.hint" class="action-sheet__hint" t-esc="action.hint"/>
                 </span>
+                <span t-if="action.chevron" class="action-sheet__chevron" aria-hidden="true">›</span>
               </button>
             </div>
           </t>

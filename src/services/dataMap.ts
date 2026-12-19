@@ -144,7 +144,7 @@ export interface DataMap {
 
 const TASK_MODEL = "project.task";
 /** The records whose push ties the note's tracks (TrackSyncService.linkTracks), whatever the upload switch. */
-const TRACK_HOLDERS = ["project.task", "crm.lead"];
+export const TRACK_HOLDERS = ["project.task", "crm.lead"];
 /** track_uploads.error of points that draw no line. */
 const NO_LINE = "no line";
 

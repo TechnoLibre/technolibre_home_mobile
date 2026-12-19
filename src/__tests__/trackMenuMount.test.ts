@@ -71,6 +71,15 @@ function popSheet() {
     window.dispatchEvent(new PopStateEvent("popstate", { state: rest }));
 }
 
+/** The popstate of the picker's back over its own history entry. */
+function popPicker() {
+    const rest = { ...(window.history.state ?? {}) };
+    delete rest.trackMovePicker;
+    window.history.replaceState(rest, "");
+    window.dispatchEvent(new PopStateEvent("popstate", { state: rest }));
+}
+const pickerRows = () => [...host.querySelectorAll<HTMLElement>(".track-move-picker [data-note-id]")].map((b) => b.dataset.noteId);
+
 /** The snapshot loadDataMapInput reads: the note, server c1, and `over`. */
 function input(over: Partial<DataMapInput> = {}): DataMapInput {
     return {
@@ -101,14 +110,21 @@ beforeEach(() => {
     notes = [{
         id: "n1", title: "Visite", done: false, archived: false, pinned: false, tags: [],
         entries: [{ id: "e1", type: "track", params: { ...PARAMS } }],
+    }, {
+        id: "n2", title: "Chantier", done: false, archived: false, pinned: false, tags: [],
+        entries: [],
     }];
     bus = { trigger: vi.fn() };
     env = {
         eventBus: bus,
         trackStore: { listPoints: vi.fn(async () => POINTS), deletePoints: vi.fn(async () => undefined) },
-        noteService: { getNotes: vi.fn(async () => notes), crud: { edit: vi.fn(async () => true) } },
+        noteService: {
+            getNotes: vi.fn(async () => notes),
+            getNewId: vi.fn(() => "n3"),
+            crud: { edit: vi.fn(async () => true), add: vi.fn(async () => true), delete: vi.fn(async () => true) },
+        },
         databaseService: { getLiveSyncConfigIds: vi.fn(async () => new Set(["c1"])) },
-        syncService: { tracks: { sendNow: vi.fn(async () => 1) } },
+        syncService: { tracks: { sendNow: vi.fn(async () => 1), releaseQueuedUploads: vi.fn(async () => 0) } },
     };
     vi.mocked(loadDataMapInput).mockReset().mockImplementation(async () => input());
     vi.mocked(shareTrackFile).mockReset().mockResolvedValue("shared");
@@ -150,7 +166,7 @@ describe("Track ⋯ menu", () => {
         expect(sheet().textContent).toContain("Tour");
         expect(sheet().textContent).toContain("2.40 km");
         expect(sheet().textContent).toContain("0:02:00");
-        expect(ids()).toEqual(["export", "summary", "open_app", "copy", "stats", "rename", "send_now", "hold", "delete"]);
+        expect(ids()).toEqual(["export", "summary", "open_app", "copy", "stats", "rename", "move", "send_now", "hold", "delete"]);
         expect(env.trackStore.listPoints).toHaveBeenCalledWith("e1");
     });
 
@@ -271,7 +287,7 @@ describe("Track ⋯ menu", () => {
         expect(sheet().textContent).toContain(t("track.menu.odoo.note_stopped_keep"));
         expect(sheet().textContent).not.toContain(t("track.menu.odoo.pending"));
         for (const id of ["send_now", "hold", "send_again"]) expect(host.querySelector(`[data-id="${id}"]`)).toBeNull();
-        expect(ids()).toEqual(["export", "summary", "open_app", "copy", "stats", "rename", "delete"]);
+        expect(ids()).toEqual(["export", "summary", "open_app", "copy", "stats", "rename", "move", "delete"]);
     });
 
     it("hold on a sent track asks Retirer / Garder; Garder writes odooHold keep and flushes", async () => {
@@ -328,7 +344,7 @@ describe("Track ⋯ menu", () => {
         btn().click(); await settle();
         expect(sheet().textContent).not.toContain("Odoo");
         expect(loadDataMapInput).not.toHaveBeenCalled();
-        expect(ids()).toEqual(["export", "summary", "open_app", "copy", "stats", "rename", "delete"]);
+        expect(ids()).toEqual(["export", "summary", "open_app", "copy", "stats", "rename", "move", "delete"]);
     });
 
     it("delete asks first, then calls the host's deleteEntry", async () => {
@@ -368,6 +384,77 @@ describe("Track ⋯ menu", () => {
         btn().click(); await settle();
         expect(ids()).toEqual(["copy", "stats", "rename"]);
         expect(loadDataMapInput).not.toHaveBeenCalled();
+    });
+
+    it("from the map, « Dans la note » opens the note; in the note it is not offered", async () => {
+        await mountMenu({ from: "map" });
+        btn().click();
+        await settle();
+        expect(item("in_note").textContent).toContain("Dans la note « Visite »");
+        item("in_note").click();
+        popSheet();
+        await settle();
+        expect(bus.trigger).toHaveBeenCalledWith(Events.ROUTER_NAVIGATION, { url: "/note/n1" });
+        app!.destroy();
+        app = null;
+        await mountMenu({ from: "note" });
+        btn().click();
+        await settle();
+        expect(ids()).not.toContain("in_note");
+    });
+
+    it("Déplacer… lists the other notes, searches, confirms what changes, then moves", async () => {
+        await mountMenu();
+        btn().click();
+        await settle();
+        item("move").click();
+        popSheet();
+        await settle();
+        expect(pickerRows()).toEqual(["", "n2"]);
+        const search = host.querySelector<HTMLInputElement>(".track-move-picker__search")!;
+        search.value = "zzz";
+        search.dispatchEvent(new Event("input"));
+        await settle();
+        expect(pickerRows()).toEqual([""]);
+        expect(host.querySelector(".track-move-picker__none")!.textContent).toBe("Aucune autre note ne correspond.");
+        search.value = "chant";
+        search.dispatchEvent(new Event("input"));
+        await settle();
+        host.querySelector<HTMLElement>('.track-move-picker [data-note-id="n2"]')!.click();
+        popPicker();
+        await settle();
+        const asked = vi.mocked(Dialog.confirm).mock.calls[0][0];
+        expect(asked.title).toBe("Déplacer la trace dans « Chantier » ?");
+        expect(asked.message.split("\n\n")[0])
+            .toBe("Elle quitte « Visite » et s'ajoute à la fin de « Chantier », avec la même identité : rien n'est copié.");
+        expect(asked.okButtonTitle).toBe("Déplacer");
+        expect(env.noteService.crud.edit.mock.calls.map((c: any[]) => [c[0], c[1].entries.map((e: any) => e.id)]))
+            .toEqual([["n2", ["e1"]], ["n1", []]]);
+        expect(bus.trigger).toHaveBeenCalledWith(Events.TRACK_ENTRY_MOVED, { fromNoteId: "n1", toNoteId: "n2", entryId: "e1" });
+        expect(bus.trigger).toHaveBeenCalledWith(Events.OUTBOX_QUEUED, {});
+    });
+
+    it("« Nouvelle note » makes a note named after the track; a refused confirmation moves nothing", async () => {
+        vi.mocked(Dialog.confirm).mockResolvedValueOnce({ value: false });
+        await mountMenu();
+        btn().click();
+        await settle();
+        item("move").click();
+        popSheet();
+        await settle();
+        host.querySelector<HTMLElement>('.track-move-picker [data-note-id=""]')!.click();
+        popPicker();
+        await settle();
+        expect(vi.mocked(Dialog.confirm).mock.calls[0][0].title).toBe("Déplacer la trace dans « Tour » ?");
+        expect(env.noteService.crud.add).not.toHaveBeenCalled();
+        expect(env.noteService.crud.edit).not.toHaveBeenCalled();
+    });
+
+    it("while recording, no Déplacer…", async () => {
+        await mountMenu({ params: { ...PARAMS, state: "recording" } });
+        btn().click();
+        await settle();
+        expect(ids()).not.toContain("move");
     });
 
     it("a failed share says its message", async () => {

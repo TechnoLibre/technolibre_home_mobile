@@ -136,6 +136,13 @@
 	color: var(--text-greyed-out);
 }
 
+// The row opens a page or a sheet; pushed to the row's end.
+.action-sheet__chevron {
+	margin-left: auto;
+	color: var(--text-greyed-out);
+	font-size: 1.2rem;
+}
+
 .action-sheet__cancel {
 	width: 100%;
 	min-height: 3rem;

@@ -55,4 +55,16 @@ describe("Action sheet theme", () => {
     it("the components index loads the track menu", () => {
         expect(sheet("css/components.scss")).toContain(".track-menu__btn");
     });
+
+    it.each(THEMES)("theme %s: the move picker's search field reads 4.5:1, 48 px, from theme variables only", (theme) => {
+        const v = themeVars(theme);
+        const s = sheet("components/track_menu/track_move_picker_component.scss");
+        const field = declsOf(s, ".track-move-picker__search");
+        expect(field["min-height"]).toBe("3rem");
+        expect(contrast(resolveVar(field.color, v), resolveVar(field.background, v))).toBeGreaterThanOrEqual(4.5);
+        const none = declsOf(s, ".track-move-picker__none");
+        expect(contrast(resolveVar(none.color, v), resolveVar("var(--background)", v))).toBeGreaterThanOrEqual(4.5);
+        expect(s).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);
+        expect(sheet("css/components.scss")).toContain(".track-move-picker__search");
+    });
 });

@@ -404,6 +404,7 @@ L'aperçu d'une trace, cadré sur une ligne courte, tolère 99 %. Chaque vérifi
 | `enregistrer_depuis_cartes` | « Enregistrer » : « Pause », « Arrêter » et la distance et la durée en direct ; un simple toucher sur « Arrêter » n'arrête rien ; « Pause » montre « Reprendre » ; « Verrouiller l'écran » pose le verrou, sous lequel un toucher sur « Reprendre » et le Retour d'Android ne changent rien ; la poignée glissée jusqu'au bout de sa piste le lève ; « Arrêter » maintenu 1,6 s ramène « Enregistrer », encore là 2 s après le relâchement, et liste la nouvelle trace, plus « en cours » |
 | `trace_dans_une_note` | une note `UIA trace AAAAMMJJ-HHMMSS` reçoit une trace par son bouton « Trace » (sous « Plus ») : « Pause » et « Arrêter » ; arrêtée après 12 s par « Arrêter » maintenu, elle garde sa ligne de statistiques ; son aperçu dessine la trace si le GPS a donné des points, sinon lit « Aucun point enregistré. » (lu dans le DOM, APK de débogage) ; l'aperçu ouvre l'écran Cartes, carte dessinée |
 | `partage_trace` | la feuille de partage de cette note liste la trace « 🗺️ nom — 0.00 km — 0:00:00 » ; « Fermer » la ferme, rien n'est partagé |
+| `menu_trace` | dans cette note, le ⋯ de la trace offre « Déplacer vers une autre note… » et pas « Dans la note « … » » ; le choix de note, cherché par le titre de la note de l'enregistrement depuis Cartes, y déplace la trace une fois sa confirmation ouverte sur « Elle quitte « … » et s'ajoute à la fin de « … » » ; le ⋯ de la même trace dans la liste de Cartes lit alors « Dans la note « … » » avec ce titre, et « Annuler » le ferme ; rien ne part vers un serveur, sauté sans ces deux notes |
 | `profil_auto` | le profil actif est lu dans « Réglages de la carte », puis « Auto » est choisi par le bouton rond « Choisir un profil » ; en suivant la position (« Suivre la position » touché seulement si le DOM lit le suivi coupé), la carte s'incline à 60° en 20 s au plus (`data-pitch` de la vue, lu dans le DOM, APK de débogage ; sur un APK de publication : « non vérifié ») ; sans position dessinée (`data-position` de la vue), la vérification est ignorée. Le profil lu au départ est remis quoi qu'il arrive (sinon `À LA MAIN :`) |
 | `reglages_carte` | « Réglages de la carte » liste Marche, Vélo et Auto, un seul « Actif », et le choix du nord (« Nord géographique (vrai) », « Nord magnétique ») ; le Retour d'Android ramène à Cartes |
 | `guide_gestes` | le bouton rond « Aide sur les gestes » ouvre le guide « Gestes sur la carte » sur « Fiche 1 sur 7 » ; « Suivant » montre « Fiche 2 sur 7 », « Recentrer » ; « Fermer » le ferme et l'écran Cartes revient |
@@ -963,7 +964,11 @@ Python standard library only, nothing installed on the phone.
   a track entry in a
   `UIA trace …` note, its preview drawn or « Aucun point enregistré. »
   (read in the DOM, debug APK), opening the map; that note's share sheet
-  lists « 🗺️ name — km — time »; « Auto » chosen by the round profile
+  lists « 🗺️ name — km — time »; its track's ⋯ offers « Déplacer vers
+  une autre note… » and no « Dans la note », the picker moves the track
+  into the note of the recording from Cartes once the confirmation names
+  both notes, and the track's ⋯ in the Cartes list then reads « Dans la
+  note « … » » with that title; « Auto » chosen by the round profile
   button tilts the followed map to 60° (`data-pitch`, read in the DOM,
   debug APK; « Suivre la position » tapped only when the DOM reads follow
   off; skipped while the view draws no position, `data-position`), then
@@ -989,7 +994,8 @@ Python standard library only, nothing installed on the phone.
   use (the dashboard in landscape on a car mount keeping the screen on,
   the figure 8 reaching « bonne », the speed while driving and 0 km/h at
   a red light, the compass stopping with the screen off on the
-  calibration page). A recording running at the start is never touched;
+  calibration page), and what needs a server: a moved track's GPS track
+  in Odoo, the sheet that says why a track waits. A recording running at the start is never touched;
   the position request of the Maps screen is dismissed by back (not a
   refusal from Android 11), the one a recording needs is never answered
   (the check skips).
