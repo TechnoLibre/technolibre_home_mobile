@@ -59,8 +59,9 @@ export function moveCandidates(notes: Note[], fromNoteId: string, query: string,
  * - each copy already on a server: removed when the hold is « remove »
  *   (plan() deletes it on every live server), else kept and detached on
  *   a server the track no longer goes to — none under a « keep » hold,
- *   else trackTargets of the new note's links with the upload switch
- *   on, its holders' servers with it off;
+ *   else trackTargets of the new note's links and of the server of
+ *   « Synchroniser toutes les notes » (unless the note is archived) with
+ *   the upload switch on, its holders' servers with it off;
  * - when Odoo sees it, and how to undo it.
  */
 export function moveConfirmLines(input: DataMapInput, entryId: string, to: { noteId: string | null; title: string }): string[] {
@@ -104,7 +105,9 @@ export function moveConfirmLines(input: DataMapInput, entryId: string, to: { not
         const targets = hold === "keep"
             ? []
             : input.trackUploadEnabled
-            ? trackTargets(okLinks(to.noteId).map((l) => l.configId), input.liveConfigIds)
+            ? trackTargets(okLinks(to.noteId).map((l) => l.configId), input.liveConfigIds,
+                to.noteId !== null && input.notes.find((n) => n.id === to.noteId)?.archived
+                    ? null : input.syncAllTarget ?? null)
             : targetHolders.map((l) => l.configId);
         for (const u of copies) {
             if (!targets.includes(u.configId)) lines.push(t("track.move.confirm_copy_stays", { server: serverLabel(u.configId) }));

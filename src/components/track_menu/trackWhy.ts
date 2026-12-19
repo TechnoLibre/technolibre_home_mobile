@@ -13,10 +13,10 @@
 
 import { t } from "../../i18n";
 import type { DataMapInput } from "../../services/dataMap";
-import { trackWhere } from "../../services/dataMap";
+import { noteWhere, trackWhere } from "../../services/dataMap";
 import type { OutboxOp, ServerCapability } from "../../services/databaseService";
 import { retryAtOf } from "../../services/outboxService";
-import { TRACK_DELETE, TRACK_UPLOAD } from "../../services/map/trackSync";
+import { TRACK_DELETE, TRACK_SERVER_REFUSED, TRACK_UPLOAD, trackErrorText } from "../../services/map/trackSync";
 
 export type TrackWhyStep = "send_now" | "recheck" | "note_sync" | "map_settings" | "server_settings";
 
@@ -43,19 +43,24 @@ export interface TrackWhyInput {
 }
 
 /**
- * The causes of the wait of track `entryId`, per place not yet synced,
- * the first that applies:
- * - a row waiting for the user (blocked, incomplete): Odoo's refusal;
- *   recheck, server settings;
+ * The causes of the wait of track `entryId`. A track with no place whose
+ * note syncs to no server (reason « note_not_synced ») has that one line,
+ * with the note's sync as what to do. Otherwise, per place not yet
+ * synced, the first that applies:
+ * - a row waiting for the user (blocked, incomplete): the server's
+ *   refusal of the connection (blockedReason TRACK_SERVER_REFUSED), else
+ *   Odoo's refusal; recheck, server settings;
  * - a signature Odoo refused (the place in error): its message; send
  *   now, recheck, server settings;
- * - a failed row: its tries and error, then its next try, or « at the
- *   next send » when that time is past; send now, recheck;
+ * - a failed row: its tries and error (trackErrorText), then its next try,
+ *   or « at the next send » when that time is past; send now, recheck;
  * - a queued row: since when; send now;
  * - a running row: being sent;
- * - no row: the note's sync on that server is pending or in error, or
- *   the upload switch is off, so the track goes with the note's sync
- *   (note sync); else not queued yet (send now).
+ * - no row: the note's sync on that server is pending or in error (its
+ *   place there, noteWhere: a status, a push row or a conflict), its
+ *   link maybe not made yet, or the upload switch is off, so the track
+ *   goes with the note's sync (note sync); else not queued yet (send
+ *   now).
  * A failed geo.track probe of the server adds its error (recheck). Being
  * offline and the switch off (map settings) come first. Rows counted are
  * the track's track.upload rows (only with the switch on, as trackPlace
@@ -68,6 +73,11 @@ export function trackWhy(w: TrackWhyInput): TrackWhy {
     const unknown = t("track.why.unknown");
     const where = trackWhere(input, entryId);
     if (!where) return { lines: [unknown], steps: [], servers: [] };
+    const note = input.notes.find((n) => n.id === where.noteId);
+    const title = note?.title.trim() || t("label.untitled");
+    if (where.places.length === 0 && where.reason === "note_not_synced") {
+        return { lines: [t("track.why.note_not_synced", { title })], steps: ["note_sync"], servers: [] };
+    }
 
     const lines: string[] = [];
     const steps = new Set<TrackWhyStep>();
@@ -84,9 +94,7 @@ export function trackWhy(w: TrackWhyInput): TrackWhy {
         steps.add("map_settings");
     }
 
-    const note = input.notes.find((n) => n.id === where.noteId);
-    const title = note?.title.trim() || t("label.untitled");
-    const perServer = input.syncRows.find((r) => r.id === where.noteId)?.perServer ?? {};
+    const noteState = new Map(noteWhere(input, where.noteId).places.map((p) => [p.configId, p.state]));
 
     for (const place of where.places) {
         if (place.state === "synced") continue;
@@ -103,7 +111,10 @@ export function trackWhy(w: TrackWhyInput): TrackWhy {
         const queued = first("queued");
         const running = first("running");
         if (stuck) {
-            cause(t("track.why.refused", { server, error: stuck.lastError ?? "" }));
+            const error = stuck.lastError ?? "";
+            cause(stuck.params?.blockedReason === TRACK_SERVER_REFUSED
+                ? t("track.why.server_refused", { server, error })
+                : t("track.why.refused", { server, error }));
             steps.add("recheck").add("server_settings");
             servers.add(configId);
         } else if (place.state === "error") {
@@ -111,7 +122,7 @@ export function trackWhy(w: TrackWhyInput): TrackWhy {
             steps.add("send_now").add("recheck").add("server_settings");
             servers.add(configId);
         } else if (failed) {
-            const error = failed.lastError ?? "";
+            const error = trackErrorText(failed.lastError);
             cause(failed.attempts === 1
                 ? t("track.why.failed_one", { server, error })
                 : t("track.why.failed", { server, count: failed.attempts, error }));
@@ -124,7 +135,7 @@ export function trackWhy(w: TrackWhyInput): TrackWhy {
             steps.add("send_now");
         } else if (running) {
             cause(t("track.why.running", { server }));
-        } else if (perServer[configId] === "pending" || perServer[configId] === "error" || !input.trackUploadEnabled) {
+        } else if (noteState.get(configId) === "pending" || noteState.get(configId) === "error" || !input.trackUploadEnabled) {
             cause(t("track.why.note_waits", { server, title }));
             steps.add("note_sync");
         } else {

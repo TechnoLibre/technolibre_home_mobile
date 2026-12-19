@@ -49,6 +49,14 @@ export interface RecheckResult {
   error: string | null;
 }
 
+/** What ensureWithCause() found: the probe or the cache, and why no new probe came back. */
+export interface EnsureResult {
+  cap: ServerCapability | null;
+  stopped: RecheckStop | null;
+  /** The server's message when stopped is refused, else null. */
+  error: string | null;
+}
+
 /**
  * How a failure ends recheck(): unreachable when isServerUnreachable(e),
  * else refused with e's message.
@@ -165,15 +173,33 @@ export class CapabilityService {
     model: string,
     options: { online: boolean; maxAgeMs?: number }
   ): Promise<ServerCapability | null> {
+    return (await this.ensureWithCause(creds, model, options)).cap;
+  }
+
+  /**
+   * ensure(), told with why no new probe came back: stopped and error
+   * read as recheck() tells them (RecheckStop) — unreachable when offline
+   * or when the probe could not reach the server, refused with the
+   * server's message for any other failure (a login refused, an HTTP or
+   * server error) — and are null when the cache was fresh or the probe
+   * answered. cap is what ensure() serves: the stale cache, or null,
+   * beside a stop.
+   */
+  async ensureWithCause(
+    creds: SyncCredentials,
+    model: string,
+    options: { online: boolean; maxAgeMs?: number }
+  ): Promise<EnsureResult> {
     const configId = syncConfigIdFor(creds.odooUrl, creds.username, creds.database);
     const cached = await this.cached(configId, model);
     const fresh = cached
       && this.now().getTime() - new Date(cached.probedAt).getTime() < (options.maxAgeMs ?? capabilityMaxAgeMs(cached));
-    if (fresh || !options.online) return cached;
+    if (fresh) return { cap: cached, stopped: null, error: null };
+    if (!options.online) return { cap: cached, stopped: "unreachable", error: null };
     try {
-      return await this.probe(creds, model);
-    } catch {
-      return cached;
+      return { cap: await this.probe(creds, model), stopped: null, error: null };
+    } catch (e: unknown) {
+      return { cap: cached, ...recheckEnd(e) };
     }
   }
 

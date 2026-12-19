@@ -29,6 +29,7 @@ import { Events } from "../constants/events";
 import { t } from "../i18n";
 import type { Note, NoteEntryTrackParams } from "../models/note";
 import type { DataMapInput } from "../services/dataMap";
+import type { NoteLink } from "../services/databaseService";
 import { loadDataMapInput } from "../services/dataMap";
 import { openTrackInMapApp, shareTrackFile, shareTrackText } from "../services/map/trackExport";
 import { trackSignature } from "../services/map/trackOdoo";
@@ -81,10 +82,16 @@ function popPicker() {
 }
 const pickerRows = () => [...host.querySelectorAll<HTMLElement>(".track-move-picker [data-note-id]")].map((b) => b.dataset.noteId);
 
-/** The snapshot loadDataMapInput reads: the note, server c1, and `over`. */
+/** The note n1 linked to project.task 41 on c1: its tracks go there. */
+const TASK_C1: NoteLink = {
+    id: "l1", noteId: "n1", configId: "c1", model: "project.task", resId: 41, kind: "create",
+    remoteState: "ok", createdAt: "2026-01-01T00:00:00.000Z", lastSyncedAt: null, params: {},
+};
+
+/** The snapshot loadDataMapInput reads: the note linked on server c1, and `over`. */
 function input(over: Partial<DataMapInput> = {}): DataMapInput {
     return {
-        notes, syncRows: [], links: [], ops: [], uploads: [], liveConfigIds: ["c1"],
+        notes, syncRows: [], links: [TASK_C1], ops: [], uploads: [], liveConfigIds: ["c1"],
         geoTrackMissing: [], trackUploadEnabled: true, syncStopped: new Map(), now: T, ...over,
     };
 }
@@ -345,6 +352,16 @@ describe("Track ⋯ menu", () => {
         btn().click(); await settle();
         expect(sheet().textContent).toContain(t("track.menu.odoo.no_module"));
         expect(host.querySelector('[data-id="send_now"]')).toBeNull();
+    });
+
+    it("a note synced with no server: the Odoo line says the track stays here, nothing to send", async () => {
+        vi.mocked(loadDataMapInput).mockImplementation(async () => input({ links: [] }));
+        await mountMenu();
+        btn().click(); await settle();
+        expect(sheet().textContent).toContain("Note non synchronisée : la trace reste sur ce téléphone");
+        expect(host.querySelector('[data-id="send_now"]')).toBeNull();
+        expect(host.querySelector('[data-id="why"]')).toBeNull();
+        expect(ids()).toContain("note_sync");
     });
 
     it("no server: no Odoo group, and the snapshot is not read", async () => {

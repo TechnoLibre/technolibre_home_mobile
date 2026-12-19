@@ -33,6 +33,7 @@ import {
 } from "../models/note";
 import { trackSummary } from "./map/trackFormat";
 import { TrackSyncService } from "./map/trackSync";
+import { pinSyncAllTarget } from "./syncAllNotes";
 import { NoteRemoteDeleteService, RECORD_UNLINK } from "./noteRemoteDelete";
 import { SyncTraceService } from "./syncTrace";
 import type { TrackHold } from "./map/trackOdoo";
@@ -3510,6 +3511,41 @@ export class SyncService {
     return this.tracks.plan();
   }
 
+  /**
+   * « Synchroniser toutes les notes » (syncAllNotes): when the setting
+   * names a live server (pinSyncAllTarget, which stores the only server
+   * as the setting's server when none was), marks pending there each
+   * note that is not archived, whose sync is not stopped, and that has
+   * there neither a per-server status, nor a link in any state, nor an
+   * outbox row: syncAll then pushes it as any note queued by hand, a
+   * task by default (noteKinds). A note the server already knows is left
+   * as it is, so a record deleted or dismissed there is not created
+   * again. Resolves to the notes marked; with the setting off, or no
+   * server named, marks nothing: a note linked to no server is never
+   * sent anywhere on its own. Never throws: an error is a warning.
+   */
+  async planSyncAll(): Promise<number> {
+    try {
+      const configId = await pinSyncAllTarget(this.db);
+      if (configId === null) return 0;
+      const stopped = await this.db.getSyncStoppedNotes();
+      const known = new Set<string>();
+      for (const row of await this.db.getAllNotePerServerStatuses()) if (row.perServer[configId]) known.add(row.id);
+      for (const l of await this.db.getAllNoteLinks()) if (l.configId === configId) known.add(l.noteId);
+      for (const op of await this.db.getAllOutboxOps()) if (op.configId === configId) known.add(op.noteId);
+      let marked = 0;
+      for (const note of await this.db.getAllNotes()) {
+        if (note.archived || stopped.has(note.id) || known.has(note.id)) continue;
+        await this.db.markNotePendingForConfigs(note.id, [configId]);
+        marked++;
+      }
+      return marked;
+    } catch (e: unknown) {
+      console.warn(`[sync] notes not queued for « sync all notes »: ${e instanceof Error ? e.name : typeof e}`);
+      return 0;
+    }
+  }
+
   /** Notes syncAll would push to this config: pending or in error. */
   async pendingNoteIds(configId: string): Promise<string[]> {
     return this.db.getNoteIdsPendingForConfig(configId);
@@ -3575,7 +3611,9 @@ export class SyncService {
 
   /**
    * Full bidirectional sync for one server:
-   * 0. Queue the GPS track uploads and deletions due (TrackSyncService.plan)
+   * 0. Queue the notes « Synchroniser toutes les notes » sends
+   *    (planSyncAll), then the GPS track uploads and deletions due
+   *    (TrackSyncService.plan)
    * 1. Push every note pending (or in error) for this config — syncConfigId,
    *    or the id derived from creds — then run the server's other due
    *    outbox operations
@@ -3634,6 +3672,7 @@ export class SyncService {
     configId: string,
     options: { force?: boolean }
   ): Promise<SyncResult> {
+    await this.planSyncAll();
     await this.tracks.plan();
     const result: SyncResult = { pushed: 0, pulled: 0, errors: [], pulledNoteIds: [] };
 

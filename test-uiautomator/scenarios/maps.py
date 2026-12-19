@@ -172,12 +172,22 @@ MANUAL = (
     ),
     (
         (
-            "avec un serveur Odoo muni de geo_track : une trace arrêtée apparaît dans Odoo › Traces GPS"
-            " après le retour au premier plan"
+            "avec un serveur Odoo muni de geo_track : une trace arrêtée d'une note synchronisée avec ce serveur"
+            " apparaît dans Odoo › Traces GPS après le retour au premier plan"
         ),
         (
-            "with an Odoo server that has geo_track: a stopped track shows in Odoo › GPS Tracks"
-            " after returning to the foreground"
+            "with an Odoo server that has geo_track: a stopped track of a note synced with that server shows"
+            " in Odoo › GPS Tracks after returning to the foreground"
+        ),
+    ),
+    (
+        (
+            "une trace d'une note synchronisée avec aucun serveur reste sur le téléphone : son ⋯ dit « Note non"
+            " synchronisée » ; Options › Synchronisation › « Synchroniser toutes les notes » l'envoie au serveur"
+        ),
+        (
+            "a track of a note synced with no server stays on the phone: its ⋯ says « Note not synced »;"
+            " Options › Sync › « Sync all notes » sends it to the server"
         ),
     ),
     (

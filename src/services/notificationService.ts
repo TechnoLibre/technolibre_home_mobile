@@ -121,8 +121,9 @@ export class NotificationService {
 
   /**
    * Syncs, when online, each server that has due work (see
-   * SyncService.hasDueWork), the GPS track uploads planned first
-   * (SyncService.planTrackUploads), then arms the timer of the next automatic
+   * SyncService.hasDueWork), the notes « Synchroniser toutes les notes »
+   * sends (SyncService.planSyncAll) and the GPS track uploads
+   * (SyncService.planTrackUploads) planned first, then arms the timer of the next automatic
    * retry. Covers the queue left by a session that ended offline, which
    * no reconnect event would ever flush. A pull that changes a note queues
    * its other servers, those synced earlier in the pass included: a server
@@ -164,7 +165,8 @@ export class NotificationService {
   private async flushDueNow(chatForce: boolean): Promise<void> {
     try {
       if (!(await this.network.isOnline())) return;
-      // The track rows it queues are due work: hasDueWork sees them below
+      // The notes and track rows they queue are due work: hasDueWork sees them below
+      await this.syncService.planSyncAll();
       await this.syncService.planTrackUploads();
       const apps = (await this.appService.getApps()).filter((a) => a.database);
       let synced = false;

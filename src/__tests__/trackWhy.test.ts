@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Note, NoteEntryTrackParams } from "../models/note";
 import type { DataMapInput } from "../services/dataMap";
 import type { NoteLink, OutboxOp, OutboxStatus, ServerCapability } from "../services/databaseService";
-import { TRACK_UPLOAD } from "../services/map/trackSync";
+import { TRACK_SERVER_REFUSED, TRACK_UNREACHABLE, TRACK_UPLOAD } from "../services/map/trackSync";
 import { trackSignature } from "../services/map/trackOdoo";
 import { trackWhy } from "../components/track_menu/trackWhy";
 
@@ -18,8 +18,13 @@ const op = (status: OutboxStatus, over: Partial<OutboxOp> = {}): OutboxOp => ({
     attempts: 0, nextAttemptAt: null, lastError: null, dependsOn: null,
     createdAt: "2026-01-02T11:40:00.000Z", updatedAt: "2026-01-02T11:40:00.000Z", ...over,
 });
+/** The note n1 linked to project.task 41 on A: its tracks go there. */
+const TASK: NoteLink = {
+    id: "l1", noteId: "n1", configId: A, model: "project.task", resId: 41, kind: "create",
+    remoteState: "ok", createdAt: "2026-01-01T00:00:00.000Z", lastSyncedAt: null, params: {},
+};
 const input = (over: Partial<DataMapInput> = {}): DataMapInput => ({
-    notes: [NOTE], syncRows: [], links: [], ops: [], uploads: [], liveConfigIds: [A], geoTrackMissing: [],
+    notes: [NOTE], syncRows: [], links: [TASK], ops: [], uploads: [], liveConfigIds: [A], geoTrackMissing: [],
     trackUploadEnabled: true, syncStopped: new Map(), now: NOW, ...over,
 });
 const why = (over: Partial<DataMapInput> = {}, online = true, probes = new Map<string, ServerCapability>()) =>
@@ -69,11 +74,7 @@ describe("trackWhy", () => {
     });
 
     it("upload off, the note's task pending: it waits for the note's sync", () => {
-        const task: NoteLink = {
-            id: "l1", noteId: "n1", configId: A, model: "project.task", resId: 41, kind: "create",
-            remoteState: "ok", createdAt: "2026-01-01T00:00:00.000Z", lastSyncedAt: null, params: {},
-        };
-        expect(why({ trackUploadEnabled: false, links: [task], syncRows: [{ id: "n1", perServer: { [A]: "pending" } }] })).toEqual({
+        expect(why({ trackUploadEnabled: false, syncRows: [{ id: "n1", perServer: { [A]: "pending" } }] })).toEqual({
             lines: [
                 "L'envoi des traces est coupé dans Réglages de la carte.",
                 "odoo.example.com : elle part avec la synchro de sa note « Visite », pas encore faite.",
@@ -102,6 +103,65 @@ describe("trackWhy", () => {
         expect(w.lines).toContain("odoo.example.com : la dernière vérification du serveur a échoué : Session expirée");
         expect(w.steps).toEqual(["send_now", "recheck"]);
         expect(w.servers).toEqual([A]);
+    });
+
+    it("a note synced with no server: the track stays on the phone, the note's sync is what to do", () => {
+        expect(why({ links: [] })).toEqual({
+            lines: ["Sa note « Visite » n'est synchronisée avec aucun serveur : la trace reste sur ce téléphone. Synchronisez la note pour l'envoyer."],
+            steps: ["note_sync"], servers: [],
+        });
+        vi.stubGlobal("localStorage", { getItem: (k: string) => (k === "app_lang" ? "en" : null), setItem: () => {}, removeItem: () => {} });
+        expect(why({ links: [] }, false).lines).toEqual([
+            "Its note « Visite » syncs with no server: the track stays on this phone. Sync the note to send it.",
+        ]);
+    });
+
+    it("a note chosen for the server, its sync pending there with no link yet: the track waits for that sync", () => {
+        const notePush = op("failed", {
+            id: "op-n", noteId: "n1", kind: "task.create", attempts: 32, lastError: "Failed to fetch", params: {},
+        });
+        const pending = { links: [], syncRows: [{ id: "n1", perServer: { [A]: "pending" as const } }], ops: [notePush] };
+        expect(why(pending)).toEqual({
+            lines: ["odoo.example.com : elle part avec la synchro de sa note « Visite », pas encore faite."],
+            steps: ["note_sync"], servers: [],
+        });
+        vi.stubGlobal("localStorage", { getItem: (k: string) => (k === "app_lang" ? "en" : null), setItem: () => {}, removeItem: () => {} });
+        expect(why(pending).lines).toEqual(["odoo.example.com: it goes with the sync of its note « Visite », not done yet."]);
+    });
+
+    it("a note in error or in conflict there, or with only a queued push, waits the same way", () => {
+        const line = "odoo.example.com : elle part avec la synchro de sa note « Visite », pas encore faite.";
+        expect(why({ links: [], syncRows: [{ id: "n1", perServer: { [A]: "error" } }] }).lines).toEqual([line]);
+        expect(why({ links: [], syncRows: [{ id: "n1", perServer: { [A]: "conflict" } }] }).lines).toEqual([line]);
+        const push = op("queued", { id: "op-n", noteId: "n1", kind: "task.create", params: {} });
+        expect(why({ links: [], ops: [push] }).lines).toEqual([line]);
+    });
+
+    it("« Synchroniser toutes les notes » sends an unlinked note's track: it is no longer local", () => {
+        expect(why({ links: [], syncAllTarget: A }).lines).toEqual([
+            "odoo.example.com : pas encore dans la file d'envoi ; elle y entre au prochain envoi.",
+        ]);
+    });
+
+    it("a server out of reach reads « Serveur injoignable », retried as usual", () => {
+        const failed = op("failed", { attempts: 32, lastError: TRACK_UNREACHABLE, nextAttemptAt: "2026-01-02T12:30:00.000Z" });
+        expect(why({ ops: [failed] })).toEqual({
+            lines: [
+                "odoo.example.com : le dernier essai a échoué (32 essais) : Serveur injoignable",
+                "Prochaine tentative à 12:30.",
+            ],
+            steps: ["send_now", "recheck"], servers: [A],
+        });
+    });
+
+    it("a connection the server refused: its reason; Revérifier and Réglages du serveur, no retry", () => {
+        const blocked = op("blocked", {
+            attempts: 1, lastError: "Access Denied", params: { noteId: "n1", blockedReason: TRACK_SERVER_REFUSED },
+        });
+        expect(why({ ops: [blocked] })).toEqual({
+            lines: ["odoo.example.com : le serveur a refusé la connexion : Access Denied"],
+            steps: ["recheck", "server_settings"], servers: [A],
+        });
     });
 
     it("no cause in the data: the sheet says the cause is unknown", () => {

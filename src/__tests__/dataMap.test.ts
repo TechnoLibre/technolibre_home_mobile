@@ -244,12 +244,53 @@ describe("dataMap — tracks", () => {
     }]);
   });
 
-  it("a track of a note with no link goes to the first live server: pending until sent", () => {
-    const data = input({ notes: [note("n1", "Walk", [track("e1")])] });
-    const where = trackWhere(data, "e1")!;
-    expect(where.places).toHaveLength(1);
-    expect(where.places[0]).toMatchObject({ configId: A, state: "pending", remoteId: null });
-    expect(where.localOnly).toBe(false);
+  it("a track of a note linked to no server stays on the phone, reason note_not_synced", () => {
+    const data = input({ notes: [note("n1", "Walk", [track("e1"), track("e2", { state: "recording", endedAt: null })])] });
+    expect(trackWhere(data, "e1")).toMatchObject({ localOnly: true, reason: "note_not_synced", places: [] });
+    expect(trackWhere(data, "e2")).toMatchObject({ localOnly: true, reason: "note_not_synced", places: [] });
+    expect(buildDataMap(input({ ...data, liveConfigIds: [A] })).localTracks).toEqual(["e1", "e2"]);
+  });
+
+  it("a link no longer ok sends nothing either", () => {
+    const data = input({ notes: [note("n1", "Walk", [track("e1")])], links: [link("n1", A, { remoteState: "deleted" })] });
+    expect(trackWhere(data, "e1")).toMatchObject({ localOnly: true, reason: "note_not_synced" });
+  });
+
+  it("a note chosen for a server, its sync pending or in error there with no link yet, is synced: the track waits there", () => {
+    const pending = input({
+      notes: [note("n1", "Walk", [track("e1")])],
+      syncRows: [{ id: "n1", perServer: { [A]: "pending" } }],
+      ops: [op("n1", A, "task.create", "failed", { attempts: 3, lastError: "Failed to fetch" })],
+    });
+    expect(noteWhere(pending, "n1").places.map((p) => [p.configId, p.state])).toEqual([[A, "pending"]]);
+    expect(trackWhere(pending, "e1")).toMatchObject({ localOnly: false, reason: null });
+    expect(trackWhere(pending, "e1")!.places.map((p) => [p.configId, p.state])).toEqual([[A, "pending"]]);
+
+    const error = input({ notes: [note("n1", "Walk", [track("e1")])], syncRows: [{ id: "n1", perServer: { [B]: "error" } }] });
+    expect(trackWhere(error, "e1")!.places.map((p) => [p.configId, p.state])).toEqual([[B, "pending"]]);
+
+    const conflict = input({ notes: [note("n1", "Walk", [track("e1")])], syncRows: [{ id: "n1", perServer: { [B]: "conflict" } }] });
+    expect(trackWhere(conflict, "e1")!.places.map((p) => [p.configId, p.state])).toEqual([[B, "pending"]]);
+
+    const queued = input({ notes: [note("n1", "Walk", [track("e1")])], ops: [op("n1", B, "task.create", "queued")] });
+    expect(trackWhere(queued, "e1")!.places.map((p) => [p.configId, p.state])).toEqual([[B, "pending"]]);
+  });
+
+  it("a note still synced on a server whose link is no longer ok is chosen there, yet no track waits for it", () => {
+    const data = input({
+      notes: [note("n1", "Walk", [track("e1")])],
+      syncRows: [{ id: "n1", perServer: { [A]: "synced" } }],
+      links: [link("n1", A, { remoteState: "done" })],
+    });
+    expect(trackWhere(data, "e1")).toMatchObject({ localOnly: true, reason: null, places: [] });
+  });
+
+  it("« Synchroniser toutes les notes » sends an unlinked note's track to its server, not an archived note's", () => {
+    const data = input({ notes: [note("n1", "Walk", [track("e1")])], syncAllTarget: B });
+    expect(trackWhere(data, "e1")!.places.map((p) => [p.configId, p.state])).toEqual([[B, "pending"]]);
+
+    const archived = input({ notes: [{ ...note("n1", "Walk", [track("e1")]), archived: true }], syncAllTarget: B });
+    expect(trackWhere(archived, "e1")).toMatchObject({ localOnly: true, reason: "note_not_synced" });
   });
 
   it("a track of a note linked on B goes to B only", () => {
@@ -261,6 +302,7 @@ describe("dataMap — tracks", () => {
   it("a refused signature is an error with Odoo's message; \"no line\" is local, reason no_line", () => {
     const data = input({
       notes: [note("n1", "Walk", [track("e1"), track("e2")])],
+      links: [link("n1", A)],
       uploads: [
         upload("e1", A, { refusedSig: SIG, error: "ValidationError" }),
         upload("e2", A, { refusedSig: SIG, error: "no line", remoteId: null }),
@@ -309,7 +351,7 @@ describe("dataMap — tracks", () => {
         note("n1", "Walk", [track("e1"), track("e2")]),
         note("n3", "Linked", [track("e3")]),
       ],
-      links: [link("n3", B)],
+      links: [link("n3", B), link("n1", A, { kind: "activity", model: "mail.activity" })],
       uploads: [upload("e1", A, { remoteId: 7, sig: "old" })],
       ops: [op("e2", A, TRACK_UPLOAD, "queued")],
     });
@@ -323,6 +365,7 @@ describe("dataMap — tracks", () => {
   it("upload on: an older copy is pending and stale", () => {
     const data = input({
       notes: [note("n1", "Walk", [track("e1")])],
+      links: [link("n1", A)],
       uploads: [upload("e1", A, { remoteId: 7, sig: "old" })],
     });
     expect(trackWhere(data, "e1")!.places).toEqual([
@@ -331,13 +374,15 @@ describe("dataMap — tracks", () => {
   });
 
   it("a server known to lack geo.track is no target: the track is local, reason no_module", () => {
-    const data = input({ notes: [note("n1", "Walk", [track("e1")])], geoTrackMissing: [A] });
+    const data = input({ notes: [note("n1", "Walk", [track("e1")])], links: [link("n1", A)], geoTrackMissing: [A] });
     expect(trackWhere(data, "e1")).toMatchObject({ localOnly: true, reason: "no_module", places: [] });
     expect(buildDataMap(data).localTracks).toEqual(["e1"]);
   });
 
   it("a recording track is local, reason recording", () => {
-    const data = input({ notes: [note("n1", "Walk", [track("e1", { state: "recording", endedAt: null })])] });
+    const data = input({
+      notes: [note("n1", "Walk", [track("e1", { state: "recording", endedAt: null })])], links: [link("n1", A)],
+    });
     expect(trackWhere(data, "e1")).toMatchObject({ localOnly: true, reason: "recording", places: [] });
   });
 
@@ -420,6 +465,7 @@ describe("dataMap — tracks", () => {
   it("buildDataMap buckets tracks per server", () => {
     const data = input({
       notes: [note("n1", "Walk", [track("e1"), track("e2"), track("e3")])],
+      links: [link("n1", A)],
       uploads: [upload("e1", A, { remoteId: 7 })],
       ops: [op("e3", A, TRACK_UPLOAD, "blocked")],
     });

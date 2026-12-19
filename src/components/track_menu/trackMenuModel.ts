@@ -8,9 +8,9 @@
  *   the note's sync menu resumes it;
  * - "held": the track is held back (trackHold), its text says whether
  *   the copy stays in Odoo or is removed;
- * - a LocalReason ("no_server", "recording", "no_line", "upload_off",
- *   "no_module"): the track has no place on any server, and the reason
- *   says why it stays on this phone;
+ * - a LocalReason ("no_server", "note_not_synced", "recording",
+ *   "no_line", "upload_off", "no_module"): the track has no place on any
+ *   server, and the reason says why it stays on this phone;
  * - "blocked": a server refused it or one of its rows waits for the
  *   user, `detail` holding that refusal;
  * - "pending": a server still has to receive it;
@@ -21,7 +21,8 @@
  * "not_sent" only. A LocalReason never offers it, since sending now
  * changes none of them: the planner skips a server without geo.track,
  * never sends a track under two points, and queues nothing with the
- * upload switch off, while recording or without a server. A held track
+ * upload switch off, while recording, without a server, or for a note
+ * that syncs to no server. A held track
  * offers « Envoyer à nouveau », which clears the hold, in its place. A
  * track of a stopped note offers no Odoo action: plan() sends nothing of
  * a stopped note whatever the track's own hold, so only the note's
@@ -64,6 +65,7 @@ const TONE_TEXT: Record<Exclude<TrackOdooTone, "held" | "note_stopped">, () => s
     blocked: () => t("track.menu.odoo.blocked"),
     not_sent: () => t("track.menu.odoo.not_sent"),
     no_server: () => t("track.menu.odoo.no_server"),
+    note_not_synced: () => t("track.menu.odoo.note_not_synced"),
     recording: () => t("track.menu.odoo.recording"),
     no_line: () => t("track.menu.odoo.no_line"),
     upload_off: () => t("track.menu.odoo.upload_off"),

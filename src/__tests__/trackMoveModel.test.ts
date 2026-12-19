@@ -81,6 +81,16 @@ describe("moveConfirmLines", () => {
         ]);
     });
 
+    it("to a note synced with no server, a copy stays; « Synchroniser toutes les notes » keeps sending there", () => {
+        const copy = { entryId: "e1", configId: A, remoteId: 7, sig: "s", refusedSig: null, error: null, updatedAt: "2026-01-01T00:00:00.000Z" };
+        const stays = "odoo.example.com : la copie reste dans Odoo, détachée.";
+        expect(moveConfirmLines(input({ uploads: [copy] }), "e1", { noteId: "n2", title: "Chantier" })).toContain(stays);
+        expect(moveConfirmLines(input({ uploads: [copy], syncAllTarget: A }), "e1", { noteId: "n2", title: "Chantier" }))
+            .not.toContain(stays);
+        expect(moveConfirmLines(input({ uploads: [copy], syncAllTarget: A }), "e1", { noteId: null, title: "Tour" }))
+            .not.toContain(stays);
+    });
+
     it("the old note's sync is stopped: its task keeps the track; the new note's is: not sent", () => {
         const stopped = input({
             links: [link("n1", A, 41, { trackLinks: { e1: 7 } })],
