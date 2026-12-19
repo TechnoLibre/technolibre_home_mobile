@@ -60,6 +60,13 @@ const LOGICAL_TO_ANDROID: Record<string, string[]> = {
     // État du Wi-Fi (force, vitesse, bande) : permission normale, mais elle
     // décrit le réseau où se trouve l'appareil, elle se réclame.
     wifi_state:    ["android.permission.ACCESS_WIFI_STATE"],
+    // Call spike (throwaway): a self-managed Telecom call and its
+    // phoneCall|microphone foreground service.
+    self_managed_calls: [
+        "android.permission.MANAGE_OWN_CALLS",
+        "android.permission.FOREGROUND_SERVICE_PHONE_CALL",
+        "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+    ],
 };
 
 // Android perms not expected to map to any catalog logical name —

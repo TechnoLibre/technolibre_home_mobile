@@ -25,13 +25,17 @@ import ca.erplibre.home.notefile.NoteFilePlugin;
 import ca.erplibre.home.share.NoteSharePlugin;
 import ca.erplibre.home.streamdeck.DeckPowerOptions;
 import ca.erplibre.home.streamdeck.StreamDeckPlugin;
+import ca.erplibre.home.spike.SpikeCallPlugin;
 import ca.erplibre.home.track.TrackRecorderPlugin;
 
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        Log.i("SpikeCall", "[spike] {\"kind\":\"activity_create\",\"t\":" + System.currentTimeMillis() + "}");
         Intent launch = getIntent();
         applyLockScreenPolicy(launch == null ? null : launch.getAction(), isDeckWake(launch));
+        SpikeCallPlugin.takeIntent(launch);
+        registerPlugin(SpikeCallPlugin.class);
         registerPlugin(RawHttpPlugin.class);
         registerPlugin(SshPlugin.class);
         registerPlugin(ChatSocketPlugin.class);
@@ -93,6 +97,23 @@ public class MainActivity extends BridgeActivity {
         // singleTask: a USB attach or a wake-on-key-press relaunch reaches
         // the running activity here, before it resumes.
         applyLockScreenPolicy(intent.getAction(), deckWake);
+        SpikeCallPlugin.takeIntent(intent);
+    }
+
+    /** True while onPause paused the WebView for the spike switch, until onResume. */
+    private boolean spikeWebViewPaused = false;
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        // Capacitor's KeepRunning defaults to true, so super.onPause() never
+        // pauses the WebView; the spike switch calls WebView.onPause() here
+        // so a run can compare a paused WebView with the default.
+        if (SpikeCallPlugin.pauseWebView) {
+            getBridge().getWebView().onPause();
+            spikeWebViewPaused = true;
+            Log.i("SpikeCall", "[spike] {\"kind\":\"webview_pause\",\"t\":" + System.currentTimeMillis() + "}");
+        }
     }
 
     @Override
@@ -163,6 +184,11 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
+        if (spikeWebViewPaused) {
+            spikeWebViewPaused = false;
+            getBridge().getWebView().onResume();
+            Log.i("SpikeCall", "[spike] {\"kind\":\"webview_resume\",\"t\":" + System.currentTimeMillis() + "}");
+        }
         // Re-apply the override every time the activity becomes active. When the app
         // is launched via a share intent, SendIntentActivity sits on top of
         // MainActivity; when it finishes, only onResume() is called (not onStart()).

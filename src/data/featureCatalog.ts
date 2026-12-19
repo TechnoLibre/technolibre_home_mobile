@@ -5678,13 +5678,16 @@ export const FEATURE_TREE: FeatureNode[] = [
                     fr: "Page jetable d'appel vocal Odoo 18 avec Telecom autogéré, un service d'appel, PiP et un vumètre audio en direct.",
                 },
                 status: "experimental",
-                permissions: ["microphone"],
+                permissions: ["microphone", "self_managed_calls"],
                 demo: { kind: "route", url: "/debug/call-spike" },
                 files: [
                     "src/debug/callSpike.ts",
                     "src/debug/spikeCallPlugin.ts",
                     "src/components/debug/call_spike_component.ts",
                     "src/components/debug/call_spike_component.scss",
+                    "android/app/src/main/java/ca/erplibre/home/spike/SpikeCallPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/spike/SpikeConnectionService.java",
+                    "android/app/src/main/java/ca/erplibre/home/spike/SpikeForegroundService.java",
                 ],
             },
             {
