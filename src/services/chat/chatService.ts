@@ -168,6 +168,9 @@ export class ChatService {
   /** Whether a server may answer now; replaceable in tests. */
   isOnline: () => Promise<boolean> = () => networkService.isOnline();
 
+  /** Spike only: receives the raw rtc notifications and every mail.record/insert of the bus, before they are applied. */
+  rtcSink: ((configId: string, type: string, payload: any) => void) | null = null;
+
   /** The running bus of each account, and the counter that voids a start overtaken by a stop. */
   private buses = new Map<string, ChatBus>();
   private realtimeRun = 0;
@@ -2289,6 +2292,18 @@ export class ChatService {
    * failure is only logged, the next page read catching up.
    */
   async applyBus(configId: string, notifications: BusNotification[]): Promise<void> {
+    if (this.rtcSink) {
+      for (const n of notifications) {
+        const type = n.message?.type ?? "";
+        if (type.startsWith("discuss.channel.rtc.session/") || type === "mail.record/insert") {
+          try {
+            this.rtcSink(configId, type, n.message?.payload ?? {});
+          } catch (e: unknown) {
+            console.warn("chat: rtc sink failed", e);
+          }
+        }
+      }
+    }
     const joined = notifications.some((n) => n.message?.type === "discuss.channel/joined");
     await this.serial(configId, () => this.tracked(configId, () => this.applyBusNow(configId, notifications), joined));
     if (!this.inboxOvertaken.delete(configId)) return;

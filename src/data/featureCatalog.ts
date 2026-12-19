@@ -5671,6 +5671,23 @@ export const FEATURE_TREE: FeatureNode[] = [
         demo: NONE_PLUMBING,
         children: [
             {
+                id: "chat.call-spike",
+                label: { en: "Call spike (throwaway)", fr: "Sonde d'appel (jetable)" },
+                description: {
+                    en: "Throwaway Odoo 18 voice call page with self-managed Telecom, a call service, PiP and a live audio level meter.",
+                    fr: "Page jetable d'appel vocal Odoo 18 avec Telecom autogéré, un service d'appel, PiP et un vumètre audio en direct.",
+                },
+                status: "experimental",
+                permissions: ["microphone"],
+                demo: { kind: "route", url: "/debug/call-spike" },
+                files: [
+                    "src/debug/callSpike.ts",
+                    "src/debug/spikeCallPlugin.ts",
+                    "src/components/debug/call_spike_component.ts",
+                    "src/components/debug/call_spike_component.scss",
+                ],
+            },
+            {
                 id: "chat.sources",
                 label: { en: "Chat sources", fr: "Sources de clavardage" },
                 description: {
