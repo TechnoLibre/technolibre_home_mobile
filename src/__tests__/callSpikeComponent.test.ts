@@ -8,7 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
 
 const plugin = vi.hoisted(() => ({
-  addListener: vi.fn(async () => ({ remove: async () => {} })),
+  addListener: vi.fn(async (): Promise<{ remove: () => Promise<void> }> => ({ remove: async () => {} })),
+  placeCall: vi.fn(async () => {}),
+  answer: vi.fn(async () => {}),
   routes: vi.fn(async () => ({
     routes: [{ id: "r1", type: "EARPIECE", name: "Earpiece" }, { id: "r2", type: "SPEAKER", name: "Speaker" }],
     current: "r2",
@@ -150,6 +152,42 @@ describe("call spike page", () => {
     expect(input.type).toBe("number");
     expect(input.getAttribute("inputmode")).toBe("numeric");
     expect(host.querySelector("label[for=call-spike-channel]")?.textContent).toBe("Channel id");
+  });
+
+  it("ignores a second Call tap while the first is placing and joining", async () => {
+    let joined!: () => void;
+    spike.callSpike.join = vi.fn(() => new Promise<void>((r) => (joined = r)));
+    plugin.placeCall.mockClear();
+    await open();
+    const input = host.querySelector("#call-spike-channel") as HTMLInputElement;
+    input.value = "4";
+    input.dispatchEvent(new Event("input"));
+    button("Call").click();
+    await settle();
+    button("Call").click();
+    button("Answer last invite").click();
+    await settle();
+    expect(plugin.placeCall).toHaveBeenCalledTimes(1);
+    expect(spike.callSpike.join).toHaveBeenCalledTimes(1);
+    joined();
+    await settle();
+    button("Call").click();
+    await settle();
+    expect(plugin.placeCall).toHaveBeenCalledTimes(2);
+    joined();
+    await settle();
+  });
+
+  it("removes a routes listener whose registration lands after unmount", async () => {
+    let registered!: (h: { remove: () => Promise<void> }) => void;
+    const remove = vi.fn(async () => {});
+    plugin.addListener.mockImplementationOnce(() => new Promise((r) => (registered = r)));
+    await open();
+    app?.destroy();
+    app = null;
+    registered({ remove });
+    await settle();
+    expect(remove).toHaveBeenCalledTimes(1);
   });
 
   it("colours the status block by state and hides the empty video", async () => {

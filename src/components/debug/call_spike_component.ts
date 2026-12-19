@@ -196,6 +196,8 @@ export class CallSpikeComponent extends EnhancedComponent {
   private meterTimer: ReturnType<typeof setInterval> | null = null;
   private meterBusy = false;
   private unmounted = false;
+  /** True while a Call or Answer places the native call and joins: a second tap is ignored. */
+  private starting = false;
   private onVisibility = () => this.syncMeter();
 
   setup() {
@@ -245,10 +247,13 @@ export class CallSpikeComponent extends EnhancedComponent {
     }
     this.refresh();
     try {
-      this.handles.push(await SpikeCallPlugin.addListener("routes", (r) => {
+      const handle = await SpikeCallPlugin.addListener("routes", (r) => {
         this.state.routes = r.routes;
         this.state.currentRoute = r.current;
-      }));
+      });
+      // Unmounted during the await: onWillUnmount has already removed the others.
+      if (this.unmounted) void handle.remove();
+      else this.handles.push(handle);
     } catch {
       // No native side
     }
@@ -345,7 +350,26 @@ export class CallSpikeComponent extends EnhancedComponent {
     this.state.channelId = (ev.target as HTMLInputElement).value;
   }
 
-  async onCall() {
+  /** Runs a Call or Answer unless one is already running. */
+  private async start(fn: () => Promise<void>): Promise<void> {
+    if (this.starting) return;
+    this.starting = true;
+    try {
+      await fn();
+    } finally {
+      this.starting = false;
+    }
+  }
+
+  onCall(): Promise<void> {
+    return this.start(() => this.call());
+  }
+
+  onAnswer(): Promise<void> {
+    return this.start(() => this.answer());
+  }
+
+  private async call(): Promise<void> {
     const src = this.source();
     const channelId = Number(this.state.channelId);
     if (!callSpike || !src || !Number.isInteger(channelId) || channelId <= 0) {
@@ -358,7 +382,7 @@ export class CallSpikeComponent extends EnhancedComponent {
     void this.onRefreshRoutes();
   }
 
-  async onAnswer() {
+  private async answer(): Promise<void> {
     const inv = callSpike?.lastInvite;
     if (!callSpike || !inv) {
       this.state.error = "no invitation";

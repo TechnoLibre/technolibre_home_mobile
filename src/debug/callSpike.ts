@@ -42,7 +42,7 @@ interface SpikePeer {
   audio: HTMLAudioElement | null;
 }
 
-/** The audio counters of one `stats` line; see CallSpike.audioCounters. */
+/** The media counters of one `stats` line; see CallSpike.audioCounters. */
 interface AudioCounters {
   in: number;
   inE: number;
@@ -51,6 +51,8 @@ interface AudioCounters {
   srcLevel: number | null;
   srcE: number | null;
   outE: number | null;
+  /** Sum of the inbound-rtp video framesDecoded over the peers, null when no report carries it. */
+  videoFramesDecoded: number | null;
 }
 
 /** The meter's levels; see CallSpike.audioLevels. */
@@ -99,6 +101,15 @@ function relationIds(value: unknown): { add: number[]; del: number[]; replace: n
  * received from the bus are answered with Odoo's three transceivers; the
  * data channel sends info then broadcast {sequence}; a ping goes every
  * 30 s; leave() closes the peers and calls leave_call.
+ *
+ * join() and leave() run one at a time on one chain, in call order, so a
+ * leave asked during a join (Hang up, Telecom's ended, the server's ended)
+ * runs once that join has stopped and undoes all of it. A join that sees a
+ * newer request after one of its awaits stops there and leaves what it
+ * holds (microphone, server session) to that request. The call's three
+ * timers are owned by one call number: startTimers() clears any running
+ * set first, reset() clears them and bumps the number, and a timer
+ * callback or getStats poll of an older number logs nothing.
  */
 export class CallSpike {
   src: ChatSource | null = null;
@@ -122,6 +133,16 @@ export class CallSpike {
   private statsTimer: ReturnType<typeof setInterval> | null = null;
   private firstAudioTimer: ReturnType<typeof setInterval> | null = null;
   private inbound: Promise<void> = Promise.resolve();
+  /** The chain join and leave run on; its tail never rejects. */
+  private ops: Promise<void> = Promise.resolve();
+  /** Bumped by each join and leave request: a join seeing another value after an await has been superseded. */
+  private requests = 0;
+  /** "configId:channelId" of the call the last request asked for, null after leave(): joining it again is a no-op. */
+  private wanted: string | null = null;
+  /** Number of the running call's timers, bumped by startTimers and reset. */
+  private callNo = 0;
+  /** True once first_audio is logged for the running call. */
+  private firstAudioDone = false;
   private static sequenceCounter = 1;
 
   constructor(private rpc: OdooRpcClient) {}
@@ -137,9 +158,50 @@ export class CallSpike {
     return this.rpc.callWithAuth(src.creds, (sid) => this.rpc.jsonRoute(src.creds.odooUrl, sid, path, params));
   }
 
-  /** Joins the channel's call on the account and offers to every session present. */
-  async join(src: ChatSource, channelId: number): Promise<void> {
-    if (this.channelId !== null) await this.leave();
+  /**
+   * True from a join request until leave(): the call is being joined or
+   * held. Telecom's ended listener leaves only then.
+   */
+  get engaged(): boolean {
+    return this.wanted !== null || this.channelId !== null;
+  }
+
+  /**
+   * Joins the channel's call on the account and offers to every session
+   * present. A join of the call already joined or being joined returns the
+   * pending chain without a second getUserMedia or join_call.
+   */
+  join(src: ChatSource, channelId: number): Promise<void> {
+    const key = `${src.configId}:${channelId}`;
+    if (this.wanted === key) return this.ops;
+    this.wanted = key;
+    const request = ++this.requests;
+    return this.enqueue(() => this.doJoin(src, channelId, key, request));
+  }
+
+  /** Leaves the call after any join already asked for; also when idle (only logs left). */
+  leave(): Promise<void> {
+    this.wanted = null;
+    ++this.requests;
+    return this.enqueue(() => this.doLeave());
+  }
+
+  /** Runs op after every op already queued; the returned promise carries its outcome. */
+  private enqueue(op: () => Promise<void>): Promise<void> {
+    const run = this.ops.then(op);
+    this.ops = run.catch(() => {});
+    return run;
+  }
+
+  /** Clears the wanted call after a failed join, unless a newer request replaced it. */
+  private dropWanted(key: string): void {
+    if (this.wanted === key) this.wanted = null;
+  }
+
+  private async doJoin(src: ChatSource, channelId: number, key: string, request: number): Promise<void> {
+    const superseded = () => request !== this.requests;
+    if (this.channelId !== null) await this.doLeave();
+    if (superseded()) return;
     this.src = src;
     this.channelId = channelId;
     this.setStatus("joining");
@@ -151,11 +213,14 @@ export class CallSpike {
       this.mic = stream.getAudioTracks()[0] ?? null;
       if (this.mic) watchMic(this.mic);
     } catch (e) {
+      if (superseded()) return;
       spikeLog("mic_refused", { error: String(e) });
+      this.dropWanted(key);
       this.reset();
       this.setStatus("microphone refused");
       return;
     }
+    if (superseded()) return; // The next request stops the microphone
     let data: any;
     try {
       data = await this.call("/mail/rtc/channel/join_call", {
@@ -164,20 +229,26 @@ export class CallSpike {
         camera: false,
       });
     } catch (e) {
+      if (superseded()) return;
       spikeLog("join_failed", { error: String(e) });
+      this.dropWanted(key);
       this.stopMic();
       this.reset();
       this.setStatus("join failed");
       return;
     }
     const rtc = data?.Rtc ?? {};
+    // Set before the superseded check: the next request's leave_call
+    // then removes the session join_call just made.
+    this.selfId = Number(rtc.selfSession);
+    if (superseded()) return;
     if (rtc.serverInfo) {
       spikeLog("sfu_refused");
-      await this.leave();
+      this.dropWanted(key);
+      await this.doLeave();
       this.setStatus("SFU call, not supported");
       return;
     }
-    this.selfId = Number(rtc.selfSession);
     this.iceServers = Array.isArray(rtc.iceServers) && rtc.iceServers.length ? rtc.iceServers : DEFAULT_ICE;
     this.applyStore(data);
     spikeLog("joined", { channelId, self: this.selfId, sessions: [...this.sessions] });
@@ -185,10 +256,23 @@ export class CallSpike {
     for (const id of this.sessions) {
       if (id !== this.selfId) this.createPeer(id, sequence);
     }
-    this.pingTimer = setInterval(() => void this.ping(), PING_MS);
-    this.statsTimer = setInterval(() => void this.logStats(), STATS_MS);
-    this.firstAudioTimer = setInterval(() => void this.watchFirstAudio(), FIRST_AUDIO_POLL_MS);
+    this.startTimers();
     this.setStatus("in call");
+  }
+
+  /** Starts the call's ping, stats and first-audio timers under a new call number, after clearing any running set. */
+  private startTimers(): void {
+    this.stopTimers();
+    const call = ++this.callNo;
+    this.firstAudioDone = false;
+    this.pingTimer = setInterval(() => void this.ping(call), PING_MS);
+    this.statsTimer = setInterval(() => void this.logStats(call), STATS_MS);
+    this.firstAudioTimer = setInterval(() => void this.watchFirstAudio(call), FIRST_AUDIO_POLL_MS);
+  }
+
+  private stopTimers(): void {
+    for (const t of [this.pingTimer, this.statsTimer, this.firstAudioTimer]) if (t) clearInterval(t);
+    this.pingTimer = this.statsTimer = this.firstAudioTimer = null;
   }
 
   /**
@@ -203,10 +287,18 @@ export class CallSpike {
     return true;
   }
 
-  async leave(): Promise<void> {
+  /**
+   * Closes the peers, posts leave_call for the session held, stops the
+   * microphone and resets. selfId is cleared before leave_call is awaited:
+   * the server's ended echo of that session, which can arrive during the
+   * await, then matches no live session in onBus.
+   */
+  private async doLeave(): Promise<void> {
     const channelId = this.channelId;
+    const self = this.selfId;
+    this.selfId = null;
     for (const id of [...this.peers.keys()]) this.closePeer(id);
-    if (channelId !== null && this.selfId !== null) {
+    if (channelId !== null && self !== null) {
       try {
         await this.call("/mail/rtc/channel/leave_call", { channel_id: channelId });
       } catch (e) {
@@ -225,9 +317,10 @@ export class CallSpike {
   }
 
   private reset(): void {
-    for (const t of [this.pingTimer, this.statsTimer, this.firstAudioTimer]) if (t) clearInterval(t);
+    this.stopTimers();
+    this.callNo++;
     if (this.flushTimer) clearTimeout(this.flushTimer);
-    this.pingTimer = this.statsTimer = this.firstAudioTimer = this.flushTimer = null;
+    this.flushTimer = null;
     this.outgoing.clear();
     this.sessions.clear();
     this.sequences.clear();
@@ -237,7 +330,12 @@ export class CallSpike {
 
   // ─── Bus ──────────────────────────────────────────────────────────────────
 
-  /** The raw bus notifications of an account, from ChatService.rtcSink. */
+  /**
+   * The raw bus notifications of an account, from ChatService.rtcSink.
+   * Only the call's account (this.src) reaches the peers, the ended and the
+   * sfu_hot_swap branches; mail.record/insert records the invitations of
+   * every account, for answerLastInvite to pick the selected one.
+   */
   onBus(configId: string, type: string, payload: any): void {
     if (type === "discuss.channel.rtc.session/peer_notification") {
       if (configId !== this.src?.configId) return;
@@ -257,11 +355,16 @@ export class CallSpike {
       }
       if (configId === this.src?.configId) this.applyStore(payload);
     } else if (type === "discuss.channel.rtc.session/ended") {
-      if (Number(payload?.sessionId) === this.selfId) {
+      if (configId !== this.src?.configId) return;
+      // Acts only on the live session: doLeave clears selfId before its
+      // leave_call, so the echo of a session being left matches nothing,
+      // even when a join queued behind that leave has set wanted again.
+      if (this.wanted !== null && Number(payload?.sessionId) === this.selfId) {
         spikeLog("ended_by_server");
         void this.leave().then(() => SpikeCallPlugin.end().catch(() => {}));
       }
     } else if (type === "discuss.channel.rtc.session/sfu_hot_swap") {
+      if (configId !== this.src?.configId) return;
       if (this.channelId !== null) {
         spikeLog("sfu_refused");
         void this.leave().then(() => SpikeCallPlugin.end().catch(() => {}));
@@ -383,9 +486,12 @@ export class CallSpike {
     pc.addEventListener("iceconnectionstatechange", () =>
       spikeLog("ice_state", { peer: id, state: pc.iceConnectionState }));
     pc.addEventListener("track", ({ track, transceiver }) => {
+      if (this.peers.get(id) !== peer) return;
       const index = pc.getTransceivers().indexOf(transceiver);
       spikeLog("track", { peer: id, kind: track.kind, index });
       if (track.kind === "audio") {
+        // One element per peer: the previous track's element stops playing.
+        detachAudio(peer.audio);
         const audio = new Audio();
         audio.autoplay = true;
         audio.srcObject = new MediaStream([track]);
@@ -431,7 +537,8 @@ export class CallSpike {
     const peer = this.peers.get(id);
     if (!peer) return;
     this.peers.delete(id);
-    peer.audio?.pause();
+    detachAudio(peer.audio);
+    peer.audio = null;
     try {
       peer.dc.close();
       peer.pc.close();
@@ -468,8 +575,8 @@ export class CallSpike {
     }
   }
 
-  private async ping(): Promise<void> {
-    if (this.channelId === null || this.selfId === null) return;
+  private async ping(call: number): Promise<void> {
+    if (call !== this.callNo || this.channelId === null || this.selfId === null) return;
     spikeLog("ping");
     try {
       const data = await this.call("/discuss/channel/ping", {
@@ -477,7 +584,7 @@ export class CallSpike {
         rtc_session_id: this.selfId,
         check_rtc_session_ids: [...this.sessions],
       });
-      this.applyStore(data);
+      if (call === this.callNo) this.applyStore(data);
     } catch (e) {
       spikeLog("ping_failed", { error: String(e) });
     }
@@ -489,13 +596,26 @@ export class CallSpike {
    * the encoder: srcLevel and srcE are the highest `media-source` audioLevel
    * and totalAudioEnergy over the peers (every peer sends the same track),
    * outE sums the outbound-rtp totalAudioEnergy the browser may add. Each
-   * uplink field is null when no report carries it.
+   * uplink field is null when no report carries it. videoFramesDecoded
+   * sums the inbound-rtp video framesDecoded (the peer's camera as decoded
+   * here), null when no report carries it. A peer whose getStats rejects,
+   * closed between two polls, is skipped.
    */
   private async audioCounters(): Promise<AudioCounters> {
-    const sum: AudioCounters = { in: 0, inE: 0, out: 0, lost: 0, srcLevel: null, srcE: null, outE: null };
-    for (const peer of this.peers.values()) {
-      const report = await peer.pc.getStats();
+    const sum: AudioCounters = {
+      in: 0, inE: 0, out: 0, lost: 0, srcLevel: null, srcE: null, outE: null, videoFramesDecoded: null,
+    };
+    for (const peer of [...this.peers.values()]) {
+      let report: RTCStatsReport;
+      try {
+        report = await peer.pc.getStats();
+      } catch {
+        continue;
+      }
       report.forEach((s: any) => {
+        if (s.kind === "video" && s.type === "inbound-rtp" && typeof s.framesDecoded === "number") {
+          sum.videoFramesDecoded = (sum.videoFramesDecoded ?? 0) + s.framesDecoded;
+        }
         if (s.kind !== "audio") return;
         if (s.type === "inbound-rtp") {
           sum.in += s.packetsReceived ?? 0;
@@ -540,24 +660,46 @@ export class CallSpike {
     return out;
   }
 
-  /** The 10 s `stats` line: the audio counters, then the microphone track's muted, enabled and readyState (null without a track). */
-  private async logStats(): Promise<void> {
+  /**
+   * The 10 s `stats` line: the audio counters and videoFramesDecoded,
+   * then the microphone track's muted, enabled and readyState (null
+   * without a track). Dropped when the call `call` ended while getStats
+   * ran.
+   */
+  private async logStats(call: number): Promise<void> {
+    const counters = await this.audioCounters();
+    if (call !== this.callNo) return;
     const mic = this.mic;
     spikeLog("stats", {
-      ...(await this.audioCounters()),
+      ...counters,
       micMuted: mic ? mic.muted : null,
       micEnabled: mic ? mic.enabled : null,
       micState: mic ? mic.readyState : null,
     });
   }
 
-  private async watchFirstAudio(): Promise<void> {
-    if ((await this.audioCounters()).in > 0) {
-      if (this.firstAudioTimer) clearInterval(this.firstAudioTimer);
-      this.firstAudioTimer = null;
-      spikeLog("first_audio");
-    }
+  /**
+   * One poll for the call's first inbound audio packet: logs first_audio
+   * once per call and stops the poll. Polls overlap when getStats is
+   * slower than the poll period; the check after the await keeps the line
+   * to the first of them, and to the call that started the poll.
+   */
+  private async watchFirstAudio(call: number): Promise<void> {
+    if (call !== this.callNo || this.firstAudioDone) return;
+    const counters = await this.audioCounters();
+    if (call !== this.callNo || this.firstAudioDone || counters.in <= 0) return;
+    this.firstAudioDone = true;
+    if (this.firstAudioTimer) clearInterval(this.firstAudioTimer);
+    this.firstAudioTimer = null;
+    spikeLog("first_audio");
   }
+}
+
+/** Stops a remote audio element and releases its stream; null is ignored. */
+function detachAudio(audio: HTMLAudioElement | null): void {
+  if (!audio) return;
+  audio.pause();
+  audio.srcObject = null;
 }
 
 /**
@@ -625,7 +767,7 @@ export async function startCallSpike(
   chat.rtcSink = (configId, type, payload) => spike.onBus(configId, type, payload);
   await SpikeCallPlugin.addListener("ended", ({ cause }) => {
     spikeLog("telecom_ended", { cause });
-    if (spike.channelId !== null) void spike.leave();
+    if (spike.engaged) void spike.leave();
   }).catch(() => {});
   await SpikeCallPlugin.addListener("pipAction", () => {
     spikeLog("pip_action");

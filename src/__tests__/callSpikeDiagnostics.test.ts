@@ -83,6 +83,31 @@ describe("call spike diagnostics", () => {
     await spike.leave();
   });
 
+  it("sums the inbound video framesDecoded over the peers, null when no report carries it", async () => {
+    const spike = new CallSpike(rpc as any);
+    await spike.join(bench, 4);
+    const peers = (spike as any).peers as Map<number, any>;
+    const audioOnly = new Map<string, any>([
+      ["i", { type: "inbound-rtp", kind: "audio", packetsReceived: 5 }],
+      ["v", { type: "inbound-rtp", kind: "video" }],
+    ]);
+    peers.set(8, { pc: { getStats: async () => audioOnly } });
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(spikeLines(log).filter((l) => l.kind === "stats").at(-1)).toMatchObject({ in: 5, videoFramesDecoded: null });
+    const a = new Map<string, any>([
+      ["v", { type: "inbound-rtp", kind: "video", framesDecoded: 120 }],
+      ["o", { type: "outbound-rtp", kind: "video", framesEncoded: 999 }],
+    ]);
+    const b = new Map<string, any>([["v", { type: "inbound-rtp", kind: "video", framesDecoded: 30 }]]);
+    peers.set(8, { pc: { getStats: async () => a } });
+    peers.set(9, { pc: { getStats: async () => b } });
+    peers.set(10, { pc: { getStats: async () => { throw new Error("closed"); } } });
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(spikeLines(log).filter((l) => l.kind === "stats").at(-1)).toMatchObject({ in: 0, videoFramesDecoded: 150 });
+    peers.clear();
+    await spike.leave();
+  });
+
   it("sums the outbound energy when the browser reports it, null uplink fields without media-source", async () => {
     const spike = new CallSpike(rpc as any);
     await spike.join(bench, 4);
