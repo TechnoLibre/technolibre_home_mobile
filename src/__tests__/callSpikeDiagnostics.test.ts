@@ -1,6 +1,5 @@
-// Throwaway spike (branch spike/mobile_calls, never merged): the uplink
-// fields of the `stats` line, the microphone track events and the page
-// visibility lines.
+// Call probe (phase 0): the uplink fields of the `stats` line, the
+// microphone track events and the page visibility lines.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const plugin = vi.hoisted(() => ({
@@ -9,9 +8,9 @@ const plugin = vi.hoisted(() => ({
   placeCall: vi.fn(async () => {}),
   end: vi.fn(async () => {}),
 }));
-vi.mock("../debug/spikeCallPlugin", () => ({ SpikeCallPlugin: plugin }));
+vi.mock("../call_probe/spikeCallPlugin", () => ({ SpikeCallPlugin: plugin }));
 
-import { CallSpike, watchVisibility } from "../debug/callSpike";
+import { CallSpike, watchVisibility } from "../call_probe/callSpike";
 import type { ChatSource } from "../services/chat/chatSources";
 
 function spikeLines(log: ReturnType<typeof vi.spyOn>): any[] {

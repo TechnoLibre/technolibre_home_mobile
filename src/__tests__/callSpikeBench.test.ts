@@ -1,5 +1,5 @@
-// Throwaway spike (branch spike/mobile_calls, never merged): the launch join
-// and the invite answer stay on the bench_phone account.
+// Call probe (phase 0): the launch join and the invite answer stay on the
+// bench_phone account.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const plugin = vi.hoisted(() => ({
@@ -8,9 +8,9 @@ const plugin = vi.hoisted(() => ({
   placeCall: vi.fn(async () => {}),
   end: vi.fn(async () => {}),
 }));
-vi.mock("../debug/spikeCallPlugin", () => ({ SpikeCallPlugin: plugin }));
+vi.mock("../call_probe/spikeCallPlugin", () => ({ SpikeCallPlugin: plugin }));
 
-import { CallSpike, benchSource, startCallSpike } from "../debug/callSpike";
+import { CallSpike, benchSource, startCallSpike } from "../call_probe/callSpike";
 import type { ChatSource } from "../services/chat/chatSources";
 
 function source(configId: string, username: string): ChatSource {

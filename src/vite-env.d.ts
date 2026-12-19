@@ -47,3 +47,25 @@ declare module "*/emojiData.json" {
     const value: import("./services/chat/chatEmoji").EmojiData;
     export default value;
 }
+
+/** True in a build run with CALL_SPIKE=1, the call probe's bench build (vite.config.ts). */
+declare const __CALL_SPIKE__: boolean;
+
+// `@call-probe/<module>`: src/call_probe/<module> with CALL_SPIKE=1,
+// src/call_probe_off/<module> otherwise (vite.config.ts). Both sides export
+// these names.
+declare module "@call-probe/boot" {
+    export function bootCallProbe(
+        rpc: import("./services/odoo/odooRpcClient").OdooRpcClient,
+        chat: import("./services/chat/chatService").ChatService,
+        navigate: (url: string) => void,
+    ): Promise<void>;
+}
+
+declare module "@call-probe/routes" {
+    export const CALL_PROBE_ROUTES: import("./js/routes").Route[];
+}
+
+declare module "@call-probe/options" {
+    export const CALL_PROBE_OPTIONS_ROWS: import("./components/options/optionsRegistry").OptionsRow[];
+}

@@ -38,6 +38,8 @@ export const OPTIONS_ICONS = {
 	trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
 	database: "M12 8c4.4 0 8-1.3 8-3s-3.6-3-8-3-8 1.3-8 3 3.6 3 8 3zM4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
 	unlock: "M5 11h14v10H5zM8 11V7a4 4 0 0 1 7.5-2M12 15v2",
+	// The call probe's row, in a CALL_SPIKE=1 build only
+	probe: "M2 12h4l3-8 6 16 3-8h4",
 	// Controls of the page
 	search: "M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0zM20 20l-4-4",
 	clear: "M6 6l12 12M18 6L6 18",

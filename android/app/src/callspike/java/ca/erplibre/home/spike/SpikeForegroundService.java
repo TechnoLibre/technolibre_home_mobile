@@ -13,7 +13,7 @@ import android.util.Log;
 import androidx.core.app.NotificationCompat;
 
 /**
- * Throwaway call spike: the foreground service of a call, type
+ * Call probe (phase 0): the foreground service of a call, type
  * phoneCall|microphone, started from the visible activity. It holds no
  * work of its own; it only keeps the process and the microphone in the
  * foreground while the WebView carries the call.

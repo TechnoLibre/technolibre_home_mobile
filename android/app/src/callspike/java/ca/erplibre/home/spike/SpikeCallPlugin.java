@@ -34,17 +34,17 @@ import ca.erplibre.home.R;
 import java.util.Collections;
 
 /**
- * Throwaway call spike: places or reports a self-managed Telecom call
+ * Call probe (phase 0): places or reports a self-managed Telecom call
  * (SpikeConnectionService), starts SpikeForegroundService from the
  * visible activity, lists and switches the call's audio routes, enters
- * picture-in-picture with a « Hang up » action, and holds the two
- * switches MainActivity reads: the WebView pause and the launch intent's
- * spike_join channel.
+ * picture-in-picture with a « Hang up » action, holds the WebView pause
+ * switch and the launch intent's spike_join channel that CallProbe keeps,
+ * and reads and stores the probe's own switch (CallProbe.isOn).
  *
  * Events: "routes" {routes, current} when Telecom changes them, "ended"
  * {cause} when Telecom ends the call, "pipAction" when the PiP action is
  * pressed, "pipMode" {active} when the activity enters or leaves
- * picture-in-picture (pipModeChanged, called by MainActivity).
+ * picture-in-picture (pipModeChanged, called through CallProbe).
  */
 @CapacitorPlugin(name = "SpikeCallPlugin")
 public class SpikeCallPlugin extends Plugin implements SpikeConnectionService.Listener {
@@ -52,17 +52,18 @@ public class SpikeCallPlugin extends Plugin implements SpikeConnectionService.Li
     private static final String ACCOUNT_ID = "erplibre-spike";
     private static final String ACTION_PIP_HANGUP = "ca.erplibre.home.spike.PIP_HANGUP";
 
-    /** True: MainActivity calls WebView.onPause() in its onPause (the app never does otherwise). */
+    /**
+     * True: CallProbe.onPause calls WebView.onPause() after the activity's
+     * onPause, which the app never does otherwise.
+     */
     public static volatile boolean pauseWebView = false;
 
     /** The spike_join extra of the last launch intent, until pendingJoin() takes it. */
     private static volatile String pendingJoin = null;
 
-    /** Called by MainActivity with each launch intent: keeps its spike_join extra. */
-    public static void takeIntent(Intent intent) {
-        if (intent == null) return;
-        String join = intent.getStringExtra("spike_join");
-        if (join != null) pendingJoin = join;
+    /** Keeps a launch intent's spike_join extra (CallProbe.onIntent, switch on) for pendingJoin(). */
+    static void takeJoin(String join) {
+        pendingJoin = join;
     }
 
     private BroadcastReceiver pipReceiver;
@@ -71,10 +72,10 @@ public class SpikeCallPlugin extends Plugin implements SpikeConnectionService.Li
     private static volatile SpikeCallPlugin loaded = null;
 
     /**
-     * Called by MainActivity's onPictureInPictureModeChanged: logs pip_mode
-     * {active} and sends the page "pipMode" {active}, which switches the
-     * call spike page to and from its PiP layout. Only logs when the plugin
-     * is not loaded.
+     * Called by MainActivity's onPictureInPictureModeChanged, through
+     * CallProbe: logs pip_mode {active} and sends the page "pipMode"
+     * {active}, which switches the call spike page to and from its PiP
+     * layout. Only logs when the plugin is not loaded.
      */
     public static void pipModeChanged(boolean active) {
         Log.i(SpikeConnectionService.TAG, "[spike] {\"kind\":\"pip_mode\",\"active\":" + active
@@ -280,6 +281,21 @@ public class SpikeCallPlugin extends Plugin implements SpikeConnectionService.Li
         } catch (IllegalStateException | IllegalArgumentException e) {
             call.reject(e.getMessage());
         }
+    }
+
+    /** {enabled}: the probe's switch, as the page's boot reads it. */
+    @PluginMethod
+    public void enabled(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("enabled", CallProbe.isOn(getContext()));
+        call.resolve(ret);
+    }
+
+    /** Stores the probe's switch {enabled}; it takes effect at the next start of the app. */
+    @PluginMethod
+    public void setEnabled(PluginCall call) {
+        CallProbe.setOn(getContext(), Boolean.TRUE.equals(call.getBoolean("enabled", false)));
+        call.resolve();
     }
 
     @PluginMethod

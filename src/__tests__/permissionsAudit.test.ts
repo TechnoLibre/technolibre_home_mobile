@@ -2,10 +2,12 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FEATURE_TREE, type FeatureNode } from "../data/featureCatalog";
+import { CALL_PROBE_FEATURE, FEATURE_TREE, type FeatureNode } from "../data/featureCatalog";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const MANIFEST = resolve(ROOT, "android/app/src/main/AndroidManifest.xml");
+/** The manifest a -PcallSpike build merges in: the call probe's. */
+const PROBE_MANIFEST = resolve(ROOT, "android/app/src/callspike/AndroidManifest.xml");
 
 // Logical permission name (used in featureCatalog.ts) → Android
 // permission strings that satisfy it. Either-or list: at least one
@@ -60,8 +62,8 @@ const LOGICAL_TO_ANDROID: Record<string, string[]> = {
     // État du Wi-Fi (force, vitesse, bande) : permission normale, mais elle
     // décrit le réseau où se trouve l'appareil, elle se réclame.
     wifi_state:    ["android.permission.ACCESS_WIFI_STATE"],
-    // Call spike (throwaway): a self-managed Telecom call and its
-    // phoneCall|microphone foreground service.
+    // Sonde d'appel (manifeste de -PcallSpike) : un appel Telecom autogéré et
+    // son service de premier plan phoneCall|microphone.
     self_managed_calls: [
         "android.permission.MANAGE_OWN_CALLS",
         "android.permission.FOREGROUND_SERVICE_PHONE_CALL",
@@ -103,8 +105,8 @@ function flatten(nodes: FeatureNode[]): FeatureNode[] {
     return out;
 }
 
-function manifestPerms(): string[] {
-    const xml = readFileSync(MANIFEST, "utf8");
+function manifestPerms(path = MANIFEST): string[] {
+    const xml = readFileSync(path, "utf8");
     const matches = xml.matchAll(/<uses-permission\s+android:name="([^"]+)"/g);
     return Array.from(matches, (m) => m[1]);
 }
@@ -154,5 +156,28 @@ describe("permissions audit", () => {
         }
         expect(orphans, `manifest perms with no claiming feature: ${orphans.join(", ")}`)
             .toEqual([]);
+    });
+});
+
+describe("permissions audit of the call probe (-PcallSpike)", () => {
+    const claimed = new Set(flatten([CALL_PROBE_FEATURE]).flatMap((n) => n.permissions ?? []));
+    const probePerms = manifestPerms(PROBE_MANIFEST);
+
+    it("declares its permissions in its own manifest only", () => {
+        expect(probePerms.length).toBeGreaterThan(0);
+        const main = new Set(manifestPerms());
+        expect(probePerms.filter((a) => main.has(a))).toEqual([]);
+    });
+
+    it("has a feature of the probe claiming each of them", () => {
+        const orphans = probePerms.filter((a) => !Object.entries(LOGICAL_TO_ANDROID)
+            .some(([logical, androids]) => androids.includes(a) && claimed.has(logical)));
+        expect(orphans).toEqual([]);
+    });
+
+    it("finds each logical perm of the probe in the merged manifests", () => {
+        const declared = new Set([...manifestPerms(), ...probePerms]);
+        const gaps = [...claimed].filter((p) => !(LOGICAL_TO_ANDROID[p] ?? []).some((a) => declared.has(a)));
+        expect(gaps).toEqual([]);
     });
 });

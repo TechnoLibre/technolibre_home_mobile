@@ -60,7 +60,8 @@ import { replanFromCache } from "../services/calendarReminders";
 import { loadSyncConfigs } from "../models/syncConfig";
 import { chatPushNative } from "../plugins/chatPushPlugin";
 import { wirePushOpen } from "../services/chat/chatPushOpen";
-import { startCallSpike } from "../debug/callSpike";
+// The call probe's boot hook in a CALL_SPIKE=1 build, a no-op otherwise (vite.config.ts)
+import { bootCallProbe } from "@call-probe/boot";
 
 // The bundle parsed and runs: index.html's boot watchdog (WebView too old) stands down
 (window as { __bootWatchdog?: { started(): void } }).__bootWatchdog?.started();
@@ -380,8 +381,8 @@ async function startApp() {
 
 	setBootStep(t("boot.mounting_interface"));
 	await mount(RootComponent, document.body, { env });
-	startCallSpike(syncService.rpc, syncService.chat, (url) => eventBus.trigger(Events.ROUTER_NAVIGATION, { url })).catch((e) =>
-		console.warn("[boot] call spike not started:", e));
+	bootCallProbe(syncService.rpc, syncService.chat, (url) => eventBus.trigger(Events.ROUTER_NAVIGATION, { url })).catch((e) =>
+		console.warn("[boot] call probe not started:", e));
 	// The tap that launched the app, and those that follow, once the routes are mounted
 	wirePushOpen(chatPushNative, (url) => eventBus.trigger(Events.ROUTER_NAVIGATION, { url })).catch((e) =>
 		console.warn("[boot] notification taps not followed:", e)

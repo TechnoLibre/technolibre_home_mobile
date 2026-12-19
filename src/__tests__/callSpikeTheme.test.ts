@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { contrast, declsOf, px, resolveVar, sheet, THEMES, themeVars, type Theme } from "./themeSheets";
 
-const SHEET = "components/debug/call_spike_component.scss";
+const SHEET = "call_probe/call_spike_component.scss";
 const FILLED = ["call", "answer", "hangup"];
 
 /**

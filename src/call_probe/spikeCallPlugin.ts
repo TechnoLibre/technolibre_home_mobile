@@ -1,4 +1,4 @@
-// Throwaway bridge of the call spike's native plugin (SpikeCallPlugin.java).
+// Bridge of the call probe's native plugin (SpikeCallPlugin.java, -PcallSpike builds).
 import { registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 
 export interface SpikeRoute {
@@ -25,6 +25,10 @@ interface SpikeCallPluginApi {
   pip(opts?: { width?: number; height?: number }): Promise<void>;
   /** pause: MainActivity calls WebView.onPause() in its onPause; false is the app's default (no pause). */
   setPauseWebView(opts: { pause: boolean }): Promise<void>;
+  /** The probe's switch as stored on the native side (CallProbe.isOn): off until turned on. */
+  enabled(): Promise<{ enabled: boolean }>;
+  /** Stores the probe's switch; the boot reads it at the next start of the app. */
+  setEnabled(opts: { enabled: boolean }): Promise<void>;
   /** The channel id of the launch intent's spike_join extra, once; null when there is none. */
   pendingJoin(): Promise<{ channelId: number | null }>;
   addListener(event: "routes", fn: (r: { routes: SpikeRoute[]; current: string | null }) => void): Promise<PluginListenerHandle>;

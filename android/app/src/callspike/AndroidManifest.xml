@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fusionné seulement dans une construction -PcallSpike (app/build.gradle) :
+     la sonde d'appel de la phase 0. Une construction sans la propriété ne
+     porte ni ces entrées, ni ces permissions, ni les classes de spike/. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <!-- La page de la sonde passe en image dans l'image pendant un appel. -->
+        <activity
+            android:name="ca.erplibre.home.MainActivity"
+            android:supportsPictureInPicture="true"
+            tools:node="merge" />
+
+        <!-- L'appel Telecom autogéré de la sonde, et le service de premier
+             plan qui garde le micro pendant l'appel. -->
+        <service
+            android:name="ca.erplibre.home.spike.SpikeConnectionService"
+            android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.telecom.ConnectionService" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name="ca.erplibre.home.spike.SpikeForegroundService"
+            android:foregroundServiceType="phoneCall|microphone"
+            android:exported="false" />
+    </application>
+
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+</manifest>

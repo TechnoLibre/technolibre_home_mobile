@@ -21,7 +21,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Throwaway call spike: the self-managed ConnectionService of the spike's
+ * Call probe (phase 0): the self-managed ConnectionService of the spike's
  * PhoneAccount. Each connection is VoIP (setAudioModeIsVoip), starts
  * DIALING (outgoing) or RINGING (incoming), is made active by a message
  * posted to the main looper, and reports its audio routes to the

@@ -1,3 +1,15 @@
+/** The call probe's strings: part of `translations` in a CALL_SPIKE=1 build only (vite.config.ts). */
+export const CALL_PROBE_TRANSLATIONS: Record<string, string> = {
+  "options.call_probe": "Call probe (bench)",
+  "options.keywords.call-probe": "probe call bench measure telecom webrtc debug",
+  "call_probe.enable": "Turn on the call probe",
+  "call_probe.hint": "Takes effect at the next start of the app. Off, the app does not start the probe, does not open its page and ignores the bench's spike_join launches.",
+  "call_probe.session_on": "This session: probe running.",
+  "call_probe.session_off": "This session: probe stopped.",
+  "call_probe.open": "Open /debug/call-spike",
+  "call_probe.open_hint": "Turn on the probe, then restart the app to open its page.",
+};
+
 export const translations: Record<string, string> = {
   // Boot
   "boot.checking_biometric": "Checking biometrics…",
@@ -2886,4 +2898,5 @@ export const translations: Record<string, string> = {
   "data_map.op_status.failed": "Failed, retry planned",
   "data_map.op_status.blocked": "Blocked",
   "data_map.op_status.incomplete": "Choice missing",
+  ...(__CALL_SPIKE__ ? CALL_PROBE_TRANSLATIONS : {}),
 };

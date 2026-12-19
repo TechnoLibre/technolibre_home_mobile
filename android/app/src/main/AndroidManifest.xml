@@ -24,7 +24,6 @@
             android:theme="@style/AppTheme.NoActionBarLaunch"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustNothing"
-            android:supportsPictureInPicture="true"
             android:exported="true">
 
             <intent-filter>
@@ -121,21 +120,6 @@
                 <data android:mimeType="video/*" />
             </intent-filter>
         </activity>
-
-        <!-- Call spike (throwaway): self-managed Telecom and the call's foreground service. -->
-        <service
-            android:name=".spike.SpikeConnectionService"
-            android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.telecom.ConnectionService" />
-            </intent-filter>
-        </service>
-
-        <service
-            android:name=".spike.SpikeForegroundService"
-            android:foregroundServiceType="phoneCall|microphone"
-            android:exported="false" />
 
         <service
             android:name=".WhisperDownloadService"
@@ -431,8 +415,4 @@
          les constructeurs les plus agressifs arretent la passerelle. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
-    <!-- Call spike (throwaway) -->
-    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 </manifest>

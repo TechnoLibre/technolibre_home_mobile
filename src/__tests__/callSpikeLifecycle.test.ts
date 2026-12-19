@@ -1,7 +1,7 @@
-// Throwaway spike (branch spike/mobile_calls, never merged): several calls
-// in one page session keep one stats timer, one ping loop and one
-// first_audio per call, and nothing runs once the call is left, whatever
-// overlaps a join (a second join, a leave, the server's ended echo).
+// Call probe (phase 0): several calls in one page session keep one stats
+// timer, one ping loop and one first_audio per call, and nothing runs once
+// the call is left, whatever overlaps a join (a second join, a leave, the
+// server's ended echo).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const plugin = vi.hoisted(() => ({
@@ -14,9 +14,9 @@ const plugin = vi.hoisted(() => ({
   placeCall: vi.fn(async () => {}),
   end: vi.fn(async () => {}),
 }));
-vi.mock("../debug/spikeCallPlugin", () => ({ SpikeCallPlugin: plugin }));
+vi.mock("../call_probe/spikeCallPlugin", () => ({ SpikeCallPlugin: plugin }));
 
-import { CallSpike, startCallSpike } from "../debug/callSpike";
+import { CallSpike, startCallSpike } from "../call_probe/callSpike";
 import type { ChatSource } from "../services/chat/chatSources";
 
 function spikeLines(log: ReturnType<typeof vi.spyOn>): any[] {
@@ -212,7 +212,7 @@ describe("call spike lifecycle", () => {
     const from = spikeLines(log).length;
     const booting = startCallSpike(rpc, chat, vi.fn());
     await vi.advanceTimersByTimeAsync(0);
-    const { callSpike } = await import("../debug/callSpike");
+    const { callSpike } = await import("../call_probe/callSpike");
     spike = callSpike!;
     plugin.listeners.get("ended")!({ cause: "outgoing_failed" });
     media.resolve({ getAudioTracks: () => [fakeMic()] });

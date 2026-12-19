@@ -9,6 +9,8 @@ import {
 	serversStatus,
 } from "../../services/options/optionsStatus";
 import type { OptionsIconName } from "./optionsIcons";
+// The call probe's developer row in a CALL_SPIKE=1 build, none otherwise (vite.config.ts)
+import { CALL_PROBE_OPTIONS_ROWS } from "@call-probe/options";
 
 import { OptionsCameraStreamComponent } from "./camera_stream/options_camera_stream_component";
 import { OptionsChangelogComponent } from "./changelog/options_changelog_component";
@@ -126,4 +128,5 @@ export const OPTIONS_ROWS: OptionsRow[] = [
 	{ id: "migration-history", section: "about", titleKey: "options.migration_history", keywordsKey: kw("migration-history"), icon: "history", kind: "action", component: OptionsMigrationHistoryComponent },
 	{ id: "clear-cache", section: "about", titleKey: "button.reset_browser", keywordsKey: kw("clear-cache"), icon: "trash", kind: "action", component: OptionsClearCacheComponent },
 	{ id: "database", section: "about", titleKey: "options.database", keywordsKey: kw("database"), icon: "database", kind: "route", url: "/options/database", debugOnly: true },
+	...CALL_PROBE_OPTIONS_ROWS,
 ];

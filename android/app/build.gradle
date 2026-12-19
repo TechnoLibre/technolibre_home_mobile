@@ -37,6 +37,13 @@ def chatRealtime = !project.hasProperty('noChatRealtime')
 // adb atteint. Les autres constructions n'en portent ni la classe ni l'entrée
 // de manifeste.
 def syncTestBuild = project.hasProperty('syncTest')
+// `-PcallSpike` ajoute src/callspike/ : la sonde d'appel de la phase 0 (ses
+// classes, ses ressources, son manifeste : ConnectionService autogéré,
+// service de premier plan phoneCall|microphone, MANAGE_OWN_CALLS, image dans
+// l'image), et BuildConfig.CALL_SPIKE, par lequel MainActivity la charge
+// (CallProbeHook). Les autres constructions n'en portent rien. Le banc
+// construit aussi le web avec CALL_SPIKE=1 (vite.config.ts).
+def callSpikeBuild = project.hasProperty('callSpike')
 
 android {
     namespace = "ca.erplibre.home"
@@ -58,6 +65,7 @@ android {
         // 1 et 2 deviennent alors le niveau 3 ; le reste de l'app ne joint le
         // service que par son nom de classe.
         buildConfigField "boolean", "CHAT_REALTIME", "${chatRealtime}"
+        buildConfigField "boolean", "CALL_SPIKE", "${callSpikeBuild}"
 
         // `-PlanCleartext` produit un APK de DEMONSTRATION qui tolere le HTTP
         // en clair, pour joindre un Odoo du reseau local en Wi-Fi.
@@ -193,6 +201,16 @@ android {
             }
         }
     }
+    // De même pour la sonde d'appel sans -PcallSpike, moins les deux classes
+    // qui lisent ses ressources (R.drawable), absentes de l'R de l'app.
+    if (!callSpikeBuild) {
+        sourceSets {
+            test {
+                java.srcDirs += 'src/callspike/java'
+                java.exclude '**/spike/SpikeCallPlugin.java', '**/spike/CallProbe.java'
+            }
+        }
+    }
     // PluginApiLevelTest lit le niveau d'API d'apparition de chaque classe
     // Android dans l'api-versions.xml de la plateforme de compilation, et le
     // compare au minSdk.
@@ -231,6 +249,20 @@ if (syncTestBuild) {
         }
     }
     logger.lifecycle("syncTest : porte de test des notifications du clavardage incluse")
+}
+
+// La sonde d'appel s'ajoute de la même façon, sources, ressources et
+// manifeste. Un type de construction ou une saveur « callSpike » renommerait
+// les tâches (assembleDebug) qu'appellent les scripts du dépôt.
+if (callSpikeBuild) {
+    androidComponents {
+        onVariants(selector().all()) { variant ->
+            variant.sources.java.addStaticSourceDirectory('src/callspike/java')
+            variant.sources.res.addStaticSourceDirectory('src/callspike/res')
+            variant.sources.manifests.addStaticManifestFile('src/callspike/AndroidManifest.xml')
+        }
+    }
+    logger.lifecycle("callSpike : sonde d'appel de la phase 0 incluse")
 }
 
 repositories {

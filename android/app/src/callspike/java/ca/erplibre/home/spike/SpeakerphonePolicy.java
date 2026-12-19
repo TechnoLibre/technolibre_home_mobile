@@ -3,7 +3,7 @@ package ca.erplibre.home.spike;
 import java.util.ArrayDeque;
 
 /**
- * Throwaway call spike: decides when the app re-asserts AudioManager's
+ * Call probe (phase 0): decides when the app re-asserts AudioManager's
  * speakerphone flag against Telecom's route, and when it asks Telecom
  * again for the route the page chose. Pure logic, no Android call: routes
  * are CallAudioState.ROUTE_* values and times are milliseconds.

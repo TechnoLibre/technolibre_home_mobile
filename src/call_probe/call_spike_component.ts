@@ -1,11 +1,12 @@
-// Throwaway page of the call spike (branch spike/mobile_calls, never merged).
+// The page of the phase 0 call probe, in a CALL_SPIKE=1 build only (vite.config.ts).
 import { onMounted, onWillUnmount, useRef, useState, xml } from "@odoo/owl";
 import type { PluginListenerHandle } from "@capacitor/core";
 
-import { EnhancedComponent } from "../../js/enhancedComponent";
-import type { ChatSource } from "../../services/chat/chatSources";
-import { benchSource, callSpike, spikeLog, type AudioLevels } from "../../debug/callSpike";
-import { SpikeCallPlugin, type SpikeRoute } from "../../debug/spikeCallPlugin";
+import { EnhancedComponent } from "../js/enhancedComponent";
+import type { ChatSource } from "../services/chat/chatSources";
+import { benchSource, callSpike, spikeLog, type AudioLevels } from "./callSpike";
+import { SpikeCallPlugin, type SpikeRoute } from "./spikeCallPlugin";
+import { probeActive } from "./state";
 import "./call_spike_component.scss";
 
 interface SpikeState {
@@ -110,6 +111,16 @@ export function accountLabel(src: Pick<ChatSource, "app">): string {
 }
 
 /**
+ * Replaces the probe page's history entry by /options#call-probe and has
+ * the router show it (popstate, as for Back): a Back from there does not
+ * land on the page again.
+ */
+export function leaveProbePage(): void {
+  history.replaceState({}, "", "/options#call-probe");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+}
+
+/**
  * /debug/call-spike: an account (bench_phone by default, none selected when
  * the phone has no such account), a channel id, Call / Answer last invite
  * (on the selected account only) / Hang up, then under « Diagnostic » one
@@ -123,10 +134,13 @@ export function accountLabel(src: Pick<ChatSource, "app">): string {
  * While the activity is in picture-in-picture (the plugin's "pipMode"
  * event), PIP_CLASS on <html> leaves only the remote video on screen; it
  * is removed when the activity leaves PiP and when the page unmounts.
+ *
+ * In a session whose boot left the probe off (probeActive), the page draws
+ * nothing and leaves for the probe's row in Options (leaveProbePage).
  */
 export class CallSpikeComponent extends EnhancedComponent {
   static template = xml`
-    <div class="call-spike">
+    <div t-if="open" class="call-spike">
       <h1 class="call-spike__title">Call spike</h1>
       <div class="call-spike__field">
         <label class="call-spike__label" for="call-spike-account">Account</label>
@@ -198,6 +212,8 @@ export class CallSpikeComponent extends EnhancedComponent {
     </div>
   `;
 
+  /** Whether this session runs the probe, read once when the page is built. */
+  readonly open = probeActive();
   state!: SpikeState;
   video = useRef("video");
   private sources: ChatSource[] = [];
@@ -212,6 +228,10 @@ export class CallSpikeComponent extends EnhancedComponent {
   private onVisibility = () => this.syncMeter();
 
   setup() {
+    if (!this.open) {
+      onMounted(() => leaveProbePage());
+      return;
+    }
     this.state = useState<SpikeState>({
       sources: [], configId: "", channelId: "", status: callSpike?.status ?? "no spike",
       invite: "", routes: [], currentRoute: null, pauseWebView: false, error: "",

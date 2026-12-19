@@ -1,3 +1,5 @@
+import { probeActive } from "../call_probe/state";
+
 /**
  * Feature catalogue — single source of truth for the "what's in this
  * app" tree rendered under Options → Fonctionnalités. Every leaf MUST
@@ -68,6 +70,105 @@ const NONE_PLUMBING: FeatureDemo = {
         en: "Internal plumbing — used by other features.",
         fr: "Tuyauterie interne — utilisée par d'autres fonctionnalités.",
     },
+};
+
+/**
+ * The phase 0 call probe, under « Clavardage » in a CALL_SPIKE=1 build only:
+ * the define folds the spread that places it to nothing otherwise, and the
+ * node, used nowhere else, leaves the bundle with it. Its demo opens the
+ * probe's page only in a session whose boot found the probe's switch on,
+ * like the button of the probe's Options row.
+ */
+export const CALL_PROBE_FEATURE: FeatureNode = {
+    id: "chat.call-spike",
+    label: { en: "Call probe (bench)", fr: "Sonde d'appel (banc)" },
+    description: {
+        en: "Odoo 18 voice call page of the phase 0 measures, with self-managed Telecom, a call service, PiP and a live audio level meter.",
+        fr: "Page d'appel vocal Odoo 18 des mesures de la phase 0, avec Telecom autogéré, un service d'appel, PiP et un vumètre audio en direct.",
+    },
+    howItWorks: {
+        en: "Built only by the bench build: CALL_SPIKE=1 at npm run build resolves @call-probe/* to src/call_probe/ "
+            + "(src/call_probe_off/ otherwise), and -PcallSpike adds android/app/src/callspike/ (classes, manifest, "
+            + "permissions) with BuildConfig.CALL_SPIKE. Then a developer switch, off by default, decides at each start "
+            + "whether the probe runs: off, no boot hook, no page, and a spike_join launch is ignored. A spike_join "
+            + "launch joins a call only in a debuggable build with the switch on, and only on the bench_phone account.",
+        fr: "Construite seulement par le banc : CALL_SPIKE=1 à npm run build fait pointer @call-probe/* vers "
+            + "src/call_probe/ (src/call_probe_off/ sinon), et -PcallSpike ajoute android/app/src/callspike/ "
+            + "(classes, manifeste, permissions) avec BuildConfig.CALL_SPIKE. Un interrupteur de développeur, éteint "
+            + "par défaut, décide ensuite à chaque démarrage si la sonde tourne : éteint, ni crochet de démarrage, ni "
+            + "page, et un lancement spike_join est ignoré. Un lancement spike_join ne joint un appel que dans une "
+            + "construction débogable, l'interrupteur allumé, et sur le seul compte bench_phone.",
+    },
+    status: "experimental",
+    get demo(): FeatureDemo {
+        return probeActive()
+            ? { kind: "route", url: "/debug/call-spike" }
+            : {
+                kind: "none",
+                reason: {
+                    en: "Turn on Options › Call probe (bench) in developer mode, then restart the app.",
+                    fr: "Activer Options › Sonde d'appel (banc) en mode développeur, puis redémarrer l'application.",
+                },
+            };
+    },
+    children: [
+        {
+            id: "chat.call-spike.page",
+            label: { en: "Call page and level meter", fr: "Page d'appel et vumètre" },
+            description: {
+                en: "Joins an Odoo 18 call peer to peer, logs every measure as a [spike] line, and shows the levels sent and received.",
+                fr: "Rejoint un appel Odoo 18 de pair à pair, journalise chaque mesure en ligne [spike] et montre les niveaux envoyés et reçus.",
+            },
+            status: "experimental",
+            permissions: ["microphone"],
+            files: [
+                "src/call_probe/callSpike.ts",
+                "src/call_probe/spikeCallPlugin.ts",
+                "src/call_probe/call_spike_component.ts",
+                "src/call_probe/call_spike_component.scss",
+            ],
+        },
+        {
+            id: "chat.call-spike.telecom",
+            label: { en: "Self-managed Telecom call", fr: "Appel Telecom autogéré" },
+            description: {
+                en: "Places the call through Telecom, keeps it in a phoneCall|microphone service, guards the speakerphone and enters PiP.",
+                fr: "Passe l'appel par Telecom, le garde dans un service phoneCall|microphone, surveille le haut-parleur et passe en PiP.",
+            },
+            status: "experimental",
+            permissions: ["self_managed_calls"],
+            files: [
+                "android/app/src/callspike/java/ca/erplibre/home/spike/SpikeCallPlugin.java",
+                "android/app/src/callspike/java/ca/erplibre/home/spike/SpikeConnectionService.java",
+                "android/app/src/callspike/java/ca/erplibre/home/spike/SpikeForegroundService.java",
+                "android/app/src/callspike/java/ca/erplibre/home/spike/SpikeAudioGuard.java",
+                "android/app/src/callspike/java/ca/erplibre/home/spike/SpeakerphonePolicy.java",
+                "android/app/src/callspike/java/ca/erplibre/home/spike/PipAspect.java",
+                "android/app/src/callspike/AndroidManifest.xml",
+            ],
+        },
+        {
+            id: "chat.call-spike.switch",
+            label: { en: "Build flag and switch", fr: "Drapeau de construction et interrupteur" },
+            description: {
+                en: "Keeps the probe out of every other build, and off until a developer turns it on. While it runs, its Options row opens its page too.",
+                fr: "Garde la sonde hors de toute autre construction, et éteinte tant qu'un développeur ne l'allume pas. Quand elle tourne, sa ligne d'Options ouvre aussi sa page.",
+            },
+            status: "experimental",
+            files: [
+                "src/call_probe/state.ts",
+                "src/call_probe/boot.ts",
+                "src/call_probe/routes.ts",
+                "src/call_probe/options.ts",
+                "src/call_probe/options_call_probe_component.ts",
+                "src/call_probe_off/boot.ts",
+                "src/call_probe_off/routes.ts",
+                "src/call_probe_off/options.ts",
+                "android/app/src/main/java/ca/erplibre/home/CallProbeHook.java",
+                "android/app/src/callspike/java/ca/erplibre/home/spike/CallProbe.java",
+            ],
+        },
+    ],
 };
 
 export const FEATURE_TREE: FeatureNode[] = [
@@ -5670,26 +5771,7 @@ export const FEATURE_TREE: FeatureNode[] = [
         },
         demo: NONE_PLUMBING,
         children: [
-            {
-                id: "chat.call-spike",
-                label: { en: "Call spike (throwaway)", fr: "Sonde d'appel (jetable)" },
-                description: {
-                    en: "Throwaway Odoo 18 voice call page with self-managed Telecom, a call service, PiP and a live audio level meter.",
-                    fr: "Page jetable d'appel vocal Odoo 18 avec Telecom autogéré, un service d'appel, PiP et un vumètre audio en direct.",
-                },
-                status: "experimental",
-                permissions: ["microphone", "self_managed_calls"],
-                demo: { kind: "route", url: "/debug/call-spike" },
-                files: [
-                    "src/debug/callSpike.ts",
-                    "src/debug/spikeCallPlugin.ts",
-                    "src/components/debug/call_spike_component.ts",
-                    "src/components/debug/call_spike_component.scss",
-                    "android/app/src/main/java/ca/erplibre/home/spike/SpikeCallPlugin.java",
-                    "android/app/src/main/java/ca/erplibre/home/spike/SpikeConnectionService.java",
-                    "android/app/src/main/java/ca/erplibre/home/spike/SpikeForegroundService.java",
-                ],
-            },
+            ...(__CALL_SPIKE__ ? [CALL_PROBE_FEATURE] : []),
             {
                 id: "chat.sources",
                 label: { en: "Chat sources", fr: "Sources de clavardage" },

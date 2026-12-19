@@ -43,7 +43,8 @@ import { MapSettingsComponent } from "../components/map/settings/map_settings_co
 import { MapCompassComponent } from "../components/map/compass/map_compass_component";
 import { MapSourcesComponent } from "../components/map/sources/map_sources_component";
 import { TrackStatsComponent } from "../components/map/track_stats/track_stats_component";
-import { CallSpikeComponent } from "../components/debug/call_spike_component";
+// The call probe's routes in a CALL_SPIKE=1 build, none otherwise (vite.config.ts)
+import { CALL_PROBE_ROUTES } from "@call-probe/routes";
 
 export interface Route {
 	pathname: string;
@@ -92,7 +93,7 @@ export const routes: Route[] = [
 	{ pathname: "/map/track/:entryId/stats", component: TrackStatsComponent },
 	{ pathname: "/map/track/:entryId", component: MapComponent },
 	{ pathname: "/map", component: MapComponent },
-	{ pathname: "/debug/call-spike", component: CallSpikeComponent },
+	...CALL_PROBE_ROUTES,
 	{ pathname: "/options/database", component: OptionsDatabaseComponent },
 	{ pathname: "/options/erplibre", component: OptionsErplibreComponent },
 	{ pathname: "/options/transcription", component: OptionsTranscriptionComponent },

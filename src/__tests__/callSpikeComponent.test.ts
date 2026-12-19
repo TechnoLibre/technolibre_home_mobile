@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-// Throwaway spike (branch spike/mobile_calls, never merged): the page keeps
-// the labels the measuring script names, one class per kind of button, and
-// the account option says which user on which server. The level meter reads
-// CallSpike's real audioLevels over peers whose getStats is mocked.
+// Call probe (phase 0): the page keeps the labels the measuring script
+// names, one class per kind of button, and the account option says which
+// user on which server. The level meter reads CallSpike's real audioLevels
+// over peers whose getStats is mocked.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
@@ -17,14 +17,14 @@ const plugin = vi.hoisted(() => ({
     current: "r2",
   })),
 }));
-vi.mock("../debug/spikeCallPlugin", () => ({ SpikeCallPlugin: plugin }));
+vi.mock("../call_probe/spikeCallPlugin", () => ({ SpikeCallPlugin: plugin }));
 
 const spike = vi.hoisted(() => ({
   callSpike: { status: "idle", channelId: null, lastInvite: null, onUpdate: null, onVideo: null } as any,
 }));
 const real = vi.hoisted(() => ({ audioLevels: null as any }));
-vi.mock("../debug/callSpike", async (importOriginal) => {
-  real.audioLevels = (await importOriginal<typeof import("../debug/callSpike")>()).CallSpike.prototype.audioLevels;
+vi.mock("../call_probe/callSpike", async (importOriginal) => {
+  real.audioLevels = (await importOriginal<typeof import("../call_probe/callSpike")>()).CallSpike.prototype.audioLevels;
   return {
     get callSpike() {
       return spike.callSpike;
@@ -37,7 +37,8 @@ vi.mock("../debug/callSpike", async (importOriginal) => {
 import { mount } from "@odoo/owl";
 import {
   CallSpikeComponent, PIP_CLASS, SILENCE_CEILING, SPEECH_FLOOR, accountLabel, meterFraction, meterZone, statusTone,
-} from "../components/debug/call_spike_component";
+} from "../call_probe/call_spike_component";
+import { setProbeActive } from "../call_probe/state";
 
 const flush = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 const settle = async () => {
@@ -109,6 +110,8 @@ describe("call spike page", () => {
   beforeEach(() => {
     host = document.createElement("div");
     document.body.appendChild(host);
+    // A session whose boot found the probe's switch on
+    setProbeActive(true);
     spike.callSpike.status = "idle";
     spike.callSpike.peers = new Map();
     spike.callSpike.audioLevels = real.audioLevels;

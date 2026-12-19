@@ -13,7 +13,7 @@ import android.util.Log;
 import androidx.core.content.ContextCompat;
 
 /**
- * Throwaway call spike: keeps AudioManager's speakerphone flag in line with
+ * Call probe (phase 0): keeps AudioManager's speakerphone flag in line with
  * the route Telecom reports for the live call, and logs the Bluetooth SCO
  * audio state. Every method runs on the main looper, like the Connection
  * callbacks and the receivers it registers.

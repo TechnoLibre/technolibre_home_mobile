@@ -1,4 +1,4 @@
-// Throwaway call spike (branch spike/mobile_calls, never merged): the
+// The phase 0 call probe, in a CALL_SPIKE=1 build only (vite.config.ts): the
 // smallest Odoo 18 P2P voice call the WebView can hold, so the phase 0
 // gate measures the platform and not a design. Ported in spirit from
 // Odoo 18 mail/static/src/discuss/call/common/peer_to_peer.js (LGPL-3.0).
@@ -750,8 +750,9 @@ export let callSpike: CallSpike | null = null;
 /**
  * Taps the chat bus (ChatService.rtcSink), logs the page visibility
  * (watchVisibility), ends the call when Telecom disconnects it, and joins
- * the launch intent's spike_join channel on the bench_phone chat source
- * only: navigate opens the page, the native call is placed before
+ * the launch intent's spike_join channel, which the native side keeps
+ * only in a debuggable build (CallProbeIntents), on the bench_phone chat
+ * source only: navigate opens the page, the native call is placed before
  * join_call. Without that source the join is refused and
  * logged as join_refused, so a launch extra never calls join_call on
  * another account's server.
