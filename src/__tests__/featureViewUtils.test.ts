@@ -400,6 +400,111 @@ describe("search on the real catalogue", () => {
     });
 });
 
+describe("search in the titles only", () => {
+    const node = TREE[0].children![0]; // alpha.one, « Alpha Un »
+
+    it("matches the label in the page language, substring first", () => {
+        expect(fuzzyTier(node, "alpha un", "fr", true)).toBe(4);
+        expect(fuzzyTier(node, "ALPHA", "en", true)).toBe(4);
+        // « Alpha One » is the English label: absent in French.
+        expect(fuzzyTier(node, "one", "fr", true)).toBe(0);
+        expect(fuzzyTier(node, "one", "en", true)).toBe(4);
+    });
+
+    it("ignores the id, description, files and how-it-works", () => {
+        // Each of these finds alpha.one when every text is searched.
+        for (const q of ["alpha.one", "premiere", "src/alpha", "comment ca"]) {
+            expect(fuzzyTier(node, q, "fr")).toBeGreaterThan(1);
+            expect(fuzzyTier(node, q, "fr", true)).toBe(0);
+        }
+    });
+
+    it("takes no scattered letters: the label holds the query or not", () => {
+        // « aun » : A(lpha) U(n), scattered in « Alpha Un ».
+        expect(fuzzyTier(node, "aun", "fr", true)).toBe(0);
+        expect(fuzzyTier(node, "au", "fr", true)).toBe(0);
+        // Scattered in the id « alpha.one » only.
+        expect(fuzzyTier(node, "aoe", "fr", true)).toBe(0);
+    });
+
+    it("reads a run of spaces, in the query or the label, as one", () => {
+        expect(fuzzyTier(node, "alpha   un", "fr", true)).toBe(4);
+        const spaced = { ...node, label: { en: "Alpha One", fr: "Alpha\u00a0 Un" } };
+        expect(fuzzyTier(spaced, "alpha un", "fr", true)).toBe(4);
+    });
+
+    it("returns 1 for an empty query", () => {
+        expect(fuzzyTier(node, " ", "fr", true)).toBe(1);
+    });
+
+    it("filters the flat leaves, the tree and the graph alike", () => {
+        const opts = { query: "premiere", titlesOnly: true };
+        expect(computeFlatLeaves(TREE, opts)).toEqual([]);
+        expect(computeFilteredRoots(TREE, opts)).toEqual([]);
+        expect(computeGraphGroups(TREE, opts)).toEqual([]);
+        expect(computeMatrix(TREE, opts)).toEqual([]);
+        expect(computeSearchOpenIds(TREE, opts)).toEqual([]);
+        const deux = { query: "deux", titlesOnly: true };
+        expect(computeFlatLeaves(TREE, deux).map((n) => n.id)).toEqual(["alpha.two"]);
+        expect(computeSearchOpenIds(TREE, deux)).toEqual(["alpha"]);
+    });
+
+    it("leaves out a word found only in a description of the catalogue", () => {
+        // No id or label of the catalogue holds « maplibre »; a
+        // description does.
+        const all = computeFlatLeaves(FEATURE_TREE, { query: "maplibre", lang: "fr" });
+        expect(all.length).toBeGreaterThan(0);
+        expect(computeFlatLeaves(FEATURE_TREE,
+            { query: "maplibre", lang: "fr", titlesOnly: true })).toEqual([]);
+        expect(computeFilteredRoots(FEATURE_TREE,
+            { query: "maplibre", lang: "fr", titlesOnly: true })).toEqual([]);
+    });
+
+    it("keeps on the catalogue only the labels that hold the query", () => {
+        // « nfc » sits in many ids and in a few labels.
+        const flat = computeFlatLeaves(FEATURE_TREE,
+            { query: "nfc", lang: "fr", titlesOnly: true });
+        const label = (n: FeatureNode) => normalizeSearchText(pickLabel(n.label, "fr"));
+        const holds = (n: FeatureNode) => label(n).includes("nfc");
+        const exact = flat.filter(holds);
+        expect(exact.length).toBeGreaterThan(0);
+        expect(flat).toEqual(exact);
+        // Every text searched, the id hits come in beside the labels.
+        const everyText = computeFlatLeaves(FEATURE_TREE, { query: "nfc", lang: "fr" });
+        expect(everyText.length).toBeGreaterThan(flat.length);
+        expect(everyText.filter(holds).map((n) => n.id))
+            .toEqual(exact.map((n) => n.id));
+        const byLabel = labelComparator("fr");
+        for (let i = 1; i < exact.length; i++) {
+            expect(byLabel(exact[i - 1], exact[i])).toBeLessThan(0);
+        }
+    });
+    it("'liste' keeps only the labels holding it, and their ancestors", () => {
+        const opts = { query: "liste", lang: "fr" as const, titlesOnly: true };
+        const label = (n: FeatureNode) => normalizeSearchText(pickLabel(n.label, "fr"));
+        const flat = computeFlatLeaves(FEATURE_TREE, opts);
+        expect(flat.length).toBeGreaterThan(0);
+        expect(flat.filter((n) => !label(n).includes("liste"))).toEqual([]);
+        // In the tree, a node without « liste » is there for a match
+        // above or below it.
+        const holds = (n: FeatureNode) => label(n).includes("liste");
+        const holdsBelow = (n: FeatureNode): boolean =>
+            holds(n) || (n.children ?? []).some(holdsBelow);
+        const stray: string[] = [];
+        const walk = (n: FeatureNode, inMatch: boolean): void => {
+            if (!inMatch && !holdsBelow(n)) stray.push(n.id);
+            for (const c of n.children ?? []) walk(c, inMatch || holds(n));
+        };
+        const roots = computeFilteredRoots(FEATURE_TREE, opts);
+        roots.forEach((r) => walk(r, false));
+        expect(stray).toEqual([]);
+        const kept = flatten(roots);
+        // Scattered in it, no « liste » in a row.
+        expect(kept.map((n) => pickLabel(n.label, "fr")))
+            .not.toContain("Les enregistrements d'une carte vers une note ou le presse-papiers");
+    });
+});
+
 describe("tree expansion during a search", () => {
     const fresh = (query: string): TreeExpansion => ({
         query,

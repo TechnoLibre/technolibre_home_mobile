@@ -843,7 +843,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   « Utilisé par » lists follow the same order. During a search, the
   parents of each match open on their own and a ▸/▾ touch still folds
   or unfolds them; clearing the search brings back the tree as it was.
-  A search that finds nothing reads « No feature matches »
+  A « Titles only » switch beside the field, off by default, kept
+  across visits and with a knob that stands out in every theme, limits
+  the search to the label in the page's language, which must hold the
+  query as is, case, accents and repeated spaces aside, in the tree as
+  in the lists: « liste » no longer finds a label that only scatters
+  its letters. A search that finds nothing reads « No feature matches »
 - **Buttons, fields and lists follow the theme** — a button, field or list
   the app left unstyled kept the WebView's black text in a small system
   font, black on black in Night and Contrast; each now takes the page's
@@ -2330,8 +2335,14 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   « Utilisé par » du détail suivent le même ordre. Pendant une
   recherche, les parents de chaque résultat s'ouvrent d'eux-mêmes et un
   toucher sur ▸/▾ les replie ou les rouvre encore ; vider la recherche
-  rend l'arbre tel qu'il était. Une recherche sans résultat affiche
-  « Aucune fonctionnalité ne correspond »
+  rend l'arbre tel qu'il était. Un interrupteur « Titres seulement » à
+  côté du champ, éteint par défaut, gardé d'une visite à l'autre et dont
+  le bouton se détache dans tous les thèmes, limite la recherche au
+  libellé dans la langue de la page, qui doit porter la recherche telle
+  quelle, casse, accents et espaces répétés mis à part, dans l'arbre
+  comme dans les listes : « liste » ne trouve plus un libellé qui n'en
+  sème que les lettres. Une recherche sans résultat affiche « Aucune
+  fonctionnalité ne correspond »
 - **Les boutons, champs et listes suivent le thème** — un bouton, un champ
   ou une liste que l'app laissait sans style gardait le texte noir de la
   WebView, dans une petite police système, noir sur noir en Nuit et en

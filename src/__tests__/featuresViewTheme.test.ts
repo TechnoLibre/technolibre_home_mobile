@@ -74,6 +74,19 @@ describe("features view theme", () => {
         },
     );
 
+    it.each(CASES.map((t) => [label(t), t] as const))(
+        "%s: the « Titres seulement » knob reads at 3:1 at least on its track, off and on",
+        (_name, theme) => {
+            const vars = featureVars(theme);
+            const bg = (selector: string) => resolveVar(declsOf(CSS, selector).background, vars);
+            // The on rule moves the knob without repainting it: it keeps the off colour.
+            const knob = bg("#options-features .features__switch-knob::after");
+            expect(contrast(knob, bg("#options-features .features__switch-knob"))).toBeGreaterThanOrEqual(3);
+            expect(contrast(knob, bg("#options-features .features__switch--on .features__switch-knob")))
+                .toBeGreaterThanOrEqual(3);
+        },
+    );
+
     it("the view takes the theme's text colour", () => {
         expect(declsOf(CSS, "#options-features").color).toBe("var(--text)");
     });

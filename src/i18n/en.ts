@@ -442,6 +442,7 @@ export const translations: Record<string, string> = {
   "app_info.models_refused": "Only administrators (Administration › Access Rights) may list this server's models.",
   "placeholder.search_features": "Search features…",
   "features.no_match": "No feature matches",
+  "features.titles_only": "Titles only",
   "placeholder.filter_models": "Filter models…",
   "placeholder.reminder_message": "e.g.: Drink a glass of water",
   "placeholder.search_or_create_tag": "Search or create a tag…",

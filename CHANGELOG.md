@@ -837,7 +837,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   « Utilisé par » lists follow the same order. During a search, the
   parents of each match open on their own and a ▸/▾ touch still folds
   or unfolds them; clearing the search brings back the tree as it was.
-  A search that finds nothing reads « No feature matches »
+  A « Titles only » switch beside the field, off by default, kept
+  across visits and with a knob that stands out in every theme, limits
+  the search to the label in the page's language, which must hold the
+  query as is, case, accents and repeated spaces aside, in the tree as
+  in the lists: « liste » no longer finds a label that only scatters
+  its letters. A search that finds nothing reads « No feature matches »
 - **Buttons, fields and lists follow the theme** — a button, field or list
   the app left unstyled kept the WebView's black text in a small system
   font, black on black in Night and Contrast; each now takes the page's

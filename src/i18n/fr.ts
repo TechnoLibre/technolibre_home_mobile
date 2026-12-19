@@ -442,6 +442,7 @@ export const translations: Record<string, string> = {
   "app_info.models_refused": "Liste des modèles réservée aux administrateurs (Administration › Droits d'accès) sur ce serveur.",
   "placeholder.search_features": "Rechercher une fonctionnalité…",
   "features.no_match": "Aucune fonctionnalité ne correspond",
+  "features.titles_only": "Titres seulement",
   "placeholder.filter_models": "Filtrer les modèles…",
   "placeholder.reminder_message": "ex: Boire un verre d'eau",
   "placeholder.search_or_create_tag": "Rechercher ou créer un tag…",

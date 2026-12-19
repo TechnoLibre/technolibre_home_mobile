@@ -70,11 +70,13 @@ export function subsequence(haystack: string, needle: string): boolean {
     return j === needle.length;
 }
 
-/** Lower-case `text` and strip its diacritics (NFD, then the
- *  combining marks dropped), so « échange » and « Echange » both read
- *  « echange ». */
+/** Lower-case `text`, strip its diacritics (NFD, then the combining
+ *  marks dropped) and turn each run of white space, the no-break ones
+ *  included, into one space, so « échange » and « Echange » both read
+ *  « echange » and « liste  des » reads « liste des ». */
 export function normalizeSearchText(text: string): string {
-    return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .replace(/\s+/g, " ").toLowerCase();
 }
 
 /** Shortest query for which a subsequence counts as a match: below
@@ -92,12 +94,23 @@ export const MIN_SUBSEQUENCE_QUERY = 3;
  *  many, share it, so nodes of one tier are hits of equal quality.
  *  Scattered letters count only in the id and the label, and only for
  *  a query of MIN_SUBSEQUENCE_QUERY characters or more: in a long
- *  text, almost any word is a subsequence. The issues are not read. */
-export function fuzzyTier(node: FeatureNode, q: string, lang: Lang): number {
+ *  text, almost any word is a subsequence. The issues are not read.
+ *
+ *  With `titlesOnly`, the label in `lang` is the only field read, and
+ *  only as a substring: the label holding the query gives tier 4, any
+ *  other node 0, scattered letters and hits in the id or another text
+ *  included. */
+export function fuzzyTier(
+    node: FeatureNode,
+    q: string,
+    lang: Lang,
+    titlesOnly = false,
+): number {
     const query = normalizeSearchText(q.trim());
     if (!query) return 1;
-    const id = normalizeSearchText(node.id);
     const label = normalizeSearchText(pickLabel(node.label, lang));
+    if (titlesOnly) return label.includes(query) ? 4 : 0;
+    const id = normalizeSearchText(node.id);
     if (id.includes(query) || label.includes(query)) return 4;
     const holds = (text: string | undefined): boolean =>
         !!text && normalizeSearchText(text).includes(query);
@@ -171,6 +184,10 @@ export interface FilterOpts {
     query?: string;
     statusFilter?: string;
     lang?: Lang;
+    /** Match the query against the label in `lang` alone, as a
+     *  substring (fuzzyTier). Every view filtered through FilterOpts
+     *  follows it. */
+    titlesOnly?: boolean;
 }
 
 /** Leaves only, filtered by status and query, in a new array. Without
@@ -194,7 +211,7 @@ export function computeFlatLeaves(
     const byLabel = labelComparator(lang);
     if (!q) return leaves.sort(byLabel);
     return leaves
-        .map((n) => ({ n, t: fuzzyTier(n, q, lang) }))
+        .map((n) => ({ n, t: fuzzyTier(n, q, lang, !!opts.titlesOnly) }))
         .filter((e) => e.t > 0)
         .sort((a, b) => b.t - a.t || byLabel(a.n, b.n))
         .map((e) => e.n);
@@ -218,7 +235,8 @@ export function computeFilteredRoots(
     const statusOk = (n: FeatureNode): boolean =>
         !sf || (n.status ?? "") === sf;
     const filt = (n: FeatureNode, ancestorMatched: boolean): FeatureNode | null => {
-        const matched = ancestorMatched || !q || fuzzyTier(n, q, lang) > 0;
+        const matched = ancestorMatched || !q
+            || fuzzyTier(n, q, lang, !!opts.titlesOnly) > 0;
         const isLeaf = !n.children || n.children.length === 0;
         if (isLeaf) return matched && statusOk(n) ? { ...n } : null;
         const kids = n.children!
@@ -246,7 +264,9 @@ export function computeSearchOpenIds(
     const lang = opts.lang ?? "fr";
     const open = new Set<string>();
     const walk = (n: FeatureNode, path: string[]): void => {
-        if (fuzzyTier(n, q, lang) > 0) for (const a of path) open.add(a);
+        if (fuzzyTier(n, q, lang, !!opts.titlesOnly) > 0) {
+            for (const a of path) open.add(a);
+        }
         for (const c of n.children ?? []) walk(c, [...path, n.id]);
     };
     for (const r of computeFilteredRoots(nodes, opts)) walk(r, []);

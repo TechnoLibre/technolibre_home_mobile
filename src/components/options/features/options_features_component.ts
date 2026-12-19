@@ -26,9 +26,12 @@ import {
     computeGraphGroups,
     type MatrixRow,
     type DashboardData,
+    type FilterOpts,
 } from "./featureViewUtils";
 
 const STORAGE_LANG_KEY = "options.features.lang";
+/** "true" when the search reads the labels only, "false" otherwise. */
+const STORAGE_TITLES_ONLY_KEY = "options.features.titlesOnly";
 
 /** Pick the right code-bundle target for a path. Files inside src/
  *  are in the mobile bundle (`/repo`); anything else (android/,
@@ -149,6 +152,8 @@ interface State extends SharedTreeState {
     viewMenuOpen: boolean;
     /** Optional status filter (empty string = no filter). */
     statusFilter: string;
+    /** The search reads the label in the page language alone. */
+    titlesOnly: boolean;
     /** Map id → { ts, iso } loaded from feature_touched.json at build.
      *  Empty until fetch resolves; computeFreshness handles the gap. */
     touched: Record<string, { ts: number; iso: string }>;
@@ -191,6 +196,13 @@ export class OptionsFeaturesComponent extends EnhancedComponent {
                        t-att-placeholder="t('placeholder.search_features')"
                        t-att-value="state.query"
                        t-on-input="onSearch" />
+                <button type="button" role="switch" class="features__switch"
+                        t-att-aria-checked="state.titlesOnly ? 'true' : 'false'"
+                        t-att-class="{ 'features__switch--on': state.titlesOnly }"
+                        t-on-click="onTitlesOnlyToggle">
+                    <span class="features__switch-knob" aria-hidden="true"/>
+                    <span t-esc="t('features.titles_only')"/>
+                </button>
                 <select class="features__status-filter"
                         t-att-value="state.statusFilter"
                         t-on-change="onStatusFilterChange">
@@ -565,11 +577,7 @@ export class OptionsFeaturesComponent extends EnhancedComponent {
     }
 
     get filteredRoots(): FeatureNode[] {
-        return computeFilteredRoots(FEATURE_TREE, {
-            query: this.state.query,
-            statusFilter: this.state.statusFilter,
-            lang: this.state.lang,
-        });
+        return computeFilteredRoots(FEATURE_TREE, this.filterOpts);
     }
 
     /** Ids the selected node depends on, by label in the page
@@ -608,11 +616,12 @@ export class OptionsFeaturesComponent extends EnhancedComponent {
         return pickLabel(v, this.state.lang, mode);
     }
 
-    private get filterOpts() {
+    private get filterOpts(): FilterOpts {
         return {
             query: this.state.query,
             statusFilter: this.state.statusFilter,
             lang: this.state.lang,
+            titlesOnly: this.state.titlesOnly,
         };
     }
 
@@ -660,6 +669,9 @@ export class OptionsFeaturesComponent extends EnhancedComponent {
         const stored = (typeof localStorage !== "undefined"
             && (localStorage.getItem(STORAGE_LANG_KEY) as Lang | null)) || "fr";
         const lang: Lang = stored === "en" ? "en" : "fr";
+        let titlesOnly = false;
+        try { titlesOnly = localStorage.getItem(STORAGE_TITLES_ONLY_KEY) === "true"; }
+        catch { /* ignore */ }
         const all = flatten(FEATURE_TREE);
         const counts = {
             features: all.length,
@@ -695,6 +707,7 @@ export class OptionsFeaturesComponent extends EnhancedComponent {
             view: "tree",
             viewMenuOpen: false,
             statusFilter: "",
+            titlesOnly,
             touched: {},
         });
         onMounted(() => {
@@ -749,6 +762,16 @@ export class OptionsFeaturesComponent extends EnhancedComponent {
 
     onSearch(ev: Event): void {
         this.state.query = (ev.target as HTMLInputElement).value;
+        this.refreshSearchOpen();
+    }
+
+    /** Flip the titles-only search, keep the choice, and reopen the
+     *  branches the narrowed or widened search now holds. */
+    onTitlesOnlyToggle(): void {
+        this.state.titlesOnly = !this.state.titlesOnly;
+        try {
+            localStorage.setItem(STORAGE_TITLES_ONLY_KEY, String(this.state.titlesOnly));
+        } catch { /* ignore */ }
         this.refreshSearchOpen();
     }
 
