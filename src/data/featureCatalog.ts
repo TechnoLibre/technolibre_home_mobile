@@ -9238,6 +9238,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/actionSheetTheme.test.ts",
                     "src/__tests__/noteEntryTrackHold.test.ts",
                     "src/__tests__/mapTrackGuardMount.test.ts",
+                    "src/__tests__/noteTrackMoved.test.ts",
                 ],
                 dependsOn: ["map.gpx-export", "map.track-stats", "map.odoo-tracks", "notes.entries.track"],
             },

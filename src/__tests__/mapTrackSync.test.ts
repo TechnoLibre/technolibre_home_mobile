@@ -10,6 +10,7 @@ import { MapStore } from "../services/map/mapStore";
 import { TrackPoint } from "../services/map/trackStats";
 import { trackSignature } from "../services/map/trackOdoo";
 import { TRACK_DELETE, TRACK_UPLOAD } from "../services/map/trackSync";
+import { moveTrackEntry } from "../services/map/trackEntryEdit";
 import { CAPABILITY_ABSENT_MAX_AGE_MS } from "../services/odoo/capabilityService";
 import { addActivitiesCacheTable } from "../services/migrations/addActivitiesCacheTable";
 import { addSyncTargetTables } from "../services/migrations/addSyncTargetTables";
@@ -1788,5 +1789,85 @@ describe("TrackSyncService — a track held back from Odoo", () => {
 
     expect(await svc.tracks.plan()).toBe(1);
     expect(await uploadsOf("trk-1")).toHaveLength(1);
+  });
+});
+
+describe("TrackSyncService — a track moved to another note", () => {
+  let svc: SyncService;
+  let db: DatabaseService;
+  const OLD_LINK = `link-n-trk-${CONFIG_ID}`;
+
+  const uploadsOn = async (configId: string) =>
+    (await db.getOutboxOpsForConfig(configId)).filter((op) => op.kind === TRACK_UPLOAD && op.noteId === "trk-1");
+  const deps = () => ({
+    notes: new NoteService(new EventBus(), db), bus: { trigger: vi.fn() }, tracks: svc.tracks,
+  });
+  const other = (): Note => ({ id: "n-two", title: "Other", done: false, archived: false, pinned: false, tags: [], entries: [] });
+
+  beforeEach(async () => {
+    SecureStoragePlugin._store.clear();
+    db = new DatabaseService();
+    await db.initialize();
+    await prepare(db, [CREDS, OTHER_CREDS]);
+    svc = new SyncService(db);
+    await SecureStoragePlugin.set({
+      key: syncSessionKey(CREDS),
+      value: JSON.stringify({ sessionId: "fake-session", odooMajorVersion: 18 }),
+    });
+    await db.addNote(trackNote("n-trk", "trk-1"));
+    await seedPoints(db, "trk-1");
+    await db.addNote(other());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("keeps its geo.track: detached from the old task, tied to the new one, both notes pending", async () => {
+    await svc.tracks.uploads.put({
+      entryId: "trk-1", configId: CONFIG_ID, remoteId: 7, sig: trackSignature(trackParams()),
+      refusedSig: null, error: null, updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    await linkTask(db, "n-trk", 5);
+    await db.setNoteLinkParams(OLD_LINK, { trackLinks: { "trk-1": 7 } });
+    await linkTask(db, "n-two", 6);
+
+    expect(await moveTrackEntry(deps(), "n-trk", "n-two", "trk-1")).toBe("moved");
+    expect(await db.getNotePerServerStatus("n-trk")).toEqual({ [CONFIG_ID]: "pending" });
+    expect(await db.getNotePerServerStatus("n-two")).toEqual({ [CONFIG_ID]: "pending" });
+
+    const fetchMock = geoServer({ found: [{ id: 7 }] });
+    vi.stubGlobal("fetch", fetchMock);
+    const call = (svc.tracks as any).callFor(CREDS.odooUrl, "fake-session");
+    await svc.tracks.linkTracks(call, CONFIG_ID, OLD_LINK, "project.task", 5, (await db.getNoteById("n-trk"))!);
+    await svc.tracks.linkTracks(call, CONFIG_ID, `link-n-two-${CONFIG_ID}`, "project.task", 6, (await db.getNoteById("n-two"))!);
+
+    expect(sent(fetchMock, "geo.track", "create")).toEqual([]);
+    expect(sent(fetchMock, "project.task", "write").map((c) => c.body.params.args)).toEqual([
+      [[5], { geo_track_ids: [[3, 7]] }],
+      [[6], { geo_track_ids: [[4, 7]] }],
+    ]);
+    expect((await db.getNoteLinks("n-trk"))[0].params.trackLinks).toEqual({});
+    expect((await db.getNoteLinks("n-two"))[0].params.trackLinks).toEqual({ "trk-1": 7 });
+  });
+
+  it("an untried upload is released and queued again for the new note's server; a tried one stays", async () => {
+    await linkTask(db, "n-trk", 5);
+    await linkTask(db, "n-two", 6, OTHER_CONFIG_ID);
+    await queueUpload(svc, "trk-1", CONFIG_ID, "n-trk");
+
+    expect(await moveTrackEntry(deps(), "n-trk", "n-two", "trk-1")).toBe("moved");
+    expect(await uploadsOn(CONFIG_ID)).toEqual([]);
+    expect(await svc.tracks.plan()).toBe(1);
+    expect((await uploadsOn(OTHER_CONFIG_ID)).map((op) => op.params.noteId)).toEqual(["n-two"]);
+    expect(await uploadsOn(CONFIG_ID)).toEqual([]);
+
+    const tried = await queueUpload(svc, "trk-1", CONFIG_ID, "n-two");
+    await db.updateOutboxOp(tried.id, { status: "failed", attempts: 1 });
+    // Only the untried row plan() just queued on the other server goes
+    expect(await svc.tracks.releaseQueuedUploads("trk-1")).toBe(1);
+    expect(await uploadsOn(OTHER_CONFIG_ID)).toEqual([]);
+    expect((await uploadsOn(CONFIG_ID)).map((op) => op.id)).toEqual([tried.id]);
   });
 });

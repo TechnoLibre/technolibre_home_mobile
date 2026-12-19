@@ -526,6 +526,33 @@ export class TrackSyncService {
     }
 
     /**
+     * After the entry moved to another note (moveTrackEntry): cancels each
+     * of its track.upload rows, on every live server, that is queued and
+     * was never tried (attempts 0), and resolves to the number cancelled.
+     * plan() then queues it again for the servers of the note holding it
+     * now, with that note's id. A row tried before is left to run: it may
+     * have reached its server, and its upsert finds the same record by
+     * client_uuid. Never throws: an error is a warning and resolves to the
+     * rows cancelled before it.
+     */
+    async releaseQueuedUploads(entryId: string): Promise<number> {
+        let cancelled = 0;
+        try {
+            for (const configId of await this.db.getLiveSyncConfigIds()) {
+                for (const op of await this.db.getOutboxOpsForConfig(configId)) {
+                    if (op.kind !== TRACK_UPLOAD || op.noteId !== entryId) continue;
+                    if (op.status !== "queued" || op.attempts > 0) continue;
+                    await this.outbox.cancel(op.id);
+                    cancelled++;
+                }
+            }
+        } catch (e: unknown) {
+            console.warn("[track] queued uploads of a moved track not released:", e instanceof Error ? e.name : typeof e);
+        }
+        return cancelled;
+    }
+
+    /**
      * The stop of each note whose sync is stopped, by note id
      * (DatabaseService.getSyncStoppedNotes), read with trackHold as the
      * hold of all its tracks: "keep" leaves their copies as Odoo holds
