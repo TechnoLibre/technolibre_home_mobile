@@ -9,7 +9,7 @@ import { TrackStore } from "../services/map/trackStore";
 import { MapStore } from "../services/map/mapStore";
 import { TrackPoint } from "../services/map/trackStats";
 import { trackSignature } from "../services/map/trackOdoo";
-import { TRACK_DELETE, TRACK_UPLOAD } from "../services/map/trackSync";
+import { TRACK_DELETE, TRACK_UPLOAD, errorClass } from "../services/map/trackSync";
 import { moveTrackEntry } from "../services/map/trackEntryEdit";
 import { CAPABILITY_ABSENT_MAX_AGE_MS } from "../services/odoo/capabilityService";
 import { addActivitiesCacheTable } from "../services/migrations/addActivitiesCacheTable";
@@ -1017,7 +1017,7 @@ describe("TrackSyncService — plan", () => {
 
     expect(await svc.tracks.plan()).toBe(0);
     expect(await queued(db)).toEqual([]);
-    expect(warn).toHaveBeenCalledWith("[track] upload plan failed:", expect.any(Error));
+    expect(warn).toHaveBeenCalledWith("[track] plan failed: Error");
   });
 
   it("skips a server known within 1 h to lack geo.track, asks again after", async () => {
@@ -1869,5 +1869,81 @@ describe("TrackSyncService — a track moved to another note", () => {
     expect(await svc.tracks.releaseQueuedUploads("trk-1")).toBe(1);
     expect(await uploadsOn(OTHER_CONFIG_ID)).toEqual([]);
     expect((await uploadsOn(CONFIG_ID)).map((op) => op.id)).toEqual([tried.id]);
+  });
+});
+
+describe("TrackSyncService — console warnings", () => {
+  let svc: SyncService;
+  let db: DatabaseService;
+  let warn: ReturnType<typeof vi.spyOn>;
+  const lines = () => warn.mock.calls.map((c) => c.map(String).join(" "));
+  const leaks = () => JSON.stringify(warn.mock.calls);
+
+  beforeEach(async () => {
+    SecureStoragePlugin._store.clear();
+    db = new DatabaseService();
+    await db.initialize();
+    await prepare(db, [CREDS, OTHER_CREDS]);
+    svc = new SyncService(db);
+    for (const creds of [CREDS, OTHER_CREDS]) {
+      await SecureStoragePlugin.set({
+        key: syncSessionKey(creds),
+        value: JSON.stringify({ sessionId: "fake-session", odooMajorVersion: 18 }),
+      });
+    }
+    await db.addNote(trackNote("n1", "trk-1"));
+    await seedPoints(db, "trk-1");
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("a refused upload warns with Odoo's exception name only", async () => {
+    vi.stubGlobal("fetch", geoServer({ refuse: { model: "geo.track", method: "create", name: "odoo.exceptions.AccessError" } }));
+    await queueUpload(svc, "trk-1");
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+    expect(lines()).toContain("[track] upload refused by Odoo: odoo.exceptions.AccessError");
+    expect(leaks()).not.toContain("nope");             // Odoo's message
+    expect(leaks()).not.toContain("trk-1");
+    expect(leaks()).not.toContain("odoo.example.com");
+  });
+
+  it("a transport failure warns with the error class and the attempt", async () => {
+    const inner = geoServer();
+    vi.stubGlobal("fetch", vi.fn(async (url: string, opts: { body: string }) => {
+      const b = JSON.parse(opts.body);
+      if (b.params.model === "geo.track" && b.params.method === "create") throw new TypeError("Failed to fetch");
+      return inner(url, opts);
+    }));
+    await queueUpload(svc, "trk-1");
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+    // The RPC layer may wrap a fetch failure (RequestNotSentError…): the class name only, whichever it is
+    expect(lines().filter((l) => /^\[track\] upload failed \(attempt 1\): \w+$/.test(l))).toHaveLength(1);
+    expect(leaks()).not.toContain("Failed to fetch");
+    expect(leaks()).not.toContain("trk-1");
+    expect(leaks()).not.toContain("odoo.example.com");
+  });
+
+  it("an upload that ends unsent says why", async () => {
+    vi.stubGlobal("fetch", geoServer());
+    await new MapStore(db).setTrackUploadEnabled(false);
+    await queueUpload(svc, "trk-1");
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+    expect(lines()).toContain("[track] upload not sent: track upload is off");
+  });
+
+  it("a delete that ends unsent, its track in a note again, says why", async () => {
+    vi.stubGlobal("fetch", geoServer());
+    await queueDelete(svc, "trk-1");
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+    expect(lines()).toEqual(["[track] delete not sent: the track is in a note again"]);
+  });
+
+  it("errorClass names Odoo's exception, else the error's name", () => {
+    expect(errorClass(new TypeError("x"))).toBe("TypeError");
+    expect(errorClass("x")).toBe("string");
   });
 });

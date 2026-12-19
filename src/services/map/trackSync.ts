@@ -31,6 +31,18 @@ const isOdooRefusal = (e: unknown): e is OdooRpcError => e instanceof OdooRpcErr
 
 const isTrackOp = (op: OutboxOp): boolean => op.kind === TRACK_UPLOAD || op.kind === TRACK_DELETE;
 
+/** The class of an error, safe for a log: Odoo's exception name, else the error's name, else its type. */
+export function errorClass(e: unknown): string {
+    if (isOdooRefusal(e)) return e.odooName!;
+    if (e instanceof Error) return e.name;
+    return typeof e;
+}
+
+/** One logcat line « [track] <text> »: never an entry id, a server, a login or an Odoo message. */
+function warnTrack(text: string): void {
+    console.warn(`[track] ${text}`);
+}
+
 /** track_uploads.error of points that draw no line: a refusal by the phone, not by Odoo. */
 const NO_LINE = "no line";
 
@@ -44,6 +56,11 @@ const NO_LINE = "no line";
  * to its task or opportunity; held "remove", its copy is deleted on every
  * live server, as the copy of an entry that left its note, and detached
  * from the records it was tied to.
+ *
+ * Each row that ends unsent, fails or is refused writes one console.warn
+ * line (warnTrack), for a diagnosis by logcat on a debug build; the line
+ * names the stage and the cause, never the entry, the server or Odoo's
+ * message. Entries a note deletion released end silently.
  */
 export class TrackSyncService {
     readonly uploads: TrackUploadStore;
@@ -112,6 +129,8 @@ export class TrackSyncService {
     async upsert(call: OdooCall, configId: string, entryId: string, p: NoteEntryTrackParams): Promise<number | null> {
         const row = await this.uploads.get(entryId, configId);
         const sig = trackSignature(p);
+        // Silent: the refusal warned once when recorded, and linkTracks
+        // calls upsert again at every push of the note.
         if (row?.refusedSig === sig) return null;
         if (row?.sig === sig && row.remoteId) return row.remoteId;
 
@@ -120,18 +139,20 @@ export class TrackSyncService {
         const save = async (r: TrackUpload): Promise<void> => {
             if (!this.forgotten.has(entryId)) await this.uploads.put(r);
         };
-        const refuse = async (error: string, remoteId: number | null = null): Promise<null> => {
+        /** Records a refusal by Odoo (cause), or by the phone (null: points that draw no line). */
+        const refuse = async (cause: OdooRpcError | null, remoteId: number | null = null): Promise<null> => {
+            warnTrack(cause ? `upload refused by Odoo: ${cause.odooName}` : "upload not sent: fewer than two points");
             await save({
                 entryId, configId,
                 remoteId: remoteId ?? row?.remoteId ?? null,
                 sig: row?.sig ?? null,
                 refusedSig: sig,
-                error,
+                error: cause ? cause.message : NO_LINE,
                 updatedAt: this.now().toISOString(),
             });
             return null;
         };
-        if (geometry.coordinates.length === 0) return refuse(NO_LINE);
+        if (geometry.coordinates.length === 0) return refuse(null);
 
         const values = geoTrackValues(entryId, p, geometry, toleranceM);
         const write = async (id: number): Promise<boolean> => {
@@ -140,7 +161,7 @@ export class TrackSyncService {
                 return true;
             } catch (e: unknown) {
                 if (!isOdooRefusal(e)) throw e;
-                await refuse(e.message, id);
+                await refuse(e, id);
                 return false;
             }
         };
@@ -151,7 +172,7 @@ export class TrackSyncService {
                 return await this.findRemote(call, entryId);
             } catch (e: unknown) {
                 if (!isOdooRefusal(e)) throw e;
-                await refuse(e.message);
+                await refuse(e);
                 return undefined;
             }
         };
@@ -167,7 +188,7 @@ export class TrackSyncService {
                 if (!isOdooRefusal(e)) throw e;
                 const crossed = await find();
                 if (crossed === undefined) return null;
-                if (crossed === null) return refuse(e.message);
+                if (crossed === null) return refuse(e);
                 if (!(await write(crossed))) return null;
                 id = crossed;
             }
@@ -256,7 +277,7 @@ export class TrackSyncService {
                     }]);
                 } catch (e: unknown) {
                     if (!isOdooRefusal(e)) throw e;
-                    await this.tieRefused(call, configId, entry.id, trackSignature(p), e.message, errors);
+                    await this.tieRefused(call, configId, entry.id, trackSignature(p), e, errors);
                     await save(linked, errors);
                     continue;
                 }
@@ -266,14 +287,14 @@ export class TrackSyncService {
             }
             return { held: false };
         } catch (e: unknown) {
-            console.warn("[track] tracks not tied to the linked record:", e);
+            warnTrack(`tie failed: ${errorClass(e)}`);
             return { held: !isOdooRefusal(e) };
         }
     }
 
     /**
-     * After Odoo refused tying entryId's geo.track: searches it by
-     * client_uuid. Gone, its track_uploads row takes sig as refused with
+     * After Odoo refused tying entryId's geo.track (refusal): searches it
+     * by client_uuid. Gone, its track_uploads row takes sig as refused with
      * the message; found, the message goes to errors (the link's
      * trackError) and the row takes the found id when it differs. An entry
      * forgetNoteTracks released keeps no row, as in upsert.
@@ -283,9 +304,11 @@ export class TrackSyncService {
         configId: string,
         entryId: string,
         sig: string,
-        message: string,
+        refusal: OdooRpcError,
         errors: Record<string, string>,
     ): Promise<void> {
+        warnTrack(`tie refused by Odoo: ${refusal.odooName}`);
+        const message = refusal.message;
         const found = await this.findRemote(call, entryId);
         const row = await this.uploads.get(entryId, configId);
         const keep = !!row && !this.forgotten.has(entryId);
@@ -335,7 +358,7 @@ export class TrackSyncService {
                 await this.uploads.put({ ...row, refusedSig: null, error: null, updatedAt: this.now().toISOString() });
             }
         } catch (e: unknown) {
-            console.warn("[track] refusals not dropped by the recheck:", e);
+            warnTrack(`refusals not dropped by the recheck: ${errorClass(e)}`);
         }
     }
 
@@ -484,7 +507,7 @@ export class TrackSyncService {
             }
             return queued;
         } catch (e: unknown) {
-            console.warn("[track] upload plan failed:", e);
+            warnTrack(`plan failed: ${errorClass(e)}`);
             return queued;
         }
     }
@@ -520,7 +543,7 @@ export class TrackSyncService {
             }
             return ready;
         } catch (e: unknown) {
-            console.warn("[track] track not sent now:", e);
+            warnTrack(`track not sent now: ${errorClass(e)}`);
             return 0;
         }
     }
@@ -547,7 +570,7 @@ export class TrackSyncService {
                 }
             }
         } catch (e: unknown) {
-            console.warn("[track] queued uploads of a moved track not released:", e instanceof Error ? e.name : typeof e);
+            warnTrack(`queued uploads of a moved track not released: ${errorClass(e)}`);
         }
         return cancelled;
     }
@@ -584,7 +607,7 @@ export class TrackSyncService {
                 }
             }
         } catch (e: unknown) {
-            console.warn("[track] tracks of a deleted note not forgotten:", e);
+            warnTrack(`tracks of a deleted note not forgotten: ${errorClass(e)}`);
         }
     }
 
@@ -630,7 +653,7 @@ export class TrackSyncService {
                 }
             }
         } catch (e: unknown) {
-            console.warn("[track] tracks of a deleted note not queued for deletion:", e);
+            warnTrack(`tracks of a deleted note not queued for deletion: ${errorClass(e)}`);
         }
         return queued;
     }
@@ -671,25 +694,28 @@ export class TrackSyncService {
      * fails (retried) when the model could not be probed; otherwise
      * upserts the track. A failure once forgetNoteTracks has released the
      * entry ends the row instead: the note is deleted, its copy stays as
-     * the server holds it, and nothing is left to retry.
+     * the server holds it, and nothing is left to retry. Each other end
+     * with nothing sent, and each failure with its attempt number, writes
+     * its warnTrack line.
      */
     private async runUpload(creds: SyncCredentials, op: OutboxOp): Promise<void> {
-        await this.outbox.attempt(op.id, async () => {
-            if (this.forgotten.has(op.noteId) || this.deleting.has(op.noteId)) return;
-            if (!(await this.maps.getTrackUploadEnabled())) return;
-            const found = await this.findEntry(op.noteId);
-            if (!found) return;
-            const p = found.entry.params as NoteEntryTrackParams;
-            if (p.state !== "done") return;
-            if (await this.holdOfEntry(found)) return;
+        await this.outbox.attempt(op.id, async (tried) => {
             try {
+                if (this.forgotten.has(op.noteId) || this.deleting.has(op.noteId)) return;
+                if (!(await this.maps.getTrackUploadEnabled())) return warnTrack("upload not sent: track upload is off");
+                const found = await this.findEntry(op.noteId);
+                if (!found) return warnTrack("upload not sent: the track is in no note");
+                const p = found.entry.params as NoteEntryTrackParams;
+                if (p.state !== "done") return warnTrack("upload not sent: the track is recording");
+                if (await this.holdOfEntry(found)) return warnTrack("upload not sent: the track is held back");
                 const cap = await this.capabilities.ensure(creds, GEO_TRACK_MODEL, { online: true });
                 if (!cap) throw new Error("geo.track not probed");
-                if (!cap.exists) return;
+                if (!cap.exists) return warnTrack("upload not sent: the server has no geo.track");
                 await this.rpc.callWithRpc(creds, (sessionId) =>
                     this.upsert(this.callFor(creds.odooUrl, sessionId), op.configId, op.noteId, p));
             } catch (e: unknown) {
                 if (this.forgotten.has(op.noteId)) return;
+                warnTrack(`upload failed (attempt ${tried.attempts}): ${errorClass(e)}`);
                 throw e;
             }
         });
@@ -704,32 +730,44 @@ export class TrackSyncService {
      * forgets the upload on a server without the model; otherwise unlinks
      * the record found by client_uuid, if any, then forgets the upload. A
      * search or an unlink Odoo refuses blocks the row, the upload row kept:
-     * a refusal answers the same at every retry.
+     * a refusal answers the same at every retry. An end with nothing sent,
+     * a refusal and each other failure, with its attempt number, write
+     * their warnTrack line.
      */
     private async runDelete(creds: SyncCredentials, op: OutboxOp): Promise<void> {
-        await this.outbox.attempt(op.id, async () => {
-            if (!this.deleting.has(op.noteId)) {
-                const found = await this.findEntry(op.noteId);
-                if (found && (await this.holdOfEntry(found)) !== "remove") return;
-            }
-            const cap = await this.capabilities.ensure(creds, GEO_TRACK_MODEL, { online: true });
-            if (!cap) throw new Error("geo.track not probed");
-            if (cap.exists) {
-                await this.rpc.callWithRpc(creds, async (sessionId) => {
-                    const call = this.callFor(creds.odooUrl, sessionId);
-                    try {
-                        const id = await this.findRemote(call, op.noteId);
-                        if (id === null) return;
-                        await call(GEO_TRACK_MODEL, "unlink", [[id]]);
-                    } catch (e: unknown) {
-                        if (isOdooRefusal(e)) {
-                            throw new OutboxBlockedError(e.message, "refused", [], TRACK_DELETE, op.id);
-                        }
-                        throw e;
+        await this.outbox.attempt(op.id, async (tried) => {
+            try {
+                if (!this.deleting.has(op.noteId)) {
+                    const found = await this.findEntry(op.noteId);
+                    if (found && (await this.holdOfEntry(found)) !== "remove") {
+                        return warnTrack("delete not sent: the track is in a note again");
                     }
-                });
+                }
+                const cap = await this.capabilities.ensure(creds, GEO_TRACK_MODEL, { online: true });
+                if (!cap) throw new Error("geo.track not probed");
+                if (cap.exists) {
+                    await this.rpc.callWithRpc(creds, async (sessionId) => {
+                        const call = this.callFor(creds.odooUrl, sessionId);
+                        try {
+                            const id = await this.findRemote(call, op.noteId);
+                            if (id === null) return;
+                            await call(GEO_TRACK_MODEL, "unlink", [[id]]);
+                        } catch (e: unknown) {
+                            if (isOdooRefusal(e)) {
+                                warnTrack(`delete refused by Odoo: ${e.odooName}`);
+                                throw new OutboxBlockedError(e.message, "refused", [], TRACK_DELETE, op.id);
+                            }
+                            throw e;
+                        }
+                    });
+                }
+                await this.uploads.delete(op.noteId, op.configId);
+            } catch (e: unknown) {
+                if (!(e instanceof OutboxBlockedError)) {
+                    warnTrack(`delete failed (attempt ${tried.attempts}): ${errorClass(e)}`);
+                }
+                throw e;
             }
-            await this.uploads.delete(op.noteId, op.configId);
         });
     }
 }
