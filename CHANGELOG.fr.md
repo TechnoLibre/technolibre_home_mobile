@@ -1029,6 +1029,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   « Fermer » de 44 px sur le bandeau de la note ouverte le ferme tout de
   suite avec le surlignage, comme à la fin de ses 10 s, en gardant les
   changements ramenés d'Odoo
+- **Options › Fonctionnalités s'ouvre dans la langue de l'appli** — tant
+  que son contrôle FR | EN n'a pas servi, le catalogue suit la langue de
+  l'appli au lieu de s'ouvrir toujours en français ; une langue de
+  l'appli autre que le français ou l'anglais donne le français. La langue
+  choisie avec le contrôle est toujours gardée et l'emporte sur celle de
+  l'appli
 
 ### Corrigé
 - **Recherche dans Options › Fonctionnalités** — la recherche filtre

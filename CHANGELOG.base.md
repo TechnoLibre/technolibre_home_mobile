@@ -914,6 +914,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **A ✕ closes the « Updated from Odoo » banner** — a 44 px « Close »
   button on the open note's banner ends it and the highlight at once, as
   the end of its 10 s does, keeping the changes brought from Odoo
+- **Options › Features opens in the app language** — until its FR | EN
+  control is used, the catalogue follows the app language instead of
+  always opening in French; an app language other than French or English
+  gives French. The language chosen with the control is still kept and
+  wins over the app language
 
 ### Fixed
 - **Search in Options › Features** — the search now filters: a word must
@@ -2522,6 +2527,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   « Fermer » de 44 px sur le bandeau de la note ouverte le ferme tout de
   suite avec le surlignage, comme à la fin de ses 10 s, en gardant les
   changements ramenés d'Odoo
+- **Options › Fonctionnalités s'ouvre dans la langue de l'appli** — tant
+  que son contrôle FR | EN n'a pas servi, le catalogue suit la langue de
+  l'appli au lieu de s'ouvrir toujours en français ; une langue de
+  l'appli autre que le français ou l'anglais donne le français. La langue
+  choisie avec le contrôle est toujours gardée et l'emporte sur celle de
+  l'appli
 
 ### Corrigé
 - **Recherche dans Options › Fonctionnalités** — la recherche filtre

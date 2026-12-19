@@ -5168,7 +5168,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "opens the parents of each match, which a toggle "
                         + "still folds. A « Titles only » switch, kept "
                         + "across visits, limits it to the label in the "
-                        + "page language. A vitest suite "
+                        + "page language. The page's FR | EN control sets "
+                        + "the catalogue language and keeps it in "
+                        + "options.features.lang; until it is used, the "
+                        + "catalogue follows the app language, French when "
+                        + "that is neither French nor English. A vitest suite "
                         + "enforces uniqueness, file existence, dependsOn "
                         + "validity, and orphan detection. The vite plugin "
                         + "feature-touched runs git log -1 per file at "
@@ -5185,7 +5189,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "chaque résultat, qu'un toucher replie encore. "
                         + "Un interrupteur « Titres seulement », gardé d'une "
                         + "visite à l'autre, la limite au libellé dans la "
-                        + "langue de la page. "
+                        + "langue de la page. Le contrôle FR | EN de la page "
+                        + "choisit la langue du catalogue et la garde dans "
+                        + "options.features.lang ; tant qu'il n'a pas servi, "
+                        + "le catalogue suit la langue de l'app, le français "
+                        + "quand elle n'est ni le français ni l'anglais. "
                         + "Suite vitest vérifie unicité, "
                         + "existence des fichiers, validité dependsOn, et "
                         + "détection d'orphelins. Le plugin vite "
@@ -5210,6 +5218,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/featuresViewTheme.test.ts",
                     "src/__tests__/featuresDemoReason.test.ts",
                     "src/__tests__/featuresTitlesOnly.test.ts",
+                    "src/__tests__/featuresLangToggle.test.ts",
                 ],
             },
             {

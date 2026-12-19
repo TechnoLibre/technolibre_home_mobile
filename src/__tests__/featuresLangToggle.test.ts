@@ -5,8 +5,10 @@
 // view, the catalogue's labels and descriptions as well as the texts
 // the page writes itself: counters, status list, matrix head, card
 // footers, dashboard and the detail's section titles, none left in the
-// language it was drawn in. The search field, its switch and the header
-// title follow the app language instead.
+// language it was drawn in. With no language kept, the page starts in
+// the app language, French when that is neither French nor English. The
+// search field, its switch and the header title follow the app language
+// instead.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the screen on the real Owl
@@ -29,12 +31,11 @@ import type { FeatureNode } from "../data/featureCatalog";
 let destroy: (() => void) | null = null;
 let component: any = null;
 
-/** The view mounted with the page language `lang` stored. */
-async function mounted(lang: Lang): Promise<HTMLElement> {
-    const store: Record<string, string> = {
-        app_lang: "fr",
-        "options.features.lang": lang,
-    };
+/** The view mounted with the page language `lang` stored, null for
+ *  none, and `appLang` as the app language. */
+async function mounted(lang: Lang | null, appLang = "fr"): Promise<HTMLElement> {
+    const store: Record<string, string> = { app_lang: appLang };
+    if (lang !== null) store["options.features.lang"] = lang;
     vi.stubGlobal("localStorage", {
         getItem: (k: string) => store[k] ?? null,
         setItem: (k: string, v: string) => { store[k] = v; },
@@ -127,6 +128,35 @@ describe("Fonctionnalités: the language control", () => {
     it("starts on the language kept from the last visit", async () => {
         const host = await mounted("en");
         expect(pressedLang(host)).toBe("en");
+    });
+
+    it("keeps the page's language over the app's", async () => {
+        expect(pressedLang(await mounted("fr", "en"))).toBe("fr");
+        destroy?.();
+        document.body.innerHTML = "";
+        expect(pressedLang(await mounted("en", "fr"))).toBe("en");
+    });
+
+    for (const appLang of ["fr", "en"] as const) {
+        it(`starts in the app language, ${appLang}, when none is kept`, async () => {
+            const host = await mounted(null, appLang);
+            expect(pressedLang(host)).toBe(appLang);
+            expect(localStorage.getItem("options.features.lang")).toBeNull();
+            const label = appLang === "en" ? "Card content" : "Contenu des cartes";
+            expect(texts(host, ".features__tree .features__label")).toContain(label);
+        });
+    }
+
+    it("starts in French when the app language is neither French nor English",
+        async () => {
+            expect(pressedLang(await mounted(null, "es"))).toBe("fr");
+        });
+
+    it("stores the language chosen when none was kept", async () => {
+        const host = await mounted(null, "en");
+        langButton(host, "fr").click();
+        await settle();
+        expect(localStorage.getItem("options.features.lang")).toBe("fr");
     });
 
     it("redraws every row of the opened tree in the other language", async () => {
