@@ -18,6 +18,7 @@ import androidx.annotation.RequiresApi;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Throwaway call spike: the self-managed ConnectionService of the spike's
@@ -25,8 +26,13 @@ import java.util.List;
  * DIALING (outgoing) or RINGING (incoming), is made active by a message
  * posted to the main looper, and reports its audio routes to the
  * listener: the call endpoints on API 34+, the CallAudioState below.
+ * Below API 34 a {@link SpikeAudioGuard} keeps the speakerphone flag in
+ * line with Telecom's route and asks again for the route the page chose.
  * One call at a time: {@link #current} is the live connection, null when
- * there is none.
+ * there is none; a connection made while another is live closes it, so
+ * that the earlier one's guard stops. Each connection carries a number,
+ * the "guard" of its guard's log lines and of its telecom_active,
+ * audio_state and telecom_replaced lines.
  */
 @RequiresApi(api = Build.VERSION_CODES.O)
 public class SpikeConnectionService extends ConnectionService {
@@ -42,6 +48,8 @@ public class SpikeConnectionService extends ConnectionService {
 
     static volatile SpikeConnection current;
     static volatile Listener listener;
+    /** Last number given to a connection, counted from 1 in the app's process. */
+    private static final AtomicInteger lastId = new AtomicInteger();
 
     @Override
     public Connection onCreateOutgoingConnection(PhoneAccountHandle account, ConnectionRequest request) {
@@ -68,7 +76,7 @@ public class SpikeConnectionService extends ConnectionService {
     }
 
     private Connection make(ConnectionRequest request, String direction) {
-        SpikeConnection c = new SpikeConnection();
+        SpikeConnection c = new SpikeConnection(this);
         c.setConnectionProperties(Connection.PROPERTY_SELF_MANAGED);
         c.setConnectionCapabilities(Connection.CAPABILITY_HOLD | Connection.CAPABILITY_SUPPORT_HOLD
             | Connection.CAPABILITY_MUTE);
@@ -77,6 +85,12 @@ public class SpikeConnectionService extends ConnectionService {
         c.setCallerDisplayName("ERPLibre spike", TelecomManager.PRESENTATION_ALLOWED);
         if ("incoming".equals(direction)) c.setRinging();
         else c.setDialing();
+        SpikeConnection previous = current;
+        if (previous != null) {
+            Log.w(TAG, "[spike] {\"kind\":\"telecom_replaced\",\"guard\":" + previous.id + ",\"by\":" + c.id
+                + ",\"t\":" + System.currentTimeMillis() + "}");
+            previous.close();
+        }
         current = c;
         // A state set inside the factory travels as the connection's
         // initial state, which Telecom replaces with DIALING (outgoing) or
@@ -86,8 +100,8 @@ public class SpikeConnectionService extends ConnectionService {
         new Handler(Looper.getMainLooper()).post(() -> {
             if (c.getState() == Connection.STATE_DISCONNECTED) return;
             c.setActive();
-            Log.i(TAG, "[spike] {\"kind\":\"telecom_active\",\"direction\":\"" + direction
-                + "\",\"t\":" + System.currentTimeMillis() + "}");
+            Log.i(TAG, "[spike] {\"kind\":\"telecom_active\",\"guard\":" + c.id + ",\"direction\":\""
+                + direction + "\",\"t\":" + System.currentTimeMillis() + "}");
         });
         return c;
     }
@@ -128,10 +142,20 @@ public class SpikeConnectionService extends ConnectionService {
     }
 
     /** The live call: its endpoints (API 34+) or its audio state, and the route requests. */
-    static final class SpikeConnection extends Connection {
+    static final class SpikeConnection extends Connection implements SpikeAudioGuard.Host {
         private List<CallEndpoint> endpoints = new ArrayList<>();
         private CallEndpoint endpoint;
-        private CallAudioState audioState;
+        private volatile CallAudioState audioState;
+        /** The id of the route the page last asked for, below API 34; null before any request. */
+        private volatile String wantedId;
+        /** The connection's number in the log lines, its guard's too. */
+        final int id = lastId.incrementAndGet();
+        private final SpikeAudioGuard guard;
+
+        SpikeConnection(android.content.Context context) {
+            guard = new SpikeAudioGuard(context, this, id);
+            guard.start();
+        }
 
         synchronized List<Route> routes() {
             List<Route> out = new ArrayList<>();
@@ -201,8 +225,24 @@ public class SpikeConnectionService extends ConnectionService {
                 }
                 return false;
             }
+            if (!askRoute(id)) return false;
+            wantedId = id;
+            guard.requested(id.startsWith("bt:") ? CallAudioState.ROUTE_BLUETOOTH
+                : Integer.parseInt(id.substring(6)));
+            return true;
+        }
+
+        /** Below API 34: asks Telecom for the route:N or bt:ADDRESS id; false when there is none. */
+        @SuppressWarnings("deprecation")
+        private boolean askRoute(String id) {
             if (id.startsWith("route:")) {
-                setAudioRoute(Integer.parseInt(id.substring(6)));
+                int route;
+                try {
+                    route = Integer.parseInt(id.substring(6));
+                } catch (NumberFormatException e) {
+                    return false;
+                }
+                setAudioRoute(route);
                 return true;
             }
             CallAudioState s = audioState;
@@ -215,6 +255,38 @@ public class SpikeConnectionService extends ConnectionService {
                 }
             }
             return false;
+        }
+
+        /**
+         * Called by the guard on the main looper when Telecom left the
+         * wanted route for SPEAKER. Not synchronized: the guard holds its
+         * own lock here, and requestRoute takes the two locks in the other
+         * order.
+         */
+        @Override
+        public void restoreRoute() {
+            if (wantedId != null) askRoute(wantedId);
+        }
+
+        /**
+         * The route of {@link #audioState}, the CallAudioState Telecom
+         * delivered last. Reads the volatile field without the
+         * connection's lock: the guard calls it holding its own.
+         */
+        @Override
+        public int telecomRoute() {
+            CallAudioState s = audioState;
+            return s == null ? SpeakerphonePolicy.NO_ROUTE : s.getRoute();
+        }
+
+        /**
+         * True while this connection is {@link #current} and not
+         * disconnected. Reads the volatile field and the state without the
+         * connection's lock: the guard calls it holding its own.
+         */
+        @Override
+        public boolean isLive() {
+            return current == this && getState() != STATE_DISCONNECTED;
         }
 
         @Override
@@ -244,9 +316,11 @@ public class SpikeConnectionService extends ConnectionService {
                 audioState = state;
             }
             if (Build.VERSION.SDK_INT < 34) {
-                Log.i(TAG, "[spike] {\"kind\":\"audio_state\",\"route\":\"" + typeOfRoute(state.getRoute())
+                Log.i(TAG, "[spike] {\"kind\":\"audio_state\",\"guard\":" + id + ",\"route\":\""
+                    + typeOfRoute(state.getRoute())
                     + "\",\"t\":" + System.currentTimeMillis() + "}");
                 notifyRoutes();
+                guard.onAudioState(state.getRoute(), state.getSupportedRouteMask());
             }
         }
 
@@ -295,6 +369,7 @@ public class SpikeConnectionService extends ConnectionService {
 
         /** Disconnects LOCAL and destroys the connection; idempotent. */
         void close() {
+            guard.stop();
             if (getState() != STATE_DISCONNECTED) {
                 setDisconnected(new DisconnectCause(DisconnectCause.LOCAL));
                 destroy();
