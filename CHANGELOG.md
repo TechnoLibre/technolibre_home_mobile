@@ -94,15 +94,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   an amber dot on the rose marks an inaccurate compass. Every sensor
   stops while its screen is hidden
 - **GPS tracks to Odoo** — when the server has `geo_track`, every
-  finished GPS track goes to Odoo as a `geo.track`, to the server of its
-  note or else to the first server. « Map settings » shows an « Odoo »
-  section only with a server: « Send my tracks to Odoo », on by default,
-  and the simplification of the tracks sent (none, 5, 15, 30 or 50 m).
-  The tracks of a note linked to a task or an opportunity appear in its
-  « Tracks » tab. Deleting a track on the phone deletes its Odoo copy;
-  a note forgotten on this phone keeps its tracks in Odoo. Without a
-  server, nothing changes.
-  Migration 2026121401
+  finished GPS track goes to Odoo as a `geo.track`, to the servers its
+  note syncs with; a note synced with no server keeps its tracks on the
+  phone, and its ⋯ says « Note not synced ». A note whose sync is still
+  pending or in error on a server you chose shows its tracks waiting
+  there for that sync. A track already queued for a server its note does
+  not sync with leaves the queue at the next sync. A server out of reach
+  reads « Server unreachable » and is tried again; a connection the
+  server refuses blocks the track with its reason, without trying again,
+  until « Recheck the server » or « Send now ». « Map settings » shows
+  an « Odoo » section only with a server: « Send my tracks to Odoo », on
+  by default, and the simplification of the tracks sent (none, 5, 15, 30
+  or 50 m). The tracks of a note linked to a task or an opportunity
+  appear in its « Tracks » tab. Deleting a track on the phone deletes
+  its Odoo copy; a note forgotten on this phone keeps its tracks in
+  Odoo. Without a server, nothing changes. Migration 2026121401
+- **Sync all notes** — a setting in Options › Odoo sync, off by default:
+  without it, a note goes to Odoo only once you sync it, even when
+  there is a single server. On, every note that is not archived
+  goes with its tracks to the only server, or to the one chosen in the
+  setting when there are several, at the next sync. That server stays
+  the setting's: a server added later changes nothing, and once it is
+  removed, nothing goes to another one until you choose it.
 - **Deleting a note asks what Odoo keeps** — the confirmation offers
   « Delete everywhere », which also deletes the note's task, opportunity
   and GPS tracks on each server it is linked to, as named in the dialog
@@ -122,9 +135,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the altitude profile, elevation counted above a 3 m noise threshold),
   « Rename », the track's Odoo state, « Send now », « Do not send this
   track » — keep or remove the Odoo copy, reversible —, and « Delete the
-  track ». While a track is not finished, the sheet offers only the
-  statistics, « Rename » and « Copy the coordinates ». Works offline; the
-  Odoo group shows only with a server.
+  track ». While a track is not finished, the sheet offers only « Copy
+  the coordinates », « In the note « … » › » from the Maps list, the
+  statistics, « Where is this track? › » and « Rename ». Works offline;
+  the Odoo group shows only with a server.
+  « In the note « … » › » opens the track's note from the Maps list;
+  « Where is this track? › », after the statistics, opens where the
+  track lives, in its note as in the Maps list, so neither the track in
+  its note nor its row of the Maps list shows a button of its own. « Move
+  to another note… » picks a note (search, most recent first, « New
+  note »), says what changes in Odoo, and moves the track with its
+  identity: at the next sync of both notes, the same GPS track leaves the
+  old note's task or opportunity and joins the new one's. The Odoo line,
+  when waiting, blocked or not sent, opens why — from the outbox, the
+  server checks and the settings, or « unknown cause » — with Send now,
+  Recheck the server, settings and « Where is this track? › »; « Note
+  sync › » opens the note's sync sheet. A track row that waits or fails
+  writes one short console line.
 - **Note sync menu** — the note's ⟳ gains a ⋯ that opens « Sync of this
   note »: the state per server, each linked record with « Odoo ↗ »,
   « Bring back from Odoo », which pulls without sending, and « Stop
@@ -680,15 +707,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   state per server (notes, tasks and GPS tracks synced, pending — an
   unreachable server included —, in error or blocked; deletions waiting;
   phone-only), each count listing its items; an ℹ inspector on each note
-  (note options, note list in edit mode), track entry and Maps track row:
+  (note options, note list in edit mode) and in the ⋯ sheet of each track:
   servers, Odoo record and name, last sync, queued operations and their
-  state, and what each delete button would do; buttons from the
-  inspector to the note, its tracks on the map, the notes list with the
-  note highlighted (→), and each Odoo record in the app with automatic
-  login (🔑) or in the browser (↗); the page
-  and the inspector refresh by themselves after a sync, on return to the
-  app and on a network change, with the time of the last read.
-  Read-only, works offline and with no server
+  state, and what each delete button would do; buttons from the inspector
+  to the note, its tracks on the map, the notes list with the note
+  highlighted (→), and each Odoo record in the app with automatic login
+  (🔑) or in the browser (↗); the page and the inspector refresh by
+  themselves after a sync, on return to the app and on a network change,
+  with the time of the last read. Read-only, works offline and with no
+  server
 - **Changes brought back from Odoo show** — a note a sync changed with
   Odoo's values keeps what changed until it is opened. Its changed, added
   or moved entries and its title then light up in the accent colour and
