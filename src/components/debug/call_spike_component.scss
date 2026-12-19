@@ -276,3 +276,41 @@
 :root[data-theme="dark-grey"] .call-spike {
 	--call-spike-on-fill: #111;
 }
+
+// Picture-in-picture layout, while the page puts .call-spike-pip on <html>.
+// The PiP window shows the activity's whole WebView scaled down, so every
+// box of the app is hidden: visibility, unlike display, can be turned back
+// on for a descendant, which lets the video stay where the page renders it.
+// The video then covers the viewport (the PiP window), letterboxed on black.
+// The shell's bottom navigation also leaves the layout grid.
+html.call-spike-pip {
+	overflow: hidden;
+	background: #000 !important;
+
+	body {
+		overflow: hidden;
+		background: #000 !important;
+	}
+
+	body * {
+		visibility: hidden !important;
+	}
+
+	#nav {
+		display: none !important;
+	}
+
+	.call-spike__video {
+		display: block !important;
+		visibility: visible !important;
+		position: fixed;
+		inset: 0;
+		z-index: 2147483647;
+		width: 100vw;
+		height: 100vh;
+		margin: 0;
+		border-radius: 0;
+		object-fit: contain;
+		background: #000;
+	}
+}

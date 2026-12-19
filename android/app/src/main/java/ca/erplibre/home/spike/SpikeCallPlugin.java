@@ -17,7 +17,9 @@ import android.telecom.PhoneAccount;
 import android.telecom.PhoneAccountHandle;
 import android.telecom.TelecomManager;
 import android.util.Log;
+import android.util.Rational;
 
+import androidx.annotation.RequiresApi;
 import androidx.core.content.ContextCompat;
 
 import com.getcapacitor.JSArray;
@@ -26,6 +28,8 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+
+import ca.erplibre.home.R;
 
 import java.util.Collections;
 
@@ -39,7 +43,8 @@ import java.util.Collections;
  *
  * Events: "routes" {routes, current} when Telecom changes them, "ended"
  * {cause} when Telecom ends the call, "pipAction" when the PiP action is
- * pressed.
+ * pressed, "pipMode" {active} when the activity enters or leaves
+ * picture-in-picture (pipModeChanged, called by MainActivity).
  */
 @CapacitorPlugin(name = "SpikeCallPlugin")
 public class SpikeCallPlugin extends Plugin implements SpikeConnectionService.Listener {
@@ -62,8 +67,28 @@ public class SpikeCallPlugin extends Plugin implements SpikeConnectionService.Li
 
     private BroadcastReceiver pipReceiver;
 
+    /** The loaded plugin, for pipModeChanged; null before load and after destroy. */
+    private static volatile SpikeCallPlugin loaded = null;
+
+    /**
+     * Called by MainActivity's onPictureInPictureModeChanged: logs pip_mode
+     * {active} and sends the page "pipMode" {active}, which switches the
+     * call spike page to and from its PiP layout. Only logs when the plugin
+     * is not loaded.
+     */
+    public static void pipModeChanged(boolean active) {
+        Log.i(SpikeConnectionService.TAG, "[spike] {\"kind\":\"pip_mode\",\"active\":" + active
+            + ",\"t\":" + System.currentTimeMillis() + "}");
+        SpikeCallPlugin plugin = loaded;
+        if (plugin == null) return;
+        JSObject o = new JSObject();
+        o.put("active", active);
+        plugin.notifyListeners("pipMode", o);
+    }
+
     @Override
     public void load() {
+        loaded = this;
         SpikeConnectionService.listener = this;
         pipReceiver = new BroadcastReceiver() {
             @Override
@@ -79,6 +104,7 @@ public class SpikeCallPlugin extends Plugin implements SpikeConnectionService.Li
 
     @Override
     protected void handleOnDestroy() {
+        if (loaded == this) loaded = null;
         if (SpikeConnectionService.listener == this) SpikeConnectionService.listener = null;
         if (pipReceiver != null) {
             try {
@@ -221,20 +247,39 @@ public class SpikeCallPlugin extends Plugin implements SpikeConnectionService.Li
         Intent intent = new Intent(ACTION_PIP_HANGUP).setPackage(getContext().getPackageName());
         PendingIntent pi = PendingIntent.getBroadcast(getContext(), 0, intent,
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Integer width = call.getInt("width");
+        Integer height = call.getInt("height");
+        PipAspect aspect = PipAspect.of(width, height);
+        Log.i(SpikeConnectionService.TAG, "[spike] {\"kind\":\"pip_params\",\"width\":" + width
+            + ",\"height\":" + height + ",\"aspect\":\"" + aspect + "\",\"t\":"
+            + System.currentTimeMillis() + "}");
+        activity.runOnUiThread(() -> enterPip(activity, pi, aspect, call));
+    }
+
+    /**
+     * Enters picture-in-picture at {@code aspect} with one remote action,
+     * « Hang up » under an end-call icon, that sends {@code pi}; then
+     * settles the call. Runs on the UI thread. The PiP menu shows the action
+     * when the user taps the PiP window. The API 26 classes stay local to
+     * this method: a lambda capturing them would name them in its synthetic
+     * method's signature, which Capacitor resolves below API 26 (see
+     * PluginApiLevelTest).
+     */
+    @RequiresApi(Build.VERSION_CODES.O)
+    private static void enterPip(Activity activity, PendingIntent pi, PipAspect aspect, PluginCall call) {
         RemoteAction hangUp = new RemoteAction(
-            Icon.createWithResource("android", android.R.drawable.ic_menu_close_clear_cancel),
-            "Hang up", "Hang up", pi);
+            Icon.createWithResource(activity, R.drawable.ic_spike_call_end),
+            "Hang up", "Hang up the call", pi);
         PictureInPictureParams params = new PictureInPictureParams.Builder()
+            .setAspectRatio(new Rational(aspect.num, aspect.den))
             .setActions(Collections.singletonList(hangUp))
             .build();
-        activity.runOnUiThread(() -> {
-            try {
-                activity.enterPictureInPictureMode(params);
-                call.resolve();
-            } catch (IllegalStateException e) {
-                call.reject(e.getMessage());
-            }
-        });
+        try {
+            activity.enterPictureInPictureMode(params);
+            call.resolve();
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            call.reject(e.getMessage());
+        }
     }
 
     @PluginMethod

@@ -11,6 +11,7 @@ const plugin = vi.hoisted(() => ({
   addListener: vi.fn(async (): Promise<{ remove: () => Promise<void> }> => ({ remove: async () => {} })),
   placeCall: vi.fn(async () => {}),
   answer: vi.fn(async () => {}),
+  pip: vi.fn(async () => {}),
   routes: vi.fn(async () => ({
     routes: [{ id: "r1", type: "EARPIECE", name: "Earpiece" }, { id: "r2", type: "SPEAKER", name: "Speaker" }],
     current: "r2",
@@ -35,7 +36,7 @@ vi.mock("../debug/callSpike", async (importOriginal) => {
 
 import { mount } from "@odoo/owl";
 import {
-  CallSpikeComponent, SILENCE_CEILING, SPEECH_FLOOR, accountLabel, meterFraction, meterZone, statusTone,
+  CallSpikeComponent, PIP_CLASS, SILENCE_CEILING, SPEECH_FLOOR, accountLabel, meterFraction, meterZone, statusTone,
 } from "../components/debug/call_spike_component";
 
 const flush = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -200,6 +201,69 @@ describe("call spike page", () => {
     spike.callSpike.onUpdate();
     await settle();
     expect(host.querySelector(".call-spike__status")?.classList).toContain("call-spike__status--connected");
+  });
+});
+
+describe("call spike PiP layout", () => {
+  beforeEach(() => {
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    spike.callSpike.status = "idle";
+    spike.callSpike.peers = new Map();
+    plugin.addListener.mockClear();
+    plugin.pip.mockClear();
+  });
+
+  afterEach(() => {
+    app?.destroy();
+    app = null;
+    host.remove();
+    document.documentElement.classList.remove(PIP_CLASS);
+  });
+
+  /** The page's "pipMode" listener, as registered with the plugin. */
+  function pipMode(): (r: { active: boolean }) => void {
+    const call = (plugin.addListener.mock.calls as unknown as [string, any][]).find(([e]) => e === "pipMode");
+    if (!call) throw new Error("no pipMode listener");
+    return call[1];
+  }
+
+  it("puts the PiP class on <html> while in PiP and removes it on exit", async () => {
+    await open();
+    const html = document.documentElement;
+    expect(html.classList).not.toContain(PIP_CLASS);
+    pipMode()({ active: true });
+    expect(html.classList).toContain(PIP_CLASS);
+    pipMode()({ active: false });
+    expect(html.classList).not.toContain(PIP_CLASS);
+  });
+
+  it("removes the PiP class on unmount, and a late event does not put it back", async () => {
+    const remove = vi.fn(async () => {});
+    // The page registers two listeners: routes, then pipMode.
+    plugin.addListener.mockImplementationOnce(async () => ({ remove })).mockImplementationOnce(async () => ({ remove }));
+    await open();
+    const listener = pipMode();
+    listener({ active: true });
+    app?.destroy();
+    app = null;
+    expect(document.documentElement.classList).not.toContain(PIP_CLASS);
+    expect(remove).toHaveBeenCalledTimes(2);
+    listener({ active: true });
+    expect(document.documentElement.classList).not.toContain(PIP_CLASS);
+  });
+
+  it("asks PiP at the video's size, 0 by 0 before its first frame", async () => {
+    await open();
+    button("PiP").click();
+    await settle();
+    expect(plugin.pip).toHaveBeenLastCalledWith({ width: 0, height: 0 });
+    const video = host.querySelector("video")!;
+    Object.defineProperty(video, "videoWidth", { configurable: true, get: () => 640 });
+    Object.defineProperty(video, "videoHeight", { configurable: true, get: () => 480 });
+    button("PiP").click();
+    await settle();
+    expect(plugin.pip).toHaveBeenLastCalledWith({ width: 640, height: 480 });
   });
 });
 

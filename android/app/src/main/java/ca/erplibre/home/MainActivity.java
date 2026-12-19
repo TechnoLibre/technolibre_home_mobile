@@ -2,6 +2,7 @@ package ca.erplibre.home;
 
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.content.res.Configuration;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
@@ -98,6 +99,17 @@ public class MainActivity extends BridgeActivity {
         // the running activity here, before it resumes.
         applyLockScreenPolicy(intent.getAction(), deckWake);
         SpikeCallPlugin.takeIntent(intent);
+    }
+
+    /**
+     * Tells the call spike each picture-in-picture entry and exit
+     * (SpikeCallPlugin.pipModeChanged): its page then shows the remote
+     * video alone in the PiP window. Called by the system from API 26 only.
+     */
+    @Override
+    public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+        SpikeCallPlugin.pipModeChanged(isInPictureInPictureMode);
     }
 
     /** True while onPause paused the WebView for the spike switch, until onResume. */

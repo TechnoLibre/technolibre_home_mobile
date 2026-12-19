@@ -28,6 +28,13 @@ interface SpikeState {
   levels: AudioLevels;
 }
 
+/**
+ * Class of <html> while the activity is in picture-in-picture: the page's
+ * stylesheet then hides the whole app (shell navigation included) and
+ * fills the viewport with the remote video.
+ */
+export const PIP_CLASS = "call-spike-pip";
+
 /** Highest audioLevel the m3 measurement counts as silence. */
 export const SILENCE_CEILING = 0.02;
 /** Lowest audioLevel the m3 measurement counts as speech. */
@@ -112,6 +119,10 @@ export function accountLabel(src: Pick<ChatSource, "app">): string {
  * getStats five times a second. One control per line, every target at
  * least 56 px tall: the page is driven by hand during measurements, and the
  * measuring script names the buttons by their label.
+ *
+ * While the activity is in picture-in-picture (the plugin's "pipMode"
+ * event), PIP_CLASS on <html> leaves only the remote video on screen; it
+ * is removed when the activity leaves PiP and when the page unmounts.
  */
 export class CallSpikeComponent extends EnhancedComponent {
   static template = xml`
@@ -213,6 +224,7 @@ export class CallSpikeComponent extends EnhancedComponent {
     onWillUnmount(() => {
       this.unmounted = true;
       document.removeEventListener("visibilitychange", this.onVisibility);
+      document.documentElement.classList.remove(PIP_CLASS);
       this.stopMeter();
       if (callSpike) {
         callSpike.onUpdate = null;
@@ -246,18 +258,35 @@ export class CallSpikeComponent extends EnhancedComponent {
       if (callSpike.channelId !== null) this.state.channelId = String(callSpike.channelId);
     }
     this.refresh();
+    await this.listen(() => SpikeCallPlugin.addListener("routes", (r) => {
+      this.state.routes = r.routes;
+      this.state.currentRoute = r.current;
+    }));
+    await this.listen(() => SpikeCallPlugin.addListener("pipMode", ({ active }) => this.setPipLayout(active)));
+    void this.onRefreshRoutes();
+  }
+
+  /** Registers one plugin listener, removed on unmount; none without a native side. */
+  private async listen(add: () => Promise<PluginListenerHandle>): Promise<void> {
     try {
-      const handle = await SpikeCallPlugin.addListener("routes", (r) => {
-        this.state.routes = r.routes;
-        this.state.currentRoute = r.current;
-      });
+      const handle = await add();
       // Unmounted during the await: onWillUnmount has already removed the others.
       if (this.unmounted) void handle.remove();
       else this.handles.push(handle);
     } catch {
       // No native side
     }
-    void this.onRefreshRoutes();
+  }
+
+  /**
+   * Puts PIP_CLASS on <html> while the activity is in picture-in-picture
+   * and removes it after; logs pip_layout {active, hasVideo}. Ignored
+   * once the page is unmounted.
+   */
+  setPipLayout(active: boolean): void {
+    if (this.unmounted) return;
+    document.documentElement.classList.toggle(PIP_CLASS, active);
+    spikeLog("pip_layout", { active, hasVideo: this.state.hasVideo });
   }
 
   private refresh(): void {
@@ -430,8 +459,12 @@ export class CallSpikeComponent extends EnhancedComponent {
     spikeLog("pause_webview", { pause });
   }
 
+  /** Enters PiP at the remote video's aspect ratio; width and height are 0 before its first frame. */
   async onPip() {
-    await this.native(() => SpikeCallPlugin.pip());
+    const el = this.video.el as HTMLVideoElement | null;
+    const width = el?.videoWidth ?? 0;
+    const height = el?.videoHeight ?? 0;
+    await this.native(() => SpikeCallPlugin.pip({ width, height }));
   }
 
   private async native(fn: () => Promise<unknown>): Promise<void> {

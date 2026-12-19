@@ -17,8 +17,12 @@ interface SpikeCallPluginApi {
   setRoute(opts: { id: string }): Promise<void>;
   /** Disconnects the Telecom call (LOCAL) and stops the service. */
   end(): Promise<void>;
-  /** Enters picture-in-picture with a « Hang up » remote action. */
-  pip(): Promise<void>;
+  /**
+   * Enters picture-in-picture with a « Hang up » remote action, at the
+   * aspect ratio of width:height (the remote video's size in pixels),
+   * clamped to Android's 1:2.39 to 2.39:1; 16:9 when either is absent or 0.
+   */
+  pip(opts?: { width?: number; height?: number }): Promise<void>;
   /** pause: MainActivity calls WebView.onPause() in its onPause; false is the app's default (no pause). */
   setPauseWebView(opts: { pause: boolean }): Promise<void>;
   /** The channel id of the launch intent's spike_join extra, once; null when there is none. */
@@ -26,6 +30,8 @@ interface SpikeCallPluginApi {
   addListener(event: "routes", fn: (r: { routes: SpikeRoute[]; current: string | null }) => void): Promise<PluginListenerHandle>;
   addListener(event: "ended", fn: (r: { cause: string }) => void): Promise<PluginListenerHandle>;
   addListener(event: "pipAction", fn: () => void): Promise<PluginListenerHandle>;
+  /** The activity entered (active true) or left picture-in-picture. */
+  addListener(event: "pipMode", fn: (r: { active: boolean }) => void): Promise<PluginListenerHandle>;
 }
 
 export const SpikeCallPlugin = registerPlugin<SpikeCallPluginApi>("SpikeCallPlugin");

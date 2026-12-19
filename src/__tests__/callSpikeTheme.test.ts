@@ -77,6 +77,21 @@ describe("call spike theme", () => {
         expect(px(d.bottom)).toBeLessThan(-2);
     });
 
+    it("the PiP layout hides the app and its navigation, and shows the video alone over the viewport", () => {
+        const s = sheet(SHEET);
+        expect(declsOf(s, "html.call-spike-pip body *").visibility).toBe("hidden !important");
+        expect(declsOf(s, "html.call-spike-pip #nav").display).toBe("none !important");
+        const video = declsOf(s, "html.call-spike-pip .call-spike__video");
+        expect(video).toMatchObject({
+            visibility: "visible !important",
+            display: "block !important",
+            position: "fixed",
+            inset: "0",
+            "object-fit": "contain",
+            background: "#000",
+        });
+    });
+
     it("leaves the app-wide --btn-on-color-text alone", () => {
         expect(sheet(SHEET)).not.toMatch(/--btn-on-color-text\s*:/);
     });
