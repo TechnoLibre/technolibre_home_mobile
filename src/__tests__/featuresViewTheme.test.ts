@@ -57,7 +57,7 @@ describe("features view theme", () => {
     );
 
     it.each(CASES.map((t) => [label(t), t] as const))(
-        "%s: links, descriptions and the count chip read at 4.5:1 at least",
+        "%s: links, descriptions, context rows and the count chip read at 4.5:1 at least",
         (_name, theme) => {
             const vars = featureVars(theme);
             const bg = resolveVar("var(--background)", vars);
@@ -68,6 +68,10 @@ describe("features view theme", () => {
             expect(contrast(color("#options-features .features__description"), bg)).toBeGreaterThanOrEqual(4.5);
             expect(contrast(color("#options-features .features__card-desc"), card)).toBeGreaterThanOrEqual(4.5);
             expect(contrast(color("#options-features .features__demo-reason"), bg)).toBeGreaterThanOrEqual(4.5);
+            // A row a search keeps only for the matches around it; selected, it keeps the text colour.
+            const context = color(
+                "#options-features .features__row--context:not(.features__row--selected) .features__label");
+            expect(contrast(context, bg)).toBeGreaterThanOrEqual(4.5);
             // The count chip draws its own surface: its digits read against it, not the page.
             expect(contrast(color("#options-features .features__count"), resolveVar("var(--row-selected-bg)", vars)))
                 .toBeGreaterThanOrEqual(4.5);

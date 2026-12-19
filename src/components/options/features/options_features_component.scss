@@ -442,6 +442,13 @@
         color: inherit;
         padding: 0.15rem 0;
     }
+    // During a search, a row kept only for the matches above or below it
+    // takes the secondary text colour, so the matching rows stand out. A
+    // selected row keeps the text colour: the secondary one reads below
+    // 4.5:1 on the selection surface of the dark themes.
+    .features__row--context:not(.features__row--selected) .features__label {
+        color: var(--text-secondary);
+    }
 
     .features__has-demo {
         font-size: 0.7rem;

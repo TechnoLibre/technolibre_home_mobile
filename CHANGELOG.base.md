@@ -842,7 +842,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   graph node's dependencies and the detail's « Dépend de » and
   « Utilisé par » lists follow the same order. During a search, the
   parents of each match open on their own and a ▸/▾ touch still folds
-  or unfolds them; clearing the search brings back the tree as it was.
+  or unfolds them; the rows kept only around a match are greyed, so
+  the matching ones stand out; clearing the search brings back the
+  tree as it was.
   A « Titles only » switch beside the field, off by default, kept
   across visits and with a knob that stands out in every theme, limits
   the search to the label in the page's language, which must hold the
@@ -2334,8 +2336,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   dépendances de chaque nœud du graphe et les listes « Dépend de » et
   « Utilisé par » du détail suivent le même ordre. Pendant une
   recherche, les parents de chaque résultat s'ouvrent d'eux-mêmes et un
-  toucher sur ▸/▾ les replie ou les rouvre encore ; vider la recherche
-  rend l'arbre tel qu'il était. Un interrupteur « Titres seulement » à
+  toucher sur ▸/▾ les replie ou les rouvre encore ; les lignes gardées
+  seulement autour d'un résultat sont grisées, pour que les résultats
+  ressortent ; vider la recherche rend l'arbre tel qu'il était. Un interrupteur « Titres seulement » à
   côté du champ, éteint par défaut, gardé d'une visite à l'autre et dont
   le bouton se détache dans tous les thèmes, limite la recherche au
   libellé dans la langue de la page, qui doit porter la recherche telle

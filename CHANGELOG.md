@@ -836,7 +836,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   graph node's dependencies and the detail's « Dépend de » and
   « Utilisé par » lists follow the same order. During a search, the
   parents of each match open on their own and a ▸/▾ touch still folds
-  or unfolds them; clearing the search brings back the tree as it was.
+  or unfolds them; the rows kept only around a match are greyed, so
+  the matching ones stand out; clearing the search brings back the
+  tree as it was.
   A « Titles only » switch beside the field, off by default, kept
   across visits and with a knob that stands out in every theme, limits
   the search to the label in the page's language, which must hold the

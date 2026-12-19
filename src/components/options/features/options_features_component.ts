@@ -15,6 +15,7 @@ import {
     buildUsedByIndex,
     computeFlatLeaves,
     computeFilteredRoots,
+    computeSearchHitIds,
     computeSearchOpenIds,
     isNodeExpanded,
     toggleNodeExpanded,
@@ -63,6 +64,9 @@ interface SharedTreeState {
     /** id → the user's toggle during the search; wins over searchOpen.
      *  Emptied when the search is cleared. */
     searchExpanded: Record<string, boolean>;
+    /** id → true for the nodes that match the search themselves; the
+     *  other rows of a search are drawn muted. */
+    searchHit: Record<string, boolean>;
 }
 
 interface NodeProps {
@@ -79,7 +83,7 @@ class FeatureTreeNodeComponent extends Component<NodeProps> {
             t-att-aria-expanded="hasChildren ? (isExpanded ? 'true' : 'false') : null"
             t-att-aria-selected="props.shared.selectedId === props.node.id ? 'true' : 'false'">
             <div class="features__row"
-                 t-att-class="{ 'features__row--selected': props.shared.selectedId === props.node.id }"
+                 t-att-class="{ 'features__row--selected': props.shared.selectedId === props.node.id, 'features__row--context': isContext }"
                  t-att-style="rowStyle">
                 <button t-if="hasChildren"
                         class="features__toggle"
@@ -137,6 +141,12 @@ class FeatureTreeNodeComponent extends Component<NodeProps> {
     }
     get isExpanded(): boolean {
         return isNodeExpanded(this.props.node.id, this.props.shared);
+    }
+    /** True during a search for a row kept only for the matches above
+     *  or below it. */
+    get isContext(): boolean {
+        return this.props.shared.query.trim().length > 0
+            && !this.props.shared.searchHit[this.props.node.id];
     }
 }
 // Owl 2 needs a self-reference for recursive components.
@@ -703,6 +713,7 @@ export class OptionsFeaturesComponent extends EnhancedComponent {
             query: "",
             searchOpen: {},
             searchExpanded: {},
+            searchHit: {},
             counts,
             view: "tree",
             viewMenuOpen: false,
@@ -749,14 +760,14 @@ export class OptionsFeaturesComponent extends EnhancedComponent {
         this.refreshSearchOpen();
     }
 
-    /** Recompute the branches the search opens. A cleared search also
-     *  forgets the toggles made during it, so the manual state is back. */
+    /** Recompute the branches the search opens and the rows it matches.
+     *  A cleared search also forgets the toggles made during it, so the
+     *  manual state is back. */
     private refreshSearchOpen(): void {
-        const open: Record<string, boolean> = {};
-        for (const id of computeSearchOpenIds(FEATURE_TREE, this.filterOpts)) {
-            open[id] = true;
-        }
-        this.state.searchOpen = open;
+        const flags = (ids: string[]): Record<string, boolean> =>
+            Object.fromEntries(ids.map((id) => [id, true]));
+        this.state.searchOpen = flags(computeSearchOpenIds(FEATURE_TREE, this.filterOpts));
+        this.state.searchHit = flags(computeSearchHitIds(FEATURE_TREE, this.filterOpts));
         if (!this.state.query.trim()) this.state.searchExpanded = {};
     }
 

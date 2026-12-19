@@ -273,6 +273,26 @@ export function computeSearchOpenIds(
     return [...open];
 }
 
+/** Ids of the nodes that match `opts.query` themselves, inside the
+ *  tree computeFilteredRoots keeps, in its order: the parents kept for
+ *  a match below them and the children a matching branch brings along
+ *  are left out. Empty for an empty query. */
+export function computeSearchHitIds(
+    nodes: FeatureNode[],
+    opts: FilterOpts = {},
+): string[] {
+    const q = (opts.query ?? "").trim();
+    if (!q) return [];
+    const lang = opts.lang ?? "fr";
+    const hits: string[] = [];
+    const walk = (n: FeatureNode): void => {
+        if (fuzzyTier(n, q, lang, !!opts.titlesOnly) > 0) hits.push(n.id);
+        n.children?.forEach(walk);
+    };
+    computeFilteredRoots(nodes, opts).forEach(walk);
+    return hits;
+}
+
 /** Expansion state of the Features tree. `expanded` is the manual
  *  state, the one that applies without a query. During a search,
  *  `searchOpen` holds the branches the search opens and

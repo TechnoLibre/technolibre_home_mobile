@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // Options › Fonctionnalités: the « Titres seulement » switch beside the
 // search narrows it to the labels in the page language, and the page
-// keeps the choice across visits.
+// keeps the choice across visits. In the tree, the rows a search keeps
+// only around a match are muted.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the screen on the real Owl
@@ -96,5 +97,32 @@ describe("Fonctionnalités: « Titres seulement » switch", () => {
         expect(switchOf(host).getAttribute("aria-checked")).toBe("true");
         await search(host, "maplibre");
         expect(host.querySelector(".features__no-match")).not.toBeNull();
+    });
+});
+
+describe("Fonctionnalités: the rows a search keeps", () => {
+    const rowsOf = (host: HTMLElement) =>
+        [...host.querySelectorAll(".features__tree .features__row")].map((r) => ({
+            label: r.querySelector(".features__label")!.textContent!.trim(),
+            context: r.classList.contains("features__row--context"),
+        }));
+    const holds = (label: string) =>
+        label.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().includes("liste");
+
+    it("mutes the rows kept only to show where a match sits", async () => {
+        const host = await mounted({ [KEY]: "true" });
+        await search(host, "liste");
+        const rows = rowsOf(host);
+        expect(rows.filter((r) => holds(r.label)).length).toBeGreaterThan(0);
+        expect(rows.filter((r) => !holds(r.label)).length).toBeGreaterThan(0);
+        for (const r of rows) expect(r.context).toBe(!holds(r.label));
+    });
+
+    it("mutes no row without a search", async () => {
+        const host = await mounted();
+        expect(rowsOf(host).filter((r) => r.context)).toEqual([]);
+        await search(host, "liste");
+        await search(host, "");
+        expect(rowsOf(host).filter((r) => r.context)).toEqual([]);
     });
 });

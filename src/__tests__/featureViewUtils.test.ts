@@ -12,6 +12,7 @@ import {
     computeDashboard,
     computeGraphGroups,
     computeFreshness,
+    computeSearchHitIds,
     computeSearchOpenIds,
     fuzzyTier,
     isNodeExpanded,
@@ -502,6 +503,38 @@ describe("search in the titles only", () => {
         // Scattered in it, no « liste » in a row.
         expect(kept.map((n) => pickLabel(n.label, "fr")))
             .not.toContain("Les enregistrements d'une carte vers une note ou le presse-papiers");
+    });
+});
+
+describe("the rows a search matches itself", () => {
+    it("lists the nodes that match, not the parents kept around them", () => {
+        expect(computeSearchHitIds(SEARCH_TREE, { query: "jetable" }))
+            .toEqual(["chat.call-spike"]);
+        // « clavardage » is in the branch label and in one child's.
+        expect(computeSearchHitIds(SEARCH_TREE, { query: "clavardage" }))
+            .toEqual(["chat", "chat.sources"]);
+    });
+
+    it("leaves out the children a matching branch brings along", () => {
+        const tree: FeatureNode[] = [{
+            id: "r", label: { en: "Root", fr: "Racine" },
+            children: [{ id: "r.k", label: { en: "Kid", fr: "Enfant" } }],
+        }];
+        expect(computeSearchHitIds(tree, { query: "racine" })).toEqual(["r"]);
+    });
+
+    it("follows the titles-only switch and the status filter", () => {
+        expect(computeSearchHitIds(SEARCH_TREE, { query: "chat.sources" }))
+            .toEqual(["chat.sources"]);
+        expect(computeSearchHitIds(SEARCH_TREE, { query: "chat.sources", titlesOnly: true }))
+            .toEqual([]);
+        expect(computeSearchHitIds(SEARCH_TREE, { query: "jetable", statusFilter: "stable" }))
+            .toEqual([]);
+    });
+
+    it("is empty without a query", () => {
+        expect(computeSearchHitIds(SEARCH_TREE, { query: "  " })).toEqual([]);
+        expect(computeSearchHitIds(SEARCH_TREE, { statusFilter: "stable" })).toEqual([]);
     });
 });
 
