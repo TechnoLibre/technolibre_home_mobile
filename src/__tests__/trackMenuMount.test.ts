@@ -12,6 +12,7 @@ vi.mock("../services/dataMap", async (importOriginal) => ({
     ...(await importOriginal<typeof import("../services/dataMap")>()),
     loadDataMapInput: vi.fn(),
 }));
+vi.mock("../services/networkService", () => ({ networkService: { isOnline: vi.fn(async () => true) } }));
 vi.mock("../plugins/trackRecorderPlugin", () => ({
     TrackRecorder: {
         status: vi.fn(async () => ({ state: "idle", entryId: null, seq: 0, distanceM: 0 })),
@@ -123,8 +124,16 @@ beforeEach(() => {
             getNewId: vi.fn(() => "n3"),
             crud: { edit: vi.fn(async () => true), add: vi.fn(async () => true), delete: vi.fn(async () => true) },
         },
-        databaseService: { getLiveSyncConfigIds: vi.fn(async () => new Set(["c1"])) },
-        syncService: { tracks: { sendNow: vi.fn(async () => 1), releaseQueuedUploads: vi.fn(async () => 0) } },
+        appService: { getApps: vi.fn(async () => []) },
+        databaseService: {
+            getLiveSyncConfigIds: vi.fn(async () => new Set(["c1"])),
+            getServerCapability: vi.fn(async () => null),
+            getNoteSyncStop: vi.fn(async () => null),
+        },
+        syncService: {
+            tracks: { sendNow: vi.fn(async () => 1), releaseQueuedUploads: vi.fn(async () => 0) },
+            recheckOptionalModels: vi.fn(),
+        },
     };
     vi.mocked(loadDataMapInput).mockReset().mockImplementation(async () => input());
     vi.mocked(shareTrackFile).mockReset().mockResolvedValue("shared");
@@ -166,7 +175,7 @@ describe("Track ⋯ menu", () => {
         expect(sheet().textContent).toContain("Tour");
         expect(sheet().textContent).toContain("2.40 km");
         expect(sheet().textContent).toContain("0:02:00");
-        expect(ids()).toEqual(["export", "summary", "open_app", "copy", "stats", "rename", "move", "send_now", "hold", "delete"]);
+        expect(ids()).toEqual(["export", "summary", "open_app", "copy", "stats", "rename", "move", "why", "send_now", "hold", "note_sync", "delete"]);
         expect(env.trackStore.listPoints).toHaveBeenCalledWith("e1");
     });
 
@@ -287,7 +296,7 @@ describe("Track ⋯ menu", () => {
         expect(sheet().textContent).toContain(t("track.menu.odoo.note_stopped_keep"));
         expect(sheet().textContent).not.toContain(t("track.menu.odoo.pending"));
         for (const id of ["send_now", "hold", "send_again"]) expect(host.querySelector(`[data-id="${id}"]`)).toBeNull();
-        expect(ids()).toEqual(["export", "summary", "open_app", "copy", "stats", "rename", "move", "delete"]);
+        expect(ids()).toEqual(["export", "summary", "open_app", "copy", "stats", "rename", "move", "note_sync", "delete"]);
     });
 
     it("hold on a sent track asks Retirer / Garder; Garder writes odooHold keep and flushes", async () => {
@@ -455,6 +464,92 @@ describe("Track ⋯ menu", () => {
         btn().click();
         await settle();
         expect(ids()).not.toContain("move");
+    });
+
+    const A = "https://odoo.example.com|admin|mydb";
+    const queued = (over: Record<string, any> = {}) => ({
+        id: "op-1", clientUuid: "u-1", noteId: "e1", configId: "c1", kind: "track.upload", params: { noteId: "n1" },
+        status: "queued", attempts: 0, nextAttemptAt: null, lastError: null, dependsOn: null,
+        createdAt: new Date(T).toISOString(), updatedAt: new Date(T).toISOString(), ...over,
+    });
+
+    it("a pending Odoo line is a button that opens why the track waits and what to do", async () => {
+        vi.mocked(loadDataMapInput).mockImplementation(async () => input({ ops: [queued()] as any }));
+        await mountMenu();
+        btn().click();
+        await settle();
+        const status = host.querySelector<HTMLElement>(".action-sheet__status--action")!;
+        expect(status.textContent).toContain("En attente");
+        status.click();
+        popSheet();
+        await settle();
+        expect(host.querySelector(".action-sheet__title")!.textContent).toBe("Pourquoi cette trace attend");
+        const lines = [...host.querySelectorAll(".action-sheet__lines li")].map((li) => li.textContent);
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toMatch(/^c1 : dans la file d'envoi depuis .+ ; elle part au prochain envoi\.$/);
+        expect(ids()).toEqual(["send_now", "where"]);
+    });
+
+    it("Où est cette trace ? calls the host's openWhere, else asks the note screen", async () => {
+        vi.mocked(loadDataMapInput).mockImplementation(async () => input({ ops: [queued()] as any }));
+        const openWhere = vi.fn();
+        await mountMenu({ from: "map", openWhere });
+        btn().click();
+        await settle();
+        host.querySelector<HTMLElement>(".action-sheet__status--action")!.click();
+        popSheet();
+        await settle();
+        item("where").click();
+        popSheet();
+        await settle();
+        expect(openWhere).toHaveBeenCalledWith("e1");
+        app!.destroy();
+        app = null;
+        await mountMenu();
+        btn().click();
+        await settle();
+        host.querySelector<HTMLElement>(".action-sheet__status--action")!.click();
+        popSheet();
+        await settle();
+        item("where").click();
+        popSheet();
+        await settle();
+        expect(bus.trigger).toHaveBeenCalledWith(Events.OPEN_DATA_WHERE, { kind: "track", entryId: "e1" });
+    });
+
+    it("Revérifier le serveur rechecks the server of the cause, then shows its answer in the sheet", async () => {
+        env.databaseService.getLiveSyncConfigIds = vi.fn(async () => new Set([A]));
+        env.appService.getApps = vi.fn(async () => [{ url: "https://odoo.example.com", username: "admin", database: "mydb", password: "x" }]);
+        env.syncService.recheckOptionalModels = vi.fn(async () => ({ reached: false, caps: {}, stopped: "unreachable", error: null }));
+        vi.mocked(loadDataMapInput).mockImplementation(async () => input({
+            liveConfigIds: [A],
+            ops: [queued({ configId: A, status: "failed", attempts: 1, lastError: "Failed to fetch" })] as any,
+        }));
+        await mountMenu();
+        btn().click();
+        await settle();
+        host.querySelector<HTMLElement>(".action-sheet__status--action")!.click();
+        popSheet();
+        await settle();
+        item("recheck").click();
+        popSheet();
+        await settle();
+        expect(env.syncService.recheckOptionalModels).toHaveBeenCalledWith(
+            expect.objectContaining({ odooUrl: "https://odoo.example.com", database: "mydb" }), { online: true, clear: true });
+        expect(bus.trigger).toHaveBeenCalledWith(Events.OUTBOX_QUEUED, {});
+        expect(host.querySelector(".action-sheet__text")!.textContent)
+            .toBe("odoo.example.com : Serveur injoignable : rien n'a été vérifié, les réponses précédentes sont gardées.");
+    });
+
+    it("Synchro de la note opens the note's sync sheet once the track sheet is gone", async () => {
+        await mountMenu();
+        btn().click();
+        await settle();
+        item("note_sync").click();
+        popSheet();
+        await settle();
+        expect(host.querySelector(".action-sheet")).toBeNull();
+        expect(host.querySelector(".note-sync-sheet")).not.toBeNull();
     });
 
     it("a failed share says its message", async () => {

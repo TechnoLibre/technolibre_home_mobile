@@ -33,6 +33,10 @@ const GROUPS = [
     { title: null, actions: [{ id: "delete", label: "Supprimer", icon: "🗑️", danger: true }] },
 ];
 
+/** What Parent mounts: the groups and the lines of the sheet, set before each mount. */
+let sheetGroups: any[] = GROUPS;
+let sheetLines: string[] | undefined;
+
 /** The screen that shows the sheet: it drops it on onClose, as a caller does. */
 class Parent extends Component {
     static components = { ActionSheetComponent };
@@ -40,11 +44,12 @@ class Parent extends Component {
     static template = xml`
     <div>
       <ActionSheetComponent t-if="state.open" title="'Trace du matin'" subtitle="'2,4 km'" text="'Un texte'"
-                            groups="groups" onChoose.bind="choose" onClose.bind="closed"/>
+                            groups="groups" lines="sheetLines" onChoose.bind="choose" onClose.bind="closed"/>
     </div>`;
 
     state = useState({ open: true });
-    groups = GROUPS;
+    groups = sheetGroups;
+    sheetLines = sheetLines;
 
     choose(id: string) {
         onChoose(id);
@@ -80,6 +85,21 @@ function close(how: string) {
     popSheetEntry();
 }
 
+/** Mounts Parent on `host`, reading sheetGroups and sheetLines. */
+async function mountParent() {
+    const c: any = await mount(Parent as any, host, { env: {} } as any);
+    app = { destroy: () => c.__owl__.app.destroy() };
+    await flush();
+}
+
+/** Destroys the sheet mounted by beforeEach, then mounts it again with the current sheetGroups and sheetLines. */
+async function remount() {
+    app?.destroy();
+    host.replaceChildren();
+    window.history.replaceState({}, "");
+    await mountParent();
+}
+
 beforeEach(async () => {
     vi.stubGlobal("localStorage", {
         getItem: (k: string) => (k === "app_lang" ? "fr" : null),
@@ -92,9 +112,9 @@ beforeEach(async () => {
     document.body.appendChild(host);
     onChoose = vi.fn();
     onClose = vi.fn();
-    const c: any = await mount(Parent as any, host, { env: {} } as any);
-    app = { destroy: () => c.__owl__.app.destroy() };
-    await flush();
+    sheetGroups = GROUPS;
+    sheetLines = undefined;
+    await mountParent();
 });
 
 afterEach(() => {
@@ -171,5 +191,23 @@ describe("Action sheet", () => {
         expect(status.querySelector("button, [tabindex]")).toBeNull();
         expect(status.querySelector(".action-sheet__dot--pending")).not.toBeNull();
         expect(host.querySelectorAll(".action-sheet__status")).toHaveLength(1);
+    });
+
+    it("a status with an action is a 44 px menu item that chooses its id; lines are a list", async () => {
+        sheetGroups = [{
+            title: "Odoo",
+            status: { tone: "pending", text: "En attente", detail: null, actionId: "why", actionHint: "Pourquoi, et que faire" },
+            actions: [],
+        }];
+        sheetLines = ["Une cause.", "Une autre."];
+        await remount();
+        const status = host.querySelector<HTMLElement>(".action-sheet__status--action")!;
+        expect(status.tagName).toBe("BUTTON");
+        expect(status.getAttribute("role")).toBe("menuitem");
+        expect(status.dataset.id).toBe("why");
+        expect(status.textContent).toContain("Pourquoi, et que faire");
+        expect([...host.querySelectorAll(".action-sheet__lines li")].map((li) => li.textContent)).toEqual(["Une cause.", "Une autre."]);
+        status.click();
+        expect(onChoose).toHaveBeenCalledWith("why");
     });
 });

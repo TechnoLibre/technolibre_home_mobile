@@ -26,15 +26,24 @@
  * track of a stopped note offers no Odoo action: plan() sends nothing of
  * a stopped note whatever the track's own hold, so only the note's
  * « Synchroniser à nouveau » sends it again.
+ *
+ * The line of "pending", "blocked" and "not_sent" is itself a menu item
+ * (« Pourquoi, et que faire », id "why"): it opens the « why » sheet,
+ * whose rows whyGroups builds from trackWhy. Every Odoo group ends with
+ * « Synchro de la note › » (id "note_sync"), which opens the note's sync
+ * sheet; a stopped note keeps it, its « Synchroniser à nouveau » living
+ * in that sheet.
  */
 
 import { t } from "../../i18n";
 import type { LocalReason, TrackWhere } from "../../services/dataMap";
 import type { TrackHold } from "../../services/map/trackOdoo";
 import type { SheetAction, SheetGroup } from "../action_sheet/action_sheet_component";
+import type { TrackWhy, TrackWhyStep } from "./trackWhy";
 
 export type TrackActionId = "export" | "summary" | "open_app" | "copy" | "stats" | "rename" | "in_note" | "move"
-    | "send_now" | "hold" | "send_again" | "delete";
+    | "send_now" | "hold" | "send_again" | "delete"
+    | "why" | "note_sync" | "where" | "recheck" | "map_settings" | "server_settings";
 
 export type TrackOdooTone = "sent" | "pending" | "blocked" | "not_sent" | "held" | "note_stopped" | LocalReason;
 
@@ -66,6 +75,9 @@ const TONE_TEXT: Record<Exclude<TrackOdooTone, "held" | "note_stopped">, () => s
  * "ok", "pending" and "error" in colour, any other tone grey.
  */
 const DOT_TONE: Partial<Record<TrackOdooTone, string>> = { sent: "ok", pending: "pending", blocked: "error" };
+
+/** The tones whose line opens the « why » sheet: the track still waits for a server. */
+const WHY_TONES = new Set<TrackOdooTone>(["pending", "blocked", "not_sent"]);
 
 /**
  * Where the track stands with Odoo, from its place on the live servers
@@ -100,7 +112,7 @@ export function trackOdooLine(
 }
 
 /** The row of `id`, its label and fixed icon; « Dans la note » needs its title (inNote). */
-function action(id: Exclude<TrackActionId, "in_note">): SheetAction {
+function action(id: Exclude<TrackActionId, "in_note" | "why">): SheetAction {
     switch (id) {
         case "export": return { id, label: t("track.menu.export"), icon: "⤓", hint: t("track.menu.export_hint") };
         case "summary": return { id, label: t("track.menu.summary"), icon: "✉" };
@@ -113,6 +125,11 @@ function action(id: Exclude<TrackActionId, "in_note">): SheetAction {
         case "hold": return { id, label: t("track.menu.hold"), icon: "⊘" };
         case "send_again": return { id, label: t("track.menu.send_again"), icon: "⟳" };
         case "delete": return { id, label: t("track.menu.delete"), icon: "🗑", danger: true };
+        case "note_sync": return { id, label: t("track.menu.note_sync"), icon: "⚙", chevron: true };
+        case "recheck": return { id, label: t("server_recheck.button"), icon: "↻" };
+        case "map_settings": return { id, label: t("map.settings"), icon: "🗺", chevron: true };
+        case "server_settings": return { id, label: t("track.why.server_settings"), icon: "🔧", chevron: true };
+        case "where": return { id, label: t("data_map.where.open_track"), icon: "ℹ", chevron: true };
     }
 }
 
@@ -134,7 +151,8 @@ function inNote(title: string): SheetAction {
  * delete row under a separator. While the track records, « Partager »
  * holds only copy, « Trace » has no move (a recording entry cannot leave
  * its note), and there is neither an Odoo group nor the delete row. The
- * Odoo group of a track of a stopped note holds its line and no action.
+ * Odoo group of a track of a stopped note holds its line and only
+ * « Synchro de la note › ».
  */
 export function trackActionGroups(o: {
     recording: boolean;
@@ -166,12 +184,33 @@ export function trackActionGroups(o: {
             : [...(o.odoo.canSendNow ? [action("send_now")] : []), action("hold")];
         groups.push({
             title: t("track.menu.group_odoo"),
-            status: { tone: DOT_TONE[o.odoo.tone] ?? o.odoo.tone, text: o.odoo.text, detail: o.odoo.detail },
-            actions: odooActions,
+            status: {
+                tone: DOT_TONE[o.odoo.tone] ?? o.odoo.tone,
+                text: o.odoo.text,
+                detail: o.odoo.detail,
+                ...(WHY_TONES.has(o.odoo.tone) ? { actionId: "why", actionHint: t("track.why.hint") } : {}),
+            },
+            actions: [...odooActions, action("note_sync")],
         });
     }
     groups.push({ title: null, actions: [action("delete")] });
     return groups;
+}
+
+/**
+ * The rows of the « why » sheet: its steps under « Que faire », in the
+ * order trackWhy gives them, then « Où est cette trace ? › » under a
+ * separator. Without a step (a row being sent, a track no note holds)
+ * there is no « Que faire » group, whose title would head nothing. The
+ * step ids are TrackActionIds of their own.
+ */
+export function whyGroups(why: TrackWhy): SheetGroup[] {
+    return [
+        ...(why.steps.length
+            ? [{ title: t("track.why.group_do"), actions: why.steps.map((step: TrackWhyStep) => action(step)) }]
+            : []),
+        { title: null, actions: [action("where")] },
+    ];
 }
 
 /** The format choice of « Exporter… »: ids "gpx", "kml", "geojson". */

@@ -417,7 +417,8 @@ interface MapState {
  * shares, renames, holds back from Odoo or deletes it; the list is read
  * again after any of them changes the track (`loadTracks`). Each also has
  * « ℹ », which opens the inspector of where it lives
- * (DataWhereDialogComponent).
+ * (DataWhereDialogComponent); the « Où est cette trace ? › » row of the
+ * menu's « why » sheet opens the same inspector (`onTrackWhere`).
  *
  * The « ? » button opens the gestures guide (GesturesGuideComponent). The
  * guide also opens by itself in the screen's first render until it has
@@ -575,7 +576,8 @@ export class MapComponent extends EnhancedComponent {
                 </span>
               </button>
               <TrackMenuComponent noteId="track.noteId" entryId="track.entryId" params="track.params"
-                                  noteTitle="track.noteTitle" from="'map'" onChanged.bind="loadTracks"/>
+                                  noteTitle="track.noteTitle" from="'map'" onChanged.bind="loadTracks"
+                                  openWhere.bind="onTrackWhere"/>
               <button type="button" class="map-component__track-where"
                       t-att-aria-label="t('data_map.where.open_named', { title: track.name })"
                       t-on-click="() => this.onTrackWhere(track.entryId)">

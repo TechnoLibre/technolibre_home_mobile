@@ -22,6 +22,18 @@ describe("Action sheet theme", () => {
         }
     });
 
+    it("the status button is 44 px and its text reaches 4.5:1 in every theme", () => {
+        const s = sheet(SHEET);
+        expect(declsOf(s, ".action-sheet__status--action")["min-height"]).toBe("2.75rem");
+        for (const theme of THEMES) {
+            const v = themeVars(theme);
+            const bg = resolveVar("var(--background)", v);
+            for (const sel of [".action-sheet__status--action", ".action-sheet__lines", ".action-sheet__chevron"]) {
+                expect(contrast(resolveVar(declsOf(s, sel).color, v), bg), `${sel} in ${theme}`).toBeGreaterThanOrEqual(4.5);
+            }
+        }
+    });
+
     it("rows are 56 px, Annuler 48 px", () => {
         const s = sheet(SHEET);
         expect(declsOf(s, ".action-sheet__item")["min-height"]).toBe("3.5rem");

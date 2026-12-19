@@ -7,6 +7,7 @@ import {
     holdGroups,
     trackActionGroups,
     trackOdooLine,
+    whyGroups,
 } from "../components/track_menu/trackMenuModel";
 import type { TrackOdooLine, TrackOdooTone } from "../components/track_menu/trackMenuModel";
 
@@ -38,7 +39,7 @@ describe("trackActionGroups", () => {
         const g = trackActionGroups({ recording: false, odoo: line("sent"), hold: null });
         expect(g.map((x) => x.title)).toEqual(["Partager", "Trace", "Odoo", null]);
         expect(ids(g))
-            .toEqual(["export", "summary", "open_app", "copy", "stats", "rename", "move", "send_now", "hold", "delete"]);
+            .toEqual(["export", "summary", "open_app", "copy", "stats", "rename", "move", "send_now", "hold", "note_sync", "delete"]);
         expect(g[3].actions[0].danger).toBe(true);
     });
 
@@ -46,12 +47,12 @@ describe("trackActionGroups", () => {
         const all = trackActionGroups({ recording: false, odoo: line("sent"), hold: null }).flatMap((x) => x.actions);
         expect(Object.fromEntries(all.map((a) => [a.id, a.icon]))).toEqual({
             export: "⤓", summary: "✉", open_app: "↗", copy: "⧉", stats: "📈",
-            rename: "✎", move: "↪", send_now: "⟳", hold: "⊘", delete: "🗑",
+            rename: "✎", move: "↪", send_now: "⟳", hold: "⊘", note_sync: "⚙", delete: "🗑",
         });
         expect(all.map((a) => a.label)).toEqual([
             "Exporter…", "Partager un résumé", "Ouvrir dans une appli de carte", "Copier les coordonnées",
             "Statistiques détaillées", "Renommer", "Déplacer vers une autre note…", "Envoyer maintenant", "Ne pas envoyer cette trace",
-            "Supprimer la trace",
+            "Synchro de la note", "Supprimer la trace",
         ]);
         expect(all[0].hint).toBe("GPX, KML, GeoJSON");
     });
@@ -60,7 +61,9 @@ describe("trackActionGroups", () => {
         const g = trackActionGroups({
             recording: false, odoo: line("blocked", { text: "Bloquée", detail: "refused: x" }), hold: null,
         });
-        expect(g[2].status).toEqual({ tone: "error", text: "Bloquée", detail: "refused: x" });
+        expect(g[2].status).toEqual({
+            tone: "error", text: "Bloquée", detail: "refused: x", actionId: "why", actionHint: "Pourquoi, et que faire",
+        });
         expect(trackActionGroups({ recording: false, odoo: line("sent"), hold: null })[2].status!.tone).toBe("ok");
         expect(trackActionGroups({ recording: false, odoo: line("pending"), hold: null })[2].status!.tone).toBe("pending");
         expect(trackActionGroups({ recording: false, odoo: line("no_module"), hold: null })[2].status!.tone).toBe("no_module");
@@ -81,13 +84,39 @@ describe("trackActionGroups", () => {
             .toEqual(["copy", "stats", "rename"]);
     });
 
+    it("En attente, Bloquée and Pas envoyée are buttons that open why; the other tones are not", () => {
+        for (const tone of ["pending", "blocked", "not_sent"] as const) {
+            const status = trackActionGroups({ recording: false, odoo: line(tone), hold: null })[2].status!;
+            expect([status.actionId, status.actionHint]).toEqual(["why", "Pourquoi, et que faire"]);
+        }
+        for (const tone of ["sent", "upload_off", "note_stopped"] as const) {
+            expect(trackActionGroups({ recording: false, odoo: line(tone), hold: null })[2].status!.actionId).toBeUndefined();
+        }
+    });
+
+    it("whyGroups: the steps under « Que faire », then « Où est cette trace ? › »", () => {
+        const g = whyGroups({ lines: [], steps: ["send_now", "recheck", "note_sync", "map_settings", "server_settings"], servers: [] });
+        expect(g.map((x) => x.title)).toEqual(["Que faire", null]);
+        expect(g.flatMap((x) => x.actions.map((a) => [a.id, a.label]))).toEqual([
+            ["send_now", "Envoyer maintenant"], ["recheck", "Revérifier le serveur"], ["note_sync", "Synchro de la note"],
+            ["map_settings", "Réglages de la carte"], ["server_settings", "Réglages du serveur"], ["where", "Où est cette trace ?"],
+        ]);
+        expect(g[1].actions[0].chevron).toBe(true);
+    });
+
+    it("whyGroups without a step: no « Que faire » title over nothing", () => {
+        const g = whyGroups({ lines: [], steps: [], servers: [] });
+        expect(g.map((x) => x.title)).toEqual([null]);
+        expect(g[0].actions.map((a) => a.id)).toEqual(["where"]);
+    });
+
     it("no server: no Odoo group", () => {
         expect(trackActionGroups({ recording: false, odoo: null, hold: null }).map((x) => x.title)).not.toContain("Odoo");
     });
 
     it("a held track offers Envoyer à nouveau instead of send_now and hold", () => {
         const odoo = trackActionGroups({ recording: false, odoo: line("held"), hold: "keep" })[2];
-        expect(odoo.actions.map((a) => a.id)).toEqual(["send_again"]);
+        expect(odoo.actions.map((a) => a.id)).toEqual(["send_again", "note_sync"]);
         expect(odoo.actions[0].label).toBe("Envoyer à nouveau");
         expect(odoo.actions[0].icon).toBe("⟳");
     });
@@ -97,25 +126,25 @@ describe("trackActionGroups", () => {
         const odoo = trackActionGroups({ recording: false, odoo: l, hold: "keep" })[2];
         expect(odoo.title).toBe("Odoo");
         expect(odoo.status).toMatchObject({ tone: "note_stopped", text: t("track.menu.odoo.note_stopped_keep") });
-        expect(odoo.actions).toEqual([]);
+        expect(odoo.actions.map((a) => a.id)).toEqual(["note_sync"]);
     });
 
     it("upload off: the line says so and send_now is not offered", () => {
         const l = trackOdooLine(local("upload_off"), null);
         expect([l.tone, l.text, l.canSendNow]).toEqual(["upload_off", t("track.menu.odoo.upload_off"), false]);
-        expect(trackActionGroups({ recording: false, odoo: l, hold: null })[2].actions.map((a) => a.id)).toEqual(["hold"]);
+        expect(trackActionGroups({ recording: false, odoo: l, hold: null })[2].actions.map((a) => a.id)).toEqual(["hold", "note_sync"]);
     });
 
     it("no module on the server: the line says so and send_now is not offered", () => {
         const l = trackOdooLine(local("no_module"), null);
         expect([l.tone, l.text, l.canSendNow, l.sent]).toEqual(["no_module", t("track.menu.odoo.no_module"), false, false]);
-        expect(trackActionGroups({ recording: false, odoo: l, hold: null })[2].actions.map((a) => a.id)).toEqual(["hold"]);
+        expect(trackActionGroups({ recording: false, odoo: l, hold: null })[2].actions.map((a) => a.id)).toEqual(["hold", "note_sync"]);
     });
 
     it("fewer than two points: the line says no line to send and send_now is not offered", () => {
         const l = trackOdooLine(local("no_line"), null);
         expect([l.tone, l.text, l.canSendNow, l.sent]).toEqual(["no_line", t("track.menu.odoo.no_line"), false, false]);
-        expect(trackActionGroups({ recording: false, odoo: l, hold: null })[2].actions.map((a) => a.id)).toEqual(["hold"]);
+        expect(trackActionGroups({ recording: false, odoo: l, hold: null })[2].actions.map((a) => a.id)).toEqual(["hold", "note_sync"]);
     });
 });
 
