@@ -853,6 +853,22 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   dans son ⋯ au lieu d'attendre sans fin, jusqu'à « Envoyer maintenant »
   ou une telle revérification ; la suppression d'une telle trace,
   refusée par Odoo, se montre bloquée de même
+- **Sonde d'appel de la porte de la phase 0, pour le banc seulement** —
+  une page d'appel vocal Odoo 18 de pair à pair qui mesure ce que tiennent
+  la WebView et Android : un appel Telecom autogéré gardé dans un service
+  `phoneCall|microphone`, une surveillance du haut-parleur, l'image dans
+  l'image avec une action pour raccrocher, un vumètre en direct et une
+  ligne de journal `[spike]` par mesure. Construite seulement avec
+  `CALL_SPIKE=1 npm run build` et `-PcallSpike` : tout autre APK n'en
+  porte ni les classes, ni la page, ni les services, ni les permissions
+  (`MANAGE_OWN_CALLS`, `FOREGROUND_SERVICE_PHONE_CALL`,
+  `FOREGROUND_SERVICE_MICROPHONE`). Dans une telle construction, elle
+  reste éteinte tant qu'Options › Sonde d'appel (banc), une ligne de
+  développeur, ne l'allume pas ; l'interrupteur prend effet au prochain
+  démarrage, et quand la sonde tourne, le bouton
+  « Ouvrir /debug/call-spike » de la ligne ouvre sa page. Un lancement
+  `spike_join` ne joint un appel que dans une construction débogable,
+  l'interrupteur allumé, et sur le seul compte du banc
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

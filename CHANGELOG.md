@@ -753,6 +753,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   blocked with Odoo's message in the data map and in its ⋯ instead of
   waiting forever, until « Send now » or such a recheck; the deletion
   of such a track, refused by Odoo, shows blocked the same way
+- **Call probe of the phase 0 gate, for the bench only** — an Odoo 18
+  peer-to-peer voice call page that measures what the WebView and Android
+  hold: a self-managed Telecom call kept in a `phoneCall|microphone`
+  service, a speakerphone guard, picture-in-picture with a hang-up action,
+  a live level meter, and one `[spike]` log line per measure. Built only
+  with `CALL_SPIKE=1 npm run build` and `-PcallSpike`: any other APK has
+  none of its classes, page, services or permissions (`MANAGE_OWN_CALLS`,
+  `FOREGROUND_SERVICE_PHONE_CALL`, `FOREGROUND_SERVICE_MICROPHONE`). In
+  such a build it stays off until Options › Call probe (bench), a
+  developer row, turns it on; the switch takes effect at the next start,
+  and while the probe runs the row's « Open /debug/call-spike » button
+  opens its page. A `spike_join` launch joins a call only in a debuggable
+  build with the switch on, and only on the bench account
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
