@@ -53,6 +53,20 @@ describe("developer page theme", () => {
         expect(contrast(colour(theme, ".developer__empty", "color"), bg)).toBeGreaterThanOrEqual(4.5);
     });
 
+    it.each(each)("%s: the turn-off button, its hint, its error and the page notes read at 4.5:1 at least", (_name, theme) => {
+        const bg = resolveVar("var(--background)", themeVars(theme));
+        const button = colour(theme, ".developer__turn-off-button", "color");
+        expect(declsOf(CSS, ".developer__turn-off-button").background).toBe("transparent");
+        expect(contrast(button, bg)).toBeGreaterThanOrEqual(4.5);
+        for (const selector of [".developer__turn-off-hint", ".developer__error", ".developer__inactive"]) {
+            expect(contrast(colour(theme, selector, "color"), bg), selector).toBeGreaterThanOrEqual(4.5);
+        }
+    });
+
+    it("the turn-off button takes a tap 44 px high at least", () => {
+        expect(px(declsOf(CSS, ".developer__turn-off-button")["min-height"])).toBeGreaterThanOrEqual(44);
+    });
+
     it("« Ouvrir » takes a tap on 44 × 44 px at least", () => {
         const d = declsOf(CSS, ".developer__open");
         expect(px(d["min-width"])).toBeGreaterThanOrEqual(44);

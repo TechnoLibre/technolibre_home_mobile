@@ -65,7 +65,7 @@ import { OptionsComponent } from "../components/options/options_component";
 import { Events } from "../constants/events";
 import { OPTIONS_ICONS } from "../components/options/optionsIcons";
 import { StorageConstants } from "../constants/storage";
-import { resetDevModeSession } from "../services/options/devMode";
+import { lockDevMode, resetDevModeSession } from "../services/options/devMode";
 
 let host: HTMLElement;
 let app: { destroy(): void } | null;
@@ -212,6 +212,54 @@ describe("Options page sections", () => {
         expect(host.querySelector("#dev-unlock")).toBeNull();
         expect(host.querySelector<HTMLElement>("#developer")!.hidden).toBe(false);
         expect(document.activeElement).toBe(host.querySelector("#developer > a"));
+    });
+
+    it("hides the developer row and its tools at once when developer mode is turned off", async () => {
+        (SecureStoragePlugin as any)._store.set(StorageConstants.DEV_MODE_UNLOCKED_KEY, "true");
+        await mountPage();
+        bus.trigger(Events.DEV_MODE_LOCKED, {});
+        await flush();
+        expect(host.querySelector<HTMLElement>("#developer")!.hidden).toBe(true);
+        expect(host.querySelector<HTMLElement>("#database")!.hidden).toBe(true);
+        expect(host.querySelector<HTMLElement>("#dev-unlock")!.hidden).toBe(false);
+    });
+
+    it("drops the developer rows from the favourites, the recents and the search once turned off", async () => {
+        (SecureStoragePlugin as any)._store.set(StorageConstants.DEV_MODE_UNLOCKED_KEY, "true");
+        store.set("options.favorites", JSON.stringify({ pinned: ["developer", "qr"], mode: "pinned", manual: [] }));
+        store.set("options.recents", JSON.stringify(["database", "nfc"]));
+        await mountPage();
+        const shortcutIds = (id: string) =>
+            [...host.querySelectorAll<HTMLElement>(`#${id} [data-options-row]`)].map((e) => e.dataset.optionsRow);
+        expect(shortcutIds("options-favorites")).toEqual(["developer", "qr"]);
+        expect(shortcutIds("options-recents")).toEqual(["database", "nfc"]);
+        await type("base");
+        expect(shownRowIds(host)).toEqual(["database"]);
+        await type("développeur");
+        expect(shownRowIds(host)).toEqual(["developer"]);
+        await type("");
+        bus.trigger(Events.DEV_MODE_LOCKED, {});
+        await flush();
+        expect(shortcutIds("options-favorites")).toEqual(["qr"]);
+        expect(shortcutIds("options-recents")).toEqual(["nfc"]);
+        // Kept, as a hidden favourite is: unlocking again brings them back.
+        expect(JSON.parse(store.get("options.favorites")!).pinned).toEqual(["developer", "qr"]);
+        await type("base");
+        expect(shownRowIds(host)).toEqual([]);
+        await type("développeur");
+        expect(shownRowIds(host)).toEqual([]);
+    });
+
+    it("opens straight on the unlock row, focused, on the return from turning the mode off", async () => {
+        (SecureStoragePlugin as any)._store.set(StorageConstants.DEV_MODE_UNLOCKED_KEY, "true");
+        await lockDevMode({ trigger: () => {} } as any);
+        window.location.hash = "#dev-unlock";
+        const read = vi.spyOn(SecureStoragePlugin, "get");
+        await mountPage();
+        expect(read).not.toHaveBeenCalled();
+        expect(host.querySelector<HTMLElement>("#developer")!.hidden).toBe(true);
+        expect(document.activeElement).toBe(host.querySelector("#dev-unlock button"));
+        read.mockRestore();
     });
 
     it("never shows the unlock row in a development build, where developer mode is always on", async () => {

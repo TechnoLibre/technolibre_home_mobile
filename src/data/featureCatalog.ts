@@ -3807,8 +3807,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "security.dev-mode",
                 label: { en: "Developer mode", fr: "Mode développeur" },
                 description: {
-                    en: "Ten taps turn it on; its page explains the tools it reveals.",
-                    fr: "Dix touchers l'activent ; sa page explique les outils qu'il révèle.",
+                    en: "Ten taps turn it on; its page explains the tools it reveals and turns it off.",
+                    fr: "Dix touchers l'activent ; sa page explique les outils qu'il révèle et le désactive.",
                 },
                 status: "stable",
                 howItWorks: {
@@ -3820,7 +3820,14 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "DEV_MODE_UNLOCKED and stores the key: the unlock row gives way to the "
                         + "« Developer mode » row, state « On », and the debugOnly rows show, with "
                         + "no restart. That row opens /options/developer, which lists every "
-                        + "debugOnly row of the registry with its purpose and a button to open it.",
+                        + "debugOnly row of the registry with its purpose and a button to open it. "
+                        + "« Turn off developer mode », once confirmed, removes the key, fires "
+                        + "DEV_MODE_LOCKED and returns to Options, where the unlock row is back; "
+                        + "a removal that fails keeps the mode on and says so. A tool's own route "
+                        + "(gateDeveloperRoutes) shows that page, mode off, while the mode is off, "
+                        + "so that a back navigation after turning it off finds no tool. A "
+                        + "development build has no such button: the page says the mode is always "
+                        + "on there.",
                     fr: "devMode.ts porte l'état : toujours actif dans un build de développement "
                         + "(VITE_DEBUG_DEV=true), sinon la clé dev_mode_unlocked du stockage "
                         + "sécurisé, lue une fois et gardée pour la session. Tant qu'il est éteint, "
@@ -3830,7 +3837,14 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "la ligne « Mode développeur », état « Actif », et les lignes debugOnly "
                         + "apparaissent, sans redémarrage. Cette ligne ouvre /options/developer, "
                         + "qui liste chaque ligne debugOnly du registre avec son utilité et un "
-                        + "bouton pour l'ouvrir.",
+                        + "bouton pour l'ouvrir. « Désactiver le mode développeur », une fois "
+                        + "confirmé, retire la clé, émet DEV_MODE_LOCKED et revient aux Options, où "
+                        + "la ligne de déblocage est de retour ; un retrait en échec garde le mode "
+                        + "actif et le dit. La route propre d'un outil (gateDeveloperRoutes) montre "
+                        + "cette page, mode éteint, tant que le mode est éteint : un retour arrière "
+                        + "après la désactivation ne retrouve aucun outil. Un build de "
+                        + "développement n'a pas ce bouton : la page dit que le mode y est "
+                        + "toujours actif.",
                 },
                 dependsOn: ["system.device-info"],
                 demo: { kind: "options", sectionId: "dev-unlock" },
@@ -3839,6 +3853,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/options/dev_unlock/options_dev_unlock_component.ts",
                     "src/components/options/developer/options_developer_component.ts",
                     "src/components/options/developer/options_developer_component.scss",
+                    "src/components/options/developer/useDevMode.ts",
+                    "src/components/options/developer/developer_gate_component.ts",
                 ],
                 tests: [
                     "src/__tests__/devMode.test.ts",

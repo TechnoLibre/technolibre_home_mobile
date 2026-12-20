@@ -131,7 +131,7 @@ export const translations: Record<string, string> = {
   "options.keywords.migration-history": "historique migrations base données versions",
   "options.keywords.clear-cache": "cache vider réinitialiser navigateur webview",
   "options.keywords.database": "base données sqlite tables débogage",
-  "options.keywords.developer": "développeur dev débogage outils diagnostic test",
+  "options.keywords.developer": "développeur dev débogage outils diagnostic test désactiver",
 
   // Developer page: one line per developer tool, then the page's own texts
   "options.purpose.database": "Lire la base locale : ses tables SQLite et leurs colonnes, sa taille, et le contenu du stockage sécurisé, valeurs secrètes comprises.",
@@ -140,6 +140,13 @@ export const translations: Record<string, string> = {
   "developer.tools_empty": "Cette version n'a aucun outil de développeur.",
   "developer.open": "Ouvrir",
   "developer.open_label": "Ouvrir : {title}",
+  "developer.turn_off": "Désactiver le mode développeur",
+  "developer.turn_off_hint": "Ses outils disparaissent des Options. Dix touchers sur « Activer mode dev » les ramènent.",
+  "developer.confirm_turn_off": "Désactiver le mode développeur ? Ses outils disparaissent des Options ; leurs propres réglages restent tels quels.",
+  "developer.turn_off_ok": "Désactiver",
+  "developer.turn_off_failed": "Le mode développeur n'a pas pu être désactivé : {error}",
+  "developer.build_always_on": "Cette version est construite pour le développement : le mode développeur y est toujours actif et ne peut pas être désactivé.",
+  "developer.inactive": "Le mode développeur est désactivé. Pour l'activer, touchez dix fois « Activer mode dev » dans Options › À propos & maintenance.",
 
   // Language picker
   "language.title": "Langue / Language",

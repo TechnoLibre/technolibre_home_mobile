@@ -244,6 +244,7 @@ export class OptionsComponent extends EnhancedComponent {
 
 		onMounted(() => {
 			this.eventBus.addEventListener(Events.DEV_MODE_UNLOCKED, this._onDevModeUnlocked);
+			this.eventBus.addEventListener(Events.DEV_MODE_LOCKED, this._onDevModeLocked);
 			this.eventBus.addEventListener(Events.OPTIONS_STATUS_CHANGED, this._onStatusChanged);
 			// The row a deep link names may depend on developer mode: the
 			// scroll waits for the mode as well as for the rows' availability.
@@ -296,6 +297,7 @@ export class OptionsComponent extends EnhancedComponent {
 
 		onWillDestroy(() => {
 			this.eventBus.removeEventListener(Events.DEV_MODE_UNLOCKED, this._onDevModeUnlocked);
+			this.eventBus.removeEventListener(Events.DEV_MODE_LOCKED, this._onDevModeLocked);
 			this.eventBus.removeEventListener(Events.OPTIONS_STATUS_CHANGED, this._onStatusChanged);
 			document.removeEventListener("visibilitychange", this._onVisibilityChange);
 			if (this.statusTimer !== undefined) clearInterval(this.statusTimer);
@@ -306,6 +308,11 @@ export class OptionsComponent extends EnhancedComponent {
 		this.state.isDebug = true;
 		this.state.devModeRead = true;
 		this.focusDeveloper = true;
+	};
+
+	_onDevModeLocked = () => {
+		this.state.isDebug = false;
+		this.state.devModeRead = true;
 	};
 
 	_onStatusChanged = () => {

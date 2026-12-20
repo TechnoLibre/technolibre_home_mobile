@@ -131,7 +131,7 @@ export const translations: Record<string, string> = {
   "options.keywords.migration-history": "migration history database versions",
   "options.keywords.clear-cache": "cache clear reset browser webview",
   "options.keywords.database": "database sqlite tables debug",
-  "options.keywords.developer": "developer dev debug tools diagnosis test",
+  "options.keywords.developer": "developer dev debug tools diagnosis test turn off",
 
   // Developer page: one line per developer tool, then the page's own texts
   "options.purpose.database": "Read the local database: its SQLite tables and their columns, its size, and the secure storage contents, secret values included.",
@@ -140,6 +140,13 @@ export const translations: Record<string, string> = {
   "developer.tools_empty": "This build has no developer tool.",
   "developer.open": "Open",
   "developer.open_label": "Open: {title}",
+  "developer.turn_off": "Turn off developer mode",
+  "developer.turn_off_hint": "Its tools leave Options. Ten taps on « Enable dev mode » bring them back.",
+  "developer.confirm_turn_off": "Turn off developer mode? Its tools leave Options; their own settings stay as they are.",
+  "developer.turn_off_ok": "Turn off",
+  "developer.turn_off_failed": "Developer mode could not be turned off: {error}",
+  "developer.build_always_on": "This build is made for development: developer mode is always on in it and cannot be turned off.",
+  "developer.inactive": "Developer mode is off. To turn it on, tap « Enable dev mode » ten times in Options › About & maintenance.",
 
   // Language picker
   "language.title": "Langue / Language",

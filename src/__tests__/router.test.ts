@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { SimpleRouter } from "../js/router";
 import { ApplicationsPairComponent } from "../components/applications/pair/applications_pair_component";
+import { OptionsDatabaseComponent } from "../components/options/database/options_database_component";
+import { OptionsDeveloperComponent } from "../components/options/developer/options_developer_component";
+import { DeveloperGateComponent } from "../components/options/developer/developer_gate_component";
 
 describe("SimpleRouter", () => {
     let router: SimpleRouter;
@@ -218,6 +221,17 @@ describe("SimpleRouter", () => {
 
         it("returns * for an unknown route", () => {
             expect(router.getMatchingRoute("/no/such/path")).toBe("*");
+        });
+    });
+
+    // ── developer tools ───────────────────────────────────────────────────────
+
+    describe("developer tool routes", () => {
+        it("shows the database page behind developer mode, the developer page as it is", () => {
+            const db = router.getComponent("/options/database").component as any;
+            expect(db.prototype).toBeInstanceOf(DeveloperGateComponent);
+            expect(db.page).toBe(OptionsDatabaseComponent);
+            expect(router.getComponent("/options/developer").component).toBe(OptionsDeveloperComponent);
         });
     });
 });

@@ -27,6 +27,9 @@ vi.mock("../call_probe/callSpike", () => ({
 }));
 
 import { EventBus, mount } from "@odoo/owl";
+import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { StorageConstants } from "../constants/storage";
+import { resetDevModeSession } from "../services/options/devMode";
 import { Events } from "../constants/events";
 import { routes } from "../js/routes";
 import { OPTIONS_ROWS } from "../components/options/optionsRegistry";
@@ -51,7 +54,13 @@ function chat() {
   return { rtcSink: null as unknown, sources: vi.fn(async () => []) };
 }
 
+/** The secure storage mock's entries, where developer mode keeps its key. */
+const store = () => (SecureStoragePlugin as any)._store as Map<string, string>;
+
 beforeEach(() => {
+  // Developer mode on, as the probe's row needs it; a case turns it off
+  store().set(StorageConstants.DEV_MODE_UNLOCKED_KEY, "true");
+  resetDevModeSession();
   setProbeActive(false);
   started.calls = [];
   plugin.enabled.mockClear();
@@ -151,6 +160,16 @@ describe("call probe, switch read at boot", () => {
     expect(started.calls).toEqual([[rpc, c, navigate]]);
     expect(c.rtcSink).toBeTypeOf("function");
     expect(probeActive()).toBe(true);
+  });
+
+  it("developer mode off: the probe stays off, its switch not read", async () => {
+    store().delete(StorageConstants.DEV_MODE_UNLOCKED_KEY);
+    const c = chat();
+    await bootCallProbe({} as any, c, () => {});
+    expect(plugin.enabled).not.toHaveBeenCalled();
+    expect(started.calls).toEqual([]);
+    expect(c.rtcSink).toBeNull();
+    expect(probeActive()).toBe(false);
   });
 
   it("gives the catalogue node its route demo only while the probe runs", () => {

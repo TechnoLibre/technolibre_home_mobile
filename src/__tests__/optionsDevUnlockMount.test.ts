@@ -118,6 +118,18 @@ describe("developer mode unlock row", () => {
         set.mockRestore();
     });
 
+    it("takes the focus when mounted under #dev-unlock, where the developer page returns", async () => {
+        window.location.hash = "#dev-unlock";
+        await mountRow();
+        expect(document.activeElement).toBe(button());
+        window.location.hash = "";
+    });
+
+    it("leaves the focus alone under any other hash", async () => {
+        await mountRow();
+        expect(document.activeElement).not.toBe(button());
+    });
+
     it("never reads the stored key: the Options page decides whether it is mounted", async () => {
         const get = vi.spyOn(SecureStoragePlugin, "get");
         await mountRow();

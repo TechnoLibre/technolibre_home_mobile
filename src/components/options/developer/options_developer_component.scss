@@ -1,7 +1,8 @@
 // The developer page lays its text in one scrolling column: the
 // introduction, then the list of tools, each a card with its icon, its title
 // and purpose, and its « Ouvrir » button, which wraps under the text on a
-// narrow screen.
+// narrow screen; then the turn-off button, drawn as a destructive action, its
+// hint above it and its error below.
 
 #options-developer-component {
 	display: flex;
@@ -91,5 +92,54 @@
 
 .developer__empty {
 	color: var(--text-greyed-out);
+	margin: 0;
+}
+
+// The development build's sentence, set off by a bar in the accent colour.
+.developer__build {
+	border-left: 3px solid var(--accent-color);
+	margin: 0;
+	padding-left: 0.75rem;
+}
+
+.developer__inactive {
+	color: var(--text-greyed-out);
+	margin: 0;
+}
+
+.developer__turn-off {
+	align-items: flex-start;
+	border-top: 1px solid var(--section-border-color);
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	padding-top: 1rem;
+}
+
+.developer__turn-off-hint {
+	color: var(--text-greyed-out);
+	font-size: 0.9rem;
+	margin: 0;
+}
+
+.developer__turn-off-button {
+	background: transparent;
+	border: 1px solid var(--status-error-text);
+	border-radius: 6px;
+	color: var(--status-error-text);
+	cursor: pointer;
+	font: inherit;
+	font-weight: 600;
+	min-height: 44px;
+	padding: 0 1rem;
+
+	&[aria-disabled="true"] {
+		cursor: default;
+		opacity: 0.6;
+	}
+}
+
+.developer__error {
+	color: var(--status-error-text);
 	margin: 0;
 }
