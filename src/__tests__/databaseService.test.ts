@@ -79,6 +79,9 @@ describe("DatabaseService", () => {
       ntfyUrl: "",
       ntfyTopic: "",
       ntfyToken: "",
+      syncPrefsLocal: false,
+      serverAutoSync: null,
+      serverPollIntervalMinutes: null,
       ...PASSWORD_MODE,
     };
 
@@ -106,6 +109,9 @@ describe("DatabaseService", () => {
         ntfyUrl: "",
         ntfyTopic: "",
         ntfyToken: "",
+        syncPrefsLocal: false,
+        serverAutoSync: null,
+        serverPollIntervalMinutes: null,
         ...PASSWORD_MODE,
       };
       await db.addApplication(app);
@@ -133,6 +139,9 @@ describe("DatabaseService", () => {
         ntfyUrl: "",
         ntfyTopic: "",
         ntfyToken: "",
+        syncPrefsLocal: false,
+        serverAutoSync: null,
+        serverPollIntervalMinutes: null,
         ...PASSWORD_MODE,
       };
       await db.addApplication(app);
@@ -568,6 +577,9 @@ describe("DatabaseService", () => {
       ntfyUrl: "",
       ntfyTopic: "",
       ntfyToken: "",
+      syncPrefsLocal: false,
+      serverAutoSync: null,
+      serverPollIntervalMinutes: null,
       ...PASSWORD_MODE,
     };
     const pairing: ApplicationPairing = {

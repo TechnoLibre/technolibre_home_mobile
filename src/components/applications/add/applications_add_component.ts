@@ -239,7 +239,12 @@ export class ApplicationsAddComponent extends EnhancedComponent {
 			return;
 		}
 
-		const newApp = Object.assign({}, this.state.app);
+		// Settings changed from the app's defaults are a choice of this phone,
+		// kept should the record later pair and follow Odoo.
+		const newApp = Object.assign({}, this.state.app, {
+			syncPrefsLocal: !!this.state.app.autoSync !== DEFAULT_AUTO_SYNC
+				|| Number(this.state.app.pollIntervalMinutes) !== DEFAULT_POLL_MINUTES,
+		});
 
 		let saveSucceeded: boolean = false;
 

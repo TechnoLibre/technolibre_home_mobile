@@ -57,6 +57,12 @@ export class KeyRenewalService implements KeyGuard {
   private readonly inFlight = new Map<string, Promise<RenewOutcome>>();
   /** Epoch milliseconds before which a record sends no request. */
   private readonly blockedUntil = new Map<string, number>();
+  /**
+   * Called when a ping changed the applied sync settings of a record that
+   * follows Odoo: the poll timers and ntfy streams read them only when they
+   * start, so the caller restarts them.
+   */
+  onSyncDefaultsChanged: (() => void) | null = null;
 
   constructor(
     private readonly client: PairingClient,
@@ -112,7 +118,12 @@ export class KeyRenewalService implements KeyGuard {
     };
   }
 
-  /** An `active` ping stores the dates it returns; `unknown` is only logged. */
+  /**
+   * An `active` ping stores the dates it returns and, when it carries
+   * them, Odoo's sync settings (AppService.setServerSyncDefaults), calling
+   * onSyncDefaultsChanged when the applied ones changed; `unknown` is only
+   * logged.
+   */
   async noteServerState(creds: SyncCredentials, ping: PingResult): Promise<void> {
     if (ping.state !== "active") {
       console.warn("[pairing] the server does not know this device");
@@ -125,6 +136,9 @@ export class KeyRenewalService implements KeyGuard {
       keyExpiry: ping.keyExpiry ?? app.keyExpiry,
       reconfirmDeadline: ping.reconfirmDeadline ?? app.reconfirmDeadline,
     });
+    if (ping.sync && (await this.apps.setServerSyncDefaults(idOf(app), ping.sync))) {
+      this.onSyncDefaultsChanged?.();
+    }
   }
 
   private async run(

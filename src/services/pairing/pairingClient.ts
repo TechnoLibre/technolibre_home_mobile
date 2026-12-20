@@ -1,5 +1,5 @@
 import { normalizeOdooUrl } from "../../utils/odooUrl";
-import { DEFAULT_AUTO_SYNC, DEFAULT_POLL_MINUTES, POLL_INTERVALS } from "../../models/application";
+import { followedSync, serverSyncDefaultsFrom } from "../../models/application";
 import { HttpResponse, PairingHttp, sessionIdFrom } from "./pairingHttp";
 import {
   DeviceFields,
@@ -229,12 +229,15 @@ function decodeCredentials(c: Json): PairCredentials {
 }
 
 /**
- * The pairing answer as the app stores it. An auto_sync that is not a
- * boolean, or a poll interval outside POLL_INTERVALS, takes the app's
- * default (DEFAULT_AUTO_SYNC, DEFAULT_POLL_MINUTES).
+ * The pairing answer as the app stores it. serverSync keeps what Odoo
+ * sent (serverSyncDefaultsFrom: an auto_sync that is not a boolean, or a
+ * poll interval outside POLL_INTERVALS, is none); autoSync and
+ * pollIntervalMinutes apply it, the app's default for a value Odoo did
+ * not send (followedSync).
  */
 function decodePairingResponse(body: Json): PairingResponse {
   const a = body.application;
+  const serverSync = serverSyncDefaultsFrom(a);
   return {
     application: {
       url: a.url,
@@ -243,8 +246,8 @@ function decodePairingResponse(body: Json): PairingResponse {
       odooVersion: a.odoo_version,
       deviceUuid: a.device_uuid,
       deviceName: a.device_name,
-      autoSync: typeof a.auto_sync === "boolean" ? a.auto_sync : DEFAULT_AUTO_SYNC,
-      pollIntervalMinutes: POLL_INTERVALS.includes(a.poll_interval_minutes) ? a.poll_interval_minutes : DEFAULT_POLL_MINUTES,
+      ...followedSync(serverSync),
+      serverSync,
       ntfyUrl: a.ntfy_url ?? "",
       ntfyTopic: a.ntfy_topic ?? "",
       ntfyToken: a.ntfy_token ?? "",

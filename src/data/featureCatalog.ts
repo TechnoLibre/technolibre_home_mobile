@@ -5089,6 +5089,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/notificationService.test.ts",
                     "src/__tests__/noteOfflineManual.test.ts",
                     "src/__tests__/noteSyncSheetMount.test.ts",
+                    "src/__tests__/applicationsFollowOdoo.test.ts",
                 ],
                 description: {
                     en: "Manage Odoo instances (URL, version, sync flags).",
@@ -5123,7 +5124,19 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "valid value. Migration 2026122001 (enableApplicationAutoSync) turns it "
                         + "on for the applications that still held the former defaults (off, 5 "
                         + "minutes) and marks the others sync_prefs_local, their settings being a "
-                        + "choice kept as is.",
+                        + "choice kept as is. A paired record follows the sync settings of Odoo "
+                        + "(erplibre_mobile_pairing 18.0.1.3.0 or later): the pairing and the "
+                        + "ping that ends each full sync send them, stored as server_auto_sync "
+                        + "and server_poll_interval_minutes (migration 2026122002, "
+                        + "addApplicationServerSync; AppService.setServerSyncDefaults), and "
+                        + "applied while sync_prefs_local is off, the app's default for a value "
+                        + "Odoo did not send (followedSync); a changed value restarts the poll "
+                        + "timers and ntfy streams. A setting changed in the edit form, or away "
+                        + "from the defaults in the add form, is a choice of the phone, kept "
+                        + "over what Odoo sends; a line under it names its source (Odoo, the "
+                        + "app's default, the phone) and « Back to Odoo's setting » makes the "
+                        + "record follow Odoo again. An older module sends automatic sync off at "
+                        + "pairing and nothing in the ping: a phone paired with it stays manual.",
                     fr: "Une Application lie un Server à une URL Odoo + database + version "
                         + "précise. Les flags sync (autoSync, pollIntervalMinutes, ntfyTopic, "
                         + "selectedSyncConfigIds) vivent ici pour que plusieurs instances sur le "
@@ -5155,7 +5168,21 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "pour un appairage qui n'envoie pas de valeur valide. La migration "
                         + "2026122001 (enableApplicationAutoSync) l'active pour les applications qui "
                         + "gardaient encore les anciens défauts (désactivée, 5 minutes) et marque les "
-                        + "autres sync_prefs_local : leur réglage est un choix, gardé tel quel.",
+                        + "autres sync_prefs_local : leur réglage est un choix, gardé tel quel. Une "
+                        + "application appariée suit les réglages de synchro d'Odoo "
+                        + "(erplibre_mobile_pairing 18.0.1.3.0 ou plus) : l'appairage et le ping "
+                        + "qui termine chaque synchro complète les envoient, gardés dans "
+                        + "server_auto_sync et server_poll_interval_minutes (migration 2026122002, "
+                        + "addApplicationServerSync ; AppService.setServerSyncDefaults), et "
+                        + "appliqués tant que sync_prefs_local est éteint, le défaut de l'app pour "
+                        + "une valeur qu'Odoo n'a pas envoyée (followedSync) ; une valeur changée "
+                        + "relance les minuteries et les flux ntfy. Un réglage changé dans le "
+                        + "formulaire de modification, ou écarté des défauts dans celui d'ajout, "
+                        + "est un choix du téléphone, gardé quoi qu'Odoo envoie ; une ligne sous "
+                        + "le réglage dit sa source (Odoo, défaut de l'app, téléphone) et « Revenir "
+                        + "au réglage d'Odoo » le fait suivre Odoo de nouveau. Un module plus "
+                        + "ancien envoie la synchro automatique désactivée à l'appairage et rien "
+                        + "au ping : un téléphone apparié avec lui reste manuel.",
                 },
                 dependsOn: ["deployment.servers"],
                 demo: { kind: "route", url: "/applications" },
@@ -5170,6 +5197,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/migrations/addOdooVersionToApplications.ts",
                     "src/services/migrations/addApplicationPairingColumns.ts",
                     "src/services/migrations/enableApplicationAutoSync.ts",
+                    "src/services/migrations/addApplicationServerSync.ts",
                     "src/utils/odooUrl.ts",
                     "src/utils/browserUrl.ts",
                     "src/services/openInBrowser.ts",

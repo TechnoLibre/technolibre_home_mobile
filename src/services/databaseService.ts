@@ -3,7 +3,7 @@ import {
   SQLiteConnection,
 } from "@capacitor-community/sqlite";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
-import { Application, ApplicationPairing, AuthMode, DEFAULT_POLL_MINUTES, KeyState } from "../models/application";
+import { Application, ApplicationPairing, AuthMode, DEFAULT_POLL_MINUTES, KeyState, ServerSyncDefaults } from "../models/application";
 import { Note, NoteEntry } from "../models/note";
 import { Tag } from "../models/tag";
 import { Reminder } from "../models/reminder";
@@ -284,6 +284,11 @@ const PAIRING_COLUMNS = [
   "auth_mode", "uid", "api_key", "key_expiry",
   "reconfirm_deadline", "device_uuid", "device_name", "key_state",
 ];
+
+/** server_auto_sync and server_poll_interval_minutes as bound: null stays null, "Odoo sent none". */
+function serverSyncValues(autoSync: boolean | null | undefined, pollIntervalMinutes: number | null | undefined): any[] {
+  return [autoSync == null ? null : autoSync ? 1 : 0, pollIntervalMinutes ?? null];
+}
 
 export class DatabaseService {
   private sqlite: SQLiteConnection;
@@ -634,6 +639,21 @@ export class DatabaseService {
     await this.rawRunSet(set);
   }
 
+  /**
+   * Adds server_auto_sync and server_poll_interval_minutes to the
+   * applications table, skipping one already there. Both are nullable,
+   * with no default: null is "Odoo sent none", on every existing row.
+   */
+  async addServerSyncColumnsToApplications(): Promise<void> {
+    const existing = await this.db.query("PRAGMA table_info(applications)");
+    const existingNames = (existing.values ?? []).map((r: any) => r.name as string);
+    for (const col of ["server_auto_sync", "server_poll_interval_minutes"]) {
+      if (!existingNames.includes(col)) {
+        await this.db.execute(`ALTER TABLE applications ADD COLUMN ${col} INTEGER`);
+      }
+    }
+  }
+
   /** Direct query access for migrations. Returns raw row objects. */
   async rawQuery(sql: string, values?: any[]): Promise<any[]> {
     const result = values
@@ -724,13 +744,14 @@ export class DatabaseService {
     ]);
     await this.db.run(
       `INSERT INTO applications
-        (url, username, password, database, odoo_version, auto_sync, poll_interval_minutes, ntfy_url, ntfy_topic, ntfy_token, ${PAIRING_COLUMNS.join(", ")})
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${PAIRING_COLUMNS.map(() => "?").join(", ")})`,
+        (url, username, password, database, odoo_version, auto_sync, poll_interval_minutes, ntfy_url, ntfy_topic, ntfy_token, ${PAIRING_COLUMNS.join(", ")}, sync_prefs_local, server_auto_sync, server_poll_interval_minutes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${PAIRING_COLUMNS.map(() => "?").join(", ")}, ?, ?, ?)`,
       [app.url, app.username, encPassword,
        app.database ?? "", app.odooVersion ?? "",
        app.autoSync ? 1 : 0,
        app.pollIntervalMinutes ?? DEFAULT_POLL_MINUTES, app.ntfyUrl ?? "", app.ntfyTopic ?? "",
-       encToken, ...pairing]
+       encToken, ...pairing,
+       app.syncPrefsLocal ? 1 : 0, ...serverSyncValues(app.serverAutoSync, app.serverPollIntervalMinutes)]
     );
   }
 
@@ -740,6 +761,28 @@ export class DatabaseService {
       `UPDATE applications SET ${PAIRING_COLUMNS.map((c) => `${c} = ?`).join(", ")} WHERE url = ? AND username = ?`,
       [...await this.pairingValues(p), url, username]
     );
+  }
+
+  /**
+   * Writes the sync settings Odoo sent for one application, and, unless
+   * `applied` is null, the auto_sync and poll_interval_minutes it applies.
+   */
+  async setApplicationServerSync(
+    url: string,
+    username: string,
+    server: ServerSyncDefaults,
+    applied: { autoSync: boolean; pollIntervalMinutes: number } | null
+  ): Promise<void> {
+    await this.db.run(
+      "UPDATE applications SET server_auto_sync = ?, server_poll_interval_minutes = ? WHERE url = ? AND username = ?",
+      [...serverSyncValues(server.autoSync, server.pollIntervalMinutes), url, username]
+    );
+    if (applied) {
+      await this.db.run(
+        "UPDATE applications SET auto_sync = ?, poll_interval_minutes = ? WHERE url = ? AND username = ?",
+        [applied.autoSync ? 1 : 0, applied.pollIntervalMinutes, url, username]
+      );
+    }
   }
 
   /** Writes the password of one application, encrypted; "" stores no password. */
@@ -775,12 +818,13 @@ export class DatabaseService {
       this.pairingValues(app),
     ]);
     await this.db.run(
-      `UPDATE applications SET url = ?, username = ?, password = ?, database = ?, odoo_version = ?, auto_sync = ?, poll_interval_minutes = ?, ntfy_url = ?, ntfy_topic = ?, ntfy_token = ?, ${PAIRING_COLUMNS.map((c) => `${c} = ?`).join(", ")} WHERE url = ? AND username = ?`,
+      `UPDATE applications SET url = ?, username = ?, password = ?, database = ?, odoo_version = ?, auto_sync = ?, poll_interval_minutes = ?, ntfy_url = ?, ntfy_topic = ?, ntfy_token = ?, ${PAIRING_COLUMNS.map((c) => `${c} = ?`).join(", ")}, sync_prefs_local = ? WHERE url = ? AND username = ?`,
       [app.url, app.username, encPassword,
        app.database ?? "", app.odooVersion ?? "",
        app.autoSync ? 1 : 0,
        app.pollIntervalMinutes ?? DEFAULT_POLL_MINUTES, app.ntfyUrl ?? "", app.ntfyTopic ?? "",
        encToken, ...pairing,
+       app.syncPrefsLocal ? 1 : 0,
        url, username]
     );
   }
@@ -811,6 +855,9 @@ export class DatabaseService {
       deviceUuid: row.device_uuid ?? "",
       deviceName: row.device_name ?? "",
       keyState: (row.key_state ?? "") as KeyState,
+      syncPrefsLocal: row.sync_prefs_local === 1 || row.sync_prefs_local === true,
+      serverAutoSync: row.server_auto_sync == null ? null : row.server_auto_sync === 1 || row.server_auto_sync === true,
+      serverPollIntervalMinutes: row.server_poll_interval_minutes == null ? null : Number(row.server_poll_interval_minutes),
     };
   }
 

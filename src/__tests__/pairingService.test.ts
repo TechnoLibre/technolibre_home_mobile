@@ -64,6 +64,7 @@ function response(): PairingResponse {
       deviceName: "Test phone",
       autoSync: false,
       pollIntervalMinutes: 5,
+      serverSync: { autoSync: false, pollIntervalMinutes: 5 },
       ntfyUrl: "",
       ntfyTopic: "erplibre-q8Zt0bWc3Jm1xYr5Lp2N4a",
       ntfyToken: "",
@@ -182,6 +183,9 @@ describe("PairingService", () => {
       deviceUuid: DEVICE_UUID,
       deviceName: "Test phone",
       keyState: "",
+      syncPrefsLocal: false,
+      serverAutoSync: false,
+      serverPollIntervalMinutes: 5,
     });
     expect(onStored).toHaveBeenCalledTimes(1);
   });
@@ -194,16 +198,36 @@ describe("PairingService", () => {
     expect(app.apiKey).toBe(KEY);
   });
 
-  it("pairing an existing record keeps its sync settings and replaces ntfy", async () => {
-    await apps.add(record({ autoSync: true, pollIntervalMinutes: 15, ntfyTopic: "old-topic" }));
+  it("pairing an existing record keeps the sync settings chosen on the phone and replaces ntfy", async () => {
+    await apps.add(record({ autoSync: true, pollIntervalMinutes: 15, ntfyTopic: "old-topic", syncPrefsLocal: true }));
     await service().claimQr(QR);
     const app = await stored();
     expect((await apps.getApps()).length).toBe(1);
     expect(app.autoSync).toBe(true);
     expect(app.pollIntervalMinutes).toBe(15);
+    expect(app.syncPrefsLocal).toBe(true);
+    expect([app.serverAutoSync, app.serverPollIntervalMinutes]).toEqual([false, 5]);
     expect(app.ntfyTopic).toBe("erplibre-q8Zt0bWc3Jm1xYr5Lp2N4a");
     expect(app.authMode).toBe("apikey");
     expect(app.password).toBe(PASSWORD);
+  });
+
+  it("pairing an existing record that follows Odoo takes the pairing's sync settings", async () => {
+    await apps.add(record({ autoSync: true, pollIntervalMinutes: 5 }));
+    client.claim.mockResolvedValue({
+      ...response(),
+      application: {
+        ...response().application,
+        autoSync: true,
+        pollIntervalMinutes: 15,
+        serverSync: { autoSync: true, pollIntervalMinutes: 15 },
+      },
+    });
+    const returned = await service().claimQr(QR);
+    const app = await stored();
+    expect([app.autoSync, Number(app.pollIntervalMinutes), app.syncPrefsLocal]).toEqual([true, 15, false]);
+    expect([app.serverAutoSync, app.serverPollIntervalMinutes]).toEqual([true, 15]);
+    expect([returned.autoSync, returned.pollIntervalMinutes]).toEqual([true, 15]);
   });
 
   it("claim sends the device uuid of the single matching record", async () => {

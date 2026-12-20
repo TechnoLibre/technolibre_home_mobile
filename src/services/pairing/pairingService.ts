@@ -257,10 +257,13 @@ export class PairingService {
    * Writes a pairing response to the record of `reachedUrl` and the
    * returned username, matched by normalized URL. A new record takes every
    * field of the payload, the URL the server was reached with, key mode and
-   * `opts.password ?? ""`. An existing record keeps its URL, `autoSync` and
-   * `pollIntervalMinutes`; its credentials, device and ntfy fields (the
+   * `opts.password ?? ""`, and follows Odoo's sync settings. An existing
+   * record keeps its URL; its credentials, device and ntfy fields (the
    * topic belongs to this device), database and Odoo version are replaced,
-   * and its password only when `opts.password` is not null.
+   * and its password only when `opts.password` is not null. Its sync
+   * settings take the pairing's when it follows Odoo, and stay when they
+   * are a choice made on the phone (syncPrefsLocal); either way the server
+   * values are stored (AppService.setServerSyncDefaults).
    */
   async storePairing(
     res: PairingResponse,
@@ -292,9 +295,13 @@ export class PairingService {
         ...existing,
         ...fromServer,
         ...pairing,
+        ...(existing.syncPrefsLocal ? {} : { autoSync: a.autoSync, pollIntervalMinutes: a.pollIntervalMinutes }),
+        serverAutoSync: a.serverSync.autoSync,
+        serverPollIntervalMinutes: a.serverSync.pollIntervalMinutes,
         password: opts.password ?? existing.password,
       };
       await this.apps.edit(idOf(existing), app);
+      await this.apps.setServerSyncDefaults(idOf(app), a.serverSync);
     } else {
       app = {
         url: opts.reachedUrl,
@@ -302,6 +309,9 @@ export class PairingService {
         password: opts.password ?? "",
         autoSync: a.autoSync,
         pollIntervalMinutes: a.pollIntervalMinutes,
+        syncPrefsLocal: false,
+        serverAutoSync: a.serverSync.autoSync,
+        serverPollIntervalMinutes: a.serverSync.pollIntervalMinutes,
         ...fromServer,
         ...pairing,
       };

@@ -5,7 +5,8 @@ import { StorageConstants } from "../../constants/storage";
 import { assertUrlAllowed } from "./httpPolicy";
 import { normalizeOdooUrl } from "../../utils/odooUrl";
 import { odooNotifyOf, type OdooNotify } from "../../models/chat";
-import type { Application, AuthMode } from "../../models/application";
+import type { Application, AuthMode, ServerSyncDefaults } from "../../models/application";
+import { serverSyncDefaultsFrom } from "../../models/application";
 import { t } from "../../i18n";
 
 /** What a paired record signs its `/jsonrpc` calls with. */
@@ -35,6 +36,8 @@ export interface PingResult {
   state: "active" | "unknown";
   keyExpiry?: string;
   reconfirmDeadline?: string;
+  /** The sync settings of Odoo, when the answer carries a `sync` object (erplibre_mobile_pairing 18.0.1.3.0). */
+  sync?: ServerSyncDefaults;
 }
 
 /** Keeps the key of a paired record usable; OdooRpcClient asks it before each key-mode call. */
@@ -575,6 +578,7 @@ export class OdooRpcClient {
     const ping: PingResult = { state: raw?.state === "active" ? "active" : "unknown" };
     if (typeof raw?.key_expiry === "string") ping.keyExpiry = raw.key_expiry;
     if (typeof raw?.reconfirm_deadline === "string") ping.reconfirmDeadline = raw.reconfirm_deadline;
+    if (raw?.sync && typeof raw.sync === "object") ping.sync = serverSyncDefaultsFrom(raw.sync);
     await this.keyGuard?.noteServerState(creds, ping);
   }
 

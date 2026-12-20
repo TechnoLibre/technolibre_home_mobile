@@ -21,7 +21,7 @@ import { t } from "../../../i18n";
 import { HeadingComponent } from "../../heading/heading_component";
 import { ApplicationsPairingSectionComponent } from "../pairing/applications_pairing_section_component";
 import type { AuthMode } from "../../../models/application";
-import { DEFAULT_AUTO_SYNC, DEFAULT_POLL_MINUTES } from "../../../models/application";
+import { DEFAULT_AUTO_SYNC, DEFAULT_POLL_MINUTES, followedSync, type ServerSyncDefaults } from "../../../models/application";
 
 export class ApplicationsEditComponent extends EnhancedComponent {
     static template = xml`
@@ -111,7 +111,7 @@ export class ApplicationsEditComponent extends EnhancedComponent {
                 <label for="app-edit__auto_sync"><t t-esc="t('label.auto_sync')"/></label>
                 <label class="app-edit__toggle">
                     <input type="checkbox" id="app-edit__auto_sync" t-model="state.app.autoSync" aria-describedby="app-edit__sync-manual"/>
-                    <span t-esc="state.app.autoSync ? 'Activée' : 'Désactivée'"/>
+                    <span t-esc="state.app.autoSync ? t('label.enabled') : t('label.disabled')"/>
                 </label>
                 <!-- Always in the page: unticking fills it, and a live region inserted with its text is often not read -->
                 <div id="app-edit__sync-manual" role="status" aria-live="polite">
@@ -137,6 +137,17 @@ export class ApplicationsEditComponent extends EnhancedComponent {
                     </select>
                 </div>
             </t>
+
+            <div class="app-edit__form-group app-edit__sync-source">
+                <p class="app-edit__sync-source-line" t-if="syncLocal" t-esc="t('applications.sync_local')"/>
+                <p class="app-edit__sync-source-line" t-elif="serverSyncKnown" t-esc="t('applications.sync_follows_odoo')"/>
+                <p class="app-edit__sync-source-line" t-else="" t-esc="t('applications.sync_app_default')"/>
+                <button type="button" class="app-edit__autocomplete-btn app-edit__sync-reset"
+                        t-if="syncLocal" t-on-click="resetSyncSettings">
+                    <t t-if="serverSyncKnown"><t t-esc="t('applications.sync_reset_to_odoo')"/></t>
+                    <t t-else=""><t t-esc="t('applications.sync_reset_to_default')"/></t>
+                </button>
+            </div>
 
             <details class="app-edit__ntfy-section">
                 <summary class="app-edit__ntfy-summary"><t t-esc="t('section.ntfy_optional')"/></summary>
@@ -200,6 +211,11 @@ export class ApplicationsEditComponent extends EnhancedComponent {
             // Outside `app`, which is merged over the stored record on save.
             // Read-only until `loadAppData` has read the stored mode.
             keyMode: true,
+            // The sync settings the save compares the form with (syncLocal):
+            // as stored, or what « Back to Odoo's setting » put back.
+            syncBase: { autoSync: DEFAULT_AUTO_SYNC, pollIntervalMinutes: DEFAULT_POLL_MINUTES, local: false },
+            // What Odoo last sent (serverAutoSync, serverPollIntervalMinutes)
+            serverSync: { autoSync: null, pollIntervalMinutes: null } as ServerSyncDefaults,
         });
 
         this.setParams();
@@ -221,6 +237,36 @@ export class ApplicationsEditComponent extends EnhancedComponent {
         if (keyMode === this.state.keyMode) return;
         this.state.keyMode = keyMode;
         void this.loadAppData();
+    }
+
+    /**
+     * Whether the sync settings of the form save as a choice of this phone
+     * (syncPrefsLocal): they were one, or the form changed them. The
+     * interval compares by Number(), the <select> giving a string.
+     */
+    get syncLocal(): boolean {
+        const base = this.state.syncBase;
+        return base.local
+            || !!this.state.app.autoSync !== base.autoSync
+            || Number(this.state.app.pollIntervalMinutes) !== base.pollIntervalMinutes;
+    }
+
+    /** Whether Odoo sent a sync setting for this record (pairing, ping). */
+    get serverSyncKnown(): boolean {
+        const s = this.state.serverSync;
+        return s.autoSync !== null || s.pollIntervalMinutes !== null;
+    }
+
+    /**
+     * Puts the form back on what Odoo sent, or the app's defaults for what
+     * it did not (followedSync): saved unchanged, the record follows Odoo
+     * again.
+     */
+    resetSyncSettings(): void {
+        const followed = followedSync(this.state.serverSync);
+        this.state.app.autoSync = followed.autoSync;
+        this.state.app.pollIntervalMinutes = followed.pollIntervalMinutes;
+        this.state.syncBase = { ...followed, local: false };
     }
 
     async autocompleteDatabase(): Promise<void> {
@@ -286,9 +332,11 @@ export class ApplicationsEditComponent extends EnhancedComponent {
         const ignore = this.state.app.ignore_password === true;
 
         try {
-            saveSucceeded = await this.appService.edit(this.state.originalAppID, this.state.app, {
-                ignorePassword: ignore,
-            });
+            saveSucceeded = await this.appService.edit(
+                this.state.originalAppID,
+                { ...this.state.app, syncPrefsLocal: this.syncLocal },
+                { ignorePassword: ignore },
+            );
         } catch (error: unknown) {
             if (error instanceof Error) {
                 Dialog.alert({ message: error.message });
@@ -342,6 +390,15 @@ export class ApplicationsEditComponent extends EnhancedComponent {
             this.state.app.odooVersion = app.odooVersion ?? "";
             this.state.app.autoSync = app.autoSync ?? DEFAULT_AUTO_SYNC;
             this.state.app.pollIntervalMinutes = app.pollIntervalMinutes ?? DEFAULT_POLL_MINUTES;
+            this.state.syncBase = {
+                autoSync: !!this.state.app.autoSync,
+                pollIntervalMinutes: Number(this.state.app.pollIntervalMinutes),
+                local: !!app.syncPrefsLocal,
+            };
+            this.state.serverSync = {
+                autoSync: app.serverAutoSync ?? null,
+                pollIntervalMinutes: app.serverPollIntervalMinutes ?? null,
+            };
             this.state.app.ntfyUrl = app.ntfyUrl ?? "";
             this.state.app.ntfyTopic = app.ntfyTopic ?? "";
             this.state.keyMode = app.authMode === "apikey";

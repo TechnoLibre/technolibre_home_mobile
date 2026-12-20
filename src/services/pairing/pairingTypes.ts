@@ -1,3 +1,5 @@
+import type { ServerSyncDefaults } from "../../models/application";
+
 /** Error codes of the pairing routes, as sent in the `error` field. */
 export type PairingErrorCode =
   | "bad_request"
@@ -86,8 +88,11 @@ export interface PairApplication {
   odooVersion: string;
   deviceUuid: string;
   deviceName: string;
+  /** The settings applied when the record follows Odoo: followedSync(serverSync). */
   autoSync: boolean;
   pollIntervalMinutes: number;
+  /** What Odoo sent, each null when absent or not taken. */
+  serverSync: ServerSyncDefaults;
   ntfyUrl: string;
   ntfyTopic: string;
   ntfyToken: string;

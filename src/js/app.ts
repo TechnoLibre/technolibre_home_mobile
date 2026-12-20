@@ -241,6 +241,12 @@ async function startApp() {
 			console.warn("[pairing] notification reload failed:", e instanceof Error ? e.name : typeof e),
 		);
 	};
+	// So do sync settings Odoo changed in a ping, for a record that follows it.
+	keyRenewalService.onSyncDefaultsChanged = () => {
+		void notificationService.reload().catch((e) =>
+			console.warn("[pairing] notification reload failed:", e instanceof Error ? e.name : typeof e),
+		);
+	};
 	const trackStore = new TrackStore(db);
 	const mapStore = new MapStore(db);
 

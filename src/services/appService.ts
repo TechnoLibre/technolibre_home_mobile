@@ -1,4 +1,4 @@
-import { Application, ApplicationID, ApplicationPairing, pairingOf, PASSWORD_MODE } from "../models/application";
+import { Application, ApplicationID, ApplicationPairing, followedSync, pairingOf, PASSWORD_MODE, ServerSyncDefaults } from "../models/application";
 import { AppAlreadyExistsError, NoAppMatchError } from "../js/errors";
 import { normalizeOdooUrl } from "../utils/odooUrl";
 import { DatabaseService } from "./databaseService";
@@ -305,6 +305,23 @@ export class AppService {
   /** Writes the pairing fields of an app, leaving its other fields untouched. */
   public async setPairing(appID: ApplicationID, p: ApplicationPairing): Promise<void> {
     await this._db.setApplicationPairing(appID.url, appID.username, p);
+  }
+
+  /**
+   * Stores the sync settings Odoo sent for an app (pairing, ping) and, when
+   * the app follows Odoo (syncPrefsLocal false), applies them by
+   * followedSync: each value Odoo sent, the app's default for one it did
+   * not. Writes only these columns, and announces nothing: the caller
+   * restarts what reads them. True when the applied autoSync or
+   * pollIntervalMinutes changed; false for an app not found or kept local.
+   */
+  public async setServerSyncDefaults(appID: ApplicationID, server: ServerSyncDefaults): Promise<boolean> {
+    const app = (await this.matches(appID))[0];
+    if (!app) return false;
+    const applied = app.syncPrefsLocal ? null : followedSync(server);
+    await this._db.setApplicationServerSync(app.url, app.username, server, applied);
+    return applied !== null
+      && (applied.autoSync !== app.autoSync || applied.pollIntervalMinutes !== Number(app.pollIntervalMinutes));
   }
 
   /**

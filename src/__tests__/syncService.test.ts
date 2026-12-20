@@ -6482,6 +6482,23 @@ describe("SyncService — key transport", () => {
     });
   });
 
+  it("the ping hands Odoo's sync settings to the guard, a value the app does not take as none", async () => {
+    const guard = fakeGuard(() => KEY_CREDS);
+    svc.setKeyGuard(guard);
+    vi.stubGlobal("fetch", routedFetch((body) =>
+      body.params.args?.[4] === "mobile_ping"
+        ? { result: { state: "active", sync: { auto_sync: false, poll_interval_minutes: 7 } } }
+        : { result: [] }
+    ));
+
+    await svc.syncAll(KEY_CREDS);
+
+    expect(guard.noteServerState).toHaveBeenCalledWith(KEY_CREDS, {
+      state: "active",
+      sync: { autoSync: false, pollIntervalMinutes: null },
+    });
+  });
+
   it("the trace goes before the ping", async () => {
     svc.setKeyGuard(fakeGuard(() => KEY_CREDS));
     svc.appVersion = "1.2.3";

@@ -66,11 +66,12 @@ async function stored(db: DatabaseService): Promise<Record<string, [boolean, num
 }
 
 describe("migration 2026122001: automatic sync on by default, a setting off the former defaults is a choice", () => {
-    it("is the last migration, above every earlier one, and runs enableApplicationAutoSync", () => {
-        const last = APP_MIGRATIONS[APP_MIGRATIONS.length - 1];
-        expect(last.version).toBe(MIGRATION);
-        expect(last.run).toBe(enableApplicationAutoSync);
-        expect(APP_MIGRATIONS.filter((m) => m.version >= MIGRATION)).toHaveLength(1);
+    it("comes after every earlier migration, before the server sync columns, and runs enableApplicationAutoSync", () => {
+        const versions = APP_MIGRATIONS.map((m) => m.version);
+        const at = versions.indexOf(MIGRATION);
+        expect(APP_MIGRATIONS[at].run).toBe(enableApplicationAutoSync);
+        for (const v of versions.slice(0, at)) expect(v).toBeLessThan(MIGRATION);
+        expect(versions.slice(at + 1)).toEqual([2026122002]);
     });
 
     it("an app still off at 5 min turns on at 5 min; the others keep their settings and are marked local", async () => {
