@@ -1,6 +1,7 @@
 import { Component, onMounted, useState, xml } from "@odoo/owl";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { Events } from "../../../constants/events";
+import { getCurrentLocale } from "../../../i18n";
 import {
     FEATURE_TREE,
     type FeatureNode,
@@ -32,9 +33,21 @@ import {
     type FreshnessKind,
 } from "./featureViewUtils";
 
+/** "fr" or "en" once the page's FR | EN control has been used. */
 const STORAGE_LANG_KEY = "options.features.lang";
 /** "true" when the search reads the labels only, "false" otherwise. */
 const STORAGE_TITLES_ONLY_KEY = "options.features.titlesOnly";
+
+/** The catalogue language the page opens in: the one kept by its
+ *  FR | EN control, else the app language, which getCurrentLocale()
+ *  already brings back to French when it is neither French nor
+ *  English. */
+function initialCatalogueLang(): Lang {
+    let stored: string | null = null;
+    try { stored = localStorage.getItem(STORAGE_LANG_KEY); } catch { /* ignore */ }
+    if (stored === "fr" || stored === "en") return stored;
+    return getCurrentLocale();
+}
 
 /** Pick the right code-bundle target for a path. Files inside src/
  *  are in the mobile bundle (`/repo`); anything else (android/,
@@ -754,9 +767,7 @@ export class OptionsFeaturesComponent extends EnhancedComponent {
     }
 
     setup() {
-        const stored = (typeof localStorage !== "undefined"
-            && (localStorage.getItem(STORAGE_LANG_KEY) as Lang | null)) || "fr";
-        const lang: Lang = stored === "en" ? "en" : "fr";
+        const lang = initialCatalogueLang();
         let titlesOnly = false;
         try { titlesOnly = localStorage.getItem(STORAGE_TITLES_ONLY_KEY) === "true"; }
         catch { /* ignore */ }
