@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { PairingClient } from "../services/pairing/pairingClient";
+import { DEFAULT_AUTO_SYNC, DEFAULT_POLL_MINUTES } from "../models/application";
 import {
   PairingError,
   ModuleAbsentError,
@@ -105,6 +106,32 @@ describe("PairingClient", () => {
       keyExpiry: "2027-01-03T12:00:00Z",
       reconfirmDeadline: "2027-03-04T12:00:00Z",
     });
+  });
+
+  it("a pairing answer without sync settings takes the app's defaults, on every 5 minutes", async () => {
+    const { auto_sync: _a, poll_interval_minutes: _p, ...application } = success.application;
+    const http = new FakeHttp([resp(200, { ...success, application })]);
+    const out = await new PairingClient(http).claim(BASE, {
+      db: "demo_db", code: "C".repeat(32), deviceName: "Pixel test", phoneModel: "Pixel 9",
+      appVersion: "1.2.3", hardwareId: "hw-example-1", deviceUuid: "",
+    });
+    expect(out.application.autoSync).toBe(DEFAULT_AUTO_SYNC);
+    expect(out.application.pollIntervalMinutes).toBe(DEFAULT_POLL_MINUTES);
+    expect([DEFAULT_AUTO_SYNC, DEFAULT_POLL_MINUTES]).toEqual([true, 5]);
+  });
+
+  it("a pairing keeps the server's off and an interval the app offers; another interval takes the default", async () => {
+    const claim = async (sync: Record<string, unknown>) => {
+      const http = new FakeHttp([resp(200, { ...success, application: { ...success.application, ...sync } })]);
+      return (await new PairingClient(http).claim(BASE, {
+        db: "demo_db", code: "C".repeat(32), deviceName: "Pixel test", phoneModel: "Pixel 9",
+        appVersion: "1.2.3", hardwareId: "hw-example-1", deviceUuid: "",
+      })).application;
+    };
+    const off = await claim({ auto_sync: false, poll_interval_minutes: 30 });
+    expect([off.autoSync, off.pollIntervalMinutes]).toEqual([false, 30]);
+    const odd = await claim({ auto_sync: "False", poll_interval_minutes: 7 });
+    expect([odd.autoSync, odd.pollIntervalMinutes]).toEqual([DEFAULT_AUTO_SYNC, DEFAULT_POLL_MINUTES]);
   });
 
   it("binding retries once with the /web/login session", async () => {

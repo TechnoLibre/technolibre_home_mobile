@@ -126,6 +126,8 @@ export async function createSyncEnv(
 	}
 	const creds: SyncCredentials[] = [];
 	for (const target of targets) {
+		// Automatic sync off on purpose, not DEFAULT_AUTO_SYNC: the test syncs
+		// when it means to, and no timer or notice syncs behind its back.
 		await db.addApplication({
 			url: target.url, username: target.username, password: target.password, database: target.database,
 			odooVersion: "", autoSync: false, pollIntervalMinutes: 5, ntfyUrl: "", ntfyTopic: "", ntfyToken: "",

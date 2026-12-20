@@ -21,6 +21,7 @@ import { t } from "../../../i18n";
 import { HeadingComponent } from "../../heading/heading_component";
 import { ApplicationsPairingSectionComponent } from "../pairing/applications_pairing_section_component";
 import type { AuthMode } from "../../../models/application";
+import { DEFAULT_AUTO_SYNC, DEFAULT_POLL_MINUTES } from "../../../models/application";
 
 export class ApplicationsEditComponent extends EnhancedComponent {
     static template = xml`
@@ -163,8 +164,8 @@ export class ApplicationsEditComponent extends EnhancedComponent {
                 ignore_password: true,
                 database: "",
                 odooVersion: "",
-                autoSync: false,
-                pollIntervalMinutes: 5,
+                autoSync: DEFAULT_AUTO_SYNC,
+                pollIntervalMinutes: DEFAULT_POLL_MINUTES,
                 ntfyUrl: "",
                 ntfyTopic: "",
             },
@@ -325,8 +326,8 @@ export class ApplicationsEditComponent extends EnhancedComponent {
             });
             this.state.app.database = app.database ?? "";
             this.state.app.odooVersion = app.odooVersion ?? "";
-            this.state.app.autoSync = app.autoSync ?? false;
-            this.state.app.pollIntervalMinutes = app.pollIntervalMinutes ?? 5;
+            this.state.app.autoSync = app.autoSync ?? DEFAULT_AUTO_SYNC;
+            this.state.app.pollIntervalMinutes = app.pollIntervalMinutes ?? DEFAULT_POLL_MINUTES;
             this.state.app.ntfyUrl = app.ntfyUrl ?? "";
             this.state.app.ntfyTopic = app.ntfyTopic ?? "";
             this.state.keyMode = app.authMode === "apikey";
@@ -477,7 +478,8 @@ export class ApplicationsEditComponent extends EnhancedComponent {
         this.state.app.password = "";
         this.state.app.database = "";
         this.state.app.odooVersion = "";
-        this.state.app.autoSync = false;
+        this.state.app.autoSync = DEFAULT_AUTO_SYNC;
+        this.state.app.pollIntervalMinutes = DEFAULT_POLL_MINUTES;
         this.state.app.ntfyUrl = "";
         this.state.app.ntfyTopic = "";
     }

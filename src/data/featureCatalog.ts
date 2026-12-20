@@ -4894,6 +4894,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/appService.test.ts",
                     "src/__tests__/migrations.test.ts",
                     "src/__tests__/databaseService.test.ts",
+                    "src/__tests__/applicationsAutoSyncDefault.test.ts",
                     "src/__tests__/applicationsAddLayout.test.ts",
                     "src/__tests__/browserUrl.test.ts",
                     "src/__tests__/applicationsItemAddress.test.ts",
@@ -4915,7 +4916,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "above the keyboard. Touching an application's address opens a "
                         + "choice: open it in the system browser (never the app's WebView; a "
                         + "bare host gets https://, an http:// address opens as is, any other "
-                        + "scheme is refused with a message), copy it, or cancel.",
+                        + "scheme is refused with a message), copy it, or cancel. Automatic "
+                        + "sync is on by default, every 5 minutes (DEFAULT_AUTO_SYNC, "
+                        + "DEFAULT_POLL_MINUTES), in the add form and for a pairing that sends no "
+                        + "valid value. Migration 2026122001 (enableApplicationAutoSync) turns it "
+                        + "on for the applications that still held the former defaults (off, 5 "
+                        + "minutes) and marks the others sync_prefs_local, their settings being a "
+                        + "choice kept as is.",
                     fr: "Une Application lie un Server à une URL Odoo + database + version "
                         + "précise. Les flags sync (autoSync, pollIntervalMinutes, ntfyTopic, "
                         + "selectedSyncConfigIds) vivent ici pour que plusieurs instances sur le "
@@ -4930,7 +4937,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "clavier. Toucher l'adresse d'une application ouvre un choix : "
                         + "l'ouvrir dans le navigateur du système (jamais la WebView de l'app ; "
                         + "un hôte nu reçoit https://, une adresse http:// s'ouvre telle quelle, "
-                        + "tout autre schéma est refusé avec un message), la copier, ou annuler.",
+                        + "tout autre schéma est refusé avec un message), la copier, ou annuler. La "
+                        + "synchro automatique est activée par défaut, toutes les 5 minutes "
+                        + "(DEFAULT_AUTO_SYNC, DEFAULT_POLL_MINUTES), dans le formulaire d'ajout et "
+                        + "pour un appairage qui n'envoie pas de valeur valide. La migration "
+                        + "2026122001 (enableApplicationAutoSync) l'active pour les applications qui "
+                        + "gardaient encore les anciens défauts (désactivée, 5 minutes) et marque les "
+                        + "autres sync_prefs_local : leur réglage est un choix, gardé tel quel.",
                 },
                 dependsOn: ["deployment.servers"],
                 demo: { kind: "route", url: "/applications" },
@@ -4944,6 +4957,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/migrations/addApplicationSyncFields.ts",
                     "src/services/migrations/addOdooVersionToApplications.ts",
                     "src/services/migrations/addApplicationPairingColumns.ts",
+                    "src/services/migrations/enableApplicationAutoSync.ts",
                     "src/utils/odooUrl.ts",
                     "src/utils/browserUrl.ts",
                     "src/services/openInBrowser.ts",

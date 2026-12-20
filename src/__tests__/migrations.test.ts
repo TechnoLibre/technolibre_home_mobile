@@ -50,6 +50,7 @@ import { addTrackUploadsTable } from "../services/migrations/addTrackUploadsTabl
 import { addNoteSyncStopped } from "../services/migrations/addNoteSyncStopped";
 import { addNotePulledChanges } from "../services/migrations/addNotePulledChanges";
 import { addSyncHistoryTable } from "../services/migrations/addSyncHistoryTable";
+import { enableApplicationAutoSync } from "../services/migrations/enableApplicationAutoSync";
 
 // Each migration is a thin wrapper that delegates to one DatabaseService
 // method and returns { counts: {} }. The contract under test is that
@@ -102,6 +103,7 @@ const cases: Array<{
     { name: "addTrackUploadsTable",       migration: addTrackUploadsTable,       method: "createTrackUploadsTable" },
     { name: "addNotePulledChanges",       migration: addNotePulledChanges,       method: "addNotePulledChangesColumn" },
     { name: "addSyncHistoryTable",        migration: addSyncHistoryTable,        method: "createSyncHistoryTable" },
+    { name: "enableApplicationAutoSync",  migration: enableApplicationAutoSync,  method: "enableAutoSyncByDefault" },
 ];
 
 describe("schema migrations (one-method wrappers)", () => {
@@ -332,13 +334,27 @@ describe("addNotePulledChanges in the app's migrations", () => {
 });
 
 describe("addSyncHistoryTable in the app's migrations", () => {
-    it("2026121701 is the last migration, above every other", () => {
+    it("2026121701 is followed by a later one, after 2026121502", () => {
         const versions = APP_MIGRATIONS.map((m) => m.version);
-        expect(versions[versions.length - 1]).toBe(2026121701);
-        for (const v of versions.slice(0, -1)) expect(v).toBeLessThan(2026121701);
+        expect(versions[versions.indexOf(2026121701) + 1]).toBeGreaterThan(2026121701);
+        expect(versions[versions.indexOf(2026121701) - 1]).toBe(2026121502);
         expect(new Set(versions).size).toBe(versions.length);
         const migration = APP_MIGRATIONS.find((m) => m.version === 2026121701)!;
         expect(migration.run).toBe(addSyncHistoryTable);
         expect(migration.description).toBe("Table sync_history de l'historique des synchros");
+    });
+});
+
+describe("enableApplicationAutoSync in the app's migrations", () => {
+    it("2026122001 is the last migration, above every other", () => {
+        const versions = APP_MIGRATIONS.map((m) => m.version);
+        expect(versions[versions.length - 1]).toBe(2026122001);
+        for (const v of versions.slice(0, -1)) expect(v).toBeLessThan(2026122001);
+        expect(new Set(versions).size).toBe(versions.length);
+        const migration = APP_MIGRATIONS.find((m) => m.version === 2026122001)!;
+        expect(migration.run).toBe(enableApplicationAutoSync);
+        expect(migration.description).toBe(
+            "Synchro automatique activée par défaut ; un réglage qui diffère de l'ancien défaut est gardé",
+        );
     });
 });

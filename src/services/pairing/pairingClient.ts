@@ -1,4 +1,5 @@
 import { normalizeOdooUrl } from "../../utils/odooUrl";
+import { DEFAULT_AUTO_SYNC, DEFAULT_POLL_MINUTES, POLL_INTERVALS } from "../../models/application";
 import { HttpResponse, PairingHttp, sessionIdFrom } from "./pairingHttp";
 import {
   DeviceFields,
@@ -227,6 +228,11 @@ function decodeCredentials(c: Json): PairCredentials {
   };
 }
 
+/**
+ * The pairing answer as the app stores it. An auto_sync that is not a
+ * boolean, or a poll interval outside POLL_INTERVALS, takes the app's
+ * default (DEFAULT_AUTO_SYNC, DEFAULT_POLL_MINUTES).
+ */
 function decodePairingResponse(body: Json): PairingResponse {
   const a = body.application;
   return {
@@ -237,8 +243,8 @@ function decodePairingResponse(body: Json): PairingResponse {
       odooVersion: a.odoo_version,
       deviceUuid: a.device_uuid,
       deviceName: a.device_name,
-      autoSync: !!a.auto_sync,
-      pollIntervalMinutes: a.poll_interval_minutes,
+      autoSync: typeof a.auto_sync === "boolean" ? a.auto_sync : DEFAULT_AUTO_SYNC,
+      pollIntervalMinutes: POLL_INTERVALS.includes(a.poll_interval_minutes) ? a.poll_interval_minutes : DEFAULT_POLL_MINUTES,
       ntfyUrl: a.ntfy_url ?? "",
       ntfyTopic: a.ntfy_topic ?? "",
       ntfyToken: a.ntfy_token ?? "",

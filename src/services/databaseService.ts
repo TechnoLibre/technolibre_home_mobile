@@ -3,7 +3,7 @@ import {
   SQLiteConnection,
 } from "@capacitor-community/sqlite";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
-import { Application, ApplicationPairing, AuthMode, KeyState } from "../models/application";
+import { Application, ApplicationPairing, AuthMode, DEFAULT_POLL_MINUTES, KeyState } from "../models/application";
 import { Note, NoteEntry } from "../models/note";
 import { Tag } from "../models/tag";
 import { Reminder } from "../models/reminder";
@@ -593,6 +593,47 @@ export class DatabaseService {
     }
   }
 
+  /**
+   * Turns automatic sync on, every 5 minutes, for the applications that
+   * still hold the former defaults (off, 5 minutes), and marks the others
+   * sync_prefs_local = 1: a row that differs from the former defaults holds
+   * a choice, kept as it is. Adds sync_prefs_local (0 for a row created
+   * later) first, then writes every row in one transaction. The values are
+   * written out rather than read from DEFAULT_AUTO_SYNC: the migration of a
+   * version keeps doing what it did when later defaults change.
+   *
+   * A row already marked is skipped, so a run stopped between the column
+   * and the transaction redoes the whole set. A second run after a
+   * complete one, which only a stop before the schema version is written
+   * gives, marks the rows it turned on as choices; it never turns a row
+   * off, nor on a row the user left off at another interval.
+   */
+  async enableAutoSyncByDefault(): Promise<void> {
+    const existing = await this.db.query("PRAGMA table_info(applications)");
+    if (!(existing.values ?? []).some((r: any) => r.name === "sync_prefs_local")) {
+      await this.db.execute("ALTER TABLE applications ADD COLUMN sync_prefs_local INTEGER NOT NULL DEFAULT 0");
+    }
+    const rows = await this.rawQuery(
+      "SELECT url, username, auto_sync, poll_interval_minutes, sync_prefs_local FROM applications",
+    );
+    const set: { statement: string; values: any[] }[] = [];
+    for (const row of rows) {
+      if (row.sync_prefs_local === 1) continue;
+      const on = row.auto_sync === 1 || row.auto_sync === true;
+      const formerDefaults = !on && Number(row.poll_interval_minutes ?? 5) === 5;
+      set.push(formerDefaults
+        ? {
+            statement: "UPDATE applications SET auto_sync = ?, poll_interval_minutes = ? WHERE url = ? AND username = ?",
+            values: [1, 5, row.url, row.username],
+          }
+        : {
+            statement: "UPDATE applications SET sync_prefs_local = ? WHERE url = ? AND username = ?",
+            values: [1, row.url, row.username],
+          });
+    }
+    await this.rawRunSet(set);
+  }
+
   /** Direct query access for migrations. Returns raw row objects. */
   async rawQuery(sql: string, values?: any[]): Promise<any[]> {
     const result = values
@@ -688,7 +729,7 @@ export class DatabaseService {
       [app.url, app.username, encPassword,
        app.database ?? "", app.odooVersion ?? "",
        app.autoSync ? 1 : 0,
-       app.pollIntervalMinutes ?? 5, app.ntfyUrl ?? "", app.ntfyTopic ?? "",
+       app.pollIntervalMinutes ?? DEFAULT_POLL_MINUTES, app.ntfyUrl ?? "", app.ntfyTopic ?? "",
        encToken, ...pairing]
     );
   }
@@ -738,7 +779,7 @@ export class DatabaseService {
       [app.url, app.username, encPassword,
        app.database ?? "", app.odooVersion ?? "",
        app.autoSync ? 1 : 0,
-       app.pollIntervalMinutes ?? 5, app.ntfyUrl ?? "", app.ntfyTopic ?? "",
+       app.pollIntervalMinutes ?? DEFAULT_POLL_MINUTES, app.ntfyUrl ?? "", app.ntfyTopic ?? "",
        encToken, ...pairing,
        url, username]
     );
@@ -757,7 +798,7 @@ export class DatabaseService {
       database: row.database ?? "",
       odooVersion: row.odoo_version ?? "",
       autoSync: row.auto_sync === 1 || row.auto_sync === true,
-      pollIntervalMinutes: row.poll_interval_minutes ?? 5,
+      pollIntervalMinutes: row.poll_interval_minutes ?? DEFAULT_POLL_MINUTES,
       ntfyUrl: row.ntfy_url ?? "",
       ntfyTopic: row.ntfy_topic ?? "",
       ntfyToken,

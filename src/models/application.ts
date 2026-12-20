@@ -45,6 +45,15 @@ export const PASSWORD_MODE: ApplicationPairing = {
 	keyState: "",
 };
 
+/** Automatic sync of an application nothing has set: on. */
+export const DEFAULT_AUTO_SYNC = true;
+
+/** Minutes between two pulls of the poll timer, for an application nothing has set. */
+export const DEFAULT_POLL_MINUTES = 5;
+
+/** The poll intervals, in minutes, that the forms offer and that a pairing may set. */
+export const POLL_INTERVALS: readonly number[] = [1, 5, 15, 30];
+
 export type ApplicationID = Pick<Application, "url" | "username">;
 
 /** The pairing fields of a record, without its other fields. */

@@ -49,6 +49,7 @@ import { addTrackUploadsTable } from "./addTrackUploadsTable";
 import { addNoteSyncStopped } from "./addNoteSyncStopped";
 import { addNotePulledChanges } from "./addNotePulledChanges";
 import { addSyncHistoryTable } from "./addSyncHistoryTable";
+import { enableApplicationAutoSync } from "./enableApplicationAutoSync";
 
 /**
  * The app's database migrations, in version order: runMigrations runs at
@@ -309,5 +310,10 @@ export const APP_MIGRATIONS: Migration[] = [
 		version: 2026121701,
 		description: "Table sync_history de l'historique des synchros",
 		run: addSyncHistoryTable,
+	},
+	{
+		version: 2026122001,
+		description: "Synchro automatique activée par défaut ; un réglage qui diffère de l'ancien défaut est gardé",
+		run: enableApplicationAutoSync,
 	},
 ];

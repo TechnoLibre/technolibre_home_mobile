@@ -9,7 +9,7 @@ import { ErrorMessages } from "../../../constants/errorMessages";
 import { HeadingComponent } from "../../heading/heading_component";
 import { OptionsHelpComponent } from "../../options/help/options_help_component";
 import { OptionsIconComponent } from "../../options/optionsIcons";
-import { PASSWORD_MODE } from "../../../models/application";
+import { DEFAULT_AUTO_SYNC, DEFAULT_POLL_MINUTES, PASSWORD_MODE } from "../../../models/application";
 
 /**
  * The Ajouter page of Applications: pairing first (scan a QR, log in), then
@@ -159,8 +159,8 @@ export class ApplicationsAddComponent extends EnhancedComponent {
 				password: "",
 				database: "",
 				odooVersion: "",
-				autoSync: false,
-				pollIntervalMinutes: 5,
+				autoSync: DEFAULT_AUTO_SYNC,
+				pollIntervalMinutes: DEFAULT_POLL_MINUTES,
 				ntfyUrl: "",
 				ntfyTopic: "",
 				...PASSWORD_MODE,
@@ -268,7 +268,8 @@ export class ApplicationsAddComponent extends EnhancedComponent {
 		this.state.app.password = "";
 		this.state.app.database = "";
 		this.state.app.odooVersion = "";
-		this.state.app.autoSync = false;
+		this.state.app.autoSync = DEFAULT_AUTO_SYNC;
+		this.state.app.pollIntervalMinutes = DEFAULT_POLL_MINUTES;
 		this.state.app.ntfyUrl = "";
 		this.state.app.ntfyTopic = "";
 	}
