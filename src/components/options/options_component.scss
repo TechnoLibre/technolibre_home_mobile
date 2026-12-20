@@ -264,18 +264,28 @@
 	white-space: nowrap;
 }
 
-// ── Dev-mode unlock button ────────────────────────────────────────────────────
+// ── Dev-mode unlock row ───────────────────────────────────────────────────────
+// The row paints the countdown colours; its button fills it and inherits them.
 #options-component .options-list__item--dev-unlock {
-	align-items: center;
-	cursor: pointer;
-	display: flex;
 	font-weight: 400;
-	gap: 0.75rem;
-	min-height: 3.5rem;
-	padding: 0.375rem 0.875rem;
 	transition: background-color 0.2s, color 0.2s;
 
-	& > .options-icon {
+	& > .options-dev-unlock__button {
+		align-items: center;
+		background: none;
+		border: 0;
+		box-sizing: border-box;
+		color: inherit;
+		cursor: pointer;
+		display: flex;
+		font: inherit;
+		gap: 0.75rem;
+		min-height: 3.5rem;
+		padding: 0.375rem 0.875rem;
+		text-align: start;
+		width: 100%;
+	}
+	& > .options-dev-unlock__button > .options-icon {
 		color: var(--options-icon);
 	}
 	&.dev-unlock--counting {
@@ -290,7 +300,7 @@
 		background-color: #5a0000;
 		color: #ff3d00;
 	}
-	&[class*="dev-unlock--"] > .options-icon {
+	&[class*="dev-unlock--"] > .options-dev-unlock__button > .options-icon {
 		color: inherit;
 	}
 }

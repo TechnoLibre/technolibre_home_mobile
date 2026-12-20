@@ -37,6 +37,7 @@ export const OPTIONS_ICONS = {
 	history: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2",
 	trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
 	database: "M12 8c4.4 0 8-1.3 8-3s-3.6-3-8-3-8 1.3-8 3 3.6 3 8 3zM4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
+	wrench: "M14 4a5 5 0 0 0-3.5 7.2L4 17.7 6.3 20l6.5-6.5A5 5 0 0 0 20 10l-3 1-2-2 1-3z",
 	unlock: "M5 11h14v10H5zM8 11V7a4 4 0 0 1 7.5-2M12 15v2",
 	// The call probe's row, in a CALL_SPIKE=1 build only
 	probe: "M2 12h4l3-8 6 16 3-8h4",

@@ -100,6 +100,7 @@ describe("call probe, build with CALL_SPIKE=1", () => {
     for (const dict of [frProbe, enProbe]) {
       expect(dict[row.titleKey]?.trim()).toBeTruthy();
       expect(dict[row.keywordsKey]?.trim()).toBeTruthy();
+      expect(dict[row.purposeKey!]?.trim()).toBeTruthy();
     }
     expect(OPTIONS_ICONS[row.icon]).toMatch(/^M/);
     expect(OPTIONS_ROWS.map((r) => r.icon)).not.toContain(row.icon);

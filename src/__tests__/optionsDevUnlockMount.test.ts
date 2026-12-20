@@ -12,6 +12,7 @@ import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import { OptionsDevUnlockComponent } from "../components/options/dev_unlock/options_dev_unlock_component";
 import { Events } from "../constants/events";
 import { StorageConstants } from "../constants/storage";
+import { knownDevMode, resetDevModeSession } from "../services/options/devMode";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -29,10 +30,11 @@ async function mountRow() {
 }
 
 const row = () => host.querySelector<HTMLElement>("#dev-unlock");
+const button = () => row()!.querySelector<HTMLButtonElement>("button")!;
 
 async function tap(times: number) {
     for (let i = 0; i < times; i++) {
-        row()!.click();
+        button().click();
         await flush();
     }
 }
@@ -44,6 +46,7 @@ beforeEach(() => {
         removeItem: () => {},
     });
     (SecureStoragePlugin as any)._store.clear();
+    resetDevModeSession();
     bus = new EventBus();
     host = document.createElement("ul");
     document.body.appendChild(host);
@@ -58,31 +61,52 @@ afterEach(() => {
 });
 
 describe("developer mode unlock row", () => {
+    it("is a native button titled « Activer mode dev », inside its row", async () => {
+        await mountRow();
+        expect(button().type).toBe("button");
+        expect(button().textContent!.trim()).toBe("Activer mode dev");
+        expect(row()!.querySelectorAll("button")).toHaveLength(1);
+    });
+
     it("unlocks after ten taps, stores the flag and announces it", async () => {
         const heard = vi.fn();
         bus.addEventListener(Events.DEV_MODE_UNLOCKED, heard);
         await mountRow();
         await tap(9);
-        expect(row()!.textContent!.trim()).toBe("1");
+        expect(button().textContent!.trim()).toBe("1");
         expect(heard).not.toHaveBeenCalled();
         await tap(1);
         expect(heard).toHaveBeenCalledTimes(1);
         expect((SecureStoragePlugin as any)._store.get(StorageConstants.DEV_MODE_UNLOCKED_KEY)).toBe("true");
-        expect(row()).toBeNull();
+        expect(knownDevMode()).toBe(true);
+        expect(button().textContent!.trim()).toBe("Activer mode dev");
+    });
+
+    it("keeps its name « Activer mode dev » while it counts down, and says the touches left", async () => {
+        await mountRow();
+        const status = row()!.querySelector<HTMLElement>("[role='status']")!;
+        expect(button().hasAttribute("aria-label")).toBe(false);
+        expect(status.textContent).toBe("");
+        await tap(3);
+        expect(button().textContent!.trim()).toBe("7");
+        expect(button().getAttribute("aria-label")).toBe("Activer mode dev");
+        expect(status.textContent).toBe("Touchers restants : 7");
+        expect(status.classList.contains("sr-only")).toBe(true);
+        expect(button().contains(status)).toBe(false);
     });
 
     it("starts the count over after a two-second pause", async () => {
         await mountRow();
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-        row()!.click();
-        row()!.click();
+        button().click();
+        button().click();
         vi.advanceTimersByTime(2000);
         vi.useRealTimers();
         await flush();
         expect(row()!.textContent).toContain("Activer mode dev");
     });
 
-    it("unlocks this visit when secure storage refuses the write", async () => {
+    it("unlocks the session when secure storage refuses the write", async () => {
         const heard = vi.fn();
         bus.addEventListener(Events.DEV_MODE_UNLOCKED, heard);
         const set = vi.spyOn(SecureStoragePlugin, "set").mockRejectedValueOnce(new Error("refused"));
@@ -90,14 +114,15 @@ describe("developer mode unlock row", () => {
         await tap(10);
         expect(set).toHaveBeenCalledTimes(1);
         expect(heard).toHaveBeenCalledTimes(1);
-        expect(row()).toBeNull();
+        expect(knownDevMode()).toBe(true);
         set.mockRestore();
     });
 
-    it("stays hidden once developer mode is unlocked", async () => {
-        await SecureStoragePlugin.set({ key: StorageConstants.DEV_MODE_UNLOCKED_KEY, value: "true" });
+    it("never reads the stored key: the Options page decides whether it is mounted", async () => {
+        const get = vi.spyOn(SecureStoragePlugin, "get");
         await mountRow();
-        expect(row()).toBeNull();
+        expect(get).not.toHaveBeenCalled();
+        get.mockRestore();
     });
 });
 

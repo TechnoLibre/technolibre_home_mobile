@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { translations as fr } from "../i18n/fr";
 import { translations as en } from "../i18n/en";
-import { OPTIONS_ROWS, OPTIONS_SECTIONS } from "../components/options/optionsRegistry";
+import { DEVELOPER_ROW_ID, OPTIONS_ROWS, OPTIONS_SECTIONS } from "../components/options/optionsRegistry";
 import { OPTIONS_ICONS } from "../components/options/optionsIcons";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -18,6 +18,47 @@ const LEADING_ICON = /^(?:[←-⇿⌀-⏿☀-➿⬀-⯿\u{1F000}-\u{1FAFF}]️?)
 const NOT_A_ROW_ICON = ["search", "clear", "sort", "grip", "star", "unlock"];
 
 const DICTS: Array<[string, Record<string, string>]> = [["fr", fr], ["en", en]];
+
+/** Source files of the app, every build's: tests, mocks and the bundled copy under public/ left out. */
+function sourceFiles(dir: string = SRC): string[] {
+    const out: string[] = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = resolve(dir, entry.name);
+        if (entry.isDirectory()) {
+            if (!["__tests__", "__mocks__", "public"].includes(entry.name)) out.push(...sourceFiles(path));
+        } else if (entry.name.endsWith(".ts") && !entry.name.startsWith("__")) {
+            out.push(path);
+        }
+    }
+    return out;
+}
+
+/**
+ * Each object literal of the sources holding `debugOnly: true`, by its
+ * file relative to src/: the braces around the match, counted outward.
+ */
+function debugOnlyLiterals(): Array<{ file: string; literal: string }> {
+    const found: Array<{ file: string; literal: string }> = [];
+    for (const path of sourceFiles()) {
+        const text = readFileSync(path, "utf8");
+        for (const m of text.matchAll(/\bdebugOnly:\s*true\b/g)) {
+            let start = m.index!;
+            for (let depth = 0; start > 0; start--) {
+                const c = text[start - 1];
+                if (c === "}") depth++;
+                else if (c === "{" && depth-- === 0) break;
+            }
+            let end = m.index!;
+            for (let depth = 0; end < text.length; end++) {
+                const c = text[end];
+                if (c === "{") depth++;
+                else if (c === "}" && depth-- === 0) break;
+            }
+            found.push({ file: relative(SRC, path), literal: text.slice(start - 1, end + 1) });
+        }
+    }
+    return found;
+}
 
 describe("options registry", () => {
     it("lists the six sections in display order", () => {
@@ -36,9 +77,9 @@ describe("options registry", () => {
             communication: ["chat", "chat-notifications", "reminders"],
             display: ["language", "graphic", "code-style", "keep-awake"],
             "security-device": ["biometry", "permissions", "device-info", "resources"],
-            about: ["changelog", "features", "licenses", "migration-history", "clear-cache", "database"],
+            about: ["changelog", "features", "licenses", "migration-history", "clear-cache", "developer", "database"],
         });
-        expect(OPTIONS_ROWS).toHaveLength(29);
+        expect(OPTIONS_ROWS).toHaveLength(30);
     });
 
     it("keeps the rows of one section together, so the array order is the display order", () => {
@@ -53,8 +94,35 @@ describe("options registry", () => {
         for (const id of ids) expect(id).toMatch(/^[a-z]+(?:-[a-z]+)*$/);
     });
 
-    it("hides only the database row outside developer mode", () => {
-        expect(OPTIONS_ROWS.filter((r) => r.debugOnly).map((r) => r.id)).toEqual(["database"]);
+    it("hides only the developer row and its tools outside developer mode", () => {
+        expect(OPTIONS_ROWS.filter((r) => r.debugOnly).map((r) => r.id)).toEqual([DEVELOPER_ROW_ID, "database"]);
+    });
+
+    it.each(DICTS)("gives each developer tool a purpose in %s, the developer row none", (_lang, dict) => {
+        for (const row of OPTIONS_ROWS.filter((r) => r.debugOnly && r.id !== DEVELOPER_ROW_ID)) {
+            expect(row.purposeKey, row.id).toBe(`options.purpose.${row.id}`);
+            expect(dict[row.purposeKey!]?.trim(), row.id).toBeTruthy();
+        }
+        expect(OPTIONS_ROWS.find((r) => r.id === DEVELOPER_ROW_ID)!.purposeKey).toBeUndefined();
+        expect(OPTIONS_ROWS.filter((r) => !r.debugOnly && r.purposeKey).map((r) => r.id)).toEqual([]);
+    });
+
+    // The registry above is the suite's build: a row that only another build
+    // adds (spread in from a build alias) is read here from its source, so
+    // that a developer row written anywhere under src/ needs its purpose too.
+    it("gives a purpose to every developer row written under src/, in any build", () => {
+        const found = debugOnlyLiterals();
+        expect(found.map((f) => f.file)).toContain("components/options/optionsRegistry.ts");
+        const missing = found
+            .filter((f) => !/\bid:\s*DEVELOPER_ROW_ID\b/.test(f.literal) && !/\bpurposeKey\s*:/.test(f.literal))
+            .map((f) => `${f.file}: ${f.literal.match(/\bid:\s*("[^"]*"|\w+)/)?.[1] ?? f.literal.slice(0, 60)}`);
+        expect(missing).toEqual([]);
+    });
+
+    // The developer page lists its tools without asking whether they apply:
+    // a developer row with an `available` reader would need the page to ask it.
+    it("gives no developer row an availability reader", () => {
+        expect(OPTIONS_ROWS.filter((r) => r.debugOnly && r.available).map((r) => r.id)).toEqual([]);
     });
 
     it("gives a route row a url the router knows, and no component", () => {
@@ -94,7 +162,7 @@ describe("options registry", () => {
 
     it("shows a state only on the rows where one helps", () => {
         expect(OPTIONS_ROWS.filter((r) => r.status).map((r) => r.id)).toEqual([
-            "sync", "erplibre", "language", "keep-awake", "biometry",
+            "sync", "erplibre", "language", "keep-awake", "biometry", "developer",
         ]);
     });
 

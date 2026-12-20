@@ -18,6 +18,14 @@ export async function languageStatus(): Promise<string | null> {
 	return t(`language.${getCurrentLocale()}`);
 }
 
+/**
+ * The developer row's state. The row shows only while developer mode is
+ * on, so the state is always « Actif ».
+ */
+export async function devModeStatus(): Promise<string | null> {
+	return t("options.status.dev_mode_on");
+}
+
 /** Whether the user turned biometry on (the flag the app reads at start). */
 export async function biometryStatus(): Promise<string | null> {
 	try {

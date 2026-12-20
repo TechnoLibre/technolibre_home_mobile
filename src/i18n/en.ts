@@ -2,6 +2,7 @@
 export const CALL_PROBE_TRANSLATIONS: Record<string, string> = {
   "options.call_probe": "Call probe (bench)",
   "options.keywords.call-probe": "probe call bench measure telecom webrtc debug",
+  "options.purpose.call-probe": "Measure a test bench call (Telecom, WebRTC); its switch takes effect at the next start.",
   "call_probe.enable": "Turn on the call probe",
   "call_probe.hint": "Takes effect at the next start of the app. Off, the app does not start the probe, does not open its page and ignores the bench's spike_join launches.",
   "call_probe.session_on": "This session: probe running.",
@@ -34,6 +35,7 @@ export const translations: Record<string, string> = {
   // Options menu items
   "options.title": "Options",
   "options.database": "Database",
+  "options.developer": "Developer mode",
   "options.transcription": "Audio Transcription",
   "options.translation": "Translation",
   "options.processes": "Processes",
@@ -84,6 +86,7 @@ export const translations: Record<string, string> = {
   "options.status.servers_none": "No server",
   "options.status.servers_one": "1 server",
   "options.status.servers_other": "{count} servers",
+  "options.status.dev_mode_on": "On",
   "options.favorites": "Favourites",
   "options.recents": "Recent",
   "options.favorites_empty": "Tap a row's star to pin it here.",
@@ -128,6 +131,15 @@ export const translations: Record<string, string> = {
   "options.keywords.migration-history": "migration history database versions",
   "options.keywords.clear-cache": "cache clear reset browser webview",
   "options.keywords.database": "database sqlite tables debug",
+  "options.keywords.developer": "developer dev debug tools diagnosis test",
+
+  // Developer page: one line per developer tool, then the page's own texts
+  "options.purpose.database": "Read the local database: its SQLite tables and their columns, its size, and the secure storage contents, secret values included.",
+  "developer.intro": "Developer mode shows tools to diagnose and test the app. It changes no data until a tool is used. It is meant for people who maintain or test the app.",
+  "developer.tools_title": "Tools it offers",
+  "developer.tools_empty": "This build has no developer tool.",
+  "developer.open": "Open",
+  "developer.open_label": "Open: {title}",
 
   // Language picker
   "language.title": "Langue / Language",
@@ -248,6 +260,7 @@ export const translations: Record<string, string> = {
   "button.device_info": "Device info",
   "button.system_resources": "System resources",
   "button.unlock_dev_mode": "Enable dev mode",
+  "button.unlock_dev_mode_left": "Taps left: {count}",
   "button.odoo_sync": "Odoo Sync",
   "button.go_to_applications": "Go to Applications ›",
   "button.open_website": "Open website",
@@ -432,6 +445,7 @@ export const translations: Record<string, string> = {
   "heading.language": "Langue / Language",
   "heading.sms_gateway": "SMS gateway",
   "heading.sync_data": "Where is my data?",
+  "heading.developer": "Developer mode",
   "heading.nfc": "NFC cards",
   "heading.qr": "QR codes",
   "heading.nfc_settings": "NFC settings",

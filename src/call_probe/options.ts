@@ -13,5 +13,6 @@ export const CALL_PROBE_OPTIONS_ROWS: OptionsRow[] = [
     kind: "panel",
     component: OptionsCallProbeComponent,
     debugOnly: true,
+    purposeKey: "options.purpose.call-probe",
   },
 ];

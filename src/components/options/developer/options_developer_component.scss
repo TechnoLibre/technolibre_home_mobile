@@ -1,0 +1,95 @@
+// The developer page lays its text in one scrolling column: the
+// introduction, then the list of tools, each a card with its icon, its title
+// and purpose, and its « Ouvrir » button, which wraps under the text on a
+// narrow screen.
+
+#options-developer-component {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+}
+
+.developer__body {
+	display: flex;
+	flex-direction: column;
+	gap: 1rem;
+	line-height: 1.4;
+	overflow-y: auto;
+	padding: 1rem;
+}
+
+.developer__intro {
+	margin: 0;
+}
+
+.developer__tools {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+}
+
+.developer__title {
+	font-size: 1.1rem;
+	margin: 0;
+}
+
+.developer__list {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.developer__tool {
+	align-items: center;
+	background: var(--card-bg);
+	border: 1px solid var(--section-border-color);
+	border-radius: 8px;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.75rem;
+	padding: 0.75rem;
+
+	& > .options-icon {
+		color: var(--text);
+		flex: none;
+	}
+}
+
+.developer__tool-text {
+	flex: 1 1 12rem;
+	min-width: 0;
+}
+
+.developer__tool-title {
+	font-size: 1rem;
+	margin: 0;
+}
+
+.developer__tool-purpose {
+	color: var(--text-greyed-out);
+	font-size: 0.9rem;
+	margin: 0.25rem 0 0;
+}
+
+// Its border, in the grey of secondary text, outlines it on the card in
+// every theme, where the button surface alone can match the card.
+.developer__open {
+	background: var(--surface-btn);
+	border: 1px solid var(--text-greyed-out);
+	border-radius: 6px;
+	color: var(--text);
+	cursor: pointer;
+	font: inherit;
+	margin-left: auto;
+	min-height: 44px;
+	min-width: 44px;
+	padding: 0 1rem;
+}
+
+.developer__empty {
+	color: var(--text-greyed-out);
+	margin: 0;
+}
