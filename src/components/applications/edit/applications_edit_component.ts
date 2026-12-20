@@ -110,9 +110,20 @@ export class ApplicationsEditComponent extends EnhancedComponent {
             <div class="app-edit__form-group">
                 <label for="app-edit__auto_sync"><t t-esc="t('label.auto_sync')"/></label>
                 <label class="app-edit__toggle">
-                    <input type="checkbox" id="app-edit__auto_sync" t-model="state.app.autoSync"/>
+                    <input type="checkbox" id="app-edit__auto_sync" t-model="state.app.autoSync" aria-describedby="app-edit__sync-manual"/>
                     <span t-esc="state.app.autoSync ? 'Activée' : 'Désactivée'"/>
                 </label>
+                <!-- Always in the page: unticking fills it, and a live region inserted with its text is often not read -->
+                <div id="app-edit__sync-manual" role="status" aria-live="polite">
+                    <p class="app-edit__sync-manual" t-if="!state.app.autoSync" t-esc="t('applications.sync_manual')"/>
+                </div>
+                <t t-if="!state.app.autoSync and state.hasServer">
+                    <button type="button" class="app-edit__autocomplete-btn app-edit__sync-now"
+                            t-att-disabled="state.syncingNow" t-on-click="syncNow">
+                        <t t-esc="state.syncingNow ? t('applications.sync_now_running') : t('applications.sync_now')"/>
+                    </button>
+                    <p class="app-edit__sync-now-result" role="status" t-esc="state.syncNowLine"/>
+                </t>
             </div>
 
             <t t-if="state.app.autoSync">
@@ -183,6 +194,9 @@ export class ApplicationsEditComponent extends EnhancedComponent {
             hasServer: false,
             rechecking: false,
             recheckLine: "",
+            // « Synchroniser maintenant », offered while automatic sync is unticked
+            syncingNow: false,
+            syncNowLine: "",
             // Outside `app`, which is merged over the stored record on save.
             // Read-only until `loadAppData` has read the stored mode.
             keyMode: true,
@@ -461,6 +475,34 @@ export class ApplicationsEditComponent extends EnhancedComponent {
             this.state.recheckLine = t("server_recheck.failed", { error: e instanceof Error ? e.message : String(e) });
         } finally {
             this.state.rechecking = false;
+        }
+    }
+
+    /**
+     * « Synchroniser maintenant »: syncs the stored app's server
+     * (NotificationService.syncNow), whatever its automatic sync, and says
+     * in one line how it went: done, out of reach, the count of errors, or
+     * the failure. Offline, nothing is tried.
+     */
+    async syncNow(): Promise<void> {
+        const target = this.chatTarget();
+        if (!target || this.state.syncingNow) return;
+        this.state.syncingNow = true;
+        this.state.syncNowLine = "";
+        try {
+            if (!(await networkService.isOnline())) {
+                this.state.syncNowLine = t("applications.sync_now_offline");
+                return;
+            }
+            const result = await this.notificationService.syncNow(target.configId);
+            const errors = result.errors.length;
+            this.state.syncNowLine = result.unreachable ? t("applications.sync_now_unreachable")
+                : errors === 0 ? t("applications.sync_now_done")
+                : t(`applications.sync_now_errors_${errors === 1 ? "one" : "other"}`, { count: errors });
+        } catch (e: unknown) {
+            this.state.syncNowLine = t("applications.sync_now_failed", { error: e instanceof Error ? e.message : String(e) });
+        } finally {
+            this.state.syncingNow = false;
         }
     }
 

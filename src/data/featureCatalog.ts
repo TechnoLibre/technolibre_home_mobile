@@ -2430,8 +2430,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "settled or extended since; a pull that changes a conflict also tells "
                         + "the open note and the sheet (NOTE_PULLED), which reads again, keeps the "
                         + "choices whose two values did not change and says « Odoo changed this "
-                        + "note again ». Resolved in the note, the note is pushed; elsewhere the "
-                        + "outbox is woken and NOTE_PULLED lets an open note merge it. "
+                        + "note again ». Resolved in the note, the note is pushed; elsewhere it is "
+                        + "pushed too, in each server's queue, to the servers it is pending on "
+                        + "(sendResolved), automatic sync on or off, and NOTE_PULLED lets an open "
+                        + "note merge it. "
                         + "The order is the place of the user's paragraphs "
                         + "among the app's lines (track, photo, date, position), one letter per "
                         + "paragraph of the body: merged like a field, a move made in Odoo is "
@@ -2479,8 +2481,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "conflit prévient aussi la note ouverte et la feuille (NOTE_PULLED), qui "
                         + "se relit, garde les choix dont les deux valeurs n'ont pas changé et dit "
                         + "« Odoo a encore changé cette note ». Résolue dans la note, la note est "
-                        + "envoyée ; ailleurs la file est réveillée et NOTE_PULLED laisse une note "
-                        + "ouverte la fusionner. "
+                        + "envoyée ; ailleurs elle l'est aussi, dans la file de chaque serveur, vers "
+                        + "les serveurs où elle est en attente (sendResolved), synchro automatique "
+                        + "ou non, et NOTE_PULLED laisse une note ouverte la fusionner. "
                         + "L'ordre est la place des paragraphes de l'utilisateur parmi les lignes "
                         + "de l'app (trace, photo, date, position), une lettre par paragraphe du "
                         + "corps : fusionné comme un champ, un déplacement fait dans Odoo est placé "
@@ -2993,8 +2996,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 status: "experimental",
                 howItWorks: {
-                    en: "The sheet reads the local tables only (loadDataMapInput, getNoteSyncStop, the applications) and noteSyncServers sorts them per live server where the note has a place: the server reads « In conflict » when the note's per-server status there is conflict, else its place state. Each task, opportunity, draft invoice or activity link is a row with a state of its own: in conflict when its link holds one, in error when it is deleted in Odoo or an outbox row naming it is blocked, incomplete or failed, else what the server's status and the rows of no other record say. « Odoo ↗ » shows while the link is ok and opens /odoo/<model>/<id> from Odoo 18 on, the /web# form before, through CardActions.openUrl on Android. « Bring back from Odoo » runs syncService.pullNote on each server holding an ok link: it reads the records by id and merges them, sending nothing, and its status line also counts the conflicts left to resolve. While a server or record is in conflict, « Resolve » on the record's row and « Resolve the conflict » in the actions open the conflict sheet (see sync.two-way): from the open note the sheet closes and the note opens its own, elsewhere the conflict sheet opens above this one and, once resolved, wakes the outbox and fires NOTE_PULLED. « Stop syncing » asks keep or remove and runs syncService.stopNoteSync: notes.sync_stopped (migration 2026121501) holds the stop, no push, pull or poll touches the note, an edit no longer marks it pending, and remove queues record.unlink for its task and opportunity and deletes its track copies. A stopped note shows the date of its stop and « Sync again » (resumeNoteSync, then Events.OUTBOX_QUEUED): a removal not yet run is cancelled, else the creations are queued again. A tap on ⟳ of a stopped note opens the sheet instead of pushing. The note list draws a linked note's cloud inline (an SVG filled with currentColor) in the theme's text colour, from getNoteSyncCounts over the live servers: red (--status-error-text) with « ! » and the count of servers in error or in conflict, else « ↑ » while a change waits to be sent, else ✓ for one synced server and the count for two or more; no link, no cloud. Screen readers hear « Synced with N server(s) », « N sync error(s) » or « Waiting to be sent to N server(s) ». A tap on the cloud opens this sheet over the list without opening the note, and selects the note in selection mode.",
-                    fr: "La feuille lit seulement les tables locales (loadDataMapInput, getNoteSyncStop, les applications) et noteSyncServers les répartit par serveur actif où la note a une place : le serveur se lit « En conflit » quand le statut de la note par serveur y est conflict, sinon selon l'état de sa place. Chaque lien de tâche, d'opportunité, de brouillon de facture ou d'activité est une ligne qui a son propre état : en conflit quand son lien en porte un, en erreur quand il est supprimé dans Odoo ou qu'une ligne de la file qui le nomme est blocked, incomplete ou failed, sinon ce que disent le statut du serveur et les lignes d'aucun autre enregistrement. « Odoo ↗ » paraît tant que le lien est ok et ouvre /odoo/<modèle>/<id> à partir d'Odoo 18, le formulaire /web# avant, par CardActions.openUrl sur Android. « Ramener depuis Odoo » lance syncService.pullNote sur chaque serveur qui porte un lien ok : il relit les enregistrements par id et les fusionne, sans rien envoyer, et sa ligne d'état compte aussi les conflits à résoudre. Tant qu'un serveur ou un enregistrement est en conflit, « Résoudre » sur la ligne de l'enregistrement et « Résoudre le conflit » dans les actions ouvrent la feuille de conflit (voir sync.two-way) : depuis la note ouverte la feuille se ferme et la note ouvre la sienne, ailleurs la feuille de conflit s'ouvre par-dessus celle-ci et, une fois résolue, réveille la file et déclenche NOTE_PULLED. « Ne plus synchroniser » demande garder ou retirer et lance syncService.stopNoteSync : notes.sync_stopped (migration 2026121501) garde l'arrêt, aucune poussée, aucun tirage ni sondage ne touche la note, une modification ne la marque plus en attente, et retirer met en file record.unlink pour sa tâche et son opportunité et supprime ses copies de traces. Une note arrêtée montre la date de son arrêt et « Synchroniser à nouveau » (resumeNoteSync, puis Events.OUTBOX_QUEUED) : une suppression pas encore faite est annulée, sinon les créations sont remises en file. Un appui sur le ⟳ d'une note arrêtée ouvre la feuille au lieu d'envoyer. La liste des notes dessine le nuage d'une note liée en ligne (un SVG rempli de currentColor), à la couleur du texte du thème, d'après getNoteSyncCounts sur les serveurs actifs : rouge (--status-error-text) avec « ! » et le nombre de serveurs en erreur ou en conflit, sinon « ↑ » tant qu'un changement attend d'être envoyé, sinon ✓ pour un serveur synchronisé et le nombre pour deux ou plus ; sans lien, pas de nuage. Les lecteurs d'écran entendent « Synchronisée avec N serveur(s) », « N erreur(s) de synchro » ou « En attente d'envoi vers N serveur(s) ». Un appui sur le nuage ouvre cette feuille par-dessus la liste sans ouvrir la note, et sélectionne la note en mode sélection.",
+                    en: "The sheet reads the local tables only (loadDataMapInput, getNoteSyncStop, the applications) and noteSyncServers sorts them per live server where the note has a place: the server reads « In conflict » when the note's per-server status there is conflict, else its place state. Each task, opportunity, draft invoice or activity link is a row with a state of its own: in conflict when its link holds one, in error when it is deleted in Odoo or an outbox row naming it is blocked, incomplete or failed, else what the server's status and the rows of no other record say. « Odoo ↗ » shows while the link is ok and opens /odoo/<model>/<id> from Odoo 18 on, the /web# form before, through CardActions.openUrl on Android. « Bring back from Odoo » runs syncService.pullNote on each server holding an ok link: it reads the records by id and merges them, sending nothing, and its status line also counts the conflicts left to resolve. While a server or record is in conflict, « Resolve » on the record's row and « Resolve the conflict » in the actions open the conflict sheet (see sync.two-way): from the open note the sheet closes and the note opens its own, elsewhere the conflict sheet opens above this one and, once resolved, pushes the note to the servers it is pending on (sendResolved; a refusal shows in the status line) and fires NOTE_PULLED. « Stop syncing » asks keep or remove and runs syncService.stopNoteSync: notes.sync_stopped (migration 2026121501) holds the stop, no push, pull or poll touches the note, an edit no longer marks it pending, and remove queues record.unlink for its task and opportunity and deletes its track copies. A stopped note shows the date of its stop and « Sync again » (resumeNoteSync, then Events.OUTBOX_QUEUED): a removal not yet run is cancelled, else the creations are queued again. A tap on ⟳ of a stopped note opens the sheet instead of pushing. The note list draws a linked note's cloud inline (an SVG filled with currentColor) in the theme's text colour, from getNoteSyncCounts over the live servers: red (--status-error-text) with « ! » and the count of servers in error or in conflict, else « ↑ » while a change waits to be sent, else ✓ for one synced server and the count for two or more; no link, no cloud. Screen readers hear « Synced with N server(s) », « N sync error(s) » or « Waiting to be sent to N server(s) ». A tap on the cloud opens this sheet over the list without opening the note, and selects the note in selection mode.",
+                    fr: "La feuille lit seulement les tables locales (loadDataMapInput, getNoteSyncStop, les applications) et noteSyncServers les répartit par serveur actif où la note a une place : le serveur se lit « En conflit » quand le statut de la note par serveur y est conflict, sinon selon l'état de sa place. Chaque lien de tâche, d'opportunité, de brouillon de facture ou d'activité est une ligne qui a son propre état : en conflit quand son lien en porte un, en erreur quand il est supprimé dans Odoo ou qu'une ligne de la file qui le nomme est blocked, incomplete ou failed, sinon ce que disent le statut du serveur et les lignes d'aucun autre enregistrement. « Odoo ↗ » paraît tant que le lien est ok et ouvre /odoo/<modèle>/<id> à partir d'Odoo 18, le formulaire /web# avant, par CardActions.openUrl sur Android. « Ramener depuis Odoo » lance syncService.pullNote sur chaque serveur qui porte un lien ok : il relit les enregistrements par id et les fusionne, sans rien envoyer, et sa ligne d'état compte aussi les conflits à résoudre. Tant qu'un serveur ou un enregistrement est en conflit, « Résoudre » sur la ligne de l'enregistrement et « Résoudre le conflit » dans les actions ouvrent la feuille de conflit (voir sync.two-way) : depuis la note ouverte la feuille se ferme et la note ouvre la sienne, ailleurs la feuille de conflit s'ouvre par-dessus celle-ci et, une fois résolue, envoie la note vers les serveurs où elle est en attente (sendResolved ; un refus s'affiche dans la ligne d'état) et déclenche NOTE_PULLED. « Ne plus synchroniser » demande garder ou retirer et lance syncService.stopNoteSync : notes.sync_stopped (migration 2026121501) garde l'arrêt, aucune poussée, aucun tirage ni sondage ne touche la note, une modification ne la marque plus en attente, et retirer met en file record.unlink pour sa tâche et son opportunité et supprime ses copies de traces. Une note arrêtée montre la date de son arrêt et « Synchroniser à nouveau » (resumeNoteSync, puis Events.OUTBOX_QUEUED) : une suppression pas encore faite est annulée, sinon les créations sont remises en file. Un appui sur le ⟳ d'une note arrêtée ouvre la feuille au lieu d'envoyer. La liste des notes dessine le nuage d'une note liée en ligne (un SVG rempli de currentColor), à la couleur du texte du thème, d'après getNoteSyncCounts sur les serveurs actifs : rouge (--status-error-text) avec « ! » et le nombre de serveurs en erreur ou en conflit, sinon « ↑ » tant qu'un changement attend d'être envoyé, sinon ✓ pour un serveur synchronisé et le nombre pour deux ou plus ; sans lien, pas de nuage. Les lecteurs d'écran entendent « Synchronisée avec N serveur(s) », « N erreur(s) de synchro » ou « En attente d'envoi vers N serveur(s) ». Un appui sur le nuage ouvre cette feuille par-dessus la liste sans ouvrir la note, et sélectionne la note en mode sélection.",
                 },
                 demo: { kind: "route", url: "/notes" },
                 files: [
@@ -3082,7 +3085,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "NotificationService syncs every server on an offline → online "
                         + "transition, retry delays ignored, and the servers with due work at "
                         + "startup, on each return to the foreground and when a timer reaches "
-                        + "the earliest retry time. That time leaves out a row already due that "
+                        + "the earliest retry time; an app with automatic sync off is left out of "
+                        + "all of them, its notes pending until a tap on sync. That time leaves out a row already due that "
                         + "waits for its dependency or for a free slot of its kind (a full upload "
                         + "lane); a row not yet due keeps its time, the later of its retry and its "
                         + "quiet window. The timer waits at least 5 s. The plugin's own connected flag needs a "
@@ -3104,8 +3108,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "NotificationService synchronise chaque serveur au passage hors "
                         + "ligne → en ligne, sans attendre les délais, et les serveurs qui ont "
                         + "du travail dû au démarrage, à chaque retour au premier plan et "
-                        + "quand une minuterie atteint la prochaine heure de reprise. Cette "
-                        + "heure ignore une ligne déjà due qui attend sa dépendance ou une place "
+                        + "quand une minuterie atteint la prochaine heure de reprise ; une app "
+                        + "en synchro automatique désactivée est laissée hors de tout cela, ses "
+                        + "notes en attente jusqu'à un appui sur Synchroniser. Cette heure ignore une ligne déjà due qui attend sa dépendance ou une place "
                         + "libre de son type (voie d'envoi de fichiers pleine) ; une ligne pas "
                         + "encore due garde son heure, la plus tardive de son essai et de sa "
                         + "fenêtre de silence. La minuterie attend au moins 5 s. Le "
@@ -5080,6 +5085,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/applicationsAddLayout.test.ts",
                     "src/__tests__/browserUrl.test.ts",
                     "src/__tests__/applicationsItemAddress.test.ts",
+                    "src/__tests__/applicationsSyncManual.test.ts",
+                    "src/__tests__/notificationService.test.ts",
+                    "src/__tests__/noteOfflineManual.test.ts",
+                    "src/__tests__/noteSyncSheetMount.test.ts",
                 ],
                 description: {
                     en: "Manage Odoo instances (URL, version, sync flags).",
@@ -5089,7 +5098,17 @@ export const FEATURE_TREE: FeatureNode[] = [
                     en: "An Application links a Server to a specific Odoo URL + database + "
                         + "version. Sync flags (autoSync, pollIntervalMinutes, ntfyTopic, "
                         + "selectedSyncConfigIds) live here so multiple instances on the same "
-                        + "server stay independent. addOdooVersionToApplications migration "
+                        + "server stay independent. autoSync off means manual only: no notice, "
+                        + "timer, return to the foreground, due-work flush or network restore "
+                        + "syncs that app, and the add and edit forms say so under the unticked "
+                        + "box (applications.sync_manual, in a live region that describes the "
+                        + "box): pending notes wait for a tap, the note's « Synchroniser » for "
+                        + "that note, or « Sync now » on the edit form for the whole server "
+                        + "(NotificationService.syncNow: syncAll, retry delays ignored, then "
+                        + "the run's message), which says in a status line how it went. A "
+                        + "resolved conflict is pushed on « Apply and synchronise » (sendResolved), and "
+                        + "the note's sync tapped offline says the note waits for the next tap. "
+                        + "addOdooVersionToApplications migration "
                         + "backfills the version column. Each Application signs in with its "
                         + "password or, once paired, with a per-device API key stored encrypted "
                         + "(addApplicationPairingColumns adds the pairing columns). The add "
@@ -5108,7 +5127,18 @@ export const FEATURE_TREE: FeatureNode[] = [
                     fr: "Une Application lie un Server à une URL Odoo + database + version "
                         + "précise. Les flags sync (autoSync, pollIntervalMinutes, ntfyTopic, "
                         + "selectedSyncConfigIds) vivent ici pour que plusieurs instances sur le "
-                        + "même serveur restent indépendantes. Migration "
+                        + "même serveur restent indépendantes. autoSync désactivé veut dire "
+                        + "manuel seulement : aucun avis, minuterie, retour au premier plan, "
+                        + "vidage du travail dû ni retour du réseau ne synchronise cette app, et "
+                        + "les formulaires d'ajout et de modification le disent sous la case "
+                        + "décochée (applications.sync_manual, dans une région live qui décrit la "
+                        + "case) : les notes en attente attendent un appui, « Synchroniser » de la "
+                        + "note pour elle seule, ou « Synchroniser maintenant » du formulaire de "
+                        + "modification pour tout le serveur (NotificationService.syncNow : "
+                        + "syncAll sans les délais de reprise, puis le message de la synchro), qui "
+                        + "dit dans une ligne d'état comment elle s'est passée. Un conflit résolu "
+                        + "part sur « Appliquer et synchroniser » (sendResolved), et la synchro de "
+                        + "la note touchée hors ligne dit que la note attend le prochain appui. Migration "
                         + "addOdooVersionToApplications backfille la colonne version. Chaque "
                         + "Application se connecte par son mot de passe ou, une fois appariée, par "
                         + "une clé API propre à l'appareil, stockée chiffrée "

@@ -17,7 +17,7 @@ import { SheetFocus } from "../../chat/chatSheetFocus";
 import { ActionSheetComponent } from "../../action_sheet/action_sheet_component";
 import type { SheetGroup } from "../../action_sheet/action_sheet_component";
 import { SyncHistoryComponent } from "../../sync_history/sync_history_component";
-import { announceResolved, NoteConflictSheetComponent } from "../conflict_sheet/note_conflict_sheet_component";
+import { NoteConflictSheetComponent, sendResolved } from "../conflict_sheet/note_conflict_sheet_component";
 
 /** The dot tone of each state, as .action-sheet__dot--<tone> draws it. */
 const TONE: Record<NoteSyncState, string> = { synced: "ok", pending: "pending", conflict: "error", error: "error" };
@@ -55,8 +55,9 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
  * the history: with props.onResolve the host takes it (the note opens its
  * own conflict sheet) and this sheet closes; without, the conflict sheet
  * opens above this one (NoteConflictSheetComponent), and once it resolved,
- * announceResolved wakes the outbox and tells the open note, then onChanged
- * and a new read. « Ramener depuis Odoo » runs pullNote on each server
+ * sendResolved pushes the note to the servers it is pending on and tells
+ * the open note, then onChanged and a new read; a refusal shows in the
+ * status line. « Ramener depuis Odoo » runs pullNote on each server
  * holding an ok link and says what came of it in a status line: updated
  * from n records, the conflicts left to resolve, nothing new, or out of
  * reach when a server could not be reached and nothing changed. « Ne plus synchroniser » opens a keep /
@@ -276,7 +277,11 @@ export class NoteSyncSheetComponent extends EnhancedComponent {
 
     /** The conflict sheet resolved: the note is sent, the open note and this sheet read it again. */
     onConflictResolved(): Promise<void> {
-        return this.run(async () => announceResolved(this.eventBus, this.props.noteId), true);
+        return this.run(async () => {
+            this.state.result = "";
+            // A refusal is said here, the sheet read again all the same: the server's state changed
+            await sendResolved(this, this.props.noteId).catch((e: unknown) => { this.state.result = errorText(e); });
+        }, true);
     }
 
     /** The servers where the note holds a record that is still in Odoo: what « Ramener » reads. */

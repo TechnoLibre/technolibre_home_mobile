@@ -12,8 +12,12 @@ import {
 } from "../../../services/note/noteConflict";
 import type { ConflictChoice, ConflictItem } from "../../../services/note/noteConflict";
 import type { MirrorField } from "../../../services/noteMirror";
-import { ConflictChangedError } from "../../../services/syncService";
+import { ConflictChangedError, RemoteRecordDeletedError, SyncConflictError, SyncService } from "../../../services/syncService";
 import type { NoteConflict } from "../../../services/syncService";
+import type { DatabaseService } from "../../../services/databaseService";
+import { isServerUnreachable } from "../../../services/odoo/odooRpcClient";
+import type { Application } from "../../../models/application";
+import { syncConfigIdFor } from "../../../models/syncConfig";
 import { BackEntry } from "../../chat/chatBackEntry";
 import { SheetFocus } from "../../chat/chatSheetFocus";
 
@@ -35,14 +39,45 @@ function heading(c: NoteConflict, servers: NoteSyncServer[]): string {
     return [server?.server ?? serverLabel(c.configId), kindLabel, record?.name ?? `#${c.resId}`].join(" · ");
 }
 
+/** What sendResolved reads and calls: a component's services. */
+interface ResolvedHost {
+    eventBus: { trigger(name: string, payload?: any): void };
+    appService: { getApps(): Promise<Application[]> };
+    databaseService: Pick<DatabaseService, "getNotePerServerStatus" | "setNotePerServerStatus" | "refreshNoteSyncStatus">;
+    syncService: Pick<SyncService, "pushNoteQueued">;
+}
+
 /**
- * Hosts that resolve outside the open note: the outbox is woken, so the
- * note now pending is sent, then NOTE_PULLED lets an open note, the list
- * and the history read it again.
+ * Hosts that resolve outside the open note: the user tapped « Appliquer
+ * et synchroniser », so the note is pushed now, in each server's queue
+ * (SyncService.pushNoteQueued), to every server it is pending on, an app
+ * with automatic sync off included: that tap is its sync button. A server
+ * out of reach leaves it pending, for the next sync; a deleted record or a
+ * new conflict is told by the note's status; any other refusal marks the
+ * server in error. Then NOTE_PULLED lets an open note, the list and the
+ * history read it again. Throws, after that, the refusals, one line each.
  */
-export function announceResolved(eventBus: { trigger(name: string, payload?: any): void }, noteId: string): void {
-    eventBus.trigger(Events.OUTBOX_QUEUED, {});
-    eventBus.trigger(Events.NOTE_PULLED, { noteId });
+export async function sendResolved(host: ResolvedHost, noteId: string): Promise<void> {
+    const refused: string[] = [];
+    try {
+        const perServer = await host.databaseService.getNotePerServerStatus(noteId);
+        for (const app of await host.appService.getApps()) {
+            if (!app.database) continue;
+            const configId = syncConfigIdFor(app.url, app.username, app.database);
+            if (perServer[configId] !== "pending") continue;
+            try {
+                await host.syncService.pushNoteQueued(SyncService.credentialsFrom(app, app.database), noteId);
+            } catch (e: unknown) {
+                if (isServerUnreachable(e) || e instanceof RemoteRecordDeletedError || e instanceof SyncConflictError) continue;
+                await host.databaseService.setNotePerServerStatus(noteId, configId, "error").catch(() => {});
+                await host.databaseService.refreshNoteSyncStatus(noteId).catch(() => {});
+                refused.push(`${serverLabel(configId)} : ${errorText(e)}`);
+            }
+        }
+    } finally {
+        host.eventBus.trigger(Events.NOTE_PULLED, { noteId });
+    }
+    if (refused.length > 0) throw new Error(refused.join("\n"));
 }
 
 /**
@@ -65,7 +100,7 @@ export function announceResolved(eventBus: { trigger(name: string, payload?: any
  * reads the sheet again instead of applying a value the user did not see.
  * Once every link is settled, the sheet closes over its own history entry
  * (BackEntry "noteConflictSheet") and calls onClose, then onResolved: the
- * host sends the note (pushToOdoo in the note, announceResolved
+ * host sends the note (pushToOdoo in the note, sendResolved
  * elsewhere). Android's back, Escape, « Annuler » and a tap on the shade
  * close it with onClose only.
  */

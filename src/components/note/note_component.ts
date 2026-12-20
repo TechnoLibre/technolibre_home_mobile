@@ -1509,8 +1509,9 @@ export class NoteComponent extends EnhancedComponent {
 	 * Sets the screen reader announcement of a sync status; reason says why
 	 * a "pending" note waits (no network, or a server that did not answer).
 	 */
-	private announceSyncStatus(status: string, reason: "offline" | "unreachable" | null = null) {
+	private announceSyncStatus(status: string, reason: "offline" | "offline_manual" | "unreachable" | null = null) {
 		const pending = reason === "offline" ? this.t("label.sync_announce_pending_offline")
+			: reason === "offline_manual" ? this.t("label.sync_announce_pending_offline_manual")
 			: reason === "unreachable" ? this.t("label.sync_announce_pending_unreachable")
 			: this.t("label.sync_announce_pending");
 		const messages: Record<string, string> = {
@@ -1664,7 +1665,11 @@ export class NoteComponent extends EnhancedComponent {
 		}
 	}
 
-	/** Offline: the note waits, per server, for syncAll on reconnect. */
+	/**
+	 * Offline: the note waits, per server, for syncAll on reconnect. An app
+	 * with automatic sync off has no sync on reconnect: the note waits there
+	 * for the next tap on sync, and the announcement says so.
+	 */
 	private async queueForReconnect(configs: SyncConfig[]) {
 		// A server whose task was deleted, and no recreation chosen in the
 		// picker, needs the online recreate prompt, and one whose creation is
@@ -1715,7 +1720,7 @@ export class NoteComponent extends EnhancedComponent {
 		if (queued.length === 0) return;
 		await this.databaseService.markNotePendingForConfigs(this.state.noteId, queued.map((c) => c.id));
 		this.state.syncStatus = "pending";
-		this.announceSyncStatus("pending", "offline");
+		this.announceSyncStatus("pending", queued.some((c) => !c.autoSync) ? "offline_manual" : "offline");
 	}
 
 	/** Reads which of the note's files some servers did not get, and the dates they propose. */

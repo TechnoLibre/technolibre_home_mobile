@@ -11,7 +11,7 @@ import {
 } from "../../services/syncHistory";
 import type { SyncHistoryEntry, SyncHistoryFilter } from "../../services/syncHistory";
 import { recordName } from "../../utils/syncLabels";
-import { announceResolved, NoteConflictSheetComponent } from "../note/conflict_sheet/note_conflict_sheet_component";
+import { NoteConflictSheetComponent, sendResolved } from "../note/conflict_sheet/note_conflict_sheet_component";
 
 type KindFilter = SyncHistoryFilter["kind"];
 
@@ -94,7 +94,7 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
  * An open conflict row whose record still holds a conflict (conflictsOf,
  * read with the rows) offers « Résoudre »: props.onResolve(noteId) when
  * the host takes it (the note's sync sheet), else this view opens the
- * conflict sheet itself and, once it resolved, announceResolved sends the
+ * conflict sheet itself and, once it resolved, sendResolved sends the
  * note. A restore sends nothing to a server.
  */
 export class SyncHistoryComponent extends EnhancedComponent {
@@ -315,7 +315,11 @@ export class SyncHistoryComponent extends EnhancedComponent {
 
     /** The sheet resolved (after its onClose): the note is sent, and the views read it again. */
     onConflictResolved(): void {
-        if (this.closedNote) announceResolved(this.eventBus, this.closedNote);
+        // A refusal marks the server in error and writes its own row in this history
+        if (this.closedNote) {
+            void sendResolved(this, this.closedNote)
+                .catch((e: unknown) => console.warn("[sync] resolved note not sent:", e instanceof Error ? e.name : typeof e));
+        }
         this.closedNote = null;
     }
 

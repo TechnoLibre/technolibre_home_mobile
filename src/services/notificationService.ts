@@ -3,7 +3,7 @@ import { Capacitor } from "@capacitor/core";
 import { EventBus } from "@odoo/owl";
 
 import { Events } from "../constants/events";
-import { SyncService, SyncCredentials } from "./syncService";
+import { SyncService, SyncCredentials, SyncResult } from "./syncService";
 import { syncConfigIdFor } from "../models/syncConfig";
 import { AppService } from "./appService";
 import { NtfyService, NtfySubscription } from "./ntfyService";
@@ -68,6 +68,12 @@ interface WakeState {
  * (SyncService.syncAll), unless it was pulled within RESUME_MIN_GAP_MS:
  * what changed in Odoo while the app was closed arrives there. Timers and
  * streams stop in the background.
+ *
+ * An app with automatic sync off is synced by hand only: no notice, tick,
+ * return to the foreground, due-work flush, retry timer or network
+ * restore syncs it (autoSyncApps), and its pending notes wait for a tap:
+ * the note's own sync, or syncNow for the whole server. The chat's outbox
+ * is not a note sync and still drains.
  *
  * Also:
  * - Syncs every server when network connectivity is restored (retry
@@ -182,9 +188,9 @@ export class NotificationService {
     await this.flushDue(true);
     try {
       if (!this.active) return;
-      for (const app of await this.appService.getApps()) {
+      for (const app of await this.autoSyncApps()) {
         if (!this.active) return;
-        if (app.database && app.autoSync) await this.runResume(app);
+        await this.runResume(app);
       }
     } catch (e) {
       console.warn("[NotificationService] foreground sync failed:", e);
@@ -192,8 +198,8 @@ export class NotificationService {
   }
 
   /**
-   * Syncs, when online, each server that has due work (see
-   * SyncService.hasDueWork), the notes « Synchroniser toutes les notes »
+   * Syncs, when online, each server with automatic sync on that has due
+   * work (see SyncService.hasDueWork), the notes « Synchroniser toutes les notes »
    * sends (SyncService.planSyncAll) and the GPS track uploads
    * (SyncService.planTrackUploads) planned first, then arms the timer of the next automatic
    * retry. Covers the queue left by a session that ended offline, which
@@ -240,7 +246,7 @@ export class NotificationService {
       // The notes and track rows they queue are due work: hasDueWork sees them below
       await this.syncService.planSyncAll();
       await this.syncService.planTrackUploads();
-      const apps = (await this.appService.getApps()).filter((a) => a.database);
+      const apps = await this.autoSyncApps();
       let synced = false;
       const pulled = new Set<string>();
       const conflicts = new Set<string>();
@@ -278,7 +284,7 @@ export class NotificationService {
 
   /**
    * Arms one timer for the earliest retry time of a failed outbox row on
-   * any server, which runs flushDue. Without it a failed creation would
+   * any server with automatic sync on, which runs flushDue. Without it a failed creation would
    * wait, app open and network up, for the next resume or reconnect.
    * Re-armed each time a row fails (SyncService.onRetryScheduled); the
    * delay is capped at RETRY_MAX_MS, beyond which setTimeout would
@@ -287,7 +293,7 @@ export class NotificationService {
    */
   private async scheduleRetry(): Promise<void> {
     const generation = ++this.retryGeneration;
-    const apps = (await this.appService.getApps()).filter((a) => a.database);
+    const apps = await this.autoSyncApps();
     let earliest: string | null = null;
     for (const app of apps) {
       const at = await this.syncService.nextRetryAt(syncConfigIdFor(app.url, app.username, app.database));
@@ -514,6 +520,32 @@ export class NotificationService {
     }
   }
 
+  /**
+   * The sync the user asks for one server (« Synchroniser maintenant » of
+   * an application's form), automatic sync on or off: for an app synced
+   * by hand it is the only sync of the whole server, its pending notes,
+   * outbox rows and Odoo's changes included. syncAll with the retry delays
+   * ignored, as for a tap, then RELOAD_NOTES and announcePulled. Returns
+   * its result (unreachable and errors say what did not go); throws when
+   * no app with a database has that sync config id, or what syncAll throws.
+   */
+  async syncNow(configId: string): Promise<SyncResult> {
+    const app = await this.findApp(configId);
+    if (!app) throw new Error(`No application for ${configId}`);
+    const result = await this.syncService.syncAll(this.appToCreds(app), undefined, { force: true });
+    this.eventBus.trigger(Events.RELOAD_NOTES);
+    this.announcePulled(new Set(result?.pulledNoteIds ?? []), new Set(result?.conflictNoteIds ?? []));
+    return result;
+  }
+
+  /**
+   * The apps with a database and automatic sync on, read again: the only
+   * ones a sync not asked by the user may run on.
+   */
+  private async autoSyncApps(): Promise<Application[]> {
+    return (await this.appService.getApps()).filter((a) => a.database && a.autoSync);
+  }
+
   /** The app with a database whose sync config id is configId, read again; undefined when none. */
   private async findApp(configId: string): Promise<Application | undefined> {
     return (await this.appService.getApps()).find(
@@ -522,8 +554,9 @@ export class NotificationService {
   }
 
   /**
-   * Syncs every application, retry delays ignored since the failures
-   * likely came from the missing network, then once more each one a later
+   * Syncs every application with automatic sync on, retry delays ignored
+   * since the failures likely came from the missing network, then once
+   * more each one a later
    * pull queued notes for: a pull that changes a note queues its other
    * servers, and those may already have been synced in the first pass.
    * The second pass respects the delays, so a creation that failed again
@@ -539,7 +572,7 @@ export class NotificationService {
     this.ntfyService.resetBackoff();
     const chatFlush = this.syncService.chat.flushAll({ force: true })
       .catch((e) => console.warn("[NotificationService] chat flush:", e));
-    const apps = (await this.appService.getApps()).filter((a) => a.database);
+    const apps = await this.autoSyncApps();
     const pulled = new Set<string>();
     const conflicts = new Set<string>();
     const syncApp = async (app: Application, force = true) => {

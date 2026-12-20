@@ -101,7 +101,11 @@ export class ApplicationsAddComponent extends EnhancedComponent {
                     </t>
                   </div>
 
-                  <label class="options-check"><input type="checkbox" id="app-add__auto_sync" t-model="state.app.autoSync"/><t t-esc="t('label.auto_sync')"/></label>
+                  <label class="options-check"><input type="checkbox" id="app-add__auto_sync" t-model="state.app.autoSync" aria-describedby="app-add__sync-manual"/><t t-esc="t('label.auto_sync')"/></label>
+                  <!-- Always in the page: unticking fills it, and a live region inserted with its text is often not read -->
+                  <div id="app-add__sync-manual" role="status" aria-live="polite">
+                    <p class="app-add__sync-manual" t-if="!state.app.autoSync" t-esc="t('applications.sync_manual')"/>
+                  </div>
 
                   <t t-if="state.app.autoSync">
                     <div class="app-add__form-group">

@@ -96,6 +96,9 @@ beforeEach(() => {
             getNoteSyncStop: vi.fn(async () => stop),
             getSyncHistory: vi.fn(async () => []),
             getAllTags: vi.fn(async () => []),
+            getNotePerServerStatus: vi.fn(async () => ({ [C1]: "pending" })),
+            setNotePerServerStatus: vi.fn(async () => undefined),
+            refreshNoteSyncStatus: vi.fn(async () => undefined),
         },
         noteService: { getNotes: vi.fn(async () => [note()]) },
         appService: {
@@ -112,6 +115,7 @@ beforeEach(() => {
                 fields: { title: { mine: "Mine", theirs: "Theirs" } }, base: {},
             }]),
             resolveConflict: vi.fn(async () => undefined),
+            pushNoteQueued: vi.fn(async () => undefined),
         },
     };
     vi.mocked(loadDataMapInput).mockReset().mockImplementation(async () => input());
@@ -264,7 +268,7 @@ describe("Note sync ⋯ sheet", () => {
         expect(action("resolve")).toBeNull();
     });
 
-    it("Résoudre opens the conflict sheet above; once resolved, the outbox runs and the note reads again", async () => {
+    it("Résoudre opens the conflict sheet above; once resolved, the note is pushed and read again", async () => {
         vi.mocked(loadDataMapInput).mockImplementation(async () => input("conflict", [
             link("project.task", 5, { params: { conflict: { fields: { title: {} } } } }),
         ]));
@@ -280,10 +284,33 @@ describe("Note sync ⋯ sheet", () => {
         window.dispatchEvent(new PopStateEvent("popstate", { state: rest }));
         await settle();
         expect(host.querySelector(".note-conflict-sheet")).toBeNull();
-        expect(env.eventBus.trigger).toHaveBeenCalledWith(Events.OUTBOX_QUEUED, {});
+        // Pushed to the server it is pending on, whether that app syncs by itself or by hand
+        expect(env.syncService.pushNoteQueued).toHaveBeenCalledTimes(1);
+        expect(env.syncService.pushNoteQueued.mock.calls[0][0]).toMatchObject({ odooUrl: URL_, database: "db1" });
+        expect(env.syncService.pushNoteQueued.mock.calls[0][1]).toBe("n1");
         expect(env.eventBus.trigger).toHaveBeenCalledWith(Events.NOTE_PULLED, { noteId: "n1" });
         expect(onChanged).toHaveBeenCalled();
         expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("a refusal of the push after a resolution marks the server in error and is said", async () => {
+        vi.mocked(loadDataMapInput).mockImplementation(async () => input("conflict", [
+            link("project.task", 5, { params: { conflict: { fields: { title: {} } } } }),
+        ]));
+        env.syncService.pushNoteQueued.mockRejectedValueOnce(new Error("Access denied"));
+        await mountSheet();
+        action("resolve")!.click(); await settle();
+        host.querySelector<HTMLButtonElement>('.note-conflict-sheet__shortcut[data-id="mine"]')!.click(); await settle();
+        host.querySelector<HTMLButtonElement>(".note-conflict-sheet__apply")!.click(); await settle();
+        const rest = { ...(window.history.state ?? {}) };
+        delete rest.noteConflictSheet;
+        window.history.replaceState(rest, "");
+        window.dispatchEvent(new PopStateEvent("popstate", { state: rest }));
+        await settle();
+        expect(env.databaseService.setNotePerServerStatus).toHaveBeenCalledWith("n1", C1, "error");
+        expect(status().textContent).toContain("Access denied");
+        expect(env.eventBus.trigger).toHaveBeenCalledWith(Events.NOTE_PULLED, { noteId: "n1" });
+        expect(onChanged).toHaveBeenCalled();
     });
 
     it("with onResolve, Résoudre hands the conflict to the host and closes", async () => {

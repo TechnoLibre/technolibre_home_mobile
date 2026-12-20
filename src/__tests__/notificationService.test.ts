@@ -1107,6 +1107,81 @@ describe("NotificationService", () => {
         });
     });
 
+    describe("automatic sync off: manual only", () => {
+        const manual = () => [fakeApp({ database: "a" }), fakeApp({ database: "m", autoSync: false })];
+        const synced = (syncService: any) => syncService.syncAll.mock.calls.map((c: any[]) => c[0].database);
+
+        it("the launch and a return to the foreground leave its due work for the button", async () => {
+            const { appService, syncService, bus } = makeServices(manual());
+            syncService.hasDueWork.mockResolvedValue(true);
+            syncService.pendingNoteIds.mockImplementation(async (id: string) => (id.endsWith("|m") ? ["waiting"] : []));
+            new NotificationService(syncService, appService, bus, network).start();
+            for (let i = 0; i < 60; i++) await Promise.resolve();
+            appStateCb!({ isActive: true });
+            for (let i = 0; i < 60; i++) await Promise.resolve();
+            expect(syncService.hasDueWork.mock.calls.map((c: any[]) => c[0])).not.toContain("https://odoo|u|m");
+            expect(synced(syncService)).not.toContain("m");
+            expect(synced(syncService)).toContain("a");
+        });
+
+        it("a network restore does not sync it", async () => {
+            const { appService, syncService, bus } = makeServices(manual());
+            syncService.pendingNoteIds.mockResolvedValue(["waiting"]);
+            new NotificationService(syncService, appService, bus, network).start();
+            for (let i = 0; i < 60; i++) await Promise.resolve();
+            syncService.syncAll.mockClear();
+            onlineCb!();
+            for (let i = 0; i < 60; i++) await Promise.resolve();
+            expect(synced(syncService)).toEqual(["a", "a"]);
+        });
+
+        it("syncNow syncs it on the user's tap, retry delays ignored, and announces what came", async () => {
+            const { appService, syncService, bus } = makeServices(manual());
+            const svc = new NotificationService(syncService, appService, bus, network);
+            svc.start();
+            for (let i = 0; i < 60; i++) await Promise.resolve();
+            syncService.syncAll.mockClear();
+            syncService.syncAll.mockResolvedValueOnce({ pushed: 1, pulled: 1, errors: [], pulledNoteIds: ["n1"], conflictNoteIds: [] });
+            const run = vi.fn();
+            const reload = vi.fn();
+            bus.addEventListener(Events.NOTES_PULLED_RUN, run);
+            bus.addEventListener(Events.RELOAD_NOTES, reload);
+            const result = await svc.syncNow("https://odoo|u|m");
+            expect(syncService.syncAll.mock.calls.map((c: any[]) => [c[0].database, c[2]])).toEqual([["m", { force: true }]]);
+            expect(result.pulledNoteIds).toEqual(["n1"]);
+            expect(reload).toHaveBeenCalledTimes(1);
+            expect((run.mock.calls[0] as any)[0].detail).toEqual({ noteIds: ["n1"], conflictNoteIds: [] });
+            await expect(svc.syncNow("https://odoo|u|gone")).rejects.toThrow();
+        });
+
+        it("Wi-Fi, a finished track or queued rows do not sync it", async () => {
+            const { appService, syncService, bus } = makeServices(manual());
+            new NotificationService(syncService, appService, bus, network).start();
+            for (let i = 0; i < 60; i++) await Promise.resolve();
+            syncService.syncAll.mockClear();
+            syncService.hasDueWork.mockResolvedValue(true);
+            wifiCb!();
+            bus.trigger(Events.TRACK_FINISHED, { entryId: "e1" });
+            bus.trigger(Events.OUTBOX_QUEUED, {});
+            for (let i = 0; i < 60; i++) await Promise.resolve();
+            expect(synced(syncService).length).toBeGreaterThan(0);
+            expect(synced(syncService)).not.toContain("m");
+        });
+
+        it("its failed rows arm no retry timer", async () => {
+            const { appService, syncService, bus } = makeServices(manual());
+            syncService.nextRetryAt.mockImplementation(async (id: string) =>
+                (id.endsWith("|m") ? new Date(Date.now() + 30_000).toISOString() : null));
+            new NotificationService(syncService, appService, bus, network).start();
+            for (let i = 0; i < 60; i++) await Promise.resolve();
+            expect(syncService.nextRetryAt.mock.calls.map((c: any[]) => c[0])).not.toContain("https://odoo|u|m");
+            syncService.hasDueWork.mockResolvedValue(true);
+            syncService.planSyncAll.mockClear();
+            await vi.advanceTimersByTimeAsync(60_000);
+            expect(syncService.planSyncAll).not.toHaveBeenCalled();
+        });
+    });
+
     describe("pulled notes", () => {
         it("counts once the notes a flush pulled on every server", async () => {
             const { appService, syncService, bus } = makeServices([fakeApp({ database: "a" }), fakeApp({ database: "b" })]);
