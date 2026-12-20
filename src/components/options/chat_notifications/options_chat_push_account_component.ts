@@ -75,25 +75,19 @@ export class OptionsChatPushAccountComponent extends EnhancedComponent {
 
     static template = xml`
     <div class="chat-push-account">
-      <div class="chat-notifications__lock" role="radiogroup" t-att-aria-label="t('chat.push_lock')">
-        <span class="chat-notifications__label" t-esc="t('chat.push_lock')"/>
-        <div class="chat-notifications__choices">
-          <button t-foreach="lockChoices" t-as="c" t-key="c.value" type="button" class="chat-new__chip" role="radio"
-                  t-att-aria-checked="props.card.lockScreen === c.value ? 'true' : 'false'"
-                  t-att-class="{'chat-new__chip--on': props.card.lockScreen === c.value}"
-                  t-on-click="() => this.onLockScreen(c.value)" t-esc="t(c.label)"/>
-        </div>
+      <p class="options-field__label" aria-hidden="true" t-esc="t('chat.push_lock')"/>
+      <div class="options-segmented" role="radiogroup" t-att-aria-label="t('chat.push_lock')">
+        <button t-foreach="lockChoices" t-as="c" t-key="c.value" type="button" class="options-segmented__item" role="radio"
+                t-att-aria-checked="props.card.lockScreen === c.value ? 'true' : 'false'"
+                t-on-click="() => this.onLockScreen(c.value)" t-esc="t(c.label)"/>
       </div>
-      <div role="radiogroup" t-att-aria-label="t('chat.push_filter')">
-        <span class="chat-notifications__label" t-esc="t('chat.push_filter')"/>
-        <div class="chat-notifications__choices">
-          <button t-foreach="filterChoices" t-as="f" t-key="f.value" type="button" class="chat-new__chip" role="radio"
-                  t-att-aria-checked="props.card.filter === f.value ? 'true' : 'false'"
-                  t-att-class="{'chat-new__chip--on': props.card.filter === f.value}"
-                  t-on-click="() => this.onFilter(f.value)" t-esc="t(f.label)"/>
-        </div>
-        <p t-if="!props.pushFlags" class="options-sync__info" t-esc="t('chat.push_filter_approx')"/>
+      <p class="options-field__label" aria-hidden="true" t-esc="t('chat.push_filter')"/>
+      <div class="options-segmented" role="radiogroup" t-att-aria-label="t('chat.push_filter')">
+        <button t-foreach="filterChoices" t-as="f" t-key="f.value" type="button" class="options-segmented__item" role="radio"
+                t-att-aria-checked="props.card.filter === f.value ? 'true' : 'false'"
+                t-on-click="() => this.onFilter(f.value)" t-esc="t(f.label)"/>
       </div>
+      <p t-if="!props.pushFlags" class="options-sync__info" t-esc="t('chat.push_filter_approx')"/>
       <label class="options-check">
         <input type="checkbox" t-att-checked="props.card.inboxNotify" t-on-change="onInbox"/>
         <t t-esc="t('chat.push_inbox')"/>
@@ -119,7 +113,7 @@ export class OptionsChatPushAccountComponent extends EnhancedComponent {
         </div>
       </t>
       <p t-foreach="browserLines()" t-as="line" t-key="line_index" class="options-sync__info" t-esc="line"/>
-      <p t-if="state.message" class="options-sync__info" role="alert" t-esc="state.message"/>
+      <p t-if="state.message" class="options-sync__info options-banner" role="alert" t-esc="state.message"/>
     </div>
   `;
 

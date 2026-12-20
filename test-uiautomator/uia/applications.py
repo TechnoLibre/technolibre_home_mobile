@@ -7,8 +7,9 @@ then its username, then four buttons. Only the ℹ button is ever tapped: it
 opens a read-only dialog that logs in and lists the server's models,
 which makes it the probe of what the app itself can reach.
 
-add_application types the URL, the username, the password and the
-database into the add form and submits it. The app may then ask for the
+add_application opens the manual block of the add form when it is folded
+(« ou saisir manuellement »), types the URL, the username, the password and
+the database, unfolding the Odoo sync row for the last, and submits it. The app may then ask for the
 biometric prompt (BiometryUtils.authenticateIfAvailable): a person must
 touch the sensor, and add_application waits for it up to BIOMETRIC_WAIT
 seconds. The password is typed as a secret (Device.type_text) and never
@@ -40,7 +41,13 @@ USERNAME_ID = "app-add__username"
 PASSWORD_ID = "app-add__password"
 DATABASE_ID = "app-add__database"
 SUBMIT_ID = "app-add__submit"
-SYNC_SUMMARY = "☁ Synchronisation Odoo (optionnel)"  # section.odoo_sync_optional
+# app_form.sync_title + app_form.optional, read as one text or with the
+# icon and parentheses of the older label « ☁ Synchronisation Odoo (optionnel) »
+SYNC_SUMMARY_RE = re.compile(r"^\W*Synchronisation Odoo\W*(\(?optionnel\)?)?\W*$")
+# app_form.or_manual, the summary of the folded manual block (older: « Saisir manuellement »)
+MANUAL_RE = re.compile(r"(?i)^\W*(ou )?saisir manuellement\W*$")
+#: Seconds add_application waits for the URL field before it opens the manual block.
+MANUAL_WAIT = 3
 
 INFO_TEXT = "ℹ"  # the info button of a row
 INFO_DESC = "Informations Odoo"  # button.odoo_info, its title
@@ -279,14 +286,18 @@ def add_application(ctx, method: str = "ui") -> None:
     d = ctx.device
     open_applications(d)
     d.tap(d.wait_for(timeout=10, resource_id=ADD_LINK_ID))
-    d.wait_for(timeout=10, resource_id=URL_ID)
+    try:
+        d.wait_for(timeout=MANUAL_WAIT, resource_id=URL_ID)
+    except UiTimeout:
+        app.tap_in_view(d, regex=MANUAL_RE)
+        d.wait_for(timeout=10, resource_id=URL_ID)
     _type_into(d, URL_ID, url)
     _type_into(d, USERNAME_ID, username)
     _type_into(d, PASSWORD_ID, password, secret=True)
     for _ in range(2):
         if d.find(resource_id=DATABASE_ID) is not None:
             break
-        app.tap_in_view(d, text=SYNC_SUMMARY)
+        app.tap_in_view(d, regex=SYNC_SUMMARY_RE)
         time.sleep(0.8)
     _type_into(d, DATABASE_ID, database)
     app.tap_in_view(d, resource_id=SUBMIT_ID)

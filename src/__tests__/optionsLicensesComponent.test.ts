@@ -2,7 +2,6 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 
 import {
-    authorsNoticeShown,
     copyrightOf,
     OptionsLicensesComponent,
     paragraphsOf,
@@ -52,7 +51,7 @@ describe("OptionsLicensesComponent", () => {
         const lame = THIRD_PARTY_NOTICES[0];
         expect(lame.authorsNotice).toContain("lame.sourceforge.net");
         expect(lame.basedOn).toEqual({ name: "LAME", url: "https://lame.sourceforge.net" });
-        const source = readFileSync("src/components/options/licenses/options_licenses_component.ts", "utf8");
+        const source = readFileSync("src/components/options/licenses/options_license_reader_component.ts", "utf8");
         expect(source).toMatch(/t-att-href="notice\.basedOn\.url"/);
         const en = (await import("../i18n/en")).translations;
         const fr = (await import("../i18n/fr")).translations;
@@ -99,21 +98,26 @@ describe("OptionsLicensesComponent", () => {
         }
     });
 
-    it("renders the emoji entry with no base licence button", () => {
+    it("renders the emoji entry with no base licence text", () => {
         const emoji = THIRD_PARTY_NOTICES.find((n) => n.name === "Unicode CLDR emoji data")!;
         expect(emoji.baseLicenseName).toBeUndefined();
         expect(emoji.baseLicenseText).toBeUndefined();
-        const template = readFileSync("src/components/options/licenses/options_licenses_component.ts", "utf8");
-        expect(template).toMatch(/<details t-if="notice\.baseLicenseText" class="options-licenses__text">/);
-        expect(template.match(/<details class="options-licenses__item"/g)).toHaveLength(1);
-        expect(template).toContain("paragraphs(notice.licenseText)");
-        expect(template).toContain("paragraphs(notice.baseLicenseText)");
-        expect(template).toContain('t-if="authorsShown(notice)"');
-        expect(template).toContain("t('options.licenses_source_link')");
-        expect(template).toContain("↗");
-        for (const gone of ["<pre", "chat-new__chip", "state.base", "toggleBase", "<button"]) expect(template).not.toContain(gone);
-        expect(template).toContain("t(notice.useKey or 'options.licenses_use'");
         expect(THIRD_PARTY_NOTICES[0].useKey).toBeUndefined();
+    });
+
+    it("lists one › row per library and no licence text", () => {
+        const source = readFileSync("src/components/options/licenses/options_licenses_component.ts", "utf8");
+        const template = source.match(/static template = xml`([\s\S]*?)`;/)![1];
+        const list = template.split('<ul class="options-licenses__list">')[1].split("</ul>")[0];
+        expect(list).toContain('t-foreach="notices" t-as="notice" t-key="notice.id"');
+        expect(list.match(/<button /g)).toHaveLength(1);
+        expect(list).toContain('<button type="button" class="options-licenses__row" t-on-click="() => this.openNotice(notice.id)">');
+        for (const shown of ['t-esc="notice.name"', 't-esc="notice.version"', 't-esc="notice.license"', "t(notice.purposeKey)", "name=\"'next'\""])
+            expect(list).toContain(shown);
+        for (const gone of ["<details", "<pre", "<summary", "paragraphs(", "licenseText", "authorsNotice", "<a "])
+            expect(template).not.toContain(gone);
+        expect(template).toContain(`<p class="options-fold__intro" t-esc="t('options.licenses_intro')"/>`);
+        expect(template).toContain('<span class="options-fold__status" t-esc="notices.length"/>');
     });
 
     function lockedVersion(pkg: string): string {
@@ -185,17 +189,6 @@ describe("OptionsLicensesComponent", () => {
         }
     });
 
-    it("shows the authors' notice unless the licence text already carries it", () => {
-        const by = (name: string) => THIRD_PARTY_NOTICES.find((n) => n.name === name)!;
-        expect(authorsNoticeShown(by("qrcode"))).toBe(false);
-        expect(authorsNoticeShown(by("dijkstrajs"))).toBe(false);
-        expect(authorsNoticeShown(by("@breezystack/lamejs"))).toBe(true);
-        expect(authorsNoticeShown(by("Unicode CLDR emoji data"))).toBe(true);
-        expect(authorsNoticeShown({ ...by("qrcode"), authorsNotice: "  " })).toBe(false);
-        for (const n of THIRD_PARTY_NOTICES)
-            expect(authorsNoticeShown(n) || n.licenseText.includes(n.authorsNotice), n.name).toBe(true);
-    });
-
     it("lists no qrcode dependency that stays out of the browser bundle", () => {
         const names = THIRD_PARTY_NOTICES.map((n) => n.name);
         expect(names).not.toContain("pngjs");
@@ -217,15 +210,12 @@ describe("OptionsLicensesComponent", () => {
     it("has its strings in both languages", async () => {
         const en = (await import("../i18n/en")).translations;
         const fr = (await import("../i18n/fr")).translations;
-        for (const key of ["options.licenses", "options.licenses_intro", "options.licenses_use", "options.licenses_source", "options.licenses_authors", "options.licenses_source_link", "options.licenses_text", "options.licenses_base_text"]) {
+        for (const key of ["options.licenses", "options.licenses_intro", "options.licenses_use", "options.licenses_source", "options.licenses_source_link", "options.licenses_base_text",
+            "options.licenses_tab_license", "options.licenses_tab_authors", "options.licenses_copy", "options.licenses_larger",
+            "options.licenses_copied", "options.licenses_copy_failed", "options.licenses_missing", "options.licenses_back"]) {
             expect(en[key]).toBeTruthy();
             expect(fr[key]).toBeTruthy();
         }
-    });
-
-    it("reflows a text once, whatever the number of renders", () => {
-        const c = make();
-        expect(c.paragraphs(THIRD_PARTY_NOTICES[0].baseLicenseText!)).toBe(c.paragraphs(THIRD_PARTY_NOTICES[0].baseLicenseText!));
     });
 
     it("gives every library a purpose line in both languages", async () => {
@@ -247,17 +237,13 @@ describe("OptionsLicensesComponent", () => {
             if (k.startsWith("options.licenses")) expect(v, k).not.toMatch(/licence/i);
     });
 
-    it("links read as links, not as rows", () => {
+    it("rows are whole-width buttons of 56 px in a plain column", () => {
         const scss = readFileSync("src/components/options/licenses/options_licenses_component.scss", "utf8");
-        const link = block(scss, "#options-component .options-licenses a {");
-        expect(link).toMatch(/display:\s*inline-flex/);
-        expect(link).toMatch(/padding:\s*0;/);
-        expect(link).toMatch(/text-decoration:\s*underline/);
-        expect(link).toMatch(/color:\s*var\(--options-icon\)/);
-        // An inline-flex box drops the space between « Code source » and « ↗ »: a gap stands in for it.
-        expect(link).toMatch(/gap:\s*0\.25em/);
+        const row = block(scss, "#options-component .options-licenses__row {");
+        expect(row).toMatch(/min-height:\s*3\.5rem/);
+        expect(row).toMatch(/width:\s*100%/);
+        expect(row).toMatch(/border:\s*1px solid var\(--options-field-border\)/);
         expect(block(scss, ".options-licenses__badge {")).toMatch(/white-space:\s*nowrap/);
-        expect(block(scss, ".options-licenses__item {")).toMatch(/border:\s*1px solid var\(--options-field-border\)/);
         // Cards: no bullet, spaced.
         const list = block(scss, "#options-component .options-licenses__list {");
         expect(list).toMatch(/list-style:\s*none/);
@@ -265,7 +251,7 @@ describe("OptionsLicensesComponent", () => {
         expect(list).toMatch(/flex-direction:\s*column/);
         expect(list).toMatch(/gap:\s*0\.5rem/);
         expect(list).toMatch(/padding:\s*0;/);
-        expect(scss).not.toMatch(/pre-wrap|monospace/);
+        expect(scss).not.toMatch(/pre-wrap|monospace|details|summary/);
     });
 
     it("the feature catalog describes the cards", () => {

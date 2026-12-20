@@ -1675,7 +1675,7 @@ describe("ChatThreadComponent message actions", () => {
         expect(bubble).toMatch(/t-on-pointerdown="\(ev\) => this.onPressDown\(row, ev\)"/);
         expect(bubble).not.toMatch(/t-on-pointerdown\.prevent/);
         expect(bubble).toMatch(/t-on-contextmenu\.prevent=""/);
-        expect(source).toMatch(/<div id="chat-thread" t-ref="root" t-on-pointerdown\.capture="onThreadPointer" t-on-click\.capture="onThreadClick">/);
+        expect(source).toMatch(/<div id="chat-thread" data-keyboard-inset="own" t-ref="root" t-on-pointerdown\.capture="onThreadPointer" t-on-click\.capture="onThreadClick">/);
     });
 
     it("what the menu offers follows Odoo: another's message no edit or delete, a notification nothing", async () => {

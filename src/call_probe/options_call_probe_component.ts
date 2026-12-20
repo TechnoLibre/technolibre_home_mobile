@@ -1,6 +1,8 @@
 import { onMounted, useState, xml } from "@odoo/owl";
 import { EnhancedComponent } from "../js/enhancedComponent";
 import { useFeatureSection } from "../utils/featureSection";
+import { useOptionsFold, type OptionsFold } from "../components/options/fold/optionsFold";
+import { OptionsIconComponent } from "../components/options/optionsIcons";
 import { SpikeCallPlugin } from "./spikeCallPlugin";
 import { CALL_PROBE_ROUTE } from "./routes";
 import { probeActive } from "./state";
@@ -18,23 +20,23 @@ import { probeActive } from "./state";
  * page draws only in a session whose boot found the switch on (probeActive),
  * so the button is disabled otherwise, and the line that says how to get
  * there describes it.
+ *
+ * The header is the common one of the Options panels (useOptionsFold):
+ * opening the row closes any other open one.
  */
 export class OptionsCallProbeComponent extends EnhancedComponent {
     static template = xml`
-        <li id="call-probe" class="options-list__item" t-att-hidden="props.hidden">
-          <div
-              class="options-camera-stream__header"
-              role="button"
-              tabindex="0"
-              t-att-aria-expanded="state.expanded ? 'true' : 'false'"
-              t-on-click="toggle"
-              t-on-keydown="onHeaderKey">
+        <li id="call-probe" class="options-list__item options-fold" t-att-class="{ 'options-fold--open': state.expanded }" t-att-hidden="props.hidden">
+          <div class="options-fold__header" role="button" tabindex="0"
+               t-att-aria-expanded="state.expanded ? 'true' : 'false'" aria-controls="options-call-probe__body"
+               t-on-click="() => this.fold.toggle()" t-on-keydown="(ev) => this.fold.onKey(ev)">
             <t t-slot="icon"/>
-            <span t-esc="t('options.call_probe')"/>
-            <span t-esc="state.expanded ? '▲' : '▼'"/>
+            <span class="options-fold__title" t-esc="t('options.call_probe')"/>
+            <span t-if="props.status" class="options-fold__status" t-esc="props.status"/>
+            <span class="options-fold__chevron" aria-hidden="true"><OptionsIconComponent name="'chevron'"/></span>
           </div>
           <t t-slot="aside"/>
-          <div t-if="state.expanded" class="options-camera-stream__body">
+          <div t-if="state.expanded" id="options-call-probe__body" class="options-fold__body options-camera-stream__body">
             <div class="options-camera-stream__setting">
               <label class="options-check">
                 <input type="checkbox"
@@ -68,6 +70,8 @@ export class OptionsCallProbeComponent extends EnhancedComponent {
         </li>
     `;
 
+    static components = { OptionsIconComponent };
+
     state = useState({
         expanded: false,
         /** The stored switch, false until read. */
@@ -79,8 +83,14 @@ export class OptionsCallProbeComponent extends EnhancedComponent {
         error: "",
     });
 
+    fold!: OptionsFold;
+
     setup(): void {
-        useFeatureSection("call-probe", () => { this.state.expanded = true; });
+        this.fold = useOptionsFold("call-probe", {
+            isOpen: () => this.state.expanded,
+            setOpen: (open) => { this.state.expanded = open; },
+        });
+        useFeatureSection("call-probe", () => this.fold.open(false));
         onMounted(async () => {
             try {
                 this.state.enabled = (await SpikeCallPlugin.enabled()).enabled === true;
@@ -89,17 +99,6 @@ export class OptionsCallProbeComponent extends EnhancedComponent {
                 this.state.error = e instanceof Error ? e.message : String(e);
             }
         });
-    }
-
-    toggle(): void {
-        this.state.expanded = !this.state.expanded;
-    }
-
-    onHeaderKey(ev: KeyboardEvent): void {
-        if (ev.key === "Enter" || ev.key === " ") {
-            ev.preventDefault();
-            this.toggle();
-        }
     }
 
     /** Opens the probe's page, through the router like every other row. */

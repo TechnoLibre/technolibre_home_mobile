@@ -1,3 +1,42 @@
 .options-chat__limit {
 	width: 6rem;
 }
+
+// The space the chat files use, as a line of text and a bar under it: the
+// bar's track is the button surface, its fill the page's green, its width
+// the share of the limit (spacePercent).
+#options-component .options-chat__space,
+#options-component .options-chat__mute-state {
+	font-size: 0.9375rem;
+	margin: 0.25rem 0 0.5rem;
+	overflow-wrap: anywhere;
+}
+
+#options-component .options-chat__meter {
+	background-color: var(--surface-btn);
+	border-radius: 0.25rem;
+	height: 0.5rem;
+	margin: 0 0 0.5rem;
+	overflow: hidden;
+}
+
+#options-component .options-chat__meter-fill {
+	background-color: var(--options-icon);
+	height: 100%;
+}
+
+// Remove all and turn back on: each alone on its line, on the body's width.
+#options-component .options-chat__unmute,
+#options-chat__body .options-group > .options-danger {
+	margin-top: 0.5rem;
+	width: 100%;
+}
+
+#options-component .options-chat__server {
+	margin-bottom: 0.5rem;
+	width: 100%;
+}
+
+#options-component .options-chat__ring-help {
+	margin-top: 0.5rem;
+}

@@ -2,7 +2,7 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { EventBus } from "@odoo/owl";
 
-import { OptionsChatComponent } from "../components/options/chat/options_chat_component";
+import { OptionsChatComponent, spaceRatio } from "../components/options/chat/options_chat_component";
 import { Events } from "../constants/events";
 import { chatSettings, CHAT_SETTINGS_KEY } from "../services/chat/chatSettings";
 import { t } from "../i18n";
@@ -285,5 +285,107 @@ describe("OptionsChatComponent attachment cache", () => {
         expect(confirm.mock.calls[0][0]).toMatch(/not sent/);
         expect(attachments.clear).toHaveBeenCalledWith({});
         confirm.mockRestore();
+    });
+});
+
+const MB = 1024 * 1024;
+const CHAT_SOURCE = readFileSync(
+    resolve(dirname(fileURLToPath(import.meta.url)), "..", "components", "options", "chat", "options_chat_component.ts"),
+    "utf8",
+);
+/** The markup between the backticks of the component's xml`…`. */
+const CHAT_TEMPLATE = CHAT_SOURCE.match(/static template = xml`([\s\S]*?)`;/)![1];
+const OPTIONS_SCSS = readFileSync(
+    resolve(dirname(fileURLToPath(import.meta.url)), "..", "components", "options", "options_component.scss"),
+    "utf8",
+);
+
+/** The text of the first tag opened by `opener` up to its matching closing tag `</name>`. */
+function element(template: string, opener: string, name: string): string {
+    const start = template.indexOf(opener);
+    if (start < 0) return "";
+    const tag = new RegExp(`<(/?)${name}\\b[^>]*?(/?)>`, "g");
+    tag.lastIndex = start;
+    let depth = 0;
+    for (let m = tag.exec(template); m; m = tag.exec(template)) {
+        if (m[1]) depth--;
+        else if (!m[2]) depth++;
+        if (depth === 0) return template.slice(start, m.index + m[0].length);
+    }
+    return "";
+}
+
+describe("OptionsChatComponent layout", () => {
+    it.each([
+        [0, 500, 0],
+        [250 * MB, 500, 0.5],
+        [900 * MB, 500, 1],
+        [10, 0, 0],
+        [10, NaN, 0],
+        [10, -5, 0],
+        [-10, 500, 0],
+    ])("spaceRatio(%j, %j) is %j", (b, l, want) => expect(spaceRatio(b, l)).toBeCloseTo(want));
+
+    it("opens on one intro line", () => {
+        expect(CHAT_TEMPLATE).toContain(`<p class="options-fold__intro" t-esc="t('options.intro.chat')"/>`);
+    });
+
+    it("groups privacy, list and photos, files, do not disturb and channel ringing", () => {
+        const keys = [...CHAT_TEMPLATE.matchAll(/<h4 class="options-group__title" t-esc="t\('([\w.]+)'\)"\/>/g)].map((m) => m[1]);
+        expect(keys).toEqual([
+            "chat.group_privacy", "chat.group_list_photos", "chat.attachment_files", "chat.global_mute", "chat.notify_general",
+        ]);
+        expect(CHAT_TEMPLATE.match(/class="options-group"/g)).toHaveLength(5);
+        const helps = [...CHAT_TEMPLATE.matchAll(/<OptionsHelpComponent\b[^>]*text="t\('([\w.]+)'\)"/g)].map((m) => m[1]);
+        expect(helps).toEqual(["chat.send_read_hint", "chat.ask_compress_hint"]);
+        expect(CHAT_TEMPLATE).toMatch(/<p class="options-check__hint" t-esc="t\('chat.send_typing_hint'\)"\s*\/>/);
+        expect(CHAT_TEMPLATE).toMatch(/<p class="options-check__hint" t-esc="t\('chat.cache_purge_hint'\)"\s*\/>/);
+    });
+
+    it("list order and channel ringing are radio groups; the six durations sit in a 3-column grid", () => {
+        const order = element(CHAT_TEMPLATE, `<div class="options-segmented" role="radiogroup" t-att-aria-label="t('chat.list_order')">`, "div");
+        const ring = element(CHAT_TEMPLATE, `<div class="options-segmented" role="radiogroup" t-att-aria-label="t('chat.notify_general')">`, "div");
+        for (const group of [order, ring]) {
+            expect(group).toContain('class="options-segmented__item"');
+            expect(group).toContain('role="radio"');
+            expect(group).toContain("t-att-aria-checked=");
+            expect(group).not.toContain("chat-new__chip");
+        }
+        // The server choice is a radio too, no longer a tab
+        const server = element(CHAT_TEMPLATE, `<div t-if="state.mode === 'chips'" class="options-segmented" role="radiogroup"`, "div");
+        expect(server).toContain('role="radio"');
+        expect(CHAT_TEMPLATE).not.toContain('role="tab"');
+        expect(CHAT_TEMPLATE).not.toContain("aria-selected");
+        const mute = element(CHAT_TEMPLATE, '<div class="options-segmented options-segmented--grid3">', "div");
+        expect(mute).toContain('t-foreach="muteChoices"');
+        expect(mute).toContain("t-esc=\"t(m.label)\"");
+        expect(mute).toContain('class="options-segmented__item"');
+        const grid = OPTIONS_SCSS.slice(OPTIONS_SCSS.indexOf("#options-component .options-segmented--grid3 {"));
+        expect(grid.slice(0, grid.indexOf("}"))).toMatch(/grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\)/);
+        expect(CHAT_TEMPLATE).not.toContain("chat-new__chip");
+    });
+
+    it("the files bar reports used against the limit", async () => {
+        stubStorage();
+        const c = new (OptionsChatComponent as any)();
+        Object.defineProperty(c, "chatService", {
+            value: { attachments: { space: vi.fn(async () => 512 * MB), warning: vi.fn(async () => false) } },
+        });
+        c.env = { eventBus: new EventBus() };
+        c.setup();
+        expect(c.state.spaceBytes).toBe(0);
+        await c.loadCache();
+        expect(c.state.spaceBytes).toBe(512 * MB);
+        expect(c.spacePercent()).toBe(25); // of the 2048 MB default
+        const meter = element(CHAT_TEMPLATE, '<div class="options-chat__meter" role="meter"', "div");
+        expect(meter).toContain('aria-valuemin="0"');
+        expect(meter).toContain('aria-valuemax="100"');
+        expect(meter).toContain('t-att-aria-valuenow="spacePercent()"');
+        expect(CHAT_TEMPLATE).toMatch(/<button type="button" class="options-danger"[^>]*t-on-click="onClearAll"/);
+    });
+
+    it("the warnings keep their role and become banners", () => {
+        expect(CHAT_TEMPLATE).toMatch(/<p t-if="state.cacheWarn" class="options-sync__info options-banner" role="alert"/);
+        expect(CHAT_TEMPLATE).toMatch(/<p t-if="state.error" class="options-sync__info options-banner" role="alert"/);
     });
 });

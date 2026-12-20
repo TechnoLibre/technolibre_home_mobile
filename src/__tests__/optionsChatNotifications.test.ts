@@ -10,7 +10,8 @@ import { Directory, Filesystem } from "@capacitor/filesystem";
 import { App } from "@capacitor/app";
 import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
 
-import { OptionsChatNotificationsComponent } from "../components/options/chat_notifications/options_chat_notifications_component";
+import { OptionsChatNotificationsComponent, listeningTone } from "../components/options/chat_notifications/options_chat_notifications_component";
+import type { PushHealth } from "../plugins/chatPushPlugin";
 import { OptionsChatPushAccountComponent } from "../components/options/chat_notifications/options_chat_push_account_component";
 import { fakeChatPushNative, type FakeChatPushNative } from "../__mocks__/chatPushNative";
 import { CLIMB_RELEASE_MARGIN, chatSettings, setChatSettings, type BrowserMode, type ClimbThreshold, type NotifyLevel } from "../services/chat/chatSettings";
@@ -827,5 +828,38 @@ describe("OptionsChatNotificationsComponent", () => {
         native.exempt = true;
         await c.load();
         expect(c.state.level).toBe(chatSettings().notifyLevel);
+    });
+});
+
+describe("listeningTone", () => {
+    /** A health snapshot that listens without fault, with `over` on top. */
+    const health = (over: Partial<PushHealth> = {}): PushHealth => ({
+        at: 0, level: 3, effectiveLevel: 3, mode: "poll_15", climbReason: null, realtimeBuild: false, serviceAlive: true,
+        ntfys: [{ url: "https://ntfy.example.com", state: "connected", reason: null, lastContactAt: 0, configIds: ["a"] }],
+        accounts: [{ configId: "a", via: "ntfy", state: "ok", reason: null, lastCheckAt: 0 }],
+        undecryptable: 0, faults: 0, heldLost: 0, notificationsAllowed: true, batteryExempt: true,
+        ...over,
+    });
+
+    it("no snapshot yet is off", () => expect(listeningTone(null)).toBe("off"));
+
+    it("level 5 is off", () => expect(listeningTone(health({ mode: "off" }))).toBe("off"));
+
+    it("an ntfy in error warns", () => {
+        expect(listeningTone(health({
+            ntfys: [
+                { url: "https://ntfy.example.com", state: "connected", reason: null, lastContactAt: 0, configIds: ["a"] },
+                { url: "https://ntfy.example.org", state: "error", reason: "unreachable", lastContactAt: 0, configIds: ["b"] },
+            ],
+        }))).toBe("warn");
+    });
+
+    it.each(["error", "session_expired", "no_session"] as const)("an account in %s warns", (state) => {
+        expect(listeningTone(health({ accounts: [{ configId: "a", via: "odoo", state, reason: null, lastCheckAt: 0 }] }))).toBe("warn");
+    });
+
+    it("everything listening is ok", () => {
+        expect(listeningTone(health())).toBe("ok");
+        expect(listeningTone(health({ accounts: [{ configId: "a", via: "ntfy", state: "waiting", reason: null, lastCheckAt: 0 }] }))).toBe("ok");
     });
 });

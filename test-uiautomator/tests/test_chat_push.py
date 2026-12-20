@@ -324,6 +324,35 @@ class OptionsScreenTest(unittest.TestCase):
         # the chip after « État de l'écoute » is not the second card's
         self.assertLess(cards[1].lock_nodes["hidden_locked"].bounds[1], 1350)
 
+    def test_cards_keep_their_lock_choices_when_the_listening_state_heads_the_section(self):
+        nodes = parse_dump(
+            "<?xml version='1.0' ?><hierarchy rotation=\"0\">"
+            + "".join(
+                f'<node text="{text}" resource-id="" class="android.view.View" package="ca.erplibre.home" '
+                f'content-desc="" bounds="[0,{100 * k}][900,{100 * k + 50}]" />'
+                for k, text in enumerate(
+                    [
+                        "État de l'écoute",
+                        "Aucun état lu pour l'instant.",
+                        "bureau",
+                        "ntfy : https://ntfy.example.com",
+                        *chat.LOCK_LABELS.values(),
+                        "maison",
+                        "ntfy : aucun",
+                        *chat.LOCK_LABELS.values(),
+                    ]
+                )
+            )
+            + "</hierarchy>"
+        )
+        cards = chat.account_cards(nodes)
+        self.assertEqual([c.label for c in cards], ["bureau", "maison"])
+        for card in cards:
+            self.assertEqual(sorted(card.lock_nodes), sorted(chat.LOCK_LABELS))
+        # each card's choices are its own, below its heading
+        self.assertGreater(cards[1].lock_nodes["never"].index, cards[1].label_node.index)
+        self.assertLess(cards[0].lock_nodes["always"].index, cards[1].label_node.index)
+
     def test_lock_mode(self):
         cards = chat.account_cards(self.nodes)
         self.assertEqual(cards[0].lock_mode, "always")

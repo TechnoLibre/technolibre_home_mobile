@@ -49,7 +49,9 @@ interface SectionView extends OptionsSection {
  * component), never by `t-if`: a component stays mounted, so an unfolded
  * panel and its plugin listeners survive while rows show and hide. A row
  * component receives its registry icon through its `icon` slot, which it
- * places first in its header.
+ * places first in its header, and its state through its `status` prop: a
+ * panel shows it in its own header, before its chevron, and its aside
+ * holds the star alone. A route row ends its link with a ›.
  *
  * Above the sections, outside a search: the favourites as a grid of
  * shortcuts (or, in the order by hand, a list to arrange by drag), then
@@ -185,17 +187,18 @@ export class OptionsComponent extends EnhancedComponent {
                    t-on-click.stop.prevent="() => this.onRouteClick(row)">
                   <OptionsIconComponent name="row.icon"/>
                   <span t-esc="title(row)"/>
+                  <span class="options-list__next"><OptionsIconComponent name="'next'"/></span>
                 </a>
                 <OptionsRowAsideComponent row="row" title="title(row)" status="state.statuses[row.id]"
                                           pinned="state.favorites.pinned.includes(row.id)"
                                           onTogglePin.bind="onTogglePin"/>
               </li>
-              <t t-else="" t-component="row.component" hidden="!visible.has(row.id)">
+              <t t-else="" t-component="row.component" hidden="!visible.has(row.id)" status="state.statuses[row.id]">
                 <t t-set-slot="icon">
                   <OptionsIconComponent name="row.icon"/>
                 </t>
                 <t t-set-slot="aside">
-                  <OptionsRowAsideComponent row="row" title="title(row)" status="state.statuses[row.id]"
+                  <OptionsRowAsideComponent row="row" title="title(row)" status="row.kind === 'panel' ? null : state.statuses[row.id]"
                                             pinned="state.favorites.pinned.includes(row.id)"
                                             onTogglePin.bind="onTogglePin"/>
                 </t>

@@ -29,15 +29,18 @@
 	font-weight: 400;
 }
 
+// An alert line, in the theme's warning colour: --options-warn inside the
+// Options page, the theme's error text elsewhere.
 .chat-notifications__alarm {
-	color: #c0392b;
+	color: var(--options-warn, var(--status-error-text));
 }
 
 // An alert inside a panel body also carries options-sync__info, whose body
 // rule (0,2,1) makes it muted and small; this rule (0,3,1) outranks it
-// whatever the load order, so the alert stays red at the row's size.
+// whatever the load order, so the alert keeps the warning colour at the
+// row's size.
 .options-sync__body p.options-sync__info.chat-notifications__alarm {
-	color: #c0392b;
+	color: var(--options-warn, var(--status-error-text));
 	font-size: 0.9375rem;
 }
 
@@ -45,12 +48,6 @@
 	margin: 0.8rem 0;
 	padding-top: 0.4rem;
 	border-top: 1px solid rgba(128, 128, 128, 0.4);
-}
-
-.chat-notifications__label {
-	display: block;
-	margin: 0.4rem 0 0.2rem;
-	font-size: 0.9em;
 }
 
 .chat-notifications__field {
@@ -72,20 +69,73 @@
 	overflow-wrap: anywhere;
 }
 
-// A row of choice buttons (browser mode, lock screen, filter, account
-// actions): the row wraps and a long label breaks inside its button, so
-// every label reads whole from 320 px wide, without horizontal scroll. The
-// chip rule has two classes to outrank .chat-new__chip, which keeps its
-// labels on one line for the chat's own scrolling rows.
-.chat-notifications__choices {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 0.4rem;
+// The listening state, first in the body: a dot coloured by its tone
+// beside the heading, the state's lines, the button that checks now. The
+// dot is decoration (aria-hidden): the lines say the state in words.
+.chat-notifications__listening {
+	margin: 0 0 0.5rem;
 }
 
-.chat-notifications__choices .chat-new__chip {
-	max-width: 100%;
-	white-space: normal;
-	overflow-wrap: break-word;
-	text-align: left;
+.chat-notifications__listening-head {
+	align-items: center;
+	display: flex;
+	gap: 0.5rem;
+
+	> h4 {
+		font-size: 0.9375rem;
+		font-weight: 600;
+		margin: 0.25rem 0;
+	}
+}
+
+.chat-notifications__dot {
+	border-radius: 50%;
+	flex: none;
+	height: 0.75rem;
+	width: 0.75rem;
+}
+
+.chat-notifications__dot--ok {
+	background-color: var(--options-icon);
+}
+
+.chat-notifications__dot--warn {
+	background-color: var(--options-warn);
+}
+
+.chat-notifications__dot--off {
+	background-color: var(--options-muted);
+}
+
+// Scan and paste of an account card, side by side on two equal columns;
+// a long label wraps inside its button.
+.chat-notifications__actions {
+	display: grid;
+	gap: 0.5rem;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	margin: 0.25rem 0 0.5rem;
+}
+
+.chat-notifications__odoo-url {
+	margin: 0.25rem 0 0.5rem;
+}
+
+// Removing an account's ntfy ends its card, alone on its line.
+.chat-notifications__card > .options-danger {
+	margin-top: 0.5rem;
+	width: 100%;
+}
+
+// The segmented choices of a card (lock screen, conversations) under the
+// small label that names them.
+#options-component .chat-push-account .options-field__label {
+	margin: 0.5rem 0 0.25rem;
+}
+
+// The refusal banner holds a paragraph of the body's info class: it reads
+// in the banner's colour and size, not the muted grey of an info line.
+#options-component .options-banner p.options-sync__info {
+	color: inherit;
+	font-size: inherit;
+	margin: 0 0 0.5rem;
 }

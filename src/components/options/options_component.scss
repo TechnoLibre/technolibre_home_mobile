@@ -9,9 +9,10 @@
 
 // ── Colours of the page, per theme ────────────────────────────────────────────
 // The green of the icons, the grey of states, titles and hints, the tints of
-// the favourites and recents, and the star. Every text colour keeps 4.5:1 on
-// its background, every icon and the star 3:1. The dark theme's values are
-// the defaults, for a page drawn before a theme is set.
+// the favourites, the recents and the open expandable row, and the star.
+// Every text colour keeps 4.5:1 on its background, every icon and the star
+// 3:1. The dark theme's values are the defaults, for a page drawn before a
+// theme is set.
 #options-component {
 	--options-icon: #31d53d;
 	--options-on-icon: #000;
@@ -27,6 +28,9 @@
 	--options-arrange-border: #4a4a4a;
 	--options-star: #f5c542;
 	--options-star-off: #8a8a8a;
+	--options-open-bg: #1f2a1f;
+	--options-open-border: #2c4a2c;
+	--options-warn: var(--status-error-text);
 }
 
 :root[data-theme="dark-grey"] #options-component {
@@ -39,6 +43,8 @@
 	--options-recent-border: #3a3a3a;
 	--options-arrange-bg: #262626;
 	--options-arrange-border: #555;
+	--options-open-bg: #1e2a22;
+	--options-open-border: #355a3f;
 }
 
 :root[data-theme="light"] #options-component {
@@ -57,6 +63,8 @@
 	// A darker amber keeps the pinned star above 3:1 on white.
 	--options-star: #b07800;
 	--options-star-off: #767676;
+	--options-open-bg: #e6f4e8;
+	--options-open-border: #9fd3a8;
 }
 
 :root[data-theme="light-warm"] #options-component {
@@ -74,6 +82,8 @@
 	--options-arrange-border: #c9b292;
 	--options-star: #b07800;
 	--options-star-off: #8a6d4b;
+	--options-open-bg: #e9f1dc;
+	--options-open-border: #a9c48b;
 }
 
 // A filtered, unavailable or developer-only row keeps its component mounted
@@ -228,8 +238,8 @@
 		grid-column: 1 / -1;
 	}
 
-	// The header, a link or a role="button": its icon, its title, and for a
-	// panel the ▼ and any count, in grey after the title.
+	// The header, a link or a role="button": its icon, its title, then in
+	// grey a panel's state and chevron, or a route's ›.
 	& > :first-child {
 		align-items: center;
 		box-sizing: border-box;
@@ -305,22 +315,77 @@
 	}
 }
 
-// Header of a collapsible Options section (sync, chat, chat notifications,
-// licences): the title on the left, its ▲/▼ pushed to the right edge.
-.options-sync__header {
-	align-items: center;
+// ── Expandable rows: one rule for every panel ─────────────────────────────────
+// Closed, a 56 px header: icon, title, a grey state when the row has one,
+// the chevron. Open, the row becomes a card: a 2 px border drawn inside it
+// (an outline, painted over the header's tint, so the row keeps its size), a
+// tinted header with the title in bold and the chevron turned up, and the
+// body inside the same card. The aside's star takes the header's tint.
+#options-component .options-fold__header {
 	cursor: pointer;
-	display: flex;
-	gap: 0.5rem;
 	user-select: none;
+}
 
-	> span:last-child { margin-left: auto; }
+#options-component .options-fold__title {
+	overflow-wrap: anywhere;
+}
+
+#options-component .options-fold__chevron,
+#options-component .options-list__next {
+	align-items: center;
+	color: var(--options-muted);
+	display: flex;
+	flex: none;
+}
+
+#options-component .options-fold__chevron {
+	transition: transform 0.2s;
+}
+
+#options-component .options-fold__header[aria-expanded="true"] .options-fold__chevron {
+	transform: rotate(180deg);
+}
+
+// An open row is outlined with the card's radius and clips its tinted
+// header and aside to it, so the tint never shows past the rounded corners
+// of a row in the middle of the card; the card's focus rings are drawn
+// inward and stay whole.
+#options-component .options-fold--open {
+	border-radius: 0.875rem;
+	outline: 2px solid var(--options-open-border);
+	outline-offset: -2px;
+	overflow: hidden;
+}
+
+#options-component .options-fold--open > .options-fold__header,
+#options-component .options-fold--open > .options-row-aside {
+	align-self: stretch;
+	background-color: var(--options-open-bg);
+}
+
+#options-component .options-fold--open > .options-fold__header .options-fold__title {
+	font-weight: 700;
+}
+
+// The body of an open row: its one intro line in grey, then its content.
+// Its fields and lists are 48 px tall, the size of every form control.
+.options-fold__body input,
+.options-fold__body select {
+	min-height: 3rem;
+}
+
+#options-component .options-fold__intro {
+	color: var(--options-muted);
+	font-size: 0.875rem;
+	font-weight: 400;
+	line-height: 1.4;
+	margin: 0.5rem 0 0.75rem;
 }
 
 // The body of an unfolded panel: a column of regular text inset like the
 // header title. Its buttons keep their own width, a number field is sized
 // for a few digits, a sub-title reads as a small muted uppercase heading. A
-// label holding a text and a field is a 44 px row with the field on the
+// label holding a text and a field is a 56 px row with the field on the
 // right; an explanatory paragraph is muted and smaller. Both selectors are
 // descendant, so a card nested in the body (a push account) gets them too.
 .options-sync__body {
@@ -345,9 +410,9 @@
 	label.options-sync__info {
 		align-items: center;
 		display: flex;
-		gap: 0.5rem;
+		gap: 0.75rem;
 		justify-content: space-between;
-		min-height: 2.75rem;
+		min-height: 3.5rem;
 	}
 	p.options-sync__info {
 		color: var(--options-muted, var(--text-greyed-out));
@@ -357,18 +422,23 @@
 	}
 }
 
-// A checkbox or a radio with its label: a 44 px touch row, the 20 px box on
-// the left in the theme accent, the label text semi-bold after it. Not scoped
-// to #options-component, so screens outside Options use it as well.
+// A checkbox or a radio with its label, the whole row clickable: 56 px tall,
+// the label text semi-bold on the left, the control on the right, 12 px
+// between them (row-reverse: the markup writes the box first). A radio keeps
+// its native dot in the theme accent; a checkbox is drawn as a switch, a
+// 48 × 28 px track whose knob, a `::before` circle, moves right when checked.
+// Not scoped to #options-component, so screens outside Options use it too.
 .options-check {
 	align-items: center;
 	cursor: pointer;
 	display: flex;
+	flex-direction: row-reverse;
 	font-size: 0.9375rem;
 	font-weight: 600;
 	gap: 0.75rem;
+	justify-content: space-between;
 	line-height: 1.3;
-	min-height: 2.75rem;
+	min-height: 3.5rem;
 	padding: 0.25rem 0;
 
 	input[type="checkbox"],
@@ -376,21 +446,368 @@
 		accent-color: var(--accent-color);
 		cursor: pointer;
 		flex: 0 0 auto;
-		height: 1.25rem;
 		margin: 0;
+		min-height: 0;
+	}
+	input[type="radio"] {
+		height: 1.25rem;
 		width: 1.25rem;
+	}
+	input[type="checkbox"] {
+		-webkit-appearance: none;
+		appearance: none;
+		background-color: var(--surface-btn);
+		border: 0;
+		border-radius: 0.875rem;
+		height: 1.75rem;
+		position: relative;
+		transition: background-color 0.15s;
+		width: 3rem;
+
+		&::before {
+			background-color: var(--text-greyed-out);
+			border-radius: 50%;
+			content: "";
+			height: 1.25rem;
+			left: 0.25rem;
+			position: absolute;
+			top: 0.25rem;
+			transition: transform 0.15s;
+			width: 1.25rem;
+		}
+		&:checked {
+			background-color: var(--accent-color);
+		}
+		&:checked::before {
+			background-color: var(--input-bg);
+			transform: translateX(1.25rem);
+		}
+		&:focus-visible {
+			outline: 2px solid var(--accent-color);
+			outline-offset: 2px;
+		}
+		&:disabled {
+			cursor: default;
+			opacity: 0.5;
+		}
 	}
 }
 
-// The explanation under a check: regular, smaller and muted, its left edge
-// under the label text (box 1.25rem + gap 0.75rem). --options-muted exists
-// only inside Options; elsewhere the theme's greyed-out text colour applies.
+// The explanation under a check: regular, smaller and muted, under the label
+// text it explains. --options-muted exists only inside Options; elsewhere
+// the theme's greyed-out text colour applies.
 .options-check__hint {
 	color: var(--options-muted, var(--text-greyed-out));
 	font-size: 0.8125rem;
 	font-weight: 400;
 	line-height: 1.4;
-	margin: -0.125rem 0 0.75rem 2rem;
+	margin: -0.25rem 0 0.75rem 0;
+}
+
+// ── Building blocks of a panel body ───────────────────────────────────────────
+// A sub-group: its title in small grey capitals under a separator, a help
+// button possibly at its right.
+#options-component .options-group {
+	border-top: 1px solid var(--options-separator);
+	margin-top: 0.75rem;
+	padding-top: 0.5rem;
+}
+
+#options-component .options-group__title {
+	align-items: center;
+	color: var(--options-muted);
+	display: flex;
+	font-size: 0.75rem;
+	font-weight: 700;
+	gap: 0.5rem;
+	justify-content: space-between;
+	letter-spacing: 0.08em;
+	margin: 0 0 0.25rem;
+	min-height: 2rem;
+	text-transform: uppercase;
+}
+
+// A group's title with its ⓘ at the right; the help the ⓘ shows takes the
+// whole width under both. The title is an <h4> of its own, so the help text
+// keeps the regular case and weight.
+#options-component .options-group__head {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+
+	> .options-group__title {
+		flex: 1 1 0;
+		min-width: 0;
+	}
+	> .options-help__text {
+		flex: 1 1 100%;
+	}
+}
+
+// A field with its label above it, one cell of an .options-pair.
+#options-component .options-field {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	min-width: 0;
+}
+
+#options-component .options-field__label {
+	color: var(--options-muted);
+	font-size: 0.8125rem;
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+// A plain button of a panel body: 48 px, the button surface, its label
+// wrapping rather than cut.
+#options-component .options-button {
+	background-color: var(--surface-btn);
+	border: 0;
+	border-radius: 0.5rem;
+	color: var(--text);
+	cursor: pointer;
+	min-height: 3rem;
+	overflow-wrap: anywhere;
+	padding: 0.375rem 0.75rem;
+	white-space: normal;
+
+	&:disabled {
+		cursor: default;
+		opacity: 0.5;
+	}
+}
+
+// A setting row: its text (and a grey hint under it) on the left, its
+// control on the right, 56 px tall, 12 px apart; it wraps on a narrow screen.
+#options-component .options-row {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.75rem;
+	justify-content: space-between;
+	min-height: 3.5rem;
+}
+
+#options-component .options-row__text {
+	display: flex;
+	flex: 1 1 12rem;
+	flex-direction: column;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+#options-component .options-row__hint {
+	color: var(--options-muted);
+	font-size: 0.8125rem;
+	font-weight: 400;
+}
+
+// Two fields side by side, one under the other on a width under 20rem: a
+// column is at least 10rem wide, so a narrower row holds only one.
+#options-component .options-pair {
+	display: grid;
+	gap: 0.75rem;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+}
+
+// A number between − and +, each a 48 px button.
+#options-component .options-stepper {
+	align-items: center;
+	display: inline-flex;
+	gap: 0.5rem;
+
+	button {
+		align-items: center;
+		background-color: var(--surface-btn);
+		border: 0;
+		border-radius: 0.5rem;
+		color: var(--text);
+		cursor: pointer;
+		display: flex;
+		height: 3rem;
+		justify-content: center;
+		padding: 0;
+		width: 3rem;
+
+		&:disabled {
+			cursor: default;
+			opacity: 0.5;
+		}
+	}
+	input {
+		text-align: center;
+		width: 4rem;
+	}
+}
+
+// A field followed by its unit (« Mo », « h »).
+#options-component .options-suffix {
+	align-items: center;
+	display: inline-flex;
+	gap: 0.5rem;
+	white-space: normal;
+}
+
+// The largest-file field of Synchronisation Odoo: wide enough for its
+// « no limit » placeholder, which a number field otherwise cuts.
+#options-component .options-sync__max {
+	width: 7.5rem;
+}
+
+// Exclusive choices as segmented buttons: equal items on one row, or on a
+// grid of three columns. An item is a 48 px button whose label wraps rather
+// than being cut; the chosen one takes the page's green.
+#options-component .options-segmented {
+	display: flex;
+	gap: 0.375rem;
+
+	> .options-segmented__item {
+		flex: 1 1 0;
+	}
+}
+
+#options-component .options-segmented--grid3 {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+#options-component .options-segmented__item {
+	align-items: center;
+	background-color: var(--surface-btn);
+	border: 1px solid var(--options-field-border);
+	border-radius: 0.5rem;
+	color: var(--options__item__color);
+	cursor: pointer;
+	display: flex;
+	gap: 0.375rem;
+	justify-content: center;
+	min-height: 3rem;
+	min-width: 0;
+	overflow-wrap: anywhere;
+	padding: 0.375rem 0.5rem;
+	text-align: center;
+	white-space: normal;
+}
+
+#options-component .options-segmented__item[aria-checked="true"] {
+	background-color: var(--options-icon);
+	border-color: var(--options-icon);
+	color: var(--options-on-icon);
+	font-weight: 700;
+}
+
+// A row that opens another page: its title and a grey line under it, a ›
+// at the right.
+#options-component .options-link-row {
+	align-items: center;
+	background: none;
+	border: 0;
+	color: var(--options__item__color);
+	cursor: pointer;
+	display: flex;
+	gap: 0.75rem;
+	min-height: 3.5rem;
+	padding: 0;
+	text-align: left;
+	text-decoration: none;
+	width: 100%;
+}
+
+// A link row alone in a card of its own, at the top of a panel body.
+#options-component .options-link-card {
+	border: 1px solid var(--options-separator);
+	border-radius: 0.75rem;
+	margin: 0 0 0.5rem;
+	padding: 0 0.75rem;
+}
+
+#options-component .options-link-row__icon {
+	color: var(--options-icon);
+	display: flex;
+	flex: none;
+}
+
+#options-component .options-link-row__text {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+#options-component .options-link-row__title {
+	font-weight: 600;
+}
+
+#options-component .options-link-row__sub {
+	color: var(--options-muted);
+	font-size: 0.8125rem;
+	font-weight: 400;
+}
+
+#options-component .options-link-row__go {
+	align-items: center;
+	color: var(--options-muted);
+	display: flex;
+	flex: none;
+	gap: 0.25rem;
+}
+
+// A button whose action destroys something: outlined and written in the
+// theme's error colour.
+#options-component .options-danger {
+	background: none;
+	border: 1px solid var(--options-warn);
+	border-radius: 0.5rem;
+	color: var(--options-warn);
+	cursor: pointer;
+	min-height: 3rem;
+	padding: 0 1rem;
+}
+
+// A line that warns, on the body's width.
+#options-component .options-banner {
+	border: 1px solid var(--options-warn);
+	border-radius: 0.5rem;
+	color: var(--options-warn);
+	font-size: 0.875rem;
+	margin: 0.5rem 0;
+	padding: 0.5rem 0.75rem;
+}
+
+// The ⓘ of a row or a group, a 48 px square, and the help it shows. Not
+// scoped to #options-component: the help also serves the add form of
+// Applications. The closed text is hidden by its attribute.
+.options-help {
+	align-items: center;
+	background: none;
+	border: 0;
+	color: var(--options-muted, var(--text-greyed-out));
+	cursor: pointer;
+	display: flex;
+	flex: none;
+	height: 3rem;
+	justify-content: center;
+	padding: 0;
+	width: 3rem;
+
+	&[aria-expanded="true"] {
+		color: var(--options-icon, var(--accent-color));
+	}
+}
+
+.options-help__text {
+	color: var(--options-muted, var(--text-greyed-out));
+	font-size: 0.8125rem;
+	font-weight: 400;
+	line-height: 1.4;
+	margin: 0 0 0.75rem;
+}
+
+.options-help__text[hidden] {
+	display: none;
 }
 
 // ── Star of a row ─────────────────────────────────────────────────────────────

@@ -1614,7 +1614,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "post-sleep silent-reader state. A deck whose info carries "
                         + "controlPipeOk false shows a line saying brightness and key "
                         + "clearing are off until it answers again, and that a "
-                        + "replug restores them.",
+                        + "replug restores them. The event journal is one › row counting its "
+                        + "entries; it opens /options/streamdeck/log, a reading page that "
+                        + "follows streamDeckEventLog while open (subscribed on mount, "
+                        + "unsubscribed on unmount), copies every « time text » line, enlarges "
+                        + "the text and clears the journal. returnToOptionsAt('streamdeck') "
+                        + "first makes Back land on the panel open.",
                     fr: "Panel Owl listant chaque deck connecté avec : slider brightness "
                         + "(persisté localStorage), dropdown reader-mode (request/bulk/polled), "
                         + "sliders gap de bezels pour le cover-fit camera-stream, et un bouton "
@@ -1622,7 +1627,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "reader-silencieux post-sleep. Un deck dont les infos portent "
                         + "controlPipeOk faux affiche une ligne disant que luminosité et "
                         + "effacement des touches sont coupés jusqu'à ce qu'il réponde "
-                        + "de nouveau, et qu'un rebranchement les rétablit.",
+                        + "de nouveau, et qu'un rebranchement les rétablit. Le journal "
+                        + "d'événements est une ligne › qui compte ses entrées ; elle ouvre "
+                        + "/options/streamdeck/log, une page de lecture qui suit "
+                        + "streamDeckEventLog tant qu'elle est ouverte (abonnée au montage, "
+                        + "désabonnée au démontage), copie chaque ligne « heure texte », "
+                        + "agrandit le texte et vide le journal. returnToOptionsAt('streamdeck') "
+                        + "fait d'abord revenir Retour sur le panel ouvert.",
                 },
                 dependsOn: [
                     "streamdeck.controller",
@@ -1632,8 +1643,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                 files: [
                     "src/components/options/streamdeck/options_streamdeck_component.ts",
                     "src/components/options/streamdeck/options_streamdeck_component.scss",
+                    "src/components/options/streamdeck/options_streamdeck_log_component.ts",
+                    "src/components/options/streamdeck/options_streamdeck_log_component.scss",
                 ],
-                tests: ["src/__tests__/streamDeckPanelI18n.test.ts"],
+                tests: ["src/__tests__/streamDeckPanelI18n.test.ts", "src/__tests__/optionsStreamDeckLog.test.ts"],
             },
         ],
     },
@@ -3037,25 +3050,35 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "sync.options",
                 label: { en: "Sync options panel", fr: "Panel sync (options)" },
                 description: {
-                    en: "Configure which server to sync each note with.",
-                    fr: "Configurer quel serveur synchronise chaque note.",
+                    en: "Options › Odoo sync: a link to Applications, where each database and its automatic sync are set; « Sync all notes », activity reminders, attachment rules and the http permission.",
+                    fr: "Options › Synchronisation Odoo : un lien vers Applications, où se règlent chaque base et sa synchro automatique ; « Synchroniser toutes les notes », rappels d'activités, règles des pièces jointes et permission http.",
                 },
                 status: "stable",
                 howItWorks: {
-                    en: "Lists every Application configured in the app, with toggles per note "
-                        + "for which servers it should sync to. The selection is stored in "
-                        + "note.selected_sync_config_ids (CSV of ids) so a single note can "
-                        + "target multiple Odoo instances. Saving here triggers "
-                        + "notificationService.reload().",
-                    fr: "Liste chaque Application configurée, avec des toggles par note pour "
-                        + "quels serveurs synchroniser. La sélection est stockée dans "
-                        + "note.selected_sync_config_ids (CSV d'ids) pour qu'une note puisse "
-                        + "cibler plusieurs instances Odoo. Sauvegarder ici déclenche "
-                        + "notificationService.reload().",
+                    en: "The open row starts with one intro line and a link row to /applications. "
+                        + "Four groups follow, each with its long help behind ⓘ: Notes (« Sync all "
+                        + "notes », the line saying what it does now, and the server list while one is "
+                        + "to choose; see sync.all-notes), Activity reminders "
+                        + "(switch, then the hour from a 0–23 list and the days before from a field "
+                        + "with − and +, clampDays holding it to a whole 0..30, a blank or a text that "
+                        + "is no number keeping the stored value), Attachments (Wi-Fi only, largest "
+                        + "file in MB, blank for no limit) and Security (allow http). Each change goes "
+                        + "straight to syncAllNotes, calendarReminders, attachmentService or httpPolicy.",
+                    fr: "La ligne ouverte commence par une ligne d'intro et une ligne-lien vers "
+                        + "/applications. Suivent quatre groupes, chacun avec son aide longue derrière ⓘ : "
+                        + "Notes (« Synchroniser toutes les notes », la ligne qui dit ce qu'il fait, et la "
+                        + "liste des serveurs tant qu'il y en a un à choisir ; voir sync.all-notes), "
+                        + "Rappels d'activités (interrupteur, puis l'heure dans une liste 0–23 et les "
+                        + "jours avant dans un champ avec − et +, clampDays le tenant à un entier de "
+                        + "0 à 30, un champ vide ou qui n'est pas un nombre gardant la valeur en place), "
+                        + "Pièces jointes (Wi-Fi seulement, plus gros fichier en Mo, vide pour sans "
+                        + "limite) et Sécurité (autoriser http). Chaque changement va directement à "
+                        + "syncAllNotes, calendarReminders, attachmentService ou httpPolicy.",
                 },
                 dependsOn: ["sync.service"],
                 demo: { kind: "options", sectionId: "sync" },
                 files: ["src/components/options/sync/options_sync_component.ts"],
+                tests: ["src/__tests__/optionsSyncComponent.test.ts"],
             },
             {
                 id: "sync.migrations",
@@ -4479,6 +4502,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/appService.test.ts",
                     "src/__tests__/migrations.test.ts",
                     "src/__tests__/databaseService.test.ts",
+                    "src/__tests__/applicationsAddLayout.test.ts",
+                    "src/__tests__/browserUrl.test.ts",
+                    "src/__tests__/applicationsItemAddress.test.ts",
                 ],
                 description: {
                     en: "Manage Odoo instances (URL, version, sync flags).",
@@ -4491,7 +4517,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "server stay independent. addOdooVersionToApplications migration "
                         + "backfills the version column. Each Application signs in with its "
                         + "password or, once paired, with a per-device API key stored encrypted "
-                        + "(addApplicationPairingColumns adds the pairing columns).",
+                        + "(addApplicationPairingColumns adds the pairing columns). The add "
+                        + "page offers pairing first (scan a QR, log in), then the manual form "
+                        + "folded under « or enter manually », whose Cancel / Add bar stays "
+                        + "above the keyboard. Touching an application's address opens a "
+                        + "choice: open it in the system browser (never the app's WebView; a "
+                        + "bare host gets https://, an http:// address opens as is, any other "
+                        + "scheme is refused with a message), copy it, or cancel.",
                     fr: "Une Application lie un Server à une URL Odoo + database + version "
                         + "précise. Les flags sync (autoSync, pollIntervalMinutes, ntfyTopic, "
                         + "selectedSyncConfigIds) vivent ici pour que plusieurs instances sur le "
@@ -4499,7 +4531,14 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "addOdooVersionToApplications backfille la colonne version. Chaque "
                         + "Application se connecte par son mot de passe ou, une fois appariée, par "
                         + "une clé API propre à l'appareil, stockée chiffrée "
-                        + "(addApplicationPairingColumns ajoute les colonnes d'appariement).",
+                        + "(addApplicationPairingColumns ajoute les colonnes d'appariement). La "
+                        + "page d'ajout propose d'abord l'appariement (scanner un QR, se "
+                        + "connecter), puis le formulaire manuel replié sous « ou saisir "
+                        + "manuellement », dont la barre Annuler / Ajouter reste au-dessus du "
+                        + "clavier. Toucher l'adresse d'une application ouvre un choix : "
+                        + "l'ouvrir dans le navigateur du système (jamais la WebView de l'app ; "
+                        + "un hôte nu reçoit https://, une adresse http:// s'ouvre telle quelle, "
+                        + "tout autre schéma est refusé avec un message), la copier, ou annuler.",
                 },
                 dependsOn: ["deployment.servers"],
                 demo: { kind: "route", url: "/applications" },
@@ -4514,6 +4553,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/migrations/addOdooVersionToApplications.ts",
                     "src/services/migrations/addApplicationPairingColumns.ts",
                     "src/utils/odooUrl.ts",
+                    "src/utils/browserUrl.ts",
+                    "src/services/openInBrowser.ts",
                 ],
             },
             {
@@ -4964,6 +5005,49 @@ export const FEATURE_TREE: FeatureNode[] = [
                 tests: ["src/__tests__/webViewUtils.test.ts"],
             },
             {
+                id: "ui.keyboard-inset",
+                label: { en: "Pages above the keyboard", fr: "Pages au-dessus du clavier" },
+                description: {
+                    en: "On every page, the content shrinks above the soft keyboard and the field being typed in stays in view.",
+                    fr: "Sur chaque page, le contenu rétrécit au-dessus du clavier et le champ en cours de saisie reste visible.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "MainActivity uses adjustNothing: Android neither moves nor shrinks the WebView, and the "
+                        + "keyboard draws over the page's bottom. ContentComponent runs a KeyboardInset on the page "
+                        + "shell: at each show it sets --keyboard-inset on #content-component to the height the "
+                        + "keyboard covers of it (MainActivity's overlap event, else the plugin's height, less the "
+                        + "navbar below), and removes it at each hide and route change. The shell takes that variable "
+                        + "as its padding-bottom and its scroll-padding-bottom, and a box of the same height ends "
+                        + "#content, so a long page gains the scroll room to bring its last field above the keyboard; "
+                        + "the focused text field is then scrolled to the middle of the part left visible, and so is "
+                        + "one focused while the keyboard shows. A screen "
+                        + "that keeps its own inset marks itself data-keyboard-inset=\"own\" (the chat thread, padded "
+                        + "by --chat-keyboard-inset): the shell is then never padded, so the keyboard's height is "
+                        + "never counted twice.",
+                    fr: "MainActivity utilise adjustNothing : Android ne déplace ni ne rétrécit la WebView, et le "
+                        + "clavier se dessine par-dessus le bas de la page. ContentComponent fait tourner un "
+                        + "KeyboardInset sur la coquille des pages : à chaque ouverture il règle --keyboard-inset sur "
+                        + "#content-component à la hauteur que le clavier en couvre (l'événement de chevauchement de "
+                        + "MainActivity, sinon la hauteur du greffon, moins la barre de navigation dessous), et le "
+                        + "retire à chaque fermeture et changement de route. La coquille prend cette variable pour "
+                        + "padding-bottom et pour scroll-padding-bottom, et une boîte de même hauteur termine "
+                        + "#content : une longue page gagne la marge de défilement pour amener son dernier champ "
+                        + "au-dessus du clavier ; le champ de texte qui a le focus défile alors au milieu de la partie "
+                        + "restée visible, comme celui qui le prend clavier ouvert. Un écran "
+                        + "qui gère son propre encart se marque data-keyboard-inset=\"own\" (la conversation, "
+                        + "rembourrée par --chat-keyboard-inset) : la coquille n'est alors jamais rembourrée, et la "
+                        + "hauteur du clavier n'est jamais comptée deux fois.",
+                },
+                demo: { kind: "route", url: "/applications/add" },
+                files: [
+                    "src/components/content/contentKeyboardInset.ts",
+                    "src/components/content/content_component.ts",
+                    "src/components/chat/chatKeyboardInset.ts",
+                ],
+                tests: ["src/__tests__/contentKeyboardInset.test.ts"],
+            },
+            {
                 id: "ui.owl-aot",
                 label: { en: "Owl AOT bridge", fr: "Bridge Owl AOT" },
                 description: {
@@ -5089,35 +5173,43 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 status: "stable",
                 howItWorks: {
-                    en: "An expandable Options entry lists THIRD_PARTY_NOTICES as one folding card per "
-                        + "library: the MP3 encoder @breezystack/lamejs (LGPL-3.0), the chat's emoji data "
-                        + "(Unicode license of CLDR, converted from the Odoo 18 web module), the QR code "
-                        + "generator qrcode and dijkstrajs, the one of its dependencies the browser bundle "
-                        + "carries (MIT). Folded, a card shows the name, the version, a license badge and "
-                        + "a purpose line. Open, it shows what the app uses the library for, the source "
-                        + "link, the authors' notice only when the license text lacks it "
-                        + "(authorsNoticeShown: an MIT text carries its copyright), then the license text "
-                        + "and any base license text (the GPL-3.0 under the LGPL-3.0), each folded. Texts "
-                        + "are reflowed for display by paragraphsOf, once per text; the shipped files, "
-                        + "bundled as text assets, stay unchanged.",
-                    fr: "Une entrée dépliable des Options liste THIRD_PARTY_NOTICES en une carte repliable "
-                        + "par bibliothèque : l'encodeur MP3 @breezystack/lamejs (LGPL-3.0), les données "
+                    en: "An expandable Options entry lists THIRD_PARTY_NOTICES as one › row per library: "
+                        + "the MP3 encoder @breezystack/lamejs (LGPL-3.0), the chat's emoji data (Unicode "
+                        + "license of CLDR, converted from the Odoo 18 web module), the QR code generator "
+                        + "qrcode and dijkstrajs, the one of its dependencies the browser bundle carries "
+                        + "(MIT). A row shows the name, the version, a license badge and a purpose line, "
+                        + "and opens /options/licenses/<id> (noticeById; an unknown id says so with a "
+                        + "button back), after returnToOptionsAt('licenses') so Back lands on the row "
+                        + "open. The reading page shows a card with what the app uses the library for, "
+                        + "the source link and any work it builds on, then tabs: the license text, the "
+                        + "authors' notice when not blank, the base license text when any (the GPL-3.0 "
+                        + "under the LGPL-3.0). The open tab's text is reflowed by paragraphsOf, once "
+                        + "per text, in monospace; « Copy the text » copies it raw (copyText), « Larger "
+                        + "text » enlarges it. The shipped files, bundled as text assets, stay unchanged.",
+                    fr: "Une entrée dépliable des Options liste THIRD_PARTY_NOTICES en une ligne › par "
+                        + "bibliothèque : l'encodeur MP3 @breezystack/lamejs (LGPL-3.0), les données "
                         + "d'émojis du clavardage (licence Unicode de CLDR, converties depuis le module web "
                         + "d'Odoo 18), le générateur de codes QR qrcode et dijkstrajs, la seule de ses "
-                        + "dépendances que porte le paquet du navigateur (MIT). Repliée, une carte montre "
-                        + "le nom, la version, une pastille de licence et une ligne d'usage. Ouverte, elle "
-                        + "montre l'usage qu'en fait l'application, le lien vers le code source, la mention "
-                        + "des auteurs seulement quand le texte de la licence ne la porte pas "
-                        + "(authorsNoticeShown : un texte MIT porte son droit d'auteur), puis le texte de la "
-                        + "licence et celui de la licence de base s'il y en a un (la GPL-3.0 sous la "
-                        + "LGPL-3.0), chacun replié. Les textes sont remis en paragraphes pour l'affichage "
-                        + "par paragraphsOf, une fois par texte ; les fichiers livrés, embarqués comme "
-                        + "ressources texte, restent inchangés.",
+                        + "dépendances que porte le paquet du navigateur (MIT). Une ligne montre le nom, "
+                        + "la version, une pastille de licence et une ligne d'usage, et ouvre "
+                        + "/options/licenses/<id> (noticeById ; un id inconnu le dit avec un bouton de "
+                        + "retour), après returnToOptionsAt('licenses') pour que Retour revienne sur la "
+                        + "ligne ouverte. La page de lecture montre une carte avec l'usage qu'en fait "
+                        + "l'application, le lien vers le code source et l'œuvre dont elle dérive, puis "
+                        + "des onglets : le texte de la licence, la mention des auteurs quand elle n'est "
+                        + "pas vide, le texte de la licence de base s'il y en a un (la GPL-3.0 sous la "
+                        + "LGPL-3.0). Le texte de l'onglet ouvert est remis en paragraphes par "
+                        + "paragraphsOf, une fois par texte, en chasse fixe ; « Copier le texte » le copie "
+                        + "brut (copyText), « Agrandir le texte » le grossit. Les fichiers livrés, "
+                        + "embarqués comme ressources texte, restent inchangés.",
                 },
                 demo: { kind: "options", sectionId: "licenses" },
                 files: [
                     "src/components/options/licenses/options_licenses_component.ts",
                     "src/components/options/licenses/options_licenses_component.scss",
+                    "src/components/options/licenses/options_license_reader_component.ts",
+                    "src/components/options/licenses/options_license_reader_component.scss",
+                    "src/components/options/reader/readerText.ts",
                     "src/assets/licenses/breezystack-lamejs.LICENSE.txt",
                     "src/assets/licenses/LGPL-3.0.txt",
                     "src/assets/licenses/GPL-3.0.txt",
@@ -5125,6 +5217,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/assets/licenses/qrcode.LICENSE.txt",
                     "src/assets/licenses/dijkstrajs.LICENSE.txt",
                 ],
+                tests: ["src/__tests__/optionsLicensesComponent.test.ts", "src/__tests__/optionsLicenseReader.test.ts"],
             },
             {
                 id: "meta.erplibre",
@@ -5251,7 +5344,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "are read again each minute, on the return to the foreground and after "
                         + "each sync (OPTIONS_STATUS_CHANGED). A shortcut never mounts a row twice: a "
                         + "route navigates, an action touches its data-options-primary control, a "
-                        + "panel unfolds on OPTIONS_REVEAL, which useFeatureSection also hears.",
+                        + "panel unfolds on OPTIONS_REVEAL, which useFeatureSection also hears. "
+                        + "Every panel opens on one header (optionsFold.ts): icon, title, its state "
+                        + "in grey, an SVG chevron; one section is open at a time: opening one "
+                        + "announces OPTIONS_FOLD_OPENED, the open one closes, and the header "
+                        + "scrolls to the top on the second animation frame, once both renders "
+                        + "are done. A route row ends on a ›. A body opens on one intro line; a "
+                        + "longer help sits behind an ⓘ button (OptionsHelpComponent).",
                     fr: "optionsRegistry.ts liste les sections et chaque ligne dans l'ordre "
                         + "d'affichage : son id (celui du <li> et du lien /options#id), son genre "
                         + "(route, action, panneau), titre, mots-clés, icône (une icône au trait "
@@ -5277,7 +5376,14 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "(OPTIONS_STATUS_CHANGED). Un raccourci ne "
                         + "monte jamais une ligne deux fois : une route navigue, une action touche "
                         + "son contrôle data-options-primary, un panneau se déplie sur "
-                        + "OPTIONS_REVEAL, qu'écoute aussi useFeatureSection.",
+                        + "OPTIONS_REVEAL, qu'écoute aussi useFeatureSection. Chaque panneau "
+                        + "s'ouvre sur le même en-tête (optionsFold.ts) : icône, titre, son état "
+                        + "en gris, un chevron SVG ; une seule section est ouverte à la fois : "
+                        + "en ouvrir une annonce OPTIONS_FOLD_OPENED, celle qui était ouverte se "
+                        + "ferme, et l'en-tête défile en haut à la deuxième image d'animation, une "
+                        + "fois les deux rendus faits. Une ligne de route finit sur un ›. Un corps "
+                        + "s'ouvre sur une ligne d'intro ; une aide plus longue attend derrière un "
+                        + "bouton ⓘ (OptionsHelpComponent).",
                 },
                 demo: { kind: "route", url: "/options" },
                 files: [
@@ -5286,6 +5392,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/options/optionsRegistry.ts",
                     "src/components/options/optionsIcons.ts",
                     "src/components/options/row_aside/options_row_aside_component.ts",
+                    "src/components/options/fold/optionsFold.ts",
+                    "src/components/options/help/options_help_component.ts",
                     "src/services/options/optionsSearch.ts",
                     "src/services/options/optionsStatus.ts",
                     "src/services/lastSyncRun.ts",
@@ -5298,6 +5406,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/optionsRegistry.test.ts",
                     "src/__tests__/optionsPageMount.test.ts",
                     "src/__tests__/optionsRowComponents.test.ts",
+                    "src/__tests__/optionsFold.test.ts",
+                    "src/__tests__/optionsFoldMount.test.ts",
+                    "src/__tests__/optionsFoldAnatomy.test.ts",
                     "src/__tests__/optionsSearch.test.ts",
                     "src/__tests__/optionsStatus.test.ts",
                     "src/__tests__/relativeTime.test.ts",
@@ -6017,6 +6128,23 @@ export const FEATURE_TREE: FeatureNode[] = [
                     fr: "Section des options avec les interrupteurs d'envoi de « lu » et de « écrit… », la sourdine globale et le réglage général des canaux d'Odoo par serveur.",
                 },
                 status: "experimental",
+                howItWorks: {
+                    en: "The open row starts with one intro line, then five groups: Privacy (read "
+                        + "receipts, its help behind ⓘ, and typing), List and photos (the list order "
+                        + "as a segmented radio, the compression question), Files (the space used "
+                        + "against the limit as a bar, spaceRatio giving its share, the purge switch, "
+                        + "the limit and Remove all as a danger button), Do not disturb (the server as "
+                        + "a radio or a list, six durations on a grid of three columns) and Odoo's "
+                        + "channel setting (a segmented radio). Warnings show as banners.",
+                    fr: "La ligne ouverte commence par une ligne d'intro, puis cinq groupes : "
+                        + "Confidentialité (accusés de lecture, leur aide derrière ⓘ, et « écrit… »), "
+                        + "Liste et photos (l'ordre de la liste en radio segmentée, la question de "
+                        + "compression), Fichiers (l'espace utilisé face à la limite en barre, dont "
+                        + "spaceRatio donne la part, la purge, la limite et Retirer tout en bouton "
+                        + "danger), Ne pas déranger (le serveur en radio ou en liste, six durées sur "
+                        + "une grille de trois colonnes) et le réglage des canaux d'Odoo (radio "
+                        + "segmentée). Les avertissements s'affichent en bandeau.",
+                },
                 dependsOn: ["chat.settings"],
                 demo: { kind: "options", sectionId: "chat" },
                 files: [
@@ -7316,8 +7444,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                 status: "experimental",
                 howItWorks: {
                     en: "The app shows the keyboard as an overlay that never moves the layout (adjustNothing and "
-                        + "MainActivity's insets listener), so the other screens stay still. The conversation screen "
-                        + "alone follows the keyboard plugin's show and hide events: it sets --chat-keyboard-inset "
+                        + "MainActivity's insets listener). The conversation screen keeps its own inset "
+                        + "(the other pages are padded by ui.keyboard-inset) and follows the keyboard plugin's "
+                        + "show and hide events: it sets --chat-keyboard-inset "
                         + "to the height the keyboard covers of it (how far the keyboard rises over the WebView, "
                         + "less the band below the screen) and pads its bottom by it; the list of messages shrinks, "
                         + "and scrolls back to the last message when it showed it as the keyboard opened. How far the "
@@ -7328,8 +7457,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "line shown below it and the messages received, keyboard open or not. The listeners live "
                         + "from mount to unmount; off a native platform nothing is added.",
                     fr: "L'application montre le clavier par-dessus, sans jamais déplacer la mise en page "
-                        + "(adjustNothing et l'écouteur d'encarts de MainActivity) : les autres écrans ne bougent "
-                        + "pas. Seul l'écran de conversation suit les événements d'ouverture et de fermeture du "
+                        + "(adjustNothing et l'écouteur d'encarts de MainActivity). L'écran de conversation gère son "
+                        + "propre encart (les autres pages sont rembourrées par ui.keyboard-inset) et suit les "
+                        + "événements d'ouverture et de fermeture du "
                         + "greffon du clavier : il règle --chat-keyboard-inset à la hauteur que le clavier couvre de "
                         + "lui (de combien le clavier monte sur la WebView, moins la bande sous l'écran) et rembourre "
                         + "son bas d'autant ; la liste des messages rétrécit et revient au dernier message quand elle "
@@ -7685,7 +7815,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                             + "has its chat_push row: the link stores the token natively, the "
                             + "subscription gives the endpoint mail.push.device registers once per "
                             + "foreground session, and a removal unregisters it online or leaves it "
-                            + "to native code offline.",
+                            + "to native code offline. The settings screen opens on the listening "
+                            + "state, its dot coloured by listeningTone (off, warn, ok), then the "
+                            + "levels as a radio list, the battery switch with its two thresholds side "
+                            + "by side, the browser mode as a segmented radio, one card per account "
+                            + "(scan and paste side by side, remove as a danger button) and the box "
+                            + "that applies a pasted link to the accounts without ntfy.",
                             fr: "Chaque appel passe au ChatPushPlugin natif ; les changements d'état "
                                 + "y passent un à la fois dans l'ordre des appels, et un refus revient "
                                 + "en Error qui nomme la méthode. Le toucher d'une notification porte "
@@ -7694,7 +7829,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                             + "le lien applique le jeton côté natif, l'abonnement donne le point de "
                             + "terminaison que mail.push.device enregistre une fois par session au "
                             + "premier plan, et un retrait le désinscrit en ligne ou le laisse au "
-                            + "natif hors ligne.",
+                            + "natif hors ligne. L'écran de réglages s'ouvre sur l'état de l'écoute, "
+                            + "son point coloré par listeningTone (éteint, alerte, bon), puis les "
+                            + "niveaux en liste radio, l'interrupteur de batterie avec ses deux seuils "
+                            + "côte à côte, le mode navigateur en radio segmentée, une carte par compte "
+                            + "(scanner et coller côte à côte, retirer en bouton danger) et la case qui "
+                            + "applique un lien collé aux comptes sans ntfy.",
                         },
                         demo: { kind: "none", reason: { en: "Native only, used by the chat notification settings.", fr: "Natif seulement, utilisé par les réglages des notifications du clavardage." } },
                         files: [

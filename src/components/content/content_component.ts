@@ -1,11 +1,13 @@
-import { onError, useState, xml } from "@odoo/owl";
+import { onError, onMounted, onWillUnmount, useRef, useState, xml } from "@odoo/owl";
 
 import { EnhancedComponent } from "../../js/enhancedComponent";
 import { Events } from "../../constants/events";
+import { KeyboardInset } from "../chat/chatKeyboardInset";
+import { clearContentInset, contentInsetHost, watchFocus } from "./contentKeyboardInset";
 
 export class ContentComponent extends EnhancedComponent {
 	static template = xml`
-		<div id="content-component">
+		<div id="content-component" t-ref="contentRoot">
 			<section id="content">
 				<t t-if="state.hasError">
 					<div class="content-error">
@@ -21,9 +23,13 @@ export class ContentComponent extends EnhancedComponent {
 		</div>
 	`;
 
+	/** The page shell, padded at its bottom by the keyboard's height while it shows. */
+	contentRoot = useRef("contentRoot");
+
 	setup() {
 		this.state = useState({ currentRoute: window.location.pathname, params: {}, hasError: false });
 		this.listenForEvents();
+		this.keepAboveKeyboard();
 		onError((error) => {
 			console.error("[ContentComponent] Child component error:", error);
 			this.state.hasError = true;
@@ -40,15 +46,39 @@ export class ContentComponent extends EnhancedComponent {
 		return getComponentResult.component;
 	}
 
+	/**
+	 * From mount to unmount, pads the shell by the height the soft keyboard
+	 * covers of it and keeps the focused field in view (contentKeyboardInset).
+	 */
+	private keepAboveKeyboard() {
+		let inset: KeyboardInset | null = null;
+		let stopFocus: (() => void) | null = null;
+		onMounted(() => {
+			const el = this.contentRoot.el as HTMLElement | null;
+			if (!el) return;
+			inset = new KeyboardInset(contentInsetHost(() => this.contentRoot.el as HTMLElement | null));
+			inset.start();
+			stopFocus = watchFocus(el);
+		});
+		onWillUnmount(() => {
+			inset?.dispose();
+			stopFocus?.();
+			inset = null;
+			stopFocus = null;
+		});
+	}
+
 	private listenForEvents() {
 		this.eventBus.addEventListener(Events.ROUTER_NAVIGATION, () => {
 			this.state.hasError = false;
+			clearContentInset(this.contentRoot.el as HTMLElement | null);
 			this._resetScroll();
 			this.state.currentRoute = window.location.pathname;
 		});
 
 		window.addEventListener("popstate", () => {
 			this.state.hasError = false;
+			clearContentInset(this.contentRoot.el as HTMLElement | null);
 			this._resetScroll();
 			this.state.currentRoute = window.location.pathname;
 		});

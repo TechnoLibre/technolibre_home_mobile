@@ -4,6 +4,9 @@ import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { StreamDeckPlugin } from "../../../plugins/streamDeckPlugin";
 import { StreamDeckCameraStreamer } from "../../../services/streamDeckCameraStreamer";
 import { useFeatureSection } from "../../../utils/featureSection";
+import { useOptionsFold, type OptionsFold } from "../fold/optionsFold";
+import { OptionsHelpComponent } from "../help/options_help_component";
+import { OptionsIconComponent } from "../optionsIcons";
 
 /**
  * Options panel toggle: pump the rear camera onto every connected
@@ -13,23 +16,22 @@ import { useFeatureSection } from "../../../utils/featureSection";
  */
 export class OptionsCameraStreamComponent extends EnhancedComponent {
     static template = xml`
-        <li id="camera-stream" class="options-list__item options-camera-stream" t-att-hidden="props.hidden">
-          <div
-              class="options-camera-stream__header"
-              role="button"
-              tabindex="0"
-              t-att-aria-expanded="state.expanded ? 'true' : 'false'"
-              t-on-click="toggle"
-              t-on-keydown="onHeaderKey">
+        <li id="camera-stream" class="options-list__item options-fold options-camera-stream" t-att-class="{ 'options-fold--open': state.expanded }" t-att-hidden="props.hidden">
+          <div class="options-fold__header" role="button" tabindex="0"
+               t-att-aria-expanded="state.expanded ? 'true' : 'false'" aria-controls="options-camera-stream__body"
+               t-on-click="() => this.fold.toggle()" t-on-keydown="(ev) => this.fold.onKey(ev)">
             <t t-slot="icon"/>
-            <span t-esc="t('section.camera_to_deck')"/>
-            <span t-esc="state.expanded ? '▲' : '▼'"/>
+            <span class="options-fold__title" t-esc="t('section.camera_to_deck')"/>
+            <span t-if="props.status" class="options-fold__status" t-esc="props.status"/>
+            <span class="options-fold__chevron" aria-hidden="true"><OptionsIconComponent name="'chevron'"/></span>
           </div>
           <t t-slot="aside"/>
 
-          <div t-if="state.expanded" class="options-camera-stream__body">
-            <p class="options-camera-stream__hint"
-               t-esc="t('camera_stream.hint')"/>
+          <div t-if="state.expanded" id="options-camera-stream__body" class="options-fold__body options-camera-stream__body">
+            <div class="options-camera-stream__intro">
+              <p class="options-fold__intro" t-esc="t('options.intro.camera-stream')"/>
+              <OptionsHelpComponent id="'options-camera-stream__help'" title="t('section.camera_to_deck')" text="t('camera_stream.hint')"/>
+            </div>
 
             <div class="options-camera-stream__row">
               <button
@@ -127,6 +129,8 @@ export class OptionsCameraStreamComponent extends EnhancedComponent {
         </li>
     `;
 
+    static components = { OptionsHelpComponent, OptionsIconComponent };
+
     state = useState({
         expanded: false,
         active: false,
@@ -154,8 +158,19 @@ export class OptionsCameraStreamComponent extends EnhancedComponent {
         return (this.env as any).streamDeckCameraStreamer;
     }
 
+    fold!: OptionsFold;
+
     setup(): void {
-        useFeatureSection("camera-stream", () => { this.state.expanded = true; });
+        // Opening reads the deck count again: a scan at boot through a hub
+        // can miss a deck, and the count read on mount then stays at 0.
+        this.fold = useOptionsFold("camera-stream", {
+            isOpen: () => this.state.expanded,
+            setOpen: (open) => {
+                this.state.expanded = open;
+                if (open) this.refreshDeckCount();
+            },
+        });
+        useFeatureSection("camera-stream", () => this.fold.open(false));
         onMounted(async () => {
             this.state.active = this.streamer.isActive();
             // Sync every slider/toggle to whatever the streamer currently
@@ -223,18 +238,7 @@ export class OptionsCameraStreamComponent extends EnhancedComponent {
     }
 
     toggle(): void {
-        this.state.expanded = !this.state.expanded;
-        // Expanding refreshes the count — boot-time scans on hubs can
-        // miss a deck that took a beat longer to enumerate, and the
-        // initial onMounted poll then sticks at 0.
-        if (this.state.expanded) this.refreshDeckCount();
-    }
-
-    onHeaderKey(ev: KeyboardEvent): void {
-        if (ev.key === "Enter" || ev.key === " ") {
-            ev.preventDefault();
-            this.toggle();
-        }
+        this.fold.toggle();
     }
 
     async onToggle(): Promise<void> {

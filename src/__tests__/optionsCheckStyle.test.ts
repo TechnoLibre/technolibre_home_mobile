@@ -3,6 +3,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { contrast, declsOf, resolveVar, sheet, THEMES, themeVars } from "./themeSheets";
+
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** The text of a file given by its path under src/. */
@@ -34,6 +36,19 @@ function own(body: string): string {
         else if (depth === 0) out += ch;
     }
     return out;
+}
+
+/** An `rgba(r, g, b, a)` colour laid over an opaque `#rrggbb` one, as `#rrggbb`; any other colour is returned as is. */
+function over(color: string, below: string): string {
+    const m = color.match(/^rgba\(\s*(\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\s*\)$/);
+    if (!m) return color;
+    const a = Number(m[4]);
+    const hex = below.replace(/^#/, "");
+    const full = hex.length === 3 ? [...hex].map((c) => c + c).join("") : hex;
+    return "#" + [1, 2, 3].map((k, i) => {
+        const b = parseInt(full.slice(i * 2, i * 2 + 2), 16);
+        return Math.round(Number(m[k]) * a + b * (1 - a)).toString(16).padStart(2, "0");
+    }).join("");
 }
 
 /** The value of the `class` attribute in a tag's attribute text, "" when it has none. */
@@ -115,18 +130,28 @@ const TASK2 = [
 describe("options check style", () => {
     const scss = read("components/options/options_component.scss");
 
-    it("a check row is 44 px tall, its box 20 px in the theme accent, its label semi-bold", () => {
+    it("a check row is 56 px tall, its label on the left, a switch on the right, 12 px apart", () => {
         const check = own(block(scss, ".options-check {"));
         expect(check).toMatch(/display:\s*flex/);
         expect(check).toMatch(/align-items:\s*center/);
-        expect(check).toMatch(/min-height:\s*2\.75rem/);
+        expect(check).toMatch(/min-height:\s*3\.5rem/);
+        expect(check).toMatch(/flex-direction:\s*row-reverse/);
+        expect(check).toMatch(/justify-content:\s*space-between/);
         expect(check).toMatch(/font-weight:\s*600/);
         expect(check).toMatch(/gap:\s*0\.75rem/);
-        const box = block(scss, 'input[type="checkbox"]'); // first one is inside .options-check
-        expect(box).toMatch(/accent-color:\s*var\(--accent-color\)/);
-        expect(box).toMatch(/width:\s*1\.25rem/);
-        expect(box).toMatch(/height:\s*1\.25rem/);
-        expect(box).toMatch(/flex:\s*0 0 auto/);
+        // The rule both boxes share comes first: it keeps the radio in the theme accent.
+        const both = block(scss, 'input[type="radio"] {');
+        expect(both).toMatch(/accent-color:\s*var\(--accent-color\)/);
+        expect(both).toMatch(/flex:\s*0 0 auto/);
+        // Then the checkbox alone, drawn as a switch: a track and a knob that moves right when checked.
+        const box = block(scss, 'input[type="checkbox"] {');
+        expect(box).toMatch(/appearance:\s*none/);
+        expect(box).toMatch(/width:\s*3rem/);
+        expect(box).toMatch(/height:\s*1\.75rem/);
+        expect(own(box)).toMatch(/background-color:\s*var\(--surface-btn\)/);
+        expect(block(box, "&:checked {")).toMatch(/background-color:\s*var\(--accent-color\)/);
+        expect(block(box, "&::before {")).toMatch(/border-radius:\s*50%/);
+        expect(block(box, "&:checked::before {")).toMatch(/transform:\s*translateX/);
         expect(scss).not.toMatch(/options-check--(end|field)/);
     });
 
@@ -135,7 +160,7 @@ describe("options check style", () => {
         expect(hint).toMatch(/font-weight:\s*400/);
         expect(hint).toMatch(/font-size:\s*0\.8125rem/);
         expect(hint).toMatch(/color:\s*var\(--options-muted,\s*var\(--text-greyed-out\)\)/);
-        expect(hint).toMatch(/margin:\s*-0\.125rem 0 0\.75rem 2rem/);
+        expect(hint).toMatch(/margin:\s*-0\.25rem 0 0\.75rem 0;/);
         expect(scss).not.toMatch(/#options-component\s+\.options-check/); // unscoped: SMS and NFC use it
     });
 
@@ -145,8 +170,12 @@ describe("options check style", () => {
         expect(own(body)).toMatch(/padding:\s*0\.25rem 1rem 1rem/);
         expect(own(body)).toMatch(/font-weight:\s*400/);
         expect(block(body, "p.options-sync__info")).toMatch(/var\(--options-muted/);
-        expect(block(body, "label.options-sync__info")).toMatch(/min-height:\s*2\.75rem/);
+        expect(block(body, "label.options-sync__info")).toMatch(/min-height:\s*3\.5rem/);
         expect(block(body, "> h4")).toMatch(/text-transform:\s*uppercase/);
+    });
+
+    it("a field or list of an open panel is 48 px tall", () => {
+        expect(block(scss, ".options-fold__body input,\n.options-fold__body select {")).toMatch(/min-height:\s*3rem/);
     });
 
     it.each(TASK1)("every box of %s sits in an options-check label", (rel) => {
@@ -159,33 +188,56 @@ describe("options check style", () => {
         const sync = read(TASK1[0]),
             chat = read(TASK1[1]),
             push = read(TASK1[3]);
-        expect(hintClass(sync, "sync.allow_http_hint")).toBe("options-check__hint");
-        expect(hintClass(sync, "sync.calendar_reminders_hint")).toBe("options-sync__info");
-        for (const key of [
-            "chat.send_read_hint",
-            "chat.send_typing_hint",
-            "chat.ask_compress_hint",
-            "chat.cache_purge_hint",
-        ])
-            expect(hintClass(chat, key)).toBe("options-check__hint");
+        // A long help sits behind its ⓘ: the text of an OptionsHelpComponent, no paragraph of its own
+        const behindHelp = (source: string, key: string): boolean =>
+            new RegExp(`<OptionsHelpComponent\\b[^>]*text="t\\('${key.replace(/\./g, "\\.")}'\\)"`).test(source);
+        for (const key of ["sync.allow_http_hint", "sync.calendar_reminders_hint"]) {
+            expect(behindHelp(sync, key), key).toBe(true);
+            expect(hintClass(sync, key), key).toBeNull();
+        }
+        for (const key of ["chat.send_read_hint", "chat.ask_compress_hint"]) {
+            expect(behindHelp(chat, key), key).toBe(true);
+            expect(hintClass(chat, key), key).toBeNull();
+        }
+        for (const key of ["chat.send_typing_hint", "chat.cache_purge_hint"]) expect(hintClass(chat, key)).toBe("options-check__hint");
         expect(hintClass(push, "chat.push_inbox_mentions_help")).toBe("options-check__hint chat-push-account__sub");
         const pushScss = read("components/options/chat_notifications/options_chat_push_account_component.scss");
         expect(block(pushScss, ".options-check__hint.chat-push-account__sub")).toMatch(/margin-left:\s*3\.5rem/);
         expect(hintClass(push, "quietSpan()")).toBe("options-check__hint"); // follows the quiet check, not a sub label
-        expect(push).not.toMatch(/class="options-sync__info [^"]+"|class="[^"]+ options-sync__info"/);
+        // Only an alert pairs the info class, with the banner it shows as
+        expect(push).not.toMatch(/class="options-sync__info (?!options-banner")[^"]+"|class="[^"]+ options-sync__info"/);
+        expect(push).toContain('<p t-if="state.message" class="options-sync__info options-banner" role="alert"');
     });
 
-    it("an alarm stays red over the muted info rule", () => {
+    it("an alarm keeps the theme's warning colour over the muted info rule", () => {
         const notif = read(TASK1[2]);
-        expect(notif.match(/class="options-sync__info chat-notifications__alarm"/g)).toHaveLength(2);
+        expect(notif.match(/class="options-sync__info (?:options-banner )?chat-notifications__alarm"/g)).toHaveLength(2);
+        // The refused permission is a banner in the card, like the refused exemption
+        expect(notif).toContain('<p t-if="state.permDenied" class="options-sync__info options-banner chat-notifications__alarm" role="alert"');
         const chatScss = read("components/options/chat_notifications/options_chat_notifications_component.scss");
+        expect(chatScss).not.toMatch(/#c0392b/i);
+        const WARN = /color:\s*var\(--options-warn, var\(--status-error-text\)\)/;
+        expect(own(block(chatScss, ".chat-notifications__alarm {"))).toMatch(WARN);
         const ALARM = ".options-sync__body p.options-sync__info.chat-notifications__alarm";
         const alarm = own(block(chatScss, ALARM + " {"));
-        expect(alarm).toMatch(/color:\s*#c0392b/);
+        expect(alarm).toMatch(WARN);
         expect(alarm).toMatch(/font-size:\s*0\.9375rem/);
         expect(block(scss, ".options-sync__body {")).toMatch(/(^|[\s;{}])p\.options-sync__info\s*\{/); // the rule it must beat
         expect(specificity(".options-sync__body p.options-sync__info")).toEqual([0, 2, 1]);
         expect(specificity(ALARM)).toEqual([0, 3, 1]);
+    });
+
+    it.each(THEMES)("%s: an alarm keeps 4.5:1 on the card and on the open tint", (theme) => {
+        const css = sheet("components/options/options_component.scss");
+        const vars = {
+            ...themeVars(theme),
+            ...declsOf(css, "#options-component"),
+            ...declsOf(css, `:root[data-theme=${theme}] #options-component`),
+        };
+        const v = (name: string) => resolveVar(`var(${name})`, vars);
+        const warn = v("--options-warn");
+        expect(contrast(warn, over(v("--options__item__background-color"), v("--background")))).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(warn, v("--options-open-bg"))).toBeGreaterThanOrEqual(4.5);
     });
 
     it("« Limite (Mo) » is a label and field row, not a check", () => {
@@ -209,7 +261,7 @@ describe("options check style", () => {
         expect(boxLabels(read(TASK2[6])).length).toBe(2); // security radio label (in t-foreach) + hidden network
     });
 
-    it("Apparence puts its box on the left like everywhere", () => {
+    it("Apparence writes its box first in the label like everywhere, the row draws it on the right", () => {
         expect(read(TASK2[3])).toMatch(/<label class="options-check">\s*<input\s+type="checkbox"/);
     });
 

@@ -113,8 +113,9 @@ export class OptionsDeveloperComponent extends EnhancedComponent {
 
 	static components = { HeadingComponent, OptionsIconComponent };
 
+	/** Back to Options at the developer row, like a reading page's crumb; with the mode off it lands on the unlock row (scrollToHashRow). */
 	get breadcrumbs(): { label: string; url: string }[] {
-		return [{ label: this.t("nav.options"), url: "/options" }];
+		return [{ label: this.t("options.title"), url: "/options#" + DEVELOPER_ROW_ID }];
 	}
 
 	tools: OptionsRow[] = developerTools();

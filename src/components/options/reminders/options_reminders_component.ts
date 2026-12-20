@@ -1,30 +1,26 @@
 import { onMounted, useState, xml } from "@odoo/owl";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { useFeatureSection } from "../../../utils/featureSection";
+import { useOptionsFold, type OptionsFold } from "../fold/optionsFold";
+import { OptionsIconComponent } from "../optionsIcons";
 import { ReminderService, Reminder, INTERVAL_OPTIONS } from "../../../services/reminderService";
 import { getCurrentLocale } from "../../../i18n";
 
 export class OptionsRemindersComponent extends EnhancedComponent {
   static template = xml`
-    <li id="reminders" class="options-list__item options-reminders" t-att-hidden="props.hidden">
-      <div
-        class="options-reminders__header"
-        role="button"
-        tabindex="0"
-        t-att-aria-expanded="state.expanded ? 'true' : 'false'"
-        t-on-click="toggleExpanded"
-        t-on-keydown="(ev) => (ev.key === 'Enter' || ev.key === ' ') ? toggleExpanded() : null"
-      >
+    <li id="reminders" class="options-list__item options-fold options-reminders" t-att-class="{ 'options-fold--open': state.expanded }" t-att-hidden="props.hidden">
+      <div class="options-fold__header" role="button" tabindex="0"
+           t-att-aria-expanded="state.expanded ? 'true' : 'false'" aria-controls="options-reminders__body"
+           t-on-click="() => this.fold.toggle()" t-on-keydown="(ev) => this.fold.onKey(ev)">
         <t t-slot="icon"/>
-        <span t-esc="t('button.reminders')"/>
-        <span class="options-reminders__count" t-if="activeCount > 0">
-          <t t-esc="activeCount"/> <t t-esc="t('label.active_count')"/>
-        </span>
-        <span t-esc="state.expanded ? '▲' : '▼'" />
+        <span class="options-fold__title" t-esc="t('button.reminders')"/>
+        <span t-if="activeCount > 0" class="options-fold__status" t-esc="activeCount + ' ' + t('label.active_count')"/>
+        <span class="options-fold__chevron" aria-hidden="true"><OptionsIconComponent name="'chevron'"/></span>
       </div>
       <t t-slot="aside"/>
 
-      <div t-if="state.expanded" class="options-reminders__body">
+      <div t-if="state.expanded" id="options-reminders__body" class="options-fold__body options-reminders__body">
+        <p class="options-fold__intro" t-esc="t('options.intro.reminders')"/>
 
         <!-- New reminder form -->
         <div class="options-reminders__form">
@@ -102,10 +98,18 @@ export class OptionsRemindersComponent extends EnhancedComponent {
     </li>
   `;
 
+  static components = { OptionsIconComponent };
+
   private svc!: ReminderService;
 
+  fold!: OptionsFold;
+
   setup() {
-    useFeatureSection("reminders", () => { this.state.expanded = true; });
+    this.fold = useOptionsFold("reminders", {
+      isOpen: () => this.state.expanded,
+      setOpen: (open) => { this.state.expanded = open; },
+    });
+    useFeatureSection("reminders", () => this.fold.open(false));
     this.svc = new ReminderService(this.databaseService);
     this.state = useState({
       expanded: false,
@@ -141,7 +145,7 @@ export class OptionsRemindersComponent extends EnhancedComponent {
   }
 
   toggleExpanded() {
-    this.state.expanded = !this.state.expanded;
+    this.fold.toggle();
   }
 
   onMessageInput(e: Event) {

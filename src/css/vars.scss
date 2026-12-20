@@ -24,6 +24,8 @@
 	--fill: #f3f3f3;
 	--background: #000;
 	--accent-color: #31d53d;
+	// Text and icons drawn on a fill of --accent-color, 4.5:1 or more.
+	--on-accent: #000;
 
 	--surface-btn: #2a2a2a;
 	--surface-btn-active: #3a3a3a;
@@ -85,6 +87,8 @@
 	--fill: #f2f2f2;
 	--background: #1e1e1e;
 	--accent-color: #60a5fa;
+	// Text and icons drawn on a fill of --accent-color, 4.5:1 or more.
+	--on-accent: #000;
 
 	--surface-btn: #303030;
 	--surface-btn-active: #404040;
@@ -146,6 +150,8 @@
 	--fill: #1c1207;
 	--background: #fef9f0;
 	--accent-color: #b45309;
+	// Text and icons drawn on a fill of --accent-color, 4.5:1 or more.
+	--on-accent: #fff;
 
 	--surface-btn: #fde8c4;
 	--surface-btn-active: #fad5a0;
@@ -207,6 +213,8 @@
 	--fill: #111111;
 	--background: #f5f5f5;
 	--accent-color: #16a34a;
+	// Text and icons drawn on a fill of --accent-color, 4.5:1 or more.
+	--on-accent: #000;
 
 	--surface-btn: #e5e5e5;
 	--surface-btn-active: #d0d0d0;

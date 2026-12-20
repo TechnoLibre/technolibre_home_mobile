@@ -1,6 +1,8 @@
 import { onMounted, useState, xml } from "@odoo/owl";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { useFeatureSection } from "../../../utils/featureSection";
+import { useOptionsFold, type OptionsFold } from "../fold/optionsFold";
+import { OptionsIconComponent } from "../optionsIcons";
 import {
   COLOR_THEME_LABELS,
   DEFAULT_GRAPHIC_PREFS,
@@ -25,43 +27,44 @@ const THEME_OPTIONS: { key: ColorTheme; label: string; icon: string }[] = [
 
 export class OptionsGraphicComponent extends EnhancedComponent {
   static template = xml`
-    <li id="graphic" class="options-list__item options-graphic" t-att-hidden="props.hidden">
-      <div
-        class="options-graphic__header"
-        role="button"
-        tabindex="0"
-        t-att-aria-expanded="state.expanded ? 'true' : 'false'"
-        t-on-click="toggleExpanded"
-        t-on-keydown="(ev) => ev.key === 'Enter' || ev.key === ' ' ? toggleExpanded() : null"
-      >
+    <li id="graphic" class="options-list__item options-fold options-graphic" t-att-class="{ 'options-fold--open': state.expanded }" t-att-hidden="props.hidden">
+      <div class="options-fold__header" role="button" tabindex="0"
+           t-att-aria-expanded="state.expanded ? 'true' : 'false'" aria-controls="options-graphic__body"
+           t-on-click="() => this.fold.toggle()" t-on-keydown="(ev) => this.fold.onKey(ev)">
         <t t-slot="icon"/>
-        <span t-esc="t('button.appearance')"/>
-        <span t-esc="state.expanded ? '▲' : '▼'"/>
+        <span class="options-fold__title" t-esc="t('button.appearance')"/>
+        <span t-if="props.status" class="options-fold__status" t-esc="props.status"/>
+        <span class="options-fold__chevron" aria-hidden="true"><OptionsIconComponent name="'chevron'"/></span>
       </div>
       <t t-slot="aside"/>
 
-      <div t-if="state.expanded" class="options-graphic__body">
+      <div t-if="state.expanded" id="options-graphic__body" class="options-fold__body options-graphic__body">
+        <p class="options-fold__intro" t-esc="t('options.intro.graphic')"/>
 
         <div class="options-graphic__section">
-          <p class="options-graphic__label" t-esc="t('label.theme')"/>
-          <div class="options-graphic__theme-grid">
+          <p class="options-graphic__label" aria-hidden="true" t-esc="t('label.theme')"/>
+          <div class="options-segmented options-graphic__theme-grid" role="radiogroup" t-att-aria-label="t('label.theme')">
             <t t-foreach="themeOptions" t-as="opt" t-key="opt.key">
               <button
                 type="button"
-                t-att-class="'options-graphic__theme-btn' + (state.colorTheme === opt.key ? ' options-graphic__theme-btn--active' : '')"
+                class="options-segmented__item"
+                role="radio"
+                t-att-aria-checked="state.colorTheme === opt.key ? 'true' : 'false'"
                 t-on-click="() => this.setTheme(opt.key)"
-              ><span class="options-graphic__theme-icon" t-esc="opt.icon"/><span t-esc="opt.label"/></button>
+              ><span class="options-graphic__theme-icon" aria-hidden="true" t-esc="opt.icon"/><span t-esc="opt.label"/></button>
             </t>
           </div>
         </div>
 
         <div class="options-graphic__section">
-          <p class="options-graphic__label" t-esc="t('label.font')"/>
-          <div class="options-graphic__font-row">
+          <p class="options-graphic__label" aria-hidden="true" t-esc="t('label.font')"/>
+          <div class="options-segmented" role="radiogroup" t-att-aria-label="t('label.font')">
             <t t-foreach="fontOptions" t-as="opt" t-key="opt.key">
               <button
                 type="button"
-                t-att-class="'options-graphic__font-btn' + (state.fontFamily === opt.key ? ' options-graphic__font-btn--active' : '')"
+                class="options-segmented__item"
+                role="radio"
+                t-att-aria-checked="state.fontFamily === opt.key ? 'true' : 'false'"
                 t-att-style="'font-family: ' + opt.cssValue"
                 t-on-click="() => this.setFont(opt.key)"
               ><t t-esc="opt.label"/></button>
@@ -112,12 +115,20 @@ export class OptionsGraphicComponent extends EnhancedComponent {
     </li>
   `;
 
+  static components = { OptionsIconComponent };
+
   fontOptions = FONT_OPTIONS;
   fontSizeSteps = FONT_SIZE_STEPS;
   themeOptions = THEME_OPTIONS;
 
+  fold!: OptionsFold;
+
   setup() {
-    useFeatureSection("graphic", () => { this.state.expanded = true; });
+    this.fold = useOptionsFold("graphic", {
+      isOpen: () => this.state.expanded,
+      setOpen: (open) => { this.state.expanded = open; },
+    });
+    useFeatureSection("graphic", () => this.fold.open(false));
     this.state = useState({
       expanded: false,
       fontFamily: DEFAULT_GRAPHIC_PREFS.fontFamily as FontFamily,
@@ -148,7 +159,7 @@ export class OptionsGraphicComponent extends EnhancedComponent {
   }
 
   toggleExpanded() {
-    this.state.expanded = !this.state.expanded;
+    this.fold.toggle();
   }
 
   private currentPrefs(): GraphicPrefs {

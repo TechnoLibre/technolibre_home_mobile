@@ -72,4 +72,12 @@ describe("developer page theme", () => {
         expect(px(d["min-width"])).toBeGreaterThanOrEqual(44);
         expect(px(d["min-height"])).toBeGreaterThanOrEqual(44);
     });
+
+    it("draws its cards and buttons as the reading pages of Options do", () => {
+        expect(declsOf(CSS, ".developer__tool")["border-radius"]).toBe("0.75rem");
+        for (const selector of [".developer__open", ".developer__turn-off-button"]) {
+            expect(px(declsOf(CSS, selector)["min-height"]), selector).toBe(48);
+            expect(declsOf(CSS, selector)["border-radius"], selector).toBe("0.5rem");
+        }
+    });
 });

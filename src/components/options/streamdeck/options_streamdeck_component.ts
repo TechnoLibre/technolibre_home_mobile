@@ -19,6 +19,8 @@ import {
 } from "../../../services/streamDeckPowerOptions";
 import type { DeckPowerOptions } from "../../../plugins/streamDeckPlugin";
 import { useFeatureSection } from "../../../utils/featureSection";
+import { returnToOptionsAt, useOptionsFold, type OptionsFold } from "../fold/optionsFold";
+import { OptionsIconComponent } from "../optionsIcons";
 import { Events } from "../../../constants/events";
 import {
     applyDeckSleepChange,
@@ -34,27 +36,27 @@ type EventLogEntry = StreamDeckEventLogEntry;
 
 /**
  * Options panel that surfaces every connected Stream Deck the
- * StreamDeckPlugin has discovered, plus a rolling log of plugin
- * lifecycle events. Use it to confirm the USB OTG handshake works
- * and the right vendor/product ID is matched.
+ * StreamDeckPlugin has discovered, then a › row to the rolling journal of
+ * plugin lifecycle events, which reads on its own page
+ * (OptionsStreamDeckLogComponent); the row counts its entries live. Use it
+ * to confirm the USB OTG handshake works and the right vendor/product ID is
+ * matched.
  */
 export class OptionsStreamDeckComponent extends EnhancedComponent {
     static template = xml`
-        <li id="streamdeck" class="options-list__item options-streamdeck" t-att-hidden="props.hidden">
-          <div
-              class="options-streamdeck__header"
-              role="button"
-              tabindex="0"
-              t-att-aria-expanded="state.expanded ? 'true' : 'false'"
-              t-on-click="toggle"
-              t-on-keydown="onHeaderKey">
+        <li id="streamdeck" class="options-list__item options-fold options-streamdeck" t-att-class="{ 'options-fold--open': state.expanded }" t-att-hidden="props.hidden">
+          <div class="options-fold__header" role="button" tabindex="0"
+               t-att-aria-expanded="state.expanded ? 'true' : 'false'" aria-controls="options-streamdeck__body"
+               t-on-click="() => this.fold.toggle()" t-on-keydown="(ev) => this.fold.onKey(ev)">
             <t t-slot="icon"/>
-            <span t-esc="headerLabel()"/>
-            <span t-esc="state.expanded ? '▲' : '▼'"/>
+            <span class="options-fold__title" t-esc="t('options.streamdeck')"/>
+            <span class="options-fold__status" t-esc="headerLabel()"/>
+            <span class="options-fold__chevron" aria-hidden="true"><OptionsIconComponent name="'chevron'"/></span>
           </div>
           <t t-slot="aside"/>
 
-          <div t-if="state.expanded" class="options-streamdeck__body">
+          <div t-if="state.expanded" id="options-streamdeck__body" class="options-fold__body options-streamdeck__body">
+            <p class="options-fold__intro" t-esc="t('options.intro.streamdeck')"/>
             <div class="options-streamdeck__toolbar">
               <button class="options-streamdeck__refresh"
                       t-on-click="() => this.refresh()"
@@ -122,6 +124,7 @@ export class OptionsStreamDeckComponent extends EnhancedComponent {
               <div class="options-streamdeck__deck options-streamdeck__deck--clickable"
                    role="button"
                    tabindex="0"
+                   t-att-aria-expanded="state.expandedDeckId === row.info.deckId ? 'true' : 'false'"
                    t-on-click="() => this.toggleDeckParams(row.info.deckId)"
                    t-on-keydown="(ev) => this.onDeckKey(ev, row.info.deckId)">
                 <div class="options-streamdeck__deck-line">
@@ -129,8 +132,7 @@ export class OptionsStreamDeckComponent extends EnhancedComponent {
                   <span class="options-streamdeck__deck-serial">
                     <t t-esc="t('streamdeck.deck_serial')"/> <code t-esc="row.info.deckId" />
                   </span>
-                  <span class="options-streamdeck__deck-caret"
-                        t-esc="state.expandedDeckId === row.info.deckId ? '▲' : '▼'" />
+                  <span class="options-streamdeck__deck-caret" aria-hidden="true"><OptionsIconComponent name="'chevron'"/></span>
                 </div>
                 <div class="options-streamdeck__deck-line">
                   <span t-esc="t('streamdeck.deck_keys', { rows: row.info.rows, cols: row.info.cols, count: row.info.keyCount })"/>
@@ -311,28 +313,22 @@ export class OptionsStreamDeckComponent extends EnhancedComponent {
               </div>
             </t>
 
-            <div class="options-streamdeck__log">
-              <div class="options-streamdeck__log-header">
-                <span t-esc="t('streamdeck.log_title', { count: state.events.length })"/>
-                <button class="options-streamdeck__refresh"
-                        t-on-click="() => this.clearLog()"
-                        t-esc="t('streamdeck.log_clear')"/>
-              </div>
-              <div class="options-streamdeck__log-scroll">
-                <t t-if="state.events.length === 0">
-                  <p class="options-streamdeck__hint" t-esc="t('streamdeck.log_empty')"/>
-                </t>
-                <t t-foreach="state.events" t-as="ev" t-key="ev_index">
-                  <div class="options-streamdeck__log-row">
-                    <span class="options-streamdeck__log-ts" t-esc="ev.ts" />
-                    <span t-esc="ev.text" />
-                  </div>
-                </t>
-              </div>
+            <div class="options-link-card">
+              <button type="button" class="options-link-row" t-on-click="() => this.openLog()">
+                <span class="options-link-row__icon"><OptionsIconComponent name="'history'"/></span>
+                <span class="options-link-row__text">
+                  <span class="options-link-row__title" t-esc="t('streamdeck.log_title', { count: state.events.length })"/>
+                </span>
+                <span class="options-link-row__go" aria-hidden="true"><OptionsIconComponent name="'next'"/></span>
+              </button>
             </div>
           </div>
         </li>
     `;
+
+    static components = { OptionsIconComponent };
+
+    fold!: OptionsFold;
 
     state = useState({
         expanded: false,
@@ -405,7 +401,11 @@ export class OptionsStreamDeckComponent extends EnhancedComponent {
         this._logUnsubscribe = streamDeckEventLog.subscribe(() => {
             this.state.events = streamDeckEventLog.getAll();
         });
-        useFeatureSection("streamdeck", () => { this.state.expanded = true; });
+        this.fold = useOptionsFold("streamdeck", {
+            isOpen: () => this.state.expanded,
+            setOpen: (open) => { this.state.expanded = open; },
+        });
+        useFeatureSection("streamdeck", () => this.fold.open(false));
         // Mirrors the power options however they change, including the
         // Sleep section turning keepAwake on along with its deck-lit option.
         this._powerListener = (e: any) => {
@@ -512,14 +512,7 @@ export class OptionsStreamDeckComponent extends EnhancedComponent {
         if (r.coupledError) this.state.error = r.coupledError;
     }
 
-    toggle(): void { this.state.expanded = !this.state.expanded; }
-
-    onHeaderKey(ev: KeyboardEvent): void {
-        if (ev.key === "Enter" || ev.key === " ") {
-            ev.preventDefault();
-            this.toggle();
-        }
-    }
+    toggle(): void { this.fold.toggle(); }
 
     async refresh(): Promise<void> {
         this.state.error = "";
@@ -845,8 +838,14 @@ export class OptionsStreamDeckComponent extends EnhancedComponent {
         );
     }
 
-    clearLog(): void {
-        streamDeckEventLog.clear();
+    /**
+     * Opens the journal's reading page. The current entry becomes
+     * /options#streamdeck first, so Back from the page lands on Options with
+     * this row open and in view.
+     */
+    openLog(): void {
+        returnToOptionsAt("streamdeck");
+        this.navigate("/options/streamdeck/log");
     }
 
     private _log(text: string): void {

@@ -62,6 +62,8 @@ export const Events: Record<string, string> = {
 	OPTIONS_STATUS_CHANGED: "options_status_changed",
 	/** Options page → a row component: unfold the row named by detail { id }, scroll to it, focus its header. */
 	OPTIONS_REVEAL: "options_reveal",
+	/** An Options section → the other sections: the section named by detail { id } just opened; every other open one closes. */
+	OPTIONS_FOLD_OPENED: "options_fold_opened",
 	/** A track entry → its note screen: open the inspector of where the data lives, detail a DataWhereTarget. */
 	OPEN_DATA_WHERE: "open_data_where",
 	/** A track entry left a note for another (moveTrackEntry) — detail { fromNoteId, toNoteId, entryId }. */

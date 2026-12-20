@@ -458,10 +458,14 @@ class BenchFallbackTest(unittest.TestCase):
     @staticmethod
     def section(box_attrs: str) -> str:
         return dump(
-            node(bench_setup.BROWSER_QUIET, cls="android.widget.Button"),
-            node(cls="android.widget.CheckBox", bounds="[40,300][90,350]", extra=box_attrs),
             node("192.0.2.10:18443"),
             node("ntfy : aucun"),
+            node(
+                rid=bench_setup.APPLY_OTHERS_ID,
+                cls="android.widget.CheckBox",
+                bounds="[40,300][90,350]",
+                extra=box_attrs,
+            ),
         )
 
     def with_devtools(self, answers):
@@ -518,9 +522,9 @@ class BenchFallbackTest(unittest.TestCase):
 
     def http_section(self, box_attrs: str) -> str:
         return dump(
-            node(bench_setup.SYNC_INFO),
+            node("Sécurité"),
             node(cls="android.widget.CheckBox", bounds="[40,300][90,350]", extra=box_attrs),
-            node(bench_setup.ALLOW_HTTP_HINT),
+            node("Serveur de test seulement"),
         )
 
     def turn_on(self, dumps):
@@ -529,7 +533,7 @@ class BenchFallbackTest(unittest.TestCase):
                 return parse_dump(dump(node("Options", cls="android.widget.TextView")))[0]
 
             def find(self, nodes=None, **criteria):
-                return parse_dump(dump(node(bench_setup.ALLOW_HTTP_HINT)))[0]
+                return parse_dump(dump(node("Sécurité")))[0]
 
         saved = (bench_setup.chat.ensure_screen, bench_setup.app.reset_to_home, bench_setup.app.tap_in_view)
         bench_setup.chat.ensure_screen = lambda d: None

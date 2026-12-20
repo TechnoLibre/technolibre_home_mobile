@@ -29,7 +29,7 @@ vi.mock("../components/options/optionsRegistry", async () => {
     class StubPanel extends Component {
         static template = xml`
           <li id="stub-panel" class="options-list__item" t-att-hidden="props.hidden">
-            <div class="options-sync__header" role="button" t-on-click="toggle"><t t-slot="icon"/><span>Panel</span></div>
+            <div class="options-fold__header" role="button" t-on-click="toggle"><t t-slot="icon"/><span class="options-fold__title">Panel</span><span t-if="props.status" class="options-fold__status" t-esc="props.status"/></div>
             <t t-slot="aside"/>
             <div t-if="state.expanded" class="stub-panel__body">open</div>
           </li>`;
@@ -153,7 +153,7 @@ describe("Options page sections", () => {
 
     it("gives an action or panel row its registry icon, first in its own header", async () => {
         await mountPage();
-        const panelHeader = host.querySelector<HTMLElement>("#stub-panel .options-sync__header")!;
+        const panelHeader = host.querySelector<HTMLElement>("#stub-panel .options-fold__header")!;
         expect(panelHeader.firstElementChild!.matches("svg.options-icon")).toBe(true);
         expect(iconOf(panelHeader)).toBe(OPTIONS_ICONS.sun);
         expect(iconOf(host.querySelector("#stub-action a"))).toBe(OPTIONS_ICONS.trash);
@@ -203,6 +203,23 @@ describe("Options page sections", () => {
         expect(shownRowIds(host).slice(-2)).toEqual(["developer", "database"]);
         developer.querySelector<HTMLElement>("a")!.click();
         expect(navigated).toEqual(["/options/developer"]);
+    });
+
+    it("draws the unlock row as a plain button, no fold header, chevron nor ›", async () => {
+        await mountPage();
+        const unlock = host.querySelector<HTMLElement>("#dev-unlock")!;
+        expect(unlock.firstElementChild!.matches("button.options-dev-unlock__button")).toBe(true);
+        expect(unlock.querySelector(".options-fold__header, .options-fold__chevron, .options-list__next")).toBeNull();
+    });
+
+    it("draws the developer row as a route row: › at the end of its link, its state in its aside", async () => {
+        (SecureStoragePlugin as any)._store.set(StorageConstants.DEV_MODE_UNLOCKED_KEY, "true");
+        await mountPage();
+        const link = host.querySelector<HTMLElement>("#developer > a")!;
+        expect(link.lastElementChild!.matches("span.options-list__next")).toBe(true);
+        expect(link.getAttribute("aria-label")).toBe("Mode développeur");
+        expect(host.querySelector("#developer .options-fold__header")).toBeNull();
+        expect(statusOf("developer")).toBe("Actif");
     });
 
     it("swaps the unlock row for the developer row on unlock, and gives the latter the focus", async () => {
@@ -278,7 +295,7 @@ describe("Options page sections", () => {
 
     it("keeps a panel unfolded while rows around it show and hide", async () => {
         await mountPage();
-        host.querySelector<HTMLElement>("#stub-panel .options-sync__header")!.click();
+        host.querySelector<HTMLElement>("#stub-panel .options-fold__header")!.click();
         await flush();
         expect(host.querySelector(".stub-panel__body")).not.toBeNull();
         bus.trigger(Events.DEV_MODE_UNLOCKED, {});
@@ -360,7 +377,7 @@ describe("Options page search", () => {
 
     it("keeps an unfolded panel unfolded through a search that hides it", async () => {
         await mountPage();
-        host.querySelector<HTMLElement>("#stub-panel .options-sync__header")!.click();
+        host.querySelector<HTMLElement>("#stub-panel .options-fold__header")!.click();
         await flush();
         await type("qr");
         expect(host.querySelector<HTMLElement>("#stub-panel")!.hidden).toBe(true);
@@ -384,7 +401,9 @@ describe("Options page states", () => {
     it("shows each row's state once read, beside its title", async () => {
         await mountPage();
         expect(statusOf("nfc")).toBe("Prêt");
-        expect(statusOf("stub-panel")).toBe("Ouvert");
+        // A panel shows its state in its own header; its aside holds the star alone.
+        expect(host.querySelector("#stub-panel .options-fold__status")!.textContent).toBe("Ouvert");
+        expect(host.querySelector("#stub-panel > .options-row-aside .options-row-aside__status")).toBeNull();
     });
 
     it("shows no state for a row without one, nor for a reader that fails", async () => {
@@ -744,13 +763,13 @@ describe("Options page recents", () => {
         host.querySelector<HTMLElement>("#nfc a")!.click();
         host.querySelector<HTMLElement>("#stub-action [data-options-primary]")!.click();
         expect((globalThis as any).__stubActionClicks).toBe(1);
-        host.querySelector<HTMLElement>("#stub-panel .options-sync__header")!.click();
+        host.querySelector<HTMLElement>("#stub-panel .options-fold__header")!.click();
         expect(recents()).toEqual(["stub-panel", "stub-action", "nfc"]);
     });
 
     it("counts Enter on a row, not other keys", async () => {
         await mountPage();
-        const header = host.querySelector<HTMLElement>("#stub-panel .options-sync__header")!;
+        const header = host.querySelector<HTMLElement>("#stub-panel .options-fold__header")!;
         header.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
         expect(recents()).toEqual([]);
         header.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));

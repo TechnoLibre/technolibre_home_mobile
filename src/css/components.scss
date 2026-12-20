@@ -65,12 +65,14 @@
 @use "../components/options/chat_notifications/options_chat_notifications_component.scss";
 @use "../components/options/chat_notifications/options_chat_push_account_component.scss";
 @use "../components/options/licenses/options_licenses_component.scss";
+@use "../components/options/licenses/options_license_reader_component.scss";
 @use "../components/options/language/options_language_component.scss";
 @use "../components/options/erplibre/options_erplibre_component.scss";
 @use "../components/options/reminders/options_reminders_component.scss";
 @use "../components/options/graphic/options_graphic_component.scss";
 @use "../components/options/code_style/options_code_style_component.scss";
 @use "../components/options/streamdeck/options_streamdeck_component.scss";
+@use "../components/options/streamdeck/options_streamdeck_log_component.scss";
 @use "../components/options/camera_stream/options_camera_stream_component.scss";
 @use "../components/options/sqlite_tables/options_sqlite_tables_component.scss";
 @use "../components/options/transcription/options_transcription_component.scss";
