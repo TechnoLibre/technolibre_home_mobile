@@ -1,10 +1,16 @@
 import { vi } from "vitest";
 import type { Mock } from "vitest";
-import { PRESENCE_KEYS } from "../../plugins/hardwarePlugin";
+import { BOOT_PROP_KEYS, PRESENCE_KEYS } from "../../plugins/hardwarePlugin";
 import type {
     AudioDevice,
     AudioDevicesResult,
+    BatteryHardware,
+    BootPropKey,
+    BootState,
     CameraInfo,
+    ChipInfo,
+    DisplayInfo,
+    MemoryInfo,
     PresenceKey,
     PresencesResult,
     TorchInfo,
@@ -58,6 +64,55 @@ export function presences(vendorSensors: PresencesResult["vendorSensors"] = []):
     return { presences: all, vendorSensors };
 }
 
+// Device sheet of an invented phone: names and numbers match no real device.
+
+export const DISPLAY: DisplayInfo = {
+    widthPx: 1440, heightPx: 2880, nativeWidthPx: 1440, nativeHeightPx: 2880,
+    densityDpi: 560, density: 3.5, xdpi: 538.4, ydpi: 537.9, diagonalIn: 5.99,
+    refreshRateHz: 60, refreshRatesHz: [60, 90], hdrTypes: ["hdr10", "hlg"],
+    wideColorGamut: true, cutout: { sides: [] }, roundedCorners: null,
+    naturalOrientation: "portrait", multitouch: "five_plus",
+};
+
+export const BATTERY_HW: BatteryHardware = {
+    technology: "Li-ion", present: true, health: "good", levelPct: 80, chargeCounterUah: 2_400_000,
+    cycleCount: null, cycleCountReadable: false, designCapacityMah: 3500, designCapacitySource: "profile",
+    estimatedFullMah: 3000, estimatedHealthPct: 86, estimateMinLevelPct: 50,
+};
+
+export const CHIP: ChipInfo = {
+    socManufacturer: null, socModel: null, cpuinfoHardware: "Qualcomm Technologies, Inc MSM8998",
+    boardPlatform: "msm8998", hardware: "x1chip", board: "x1board", device: "x1", product: "x1",
+    model: "Phone X1", manufacturer: "Example", brand: "example", bootloader: "x1-1.0",
+    abis: ["arm64-v8a", "armeabi-v7a", "armeabi"],
+    cores: [0, 1, 2, 3, 4, 5, 6, 7].map((id) => ({
+        id, minKhz: 300_000, maxKhz: id < 4 ? 1_900_800 : 2_457_600,
+        name: id < 4 ? "Kryo 2xx Silver" : "Kryo 2xx Gold",
+    })),
+    clusters: [
+        { count: 4, maxKhz: 2_457_600, name: "Kryo 2xx Gold" },
+        { count: 4, maxKhz: 1_900_800, name: "Kryo 2xx Silver" },
+    ],
+    glEs: "3.2", vulkan: "1.1", kernel: "4.4.0", securityPatch: "2024-01-05", release: "11", sdk: 30,
+};
+
+const GIB = 2 ** 30;
+
+export const MEMORY: MemoryInfo = {
+    totalBytes: Math.round(3.7 * GIB), availBytes: Math.round(1.5 * GIB), thresholdBytes: 226 * 2 ** 20,
+    lowMemory: false, advertisedBytes: null, installedBytes: 4 * GIB, installedSource: "estimate",
+    lowRamDevice: false, memoryClassMb: 256, largeMemoryClassMb: 512,
+};
+
+export function bootState(over: Partial<Record<BootPropKey, string | null>> = {}): BootState {
+    const props = Object.fromEntries(BOOT_PROP_KEYS.map((k) => [k, null])) as Record<BootPropKey, string | null>;
+    return {
+        props: { ...props, "ro.boot.verifiedbootstate": "green", "ro.boot.flash.locked": "1", ...over },
+        source: "reflection",
+        developerOptions: false,
+    };
+}
+
 type Handle = { remove: Mock };
 
 export interface HardwareMock {
@@ -88,6 +143,11 @@ export function makeHardwareMock(): HardwareMock {
         stopAudioWatch: vi.fn(async () => undefined),
         getPresences: vi.fn(async () => presences()),
         openCameraPreview: vi.fn(async () => undefined),
+        getDisplay: vi.fn(async () => ({ ...DISPLAY })),
+        getBatteryHardware: vi.fn(async () => ({ ...BATTERY_HW })),
+        getChip: vi.fn(async () => ({ ...CHIP })),
+        getMemory: vi.fn(async () => ({ ...MEMORY })),
+        getBootState: vi.fn(async () => bootState()),
         addListener: vi.fn(async (name: string, fn: (e: unknown) => void) => {
             listeners.set(name, fn);
             const h: Handle = { remove: vi.fn(async () => undefined) };

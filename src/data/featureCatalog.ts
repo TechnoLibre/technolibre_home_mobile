@@ -4245,8 +4245,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "system.hardware-measures",
                 label: { en: "Phone hardware measures", fr: "Mesures du matériel du téléphone" },
                 description: {
-                    en: "Torch, cameras, vibrator, audio devices and the hardware present, read by the native HardwarePlugin.",
-                    fr: "Lampe, caméras, vibreur, périphériques audio et matériel présent, lus par le plugin natif HardwarePlugin.",
+                    en: "Torch, cameras, vibrator, audio devices, the hardware present and the device sheet (display, battery as a part, chip, memory, boot state), read by the native HardwarePlugin.",
+                    fr: "Lampe, caméras, vibreur, périphériques audio, matériel présent et fiche de l'appareil (écran, batterie comme pièce, puce, mémoire, état d'amorçage), lus par le plugin natif HardwarePlugin.",
                 },
                 permissions: ["vibrate", "camera"],
                 status: "experimental",
@@ -4269,7 +4269,23 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "asks CAMERA on its call only, once and only when not granted, then shows "
                         + "one camera by id in CameraPreviewActivity, a CameraX Preview bound to "
                         + "that screen's lifecycle, which releases the camera in background and "
-                        + "on exit; an id CameraX cannot open rejects UNAVAILABLE.",
+                        + "on exit; an id CameraX cannot open rejects UNAVAILABLE. The device sheet "
+                        + "(getDisplay, getBatteryHardware, getChip, getMemory, getBootState) reads once "
+                        + "per call through DeviceInfoReader, without permission, and rejects "
+                        + "read_failed when unreadable. The display comes from DisplayManager: real "
+                        + "and mode sizes, densities, a diagonal computed only from believable "
+                        + "xdpi/ydpi, refresh rates, HDR, cutout. The battery adds the design "
+                        + "capacity of the power profile (hidden API by reflection; 0 or AOSP's "
+                        + "1000 mAh placeholder read as not set), the gauge's full-capacity "
+                        + "estimate from 50 % charge up, and cycles on Android 14+. The chip "
+                        + "joins Build, the SoC names of Android 12+, /proc/cpuinfo parts named "
+                        + "from the kernel's table, cpufreq limits grouped into clusters, GLES and "
+                        + "Vulkan. Memory gives the advertised size on Android 14+, else the total "
+                        + "rounded up to a sold size; Android gives no memory type. The boot state "
+                        + "reads only a whitelist of properties, key by key through "
+                        + "SystemProperties by reflection, else one getprop process killed after "
+                        + "2 s and filtered as it is read, never logged; ro.* values are kept for "
+                        + "the process, an empty value reads as not readable.",
                     fr: "HardwarePlugin pilote le flash de la première caméra qui en a un par "
                         + "CameraManager, sans la permission CAMERA, à une intensité sur Android 13+ "
                         + "quand le flash a plus d'un niveau, et rejette torch_unavailable tant "
@@ -4291,13 +4307,31 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "seulement si elle n'est pas accordée, puis montre une caméra par son id "
                         + "dans CameraPreviewActivity, un Preview CameraX lié au cycle de vie de "
                         + "cet écran, qui libère la caméra en arrière-plan et à la sortie ; un id "
-                        + "que CameraX ne peut ouvrir rejette UNAVAILABLE.",
+                        + "que CameraX ne peut ouvrir rejette UNAVAILABLE. La fiche de l'appareil "
+                        + "(getDisplay, getBatteryHardware, getChip, getMemory, getBootState) se lit "
+                        + "une fois par appel par DeviceInfoReader, sans permission, et rejette "
+                        + "read_failed quand elle est illisible. L'écran vient de DisplayManager : "
+                        + "tailles réelle et du mode, densités, diagonale calculée seulement si "
+                        + "xdpi/ydpi sont crédibles, fréquences, HDR, encoche. La batterie ajoute la "
+                        + "capacité nominale du profil d'énergie (API cachée par réflexion ; 0 ou "
+                        + "la valeur 1000 mAh d'AOSP valent « non renseignée »), l'estimation de "
+                        + "la jauge à partir de 50 % de charge, et les cycles sur Android 14+. La "
+                        + "puce réunit Build, les noms de SoC d'Android 12+, les cœurs de "
+                        + "/proc/cpuinfo nommés d'après la table du noyau, les fréquences cpufreq "
+                        + "groupées, GLES et Vulkan. La mémoire donne la taille annoncée sur "
+                        + "Android 14+, sinon le total arrondi à une taille vendue ; Android ne "
+                        + "donne aucun type de mémoire. L'état d'amorçage ne lit qu'une liste "
+                        + "blanche de propriétés, clé par clé par SystemProperties en réflexion, "
+                        + "sinon un seul processus getprop tué après 2 s et filtré à la lecture, "
+                        + "jamais journalisé ; les valeurs ro.* sont gardées pour le processus, une "
+                        + "valeur vide se lit « non lisible ».",
                 },
                 demo: { kind: "route", url: "/options/resources" },
                 files: [
                     "android/app/src/main/java/ca/erplibre/home/HardwarePlugin.java",
                     "android/app/src/main/java/ca/erplibre/home/HardwareReader.java",
                     "android/app/src/main/java/ca/erplibre/home/HardwareMath.java",
+                    "android/app/src/main/java/ca/erplibre/home/DeviceInfoReader.java",
                     "android/app/src/main/java/ca/erplibre/home/CameraPreviewActivity.java",
                     "android/app/src/main/res/layout/activity_camera_preview.xml",
                     "src/plugins/hardwarePlugin.ts",

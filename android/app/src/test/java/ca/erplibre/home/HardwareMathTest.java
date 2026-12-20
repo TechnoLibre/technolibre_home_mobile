@@ -163,4 +163,267 @@ public class HardwareMathTest {
         assertFalse(set.add(null));
         assertTrue(set.isEmpty());
     }
+
+    // ── Display ──────────────────────────────────────────────────────────────
+
+    @Test
+    public void diagonal_from_pixels_and_densities() {
+        // 1440 × 2880 at 538 dpi: 2.68 in × 5.35 in.
+        assertEquals(5.99, HardwareMath.diagonalInches(1440, 2880, 538.0, 538.0), 0.001);
+    }
+
+    @Test
+    public void diagonal_refuses_densities_it_cannot_believe() {
+        assertNull(HardwareMath.diagonalInches(1440, 2880, 0, 538));
+        assertNull(HardwareMath.diagonalInches(1440, 2880, 538, -1));
+        assertNull(HardwareMath.diagonalInches(0, 2880, 538, 538));
+        assertNull(HardwareMath.diagonalInches(1440, 2880, Double.NaN, 538));
+        // xdpi and ydpi more than 10 % apart
+        assertNull(HardwareMath.diagonalInches(1440, 2880, 400, 538));
+        // A diagonal below 2.5 in or above 16 in
+        assertNull(HardwareMath.diagonalInches(1440, 2880, 2000, 2000));
+        assertNull(HardwareMath.diagonalInches(1440, 2880, 100, 100));
+        assertEquals(6.0, HardwareMath.diagonalInches(1440, 2880, 510, 560), 0.5);
+    }
+
+    @Test
+    public void refresh_rates_rounded_distinct_ascending() {
+        assertEquals(Arrays.asList(60, 90),
+            HardwareMath.refreshRates(new float[] {90.0f, 59.94f, 60.0f, 0f, -1f}));
+        assertEquals(Collections.emptyList(), HardwareMath.refreshRates(null));
+    }
+
+    @Test
+    public void hdr_types_named_in_a_fixed_order() {
+        assertEquals(Arrays.asList("hdr10", "hdr10_plus", "hlg", "dolby_vision"),
+            HardwareMath.hdrTypes(new int[] {1, 3, 4, 2, 2, 9}));
+        assertEquals(Collections.emptyList(), HardwareMath.hdrTypes(null));
+    }
+
+    @Test
+    public void cutout_sides_in_order() {
+        assertEquals(Arrays.asList("top"), HardwareMath.cutoutSides(true, false, false, false));
+        assertEquals(Arrays.asList("top", "bottom", "left", "right"),
+            HardwareMath.cutoutSides(true, true, true, true));
+        assertEquals(Collections.emptyList(), HardwareMath.cutoutSides(false, false, false, false));
+    }
+
+    @Test
+    public void natural_orientation_undoes_a_quarter_turn() {
+        assertEquals("portrait", HardwareMath.naturalOrientation(0, 1080, 2160));
+        assertEquals("portrait", HardwareMath.naturalOrientation(1, 2160, 1080));
+        assertEquals("portrait", HardwareMath.naturalOrientation(2, 1080, 2160));
+        assertEquals("landscape", HardwareMath.naturalOrientation(0, 2560, 1600));
+        assertEquals("landscape", HardwareMath.naturalOrientation(3, 1600, 2560));
+        assertEquals("portrait", HardwareMath.naturalOrientation(0, 1000, 1000));
+    }
+
+    @Test
+    public void multitouch_names_the_strongest_feature() {
+        assertEquals("five_plus", HardwareMath.multitouch(true, true, true, true));
+        assertEquals("two_distinct", HardwareMath.multitouch(false, true, true, true));
+        assertEquals("two", HardwareMath.multitouch(false, false, true, true));
+        assertEquals("single", HardwareMath.multitouch(false, false, false, true));
+        assertEquals("none", HardwareMath.multitouch(false, false, false, false));
+    }
+
+    // ── Battery ──────────────────────────────────────────────────────────────
+
+    @Test
+    public void design_capacity_ignores_the_aosp_placeholder_and_zero() {
+        assertEquals("unreadable", HardwareMath.designCapacitySource(null));
+        assertEquals("not_set", HardwareMath.designCapacitySource(0.0));
+        assertEquals("not_set", HardwareMath.designCapacitySource(-5.0));
+        assertEquals("not_set", HardwareMath.designCapacitySource(Double.NaN));
+        assertEquals("not_set", HardwareMath.designCapacitySource(1000.0));
+        assertEquals("profile", HardwareMath.designCapacitySource(3520.0));
+        assertNull(HardwareMath.designCapacityMah(1000.0));
+        assertNull(HardwareMath.designCapacityMah(null));
+        assertEquals(Integer.valueOf(3521), HardwareMath.designCapacityMah(3520.6));
+    }
+
+    @Test
+    public void charge_counter_and_cycles_unsupported_read_null() {
+        assertNull(HardwareMath.chargeCounterUah(Integer.MIN_VALUE));
+        assertNull(HardwareMath.chargeCounterUah(0));
+        assertEquals(Integer.valueOf(2_400_000), HardwareMath.chargeCounterUah(2_400_000));
+        assertNull(HardwareMath.cycleCount(-1));
+        assertEquals(Integer.valueOf(0), HardwareMath.cycleCount(0));
+        assertEquals(Integer.valueOf(412), HardwareMath.cycleCount(412));
+    }
+
+    @Test
+    public void estimated_full_capacity_only_from_half_charge_and_in_range() {
+        assertEquals(Integer.valueOf(3000), HardwareMath.estimatedFullMah(2_400_000, 80));
+        assertEquals(Integer.valueOf(2900), HardwareMath.estimatedFullMah(2_900_000, 100));
+        assertNull(HardwareMath.estimatedFullMah(1_000_000, 49));
+        assertNull(HardwareMath.estimatedFullMah(2_400_000, 101));
+        assertNull(HardwareMath.estimatedFullMah(null, 80));
+        assertNull(HardwareMath.estimatedFullMah(2_400_000, null));
+        // Below 500 mAh or above 30 000 mAh
+        assertNull(HardwareMath.estimatedFullMah(200_000, 50));
+        assertNull(HardwareMath.estimatedFullMah(40_000_000, 100));
+    }
+
+    @Test
+    public void estimated_health_needs_both_capacities() {
+        assertEquals(Integer.valueOf(82), HardwareMath.estimatedHealthPct(2870, 3520));
+        assertNull(HardwareMath.estimatedHealthPct(null, 3520));
+        assertNull(HardwareMath.estimatedHealthPct(2870, null));
+        assertNull(HardwareMath.estimatedHealthPct(2870, 0));
+    }
+
+    // ── Chip ─────────────────────────────────────────────────────────────────
+
+    @Test
+    public void core_parts_from_the_kernel_table() {
+        assertEquals("Cortex-A53", HardwareMath.corePart(0x41, 0xd03));
+        assertEquals("Cortex-X4", HardwareMath.corePart(0x41, 0xd82));
+        assertEquals("Kryo 2xx Gold", HardwareMath.corePart(0x51, 0x800));
+        assertEquals("Kryo 2xx Silver", HardwareMath.corePart(0x51, 0x801));
+        assertEquals("Kryo 3xx Gold", HardwareMath.corePart(0x51, 0x802));
+        assertEquals("Kryo 4xx Silver", HardwareMath.corePart(0x51, 0x805));
+        assertNull(HardwareMath.corePart(0x51, 0xd03));
+        assertNull(HardwareMath.corePart(0x41, 0x800));
+        assertNull(HardwareMath.corePart(null, 0xd03));
+        assertNull(HardwareMath.corePart(0x41, null));
+        assertEquals(25, HardwareMath.corePartCount());
+    }
+
+    @Test
+    public void known_or_null_drops_build_unknown_and_blanks() {
+        assertNull(HardwareMath.knownOrNull(null));
+        assertNull(HardwareMath.knownOrNull(" "));
+        assertNull(HardwareMath.knownOrNull("unknown"));
+        assertNull(HardwareMath.knownOrNull("UNKNOWN"));
+        assertEquals("SM8250", HardwareMath.knownOrNull(" SM8250 "));
+    }
+
+    @Test
+    public void cpu_list_ranges_and_singles() {
+        assertEquals(Arrays.asList(0, 1, 2, 3, 4, 5, 6, 7), HardwareMath.parseCpuList("0-7\n"));
+        assertEquals(Arrays.asList(0, 1, 2, 3, 6), HardwareMath.parseCpuList("0-3,6"));
+        assertEquals(Arrays.asList(0), HardwareMath.parseCpuList("0"));
+        assertEquals(Collections.emptyList(), HardwareMath.parseCpuList(null));
+        assertEquals(Collections.emptyList(), HardwareMath.parseCpuList("x"));
+        assertEquals(Collections.emptyList(), HardwareMath.parseCpuList("3-1"));
+        assertEquals(Collections.emptyList(), HardwareMath.parseCpuList("0-100000"));
+    }
+
+    @Test
+    public void cpuinfo_keeps_hardware_and_parts_only() {
+        String text = "processor\t: 0\nBogoMIPS\t: 38.40\nFeatures\t: fp asimd\n"
+            + "CPU implementer\t: 0x51\nCPU architecture: 8\nCPU part\t: 0x801\n\n"
+            + "processor\t: 4\nCPU implementer\t: 0x51\nCPU part\t: 0x800\n\n"
+            + "Hardware\t: Example Chip X1\n";
+        HardwareMath.Cpuinfo info = HardwareMath.parseCpuinfo(text);
+        assertEquals("Example Chip X1", info.hardware);
+        assertEquals(Arrays.asList(0, 4), new ArrayList<>(info.parts.keySet()));
+        assertArrayEquals(new Integer[] {0x51, 0x801}, info.parts.get(0));
+        assertArrayEquals(new Integer[] {0x51, 0x800}, info.parts.get(4));
+    }
+
+    @Test
+    public void cpuinfo_without_hardware_line_or_parts() {
+        // The mainline arm64 kernel writes no Hardware line; a 32-bit one names "Processor".
+        HardwareMath.Cpuinfo info = HardwareMath.parseCpuinfo(
+            "Processor\t: AArch64 Processor rev 4\nprocessor\t: 0\nCPU part\t: zz\n");
+        assertNull(info.hardware);
+        assertArrayEquals(new Integer[] {null, null}, info.parts.get(0));
+        assertNull(HardwareMath.parseCpuinfo(null).hardware);
+    }
+
+    @Test
+    public void clusters_group_by_frequency_and_name_fastest_first() {
+        List<HardwareMath.Core> cores = new ArrayList<>();
+        for (int i = 0; i < 4; i++) cores.add(new HardwareMath.Core(i, 300_000L, 1_900_800L, "Kryo 2xx Silver"));
+        for (int i = 4; i < 8; i++) cores.add(new HardwareMath.Core(i, 300_000L, 2_457_600L, "Kryo 2xx Gold"));
+        cores.add(new HardwareMath.Core(8, null, null, null));
+        List<HardwareMath.Cluster> groups = HardwareMath.coreClusters(cores);
+        assertEquals(3, groups.size());
+        assertEquals(4, groups.get(0).count);
+        assertEquals(Long.valueOf(2_457_600L), groups.get(0).maxKhz);
+        assertEquals("Kryo 2xx Gold", groups.get(0).name);
+        assertEquals("Kryo 2xx Silver", groups.get(1).name);
+        assertEquals(1, groups.get(2).count);
+        assertNull(groups.get(2).maxKhz);
+        assertEquals(Collections.emptyList(), HardwareMath.coreClusters(new ArrayList<>()));
+    }
+
+    @Test
+    public void khz_reads_a_positive_number_only() {
+        assertEquals(Long.valueOf(1_900_800L), HardwareMath.khz("1900800\n"));
+        assertNull(HardwareMath.khz("0"));
+        assertNull(HardwareMath.khz("abc"));
+        assertNull(HardwareMath.khz(null));
+    }
+
+    @Test
+    public void vulkan_version_decodes_major_and_minor() {
+        // VK_MAKE_API_VERSION(0, 1, 1, 0) and (0, 1, 3, 0)
+        assertEquals("1.1", HardwareMath.vulkanVersion((1 << 22) | (1 << 12)));
+        assertEquals("1.3", HardwareMath.vulkanVersion((1 << 22) | (3 << 12) | 250));
+        // The variant bits 29-31 never reach the major.
+        assertEquals("1.0", HardwareMath.vulkanVersion((1 << 29) | (1 << 22)));
+        assertNull(HardwareMath.vulkanVersion(0));
+    }
+
+    // ── Memory ───────────────────────────────────────────────────────────────
+
+    @Test
+    public void installed_ram_rounds_up_to_a_sold_size() {
+        long gib = 1L << 30;
+        assertEquals(Long.valueOf(4 * gib), HardwareMath.installedRamEstimate((long) (3.7 * gib)));
+        assertEquals(Long.valueOf(4 * gib), HardwareMath.installedRamEstimate(4 * gib));
+        assertEquals(Long.valueOf((long) (1.5 * gib)), HardwareMath.installedRamEstimate((long) (1.3 * gib)));
+        assertEquals(Long.valueOf(6 * gib), HardwareMath.installedRamEstimate((long) (5.5 * gib)));
+        assertEquals(Long.valueOf(12 * gib), HardwareMath.installedRamEstimate((long) (11.2 * gib)));
+        assertEquals(Long.valueOf(33 * gib), HardwareMath.installedRamEstimate((long) (32.5 * gib)));
+        assertNull(HardwareMath.installedRamEstimate(0));
+    }
+
+    // ── Boot properties ──────────────────────────────────────────────────────
+
+    @Test
+    public void boot_props_whitelist_in_output_order() {
+        assertEquals(
+            Arrays.asList("ro.boot.verifiedbootstate", "ro.boot.flash.locked",
+                "ro.boot.vbmeta.device_state", "ro.boot.veritymode", "ro.oem_unlock_supported",
+                "sys.oem_unlock_allowed", "ro.bootloader", "ro.board.platform", "ro.soc.model",
+                "ro.boot.slot_suffix", "ro.treble.enabled", "ro.boot.dynamic_partitions"),
+            Arrays.asList(HardwareMath.BOOT_PROPS));
+        assertTrue(HardwareMath.isBootProp("ro.boot.verifiedbootstate"));
+        assertFalse(HardwareMath.isBootProp("ro.serialno"));
+        assertFalse(HardwareMath.isBootProp(null));
+    }
+
+    @Test
+    public void only_read_only_props_are_cached() {
+        assertTrue(HardwareMath.cacheable("ro.boot.flash.locked"));
+        assertFalse(HardwareMath.cacheable("sys.oem_unlock_allowed"));
+        assertFalse(HardwareMath.cacheable(null));
+    }
+
+    @Test
+    public void empty_prop_reads_null() {
+        assertNull(HardwareMath.propValue(""));
+        assertNull(HardwareMath.propValue("  "));
+        assertNull(HardwareMath.propValue(null));
+        assertEquals("green", HardwareMath.propValue("green"));
+    }
+
+    @Test
+    public void getprop_lines_outside_the_whitelist_are_dropped() {
+        assertArrayEquals(new String[] {"ro.boot.verifiedbootstate", "orange"},
+            HardwareMath.getpropEntry("[ro.boot.verifiedbootstate]: [orange]"));
+        assertArrayEquals(new String[] {"ro.boot.slot_suffix", ""},
+            HardwareMath.getpropEntry("[ro.boot.slot_suffix]: []"));
+        assertArrayEquals(new String[] {"ro.bootloader", "a]b"},
+            HardwareMath.getpropEntry("[ro.bootloader]: [a]b]"));
+        assertNull(HardwareMath.getpropEntry("[ro.serialno]: [X1Y2Z3]"));
+        assertNull(HardwareMath.getpropEntry("[persist.sys.timezone]: [Etc/UTC]"));
+        assertNull(HardwareMath.getpropEntry("[ro.bootloader]: ["));
+        assertNull(HardwareMath.getpropEntry("garbage"));
+        assertNull(HardwareMath.getpropEntry(null));
+    }
 }

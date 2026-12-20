@@ -17,7 +17,10 @@ import java.nio.file.Paths;
  * lifecycle never switches the torch; the torch event carries the level
  * Android reports; the hold vibration ends at its stop, its native cap,
  * the pause and the destruction, and a stop without a hold does nothing;
- * every class newer than minSdk stays in the reader.
+ * every class newer than minSdk stays in the reader. The device sheet
+ * reads through DeviceInfoReader: hidden classes only by reflection under
+ * catch (Throwable), system properties only from the whitelist, the
+ * getprop fallback bounded and filtered as it is read.
  */
 public class HardwarePluginSourceTest {
 
@@ -29,6 +32,12 @@ public class HardwarePluginSourceTest {
         Paths.get("src/main/java/ca/erplibre/home/HardwareReader.java");
 
     private static final Path MANIFEST = Paths.get("src/main/AndroidManifest.xml");
+
+    private static final Path INFO =
+        Paths.get("src/main/java/ca/erplibre/home/DeviceInfoReader.java");
+
+    /** The TS bridge, from the module directory. */
+    private static final Path BRIDGE = Paths.get("../../src/plugins/hardwarePlugin.ts");
 
     private static String read(Path path) throws IOException {
         return new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
@@ -157,5 +166,140 @@ public class HardwarePluginSourceTest {
     @Test
     public void manifest_declares_vibrate() throws IOException {
         assertTrue(read(MANIFEST).contains("android.permission.VIBRATE"));
+    }
+
+    // ── Device sheet ─────────────────────────────────────────────────────────
+
+    @Test
+    public void device_sheet_methods_read_through_the_info_reader() throws IOException {
+        String[][] methods = {
+            {"public void getDisplay(PluginCall call)", "DeviceInfoReader.display("},
+            {"public void getBatteryHardware(PluginCall call)", "DeviceInfoReader.batteryHardware("},
+            {"public void getChip(PluginCall call)", "DeviceInfoReader.chip("},
+            {"public void getMemory(PluginCall call)", "DeviceInfoReader.memory("},
+            {"public void getBootState(PluginCall call)", "DeviceInfoReader.bootState("},
+        };
+        for (String[] m : methods) {
+            String b = body(PLUGIN, m[0]);
+            assertTrue(m[0], b.contains(m[1]));
+            assertTrue(m[0], b.contains("resolveRead("));
+        }
+        String resolve = body(PLUGIN, "private static void resolveRead(");
+        assertTrue(resolve.contains("catch (RuntimeException e)"));
+        assertTrue(resolve.contains("ret == null"));
+        assertTrue(resolve.contains("\"read_failed\""));
+    }
+
+    @Test
+    public void hidden_classes_stay_out_of_the_plugin() throws IOException {
+        String plugin = read(PLUGIN);
+        for (String name : new String[] {"PowerProfile", "SystemProperties", "DisplayCutout",
+                "ProcessBuilder", "advertisedMem", "SOC_MODEL"}) {
+            assertFalse(name, plugin.contains(name));
+        }
+    }
+
+    @Test
+    public void reflection_never_throws_out_of_the_reader() throws IOException {
+        String profile = body(INFO, "private static Double powerProfileCapacity(");
+        assertTrue(profile.contains("com.android.internal.os.PowerProfile"));
+        assertTrue(profile.contains("getBatteryCapacity"));
+        assertTrue(profile.contains("catch (Throwable t)"));
+        String get = body(INFO, "private static Method propGet()");
+        assertTrue(get.contains("android.os.SystemProperties"));
+        assertTrue(get.contains("catch (Throwable t)"));
+        String props = body(INFO, "static synchronized Props bootProps()");
+        assertTrue(props.contains("catch (Throwable t)"));
+    }
+
+    @Test
+    public void properties_are_read_key_by_key_from_the_whitelist() throws IOException {
+        String props = body(INFO, "static synchronized Props bootProps()");
+        assertTrue(props.contains("for (String key : HardwareMath.BOOT_PROPS)"));
+        assertTrue(props.contains("get.invoke(null, key)"));
+        assertTrue(props.contains("HardwareMath.cacheable(key)"));
+        assertTrue(props.indexOf("get.invoke(") < props.indexOf("getpropDump()"));
+    }
+
+    @Test
+    public void getprop_fallback_is_bounded_filtered_and_never_logged() throws IOException {
+        String dump = body(INFO, "private static Map<String, String> getpropDump()");
+        assertTrue(dump.contains("new ProcessBuilder(\"/system/bin/getprop\")"));
+        assertTrue(dump.contains("handler.postDelayed(kill, GETPROP_TIMEOUT_MS)"));
+        assertTrue(dump.contains("Runnable kill = process::destroy"));
+        assertTrue(dump.contains("handler.removeCallbacks(kill)"));
+        assertTrue(dump.contains("HardwareMath.getpropEntry(line)"));
+        // Process.waitFor(long, TimeUnit) is API 26, above minSdk.
+        assertFalse(dump.contains("TimeUnit"));
+        String info = read(INFO);
+        assertFalse(info.contains("Log."));
+        assertFalse(info.contains("System.out"));
+    }
+
+    @Test
+    public void reader_skips_the_files_apps_must_not_read() throws IOException {
+        // As string literals: the comments may name them.
+        String info = read(INFO);
+        assertFalse(info.contains("\"/proc/version"));
+        assertFalse(info.contains("\"/sys/class/power_supply"));
+        assertFalse(info.contains("\"/proc/device-tree"));
+        assertTrue(info.contains("\"/proc/cpuinfo\""));
+    }
+
+    @Test
+    public void newer_display_battery_chip_memory_apis_are_guarded() throws IOException {
+        String display = body(INFO, "static JSObject display(");
+        assertTrue(display.contains("SDK_INT >= 26 ? Boolean.valueOf(d.isWideColorGamut())"));
+        assertTrue(display.contains("SDK_INT >= 29 ? cutout(d)"));
+        assertTrue(display.contains("SDK_INT >= 31 ? Boolean.valueOf(d.getRoundedCorner("));
+        assertTrue(display.contains("DisplayManager"));
+        assertFalse(display.contains("getDefaultDisplay"));
+        assertTrue(body(INFO, "private static int[] hdrTypes(").contains("SDK_INT >= 34"));
+        String battery = body(INFO, "static JSObject batteryHardware(");
+        int guard = battery.indexOf("SDK_INT >= 34");
+        assertTrue(guard >= 0 && guard < battery.indexOf("EXTRA_CYCLE_COUNT"));
+        String chip = body(INFO, "static JSObject chip(");
+        guard = chip.indexOf("SDK_INT >= 31");
+        assertTrue(guard >= 0 && guard < chip.indexOf("Build.SOC_MODEL"));
+        String memory = body(INFO, "static JSObject memory(");
+        guard = memory.indexOf("SDK_INT >= 34");
+        assertTrue(guard >= 0 && guard < memory.indexOf("advertisedMem"));
+    }
+
+    @Test
+    public void absent_battery_extras_stay_null_and_thresholds_come_from_native() throws IOException {
+        String battery = body(INFO, "static JSObject batteryHardware(");
+        assertTrue(battery.contains("b.hasExtra(BatteryManager.EXTRA_HEALTH)"));
+        assertTrue(battery.contains("ret.put(\"cycleCountReadable\", Build.VERSION.SDK_INT >= 34)"));
+        assertTrue(battery.contains("ret.put(\"estimateMinLevelPct\", HardwareMath.ESTIMATE_MIN_LEVEL_PCT)"));
+        String bridge = read(BRIDGE);
+        assertTrue(bridge.contains("cycleCountReadable: boolean;"));
+        assertTrue(bridge.contains("estimateMinLevelPct: number;"));
+    }
+
+    @Test
+    public void diagonal_divides_the_mode_size_when_there_is_one() throws IOException {
+        String display = body(INFO, "static JSObject display(");
+        assertTrue(display.contains("nativeW == null ? m.widthPixels"));
+        assertTrue(display.contains("HardwareMath.diagonalInches(diagW, diagH, m.xdpi, m.ydpi)"));
+    }
+
+    @Test
+    public void getprop_values_are_kept_and_the_chip_reuses_them() throws IOException {
+        String props = body(INFO, "static synchronized Props bootProps()");
+        int dump = props.indexOf("getpropDump()");
+        assertTrue(dump >= 0 && dump < props.indexOf("RO_CACHE.put(key, v)", dump));
+        assertTrue(body(INFO, "static synchronized String roProp(").contains("RO_CACHE.containsKey(key)"));
+        String chip = body(INFO, "static JSObject chip(");
+        assertTrue(chip.contains("roProp(\"ro.board.platform\")"));
+        assertFalse(chip.contains("bootProps()"));
+    }
+
+    @Test
+    public void bridge_names_every_whitelisted_property() throws IOException {
+        String bridge = read(BRIDGE);
+        for (String key : HardwareMath.BOOT_PROPS) {
+            assertTrue(key, bridge.contains("\"" + key + "\""));
+        }
     }
 }

@@ -24,6 +24,8 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
+import java.util.function.Supplier;
+
 /**
  * The phone's hardware beyond DeviceStatsPlugin: the torch, the cameras,
  * the vibrator, the audio devices and the hardware present.
@@ -66,6 +68,13 @@ import com.getcapacitor.annotation.PermissionCallback;
  * listCameras, getVibrator, listAudioDevices (event {@code audioDevices}
  * with the full list at each change while watched) and getPresences read
  * through {@link HardwareReader}, which holds every API newer than minSdk.
+ *
+ * Device sheet: getDisplay, getBatteryHardware, getChip, getMemory and
+ * getBootState read once per call through {@link DeviceInfoReader}, with
+ * no permission; a reader that throws, or finds no display or no
+ * ActivityManager, rejects {@code read_failed}. Capacitor runs plugin
+ * methods off the main thread, which the getprop fallback of the boot
+ * state relies on.
  */
 @CapacitorPlugin(
         name = "HardwarePlugin",
@@ -334,6 +343,49 @@ public class HardwarePlugin extends Plugin {
     @PluginMethod
     public void getPresences(PluginCall call) {
         call.resolve(HardwareReader.presences(getContext()));
+    }
+
+    // ── Device sheet ─────────────────────────────────────────────────────────
+
+    @PluginMethod
+    public void getDisplay(PluginCall call) {
+        resolveRead(call, "display", () -> DeviceInfoReader.display(getContext()));
+    }
+
+    @PluginMethod
+    public void getBatteryHardware(PluginCall call) {
+        resolveRead(call, "battery", () -> DeviceInfoReader.batteryHardware(getContext()));
+    }
+
+    @PluginMethod
+    public void getChip(PluginCall call) {
+        resolveRead(call, "chip", () -> DeviceInfoReader.chip(getContext()));
+    }
+
+    @PluginMethod
+    public void getMemory(PluginCall call) {
+        resolveRead(call, "memory", () -> DeviceInfoReader.memory(getContext()));
+    }
+
+    @PluginMethod
+    public void getBootState(PluginCall call) {
+        resolveRead(call, "boot state", () -> DeviceInfoReader.bootState(getContext()));
+    }
+
+    /** Resolves what {@code read} returns; null or a runtime exception rejects {@code read_failed}. */
+    private static void resolveRead(PluginCall call, String what, Supplier<JSObject> read) {
+        JSObject ret;
+        try {
+            ret = read.get();
+        } catch (RuntimeException e) {
+            call.reject(what + " unreadable: " + e.getMessage(), "read_failed");
+            return;
+        }
+        if (ret == null) {
+            call.reject(what + " unreadable", "read_failed");
+        } else {
+            call.resolve(ret);
+        }
     }
 
     // ── Lifecycle ────────────────────────────────────────────────────────────

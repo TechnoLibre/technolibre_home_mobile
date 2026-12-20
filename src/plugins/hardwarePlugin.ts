@@ -20,6 +20,12 @@ import type { PluginListenerHandle } from "@capacitor/core";
  * openCameraPreview shows the live preview of one camera in a native
  * screen; CAMERA is asked by that call only, when not granted, and the
  * promise settles when the screen is left.
+ *
+ * The device sheet — getDisplay, getBatteryHardware, getChip, getMemory,
+ * getBootState — is read once per call, without permission, and rejects
+ * `read_failed` when native cannot read it. A null field is a value
+ * Android does not give on this phone or this version; a boot property is
+ * null both when absent and when the app may not read it.
  */
 
 export type TorchState = "on" | "off" | "unavailable";
@@ -131,6 +137,153 @@ export interface PresencesResult {
     vendorSensors: VendorSensor[];
 }
 
+// ── Device sheet ────────────────────────────────────────────────────────────
+
+export type HdrType = "hdr10" | "hdr10_plus" | "hlg" | "dolby_vision";
+export type CutoutSide = "top" | "bottom" | "left" | "right";
+export type Multitouch = "five_plus" | "two_distinct" | "two" | "single" | "none";
+
+export interface DisplayInfo {
+    /** Real size, smaller side first; follows `wm size` and a folding screen's partition. */
+    widthPx: number;
+    heightPx: number;
+    /** Size of the current display mode, smaller side first; null when the mode gives none. */
+    nativeWidthPx: number | null;
+    nativeHeightPx: number | null;
+    /** Logical density bucket (420, 560…), not the physical density. */
+    densityDpi: number;
+    density: number;
+    xdpi: number;
+    ydpi: number;
+    /** Computed diagonal in inches; null when xdpi/ydpi are not believable. */
+    diagonalIn: number | null;
+    refreshRateHz: number;
+    /** Supported refresh rates, rounded to the hertz, ascending. */
+    refreshRatesHz: number[];
+    hdrTypes: HdrType[];
+    /** Null below Android 8. */
+    wideColorGamut: boolean | null;
+    /** Null below Android 10; `sides` empty on a screen without a cutout. */
+    cutout: { sides: CutoutSide[] } | null;
+    /** Null below Android 12. */
+    roundedCorners: boolean | null;
+    naturalOrientation: "portrait" | "landscape";
+    multitouch: Multitouch;
+}
+
+/** Where the design capacity stands: read, absent or AOSP's placeholder, or unreadable. */
+export type DesignCapacitySource = "profile" | "not_set" | "unreadable";
+
+export interface BatteryHardware {
+    /** "Li-ion", "Li-poly"…; null when the battery does not say. */
+    technology: string | null;
+    present: boolean | null;
+    /** Same labels as DeviceStatsPlugin.getBattery's health. */
+    health: string | null;
+    levelPct: number | null;
+    chargeCounterUah: number | null;
+    /** Charge cycles, Android 14 and later only. */
+    cycleCount: number | null;
+    /** True on Android 14 and later, where Android may give cycleCount; it can still be null there. */
+    cycleCountReadable: boolean;
+    /** From the manufacturer's power profile, when `designCapacitySource` is "profile". */
+    designCapacityMah: number | null;
+    designCapacitySource: DesignCapacitySource;
+    /** Charge counter ÷ level, from estimateMinLevelPct up; an estimate, never a measure. */
+    estimatedFullMah: number | null;
+    /** The charge level, in %, from which native gives estimatedFullMah. */
+    estimateMinLevelPct: number;
+    /** estimatedFullMah as a percentage of designCapacityMah; null unless both are known. */
+    estimatedHealthPct: number | null;
+}
+
+export interface CpuCore {
+    id: number;
+    minKhz: number | null;
+    maxKhz: number | null;
+    /** Core name from the kernel's part table ("Cortex-A55", "Kryo 2xx Gold"); null when unknown. */
+    name: string | null;
+}
+
+export interface CoreCluster {
+    count: number;
+    maxKhz: number | null;
+    name: string | null;
+}
+
+export interface ChipInfo {
+    /** Android 12 and later only. */
+    socManufacturer: string | null;
+    socModel: string | null;
+    /** `Hardware` line of /proc/cpuinfo, which only some vendor kernels write. */
+    cpuinfoHardware: string | null;
+    /** `ro.board.platform`. */
+    boardPlatform: string | null;
+    hardware: string | null;
+    board: string | null;
+    /** Code name of the phone, the key of the free-system projects' device pages. */
+    device: string | null;
+    product: string | null;
+    model: string | null;
+    manufacturer: string | null;
+    brand: string | null;
+    /** Bootloader version, not its lock state. */
+    bootloader: string | null;
+    abis: string[];
+    cores: CpuCore[];
+    /** Cores grouped by highest frequency and name, fastest first. */
+    clusters: CoreCluster[];
+    glEs: string | null;
+    vulkan: string | null;
+    /** Kernel version alone. */
+    kernel: string | null;
+    securityPatch: string | null;
+    release: string | null;
+    sdk: number;
+}
+
+/** ActivityManager.MemoryInfo and the app's memory classes. Android gives no memory type. */
+export interface MemoryInfo {
+    totalBytes: number;
+    availBytes: number;
+    thresholdBytes: number;
+    lowMemory: boolean;
+    /** Size as sold, Android 14 and later only. */
+    advertisedBytes: number | null;
+    /** advertisedBytes, or totalBytes rounded up to a sold size. */
+    installedBytes: number | null;
+    installedSource: "advertised" | "estimate" | null;
+    lowRamDevice: boolean;
+    memoryClassMb: number;
+    largeMemoryClassMb: number;
+}
+
+/** The system properties native reads, in its order; nothing else of the property list. */
+export const BOOT_PROP_KEYS = [
+    "ro.boot.verifiedbootstate",
+    "ro.boot.flash.locked",
+    "ro.boot.vbmeta.device_state",
+    "ro.boot.veritymode",
+    "ro.oem_unlock_supported",
+    "sys.oem_unlock_allowed",
+    "ro.bootloader",
+    "ro.board.platform",
+    "ro.soc.model",
+    "ro.boot.slot_suffix",
+    "ro.treble.enabled",
+    "ro.boot.dynamic_partitions",
+] as const;
+export type BootPropKey = (typeof BOOT_PROP_KEYS)[number];
+
+export interface BootState {
+    /** Each whitelisted property; null when absent or not readable by the app. */
+    props: Record<BootPropKey, string | null>;
+    /** How the properties were read; "none" when no way worked. */
+    source: "reflection" | "getprop" | "none";
+    /** Developer options on; null when unreadable. */
+    developerOptions: boolean | null;
+}
+
 /** Watch owner of the torch page. */
 export const TORCH_PAGE_OWNER = "torch-page";
 /** Watch owner of the Resources › Hardware section. */
@@ -175,6 +328,13 @@ export interface HardwarePluginInterface {
     startAudioWatch(o: { owner: string }): Promise<void>;
     stopAudioWatch(o: { owner: string }): Promise<void>;
     getPresences(): Promise<PresencesResult>;
+    /** Rejects `read_failed` when the system gives no display. */
+    getDisplay(): Promise<DisplayInfo>;
+    getBatteryHardware(): Promise<BatteryHardware>;
+    getChip(): Promise<ChipInfo>;
+    /** Rejects `read_failed` without an ActivityManager. */
+    getMemory(): Promise<MemoryInfo>;
+    getBootState(): Promise<BootState>;
     /**
      * Resolves when the preview screen is left; rejects `CAMERA_DENIED`,
      * `CAMERA_BLOCKED` or `UNAVAILABLE` (no id, or a camera CameraX cannot open).

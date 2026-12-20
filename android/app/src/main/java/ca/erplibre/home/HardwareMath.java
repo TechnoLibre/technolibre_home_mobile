@@ -1,15 +1,22 @@
 package ca.erplibre.home;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * Pure conversions behind HardwarePlugin: camera characteristics, torch
  * strength, vibration bounds and waveforms, audio device kinds, vendor
- * sensors, the features probed for presence, and the owner set of a
- * watch.
+ * sensors, the features probed for presence, the owner set of a watch,
+ * and the device sheet read by DeviceInfoReader: display size and modes,
+ * battery capacity, CPU cores, installed memory and boot properties.
  *
  * No android.* class is touched: the Android constants these methods
  * decode are written as their numeric values, which the platform never
@@ -243,6 +250,470 @@ final class HardwareMath {
         void clear() {
             owners.clear();
         }
+    }
+
+    // ── Display ──────────────────────────────────────────────────────────────
+
+    /** Smallest and largest diagonal believed, in inches: outside, xdpi/ydpi are taken as wrong. */
+    static final double DIAGONAL_MIN_IN = 2.5;
+    static final double DIAGONAL_MAX_IN = 16;
+    /** Largest relative gap between xdpi and ydpi believed: square pixels give almost none. */
+    static final double DPI_GAP_MAX = 0.10;
+
+    /**
+     * {@code Display.HdrCapabilities.HDR_TYPE_*} value → name, in output
+     * order: 2 HDR10, 4 HDR10+, 3 HLG, 1 Dolby Vision.
+     */
+    private static final Object[][] HDR_TYPES = {
+        {2, "hdr10"},
+        {4, "hdr10_plus"},
+        {3, "hlg"},
+        {1, "dolby_vision"},
+    };
+
+    /**
+     * Diagonal in inches, two decimals, from the pixel size and the
+     * physical densities of the same orientation. Some manufacturers report
+     * wrong xdpi/ydpi, so the result is null when either is not positive,
+     * when they differ by more than {@link #DPI_GAP_MAX}, or when the
+     * diagonal falls outside {@link #DIAGONAL_MIN_IN}..{@link #DIAGONAL_MAX_IN}.
+     */
+    static Double diagonalInches(int widthPx, int heightPx, double xdpi, double ydpi) {
+        if (widthPx <= 0 || heightPx <= 0 || !(xdpi > 0) || !(ydpi > 0)) return null;
+        if (Math.abs(xdpi - ydpi) / Math.max(xdpi, ydpi) > DPI_GAP_MAX) return null;
+        double w = widthPx / xdpi;
+        double h = heightPx / ydpi;
+        double diagonal = Math.sqrt(w * w + h * h);
+        if (diagonal < DIAGONAL_MIN_IN || diagonal > DIAGONAL_MAX_IN) return null;
+        return Math.round(diagonal * 100.0) / 100.0;
+    }
+
+    /** Refresh rates rounded to the hertz, each once, ascending; zero and negative rates dropped. */
+    static List<Integer> refreshRates(float[] rates) {
+        TreeSet<Integer> out = new TreeSet<>();
+        if (rates != null) {
+            for (float r : rates) {
+                if (r > 0) out.add(Math.round(r));
+            }
+        }
+        return new ArrayList<>(out);
+    }
+
+    /** The HDR types named by {@link #HDR_TYPES}, each once, in its order; unknown values dropped. */
+    static List<String> hdrTypes(int[] types) {
+        List<String> out = new ArrayList<>();
+        if (types == null) return out;
+        for (Object[] row : HDR_TYPES) {
+            if (contains(types, (Integer) row[0])) out.add((String) row[1]);
+        }
+        return out;
+    }
+
+    /**
+     * Sides of the screen that hold a cutout, in the order top, bottom,
+     * left, right; each flag is true when that side's bounding rectangle
+     * is not empty. No side gives an empty list: a screen without a cutout.
+     */
+    static List<String> cutoutSides(boolean top, boolean bottom, boolean left, boolean right) {
+        List<String> out = new ArrayList<>();
+        if (top) out.add("top");
+        if (bottom) out.add("bottom");
+        if (left) out.add("left");
+        if (right) out.add("right");
+        return out;
+    }
+
+    /**
+     * "portrait" or "landscape" at rotation 0, from the current rotation
+     * ({@code Surface.ROTATION_*}: 0, 1 = 90°, 2 = 180°, 3 = 270°) and the
+     * size in that rotation: a quarter turn swaps the sides. A square
+     * screen reads portrait.
+     */
+    static String naturalOrientation(int rotation, int widthPx, int heightPx) {
+        boolean quarter = rotation == 1 || rotation == 3;
+        int naturalWidth = quarter ? heightPx : widthPx;
+        int naturalHeight = quarter ? widthPx : heightPx;
+        return naturalWidth > naturalHeight ? "landscape" : "portrait";
+    }
+
+    /**
+     * Touch capability from the touchscreen features, the strongest first:
+     * "five_plus" (jazzhand, 5 points or more tracked independently),
+     * "two_distinct", "two", "single", "none".
+     */
+    static String multitouch(boolean jazzhand, boolean distinct, boolean multi, boolean touchscreen) {
+        if (jazzhand) return "five_plus";
+        if (distinct) return "two_distinct";
+        if (multi) return "two";
+        if (touchscreen) return "single";
+        return "none";
+    }
+
+    // ── Battery ──────────────────────────────────────────────────────────────
+
+    /**
+     * {@code battery.capacity} of AOSP's power_profile.xml, a placeholder
+     * the file itself calls deliberately incorrect: a device that ships it
+     * did not set its capacity.
+     */
+    static final double AOSP_PLACEHOLDER_CAPACITY_MAH = 1000;
+
+    /** Gauge estimates are believed only from this charge level up: below, the error grows too large. */
+    static final int ESTIMATE_MIN_LEVEL_PCT = 50;
+    static final int ESTIMATE_MIN_MAH = 500;
+    static final int ESTIMATE_MAX_MAH = 30_000;
+
+    /**
+     * Where the design capacity stands: "unreadable" when the power profile
+     * could not be read ({@code raw} null), "not_set" when it gives 0 or
+     * less, or AOSP's placeholder, "profile" for a value the manufacturer
+     * set.
+     */
+    static String designCapacitySource(Double raw) {
+        if (raw == null) return "unreadable";
+        if (!(raw > 0) || raw == AOSP_PLACEHOLDER_CAPACITY_MAH) return "not_set";
+        return "profile";
+    }
+
+    /** The design capacity in mAh, rounded, only when {@link #designCapacitySource} is "profile". */
+    static Integer designCapacityMah(Double raw) {
+        if (!"profile".equals(designCapacitySource(raw))) return null;
+        return (int) Math.round(raw);
+    }
+
+    /**
+     * The charge counter in µAh: null for 0 or less, which
+     * {@code BatteryManager.getIntProperty} returns when the gauge lacks
+     * it ({@code Integer.MIN_VALUE} from target SDK 28, 0 before).
+     */
+    static Integer chargeCounterUah(int raw) {
+        return raw > 0 ? raw : null;
+    }
+
+    /** {@code EXTRA_CYCLE_COUNT}: null when negative (the default of an absent extra). */
+    static Integer cycleCount(int raw) {
+        return raw >= 0 ? raw : null;
+    }
+
+    /**
+     * Full capacity the gauge implies, in mAh: charge counter ÷ charge
+     * level. Null below {@link #ESTIMATE_MIN_LEVEL_PCT}, above 100 %, or
+     * outside {@link #ESTIMATE_MIN_MAH}..{@link #ESTIMATE_MAX_MAH}.
+     */
+    static Integer estimatedFullMah(Integer chargeUah, Integer levelPct) {
+        if (chargeUah == null || levelPct == null) return null;
+        if (levelPct < ESTIMATE_MIN_LEVEL_PCT || levelPct > 100) return null;
+        double mah = chargeUah / 1000.0 / (levelPct / 100.0);
+        if (mah < ESTIMATE_MIN_MAH || mah > ESTIMATE_MAX_MAH) return null;
+        return (int) Math.round(mah);
+    }
+
+    /** Estimated full capacity as a rounded percentage of the design capacity; null when either is unknown. */
+    static Integer estimatedHealthPct(Integer estimatedFullMah, Integer designMah) {
+        if (estimatedFullMah == null || designMah == null || designMah <= 0) return null;
+        return (int) Math.round(estimatedFullMah * 100.0 / designMah);
+    }
+
+    // ── Chip ─────────────────────────────────────────────────────────────────
+
+    /**
+     * Implementer and part number of a CPU core → name, from the
+     * {@code ARM_CPU_PART_*} and {@code QCOM_CPU_PART_*} constants of the
+     * Linux kernel's {@code arch/arm64/include/asm/cputype.h}. The file
+     * also gives 0x800 to a server core (Falkor V1); on a phone it reads
+     * Kryo 2xx Gold. The Qualcomm names stop at the family ("2xx"), the
+     * only name the part number carries.
+     */
+    private static final Map<Integer, String> CORE_PARTS = new HashMap<>();
+
+    static {
+        Object[][] arm = {
+            {0xd03, "Cortex-A53"}, {0xd04, "Cortex-A35"}, {0xd05, "Cortex-A55"},
+            {0xd07, "Cortex-A57"}, {0xd08, "Cortex-A72"}, {0xd09, "Cortex-A73"},
+            {0xd0a, "Cortex-A75"}, {0xd0b, "Cortex-A76"}, {0xd0d, "Cortex-A77"},
+            {0xd41, "Cortex-A78"}, {0xd44, "Cortex-X1"}, {0xd46, "Cortex-A510"},
+            {0xd47, "Cortex-A710"}, {0xd48, "Cortex-X2"}, {0xd4d, "Cortex-A715"},
+            {0xd4e, "Cortex-X3"}, {0xd80, "Cortex-A520"}, {0xd81, "Cortex-A720"},
+            {0xd82, "Cortex-X4"},
+        };
+        Object[][] qcom = {
+            {0x800, "Kryo 2xx Gold"}, {0x801, "Kryo 2xx Silver"}, {0x802, "Kryo 3xx Gold"},
+            {0x803, "Kryo 3xx Silver"}, {0x804, "Kryo 4xx Gold"}, {0x805, "Kryo 4xx Silver"},
+        };
+        for (Object[] row : arm) CORE_PARTS.put(partKey(0x41, (Integer) row[0]), (String) row[1]);
+        for (Object[] row : qcom) CORE_PARTS.put(partKey(0x51, (Integer) row[0]), (String) row[1]);
+    }
+
+    private static int partKey(int implementer, int part) {
+        return (implementer << 16) | part;
+    }
+
+    /** Core name from {@link #CORE_PARTS}; null when either number is unknown or not in the table. */
+    static String corePart(Integer implementer, Integer part) {
+        if (implementer == null || part == null) return null;
+        return CORE_PARTS.get(partKey(implementer, part));
+    }
+
+    /** Number of entries of the core table, for its test. */
+    static int corePartCount() {
+        return CORE_PARTS.size();
+    }
+
+    /** {@code Build.UNKNOWN} ("unknown"), blank or null → null; anything else trimmed. */
+    static String knownOrNull(String value) {
+        if (value == null) return null;
+        String v = value.trim();
+        if (v.isEmpty() || "unknown".equalsIgnoreCase(v)) return null;
+        return v;
+    }
+
+    /** Highest CPU index accepted from a CPU list, so a corrupt file cannot make a huge loop. */
+    static final int CPU_INDEX_MAX = 255;
+
+    /**
+     * The CPU indexes of a kernel CPU list such as
+     * {@code /sys/devices/system/cpu/possible}: "0-7", "0-3,6", "0".
+     * Ascending, each once; an unreadable list gives an empty one.
+     */
+    static List<Integer> parseCpuList(String list) {
+        TreeSet<Integer> out = new TreeSet<>();
+        if (list == null) return new ArrayList<>();
+        for (String part : list.trim().split(",")) {
+            String p = part.trim();
+            if (p.isEmpty()) continue;
+            try {
+                int dash = p.indexOf('-');
+                int from = Integer.parseInt(dash < 0 ? p : p.substring(0, dash).trim());
+                int to = dash < 0 ? from : Integer.parseInt(p.substring(dash + 1).trim());
+                if (from < 0 || to < from || to > CPU_INDEX_MAX) return new ArrayList<>();
+                for (int i = from; i <= to; i++) out.add(i);
+            } catch (NumberFormatException e) {
+                return new ArrayList<>();
+            }
+        }
+        return new ArrayList<>(out);
+    }
+
+    /** What {@link #parseCpuinfo} keeps of {@code /proc/cpuinfo}. */
+    static final class Cpuinfo {
+        /** Value of the {@code Hardware} line some vendor kernels add; null when absent. */
+        String hardware;
+        /** Processor index → {implementer, part}, either null when its line is absent. */
+        final Map<Integer, Integer[]> parts = new LinkedHashMap<>();
+    }
+
+    /**
+     * Reads {@code /proc/cpuinfo}: the {@code Hardware} line, and the
+     * {@code CPU implementer} and {@code CPU part} lines (hexadecimal) of
+     * each block opened by a numeric {@code processor} line. Other lines
+     * are ignored, so the kernel's other fields never reach the output.
+     */
+    static Cpuinfo parseCpuinfo(String text) {
+        Cpuinfo out = new Cpuinfo();
+        if (text == null) return out;
+        Integer current = null;
+        for (String line : text.split("\n")) {
+            int colon = line.indexOf(':');
+            if (colon < 0) continue;
+            String key = line.substring(0, colon).trim();
+            String value = line.substring(colon + 1).trim();
+            if ("processor".equals(key)) {
+                try {
+                    current = Integer.parseInt(value);
+                    out.parts.put(current, new Integer[] {null, null});
+                } catch (NumberFormatException e) {
+                    current = null;
+                }
+            } else if ("Hardware".equals(key)) {
+                out.hardware = knownOrNull(value);
+            } else if (current != null && "CPU implementer".equals(key)) {
+                out.parts.get(current)[0] = hex(value);
+            } else if (current != null && "CPU part".equals(key)) {
+                out.parts.get(current)[1] = hex(value);
+            }
+        }
+        return out;
+    }
+
+    private static Integer hex(String value) {
+        try {
+            return Integer.decode(value);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /** One CPU core: index, frequencies in kHz (null when unreadable) and name (null when unknown). */
+    static final class Core {
+        final int id;
+        final Long minKhz;
+        final Long maxKhz;
+        final String name;
+
+        Core(int id, Long minKhz, Long maxKhz, String name) {
+            this.id = id;
+            this.minKhz = minKhz;
+            this.maxKhz = maxKhz;
+            this.name = name;
+        }
+    }
+
+    /** Cores that share a highest frequency and a name. */
+    static final class Cluster {
+        final int count;
+        final Long maxKhz;
+        final String name;
+
+        Cluster(int count, Long maxKhz, String name) {
+            this.count = count;
+            this.maxKhz = maxKhz;
+            this.name = name;
+        }
+    }
+
+    /**
+     * Cores grouped by (highest frequency, name), the fastest group first;
+     * a group without a known frequency comes last. Groups of the same
+     * frequency keep the order of their first core.
+     */
+    static List<Cluster> coreClusters(List<Core> cores) {
+        Map<String, int[]> counts = new LinkedHashMap<>();
+        Map<String, Core> firsts = new LinkedHashMap<>();
+        for (Core c : cores) {
+            String key = c.maxKhz + "|" + c.name;
+            int[] n = counts.get(key);
+            if (n == null) {
+                counts.put(key, new int[] {1});
+                firsts.put(key, c);
+            } else {
+                n[0]++;
+            }
+        }
+        List<Cluster> out = new ArrayList<>();
+        for (Map.Entry<String, Core> e : firsts.entrySet()) {
+            Core c = e.getValue();
+            out.add(new Cluster(counts.get(e.getKey())[0], c.maxKhz, c.name));
+        }
+        // Collections.sort is stable: groups of equal frequency keep their order.
+        Collections.sort(out, (a, b) -> {
+            if (a.maxKhz == null) return b.maxKhz == null ? 0 : 1;
+            if (b.maxKhz == null) return -1;
+            return Long.compare(b.maxKhz, a.maxKhz);
+        });
+        return out;
+    }
+
+    /**
+     * A kHz frequency file's value; null when unreadable, not a number or
+     * not positive.
+     */
+    static Long khz(String line) {
+        if (line == null) return null;
+        try {
+            long v = Long.parseLong(line.trim());
+            return v > 0 ? v : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /**
+     * {@code android.hardware.vulkan.version} feature version, a
+     * {@code VkPhysicalDeviceProperties::apiVersion}, as "major.minor":
+     * bits 22-28 the major, bits 12-21 the minor (bits 29-31 hold the
+     * variant). Null for 0 or less.
+     */
+    static String vulkanVersion(int version) {
+        if (version <= 0) return null;
+        int major = (version >> 22) & 0x7f;
+        int minor = (version >> 12) & 0x3ff;
+        return major + "." + minor;
+    }
+
+    // ── Memory ───────────────────────────────────────────────────────────────
+
+    private static final long GIB = 1L << 30;
+
+    /** Memory sizes phones are sold with, in GiB, ascending. */
+    static final double[] RAM_TIERS_GIB = {1, 1.5, 2, 3, 4, 6, 8, 10, 12, 16, 18, 24, 32};
+
+    /**
+     * Installed memory guessed from {@code MemoryInfo.totalMem}, which the
+     * kernel and firmware reservations keep below the physical size: the
+     * smallest tier of {@link #RAM_TIERS_GIB} at or above it, or the next
+     * whole GiB above the last tier. Null for 0 or less.
+     */
+    static Long installedRamEstimate(long totalBytes) {
+        if (totalBytes <= 0) return null;
+        for (double tier : RAM_TIERS_GIB) {
+            long bytes = (long) (tier * GIB);
+            if (totalBytes <= bytes) return bytes;
+        }
+        return ((totalBytes + GIB - 1) / GIB) * GIB;
+    }
+
+    // ── Boot properties ──────────────────────────────────────────────────────
+
+    /**
+     * The only system properties DeviceInfoReader reads, in output order.
+     * Anything else of a property dump is dropped as it is parsed: the full
+     * dump can carry values specific to one device.
+     */
+    static final String[] BOOT_PROPS = {
+        "ro.boot.verifiedbootstate",
+        "ro.boot.flash.locked",
+        "ro.boot.vbmeta.device_state",
+        "ro.boot.veritymode",
+        "ro.oem_unlock_supported",
+        "sys.oem_unlock_allowed",
+        "ro.bootloader",
+        "ro.board.platform",
+        "ro.soc.model",
+        "ro.boot.slot_suffix",
+        "ro.treble.enabled",
+        "ro.boot.dynamic_partitions",
+    };
+
+    private static final Set<String> BOOT_PROP_SET = new HashSet<>(Arrays.asList(BOOT_PROPS));
+
+    static boolean isBootProp(String key) {
+        return key != null && BOOT_PROP_SET.contains(key);
+    }
+
+    /**
+     * True for a {@code ro.*} property: Android sets it once at boot, so a
+     * value read once stays right for the whole process. Other properties
+     * ({@code sys.oem_unlock_allowed}) change while the app runs.
+     */
+    static boolean cacheable(String key) {
+        return key != null && key.startsWith("ro.");
+    }
+
+    /**
+     * A property value: blank or null → null. An empty value means the
+     * property is absent or the app's SELinux domain cannot read it; the
+     * two are not told apart.
+     */
+    static String propValue(String raw) {
+        if (raw == null) return null;
+        String v = raw.trim();
+        return v.isEmpty() ? null : v;
+    }
+
+    /**
+     * One line of {@code getprop} output, {@code [key]: [value]}, as
+     * {key, value} when the key is in {@link #BOOT_PROPS}; null for any
+     * other key or a malformed line. The value runs to the line's last
+     * {@code ]}.
+     */
+    static String[] getpropEntry(String line) {
+        if (line == null || !line.startsWith("[")) return null;
+        int sep = line.indexOf("]: [");
+        int end = line.lastIndexOf(']');
+        if (sep < 1 || end < sep + 4) return null;
+        String key = line.substring(1, sep);
+        if (!isBootProp(key)) return null;
+        return new String[] {key, line.substring(sep + 4, end)};
     }
 
     private static boolean contains(int[] values, int wanted) {

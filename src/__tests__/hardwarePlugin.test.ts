@@ -16,6 +16,11 @@ const native = vi.hoisted(() => ({
     stopAudioWatch: vi.fn(),
     getPresences: vi.fn(),
     openCameraPreview: vi.fn(),
+    getDisplay: vi.fn(),
+    getBatteryHardware: vi.fn(),
+    getChip: vi.fn(),
+    getMemory: vi.fn(),
+    getBootState: vi.fn(),
     addListener: vi.fn(),
 }));
 
@@ -31,7 +36,10 @@ import {
     TORCH_PAGE_OWNER,
     HARDWARE_SECTION_OWNER,
     previewFailure,
+    BOOT_PROP_KEYS,
 } from "../plugins/hardwarePlugin";
+import type { HardwarePluginInterface } from "../plugins/hardwarePlugin";
+import { BATTERY_HW, CHIP, DISPLAY, MEMORY, bootState } from "./fixtures/hardwareMock";
 
 describe("HardwarePlugin TS bridge", () => {
     beforeEach(() => {
@@ -103,5 +111,62 @@ describe("HardwarePlugin TS bridge", () => {
         expect(previewFailure({ code: "CAMERA_DENIED" })).toBe("denied");
         expect(previewFailure({ code: "UNAVAILABLE" })).toBe("unavailable");
         expect(previewFailure(new Error("x"))).toBe("unavailable");
+    });
+
+    it("lists the boot properties native reads, in its order", () => {
+        // Same list as HardwareMath.BOOT_PROPS, which a JUnit test checks against this file.
+        expect([...BOOT_PROP_KEYS]).toEqual([
+            "ro.boot.verifiedbootstate",
+            "ro.boot.flash.locked",
+            "ro.boot.vbmeta.device_state",
+            "ro.boot.veritymode",
+            "ro.oem_unlock_supported",
+            "sys.oem_unlock_allowed",
+            "ro.bootloader",
+            "ro.board.platform",
+            "ro.soc.model",
+            "ro.boot.slot_suffix",
+            "ro.treble.enabled",
+            "ro.boot.dynamic_partitions",
+        ]);
+    });
+
+    it("reads the device sheet with no argument and returns native's answer", async () => {
+        native.getDisplay.mockResolvedValue(DISPLAY);
+        native.getBatteryHardware.mockResolvedValue(BATTERY_HW);
+        native.getChip.mockResolvedValue(CHIP);
+        native.getMemory.mockResolvedValue(MEMORY);
+        native.getBootState.mockResolvedValue(bootState());
+        await expect(HardwarePlugin.getDisplay()).resolves.toEqual(DISPLAY);
+        await expect(HardwarePlugin.getBatteryHardware()).resolves.toEqual(BATTERY_HW);
+        await expect(HardwarePlugin.getChip()).resolves.toEqual(CHIP);
+        await expect(HardwarePlugin.getMemory()).resolves.toEqual(MEMORY);
+        await expect(HardwarePlugin.getBootState()).resolves.toEqual(bootState());
+        for (const fn of [native.getDisplay, native.getBatteryHardware, native.getChip,
+            native.getMemory, native.getBootState]) {
+            expect(fn).toHaveBeenCalledTimes(1);
+            expect(fn).toHaveBeenCalledWith();
+        }
+    });
+
+    it("lets a read_failed rejection through to the caller", async () => {
+        native.getDisplay.mockRejectedValue({ code: "read_failed" });
+        native.getMemory.mockRejectedValue({ code: "read_failed" });
+        await expect(HardwarePlugin.getDisplay()).rejects.toEqual({ code: "read_failed" });
+        await expect(HardwarePlugin.getMemory()).rejects.toEqual({ code: "read_failed" });
+    });
+
+    it("gives the boot state one entry per whitelisted property, unreadable as null", () => {
+        const state = bootState({ "sys.oem_unlock_allowed": "1" });
+        expect(Object.keys(state.props).sort()).toEqual([...BOOT_PROP_KEYS].sort());
+        expect(state.props["sys.oem_unlock_allowed"]).toBe("1");
+        expect(state.props["ro.boot.veritymode"]).toBeNull();
+    });
+
+    it("types every device sheet method on the bridge", () => {
+        const names: (keyof HardwarePluginInterface)[] = [
+            "getDisplay", "getBatteryHardware", "getChip", "getMemory", "getBootState",
+        ];
+        for (const n of names) expect(typeof HardwarePlugin[n]).toBe("function");
     });
 });
