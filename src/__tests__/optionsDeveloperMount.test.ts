@@ -123,6 +123,11 @@ describe("developer page", () => {
         tool("streamdeck").querySelector<HTMLButtonElement>("button")!.click();
         expect(navigated).toEqual(["/options/database", "/options#streamdeck"]);
     });
+
+    it("leads back to Options at its row, like a reading page", () => {
+        const c = new (OptionsDeveloperComponent as any)();
+        expect(c.breadcrumbs).toEqual([{ label: fr["options.title"], url: "/options#developer" }]);
+    });
 });
 
 describe("turning developer mode off", () => {
