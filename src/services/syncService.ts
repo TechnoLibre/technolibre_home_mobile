@@ -617,13 +617,18 @@ function mergeKind(kind: MirrorKind, fields: MirrorField[], base: MirrorBase, lo
   return mergeFields(fields, base, local, remote, PULL_ONLY[kind] ?? [], PUSH_ONLY[kind] ?? []);
 }
 
-/** One of a note's conflicts: on link, the fields changed in the app and on the server. */
+/**
+ * One of a note's conflicts: on link, the fields changed in the app and on
+ * the server, and for each its value at the last exchange on each side
+ * (the base, which a conflict leaves where it was).
+ */
 export interface NoteConflict {
   linkId: string;
   configId: string;
   model: string;
   resId: number;
   fields: MergeResult["conflicts"];
+  base: Partial<Record<MirrorField, { mine: any; theirs: any }>>;
 }
 
 /** A date a server proposes for a note: see SyncService.dateProposals; to null removes it. */
@@ -644,11 +649,32 @@ export interface SkippedFile {
 }
 
 /**
+ * Whether conflict holds exactly the fields of shown, each with the
+ * server's value shown (values compared as JSON, as mergeFields does);
+ * no conflict never matches.
+ */
+function sameTheirs(conflict: MergeResult["conflicts"] | undefined, shown: MirrorValues): boolean {
+  if (!conflict) return false;
+  const fields = Object.keys(conflict);
+  const seen = Object.keys(shown);
+  if (fields.length !== seen.length || fields.some((f) => !(f in shown))) return false;
+  return fields.every((f) => JSON.stringify(conflict[f as MirrorField]!.theirs ?? null)
+    === JSON.stringify(shown[f as MirrorField] ?? null));
+}
+
+/**
  * Raised by a push that finds a field changed in the app and on the
  * server since their last exchange: nothing is written until the user
  * chooses (see resolveConflict).
  */
 export class SyncConflictError extends Error {}
+
+/**
+ * Raised by resolveConflict when the conflict no longer holds the
+ * server's values the user saw: a pull rewrote it, settled it, or added a
+ * field. Nothing is written; the choice is to be made again.
+ */
+export class ConflictChangedError extends Error {}
 
 /**
  * The history's code for an error a push raised (see logPushError), or
@@ -3332,19 +3358,20 @@ export class SyncService {
    * opportunity, an invoice, an activity) has its record read by id,
    * archived ones included, and merged as a sync's pull does
    * (mergePulledRow). Sends nothing: no write, no create. read counts the
-   * records the server returned, a record deleted there reading as none.
-   * A note whose sync is stopped is refused without a call ({ changed:
-   * false, read: 0 }); a transport failure is thrown. A pull that read
+   * records the server returned, a record deleted there reading as none;
+   * conflicts, the note's links on that server holding a conflict once the
+   * pull is done, new or not. A note whose sync is stopped is refused
+   * without a call (all zero); a transport failure is thrown. A pull that read
    * sends the trace at its end (withTrace). It waits its turn in the
    * server's queue (inSyncChain), so a syncAll or pullDue that read the
    * same record earlier never applies that older copy after this one.
    */
-  async pullNote(creds: SyncCredentials, noteId: string): Promise<{ changed: boolean; read: number }> {
-    if (await this.db.getNoteSyncStop(noteId)) return { changed: false, read: 0 };
+  async pullNote(creds: SyncCredentials, noteId: string): Promise<{ changed: boolean; read: number; conflicts: number }> {
+    if (await this.db.getNoteSyncStop(noteId)) return { changed: false, read: 0, conflicts: 0 };
     const configId = syncConfigIdOf(creds);
     const links = (await this.db.getNoteLinks(noteId))
       .filter((l) => l.configId === configId && l.remoteState === "ok" && mirrorKindOf(l) !== null);
-    if (links.length === 0) return { changed: false, read: 0 };
+    if (links.length === 0) return { changed: false, read: 0, conflicts: 0 };
     return this.inSyncChain(configId, () => this.withTrace(creds, configId, () => this.callWithAuth(creds, async (sessionId, odooVersion) => {
       let changed = false;
       let read = 0;
@@ -3362,7 +3389,9 @@ export class SyncService {
           if (await this.mergePulledRow(link, kind, row, tagNames, odooVersion)) changed = true;
         }
       }
-      return { changed, read };
+      const conflicts = (await this.db.getNoteLinks(noteId))
+        .filter((l) => l.configId === configId && l.remoteState === "ok" && l.params?.conflict).length;
+      return { changed, read, conflicts };
     })));
   }
 
@@ -3456,6 +3485,7 @@ export class SyncService {
     let proposed = false;
     let repaired = false;
     let newConflict = false;
+    let conflictMoved = false;
     await this.db.updateNotePerServerStatus(link.noteId, async (perServer) => {
       const history: NewSyncHistoryEntry[] = [];
       const note = await this.db.getNoteById(link.noteId);
@@ -3517,6 +3547,7 @@ export class SyncService {
       };
       const conflicts = Object.keys(merge.conflicts).length > 0 ? { fields: merge.conflicts } : null;
       newConflict = !!conflicts && !fresh.params?.conflict;
+      conflictMoved = JSON.stringify(conflicts) !== JSON.stringify(fresh.params?.conflict ?? null);
       if (newConflict) {
         history.push({
           ...where, noteTitle: written.title ?? "", kind: "error", action: "conflict",
@@ -3550,6 +3581,9 @@ export class SyncService {
       this.onNotePulled?.(link.noteId);
     } else if (proposed || repaired) this.onNotePulled?.(link.noteId);
     await this.db.refreshNoteSyncStatus(link.noteId);
+    // A conflict born, rewritten or settled changes no field, yet an open
+    // note and its conflict sheet read it again, once the status says so
+    if (conflictMoved && !changed && !proposed && !repaired) this.onNotePulled?.(link.noteId);
     return changed;
   }
 
@@ -3642,14 +3676,34 @@ export class SyncService {
 
   // ─── Conflicts ────────────────────────────────────────────────────────────
 
-  /** The note's conflicts: per link, the fields changed in the app and on the server to different values. */
+  /**
+   * The note's conflicts: per link, the fields changed in the app and on
+   * the server to different values. Each field's mine is the note's value
+   * now, rendered as a pull renders it (see applyPulled), not the copy the
+   * pull that found the conflict kept: an edit made since is what the user
+   * keeps or replaces. A note that cannot be read gives the kept copy.
+   */
   async conflictsOf(noteId: string): Promise<NoteConflict[]> {
-    return (await this.db.getNoteLinks(noteId))
-      .filter((l) => l.remoteState === "ok" && l.params?.conflict?.fields)
-      .map((l) => ({
-        linkId: l.id, configId: l.configId, model: l.model, resId: l.resId,
-        fields: l.params!.conflict.fields,
-      }));
+    const links = (await this.db.getNoteLinks(noteId))
+      .filter((l) => l.remoteState === "ok" && l.params?.conflict?.fields);
+    if (links.length === 0) return [];
+    const note = await this.db.getNoteById(noteId);
+    const named = note ? dropTraceCopies(await this.named(note)) : null;
+    return links
+      .map((l) => {
+        const kind = mirrorKindOf(l);
+        const local = named && kind ? localValues(named, this.buildHtml(named.entries, fileRefsOf(kind, named, l))) : null;
+        const fields: MergeResult["conflicts"] = {};
+        for (const [f, v] of Object.entries(l.params!.conflict.fields) as Array<[MirrorField, { mine: any; theirs: any }]>) {
+          fields[f] = { mine: local && f in local ? local[f] : v.mine, theirs: v.theirs };
+        }
+        const kept = baseOf(l);
+        const base: NoteConflict["base"] = {};
+        for (const f of Object.keys(fields) as MirrorField[]) {
+          base[f] = { mine: kept?.local[f] ?? null, theirs: kept?.remote[f] ?? null };
+        }
+        return { linkId: l.id, configId: l.configId, model: l.model, resId: l.resId, fields, base };
+      });
   }
 
   /**
@@ -3658,12 +3712,27 @@ export class SyncService {
    * the next push (the base takes the server's value, so the note's reads
    * as a change). The server leaves "conflict" once none of the note's
    * links there has one left: pending, so the push runs.
+   *
+   * shown, when given, holds the server's values the user saw, field by
+   * field: checked under the note's lock, a conflict that no longer holds
+   * exactly those fields and values (a pull rewrote or settled it since)
+   * raises ConflictChangedError and nothing is written.
    */
-  async resolveConflict(noteId: string, linkId: string, choices: Partial<Record<MirrorField, "mine" | "theirs">>): Promise<void> {
+  async resolveConflict(
+    noteId: string,
+    linkId: string,
+    choices: Partial<Record<MirrorField, "mine" | "theirs">>,
+    shown?: MirrorValues,
+  ): Promise<void> {
+    let stale = false;
     await this.db.updateNotePerServerStatus(noteId, async (perServer) => {
       const note = await this.db.getNoteById(noteId);
       const link = (await this.db.getNoteLinks(noteId)).find((l) => l.id === linkId);
       const conflict = link?.params?.conflict?.fields as MergeResult["conflicts"] | undefined;
+      if (shown && !sameTheirs(conflict, shown)) {
+        stale = true;
+        return;
+      }
       if (!note || !link || !conflict) return;
       const theirs: MirrorValues = {};
       const remote: MirrorValues = {};
@@ -3687,6 +3756,7 @@ export class SyncService {
         l.id !== link.id && l.configId === link.configId && l.remoteState === "ok" && l.params?.conflict);
       if (!others) perServer[link.configId] = "pending";
     });
+    if (stale) throw new ConflictChangedError("The conflict changed since it was shown");
     await this.db.refreshNoteSyncStatus(noteId);
   }
 

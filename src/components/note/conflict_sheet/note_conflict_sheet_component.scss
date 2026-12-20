@@ -1,0 +1,157 @@
+// The conflict sheet, drawn with the .action-sheet__* classes: per field a
+// legend and two radio cards, side by side, stacked for the text, whose
+// changed lines are marked by a bar and a tint as well as by weight, so
+// the mark does not rest on colour alone. Controls are 44 px at least;
+// colours come from the theme variables only.
+.note-conflict-sheet__panel {
+	max-height: 85vh;
+	overflow-y: auto;
+}
+
+.note-conflict-sheet__notice,
+.note-conflict-sheet__error {
+	margin: 0.25rem 0.5rem;
+	font-size: 0.85rem;
+	color: var(--text);
+}
+
+.note-conflict-sheet__notice:empty,
+.note-conflict-sheet__error:empty {
+	display: none;
+}
+
+.note-conflict-sheet__error {
+	color: var(--status-error-text);
+}
+
+.note-conflict-sheet__shortcuts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	margin: 0.5rem 0.5rem 0;
+}
+
+.note-conflict-sheet__shortcut {
+	flex: 1 1 auto;
+	min-height: 2.75rem;
+	padding: 0 0.75rem;
+	border: 1px solid var(--section-border-color);
+	border-radius: 0.5rem;
+	background: transparent;
+	color: var(--text);
+	font: inherit;
+	font-size: 0.9rem;
+}
+
+.note-conflict-sheet__field {
+	margin: 0 0.5rem 0.5rem;
+	padding: 0.25rem 0.5rem 0.5rem;
+	border: 1px solid var(--section-border-color);
+	border-radius: 0.5rem;
+}
+
+.note-conflict-sheet__legend {
+	padding: 0 0.25rem;
+	font-size: 0.85rem;
+	font-weight: 600;
+	color: var(--text);
+}
+
+.note-conflict-sheet__cards {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 0.5rem;
+}
+
+.note-conflict-sheet__field--stacked .note-conflict-sheet__cards {
+	grid-template-columns: 1fr;
+}
+
+.note-conflict-sheet__card {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	min-height: 2.75rem;
+	min-width: 0;
+	padding: 0.5rem;
+	border: 2px solid var(--section-border-color);
+	border-radius: 0.5rem;
+	color: var(--text);
+	cursor: pointer;
+}
+
+.note-conflict-sheet__card--chosen {
+	border-color: var(--accent-color);
+}
+
+.note-conflict-sheet__card:focus-within {
+	outline: 2px solid var(--accent-color);
+	outline-offset: 1px;
+}
+
+.note-conflict-sheet__radio {
+	width: 1.25rem;
+	height: 1.25rem;
+	margin: 0;
+}
+
+.note-conflict-sheet__side {
+	font-size: 0.8rem;
+	font-weight: 600;
+	color: var(--text);
+}
+
+.note-conflict-sheet__value {
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+	color: var(--text);
+}
+
+.note-conflict-sheet__lines {
+	display: flex;
+	flex-direction: column;
+}
+
+.note-conflict-sheet__line {
+	padding: 0 0.25rem;
+	border-left: 3px solid transparent;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+	color: var(--text);
+}
+
+.note-conflict-sheet__line--changed {
+	border-left-color: var(--accent-color);
+	background-color: var(--pulled-bg);
+	font-weight: 600;
+	color: var(--text);
+}
+
+.note-conflict-sheet__hint {
+	margin: 0.25rem 0.5rem;
+}
+
+// The accent is the border: text on the accent itself is not 4.5:1 in every theme.
+.note-conflict-sheet__apply {
+	width: 100%;
+	min-height: 3rem;
+	margin-top: 0.5rem;
+	border: 2px solid var(--accent-color);
+	border-radius: 0.5rem;
+	background: var(--btn-back-color);
+	color: var(--text);
+	font: inherit;
+	font-weight: 600;
+}
+
+.note-conflict-sheet__apply:disabled {
+	border-color: var(--section-border-color);
+	background: var(--background);
+	color: var(--text-greyed-out);
+}
+
+.note-conflict-sheet__shortcut:focus-visible,
+.note-conflict-sheet__apply:focus-visible {
+	outline: 2px solid var(--accent-color);
+	outline-offset: 2px;
+}

@@ -69,9 +69,9 @@ const action = (id: string) => host.querySelector<HTMLButtonElement>(`.note-sync
 const item = (id: string) => host.querySelector<HTMLElement>(`[role="menuitem"][data-id="${id}"]`)!;
 const status = () => host.querySelector<HTMLElement>('.note-sync-sheet__result[role="status"]')!;
 
-async function mountSheet() {
+async function mountSheet(extra: Record<string, unknown> = {}) {
     const c: any = await mount(NoteSyncSheetComponent as any, host, {
-        env, props: { noteId: "n1", onClose, onChanged },
+        env, props: { noteId: "n1", onClose, onChanged, ...extra },
     } as any);
     app = { destroy: () => c.__owl__.app.destroy() };
     await settle();
@@ -106,7 +106,12 @@ beforeEach(() => {
         syncService: {
             stopNoteSync: vi.fn(async () => undefined),
             resumeNoteSync: vi.fn(async () => undefined),
-            pullNote: vi.fn(async () => ({ changed: true, read: 2 })),
+            pullNote: vi.fn(async () => ({ changed: true, read: 2, conflicts: 0 })),
+            conflictsOf: vi.fn(async () => [{
+                linkId: "link-project.task-5", configId: C1, model: "project.task", resId: 5,
+                fields: { title: { mine: "Mine", theirs: "Theirs" } }, base: {},
+            }]),
+            resolveConflict: vi.fn(async () => undefined),
         },
     };
     vi.mocked(loadDataMapInput).mockReset().mockImplementation(async () => input());
@@ -232,8 +237,69 @@ describe("Note sync ⋯ sheet", () => {
         expect(status().textContent).toBe(t("note_sync.pulled", { n: 2 }));
     });
 
+    it("Ramener that leaves a conflict says it is to resolve, not that nothing is new", async () => {
+        env.syncService.pullNote.mockResolvedValue({ changed: false, read: 2, conflicts: 1 });
+        await mountSheet();
+        action("pull")!.click(); await settle();
+        expect(status().textContent).toBe(t("note_sync.pull_conflict_one"));
+        env.syncService.pullNote.mockResolvedValue({ changed: true, read: 2, conflicts: 2 });
+        action("pull")!.click(); await settle();
+        expect(status().textContent).toBe(`${t("note_sync.pulled", { n: 2 })} · ${t("note_sync.pull_conflict_other", { count: 2 })}`);
+    });
+
+    it("a record in conflict offers Résoudre on its row and in the actions", async () => {
+        vi.mocked(loadDataMapInput).mockImplementation(async () => input("conflict", [
+            link("project.task", 5, { params: { conflict: { fields: { title: {} } } } }), link("crm.lead", 9),
+        ]));
+        await mountSheet();
+        const rows = [...host.querySelectorAll<HTMLElement>(".note-sync-sheet__record")];
+        expect(rows.map((r) => !!r.querySelector(".note-sync-sheet__resolve"))).toEqual([true, false]);
+        expect(rows[0].querySelector(".note-sync-sheet__resolve")!.textContent).toBe(t("label.conflict_resolve"));
+        expect(action("resolve")!.textContent).toContain(t("note_sync.resolve"));
+    });
+
+    it("no conflict, no Résoudre", async () => {
+        await mountSheet();
+        expect(host.querySelector(".note-sync-sheet__resolve")).toBeNull();
+        expect(action("resolve")).toBeNull();
+    });
+
+    it("Résoudre opens the conflict sheet above; once resolved, the outbox runs and the note reads again", async () => {
+        vi.mocked(loadDataMapInput).mockImplementation(async () => input("conflict", [
+            link("project.task", 5, { params: { conflict: { fields: { title: {} } } } }),
+        ]));
+        await mountSheet();
+        action("resolve")!.click(); await settle();
+        expect(host.querySelector(".note-conflict-sheet")).not.toBeNull();
+        host.querySelector<HTMLButtonElement>('.note-conflict-sheet__shortcut[data-id="mine"]')!.click(); await settle();
+        host.querySelector<HTMLButtonElement>(".note-conflict-sheet__apply")!.click(); await settle();
+        expect(env.syncService.resolveConflict).toHaveBeenCalledWith("n1", "link-project.task-5", { title: "mine" }, { title: "Theirs" });
+        const rest = { ...(window.history.state ?? {}) };
+        delete rest.noteConflictSheet;
+        window.history.replaceState(rest, "");
+        window.dispatchEvent(new PopStateEvent("popstate", { state: rest }));
+        await settle();
+        expect(host.querySelector(".note-conflict-sheet")).toBeNull();
+        expect(env.eventBus.trigger).toHaveBeenCalledWith(Events.OUTBOX_QUEUED, {});
+        expect(env.eventBus.trigger).toHaveBeenCalledWith(Events.NOTE_PULLED, { noteId: "n1" });
+        expect(onChanged).toHaveBeenCalled();
+        expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("with onResolve, Résoudre hands the conflict to the host and closes", async () => {
+        vi.mocked(loadDataMapInput).mockImplementation(async () => input("conflict", [
+            link("project.task", 5, { params: { conflict: { fields: { title: {} } } } }),
+        ]));
+        const onResolve = vi.fn();
+        await mountSheet({ onResolve });
+        host.querySelector<HTMLButtonElement>(".note-sync-sheet__resolve")!.click(); await settle();
+        expect(onResolve).toHaveBeenCalledTimes(1);
+        expect(window.history.back).toHaveBeenCalled();
+        expect(host.querySelector(".note-conflict-sheet")).toBeNull();
+    });
+
     it("Ramener with nothing new says so", async () => {
-        env.syncService.pullNote.mockResolvedValue({ changed: false, read: 2 });
+        env.syncService.pullNote.mockResolvedValue({ changed: false, read: 2, conflicts: 0 });
         await mountSheet();
         action("pull")!.click(); await settle();
         expect(status().textContent).toBe(t("note_sync.pull_nothing"));

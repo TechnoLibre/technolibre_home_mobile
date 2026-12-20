@@ -78,3 +78,23 @@
 .note-sync-sheet__result:empty {
 	display: none;
 }
+
+// A record in conflict: « Résoudre », drawn as « Odoo ↗ ».
+.note-sync-sheet__resolve {
+	flex: none;
+	min-width: 2.75rem;
+	min-height: 2.75rem;
+	padding: 0 0.6rem;
+	border: 1px solid var(--section-border-color);
+	border-radius: 0.5rem;
+	background: transparent;
+	color: var(--text);
+	font: inherit;
+	font-size: 0.85rem;
+	cursor: pointer;
+}
+
+.note-sync-sheet__resolve:focus-visible {
+	outline: 2px solid var(--accent-color);
+	outline-offset: -2px;
+}

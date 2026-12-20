@@ -1,5 +1,6 @@
 import { NoNoteMatchError } from "../../js/errors";
 import { Note } from "../../models/note";
+import type { PerServerSyncStatus } from "../databaseService";
 import { NoteService } from "./noteService";
 import { mergeLocalEdit } from "./noteEditMerge";
 
@@ -11,6 +12,15 @@ export type NoteDeleteMode = "everywhere" | "local";
 
 /** Runs on a note about to be deleted; a rejection does not stop the deletion. */
 export type BeforeNoteDelete = (note: Note, mode: NoteDeleteMode) => Promise<void>;
+
+/**
+ * Marks each server of configIds pending after an edit, except one in
+ * conflict: its conflict is settled by the user's choice, and a pending
+ * mark there would hide it and let the next sync push over it.
+ */
+function markPending(perServer: Record<string, PerServerSyncStatus>, configIds: string[]): void {
+	for (const id of configIds) if (perServer[id] !== "conflict") perServer[id] = "pending";
+}
 
 export class NoteCrudSubservice {
 	private _noteService: NoteService;
@@ -114,13 +124,15 @@ export class NoteCrudSubservice {
 		// Saved under the note's sync lock, together with the pending mark for
 		// each server it is linked on: a push or pull settling at the same
 		// time either sees this edit or runs after it. A note whose sync is
-		// stopped is saved without any mark: no push would clear it.
+		// stopped is saved without any mark: no push would clear it. A server
+		// in conflict stays so (markPending): nothing goes there before the
+		// user's choice.
 		const db = this._noteService.db;
 		try {
 			const configIds = await this.pendingTargets(noteId);
 			await db.updateNotePerServerStatus(noteId, async (perServer) => {
 				await db.updateNote(noteId, Object.assign({}, newNote));
-				for (const id of configIds) perServer[id] = "pending";
+				markPending(perServer, configIds);
 			});
 			if (configIds.length > 0) await db.refreshNoteSyncStatus(noteId);
 		} catch {
@@ -167,7 +179,7 @@ export class NoteCrudSubservice {
 			const configIds = await this.pendingTargets(noteId);
 			await db.updateNotePerServerStatus(noteId, async (perServer) => {
 				await write();
-				for (const id of configIds) perServer[id] = "pending";
+				markPending(perServer, configIds);
 			});
 			if (configIds.length > 0) await db.refreshNoteSyncStatus(noteId);
 		} catch (e: unknown) {

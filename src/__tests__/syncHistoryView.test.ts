@@ -239,6 +239,40 @@ describe("Sync history view", () => {
         expect(calls()).toBe(2);
     });
 
+    it("an open conflict row offers Résoudre while the conflict is still there", async () => {
+        const C = row({ id: "c", kind: "error", action: "conflict", fields: ["title"] });
+        const OLD = row({ id: "c2", at: "2026-01-01T00:00:00.000Z", kind: "error", action: "conflict", fields: ["title"], resId: 6 });
+        ROWS = [C, OLD];
+        env.syncService = {
+            conflictsOf: vi.fn(async () => [{ linkId: "l1", configId: C1, model: "project.task", resId: 5, fields: {}, base: {} }]),
+        };
+        const onResolve = vi.fn();
+        await mountView({ noteId: "n1", onResolve });
+        rows()[0].click(); await settle();
+        const resolve = host.querySelector<HTMLButtonElement>(".sync-history__resolve")!;
+        expect(resolve.textContent).toBe(fr["label.conflict_resolve"]);
+        resolve.click(); await settle();
+        expect(onResolve).toHaveBeenCalledWith("n1");
+        // The record 6 holds no conflict any more: its row offers nothing
+        rows()[1].click(); await settle();
+        expect(host.querySelector(".sync-history__resolve")).toBeNull();
+    });
+
+    it("without onResolve, Résoudre opens the conflict sheet over the global view", async () => {
+        ROWS = [row({ id: "c", kind: "error", action: "conflict", fields: ["title"] })];
+        env.syncService = {
+            conflictsOf: vi.fn(async () => [{
+                linkId: "l1", configId: C1, model: "project.task", resId: 5,
+                fields: { title: { mine: "Mine", theirs: "Theirs" } }, base: {},
+            }]),
+            resolveConflict: vi.fn(async () => undefined),
+        };
+        await mountView();
+        rows()[0].click(); await settle();
+        host.querySelector<HTMLButtonElement>(".sync-history__resolve")!.click(); await settle();
+        expect(host.querySelector(".note-conflict-sheet")).not.toBeNull();
+    });
+
     it("hosts", () => {
         const sheet = readFileSync(resolve(SRC, "components/note/sync_sheet/note_sync_sheet_component.ts"), "utf-8");
         expect(sheet).toContain('<SyncHistoryComponent noteId="props.noteId"');

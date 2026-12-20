@@ -17,6 +17,7 @@ import { SheetFocus } from "../../chat/chatSheetFocus";
 import { ActionSheetComponent } from "../../action_sheet/action_sheet_component";
 import type { SheetGroup } from "../../action_sheet/action_sheet_component";
 import { SyncHistoryComponent } from "../../sync_history/sync_history_component";
+import { announceResolved, NoteConflictSheetComponent } from "../conflict_sheet/note_conflict_sheet_component";
 
 /** The dot tone of each state, as .action-sheet__dot--<tone> draws it. */
 const TONE: Record<NoteSyncState, string> = { synced: "ok", pending: "pending", conflict: "error", error: "error" };
@@ -49,10 +50,16 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
  * is ok, which opens odooRecordWebUrl through CardActions.openUrl on
  * Android (the phone's browser) and window.open elsewhere.
  *
- * Actions: « Ramener depuis Odoo » runs pullNote on each server holding an
- * ok link and says what came of it in a status line: updated from n
- * records, nothing new, or out of reach when a server could not be
- * reached and nothing changed. « Ne plus synchroniser » opens a keep /
+ * Actions: « Résoudre le conflit », while a server or record is in
+ * conflict, as the « Résoudre » of a record's row and of a conflict row of
+ * the history: with props.onResolve the host takes it (the note opens its
+ * own conflict sheet) and this sheet closes; without, the conflict sheet
+ * opens above this one (NoteConflictSheetComponent), and once it resolved,
+ * announceResolved wakes the outbox and tells the open note, then onChanged
+ * and a new read. « Ramener depuis Odoo » runs pullNote on each server
+ * holding an ok link and says what came of it in a status line: updated
+ * from n records, the conflicts left to resolve, nothing new, or out of
+ * reach when a server could not be reached and nothing changed. « Ne plus synchroniser » opens a keep /
  * remove choice (ActionSheetComponent); the choice runs stopNoteSync once
  * that sheet has closed, then Events.OUTBOX_QUEUED to flush what stop
  * queued. A stopped note shows the date of its stop and
@@ -72,12 +79,14 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
  * above it has an entry of its own, so a back closes that one first.
  */
 export class NoteSyncSheetComponent extends EnhancedComponent {
-    static components = { ActionSheetComponent, SyncHistoryComponent };
+    static components = { ActionSheetComponent, NoteConflictSheetComponent, SyncHistoryComponent };
 
     static props = {
         noteId: String,
         onClose: Function,
         onChanged: Function,
+        /** Takes « Résoudre » over (see the class comment); this sheet then closes. */
+        onResolve: { type: Function, optional: true },
     };
 
     static template = xml`
@@ -102,6 +111,8 @@ export class NoteSyncSheetComponent extends EnhancedComponent {
                   <span class="note-sync-sheet__name" t-esc="recordTitle(record)"/>
                   <span class="action-sheet__hint" t-esc="lastSync(record)"/>
                 </span>
+                <button t-if="record.state === 'conflict'" type="button" class="note-sync-sheet__resolve"
+                        t-att-disabled="state.busy" t-on-click="() => this.resolve()" t-esc="t('label.conflict_resolve')"/>
                 <button t-if="record.open and appOf(server.configId)" type="button" class="note-sync-sheet__open"
                         t-att-aria-label="t('note_sync.open_record', { kind: record.kindLabel, id: record.resId })"
                         t-on-click="() => this.openRecord(server.configId, record)">Odoo ↗</button>
@@ -112,6 +123,14 @@ export class NoteSyncSheetComponent extends EnhancedComponent {
         </div>
         <div class="action-sheet__group" role="group" t-att-aria-label="t('note_sync.group_actions')">
           <h3 class="action-sheet__group-title" t-esc="t('note_sync.group_actions')"/>
+          <button t-if="hasConflict" type="button" class="action-sheet__item note-sync-sheet__action" data-id="resolve"
+                  t-att-disabled="state.busy" t-on-click="() => this.resolve()">
+            <span class="action-sheet__icon" aria-hidden="true">⇄</span>
+            <span class="action-sheet__body">
+              <span class="action-sheet__label" t-esc="t('note_sync.resolve')"/>
+              <span class="action-sheet__hint" t-esc="t('note_sync.resolve_hint')"/>
+            </span>
+          </button>
           <t t-if="state.stop">
             <p class="action-sheet__status note-sync-sheet__stopped" t-esc="t('note_sync.stopped', { date: when(state.stop.at) })"/>
             <button type="button" class="action-sheet__item note-sync-sheet__action" data-id="resume"
@@ -142,12 +161,14 @@ export class NoteSyncSheetComponent extends EnhancedComponent {
         </div>
         <div class="action-sheet__group note-sync-sheet__history" role="group" t-att-aria-label="t('sync_history.title_note')">
           <h3 class="action-sheet__group-title" t-esc="t('sync_history.title_note')"/>
-          <SyncHistoryComponent noteId="props.noteId" onRestored.bind="onRestored"/>
+          <SyncHistoryComponent noteId="props.noteId" onRestored.bind="onRestored" onResolve.bind="resolve"/>
         </div>
         <button type="button" class="action-sheet__cancel" t-on-click="() => this.close()" t-esc="t('button.cancel')"/>
       </div>
       <ActionSheetComponent t-if="state.stopChoice" title="t('note_sync.stop_title')" text="t('note_sync.stop_text')"
                             groups="stopGroups" onChoose.bind="onStopChoose" onClose.bind="onStopClose"/>
+      <NoteConflictSheetComponent t-if="state.conflictSheet" noteId="props.noteId"
+                                  onClose.bind="onConflictClose" onResolved.bind="onConflictResolved"/>
     </div>`;
 
     state!: {
@@ -156,6 +177,7 @@ export class NoteSyncSheetComponent extends EnhancedComponent {
         busy: boolean;
         result: string;
         stopChoice: boolean;
+        conflictSheet: boolean;
     };
     readonly stopGroups = STOP_GROUPS();
     readonly when = when;
@@ -168,12 +190,12 @@ export class NoteSyncSheetComponent extends EnhancedComponent {
     /** The keep / remove choice made, run once its sheet has closed. */
     private stopMode: TrackHold | null = null;
     private onKey = (ev: KeyboardEvent) => {
-        // The choice sheet above handles its own Escape
-        if (ev.key === "Escape" && !this.state.stopChoice) this.close();
+        // The sheets above handle their own Escape
+        if (ev.key === "Escape" && !this.state.stopChoice && !this.state.conflictSheet) this.close();
     };
 
     setup() {
-        this.state = useState({ servers: [], stop: null, busy: false, result: "", stopChoice: false });
+        this.state = useState({ servers: [], stop: null, busy: false, result: "", stopChoice: false, conflictSheet: false });
         this.entry = new BackEntry("noteSyncSheet", () => this.props.onClose());
         onWillStart(() => this.load());
         onMounted(() => {
@@ -231,6 +253,32 @@ export class NoteSyncSheetComponent extends EnhancedComponent {
         return this.apps.find((a) => syncConfigIdFor(a.url, a.username, a.database) === configId) ?? null;
     }
 
+    /** A server or a record of the note is in conflict: « Résoudre » shows. */
+    get hasConflict(): boolean {
+        return this.state.servers.some((s) => s.state === "conflict" || s.records.some((r) => r.state === "conflict"));
+    }
+
+    /** « Résoudre »: handed to the host when it takes it, else the conflict sheet opens above. */
+    resolve(): void {
+        if (this.state.busy || this.state.conflictSheet) return;
+        if (this.props.onResolve) {
+            this.props.onResolve();
+            this.close();
+            return;
+        }
+        this.state.result = "";
+        this.state.conflictSheet = true;
+    }
+
+    onConflictClose(): void {
+        this.state.conflictSheet = false;
+    }
+
+    /** The conflict sheet resolved: the note is sent, the open note and this sheet read it again. */
+    onConflictResolved(): Promise<void> {
+        return this.run(async () => announceResolved(this.eventBus, this.props.noteId), true);
+    }
+
     /** The servers where the note holds a record that is still in Odoo: what « Ramener » reads. */
     pullTargets(): string[] {
         return this.state.servers.filter((s) => s.records.some((r) => r.open) && this.appOf(s.configId)).map((s) => s.configId);
@@ -266,18 +314,23 @@ export class NoteSyncSheetComponent extends EnhancedComponent {
         return this.run(async () => {
             this.state.result = "";
             let changed = 0;
+            let conflicts = 0;
             let unreachable = false;
             for (const configId of this.pullTargets()) {
                 const app = this.appOf(configId)!;
                 try {
                     const res = await this.syncService.pullNote(credentialsOf(app, app.database), this.props.noteId);
                     if (res.changed) changed += res.read;
+                    conflicts += res.conflicts ?? 0;
                 } catch (e: unknown) {
                     if (!isServerUnreachable(e)) throw e;
                     unreachable = true;
                 }
             }
-            if (changed > 0) this.state.result = t("note_sync.pulled", { n: changed });
+            const said: string[] = [];
+            if (changed > 0) said.push(t("note_sync.pulled", { n: changed }));
+            if (conflicts > 0) said.push(t(`note_sync.pull_conflict_${conflicts === 1 ? "one" : "other"}`, { count: conflicts }));
+            if (said.length > 0) this.state.result = said.join(" · ");
             else this.state.result = unreachable ? t("note_sync.pull_offline") : t("note_sync.pull_nothing");
         }, true);
     }

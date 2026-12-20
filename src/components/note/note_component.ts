@@ -110,37 +110,10 @@ import { NoteTopControlsComponent } from "./top_controls/note_top_controls_compo
 import { NoteShareSheetComponent } from "./share_sheet/note_share_sheet_component";
 import { NoteFileSheetComponent } from "./file_sheet/note_file_sheet_component";
 import { NoteSyncSheetComponent } from "./sync_sheet/note_sync_sheet_component";
+import { NoteConflictSheetComponent } from "./conflict_sheet/note_conflict_sheet_component";
 import { DataWhereDialogComponent, DataWhereTarget } from "../options/sync_data/data_where_dialog_component";
 import { TagManagerComponent } from "./tag_manager/tag_manager_component";
 import { recordName, serverShortName } from "../../utils/syncLabels";
-
-/** One conflicted link in the conflict dialog: its fields, each with both values and the choice. */
-interface ConflictItem {
-	linkId: string;
-	label: string;
-	rows: Array<{ field: string; mine: string; theirs: string; choice: "mine" | "theirs" }>;
-}
-
-/** A conflicting value as shown: tags joined, a yes or no, none as a dash. */
-function conflictText(value: any): string {
-	if (value === null || value === undefined || value === "") return "—";
-	if (Array.isArray(value)) return value.length > 0 ? value.join(", ") : "—";
-	if (typeof value === "boolean") return value ? "oui" : "non";
-	return String(value);
-}
-
-/**
- * A conflicting value of field as the conflict dialog shows it. An order
- * (one letter per body paragraph, see orderOf) reads as numbered lines,
- * "T" a paragraph of the user's, "A" an item of the app's; any other
- * field as conflictText.
- */
-export function conflictValueText(field: string, value: any): string {
-	if (field !== "order" || typeof value !== "string" || value === "") return conflictText(value);
-	return [...value]
-		.map((letter, i) => `${i + 1}. ${t(letter === "A" ? "label.conflict_order_app" : "label.conflict_order_text")}`)
-		.join("\n");
-}
 
 /** One remote record of the note, offered by "Ouvrir dans l'app". */
 interface OpenInAppItem {
@@ -670,6 +643,15 @@ export class NoteComponent extends EnhancedComponent {
 			/>
 			<p t-if="state.skippedFiles.length" class="note__sync-warning" role="status" t-esc="skippedFilesText"/>
 			<p t-if="state.waitingFiles.length" class="note__sync-warning" role="status" t-esc="waitingFilesText"/>
+			<!-- Always in the page: a live region inserted with its text is often not read -->
+			<div class="note__conflict-region" role="status" aria-live="polite">
+				<div t-if="state.syncStatus === 'conflict' and !state.isSyncing" class="note__sync-warning note__conflict-banner">
+					<p t-esc="t('label.conflict_banner')"/>
+					<div class="note__date-proposal-actions">
+						<button type="button" class="note__date-proposal-btn note__conflict-resolve" t-on-click="() => this.openConflictSheet()" t-esc="t('label.conflict_resolve')"/>
+					</div>
+				</div>
+			</div>
 			<div t-foreach="state.dateProposals" t-as="proposal" t-key="proposal.linkId" class="note__sync-warning note__date-proposal" role="status">
 				<p t-esc="dateProposalText(proposal)"/>
 				<div class="note__date-proposal-actions">
@@ -775,38 +757,6 @@ export class NoteComponent extends EnhancedComponent {
 			</div>
 		</div>
 		<div
-			t-if="state.conflictDialog.visible"
-			class="error-dialog-overlay"
-			role="presentation"
-		>
-			<div class="error-dialog conflict-dialog" role="dialog" aria-modal="true" aria-labelledby="conflict-dialog-title">
-				<p id="conflict-dialog-title" class="conflict-dialog__title"><t t-esc="t('label.conflict_title')"/></p>
-				<p class="breadcrumb__config-note"><t t-esc="t('label.conflict_hint')"/></p>
-				<t t-foreach="state.conflictDialog.items" t-as="item" t-key="item.linkId">
-					<p class="conflict-dialog__record" t-esc="item.label"/>
-					<t t-foreach="item.rows" t-as="crow" t-key="crow.field">
-						<fieldset class="conflict-dialog__field">
-							<legend t-esc="t('label.conflict_field_' + crow.field)"/>
-							<label class="conflict-dialog__choice">
-								<input type="radio" t-att-name="item.linkId + crow.field" t-att-checked="crow.choice === 'mine'" t-on-change="() => this.setConflictChoice(item.linkId, crow.field, 'mine')"/>
-								<span><t t-esc="t('label.conflict_mine')"/></span>
-								<pre class="conflict-dialog__value" t-esc="crow.mine"/>
-							</label>
-							<label class="conflict-dialog__choice">
-								<input type="radio" t-att-name="item.linkId + crow.field" t-att-checked="crow.choice === 'theirs'" t-on-change="() => this.setConflictChoice(item.linkId, crow.field, 'theirs')"/>
-								<span><t t-esc="t('label.conflict_theirs')"/></span>
-								<pre class="conflict-dialog__value" t-esc="crow.theirs"/>
-							</label>
-						</fieldset>
-					</t>
-				</t>
-				<div class="error-dialog__actions">
-					<button type="button" class="error-dialog__btn error-dialog__btn--note" t-att-disabled="state.conflictDialog.saving" t-on-click.stop.prevent="confirmConflicts"><t t-esc="t('label.conflict_apply')"/></button>
-					<button type="button" class="error-dialog__btn error-dialog__btn--close" t-on-click.stop.prevent="closeConflictDialog"><t t-esc="t('button.cancel')"/></button>
-				</div>
-			</div>
-		</div>
-		<div
 			t-if="state.errorDialog.visible"
 			class="error-dialog-overlay"
 			role="presentation"
@@ -845,7 +795,8 @@ export class NoteComponent extends EnhancedComponent {
 		<NoteShareSheetComponent t-if="state.shareNotes" notes="state.shareNotes" onClose.bind="closeShareSheet"/>
 		<NoteFileSheetComponent t-if="state.fileSheet" kinds="fileSheetKinds" onChoose.bind="onFileKind" onClose.bind="closeFileSheet"/>
 		<DataWhereDialogComponent t-if="state.whereTarget" target="state.whereTarget" onClose.bind="closeWhere"/>
-		<NoteSyncSheetComponent t-if="state.noteSyncSheet" noteId="state.noteId" onClose.bind="closeNoteSyncSheet" onChanged.bind="refreshSyncStatusFromDb"/>
+		<NoteSyncSheetComponent t-if="state.noteSyncSheet" noteId="state.noteId" onClose.bind="closeNoteSyncSheet" onChanged.bind="refreshSyncStatusFromDb" onResolve.bind="resolveAfterSyncSheet"/>
+		<NoteConflictSheetComponent t-if="state.conflictSheet" noteId="state.noteId" onClose.bind="closeConflictSheet" onResolved.bind="onConflictResolved"/>
 	`;
 
 	static components = {
@@ -855,6 +806,7 @@ export class NoteComponent extends EnhancedComponent {
 		NoteContentComponent,
 		NoteShareSheetComponent,
 		NoteFileSheetComponent,
+		NoteConflictSheetComponent,
 		NoteSyncSheetComponent,
 		NoteTopControlsComponent,
 		TagManagerComponent
@@ -893,8 +845,6 @@ export class NoteComponent extends EnhancedComponent {
 			showOptionsMenu: false,
 			debugDialog: { visible: false, message: "" },
 			errorDialog: { visible: false, message: "" },
-			/** The note's conflicts, per link, with the user's choice per field. */
-			conflictDialog: { visible: false, saving: false, items: [] as ConflictItem[] },
 			openInApp: { visible: false, apps: [] as OpenInAppItem[] },
 			openRecordLabel: "",
 			priorityPicker: { visible: false },
@@ -915,6 +865,8 @@ export class NoteComponent extends EnhancedComponent {
 			whereTarget: null as DataWhereTarget | null,
 			/** The « Synchro de cette note » sheet is open. */
 			noteSyncSheet: false,
+			/** The conflict sheet is open (see openConflictSheet). */
+			conflictSheet: false,
 			/**
 			 * What the last pull changed in the note, while its banner shows:
 			 * the summary, the entries and title changed, and the note as it
@@ -994,7 +946,7 @@ export class NoteComponent extends EnhancedComponent {
 			case "synced":  return `Synchronisé${server}`;
 			case "error":   return `Erreur de sync${server}`;
 			case "pending": return "Modifications en attente";
-			case "conflict": return "Conflit : modifiée dans l'app et sur le serveur";
+			case "conflict": return this.t("label.sync_title_conflict");
 			default:        return "Pousser vers Odoo";
 		}
 	}
@@ -1006,7 +958,7 @@ export class NoteComponent extends EnhancedComponent {
 			case "synced":  return serverShortName(cfg?.name || cfg?.appUrl || "") || "Synchronisé";
 			case "error":   return "Erreur";
 			case "pending": return "En attente";
-			case "conflict": return "Conflit";
+			case "conflict": return this.t("label.sync_label_conflict");
 			default:        return "Synchroniser";
 		}
 	}
@@ -1572,7 +1524,7 @@ export class NoteComponent extends EnhancedComponent {
 			return;
 		}
 		// A conflict is settled first: nothing is sent to its server before
-		if (this.state.syncStatus === "conflict" && await this.openConflictDialog()) return;
+		if (this.state.syncStatus === "conflict" && await this.openConflictSheet()) return;
 
 		// Configs are local: the server choice is made, and kept, even offline
 		const configs = await loadSyncConfigs(this.appService);
@@ -1875,7 +1827,8 @@ export class NoteComponent extends EnhancedComponent {
 				// Changed in the app and on the server: the user chooses before anything is sent
 				if (e instanceof SyncConflictError) {
 					await this.databaseService.refreshNoteSyncStatus(this.state.noteId);
-					await this.openConflictDialog();
+					await this.refreshSyncStatusFromDb();
+					await this.openConflictSheet();
 					return false;
 				}
 				if (!(e instanceof RemoteRecordDeletedError)) throw e;
@@ -2008,58 +1961,52 @@ export class NoteComponent extends EnhancedComponent {
 		}
 	}
 
-	// ── Conflict dialog ─────────────────────────────────────────────────────
+	// ── Conflict sheet ──────────────────────────────────────────────────────
 
-	/** Opens the conflict dialog when the note has conflicts; returns whether it did. */
-	async openConflictDialog(): Promise<boolean> {
+	/**
+	 * Opens the conflict sheet when the note has conflicts, once the saves
+	 * queued have run, so « Ma version » is what was typed; returns whether
+	 * it opened.
+	 */
+	async openConflictSheet(): Promise<boolean> {
+		if (this.state.conflictSheet) return true;
 		const conflicts = await this.syncService.conflictsOf(this.state.noteId);
 		if (conflicts.length === 0) return false;
-		const configs = this.state.syncConfigs.length > 0 ? this.state.syncConfigs : await loadSyncConfigs(this.appService);
-		this.state.conflictDialog.items = conflicts.map((c) => ({
-			linkId: c.linkId,
-			label: `${configs.find((cfg: SyncConfig) => cfg.id === c.configId)?.name || c.configId} — ${c.model} #${c.resId}`,
-			rows: (Object.entries(c.fields) as Array<[string, { mine: any; theirs: any }]>).map(([field, v]) => ({
-				field, mine: conflictValueText(field, v.mine), theirs: conflictValueText(field, v.theirs), choice: "mine" as const,
-			})),
-		}));
-		this.state.conflictDialog.visible = true;
+		await this.saveNoteData();
+		this.state.conflictSheet = true;
 		return true;
 	}
 
-	setConflictChoice(linkId: string, field: string, choice: "mine" | "theirs") {
-		const row = this.state.conflictDialog.items.find((i: ConflictItem) => i.linkId === linkId)
-			?.rows.find((r) => r.field === field);
-		if (row) row.choice = choice;
-	}
-
-	closeConflictDialog() {
-		this.state.conflictDialog.visible = false;
+	closeConflictSheet() {
+		this.state.conflictSheet = false;
 	}
 
 	/**
-	 * Settles every conflict with the choices made, reloads the note (the
-	 * server's values chosen are in it now), then pushes it: the values kept
-	 * from the app reach the server.
+	 * Every conflict is settled: reloads the note (the server's values
+	 * chosen are in it now), then pushes it, so the values kept from the
+	 * app reach the server.
 	 */
-	async confirmConflicts() {
-		if (this.state.conflictDialog.saving) return;
-		this.state.conflictDialog.saving = true;
+	async onConflictResolved(): Promise<void> {
 		try {
-			for (const item of this.state.conflictDialog.items as ConflictItem[]) {
-				const choices = Object.fromEntries(item.rows.map((r) => [r.field, r.choice]));
-				await this.syncService.resolveConflict(this.state.noteId, item.linkId, choices);
-			}
-			this.state.conflictDialog.visible = false;
 			await this.reloadPulledFields();
 			await this.refreshSyncStatusFromDb();
 		} catch (e: unknown) {
 			this.showErrorDialog(e instanceof Error ? e.message : String(e));
 			return;
-		} finally {
-			this.state.conflictDialog.saving = false;
 		}
 		await this.pushToOdoo();
 	}
+
+	/**
+	 * « Résoudre » in the « Synchro de cette note » sheet, which then
+	 * closes: the conflict sheet opens once it has (closeNoteSyncSheet),
+	 * over the note, as from ⟳.
+	 */
+	resolveAfterSyncSheet() {
+		this._conflictAfterSyncSheet = true;
+	}
+
+	private _conflictAfterSyncSheet = false;
 
 	// ── Error dialog ────────────────────────────────────────────────────────
 
@@ -2361,6 +2308,10 @@ export class NoteComponent extends EnhancedComponent {
 
 	closeNoteSyncSheet() {
 		this.state.noteSyncSheet = false;
+		if (this._conflictAfterSyncSheet) {
+			this._conflictAfterSyncSheet = false;
+			void this.openConflictSheet();
+		}
 	}
 
 	closeFileSheet() {

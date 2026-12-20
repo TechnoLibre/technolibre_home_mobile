@@ -101,7 +101,9 @@
 	overflow-wrap: anywhere;
 }
 
-.sync-history__restore {
+// « Restaurer la version d'avant » and « Résoudre » of an open row.
+.sync-history__restore,
+.sync-history__resolve {
 	min-height: 2.75rem;
 	padding: 0 0.6rem;
 	border: 1px solid var(--section-border-color);
@@ -112,7 +114,8 @@
 	cursor: pointer;
 }
 
-.sync-history__restore:focus-visible {
+.sync-history__restore:focus-visible,
+.sync-history__resolve:focus-visible {
 	outline: 2px solid var(--accent-color);
 	outline-offset: -2px;
 }

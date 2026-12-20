@@ -3,7 +3,7 @@ import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import { DatabaseService } from "../services/databaseService";
 import {
   SyncService, SyncCredentials, syncSessionKey, syncConfigIdOf, RemoteRecordDeletedError,
-  TASK_CREATE, LEAD_CREATE, ACTIVITY_CREATE, MESSAGE_POST, INVOICE_CREATE, clientMarker, SyncConflictError,
+  TASK_CREATE, LEAD_CREATE, ACTIVITY_CREATE, MESSAGE_POST, INVOICE_CREATE, clientMarker, SyncConflictError, ConflictChangedError,
   KeyUnavailableError, PingResult, SessionRequiredError, textHash, pushErrorCode,
 } from "../services/syncService";
 import { hiddenMarkerParagraph, visibleMarkerParagraph } from "../services/outboxMarker";
@@ -4440,6 +4440,106 @@ describe("SyncService — two-way sync and conflicts", () => {
     server.fetchMock.mockClear();
     await svc.pushNote(CREDS, "tw-4", { userInitiated: true });
     expect(writes(server.fetchMock, "project.task")).toEqual([]);
+  });
+
+  it("gives each conflicting field's base, the app's and the server's", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "tw-c1");
+    server.edit("project.task", link.resId, { name: "Theirs" });
+    await db.updateNote("tw-c1", { ...(await db.getNoteById("tw-c1"))!, title: "Mine" });
+    await svc.syncAll(CREDS);
+    const [conflict] = await svc.conflictsOf("tw-c1");
+    expect(conflict.base).toEqual({ title: { mine: "Plan", theirs: "Plan" } });
+  });
+
+  it("gives the note's value now as mine, an edit made since the conflict included", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "tw-c5");
+    server.edit("project.task", link.resId, { name: "Theirs" });
+    await db.updateNote("tw-c5", { ...(await db.getNoteById("tw-c5"))!, title: "Mine" });
+    await svc.syncAll(CREDS);
+    expect((await svc.conflictsOf("tw-c5"))[0].fields).toEqual({ title: { mine: "Mine", theirs: "Theirs" } });
+    // Typed again while the conflict waits: the sheet shows that, not the pull's copy
+    await db.updateNote("tw-c5", { ...(await db.getNoteById("tw-c5"))!, title: "Mine, edited" });
+    const [conflict] = await svc.conflictsOf("tw-c5");
+    expect(conflict.fields).toEqual({ title: { mine: "Mine, edited", theirs: "Theirs" } });
+    await svc.resolveConflict("tw-c5", conflict.linkId, { title: "mine" }, { title: "Theirs" });
+    await svc.pushNote(CREDS, "tw-c5", { userInitiated: true });
+    expect(server.records["project.task"].get(link.resId).name).toBe("Mine, edited");
+  });
+
+  it("refuses a resolution whose server value changed since it was shown, writing nothing", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "tw-c2");
+    server.edit("project.task", link.resId, { name: "Theirs" });
+    await db.updateNote("tw-c2", { ...(await db.getNoteById("tw-c2"))!, title: "Mine" });
+    await svc.syncAll(CREDS);
+    const [shown] = await svc.conflictsOf("tw-c2");
+    // A pull while the choice is on screen rewrites the conflict with the newer value,
+    // and says so though the note itself does not change
+    server.edit("project.task", link.resId, { name: "Theirs again" });
+    const pulled: string[] = [];
+    svc.onNotePulled = (id) => pulled.push(id);
+    await svc.syncAll(CREDS);
+    expect(pulled).toEqual(["tw-c2"]);
+    const before = await db.getNoteLinks("tw-c2");
+    await expect(svc.resolveConflict("tw-c2", shown.linkId, { title: "theirs" }, { title: "Theirs" }))
+      .rejects.toBeInstanceOf(ConflictChangedError);
+    expect((await db.getNoteById("tw-c2"))!.title).toBe("Mine");
+    expect(await db.getNoteLinks("tw-c2")).toEqual(before);
+    expect((await db.getNotePerServerStatus("tw-c2"))[CONFIG_ID]).toBe("conflict");
+
+    const [fresh] = await svc.conflictsOf("tw-c2");
+    expect(fresh.fields).toEqual({ title: { mine: "Mine", theirs: "Theirs again" } });
+    await svc.resolveConflict("tw-c2", fresh.linkId, { title: "theirs" }, { title: "Theirs again" });
+    expect((await db.getNoteById("tw-c2"))!.title).toBe("Theirs again");
+    expect(await svc.conflictsOf("tw-c2")).toEqual([]);
+  });
+
+  it("refuses a resolution shown for a conflict that is gone, or that gained a field", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "tw-c3");
+    server.edit("project.task", link.resId, { name: "Theirs" });
+    await db.updateNote("tw-c3", { ...(await db.getNoteById("tw-c3"))!, title: "Mine" });
+    await svc.syncAll(CREDS);
+    const [shown] = await svc.conflictsOf("tw-c3");
+    // A field the user has not seen joins the conflict
+    const params = (await db.getNoteLinks("tw-c3"))[0].params!;
+    await db.setNoteLinkParams(shown.linkId, {
+      ...params, conflict: { fields: { ...params.conflict.fields, pinned: { mine: false, theirs: true } } },
+    });
+    await expect(svc.resolveConflict("tw-c3", shown.linkId, { title: "mine" }, { title: "Theirs" }))
+      .rejects.toBeInstanceOf(ConflictChangedError);
+    await db.setNoteLinkParams(shown.linkId, { ...params, conflict: null });
+    await expect(svc.resolveConflict("tw-c3", shown.linkId, { title: "mine" }, { title: "Theirs" }))
+      .rejects.toBeInstanceOf(ConflictChangedError);
+  });
+
+  it("keeps a server in conflict when the note is edited in the app", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "tw-c4");
+    server.edit("project.task", link.resId, { name: "Theirs" });
+    await db.updateNote("tw-c4", { ...(await db.getNoteById("tw-c4"))!, title: "Mine" });
+    await svc.syncAll(CREDS);
+    expect((await db.getNotePerServerStatus("tw-c4"))[CONFIG_ID]).toBe("conflict");
+    const notes = new NoteService(new EventBus(), db);
+    const note = (await db.getNoteById("tw-c4"))!;
+    await notes.crud.edit("tw-c4", { ...note, title: "Mine 2" });
+    expect((await db.getNotePerServerStatus("tw-c4"))[CONFIG_ID]).toBe("conflict");
+    const edited = (await db.getNoteById("tw-c4"))!;
+    await notes.crud.editSince("tw-c4", { ...edited, done: true }, edited);
+    expect((await db.getNotePerServerStatus("tw-c4"))[CONFIG_ID]).toBe("conflict");
+    expect((await db.getNoteSyncInfo("tw-c4")).syncStatus).toBe("conflict");
+  });
+
+  it("says how many of the note's records on the server hold a conflict after « Ramener »", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "tw-c5");
+    expect(await svc.pullNote(CREDS, "tw-c5")).toMatchObject({ conflicts: 0 });
+    server.edit("project.task", link.resId, { name: "Theirs" });
+    await db.updateNote("tw-c5", { ...(await db.getNoteById("tw-c5"))!, title: "Mine" });
+    await db.setNotePerServerStatus("tw-c5", CONFIG_ID, "pending");
+    expect(await svc.pullNote(CREDS, "tw-c5")).toEqual({ changed: false, read: 1, conflicts: 1 });
   });
 
   it("adds and removes only the app's tags, leaving those others set", async () => {

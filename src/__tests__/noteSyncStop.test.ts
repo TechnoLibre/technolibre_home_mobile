@@ -325,7 +325,7 @@ describe("SyncService — stop, resume and pull one note's sync", () => {
   it("pullNote merges this note's task and sends nothing", async () => {
     serve(odooServer({ records: { "project.task": [taskRow(5, "Titre serveur")] } }));
 
-    expect(await svc.pullNote(CREDS, "n1")).toEqual({ changed: true, read: 1 });
+    expect(await svc.pullNote(CREDS, "n1")).toEqual({ changed: true, read: 1, conflicts: 0 });
 
     expect((await db.getNoteById("n1"))!.title).toBe("Titre serveur");
     expect(rpcCalls(fetchMock).map((c) => c.body.params.method).filter((m) => m && m !== "search_read")).toEqual([]);
@@ -335,7 +335,7 @@ describe("SyncService — stop, resume and pull one note's sync", () => {
     await svc.stopNoteSync("n1", "keep");
     serve(odooServer({ records: { "project.task": [taskRow(5, "Titre serveur")] } }));
 
-    expect(await svc.pullNote(CREDS, "n1")).toEqual({ changed: false, read: 0 });
+    expect(await svc.pullNote(CREDS, "n1")).toEqual({ changed: false, read: 0, conflicts: 0 });
     expect(rpcCalls(fetchMock)).toEqual([]);
   });
 
