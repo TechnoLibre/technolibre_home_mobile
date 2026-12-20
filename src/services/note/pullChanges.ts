@@ -64,33 +64,40 @@ function movedOf(common: { entry: NoteEntry; at: number }[]): Set<string> {
 
 /**
  * What a pull changed from before to after (the note as stored, then as
- * written by the pull). Fields compare by value, tags in any order. A text
- * entry found on one side only is added or removed; as many of them as
- * both sides have are paired into changed (a paragraph rewritten gets a
- * new entry). An entry kept by id with other params is changed too. moved
- * counts the entries kept on both sides whose relative place changed (see
- * movedOf). Non-text entries on one side only are not counted: a pull
- * writes text entries only. Nor are blank texts on one side only: one
- * is never sent, and a pull that writes text drops it (placeEntries in
- * noteMirror), so it would read as a paragraph removed or rewritten.
+ * written by the pull). Fields compare by value, tags in any order; the
+ * entries compare as diffEntries does.
  */
 export function diffPulled(before: Note, after: Note): PulledChanges {
   const fields = FIELDS.filter((f) => JSON.stringify(fieldValue(before, f)) !== JSON.stringify(fieldValue(after, f)));
-  const beforeAt = new Map(before.entries.map((e, i) => [e.id, i]));
-  const afterIds = new Set(after.entries.map((e) => e.id));
+  return { ...diffEntries(before.entries, after.entries), fields };
+}
+
+/**
+ * What changed from the entries before to those after. A text entry found
+ * on one side only is added or removed; as many of them as both sides have
+ * are paired into changed (a paragraph rewritten gets a new entry). An
+ * entry kept by id with other params is changed too. moved counts the
+ * entries kept on both sides whose relative place changed (see movedOf).
+ * Non-text entries on one side only are not counted: a pull writes text
+ * entries only. Nor are blank texts on one side only: one is never sent,
+ * and a pull that writes text drops it (placeEntries in noteMirror), so it
+ * would read as a paragraph removed or rewritten.
+ */
+export function diffEntries(before: NoteEntry[], after: NoteEntry[]): Omit<PulledChanges, "fields"> {
+  const beforeAt = new Map(before.map((e, i) => [e.id, i]));
+  const afterIds = new Set(after.map((e) => e.id));
   const written = (e: NoteEntry) => e.type === "text" && String((e.params as any)?.text ?? "").trim() !== "";
-  const onlyAfter = after.entries.filter((e) => written(e) && !beforeAt.has(e.id));
-  const onlyBefore = before.entries.filter((e) => written(e) && !afterIds.has(e.id));
+  const onlyAfter = after.filter((e) => written(e) && !beforeAt.has(e.id));
+  const onlyBefore = before.filter((e) => written(e) && !afterIds.has(e.id));
   const paired = Math.min(onlyAfter.length, onlyBefore.length);
-  const common = after.entries.filter((e) => beforeAt.has(e.id)).map((entry) => ({ entry, at: beforeAt.get(entry.id)! }));
+  const common = after.filter((e) => beforeAt.has(e.id)).map((entry) => ({ entry, at: beforeAt.get(entry.id)! }));
   const rewritten = new Set(common
-    .filter((c) => JSON.stringify(before.entries[c.at].params) !== JSON.stringify(c.entry.params))
+    .filter((c) => JSON.stringify(before[c.at].params) !== JSON.stringify(c.entry.params))
     .map((c) => c.entry.id));
   const moved = movedOf(common);
   const shown = new Set([...onlyAfter.map((e) => e.id), ...rewritten, ...moved]);
   return {
-    entryIds: after.entries.filter((e) => shown.has(e.id)).map((e) => e.id),
-    fields,
+    entryIds: after.filter((e) => shown.has(e.id)).map((e) => e.id),
     added: onlyAfter.length - paired,
     changed: paired + rewritten.size,
     moved: moved.size,

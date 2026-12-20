@@ -25,6 +25,15 @@
  * next flush. Entries taken by a flush leave the store before the call: a
  * kill during the call loses that batch rather than sending it twice.
  *
+ * An entry of a send or a receive may hold the summary of its changes
+ * (traceChanges). It travels only when the server's
+ * mobile_trace_settings() answers detail true: that answer is read when a
+ * flush holds such an entry, once per probe of SYNC_LINK_MODEL (its
+ * probedAt: 24 h found, 1 h missing, and any recheck), and kept in a
+ * TraceSettingsStore. A refusal Odoo names (a module older than the
+ * method) reads as off until the next probe; a transport failure sends
+ * nothing and keeps the entries.
+ *
  * The trace never raises and never adds a sync error: a failure is a
  * console warning naming the error class, the sync works the same without
  * it.
@@ -34,6 +43,7 @@ import { ServerCapability } from "./databaseService";
 import { CapabilityService } from "./odoo/capabilityService";
 import { OdooRpcError, SyncCredentials } from "./odoo/odooRpcClient";
 import { OdooCall } from "./map/trackSync";
+import { isTraceChanges, TraceChanges } from "./traceChanges";
 
 /** The model of erplibre_mobile_sync holding the trace. */
 export const SYNC_LINK_MODEL = "erplibre.mobile.sync.link";
@@ -53,6 +63,8 @@ export interface TraceEntry {
   clientUuid: string;
   event: TraceEvent;
   at: string;
+  /** The summary of a send or a receive, sent only when the server's detail is on; absent otherwise. */
+  changes?: TraceChanges;
 }
 
 /** localStorage key of the entries waiting: a JSON object, one array of TraceEntry per config id. */
@@ -70,33 +82,87 @@ export interface TraceStore {
   save(pending: Record<string, TraceEntry[]>): void;
 }
 
-/** The TraceStore of the app: one localStorage value, removed when no entry waits. */
-export const localTraceStore: TraceStore = {
-  load() {
-    try {
-      const raw = localStorage.getItem(TRACE_PENDING_KEY);
-      const parsed: unknown = raw ? JSON.parse(raw) : null;
-      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-    } catch {
-      return {};
-    }
-  },
-  save(pending) {
-    try {
-      if (Object.keys(pending).length === 0) localStorage.removeItem(TRACE_PENDING_KEY);
-      else localStorage.setItem(TRACE_PENDING_KEY, JSON.stringify(pending));
-    } catch {
-      // no storage here: the entries stay in memory only
-    }
-  },
-};
+/** localStorage key of the detail setting read per server: a JSON object, one TraceSettings per config id. */
+export const TRACE_SETTINGS_KEY = "sync.traceSettings";
 
-/** Whether value has the shape of a TraceEntry, as a store may hold anything. */
-function isTraceEntry(value: unknown): value is TraceEntry {
+/** The method of SYNC_LINK_MODEL answering whether the entries carry their changes. */
+export const TRACE_SETTINGS_METHOD = "mobile_trace_settings";
+
+/** The detail setting of a server, as read after the probe dated probedAt. */
+export interface TraceSettings {
+  probedAt: string;
+  detail: boolean;
+}
+
+/**
+ * Where the detail setting of each server is kept between two runs. load
+ * gives the raw object stored ({} when none, or unreadable); save writes
+ * the settings of every server. Neither throws.
+ */
+export interface TraceSettingsStore {
+  load(): Record<string, unknown>;
+  save(settings: Record<string, TraceSettings>): void;
+}
+
+/**
+ * One localStorage value holding a JSON object: load gives {} when the key
+ * is absent, does not parse or is not a plain object; save removes the key
+ * when given {}. Neither throws: without storage the values live in memory
+ * only.
+ */
+function localObjectStore<T>(key: string): { load(): Record<string, unknown>; save(value: Record<string, T>): void } {
+  return {
+    load() {
+      try {
+        const raw = localStorage.getItem(key);
+        const parsed: unknown = raw ? JSON.parse(raw) : null;
+        return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+      } catch {
+        return {};
+      }
+    },
+    save(value) {
+      try {
+        if (Object.keys(value).length === 0) localStorage.removeItem(key);
+        else localStorage.setItem(key, JSON.stringify(value));
+      } catch {
+        // no storage here: the values stay in memory only
+      }
+    },
+  };
+}
+
+/** The TraceStore of the app: one localStorage value, removed when no entry waits. */
+export const localTraceStore: TraceStore = localObjectStore<TraceEntry[]>(TRACE_PENDING_KEY);
+
+/** The TraceSettingsStore of the app: one localStorage value, removed when no server has one. */
+export const localTraceSettingsStore: TraceSettingsStore = localObjectStore<TraceSettings>(TRACE_SETTINGS_KEY);
+
+/**
+ * The TraceEntry value holds, as a store may hold anything: null when its
+ * shape is not one. A changes that is not a TraceChanges is left out, the
+ * entry kept; a valid one is copied.
+ */
+function readEntry(value: unknown): TraceEntry | null {
   const e = value as TraceEntry | null;
-  return !!e && typeof e === "object" && typeof e.model === "string" && Number.isInteger(e.resId)
-    && typeof e.clientUuid === "string" && e.clientUuid !== "" && TRACE_EVENTS.includes(e.event)
-    && typeof e.at === "string";
+  if (!e || typeof e !== "object" || typeof e.model !== "string" || !Number.isInteger(e.resId)
+    || typeof e.clientUuid !== "string" || e.clientUuid === "" || !TRACE_EVENTS.includes(e.event)
+    || typeof e.at !== "string") return null;
+  const entry: TraceEntry = { model: e.model, resId: e.resId, clientUuid: e.clientUuid, event: e.event, at: e.at };
+  if (isTraceChanges(e.changes)) entry.changes = copyChanges(e.changes);
+  return entry;
+}
+
+/** A copy of changes that shares nothing with it and holds only the keys of TraceChanges. */
+function copyChanges(changes: TraceChanges): TraceChanges {
+  const { fields, added, changed, moved, removed } = changes;
+  return { fields: [...fields], added, changed, moved, removed };
+}
+
+/** Whether value is a TraceSettings, as a store may hold anything. */
+function isTraceSettings(value: unknown): value is TraceSettings {
+  const v = value as TraceSettings | null;
+  return !!v && typeof v === "object" && typeof v.probedAt === "string" && typeof v.detail === "boolean";
 }
 
 /** Odoo errors that say the model or its method is gone: the probe is refreshed. */
@@ -106,32 +172,49 @@ export class SyncTraceService {
   /** The entries waiting per server (config id), oldest first. */
   private buffers = new Map<string, TraceEntry[]>();
 
-  /** store is read once here: its well-formed entries, the newest TRACE_BUFFER_MAX per server, start the buffer. */
+  /** The detail setting read per server (config id), with the probe it belongs to. */
+  private settings = new Map<string, TraceSettings>();
+
+  /**
+   * store is read once here: its well-formed entries, the newest
+   * TRACE_BUFFER_MAX per server, start the buffer. settingsStore too: its
+   * well-formed settings start the memo of each server's detail.
+   */
   constructor(
     private capabilities: Pick<CapabilityService, "ensure" | "probe">,
     private appVersion: () => string,
     private now: () => Date = () => new Date(),
     private store: TraceStore = localTraceStore,
+    private settingsStore: TraceSettingsStore = localTraceSettingsStore,
   ) {
     for (const [configId, entries] of Object.entries(store.load())) {
-      const kept = Array.isArray(entries) ? entries.filter(isTraceEntry).slice(-TRACE_BUFFER_MAX) : [];
+      const kept = Array.isArray(entries)
+        ? entries.map(readEntry).filter((e): e is TraceEntry => e !== null).slice(-TRACE_BUFFER_MAX)
+        : [];
       if (kept.length > 0) this.buffers.set(configId, kept);
+    }
+    for (const [configId, value] of Object.entries(settingsStore.load())) {
+      if (isTraceSettings(value)) this.settings.set(configId, { probedAt: value.probedAt, detail: value.detail });
     }
   }
 
   /**
    * Buffers an exchange of link's record on the server configId; ignored
-   * when the model is not traced or the link has no client uuid.
+   * when the model is not traced or the link has no client uuid. changes,
+   * a copy, goes with a send or a receive; a delete never keeps any.
    */
   note(
     configId: string,
     link: { model: string; resId: number; clientUuid?: string | null },
     event: TraceEvent,
+    changes?: TraceChanges,
   ): void {
     if (!TRACED_MODELS.includes(link.model) || !link.clientUuid) return;
-    this.keep(configId, [{
+    const entry: TraceEntry = {
       model: link.model, resId: link.resId, clientUuid: link.clientUuid, event, at: this.now().toISOString(),
-    }]);
+    };
+    if (changes && event !== "delete") entry.changes = copyChanges(changes);
+    this.keep(configId, [entry]);
   }
 
   /** Whether entries wait for the server configId. */
@@ -164,6 +247,12 @@ export class SyncTraceService {
       this.drop(configId);
       return;
     }
+    let detail = false;
+    if (this.buffers.get(configId)?.some((e) => e.changes)) {
+      const read = await this.detail(configId, cap.probedAt ?? "", call);
+      if (read === null) return;
+      detail = read;
+    }
     // A flush running beside this one may have taken them during the probe
     const entries = this.buffers.get(configId) ?? [];
     if (entries.length === 0) return;
@@ -176,6 +265,7 @@ export class SyncTraceService {
     try {
       await call(SYNC_LINK_MODEL, "mobile_trace", [entries.map((e) => ({
         model: e.model, res_id: e.resId, client_uuid: e.clientUuid, event: e.event, at: e.at,
+        ...(detail && e.changes ? { changes: e.changes } : {}),
       }))], kwargs);
     } catch (e: unknown) {
       if (e instanceof OdooRpcError && e.odooName) {
@@ -189,6 +279,35 @@ export class SyncTraceService {
       // Back in front of what was noted during the call, the newest kept
       this.keep(configId, entries, true);
     }
+  }
+
+  /**
+   * Whether the entries of configId carry their changes: the memo when it
+   * belongs to the probe dated probedAt, otherwise TRACE_SETTINGS_METHOD
+   * read through call, true only on an object answering detail true. A
+   * refusal Odoo names (an AttributeError from a module older than the
+   * method) reads false, with no probe; either answer is memoized with
+   * probedAt and stored. Any other failure is a warning and null, nothing
+   * memoized: the caller sends nothing.
+   */
+  private async detail(configId: string, probedAt: string, call: OdooCall): Promise<boolean | null> {
+    const memo = this.settings.get(configId);
+    if (memo && memo.probedAt === probedAt) return memo.detail;
+    let detail: boolean;
+    try {
+      const answer: unknown = await call(SYNC_LINK_MODEL, TRACE_SETTINGS_METHOD, [], {});
+      detail = !!answer && typeof answer === "object" && !Array.isArray(answer)
+        && (answer as { detail?: unknown }).detail === true;
+    } catch (e: unknown) {
+      if (!(e instanceof OdooRpcError && e.odooName)) {
+        console.warn("[sync] trace failed:", e instanceof Error ? e.name : typeof e);
+        return null;
+      }
+      detail = false;
+    }
+    this.settings.set(configId, { probedAt, detail });
+    this.settingsStore.save(Object.fromEntries(this.settings));
+    return detail;
   }
 
   /** Adds entries after (or, front, before) the buffer of configId, keeping the newest TRACE_BUFFER_MAX, then stores it. */

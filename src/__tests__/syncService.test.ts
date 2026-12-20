@@ -5449,9 +5449,10 @@ describe("SyncService — trace in Odoo", () => {
   /**
    * The store of « files shown in the record's body », with the sync link
    * model of erplibre_mobile_sync when traced: its fields_get answers
-   * client_uuid, else KeyError as for a model the server does not have.
+   * client_uuid, else KeyError as for a model the server does not have;
+   * detail is what mobile_trace_settings answers.
    */
-  function odoo(traced: boolean) {
+  function odoo(traced: boolean, detail = false) {
     const records: Record<string, Map<number, any>> = { "project.task": new Map(), "crm.lead": new Map() };
     let nextId = 900;
     let clock = 0;
@@ -5467,6 +5468,7 @@ describe("SyncService — trace in Odoo", () => {
             : { error: { code: 200, message: "Odoo Server Error", data: { name: "builtins.KeyError", message: model } } };
         }
         if (method === "mobile_trace") return { result: args[0].length };
+        if (method === "mobile_trace_settings") return { result: { detail } };
       }
       if (method === "fields_get") return { result: { name: {}, message_ids: {}, activity_ids: {} } };
       if (model in records) {
@@ -5728,6 +5730,81 @@ describe("SyncService — trace in Odoo", () => {
     expect(traces(server.fetchMock).map((c) => c.body.params.args![0].map((e: any) => e.client_uuid))).toEqual([["c-5"]]);
     expect(restarted.trace.hasPending(CONFIG_ID)).toBe(false);
     expect(new SyncService(db).trace.hasPending(CONFIG_ID)).toBe(false);
+  });
+
+  const settingsRead = (fetchMock: ReturnType<typeof routeFetch>) =>
+    rpcCalls(fetchMock).some((c) => c.body.params.method === "mobile_trace_settings");
+
+  it("detail on: a created task's send carries what the create wrote", async () => {
+    const server = odoo(true, true);
+    const { link } = await createdBySync(server, "tr-dc");
+
+    expect(traces(server.fetchMock)[0].body.params.args![0]).toEqual([{
+      model: "project.task", res_id: link.resId, client_uuid: link.clientUuid, event: "send", at: expect.any(String),
+      changes: { fields: ["title"], added: 1, changed: 0, moved: 0, removed: 0 },
+    }]);
+  });
+
+  it("detail on: a title edit sends the title, a paragraph added one added, never the text", async () => {
+    const server = odoo(true, true);
+    await createdBySync(server, "tr-dw");
+    await editOnPhone("tr-dw", "Renamed");
+    server.fetchMock.mockClear();
+    await svc.syncAll(CREDS);
+    expect(traces(server.fetchMock)[0].body.params.args![0][0].changes)
+      .toEqual({ fields: ["title"], added: 0, changed: 0, moved: 0, removed: 0 });
+
+    const note = (await db.getNoteById("tr-dw"))!;
+    await db.updateNote("tr-dw", { ...note, entries: [...note.entries, text("World")] });
+    await db.setNotePerServerStatus("tr-dw", CONFIG_ID, "pending");
+    server.fetchMock.mockClear();
+    await svc.syncAll(CREDS);
+    const sent = traces(server.fetchMock);
+    expect(sent[0].body.params.args![0][0].changes)
+      .toEqual({ fields: [], added: 1, changed: 0, moved: 0, removed: 0 });
+    expect(JSON.stringify(sent[0].body.params.args)).not.toMatch(/Hello|World|Renamed/);
+  });
+
+  it("detail on: a pull's receive carries the counts the banner keeps", async () => {
+    // The column the banner's counts are kept in (prepareSyncDb does not add it)
+    await db.addNotePulledChangesColumn();
+    const server = odoo(true, true);
+    const { link } = await createdBySync(server, "tr-dp");
+    server.edit("project.task", link.resId, { name: "Renamed in Odoo" });
+    server.fetchMock.mockClear();
+
+    await svc.syncAll(CREDS);
+
+    const entry = traces(server.fetchMock)[0].body.params.args![0][0];
+    expect(entry.event).toBe("receive");
+    expect(entry.changes).toEqual({ fields: ["title"], added: 0, changed: 0, moved: 0, removed: 0 });
+    const kept = (await db.getNotePulledChanges("tr-dp"))!;
+    expect(entry.changes).toEqual({
+      fields: kept.fields, added: kept.added, changed: kept.changed, moved: kept.moved, removed: kept.removed,
+    });
+  });
+
+  it("detail on: a write of a link without a base carries no changes", async () => {
+    const server = odoo(true, true);
+    const { link } = await createdBySync(server, "tr-db");
+    const { base: _base, ...params } = link.params ?? {};
+    await db.setNoteLinkParams(link.id, params);
+    await editOnPhone("tr-db", "Renamed");
+    server.fetchMock.mockClear();
+
+    await svc.pushNote(CREDS, "tr-db", { userInitiated: true });
+
+    expect(traces(server.fetchMock)[0].body.params.args![0]).toEqual([{
+      model: "project.task", res_id: link.resId, client_uuid: link.clientUuid, event: "send", at: expect.any(String),
+    }]);
+  });
+
+  it("detail off: the settings are read, no changes travel", async () => {
+    const server = odoo(true);
+    await createdBySync(server, "tr-do");
+
+    expect(settingsRead(server.fetchMock)).toBe(true);
+    expect(traces(server.fetchMock)[0].body.params.args![0][0]).not.toHaveProperty("changes");
   });
 });
 
