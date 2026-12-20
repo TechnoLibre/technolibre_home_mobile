@@ -25,7 +25,13 @@ html {
 	font-size: calc(16px * var(--app-font-scale));
 	height: 100%;
 	max-height: 100%;
+	// clip, not only hidden: a hidden box still scrolls under
+	// scrollIntoView, which moves every scrollable ancestor. For a row near
+	// the end of the content, past what #content-component can scroll, the
+	// rest of the offset would push the whole page up, out of reach of any
+	// gesture. A clipped box is no scroll container.
 	overflow: hidden;
+	overflow: clip;
 }
 
 body {
@@ -35,6 +41,7 @@ body {
 	height: 100%;
 	margin: 0;
 	overflow: hidden;
+	overflow: clip;
 	position: relative;
 	width: 100%;
 	&.transparent {
