@@ -35,8 +35,6 @@ const ENV = {
     LOGO_KEY: import.meta.env.VITE_LOGO_KEY ?? "techno",
     // @ts-ignore
     WEBSITE_URL: import.meta.env.VITE_WEBSITE_URL ?? "https://erplibre.ca",
-    // @ts-ignore
-    DEBUG_DEV: import.meta.env.VITE_DEBUG_DEV === "true",
 };
 
 export class ApplicationsComponent extends EnhancedComponent {
@@ -202,7 +200,6 @@ export class ApplicationsComponent extends EnhancedComponent {
 
         this.state.applications = await this.appService.getApps();
         this.state.servers = await this.serverService.getServers();
-        this.state.debug = ENV.DEBUG_DEV;
     }
 
     get isNative(): boolean {

@@ -30,8 +30,6 @@ const ENV = {
     LOGO_KEY: import.meta.env.VITE_LOGO_KEY ?? "techno",
     // @ts-ignore
     WEBSITE_URL: import.meta.env.VITE_WEBSITE_URL ?? "https://erplibre.ca",
-    // @ts-ignore
-    DEBUG_DEV: import.meta.env.VITE_DEBUG_DEV === "true",
 };
 
 /** How long a note named by `?highlight=` keeps its highlight once it is shown. */

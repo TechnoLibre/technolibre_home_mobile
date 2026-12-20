@@ -13,8 +13,6 @@ const ENV = {
     TITLE: import.meta.env.VITE_TITLE ?? "TITLE",
     // @ts-ignore
     LABEL_NOTE: import.meta.env.VITE_LABEL_NOTE ?? "Note",
-    // @ts-ignore
-    DEBUG_DEV: import.meta.env.VITE_DEBUG_DEV === "true",
 };
 
 // Captured at module load — first time this file is evaluated, which
