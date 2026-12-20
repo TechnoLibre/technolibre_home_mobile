@@ -2,14 +2,17 @@ import type { AudioDevice, CameraInfo } from "../../../plugins/hardwarePlugin";
 
 /**
  * Pure helpers of the Ressources › Matériel section: the formatting of the
- * camera and audio measures, the route of the torch page and the modes of
- * the vibrator test. A list or a
+ * camera and audio measures, the routes of the torch page and of the
+ * repair guide, and the modes of the vibrator test. A list or a
  * measure the phone does not report formats to null, which the section
  * shows as « Non disponible ».
  */
 
 /** Options › Lampe, opened from the section's Lampe block. */
 export const TORCH_ROUTE = "/options/torch";
+
+/** The repair guide, opened from the section's Guides block. */
+export const REPAIR_GUIDE_ROUTE = "/options/resources/hardware/repair";
 
 /**
  * What the vibrator's Tester button does, in the select's order: hold

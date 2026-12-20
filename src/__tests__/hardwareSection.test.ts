@@ -9,7 +9,7 @@ vi.mock("../components/options/resources/gpu_renderer", () => ({ readGpuRenderer
 import { Component, mount, useState, xml } from "@odoo/owl";
 import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
 import { HardwareSectionComponent } from "../components/options/resources/hardware_section_component";
-import { TORCH_ROUTE } from "../components/options/resources/hardware_view";
+import { REPAIR_GUIDE_ROUTE, TORCH_ROUTE } from "../components/options/resources/hardware_view";
 import { PRESENCE_KEYS } from "../plugins/hardwarePlugin";
 import { t } from "../i18n";
 import {
@@ -223,6 +223,22 @@ describe("Ressources › Matériel section", () => {
         expect(block("resources.hw.torch").textContent).toContain(t("resources.hw.torch.unavailable"));
         button(torch, t("resources.hw.torch.open"))!.click();
         expect(urls).toEqual([TORCH_ROUTE]);
+    });
+
+    it("Guides comes last, its 48 px button opens the repair guide", async () => {
+        await mountSection();
+        const all = [...host.querySelectorAll<HTMLElement>(".devres__card-title")];
+        expect(all[all.length - 1].textContent!.trim()).toBe(t("resources.hw.guides"));
+        const guides = block("resources.hw.guides");
+        const open = [...guides.querySelectorAll<HTMLButtonElement>("button")];
+        expect(open).toHaveLength(1);
+        // The flex gap of the button stands between its label and its ›
+        expect(open[0].textContent!.trim()).toBe(`${t("resources.hw.guides.repair")}›`);
+        expect(open[0].querySelector('[aria-hidden="true"]')!.textContent).toBe("›");
+        expect(open[0].classList.contains("devres__hw-action")).toBe(true);
+        expect(open[0].classList.contains("devres__hw-guide")).toBe(true);
+        open[0].click();
+        expect(urls).toEqual([REPAIR_GUIDE_ROUTE]);
     });
 
     it("a phone without a torch says so and never watches it", async () => {
@@ -857,7 +873,7 @@ describe("Matériel section style", () => {
         }
     });
 
-    it("Relire is a 48 px target", async () => {
+    it("Relire and the guide buttons are 48 px targets", async () => {
         const { readFileSync } = await import("node:fs");
         const { resolve, dirname } = await import("node:path");
         const { fileURLToPath } = await import("node:url");
@@ -866,6 +882,7 @@ describe("Matériel section style", () => {
             "utf-8",
         );
         expect(scss).toMatch(/\.devres__hw-reread\s*\{[^}]*min-height:\s*48px;/);
+        expect(scss).toMatch(/\.devres__hw-guide\s*\{[^}]*min-height:\s*48px;/);
         await mountSection();
         const reread = button(block("resources.hw.battery_hw"), t("resources.hw.battery_hw.reread"))!;
         expect(reread.classList.contains("devres__hw-reread")).toBe(true);

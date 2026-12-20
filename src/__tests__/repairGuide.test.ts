@@ -1,0 +1,337 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+
+// The suite's Owl stub renders nothing: this file mounts the page on the real Owl
+vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("../components/heading/heading_component", async () => {
+    const { Component, xml } = await import("@odoo/owl");
+    class HeadingComponent extends Component {
+        static template = xml`<h1 class="heading-stub" t-esc="props.title"/>`;
+    }
+    return { HeadingComponent };
+});
+const opened = vi.hoisted(() => ({ fn: vi.fn(async (_url: string) => undefined) }));
+vi.mock("../services/openInBrowser", () => ({ openInBrowser: (url: string) => opened.fn(url) }));
+
+import { mount } from "@odoo/owl";
+import { Capacitor, __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import {
+    OptionsRepairGuideComponent,
+    REPAIR_CHECKS,
+    REPAIR_FIELDS,
+    REPAIRS,
+    RESOURCES_ROUTE,
+    SAFETY_POINTS,
+} from "../components/options/resources/guides/options_repair_guide_component";
+import { IFIXIT_HOME, ifixitSearchUrl, linkFailure } from "../components/options/resources/guides/guide_links";
+import { REPAIR_GUIDE_ROUTE, TORCH_ROUTE } from "../components/options/resources/hardware_view";
+import { DEFAULT_OPEN, loadOpenSections, OPEN_SECTIONS_KEY } from "../components/options/resources/resources_view";
+import { OPTIONS_ROWS } from "../components/options/optionsRegistry";
+import { FEATURE_TREE, type FeatureNode } from "../data/featureCatalog";
+import { translations as fr } from "../i18n/fr";
+import { translations as en } from "../i18n/en";
+import { t } from "../i18n";
+import { contrast, declsOf, resolveVar, sheet, THEMES, themeVars } from "./themeSheets";
+import { BATTERY_HW, CHIP, makeHardwareMock } from "./fixtures/hardwareMock";
+import type { HardwareMock } from "./fixtures/hardwareMock";
+
+/** Owl renders on the next animation frame. */
+const flush = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+const settle = async () => { for (let i = 0; i < 4; i++) await flush(); };
+
+let mock: HardwareMock;
+let host: HTMLElement;
+let app: { destroy(): void } | null = null;
+let urls: string[];
+
+async function mountGuide(native = true): Promise<void> {
+    vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(native);
+    const eventBus = new EventTarget();
+    eventBus.addEventListener("routernav", (e) => urls.push((e as CustomEvent).detail.url));
+    const c: any = await mount(OptionsRepairGuideComponent as any, host, { props: {}, env: { eventBus } } as any);
+    app = { destroy: () => c.__owl__.app.destroy() };
+    await settle();
+}
+
+const buttons = () => [...host.querySelectorAll<HTMLButtonElement>("button")];
+const byText = (label: string) => buttons().find((b) => b.textContent!.replace(/\s+/g, " ").trim().startsWith(label));
+/** The phone card's lines, « label: value ». */
+const facts = () => [...host.querySelectorAll(".guide__card .guide__fact")]
+    .map((f) => `${f.querySelector("dt")!.textContent!.trim()}: ${f.querySelector("dd")!.textContent!.trim()}`);
+const ifixitButton = () => host.querySelector<HTMLButtonElement>(".guide__link")!;
+
+beforeEach(() => {
+    mock = makeHardwareMock();
+    __setPluginMock("HardwarePlugin", mock.hw);
+    opened.fn.mockReset();
+    opened.fn.mockResolvedValue(undefined);
+    localStorage.clear();
+    urls = [];
+    host = document.createElement("div");
+    document.body.appendChild(host);
+});
+
+afterEach(() => {
+    app?.destroy();
+    app = null;
+    host.remove();
+    __clearPluginMocks();
+    vi.restoreAllMocks();
+});
+
+describe("guide links", () => {
+    it("searches iFixit for the phone, its name encoded; nothing to search opens the front page", () => {
+        expect(ifixitSearchUrl("Example Phone X1")).toBe("https://www.ifixit.com/Search?query=Example%20Phone%20X1");
+        expect(ifixitSearchUrl(" A&B/C?d=1 ")).toBe("https://www.ifixit.com/Search?query=A%26B%2FC%3Fd%3D1");
+        expect(ifixitSearchUrl("")).toBe(IFIXIT_HOME);
+        expect(ifixitSearchUrl("   ")).toBe(IFIXIT_HOME);
+        expect(ifixitSearchUrl(null)).toBe(IFIXIT_HOME);
+        expect(IFIXIT_HOME).toBe("https://www.ifixit.com/");
+    });
+
+    it("tells no_app from any other rejection", () => {
+        expect(linkFailure({ code: "no_app" })).toBe("no_app");
+        expect(linkFailure({ code: "bad_scheme" })).toBe("failed");
+        expect(linkFailure(new Error("x"))).toBe("failed");
+        expect(linkFailure(null)).toBe("failed");
+    });
+});
+
+describe("guide texts", () => {
+    it("every text the page builds from an id exists in both dictionaries", () => {
+        const keys = [
+            ...REPAIR_CHECKS.flatMap((c) => [
+                `guide.repair.diag.${c.id}.name`,
+                `guide.repair.diag.${c.id}.text`,
+                ...(c.warn ? [`guide.repair.diag.${c.id}.warn`] : []),
+            ]),
+            ...SAFETY_POINTS.map((p) => `guide.repair.safety.${p}`),
+            ...REPAIR_FIELDS.map((f) => `guide.repair.fix.${f}`),
+            ...REPAIRS.flatMap((r) => [`guide.repair.fix.${r}.name`, ...REPAIR_FIELDS.map((f) => `guide.repair.fix.${r}.${f}`)]),
+        ];
+        for (const k of keys) {
+            expect(fr[k], `fr ${k}`).toBeTruthy();
+            expect(en[k], `en ${k}`).toBeTruthy();
+        }
+    });
+
+    it("says to discharge below 25 % and never to use metal in the port", () => {
+        expect(fr["guide.repair.safety.discharge"]).toContain("25 %");
+        expect(en["guide.repair.safety.discharge"]).toContain("25 %");
+        expect(fr["guide.repair.diag.charge.text"]).toMatch(/jamais en métal/);
+        expect(en["guide.repair.diag.charge.text"]).toMatch(/never a metal one/);
+    });
+
+    it("names the right-to-repair texts and says older phones may not be covered", () => {
+        for (const d of [fr, en]) {
+            expect(d["guide.repair.rights.text"]).toContain("2023/1670");
+            expect(d["guide.repair.rights.text"]).toContain("2023, c. 21");
+        }
+        expect(fr["guide.repair.rights.scope"]).toMatch(/plus ancien/);
+        expect(en["guide.repair.rights.scope"]).toMatch(/older phone/);
+    });
+});
+
+describe("OptionsRepairGuideComponent", () => {
+    it("shows the phone card from the chip and the battery part", async () => {
+        await mountGuide();
+        expect(mock.hw.getChip).toHaveBeenCalledTimes(1);
+        expect(mock.hw.getBatteryHardware).toHaveBeenCalledTimes(1);
+        expect(facts()).toEqual([
+            `${t("guide.repair.phone.maker")}: ${CHIP.manufacturer}`,
+            `${t("guide.repair.phone.model")}: ${CHIP.model}`,
+            `${t("guide.repair.phone.codename")}: ${CHIP.device}`,
+            `${t("resources.hw.battery_hw.health")}: ${t("resources.health.good")}`,
+            `${t("resources.hw.battery_hw.health_estimate")}: ≈ ${BATTERY_HW.estimatedHealthPct} % (${t("resources.hw.battery_hw.health_estimate_hint")})`,
+        ]);
+    });
+
+    it("shows … while a read is pending", async () => {
+        mock.hw.getBatteryHardware.mockReturnValue(new Promise(() => undefined));
+        await mountGuide();
+        const card = host.querySelector(".guide__card")!;
+        expect(card.querySelector(".guide__muted")!.textContent).toBe("…");
+        expect(facts()).toEqual([]);
+    });
+
+    it("keeps what one read gave when the other fails, and drops the card when both fail", async () => {
+        vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        mock.hw.getBatteryHardware.mockRejectedValue(new Error("x"));
+        await mountGuide();
+        expect(facts()).toHaveLength(3);
+        app!.destroy();
+        app = null;
+        host.replaceChildren();
+        mock.hw.getChip.mockRejectedValue(new Error("x"));
+        await mountGuide();
+        expect(host.querySelector(".guide__card")).toBeNull();
+        expect(ifixitButton().textContent!.trim()).toMatch(new RegExp(`^${t("guide.repair.links.ifixit_generic")}`));
+    });
+
+    it("off Android reads nothing and shows no card, the links stay generic", async () => {
+        await mountGuide(false);
+        expect(mock.hw.getChip).not.toHaveBeenCalled();
+        expect(mock.hw.getBatteryHardware).not.toHaveBeenCalled();
+        expect(host.querySelector(".guide__card")).toBeNull();
+        expect(host.textContent).toContain(t("guide.repair.links.maker_generic"));
+        ifixitButton().click();
+        await settle();
+        expect(opened.fn).toHaveBeenCalledWith(IFIXIT_HOME);
+    });
+
+    it("searches iFixit for the maker and model, in the system browser", async () => {
+        await mountGuide();
+        const label = t("guide.repair.links.ifixit", { model: "Example Phone X1" });
+        expect(ifixitButton().textContent!.replace(/\s+/g, " ").trim()).toBe(`${label} ↗`);
+        expect(ifixitButton().getAttribute("aria-label")).toBe(t("guide.opens_browser", { label }));
+        expect(ifixitButton().querySelector('[aria-hidden="true"]')!.textContent).toBe("↗");
+        expect(host.textContent).toContain(t("guide.repair.links.maker", { maker: "Example" }));
+        ifixitButton().click();
+        await settle();
+        expect(opened.fn).toHaveBeenCalledWith("https://www.ifixit.com/Search?query=Example%20Phone%20X1");
+        expect(host.querySelector(".guide__error")).toBeNull();
+    });
+
+    it("says no app can open the link, another failure in its own words, and clears it on the next click", async () => {
+        vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        await mountGuide();
+        opened.fn.mockRejectedValueOnce({ code: "no_app" });
+        ifixitButton().click();
+        await settle();
+        expect(host.querySelector(".guide__error")!.textContent).toBe(t("card.link.no_app"));
+        const live = host.querySelector('.sr-only[role="status"]')!;
+        expect(live.textContent).toBe(t("card.link.no_app"));
+        opened.fn.mockRejectedValueOnce(new Error("boom"));
+        ifixitButton().click();
+        await settle();
+        expect(host.querySelector(".guide__error")!.textContent).toBe(t("card.link.failed"));
+        expect(live.textContent).toBe(t("card.link.failed"));
+        ifixitButton().click();
+        await settle();
+        expect(host.querySelector(".guide__error")).toBeNull();
+        expect(host.querySelector('.sr-only[role="status"]')).toBe(live);
+        expect(live.textContent).toBe("");
+    });
+
+    it("Vérifier opens the check's Ressources sections, keeps the others, then goes there", async () => {
+        localStorage.setItem(OPEN_SECTIONS_KEY, JSON.stringify({ ...DEFAULT_OPEN, system: false, sensors: true }));
+        await mountGuide();
+        const battery = buttons().find((b) => b.getAttribute("aria-label")
+            === t("guide.repair.diag.check_aria", { name: t("guide.repair.diag.battery.name") }))!;
+        battery.click();
+        expect(urls).toEqual([RESOURCES_ROUTE]);
+        expect(loadOpenSections()).toEqual({ ...DEFAULT_OPEN, system: false, sensors: true, battery: true, hardware: true });
+    });
+
+    it("the flashlight check goes to its page; screen and buttons have no button", async () => {
+        await mountGuide();
+        const checks = [...host.querySelectorAll(".guide__check")];
+        expect(checks.map((c) => c.querySelector("h3")!.textContent)).toEqual(
+            REPAIR_CHECKS.map((c) => t(`guide.repair.diag.${c.id}.name`)),
+        );
+        const torch = checks[REPAIR_CHECKS.findIndex((c) => c.id === "torch")];
+        torch.querySelector("button")!.click();
+        expect(urls).toEqual([TORCH_ROUTE]);
+        const screen = checks[REPAIR_CHECKS.findIndex((c) => c.id === "screen")];
+        expect(screen.querySelector("button")).toBeNull();
+        expect(screen.textContent).toContain(t("guide.repair.diag.screen.text"));
+    });
+
+    it("titles the page, one h2 per section, warnings as notes said in words", async () => {
+        await mountGuide();
+        expect(host.querySelectorAll("h1")).toHaveLength(1);
+        expect(host.querySelector("h1")!.textContent).toBe(t("guide.repair.title"));
+        expect([...host.querySelectorAll("h2")].map((h) => h.textContent)).toEqual([
+            t("guide.repair.phone.title"),
+            t("guide.repair.diag.title"),
+            t("guide.repair.safety.title"),
+            t("guide.repair.fix.title"),
+            t("guide.repair.links.title"),
+            t("guide.repair.rights.title"),
+        ]);
+        for (const s of host.querySelectorAll("section")) {
+            expect(s.querySelector(`#${s.getAttribute("aria-labelledby")}`)).not.toBeNull();
+        }
+        const notes = [...host.querySelectorAll('[role="note"]')];
+        expect(notes).toHaveLength(2);
+        for (const n of notes) {
+            expect(n.querySelector("strong")!.textContent).toBe(`⚠ ${t("guide.warning")}`);
+            expect(n.querySelector('[aria-hidden="true"]')!.textContent!.trim()).toBe("⚠");
+        }
+        expect(notes[1].querySelectorAll("li")).toHaveLength(SAFETY_POINTS.length);
+        expect(host.querySelectorAll(".guide__facts .guide__fact").length).toBe(5 + REPAIRS.length * REPAIR_FIELDS.length);
+    });
+
+    it("Agrandir le texte enlarges the text and says it is pressed", async () => {
+        await mountGuide();
+        const larger = byText(t("guide.larger"))!;
+        expect(larger.getAttribute("aria-pressed")).toBe("false");
+        larger.click();
+        await settle();
+        expect(larger.getAttribute("aria-pressed")).toBe("true");
+        expect(host.querySelector(".guide__body")!.classList.contains("guide__body--large")).toBe(true);
+        larger.click();
+        await settle();
+        expect(host.querySelector(".guide__body")!.classList.contains("guide__body--large")).toBe(false);
+    });
+
+    it("leads back to Options and to Ressources", async () => {
+        const c = new (OptionsRepairGuideComponent as any)();
+        expect(c.breadcrumbs).toEqual([
+            { label: t("options.title"), url: "/options" },
+            { label: t("heading.resources"), url: "/options/resources" },
+        ]);
+    });
+});
+
+describe("guide page sheet", () => {
+    const CSS = sheet("components/options/resources/guides/guide_page.scss");
+
+    it("uses the theme variables, no fixed colour", () => {
+        const scss = readFileSync("src/components/options/resources/guides/guide_page.scss", "utf8");
+        expect(scss).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    });
+
+    it("makes every button a 48 px target and the larger text larger", () => {
+        expect(declsOf(CSS, ".guide__action")["min-height"]).toBe("3rem");
+        expect(declsOf(CSS, ".guide__body--large")["font-size"]).toBe("1.125rem");
+        expect(declsOf(CSS, ".guide__link")["text-decoration"]).toBe("underline");
+    });
+
+    it.each(THEMES)("%s: the text, the warnings and the muted lines keep 4.5:1", (theme) => {
+        const vars = themeVars(theme);
+        const v = (name: string) => resolveVar(`var(${name})`, vars);
+        expect(declsOf(CSS, ".guide__warning").background).toBe("var(--status-warning-bg)");
+        expect(declsOf(CSS, ".guide__warning").color).toBe("var(--text)");
+        expect(contrast(v("--text"), v("--status-warning-bg"))).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(v("--text"), v("--background"))).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(v("--text"), v("--surface-btn"))).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(v("--text-greyed-out"), v("--background"))).toBeGreaterThanOrEqual(4.5);
+    });
+});
+
+describe("repair guide wiring", () => {
+    it("routes the guide before /options", () => {
+        const routes = readFileSync("src/js/routes.ts", "utf8");
+        const at = routes.indexOf(`{ pathname: "${REPAIR_GUIDE_ROUTE}", component: OptionsRepairGuideComponent }`);
+        expect(at).toBeGreaterThan(0);
+        expect(at).toBeLessThan(routes.indexOf('{ pathname: "/options", '));
+    });
+
+    it("has an Options row that search finds by its words", () => {
+        const row = OPTIONS_ROWS.find((r) => r.id === "repair-guide")!;
+        expect(row).toMatchObject({ kind: "route", url: REPAIR_GUIDE_ROUTE, titleKey: "guide.repair.title" });
+        expect(fr[row.keywordsKey]).toMatch(/réparer/);
+        expect(en[row.keywordsKey]).toMatch(/repair/);
+    });
+
+    it("lists the page in the catalog", () => {
+        const walk = (ns: FeatureNode[]): FeatureNode | undefined =>
+            ns.map((n) => (n.id === "system.repair-guide" ? n : walk(n.children ?? []))).find(Boolean);
+        const node = walk(FEATURE_TREE)!;
+        expect(node.files).toContain("src/components/options/resources/guides/options_repair_guide_component.ts");
+        expect(node.files).toContain("src/components/options/resources/guides/guide_links.ts");
+        expect(node.demo).toEqual({ kind: "route", url: REPAIR_GUIDE_ROUTE });
+    });
+});

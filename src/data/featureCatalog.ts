@@ -4348,8 +4348,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "system.device-hardware",
                 label: { en: "Hardware section", fr: "Section Matériel" },
                 description: {
-                    en: "Options › Resources › Hardware: chip, memory, display and battery part, then torch state, each camera with its lenses and a live preview, vibrator test in three modes, audio devices, hardware present and manufacturer sensors.",
-                    fr: "Options › Ressources › Matériel : puce, mémoire, écran et pièce batterie, puis état de la lampe, chaque caméra avec ses optiques et un aperçu en direct, test du vibreur en trois modes, périphériques audio, matériel présent et capteurs du fabricant.",
+                    en: "Options › Resources › Hardware: chip, memory, display and battery part, then torch state, each camera with its lenses and a live preview, vibrator test in three modes, audio devices, hardware present, manufacturer sensors and the guides.",
+                    fr: "Options › Ressources › Matériel : puce, mémoire, écran et pièce batterie, puis état de la lampe, chaque caméra avec ses optiques et un aperçu en direct, test du vibreur en trois modes, périphériques audio, matériel présent, capteurs du fabricant et les guides.",
                 },
                 permissions: ["camera"],
                 dependsOn: ["system.hardware-measures", "system.device-resources"],
@@ -4420,6 +4420,50 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/hardwareInfoView.test.ts",
                     "src/__tests__/hardwareSection.test.ts",
                     "test-uiautomator/scenarios/hardware.py",
+                ],
+            },
+            {
+                id: "system.repair-guide",
+                label: { en: "Repair guide", fr: "Guide de réparation" },
+                description: {
+                    en: "Options › Resources › Hardware › Repair guide: offline checks to run in the app before opening the phone, safety rules, common repairs and links for the phone's model.",
+                    fr: "Options › Ressources › Matériel › Guide de réparation : vérifications à faire dans l'appli avant d'ouvrir le téléphone, règles de sécurité, réparations courantes et liens pour le modèle du téléphone, hors ligne.",
+                },
+                dependsOn: ["system.hardware-measures", "system.device-hardware"],
+                status: "experimental",
+                howItWorks: {
+                    en: "OptionsRepairGuideComponent, at /options/resources/hardware/repair, opened from "
+                        + "the Guides block of Matériel and from an Options row, takes all its text from "
+                        + "the dictionaries and fetches nothing. On a native platform it reads getChip "
+                        + "and getBatteryHardware once, each on its own: the phone card lists the maker, "
+                        + "model, code name, Android's battery health and the estimated health, and is "
+                        + "left out when both reads fail or off Android. Each check's « Vérifier » saves "
+                        + "its Ressources sections as open (saveOpenSections) then navigates to "
+                        + "/options/resources, or goes to the Flashlight page. The iFixit button searches "
+                        + "the maker and model through encodeURIComponent, iFixit's front page without "
+                        + "them, and goes through openInBrowser, never the WebView; no_app or another "
+                        + "rejection leaves a line under it.",
+                    fr: "OptionsRepairGuideComponent, à /options/resources/hardware/repair, ouvert depuis "
+                        + "le bloc Guides de Matériel et depuis une ligne d'Options, tire tout son texte "
+                        + "des dictionnaires et ne télécharge rien. Sur une plateforme native, il lit "
+                        + "getChip et getBatteryHardware une fois, chacun pour soi : la carte du "
+                        + "téléphone donne fabricant, modèle, nom de code, état de la batterie selon "
+                        + "Android et santé estimée, et disparaît quand les deux lectures échouent ou "
+                        + "hors Android. « Vérifier » enregistre les sections de Ressources du point "
+                        + "comme ouvertes (saveOpenSections) puis navigue vers /options/resources, ou "
+                        + "ouvre la page Lampe. Le bouton iFixit cherche fabricant et modèle passés par "
+                        + "encodeURIComponent, la page d'accueil d'iFixit sans eux, et passe par "
+                        + "openInBrowser, jamais la WebView ; no_app ou un autre rejet laisse une ligne "
+                        + "sous le bouton.",
+                },
+                demo: { kind: "route", url: "/options/resources/hardware/repair" },
+                files: [
+                    "src/components/options/resources/guides/options_repair_guide_component.ts",
+                    "src/components/options/resources/guides/guide_page.scss",
+                    "src/components/options/resources/guides/guide_links.ts",
+                ],
+                tests: [
+                    "src/__tests__/repairGuide.test.ts",
                 ],
             },
             {

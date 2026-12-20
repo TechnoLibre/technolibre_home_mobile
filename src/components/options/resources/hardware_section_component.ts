@@ -28,6 +28,7 @@ import { readGpuRenderer } from "./gpu_renderer";
 import { ResourceRowComponent } from "./resource_row_component";
 import type { ResourceRow } from "./resource_row_component";
 import {
+    REPAIR_GUIDE_ROUTE,
     TORCH_ROUTE,
     VIBRATE_MODES,
     audioDirection,
@@ -57,8 +58,8 @@ const SEP = " · ";
 
 /**
  * Body of Options › Ressources › Matériel: Puce, Mémoire, Écran, Batterie,
- * Lampe, Caméras, Vibreur, Audio, Présences matérielles and Autres capteurs
- * du fabricant, in that order.
+ * Lampe, Caméras, Vibreur, Audio, Présences matérielles, Autres capteurs du
+ * fabricant and Guides, whose button opens the repair guide, in that order.
  *
  * The page mounts it only while the section is open. At mount it reads the
  * chip, the memory, the display, the battery part, the torch, the cameras,
@@ -296,6 +297,17 @@ export class HardwareSectionComponent extends EnhancedComponent {
                     </t>
                 </t>
             </div>
+
+            <!-- Guides -->
+            <div class="devres__card">
+                <div class="devres__card-header">
+                    <span class="devres__card-title" t-esc="t('resources.hw.guides')"/>
+                </div>
+                <button type="button" class="devres__hw-action devres__hw-guide" t-on-click="openRepairGuide">
+                    <t t-esc="t('resources.hw.guides.repair')"/>
+                    <span aria-hidden="true">›</span>
+                </button>
+            </div>
         </div>
     `;
 
@@ -510,6 +522,10 @@ export class HardwareSectionComponent extends EnhancedComponent {
 
     openTorch(): void {
         this.navigate(TORCH_ROUTE);
+    }
+
+    openRepairGuide(): void {
+        this.navigate(REPAIR_GUIDE_ROUTE);
     }
 
     /**

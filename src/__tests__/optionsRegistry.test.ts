@@ -76,10 +76,10 @@ describe("options registry", () => {
             "sync-odoo": ["sync", "sync-data", "erplibre", "sms-gateway"],
             communication: ["chat", "chat-notifications", "reminders"],
             display: ["language", "graphic", "code-style", "keep-awake"],
-            "security-device": ["biometry", "permissions", "device-info", "resources"],
+            "security-device": ["biometry", "permissions", "device-info", "resources", "repair-guide"],
             about: ["changelog", "features", "licenses", "migration-history", "clear-cache", "developer", "database"],
         });
-        expect(OPTIONS_ROWS).toHaveLength(31);
+        expect(OPTIONS_ROWS).toHaveLength(32);
     });
 
     it("keeps the rows of one section together, so the array order is the display order", () => {

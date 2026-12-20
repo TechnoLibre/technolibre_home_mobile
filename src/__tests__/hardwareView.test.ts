@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+    REPAIR_GUIDE_ROUTE,
     TORCH_ROUTE,
     audioDirection,
     fmtApertures,
@@ -33,8 +34,9 @@ function audio(input: boolean, output: boolean): AudioDevice {
 }
 
 describe("hardware section formatters", () => {
-    it("routes the torch page", () => {
+    it("routes the torch page and the repair guide", () => {
         expect(TORCH_ROUTE).toBe("/options/torch");
+        expect(REPAIR_GUIDE_ROUTE).toBe("/options/resources/hardware/repair");
     });
 
     it("writes megapixels with one decimal", () => {
