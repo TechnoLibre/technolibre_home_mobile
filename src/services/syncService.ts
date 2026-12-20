@@ -111,6 +111,14 @@ export interface SyncResult {
    * as by the pull phase (see SyncService.collectPulls).
    */
   pulledNoteIds: string[];
+  /**
+   * The notes whose link on this server got a conflict during the run
+   * that it did not hold before (see applyPulled), each once, in the
+   * order found: a conflict alone, which changes nothing in the note,
+   * counts too; one found again while it waits for the user does not. A
+   * note both changed and in conflict is in both lists.
+   */
+  conflictNoteIds: string[];
 }
 
 /** Remote model a note is mirrored to by pushNote / pullNotes. */
@@ -959,9 +967,10 @@ export class SyncService {
   private _traceScopes = new Map<string, number>();
   /**
    * One per running collectPulls: applyPulled adds to each one of the
-   * link's server the id of a note it changed.
+   * link's server the id of a note it changed (ids), and of a note whose
+   * link it put in a conflict it did not hold (conflicts).
    */
-  private pullCollectors: { configId: string; ids: Set<string> }[] = [];
+  private pullCollectors: { configId: string; ids: Set<string>; conflicts: Set<string> }[] = [];
   /**
    * Called with the id of each note a pull changed, so a screen showing
    * that note reloads it instead of saving its older copy over it.
@@ -3207,16 +3216,21 @@ export class SyncService {
   /**
    * Runs run while collecting the notes applyPulled changes from configId's
    * records, whichever path calls it (the read before a push, a pull), and
-   * returns them with run's value, each once in the order first changed.
-   * Each caller has its own collector, removed when run ends or throws, so
-   * two runs on two servers never mix their notes.
+   * returns them with run's value, each once in the order first changed;
+   * conflictNoteIds, likewise, the notes it put in a new conflict (see
+   * SyncResult.conflictNoteIds). Each caller has its own collector,
+   * removed when run ends or throws, so two runs on two servers never mix
+   * their notes.
    */
-  private async collectPulls<T>(configId: string, run: () => Promise<T>): Promise<{ value: T; noteIds: string[] }> {
-    const collector = { configId, ids: new Set<string>() };
+  private async collectPulls<T>(
+    configId: string,
+    run: () => Promise<T>
+  ): Promise<{ value: T; noteIds: string[]; conflictNoteIds: string[] }> {
+    const collector = { configId, ids: new Set<string>(), conflicts: new Set<string>() };
     this.pullCollectors.push(collector);
     try {
       const value = await run();
-      return { value, noteIds: [...collector.ids] };
+      return { value, noteIds: [...collector.ids], conflictNoteIds: [...collector.conflicts] };
     } finally {
       this.pullCollectors = this.pullCollectors.filter((c) => c !== collector);
     }
@@ -3402,7 +3416,9 @@ export class SyncService {
    * the record, is no change. What it changed is merged, under the same
    * lock, into the note's pulled changes kept until it is opened, and the
    * note is named to every running collectPulls of the link's server; the
-   * receive traced carries what diffPulled counted (receiveChanges).
+   * receive traced carries what diffPulled counted (receiveChanges). A
+   * conflict the link did not hold yet names the note to them too, as a
+   * conflict, whether the note changed or not.
    * Returns whether the note changed; a changed note becomes pending for
    * its other servers, and for this one when another of its records there
    * holds the older values.
@@ -3410,8 +3426,8 @@ export class SyncService {
    * Under the same lock, the sync history gets a "pulled" row for a note
    * that changed: what changed, the note before (with its tag ids) and as
    * written. A conflict the link did not hold yet writes a "conflict" error
-   * row naming its fields, once: the pulls that find it again while it
-   * waits for the user write nothing. The rows exist before the lock is
+   * row naming its fields (fields), once: the pulls that find it again
+   * while it waits for the user write nothing. The rows exist before the lock is
    * released, so a deleteNote waiting on it (« Supprimer », « Oublier sur
    * ce téléphone ») always clears their snapshots: none keeps a copy of a
    * deleted note's content.
@@ -3423,6 +3439,7 @@ export class SyncService {
     let applied = false;
     let proposed = false;
     let repaired = false;
+    let newConflict = false;
     await this.db.updateNotePerServerStatus(link.noteId, async (perServer) => {
       const history: NewSyncHistoryEntry[] = [];
       const note = await this.db.getNoteById(link.noteId);
@@ -3483,10 +3500,11 @@ export class SyncService {
         remote: { ...base.remote, ...pick(remote, [...settled, ...pushOnly]) },
       };
       const conflicts = Object.keys(merge.conflicts).length > 0 ? { fields: merge.conflicts } : null;
-      if (conflicts && !fresh.params?.conflict) {
+      newConflict = !!conflicts && !fresh.params?.conflict;
+      if (newConflict) {
         history.push({
           ...where, noteTitle: written.title ?? "", kind: "error", action: "conflict",
-          reason: Object.keys(conflicts.fields).join(", "),
+          fields: Object.keys(conflicts!.fields),
         });
       }
       await this.db.setNoteLinkParams(fresh.id, { ...(fresh.params ?? {}), base: nextBase, conflict: conflicts, dateProposal });
@@ -3503,6 +3521,10 @@ export class SyncService {
     if (!applied) return false;
     const now = new Date().toISOString();
     await this.db.setNoteLinkSyncedAt(link.id, now);
+    // Apart from changed: a conflict alone leaves the note as it was
+    if (newConflict) {
+      for (const collector of this.pullCollectors) if (collector.configId === link.configId) collector.conflicts.add(link.noteId);
+    }
     if (changed) {
       this.trace.note(link.configId, link, "receive", pulledChanges ? receiveChanges(pulledChanges) : undefined);
       for (const collector of this.pullCollectors) if (collector.configId === link.configId) collector.ids.add(link.noteId);
@@ -3800,10 +3822,11 @@ export class SyncService {
       // reached the server sent it before the ping already, and the ping
       // stays its last call. Entries put back by a failed send, or noted
       // after it by an operation running beside, wait for the next operation
-      const { value, noteIds } = await this.withTrace(creds, configId,
+      const { value, noteIds, conflictNoteIds } = await this.withTrace(creds, configId,
         () => this.collectPulls(configId, () => this.syncAllNow(creds, configId, options)),
         () => false);
       value.pulledNoteIds = noteIds;
+      value.conflictNoteIds = conflictNoteIds;
       return value;
     });
     this._syncAllChain.set(configId, current);
@@ -3822,7 +3845,7 @@ export class SyncService {
   ): Promise<SyncResult> {
     await this.planSyncAll();
     await this.tracks.plan();
-    const result: SyncResult = { pushed: 0, pulled: 0, errors: [], pulledNoteIds: [] };
+    const result: SyncResult = { pushed: 0, pulled: 0, errors: [], pulledNoteIds: [], conflictNoteIds: [] };
 
     const pushed = new Set<string>();
     let unansweredInARow = 0;

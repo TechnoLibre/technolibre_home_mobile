@@ -298,6 +298,19 @@ describe("Sync history texts", () => {
         expect(historySummary(E)).toBe(`${en["sync_history.error_refused"]}: nope`);
     });
 
+    it("names a conflict's fields in the user's language, a row written before them too", () => {
+        const conflict = row({ kind: "error", action: "conflict", fields: ["title", "text", "custom"] });
+        expect(historySummary(conflict)).toBe("Conflit : titre, texte, custom");
+        expect(historyLines(conflict, (id) => id)).toEqual(["Conflit : titre, texte, custom"]);
+        // Rows kept from before the fields were written name them in reason
+        const older = row({ kind: "error", action: "conflict", reason: "text, tags" });
+        expect(historySummary(older)).toBe("Conflit : texte, étiquettes");
+        expect(historyLines(older, (id) => id)).toEqual(["Conflit : texte, étiquettes"]);
+        expect(historySummary(row({ kind: "error", action: "conflict" }))).toBe("Conflit");
+        vi.stubGlobal("localStorage", { getItem: (k: string) => (k === "app_lang" ? "en" : null), setItem: () => {}, removeItem: () => {} });
+        expect(historySummary(conflict)).toBe("Conflict: title, text, custom");
+    });
+
     it("writes each line of the detail", () => {
         const text = (id: string, t: string) => ({ id, type: "text", params: { text: t } }) as any;
         const before: Note = { ...noteOf("A"), tags: [], entries: [text("1", "un"), text("2", "deux"), text("3", "trois")] };

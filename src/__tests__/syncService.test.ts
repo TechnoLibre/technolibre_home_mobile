@@ -4854,6 +4854,48 @@ describe("SyncService — two-way sync and conflicts", () => {
     expect(server.records["project.task"].get(link.resId).name).toBe("Plan phone");
   });
 
+  it("counts a conflict new to the run, found by the read before a push, a conflict alone included", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "cn-1");
+    server.edit("project.task", link.resId, { name: "Server" });
+    await db.updateNote("cn-1", { ...(await db.getNoteById("cn-1"))!, title: "Phone" });
+    await db.setNotePerServerStatus("cn-1", CONFIG_ID, "pending");
+    const result = await svc.syncAll(CREDS);
+    // Nothing of the note changed: it is in conflict only
+    expect(result.conflictNoteIds).toEqual(["cn-1"]);
+    expect(result.pulledNoteIds).toEqual([]);
+    // Found again while it waits for the user: not new
+    server.edit("project.task", link.resId, { name: "Server again" });
+    const again = await svc.syncAll(CREDS);
+    expect(again.conflictNoteIds).toEqual([]);
+    expect((await db.getNoteSyncInfo("cn-1")).syncStatus).toBe("conflict");
+  });
+
+  it("counts a conflict new to the pull phase, and a note both changed and in conflict in both lists", async () => {
+    const server = odoo();
+    const alone = await sentTask(server, "cn-2");
+    const both = await sentTask(server, "cn-3");
+    server.edit("project.task", alone.resId, { name: "Server" });
+    await db.updateNote("cn-2", { ...(await db.getNoteById("cn-2"))!, title: "Phone" });
+    server.edit("project.task", both.resId, {
+      name: "Server", description: withParagraph(server, both.resId, "<p>Third</p>"),
+    });
+    await db.updateNote("cn-3", { ...(await db.getNoteById("cn-3"))!, title: "Phone" });
+    const result = await svc.syncAll(CREDS);
+    expect([...result.conflictNoteIds].sort()).toEqual(["cn-2", "cn-3"]);
+    expect(result.pulledNoteIds).toEqual(["cn-3"]);
+    expect(await thirdId("cn-3")).toBeTruthy();
+  });
+
+  it("a run that finds no conflict counts none", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "cn-4");
+    server.edit("project.task", link.resId, { name: "Server" });
+    const result = await svc.syncAll(CREDS);
+    expect(result.pulledNoteIds).toEqual(["cn-4"]);
+    expect(result.conflictNoteIds).toEqual([]);
+  });
+
   it("pullNotesReport names the notes a pull changed", async () => {
     const server = odoo();
     const link = await sentTask(server, "pv-3");
@@ -5002,8 +5044,7 @@ describe("SyncService — two-way sync and conflicts", () => {
     await svc.syncAll(CREDS);
     const errors = (await db.getSyncHistory("hi-5")).filter((e) => e.kind === "error");
     expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatchObject({ kind: "error", action: "conflict" });
-    expect(errors[0].reason).toContain("title");
+    expect(errors[0]).toMatchObject({ kind: "error", action: "conflict", fields: ["title"], reason: null });
   });
 
   it("a history that cannot be written fails no sync", async () => {
