@@ -50,7 +50,7 @@ const PARAMS: NoteEntryTrackParams = {
 let host: HTMLElement;
 let app: { destroy(): void } | null;
 let env: any;
-let bus: { trigger: ReturnType<typeof vi.fn> };
+let bus: { trigger: ReturnType<typeof vi.fn>; addEventListener: ReturnType<typeof vi.fn>; removeEventListener: ReturnType<typeof vi.fn> };
 let notes: Note[];
 let writeText: ReturnType<typeof vi.fn>;
 
@@ -122,7 +122,7 @@ beforeEach(() => {
         id: "n2", title: "Chantier", done: false, archived: false, pinned: false, tags: [],
         entries: [],
     }];
-    bus = { trigger: vi.fn() };
+    bus = { trigger: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn() };
     env = {
         eventBus: bus,
         trackStore: { listPoints: vi.fn(async () => POINTS), deletePoints: vi.fn(async () => undefined) },
@@ -136,6 +136,8 @@ beforeEach(() => {
             getLiveSyncConfigIds: vi.fn(async () => new Set(["c1"])),
             getServerCapability: vi.fn(async () => null),
             getNoteSyncStop: vi.fn(async () => null),
+            getSyncHistory: vi.fn(async () => []),
+            getAllTags: vi.fn(async () => []),
         },
         syncService: {
             tracks: { sendNow: vi.fn(async () => 1), releaseQueuedUploads: vi.fn(async () => 0) },

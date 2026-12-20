@@ -448,7 +448,7 @@ describe("DatabaseService", () => {
       await db.addNote({ id: "ps1", title: "T", done: false, archived: false, pinned: false, tags: [], entries: [] });
       await db.setNotePerServerStatus("ps1", "https://erp.example.com|admin|db", "synced");
       const counts = await db.getNoteSyncCounts();
-      expect(counts["ps1"]).toEqual({ synced: 1, error: 0 });
+      expect(counts["ps1"]).toEqual({ synced: 1, error: 0, pending: 0 });
     });
 
     it("setNotePerServerStatus merges multiple servers", async () => {
@@ -456,7 +456,7 @@ describe("DatabaseService", () => {
       await db.setNotePerServerStatus("ps2", "https://erp1.example.com|admin|db", "synced");
       await db.setNotePerServerStatus("ps2", "https://erp2.example.com|admin|db", "error");
       const counts = await db.getNoteSyncCounts();
-      expect(counts["ps2"]).toEqual({ synced: 1, error: 1 });
+      expect(counts["ps2"]).toEqual({ synced: 1, error: 1, pending: 0 });
     });
 
     it("setNotePerServerStatus overwrites existing status for same server", async () => {
@@ -464,7 +464,7 @@ describe("DatabaseService", () => {
       await db.setNotePerServerStatus("ps3", "https://erp.example.com|admin|db", "error");
       await db.setNotePerServerStatus("ps3", "https://erp.example.com|admin|db", "synced");
       const counts = await db.getNoteSyncCounts();
-      expect(counts["ps3"]).toEqual({ synced: 1, error: 0 });
+      expect(counts["ps3"]).toEqual({ synced: 1, error: 0, pending: 0 });
     });
 
     it("getNoteSyncCounts returns empty object when no per-server status is set", async () => {
@@ -485,8 +485,25 @@ describe("DatabaseService", () => {
       await db.setNotePerServerStatus("ps5", "https://erp.example.com|admin|db", "synced");
       await db.setNotePerServerStatus("ps6", "https://erp.example.com|admin|db", "error");
       const counts = await db.getNoteSyncCounts();
-      expect(counts["ps5"]).toEqual({ synced: 1, error: 0 });
-      expect(counts["ps6"]).toEqual({ synced: 0, error: 1 });
+      expect(counts["ps5"]).toEqual({ synced: 1, error: 0, pending: 0 });
+      expect(counts["ps6"]).toEqual({ synced: 0, error: 1, pending: 0 });
+    });
+
+    it("getNoteSyncCounts counts a conflict as an error", async () => {
+      await db.addNote({ id: "ps8", title: "T", done: false, archived: false, pinned: false, tags: [], entries: [] });
+      await db.setNotePerServerStatus("ps8", "https://erp.example.com|admin|db", "conflict");
+      expect((await db.getNoteSyncCounts())["ps8"]).toEqual({ synced: 0, error: 1, pending: 0 });
+    });
+
+    it("getNoteSyncCounts lists a note pending on its servers", async () => {
+      await db.addNote({ id: "ps9", title: "A", done: false, archived: false, pinned: false, tags: [], entries: [] });
+      await db.addNote({ id: "ps10", title: "B", done: false, archived: false, pinned: false, tags: [], entries: [] });
+      await db.setNotePerServerStatus("ps9", "https://erp.example.com|admin|db", "synced");
+      await db.setNotePerServerStatus("ps9", "https://erp2.example.com|admin|db", "pending");
+      await db.setNotePerServerStatus("ps10", "https://erp.example.com|admin|db", "pending");
+      const counts = await db.getNoteSyncCounts();
+      expect(counts["ps9"]).toEqual({ synced: 1, error: 0, pending: 1 });
+      expect(counts["ps10"]).toEqual({ synced: 0, error: 0, pending: 1 });
     });
   });
 

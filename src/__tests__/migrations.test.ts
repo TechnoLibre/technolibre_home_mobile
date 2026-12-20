@@ -49,6 +49,7 @@ import { addMapTables } from "../services/migrations/addMapTables";
 import { addTrackUploadsTable } from "../services/migrations/addTrackUploadsTable";
 import { addNoteSyncStopped } from "../services/migrations/addNoteSyncStopped";
 import { addNotePulledChanges } from "../services/migrations/addNotePulledChanges";
+import { addSyncHistoryTable } from "../services/migrations/addSyncHistoryTable";
 
 // Each migration is a thin wrapper that delegates to one DatabaseService
 // method and returns { counts: {} }. The contract under test is that
@@ -100,6 +101,7 @@ const cases: Array<{
     { name: "addMapTables",               migration: addMapTables,               method: "createMapTables" },
     { name: "addTrackUploadsTable",       migration: addTrackUploadsTable,       method: "createTrackUploadsTable" },
     { name: "addNotePulledChanges",       migration: addNotePulledChanges,       method: "addNotePulledChangesColumn" },
+    { name: "addSyncHistoryTable",        migration: addSyncHistoryTable,        method: "createSyncHistoryTable" },
 ];
 
 describe("schema migrations (one-method wrappers)", () => {
@@ -318,13 +320,25 @@ describe("addNoteSyncStopped in the app's migrations", () => {
 });
 
 describe("addNotePulledChanges in the app's migrations", () => {
-    it("2026121502 is the last migration, after 2026121501", () => {
+    it("2026121502 is followed by a later one, after 2026121501", () => {
         const versions = APP_MIGRATIONS.map((m) => m.version);
-        expect(versions[versions.length - 1]).toBe(2026121502);
+        expect(versions[versions.indexOf(2026121502) + 1]).toBeGreaterThan(2026121502);
         expect(versions[versions.indexOf(2026121502) - 1]).toBe(2026121501);
         expect(new Set(versions).size).toBe(versions.length);
         const migration = APP_MIGRATIONS.find((m) => m.version === 2026121502)!;
         expect(migration.run).toBe(addNotePulledChanges);
         expect(migration.description).toBe("Colonne pulled_changes des notes (changements ramenés d'Odoo)");
+    });
+});
+
+describe("addSyncHistoryTable in the app's migrations", () => {
+    it("2026121701 is the last migration, above every other", () => {
+        const versions = APP_MIGRATIONS.map((m) => m.version);
+        expect(versions[versions.length - 1]).toBe(2026121701);
+        for (const v of versions.slice(0, -1)) expect(v).toBeLessThan(2026121701);
+        expect(new Set(versions).size).toBe(versions.length);
+        const migration = APP_MIGRATIONS.find((m) => m.version === 2026121701)!;
+        expect(migration.run).toBe(addSyncHistoryTable);
+        expect(migration.description).toBe("Table sync_history de l'historique des synchros");
     });
 });

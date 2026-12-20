@@ -16,6 +16,7 @@ import { BackEntry } from "../../chat/chatBackEntry";
 import { SheetFocus } from "../../chat/chatSheetFocus";
 import { ActionSheetComponent } from "../../action_sheet/action_sheet_component";
 import type { SheetGroup } from "../../action_sheet/action_sheet_component";
+import { SyncHistoryComponent } from "../../sync_history/sync_history_component";
 
 /** The dot tone of each state, as .action-sheet__dot--<tone> draws it. */
 const TONE: Record<NoteSyncState, string> = { synced: "ok", pending: "pending", conflict: "error", error: "error" };
@@ -59,13 +60,19 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
  * to flush what resume queued) in place of both. Each write calls
  * onChanged and reads the sheet again. One action at a time.
  *
+ * Under the actions, « Historique de cette note » shows the note's rows of
+ * sync_history (SyncHistoryComponent with its noteId), which read again by
+ * themselves after a sync or a pull. A restore made there leaves the note
+ * pending: onRestored calls onChanged and reads the sheet again, so the
+ * servers' state no longer says « Envoyée » under the restore's notice.
+ *
  * The sheet closes over its own history entry (BackEntry "noteSyncSheet"):
  * Android's back, Escape, « Annuler » and a tap on the shade (when the
  * press started there) all end in onClose, once. The choice sheet opened
  * above it has an entry of its own, so a back closes that one first.
  */
 export class NoteSyncSheetComponent extends EnhancedComponent {
-    static components = { ActionSheetComponent };
+    static components = { ActionSheetComponent, SyncHistoryComponent };
 
     static props = {
         noteId: String,
@@ -133,6 +140,10 @@ export class NoteSyncSheetComponent extends EnhancedComponent {
           </t>
           <p class="note-sync-sheet__result" role="status" t-esc="state.result"/>
         </div>
+        <div class="action-sheet__group note-sync-sheet__history" role="group" t-att-aria-label="t('sync_history.title_note')">
+          <h3 class="action-sheet__group-title" t-esc="t('sync_history.title_note')"/>
+          <SyncHistoryComponent noteId="props.noteId" onRestored.bind="onRestored"/>
+        </div>
         <button type="button" class="action-sheet__cancel" t-on-click="() => this.close()" t-esc="t('button.cancel')"/>
       </div>
       <ActionSheetComponent t-if="state.stopChoice" title="t('note_sync.stop_title')" text="t('note_sync.stop_text')"
@@ -187,6 +198,16 @@ export class NoteSyncSheetComponent extends EnhancedComponent {
         this.apps = apps;
         this.state.servers = noteSyncServers(input, this.props.noteId);
         this.state.stop = stop;
+    }
+
+    /** After a restore in the history: the host and the servers' state learn the note is pending. */
+    async onRestored(): Promise<void> {
+        try {
+            this.props.onChanged();
+            await this.load();
+        } catch (e: unknown) {
+            this.state.result = errorText(e);
+        }
     }
 
     tone(state: NoteSyncState): string {

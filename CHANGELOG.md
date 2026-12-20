@@ -791,6 +791,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   with the mode off starts no probe and turns the switch off as well. A
   `spike_join` launch never joins a call while the mode is off, and the
   native side refuses it once the switch is off
+- **Sync history** — each change a sync brings from Odoo, each creation,
+  update or deletion it sends there and each error or block, with its
+  reason, stays on the phone. « Sync history », at the end of « Where is
+  my data? », lists them newest first, filtered by note, server and kind;
+  « History of this note », in the note's « Sync of this note » sheet,
+  lists that note's. A row opens on the before and after (title, tags,
+  done, archived, pinned, paragraphs added, changed, moved or removed),
+  the fields sent or the error's reason. A change brought from Odoo
+  offers « Restore the previous version »: after a confirmation, what
+  that change touched goes back, what you edited since stays, and the
+  next sync sends that version to Odoo; the restore is written in the
+  history too. The history keeps the 500 newest rows, none older than
+  90 days; the rows of a deleted note stay, marked « note deleted »,
+  emptied of its content. It shows offline and with no server.
+  Migration 2026121701 creates its table
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -883,6 +898,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   formatting added in Odoo is kept. A chatter message keeps it until its
   next text edit and is never marked « (edited) » for it. Recovery of a
   lost creation and « Delete everywhere » work as before
+- **The note list's cloud follows the theme and says what it means** —
+  the cloud beside a synced note is drawn in the theme's colour, readable
+  in the four themes: ✓ for one server, the number of servers for two or
+  more, ↑ while a change waits to be sent, and red with ! and the number
+  of errors, a conflict counting as one. A note with no link has no
+  cloud. A tap on the cloud opens the note's « Sync of this note » sheet
+  without opening the note
+- **A ✕ closes the « Updated from Odoo » banner** — a 44 px « Close »
+  button on the open note's banner ends it and the highlight at once, as
+  the end of its 10 s does, keeping the changes brought from Odoo
 
 ### Fixed
 - **Search in Options › Features** — the search now filters: a word must

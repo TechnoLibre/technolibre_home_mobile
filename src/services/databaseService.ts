@@ -18,6 +18,9 @@ import type { NoteSyncRow } from "./dataMap";
 import type { TargetKind } from "./syncService";
 import type { TrackHold } from "./map/trackOdoo";
 import type { PulledChanges } from "./note/pullChanges";
+import { SYNC_HISTORY_DAYS, SYNC_HISTORY_MAX } from "./syncHistory";
+import type { NewSyncHistoryEntry, SyncHistoryEntry } from "./syncHistory";
+import { v4 as uuidv4 } from "uuid";
 
 export type SyncStatus = "local" | "pending" | "synced" | "conflict" | "error";
 
@@ -828,6 +831,7 @@ export class DatabaseService {
       await this.db.run("DELETE FROM notes WHERE id = ?", [id]);
       await this.deleteNoteLinks(id);
       await this.deleteOutboxOpsForNote(id);
+      await this.markSyncHistoryNoteDeleted(id);
     });
   }
 
@@ -1163,21 +1167,27 @@ export class DatabaseService {
     };
   }
 
-  /** Per note, how many live servers are "synced" and how many in "error". */
-  async getNoteSyncCounts(): Promise<Record<string, { synced: number; error: number }>> {
+  /**
+   * Per note, over the live servers only: how many are "synced", how many
+   * in "error" or "conflict" (a conflict counts as an error, as the sync
+   * sheet shows it) and how many "pending". A note is listed when one of
+   * the three is above 0; a server no application has is skipped.
+   */
+  async getNoteSyncCounts(): Promise<Record<string, { synced: number; error: number; pending: number }>> {
     const live = await this.getLiveSyncConfigIds();
     const result = await this.db.query(
       "SELECT id, sync_per_server_status FROM notes WHERE sync_per_server_status IS NOT NULL"
     );
-    const counts: Record<string, { synced: number; error: number }> = {};
+    const counts: Record<string, { synced: number; error: number; pending: number }> = {};
     for (const row of result.values ?? []) {
-      let synced = 0, error = 0;
+      let synced = 0, error = 0, pending = 0;
       for (const [configId, status] of Object.entries(this.parsePerServerStatus(row.sync_per_server_status))) {
         if (!live.has(configId)) continue;
         if (status === "synced") synced++;
-        else if (status === "error") error++;
+        else if (status === "error" || status === "conflict") error++;
+        else if (status === "pending") pending++;
       }
-      if (synced > 0 || error > 0) counts[row.id] = { synced, error };
+      if (synced > 0 || error > 0 || pending > 0) counts[row.id] = { synced, error, pending };
     }
     return counts;
   }
@@ -3135,6 +3145,139 @@ export class DatabaseService {
     await this.db.execute(
       "CREATE TABLE IF NOT EXISTS track_uploads (entry_id TEXT NOT NULL, config_id TEXT NOT NULL, remote_id INTEGER, sig TEXT, refused_sig TEXT, error TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (entry_id, config_id))"
     );
+  }
+
+  /**
+   * The history of the notes' syncs (see SyncHistoryEntry): one row per
+   * pull, push, error or restore, with the note's title when written. The
+   * JSON columns hold changes (PulledChanges), fields (string[]) and the
+   * note before and after a pull or a restore (before_json, after_json).
+   */
+  async createSyncHistoryTable(): Promise<void> {
+    await this.db.execute(
+      "CREATE TABLE IF NOT EXISTS sync_history (id TEXT PRIMARY KEY NOT NULL, at TEXT NOT NULL, note_id TEXT NOT NULL, note_title TEXT NOT NULL, note_deleted INTEGER NOT NULL, config_id TEXT, model TEXT, res_id INTEGER, kind TEXT NOT NULL, action TEXT, changes TEXT, fields TEXT, reason TEXT, before_json TEXT, after_json TEXT, source_id TEXT)"
+    );
+  }
+
+  /** Whether sync_history exists (the 2026121701 migration ran). */
+  private async hasSyncHistory(): Promise<boolean> {
+    return ((await this.db.query("PRAGMA table_info(sync_history)")).values ?? []).length > 0;
+  }
+
+  /**
+   * Writes a history row at now (id a new uuid), then prunes: every row
+   * past the SYNC_HISTORY_MAX newest (by at, then insertion order) and
+   * every row older than SYNC_HISTORY_DAYS before now goes, never the row
+   * just written. The rows to drop are picked here and deleted by id, in
+   * chunks of 400 bound values. Returns the row as written, or null with
+   * nothing written while sync_history does not exist.
+   */
+  async addSyncHistory(entry: NewSyncHistoryEntry, now: Date = new Date()): Promise<SyncHistoryEntry | null> {
+    if (!(await this.hasSyncHistory())) return null;
+    const row: SyncHistoryEntry = {
+      id: uuidv4(),
+      at: now.toISOString(),
+      noteId: entry.noteId,
+      noteTitle: entry.noteTitle,
+      noteDeleted: entry.noteDeleted ?? false,
+      configId: entry.configId,
+      model: entry.model ?? null,
+      resId: entry.resId ?? null,
+      kind: entry.kind,
+      action: entry.action ?? null,
+      changes: entry.changes ?? null,
+      fields: entry.fields ?? [],
+      reason: entry.reason ?? null,
+      before: entry.before ?? null,
+      after: entry.after ?? null,
+      sourceId: entry.sourceId ?? null,
+    };
+    await this.db.run(
+      "INSERT INTO sync_history (id, at, note_id, note_title, note_deleted, config_id, model, res_id, kind, action, changes, fields, reason, before_json, after_json, source_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [
+        row.id, row.at, row.noteId, row.noteTitle, row.noteDeleted ? 1 : 0, row.configId, row.model, row.resId,
+        row.kind, row.action, row.changes ? JSON.stringify(row.changes) : null, JSON.stringify(row.fields),
+        row.reason, row.before ? JSON.stringify(row.before) : null, row.after ? JSON.stringify(row.after) : null,
+        row.sourceId,
+      ]
+    );
+    const cutoff = new Date(now.getTime() - SYNC_HISTORY_DAYS * 86_400_000).toISOString();
+    const kept: Array<{ id: string; at: string }> =
+      (await this.db.query("SELECT id, at FROM sync_history ORDER BY at DESC, rowid DESC")).values ?? [];
+    const drop = kept
+      .filter((r, i) => r.id !== row.id && (i >= SYNC_HISTORY_MAX || r.at < cutoff))
+      .map((r) => r.id);
+    for (let i = 0; i < drop.length; i += 400) {
+      const chunk = drop.slice(i, i + 400);
+      await this.db.run(`DELETE FROM sync_history WHERE id IN (${chunk.map(() => "?").join(", ")})`, chunk);
+    }
+    return row;
+  }
+
+  /**
+   * The history rows, newest first (by at, then insertion order), only
+   * noteId's when given; none while sync_history does not exist. A JSON
+   * column that does not parse reads as null (fields as []).
+   */
+  async getSyncHistory(noteId?: string): Promise<SyncHistoryEntry[]> {
+    if (!(await this.hasSyncHistory())) return [];
+    const rows: any[] = noteId === undefined
+      ? (await this.db.query("SELECT * FROM sync_history ORDER BY at DESC, rowid DESC")).values ?? []
+      : (await this.db.query("SELECT * FROM sync_history WHERE note_id = ? ORDER BY at DESC, rowid DESC", [noteId])).values ?? [];
+    return rows.map((r) => this.rowToSyncHistory(r));
+  }
+
+  /**
+   * Marks the note's history rows « note supprimée » and clears their
+   * before/after snapshots; nothing while sync_history does not exist.
+   * The row, its kind, record, changes and fields stay, so the history
+   * still says what happened; no copy of the note's content outlives
+   * « Supprimer » or « Oublier sur ce téléphone », which both reach
+   * deleteNote, the caller (under the note's lock, after its rows go).
+   * Every SET column is bound to a ?: the test mock pairs SET columns with
+   * the first bound values.
+   */
+  async markSyncHistoryNoteDeleted(noteId: string): Promise<void> {
+    if (!(await this.hasSyncHistory())) return;
+    await this.db.run(
+      "UPDATE sync_history SET note_deleted = ?, before_json = ?, after_json = ? WHERE note_id = ?",
+      [1, null, null, noteId]
+    );
+  }
+
+  /** A sync_history row as a SyncHistoryEntry; see getSyncHistory for the JSON columns. */
+  private rowToSyncHistory(r: any): SyncHistoryEntry {
+    const json = (raw: unknown): any => {
+      if (typeof raw !== "string" || raw === "") return null;
+      try {
+        return JSON.parse(raw);
+      } catch {
+        return null;
+      }
+    };
+    const note = (raw: unknown): Note | null => {
+      const v = json(raw);
+      return v && typeof v === "object" && !Array.isArray(v) && Array.isArray(v.entries) ? v as Note : null;
+    };
+    const fields = json(r.fields);
+    return {
+      id: r.id,
+      at: r.at,
+      noteId: r.note_id,
+      noteTitle: r.note_title ?? "",
+      noteDeleted: !!Number(r.note_deleted),
+      configId: r.config_id ?? null,
+      model: r.model ?? null,
+      resId: r.res_id === null || r.res_id === undefined ? null : Number(r.res_id),
+      kind: r.kind,
+      action: r.action ?? null,
+      changes: typeof r.changes === "string" && r.changes ? this.parsePulledChanges(r.changes) : null,
+      fields: Array.isArray(fields) ? fields.filter((f: unknown) => typeof f === "string") : [],
+      reason: r.reason ?? null,
+      before: note(r.before_json),
+      after: note(r.after_json),
+      sourceId: r.source_id ?? null,
+    };
   }
 
   // Tags

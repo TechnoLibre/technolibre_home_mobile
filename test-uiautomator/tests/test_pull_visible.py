@@ -3,7 +3,7 @@
 The fixture is the DOM read of an invented note « UIA ramené essai »
 holding one text entry « UIA ajouté depuis Odoo », under the banner a
 pull shows: « Mis à jour depuis Odoo : 1 paragraphe ajouté » with
-« Voir » and « Annuler ». The server, database, login and task id the
+« Voir », « Annuler » and its ✕ « Fermer ». The server, database, login and task id the
 scenario tests use are invented too.
 """
 
@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -85,6 +86,32 @@ class BannerTest(unittest.TestCase):
         )
         self.assertEqual(pv.banner_text(nodes), "Mis à jour depuis Odoo : titre modifié")
         self.assertEqual(pv.banner_actions(nodes), (False, False))
+
+    def test_banner_closable(self):
+        self.assertTrue(pv.banner_closable(parse_dump(FIXTURE)))
+
+    def test_banner_without_close_is_not_closable(self):
+        nodes = parse_dump(
+            dump(
+                node(text="Mis à jour depuis Odoo : 1 paragraphe ajouté"),
+                node(cls=BUTTON, text="Voir"),
+                node(cls=BUTTON, text="Annuler"),
+            )
+        )
+        self.assertFalse(pv.banner_closable(nodes))
+
+    def test_no_banner_is_not_closable(self):
+        self.assertFalse(pv.banner_closable(parse_dump(dump(node("UIA ramené essai")))))
+
+    def test_close_after_another_text_is_not_the_banner_s(self):
+        nodes = parse_dump(
+            dump(
+                node("Mis à jour depuis Odoo : titre modifié", cls="android.widget.TextView"),
+                node("UIA autre texte", cls="android.widget.TextView"),
+                node("✕", cls=BUTTON, desc="Fermer"),
+            )
+        )
+        self.assertFalse(pv.banner_closable(nodes))
 
     def test_undone_notice_is_no_banner(self):
         undone = "Version d'avant la synchro rétablie : la prochaine synchro la renverra à Odoo."
@@ -199,6 +226,37 @@ class ScenarioTest(unittest.TestCase):
             pv.wait_banner(d, timeout=0)
         self.assertIn("Mis à jour depuis Odoo : 1 paragraphe ajouté", str(caught.exception))
         self.assertIn("Annuler", str(caught.exception))
+
+    def banner_check(self, xml: str) -> Context:
+        """Runs the banner step on a RecordingDevice whose every dump is xml.
+
+        The task, the PC's write, the pull and the sheet's closing are stubbed.
+        """
+        d = RecordingDevice()
+        nodes = parse_dump(xml)
+        ctx = Context("pull_visible", d, SERVER_KEYS)
+        run_ = pull_visible.PullRun(ctx)
+        with (
+            mock.patch.object(d, "dump", lambda retries=3: nodes),
+            mock.patch.object(pull_visible.PullRun, "make_task", lambda self, server: 4242),
+            mock.patch.object(pull_visible, "write_paragraph", lambda cfg, task_id: None),
+            mock.patch.object(pv, "pull_open_note", lambda d: "Note mise à jour depuis 1 enregistrement"),
+            mock.patch.object(pv, "close_sync_sheet", lambda d: None),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            ctx.check("bandeau_apres_pull", run_.banner)
+        return ctx
+
+    def test_banner_step_passes_with_its_close_button(self):
+        ctx = self.banner_check(FIXTURE)
+        self.assertEqual(ctx.results[0].status, PASS)
+
+    def test_banner_step_fails_without_its_close_button(self):
+        without = re.sub(r'<node index="8" text="✕"[^>]*/>', "", FIXTURE)
+        self.assertNotIn("Fermer", without)
+        ctx = self.banner_check(without)
+        self.assertEqual(ctx.results[0].status, FAIL)
+        self.assertIn("Fermer", ctx.results[0].detail)
 
     def test_title_is_typable_and_unique_to_the_second(self):
         run_ = pull_visible.PullRun(Context("pull_visible", RecordingDevice(), {"_path": ""}))

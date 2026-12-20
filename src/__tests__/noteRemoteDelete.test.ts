@@ -393,8 +393,8 @@ describe("NoteRemoteDeleteService — delete everywhere", () => {
     }));
     expect(rows).toHaveLength(3);
     expect(rows).toEqual(expect.arrayContaining([
-      { kind: RECORD_UNLINK, noteId: "unlink:n1", configId: CONFIG_ID, params: { model: "project.task", resId: 41, clientUuid: null } },
-      { kind: RECORD_UNLINK, noteId: "unlink:n1", configId: CONFIG_ID, params: { model: "crm.lead", resId: 51, clientUuid: null } },
+      { kind: RECORD_UNLINK, noteId: "unlink:n1", configId: CONFIG_ID, params: { model: "project.task", resId: 41, clientUuid: null, noteTitle: "Walk" } },
+      { kind: RECORD_UNLINK, noteId: "unlink:n1", configId: CONFIG_ID, params: { model: "crm.lead", resId: 51, clientUuid: null, noteTitle: "Walk" } },
       { kind: TRACK_DELETE, noteId: "trk-1", configId: CONFIG_ID },
     ]));
     expect(await db.getNoteLinks("n1")).toEqual([]);
@@ -469,6 +469,76 @@ describe("NoteRemoteDeleteService — delete everywhere", () => {
     expect(lead!.lastError).toBeTruthy();
     expect(warn.mock.calls.some((c) => c[0] === "[note] remote deletion refused:")).toBe(true);
     expect(unlinks(fetchMock)).toEqual(expect.arrayContaining(["project.task [[41]]", "geo.track [[7]]"]));
+  });
+
+  it("a deletion everywhere writes a delete row per record, marked note supprimée", async () => {
+    await start();
+    await db.createSyncHistoryTable();
+    await fixture();
+    await notes().crud.delete("n1", "everywhere");
+    vi.stubGlobal("fetch", deleteServer());
+
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+
+    const pushed = (await db.getSyncHistory("n1")).filter((e) => e.kind === "pushed");
+    expect(pushed).toHaveLength(2);
+    expect(pushed).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        action: "delete", model: "project.task", resId: 41, noteTitle: "Walk", noteDeleted: true, reason: null,
+        configId: CONFIG_ID,
+      }),
+      expect.objectContaining({
+        action: "delete", model: "crm.lead", resId: 51, noteTitle: "Walk", noteDeleted: true, reason: null,
+        configId: CONFIG_ID,
+      }),
+    ]));
+  });
+
+  it("a record already gone writes a delete row marked gone", async () => {
+    await start();
+    await db.createSyncHistoryTable();
+    await fixture();
+    await notes().crud.delete("n1", "everywhere");
+    vi.stubGlobal("fetch", deleteServer({ gone: ["crm.lead#51"] }));
+
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+
+    const lead = (await db.getSyncHistory("n1")).find((e) => e.model === "crm.lead");
+    expect(lead).toMatchObject({ kind: "pushed", action: "delete", resId: 51, reason: "gone" });
+  });
+
+  it("a refused deletion writes an error row", async () => {
+    await start();
+    await db.createSyncHistoryTable();
+    await fixture();
+    await notes().crud.delete("n1", "everywhere");
+    vi.stubGlobal("fetch", deleteServer({
+      refuse: { model: "crm.lead", method: "unlink", name: "odoo.exceptions.AccessError" },
+    }));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+
+    const errors = (await db.getSyncHistory("n1")).filter((e) => e.kind === "error");
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ kind: "error", action: "refused", model: "crm.lead", resId: 51, noteTitle: "Walk" });
+    expect((await db.getSyncHistory("n1")).filter((e) => e.kind === "pushed").map((e) => e.model)).toEqual(["project.task"]);
+  });
+
+  it("a history that cannot be written fails no deletion", async () => {
+    await start();
+    await db.createSyncHistoryTable();
+    await fixture();
+    await notes().crud.delete("n1", "everywhere");
+    const fetchMock = deleteServer();
+    vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(db, "addSyncHistory").mockRejectedValue(new Error("disk full"));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    await svc.outbox.drain(CREDS, CONFIG_ID);
+
+    expect(unlinks(fetchMock).sort()).toEqual(["crm.lead [[51]]", "geo.track [[7]]", "project.task [[41]]"]);
+    expect(await allRows()).toEqual([]);
   });
 
   it("a refused search blocks like a refused unlink, no retry", async () => {

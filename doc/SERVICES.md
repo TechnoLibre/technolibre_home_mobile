@@ -76,7 +76,7 @@ Generated with `crypto.getRandomValues` (256 bits / 64 hex) on first install, th
 | `getNotesByOdooUrl(url)` | Notes synced with a given Odoo server |
 | `getNotesBySyncConfigId(configId)` | Notes bound to a sync configuration |
 | `setNotePerServerStatus(id, configId, status)` | Per-server sync status |
-| `getNoteSyncCounts()` | Aggregates the synced/error counters per note |
+| `getNoteSyncCounts()` | Per note, over the live servers: the synced, error (a conflict counts as one) and pending counts |
 | `getUserGraphicPref(key)` | Reads a graphic preference |
 | `setUserGraphicPref(key, value)` | Persists a graphic preference |
 

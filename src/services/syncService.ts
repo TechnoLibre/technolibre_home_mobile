@@ -6,7 +6,7 @@ import {
 } from "./outboxMarker";
 
 export { CREATE_QUIET_WINDOW_MS, clientMarker };
-import { OutboxBlockedError, OutboxRetryLaterError, OutboxService } from "./outboxService";
+import { OutboxBlockedError, OutboxHeldError, OutboxRetryLaterError, OutboxService } from "./outboxService";
 import { CapabilityService } from "./odoo/capabilityService";
 import { PROJECT_MODEL, ProjectService } from "./odoo/projectService";
 import { PARTNER_MODEL, RecordSearchService } from "./odoo/recordSearchService";
@@ -56,6 +56,7 @@ import { diffPulled, isEmptyPulled, mergePulled, type PulledChanges } from "./no
 import { EMPTY_VALUES, receiveChanges, sendChanges } from "./traceChanges";
 import { chatPushNative, type ChatPushNative } from "../plugins/chatPushPlugin";
 import { recordSyncRun } from "./lastSyncRun";
+import type { ErrorCode, NewSyncHistoryEntry } from "./syncHistory";
 
 export {
   KeyRefusedError,
@@ -640,6 +641,22 @@ export interface SkippedFile {
  * chooses (see resolveConflict).
  */
 export class SyncConflictError extends Error {}
+
+/**
+ * The history's code for an error a push raised (see logPushError), or
+ * null for one the history leaves out: a server out of reach, a creation
+ * waiting for its delay or for a condition of its own, and a conflict,
+ * written once by the pull that found it (see applyPulled). An outbox
+ * block is "refused" when the server refused it, "blocked" otherwise; a
+ * record deleted on the server is "deleted"; anything else "failed".
+ */
+export function pushErrorCode(e: unknown): ErrorCode | null {
+  if (isServerUnreachable(e) || e instanceof OutboxRetryLaterError || e instanceof OutboxHeldError
+    || e instanceof SyncConflictError) return null;
+  if (e instanceof OutboxBlockedError) return e.reason === "refused" ? "refused" : "blocked";
+  if (e instanceof RemoteRecordDeletedError) return "deleted";
+  return "failed";
+}
 
 /** Tasks per pull page, and pages per pull (bounds one pull to 5000 tasks). */
 const PULL_PAGE_SIZE = 100;
@@ -1307,6 +1324,9 @@ export class SyncService {
    *
    * The exchanges traced (SyncTraceService) go to the server at the end
    * of the push, or of the syncAll it runs in (withTrace).
+   *
+   * The error raised is written to the sync history first (see
+   * logPushError), then raised as is.
    */
   async pushNote(creds: SyncCredentials, noteId: string, options: PushOptions = {}): Promise<void> {
     const configId = syncConfigIdOf(creds);
@@ -1318,11 +1338,55 @@ export class SyncService {
       this._pushInFlight.set(key, current);
       try {
         await current;
+      } catch (e: unknown) {
+        await this.logPushError(noteId, configId, e);
+        throw e;
       } finally {
         if (this._pushInFlight.get(key) === current) this._pushInFlight.delete(key);
         this.onAfterSync?.();
       }
     });
+  }
+
+  /**
+   * Writes a row to the sync history (DatabaseService.addSyncHistory). A
+   * write that fails is a warning naming the error's class, never raised:
+   * the history never fails the sync, push or pull that writes it.
+   */
+  private async logHistory(entry: NewSyncHistoryEntry): Promise<void> {
+    try {
+      await this.db.addSyncHistory(entry);
+    } catch (e: unknown) {
+      console.warn("[sync] history not written:", e instanceof Error ? e.name : typeof e);
+    }
+  }
+
+  /**
+   * Writes the error a push of the note to configId raised as an error row
+   * of the history, action its pushErrorCode, reason its message; nothing
+   * for an error pushErrorCode leaves out, nor when the newest row of the
+   * note on that server is already an error with the same code and
+   * message: a server refusing every sync, or a creation blocked, writes
+   * one row, not one per sync. Never raises.
+   */
+  private async logPushError(noteId: string, configId: string, e: unknown): Promise<void> {
+    try {
+      const code = pushErrorCode(e);
+      if (code === null) return;
+      const reason = e instanceof Error ? e.message : String(e);
+      const latest = (await this.db.getSyncHistory(noteId)).find((row) => row.configId === configId);
+      if (latest?.kind === "error" && latest.action === code && latest.reason === reason) return;
+      await this.logHistory({
+        noteId,
+        noteTitle: (await this.db.getNoteById(noteId))?.title ?? "",
+        configId,
+        kind: "error",
+        action: code,
+        reason,
+      });
+    } catch (err: unknown) {
+      console.warn("[sync] history not written:", err instanceof Error ? err.name : typeof err);
+    }
   }
 
   /**
@@ -1411,7 +1475,12 @@ export class SyncService {
     return this.hasOtherLiveLink(noteId, configId, (l) => l.kind === "create" && l.model === KINDS[kind].model);
   }
 
-  /** One kind of pushNoteNow: write the linked record, or run its creation. */
+  /**
+   * One kind of pushNoteNow: write the linked record, or run its creation.
+   * A creation that linked its record writes a "create" row to the sync
+   * history, a write that sent fields an "update" row naming them; a push
+   * with nothing to send writes none.
+   */
   private async pushKind(
     creds: SyncCredentials,
     noteId: string,
@@ -1469,6 +1538,10 @@ export class SyncService {
       await this.db.refreshNoteSyncStatus(noteId);
       const created = await this.db.findNoteLink(noteId, configId, def.model, "create");
       if (created) {
+        await this.logHistory({
+          noteId, noteTitle: (await this.db.getNoteById(noteId))?.title ?? note.title ?? "", configId,
+          kind: "pushed", action: "create", model: def.model, resId: created.resId,
+        });
         const files = await this.callWithAuth(creds, async (sessionId) => {
           // The note as the create read it back, not as this push began:
           // an edit in between must not travel in the description rewrite
@@ -1543,6 +1616,10 @@ export class SyncService {
           configId, { model: def.model, resId: link.resId, clientUuid: link.clientUuid }, "send",
           base ? sendChanges(base.local, local, sent) : undefined,
         );
+        await this.logHistory({
+          noteId, noteTitle: current.title ?? "", configId,
+          kind: "pushed", action: "update", model: def.model, resId: link.resId, fields: [...sent],
+        });
       }
       await this.db.setNoteLinkParams(fresh.id, {
         ...(fresh.params ?? {}), base: advanceBase(base, local, sent, fields),
@@ -2493,7 +2570,9 @@ export class SyncService {
    * when the note is done, to mark it done at once. A creation whose
    * record is already linked (cut short after the link, before its row
    * was deleted) is cancelled, not run: its marker search would link the
-   * record a second time. Each failure goes to keep.
+   * record a second time. A creation that made a link writes a "create"
+   * row to the sync history; one not due, or that failed, made none. Each
+   * failure goes to keep.
    */
   private async pushAttached(
     creds: SyncCredentials,
@@ -2519,6 +2598,14 @@ export class SyncService {
         }
         try {
           await this.runAttachedCreate(kind, creds, op, options, fingerprint);
+          // op.clientUuid was in no link before: a link carrying it is the one just made
+          const made = (await links()).find((l) => l.clientUuid === op.clientUuid);
+          if (made) {
+            await this.logHistory({
+              noteId, noteTitle: (await this.db.getNoteById(noteId))?.title ?? "", configId,
+              kind: "pushed", action: "create", model: made.model, resId: made.resId,
+            });
+          }
         } catch (e: unknown) {
           keep(e);
         }
@@ -2670,6 +2757,9 @@ export class SyncService {
    * where an activity done on the server is archived when its type keeps
    * done activities, an archived one turns the link "done" untouched,
    * since action_feedback would mark it done, and post that, a second time.
+   * A call sent writes an "update" row to the sync history: ["done"] for
+   * action_feedback, the fields of the payload for a write; an empty
+   * payload, a conflict, a gone or archived activity write none.
    */
   private async writeActivity(
     creds: SyncCredentials,
@@ -2703,6 +2793,10 @@ export class SyncService {
       try {
         if ((state === "ok" || state === "unread") && note.done) {
           await this.jsonRpc(creds.odooUrl, sessionId, ACTIVITY_MODEL, "action_feedback", [[link.resId]], { feedback: false });
+          await this.logHistory({
+            noteId, noteTitle: note.title ?? "", configId: link.configId,
+            kind: "pushed", action: "update", model: ACTIVITY_MODEL, resId: link.resId, fields: ["done"],
+          });
           done = true;
         } else if (state === "ok" || state === "unread") {
           const local = localValues(note, this.buildHtml(note.entries));
@@ -2718,6 +2812,11 @@ export class SyncService {
           }
           if (Object.keys(payload).length > 0) {
             await this.jsonRpc(creds.odooUrl, sessionId, ACTIVITY_MODEL, "write", [[link.resId], payload]);
+            await this.logHistory({
+              noteId, noteTitle: note.title ?? "", configId: link.configId,
+              kind: "pushed", action: "update", model: ACTIVITY_MODEL, resId: link.resId,
+              fields: changed.filter((f) => (PAYLOAD_KEYS.activity[f] ?? []).some((key) => key in payload)),
+            });
           }
           await this.db.setNoteLinkParams(fresh.id, {
             ...(fresh.params ?? {}), base: advanceBase(base, local, changed, fields),
@@ -2753,7 +2852,9 @@ export class SyncService {
    * public user and get NotFound, where call_kw answers "session expired"
    * and the session is renewed. A message gone, deleted in the chatter
    * (Odoo empties it), or no longer the user's to edit (NotFound) marks the
-   * link deleted without raising (see markAttachedGone).
+   * link deleted without raising (see markAttachedGone). A body or a file
+   * sent writes an "update" row to the sync history, naming "text",
+   * "media" or both; a body already sent and no new file write none.
    */
   private async writeMessage(
     creds: SyncCredentials,
@@ -2770,6 +2871,8 @@ export class SyncService {
       ? textHash(this.messageBody(note, link.clientUuid, visibleMarkerParagraph)) : null;
     const stored = link.params?.bodyHash;
     await this.callWithAuth(creds, async (sessionId) => {
+      // Started empty at each run: a renewed session runs this again
+      const sent: MirrorField[] = [];
       if (stored !== hash && (legacyHash === null || stored !== legacyHash)) {
         const current = await this.readMessage(creds, sessionId, link.resId);
         let gone = !current;
@@ -2784,17 +2887,27 @@ export class SyncService {
           return;
         }
         await this.db.setNoteLinkParams(link.id, { ...(link.params ?? {}), bodyHash: hash });
+        sent.push("text");
       }
       // The files go to the message's record, then into the message, beside those it has
       const files = await this.sendAttachments(creds, sessionId, link.id, link.params?.resModel, link.params?.resId, note, async (ids) => {
         const current = await this.readMessage(creds, sessionId, link.resId);
         if (!current) throw new Error(`Le message #${link.resId} est introuvable sur ${creds.odooUrl}.`);
         const all = [...new Set([...current.attachmentIds, ...ids])];
-        if (all.length > current.attachmentIds.length) await this.updateMessage(creds, sessionId, link.resId, body, all);
+        if (all.length > current.attachmentIds.length) {
+          await this.updateMessage(creds, sessionId, link.resId, body, all);
+          if (!sent.includes("media")) sent.push("media");
+        }
       });
       const now = new Date().toISOString();
       await this.db.setNoteLinkSyncedAt(link.id, now);
       await this.settlePush(noteId, link.configId, fingerprint, now, null);
+      if (sent.length > 0) {
+        await this.logHistory({
+          noteId, noteTitle: note.title ?? "", configId: link.configId,
+          kind: "pushed", action: "update", model: MESSAGE_MODEL, resId: link.resId, fields: sent,
+        });
+      }
       await this.keepPendingFor(noteId, link.configId, files.held);
     });
   }
@@ -3293,6 +3406,15 @@ export class SyncService {
    * Returns whether the note changed; a changed note becomes pending for
    * its other servers, and for this one when another of its records there
    * holds the older values.
+   *
+   * Under the same lock, the sync history gets a "pulled" row for a note
+   * that changed: what changed, the note before (with its tag ids) and as
+   * written. A conflict the link did not hold yet writes a "conflict" error
+   * row naming its fields, once: the pulls that find it again while it
+   * waits for the user write nothing. The rows exist before the lock is
+   * released, so a deleteNote waiting on it (« Supprimer », « Oublier sur
+   * ce téléphone ») always clears their snapshots: none keeps a copy of a
+   * deleted note's content.
    */
   private async applyPulled(link: NoteLink, kind: MirrorKind, remote: MirrorValues, odooVersion: number): Promise<boolean> {
     const fields = mirrorFields(kind, odooVersion);
@@ -3302,6 +3424,7 @@ export class SyncService {
     let proposed = false;
     let repaired = false;
     await this.db.updateNotePerServerStatus(link.noteId, async (perServer) => {
+      const history: NewSyncHistoryEntry[] = [];
       const note = await this.db.getNoteById(link.noteId);
       const fresh = (await this.db.getNoteLinks(link.noteId)).find((l) => l.id === link.id);
       if (!note || !fresh || fresh.remoteState !== "ok") return;
@@ -3337,14 +3460,18 @@ export class SyncService {
       const next = applyValues(named, merge.apply, uuidv4);
       const pulled = diffPulled(named, next);
       changed = !isEmptyPulled(pulled);
+      // The note as stored: tag ids, not the names the merge works on
+      const before: Note = { ...named, tags: note.tags };
+      let written: Note = next;
       if (changed || repaired) {
-        await this.db.updateNote(link.noteId, {
-          ...next, tags: "tags" in merge.apply ? await this.tagIdsFor(next.tags) : note.tags,
-        });
+        written = { ...next, tags: "tags" in merge.apply ? await this.tagIdsFor(next.tags) : note.tags };
+        await this.db.updateNote(link.noteId, written);
       }
+      const where = { noteId: link.noteId, configId: link.configId, model: link.model, resId: link.resId };
       if (changed) {
         pulledChanges = pulled;
         await this.db.setNotePulledChanges(link.noteId, mergePulled(await this.db.getNotePulledChanges(link.noteId), pulled));
+        history.push({ ...where, noteTitle: written.title ?? "", kind: "pulled", changes: pulled, before, after: written });
       }
       const nextLocal = localValues(next, this.buildHtml(next.entries, refs));
       const settled = [...Object.keys(merge.apply), ...merge.agreed] as MirrorField[];
@@ -3356,7 +3483,15 @@ export class SyncService {
         remote: { ...base.remote, ...pick(remote, [...settled, ...pushOnly]) },
       };
       const conflicts = Object.keys(merge.conflicts).length > 0 ? { fields: merge.conflicts } : null;
+      if (conflicts && !fresh.params?.conflict) {
+        history.push({
+          ...where, noteTitle: written.title ?? "", kind: "error", action: "conflict",
+          reason: Object.keys(conflicts.fields).join(", "),
+        });
+      }
       await this.db.setNoteLinkParams(fresh.id, { ...(fresh.params ?? {}), base: nextBase, conflict: conflicts, dateProposal });
+      // addSyncHistory takes no per-note lock: written here, waits on nothing
+      for (const entry of history) await this.logHistory(entry);
       if (conflicts) perServer[link.configId] = "conflict";
       else if (status === "conflict" || status === "error") perServer[link.configId] = status === "error" ? "error" : "pending";
       else if (status === "pending" || merge.push.length > 0

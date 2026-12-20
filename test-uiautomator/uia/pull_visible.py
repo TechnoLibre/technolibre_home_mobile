@@ -4,8 +4,9 @@ Labels are the French texts of ``src/i18n/fr.ts``, key in the comment.
 
 - The open note: a pull taken while it is open shows, above its title, a
   ``role="status"`` banner « Mis à jour depuis Odoo : <summary> » followed
-  by its buttons « Voir » and « Annuler » (NoteComponent, for
-  PULLED_BANNER_MS, 10 s; « Annuler » only for a pull taken while open).
+  by its buttons « Voir », « Annuler » and ✕ « Fermer » (NoteComponent,
+  for PULLED_BANNER_MS, 10 s; « Annuler » only for a pull taken while
+  open; ✕ closes the banner at once).
 - The note list: a note a pull changed and not opened since carries the
   « Mis à jour » badge, which its open button's aria-label repeats as
   « Ouvrir la note : <title>, mise à jour depuis Odoo, pas encore
@@ -16,9 +17,9 @@ Labels are the French texts of ``src/i18n/fr.ts``, key in the comment.
   « Ramener depuis Odoo » pulls without sending anything and writes its
   result in the sheet (NoteSyncSheetComponent).
 
-The pure functions (banner_text, banner_actions, listed_titles,
-badged_titles, run_count, pull_result) take a dump and return data; the
-others drive the phone. Nothing here sends to a server: the pull reads.
+The pure functions (banner_text, banner_actions, banner_closable,
+listed_titles, badged_titles, run_count, pull_result) take a dump and
+return data; the others drive the phone. Nothing here sends to a server: the pull reads.
 """
 
 from __future__ import annotations
@@ -37,6 +38,8 @@ from .nodes import Node
 BANNER_PREFIX = "Mis à jour depuis Odoo : "  # note_pulled.banner, then the summary
 SEE = "Voir"  # note_pulled.see
 UNDO = "Annuler"  # note_pulled.undo
+#: The banner's ✕: its text is « ✕ », this is its aria-label, read as the content-desc.
+CLOSE = "Fermer"  # button.close
 BADGE = "Mis à jour"  # note_pulled.badge
 BADGE_ARIA = "mise à jour depuis Odoo, pas encore ouverte"  # note_pulled.badge_aria
 #: note_pulled.run_one « 1 note mise à jour depuis Odoo », run_other « {count} notes mises à jour depuis Odoo ».
@@ -73,26 +76,35 @@ def banner_text(nodes: list[Node]) -> str | None:
     return node.text.strip() if node is not None else None
 
 
-def banner_actions(nodes: list[Node]) -> tuple[bool, bool]:
-    """(« Voir » shown, « Annuler » shown) among the buttons right after the banner's text.
+def _banner_buttons(nodes: list[Node]) -> list[Node]:
+    """The buttons right after the banner's text, [] without a banner.
 
-    The buttons read are the labelled nodes that follow the banner up to
-    the first labelled node that is not a Button: a « Voir » or
-    « Annuler » further down the page is another's. (False, False)
-    without a banner.
+    They are the labelled nodes that follow the banner up to the first
+    labelled node that is not a Button: a button further down the page is
+    another's.
     """
     node = _banner(nodes)
     if node is None:
-        return False, False
-    labels = set()
+        return []
+    buttons = []
     for follower in nodes[node.index + 1 :]:
-        label = follower.label.strip()
-        if not label:
+        if not follower.label.strip():
             continue
         if not follower.class_name.endswith("Button"):
             break
-        labels.add(label)
+        buttons.append(follower)
+    return buttons
+
+
+def banner_actions(nodes: list[Node]) -> tuple[bool, bool]:
+    """(« Voir » shown, « Annuler » shown) among the banner's buttons; (False, False) without a banner."""
+    labels = {b.label.strip() for b in _banner_buttons(nodes)}
     return SEE in labels, UNDO in labels
+
+
+def banner_closable(nodes: list[Node]) -> bool:
+    """Whether one of the banner's buttons is its ✕, named CLOSE by its content-desc; False without a banner."""
+    return any(b.content_desc.strip() == CLOSE for b in _banner_buttons(nodes))
 
 
 def listed_titles(nodes: list[Node]) -> list[str]:

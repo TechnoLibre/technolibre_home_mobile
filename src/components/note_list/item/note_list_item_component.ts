@@ -4,9 +4,48 @@ import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { NoteListItemHandleComponent } from "./handle/note_list_item_handle_component";
 import { Tag } from "../../../models/tag";
 
+import { t } from "../../../i18n";
+
 import DeleteIcon from "../../../assets/icon/delete.svg";
-// @ts-ignore
-import CloudSyncIcon from "../../../assets/icon/cloud_sync.svg";
+
+/** What the cloud of a linked note shows: its mark, whether it is red, and its spoken text. */
+export interface CloudBadge {
+    mark: string;
+    error: boolean;
+    label: string;
+}
+
+/**
+ * The cloud of a note from its counts over the live servers: synced,
+ * in error (a conflict included) and waiting to be sent. Null when all
+ * three are 0, i.e. the note has no link and shows no cloud.
+ *
+ * Any error wins: the cloud is red, marked « ! » and the error count.
+ * Else a pending server marks it « ↑ », never ✓ nor a number, so a note
+ * not yet sent never reads as synced. Else it reads ✓ for one synced
+ * server and the count for two or more. The label names every non-zero
+ * count, the one the mark shows first.
+ */
+export function cloudBadge(synced: number, error: number, pending = 0): CloudBadge | null {
+    if (synced === 0 && error === 0 && pending === 0) return null;
+    const errors = t("note_list.cloud_errors", { count: error });
+    const syncedText = synced === 1
+        ? t("note_list.cloud_synced_one")
+        : t("note_list.cloud_synced_other", { count: synced });
+    const pendingText = t("note_list.cloud_pending", { count: pending });
+    if (error > 0) {
+        let label = errors;
+        if (synced > 0) label += ", " + syncedText;
+        if (pending > 0) label += ", " + pendingText;
+        return { mark: "!" + error, error: true, label };
+    }
+    if (pending > 0) {
+        let label = pendingText;
+        if (synced > 0) label += ", " + syncedText;
+        return { mark: "↑", error: false, label };
+    }
+    return { mark: synced === 1 ? "✓" : String(synced), error: false, label: syncedText };
+}
 
 /**
  * A note of a list, as a button that calls openNote. selected marks it in
@@ -20,6 +59,13 @@ import CloudSyncIcon from "../../../assets/icon/cloud_sync.svg";
  * changed that was not opened since; the badge is aria-hidden, the li's
  * label saying it instead.
  *
+ * A linked note shows its cloud (cloudBadge of syncSynced, syncError and
+ * syncPending, the last one read as 0 when absent): an inline SVG filled
+ * with currentColor, so it takes the theme's text colour, or the error
+ * colour when a server is in error. It is a button of its own: a tap
+ * calls openSync with the note's id and never reaches the row, nor does
+ * Enter or Space on it. Its mark is aria-hidden, its aria-label saying it.
+ *
  * In edit mode its actions slide in: « ℹ » calls openWhere with the note's
  * id when the list passes openWhere (no prop, no button), then the delete
  * button calls deleteNote.
@@ -27,7 +73,7 @@ import CloudSyncIcon from "../../../assets/icon/cloud_sync.svg";
 export class NotesItemComponent extends EnhancedComponent {
     // Module-level constants exposed to the static template so the xml`...`
     // literal stays interpolation-free and AOT-precompilable.
-    cloudSyncIcon = CloudSyncIcon;
+    cloudBadge = cloudBadge;
     deleteIcon = DeleteIcon;
 
 	static template = xml`
@@ -91,25 +137,21 @@ export class NotesItemComponent extends EnhancedComponent {
 						aria-hidden="true"
 						t-esc="t('note_pulled.badge')"
 					/>
-					<div
+					<t t-set="cloud" t-value="cloudBadge(props.syncSynced, props.syncError, props.syncPending or 0)"/>
+					<button
+						t-if="cloud"
+						type="button"
 						class="notes-item__sync-badge"
-						t-if="props.syncSynced > 0 || props.syncError > 0"
-						t-att-aria-label="(props.syncSynced > 0 ? t('aria.sync_synced', { count: props.syncSynced }) : '') + (props.syncError > 0 ? ' ' + t('aria.sync_errors', { count: props.syncError }) : '')"
+						t-att-class="{ 'notes-item__sync-badge--error': cloud.error }"
+						t-att-aria-label="cloud.label"
+						t-on-click.stop.prevent="() => props.openSync and props.openSync(props.note.id)"
+						t-on-keydown.stop=""
 					>
-						<img t-att-src="cloudSyncIcon" alt="" aria-hidden="true"/>
-						<span
-							t-if="props.syncSynced > 0"
-							class="notes-item__sync-count--synced"
-							t-esc="props.syncSynced"
-							aria-hidden="true"
-						/>
-						<span
-							t-if="props.syncError > 0"
-							class="notes-item__sync-count--error"
-							t-esc="props.syncError"
-							aria-hidden="true"
-						/>
-					</div>
+						<svg class="notes-item__cloud" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+							<path fill="currentColor" d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"/>
+						</svg>
+						<span class="notes-item__cloud-mark" aria-hidden="true" t-esc="cloud.mark"/>
+					</button>
 				</div>
 			</div>
 			<div

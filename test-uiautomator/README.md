@@ -660,7 +660,7 @@ serveur et **remplace la description de la tâche** par un paragraphe
 
 | Vérification | Ce que le téléphone prouve |
 |--------------|----------------------------|
-| `bandeau_apres_pull` | dans la note ouverte, ⋯ › « Ramener depuis Odoo » finit sur « Note mise à jour depuis … » ; la feuille fermée, le bandeau « Mis à jour depuis Odoo : … » montre « Voir » et « Annuler » (lu dans ses 10 s) |
+| `bandeau_apres_pull` | dans la note ouverte, ⋯ › « Ramener depuis Odoo » finit sur « Note mise à jour depuis … » ; la feuille fermée, le bandeau « Mis à jour depuis Odoo : … » montre « Voir », « Annuler » et son ✕ « Fermer » (lu dans ses 10 s) |
 | `liste_sans_pastille` | de retour à la liste, la note y est sans la pastille « Mis à jour » : elle était ouverte pendant le pull ; ignorée quand le pull n'a rien ramené |
 
 Clés : `UIA_SYNC_SERVER` (et `UIA_SYNC_PROJECT`, comme pour
@@ -678,8 +678,8 @@ tâche : `bandeau_apres_pull` est alors en échec, pas ignoré (et
 
 Écrit : une note sur le téléphone et une tâche sur le serveur, gardées
 toutes deux (à supprimer à la main si voulu), et la description de cette
-tâche, remplacée une fois. Ni « Voir » ni « Annuler » n'est touché ; rien
-n'est supprimé.
+tâche, remplacée une fois. Ni « Voir », ni « Annuler », ni ✕ n'est
+touché ; rien n'est supprimé.
 
 ### Ce que les tests ne touchent jamais
 
@@ -1078,8 +1078,8 @@ Python standard library only, nothing installed on the phone.
   the task's description** with one paragraph: unlike `create_and_sync`
   and `sync_stars`, the PC writes a server record here. `bandeau_apres_pull`: in the
   open note, ⋯ › « Ramener depuis Odoo » ends on « Note mise à jour
-  depuis … », and the banner « Mis à jour depuis Odoo : … » shows « Voir »
-  and « Annuler » (read within its 10 s); `liste_sans_pastille`: the note
+  depuis … », and the banner « Mis à jour depuis Odoo : … » shows « Voir »,
+  « Annuler » and its ✕ « Fermer » (read within its 10 s); `liste_sans_pastille`: the note
   is listed without the « Mis à jour » badge (skipped when nothing was
   pulled). Keys: `UIA_SYNC_SERVER`, `UIA_CHAT_DB`, `UIA_SELF_LOGIN`,
   `UIA_SELF_PASSWORD` (the phone's own account), optional
@@ -1089,7 +1089,7 @@ Python standard library only, nothing installed on the phone.
   fail after the note and the task exist: `bandeau_apres_pull` FAILs
   rather than SKIPs.
   Writes a note and a task, both kept, and the task's description once;
-  neither « Voir » nor « Annuler » is tapped, nothing is deleted.
+  neither « Voir », « Annuler » nor ✕ is tapped, nothing is deleted.
 - `nfc_read_actions` (semi-automatic, `UIA_NFC_CARD`, nfc_card's prompts
   and waits): writes a Wi-Fi network `UIA-NFC-<stamp>` with an invented
   password on a test card (the secret warning accepted only when it names

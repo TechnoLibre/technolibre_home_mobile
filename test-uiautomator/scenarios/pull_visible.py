@@ -9,8 +9,8 @@ Checks, the second skipped when the first did not reach the pull:
   writes the task's description ``<p>UIA ajouté depuis Odoo</p>``. In the
   open note, ⋯ › « Ramener depuis Odoo » must end on « Note mise à jour
   depuis … »; the sheet closed, the note shows the banner « Mis à jour
-  depuis Odoo : … » with « Voir » and « Annuler » (the banner lasts 10 s:
-  it is read before);
+  depuis Odoo : … » with « Voir », « Annuler » and its ✕ « Fermer » (the
+  banner lasts 10 s: it is read before);
 - ``liste_sans_pastille``: back to the note list, the note is listed and
   carries no « Mis à jour » badge: it was open when the pull changed it.
 
@@ -22,8 +22,8 @@ lets the PC reach an ``http://`` server. Without them the scenario is
 skipped before touching the phone.
 
 Writes: one note on the phone and one task on the server, both kept; the
-task's description is replaced once by the PC. Neither « Voir » nor
-« Annuler » is tapped, and nothing is deleted.
+task's description is replaced once by the PC. Neither « Voir »,
+« Annuler » nor ✕ is tapped, and nothing is deleted.
 """
 
 from __future__ import annotations
@@ -120,7 +120,7 @@ class PullRun:
         return ids[0]
 
     def banner(self) -> None:
-        """Task made, paragraph written by the PC, pull from the open note, banner read with its two buttons."""
+        """Task made, paragraph written by the PC, pull from the open note, banner read with its buttons and its ✕."""
         ctx, d = self.ctx, self.ctx.device
         cfg = settings(ctx.config)
         client(cfg)
@@ -138,6 +138,8 @@ class PullRun:
         pv.close_sync_sheet(d)
         nodes = pv.wait_banner(d)
         ctx.log(tr(f"bandeau : {pv.banner_text(nodes)}", f"banner: {pv.banner_text(nodes)}"))
+        if not pv.banner_closable(nodes):
+            raise UiError(tr("le bandeau n'a pas de ✕ « Fermer »", "the banner has no ✕ « Fermer »"))
 
     def list_badge(self) -> None:
         """Back to the note list: the note is listed without the « Mis à jour » badge."""

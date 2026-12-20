@@ -12,7 +12,7 @@ vi.mock("../services/dataMap", async (importOriginal) => ({
     loadDataMapInput: vi.fn(),
 }));
 
-import { mount } from "@odoo/owl";
+import { EventBus, mount } from "@odoo/owl";
 import { NoteSyncSheetComponent } from "../components/note/sync_sheet/note_sync_sheet_component";
 import { Events } from "../constants/events";
 import { t } from "../i18n";
@@ -88,9 +88,16 @@ beforeEach(() => {
     stop = null;
     onClose = vi.fn();
     onChanged = vi.fn();
+    const bus = new EventBus();
+    vi.spyOn(bus, "trigger");
     env = {
-        eventBus: { trigger: vi.fn() },
-        databaseService: { getNoteSyncStop: vi.fn(async () => stop) },
+        eventBus: bus,
+        databaseService: {
+            getNoteSyncStop: vi.fn(async () => stop),
+            getSyncHistory: vi.fn(async () => []),
+            getAllTags: vi.fn(async () => []),
+        },
+        noteService: { getNotes: vi.fn(async () => [note()]) },
         appService: {
             getApps: vi.fn(async () => [{
                 url: URL_, username: "admin", password: "pw", database: "db1", authMode: "password", odooVersion: "18.0",
@@ -237,6 +244,49 @@ describe("Note sync ⋯ sheet", () => {
         await mountSheet();
         action("pull")!.click(); await settle();
         expect(status().textContent).toBe(t("note_sync.pull_offline"));
+    });
+
+    it("shows the note's history under its actions", async () => {
+        env.databaseService.getSyncHistory.mockResolvedValue([{
+            id: "h1", at: "2026-01-02T11:00:00.000Z", noteId: "n1", noteTitle: "Visite", noteDeleted: false,
+            configId: C1, model: "project.task", resId: 5, kind: "pushed", action: "update", changes: null,
+            fields: ["title"], reason: null, before: null, after: null, sourceId: null,
+        }]);
+        await mountSheet();
+        expect(env.databaseService.getSyncHistory).toHaveBeenCalledWith("n1");
+        expect(host.textContent).toContain("Historique de cette note");
+        expect(host.textContent).toContain("Envoyé à Odoo");
+        const groups = [...host.querySelectorAll<HTMLElement>(".action-sheet__group")];
+        expect(groups[groups.length - 1].getAttribute("aria-label")).toBe("Historique de cette note");
+    });
+
+    it("a restore from the note's history reads the sheet again and tells the host", async () => {
+        const before = note();
+        const after = { ...note(), title: "Visite v2" };
+        env.databaseService.getSyncHistory.mockResolvedValue([{
+            id: "h1", at: "2026-01-02T11:00:00.000Z", noteId: "n1", noteTitle: "Visite v2", noteDeleted: false,
+            configId: C1, model: "project.task", resId: 5, kind: "pulled", action: null,
+            changes: { entryIds: [], fields: ["title"], added: 0, changed: 0, moved: 0, removed: 0 },
+            fields: [], reason: null, before, after, sourceId: null,
+        }]);
+        env.databaseService.getNoteById = vi.fn(async () => after);
+        env.databaseService.addSyncHistory = vi.fn(async () => null);
+        // The restore leaves the note pending on its server
+        env.noteService.crud = {
+            editSince: vi.fn(async () => {
+                vi.mocked(loadDataMapInput).mockImplementation(async () => input("pending"));
+                return { mine: before, saved: before };
+            }),
+        };
+        await mountSheet();
+        const serverState = () => host.querySelector(".note-sync-sheet__server .action-sheet__status-detail")!.textContent;
+        expect(serverState()).toBe(t("note_sync.state_synced"));
+
+        host.querySelector<HTMLButtonElement>(".sync-history__row")!.click(); await settle();
+        host.querySelector<HTMLButtonElement>(".sync-history__restore")!.click(); await settle();
+        expect(env.noteService.crud.editSince).toHaveBeenCalledWith("n1", before, after);
+        expect(serverState()).toBe(t("note_sync.state_pending"));
+        expect(onChanged).toHaveBeenCalledTimes(1);
     });
 
     it("Annuler closes the sheet over its history entry", async () => {

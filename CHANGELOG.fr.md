@@ -897,6 +897,23 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   aucune sonde et éteint aussi l'interrupteur. Un lancement `spike_join`
   ne joint jamais d'appel en mode éteint, et le côté natif le refuse une
   fois l'interrupteur éteint
+- **Historique des synchros** — chaque changement qu'une synchro ramène
+  d'Odoo, chaque création, mise à jour ou suppression qu'elle y envoie et
+  chaque erreur ou blocage, avec sa raison, restent sur le téléphone.
+  « Historique des synchros », au bas de « Où sont mes données ? », les
+  liste du plus récent au plus ancien, filtrés par note, serveur et
+  sorte ; « Historique de cette note », dans la feuille « Synchro de
+  cette note », liste ceux de la note. Une ligne s'ouvre sur l'avant et
+  l'après (titre, étiquettes, fait, archivée, épinglée, paragraphes
+  ajoutés, modifiés, déplacés ou retirés), les champs envoyés ou la raison
+  de l'erreur. Un changement ramené d'Odoo offre « Restaurer la version
+  d'avant » : après confirmation, ce que ce changement a touché revient,
+  ce que vous avez modifié depuis reste, et la prochaine synchro renvoie
+  cette version à Odoo ; la restauration s'inscrit elle aussi dans
+  l'historique. L'historique garde les 500 lignes les plus récentes,
+  aucune de plus de 90 jours ; les lignes d'une note supprimée restent,
+  marquées « note supprimée », vidées de son contenu. Il s'affiche hors
+  ligne et sans serveur. La migration 2026121701 crée sa table
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un
@@ -1001,6 +1018,17 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   jusqu'à sa prochaine modification de texte et n'est jamais marqué
   « (modifié) » pour elle. La récupération d'une création perdue et
   « Supprimer partout » marchent comme avant
+- **Le nuage de la liste des notes suit le thème et dit ce qu'il veut
+  dire** — le nuage à côté d'une note synchronisée est dessiné à la
+  couleur du thème, lisible dans les quatre thèmes : ✓ pour un serveur, le
+  nombre de serveurs à partir de deux, ↑ tant qu'un changement attend
+  d'être envoyé, et rouge avec ! et le nombre d'erreurs, un conflit
+  comptant pour une. Une note sans lien n'a pas de nuage. Toucher le nuage
+  ouvre la feuille « Synchro de cette note » sans ouvrir la note
+- **Un ✕ ferme le bandeau « Mis à jour depuis Odoo »** — un bouton
+  « Fermer » de 44 px sur le bandeau de la note ouverte le ferme tout de
+  suite avec le surlignage, comme à la fin de ses 10 s, en gardant les
+  changements ramenés d'Odoo
 
 ### Corrigé
 - **Recherche dans Options › Fonctionnalités** — la recherche filtre
