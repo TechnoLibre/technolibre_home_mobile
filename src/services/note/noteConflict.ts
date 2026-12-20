@@ -178,3 +178,17 @@ export function shownTheirs(item: ConflictItem): MirrorValues {
     for (const row of item.rows) out[row.field] = row.rawTheirs;
     return out;
 }
+
+/**
+ * The route of a note screen that opens its conflict sheet once the note
+ * is read: `/note/<encodeURIComponent(noteId)>?resolve=1` (see
+ * resolveParam, NoteComponent.takeResolveParam).
+ */
+export function resolveRoute(noteId: string): string {
+    return `/note/${encodeURIComponent(noteId)}?resolve=1`;
+}
+
+/** Whether a note screen's query string asks it to open its conflict sheet (resolveRoute). */
+export function resolveParam(search: string): boolean {
+    return new URLSearchParams(search).has("resolve");
+}

@@ -22,22 +22,50 @@ const RETRY_TIMER_SLACK_MS = 1000;
  */
 const RETRY_TIMER_MIN_MS = 5000;
 
+/** What wakes a server's pull-only run (see NotificationService.wake). */
+export type WakeSource = "ntfy" | "bus" | "poll";
+
 /**
- * Polls Odoo periodically for changes while the app is in the foreground.
- * Reads sync configuration directly from the Application list — each app
- * with autoSync=true and a configured database gets its own polling timer.
- *
- * Emits SYNC_CHANGES_DETECTED via the event bus when modified task IDs
- * are found. Pauses automatically when the app goes to background.
+ * Window a ntfy or bus notice waits before its pull: the other notices of
+ * the same write (ntfy and bus both, a burst replayed on reconnect) land
+ * in it and add nothing.
+ */
+export const WAKE_WINDOW_MS = 1500;
+/**
+ * Shortest time between the start of a server's last pull and a pull a
+ * notice wakes: a notice sooner waits for it, so the echo of a write
+ * cannot pull in a loop.
+ */
+export const WAKE_MIN_GAP_MS = 10_000;
+
+/** Per server, the wake state: a notice waiting for its window, a run in progress, a notice during it. */
+interface WakeState {
+  timer: ReturnType<typeof setTimeout> | null;
+  /**
+   * When the latest notice not yet served came (Date.now()): a pull begun
+   * at or after it read every write the notices told.
+   */
+  noticeAt: number | null;
+  running: boolean;
+  again: boolean;
+}
+
+/**
+ * Brings Odoo's changes into the open app without a tap: a NTFY message
+ * and the interval timer of each app with automatic sync on wake that
+ * app's server (wake), which pulls only (SyncService.pullDue), then
+ * reloads the notes and says what came (NOTES_PULLED_RUN). Timers and
+ * streams stop in the background.
  *
  * Also:
  * - Syncs every server when network connectivity is restored (retry
  *   delays ignored), and the servers with due work at startup and each
  *   time the app returns to the foreground (retry delays respected).
  * - Listens to the NTFY topic (SSE) of every app with automatic sync on,
- *   for real-time push from Odoo; each message polls the app it is for.
- * - Announces, after a flush or a reconnect sync, how many notes its
- *   pulls changed (NOTES_PULLED_RUN), once per run.
+ *   for real-time push from Odoo; each message wakes the app it is for.
+ * - Announces, after a flush, a reconnect sync or a woken pull, the notes
+ *   its pulls changed and those they put in conflict (NOTES_PULLED_RUN),
+ *   once per run.
  * - Publishes, going to the background, what still waits for the sync to
  *   the native NoteSyncJob, which notifies it while the app is closed
  *   (see pendingSyncNotice); coming back clears that notice.
@@ -48,7 +76,10 @@ export class NotificationService {
   private eventBus: EventBus;
   private ntfyService: NtfyService;
   private timers: ReturnType<typeof setInterval>[] = [];
-  private lastPoll: Date = new Date(0);
+  /** Bumped by each stopPolling: a startPolling begun before arms nothing. */
+  private pollGeneration = 0;
+  /** See WakeState; an entry per server woken since the start. */
+  private wakes = new Map<string, WakeState>();
   private network: NetworkService;
   /** Timer of the next automatic retry of a failed outbox row, if armed. */
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -93,6 +124,7 @@ export class NotificationService {
           this.stopPolling();
           this.ntfyService.disconnect();
           this.clearRetryTimer();
+          this.clearWakeTimers();
         }
       });
       void publishPending(this.syncService.db, true);
@@ -177,6 +209,7 @@ export class NotificationService {
       const apps = (await this.appService.getApps()).filter((a) => a.database);
       let synced = false;
       const pulled = new Set<string>();
+      const conflicts = new Set<string>();
       const pendingAfter = new Map<string, Set<string>>();
       for (let pass = 0; pass <= apps.length; pass++) {
         let any = false;
@@ -192,13 +225,14 @@ export class NotificationService {
           }
           const result = await this.syncService.syncAll(this.appToCreds(app), undefined, { force: false });
           for (const id of result?.pulledNoteIds ?? []) pulled.add(id);
+          for (const id of result?.conflictNoteIds ?? []) conflicts.add(id);
           pendingAfter.set(configId, new Set(await this.syncService.pendingNoteIds(configId)));
           synced = any = true;
         }
         if (!any) break;
       }
       if (synced) this.eventBus.trigger(Events.RELOAD_NOTES);
-      this.announcePulled(pulled);
+      this.announcePulled(pulled, conflicts);
       // Chat rows have their own drain; SyncService.hasDueWork leaves them out
       await this.syncService.chat.flushAll({ force: chatForce })
         .catch((e) => console.warn("[NotificationService] chat flush failed:", e));
@@ -247,19 +281,27 @@ export class NotificationService {
   }
 
   /**
-   * Reads all apps and starts one timer per app with autoSync enabled.
+   * Reads all apps and starts one timer per app with autoSync enabled, a
+   * database and an interval, each tick waking that app's server (wake
+   * "poll"), which reads the app again. Arms nothing when stopPolling ran
+   * while the apps were read: a later startPolling, or the background,
+   * won meanwhile, so two calls that overlap never leave two timers.
    */
   private async startPolling(): Promise<void> {
     this.stopPolling();
+    const generation = this.pollGeneration;
     const apps = await this.appService.getApps();
+    if (generation !== this.pollGeneration || !this.active) return;
     for (const app of apps) {
       if (!app.autoSync || !app.database || app.pollIntervalMinutes <= 0) continue;
       const intervalMs = app.pollIntervalMinutes * 60 * 1000;
-      this.timers.push(setInterval(() => this.pollApp(app), intervalMs));
+      const configId = syncConfigIdFor(app.url, app.username, app.database);
+      this.timers.push(setInterval(() => this.wake(configId, "poll"), intervalMs));
     }
   }
 
   private stopPolling(): void {
+    this.pollGeneration++;
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
   }
@@ -282,29 +324,109 @@ export class NotificationService {
         topic: a.ntfyTopic,
         token: a.ntfyToken || undefined,
       }));
-    this.ntfyService.setSubscriptions(subs, (configId) => { void this.onNtfyMessage(configId); });
+    this.ntfyService.setSubscriptions(subs, (configId) => this.wake(configId, "ntfy"));
   }
 
-  /** Polls the app a NTFY message is for, read again: one removed or switched to manual sync since is left alone. */
-  private async onNtfyMessage(configId: string): Promise<void> {
-    const app = (await this.appService.getApps()).find(
-      (a) => syncConfigIdFor(a.url, a.username, a.database) === configId
-    );
-    if (!app?.database || !app.autoSync) return;
-    const creds = this.appToCreds(app);
+  /**
+   * Wakes configId's server: a notice (ntfy, bus) or a tick (poll) that
+   * Odoo may hold changes for it. Nothing is armed in the background.
+   *
+   * A notice arms a timer, at WAKE_WINDOW_MS, or at WAKE_MIN_GAP_MS after
+   * the start of the server's last pull when that is later; the notices
+   * while it is armed only move its noticeAt to theirs, and the ticks add
+   * nothing to it. A tick with no
+   * timer armed and no run in progress runs at once; during a run it adds
+   * nothing. The notices during a run ask one run more once it ends, armed
+   * like a notice, however many came: none is lost, and no run of a server
+   * goes beside another.
+   */
+  wake(configId: string, source: WakeSource): void {
+    if (!this.active) return;
+    const state = this.wakeState(configId);
+    if (state.timer || state.running) {
+      if (source === "poll") return;
+      // The latest notice: a write it tells may have come after a pull begun since an earlier one
+      state.noticeAt = Date.now();
+      if (state.running) state.again = true;
+      return;
+    }
+    if (source === "poll") {
+      void this.runWake(configId, "poll");
+      return;
+    }
+    state.noticeAt = Date.now();
+    this.armWake(configId, state);
+  }
+
+  private wakeState(configId: string): WakeState {
+    let state = this.wakes.get(configId);
+    if (!state) {
+      state = { timer: null, noticeAt: null, running: false, again: false };
+      this.wakes.set(configId, state);
+    }
+    return state;
+  }
+
+  /** Arms state's timer for a notice (see wake). */
+  private armWake(configId: string, state: WakeState): void {
+    const last = this.syncService.lastPullAt(configId);
+    const now = Date.now();
+    const delay = Math.max(WAKE_WINDOW_MS, last === null ? 0 : last + WAKE_MIN_GAP_MS - now);
+    state.timer = setTimeout(() => {
+      state.timer = null;
+      void this.runWake(configId, "notice");
+    }, delay);
+  }
+
+  /** Drops the notices waiting for their window, and the runs asked after a run in progress. */
+  private clearWakeTimers(): void {
+    for (const state of this.wakes.values()) {
+      if (state.timer) clearTimeout(state.timer);
+      state.timer = null;
+      state.again = false;
+      state.noticeAt = null;
+    }
+  }
+
+  /**
+   * One woken run of configId's server: reads its app again, and pulls
+   * only (SyncService.pullDue) when it still exists with a database and
+   * automatic sync on, the app in the foreground and the device online;
+   * then RELOAD_NOTES when the pull changed or put in conflict a note, and
+   * announcePulled. pullDue skips, when its turn in the server's queue
+   * comes, a pull that would add nothing: for a notice, when a pull began
+   * at or after the latest notice of the round (skipIfPulledSince, an
+   * absolute time, so the runs queued ahead count however long they
+   * took); for a tick, when one began within half the app's interval. A
+   * failure only warns. Ends by arming the run a notice during it asked.
+   */
+  private async runWake(configId: string, kind: "notice" | "poll"): Promise<void> {
+    const state = this.wakeState(configId);
+    // A tick leaves the notices alone: one during its run still asks a run of its own
+    const noticeAt = kind === "notice" ? state.noticeAt : null;
+    if (kind === "notice") state.noticeAt = null;
+    state.running = true;
     try {
-      const since = this.lastPoll;
-      this.lastPoll = new Date();
-      const changedIds = await this.syncService.pollForChanges(creds, since);
-      if (changedIds.length > 0) {
-        this.eventBus.trigger(Events.SYNC_CHANGES_DETECTED, {
-          count: changedIds.length,
-          odooIds: changedIds,
-          creds,
-        });
-      }
+      const app = (await this.appService.getApps()).find(
+        (a) => a.database && syncConfigIdFor(a.url, a.username, a.database) === configId
+      );
+      if (!app?.autoSync || !this.active || !(await this.network.isOnline())) return;
+      const guard = kind === "poll"
+        ? { skipIfPulledWithinMs: (app.pollIntervalMinutes * 60 * 1000) / 2 }
+        : { skipIfPulledSince: noticeAt ?? undefined };
+      const result = await this.syncService.pullDue(this.appToCreds(app), guard);
+      const pulled = new Set(result?.pulledNoteIds ?? []);
+      const conflicts = new Set(result?.conflictNoteIds ?? []);
+      if (pulled.size > 0 || conflicts.size > 0) this.eventBus.trigger(Events.RELOAD_NOTES);
+      this.announcePulled(pulled, conflicts);
     } catch (e) {
-      console.warn("[NotificationService] NTFY-triggered poll failed:", e);
+      console.warn("[NotificationService] woken pull failed:", e);
+    } finally {
+      state.running = false;
+      if (state.again && this.active && !state.timer) {
+        state.again = false;
+        this.armWake(configId, state);
+      }
     }
   }
 
@@ -328,10 +450,12 @@ export class NotificationService {
       .catch((e) => console.warn("[NotificationService] chat flush:", e));
     const apps = (await this.appService.getApps()).filter((a) => a.database);
     const pulled = new Set<string>();
+    const conflicts = new Set<string>();
     const syncApp = async (app: Application, force = true) => {
       try {
         const result = await this.syncService.syncAll(this.appToCreds(app), undefined, { force });
         for (const id of result?.pulledNoteIds ?? []) pulled.add(id);
+        for (const id of result?.conflictNoteIds ?? []) conflicts.add(id);
       } catch (e) {
         console.warn("[NotificationService] reconnect sync failed:", e);
       }
@@ -342,37 +466,21 @@ export class NotificationService {
       if ((await this.syncService.pendingNoteIds(configId)).length > 0) await syncApp(app, false);
     }
     this.eventBus.trigger(Events.RELOAD_NOTES);
-    this.announcePulled(pulled);
+    this.announcePulled(pulled, conflicts);
     await chatFlush;
     await this.scheduleRetry().catch((e) => console.warn("[NotificationService] retry timer:", e));
   }
 
   /**
-   * Fires NOTES_PULLED_RUN once for a run, with the number of notes its
-   * pulls changed on every server, each note counted once however many
-   * servers or passes changed it. A run that changed none says nothing.
+   * Fires NOTES_PULLED_RUN once for a run, with the notes its pulls
+   * changed on every server (noteIds) and those they put in a new conflict
+   * (conflictNoteIds, see SyncResult.conflictNoteIds), each note once
+   * however many servers or passes named it; a note can be in both, the
+   * message counting it as a conflict. A run that named none says nothing.
    */
-  private announcePulled(pulled: Set<string>): void {
-    if (pulled.size > 0) this.eventBus.trigger(Events.NOTES_PULLED_RUN, { count: pulled.size });
-  }
-
-  private async pollApp(app: Application): Promise<void> {
-    if (!app.database) return;
-    const creds = this.appToCreds(app);
-    try {
-      const since = this.lastPoll;
-      this.lastPoll = new Date();
-      const changedIds = await this.syncService.pollForChanges(creds, since);
-      if (changedIds.length > 0) {
-        this.eventBus.trigger(Events.SYNC_CHANGES_DETECTED, {
-          count: changedIds.length,
-          odooIds: changedIds,
-          creds,
-        });
-      }
-    } catch (e) {
-      console.warn("[NotificationService] poll failed:", e);
-    }
+  private announcePulled(pulled: Set<string>, conflicts: Set<string>): void {
+    if (pulled.size === 0 && conflicts.size === 0) return;
+    this.eventBus.trigger(Events.NOTES_PULLED_RUN, { noteIds: [...pulled], conflictNoteIds: [...conflicts] });
   }
 
   /**

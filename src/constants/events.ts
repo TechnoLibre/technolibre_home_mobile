@@ -16,10 +16,12 @@ export const Events: Record<string, string> = {
 	RELOAD_NOTES: "reload_notes",
 	SET_INTENT: "set_intent",
 	SCROLL_TO_LAST_ENTRY: "scroll_to_last_entry",
-	SYNC_CHANGES_DETECTED: "sync_changes_detected",
 	/** A pull changed a note — detail { noteId }. */
 	NOTE_PULLED: "note_pulled",
-	/** A sync run (background flush, network restore, the sync banner's pull) changed notes — detail { count }, the notes counted once. */
+	/**
+	 * A sync run (background flush, network restore, a pull woken by ntfy or the poll timer) changed notes or put
+	 * them in a new conflict — detail { noteIds, conflictNoteIds }, each note once per list.
+	 */
 	NOTES_PULLED_RUN: "notes_pulled_run",
 	DEV_MODE_UNLOCKED: "dev_mode_unlocked",
 	/** Developer mode was turned off (lockDevMode): the developer rows and page hide their tools. */

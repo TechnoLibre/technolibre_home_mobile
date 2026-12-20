@@ -70,7 +70,8 @@ function makeServices(apps: any[]) {
 
     const appService = { getApps: vi.fn().mockResolvedValue(apps) } as any;
     const syncService = {
-        pollForChanges: vi.fn().mockResolvedValue([]),
+        pullDue: vi.fn().mockResolvedValue({ pushed: 0, pulled: 0, errors: [], pulledNoteIds: [], conflictNoteIds: [] }),
+        lastPullAt: vi.fn().mockReturnValue(null),
         syncAll: vi.fn().mockResolvedValue(undefined),
         pendingNoteIds: vi.fn().mockResolvedValue([]),
         hasDueWork: vi.fn().mockResolvedValue(false),
@@ -120,32 +121,69 @@ describe("NotificationService", () => {
             expect(network.onReconnect).toHaveBeenCalledWith(expect.any(Function));
 
             await vi.advanceTimersByTimeAsync(60_001);
-            const usedDbs = syncService.pollForChanges.mock.calls
+            const usedDbs = syncService.pullDue.mock.calls
                 .map((c: any) => c[0].database);
-            expect(usedDbs).toContain("a");
-            expect(usedDbs).not.toContain("b");
-            expect(usedDbs).not.toContain("skipped");
+            expect(usedDbs).toEqual(["a"]);
+            // The tick is skipped, when its turn comes, by a pull of the server within half the interval
+            expect(syncService.pullDue.mock.calls[0][1]).toEqual({ skipIfPulledWithinMs: 30_000 });
         });
 
-        it("emits SYNC_CHANGES_DETECTED when poll returns ids", async () => {
+        it("a tick pulls only, then reloads the notes and announces what it brought", async () => {
             const { appService, syncService, bus } = makeServices([
                 fakeApp({ database: "a", pollIntervalMinutes: 1 }),
             ]);
-            syncService.pollForChanges.mockResolvedValueOnce([10, 20]);
-            const handler = vi.fn();
-            bus.addEventListener(Events.SYNC_CHANGES_DETECTED, handler);
+            // A pending note does not make a tick push it
+            syncService.pendingNoteIds.mockResolvedValue(["typed"]);
+            syncService.pullDue.mockResolvedValueOnce({
+                pushed: 0, pulled: 2, errors: [], pulledNoteIds: ["n1", "n2"], conflictNoteIds: ["n2"],
+            });
+            const order: string[] = [];
+            const handler = vi.fn(() => order.push("run"));
+            bus.addEventListener(Events.RELOAD_NOTES, () => order.push("reload"));
+            bus.addEventListener(Events.NOTES_PULLED_RUN, handler);
 
             const svc = new NotificationService(syncService, appService, bus, network);
             svc.start();
-            await Promise.resolve(); await Promise.resolve();
+            for (let i = 0; i < 20; i++) await Promise.resolve();
             await vi.advanceTimersByTimeAsync(60_001);
-            await Promise.resolve(); await Promise.resolve();
 
-            expect(handler).toHaveBeenCalledTimes(1);
-            const ev = handler.mock.calls[0][0] as CustomEvent;
-            expect(ev.detail.count).toBe(2);
-            expect(ev.detail.odooIds).toEqual([10, 20]);
-            expect(ev.detail.creds.database).toBe("a");
+            expect(syncService.pullDue).toHaveBeenCalledTimes(1);
+            expect(syncService.syncAll).not.toHaveBeenCalled();
+            expect(order).toEqual(["reload", "run"]);
+            expect((handler.mock.calls[0] as any)[0].detail).toEqual({ noteIds: ["n1", "n2"], conflictNoteIds: ["n2"] });
+        });
+
+        it("a tick that brought nothing reloads nothing and says nothing", async () => {
+            const { appService, syncService, bus } = makeServices([fakeApp({ database: "a", pollIntervalMinutes: 1 })]);
+            const reload = vi.fn();
+            const run = vi.fn();
+            bus.addEventListener(Events.RELOAD_NOTES, reload);
+            bus.addEventListener(Events.NOTES_PULLED_RUN, run);
+            new NotificationService(syncService, appService, bus, network).start();
+            for (let i = 0; i < 20; i++) await Promise.resolve();
+            await vi.advanceTimersByTimeAsync(60_001);
+            expect(syncService.pullDue).toHaveBeenCalledTimes(1);
+            expect(reload).not.toHaveBeenCalled();
+            expect(run).not.toHaveBeenCalled();
+        });
+
+        it("a tick reads the app again: one switched to manual sync since is not pulled", async () => {
+            const { appService, syncService, bus } = makeServices([fakeApp({ database: "a", pollIntervalMinutes: 1 })]);
+            new NotificationService(syncService, appService, bus, network).start();
+            for (let i = 0; i < 20; i++) await Promise.resolve();
+            appService.getApps.mockResolvedValue([fakeApp({ database: "a", autoSync: false, pollIntervalMinutes: 1 })]);
+            await vi.advanceTimersByTimeAsync(60_001);
+            expect(syncService.pullDue).not.toHaveBeenCalled();
+        });
+
+        it("two reloads that overlap arm one timer per app, not two", async () => {
+            const { appService, syncService, bus } = makeServices([fakeApp({ database: "a", pollIntervalMinutes: 1 })]);
+            const svc = new NotificationService(syncService, appService, bus, network);
+            svc.start();
+            await Promise.all([svc.reload(), svc.reload()]);
+            for (let i = 0; i < 20; i++) await Promise.resolve();
+            await vi.advanceTimersByTimeAsync(60_001);
+            expect(syncService.pullDue).toHaveBeenCalledTimes(1);
         });
 
         it("opens a ntfy stream for every app with url, topic, automatic sync and a database", async () => {
@@ -208,7 +246,7 @@ describe("NotificationService", () => {
             expect(publishPending).toHaveBeenCalledWith(syncService.db, false);
 
             await vi.advanceTimersByTimeAsync(120_000);
-            expect(syncService.pollForChanges).not.toHaveBeenCalled();
+            expect(syncService.pullDue).not.toHaveBeenCalled();
         });
 
         it("restarts polling and NTFY when app becomes active again", async () => {
@@ -701,27 +739,36 @@ describe("NotificationService", () => {
         });
     });
 
-    describe("NTFY-triggered poll", () => {
-        it("polls the app the message is for and emits when ids returned", async () => {
+    describe("NTFY-triggered pull", () => {
+        it("pulls, 1.5 s after the message, the app it is for, and pushes nothing", async () => {
             const { appService, syncService, bus } = makeServices([
                 fakeApp({ database: "a", ntfyUrl: "u", ntfyTopic: "t", pollIntervalMinutes: 99 }),
                 fakeApp({ database: "b", ntfyUrl: "u", ntfyTopic: "t2", pollIntervalMinutes: 99 }),
             ]);
-            syncService.pollForChanges.mockResolvedValueOnce([7]);
+            syncService.pendingNoteIds.mockResolvedValue(["typed"]);
+            syncService.pullDue.mockResolvedValueOnce({
+                pushed: 0, pulled: 1, errors: [], pulledNoteIds: ["n7"], conflictNoteIds: [],
+            });
             const handler = vi.fn();
-            bus.addEventListener(Events.SYNC_CHANGES_DETECTED, handler);
+            bus.addEventListener(Events.NOTES_PULLED_RUN, handler);
 
             const svc = new NotificationService(syncService, appService, bus, network);
             svc.start();
-            for (let i = 0; i < 5; i++) await Promise.resolve();
+            for (let i = 0; i < 20; i++) await Promise.resolve();
 
+            const receivedAt = Date.now();
             ntfyHolder.last._onMessage!("https://odoo|u|b");
-            for (let i = 0; i < 10; i++) await Promise.resolve();
+            await vi.advanceTimersByTimeAsync(1_499);
+            expect(syncService.pullDue).not.toHaveBeenCalled();
+            await vi.advanceTimersByTimeAsync(1);
 
-            expect(syncService.pollForChanges).toHaveBeenCalledTimes(1);
-            expect(syncService.pollForChanges.mock.calls[0][0].database).toBe("b");
+            expect(syncService.pullDue).toHaveBeenCalledTimes(1);
+            expect(syncService.pullDue.mock.calls[0][0].database).toBe("b");
+            // Skipped when its turn comes if a pull began since the message
+            expect(syncService.pullDue.mock.calls[0][1]).toEqual({ skipIfPulledSince: receivedAt });
+            expect(syncService.syncAll).not.toHaveBeenCalled();
             expect(handler).toHaveBeenCalledTimes(1);
-            expect((handler.mock.calls[0][0] as CustomEvent).detail.odooIds).toEqual([7]);
+            expect((handler.mock.calls[0][0] as CustomEvent).detail).toEqual({ noteIds: ["n7"], conflictNoteIds: [] });
         });
 
         it("ignores a message for an app gone or switched to manual sync since", async () => {
@@ -730,14 +777,171 @@ describe("NotificationService", () => {
             ]);
             const svc = new NotificationService(syncService, appService, bus, network);
             svc.start();
-            for (let i = 0; i < 5; i++) await Promise.resolve();
+            for (let i = 0; i < 20; i++) await Promise.resolve();
             appService.getApps.mockResolvedValue([
                 fakeApp({ database: "a", autoSync: false, ntfyUrl: "u", ntfyTopic: "t" }),
             ]);
             ntfyHolder.last._onMessage!("https://odoo|u|a");
             ntfyHolder.last._onMessage!("https://odoo|u|gone");
-            for (let i = 0; i < 10; i++) await Promise.resolve();
-            expect(syncService.pollForChanges).not.toHaveBeenCalled();
+            await vi.advanceTimersByTimeAsync(20_000);
+            expect(syncService.pullDue).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("wake", () => {
+        const A = "https://odoo|u|a";
+
+        async function started(apps = [fakeApp({ database: "a", pollIntervalMinutes: 99 })]) {
+            const services = makeServices(apps);
+            const svc = new NotificationService(services.syncService, services.appService, services.bus, network);
+            svc.start();
+            for (let i = 0; i < 20; i++) await Promise.resolve();
+            return { svc, ...services };
+        }
+
+        it("coalesces a ntfy and a bus notice of one write within 1.5 s", async () => {
+            const { svc, syncService } = await started();
+            svc.wake(A, "ntfy");
+            await vi.advanceTimersByTimeAsync(500);
+            svc.wake(A, "bus");
+            await vi.advanceTimersByTimeAsync(1_000);
+            expect(syncService.pullDue).toHaveBeenCalledTimes(1);
+            await vi.advanceTimersByTimeAsync(30_000);
+            expect(syncService.pullDue).toHaveBeenCalledTimes(1);
+        });
+
+        it("notices during a pull give one pull more after it, not one each", async () => {
+            const { svc, syncService } = await started();
+            let release!: () => void;
+            syncService.pullDue.mockImplementationOnce(() => new Promise((r) => {
+                release = () => r({ pushed: 0, pulled: 0, errors: [], pulledNoteIds: [], conflictNoteIds: [] });
+            }));
+            svc.wake(A, "ntfy");
+            await vi.advanceTimersByTimeAsync(1_500);
+            expect(syncService.pullDue).toHaveBeenCalledTimes(1);
+            svc.wake(A, "ntfy");
+            svc.wake(A, "bus");
+            svc.wake(A, "ntfy");
+            await vi.advanceTimersByTimeAsync(5_000);
+            expect(syncService.pullDue).toHaveBeenCalledTimes(1);
+            release();
+            await vi.advanceTimersByTimeAsync(30_000);
+            expect(syncService.pullDue).toHaveBeenCalledTimes(2);
+        });
+
+        it("a notice within 10 s of the last pull goes at the end of the 10 s, not lost", async () => {
+            const { svc, syncService } = await started();
+            syncService.lastPullAt.mockReturnValue(Date.now() - 2_000);
+            const noticeAt = Date.now();
+            svc.wake(A, "ntfy");
+            await vi.advanceTimersByTimeAsync(7_999);
+            expect(syncService.pullDue).not.toHaveBeenCalled();
+            await vi.advanceTimersByTimeAsync(1);
+            expect(syncService.pullDue).toHaveBeenCalledTimes(1);
+            // Skipped when its turn comes only if a pull began since the notice
+            expect(syncService.pullDue.mock.calls[0][1]).toEqual({ skipIfPulledSince: noticeAt });
+        });
+
+        it("a notice absorbed by a waiting one moves the guard to its own time", async () => {
+            const { svc, syncService } = await started();
+            // 6 s left of the 10 s since the last pull
+            syncService.lastPullAt.mockReturnValue(Date.now() - 4_000);
+            svc.wake(A, "ntfy");
+            await vi.advanceTimersByTimeAsync(2_000);
+            // A pull begun between the two notices may have missed the second write
+            const second = Date.now();
+            svc.wake(A, "bus");
+            await vi.advanceTimersByTimeAsync(4_000);
+            expect(syncService.pullDue).toHaveBeenCalledTimes(1);
+            expect(syncService.pullDue.mock.calls[0][1]).toEqual({ skipIfPulledSince: second });
+        });
+
+        it("the run after notices during a run is guarded by the latest of them", async () => {
+            const { svc, syncService } = await started();
+            let release!: () => void;
+            syncService.pullDue.mockImplementationOnce(() => new Promise((r) => {
+                release = () => r({ pushed: 0, pulled: 0, errors: [], pulledNoteIds: [], conflictNoteIds: [] });
+            }));
+            svc.wake(A, "ntfy");
+            await vi.advanceTimersByTimeAsync(1_500);
+            svc.wake(A, "ntfy");
+            await vi.advanceTimersByTimeAsync(1_000);
+            const latest = Date.now();
+            svc.wake(A, "bus");
+            release();
+            await vi.advanceTimersByTimeAsync(30_000);
+            expect(syncService.pullDue).toHaveBeenCalledTimes(2);
+            expect(syncService.pullDue.mock.calls[1][1]).toEqual({ skipIfPulledSince: latest });
+        });
+
+        it("the pull after notices during a pull waits for the 10 s since that pull", async () => {
+            const { svc, syncService } = await started();
+            let release!: () => void;
+            syncService.pullDue.mockImplementationOnce(() => new Promise((r) => {
+                release = () => r({ pushed: 0, pulled: 0, errors: [], pulledNoteIds: [], conflictNoteIds: [] });
+            }));
+            svc.wake(A, "ntfy");
+            await vi.advanceTimersByTimeAsync(1_500);
+            const began = Date.now();
+            syncService.lastPullAt.mockReturnValue(began);
+            svc.wake(A, "ntfy");
+            await vi.advanceTimersByTimeAsync(1_000);
+            release();
+            // 10 s after the pull began: 1 s gone already
+            await vi.advanceTimersByTimeAsync(8_999);
+            expect(syncService.pullDue).toHaveBeenCalledTimes(1);
+            await vi.advanceTimersByTimeAsync(1);
+            expect(syncService.pullDue).toHaveBeenCalledTimes(2);
+        });
+
+        it("a poll tick while a notice waits is absorbed by it", async () => {
+            const { svc, syncService } = await started();
+            svc.wake(A, "ntfy");
+            svc.wake(A, "poll");
+            await vi.advanceTimersByTimeAsync(1_500);
+            expect(syncService.pullDue).toHaveBeenCalledTimes(1);
+        });
+
+        it("does nothing offline, in the background or without automatic sync", async () => {
+            const { svc, syncService, appService } = await started();
+            network.isOnline.mockResolvedValue(false);
+            svc.wake(A, "ntfy");
+            await vi.advanceTimersByTimeAsync(2_000);
+            expect(syncService.pullDue).not.toHaveBeenCalled();
+
+            network.isOnline.mockResolvedValue(true);
+            appStateCb!({ isActive: false });
+            svc.wake(A, "ntfy");
+            await vi.advanceTimersByTimeAsync(2_000);
+            expect(syncService.pullDue).not.toHaveBeenCalled();
+
+            appStateCb!({ isActive: true });
+            for (let i = 0; i < 20; i++) await Promise.resolve();
+            appService.getApps.mockResolvedValue([fakeApp({ database: "a", autoSync: false })]);
+            svc.wake(A, "ntfy");
+            svc.wake("https://odoo|u|gone", "ntfy");
+            await vi.advanceTimersByTimeAsync(2_000);
+            expect(syncService.pullDue).not.toHaveBeenCalled();
+        });
+
+        it("going to the background drops a notice waiting for its window", async () => {
+            const { svc, syncService } = await started();
+            svc.wake(A, "ntfy");
+            appStateCb!({ isActive: false });
+            await vi.advanceTimersByTimeAsync(5_000);
+            expect(syncService.pullDue).not.toHaveBeenCalled();
+        });
+
+        it("a failed pull only warns, and the next notice pulls again", async () => {
+            const { svc, syncService } = await started();
+            const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+            syncService.pullDue.mockRejectedValueOnce(new Error("unreachable"));
+            svc.wake(A, "ntfy");
+            await vi.advanceTimersByTimeAsync(1_500);
+            expect(warn).toHaveBeenCalled();
+            svc.wake(A, "ntfy");
+            await vi.advanceTimersByTimeAsync(1_500);
+            expect(syncService.pullDue).toHaveBeenCalledTimes(2);
         });
     });
 
@@ -758,7 +962,7 @@ describe("NotificationService", () => {
 
             expect(syncService.syncAll).toHaveBeenCalledTimes(2);
             expect(handler).toHaveBeenCalledTimes(1);
-            expect((handler.mock.calls[0] as any)[0].detail).toEqual({ count: 3 });
+            expect((handler.mock.calls[0] as any)[0].detail).toEqual({ noteIds: ["n1", "n2", "n3"], conflictNoteIds: [] });
             expect(order).toEqual(["reload", "run"]);
         });
 
@@ -785,12 +989,12 @@ describe("NotificationService", () => {
             for (let i = 0; i < 20; i++) await Promise.resolve();
             expect(handler).not.toHaveBeenCalled();
 
-            syncService.syncAll.mockResolvedValueOnce({ pulledNoteIds: ["n1"] });
+            syncService.syncAll.mockResolvedValueOnce({ pulledNoteIds: ["n1"], conflictNoteIds: ["n9"] });
             onlineCb!();
             for (let i = 0; i < 40; i++) await Promise.resolve();
 
             expect(handler).toHaveBeenCalledTimes(1);
-            expect((handler.mock.calls[0] as any)[0].detail).toEqual({ count: 1 });
+            expect((handler.mock.calls[0] as any)[0].detail).toEqual({ noteIds: ["n1"], conflictNoteIds: ["n9"] });
         });
     });
 

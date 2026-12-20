@@ -1233,6 +1233,24 @@ export class DatabaseService {
     return counts;
   }
 
+  /**
+   * The ids of the notes in conflict on a server an application still has
+   * (sync_per_server_status), whether a sync just found the conflict or it
+   * waits from before: what /notes/updated lists first.
+   */
+  async getConflictNoteIds(): Promise<Set<string>> {
+    const live = await this.getLiveSyncConfigIds();
+    const result = await this.db.query(
+      "SELECT id, sync_per_server_status FROM notes WHERE sync_per_server_status IS NOT NULL"
+    );
+    const ids = new Set<string>();
+    for (const row of result.values ?? []) {
+      const statuses = Object.entries(this.parsePerServerStatus(row.sync_per_server_status));
+      if (statuses.some(([configId, status]) => status === "conflict" && live.has(configId))) ids.add(row.id);
+    }
+    return ids;
+  }
+
   /** Runs fn after every earlier per-server writer of this note. */
   private withPerServerLock<T>(noteId: string, fn: () => Promise<T>): Promise<T> {
     const previous = this._perServerChain.get(noteId) ?? Promise.resolve();

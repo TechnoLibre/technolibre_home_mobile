@@ -15,7 +15,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { NoteComponent } from "../components/note/note_component";
-import { conflictItems, conflictValueText } from "../services/note/noteConflict";
+import { conflictItems, conflictValueText, resolveParam, resolveRoute } from "../services/note/noteConflict";
 
 describe("conflict sheet: the order of paragraphs", () => {
     it("shows an order as its paragraphs and app items, one per line", () => {
@@ -37,6 +37,15 @@ describe("conflict sheet: the order of paragraphs", () => {
     });
 });
 
+describe("the route that opens a note on its conflict sheet", () => {
+    it("names the note, encoded, and asks for the sheet", () => {
+        expect(resolveRoute("n/1 é")).toBe("/note/n%2F1%20%C3%A9?resolve=1");
+        expect(resolveParam("?resolve=1")).toBe(true);
+        expect(resolveParam("")).toBe(false);
+        expect(resolveParam("?highlight=x")).toBe(false);
+    });
+});
+
 describe("note screen: opening the conflict sheet", () => {
     function screen(conflicts: unknown[]) {
         const order: string[] = [];
@@ -54,6 +63,24 @@ describe("note screen: opening the conflict sheet", () => {
         expect(await c.openConflictSheet()).toBe(true);
         expect(order).toEqual(["save:false"]);
         expect(c.state.conflictSheet).toBe(true);
+    });
+
+    it("?resolve=1 is taken once: the bare path replaces it in the history", () => {
+        const { c } = screen([]);
+        const replaceState = vi.fn();
+        vi.stubGlobal("window", {
+            location: { pathname: "/note/n1", search: "?resolve=1" },
+            history: { state: { k: 1 }, replaceState },
+        });
+        try {
+            expect(c.takeResolveParam()).toBe(true);
+            expect(replaceState).toHaveBeenCalledWith({ k: 1 }, "", "/note/n1");
+            (window as any).location.search = "";
+            expect(c.takeResolveParam()).toBe(false);
+            expect(replaceState).toHaveBeenCalledTimes(1);
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 
     it("opens nothing, and saves nothing, when the note has no conflict", async () => {

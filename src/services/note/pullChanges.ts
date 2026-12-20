@@ -22,7 +22,7 @@ export interface PulledChanges {
 export const PULLED_GLOW_MS = 3000;
 /** How long the open note offers « Voir » and « Annuler » after a pull. */
 export const PULLED_BANNER_MS = 10_000;
-/** How long the message after a full sync stays. */
+/** How long the message after a sync run stays (RootComponent.showPulledRun). */
 export const PULLED_RUN_MS = 8000;
 
 const FIELDS: PulledField[] = ["title", "tags", "done", "archived", "pinned"];

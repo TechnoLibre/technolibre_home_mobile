@@ -2038,8 +2038,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "and activity_ids / message_ids, never ir.model, and caches the "
                         + "answer in server_capabilities for offline checks; ensure() probes "
                         + "again, when online, a model found after a day and a model missing "
-                        + "after an hour. A sync tapped by hand (the note's « Synchroniser », "
-                        + "the sync banner's) first probes again the models of the optional "
+                        + "after an hour. A sync tapped by hand (the note's « Synchroniser ») "
+                        + "first probes again the models of the optional "
                         + "modules (project, crm, account, geo_track, erplibre_mobile_sync) "
                         + "on its servers, so a module installed since counts at once; a "
                         + "sync that starts on its own keeps those ages, and offline the "
@@ -2061,7 +2061,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "dans server_capabilities pour valider hors ligne ; ensure() sonde "
                         + "de nouveau, quand le réseau est là, un modèle trouvé après un jour "
                         + "et un modèle absent après une heure. Une synchro touchée à la main "
-                        + "(« Synchroniser » de la note, celui du bandeau de synchro) sonde "
+                        + "(« Synchroniser » de la note) sonde "
                         + "d'abord de nouveau les modèles des modules facultatifs (project, "
                         + "crm, account, geo_track, erplibre_mobile_sync) sur ses serveurs, si "
                         + "bien qu'un module installé depuis compte tout de suite ; une "
@@ -2415,8 +2415,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "The sheet (NoteConflictSheetComponent) opens from the note's ⟳, a push "
                         + "that meets a conflict, the banner « Changed in the app and in Odoo · "
                         + "Resolve » the open note shows while it is in conflict, « Resolve » in "
-                        + "the « Sync of this note » sheet (a record's row and the actions) and on "
-                        + "an open conflict row of the history; the open note saves what was "
+                        + "the « Sync of this note » sheet (a record's row and the actions), on "
+                        + "an open conflict row of the history, and « Resolve » of the message "
+                        + "after a pull and of /notes/updated (sync.pull-visible), which open the "
+                        + "note with ?resolve=1; the open note saves what was "
                         + "typed first. Each record is headed « server · kind · name »; each field "
                         + "shows two cards, « My version (app) » and « Odoo's version », a date in "
                         + "the app's language, a flag as yes or no, the text's lines changed since "
@@ -2460,8 +2462,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "un envoi qui rencontre un conflit, le bandeau « Modifiée dans l'app et "
                         + "dans Odoo · Résoudre » que la note ouverte affiche tant qu'elle est en "
                         + "conflit, « Résoudre » dans la feuille « Synchro de cette note » (la ligne "
-                        + "d'un enregistrement et les actions) et sur une ligne de conflit ouverte "
-                        + "de l'historique ; la note ouverte enregistre d'abord la frappe. Chaque "
+                        + "d'un enregistrement et les actions), sur une ligne de conflit ouverte "
+                        + "de l'historique, et « Résoudre » du message après un tirage et de "
+                        + "/notes/updated (sync.pull-visible), qui ouvrent la note avec ?resolve=1 ; "
+                        + "la note ouverte enregistre d'abord la frappe. Chaque "
                         + "enregistrement a pour en-tête « serveur · genre · nom » ; chaque champ "
                         + "montre deux cartes, « Ma version (app) » et « Version d'Odoo », une date "
                         + "dans la langue de l'app, un drapeau en oui ou non, les lignes du texte "
@@ -2503,8 +2507,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "sync.pull-visible",
                 label: { en: "Changes brought back from Odoo, shown", fr: "Changements ramenés d'Odoo, visibles" },
                 description: {
-                    en: "A note a sync changed with Odoo's values keeps what changed until it is opened, then lights it up, with Show and Undo; the list badges it, and a full sync says how many notes it changed.",
-                    fr: "Une note changée par une synchro avec les valeurs d'Odoo garde ce qui a changé jusqu'à son ouverture, puis l'illumine, avec Voir et Annuler ; la liste la marque, et une synchro complète dit combien de notes elle a changées.",
+                    en: "A note a sync changed with Odoo's values keeps what changed until it is opened, then lights it up, with Show and Undo; the list badges it, and each sync or pull run says how many notes it changed and how many it put in conflict.",
+                    fr: "Une note changée par une synchro avec les valeurs d'Odoo garde ce qui a changé jusqu'à son ouverture, puis l'illumine, avec Voir et Annuler ; la liste la marque, et chaque synchro ou tirage dit combien de notes il a changées et combien il a mises en conflit.",
                 },
                 status: "experimental",
                 demo: { kind: "route", url: "/notes" },
@@ -2519,6 +2523,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/noteListPulled.test.ts",
                     "src/__tests__/rootPulledRun.test.ts",
                     "src/__tests__/notificationService.test.ts",
+                    "src/__tests__/noteConflictOrder.test.ts",
+                    "src/__tests__/databaseService.test.ts",
                     "src/__tests__/migrations.test.ts",
                     "test-uiautomator/tests/test_pull_visible.py",
                     "test-uiautomator/scenarios/pull_visible.py",
@@ -2535,8 +2541,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "sees and is no change. What changed is merged into the note's "
                         + "notes.pulled_changes (migration 2026121502), kept until the note is "
                         + "opened. Every merge is counted for the run that made it, the read "
-                        + "before a push included: syncAll and pullNotesReport collect the "
-                        + "notes changed per server and return them. syncAll also returns "
+                        + "before a push included: syncAll, pullDue and pullNotesReport collect the "
+                        + "notes changed per server and return them. syncAll and pullDue also return "
                         + "conflictNoteIds, the notes whose link got a conflict it did not hold "
                         + "before the run, a conflict alone, which changes nothing, included; "
                         + "one found again while it waits for the user is not counted. The open note reads them "
@@ -2553,13 +2559,22 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "saving. Until the note is opened, the "
                         + "list shows a « Updated » badge on it (getPulledNoteIds, read again "
                         + "on RELOAD_NOTES and NOTE_PULLED, its label saying it to a screen "
-                        + "reader), and /notes/updated lists only the badged notes, archived "
-                        + "or not, with « All notes » back to /notes. A full sync (the "
-                        + "background flush, the network restore, or the root sync banner's "
-                        + "pull through pullNotesReport) counts once the notes its pulls changed on "
-                        + "every server and fires NOTES_PULLED_RUN: the root shows « N notes "
-                        + "updated from Odoo » for 8 s (PULLED_RUN_MS) in a role=\"status\" "
-                        + "region, with « Show », which opens /notes/updated. A run that changed "
+                        + "reader), and /notes/updated lists the badged notes, archived "
+                        + "or not, and the notes in conflict (see below), with « All notes » back to /notes. A sync run (the "
+                        + "background flush, the network restore, or a pull woken by ntfy or the "
+                        + "poll timer, see sync.auto-receive) counts once the notes its pulls "
+                        + "changed on every server and those it put in a new conflict, and fires "
+                        + "NOTES_PULLED_RUN { noteIds, conflictNoteIds }. The root shows them for "
+                        + "8 s (PULLED_RUN_MS) in a role=\"status\" region; a run while it shows "
+                        + "joins its notes, each once, and restarts the 8 s. A note changed and in "
+                        + "conflict counts as a conflict only: « N notes updated from Odoo », "
+                        + "« N notes updated, M in conflict » or « N notes in conflict with Odoo », "
+                        + "each count from its _one or _other key, with « Show », which opens "
+                        + "/notes/updated; one conflict alone says « Resolve », which opens the "
+                        + "note on its conflict sheet (/note/:id?resolve=1, the query dropped from "
+                        + "the history). /notes/updated also lists the notes in conflict on a "
+                        + "server (getConflictNoteIds), first in each section, marked « In "
+                        + "conflict » with a « Resolve » button of their own. A run that changed "
                         + "nothing says nothing.",
                     fr: "Chaque fusion d'un record dans sa note (applyPulled) compare la note "
                         + "avant et après (diffPulled) : les champs titre, étiquettes, fait, "
@@ -2572,8 +2587,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "changement. Ce qui a changé est fusionné dans notes.pulled_changes "
                         + "de la note (migration 2026121502), gardé jusqu'à son ouverture. "
                         + "Chaque fusion compte pour la synchro qui l'a faite, la lecture avant "
-                        + "un envoi comprise : syncAll et pullNotesReport recueillent les notes "
-                        + "changées par serveur et les rendent. syncAll rend aussi "
+                        + "un envoi comprise : syncAll, pullDue et pullNotesReport recueillent les notes "
+                        + "changées par serveur et les rendent. syncAll et pullDue rendent aussi "
                         + "conflictNoteIds, les notes dont le lien a reçu un conflit qu'il "
                         + "n'avait pas avant la synchro, un conflit seul, qui ne change rien, "
                         + "compris ; un conflit retrouvé pendant qu'il attend l'utilisateur ne "
@@ -2591,18 +2606,29 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "l'illumination aussitôt, sans rien annuler ni enregistrer. Tant que la note n'est pas ouverte, la liste la marque d'une "
                         + "pastille « Mis à jour » (getPulledNoteIds, relu sur RELOAD_NOTES et "
                         + "NOTE_PULLED, son libellé le disant au lecteur d'écran), et "
-                        + "/notes/updated ne liste que les notes marquées, archivées ou non, avec "
-                        + "« Toutes les notes » pour revenir à /notes. Une synchro complète (le "
-                        + "vidage en arrière-plan, le retour du réseau, ou le pull de la bannière "
-                        + "de synchro de la racine par pullNotesReport) compte une fois les notes "
-                        + "que ses pulls ont changées sur tous les serveurs et émet "
-                        + "NOTES_PULLED_RUN : la racine affiche « N notes mises à jour depuis "
-                        + "Odoo » 8 s (PULLED_RUN_MS) dans une région role=\"status\", avec "
-                        + "« Voir », qui ouvre /notes/updated. Une synchro qui n'a rien changé "
-                        + "ne dit rien.",
+                        + "/notes/updated liste les notes marquées, archivées ou non, et les notes "
+                        + "en conflit (voir plus bas), avec "
+                        + "« Toutes les notes » pour revenir à /notes. Une synchro (le vidage en "
+                        + "arrière-plan, le retour du réseau, ou un tirage réveillé par ntfy ou la "
+                        + "minuterie, voir sync.auto-receive) compte une fois les notes que ses "
+                        + "pulls ont changées sur tous les serveurs et celles qu'elle a mises dans "
+                        + "un nouveau conflit, et émet NOTES_PULLED_RUN { noteIds, conflictNoteIds }. "
+                        + "La racine les affiche 8 s (PULLED_RUN_MS) dans une région "
+                        + "role=\"status\" ; une synchro pendant l'affichage y ajoute ses notes, "
+                        + "chacune une fois, et relance les 8 s. Une note changée et en conflit ne "
+                        + "compte qu'en conflit : « N notes mises à jour depuis Odoo », « N notes "
+                        + "mises à jour, M en conflit » ou « N notes en conflit avec Odoo », chaque "
+                        + "nombre par sa clé _one ou _other, avec « Voir », qui ouvre "
+                        + "/notes/updated ; un conflit seul dit « Résoudre », qui ouvre la note sur "
+                        + "sa feuille de conflit (/note/:id?resolve=1, la requête retirée de "
+                        + "l'historique). /notes/updated liste aussi les notes en conflit sur un "
+                        + "serveur (getConflictNoteIds), en tête de chaque section, marquées « En "
+                        + "conflit » avec leur propre bouton « Résoudre ». Une synchro qui n'a rien "
+                        + "changé ne dit rien.",
                 },
                 files: [
                     "src/services/note/pullChanges.ts",
+                    "src/services/note/noteConflict.ts",
                     "src/services/migrations/addNotePulledChanges.ts",
                     "src/services/migrations/index.ts",
                     "src/services/databaseService.ts",
@@ -3205,7 +3231,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "changed without a poll. NtfyService opens one SSE stream per server and "
                         + "token (optional Bearer), for the topics of every app with automatic sync "
                         + "on; an app with it off gets no stream. Each message event is routed by "
-                        + "its topic to its apps, which poll Odoo; open, keepalive and poll_request "
+                        + "its topic to its apps, each waking its server's pull (sync.auto-receive); "
+                        + "open, keepalive and poll_request "
                         + "are ignored. A stream that ends, or stays silent 2 min, reconnects after 1, 2, 5, 15, 30 then "
                         + "60 s (5 min on 401/403/404) with since=<last id>, and at once when the "
                         + "network returns. The http option applies to the stream, and logcat says "
@@ -3215,7 +3242,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "poll. NtfyService ouvre un flux SSE par serveur et jeton (Bearer "
                         + "optionnel), pour les topics de chaque app en synchro automatique ; une "
                         + "app qui l'a désactivée n'a pas de flux. Chaque événement message est "
-                        + "routé par son topic vers ses apps, qui interrogent Odoo ; open, "
+                        + "routé par son topic vers ses apps, chacune réveillant le tirage de son "
+                        + "serveur (sync.auto-receive) ; open, "
                         + "keepalive et poll_request sont ignorés. Un flux terminé, ou muet 2 min, se reconnecte "
                         + "après 1, 2, 5, 15, 30 puis 60 s (5 min sur 401/403/404) avec "
                         + "since=<dernier id>, et tout de suite au retour du réseau. L'option http "
@@ -3237,6 +3265,71 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/ntfyService.test.ts",
                     "src/__tests__/notificationService.test.ts",
                     "src/__tests__/migrations.test.ts",
+                ],
+            },
+            {
+                id: "sync.auto-receive",
+                label: { en: "Changes from Odoo received automatically", fr: "Changements d'Odoo reçus automatiquement" },
+                description: {
+                    en: "App open, a note changed in Odoo comes into the app by itself, woken by ntfy or the poll timer, without sending anything.",
+                    fr: "App ouverte, une note changée dans Odoo arrive seule dans l'app, réveillée par ntfy ou la minuterie, sans rien envoyer.",
+                },
+                status: "experimental",
+                permissions: ["internet"],
+                howItWorks: {
+                    en: "NotificationService.wake(configId, source) is the one way in. A ntfy "
+                        + "message (source ntfy) arms a timer at 1.5 s (WAKE_WINDOW_MS), or at 10 s "
+                        + "(WAKE_MIN_GAP_MS) after the start of the server's last pull when that is "
+                        + "later; the notices while it is armed add no pull, so the notices of one "
+                        + "write (a burst replayed on reconnect) give one pull, and a notice within the 10 s waits "
+                        + "for their end instead of being lost. Each app with automatic sync on, a "
+                        + "database and an interval has a timer (source poll) that runs at once "
+                        + "unless a notice waits or a run is going. The notices during a run ask "
+                        + "one run more once it ends, armed like a notice, however many came. The "
+                        + "run reads the app again and goes only while it exists with automatic "
+                        + "sync on, the app in the foreground and the device online. It pulls "
+                        + "only (SyncService.pullDue, in the server's queue with syncAll): no note "
+                        + "is sent, so a note being typed does not leave at each notice, and the "
+                        + "pull, writing nothing in Odoo, wakes no echo. pullDue skips, when its "
+                        + "turn comes, when a pull began at or after the latest notice (an absolute "
+                        + "time, so the runs queued ahead count however long they took), or for a tick within half the "
+                        + "interval. A run that changed or put in conflict a note reloads the "
+                        + "notes and fires NOTES_PULLED_RUN (sync.pull-visible). Two reloads that "
+                        + "overlap arm one timer per app (a generation counter), and the "
+                        + "background stops the timers and drops the notices waiting.",
+                    fr: "NotificationService.wake(configId, source) est la seule entrée. Un message "
+                        + "ntfy (source ntfy) arme une minuterie à 1,5 s (WAKE_WINDOW_MS), ou à 10 s "
+                        + "(WAKE_MIN_GAP_MS) après le début du dernier tirage du serveur quand c'est "
+                        + "plus tard ; les avis reçus pendant qu'elle est armée n'ajoutent aucun tirage, si "
+                        + "bien que les avis d'une même écriture (une rafale rejouée à la reconnexion) donnent un tirage, et "
+                        + "qu'un avis reçu dans les 10 s attend leur fin au lieu d'être perdu. Chaque "
+                        + "app en synchro automatique, avec une base et un intervalle, a une "
+                        + "minuterie (source poll) qui part aussitôt, sauf si un avis attend ou qu'un "
+                        + "tour est en cours. Les avis reçus pendant un tour demandent un tour de "
+                        + "plus à sa fin, armé comme un avis, quel que soit leur nombre. Le tour "
+                        + "relit l'app et ne part que si elle existe en synchro automatique, l'app "
+                        + "au premier plan et l'appareil en ligne. Il tire seulement "
+                        + "(SyncService.pullDue, dans la file du serveur avec syncAll) : aucune note "
+                        + "n'est envoyée, donc une note en cours de frappe ne part pas à chaque avis, "
+                        + "et le tirage, qui n'écrit rien dans Odoo, ne réveille aucun écho. pullDue "
+                        + "saute son tour quand un tirage a commencé au dernier avis ou après (une "
+                        + "heure absolue : les tours en file devant comptent, quelle que soit leur "
+                        + "durée), ou pour un tick dans "
+                        + "la moitié de l'intervalle. Un tour qui a changé une note ou l'a mise en "
+                        + "conflit recharge les notes et émet NOTES_PULLED_RUN (sync.pull-visible). "
+                        + "Deux rechargements qui se chevauchent arment une minuterie par app (un "
+                        + "compteur de génération), et l'arrière-plan arrête les minuteries et "
+                        + "abandonne les avis en attente.",
+                },
+                dependsOn: ["sync.notifications", "sync.pull-visible"],
+                demo: NONE_BG,
+                files: [
+                    "src/services/notificationService.ts",
+                    "src/services/syncService.ts",
+                ],
+                tests: [
+                    "src/__tests__/notificationService.test.ts",
+                    "src/__tests__/syncService.test.ts",
                 ],
             },
         ],

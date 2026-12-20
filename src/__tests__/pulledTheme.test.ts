@@ -49,6 +49,22 @@ describe("pulled changes theme", () => {
         expect(contrast(resolveVar(btn.color, v), runBg), `${RUN_BTN_SEL} in ${theme}`).toBeGreaterThanOrEqual(4.5);
     });
 
+    it.each(THEMES)("theme %s: the list's « En conflit » mark and its « Résoudre » reach 4.5:1", (theme) => {
+        const v = themeVars(theme);
+        const mark = declsOf(sheet(ITEM), ".notes-item__conflict-badge");
+        expect(contrast(resolveVar(mark.color, v), resolveVar(mark["background-color"], v)), `mark in ${theme}`)
+            .toBeGreaterThanOrEqual(4.5);
+        const btn = declsOf(sheet(ITEM), ".notes-item__conflict-resolve");
+        for (const bg of ["var(--card-bg)", "var(--card-hover-bg)"]) {
+            expect(contrast(resolveVar(btn.color, v), resolveVar(bg, v)), `resolve on ${bg} in ${theme}`)
+                .toBeGreaterThanOrEqual(4.5);
+        }
+    });
+
+    it("the list's « Résoudre » is 44 px tall", () => {
+        expect(declsOf(sheet(ITEM), ".notes-item__conflict-resolve")["min-height"]).toBe("2.75rem");
+    });
+
     it("the run message's buttons are 44 px tall", () => {
         expect(declsOf(sheet(ROOT), RUN_BTN_SEL)["min-height"]).toBe("2.75rem");
     });

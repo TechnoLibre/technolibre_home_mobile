@@ -35,12 +35,15 @@ describe("NoteListComponent pulled notes", () => {
     let navigations: string[];
     /** What getPulledNoteIds resolves; tests change it before a reload. */
     let pulled: Set<string>;
+    /** What getConflictNoteIds resolves. */
+    let conflicts: Set<string>;
 
     beforeEach(() => {
         stubStorage();
         apps = [];
         navigations = [];
         pulled = new Set();
+        conflicts = new Set();
     });
 
     afterEach(() => {
@@ -58,7 +61,10 @@ describe("NoteListComponent pulled notes", () => {
         const eventBus = new EventBus();
         eventBus.addEventListener(Events.ROUTER_NAVIGATION, (ev: any) => navigations.push(ev.detail.url));
         const databaseService: any = { getNoteSyncCounts: vi.fn(async () => ({})) };
-        if (withBadges) databaseService.getPulledNoteIds = vi.fn(async () => new Set(pulled));
+        if (withBadges) {
+            databaseService.getPulledNoteIds = vi.fn(async () => new Set(pulled));
+            databaseService.getConflictNoteIds = vi.fn(async () => new Set(conflicts));
+        }
         const env = {
             eventBus,
             noteService: { getNotes: vi.fn(async () => NOTES.map((n) => ({ ...n }))) },
@@ -120,6 +126,32 @@ describe("NoteListComponent pulled notes", () => {
         pulled = new Set(["a", "d"]);
         const { host } = await mounted(2);
         expect([...host.querySelectorAll<HTMLElement>(".notes-item")].map((el) => el.dataset.id).sort()).toEqual(["a", "d"]);
+    });
+
+    it("/notes/updated lists the notes in conflict first, « En conflit · Résoudre » opening the note's sheet", async () => {
+        window.history.replaceState({}, "", "/notes/updated");
+        pulled = new Set(["a", "c"]);
+        // b is in conflict without a badge; c both
+        conflicts = new Set(["b", "c"]);
+        const { host } = await mounted(3);
+        await until(() => expect([...host.querySelectorAll<HTMLElement>(".notes-item")].map((el) => el.dataset.id))
+            .toEqual(["b", "c", "a"]));
+        const mark = item(host, "b").querySelector(".notes-item__conflict")!;
+        expect(mark.textContent).toContain("En conflit");
+        expect(item(host, "b").getAttribute("aria-label")).toContain("en conflit avec Odoo");
+        expect(item(host, "a").querySelector(".notes-item__conflict")).toBeNull();
+        const resolveBtn = item(host, "b").querySelector<HTMLElement>(".notes-item__conflict-resolve")!;
+        expect(resolveBtn.textContent!.trim()).toBe("Résoudre");
+        resolveBtn.click();
+        // The button's tap opens the sheet, not the note alone
+        expect(navigations).toEqual(["/note/b?resolve=1"]);
+    });
+
+    it("the plain list shows no conflict mark: its cloud says it", async () => {
+        conflicts = new Set(["a"]);
+        const { host } = await mounted(3);
+        await new Promise((r) => setTimeout(r, 20));
+        expect(host.querySelector(".notes-item__conflict")).toBeNull();
     });
 
     it("the plain list shows no filter bar", async () => {

@@ -143,13 +143,16 @@ syncAll(creds: SyncCredentials, syncConfigId?: string): Promise<{ pushed: number
 - Then pulls every remote change
 - Individual errors are captured and do not break the loop
 
-### Polling
+### Pull-only run
 
 ```typescript
-pollForChanges(creds: SyncCredentials, since: Date): Promise<number[]>
+pullDue(creds: SyncCredentials, options?: { skipIfPulledWithinMs?: number; skipIfPulledSince?: number }): Promise<SyncResult>
 ```
 
-- Returns the Odoo IDs of the tasks modified since `since`
+- Pulls the linked records changed since each kind's cursor, as the pull phase of `syncAll`, and sends nothing
+- Waits its turn in the server's queue with `syncAll`; a server pulled within `skipIfPulledWithinMs`, or whose last pull began at or after `skipIfPulledSince` (the time of the latest notice), when the turn starts gets no request
+- Returns the notes it changed (`pulledNoteIds`) and those it put in a new conflict (`conflictNoteIds`)
+- `NotificationService.wake(configId, source)` calls it on a ntfy message or a tick of the interval timer
 
 ### Server discovery
 

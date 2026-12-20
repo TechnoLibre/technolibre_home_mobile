@@ -7,6 +7,7 @@ import { EnhancedComponent } from "../../js/enhancedComponent";
 import { Events } from "../../constants/events";
 import { Note } from "../../models/note";
 import { Tag } from "../../models/tag";
+import { resolveRoute } from "../../services/note/noteConflict";
 import { buildShareNote, deviceShareSourceDeps } from "../../services/share/noteShareSource";
 import type { ShareNote } from "../../services/share/noteShareTypes";
 import { LongPress } from "../../utils/longPress";
@@ -146,6 +147,8 @@ export class NoteListComponent extends EnhancedComponent {
 							syncError="state.syncCounts[noteItem.id] ? state.syncCounts[noteItem.id].error : 0"
 							syncPending="state.syncCounts[noteItem.id] ? state.syncCounts[noteItem.id].pending : 0"
 							pulled="state.pulledIds.has(noteItem.id)"
+							conflict="state.pulledOnly and state.conflictIds.has(noteItem.id)"
+							resolveConflict.bind="resolveConflict"
 							openNote.bind="openNote"
 							editNote.bind="editNote"
 							deleteNote.bind="deleteNote"
@@ -176,6 +179,8 @@ export class NoteListComponent extends EnhancedComponent {
 							syncError="state.syncCounts[noteItem.id] ? state.syncCounts[noteItem.id].error : 0"
 							syncPending="state.syncCounts[noteItem.id] ? state.syncCounts[noteItem.id].pending : 0"
 							pulled="state.pulledIds.has(noteItem.id)"
+							conflict="state.pulledOnly and state.conflictIds.has(noteItem.id)"
+							resolveConflict.bind="resolveConflict"
 							openNote.bind="openNote"
 							editNote.bind="editNote"
 							deleteNote.bind="deleteNote"
@@ -259,7 +264,12 @@ export class NoteListComponent extends EnhancedComponent {
 			highlightId: null as string | null,
 			/** The ids of the notes a sync changed that were not opened since: they wear the « Mis à jour » badge. */
 			pulledIds: new Set<string>(),
-			/** On /notes/updated the list shows the badged notes only, archived or not (no location outside a page: the whole list). */
+			/** The ids of the notes in conflict on a server (getConflictNoteIds): /notes/updated lists them first, marked. */
+			conflictIds: new Set<string>(),
+			/**
+			 * On /notes/updated the list shows the badged notes and those in conflict only, archived or not (no
+			 * location outside a page: the whole list).
+			 */
 			pulledOnly: globalThis.location?.pathname === "/notes/updated",
 		});
 		// The node test environment builds the list without a window: nothing to reveal there
@@ -285,9 +295,9 @@ export class NoteListComponent extends EnhancedComponent {
 		});
 	}
 
-	/** Reads the notes, the badges of the pulled ones and the sync counts again. */
+	/** Reads the notes, the badges of the pulled ones, the notes in conflict and the sync counts again. */
 	reload(): Promise<unknown> {
-		return Promise.all([this.getNotes(), this.getPulledIds(), this.getNoteSyncCounts()]);
+		return Promise.all([this.getNotes(), this.getPulledIds(), this.getConflictIds(), this.getNoteSyncCounts()]);
 	}
 
 	private onMounted() {
@@ -378,6 +388,17 @@ export class NoteListComponent extends EnhancedComponent {
 		} catch { /* badges are non-critical: a database that cannot read them shows none */ }
 	}
 
+	async getConflictIds() {
+		try {
+			this.state.conflictIds = await this.databaseService.getConflictNoteIds();
+		} catch { /* marks are non-critical: a database that cannot read them shows none */ }
+	}
+
+	/** « Résoudre » of a note in conflict: opens it on its conflict sheet (resolveRoute). */
+	resolveConflict(noteId: string) {
+		this.navigate(resolveRoute(noteId));
+	}
+
 	/** « Toutes les notes » of the /notes/updated filter: back to the whole list. */
 	showAllNotes() {
 		this.navigate("/notes");
@@ -434,7 +455,7 @@ export class NoteListComponent extends EnhancedComponent {
 
 	getCurrentNoteList(): Array<Note> {
 		if (this.state.pulledOnly) {
-			return this.state.notes.filter((note: Note) => this.state.pulledIds.has(note.id));
+			return this.state.notes.filter((note: Note) => this.state.pulledIds.has(note.id) || this.state.conflictIds.has(note.id));
 		}
 		if (this.state.showArchivedNotes) {
 			return this.state.notes.filter((note: Note) => note.archived);
@@ -444,13 +465,19 @@ export class NoteListComponent extends EnhancedComponent {
 	}
 
 	getPinned(noteList: Array<Note>): Array<Note> {
-		const filtered = noteList.filter(note => note.pinned);
-		return this.state.sortByPriority ? this.sortNotesByPriority(filtered) : filtered;
+		return this.sectionOrder(noteList.filter(note => note.pinned));
 	}
 
 	getUnpinned(noteList: Array<Note>): Array<Note> {
-		const filtered = noteList.filter(note => !note.pinned);
-		return this.state.sortByPriority ? this.sortNotesByPriority(filtered) : filtered;
+		return this.sectionOrder(noteList.filter(note => !note.pinned));
+	}
+
+	/** A section's notes by priority when asked, then, on /notes/updated, those in conflict first, each group in that order. */
+	private sectionOrder(notes: Array<Note>): Array<Note> {
+		const sorted = this.state.sortByPriority ? this.sortNotesByPriority(notes) : notes;
+		if (!this.state.pulledOnly) return sorted;
+		const conflict = (note: Note) => this.state.conflictIds.has(note.id);
+		return [...sorted.filter(conflict), ...sorted.filter((note) => !conflict(note))];
 	}
 
 	private sortNotesByPriority(notes: Array<Note>): Array<Note> {

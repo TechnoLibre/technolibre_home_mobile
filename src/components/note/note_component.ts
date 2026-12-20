@@ -35,6 +35,7 @@ import {
 import { credentialsOf, isServerUnreachable } from "../../services/odoo/odooRpcClient";
 import { getCurrentLocale, t } from "../../i18n";
 import { mergeLocalEdit } from "../../services/note/noteEditMerge";
+import { resolveParam } from "../../services/note/noteConflict";
 import { isEmptyPulled, pulledSummary, PULLED_BANNER_MS, PULLED_GLOW_MS } from "../../services/note/pullChanges";
 import type { PulledChanges } from "../../services/note/pullChanges";
 import { attachFromPicker, probeFileEntries, relinkFromPicker, setAppFilePath, sheetKinds } from "../../services/note/noteFileEntry";
@@ -881,7 +882,13 @@ export class NoteComponent extends EnhancedComponent {
 			pulledNotice: "",
 		});
 		this.setParams();
-		this.getNote();
+		const resolveAsked = this.takeResolveParam();
+		const loaded = this.getNote();
+		// Opened by « Résoudre » of the message after a pull: the sheet once the note is read
+		if (resolveAsked) {
+			loaded.then(() => this.openConflictSheet())
+				.catch((e) => console.warn("[note] conflict sheet not opened:", e instanceof Error ? e.name : typeof e));
+		}
 		this.loadAllNoteIds();
 		this.listenForEvents();
 		onMounted(() => {
@@ -1979,6 +1986,17 @@ export class NoteComponent extends EnhancedComponent {
 
 	closeConflictSheet() {
 		this.state.conflictSheet = false;
+	}
+
+	/**
+	 * Whether the URL asks to open the conflict sheet (resolveParam). The
+	 * query is replaced by the bare path in the history, so going back to
+	 * the note does not open the sheet again. False without a window.
+	 */
+	takeResolveParam(): boolean {
+		if (typeof window === "undefined" || !resolveParam(window.location.search)) return false;
+		window.history.replaceState(window.history.state, "", window.location.pathname);
+		return true;
 	}
 
 	/**

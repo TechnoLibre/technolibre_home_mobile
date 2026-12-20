@@ -570,53 +570,6 @@ describe("SyncService.pushNote", () => {
   });
 });
 
-// ─── SyncService — pollForChanges ─────────────────────────────────────────────
-
-describe("SyncService.pollForChanges", () => {
-  let svc: SyncService;
-  let db: DatabaseService;
-
-  beforeEach(async () => {
-    SecureStoragePlugin._store.clear();
-    db = new DatabaseService();
-    await db.initialize();
-    await prepareSyncDb(db);
-    svc = new SyncService(db);
-    await SecureStoragePlugin.set({
-      key: syncSessionKey(CREDS),
-      value: JSON.stringify({ sessionId: "fake-session", odooMajorVersion: 18 }),
-    });
-  });
-
-  afterEach(() => vi.unstubAllGlobals());
-
-  it("returns empty array when no changes", async () => {
-    vi.stubGlobal("fetch", mockFetch({ result: [] }));
-    const ids = await svc.pollForChanges(CREDS, new Date());
-    expect(ids).toEqual([]);
-  });
-
-  it("returns the ids of the changed linked tasks, whatever their project", async () => {
-    for (const [noteId, resId] of [["po-1", 10], ["po-2", 20]] as const) {
-      await db.addNote(makeNote({ id: noteId }));
-      await linkTask(db, noteId, resId);
-    }
-    const fetchMock = mockFetch({ result: [{ id: 10, write_date: "2026-03-30" }, { id: 20, write_date: "2026-03-30" }] });
-    vi.stubGlobal("fetch", fetchMock);
-    const ids = await svc.pollForChanges(CREDS, new Date("2026-03-29"));
-    expect(ids).toEqual([10, 20]);
-    const domain = JSON.parse(fetchMock.mock.calls[0][1].body).params.kwargs.domain;
-    expect(domain[0]).toEqual(["id", "in", [10, 20]]);
-  });
-
-  it("sends nothing when no task is linked on the server", async () => {
-    const fetchMock = mockFetch({ result: [{ id: 10, write_date: "2026-03-30" }] });
-    vi.stubGlobal("fetch", fetchMock);
-    expect(await svc.pollForChanges(CREDS, new Date("2026-03-29"))).toEqual([]);
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-});
-
 // ─── SyncService — pullNotes ──────────────────────────────────────────────────
 
 describe("SyncService.pullNotes", () => {
@@ -6350,12 +6303,17 @@ describe("SyncService — key transport", () => {
 
   const urlsOf = (fetchMock: ReturnType<typeof vi.fn>) => fetchMock.mock.calls.map((c) => String(c[0]));
 
+  /** One model call through creds' transport (a session, or the key on /jsonrpc): the ids of the tasks it reads. */
+  const searchTasks = (c: SyncCredentials): Promise<number[]> =>
+    svc.rpc.callWithRpc(c, (sid) => svc.rpc.jsonRpc(c.odooUrl, sid, "project.task", "search_read", [], { fields: ["id"] }))
+      .then((rows: { id: number }[]) => rows.map((r) => r.id));
+
   beforeEach(async () => {
     SecureStoragePlugin._store.clear();
     db = new DatabaseService();
     await db.initialize();
     await prepareSyncDb(db, [CREDS, KEY_CREDS]);
-    // A linked task on each server, so the pull and the poll have something to ask
+    // A linked task on each server, so a pull has something to ask
     await db.addNote(makeNote({ id: "kt-1" }));
     await linkTask(db, "kt-1", 3, syncConfigIdOf(KEY_CREDS));
     await db.addNote(makeNote({ id: "kt-2" }));
@@ -6373,7 +6331,7 @@ describe("SyncService — key transport", () => {
     const fetchMock = mockFetch({ result: [] });
     vi.stubGlobal("fetch", fetchMock);
 
-    await svc.pollForChanges(KEY_CREDS, new Date(0));
+    await searchTasks(KEY_CREDS);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toBe("https://odoo.example.org/jsonrpc");
@@ -6401,7 +6359,7 @@ describe("SyncService — key transport", () => {
       });
     vi.stubGlobal("fetch", fetchMock);
 
-    const ids = await svc.pollForChanges(KEY_CREDS, new Date(0));
+    const ids = await searchTasks(KEY_CREDS);
 
     expect(ids).toEqual([3]);
     expect(guard.fresh.mock.calls.map((c) => c[1])).toEqual([{}, { refused: true }]);
@@ -6414,10 +6372,10 @@ describe("SyncService — key transport", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     // No guard set: key mode cannot proceed.
-    await expect(svc.pollForChanges(KEY_CREDS, new Date(0))).rejects.toBeInstanceOf(KeyUnavailableError);
+    await expect(searchTasks(KEY_CREDS)).rejects.toBeInstanceOf(KeyUnavailableError);
 
     svc.setKeyGuard(fakeGuard(() => null));
-    await expect(svc.pollForChanges(KEY_CREDS, new Date(0))).rejects.toBeInstanceOf(KeyUnavailableError);
+    await expect(searchTasks(KEY_CREDS)).rejects.toBeInstanceOf(KeyUnavailableError);
 
     expect(urlsOf(fetchMock).some((u) => u.includes("/web/"))).toBe(false);
   });
@@ -6428,13 +6386,13 @@ describe("SyncService — key transport", () => {
     vi.stubGlobal("fetch", mockFetch({
       error: { code: 200, message: "Odoo Server Error", data: { name: "builtins.ValueError", message: `bad call ${KEY}` } },
     }));
-    const rpcError = await svc.pollForChanges(KEY_CREDS, new Date(0)).catch((e: Error) => e);
+    const rpcError = await searchTasks(KEY_CREDS).catch((e: Error) => e);
     expect(rpcError).toBeInstanceOf(Error);
     expect((rpcError as Error).message).toContain("project.task.search_read");
     expect((rpcError as Error).message).not.toContain(KEY);
 
     vi.stubGlobal("fetch", mockFetch({ echoed: KEY }, 500));
-    const httpError = await svc.pollForChanges(KEY_CREDS, new Date(0)).catch((e: Error) => e);
+    const httpError = await searchTasks(KEY_CREDS).catch((e: Error) => e);
     expect(httpError).toBeInstanceOf(Error);
     expect((httpError as Error).message).toContain("HTTP 500");
     expect((httpError as Error).message).not.toContain(KEY);
@@ -6565,7 +6523,7 @@ describe("SyncService — key transport", () => {
     const fetchMock = mockFetch({ result: [] });
     vi.stubGlobal("fetch", fetchMock);
 
-    await svc.pollForChanges(KEY_CREDS, new Date(0));
+    await searchTasks(KEY_CREDS);
     expect(urlsOf(fetchMock)).toEqual(["https://odoo.example.org/jsonrpc"]);
 
     const refused = await svc.rpc.callWithAuth(KEY_CREDS, (sid) =>
@@ -6608,7 +6566,7 @@ describe("SyncService — key transport", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    await svc.pollForChanges(withPassword, new Date(0));
+    await searchTasks(withPassword);
     expect(urlsOf(fetchMock)).toEqual(["https://odoo.example.org/jsonrpc"]);
 
     await svc.rpc.callWithAuth(withPassword, (sid) =>
@@ -6621,7 +6579,7 @@ describe("SyncService — key transport", () => {
 
     // A sync after the session exists still goes through the key
     fetchMock.mockClear();
-    await svc.pollForChanges(withPassword, new Date(0));
+    await searchTasks(withPassword);
     expect(urlsOf(fetchMock)).toEqual(["https://odoo.example.org/jsonrpc"]);
   });
 

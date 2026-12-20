@@ -8,7 +8,7 @@ import { androidBack } from "../../js/backGuard";
 import { EnhancedComponent } from "../../js/enhancedComponent";
 import { Events } from "../../constants/events";
 import { StorageConstants } from "../../constants/storage";
-import { networkService } from "../../services/networkService";
+import { resolveRoute } from "../../services/note/noteConflict";
 import { PULLED_RUN_MS } from "../../services/note/pullChanges";
 import { StorageGetResult, StorageUtils } from "../../utils/storageUtils";
 
@@ -43,15 +43,10 @@ export class RootComponent extends EnhancedComponent {
 				<t t-elif="state.isSaving"><t t-esc="t('message.saving')"/></t>
 			</div>
 		</t>
-		<div t-if="state.syncBanner" class="sync-banner" role="alert" aria-live="assertive">
-			<span>☁ <t t-esc="state.syncBannerCount"/><t t-esc="t('message.odoo_changes_available')"/></span>
-			<button class="sync-banner__btn" t-on-click="onSyncBannerSync"><t t-esc="t('button.synchronise')"/></button>
-			<button class="sync-banner__close" t-on-click="onSyncBannerDismiss" t-att-aria-label="t('aria.close_notification')">✕</button>
-		</div>
 		<div class="pulled-run-region" role="status" aria-live="polite">
-			<div t-if="state.pulledRun > 0" class="pulled-run">
+			<div t-if="pulledRunShown()" class="pulled-run">
 				<span class="pulled-run__text" t-esc="pulledRunText()"/>
-				<button type="button" class="pulled-run__btn" t-on-click="seePulledRun" t-esc="t('note_pulled.see')"/>
+				<button type="button" class="pulled-run__btn" t-on-click="seePulledRun" t-esc="pulledRunAction()"/>
 				<button type="button" class="pulled-run__close" t-on-click="closePulledRun" t-att-aria-label="t('aria.close_notification')">✕</button>
 			</div>
 		</div>
@@ -71,11 +66,11 @@ export class RootComponent extends EnhancedComponent {
 			title: "This is my title",
 			isCameraOpen: false,
 			videoEntryId: undefined,
-			syncBanner: false,
-			syncBannerCount: 0,
-			syncBannerCreds: null as any,
-			/** The notes the last sync run changed, shown in the run message while above 0. */
-			pulledRun: 0,
+			/**
+			 * The notes the sync runs shown in the run message changed, and those they put in conflict; the
+			 * message shows while either list has one.
+			 */
+			pulledRun: { noteIds: [] as string[], conflictNoteIds: [] as string[] },
 		});
 		this.enableEdgeToEdge();
 		this.setupAndroidBackButton();
@@ -88,63 +83,109 @@ export class RootComponent extends EnhancedComponent {
 	private _pulledRunTimer: ReturnType<typeof setTimeout> | null = null;
 
 	/**
-	 * The banner's « Synchroniser »: probes the server's optional modules
-	 * again, as any sync tapped by hand (SyncService.recheckOptionalModels;
-	 * offline, the cache stays), then pulls every note of its server,
-	 * reloads the notes and, when the pull changed some, says how many
-	 * (NOTES_PULLED_RUN), as a background sync does. A failure only warns,
-	 * and a failed recheck does not stop the pull.
+	 * Shows the run message for PULLED_RUN_MS, from a NOTES_PULLED_RUN's
+	 * { noteIds, conflictNoteIds }. While it shows, a later run's notes join
+	 * those shown, each counted once, and the PULLED_RUN_MS start again: two
+	 * servers pulled a moment apart give one message. A run naming no note
+	 * shows nothing. The conflicts shown before it are read again
+	 * (dropSettledConflicts): one settled since counts no more.
 	 */
-	async onSyncBannerSync() {
-		this.state.syncBanner = false;
-		if (!this.state.syncBannerCreds) return;
-		try {
-			const online = await networkService.isOnline();
-			await this.syncService.recheckOptionalModels(this.state.syncBannerCreds, { online });
-		} catch (e) {
-			console.warn("[sync banner] recheck failed:", e instanceof Error ? e.name : typeof e);
-		}
-		try {
-			const { noteIds } = await this.syncService.pullNotesReport(this.state.syncBannerCreds, new Date(0));
-			this.eventBus.trigger(Events.RELOAD_NOTES);
-			if (noteIds.length > 0) this.eventBus.trigger(Events.NOTES_PULLED_RUN, { count: noteIds.length });
-		} catch (e) {
-			console.warn("[sync banner] pull failed:", e);
-		}
-	}
-
-	/** Shows « N notes mises à jour depuis Odoo » for PULLED_RUN_MS; a count of 0 or none shows nothing. */
 	showPulledRun(event: any) {
-		const count = Number(event?.detail?.count) || 0;
-		if (count <= 0) return;
+		const ids = (v: unknown): string[] => (Array.isArray(v) ? v.filter((id) => typeof id === "string") : []);
+		const noteIds = ids(event?.detail?.noteIds);
+		const conflictNoteIds = ids(event?.detail?.conflictNoteIds);
+		if (noteIds.length === 0 && conflictNoteIds.length === 0) return;
+		const shown = this.state.pulledRun;
 		this.stopPulledRunTimer();
-		this.state.pulledRun = count;
+		this.state.pulledRun = {
+			noteIds: [...new Set([...shown.noteIds, ...noteIds])],
+			conflictNoteIds: [...new Set([...shown.conflictNoteIds, ...conflictNoteIds])],
+		};
 		this._pulledRunTimer = setTimeout(() => this.closePulledRun(), PULLED_RUN_MS);
+		if (shown.conflictNoteIds.length > 0) void this.dropSettledConflicts(shown.conflictNoteIds);
 	}
 
+	/**
+	 * Takes out of the message the notes of ids no longer in conflict on a
+	 * live server (DatabaseService.getConflictNoteIds): a conflict resolved
+	 * while the message showed is not counted again when a later run joins
+	 * it. A note the later run changed then counts as updated. A failed
+	 * read leaves the message as it is.
+	 */
+	private async dropSettledConflicts(ids: string[]): Promise<void> {
+		const open = await this.env.databaseService?.getConflictNoteIds().catch(() => null);
+		if (!open) return;
+		const settled = new Set(ids.filter((id) => !open.has(id)));
+		if (settled.size === 0) return;
+		const run = this.state.pulledRun;
+		this.state.pulledRun = {
+			noteIds: run.noteIds,
+			conflictNoteIds: run.conflictNoteIds.filter((id: string) => !settled.has(id)),
+		};
+	}
+
+	pulledRunShown(): boolean {
+		return this.state.pulledRun.noteIds.length > 0 || this.state.pulledRun.conflictNoteIds.length > 0;
+	}
+
+	/** The run's counts: a note both changed and in conflict counts as a conflict only. */
+	private pulledRunCounts(): { updated: number; conflicts: number } {
+		const conflicts = new Set(this.state.pulledRun.conflictNoteIds);
+		return {
+			updated: this.state.pulledRun.noteIds.filter((id: string) => !conflicts.has(id)).length,
+			conflicts: conflicts.size,
+		};
+	}
+
+	/**
+	 * « N notes mises à jour depuis Odoo », « N notes mises à jour, M en
+	 * conflit », or with conflicts only « N note(s) en conflit avec Odoo »;
+	 * each count from its _one or _other key.
+	 */
 	pulledRunText(): string {
-		const count = this.state.pulledRun;
-		return count === 1 ? this.t("note_pulled.run_one") : this.t("note_pulled.run_other", { count });
+		const { updated, conflicts: count } = this.pulledRunCounts();
+		if (count === 0) {
+			return updated === 1 ? this.t("note_pulled.run_one") : this.t("note_pulled.run_other", { count: updated });
+		}
+		if (updated === 0) {
+			return count === 1 ? this.t("note_pulled.conflicts_only_one") : this.t("note_pulled.conflicts_only_other", { count });
+		}
+		return this.t("note_pulled.run_mixed", {
+			updated: updated === 1 ? this.t("note_pulled.updated_one") : this.t("note_pulled.updated_other", { count: updated }),
+			conflicts: count === 1 ? this.t("note_pulled.in_conflict_one") : this.t("note_pulled.in_conflict_other", { count }),
+		});
 	}
 
-	/** « Voir »: closes the message and opens the list filtered on the badged notes. */
+	/** The message's button: « Résoudre » for one conflict alone, « Voir » otherwise. */
+	pulledRunAction(): string {
+		return this.resolvesOne() ? this.t("note_pulled.resolve") : this.t("note_pulled.see");
+	}
+
+	/** The note in conflict when the run names it and no other note; null otherwise. */
+	private resolvesOne(): string | null {
+		const { updated, conflicts } = this.pulledRunCounts();
+		return updated === 0 && conflicts === 1 ? this.state.pulledRun.conflictNoteIds[0] : null;
+	}
+
+	/**
+	 * The message's button: closes it, then opens the note on its conflict
+	 * sheet (« Résoudre », resolveRoute), or the list of the badged notes and
+	 * those in conflict (« Voir », /notes/updated).
+	 */
 	seePulledRun() {
+		const noteId = this.resolvesOne();
 		this.closePulledRun();
-		this.navigate("/notes/updated");
+		this.navigate(noteId ? resolveRoute(noteId) : "/notes/updated");
 	}
 
 	closePulledRun() {
 		this.stopPulledRunTimer();
-		this.state.pulledRun = 0;
+		this.state.pulledRun = { noteIds: [], conflictNoteIds: [] };
 	}
 
 	private stopPulledRunTimer() {
 		if (this._pulledRunTimer) clearTimeout(this._pulledRunTimer);
 		this._pulledRunTimer = null;
-	}
-
-	onSyncBannerDismiss() {
-		this.state.syncBanner = false;
 	}
 
 	private async enableEdgeToEdge() {
@@ -173,27 +214,15 @@ export class RootComponent extends EnhancedComponent {
 	private listenForEvents() {
 		const onOpenCamera = this.showCamera.bind(this);
 		const onCloseCamera = this.hideCamera.bind(this);
-		const onSyncChanges = this.showSyncBanner.bind(this);
 		const onPulledRun = this.showPulledRun.bind(this);
 		this.eventBus.addEventListener(Events.OPEN_CAMERA, onOpenCamera);
 		this.eventBus.addEventListener(Events.CLOSE_CAMERA, onCloseCamera);
-		this.eventBus.addEventListener(Events.SYNC_CHANGES_DETECTED, onSyncChanges);
 		this.eventBus.addEventListener(Events.NOTES_PULLED_RUN, onPulledRun);
 		onWillDestroy(() => {
 			this.eventBus.removeEventListener(Events.OPEN_CAMERA, onOpenCamera);
 			this.eventBus.removeEventListener(Events.CLOSE_CAMERA, onCloseCamera);
-			this.eventBus.removeEventListener(Events.SYNC_CHANGES_DETECTED, onSyncChanges);
 			this.eventBus.removeEventListener(Events.NOTES_PULLED_RUN, onPulledRun);
 		});
-	}
-
-	private showSyncBanner(event: any) {
-		const { count, creds } = event?.detail ?? {};
-		this.state.syncBannerCount = count ?? 0;
-		this.state.syncBannerCreds = creds ?? null;
-		this.state.syncBanner = true;
-		// Auto-dismiss after 8 seconds
-		setTimeout(() => { this.state.syncBanner = false; }, 8000);
 	}
 
 	private showCamera(event: any) {

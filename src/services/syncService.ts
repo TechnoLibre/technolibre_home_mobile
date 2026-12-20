@@ -697,7 +697,7 @@ const PULL_PAGE_SIZE = 100;
 const PULL_MAX_PAGES = 50;
 
 /**
- * search_read context of pull and poll: archived tasks are returned too,
+ * search_read context of a pull: archived tasks are returned too,
  * otherwise archiving a task on the server never reaches the note.
  */
 const WITH_ARCHIVED = { active_test: false };
@@ -2338,7 +2338,7 @@ export class SyncService {
   // ─── Stopped sync ─────────────────────────────────────────────────────────
 
   /**
-   * Stops the sync of one note: from now on no push, pull or poll touches
+   * Stops the sync of one note: from now on no push or pull touches
    * it and its status reads « local » (see DatabaseService.getNoteSyncStop),
    * until resumeNoteSync. Its tracks are held with the same mode
    * (TrackSyncService.noteStops).
@@ -3201,34 +3201,6 @@ export class SyncService {
     return hidden === html ? {} : { [bodyKey]: hidden };
   }
 
-  // ─── Poll ────────────────────────────────────────────────────────────────
-
-  /**
-   * Lightweight poll — fetches only the ids of the tasks linked on this
-   * server (any project) written since lastSync. Returns those ids; no
-   * linked task means no request.
-   */
-  async pollForChanges(creds: SyncCredentials, lastSync: Date): Promise<number[]> {
-    const linkedIds = [...(await this.linkedTaskIds(syncConfigIdOf(creds))).keys()];
-    if (linkedIds.length === 0) return [];
-    return this.callWithAuth(creds, async (sessionId, _odooVersion) => {
-      const results: { id: number; write_date: string }[] = await this.jsonRpc(
-        creds.odooUrl, sessionId, "project.task", "search_read",
-        [],
-        {
-          domain: [
-            ["id", "in", linkedIds],
-            ["write_date", ">", lastSync.toISOString()],
-          ],
-          fields: ["id", "write_date"],
-          limit: 200,
-          context: WITH_ARCHIVED,
-        }
-      );
-      return results.map((r) => r.id);
-    });
-  }
-
   // ─── Pull ────────────────────────────────────────────────────────────────
 
   /**
@@ -3405,15 +3377,9 @@ export class SyncService {
     return new Map((Array.isArray(tags) ? tags : []).map((t) => [t.id, t.name]));
   }
 
-  /** Live task links of one config, by task id. */
-  private async linkedTaskIds(configId: string): Promise<Map<number, NoteLink>> {
-    return this.linkedIds(configId, "task");
-  }
-
   /**
    * Live links of one kind on one config, by record id, those of the notes
-   * whose sync is stopped left out: neither a pull nor a poll reads their
-   * records.
+   * whose sync is stopped left out: no pull reads their records.
    */
   private async linkedIds(configId: string, kind: MirrorKind): Promise<Map<number, NoteLink>> {
     const spec = MIRROR_SPECS[kind];

@@ -495,6 +495,16 @@ describe("DatabaseService", () => {
       expect((await db.getNoteSyncCounts())["ps8"]).toEqual({ synced: 0, error: 1, pending: 0 });
     });
 
+    it("getConflictNoteIds names the notes in conflict on a server an application has", async () => {
+      for (const id of ["pc1", "pc2", "pc3"]) {
+        await db.addNote({ id, title: "T", done: false, archived: false, pinned: false, tags: [], entries: [] });
+      }
+      await db.setNotePerServerStatus("pc1", "https://erp.example.com|admin|db", "conflict");
+      await db.setNotePerServerStatus("pc2", "https://erp.example.com|admin|db", "error");
+      await db.setNotePerServerStatus("pc3", "https://gone.example.com|admin|db", "conflict");
+      expect(await db.getConflictNoteIds()).toEqual(new Set(["pc1"]));
+    });
+
     it("getNoteSyncCounts lists a note pending on its servers", async () => {
       await db.addNote({ id: "ps9", title: "A", done: false, archived: false, pinned: false, tags: [], entries: [] });
       await db.addNote({ id: "ps10", title: "B", done: false, archived: false, pinned: false, tags: [], entries: [] });

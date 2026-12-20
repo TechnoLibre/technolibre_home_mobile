@@ -196,3 +196,37 @@
 	padding: 0.15rem 0.5rem;
 	white-space: nowrap;
 }
+
+// « En conflit » of a note in conflict on /notes/updated, then its own
+// « Résoudre » button, 44 px tall; top-level rules whose selectors are the
+// bare classes, which the theme tests read.
+.notes-item__conflict {
+	align-items: center;
+	display: flex;
+	flex-shrink: 0;
+	gap: 0.25rem;
+}
+
+.notes-item__conflict-badge {
+	background-color: var(--status-error-bg);
+	border: 1px solid var(--status-error-text);
+	border-radius: 999px;
+	color: var(--status-error-text);
+	font-size: 0.7rem;
+	font-weight: 700;
+	line-height: 1.2;
+	padding: 0.15rem 0.5rem;
+	white-space: nowrap;
+}
+
+.notes-item__conflict-resolve {
+	background-color: transparent;
+	border: none;
+	color: var(--text);
+	cursor: pointer;
+	font-weight: 700;
+	min-height: 2.75rem;
+	padding: 0 0.5rem;
+	text-decoration: underline;
+	white-space: nowrap;
+}
