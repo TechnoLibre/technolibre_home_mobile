@@ -20,7 +20,8 @@ import java.nio.file.Paths;
  * every class newer than minSdk stays in the reader. The device sheet
  * reads through DeviceInfoReader: hidden classes only by reflection under
  * catch (Throwable), system properties only from the whitelist, the
- * getprop fallback bounded and filtered as it is read.
+ * getprop fallback bounded and filtered as it is read. The developer
+ * options opener rejects no_settings when no screen takes its intent.
  */
 public class HardwarePluginSourceTest {
 
@@ -301,5 +302,14 @@ public class HardwarePluginSourceTest {
         for (String key : HardwareMath.BOOT_PROPS) {
             assertTrue(key, bridge.contains("\"" + key + "\""));
         }
+    }
+
+    @Test
+    public void developer_settings_reject_no_settings_when_no_screen_opens() throws IOException {
+        String b = body(PLUGIN, "public void openDeveloperSettings(PluginCall call)");
+        assertTrue(b.contains("Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS"));
+        assertTrue(b.contains("catch (ActivityNotFoundException e)"));
+        assertTrue(b.contains("call.reject(\"no_settings\", \"no_settings\")"));
+        assertTrue(read(BRIDGE).contains("openDeveloperSettings(): Promise<void>;"));
     }
 }

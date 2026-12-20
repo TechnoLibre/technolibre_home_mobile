@@ -4285,7 +4285,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "reads only a whitelist of properties, key by key through "
                         + "SystemProperties by reflection, else one getprop process killed after "
                         + "2 s and filtered as it is read, never logged; ro.* values are kept for "
-                        + "the process, an empty value reads as not readable.",
+                        + "the process, an empty value reads as not readable. openDeveloperSettings "
+                        + "starts Android's developer options and rejects no_settings when no "
+                        + "screen takes the intent.",
                     fr: "HardwarePlugin pilote le flash de la première caméra qui en a un par "
                         + "CameraManager, sans la permission CAMERA, à une intensité sur Android 13+ "
                         + "quand le flash a plus d'un niveau, et rejette torch_unavailable tant "
@@ -4324,7 +4326,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "blanche de propriétés, clé par clé par SystemProperties en réflexion, "
                         + "sinon un seul processus getprop tué après 2 s et filtré à la lecture, "
                         + "jamais journalisé ; les valeurs ro.* sont gardées pour le processus, une "
-                        + "valeur vide se lit « non lisible ».",
+                        + "valeur vide se lit « non lisible ». openDeveloperSettings ouvre les "
+                        + "options pour les développeurs d'Android et rejette no_settings quand "
+                        + "aucun écran ne prend l'intention.",
                 },
                 demo: { kind: "route", url: "/options/resources" },
                 files: [
@@ -4464,6 +4468,61 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 tests: [
                     "src/__tests__/repairGuide.test.ts",
+                ],
+            },
+            {
+                id: "system.free-os-guide",
+                label: { en: "Free system guide", fr: "Guide « Installer un système libre »" },
+                description: {
+                    en: "Options › Resources › Hardware › Install a free system: the bootloader's state read on the phone, what can change in the boot chain, free systems, warnings, general unlock steps and links for the phone's code name, offline.",
+                    fr: "Options › Ressources › Matériel › Installer un système libre : état du chargeur d'amorçage lu sur le téléphone, ce qui peut changer dans la chaîne d'amorçage, systèmes libres, avertissements, étapes générales de déverrouillage et liens pour le nom de code du téléphone, hors ligne.",
+                },
+                dependsOn: ["system.hardware-measures", "system.device-hardware"],
+                status: "experimental",
+                howItWorks: {
+                    en: "OptionsFreeOsGuideComponent, at /options/resources/hardware/free-os, opened from "
+                        + "the Guides block of Matériel and from an Options row, takes all its text from "
+                        + "the dictionaries and fetches nothing. On a native platform it reads getChip "
+                        + "and getBootState once, each on its own, and getBootState again at each App "
+                        + "resume so OEM unlocking and the developer options toggled in the settings "
+                        + "show on return. boot_state.ts reads the lock from ro.boot.verifiedbootstate "
+                        + "(green, yellow, orange), then ro.boot.flash.locked, then "
+                        + "ro.boot.vbmeta.device_state; an empty property is not readable, never false, "
+                        + "and nothing readable sends to the bootloader screen or fastboot. Hints come "
+                        + "from the detected phone: a security patch over a year old, a chip lk2nd "
+                        + "names, avb_custom_key on Pixel phones from the Pixel 2. Commands are copied "
+                        + "by copyText and announced in a status line; the developer options button "
+                        + "calls openDeveloperSettings. The LineageOS page and the Nura search take the "
+                        + "code name through encodeURIComponent, their device lists stand in without one; "
+                        + "every link goes through openInBrowser, never the WebView, and a rejection "
+                        + "leaves a line under its button, also said by a live region.",
+                    fr: "OptionsFreeOsGuideComponent, à /options/resources/hardware/free-os, ouvert "
+                        + "depuis le bloc Guides de Matériel et depuis une ligne d'Options, tire tout son "
+                        + "texte des dictionnaires et ne télécharge rien. Sur une plateforme native, il "
+                        + "lit getChip et getBootState une fois, chacun pour soi, puis getBootState à "
+                        + "chaque reprise de l'appli, pour que le déverrouillage OEM et les options pour "
+                        + "les développeurs basculés dans les paramètres se voient au retour. "
+                        + "boot_state.ts lit le verrou dans ro.boot.verifiedbootstate (green, yellow, "
+                        + "orange), puis ro.boot.flash.locked, puis ro.boot.vbmeta.device_state ; une "
+                        + "propriété vide est non lisible, jamais fausse, et rien de lisible renvoie à "
+                        + "l'écran du chargeur ou à fastboot. Les indices viennent du téléphone détecté : "
+                        + "correctif de sécurité de plus d'un an, puce que nomme lk2nd, avb_custom_key "
+                        + "sur les Pixel à partir du Pixel 2. Les commandes se copient par copyText, "
+                        + "annoncées par une ligne d'état ; le bouton des options pour les développeurs "
+                        + "appelle openDeveloperSettings. La page LineageOS et la recherche Nura prennent "
+                        + "le nom de code par encodeURIComponent, leurs listes d'appareils les remplacent "
+                        + "sans lui ; chaque lien passe par openInBrowser, jamais la WebView, et un rejet "
+                        + "laisse une ligne sous son bouton, dite aussi par une région annoncée.",
+                },
+                demo: { kind: "route", url: "/options/resources/hardware/free-os" },
+                files: [
+                    "src/components/options/resources/guides/options_free_os_guide_component.ts",
+                    "src/components/options/resources/guides/boot_state.ts",
+                    "src/components/options/resources/guides/guide_links.ts",
+                    "src/components/options/resources/guides/guide_page.scss",
+                ],
+                tests: [
+                    "src/__tests__/freeOsGuide.test.ts",
                 ],
             },
             {

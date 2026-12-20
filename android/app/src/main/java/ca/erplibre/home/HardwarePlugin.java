@@ -11,6 +11,7 @@ import android.media.AudioDeviceCallback;
 import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 
 import androidx.activity.result.ActivityResult;
 
@@ -75,6 +76,10 @@ import java.util.function.Supplier;
  * ActivityManager, rejects {@code read_failed}. Capacitor runs plugin
  * methods off the main thread, which the getprop fallback of the boot
  * state relies on.
+ *
+ * openDeveloperSettings starts Android's developer options screen
+ * (ACTION_APPLICATION_DEVELOPMENT_SETTINGS) and resolves at once; it
+ * rejects {@code no_settings} when no activity takes the intent.
  */
 @CapacitorPlugin(
         name = "HardwarePlugin",
@@ -370,6 +375,22 @@ public class HardwarePlugin extends Plugin {
     @PluginMethod
     public void getBootState(PluginCall call) {
         resolveRead(call, "boot state", () -> DeviceInfoReader.bootState(getContext()));
+    }
+
+    @PluginMethod
+    public void openDeveloperSettings(PluginCall call) {
+        Intent intent = new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS);
+        try {
+            Activity activity = getActivity();
+            if (activity != null) {
+                activity.startActivity(intent);
+            } else {
+                getContext().startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            }
+            call.resolve();
+        } catch (ActivityNotFoundException e) {
+            call.reject("no_settings", "no_settings");
+        }
     }
 
     /** Resolves what {@code read} returns; null or a runtime exception rejects {@code read_failed}. */

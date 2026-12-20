@@ -28,6 +28,7 @@ import { readGpuRenderer } from "./gpu_renderer";
 import { ResourceRowComponent } from "./resource_row_component";
 import type { ResourceRow } from "./resource_row_component";
 import {
+    FREE_OS_GUIDE_ROUTE,
     REPAIR_GUIDE_ROUTE,
     TORCH_ROUTE,
     VIBRATE_MODES,
@@ -59,7 +60,8 @@ const SEP = " · ";
 /**
  * Body of Options › Ressources › Matériel: Puce, Mémoire, Écran, Batterie,
  * Lampe, Caméras, Vibreur, Audio, Présences matérielles, Autres capteurs du
- * fabricant and Guides, whose button opens the repair guide, in that order.
+ * fabricant and Guides, whose buttons open the repair guide and the
+ * free-system guide, in that order.
  *
  * The page mounts it only while the section is open. At mount it reads the
  * chip, the memory, the display, the battery part, the torch, the cameras,
@@ -307,6 +309,10 @@ export class HardwareSectionComponent extends EnhancedComponent {
                     <t t-esc="t('resources.hw.guides.repair')"/>
                     <span aria-hidden="true">›</span>
                 </button>
+                <button type="button" class="devres__hw-action devres__hw-guide" t-on-click="openFreeOsGuide">
+                    <t t-esc="t('resources.hw.guides.free_os')"/>
+                    <span aria-hidden="true">›</span>
+                </button>
             </div>
         </div>
     `;
@@ -526,6 +532,10 @@ export class HardwareSectionComponent extends EnhancedComponent {
 
     openRepairGuide(): void {
         this.navigate(REPAIR_GUIDE_ROUTE);
+    }
+
+    openFreeOsGuide(): void {
+        this.navigate(FREE_OS_GUIDE_ROUTE);
     }
 
     /**

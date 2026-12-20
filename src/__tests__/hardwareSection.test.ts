@@ -9,7 +9,7 @@ vi.mock("../components/options/resources/gpu_renderer", () => ({ readGpuRenderer
 import { Component, mount, useState, xml } from "@odoo/owl";
 import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
 import { HardwareSectionComponent } from "../components/options/resources/hardware_section_component";
-import { REPAIR_GUIDE_ROUTE, TORCH_ROUTE } from "../components/options/resources/hardware_view";
+import { FREE_OS_GUIDE_ROUTE, REPAIR_GUIDE_ROUTE, TORCH_ROUTE } from "../components/options/resources/hardware_view";
 import { PRESENCE_KEYS } from "../plugins/hardwarePlugin";
 import { t } from "../i18n";
 import {
@@ -225,20 +225,26 @@ describe("Ressources › Matériel section", () => {
         expect(urls).toEqual([TORCH_ROUTE]);
     });
 
-    it("Guides comes last, its 48 px button opens the repair guide", async () => {
+    it("Guides comes last, its 48 px buttons open the repair and free-system guides", async () => {
         await mountSection();
         const all = [...host.querySelectorAll<HTMLElement>(".devres__card-title")];
         expect(all[all.length - 1].textContent!.trim()).toBe(t("resources.hw.guides"));
         const guides = block("resources.hw.guides");
         const open = [...guides.querySelectorAll<HTMLButtonElement>("button")];
-        expect(open).toHaveLength(1);
+        expect(open).toHaveLength(2);
         // The flex gap of the button stands between its label and its ›
-        expect(open[0].textContent!.trim()).toBe(`${t("resources.hw.guides.repair")}›`);
-        expect(open[0].querySelector('[aria-hidden="true"]')!.textContent).toBe("›");
-        expect(open[0].classList.contains("devres__hw-action")).toBe(true);
-        expect(open[0].classList.contains("devres__hw-guide")).toBe(true);
+        expect(open.map((b) => b.textContent!.trim())).toEqual([
+            `${t("resources.hw.guides.repair")}›`,
+            `${t("resources.hw.guides.free_os")}›`,
+        ]);
+        for (const b of open) {
+            expect(b.querySelector('[aria-hidden="true"]')!.textContent).toBe("›");
+            expect(b.classList.contains("devres__hw-action")).toBe(true);
+            expect(b.classList.contains("devres__hw-guide")).toBe(true);
+        }
         open[0].click();
-        expect(urls).toEqual([REPAIR_GUIDE_ROUTE]);
+        open[1].click();
+        expect(urls).toEqual([REPAIR_GUIDE_ROUTE, FREE_OS_GUIDE_ROUTE]);
     });
 
     it("a phone without a torch says so and never watches it", async () => {

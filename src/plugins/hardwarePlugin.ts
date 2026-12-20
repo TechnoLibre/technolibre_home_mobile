@@ -26,6 +26,9 @@ import type { PluginListenerHandle } from "@capacitor/core";
  * `read_failed` when native cannot read it. A null field is a value
  * Android does not give on this phone or this version; a boot property is
  * null both when absent and when the app may not read it.
+ *
+ * openDeveloperSettings opens Android's developer options screen and
+ * resolves once it is started, without waiting for the user to come back.
  */
 
 export type TorchState = "on" | "off" | "unavailable";
@@ -335,6 +338,8 @@ export interface HardwarePluginInterface {
     /** Rejects `read_failed` without an ActivityManager. */
     getMemory(): Promise<MemoryInfo>;
     getBootState(): Promise<BootState>;
+    /** Opens Android's developer options; rejects `no_settings` when no settings screen opens. */
+    openDeveloperSettings(): Promise<void>;
     /**
      * Resolves when the preview screen is left; rejects `CAMERA_DENIED`,
      * `CAMERA_BLOCKED` or `UNAVAILABLE` (no id, or a camera CameraX cannot open).

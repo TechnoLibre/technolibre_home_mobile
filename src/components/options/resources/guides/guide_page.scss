@@ -150,3 +150,28 @@
 .guide__error {
 	font-weight: 600;
 }
+
+// A hint drawn from the detected phone, set apart by a rule on its left.
+.guide__note {
+	border-left: 3px solid var(--section-border-color);
+	padding-left: 0.625rem;
+}
+
+// A step's command: the code, then its « Copier » button, side by side
+// while they fit, the button under the code on a narrow screen.
+.guide__command {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}
+
+.guide__code {
+	background: var(--surface-btn);
+	border: 1px solid var(--section-border-color);
+	border-radius: 0.375rem;
+	color: var(--text);
+	font-family: monospace;
+	overflow-wrap: anywhere;
+	padding: 0.25rem 0.5rem;
+}

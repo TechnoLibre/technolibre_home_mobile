@@ -142,6 +142,7 @@ export const OPTIONS_ROWS: OptionsRow[] = [
 	{ id: "device-info", section: "security-device", titleKey: "button.device_info", keywordsKey: kw("device-info"), icon: "phone", kind: "action", component: OptionsDeviceInfoComponent },
 	{ id: "resources", section: "security-device", titleKey: "button.system_resources", keywordsKey: kw("resources"), icon: "cpu", kind: "route", url: "/options/resources" },
 	{ id: "repair-guide", section: "security-device", titleKey: "guide.repair.title", keywordsKey: kw("repair-guide"), icon: "repair", kind: "route", url: "/options/resources/hardware/repair" },
+	{ id: "free-os-guide", section: "security-device", titleKey: "guide.free_os.title", keywordsKey: kw("free-os-guide"), icon: "power", kind: "route", url: "/options/resources/hardware/free-os" },
 
 	{ id: "changelog", section: "about", titleKey: "options.changelog", keywordsKey: kw("changelog"), icon: "sparkle", kind: "action", component: OptionsChangelogComponent },
 	{ id: "features", section: "about", titleKey: "options.features", keywordsKey: kw("features"), icon: "list", kind: "route", url: "/options/features" },

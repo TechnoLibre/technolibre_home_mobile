@@ -21,6 +21,7 @@ const native = vi.hoisted(() => ({
     getChip: vi.fn(),
     getMemory: vi.fn(),
     getBootState: vi.fn(),
+    openDeveloperSettings: vi.fn(),
     addListener: vi.fn(),
 }));
 
@@ -168,5 +169,13 @@ describe("HardwarePlugin TS bridge", () => {
             "getDisplay", "getBatteryHardware", "getChip", "getMemory", "getBootState",
         ];
         for (const n of names) expect(typeof HardwarePlugin[n]).toBe("function");
+    });
+
+    it("opens the developer options with no argument, a no_settings rejection reaching the caller", async () => {
+        native.openDeveloperSettings.mockResolvedValue(undefined);
+        await expect(HardwarePlugin.openDeveloperSettings()).resolves.toBeUndefined();
+        expect(native.openDeveloperSettings).toHaveBeenCalledWith();
+        native.openDeveloperSettings.mockRejectedValue({ code: "no_settings" });
+        await expect(HardwarePlugin.openDeveloperSettings()).rejects.toEqual({ code: "no_settings" });
     });
 });

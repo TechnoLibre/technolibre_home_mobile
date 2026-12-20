@@ -148,6 +148,7 @@ export function makeHardwareMock(): HardwareMock {
         getChip: vi.fn(async () => ({ ...CHIP })),
         getMemory: vi.fn(async () => ({ ...MEMORY })),
         getBootState: vi.fn(async () => bootState()),
+        openDeveloperSettings: vi.fn(async () => undefined),
         addListener: vi.fn(async (name: string, fn: (e: unknown) => void) => {
             listeners.set(name, fn);
             const h: Handle = { remove: vi.fn(async () => undefined) };
